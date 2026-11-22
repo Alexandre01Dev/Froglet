@@ -100,6 +100,17 @@ internal sealed partial class CFunctionEmitter
             EmitStatusCheck();
             return variable;
         }
+        // A Float key (a sorted collection's) is a double; an Int or an exact width widens to one, as everywhere a
+        // Float-typed slot receives a number natively.
+        if (layout.FloatKeys)
+        {
+            if (cType == "double")
+                return key;
+            if (cType == "int64_t" || CValueModel.WidenedCType(cType) is "double" or "int64_t")
+                return $"((double)({key}))";
+            reason = UnsupportedMap($"a '{type.DisplayName}' key for a '{layout.DisplayName}'");
+            return null;
+        }
         if (!layout.TextKeys && cType == "int64_t")
             return key;
         if (!layout.TextKeys && CValueModel.WidenedCType(cType) == "int64_t")

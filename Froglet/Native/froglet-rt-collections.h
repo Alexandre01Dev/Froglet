@@ -488,7 +488,7 @@ static inline int froglet_text_compare(const FrogletString *a, const FrogletStri
 
 typedef struct FrogletSortedDef {
     const char *name;
-    /* FROGLET_INTEGER or FROGLET_STRING. */
+    /* FROGLET_INTEGER, FROGLET_FLOAT or FROGLET_STRING. */
     uint8_t key_kind;
     /* FROGLET_NULL for a SortedSet; for a SortedMap a map's value kinds. */
     uint8_t value_kind;
@@ -566,7 +566,11 @@ static inline bool froglet_sorted_counted_values(const FrogletSortedDef *definit
     return definition->value_kind == FROGLET_STRING || definition->value_kind == FROGLET_MAP_ANY;
 }
 
-/* The order of two keys where they lie. */
+/*
+ * The order of two keys where they lie. Floats are ordered as double.CompareTo orders them, which is FletKeyOrder's
+ * order: -0.0 and 0.0 are one key, and NaN — never stored, since storing one fails — is below every number, so a
+ * lookup of NaN finds nothing.
+ */
 static inline int froglet_sorted_compare(const FrogletSortedDef *definition, const void *left, const void *right) {
     if (definition->key_kind == FROGLET_INTEGER) {
         int64_t a;
@@ -574,6 +578,19 @@ static inline int froglet_sorted_compare(const FrogletSortedDef *definition, con
         memcpy(&a, left, sizeof a);
         memcpy(&b, right, sizeof b);
         return (a > b) - (a < b);
+    }
+    if (definition->key_kind == FROGLET_FLOAT) {
+        double a;
+        double b;
+        memcpy(&a, left, sizeof a);
+        memcpy(&b, right, sizeof b);
+        if (a < b)
+            return -1;
+        if (a > b)
+            return 1;
+        if (a == b)
+            return 0;
+        return isnan(a) ? (isnan(b) ? 0 : -1) : 1;
     }
     FrogletValue a;
     FrogletValue b;

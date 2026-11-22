@@ -3635,10 +3635,19 @@ internal sealed partial class BytecodeCompiler
         Emit(OpCode.Pop, binary.Span);
         CompileExpression(binary.Right);
         string leftType = InferExpressionType(binary.Left);
+        // `T? ?? T` is a T: the type checker says so (InferCoalescingType), and the code says it too, so the
+        // typed tiers see a T where the two paths meet. The fallback is checked against T, and the left value,
+        // which the test above proved is not null, meets the same check — one that cannot fail. A fallback
+        // that may be null (or a dynamic one) keeps the result optional, checked against T? as before.
+        string? coalesced = FletTypeFacts.IsNullableType(leftType)
+            ? CoalescedValueType(leftType, InferCoalescingType(binary))
+            : null;
         if (FletTypeFacts.IsNullableType(leftType))
-            EmitTypeCheck(leftType, binary.Right.Span);
+            EmitTypeCheck(coalesced ?? leftType, binary.Right.Span);
         int end = EmitJump(OpCode.Jump, binary.Span);
         PatchJump(keepLeft, _instructions.Count);
+        if (coalesced is not null)
+            EmitTypeCheck(coalesced, binary.Left.Span);
         PatchJump(end, _instructions.Count);
     }
 

@@ -49,6 +49,32 @@ internal sealed partial class BytecodeCompiler
         return CanCoalescingFallbackBeNull(rightType) ? $"{valueType}?" : valueType;
     }
 
+    /// <summary>
+    /// The non-optional type a <c>left ?? right</c> with an optional left is known to produce, when the code should
+    /// say so with a check on each path: the inferred type is the left's value type (the fallback cannot be null
+    /// and is not dynamic) and that type is a number, a Bool or a String — the values the typed tiers hold
+    /// unboxed, and whose check on an already-matching value cannot fail. Null otherwise.
+    /// </summary>
+    private static string? CoalescedValueType(string leftType, string inferred)
+    {
+        string valueType = FletTypeFacts.GetNonNullableTypeName(leftType);
+        if (inferred != valueType || FletTypeFacts.IsNullableType(inferred))
+            return null;
+        return FletTypeFacts.IsNumericType(valueType) || valueType is FletTypeFacts.Bool or FletTypeFacts.String
+            ? valueType
+            : null;
+    }
+
+    /// <summary>
+    /// A payload's static type when the typed tiers hold it unboxed and a check of it is worth emitting: a concrete
+    /// number, a Bool or a String. Null for anything else, a nullable or a type parameter included.
+    /// </summary>
+    private static string? UnboxedPayloadType(string type) =>
+        type is FletTypeFacts.Bool or FletTypeFacts.String ||
+        (type != FletTypeFacts.Number && FletTypeFacts.TryGetNumericType(type, out _))
+            ? type
+            : null;
+
     private static bool CanCoalescingFallbackBeNull(string type) =>
         type == FletTypeFacts.Null || FletTypeFacts.IsNullableType(type);
 }

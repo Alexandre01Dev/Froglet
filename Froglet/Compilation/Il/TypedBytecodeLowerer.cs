@@ -520,7 +520,7 @@ internal sealed partial class TypedBytecodeLowerer(
                         instruction);
                     return false;
                 }
-                state.Stack.Add(loadedReference.ElementType);
+                state.Stack.Add(ContractTypedReferenceLoad(loadedReference) ?? loadedReference.ElementType);
                 break;
             case OpCode.StoreReference:
             case OpCode.StoreReferenceDiscard:
@@ -1426,7 +1426,7 @@ internal sealed partial class TypedBytecodeLowerer(
             FletRecordFieldDefinition field = definition.Fields[instruction.Operand];
             state.Stack.Add(layout is not null && !layout.FieldTypes[instruction.Operand].IsDynamic
                 ? layout.FieldTypes[instruction.Operand]
-                : IlValueType.FromDynamic(field.TypeName ?? FletTypeFacts.Any));
+                : ContractTypedFieldRead(field) ?? IlValueType.FromDynamic(field.TypeName ?? FletTypeFacts.Any));
             return true;
         }
 
@@ -1434,6 +1434,48 @@ internal sealed partial class TypedBytecodeLowerer(
             ? IlValueType.FromNominal(layout)
             : IlValueType.FromDynamic(definition.Name));
         return true;
+    }
+
+    /// <summary>
+    /// With <c>typedMaps</c> (the C backend), a field read from a record held uniformly — one with a String
+    /// field, say — typed by the field's contract when that contract is exactly <c>Int</c>, <c>Bool</c> or
+    /// <c>String</c>: the virtual machine checks it when the record is built and on every <c>with</c>, and a
+    /// value of those kinds is stored as itself, so `road.minutes` is an Int, `best[place] + road.minutes`
+    /// is typed Int arithmetic rather than a dynamic sum, and `road.to` can key a typed map or queue. Float
+    /// stays dynamic: the virtual machine may keep an Int in a Float slot, and a typed read would then divide
+    /// differently.
+    /// </summary>
+    private IlValueType? ContractTypedFieldRead(FletRecordFieldDefinition field)
+    {
+        if (!typedMaps || Refined || field.TypeName != (field.RuntimeTypeName ?? field.TypeName))
+            return null;
+        return field.TypeName switch
+        {
+            FletTypeFacts.Int => IlValueType.FromNumeric(GetRequiredNumericType(FletTypeFacts.Int)),
+            FletTypeFacts.Bool => IlValueType.Boolean,
+            FletTypeFacts.String => IlValueType.String,
+            _ => null
+        };
+    }
+
+    /// <summary>
+    /// With <c>typedMaps</c> (the C backend), the value read through a dynamic reference whose element contract is
+    /// exactly <c>Int</c>, <c>Bool</c> or <c>String</c> — `m[k]` of a <c>Map&lt;String, String&gt;</c> in `m[k] += "!"`,
+    /// a typed list's element, a field — typed by that contract, as a record field's read is
+    /// (<see cref="ContractTypedFieldRead"/>): every store into such an element meets the contract first, so the
+    /// compound assignment is typed arithmetic or concatenation rather than a dynamic sum.
+    /// </summary>
+    private IlValueType? ContractTypedReferenceLoad(IlValueType reference)
+    {
+        if (!typedMaps || Refined || !reference.IsDynamicReference)
+            return null;
+        return reference.DynamicTypeName switch
+        {
+            FletTypeFacts.Int => IlValueType.FromNumeric(GetRequiredNumericType(FletTypeFacts.Int)),
+            FletTypeFacts.Bool => IlValueType.Boolean,
+            FletTypeFacts.String => IlValueType.String,
+            _ => null
+        };
     }
 
     /// <summary>
