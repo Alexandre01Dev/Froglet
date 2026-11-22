@@ -590,13 +590,21 @@ public sealed class ExternFunctionTests(ExternFunctionTests.TestLibrary library)
     }
 
     [Theory]
-    [InlineData("extern \"m\" fun f(x: String): Float", "FLET1852")]
-    [InlineData("extern \"m\" fun f(x: Float): String", "FLET1852")]
+    [InlineData("extern \"m\" fun f(x: Int?): Float", "FLET1852")]
+    [InlineData("extern \"m\" fun f(x: Float): Bool?", "FLET1852")]
     [InlineData("extern \"m\" fun f(x: Float?): Float", "FLET1852")]
+    [InlineData("extern \"m\" fun f(x: List<Pointer>): Float", "FLET1852")]
+    [InlineData("extern \"m\" fun f(x: List<String?>): Float", "FLET1852")]
+    [InlineData("extern \"m\" fun f(ref x: String): Float", "FLET1855")]
+    [InlineData("record P { x: Float }\nextern \"m\" fun f(ref p: P): Float", "FLET1855")]
+    [InlineData("record H { p: Pointer }\nextern \"m\" fun f(h: H): Float", "FLET1852")]
+    [InlineData("extern \"m\" fun f(x: Float): Float free \"release\"", "FLET1857")]
+    [InlineData("extern \"m\" fun f(x: Float): Pointer free \"release\"", "FLET1857")]
+    [InlineData("extern \"m\" fun f(x: Float): String free \"not-a-symbol\"", "FLET1853")]
+    [InlineData("extern \"m\" fun f(x: Float): String free \"release\"\nextern \"m\" fun release(x: Int)", "FLET1856")]
     [InlineData("extern \"m\" fun f(x): Float", "FLET1852")]
     [InlineData("extern \"m\" fun f(x: List<String>): Float", "FLET1852")]
     [InlineData("extern \"m\" fun f(x: Float): List<Float>", "FLET1852")]
-    [InlineData("extern \"m\" fun f(ref x: Float): Float", "FLET1855")]
     [InlineData("record Named { name: String }\nextern \"m\" fun f(x: Named): Float", "FLET1852")]
     [InlineData("record P { x: Float }\nrecord Q { p: P }\nextern \"m\" fun f(x: Float): Q", "FLET1852")]
     [InlineData("record E { }\nextern \"m\" fun f(x: E): Float", "FLET1852")]
@@ -687,8 +695,8 @@ public sealed class ExternFunctionTests(ExternFunctionTests.TestLibrary library)
 
         FletCCompilationResult emitted = new FletCCompiler(module, host).CompileFunction("kernel");
         Assert.True(emitted.IsSuccess, emitted.FailureReason?.ToString());
-        Assert.Equal(1, CountOccurrences(emitted.Source!, "double cos(double);"));
-        Assert.Contains("int64_t ft_mul_i64(int64_t, int64_t);", emitted.Source);
+        Assert.Equal(1, CountOccurrences(emitted.Source!, "double flet_extern_cos(double) FROGLET_EXTERN_SYMBOL(cos);"));
+        Assert.Contains("int64_t flet_extern_ft_mul_i64(int64_t, int64_t) FROGLET_EXTERN_SYMBOL(ft_mul_i64);", emitted.Source);
         Assert.Equal(["m", "frogtest"], emitted.NativeLibraries);
 
         IReadOnlyList<string> link = host.NativeLibraries!.GetLinkerArguments(emitted.NativeLibraries);
@@ -719,7 +727,7 @@ public sealed class ExternFunctionTests(ExternFunctionTests.TestLibrary library)
 
         FletCCompilationResult emitted = new FletCCompiler(module, host).CompileFunction("kernel");
         Assert.True(emitted.IsSuccess, emitted.FailureReason?.ToString());
-        Assert.Contains("flet_record_0_value ft_vec2_add(flet_record_0_value, flet_record_0_value);", emitted.Source);
+        Assert.Contains("flet_record_0_value flet_extern_ft_vec2_add(flet_record_0_value, flet_record_0_value) FROGLET_EXTERN_SYMBOL(ft_vec2_add);", emitted.Source);
         Assert.DoesNotContain("froglet_record_new", emitted.Source);
     }
 

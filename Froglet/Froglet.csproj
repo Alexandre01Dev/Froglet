@@ -24,6 +24,8 @@
     <EmbeddedResource Include="StandardLibrary/Streams/streams.flet" LogicalName="Froglet.StandardLibrary.Streams.streams.flet" />
     <EmbeddedResource Include="Native/froglet-rt-text.h" LogicalName="Froglet.Native.froglet-rt-text.h" />
     <EmbeddedResource Include="Native/froglet-rt-collections.h" LogicalName="Froglet.Native.froglet-rt-collections.h" />
+    <!-- The boundary of a library that frog build with the lib option makes (FletCLibrary.cs). -->
+    <EmbeddedResource Include="Native/froglet-rt-lib.h" LogicalName="Froglet.Native.froglet-rt-lib.h" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="Interfaces/*.fleti">

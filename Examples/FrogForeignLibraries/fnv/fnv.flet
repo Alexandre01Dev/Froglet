@@ -1,0 +1,6 @@
+// The package's Froglet API over the C library frog builds from csrc/.
+extern "fnv" fun fnv1a64(values: List<Int>): Int
+
+export fun hash(values: List<Int>): Int {
+    return fnv1a64(values);
+}

@@ -1,0 +1,9 @@
+// frog run main.flet — the system's libcurl, through the facade in curl.flet. No network is used.
+include curl as curl;
+
+print(curl.version());
+using var client = curl.Curl() {
+    String? escaped = client.escape("frog pond?size=big&name=Lily 🐸");
+    print("escaped:", escaped ?? "");
+    print("unescaped:", client.unescape(escaped ?? "") ?? "", "(", client.unescapedLength, "bytes )");
+}

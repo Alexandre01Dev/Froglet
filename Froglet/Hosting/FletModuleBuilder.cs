@@ -157,6 +157,11 @@ public sealed class FletModuleBuilder
             typeName));
     }
 
+    /// <summary>The registration check alone, for tests of the interface rules.</summary>
+    internal static void ValidateForTests(int minimumArguments, int maximumArguments,
+        FletNativeFunctionInterface functionInterface) =>
+        ValidateFunctionInterface(minimumArguments, maximumArguments, functionInterface);
+
     private static void ValidateFunctionInterface(
         int minimumArguments,
         int maximumArguments,
@@ -165,14 +170,16 @@ public sealed class FletModuleBuilder
         if (functionInterface is null)
             return;
 
-        int requiredParameters = functionInterface.Parameters.Count(parameter => !parameter.IsOptional);
+        // Reified type parameters arrive as hidden leading arguments, which the counts include.
+        int hidden = functionInterface.TypeParameters.Count;
+        int requiredParameters = functionInterface.Parameters.Count(parameter => !parameter.IsOptional) + hidden;
         if (requiredParameters != minimumArguments)
         {
             throw new ArgumentException(
                 "The native interface required parameter count must match minimumArguments.",
                 nameof(functionInterface));
         }
-        if (!functionInterface.IsVariadic && functionInterface.Parameters.Count != maximumArguments)
+        if (!functionInterface.IsVariadic && functionInterface.Parameters.Count + hidden != maximumArguments)
         {
             throw new ArgumentException(
                 "The native interface parameter count must match maximumArguments.",

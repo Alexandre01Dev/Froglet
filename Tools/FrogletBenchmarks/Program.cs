@@ -8,6 +8,8 @@ public static class Program
         {
             if (args.Length > 0 && args[0] == "structures")
                 return Structures.StructureBenchmark.Run(args);
+            if (args.Length > 0 && args[0] == "serialization")
+                return Serialization.SerializationBenchmark.Run(args);
             BenchmarkOptions options = BenchmarkOptions.Parse(args);
             if (options.SuiteKernels is { } suiteKernels)
                 return Suite.SuiteCommand.Run(options, suiteKernels, args);

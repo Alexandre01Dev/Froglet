@@ -1,0 +1,12 @@
+# Calls the Froglet library scoring.flet from Rust. No dependency: the extern "C" block in src/main.rs mirrors
+# scoring.h, and build.rs links the static library frog build --lib made.
+#
+#     frog build --lib ../scoring.flet -o ../build
+#     cargo run --offline
+[package]
+name = "scoring-example"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]

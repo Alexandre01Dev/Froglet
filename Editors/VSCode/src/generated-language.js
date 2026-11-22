@@ -4173,6 +4173,18 @@ module.exports = {
       "summary": "An HttpRequest or HttpResponse was used after its handler returned."
     },
     {
+      "code": "FLET3301",
+      "summary": "A value has no Apache Fory XLang form, or a fory registration was refused."
+    },
+    {
+      "code": "FLET3302",
+      "summary": "Bytes are not a valid message of the requested type (returned as Err by fory.decode and codec.fromBytes)."
+    },
+    {
+      "code": "FLET3303",
+      "summary": "Unknown codec name; the codecs are Json, Binary and Raw."
+    },
+    {
       "code": "FLET4005",
       "summary": "C# used an invalid or stale Froglet object handle."
     },

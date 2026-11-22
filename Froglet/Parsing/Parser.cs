@@ -874,8 +874,9 @@ internal sealed partial class Parser
         Peek(1).Kind == SyntaxKind.StringToken;
 
     /// <summary>
-    /// Parses <c>extern "library" fun name(parameters): Return as "symbol"</c>. The signature is parsed exactly
-    /// as a function's; an extern has no body, and one written anyway is kept so the compiler can say so.
+    /// Parses <c>extern "library" fun name(parameters): Return as "symbol" free "release"</c>. The signature is
+    /// parsed exactly as a function's; an extern has no body, and one written anyway is kept so the compiler can
+    /// say so. <c>free</c> is contextual, like <c>extern</c>: only a string literal after it makes it the clause.
     /// </summary>
     private FunctionDeclarationSyntax ParseExternFunctionDeclaration()
     {
@@ -912,6 +913,15 @@ internal sealed partial class Parser
             symbol = MatchToken(SyntaxKind.StringToken);
         }
 
+        SyntaxToken? freeKeyword = null;
+        SyntaxToken? freeSymbol = null;
+        if (Current.Kind == SyntaxKind.IdentifierToken && Current.Text == "free" &&
+            Peek(1).Kind == SyntaxKind.StringToken)
+        {
+            freeKeyword = NextToken();
+            freeSymbol = NextToken();
+        }
+
         BlockStatementSyntax? body = Current.Kind == SyntaxKind.OpenBraceToken ? ParseBlockStatement() : null;
         return new FunctionDeclarationSyntax(
             overrideKeyword: null,
@@ -928,7 +938,9 @@ internal sealed partial class Parser
             externKeyword,
             library,
             asKeyword,
-            symbol);
+            symbol,
+            externFreeKeyword: freeKeyword,
+            externFreeSymbol: freeSymbol);
     }
 
     private bool IsFunctionDeclarationStart() =>
@@ -1178,6 +1190,15 @@ internal sealed partial class Parser
 
         return Peek(offset + 1).Kind is SyntaxKind.EqualsToken or SyntaxKind.NewLineToken or
             SyntaxKind.SemicolonToken or SyntaxKind.CloseBraceToken or SyntaxKind.EndOfFileToken;
+    }
+
+    /// <summary>Whether a name, dotted or not, is directly followed by <c>&lt;</c>.</summary>
+    private bool IsGenericNameAhead()
+    {
+        int offset = 1;
+        while (Peek(offset).Kind == SyntaxKind.DotToken && Peek(offset + 1).Kind == SyntaxKind.IdentifierToken)
+            offset += 2;
+        return Peek(offset).Kind == SyntaxKind.LessToken;
     }
 
     private int GetTypeReferenceTokenLength(int offset)
@@ -1545,8 +1566,8 @@ internal sealed partial class Parser
         if (TryParseExtensionExpression(out ExpressionSyntax? extensionExpression))
             return extensionExpression!;
 
-        int genericTypeLength = Current.Kind == SyntaxKind.IdentifierToken &&
-            Peek(1).Kind == SyntaxKind.LessToken
+        // `name<T>(…)`, and the qualified `module.name<T>(…)` a reified native call such as fory.decode needs.
+        int genericTypeLength = Current.Kind == SyntaxKind.IdentifierToken && IsGenericNameAhead()
                 ? GetTypeReferenceTokenLength(0)
                 : 0;
         if (genericTypeLength > 0 && Peek(genericTypeLength).Kind == SyntaxKind.OpenParenthesisToken)

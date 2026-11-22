@@ -1066,6 +1066,11 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
     FletValue IFletObjectRuntime.AdoptList(FletValue[] ownedItems) =>
         FletValue.FromList(FletList.Adopt(_nextObjectIdentity++, ownedItems));
 
+    FletValue IFletObjectRuntime.AdoptIntegerList(long[] ownedItems) =>
+        FletValue.FromList(FletList.AdoptIntegers(_nextObjectIdentity++, ownedItems));
+
+    BytecodeModule IFletObjectRuntime.Module => _module;
+
     FletValue IFletObjectRuntime.CreateEmptyCollection(FletValueKind kind) =>
         TryCreateEmptyCollection(kind, out FletValue created)
             ? created

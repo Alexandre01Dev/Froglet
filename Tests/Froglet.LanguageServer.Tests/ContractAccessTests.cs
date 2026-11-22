@@ -126,9 +126,8 @@ public sealed class ContractAccessTests : IDisposable
     {
         string contract = Path.Combine(Path.GetDirectoryName(RepositoryLayout.ServerAssemblyPath)!, "interfaces", "http.fleti");
         string onDisk = File.ReadAllText(contract);
-        // A typed parameter rather than `HttpServer()`: the interface-backed module does not register `native init`
-        // as a constructor yet, which is a separate gap.
-        const string source = "fun serve(server: HttpServer) {\n    server.listen(8080)\n}\n";
+        // `HttpServer()` too: the interface-backed module registers `native init` as the type's constructor.
+        const string source = "HttpServer server = HttpServer()\nserver.listen(8080)\n";
         string main = Path.Combine(_project, "main.flet");
         File.WriteAllText(main, source);
         File.WriteAllText(Path.Combine(_project, "froglet.fletproj"), "include std\ninclude http\n");
@@ -158,7 +157,7 @@ public sealed class ContractAccessTests : IDisposable
             },
         });
 
-        // Analysis still knows HttpServer and listen.
+        // Analysis still knows HttpServer, its constructor and listen.
         JsonElement published = await client.WaitForNotificationAsync(
             "textDocument/publishDiagnostics", parameters => parameters.GetProperty("uri").GetString() == mainUri);
         Assert.True(published.GetProperty("diagnostics").GetArrayLength() == 0, published.GetProperty("diagnostics").ToString());
@@ -168,7 +167,7 @@ public sealed class ContractAccessTests : IDisposable
         JsonElement definition = await client.RequestAsync("textDocument/definition", new JsonObject
         {
             ["textDocument"] = new JsonObject { ["uri"] = mainUri },
-            ["position"] = new JsonObject { ["line"] = 1, ["character"] = 13 },
+            ["position"] = new JsonObject { ["line"] = 1, ["character"] = 9 },
         });
         JsonElement location = definition.ValueKind == JsonValueKind.Array ? definition[0] : definition;
         Assert.Equal(contractUri, location.GetProperty("uri").GetString());

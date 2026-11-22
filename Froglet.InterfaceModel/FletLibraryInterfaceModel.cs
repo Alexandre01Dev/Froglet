@@ -103,7 +103,8 @@ public sealed class FletInterfaceFunctionModel
         IReadOnlyList<FletInterfaceParameterModel>? parameters = null,
         bool isVariadic = false,
         bool realTimeSafe = false,
-        bool mayAllocate = true)
+        bool mayAllocate = true,
+        IReadOnlyList<string>? typeParameters = null)
     {
         Name = FletLibraryInterfaceModel.RequireText(name, nameof(name));
         Summary = FletLibraryInterfaceModel.RequireText(summary, nameof(summary));
@@ -113,9 +114,16 @@ public sealed class FletInterfaceFunctionModel
         IsVariadic = isVariadic;
         RealTimeSafe = realTimeSafe;
         MayAllocate = mayAllocate;
+        string[] copy = new string[typeParameters?.Count ?? 0];
+        for (int index = 0; index < copy.Length; index++)
+            copy[index] = FletLibraryInterfaceModel.RequireText(typeParameters![index], nameof(typeParameters));
+        TypeParameters = copy;
     }
 
     public string Name { get; }
+
+    /// <summary>Reified type parameters, rendered as <c>native fun name&lt;T&gt;(…)</c>; empty for most functions.</summary>
+    public IReadOnlyList<string> TypeParameters { get; }
 
     public string Summary { get; }
 

@@ -137,6 +137,9 @@ internal readonly struct FletRuntimeTypeCheck
             return new FletRuntimeTypeCheck(Kind.ExactKind, nullable, FletValueKind.LengthUnit);
         if (name is FletTypeFacts.Duration or FletTypeFacts.Angle)
             return new FletRuntimeTypeCheck(Kind.ExactKind, nullable, FletValueKind.Float);
+        // A Pointer is its address, erased to an Int as a newtype is to its underlying type.
+        if (name == FletTypeFacts.Pointer)
+            return new FletRuntimeTypeCheck(Kind.ExactKind, nullable, FletValueKind.Integer);
         if (FletTypeFacts.TryGetNumericType(name, out FletNumericType? numeric))
             return new FletRuntimeTypeCheck(Kind.Numeric, nullable, numeric: numeric);
         if (module.TryGetRecordDefinition(name, out FletRecordDefinition? record))

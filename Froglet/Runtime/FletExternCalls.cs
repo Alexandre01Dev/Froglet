@@ -42,6 +42,17 @@ internal sealed class FletExternContractException(string detail) : InvalidOperat
     public string Detail { get; } = detail;
 }
 
+/// <summary>
+/// A native function returned <c>NULL</c> — or left it in a <c>ref</c> — where its declaration promises a
+/// <c>String</c> or a <c>Pointer</c>: the error FLET3105. The declaration says <c>String?</c> or <c>Pointer?</c>
+/// where the library may return none.
+/// </summary>
+internal sealed class FletExternNullException(string detail) : InvalidOperationException($"FLET3105: {detail}")
+{
+    /// <summary>The message without its code, for the virtual machine's own error.</summary>
+    public string Detail { get; } = detail;
+}
+
 internal static unsafe class FletExternCalls
 {
     /// <summary>A per-signature call: reads its arguments from 64-bit slots and writes the result to one.</summary>
@@ -62,9 +73,24 @@ internal static unsafe class FletExternCalls
         FletExternFunction declaration,
         out nint address,
         out string? code,
+        out string? message) =>
+        TryResolve(host, module, declaration, out address, out _, out code, out message);
+
+    /// <summary>
+    /// Resolves an extern's address and, for a declaration with <c>free "release"</c>, its release function's,
+    /// from the same library; a missing release function is FLET3103 too, before anything is called.
+    /// </summary>
+    internal static bool TryResolve(
+        FletHost? host,
+        BytecodeModule module,
+        FletExternFunction declaration,
+        out nint address,
+        out nint release,
+        out string? code,
         out string? message)
     {
         address = 0;
+        release = 0;
         if (host?.NativeLibraries is not { } libraries)
         {
             code = "FLET3101";
@@ -89,6 +115,20 @@ internal static unsafe class FletExternCalls
                 out string? failure))
         {
             message = $"Extern function '{declaration.Name}': {failure}";
+            return false;
+        }
+
+        if (declaration.FreeSymbol is { } freeSymbol &&
+            !libraries.TryResolve(
+                declaration.Library,
+                freeSymbol,
+                SourceDirectory(module, declaration),
+                out release,
+                out code,
+                out failure))
+        {
+            address = 0;
+            message = $"Extern function '{declaration.Name}' releases its result with '{freeSymbol}': {failure}";
             return false;
         }
 
@@ -117,37 +157,52 @@ internal static unsafe class FletExternCalls
     /// <param name="stub">The stub for the declaration's signature.</param>
     /// <param name="function">The resolved address.</param>
     /// <param name="declaration">The extern.</param>
-    /// <param name="arguments">One value per Froglet parameter.</param>
+    /// <param name="arguments">
+    /// One value per Froglet parameter. For a <c>ref</c> scalar or <c>Pointer</c>, the variable's current value
+    /// (the caller reads it through the reference); for a <c>ref</c> list, the list.
+    /// </param>
     /// <param name="module">The declaring module, whose definition a returned record is built from.</param>
+    /// <param name="release">The release function of a <c>free</c> declaration, or 0.</param>
+    /// <param name="written">
+    /// When the declaration has <c>ref</c> scalars or pointers, one entry per parameter: what the library left
+    /// in each, for the caller to store back through its reference. Unused entries are left as they are.
+    /// </param>
     /// <exception cref="OverflowException">A <c>UInt64</c> result above <c>Int64.MaxValue</c>, which the
     /// portable value representation cannot hold (FLET2003, as for any overflow).</exception>
+    /// <exception cref="FletExternContractException">An argument outside its C type (FLET2005).</exception>
+    /// <exception cref="FletExternNullException">NULL where a String or a Pointer was promised (FLET3105).</exception>
     internal static FletValue Invoke(
         Stub stub,
         nint function,
         FletExternFunction declaration,
         ReadOnlySpan<FletValue> arguments,
-        BytecodeModule module)
+        BytecodeModule module,
+        nint release = 0,
+        Span<FletValue> written = default)
     {
         IReadOnlyList<FletExternType> parameters = declaration.Parameters;
         int slotCount = 0;
-        bool hasList = false;
+        bool needsBuffers = false;
         for (int index = 0; index < parameters.Count; index++)
         {
-            slotCount += SlotCount(parameters[index]);
-            hasList |= parameters[index].IsList;
+            FletExternType parameter = parameters[index];
+            slotCount += SlotCount(parameter);
+            needsBuffers |= parameter.IsList || parameter.IsReference || parameter.Scalar == FletExternScalar.String;
         }
 
         ulong* slots = stackalloc ulong[Math.Max(1, slotCount)];
         ulong* result = stackalloc ulong[Math.Max(1, SlotCount(declaration.ReturnType))];
-        if (!hasList)
+        if (!needsBuffers)
         {
             int next = 0;
             for (int index = 0; index < parameters.Count; index++)
                 next = WriteSlots(parameters[index], arguments[index], slots, next);
             stub(function, slots, result);
-            return FromSlots(declaration.ReturnType, result, module);
+            return FromResult(declaration, result, module, release);
         }
 
+        // Every buffer handed to the library — a list's elements, a string's bytes, a ref's cell — is native
+        // memory owned by this call and freed when it returns, however it returns.
         void*[] buffers = new void*[parameters.Count];
         try
         {
@@ -155,43 +210,72 @@ internal static unsafe class FletExternCalls
             for (int index = 0; index < parameters.Count; index++)
             {
                 FletExternType parameter = parameters[index];
-                if (!parameter.IsList)
+                if (parameter.IsList)
                 {
-                    slot = WriteSlots(parameter, arguments[index], slots, slot);
+                    FletList list = arguments[index].AsList();
+                    void* elements = list.Count == 0
+                        ? null
+                        : NativeMemory.Alloc((nuint)list.Count, (nuint)parameter.ScalarSize);
+                    buffers[index] = elements;
+                    for (int element = 0; element < list.Count; element++)
+                    {
+                        FletValue value = list[element];
+                        if (!FitsElement(parameter.Scalar, value))
+                        {
+                            throw new FletExternContractException(
+                                $"Extern function '{declaration.Name}' was given a '{parameter.FletTypeName}' whose " +
+                                $"element {element} is {value}, outside its C type.");
+                        }
+                        WriteElement(parameter.Scalar, elements, element, value);
+                    }
+                    slots[slot++] = (ulong)(nuint)elements;
+                    // A ref list is its elements alone: the function takes the count elsewhere.
+                    if (!parameter.IsReference)
+                        slots[slot++] = (ulong)list.Count;
                     continue;
                 }
-
-                FletList list = arguments[index].AsList();
-                void* buffer = list.Count == 0
-                    ? null
-                    : NativeMemory.Alloc((nuint)list.Count, (nuint)parameter.ScalarSize);
-                buffers[index] = buffer;
-                for (int element = 0; element < list.Count; element++)
+                if (parameter.IsReference)
                 {
-                    FletValue value = list[element];
-                    if (!FitsElement(parameter.Scalar, value))
-                    {
-                        throw new FletExternContractException(
-                            $"Extern function '{declaration.Name}' was given a '{parameter.FletTypeName}' whose " +
-                            $"element {element} is {value}, outside its C type.");
-                    }
-                    WriteElement(parameter.Scalar, buffer, element, value);
+                    // One cell holding the variable's value at its C width; the library reads and writes it.
+                    void* cell = NativeMemory.AllocZeroed(sizeof(ulong));
+                    buffers[index] = cell;
+                    WriteReferenceCell(declaration, parameter, arguments[index], cell);
+                    slots[slot++] = (ulong)(nuint)cell;
+                    continue;
                 }
-                slots[slot++] = (ulong)(nuint)buffer;
-                slots[slot++] = (ulong)list.Count;
+                if (parameter.Scalar == FletExternScalar.String)
+                {
+                    void* text = arguments[index].Kind == FletValueKind.Null && parameter.IsNullable
+                        ? null
+                        : AllocateUtf8(declaration, arguments[index].AsString());
+                    buffers[index] = text;
+                    slots[slot++] = (ulong)(nuint)text;
+                    continue;
+                }
+                slot = WriteSlots(parameter, arguments[index], slots, slot);
             }
 
             stub(function, slots, result);
 
             for (int index = 0; index < parameters.Count; index++)
             {
-                if (!parameters[index].IsList || buffers[index] is null)
+                FletExternType parameter = parameters[index];
+                if (buffers[index] is null)
                     continue;
-                FletList list = arguments[index].AsList();
-                for (int element = 0; element < list.Count; element++)
-                    list.SetFromNative(element, ReadElement(parameters[index].Scalar, buffers[index], element));
+                if (parameter.IsList)
+                {
+                    FletList list = arguments[index].AsList();
+                    for (int element = 0; element < list.Count; element++)
+                        list.SetFromNative(element, ReadElement(parameter.Scalar, buffers[index], element));
+                }
+                else if (parameter.IsReference)
+                {
+                    FletValue value = ReadReferenceCell(declaration, parameter, buffers[index]);
+                    if (!written.IsEmpty)
+                        written[index] = value;
+                }
             }
-            return FromSlots(declaration.ReturnType, result, module);
+            return FromResult(declaration, result, module, release);
         }
         finally
         {
@@ -203,12 +287,138 @@ internal static unsafe class FletExternCalls
         }
     }
 
-    /// <summary>How many 64-bit slots a value occupies: one per scalar or record field, two for a list.</summary>
+    /// <summary>
+    /// Whether a call has <c>ref</c> parameters, whose arguments are references the caller reads before the
+    /// call — and, for a scalar or a pointer, writes after it.
+    /// </summary>
+    internal static bool HasReferenceParameters(FletExternFunction declaration)
+    {
+        foreach (FletExternType parameter in declaration.Parameters)
+        {
+            if (parameter.IsReference)
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// A Froglet String as the NUL-terminated UTF-8 a C function reads: .NET's encoding, which writes a lone
+    /// surrogate as U+FFFD exactly as the native runtime does. U+0000 cannot be in a C string — the library
+    /// would see a shorter one — so it is the contract error rather than a silent truncation.
+    /// </summary>
+    private static void* AllocateUtf8(FletExternFunction declaration, string text)
+    {
+        if (text.Contains('\0'))
+        {
+            throw new FletExternContractException(
+                $"Extern function '{declaration.Name}' was given a String containing U+0000, which a C string " +
+                "cannot hold; pass the bytes as a List<UInt8> instead.");
+        }
+        int length = System.Text.Encoding.UTF8.GetByteCount(text);
+        byte* bytes = (byte*)NativeMemory.Alloc((nuint)length + 1);
+        System.Text.Encoding.UTF8.GetBytes(text, new Span<byte>(bytes, length));
+        bytes[length] = 0;
+        return bytes;
+    }
+
+    /// <summary>
+    /// A C string read back as a Froglet String: UTF-8 decoded as .NET decodes it, each ill-formed sequence
+    /// becoming one U+FFFD per maximal subpart — the rule the native runtime's decoder follows too.
+    /// </summary>
+    internal static string ReadUtf8(nint text)
+    {
+        byte* bytes = (byte*)text;
+        int length = 0;
+        while (bytes[length] != 0)
+            length++;
+        return System.Text.Encoding.UTF8.GetString(bytes, length);
+    }
+
+    private static FletValue FromResult(FletExternFunction declaration, ulong* slots, BytecodeModule module,
+        nint release)
+    {
+        FletExternType type = declaration.ReturnType;
+        if (type.IsRecord)
+            return FromSlots(type, slots, module);
+        if (type.Scalar == FletExternScalar.String)
+        {
+            nint text = (nint)slots[0];
+            if (text == 0)
+                return NullOrFail(declaration, type, "a String");
+            try
+            {
+                return FletValue.FromString(ReadUtf8(text));
+            }
+            finally
+            {
+                // An owned string is released once, as soon as it is copied, whatever the copy did.
+                if (release != 0)
+                    ((delegate* unmanaged[Cdecl]<nint, void>)release)(text);
+            }
+        }
+        if (type.Scalar == FletExternScalar.Pointer)
+        {
+            nint address = (nint)slots[0];
+            return address == 0 ? NullOrFail(declaration, type, "a Pointer") : FletValue.FromInteger(address);
+        }
+        return FromSlot(type.Scalar, slots[0]);
+    }
+
+    private static FletValue NullOrFail(FletExternFunction declaration, FletExternType type, string what)
+    {
+        if (type.IsNullable)
+            return FletValue.Null;
+        throw new FletExternNullException(
+            $"Extern function '{declaration.Name}' returned NULL where it promises {what}; declare " +
+            $"'{type.FletTypeName}?' if the library may return none.");
+    }
+
+    private static void WriteReferenceCell(FletExternFunction declaration, FletExternType parameter,
+        FletValue value, void* cell)
+    {
+        if (parameter.Scalar == FletExternScalar.Pointer)
+        {
+            *(nint*)cell = value.Kind == FletValueKind.Null ? 0 : (nint)value.AsInteger();
+            return;
+        }
+        if (!FitsElement(parameter.Scalar, value))
+        {
+            throw new FletExternContractException(
+                $"Extern function '{declaration.Name}' was given a 'ref {parameter.FletTypeName}' holding " +
+                $"{value}, outside its C type.");
+        }
+        WriteElement(parameter.Scalar, cell, 0, value);
+    }
+
+    private static FletValue ReadReferenceCell(FletExternFunction declaration, FletExternType parameter, void* cell)
+    {
+        if (parameter.Scalar != FletExternScalar.Pointer)
+            return ReadElement(parameter.Scalar, cell, 0);
+        nint address = *(nint*)cell;
+        if (address != 0)
+            return FletValue.FromInteger(address);
+        if (parameter.IsNullable)
+            return FletValue.Null;
+        throw new FletExternNullException(
+            $"Extern function '{declaration.Name}' left NULL in a 'ref Pointer'; declare it 'ref Pointer?' if " +
+            "the library may write none.");
+    }
+
+    /// <summary>
+    /// How many 64-bit slots a value occupies: one per scalar, pointer, ref or record field, two for a list
+    /// passed with its count.
+    /// </summary>
     private static int SlotCount(FletExternType type) =>
-        type.IsRecord ? type.RecordFields.Count : type.IsList ? 2 : 1;
+        type.IsRecord ? type.RecordFields.Count : type.IsList && !type.IsReference ? 2 : 1;
 
     private static int WriteSlots(FletExternType type, FletValue value, ulong* slots, int next)
     {
+        if (type.Scalar == FletExternScalar.Pointer && !type.IsRecord)
+        {
+            // A Pointer is its address; a null Pointer? is NULL.
+            slots[next] = value.Kind == FletValueKind.Null ? 0UL : (ulong)value.AsInteger();
+            return next + 1;
+        }
         if (!type.IsRecord)
         {
             slots[next] = ToSlot(type.Scalar, value);
@@ -429,7 +639,9 @@ internal static unsafe class FletExternCalls
                 continue;
             }
 
-            Type[] types = parameter.IsList ? [typeof(nint), typeof(nuint)] : [parameter.ClrScalarType];
+            Type[] types = parameter.IsReference ? [typeof(nint)]
+                : parameter.IsList ? [typeof(nint), typeof(nuint)]
+                : [parameter.ClrScalarType];
             foreach (Type type in types)
             {
                 EmitSlotAddress(il, OpCodes.Ldarg_1, slot++);
@@ -487,6 +699,8 @@ internal static unsafe class FletExternCalls
             case FletExternScalar.UInt8:
             case FletExternScalar.UInt16:
             case FletExternScalar.UInt32:
+            case FletExternScalar.Pointer:
+            case FletExternScalar.String:
                 il.Emit(OpCodes.Conv_U8);
                 il.Emit(OpCodes.Stind_I8);
                 break;
@@ -517,5 +731,6 @@ internal static unsafe class FletExternCalls
     /// The scalars a list element or a record field crossing the C ABI may have: every one but Void, each of
     /// which every backend stores at its own C width — natively in the list's own array or the struct itself.
     /// </summary>
-    internal static bool IsListElementSupported(FletExternScalar scalar) => scalar != FletExternScalar.Void;
+    internal static bool IsListElementSupported(FletExternScalar scalar) =>
+        scalar is not (FletExternScalar.Void or FletExternScalar.Pointer or FletExternScalar.String);
 }

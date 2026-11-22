@@ -89,6 +89,9 @@ internal sealed class FletList : IReadOnlyList<FletValue>
     /// <summary>Whether the elements are held as Ints, which the typed IL tier then reads directly.</summary>
     internal bool HoldsIntegers => _integers is not null;
 
+    /// <summary>The elements of the Int form, for a bulk copy; empty in the general form.</summary>
+    internal ReadOnlySpan<long> IntegerSpan => _integers is { } integers ? integers.AsSpan(0, _count) : default;
+
     /// <summary>The Int at an index already checked against <see cref="Count"/>, in the Int form only.</summary>
     internal long GetIntegerUnchecked(int index) => _integers![index];
 

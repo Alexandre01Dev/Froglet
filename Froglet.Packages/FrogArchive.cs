@@ -46,6 +46,10 @@ public static class FrogArchive
                 if ((attributes & FileAttributes.ReparsePoint) != 0)
                     continue;
                 string relative = prefix.Length == 0 ? name : prefix + "/" + name;
+                // cargo's build output next to a crate's Cargo.toml is never part of a package.
+                if ((attributes & FileAttributes.Directory) != 0 && name == "target" &&
+                    File.Exists(Path.Combine(directory, "Cargo.toml")))
+                    continue;
                 if ((attributes & FileAttributes.Directory) != 0)
                     Walk(entry, relative);
                 else if (!relative.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
@@ -100,6 +104,18 @@ public static class FrogArchive
         if (entry.Length > MaxManifestBytes)
             throw new FrogPackageException("The archive's manifest is abnormally large.");
         return ReadText(entry, MaxManifestBytes);
+    }
+
+    /// <summary>Reads one text entry of an archive (a crate's <c>Cargo.lock</c>…), or null when there is none.</summary>
+    public static string? TryReadEntryText(byte[] archive, string path, long limit = MaxManifestBytes)
+    {
+        using ZipArchive zip = Open(archive);
+        ZipArchiveEntry? entry = zip.GetEntry(path);
+        if (entry is null)
+            return null;
+        if (entry.Length > limit)
+            throw new FrogPackageException($"The archive's '{path}' is abnormally large.");
+        return ReadText(entry, limit);
     }
 
     /// <summary>

@@ -955,7 +955,9 @@ public sealed class FletExtensionLowerer
                         function.ExternAsKeyword,
                         function.ExternSymbol,
                         function.TypeParameters,
-                        function.AsyncKeyword);
+                        function.AsyncKeyword,
+                        function.ExternFreeKeyword,
+                        function.ExternFreeSymbol);
             }
             case ConstructorDeclarationSyntax constructor:
             {

@@ -2,9 +2,7 @@
 // supervisor restarts it from its initial state while the players keep the same handle on it.
 //
 //     froglet Examples/Froglet/actors/supervised_room.flet
-import std.actors.{ ActorRef, Reply, Supervisor, Strategy, SupervisorEvent, spawn, send, call, restartCount }
-// Reply is imported here although only game_room names it: the compiler gives a record a different identity in
-// a module that imports another module's use of it without naming it (reported; see FROGLET_SPEC.md §10.4).
+import std.actors.{ ActorRef, Supervisor, Strategy, SupervisorEvent, spawn, send, call, restartCount }
 import game_room.{ Room, RoomMsg, emptyRoom, handleRoom }
 
 fun look(lobby: ActorRef<RoomMsg>): String {
