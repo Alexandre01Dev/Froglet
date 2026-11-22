@@ -109,6 +109,298 @@ public sealed class CLibraryTests(ITestOutputHelper output)
         fun helper(): Int { return 1; }
         """;
 
+    /// <summary>Exported classes, an interface, a subclass, overloads and explicit symbols.</summary>
+    private const string GeoSource = """
+        /// Geometry for the class tests.
+
+        /// A point in the plane.
+        export class Point {
+            var x: Float = 0.0;
+            var y: Float = 0.0;
+            readonly label: String = "point";
+            private var secret: Int = 7;
+            static var made: Int = 0;
+            init(x: Float, y: Float) {
+                this.x = x;
+                this.y = y;
+                Point.made = Point.made + 1;
+            }
+            /// A point at a distance on the x axis, or on the y axis at 90 degrees.
+            init polar(radius: Float, degrees: Float) {
+                if (degrees == 90.0) {
+                    this.y = radius;
+                } else {
+                    this.x = radius;
+                }
+            }
+            /// The squared distance to the origin.
+            @symbol("geo_point_norm2")
+            fun norm2(): Float { return this.x * this.x + this.y * this.y; }
+            fun scale(by: Float): Point { return Point(this.x * by, this.y * by); }
+            fun scale(by: String): String { return by + this.label; }
+            fun moveBy(dx: Float) { this.x = this.x + dx; }
+            static fun origin(): Point { return Point(0.0, 0.0); }
+            fun maybe(x: Int?): Int { return 1; }
+        }
+        /// A point with a height.
+        export class Point3 extends Point {
+            var z: Float = 0.0;
+            init(x: Float, y: Float, z: Float) {
+                this.x = x;
+                this.y = y;
+                this.z = z;
+            }
+            fun volume(): Float { return this.x * this.y * this.z; }
+        }
+        export class Counter {
+            var count: Int = 0;
+            fun bump(): Int {
+                this.count = this.count + 1;
+                return this.count;
+            }
+        }
+        export interface Shape {
+            fun area(): Float
+        }
+        export class Square : Shape {
+            var side: Float = 1.0;
+            init(side: Float) { this.side = side; }
+            fun area(): Float { return this.side * this.side; }
+        }
+        export fun sumX(a: Point, b: Point): Float { return a.x + b.x; }
+        @symbol("geo_area_of_circle")
+        export fun area(radius: Float): Float { return radius * radius * 3.0; }
+        export fun area(width: Float, height: Float): Float { return width * height; }
+        export struct Pair { var a: Int = 0; }
+        """;
+
+    private static (FletCLibraryResult Library, FletCompilationResult Compilation) BuildSource(string source, string name)
+    {
+        FletCLibraryResult library = FletCLibrary.CompileSource(source, "<memory>", name, Host,
+            out FletCompilationResult compilation, name + ".flet");
+        Assert.True(compilation.IsSuccess, string.Join("\n", compilation.Diagnostics));
+        return (library, compilation);
+    }
+
+    private static string SymbolPrototype(FletCLibraryResult library, string symbol) =>
+        Assert.Single(library.Functions, candidate => candidate.Symbol == symbol).Prototype;
+
+    // ───────────────────────────── classes and explicit symbols ─────────────────────────────
+
+    [Fact]
+    public void AnExportedClassCrossesAsAHandleWithItsConstructorsMethodsStaticsAndFields()
+    {
+        (FletCLibraryResult library, _) = BuildSource(GeoSource, "geo");
+        Assert.True(library.IsSuccess, string.Join("\n", library.Diagnostics));
+        string header = library.Header!;
+        Assert.Contains("typedef struct geo_Point geo_Point;", header);
+        Assert.Contains("GEO_API geo_Point *geo_Point_retain(geo_Point *handle);", header);
+        Assert.Contains("GEO_API void geo_Point_release(geo_Point *handle);", header);
+        // The unnamed constructor is _new; a named one is its name; a class without init still has _new.
+        Assert.Equal("geo_status geo_Point_new(geo_runtime *runtime, double x, double y, geo_Point **result)",
+            SymbolPrototype(library, "geo_Point_new"));
+        Assert.Equal("geo_status geo_Point_polar(geo_runtime *runtime, double radius, double degrees, geo_Point **result)",
+            SymbolPrototype(library, "geo_Point_polar"));
+        Assert.Equal("geo_status geo_Counter_new(geo_runtime *runtime, geo_Counter **result)", SymbolPrototype(library, "geo_Counter_new"));
+        // Methods take the handle first; overloads carry the readable suffix; a Void method has no result.
+        Assert.Equal("geo_status geo_Point_scale_float(geo_runtime *runtime, geo_Point *self, double by, geo_Point **result)",
+            SymbolPrototype(library, "geo_Point_scale_float"));
+        Assert.Equal("geo_status geo_Point_scale_string(geo_runtime *runtime, geo_Point *self, const char *by, size_t by_length, " +
+            "geo_string *result)", SymbolPrototype(library, "geo_Point_scale_string"));
+        Assert.Equal("geo_status geo_Point_moveBy(geo_runtime *runtime, geo_Point *self, double dx)", SymbolPrototype(library, "geo_Point_moveBy"));
+        Assert.Equal("geo_status geo_Point_origin(geo_runtime *runtime, geo_Point **result)", SymbolPrototype(library, "geo_Point_origin"));
+        // Fields: a getter each, a setter for var fields only, nothing for a private one; a static field has no handle.
+        Assert.Equal("geo_status geo_Point_get_x(geo_runtime *runtime, geo_Point *self, double *result)", SymbolPrototype(library, "geo_Point_get_x"));
+        Assert.Equal("geo_status geo_Point_set_x(geo_runtime *runtime, geo_Point *self, double value)", SymbolPrototype(library, "geo_Point_set_x"));
+        Assert.Contains(library.Functions, function => function.Symbol == "geo_Point_get_label");
+        Assert.DoesNotContain(library.Functions, function => function.Symbol == "geo_Point_set_label");
+        Assert.DoesNotContain(library.Functions, function => function.Symbol.Contains("secret"));
+        Assert.Equal("geo_status geo_Point_set_made(geo_runtime *runtime, int64_t value)", SymbolPrototype(library, "geo_Point_set_made"));
+        // An interface's methods, called on any handle of a class that implements it.
+        Assert.Equal("geo_status geo_Shape_area(geo_runtime *runtime, geo_Shape *self, double *result)", SymbolPrototype(library, "geo_Shape_area"));
+        // A subclass converts to its base without a cast, in the header only: an upcast is no symbol.
+        Assert.Contains("static inline geo_Point *geo_Point3_as_Point(geo_Point3 *handle) { return (geo_Point *)(void *)handle; }", header);
+        Assert.Contains("static inline geo_Shape *geo_Square_as_Shape(geo_Square *handle)", header);
+        Assert.DoesNotContain(library.ExportedSymbols, symbol => symbol.Contains("_as_"));
+        // Doc comments and the Froglet declaration of each member.
+        Assert.Contains(" * The squared distance to the origin.\n *\n * Froglet: fun Point.norm2(): Float\n */\nGEO_API geo_status geo_point_norm2(", header);
+        Assert.Contains(" * Froglet: init Point.polar(radius: Float, degrees: Float)", header);
+        Assert.Contains("A point in the plane.", header);
+    }
+
+    [Fact]
+    public void WhatIsExportedButCannotCrossIsLeftOutByNameAndTheRestIsBuilt()
+    {
+        (FletCLibraryResult library, _) = BuildSource(GeoSource, "geo");
+        Assert.True(library.IsSuccess);
+        Assert.Contains(library.Warnings, warning => warning.Code == "FLETC1518" &&
+            warning.Message.Contains("The method 'Point.maybe(x: Int?)' (line 30)") && warning.Message.Contains("parameter 'x'"));
+        Assert.Contains(library.Warnings, warning => warning.Code == "FLETC1518" && warning.Message.Contains("The exported struct 'Pair'"));
+        Assert.DoesNotContain(library.Functions, function => function.Symbol.Contains("maybe"));
+        Assert.Contains(" * Exported but not in this library (FLETC1518):", library.Header);
+
+        (FletCLibraryResult variable, _) = BuildSource("export Int total = 0;\nexport fun f(): Int { return total; }", "vars");
+        Assert.True(variable.IsSuccess, string.Join("\n", variable.Diagnostics));
+        Assert.Contains(variable.Warnings, warning => warning.Message.Contains("The exported variable 'total' (line 1)"));
+    }
+
+    [Fact]
+    public void AnExplicitSymbolNamesTheExportAndIsCheckedForValidityAndCollisions()
+    {
+        (FletCLibraryResult library, _) = BuildSource(GeoSource, "geo");
+        Assert.Equal("geo_status geo_area_of_circle(geo_runtime *runtime, double radius, double *result)",
+            SymbolPrototype(library, "geo_area_of_circle"));
+        Assert.Equal("geo_status geo_area_float_float(geo_runtime *runtime, double width, double height, double *result)",
+            SymbolPrototype(library, "geo_area_float_float"));
+        Assert.Contains("geo_point_norm2", library.ExportedSymbols);
+
+        string Refusal(string source)
+        {
+            (FletCLibraryResult refused, _) = BuildSource(source, "lib");
+            Assert.False(refused.IsSuccess);
+            return Assert.Single(refused.Diagnostics, diagnostic => diagnostic.Code == "FLETC1516").Message;
+        }
+        Assert.Contains("@symbol(\"2bad\") on line 1 is not a symbol", Refusal("@symbol(\"2bad\")\nexport fun f(): Int { return 1; }"));
+        Assert.Contains("is not a symbol", Refusal("@symbol(\"froglet_thing\")\nexport fun f(): Int { return 1; }"));
+        string collision = Refusal("@symbol(\"lib_g\")\nexport fun f(): Int { return 1; }\nexport fun g(): Int { return 2; }");
+        Assert.Contains("'lib_g'", collision);
+        Assert.Contains("@symbol on line 1", collision);
+        Assert.Contains("needs one string", Refusal("@symbol(42)\nexport fun f(): Int { return 1; }"));
+        Assert.Contains("names nothing", Refusal("@symbol(\"lib_f\")\nfun f(): Int { return 1; }\nexport fun g(): Int { return 1; }"));
+        Assert.Contains("names nothing", Refusal("export class Box {\n    @symbol(\"lib_size\")\n    var size: Int = 0;\n}"));
+        Assert.Contains("'__flet_c_'", Refusal("fun __flet_c_0(): Int { return 1; }\nexport class Box { var size: Int = 0; }"));
+        // A member collides like a function: a method named release would be the class's own release.
+        Assert.Contains("'lib_Box_release'", Refusal("export class Box {\n    fun release(): Int { return 1; }\n}"));
+    }
+
+    [Fact]
+    public void ASymbolAnnotationIsInvisibleToTheVirtualMachine()
+    {
+        // @symbol is built in: the VM compiles and runs a module that carries it, as it does @allow.
+        FletCompilationResult compiled = FletCompilation.Create("""
+            @symbol("lib_twice")
+            export fun twice(n: Int): Int { return n * 2; }
+            Int answer = twice(21);
+            """).Compile(Host);
+        Assert.True(compiled.IsSuccess, string.Join("\n", compiled.Diagnostics));
+        using FletVirtualMachine machine = new(compiled.Module!, Host);
+        Assert.True(machine.Execute().IsSuccess);
+        Assert.True(machine.TryGetGlobal("answer", out FletValue answer));
+        Assert.Equal(42, answer.AsInteger());
+    }
+
+    /// <summary>
+    /// The class shapes from C under ASan and UBSan: every constructor, methods and overloads, a static method and a
+    /// static field, getters and setters, a subclass passed where its base is expected, an interface, handles retained
+    /// and released, misuse; each answer compared with the virtual machine calling the same glue function, and no cell
+    /// alive at the end.
+    /// </summary>
+    [Fact]
+    public void ExportedClassesAnswerAsTheVirtualMachineDoesUnderSanitizers()
+    {
+        if (Need(CCompiler(), "C compiler") is not { } compiler)
+            return;
+        (FletCLibraryResult library, FletCompilationResult compilation) = BuildSource(GeoSource, "geo");
+        Assert.True(library.IsSuccess, string.Join("\n", library.Diagnostics));
+        FletVirtualMachine machine = new(compilation.Module!, Host);
+        Assert.True(machine.Execute().IsSuccess);
+        Dictionary<string, FletValue> held = new(StringComparer.Ordinal);
+        StringBuilder steps = new();
+        List<string> expected = [];
+        void Step(string label, string c, string vm)
+        {
+            steps.Append("    line(\"").Append(label).Append("\");\n    { ").Append(c).AppendLine(" }");
+            expected.Add(label + ": " + vm);
+        }
+        FletValue Call(string symbol, params FletValue[] arguments)
+        {
+            FletExecutionResult call = machine.InvokeFunction(
+                library.Functions.Single(function => function.Symbol == symbol).FunctionName, arguments);
+            Assert.True(call.IsSuccess, $"{symbol}: {call.Error}");
+            return call.Value;
+        }
+        string Keep(string name, FletValue value)
+        {
+            held[name] = value;
+            return "ok handle";
+        }
+
+        Step("new", "if (report(geo_Point_new(rt, 3.0, 4.0, &p), 1)) printf(\"handle\\n\");", Keep("p", Call("geo_Point_new", F(3), F(4))));
+        Step("norm2", "double r = 0; if (report(geo_point_norm2(rt, p, &r), 1)) print_f64(r);",
+            "ok " + F64(Call("geo_point_norm2", held["p"]).AsFloat()));
+        Step("set and get x", "double r = 0; if (report(geo_Point_set_x(rt, p, 10.5), 1) && report(geo_Point_get_x(rt, p, &r), 1)) print_f64(r);",
+            $"ok ok {Ok(Call("geo_Point_set_x", held["p"], F(10.5)))}{F64(Call("geo_Point_get_x", held["p"]).AsFloat())}");
+        Step("label", "geo_string r = {0}; if (report(geo_Point_get_label(rt, p, &r), 1)) print_text(&r);",
+            "ok " + Hex(Call("geo_Point_get_label", held["p"]).AsString()));
+        Step("polar", "double r = 0; if (report(geo_Point_polar(rt, 2.0, 90.0, &q), 1) && report(geo_Point_get_y(rt, q, &r), 1)) print_f64(r);",
+            $"ok ok {F64(Call("geo_Point_get_y", Hold("q", Call("geo_Point_polar", F(2), F(90)))).AsFloat())}");
+        Step("scale float", "geo_Point *s = NULL; double r = 0; if (report(geo_Point_scale_float(rt, p, 2.0, &s), 1) && " +
+            "report(geo_Point_get_y(rt, s, &r), 1)) print_f64(r); geo_Point_release(s);",
+            $"ok ok {F64(Call("geo_Point_get_y", Call("geo_Point_scale_float", held["p"], F(2))).AsFloat())}");
+        Step("scale string", "geo_string r = {0}; if (report(geo_Point_scale_string(rt, p, \"a \", 2, &r), 1)) print_text(&r);",
+            "ok " + Hex(Call("geo_Point_scale_string", held["p"], FletValue.FromString("a ")).AsString()));
+        Step("moveBy", "double r = 0; if (report(geo_Point_moveBy(rt, p, -0.5), 1) && report(geo_Point_get_x(rt, p, &r), 1)) print_f64(r);",
+            $"ok ok {Ok(Call("geo_Point_moveBy", held["p"], F(-0.5)))}{F64(Call("geo_Point_get_x", held["p"]).AsFloat())}");
+        Step("origin", "geo_Point *o = NULL; double r = 0; if (report(geo_Point_origin(rt, &o), 1) && report(geo_point_norm2(rt, o, &r), 1)) " +
+            "print_f64(r); geo_Point_release(o);",
+            $"ok ok {F64(Call("geo_point_norm2", Call("geo_Point_origin")).AsFloat())}");
+        Step("made", "int64_t r = 0; if (report(geo_Point_get_made(rt, &r), 1)) print_i64(r);", "ok " + I64(Call("geo_Point_get_made")));
+        Step("set made", "int64_t r = 0; if (report(geo_Point_set_made(rt, 100), 1) && report(geo_Point_get_made(rt, &r), 1)) print_i64(r);",
+            $"ok ok {Ok(Call("geo_Point_set_made", I(100)))}{I64(Call("geo_Point_get_made"))}");
+        Step("point3", "double r = 0; if (report(geo_Point3_new(rt, 1.0, 2.0, 3.0, &p3), 1) && report(geo_Point3_volume(rt, p3, &r), 1)) print_f64(r);",
+            $"ok ok {F64(Call("geo_Point3_volume", Hold("p3", Call("geo_Point3_new", F(1), F(2), F(3)))).AsFloat())}");
+        Step("subclass as base", "double r = 0; if (report(geo_point_norm2(rt, geo_Point3_as_Point(p3), &r), 1)) print_f64(r);",
+            "ok " + F64(Call("geo_point_norm2", held["p3"]).AsFloat()));
+        Step("sumX", "double r = 0; if (report(geo_sumX(rt, p, geo_Point3_as_Point(p3), &r), 1)) print_f64(r);",
+            "ok " + F64(machine.InvokeFunction("sumX", [held["p"], held["p3"]]).Value.AsFloat()));
+        Step("counter", "geo_Counter *c = NULL; int64_t r = 0; if (report(geo_Counter_new(rt, &c), 1)) { geo_Counter *again = geo_Counter_retain(c); " +
+            "geo_Counter_bump(rt, c, &r); geo_Counter_release(c); if (report(geo_Counter_bump(rt, again, &r), 1)) print_i64(r); " +
+            "geo_Counter_release(again); }",
+            "ok ok " + CounterTwice());
+        Step("interface", "geo_Square *sq = NULL; double r = 0; if (report(geo_Square_new(rt, 2.5, &sq), 1) && " +
+            "report(geo_Shape_area(rt, geo_Square_as_Shape(sq), &r), 1)) print_f64(r); geo_Square_release(sq);",
+            $"ok ok {F64(Call("geo_Shape_area", Call("geo_Square_new", F(2.5))).AsFloat())}");
+        Step("area of circle", "double r = 0; if (report(geo_area_of_circle(rt, 2.0, &r), 1)) print_f64(r);",
+            "ok " + F64(machine.InvokeFunction("area(Float)", [F(2)]).Value.AsFloat()));
+        Step("area float float", "double r = 0; if (report(geo_area_float_float(rt, 2.0, 3.0, &r), 1)) print_f64(r);",
+            "ok " + F64(machine.InvokeFunction("area(Float,Float)", [F(2), F(3)]).Value.AsFloat()));
+        Step("base as subclass", "double r = 0; report(geo_Point3_volume(rt, (geo_Point3 *)(void *)p, &r), 0);", "status 3 FLETC1517");
+        Step("null self", "double r = 0; report(geo_point_norm2(rt, NULL, &r), 0);", "status 3 FLETC1517");
+
+        string CounterTwice()
+        {
+            FletValue counter = Call("geo_Counter_new");
+            Call("geo_Counter_bump", counter);
+            return I64(Call("geo_Counter_bump", counter));
+        }
+        FletValue Hold(string name, FletValue value)
+        {
+            held[name] = value;
+            return value;
+        }
+        // A call with no result prints only its "ok".
+        static string Ok(FletValue _) => "";
+
+        string main = CPrelude("geo") + $$"""
+            int main(void) {
+                geo_Point *p = NULL, *q = NULL;
+                geo_Point3 *p3 = NULL;
+                if (geo_runtime_create(&rt) != GEO_OK)
+                    return 1;
+            {{steps}}
+                geo_Point_release(p);
+                geo_Point_release(q);
+                geo_Point3_release(p3);
+                geo_runtime_destroy(rt);
+                printf("live %llu\n", (unsigned long long)geo_debug_live_cells());
+                return 0;
+            }
+            """;
+        string[] actual = BuildAndRun(compiler, library, main).Split('\n');
+        expected.Add("live 0");
+        Assert.Equal(expected, actual);
+    }
+
     // ───────────────────────────── the mapping, on the header ─────────────────────────────
 
     [Fact]

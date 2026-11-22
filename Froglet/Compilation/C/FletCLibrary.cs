@@ -12,7 +12,14 @@ namespace Froglet.Compilation.C;
 /// <param name="FrogletName">The function's Froglet name.</param>
 /// <param name="Symbol">The exported C symbol.</param>
 /// <param name="Prototype">Its C prototype as the header declares it, without the export macro.</param>
-public sealed record FletCLibraryFunction(string FrogletName, string Symbol, string Prototype);
+public sealed record FletCLibraryFunction(string FrogletName, string Symbol, string Prototype)
+{
+    /// <summary>
+    /// The bytecode name of the Froglet function the wrapper calls: the export's own, or for a class member its glue
+    /// function's (<see cref="FletCLibraryExports.Glue"/>), which the virtual machine can call too.
+    /// </summary>
+    public string FunctionName { get; init; } = FrogletName;
+}
 
 /// <summary>
 /// A Froglet module compiled as a C library (<c>frog build --lib</c>): a public header, and one translation unit
@@ -28,8 +35,10 @@ public sealed class FletCLibraryResult
         IReadOnlyList<string> symbols,
         IReadOnlyList<FletCLibraryFunction> functions,
         IReadOnlyList<FletCFallbackReason> diagnostics,
-        IReadOnlyList<string> nativeLibraries)
+        IReadOnlyList<string> nativeLibraries,
+        IReadOnlyList<FletCFallbackReason>? warnings = null)
     {
+        Warnings = warnings ?? [];
         Name = name;
         Header = header;
         Source = source;
@@ -56,6 +65,12 @@ public sealed class FletCLibraryResult
 
     /// <summary>Why the library could not be built: one entry per signature that cannot cross the C ABI, and so on.</summary>
     public IReadOnlyList<FletCFallbackReason> Diagnostics { get; }
+
+    /// <summary>
+    /// What is exported but left out of the library, each named (FLETC1518): a class member that cannot cross, an
+    /// exported struct or variable. The library is built without them; the header lists them too.
+    /// </summary>
+    public IReadOnlyList<FletCFallbackReason> Warnings { get; }
 
     /// <summary>The libraries the module's <c>extern</c> functions come from, which a program linking it needs too.</summary>
     public IReadOnlyList<string> NativeLibraries { get; }
@@ -121,6 +136,43 @@ public static class FletCLibrary
         return Compile(module, FletCLibraryExports.FromSyntax(entry), name, host, sourceName);
     }
 
+    /// <summary>
+    /// Compiles a module's source as a C library, members of exported classes included: the module is compiled, then
+    /// compiled again with the glue functions its exported classes need (<see cref="FletCLibraryExports.Glue"/>),
+    /// which is what <c>frog build --lib</c> does. <paramref name="compilation"/> is the module's compilation: when it
+    /// failed, the library is not built and its diagnostics are the module's own.
+    /// </summary>
+    public static FletCLibraryResult CompileSource(string source, string filePath, string name, FletHost host,
+        out FletCompilationResult compilation, string? sourceName = null)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(host);
+        FletCompilation plain = FletCompilation.Create(source, filePath);
+        compilation = plain.Compile(host);
+        if (!compilation.IsSuccess)
+            return Failed(name);
+        FletCLibraryExports exports = FletCLibraryExports.FromSyntax(plain.SyntaxTree);
+        if (exports.Glue.Length > 0)
+        {
+            if (compilation.Module!.Functions.Any(function =>
+                    function.Name.StartsWith(FletCLibraryExports.GluePrefix, StringComparison.Ordinal)))
+            {
+                return Failed(name, new FletCFallbackReason("FLETC1516",
+                    $"A function of the module is named with '{FletCLibraryExports.GluePrefix}', which frog build --lib keeps " +
+                    "for the functions that call an exported class's members."));
+            }
+            FletCompilationResult glued = FletCompilation.Create(source + "\n\n" + exports.Glue, filePath).Compile(host);
+            if (!glued.IsSuccess)
+            {
+                return Failed(name, new FletCFallbackReason("FLETC1516",
+                    "The functions that call the exported classes' members did not compile, which is a defect of frog " +
+                    "build --lib: " + string.Join("; ", glued.Diagnostics.Select(diagnostic => diagnostic.ToString()))));
+            }
+            compilation = glued;
+        }
+        return Compile(compilation.Module!, exports, name, host, sourceName ?? Path.GetFileName(filePath));
+    }
+
     /// <summary>Compiles the given exports of <paramref name="module"/> as a C library.</summary>
     public static FletCLibraryResult Compile(
         BytecodeModule module, FletCLibraryExports exports, string name, FletHost? host = null, string? sourceName = null)
@@ -153,6 +205,15 @@ public static class FletCLibrary
 
     /// <summary>Whether <paramref name="name"/> can name a library: a C identifier of at most 64 characters, not a keyword.</summary>
     public static bool IsValidName(string name) => IsIdentifier(name);
+
+    /// <summary>
+    /// Whether <paramref name="symbol"/> can be an <c>@symbol</c>: a C identifier of at most 128 characters, not a
+    /// keyword, not starting with the runtime's prefixes.
+    /// </summary>
+    public static bool IsValidSymbol(string symbol) =>
+        symbol.Length is > 0 and <= 128 && (char.IsAsciiLetter(symbol[0]) || symbol[0] == '_') &&
+        symbol.All(character => char.IsAsciiLetterOrDigit(character) || character == '_') && !CKeywords.Contains(symbol) &&
+        !IsRuntimePrefix(symbol) && !symbol.StartsWith("__", StringComparison.Ordinal);
 
     internal static bool IsIdentifier(string name) =>
         name.Length is > 0 and <= 64 && (char.IsAsciiLetter(name[0]) || name[0] == '_') &&
@@ -226,6 +287,8 @@ internal sealed class CLibraryWriter
     private readonly string _sourceName;
     private readonly uint _magic;
     private readonly List<FletCFallbackReason> _diagnostics = [];
+    private readonly List<FletCFallbackReason> _warnings = [];
+    private readonly HashSet<string> _headerOnly = new(StringComparer.Ordinal);
     private readonly List<HandleType> _handles = [];
     private readonly List<int> _records = [];
     private readonly List<int> _enums = [];
@@ -251,13 +314,16 @@ internal sealed class CLibraryWriter
 
     internal FletCLibraryResult Write()
     {
+        if (_exports.Problems.Count > 0)
+            return FletCLibrary.Failed(_name, [.. _exports.Problems]);
+        _warnings.AddRange(_exports.LeftOut);
         // The functions the library exports, by id: a function is the module's own when its code is the entry file's.
         List<(FletCLibraryExport Export, int Id)> exported = [];
         foreach (FletCLibraryExport export in _exports.Functions)
         {
             if (export.IsExtern)
                 continue;
-            string where = $"The exported function '{export.Name}' (line {export.Line})";
+            string where = Where(export, export.Name);
             if (export.IsGeneric)
             {
                 Refuse($"{where} is generic: a C symbol has one signature. Export a function for each type instead.");
@@ -272,7 +338,10 @@ internal sealed class CLibraryWriter
             int id = FindFunction(export.Name);
             if (id < 0)
             {
-                Refuse($"{where} was not found in the compiled module.");
+                Refuse(export.IsMember
+                    ? $"{where} needs the glue functions FletCLibrary.CompileSource compiles with the module (frog build " +
+                      "--lib does): this module was compiled without them."
+                    : $"{where} was not found in the compiled module.");
                 continue;
             }
             exported.Add((export, id));
@@ -280,7 +349,7 @@ internal sealed class CLibraryWriter
         if (exported.Count == 0 && _diagnostics.Count == 0)
         {
             return FletCLibrary.Failed(_name, new FletCFallbackReason("FLETC1516",
-                $"'{_sourceName}' exports no function: a library needs at least one 'export fun'."));
+                $"'{_sourceName}' exports no function: a library needs at least one 'export fun' or an exported class."));
         }
         if (_diagnostics.Count > 0)
             return FletCLibrary.Failed(_name, [.. _diagnostics]);
@@ -309,9 +378,20 @@ internal sealed class CLibraryWriter
                 Refuse($"The exported function '{export.Name}' was not compiled into the library.");
                 continue;
             }
+            int refusals = _diagnostics.Count;
             if (TryMapFunction(export, id, signature) is { } function)
+            {
                 functions.Add(function);
+            }
+            else if (export.IsMember)
+            {
+                // A member that cannot cross is left out of its class, said so, and the rest of the library is built.
+                foreach (FletCFallbackReason reason in _diagnostics.Skip(refusals).ToArray())
+                    _warnings.Add(new FletCFallbackReason("FLETC1518", "Left out of the C library: " + reason.Message));
+                _diagnostics.RemoveRange(refusals, _diagnostics.Count - refusals);
+            }
         }
+        RegisterExportedTypes();
         ReserveSymbols(functions);
         if (_diagnostics.Count > 0)
             return FletCLibrary.Failed(_name, [.. _diagnostics]);
@@ -322,12 +402,69 @@ internal sealed class CLibraryWriter
             _name,
             header,
             source,
-            _symbols.Keys.Order(StringComparer.Ordinal).ToArray(),
+            _symbols.Keys.Where(symbol => !_headerOnly.Contains(symbol)).Order(StringComparer.Ordinal).ToArray(),
             functions.Select(function => new FletCLibraryFunction(
-                function.Export.Name, function.Symbol, Prototype(function))).ToArray(),
+                    function.Export.Description is { } description ? Shown(description) : function.Export.Name,
+                    function.Symbol, Prototype(function))
+                { FunctionName = function.Export.Name }).ToArray(),
             [],
-            compiled.NativeLibraries);
+            compiled.NativeLibraries,
+            [.. _warnings]);
     }
+
+    /// <summary>How a diagnostic names an export: "The exported function 'area' (line 3)", "The method 'Point.scale(…)'".</summary>
+    private static string Where(FletCLibraryExport export, string functionName) => export.Description is { } description
+        ? $"{char.ToUpperInvariant(description[0])}{description[1..]} (line {export.Line})"
+        : $"The exported function '{functionName}' (line {export.Line})";
+
+    /// <summary>The name inside a description: "the method 'Point.scale(by: Float)'" is "Point.scale(by: Float)".</summary>
+    private static string Shown(string description)
+    {
+        int open = description.IndexOf('\'');
+        return open >= 0 && description.EndsWith('\'') ? description[(open + 1)..^1] : description;
+    }
+
+    /// <summary>
+    /// The exported classes, records and enums, declared in the header even when no function names them: a class or
+    /// any other record or enum as a handle type, a record of scalars as its struct, an enum without payloads as its
+    /// constants.
+    /// </summary>
+    private void RegisterExportedTypes()
+    {
+        foreach (string type in _exports.Classes)
+        {
+            int classId = IndexOfClass(type);
+            if (classId >= 0)
+                RegisterHandle(type, classId);
+        }
+        foreach (string type in _exports.Types)
+        {
+            int enumId = IndexOfEnum(type);
+            if (enumId >= 0)
+            {
+                if (_module.Enums[enumId].Variants.All(variant => variant.PayloadTypes.Count == 0))
+                    RegisterEnum(enumId);
+                else
+                    RegisterHandle(type, -1);
+                continue;
+            }
+            int recordId = CValueModel.TryGetByValueRecord(_module, IlValueType.FromDynamic(type));
+            if (recordId >= 0)
+                RegisterRecord(recordId);
+            else if (CValueModel.TryResolveRecordByDisplayName(_module, type, out _))
+                RegisterHandle(type, -1);
+        }
+    }
+
+    /// <summary>Every (subclass, base) pair of handle types: a subclass handle is the base's, converted without a cast.</summary>
+    private IEnumerable<(HandleType Sub, HandleType Base)> Upcasts() =>
+        from sub in _handles
+        where sub.ClassId >= 0
+        from @base in _handles
+        where !ReferenceEquals(sub, @base) && _module.Classes[sub.ClassId].IsAssignableTo(@base.FrogletType)
+        select (sub, @base);
+
+    private string UpcastName(HandleType sub, HandleType @base) => $"{sub.CName}_as_{CIdentifier(@base.FrogletType)}";
 
     private void Refuse(string message) => _diagnostics.Add(new FletCFallbackReason("FLETC1515", message));
 
@@ -377,10 +514,10 @@ internal sealed class CLibraryWriter
     private Function? TryMapFunction(FletCLibraryExport export, int id, CFunctionSignature signature)
     {
         FletFunction function = _module.Functions[id];
-        string frogletSignature = $"fun {FletOverloadNames.SourceName(function.Name)}(" +
+        string frogletSignature = export.Signature ?? $"fun {FletOverloadNames.SourceName(function.Name)}(" +
             string.Join(", ", function.Parameters.Select(parameter => $"{parameter.Name}: {parameter.TypeName ?? "?"}")) +
             ")" + (function.ReturnTypeName is { } returned && returned != FletTypeFacts.Void ? $": {returned}" : "");
-        string where = $"The exported function '{function.Name}' (line {export.Line})";
+        string where = Where(export, function.Name);
         bool mapped = true;
         // The wrapper's own names, which a parameter must not shadow.
         HashSet<string> taken = new(StringComparer.Ordinal) { "runtime", "result", "state", "outcome", "status" };
@@ -444,7 +581,14 @@ internal sealed class CLibraryWriter
         if (!mapped)
             return null;
         // An overload's symbol carries a readable suffix from its parameter types: area(Circle) is <lib>_area_circle.
-        string symbol = $"{_name}_{CIdentifier(FletOverloadNames.ReadableIdentifier(function.Name))}";
+        string symbol = export.Symbol ?? $"{_name}_{CIdentifier(export.MemberSymbol ?? FletOverloadNames.ReadableIdentifier(function.Name))}";
+        if (export.Symbol is not null && !FletCLibrary.IsValidSymbol(export.Symbol))
+        {
+            _diagnostics.Add(new FletCFallbackReason("FLETC1516",
+                $"The @symbol(\"{export.Symbol}\") on line {export.SymbolLine} is not a symbol a library can export: use " +
+                "letters, digits and '_', not starting with a digit or '__', not a C keyword or the runtime's prefix (flet, froglet)."));
+            return null;
+        }
         return new Function(export, id, symbol, parameters, returnType, result, frogletSignature);
     }
 
@@ -713,8 +857,20 @@ internal sealed class CLibraryWriter
             Reserve($"{handle.CName}_retain", $"the retain of '{handle.FrogletType}' handles");
             Reserve($"{handle.CName}_release", $"the release of '{handle.FrogletType}' handles");
         }
+        // An upcast is a static inline function of the header, not an exported symbol, but it is a C name all the same.
+        foreach ((HandleType sub, HandleType @base) in Upcasts())
+        {
+            string upcast = UpcastName(sub, @base);
+            _headerOnly.Add(upcast);
+            Reserve(upcast, $"the upcast of '{sub.FrogletType}' handles to '{@base.FrogletType}'");
+        }
         foreach (Function function in functions)
-            Reserve(function.Symbol, $"the exported function '{function.Export.Name}'");
+        {
+            string what = function.Export.Description ?? $"the exported function '{function.Export.Name}'";
+            if (function.Export.Symbol is not null)
+                what += $" (its @symbol on line {function.Export.SymbolLine})";
+            Reserve(function.Symbol, what);
+        }
     }
 
     // ───────────────────────────── the header ─────────────────────────────
@@ -798,6 +954,17 @@ internal sealed class CLibraryWriter
             h.Append(ApiMacro).Append(" void ").Append(handle.CName).Append("_release(").Append(handle.CName)
                 .AppendLine(" *handle);").AppendLine();
         }
+        // A subclass handle is accepted wherever its base class or interface is: in C, without a cast.
+        foreach ((HandleType sub, HandleType @base) in Upcasts())
+        {
+            h.Append("/* A ").Append(FletCLibraryExports.ForComment(sub.FrogletType)).Append(" is a ")
+                .Append(FletCLibraryExports.ForComment(@base.FrogletType))
+                .AppendLine(": the same handle, no count taken. */");
+            h.Append("static inline ").Append(@base.CName).Append(" *").Append(UpcastName(sub, @base)).Append('(')
+                .Append(sub.CName).Append(" *handle) { return (").Append(@base.CName).AppendLine(" *)(void *)handle; }");
+        }
+        if (Upcasts().Any())
+            h.AppendLine();
 
         h.AppendLine("/*");
         h.Append(" * Starts the library: runs its top-level code once. On success *runtime is the runtime; on failure it is\n")
@@ -831,6 +998,15 @@ internal sealed class CLibraryWriter
             h.Append(" * Froglet: ").AppendLine(FletCLibraryExports.ForComment(function.FrogletSignature));
             h.AppendLine(" */");
             h.Append(ApiMacro).Append(' ').Append(Prototype(function)).AppendLine(";").AppendLine();
+        }
+
+        if (_warnings.Count > 0)
+        {
+            h.AppendLine("/*");
+            h.AppendLine(" * Exported but not in this library (FLETC1518):");
+            foreach (FletCFallbackReason warning in _warnings)
+                h.Append(" * - ").AppendLine(FletCLibraryExports.ForComment(warning.Message));
+            h.AppendLine(" */").AppendLine();
         }
 
         h.AppendLine("#ifdef FROGLET_TRACK_ALLOCATIONS");

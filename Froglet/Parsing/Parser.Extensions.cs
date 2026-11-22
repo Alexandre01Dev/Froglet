@@ -346,11 +346,13 @@ internal sealed partial class Parser
         if (Current.Kind == SyntaxKind.OpenParenthesisToken)
         {
             openParenthesis = NextToken();
-            if (string.Equals(string.Join('.', pathSegments.Select(segment => segment.Text)), "allow",
-                    StringComparison.Ordinal))
+            // The built-in annotations take their first argument by position: @allow(FLET2801, reason: "…") and
+            // @symbol("geo_area_of_circle"), the C symbol frog build --lib exports a declaration as.
+            string qualified = string.Join('.', pathSegments.Select(segment => segment.Text));
+            if (qualified == "allow" || (qualified == "symbol" && Current.Kind != SyntaxKind.CloseParenthesisToken))
             {
                 ExpressionSyntax code = ParseExpression();
-                SyntaxToken codeName = new(SyntaxKind.IdentifierToken, code.Span.Start, "code");
+                SyntaxToken codeName = new(SyntaxKind.IdentifierToken, code.Span.Start, qualified == "allow" ? "code" : "name");
                 SyntaxToken codeEquals = new(SyntaxKind.EqualsToken, code.Span.Start, string.Empty);
                 arguments.Add(new AnnotationArgumentSyntax(codeName, codeEquals, code));
                 if (Current.Kind == SyntaxKind.CommaToken)

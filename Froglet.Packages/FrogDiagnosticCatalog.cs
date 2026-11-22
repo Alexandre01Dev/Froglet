@@ -144,6 +144,13 @@ public static class FrogDiagnosticCatalog
                 "The message names the function and the parameter. Scalars, String, records, enums, classes, lists and " +
                 "maps cross the C ABI; Docs/froglet/c-abi.md lists the rest.", compile);
         }
+        if (code == "FLETC1518")
+        {
+            return (Families.C, "frog build --lib left an export out of the C library and built the rest: a member of an " +
+                "exported class with a type that has no C mapping yet, an exported struct, or an exported variable.",
+                "The warning names it and why. Change its signature, or call it through a function that crosses; the " +
+                "header lists what was left out.", compile);
+        }
         if (code == "FLETC1517")
         {
             return (Families.C, "A program calling a Froglet C library broke its contract: a NULL pointer, a handle of " +
