@@ -127,6 +127,7 @@ public static class FrogDiagnosticCatalog
         public const string Internal = "Internal consistency";
         public const string Il = "The IL tier (frog run --il)";
         public const string C = "The C backend (frog run --native)";
+        public const string Workers = "Workers and move";
     }
 
     private static (string Family, string Reason, string Help, FrogDiagnosticStage Stage) FamilyOf(string code)
@@ -147,6 +148,20 @@ public static class FrogDiagnosticCatalog
             return (Families.C, "A program calling a Froglet C library broke its contract: a NULL pointer, a handle of " +
                 "another type or already released, text that is not UTF-8, or a second runtime while one is alive.",
                 "<lib>_error_message() names the parameter at fault; Docs/froglet/c-abi.md states the rules.", runtime);
+        }
+        if (code is "FLETC1530")
+        {
+            return (Families.C, "The C backend does not run std.workers yet: its runtime keeps one cell pool and one set " +
+                "of counters per thread, but no worker threads, channels or moves.",
+                "Run the program on the VM (frog run --vm); a worker's function may run on typed IL.", compile);
+        }
+        if (IsWorkerCode(code, out FrogDiagnosticStage workerStage))
+        {
+            return (Families.Workers, "A value crossing between workers, or a 'move', breaks a rule of shared-nothing " +
+                "parallelism: only immutable values are copied to a worker, a mutable List, Map or object crosses only " +
+                "as 'move x' from a local the function holds the one reference to, and a worker reaches none of its " +
+                "parent's mutable statics.",
+                "The message says what crosses and why it cannot; FROGLET_SPEC.md §10.6 states the rules.", workerStage);
         }
         if (code.StartsWith("FLETC", StringComparison.Ordinal))
         {
@@ -216,6 +231,23 @@ public static class FrogDiagnosticCatalog
                 "not in your program.", "Please report it with the program that triggers it.", runtime),
             _ => ("Other", "A Froglet diagnostic.", "The message describes the case.", compile)
         };
+    }
+
+    // std.workers (FROGLET_SPEC.md §10.6): FLET1980–FLET1991 at compile time, FLET2040–FLET2046 at run time.
+    private static bool IsWorkerCode(string code, out FrogDiagnosticStage stage)
+    {
+        stage = FrogDiagnosticStage.Compile;
+        if (code.Length != 8 || !code.StartsWith("FLET", StringComparison.Ordinal) ||
+            !int.TryParse(code.AsSpan(4), out int number))
+        {
+            return false;
+        }
+        if (number is >= 2040 and <= 2046)
+        {
+            stage = FrogDiagnosticStage.Runtime;
+            return true;
+        }
+        return number is >= 1980 and <= 1991;
     }
 
     private static FrogDiagnosticExplanation Compile(string code, string family, string reason, string help, string bad,
@@ -387,6 +419,52 @@ public static class FrogDiagnosticCatalog
             "var i = 0;\nwhile (i < 10) {\n    i += 1;\n}\nprint(i);\n");
         foreach (FrogDiagnosticExplanation entry in PackageEntries())
             yield return entry;
+        foreach (FrogDiagnosticExplanation entry in WorkerEntries())
+            yield return entry;
+    }
+
+    private const string WorkerTotal =
+        "fun total(values: List<Float>): Float {\n    var sum = 0.0;\n    for (v in values) { sum = sum + v; }\n" +
+        "    return sum;\n}\n";
+
+    private static IEnumerable<FrogDiagnosticExplanation> WorkerEntries()
+    {
+        yield return Compile("FLET1980", Families.Workers,
+            "A mutable value — a List, a Map, a class instance — was given to a worker by copy. Workers share no mutable " +
+            "memory, so only immutable values (numbers, strings, records, enums, persistent collections) are copied.",
+            "Give the value up with 'move' (the worker then owns it, without a copy), or send an immutable value.",
+            WorkerTotal + "fun main() {\n    List<Float> values = [1.0, 2.0];\n" +
+            "    print(await Worker.spawn(total, values).join());\n}\nmain().detach();\n",
+            WorkerTotal + "fun main() {\n    List<Float> values = [1.0, 2.0];\n" +
+            "    print(await Worker.spawn(total, move values).join());\n}\nmain().detach();\n");
+        yield return Compile("FLET1983", Families.Workers,
+            "Code a worker runs reads or writes a mutable static of the program. A worker has statics of its own and " +
+            "sees none of its parent's mutable ones: it would read a copy, or write one nobody else sees.",
+            "Pass the value as an argument, and send results back as the worker's result or on a WorkerChannel; a const " +
+            "holding an immutable value may be read.",
+            "var calls = 0;\nfun work(n: Int): Int {\n    calls = calls + 1;\n    return n * 2;\n}\n" +
+            "fun main() { print(await Worker.spawn(work, 21).join()); }\nmain().detach();\n",
+            "const FACTOR = 2;\nfun work(n: Int): Int { return n * FACTOR; }\n" +
+            "fun main() { print(await Worker.spawn(work, 21).join()); }\nmain().detach();\n");
+        yield return Compile("FLET1987", Families.Workers,
+            "A value given up with 'move' may still be referenced elsewhere: it was stored, passed, captured or " +
+            "assigned to another variable since it was created, or it was not created in this function. A move hands " +
+            "over the only reference, without a copy; with a second one, two workers would share it.",
+            "Move a value this function created and has not shared, or send a copy: 'values[:]' for a List.",
+            WorkerTotal + "fun main() {\n    List<Float> values = [1.0, 2.0];\n    var kept = values;\n" +
+            "    print(await Worker.spawn(total, move values).join(), kept.length);\n}\nmain().detach();\n",
+            WorkerTotal + "fun main() {\n    List<Float> values = [1.0, 2.0];\n    var kept = values;\n" +
+            "    print(await Worker.spawn(total, values[:]).join(), kept.length);\n}\nmain().detach();\n");
+        yield return Compile("FLET1988", Families.Workers,
+            "A variable is used after its value was moved to another worker: after 'move' it holds nothing until it is " +
+            "assigned again.",
+            "Read what you need before the move, or assign the variable a new value.",
+            WorkerTotal + "fun main() {\n    List<Float> values = [1.0, 2.0];\n" +
+            "    var worker = Worker.spawn(total, move values);\n    print(values.length, await worker.join());\n}\n" +
+            "main().detach();\n",
+            WorkerTotal + "fun main() {\n    List<Float> values = [1.0, 2.0];\n    var count = values.length;\n" +
+            "    var worker = Worker.spawn(total, move values);\n    print(count, await worker.join());\n}\n" +
+            "main().detach();\n");
     }
 
     /// <summary>An entry without examples, for a code no short program can show (a 256 KB file, for one).</summary>

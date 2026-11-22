@@ -4,6 +4,7 @@ public sealed class FletHostBuilder
 {
     private IFletScheduler? _scheduler;
     private FletClock _clock = FletClock.System;
+    private FletWorkerTier _workerTier = FletWorkerTier.VirtualMachine;
     private readonly List<ModuleRegistration> _modules = [];
     private readonly List<FletFeatureManifest> _features = [];
     private readonly List<Froglet.Extensions.FletPackage> _packages = [];
@@ -40,6 +41,20 @@ public sealed class FletHostBuilder
     public FletHostBuilder UseClock(FletClock clock)
     {
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
+        return this;
+    }
+
+    /// <summary>
+    /// Where the function a worker runs executes (FROGLET_SPEC.md §10.6): on the virtual machine, the default, or on
+    /// typed IL whenever it lowers there — typed code with no captures and no await — and on the virtual machine
+    /// otherwise. The program means the same either way; typed IL runs compute kernels many times faster and does
+    /// not count instructions against the budget.
+    /// </summary>
+    public FletHostBuilder RunWorkersOn(FletWorkerTier tier)
+    {
+        if (!Enum.IsDefined(tier))
+            throw new ArgumentOutOfRangeException(nameof(tier));
+        _workerTier = tier;
         return this;
     }
 
@@ -299,6 +314,7 @@ public sealed class FletHostBuilder
 
         host.Scheduler = _scheduler;
         host.Clock = _clock;
+        host.WorkerTier = _workerTier;
         host.Packages = _packages.ToArray();
         host.SourceModuleProviders = new Dictionary<string, IFletSourceModuleProvider>(
             _sourceModuleProviders,

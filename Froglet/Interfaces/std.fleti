@@ -31,6 +31,10 @@ native fun assert(condition: Bool, message?: String): Void;
 /// Real-time: safe. Allocation: none.
 native fun clamp(value: Number, minimum: Number, maximum: Number): Number;
 
+/// Returns how many logical cores this machine has: how many workers keep every core busy.
+/// Real-time: safe. Allocation: none.
+native fun cpuCount(): Int;
+
 /// Returns the length of a String or the number of elements in a collection; len(x) is x.length.
 /// @param value A String, List, Map, Set, Deque or PriorityQueue.
 /// Real-time: safe. Allocation: none.
@@ -560,4 +564,101 @@ native type String {
     /// Returns a new String without surrounding whitespace.
     /// Real-time: unsafe. Allocation: possible.
     native fun trim(): String;
+}
+
+/// A worker: a thread running its own Froglet runtime, with its own heap and statics. Worker.spawn starts one.
+native type Worker {
+
+    /// Written Worker.spawn(entry, arguments…, affinity: Affinity.Any): the compiler checks what crosses to the worker, then calls this. A direct call is refused.
+    /// @param entry The function the worker runs.
+    /// @param affinity An Affinity from std.workers, or null.
+    /// @param moved Bit i: argument i was written 'move x'.
+    /// @param trusted Bit i: the compiler proved argument i's contents shareable.
+    /// @param arguments The entry's arguments, in order.
+    /// Real-time: unsafe. Allocation: possible.
+    native init(entry: Any, affinity: Any, moved: Int, trusted: Int, arguments: List);
+
+    /// Whether the worker's function is still running.
+    /// Real-time: safe. Allocation: none.
+    native fun isRunning(): Bool;
+
+    /// A Future of what the worker's function returns, or of the error it failed with. The worker's heap is gone once it ends, so a mutable result comes back without a copy.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun join(): Future;
+
+    /// Blocks this thread until the worker ends, then returns its result or throws its error. For code with no scheduler (typed IL, native C); async code awaits join().
+    /// Real-time: unsafe. Allocation: possible.
+    native fun joinBlocking(): Any;
+
+    /// What the affinity became on this platform, such as "efficiency cores (QoS background)".
+    /// Real-time: safe. Allocation: possible.
+    native fun placement(): String;
+
+    /// Where the worker's function ran: "virtual machine" or "typed IL" (the host chooses).
+    /// Real-time: safe. Allocation: possible.
+    native fun tier(): String;
+}
+
+/// A queue between workers, with std.sync Channel's surface: values cross it by copy or by move.
+native type WorkerChannel {
+
+    /// A channel between workers: WorkerChannel<T>() is unbounded, WorkerChannel<T>(capacity: n) holds at most n values and makes send wait while full.
+    /// @param capacity At most this many values wait; 0 for no bound.
+    /// Real-time: unsafe. Allocation: possible.
+    native init(capacity?: Int);
+
+    /// Ends the channel: receivers see the end once it is empty, waiting senders fail.
+    /// Real-time: safe. Allocation: none.
+    native fun close(): Void;
+
+    /// Whether close() was called.
+    /// Real-time: safe. Allocation: none.
+    native fun isClosed(): Bool;
+
+    /// A Future of the next step, its value or the end: what 'for await' reads.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun next(): Future;
+
+    /// A Future of the next value, waiting while the channel is empty; fails with ChannelClosed once it is closed and empty.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun receive(): Future;
+
+    /// Blocks this thread until a value arrives; fails with ChannelClosed once closed and empty.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun receiveBlocking(): Any;
+
+    /// Puts a value in: at once while there is room or a receiver waiting, otherwise once a receiver makes room. A mutable value crosses only as 'send(move x)'. Fails with ChannelClosed once closed.
+    /// @param value The value; a mutable one written 'move x'.
+    /// @param moved Written by the compiler: 1 when the value was given up with 'move', 3 when its contents are also proved immutable.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun send(value: Any, moved?: Int): Future;
+
+    /// Blocks this thread until the value is in; fails with ChannelClosed once closed.
+    /// @param value The value; a mutable one written 'move x'.
+    /// @param moved Written by the compiler: 1 when the value was given up with 'move', 3 when its contents are also proved immutable.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun sendBlocking(value: Any, moved?: Int): Void;
+
+    /// How many values are buffered.
+    /// Real-time: safe. Allocation: none.
+    native fun size(): Int;
+
+    /// Puts a shareable value in if there is room right now; never waits.
+    /// @param value An immutable value.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun trySend(value: Any): Bool;
+}
+
+/// One step of a WorkerChannel read by 'for await': a value, or the end.
+native type WorkerStep {
+
+    /// Whether the channel is closed and empty.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property done: Bool;
+
+    /// The value received; null at the end.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property value: Any;
 }

@@ -788,6 +788,18 @@
       "documentation": "Returns a Future that completes once duration has passed on the host clock; cancel() stops it."
     },
     {
+      "name": "cpuCount",
+      "kind": "function",
+      "module": "std",
+      "signature": "cpuCount(): Int",
+      "returnType": "Int",
+      "parameters": [],
+      "isVariadic": false,
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns how many logical cores this machine has: how many workers keep every core busy."
+    },
+    {
       "name": "assert",
       "kind": "function",
       "module": "std",
@@ -1337,6 +1349,21 @@
       "name": "Future",
       "kind": "builtin",
       "documentation": "A value that is not ready yet, such as what an async function returns: await it for its T, or then(fun(result)) for its Result<T, Error>. Made by Future.resolved, Future.failed and Future.from."
+    },
+    {
+      "name": "Worker",
+      "kind": "builtin",
+      "documentation": "A worker: a thread running its own Froglet runtime, with its own heap and statics. Worker.spawn(entry, arguments…, affinity:) starts one; join() and joinBlocking() give its result or its error."
+    },
+    {
+      "name": "WorkerChannel",
+      "kind": "builtin",
+      "documentation": "A queue between workers, with std.sync Channel's surface: WorkerChannel<T>(capacity: n). Immutable values cross by copy, mutable ones only as send(move x)."
+    },
+    {
+      "name": "WorkerStep",
+      "kind": "builtin",
+      "documentation": "One step of a WorkerChannel read by 'for await': its value, or the end (done)."
     },
     {
       "name": "Disposable",
@@ -2391,6 +2418,166 @@
       "realTimeSafe": false,
       "mayAllocate": false,
       "documentation": "Removes every value; every handle given out so far becomes stale."
+    },
+    {
+      "type": "Worker",
+      "name": "isRunning",
+      "kind": "method",
+      "signature": "isRunning(): Bool",
+      "returnType": "Bool",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Whether the worker's function is still running."
+    },
+    {
+      "type": "Worker",
+      "name": "join",
+      "kind": "method",
+      "signature": "join(): Future",
+      "returnType": "Future",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "A Future of what the worker's function returns, or of the error it failed with. The worker's heap is gone once it ends, so a mutable result comes back without a copy."
+    },
+    {
+      "type": "Worker",
+      "name": "joinBlocking",
+      "kind": "method",
+      "signature": "joinBlocking(): Any",
+      "returnType": "Any",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Blocks this thread until the worker ends, then returns its result or throws its error. For code with no scheduler (typed IL, native C); async code awaits join()."
+    },
+    {
+      "type": "Worker",
+      "name": "placement",
+      "kind": "method",
+      "signature": "placement(): String",
+      "returnType": "String",
+      "realTimeSafe": true,
+      "mayAllocate": true,
+      "documentation": "What the affinity became on this platform, such as \"efficiency cores (QoS background)\"."
+    },
+    {
+      "type": "Worker",
+      "name": "tier",
+      "kind": "method",
+      "signature": "tier(): String",
+      "returnType": "String",
+      "realTimeSafe": true,
+      "mayAllocate": true,
+      "documentation": "Where the worker's function ran: \"virtual machine\" or \"typed IL\" (the host chooses)."
+    },
+    {
+      "type": "WorkerChannel",
+      "name": "close",
+      "kind": "method",
+      "signature": "close(): Void",
+      "returnType": "Void",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Ends the channel: receivers see the end once it is empty, waiting senders fail."
+    },
+    {
+      "type": "WorkerChannel",
+      "name": "isClosed",
+      "kind": "method",
+      "signature": "isClosed(): Bool",
+      "returnType": "Bool",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Whether close() was called."
+    },
+    {
+      "type": "WorkerChannel",
+      "name": "next",
+      "kind": "method",
+      "signature": "next(): Future",
+      "returnType": "Future",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "A Future of the next step, its value or the end: what 'for await' reads."
+    },
+    {
+      "type": "WorkerChannel",
+      "name": "receive",
+      "kind": "method",
+      "signature": "receive(): Future",
+      "returnType": "Future",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "A Future of the next value, waiting while the channel is empty; fails with ChannelClosed once it is closed and empty."
+    },
+    {
+      "type": "WorkerChannel",
+      "name": "receiveBlocking",
+      "kind": "method",
+      "signature": "receiveBlocking(): Any",
+      "returnType": "Any",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Blocks this thread until a value arrives; fails with ChannelClosed once closed and empty."
+    },
+    {
+      "type": "WorkerChannel",
+      "name": "send",
+      "kind": "method",
+      "signature": "send(value: Any, moved?: Int): Future",
+      "returnType": "Future",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Puts a value in: at once while there is room or a receiver waiting, otherwise once a receiver makes room. A mutable value crosses only as 'send(move x)'. Fails with ChannelClosed once closed."
+    },
+    {
+      "type": "WorkerChannel",
+      "name": "sendBlocking",
+      "kind": "method",
+      "signature": "sendBlocking(value: Any, moved?: Int): Void",
+      "returnType": "Void",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Blocks this thread until the value is in; fails with ChannelClosed once closed."
+    },
+    {
+      "type": "WorkerChannel",
+      "name": "size",
+      "kind": "method",
+      "signature": "size(): Int",
+      "returnType": "Int",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "How many values are buffered."
+    },
+    {
+      "type": "WorkerChannel",
+      "name": "trySend",
+      "kind": "method",
+      "signature": "trySend(value: Any): Bool",
+      "returnType": "Bool",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Puts a shareable value in if there is room right now; never waits."
+    },
+    {
+      "type": "WorkerStep",
+      "name": "done",
+      "kind": "property",
+      "signature": "done: Bool",
+      "returnType": "Bool",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Whether the channel is closed and empty. Writable: no."
+    },
+    {
+      "type": "WorkerStep",
+      "name": "value",
+      "kind": "property",
+      "signature": "value: Any",
+      "returnType": "Any",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "The value received; null at the end. Writable: no."
     }
   ],
   "diagnostics": [

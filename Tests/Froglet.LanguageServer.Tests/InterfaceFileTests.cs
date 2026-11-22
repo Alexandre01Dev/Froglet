@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Froglet.Hosting;
+using Froglet.Runtime;
 using Froglet.LanguageServer.Engine;
 using Froglet.LanguageServer.Language;
 using Froglet.LanguageServer.Tests.Harness;
@@ -84,7 +85,9 @@ public sealed class InterfaceFileTests : IDisposable
                 .Order(StringComparer.Ordinal));
         Assert.DoesNotContain(parsed.Globals, item => item.Kind == LibraryEntryKind.Event);
         Assert.Empty(host.GetEventsForModule("std"));
-        Assert.DoesNotContain(functions, item => item.IsConstructor);
+        // std's only constructors are the two of std.workers, which Worker.spawn and WorkerChannel<T>(…) compile to.
+        Assert.Equal([FletTypeFacts.Worker, FletTypeFacts.WorkerChannel],
+            functions.Where(item => item.IsConstructor).Select(item => item.Name).Order(StringComparer.Ordinal));
         Assert.Equal(members.Select(item => (item.TypeName, item.Name, item.Signature,
                     Kind: item.Kind == NativeMemberKind.Property ? LibraryEntryKind.Property : LibraryEntryKind.Method))
                 .OrderBy(item => item.TypeName, StringComparer.Ordinal).ThenBy(item => item.Name, StringComparer.Ordinal),

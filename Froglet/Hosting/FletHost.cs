@@ -64,8 +64,12 @@ public sealed class FletHost
         NativeLibraries = NativeLibraries,
         Analyzers = Analyzers,
         Scheduler = null,
-        Clock = Clock.IsVirtual ? new FletTestClock(Clock.Now) : Clock
+        Clock = Clock.IsVirtual ? new FletTestClock(Clock.Now) : Clock,
+        WorkerTier = WorkerTier
     };
+
+    /// <summary>Where the functions of workers execute, given to <see cref="FletHostBuilder.RunWorkersOn"/>.</summary>
+    public FletWorkerTier WorkerTier { get; internal set; } = FletWorkerTier.VirtualMachine;
 
     /// <summary>The JSON language-extension packages installed on this host.</summary>
     public IReadOnlyList<Froglet.Extensions.FletPackage> Packages { get; internal set; } =
@@ -331,4 +335,14 @@ internal sealed class FletGeneratedModuleCache
         }
         return result;
     }
+}
+
+/// <summary>Where the function a worker runs executes (<see cref="FletHostBuilder.RunWorkersOn"/>).</summary>
+public enum FletWorkerTier
+{
+    /// <summary>On the worker's own virtual machine.</summary>
+    VirtualMachine,
+
+    /// <summary>On typed IL when the function lowers there, else on the worker's virtual machine.</summary>
+    TypedIl
 }

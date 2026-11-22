@@ -12,34 +12,25 @@ namespace Froglet.StandardLibrary.Workers;
 /// </summary>
 internal static class StandardWorkers
 {
-    /// <summary>Arguments the compiled <c>Worker.spawn</c> passes before the worker's own: entry, affinity, masks.</summary>
-    internal const int SpawnPrefixArguments = 4;
+    /// <summary>What the compiled <c>Worker.spawn</c> passes: entry, affinity, the two masks, the arguments' list.</summary>
+    internal const int SpawnArguments = 5;
 
     public static void Register(FletModuleBuilder module)
     {
-        module.NativeFunction("cpuCount", 0, 0,
-            (ref FletCallContext _, ReadOnlySpan<FletValue> _) =>
-                FletCallResult.Success(FletValue.FromInteger(Environment.ProcessorCount)),
-            realTimeSafe: true, mayAllocate: false,
-            new FletNativeFunctionInterface(
-                "Returns how many logical cores this machine has: how many workers keep every core busy.",
-                FletTypeFacts.Int,
-                []));
         module.NativeType(FletTypeFacts.Worker,
             "A worker: a thread running its own Froglet runtime, with its own heap and statics. Worker.spawn starts one.");
-        module.NativeConstructor(FletTypeFacts.Worker, SpawnPrefixArguments, int.MaxValue, Spawn, false, true,
+        module.NativeConstructor(FletTypeFacts.Worker, SpawnArguments, SpawnArguments, Spawn, false, true,
             new FletNativeFunctionInterface(
                 "Written Worker.spawn(entry, arguments…, affinity: Affinity.Any): the compiler checks what crosses " +
                 "to the worker, then calls this. A direct call is refused.",
                 FletTypeFacts.Worker,
                 [
                     Parameter("entry", FletTypeFacts.Any, "The function the worker runs."),
-                    Parameter("affinity", "Any?", "An Affinity from std.workers, or null."),
+                    Parameter("affinity", FletTypeFacts.Any, "An Affinity from std.workers, or null."),
                     Parameter("moved", FletTypeFacts.Int, "Bit i: argument i was written 'move x'."),
                     Parameter("trusted", FletTypeFacts.Int, "Bit i: the compiler proved argument i's contents shareable."),
-                    new FletNativeParameterInfo("arguments", FletTypeFacts.Any, true, "The entry's arguments.")
-                ],
-                isVariadic: true));
+                    Parameter("arguments", FletTypeFacts.List, "The entry's arguments, in order.")
+                ]));
         module.NativeMethod(FletTypeFacts.Worker, "join", 0, 0, Join, false, true,
             Method("A Future of what the worker's function returns, or of the error it failed with. The worker's " +
                 "heap is gone once it ends, so a mutable result comes back without a copy.", FletTypeFacts.Future));
@@ -58,6 +49,13 @@ internal static class StandardWorkers
             Method("What the affinity became on this platform, such as \"efficiency cores (QoS background)\".",
                 FletTypeFacts.String));
 
+        module.NativeMethod(FletTypeFacts.Worker, "tier", 0, 0,
+            (ref FletCallContext _, ReadOnlySpan<FletValue> arguments) =>
+                FletCallResult.Success(FletValue.FromString(AsWorker(arguments[0]).Tier)),
+            true, true,
+            Method("Where the worker's function ran: \"virtual machine\" or \"typed IL\" (the host chooses).",
+                FletTypeFacts.String));
+
         module.NativeType(FletTypeFacts.WorkerChannel,
             "A queue between workers, with std.sync Channel's surface: values cross it by copy or by move.");
         module.NativeConstructor(FletTypeFacts.WorkerChannel, 0, 1, CreateChannel, false, true,
@@ -69,14 +67,14 @@ internal static class StandardWorkers
         module.NativeMethod(FletTypeFacts.WorkerChannel, "send", 1, 2, Send, false, true,
             Method("Puts a value in: at once while there is room or a receiver waiting, otherwise once a receiver " +
                 "makes room. A mutable value crosses only as 'send(move x)'. Fails with ChannelClosed once closed.",
-                FletTypeFacts.MakeFutureType(FletTypeFacts.Void),
-                Parameter("value", "Any?", "The value; a mutable one written 'move x'."), MoveFlags));
+                FletTypeFacts.Future,
+                Parameter("value", FletTypeFacts.Any, "The value; a mutable one written 'move x'."), MoveFlags));
         module.NativeMethod(FletTypeFacts.WorkerChannel, "trySend", 1, 1, TrySend, false, true,
             Method("Puts a shareable value in if there is room right now; never waits.", FletTypeFacts.Bool,
-                Parameter("value", "Any?", "An immutable value.")));
+                Parameter("value", FletTypeFacts.Any, "An immutable value.")));
         module.NativeMethod(FletTypeFacts.WorkerChannel, "sendBlocking", 1, 2, SendBlocking, false, true,
             Method("Blocks this thread until the value is in; fails with ChannelClosed once closed.", FletTypeFacts.Void,
-                Parameter("value", "Any?", "The value; a mutable one written 'move x'."), MoveFlags));
+                Parameter("value", FletTypeFacts.Any, "The value; a mutable one written 'move x'."), MoveFlags));
         module.NativeMethod(FletTypeFacts.WorkerChannel, "receive", 0, 0, Receive, false, true,
             Method("A Future of the next value, waiting while the channel is empty; fails with ChannelClosed once " +
                 "it is closed and empty.", FletTypeFacts.Future));
@@ -92,7 +90,7 @@ internal static class StandardWorkers
             (ref FletCallContext _, ReadOnlySpan<FletValue> arguments) =>
                 FletCallResult.Success(((FletWorkerStep)arguments[0].AsShared()).Value),
             true, false,
-            new FletNativeMemberInterface("The value received; null at the end.", "Any?"));
+            new FletNativeMemberInterface("The value received; null at the end.", FletTypeFacts.Any));
         module.NativeProperty(FletWorkerStep.Name, "done",
             (ref FletCallContext _, ReadOnlySpan<FletValue> arguments) =>
                 FletCallResult.Success(FletValue.FromBoolean(((FletWorkerStep)arguments[0].AsShared()).Done)),
@@ -127,17 +125,22 @@ internal static class StandardWorkers
     {
         if (context.Runtime is not FletVirtualMachine runtime)
             return OnVirtualMachineOnly("Worker.spawn");
-        if (arguments[2].Kind != FletValueKind.Integer || arguments[3].Kind != FletValueKind.Integer)
+        if (arguments[2].Kind != FletValueKind.Integer || arguments[3].Kind != FletValueKind.Integer ||
+            arguments[4].Kind != FletValueKind.List)
         {
             return FletCallResult.Failure("FLET2040",
                 "Write Worker.spawn(entry, arguments…): the compiler checks what crosses, then builds the worker.");
         }
+        FletList list = arguments[4].AsList();
+        FletValue[] entryArguments = new FletValue[list.Count];
+        for (int index = 0; index < entryArguments.Length; index++)
+            entryArguments[index] = list.GetUnchecked(index);
         return runtime.SpawnWorker(
             arguments[0],
             arguments[1],
             arguments[2].AsInteger(),
             arguments[3].AsInteger(),
-            arguments[SpawnPrefixArguments..]);
+            entryArguments);
     }
 
     private static FletCallResult Join(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>

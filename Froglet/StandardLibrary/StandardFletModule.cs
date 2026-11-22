@@ -9,7 +9,8 @@ public sealed class StandardFletModule : IFletModule
 
     public StandardFletModule(TextWriter? output = null)
     {
-        _output = output ?? Console.Out;
+        // Workers print from their own threads (std.workers), so the writer is synchronised; a line is written whole.
+        _output = TextWriter.Synchronized(output ?? Console.Out);
     }
 
     public FletModuleInfo Info { get; } = new(
@@ -199,6 +200,17 @@ public sealed class StandardFletModule : IFletModule
                 FletTypeFacts.Float,
                 [Parameter("value", FletTypeFacts.Number, "Number to convert.")]),
             FletStandardFunction.Float);
+
+        // std.workers (FROGLET_SPEC.md §10.6): Worker and WorkerChannel themselves are registered in
+        // StandardLibrary/Workers/StandardWorkers.cs.
+        module.NativeFunction("cpuCount", 0, 0,
+            (ref FletCallContext _, ReadOnlySpan<FletValue> _) =>
+                FletCallResult.Success(FletValue.FromInteger(Environment.ProcessorCount)),
+            realTimeSafe: true, mayAllocate: false,
+            new FletNativeFunctionInterface(
+                "Returns how many logical cores this machine has: how many workers keep every core busy.",
+                FletTypeFacts.Int,
+                []));
 
         module.NativeFunction("String", 1, 1,
             Stringify,
@@ -609,16 +621,30 @@ public sealed class StandardFletModule : IFletModule
     private static FletCallResult Stringify(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
         FletCallResult.Success(FletValue.FromString(arguments[0].ToDisplayString()));
 
+    // One WriteLine per call: lines printed by workers on their own threads never interleave.
     private FletCallResult Print(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
     {
-        for (int index = 0; index < arguments.Length; index++)
+        switch (arguments.Length)
         {
-            if (index > 0)
-                _output.Write(' ');
-            _output.Write(arguments[index].ToDisplayString());
+            case 0:
+                _output.WriteLine();
+                break;
+            case 1:
+                _output.WriteLine(arguments[0].ToDisplayString());
+                break;
+            default:
+            {
+                System.Text.StringBuilder line = new();
+                for (int index = 0; index < arguments.Length; index++)
+                {
+                    if (index > 0)
+                        line.Append(' ');
+                    line.Append(arguments[index].ToDisplayString());
+                }
+                _output.WriteLine(line.ToString());
+                break;
+            }
         }
-
-        _output.WriteLine();
         return FletCallResult.Success(FletValue.Null);
     }
 

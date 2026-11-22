@@ -476,7 +476,10 @@ internal sealed partial class BytecodeCompiler
                     return Loop(loop.Condition, loop.Body, null, scope, state);
                 case ForStatementSyntax loop:
                     return Loop(null, loop.Body, loop.Identifier.Text, scope,
-                        Expression(loop.Collection, scope, state, MoveUse.Inspect));
+                        Expression(loop.Collection, scope, state, MoveUse.Inspect),
+                        // `for await` over a WorkerChannel receives each item: it crossed by move, or is immutable.
+                        freshItems: loop.AwaitKeyword is not null &&
+                            compiler._forAwaitChannelStarts.Contains(loop.Collection.Span.Start));
                 case ReturnStatementSyntax returnStatement:
                     if (returnStatement.Expression is not null)
                         Expression(returnStatement.Expression, scope, state, MoveUse.Value);
@@ -548,7 +551,8 @@ internal sealed partial class BytecodeCompiler
             BlockStatementSyntax body,
             string? loopVariable,
             MoveScope scope,
-            MoveState state)
+            MoveState state,
+            bool freshItems = false)
         {
             MoveState entry = state;
             MoveState exit = MoveState.Unreachable;
@@ -562,8 +566,9 @@ internal sealed partial class BytecodeCompiler
                 {
                     MoveBinding item = new(loopVariable, MoveBindingKind.Local);
                     bodyScope.Declare(item);
-                    head = head.With(item, new MoveFact(null,
-                        "it is an element of the collection the loop reads, which still holds it"));
+                    head = head.With(item, new MoveFact(null, freshItems
+                        ? null
+                        : "it is an element of the collection the loop reads, which still holds it"));
                 }
                 MoveState bodyExit = Statement(body, bodyScope, head);
                 _loops.Pop();

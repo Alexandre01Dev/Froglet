@@ -50,6 +50,13 @@ public static class FrogletBuiltInTypes
             "A value that is not ready yet, such as what an async function returns: `await` it for its `T`, or " +
             "`then(fun(result) { ... })` for its `Result<T, Error>`. Make one with `Future.resolved`, " +
             "`Future.failed` or `Future.from`."),
+        [FletTypeFacts.Worker] = new("Worker<R>",
+            "A worker: a thread running its own Froglet runtime, with its own heap and statics, started by " +
+            "`Worker.spawn(entry, arguments…, affinity:)`. `await worker.join()` gives what `entry` returns, or throws " +
+            "its error."),
+        [FletTypeFacts.WorkerChannel] = new("WorkerChannel<T>",
+            "A queue between workers, such as `WorkerChannel<Int>(capacity: 8)`, with std.sync Channel's surface. " +
+            "Immutable values cross by copy; a mutable List, Map or object only as `send(move x)`."),
         [FletTypeFacts.PriorityQueue] = new("PriorityQueue<T>",
             "A mutable min-heap, such as `PriorityQueue<Job>()`: `push(item, priority)`, and `pop()` returns the " +
             "lowest priority first, ties in push order."),

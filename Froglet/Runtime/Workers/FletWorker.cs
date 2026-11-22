@@ -44,6 +44,9 @@ internal sealed class FletWorker : FletSharedObject
     /// <summary>What the affinity request became on this platform, once the thread applied it.</summary>
     public string Placement { get; internal set; } = "not started";
 
+    /// <summary>Where the worker's function ran: the virtual machine, or typed IL.</summary>
+    public string Tier { get; internal set; } = "virtual machine";
+
     public bool HasEnded
     {
         get

@@ -38,6 +38,9 @@ internal sealed partial class BytecodeCompiler
     /// <summary>Calls that hand over a value one reference holds: receive, receiveBlocking, join, joinBlocking.</summary>
     private readonly HashSet<TextSpan> _freshWorkerResults = [];
 
+    /// <summary>Where a <c>for await</c> reads a WorkerChannel: its items are received, so held once.</summary>
+    private readonly HashSet<int> _forAwaitChannelStarts = [];
+
     /// <summary>What a static type says about crossing between workers.</summary>
     private enum CrossingKind
     {
@@ -192,6 +195,9 @@ internal sealed partial class BytecodeCompiler
         {
             _freshWorkerResults.Add(call.Span);
         }
+        // `for await (item in channel)` is lowered to `$source.next()` calls placed where the channel is written.
+        if (FletTypeFacts.IsWorkerChannelTypeName(receiverType) && member.NameToken.Text == "next")
+            _forAwaitChannelStarts.Add(call.Span.Start);
         if (!FletTypeFacts.IsWorkerChannelTypeName(receiverType) ||
             member.NameToken.Text is not ("send" or "sendBlocking" or "trySend"))
         {
@@ -308,7 +314,7 @@ internal sealed partial class BytecodeCompiler
     }
 
     // Worker.spawn(entry, arguments…, affinity: a) compiles to the Worker constructor:
-    //   (entry, affinity, moveMask, trustedMask, arguments…)
+    //   (entry, affinity, moveMask, trustedMask, [arguments…])
     private void CompileWorkerSpawn(CallExpressionSyntax call)
     {
         ExpressionSyntax? entry = null;
@@ -463,6 +469,8 @@ internal sealed partial class BytecodeCompiler
             Operand = AddConstant(FletValue.FromInteger(trustedMask))
         };
 
+        // The worker's arguments travel as one list: the contract of a native constructor has no variadic form.
+        Emit(OpCode.CreateList, arguments.Count, call.Span);
         if (!_host.TryResolveFunction(FletTypeFacts.Worker, out NativeFunctionDescriptor? constructor) ||
             constructor is null)
         {
@@ -470,7 +478,7 @@ internal sealed partial class BytecodeCompiler
             return;
         }
         _instructions.Add(new Instruction(OpCode.CallNative, constructor.Id,
-            StandardWorkers.SpawnPrefixArguments + arguments.Count, call.Span, _currentModule.Source.SourceIndex));
+            StandardWorkers.SpawnArguments, call.Span, _currentModule.Source.SourceIndex));
     }
 
     /// <summary>

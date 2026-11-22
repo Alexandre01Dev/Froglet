@@ -274,7 +274,7 @@ internal sealed class FletWorkerChannel(int capacity) : FletSharedObject
 /// </summary>
 internal sealed class FletWorkerStep(FletValue value, bool done) : FletSharedObject
 {
-    public const string Name = "WorkerStep";
+    public const string Name = FletTypeFacts.WorkerStep;
 
     public override string TypeName => Name;
 

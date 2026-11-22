@@ -35,6 +35,7 @@ public static partial class FletTypeFacts
     public const string Future = "Future";
     public const string Worker = "Worker";
     public const string WorkerChannel = "WorkerChannel";
+    public const string WorkerStep = "WorkerStep";
     public const string Disposable = "Disposable";
     public const string Never = "Never";
 

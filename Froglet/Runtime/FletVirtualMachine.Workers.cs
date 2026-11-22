@@ -473,6 +473,9 @@ public sealed partial class FletVirtualMachine : IFletWorkerRuntime
         FletValue entry = FletValue.FromClosure(new FletClosure(
             this, start.FunctionId, _module.Functions[start.FunctionId], cells));
 
+        if (TryRunWorkerOnTypedIl(start, out FletValue ilResult, out FletRuntimeError? ilFailure))
+            return ilFailure is null ? CheckHandBack(ilResult) : (FletValue.Null, ilFailure);
+
         FletExecutionOptions options = new() { InstructionBudget = start.InstructionBudget };
         FletExecutionResult outcome = InvokeFunctionValueBody(entry, start.Arguments, options);
         FletFuture? asyncResult = outcome.IsSuccess && outcome.Value.Kind == FletValueKind.Future
@@ -497,12 +500,59 @@ public sealed partial class FletVirtualMachine : IFletWorkerRuntime
             result = completion.Payload[0];
         }
 
-        if (!FletWorkerTransfer.CanHandBack(result, out string? problem))
-        {
-            return (FletValue.Null, Error("FLET2040",
+        return CheckHandBack(result);
+    }
+
+    private (FletValue Result, FletRuntimeError? Failure) CheckHandBack(FletValue result) =>
+        FletWorkerTransfer.CanHandBack(result, out string? problem)
+            ? (result, null)
+            : (FletValue.Null, Error("FLET2040",
                 $"The worker returned {problem}, which cannot cross back to the runtime that joins it."));
+
+    // On a host that runs workers on typed IL: compile the worker's function on its own, with what it reaches, into an
+    // IL artifact of this worker (its statics are its own), and run it. False, with the reason in the placement, when
+    // the function does not lower — it captures, awaits, reads a static, or uses what the IL tier refuses.
+    private bool TryRunWorkerOnTypedIl(WorkerStart start, out FletValue result, out FletRuntimeError? failure)
+    {
+        result = FletValue.Null;
+        failure = null;
+        if (_host.WorkerTier != FletWorkerTier.TypedIl)
+            return false;
+        FletFunction function = _module.Functions[start.FunctionId];
+        string? refusal = null;
+        Compilation.Il.FletIlCompilationResult? compiled = null;
+        if (start.Captures.Length > 0)
+            refusal = "it captures values";
+        else if (_module.Functions.Count(candidate => candidate.Name == function.Name) != 1)
+            refusal = "its name is not unique";
+        else
+        {
+            compiled = new Compilation.Il.FletIlCompiler(_module, _host).CompileFunction(function.Name);
+            if (!compiled.IsSuccess)
+                refusal = compiled.FailureReason ?? "it does not lower to typed IL";
         }
-        return (result, null);
+        if (refusal is not null)
+        {
+            start.Worker.Tier = $"virtual machine (typed IL refused: {refusal})";
+            return false;
+        }
+
+        start.Worker.Tier = "typed IL";
+        try
+        {
+            result = Compilation.Il.IlNativeCallOperations.ToFletValue(
+                compiled!.Function!.InvokeFletValues(start.Arguments));
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            while (exception is System.Reflection.TargetInvocationException { InnerException: { } inner })
+                exception = inner;
+            FletValue thrown = Compilation.Il.IlDynamicOperations.GetExceptionValue(exception);
+            failure = thrown.Kind == FletValueKind.Error
+                ? thrown.AsError()
+                : CreateThrownError(thrown, new TextSpan(0, 0)).RuntimeError;
+        }
+        return true;
     }
 
     private sealed class AsyncJoiner(FletVirtualMachine runtime, FletWorker worker, FletFuture future)
