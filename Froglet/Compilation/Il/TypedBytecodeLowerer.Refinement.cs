@@ -84,6 +84,7 @@ internal sealed partial class TypedBytecodeLowerer
     {
         OpCode.StoreGlobal or OpCode.StoreLocal or OpCode.CreateObjectFieldReference or
             OpCode.CreateNativePropertyReference or OpCode.LoadReference or OpCode.CheckType or OpCode.TypeIs or
+            OpCode.CastType or
             OpCode.CopyValue or OpCode.Duplicate or OpCode.Negate or OpCode.Not or OpCode.ToBoolean or
             OpCode.JumpIfFalse or OpCode.GetObjectField or OpCode.GetIterationVersion or OpCode.CheckRangeStep or
             OpCode.GetNativeProperty or OpCode.Return or OpCode.Pop or OpCode.StoreUpvalue or

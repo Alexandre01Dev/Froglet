@@ -2656,6 +2656,7 @@ public final class FrogletGeneratedSyntax {
         new DiagnosticInfo("FLET1105", "Grouped import cannot be empty."),
         new DiagnosticInfo("FLET1106", "Unsupported declaration in a class body."),
         new DiagnosticInfo("FLET1107", "Invalid assignment target."),
+        new DiagnosticInfo("FLET1113", "A C-style cast (Enemy) thing: write thing as Enemy, or Int(x) for a number."),
         new DiagnosticInfo("FLET1202", "Undefined value name."),
         new DiagnosticInfo("FLET1204", "Undefined function."),
         new DiagnosticInfo("FLET1205", "Function, method, or constructor argument count mismatch."),
@@ -2771,6 +2772,18 @@ public final class FrogletGeneratedSyntax {
             "FLET1446",
             "super(...) or super.name(...) is only allowed as the first statement of a constructor."
         ),
+        new DiagnosticInfo(
+            "FLET1470",
+            "A cast or a type pattern can never succeed: no value of the static type has the target type."
+        ),
+        new DiagnosticInfo(
+            "FLET1471",
+            "Warning: a redundant cast, an upcast or a cast to the type the value already has."
+        ),
+        new DiagnosticInfo(
+            "FLET1472",
+            "'as' between two numeric types: a cast never converts a number; use Int(x) or Float(x)."
+        ),
         new DiagnosticInfo("FLET1501", "Invalid froglet.fletproj declaration or native module name."),
         new DiagnosticInfo("FLET1502", "Duplicate project auto-include."),
         new DiagnosticInfo("FLET1503", "Project manifest cannot be read."),
@@ -2796,6 +2809,7 @@ public final class FrogletGeneratedSyntax {
         ),
         new DiagnosticInfo("FLET2010", "The program called panic(message)."),
         new DiagnosticInfo("FLET2011", "An assert(condition, message) condition was false."),
+        new DiagnosticInfo("FLET2012", "A checked cast 'value as T' met a value that is not a T at run time."),
         new DiagnosticInfo("FLET2401", "Invalid runtime object or field access."),
         new DiagnosticInfo("FLET2402", "Runtime assignment to a constant field."),
         new DiagnosticInfo("FLET2403", "Runtime typed-field mismatch."),

@@ -136,6 +136,37 @@ internal sealed partial class BytecodeCompiler
         }
     }
 
+    // ---------------------------------------------------------------- type patterns
+
+    /// <summary>
+    /// Checks a type pattern (<c>Enemy e</c>) against the static type of the value it tests: the type must exist and
+    /// be testable at run time (FLET1279), and a value of the static type must be able to have it (FLET1470).
+    /// </summary>
+    private bool ValidateTypePattern(TypePatternSyntax pattern, string? staticType, bool topLevel)
+    {
+        int before = _diagnostics.Count;
+        ValidateTypeReference(pattern.Type);
+        if (_diagnostics.Count != before || ValidateRuntimeTypeTest(pattern.Type, "A type pattern"))
+            return false;
+        if (staticType is null)
+            return true;
+        string valueType = FletTypeFacts.GetNonNullableTypeName(staticType);
+        if (ClassifyCast(valueType, pattern.Type.Name) is CastKind.Impossible or CastKind.Numeric)
+        {
+            Report("FLET1470",
+                $"Type pattern '{pattern.Type.Name}' can never match a {(topLevel ? "subject" : "value")} of type " +
+                $"'{staticType}': {Quote(valueType)} is never {Quote(pattern.Type.Name)}.",
+                pattern.Span);
+            return false;
+        }
+        return true;
+    }
+
+    /// <summary>Whether every non-null value of <paramref name="staticType"/> is of the pattern's type.</summary>
+    private bool IsIrrefutableTypePattern(TypePatternSyntax pattern, string? staticType) =>
+        staticType is not null && !FletTypeFacts.IsNullableType(staticType) &&
+        ClassifyCast(staticType, pattern.Type.Name) == CastKind.Redundant;
+
     // ---------------------------------------------------------------- narrowing
 
     /// <summary>
@@ -190,6 +221,13 @@ internal sealed partial class BytecodeCompiler
                 if (dynamic)
                     return MakeDynamicInstanceName(GetVisibleRecordTypeName(record), record.TypeParameters);
                 return nullable && IsStaticallyRecord(valueType, record) ? valueType : null;
+            case TypePatternSyntax typePattern:
+            {
+                // The arm sees the subject as the tested type when it is narrower, as an `is` test narrows it:
+                // `Base b` on an Enemy only removes absence, `Hittable h` on a Base keeps the Base.
+                string narrowed = ApplyNarrowing(subjectType, typePattern.Type.Name);
+                return narrowed == subjectType ? null : narrowed;
+            }
             default:
                 return null;
         }

@@ -1,0 +1,53 @@
+// Casts and type patterns: `value as T`, `value as? T` and `T name =>` match arms.
+class Entity { var name: String = "entity"; }
+class Enemy extends Entity { var damage: Int = 3; }
+class Boss extends Enemy { var phase: Int = 2; }
+
+// Each arm binds the value narrowed to its type. The most specific type comes first: an arm for Boss after
+// the arm for Enemy could never be reached (FLET1255). Classes are open, so a match on types needs `_`.
+fun describe(thing: Entity): String {
+    return match (thing) {
+        Boss boss => "boss in phase ${boss.phase}",
+        Enemy enemy => "enemy dealing ${enemy.damage}",
+        _ => "harmless ${thing.name}"
+    };
+}
+
+List<Entity> things = [Enemy(), Boss(), Entity()];
+for (thing in things) {
+    print(describe(thing));
+}
+
+// `is` narrows the tested variable itself, and a branch that leaves narrows the rest of the block (§9.1).
+fun damageOf(thing: Entity): Int {
+    if (!(thing is Enemy)) { return 0; }
+    return thing.damage;
+}
+print("damage of each", damageOf(things[0]), damageOf(things[2]));
+
+// `as` checks at run time: this Entity is a Boss, so it is an Enemy.
+Entity second = things[1];
+Enemy enemy = second as Enemy;
+print("damage", enemy.damage);
+
+// `as?` gives null instead of failing, so `?.` and `??` finish the read.
+Int phase = (things[0] as? Boss)?.phase ?? 0;
+print("phase", phase);
+
+// A decoded document holds values of type Any: each one is tested where it is read.
+Map document = { name: "frog", hp: 12, tags: ["green", "small"] };
+String name = document["name"] as String;
+Int hp = document["hp"] as Int;
+Int tagCount = match (document["tags"]) { List tags => tags.length, _ => 0 };
+print(name, hp, tagCount);
+
+// A cast never converts a number: Int(x) and Float(x) do. `3.7 as Int` does not compile (FLET1472).
+print(Int(3.7));
+
+// A failed cast is the runtime error FLET2012, never a wrong value.
+try {
+    var boss = things[0] as Boss;
+    print(boss.phase);
+} catch (error: Error) {
+    print(error.code, error.message);
+}

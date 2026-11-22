@@ -89,6 +89,8 @@ public static class SyntaxNavigator
                 InterfaceDeclarationSyntax contract => contract.Identifier,
                 VariableDeclarationSyntax variable => variable.Identifier,
                 ParameterSyntax parameter => parameter.Identifier,
+                TypePatternSyntax pattern => pattern.Identifier,
+                IsExpressionSyntax { BindingIdentifier: { } binding } => binding,
                 TypeReferenceSyntax reference => reference.NameToken,
                 _ => null,
             };

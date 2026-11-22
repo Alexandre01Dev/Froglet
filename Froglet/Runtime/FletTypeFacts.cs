@@ -390,6 +390,19 @@ public static partial class FletTypeFacts
         _ => throw new InvalidOperationException($"Unknown Froglet value kind: {value.Kind}.")
     };
 
+    /// <summary>
+    /// The message of a failed <c>value as T</c> (FLET2012), shared by the virtual machine and typed IL so that both
+    /// say the same thing: it names the type the value has at run time and the type it was cast to.
+    /// </summary>
+    public static string DescribeFailedCast(FletValue value, string displayTargetTypeName)
+    {
+        if (value.Kind == FletValueKind.Null)
+            return $"Cannot cast null to '{displayTargetTypeName}'.";
+        string actual = GetTypeName(value);
+        string article = actual.Length > 0 && "AEIOU".Contains(actual[0]) ? "an" : "a";
+        return $"Cannot cast {article} '{actual}' to '{displayTargetTypeName}'.";
+    }
+
     /// <summary>Checks whether a runtime value satisfies a type contract.</summary>
     public static bool IsValueAssignableTo(FletValue value, string targetTypeName)
     {

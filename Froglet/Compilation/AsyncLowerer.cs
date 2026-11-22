@@ -988,6 +988,9 @@ internal sealed class AsyncLowerer
             case IsExpressionSyntax isExpression:
                 return new IsExpressionSyntax(Linearize(isExpression.Expression, before), isExpression.IsKeyword,
                     isExpression.Type, isExpression.BindingIdentifier);
+            case CastExpressionSyntax cast:
+                return new CastExpressionSyntax(Linearize(cast.Expression, before), cast.AsKeyword,
+                    cast.QuestionToken, cast.Type);
             case ThrowExpressionSyntax throwExpression:
                 return new ThrowExpressionSyntax(throwExpression.ThrowKeyword,
                     Linearize(throwExpression.Expression, before));
@@ -1365,6 +1368,8 @@ internal sealed class AsyncLowerer
                 Inner(assignment.Expression)),
             IsExpressionSyntax isExpression => new IsExpressionSyntax(Inner(isExpression.Expression),
                 isExpression.IsKeyword, isExpression.Type, isExpression.BindingIdentifier),
+            CastExpressionSyntax cast => new CastExpressionSyntax(Inner(cast.Expression), cast.AsKeyword,
+                cast.QuestionToken, cast.Type),
             ThrowExpressionSyntax throwExpression => new ThrowExpressionSyntax(throwExpression.ThrowKeyword,
                 Inner(throwExpression.Expression)),
             ReferenceExpressionSyntax reference => new ReferenceExpressionSyntax(reference.RefKeyword,

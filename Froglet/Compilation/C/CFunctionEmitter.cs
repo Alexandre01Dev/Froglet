@@ -732,6 +732,9 @@ internal sealed partial class CFunctionEmitter(
             case OpCode.CheckType:
                 return TryEmitTypeCheck(index, instruction, state, depth, out reason);
 
+            case OpCode.CastType:
+                return TryEmitCastGuard(instruction, state, depth, out reason);
+
             case OpCode.TypeIs:
                 return TryEmitTypeTest(index, instruction, state, depth, out reason);
 
