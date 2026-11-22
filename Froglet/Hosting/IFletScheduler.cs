@@ -25,6 +25,8 @@ public interface IFletScheduler
 public sealed class FletQueueScheduler : IFletScheduler
 {
     private readonly ConcurrentQueue<Action> _pending = new();
+    private readonly object _wakeGate = new();
+    private int _waiters;
 
     /// <summary>How many continuations are waiting. A snapshot, since another thread may be posting.</summary>
     public int PendingCount => _pending.Count;
@@ -34,6 +36,48 @@ public sealed class FletQueueScheduler : IFletScheduler
     {
         ArgumentNullException.ThrowIfNull(continuation);
         _pending.Enqueue(continuation);
+        // Only a runtime waiting for a worker blocks in WaitForPost; everyone else pays one read.
+        if (Volatile.Read(ref _waiters) > 0)
+        {
+            lock (_wakeGate)
+            {
+                Monitor.PulseAll(_wakeGate);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Blocks until a continuation is queued, <see cref="Wake"/> is called or <paramref name="timeout"/> elapses: how a
+    /// runtime that owns this queue waits for what another thread will post (a worker that ends, a channel value).
+    /// </summary>
+    /// <returns>Whether a continuation is waiting to run.</returns>
+    internal bool WaitForPost(TimeSpan timeout)
+    {
+        lock (_wakeGate)
+        {
+            // The increment and the emptiness check are both full fences, as are Post's enqueue and read: either
+            // this sees the posted item, or the poster sees a waiter and pulses after this releases the lock.
+            Interlocked.Increment(ref _waiters);
+            try
+            {
+                if (_pending.IsEmpty)
+                    Monitor.Wait(_wakeGate, timeout);
+                return !_pending.IsEmpty;
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _waiters);
+            }
+        }
+    }
+
+    /// <summary>Wakes a thread blocked in <see cref="WaitForPost"/> without posting anything.</summary>
+    internal void Wake()
+    {
+        lock (_wakeGate)
+        {
+            Monitor.PulseAll(_wakeGate);
+        }
     }
 
     /// <summary>

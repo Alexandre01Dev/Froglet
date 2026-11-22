@@ -50,6 +50,19 @@
 #define FROGLET_RT_DATA extern
 #endif
 
+/*
+ * Per-worker state (std.workers, FROGLET_SPEC.md §10.6). Workers share no mutable memory, so each worker thread
+ * owns a runtime's worth of state: a program that runs workers builds the runtime with FROGLET_RT_WORKERS, and the
+ * cell pool, the cycle collector's buffers, the text scratch buffer and the allocation counters become
+ * thread-local — one of each per thread, exactly as each worker has its own heap on the virtual machine, and no
+ * reference count needs to be atomic. A program without workers is built without it and pays nothing.
+ */
+#ifdef FROGLET_RT_WORKERS
+#define FROGLET_RT_TLS _Thread_local
+#else
+#define FROGLET_RT_TLS
+#endif
+
 #include <float.h>
 #include <math.h>
 #include <stdbool.h>
@@ -650,12 +663,12 @@ FROGLET_RT_API void froglet_cycle_candidate(void *cell, uint8_t type);
 FROGLET_RT_API void froglet_collect_cycles(void);
 FROGLET_RT_API void froglet_release_dead(FrogletValue value);
 FROGLET_RT_API void froglet_cell_dead(FrogletCell *cell);
-FROGLET_RT_DATA size_t froglet_cycle_root_count;
+FROGLET_RT_DATA FROGLET_RT_TLS size_t froglet_cycle_root_count;
 
 #ifdef FROGLET_TRACK_ALLOCATIONS
 /* Cells remembered as possible cycle roots, and collections run: zero for code that cannot form a cycle. */
-FROGLET_RT_DATA uint64_t froglet_cycle_candidates;
-FROGLET_RT_DATA uint64_t froglet_cycle_collections;
+FROGLET_RT_DATA FROGLET_RT_TLS uint64_t froglet_cycle_candidates;
+FROGLET_RT_DATA FROGLET_RT_TLS uint64_t froglet_cycle_collections;
 #endif
 
 /* ==== end native-objects (early declarations) ============================================================ */
@@ -710,9 +723,9 @@ static inline float froglet_narrow_f32(double value, FrogletStatus *status) {
  * and a figure taken with it on would be a figure of the instrument.
  */
 #ifdef FROGLET_TRACK_ALLOCATIONS
-FROGLET_RT_DATA uint64_t froglet_allocated_bytes;
-FROGLET_RT_DATA uint64_t froglet_live_cells;
-FROGLET_RT_DATA uint64_t froglet_reused_cells;
+FROGLET_RT_DATA FROGLET_RT_TLS uint64_t froglet_allocated_bytes;
+FROGLET_RT_DATA FROGLET_RT_TLS uint64_t froglet_live_cells;
+FROGLET_RT_DATA FROGLET_RT_TLS uint64_t froglet_reused_cells;
 /* Bytes taken from the system, which a reused cell does not add to: the two counters answer different
  * questions, one about the allocator's traffic and one about a record's footprint. */
 #define FROGLET_ON_ALLOCATE(SIZE) do { froglet_allocated_bytes += (uint64_t)(SIZE); } while (0)
@@ -743,7 +756,8 @@ FROGLET_RT_DATA uint64_t froglet_reused_cells;
  * One thread. Froglet already states that a runtime belongs to the thread that drains its scheduler, so the
  * lists need no locking; that is a constraint this file now relies on rather than one it introduces, and it
  * is worth knowing it is relied upon. Replacing malloc with a list that is not thread-safe would otherwise
- * be a quiet change to what the runtime promises.
+ * be a quiet change to what the runtime promises. With workers (FROGLET_RT_WORKERS) the lists are per thread,
+ * so the same holds for each worker: a cell freed on a thread goes back to that thread's lists.
  * ------------------------------------------------------------------------------------------------------ */
 
 /*
@@ -754,8 +768,8 @@ FROGLET_RT_DATA uint64_t froglet_reused_cells;
 #define FROGLET_POOL_CLASSES 17
 #define FROGLET_POOL_CAPACITY 256
 
-FROGLET_RT_DATA FrogletRecord *froglet_pool[FROGLET_POOL_CLASSES];
-FROGLET_RT_DATA int32_t froglet_pool_depth[FROGLET_POOL_CLASSES];
+FROGLET_RT_DATA FROGLET_RT_TLS FrogletRecord *froglet_pool[FROGLET_POOL_CLASSES];
+FROGLET_RT_DATA FROGLET_RT_TLS int32_t froglet_pool_depth[FROGLET_POOL_CLASSES];
 
 /* The pool class for a size, or FROGLET_POOL_CLASSES when the cell is too large to pool. */
 static inline int32_t froglet_pool_class(size_t size) {

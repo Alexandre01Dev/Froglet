@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using Froglet.Bytecode;
 using Froglet.Hosting;
+using Froglet.Runtime.Workers;
 
 namespace Froglet.Runtime;
 
@@ -215,6 +216,15 @@ public readonly partial struct FletValue : IEquatable<FletValue>
     public FletFuture AsFuture() => Kind == FletValueKind.Future
         ? (FletFuture)_reference!
         : throw new InvalidOperationException($"Expected Future, found {Kind}.");
+
+    /// <summary>Wraps a host object that workers share: a WorkerChannel or a Worker handle (§10.6).</summary>
+    internal static FletValue FromShared(FletSharedObject value) =>
+        new(FletValueKind.Shared, reference: value ?? throw new ArgumentNullException(nameof(value)));
+
+    /// <summary>The wrapped shared object.</summary>
+    internal FletSharedObject AsShared() => Kind == FletValueKind.Shared
+        ? (FletSharedObject)_reference!
+        : throw new InvalidOperationException($"Expected a shared object, found {Kind}.");
 
     internal FletClosure AsClosure() => Kind == FletValueKind.Function
         ? (FletClosure)_reference!
@@ -470,6 +480,7 @@ public readonly partial struct FletValue : IEquatable<FletValue>
             FletValueKind.Reference => context.Append("<ref>"),
             FletValueKind.Function => context.Append("<function>"),
             FletValueKind.Future => context.Append("<future>"),
+            FletValueKind.Shared => context.Append(AsShared().DisplayText),
             FletValueKind.Enum => FormatEnum(AsEnum(), context, depth),
             FletValueKind.Record => FormatRecord(AsRecord(), context, depth),
             _ => throw new InvalidOperationException($"Unknown Froglet value kind: {Kind}.")
@@ -590,7 +601,7 @@ public readonly partial struct FletValue : IEquatable<FletValue>
         FletValueKind.Object => AsObject().Owner.AreObjectsEqual(AsObject(), other.AsObject()),
         FletValueKind.List or FletValueKind.Map or FletValueKind.Function or FletValueKind.Future or
             FletValueKind.Set or FletValueKind.Deque or FletValueKind.PriorityQueue or FletValueKind.SortedSet or
-            FletValueKind.SortedMap or FletValueKind.SlotMap =>
+            FletValueKind.SortedMap or FletValueKind.SlotMap or FletValueKind.Shared =>
             ReferenceEquals(_reference, other._reference),
         FletValueKind.Error => Equals(_reference, other._reference),
         FletValueKind.Reference => _auxiliary == other._auxiliary && _bits == other._bits &&
@@ -702,6 +713,7 @@ public readonly partial struct FletValue : IEquatable<FletValue>
             FletValueKind.SlotMap => StableIdentityHash(AsSlotMap().Identity),
             FletValueKind.Error or FletValueKind.Function => _reference!.GetHashCode(),
             FletValueKind.Future => StableIdentityHash(AsFuture().Identity),
+            FletValueKind.Shared => StableIdentityHash(AsShared().Identity),
             FletValueKind.Reference => HashCode.Combine(
                 Kind,
                 _auxiliary,

@@ -1,0 +1,44 @@
+// std.workers: shared-nothing parallelism (FROGLET_SPEC.md §10.6).
+//
+// Worker and WorkerChannel are built in, as Future is: Worker.spawn(entry, arguments…, affinity:) starts a thread
+// running a runtime of its own, with its own heap, cell pool and statics, and WorkerChannel<T> carries values between
+// workers. Nothing mutable is shared: a value crosses by copy when it is immutable, by `move` when it is a mutable
+// collection or object its sender gives up. This module adds what a program names besides them.
+
+/// Where a worker's thread runs. Performance and Efficiency are tiers the operating system honours as it can (on
+/// macOS a QoS class, which Apple silicon maps to its performance or efficiency cores); Core(n) pins the thread to
+/// core n where the kernel allows it (Linux, Windows) and is refused on macOS, which offers no way to pin a thread.
+export enum Affinity { Any, Performance, Efficiency, Core(Int) }
+
+/// One part of a range of indices split between workers: from start, included, to end, excluded.
+export record Band { start: Int, end: Int }
+
+/// Splits the indices 0 to count - 1 into at most `parts` bands of near-equal size, in order, the first bands
+/// taking one index more when the division leaves a remainder. No band is empty.
+///
+///     for (band in bands(height, cpuCount())) { workers.add(Worker.spawn(renderRows, band.start, band.end)); }
+export fun bands(count: Int, parts: Int): List<Band> {
+    if (count < 0 || parts < 1) {
+        throw Error("WorkerError", "bands needs a count of 0 or more and at least one part.");
+    }
+    List<Band> result = [];
+    var used = parts;
+    if (count < parts) {
+        used = count;
+    }
+    if (used == 0) {
+        return result;
+    }
+    var size = count / used;
+    var extra = count % used;
+    var start = 0;
+    for (index in 0..used) {
+        var length = size;
+        if (index < extra) {
+            length = length + 1;
+        }
+        result.add(Band(start: start, end: start + length));
+        start = start + length;
+    }
+    return result;
+}

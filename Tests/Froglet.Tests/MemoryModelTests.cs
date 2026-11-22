@@ -236,6 +236,8 @@ public sealed class MemoryModelTests
             var persistentListRight = Box(item: PersistentList<Int>().add(1).add(2));
             var persistentMapLeft = Box(item: PersistentMap<String, Int>({frog: 1, toad: 2}));
             var persistentMapRight = Box(item: PersistentMap<String, Int>().set("toad", 2).set("frog", 1));
+            var workerChannelLeft = Box(item: WorkerChannel<Int>());
+            var workerChannelRight = Box(item: WorkerChannel<Int>());
 
             var sharedList = [];
             var sharedMap = {};
@@ -269,6 +271,7 @@ public sealed class MemoryModelTests
             var slotMapItem = slotMapLeft.item;
             var persistentListItem = persistentListLeft.item;
             var persistentMapItem = persistentMapLeft.item;
+            var workerChannelItem = workerChannelLeft.item;
             """));
 
         // Value kinds that compare by content: equal content means equal records.
@@ -301,7 +304,9 @@ public sealed class MemoryModelTests
             ("priorityQueue", FletValueKind.PriorityQueue),
             ("sortedSet", FletValueKind.SortedSet),
             ("sortedMap", FletValueKind.SortedMap),
-            ("slotMap", FletValueKind.SlotMap)
+            ("slotMap", FletValueKind.SlotMap),
+            // A channel between workers is one shared object, told apart by identity like any queue.
+            ("workerChannel", FletValueKind.Shared)
         ];
 
         foreach ((string name, FletValueKind kind) in structural)

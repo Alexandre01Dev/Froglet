@@ -14,17 +14,18 @@
  * different builds — a figure taken with the counters on would partly be a figure of the counters.
  */
 #ifdef FROGLET_TRACK_ALLOCATIONS
-FROGLET_RT_API uint64_t froglet_allocated_bytes = 0;
-FROGLET_RT_API uint64_t froglet_live_cells = 0;
-FROGLET_RT_API uint64_t froglet_reused_cells = 0;
+FROGLET_RT_API FROGLET_RT_TLS uint64_t froglet_allocated_bytes = 0;
+FROGLET_RT_API FROGLET_RT_TLS uint64_t froglet_live_cells = 0;
+FROGLET_RT_API FROGLET_RT_TLS uint64_t froglet_reused_cells = 0;
 #endif
 
 /*
  * The cell pool. One set of free lists for the runtime, shared by the generated unit and the host, which is
- * why it is here and not in the header. One thread owns them, as the scheduler's contract already says.
+ * why it is here and not in the header. One thread owns them, as the scheduler's contract already says; with
+ * workers (FROGLET_RT_WORKERS) each thread has a set of its own.
  */
-FROGLET_RT_API FrogletRecord *froglet_pool[FROGLET_POOL_CLASSES] = { 0 };
-FROGLET_RT_API int32_t froglet_pool_depth[FROGLET_POOL_CLASSES] = { 0 };
+FROGLET_RT_API FROGLET_RT_TLS FrogletRecord *froglet_pool[FROGLET_POOL_CLASSES] = { 0 };
+FROGLET_RT_API FROGLET_RT_TLS int32_t froglet_pool_depth[FROGLET_POOL_CLASSES] = { 0 };
 
 /*
  * Hands every pooled cell back to the system. A host that is shutting a runtime down, or one measuring a
@@ -109,13 +110,13 @@ static void froglet_nodes_free(FrogletNodes *nodes) {
 /* The root buffer, and how full it may get before a collection runs. */
 #define FROGLET_CYCLE_THRESHOLD 4096u
 
-static FrogletNodes froglet_cycle_roots = { NULL, 0, 0 };
-FROGLET_RT_API size_t froglet_cycle_root_count = 0;
-static bool froglet_collecting = false;
+static FROGLET_RT_TLS FrogletNodes froglet_cycle_roots = { NULL, 0, 0 };
+FROGLET_RT_API FROGLET_RT_TLS size_t froglet_cycle_root_count = 0;
+static FROGLET_RT_TLS bool froglet_collecting = false;
 
 #ifdef FROGLET_TRACK_ALLOCATIONS
-FROGLET_RT_API uint64_t froglet_cycle_candidates = 0;
-FROGLET_RT_API uint64_t froglet_cycle_collections = 0;
+FROGLET_RT_API FROGLET_RT_TLS uint64_t froglet_cycle_candidates = 0;
+FROGLET_RT_API FROGLET_RT_TLS uint64_t froglet_cycle_collections = 0;
 #define FROGLET_ON_CANDIDATE() do { froglet_cycle_candidates++; } while (0)
 #define FROGLET_ON_COLLECTION() do { froglet_cycle_collections++; } while (0)
 #else
@@ -402,8 +403,8 @@ static void froglet_free_cell(void *cell, uint8_t type) {
  * rather than freed by recursion, so a long chain of objects is freed in a loop instead of overflowing the
  * stack in the one place a program has already finished with the data. */
 
-static FrogletNodes froglet_dying = { NULL, 0, 0 };
-static bool froglet_releasing = false;
+static FROGLET_RT_TLS FrogletNodes froglet_dying = { NULL, 0, 0 };
+static FROGLET_RT_TLS bool froglet_releasing = false;
 
 static void froglet_release_slot(FrogletValue *slot) {
     FrogletValue value = *slot;

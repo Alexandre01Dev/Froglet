@@ -22,6 +22,8 @@
     <!-- std.actors and std.streams are Froglet source over std.sync, served the same way. -->
     <EmbeddedResource Include="StandardLibrary/Actors/actors.flet" LogicalName="Froglet.StandardLibrary.Actors.actors.flet" />
     <EmbeddedResource Include="StandardLibrary/Streams/streams.flet" LogicalName="Froglet.StandardLibrary.Streams.streams.flet" />
+    <!-- std.workers is Froglet source over the built-in Worker and WorkerChannel (StandardLibrary/Workers). -->
+    <EmbeddedResource Include="StandardLibrary/Workers/workers.flet" LogicalName="Froglet.StandardLibrary.Workers.workers.flet" />
     <EmbeddedResource Include="Native/froglet-rt-text.h" LogicalName="Froglet.Native.froglet-rt-text.h" />
     <EmbeddedResource Include="Native/froglet-rt-collections.h" LogicalName="Froglet.Native.froglet-rt-collections.h" />
     <!-- The boundary of a library that frog build with the lib option makes (FletCLibrary.cs). -->

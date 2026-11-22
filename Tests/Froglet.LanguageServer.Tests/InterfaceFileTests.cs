@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Froglet.Hosting;
+using Froglet.Runtime;
 using Froglet.LanguageServer.Engine;
 using Froglet.LanguageServer.Language;
 using Froglet.LanguageServer.Tests.Harness;
@@ -84,13 +85,19 @@ public sealed class InterfaceFileTests : IDisposable
                 .Order(StringComparer.Ordinal));
         Assert.DoesNotContain(parsed.Globals, item => item.Kind == LibraryEntryKind.Event);
         Assert.Empty(host.GetEventsForModule("std"));
-        Assert.DoesNotContain(functions, item => item.IsConstructor);
+        // std's only constructors are the two of std.workers, which Worker.spawn and WorkerChannel<T>(…) compile to.
+        Assert.Equal([FletTypeFacts.Worker, FletTypeFacts.WorkerChannel],
+            functions.Where(item => item.IsConstructor).Select(item => item.Name).Order(StringComparer.Ordinal));
         Assert.Equal(members.Select(item => (item.TypeName, item.Name, item.Signature,
                     Kind: item.Kind == NativeMemberKind.Property ? LibraryEntryKind.Property : LibraryEntryKind.Method))
                 .OrderBy(item => item.TypeName, StringComparer.Ordinal).ThenBy(item => item.Name, StringComparer.Ordinal),
-            parsed.MembersByType.SelectMany(pair => pair.Value.Select(item =>
+            parsed.MembersByType.SelectMany(pair => pair.Value.Where(item => item.Name != "init").Select(item =>
                     (TypeName: pair.Key, item.Name, item.Signature, item.Kind)))
                 .OrderBy(item => item.TypeName, StringComparer.Ordinal).ThenBy(item => item.Name, StringComparer.Ordinal));
+        // The reader lists a constructor as a member named init; std's are exactly those two.
+        Assert.Equal([FletTypeFacts.Worker, FletTypeFacts.WorkerChannel],
+            parsed.MembersByType.Where(pair => pair.Value.Any(item => item.Name == "init")).Select(pair => pair.Key)
+                .Order(StringComparer.Ordinal));
         // The server reader does not expose version, safety, writable, ref or variadic metadata as
         // typed fields. The renderer/descriptor equality test covers those facts without pretending
         // this reader can round-trip them.

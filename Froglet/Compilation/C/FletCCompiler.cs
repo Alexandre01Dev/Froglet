@@ -148,6 +148,8 @@ public sealed class FletCCompiler
         }
 
         HashSet<int> reachable = _loweredModule.CollectReachableFunctionIds(rootFunctionId);
+        if (RefuseWorkers(reachable, topLevel: false) is { } workers)
+            return FletCCompilationResult.Unsupported(workers);
         // Typed map reads: the C backend holds a map's values by type, so `m[k]` is the value type.
         TypedBytecodeLowerer lowerer = new(_loweredModule, _host, typedMaps: true);
         Dictionary<int, TypedFunction> typedFunctions = [];
@@ -258,6 +260,8 @@ public sealed class FletCCompiler
         // every exported function.
         foreach (int root in roots)
             programFunctions.UnionWith(_loweredModule.CollectReachableFunctionIds(root));
+        if (RefuseWorkers(programFunctions, topLevel: true) is { } workers)
+            return FletCCompilationResult.Unsupported(workers);
         foreach (int functionId in programFunctions)
         {
             if (!functionLowerer.TryLower(_module.Functions[functionId], out TypedFunction? typed,
@@ -270,6 +274,47 @@ public sealed class FletCCompiler
         }
 
         return EmitUnit(typedFunctions, initializerId, program: true, library);
+    }
+
+    /// <summary>
+    /// FLETC1530: a program that starts a worker or makes a channel between workers (std.workers, FROGLET_SPEC.md
+    /// §10.6). The native runtime keeps its cell pool, collector and counters per thread when built with
+    /// FROGLET_RT_WORKERS, which is what workers need first, but it has no worker threads, channels or moves yet, so
+    /// such a program is refused whole rather than emitted with a part that would fail at run time.
+    /// </summary>
+    private FletCFallbackReason? RefuseWorkers(IEnumerable<int> functionIds, bool topLevel)
+    {
+        if (_host is null)
+            return null;
+        List<(int Start, int End, string Name)> ranges = [.. functionIds.Select(id =>
+            (_module.Functions[id].EntryPoint, _loweredModule.Functions[id].EndPoint, _module.Functions[id].Name))];
+        if (topLevel)
+            ranges.Add((0, _loweredModule.GetExtentEnd(0), "the top-level code"));
+        foreach ((int start, int end, string name) in ranges)
+        {
+            for (int index = start; index < end; index++)
+            {
+                Instruction instruction = _module.Instructions[index];
+                if (instruction.OpCode != OpCode.CallNative ||
+                    (uint)instruction.Operand >= (uint)_host.GetFunctionCount() ||
+                    _host.GetFunction(instruction.Operand) is not { ModuleName: "std" } native ||
+                    native.Name is not (Runtime.FletTypeFacts.Worker or Runtime.FletTypeFacts.WorkerChannel))
+                {
+                    continue;
+                }
+                return new FletCFallbackReason("FLETC1530",
+                    $"The C backend does not run std.workers yet ({(native.Name == Runtime.FletTypeFacts.Worker
+                        ? "Worker.spawn" : "WorkerChannel")} in {name}): its runtime keeps one cell pool, " +
+                    "collector and set of counters per thread (FROGLET_RT_WORKERS), but no worker threads, channels " +
+                    "or moves. Run the program on the VM (frog run --vm); its workers may run on typed IL.")
+                {
+                    FunctionName = name,
+                    SourceOffset = instruction.Span.Start,
+                    SourceIndex = instruction.SourceIndex
+                };
+            }
+        }
+        return null;
     }
 
     /// <summary>

@@ -26,5 +26,10 @@ public enum FletValueKind : byte
     PersistentMap,
     SortedSet,
     SortedMap,
-    SlotMap
+    SlotMap,
+    /// <summary>
+    /// A host object that several workers share by design: a <c>WorkerChannel</c> or a <c>Worker</c> handle. It is the
+    /// only kind of value two runtimes may both hold, and it synchronises itself (FROGLET_SPEC.md §10.6).
+    /// </summary>
+    Shared
 }

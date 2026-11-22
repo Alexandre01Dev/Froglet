@@ -1,0 +1,150 @@
+// A value-noise image rendered in bands by several workers (std.workers, FROGLET_SPEC.md §10.6).
+//
+// Each worker runs on its own thread with a runtime of its own: nothing mutable is shared. The parent makes one
+// buffer per band and gives it up with `move`, so the worker receives that very List, not a copy; the worker fills
+// it and returns it, and since a worker's heap is gone once it ends, the buffer comes back without a copy either.
+// The checksums prove the bands add up to the image one thread renders, whatever order the workers finish in.
+//
+//     frog run Examples/Froglet/workers/noise.flet
+//
+// A host that runs workers on typed IL (FletHostBuilder.RunWorkersOn) runs renderBand there: it is typed, captures
+// nothing and reads no static, which is what Tools/FrogletBenchmarks `workers` measures.
+
+import std.workers.{ Band, bands }
+
+// A pseudo-random value in [0, 1) for a lattice point, from integer arithmetic only (Park-Miller steps), so every
+// backend and every worker computes exactly the same image.
+fun lattice(x: Int, y: Int, seed: Int): Float {
+    var h = (x * 73856093 + y * 19349663 + seed * 83492791) % 2147483647;
+    if (h < 0) {
+        h = h + 2147483647;
+    }
+    h = (h * 48271) % 2147483647;
+    h = (h * 48271) % 2147483647;
+    return Float(h) / 2147483647.0;
+}
+
+fun fade(t: Float): Float {
+    return t * t * (3.0 - 2.0 * t);
+}
+
+// Value noise: the four lattice values around (x, y), blended with a smooth step. x and y are never negative here.
+fun noise(x: Float, y: Float, seed: Int): Float {
+    Int cellX = Int(x);
+    Int cellY = Int(y);
+    Float u = fade(x - Float(cellX));
+    Float v = fade(y - Float(cellY));
+    Float a = lattice(cellX, cellY, seed);
+    Float b = lattice(cellX + 1, cellY, seed);
+    Float c = lattice(cellX, cellY + 1, seed);
+    Float d = lattice(cellX + 1, cellY + 1, seed);
+    Float top = a + (b - a) * u;
+    Float bottom = c + (d - c) * u;
+    return top + (bottom - top) * v;
+}
+
+// Five octaves of noise, from coarse to fine.
+fun fractal(x: Float, y: Float): Float {
+    Float total = 0.0;
+    Float amplitude = 0.5;
+    Float frequency = 1.0 / 32.0;
+    for (octave in 0..5) {
+        total = total + amplitude * noise(x * frequency, y * frequency, octave);
+        amplitude = amplitude * 0.5;
+        frequency = frequency * 2.0;
+    }
+    return total;
+}
+
+// Fills rows start to end - 1 of a `width`-wide image into `pixels`, which holds exactly those rows.
+fun renderBand(start: Int, end: Int, width: Int, pixels: List<Float>): List<Float> {
+    Int index = 0;
+    for (y in start..end) {
+        for (x in 0..width) {
+            pixels[index] = fractal(Float(x), Float(y));
+            index = index + 1;
+        }
+    }
+    return pixels;
+}
+
+// The whole image on this thread, as one band.
+fun renderSequential(width: Int, height: Int): List<List<Float>> {
+    List<Float> pixels = [];
+    for (i in 0..width * height) {
+        pixels.add(0.0);
+    }
+    return [renderBand(0, height, width, pixels)];
+}
+
+// The image in `parts` bands, one worker each. Every buffer is created here, so it can move.
+fun renderParallel(width: Int, height: Int, parts: Int): List<List<Float>> {
+    List<Worker<List<Float>>> workers = [];
+    for (band in bands(height, parts)) {
+        List<Float> pixels = [];
+        for (i in 0..(band.end - band.start) * width) {
+            pixels.add(0.0);
+        }
+        workers.add(Worker.spawn(renderBand, band.start, band.end, width, move pixels));
+    }
+    List<List<Float>> image = [];
+    for (worker in workers) {
+        image.add(await worker.join());
+    }
+    return image;
+}
+
+fun checksum(image: List<List<Float>>): Float {
+    Float total = 0.0;
+    for (band in image) {
+        for (value in band) {
+            total = total + value;
+        }
+    }
+    return total;
+}
+
+// A small preview: one character per block of the image, darker for lower values.
+fun preview(image: List<List<Float>>, width: Int, height: Int, columns: Int, rows: Int): List<String> {
+    List<Float> flat = [];
+    for (band in image) {
+        for (value in band) {
+            flat.add(value);
+        }
+    }
+    String ramp = " .:-=+*#%@";
+    List<String> lines = [];
+    for (row in 0..rows) {
+        String line = "";
+        for (column in 0..columns) {
+            Float value = flat[(row * height / rows) * width + column * width / columns];
+            Int shade = Int(value * 10.0);
+            if (shade > 9) {
+                shade = 9;
+            }
+            line = line + ramp.substring(shade, 1);
+        }
+        lines.add(line);
+    }
+    return lines;
+}
+
+fun main(width: Int, height: Int, parts: Int) {
+    print("noise ${width}x${height}, ${parts} workers");
+    var started = now();
+    var single = renderSequential(width, height);
+    var sequentialTime = now() - started;
+
+    started = now();
+    var banded = await renderParallel(width, height, parts);
+    var parallelTime = now() - started;
+
+    for (line in preview(banded, width, height, 32, 8)) {
+        print(line);
+    }
+    print("bands", banded.length, "checksum equal", checksum(single) == checksum(banded));
+    // Durations print in seconds.
+    print("time: one thread", sequentialTime, "s;", parts, "workers", parallelTime, "s");
+}
+
+main(128, 128, cpuCount()).detach();

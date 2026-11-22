@@ -402,7 +402,8 @@ function validateMetadata(value) {
       "Any", "Bool", "Byte", "Deque", "Disposable", "Duration", "Error", "Float", "Float32", "Float64", "Future", "Int", "Int16",
       "Int32", "Int64",
       "Int8", "List", "Map", "Null", "Number", "Optional", "PersistentList", "PersistentMap", "PriorityQueue", "Set",
-      "SlotMap", "SortedMap", "SortedSet", "String", "UInt16", "UInt32", "UInt64", "UInt8", "Void"
+      "SlotMap", "SortedMap", "SortedSet", "String", "UInt16", "UInt32", "UInt64", "UInt8", "Void", "Worker",
+      "WorkerChannel"
     ],
     "Canonical built-in types must match Froglet."
   );
