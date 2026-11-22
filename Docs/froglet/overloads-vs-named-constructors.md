@@ -1,8 +1,10 @@
 # Several constructors: named constructors and disjoint overloads
 
-Status: decided by the user on 2026-11-22 ("both: named + disjoint"). The normative rules are in
-`FROGLET_SPEC.md` §10, "Named constructors and disjoint overloads". This note records why, and the alternatives
-that were weighed and rejected.
+Status: decided by the user on 2026-11-22 ("both: named + disjoint") and implemented on every tier (VM, typed IL,
+native C), in the language server, the JavaScript emitter and `frog build --lib`. The normative rules are in
+`FROGLET_SPEC.md` §10, "Named constructors and disjoint overloads", which also lists what is not done yet: an
+explicit export name for an overload, and native (C#) overload sets with their `.fleti`. This note records why the
+design was chosen, and the alternatives that were weighed and rejected.
 
 ## The decision
 
