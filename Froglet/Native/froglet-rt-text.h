@@ -421,7 +421,7 @@ static inline bool froglet_within_lower_margin(const char *text, double value) {
     double below = nextafter(value, 0.0);
     if (strtod(text, NULL) >= value)
         return false;
-    static char exact[1100];
+    static FROGLET_RT_TLS char exact[1100];
     snprintf(exact, sizeof exact, "%.1074e", below);
     const char *mark_text = strchr(text, 'e');
     const char *mark_exact = strchr(exact, 'e');

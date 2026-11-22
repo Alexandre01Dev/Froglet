@@ -648,17 +648,3 @@ native type WorkerChannel {
     /// Real-time: unsafe. Allocation: possible.
     native fun trySend(value: Any): Bool;
 }
-
-/// One step of a WorkerChannel read by 'for await': a value, or the end.
-native type WorkerStep {
-
-    /// Whether the channel is closed and empty.
-    /// Real-time: safe. Allocation: none.
-    /// Writable: no.
-    native property done: Bool;
-
-    /// The value received; null at the end.
-    /// Real-time: safe. Allocation: none.
-    /// Writable: no.
-    native property value: Any;
-}

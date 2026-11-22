@@ -84,18 +84,6 @@ internal static class StandardWorkers
         module.NativeMethod(FletTypeFacts.WorkerChannel, "next", 0, 0, Next, false, true,
             Method("A Future of the next step, its value or the end: what 'for await' reads.",
                 FletTypeFacts.Future));
-        module.NativeType(FletWorkerStep.Name,
-            "One step of a WorkerChannel read by 'for await': a value, or the end.");
-        module.NativeProperty(FletWorkerStep.Name, "value",
-            (ref FletCallContext _, ReadOnlySpan<FletValue> arguments) =>
-                FletCallResult.Success(((FletWorkerStep)arguments[0].AsShared()).Value),
-            true, false,
-            new FletNativeMemberInterface("The value received; null at the end.", FletTypeFacts.Any));
-        module.NativeProperty(FletWorkerStep.Name, "done",
-            (ref FletCallContext _, ReadOnlySpan<FletValue> arguments) =>
-                FletCallResult.Success(FletValue.FromBoolean(((FletWorkerStep)arguments[0].AsShared()).Done)),
-            true, false,
-            new FletNativeMemberInterface("Whether the channel is closed and empty.", FletTypeFacts.Bool));
         module.NativeMethod(FletTypeFacts.WorkerChannel, "close", 0, 0,
             (ref FletCallContext _, ReadOnlySpan<FletValue> arguments) =>
             {
@@ -171,17 +159,14 @@ internal static class StandardWorkers
         return runtime.SendToChannel(AsChannel(arguments[0]), arguments[1], moved, trusted);
     }
 
+    // These three need no scheduler, so a worker's function running on typed IL calls them too.
     private static FletCallResult TrySend(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
-        context.Runtime is FletVirtualMachine runtime
-            ? runtime.TrySendToChannel(AsChannel(arguments[0]), arguments[1])
-            : OnVirtualMachineOnly("trySend");
+        FletWorkerChannelOperations.TrySend(AsChannel(arguments[0]), arguments[1]);
 
     private static FletCallResult SendBlocking(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
     {
-        if (context.Runtime is not FletVirtualMachine runtime)
-            return OnVirtualMachineOnly("sendBlocking");
         (bool moved, bool trusted) = ReadFlags(arguments);
-        return runtime.SendToChannelBlocking(AsChannel(arguments[0]), arguments[1], moved, trusted);
+        return FletWorkerChannelOperations.SendBlocking(AsChannel(arguments[0]), arguments[1], moved, trusted);
     }
 
     private static FletCallResult Receive(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
@@ -190,9 +175,7 @@ internal static class StandardWorkers
             : OnVirtualMachineOnly("receive");
 
     private static FletCallResult ReceiveBlocking(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
-        context.Runtime is FletVirtualMachine runtime
-            ? runtime.ReceiveFromChannelBlocking(AsChannel(arguments[0]))
-            : OnVirtualMachineOnly("receiveBlocking");
+        FletWorkerChannelOperations.ReceiveBlocking(AsChannel(arguments[0]), context.Runtime as IFletWorkerRuntime);
 
     private static FletCallResult Next(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
         context.Runtime is FletVirtualMachine runtime

@@ -146,7 +146,7 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
           <span class="stat-label">Mots-clés indexés</span>
         </a>
         <a class="stat" href="#types">
-          <span class="stat-value">38</span>
+          <span class="stat-value">37</span>
           <span class="stat-label">Types indexés ici</span>
         </a>
         <a class="stat" href="#api-native">
@@ -154,7 +154,7 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
           <span class="stat-label">Fonctions natives indexées</span>
         </a>
         <a class="stat" href="#membres">
-          <span class="stat-value">114</span>
+          <span class="stat-value">112</span>
           <span class="stat-label">Membres de types indexés</span>
         </a>
         <a class="stat" href="#evenements">
@@ -171,7 +171,7 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
         interfaces <code>.fleti</code> sélectionnées. <code>node Editors/Language/generate.mjs --check</code>
         vérifie seulement que les fichiers générés correspondent à ces entrées ; il ne teste pas la
         conformité sémantique du compilateur ni l'exhaustivité de l'inventaire.</p>
-        <p class="note">Les 38 types et 161 diagnostics affichés sont les entrées de ces métadonnées,
+        <p class="note">Les 37 types et 161 diagnostics affichés sont les entrées de ces métadonnées,
         pas le total livré : des types d'unités et les diagnostics <code>FLET27xx</code> et
         <code>FLET1801</code> n'y figurent pas. Version d'index :
         <code>0.14-implemented</code> · schéma
@@ -545,14 +545,6 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
             <div class="badges"><span class="badge badge-muted">intégré</span></div>
           </header>
           <p class="doc">A queue between workers, with std.sync Channel's surface: WorkerChannel&lt;T&gt;(capacity: n). Immutable values cross by copy, mutable ones only as send(move x).</p>
-        </article>
-        <article class="symbol compact" id="type-workerstep"
-                 data-search="workerstep one step of a workerchannel read by 'for await': its value, or the end (done).">
-          <header>
-            <h3><a class="anchor" href="#type-workerstep">WorkerStep</a></h3>
-            <div class="badges"><span class="badge badge-muted">intégré</span></div>
-          </header>
-          <p class="doc">One step of a WorkerChannel read by 'for await': its value, or the end (done).</p>
         </article></div>
     </section>
 
@@ -3330,31 +3322,6 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
           </tr>
           </tbody>
         </table>
-      </article>
-      </div>
-      <div class="module">
-        <h3 id="membres-workerstep"><code>WorkerStep</code>
-          <span class="count">2</span></h3>
-
-      <article class="symbol" id="m-workerstep-done" data-search="done done: bool whether the channel is closed and empty.">
-        <header>
-          <h3><a class="anchor" href="#m-workerstep-done">done</a></h3>
-          <span class="subtitle">propriété</span>
-          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
-        </header>
-        <pre class="signature"><code>done: Bool</code></pre>
-        <p class="doc">Whether the channel is closed and empty.</p>
-
-      </article>
-      <article class="symbol" id="m-workerstep-value" data-search="value value: any the value received; null at the end.">
-        <header>
-          <h3><a class="anchor" href="#m-workerstep-value">value</a></h3>
-          <span class="subtitle">propriété</span>
-          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
-        </header>
-        <pre class="signature"><code>value: Any</code></pre>
-        <p class="doc">The value received; null at the end.</p>
-
       </article>
       </div>
     </section>

@@ -504,11 +504,13 @@ public static class FrogDiagnosticCatalog
             "A value given up with 'move' may still be referenced elsewhere: it was stored, passed, captured or " +
             "assigned to another variable since it was created, or it was not created in this function. A move hands " +
             "over the only reference, without a copy; with a second one, two workers would share it.",
-            "Move a value this function created and has not shared, or send a copy: 'values[:]' for a List.",
+            "Move a value this function created and has not shared, or move a copy: 'var copy = values[:];', then " +
+            "'move copy'.",
             WorkerTotal + "fun main() {\n    List<Float> values = [1.0, 2.0];\n    var kept = values;\n" +
             "    print(await Worker.spawn(total, move values).join(), kept.length);\n}\nmain().detach();\n",
             WorkerTotal + "fun main() {\n    List<Float> values = [1.0, 2.0];\n    var kept = values;\n" +
-            "    print(await Worker.spawn(total, values[:]).join(), kept.length);\n}\nmain().detach();\n");
+            "    var copy = values[:];\n    print(await Worker.spawn(total, move copy).join(), kept.length);\n}\n" +
+            "main().detach();\n");
         yield return Compile("FLET1988", Families.Workers,
             "A variable is used after its value was moved to another worker: after 'move' it holds nothing until it is " +
             "assigned again.",

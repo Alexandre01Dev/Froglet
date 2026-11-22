@@ -1543,11 +1543,6 @@ module.exports = {
       "documentation": "A queue between workers, with std.sync Channel's surface: WorkerChannel<T>(capacity: n). Immutable values cross by copy, mutable ones only as send(move x)."
     },
     {
-      "name": "WorkerStep",
-      "kind": "builtin",
-      "documentation": "One step of a WorkerChannel read by 'for await': its value, or the end (done)."
-    },
-    {
       "name": "Disposable",
       "kind": "builtin",
       "documentation": "Resource cleanup contract. Implementing classes must define dispose() with no parameters and may be used by using blocks."
@@ -3889,36 +3884,6 @@ module.exports = {
           "description": "An immutable value."
         }
       ],
-      "isVariadic": false,
-      "module": "std",
-      "interfaceFileName": "std.fleti",
-      "isWritable": false
-    },
-    {
-      "type": "WorkerStep",
-      "name": "done",
-      "kind": "property",
-      "signature": "done: Bool",
-      "returnType": "Bool",
-      "realTimeSafe": true,
-      "mayAllocate": false,
-      "documentation": "Whether the channel is closed and empty.",
-      "parameters": [],
-      "isVariadic": false,
-      "module": "std",
-      "interfaceFileName": "std.fleti",
-      "isWritable": false
-    },
-    {
-      "type": "WorkerStep",
-      "name": "value",
-      "kind": "property",
-      "signature": "value: Any",
-      "returnType": "Any",
-      "realTimeSafe": true,
-      "mayAllocate": false,
-      "documentation": "The value received; null at the end.",
-      "parameters": [],
       "isVariadic": false,
       "module": "std",
       "interfaceFileName": "std.fleti",

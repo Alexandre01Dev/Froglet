@@ -146,7 +146,6 @@ public final class FrogletGeneratedSyntax {
         "Future",
         "Worker",
         "WorkerChannel",
-        "WorkerStep",
         "Disposable",
         "List",
         "Map",
@@ -464,7 +463,6 @@ public final class FrogletGeneratedSyntax {
         new TypeInfo("Future", "builtin", "A value that is not ready yet, such as what an async function returns: await it for its T, or then(fun(result)) for its Result<T, Error>. Made by Future.resolved, Future.failed and Future.from."),
         new TypeInfo("Worker", "builtin", "A worker: a thread running its own Froglet runtime, with its own heap and statics. Worker.spawn(entry, arguments…, affinity:) starts one; join() and joinBlocking() give its result or its error."),
         new TypeInfo("WorkerChannel", "builtin", "A queue between workers, with std.sync Channel's surface: WorkerChannel<T>(capacity: n). Immutable values cross by copy, mutable ones only as send(move x)."),
-        new TypeInfo("WorkerStep", "builtin", "One step of a WorkerChannel read by 'for await': its value, or the end (done)."),
         new TypeInfo("Disposable", "builtin", "Resource cleanup contract. Implementing classes must define dispose() with no parameters and may be used by using blocks."),
         new TypeInfo("List", "builtin", "Mutable identity-based ordered collection."),
         new TypeInfo("Map", "builtin", "Mutable identity-based insertion-ordered map."),
@@ -2884,36 +2882,6 @@ public final class FrogletGeneratedSyntax {
             true,
             false,
             "Puts a shareable value in if there is room right now; never waits."
-        ),
-        new TypeMember(
-            "WorkerStep",
-            "done",
-            "property",
-            "done: Bool",
-            "Bool",
-            List.of(),
-            false,
-            "std",
-            "std.fleti",
-            true,
-            false,
-            false,
-            "Whether the channel is closed and empty."
-        ),
-        new TypeMember(
-            "WorkerStep",
-            "value",
-            "property",
-            "value: Any",
-            "Any",
-            List.of(),
-            false,
-            "std",
-            "std.fleti",
-            true,
-            false,
-            false,
-            "The value received; null at the end."
         )
     );
 

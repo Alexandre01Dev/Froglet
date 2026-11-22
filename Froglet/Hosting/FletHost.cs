@@ -127,6 +127,9 @@ public sealed class FletHost
             .Where(function => string.Equals(function.ModuleName, moduleName, StringComparison.Ordinal))
             .ToArray();
 
+    /// <summary>How many native functions are registered: the bound of a descriptor id.</summary>
+    internal int GetFunctionCount() => _functionsById.Length;
+
     public NativeFunctionDescriptor GetFunction(int id)
     {
         if ((uint)id >= (uint)_functionsById.Length)

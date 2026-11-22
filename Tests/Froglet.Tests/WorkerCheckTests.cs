@@ -30,17 +30,17 @@ public sealed class WorkerCheckTests
 
     // ───────────────────────────── crossing (FLET1980) ─────────────────────────────
 
-    [Theory]
+    [Theory(Timeout = TestTimeout)]
     [InlineData("List<Float> values = [1.0]; Worker.spawn(total, values);")]
     [InlineData("var m: Map<String, Int> = {a: 1}; Worker.spawn(fun(x: Map<String, Int>): Int { return 0; }, m);")]
     [InlineData("var f = fun(n: Int): Int { return n; }; Worker.spawn(fun(g: fun(Int): Int): Int { return 0; }, f);")]
     [InlineData("var channel = WorkerChannel<List<Int>>(); List<Int> items = [1]; await channel.send(items);")]
     [InlineData("var channel = WorkerChannel<Future<Int>>();")]
-    public void AMutableOrRuntimeBoundValueDoesNotCrossByCopy(string body) =>
-        AssertOnly("FLET1980", Total + "fun main() { " + body + " }\nmain().detach();");
+    public Task AMutableOrRuntimeBoundValueDoesNotCrossByCopy(string body) =>
+        Bounded(() => AssertOnly("FLET1980", Total + "fun main() { " + body + " }\nmain().detach();"));
 
-    [Fact]
-    public void AnInstanceOfAClassDoesNotCrossByCopyAndTheMessageSuggestsMove()
+    [Fact(Timeout = TestTimeout)]
+    public Task AnInstanceOfAClassDoesNotCrossByCopyAndTheMessageSuggestsMove() => Bounded(() =>
     {
         IReadOnlyList<string> diagnostics = Messages("""
             class Point { var x: Int = 0; }
@@ -51,10 +51,10 @@ public sealed class WorkerCheckTests
         string message = Assert.Single(diagnostics);
         Assert.StartsWith("FLET1980", message, StringComparison.Ordinal);
         Assert.Contains("'move'", message, StringComparison.Ordinal);
-    }
+    });
 
-    [Fact]
-    public void ImmutableValuesCrossAsTheyAre() => Compiles("""
+    [Fact(Timeout = TestTimeout)]
+    public Task ImmutableValuesCrossAsTheyAre() => Bounded(() => Compiles("""
         record Pixel { x: Int, y: Int, shade: Float }
         enum Shape { Dot, Line(Int, Int) }
         fun consume(p: Pixel, s: Shape, name: String, list: PersistentList<Int>, r: Result<Int, Error>): Int { return 0; }
@@ -66,36 +66,36 @@ public sealed class WorkerCheckTests
             await w.join();
         }
         main().detach();
-        """);
+        """));
 
-    [Fact]
-    public void ARecordHoldingAListDoesNotCrossByCopy() =>
-        AssertOnly("FLET1980", """
+    [Fact(Timeout = TestTimeout)]
+    public Task ARecordHoldingAListDoesNotCrossByCopy() =>
+        Bounded(() => AssertOnly("FLET1980", """
             record Bag { items: List<Int> }
             fun consume(b: Bag): Int { return 0; }
             fun main() { Worker.spawn(consume, Bag(items: [1])); }
             main().detach();
-            """);
+            """));
 
     // ───────────────────────────── the entry (FLET1981, FLET1991) ─────────────────────────────
 
-    [Theory]
+    [Theory(Timeout = TestTimeout)]
     [InlineData("var f = count; Worker.spawn(f, 1);")]
     [InlineData("Worker.spawn(1, 2);")]
     [InlineData("Worker(count, null, 0, 0, 1);")]
-    public void TheEntryIsANamedFunctionOrALambdaWrittenInTheCall(string body) =>
-        AssertOnly("FLET1981", Total + "fun main() { " + body + " }\nmain().detach();");
+    public Task TheEntryIsANamedFunctionOrALambdaWrittenInTheCall(string body) =>
+        Bounded(() => AssertOnly("FLET1981", Total + "fun main() { " + body + " }\nmain().detach();"));
 
-    [Fact]
-    public void AnEntryReturningAFunctionCannotHandItsResultBack() =>
-        AssertOnly("FLET1991", """
+    [Fact(Timeout = TestTimeout)]
+    public Task AnEntryReturningAFunctionCannotHandItsResultBack() =>
+        Bounded(() => AssertOnly("FLET1991", """
             fun makes(): fun(Int): Int { return fun(n: Int): Int { return n; }; }
             fun main() { Worker.spawn(makes); }
             main().detach();
-            """);
+            """));
 
-    [Fact]
-    public void TheArgumentsAreCheckedAgainstTheEntrysParameters()
+    [Fact(Timeout = TestTimeout)]
+    public Task TheArgumentsAreCheckedAgainstTheEntrysParameters() => Bounded(() =>
     {
         IReadOnlyList<string> codes = Errors(Total + """
             fun main() { Worker.spawn(count, "text"); Worker.spawn(count); }
@@ -103,39 +103,39 @@ public sealed class WorkerCheckTests
             """);
         Assert.Contains("FLET1216", codes);
         Assert.Contains("FLET1205", codes);
-    }
+    });
 
-    [Fact]
-    public void AffinityMustBeAnAffinity() =>
-        AssertOnly("FLET1216", Total + """
+    [Fact(Timeout = TestTimeout)]
+    public Task AffinityMustBeAnAffinity() =>
+        Bounded(() => AssertOnly("FLET1216", Total + """
             fun main() { Worker.spawn(count, 1, affinity: "fast"); }
             main().detach();
-            """);
+            """));
 
     // ───────────────────────────── captures and statics (FLET1982, FLET1983) ─────────────────────────────
 
-    [Theory]
+    [Theory(Timeout = TestTimeout)]
     [InlineData("var n = 1; Worker.spawn(fun(): Int { return n; });")]
     [InlineData("const items = [1, 2]; Worker.spawn(fun(): Int { return items.length; });")]
     [InlineData("const helper = fun(n: Int): Int { return n; }; Worker.spawn(fun(): Int { return helper(1); });")]
-    public void ASpawnedLambdaCapturesOnlyConstsHoldingImmutableValues(string body) =>
-        AssertOnly("FLET1982", Total + "fun main() { " + body + " }\nmain().detach();");
+    public Task ASpawnedLambdaCapturesOnlyConstsHoldingImmutableValues(string body) =>
+        Bounded(() => AssertOnly("FLET1982", Total + "fun main() { " + body + " }\nmain().detach();"));
 
-    [Theory]
+    [Theory(Timeout = TestTimeout)]
     [InlineData("var counter = 0;\nfun bump(n: Int): Int { counter = counter + n; return n; }")]
     [InlineData("var counter = 0;\nfun bump(n: Int): Int { return counter + n; }")]
     [InlineData("const items = [1, 2];\nfun bump(n: Int): Int { return items.length + n; }")]
     [InlineData("class Registry { static var size: Int = 0; }\nfun bump(n: Int): Int { return Registry.size + n; }")]
     [InlineData("var counter = 0;\nfun deep(n: Int): Int { counter = n; return n; }\nfun bump(n: Int): Int { return deep(n); }")]
-    public void AWorkersCodeReachesNoMutableStaticOfItsParent(string declarations) =>
-        AssertOnly("FLET1983", declarations + """
+    public Task AWorkersCodeReachesNoMutableStaticOfItsParent(string declarations) =>
+        Bounded(() => AssertOnly("FLET1983", declarations + """
 
             fun main() { Worker.spawn(bump, 1); }
             main().detach();
-            """);
+            """));
 
-    [Fact]
-    public void AWorkerMayReadConstsHoldingImmutableValues() => Compiles("""
+    [Fact(Timeout = TestTimeout)]
+    public Task AWorkerMayReadConstsHoldingImmutableValues() => Bounded(() => Compiles("""
         const SCALE = 4;
         record Config { size: Int }
         const CONFIG = Config(size: 16);
@@ -143,19 +143,19 @@ public sealed class WorkerCheckTests
         fun scaled(n: Int): Int { return n * SCALE + CONFIG.size + Limits.MAX; }
         fun main() { Worker.spawn(scaled, 1); }
         main().detach();
-        """);
+        """));
 
     // ───────────────────────────── where move is written (FLET1984, FLET1985) ─────────────────────────────
 
-    [Theory]
+    [Theory(Timeout = TestTimeout)]
     [InlineData("List<Int> a = [1]; var b = move a;")]
     [InlineData("List<Int> a = [1]; print(move a);")]
     [InlineData("List<Int> a = [1]; var channel = WorkerChannel<List<Int>>(); channel.trySend(move a);")]
-    public void MoveIsWrittenOnlyWhereAValueCrossesToAWorker(string body) =>
-        Assert.Contains("FLET1984", Errors("fun main() { " + body + " }\nmain().detach();"));
+    public Task MoveIsWrittenOnlyWhereAValueCrossesToAWorker(string body) =>
+        Bounded(() => Assert.Contains("FLET1984", Errors("fun main() { " + body + " }\nmain().detach();")));
 
-    [Fact]
-    public void MoveIsNotAKeywordWhereANameIsMeant() => Compiles("""
+    [Fact(Timeout = TestTimeout)]
+    public Task MoveIsNotAKeywordWhereANameIsMeant() => Bounded(() => Compiles("""
         class Player { var x: Int = 0; fun move(dx: Int) { this.x = this.x + dx; } }
         fun move(n: Int): Int { return n; }
         fun main() {
@@ -166,28 +166,28 @@ public sealed class WorkerCheckTests
             print(move(3));
         }
         main().detach();
-        """);
+        """));
 
-    [Theory]
+    [Theory(Timeout = TestTimeout)]
     [InlineData("List<Float> buffer = [1.0];\nfun main() { Worker.spawn(total, move buffer); }")]
     [InlineData("fun main() { List<List<Float>> rows = [[1.0]]; Worker.spawn(total, move rows[0]); }")]
-    public void MoveNamesALocalOfTheFunction(string program) =>
-        Assert.Contains("FLET1985", Errors(Total + program + "\nmain().detach();"));
+    public Task MoveNamesALocalOfTheFunction(string program) =>
+        Bounded(() => Assert.Contains("FLET1985", Errors(Total + program + "\nmain().detach();")));
 
-    [Fact]
-    public void AMoveInTopLevelCodeIsRefusedBecauseItsVariableIsAStatic() =>
-        Assert.Contains("FLET1985", Errors(Total + "List<Float> buffer = [1.0];\nWorker.spawn(total, move buffer);"));
+    [Fact(Timeout = TestTimeout)]
+    public Task AMoveInTopLevelCodeIsRefusedBecauseItsVariableIsAStatic() =>
+        Bounded(() => Assert.Contains("FLET1985", Errors(Total + "List<Float> buffer = [1.0];\nWorker.spawn(total, move buffer);")));
 
     // ───────────────────────────── what can move (FLET1986) ─────────────────────────────
 
-    [Theory]
+    [Theory(Timeout = TestTimeout)]
     [InlineData("class Box { var items: List<Int> = []; }", "Box")]
     [InlineData("class Leaky { var n: Int = 0; init() { registry.add(this); } }", "Leaky")]
     [InlineData("class Escapes { var n: Int = 0; fun keep() { kept = this; } }", "Escapes")]
     [InlineData("class Captures { var n: Int = 0; fun later(): fun(): Int { return fun(): Int { return this.n; }; } }",
         "Captures")]
     [InlineData("struct Vec { var x: Float = 0.0; }", "Vec")]
-    public void AClassMovesOnlyWhenItIsSelfContained(string declaration, string type)
+    public Task AClassMovesOnlyWhenItIsSelfContained(string declaration, string type) => Bounded(() =>
     {
         string program = $$"""
             var registry = [];
@@ -198,27 +198,27 @@ public sealed class WorkerCheckTests
             main().detach();
             """;
         Assert.Contains("FLET1986", Errors(program));
-    }
+    });
 
-    [Fact]
-    public void AListOfListsCannotMoveSinceItsRowsMayBeShared() =>
-        AssertOnly("FLET1986", """
+    [Fact(Timeout = TestTimeout)]
+    public Task AListOfListsCannotMoveSinceItsRowsMayBeShared() =>
+        Bounded(() => AssertOnly("FLET1986", """
             fun consume(rows: List<List<Int>>): Int { return 0; }
             fun main() { List<List<Int>> rows = [[1], [2]]; Worker.spawn(consume, move rows); }
             main().detach();
-            """);
+            """));
 
-    [Fact]
-    public void AnImmutableValueCrossesByCopySoMoveIsRefusedAsPointless() =>
-        AssertOnly("FLET1986", """
+    [Fact(Timeout = TestTimeout)]
+    public Task AnImmutableValueCrossesByCopySoMoveIsRefusedAsPointless() =>
+        Bounded(() => AssertOnly("FLET1986", """
             record Point { x: Int }
             fun consume(p: Point): Int { return p.x; }
             fun main() { Point p = Point(x: 1); Worker.spawn(consume, move p); }
             main().detach();
-            """);
+            """));
 
-    [Fact]
-    public void CollectionsOfImmutableValuesAndSelfContainedObjectsMove() => Compiles("""
+    [Fact(Timeout = TestTimeout)]
+    public Task CollectionsOfImmutableValuesAndSelfContainedObjectsMove() => Bounded(() => Compiles("""
         record Pixel { x: Int, y: Int }
         class Stats {
             var hits: Int = 0;
@@ -236,11 +236,11 @@ public sealed class WorkerCheckTests
             Worker.spawn(consume, move a, move b, move c, move d, move e);
         }
         main().detach();
-        """);
+        """));
 
     // ───────────────────────────── only a value held once (FLET1987) ─────────────────────────────
 
-    [Theory]
+    [Theory(Timeout = TestTimeout)]
     [InlineData("List<Float> a = [1.0]; var b = a; Worker.spawn(total, move a);")]
     [InlineData("List<Float> a = [1.0]; List<List<Float>> all = []; all.add(a); Worker.spawn(total, move a);")]
     [InlineData("List<Float> a = [1.0]; keep(a); Worker.spawn(total, move a);")]
@@ -249,23 +249,23 @@ public sealed class WorkerCheckTests
     [InlineData("List<Float> a = [1.0]; holder.values = a; Worker.spawn(total, move a);")]
     [InlineData("List<Float> a = [1.0]; if (true) { var b = a; }\nWorker.spawn(total, move a);")]
     [InlineData("List<Float> a = [1.0]; List<Float> b = [2.0]; a = b; Worker.spawn(total, move a);")]
-    public void AValueThatMayBeSharedCannotMove(string body) =>
-        AssertOnly("FLET1987", Total + """
+    public Task AValueThatMayBeSharedCannotMove(string body) =>
+        Bounded(() => AssertOnly("FLET1987", Total + """
             class Holder { var values: List<Float> = []; }
             var holder = Holder();
             fun keep(values: List<Float>) { }
             fun makeList(): List<Float> { return [1.0]; }
 
-            """ + "fun main() { " + body + " }\nmain().detach();");
+            """ + "fun main() { " + body + " }\nmain().detach();"));
 
-    [Fact]
-    public void AParameterCannotMoveSinceTheCallerMayStillHoldIt() =>
-        AssertOnly("FLET1987", Total + """
+    [Fact(Timeout = TestTimeout)]
+    public Task AParameterCannotMoveSinceTheCallerMayStillHoldIt() =>
+        Bounded(() => AssertOnly("FLET1987", Total + """
             fun forward(values: List<Float>) { Worker.spawn(total, move values); }
-            """);
+            """));
 
-    [Fact]
-    public void ReadingOrMutatingAValueInPlaceKeepsItMovable() => Compiles(Total + """
+    [Fact(Timeout = TestTimeout)]
+    public Task ReadingOrMutatingAValueInPlaceKeepsItMovable() => Bounded(() => Compiles(Total + """
         fun main() {
             List<Float> a = [1.0, 2.0];
             a.add(3.0);
@@ -278,10 +278,10 @@ public sealed class WorkerCheckTests
             Worker.spawn(total, move copy);
         }
         main().detach();
-        """);
+        """));
 
-    [Fact]
-    public void AValueReceivedFromAWorkerCanMoveOn() => Compiles("""
+    [Fact(Timeout = TestTimeout)]
+    public Task AValueReceivedFromAWorkerCanMoveOn() => Bounded(() => Compiles("""
         fun relay(inbox: WorkerChannel<List<Int>>, outbox: WorkerChannel<List<Int>>) {
             List<Int> item = await inbox.receive();
             item.add(1);
@@ -297,28 +297,28 @@ public sealed class WorkerCheckTests
             await out.send(move back);
         }
         main().detach();
-        """);
+        """));
 
     // ───────────────────────────── dead after the move (FLET1988, FLET1989) ─────────────────────────────
 
-    [Theory]
+    [Theory(Timeout = TestTimeout)]
     [InlineData("List<Float> a = [1.0]; Worker.spawn(total, move a); print(a.length);")]
     [InlineData("List<Float> a = [1.0]; Worker.spawn(total, move a); a.add(2.0);")]
     [InlineData("List<Float> a = [1.0]; if (flag) { Worker.spawn(total, move a); }\nprint(a);")]
     [InlineData("List<Float> a = [1.0]; Worker.spawn(total, move a); var f = fun(): Int { return a.length; };")]
     [InlineData("List<Float> a = [1.0]; try { Worker.spawn(total, move a); } catch (e) { print(a); }\n")]
     [InlineData("List<Float> a = [1.0]; while (flag) { print(a.length); Worker.spawn(total, move a); break; }\nprint(a);")]
-    public void AVariableIsDeadAfterItsValueMoved(string body) =>
-        AssertOnly("FLET1988", Total + "var flag = true;\nfun main() { " + body + " }\nmain().detach();");
+    public Task AVariableIsDeadAfterItsValueMoved(string body) =>
+        Bounded(() => AssertOnly("FLET1988", Total + "var flag = true;\nfun main() { " + body + " }\nmain().detach();"));
 
-    [Theory]
+    [Theory(Timeout = TestTimeout)]
     [InlineData("List<Float> a = [1.0]; Worker.spawn(total, move a); Worker.spawn(total, move a);")]
     [InlineData("List<Float> a = [1.0]; for (i in 0..3) { Worker.spawn(total, move a); }")]
-    public void AValueMovesOnce(string body) =>
-        Assert.Contains("FLET1989", Errors(Total + "fun main() { " + body + " }\nmain().detach();"));
+    public Task AValueMovesOnce(string body) =>
+        Bounded(() => Assert.Contains("FLET1989", Errors(Total + "fun main() { " + body + " }\nmain().detach();")));
 
-    [Fact]
-    public void AssigningAgainRevivesAMovedVariable() => Compiles(Total + """
+    [Fact(Timeout = TestTimeout)]
+    public Task AssigningAgainRevivesAMovedVariable() => Bounded(() => Compiles(Total + """
         var flag = true;
         fun main() {
             List<Float> a = [1.0];
@@ -340,10 +340,10 @@ public sealed class WorkerCheckTests
             print(c);
         }
         main().detach();
-        """);
+        """));
 
-    [Fact]
-    public void TheMessagesSayWhyAndHowToFixIt()
+    [Fact(Timeout = TestTimeout)]
+    public Task TheMessagesSayWhyAndHowToFixIt() => Bounded(() =>
     {
         IReadOnlyList<string> shared = Messages(Total + """
             fun main() { List<Float> a = [1.0]; var b = a; Worker.spawn(total, move a); }
@@ -351,12 +351,12 @@ public sealed class WorkerCheckTests
             """);
         string message = Assert.Single(shared);
         Assert.Contains("'a' was stored, passed or returned on line", message, StringComparison.Ordinal);
-        Assert.Contains("'a[:]'", message, StringComparison.Ordinal);
+        Assert.Contains("'var copy = a[:];', then 'move copy'", message, StringComparison.Ordinal);
 
         IReadOnlyList<string> dead = Messages(Total + """
             fun main() { List<Float> a = [1.0]; Worker.spawn(total, move a); print(a); }
             main().detach();
             """);
         Assert.Contains("was moved to another worker on line", Assert.Single(dead), StringComparison.Ordinal);
-    }
+    });
 }

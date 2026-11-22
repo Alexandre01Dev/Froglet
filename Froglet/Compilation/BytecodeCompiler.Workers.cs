@@ -82,6 +82,14 @@ internal sealed partial class BytecodeCompiler
 
     // ───────────────────────────── typing ─────────────────────────────
 
+    /// <summary>
+    /// <c>step.value</c> or <c>step.done</c> on what a WorkerChannel's <c>next()</c> yields: the two reads <c>for
+    /// await</c> is lowered to. The virtual machine answers them itself, as it does Length's.
+    /// </summary>
+    private bool IsWorkerStepMember(MemberAccessExpressionSyntax memberAccess) =>
+        memberAccess.NameToken.Text is "value" or "done" && !memberAccess.IsSafe &&
+        FletTypeFacts.GetNonNullableTypeName(InferExpressionType(memberAccess.Receiver)) == FletTypeFacts.WorkerStep;
+
     private bool TryInferWorkerCallType(CallExpressionSyntax call, out string type)
     {
         type = FletTypeFacts.Any;
@@ -127,7 +135,7 @@ internal sealed partial class BytecodeCompiler
                 "receive" => FletTypeFacts.MakeFutureType(element),
                 "receiveBlocking" => element,
                 // What `for await` reads: a step with `value` and `done`.
-                "next" => FletTypeFacts.MakeFutureType(Runtime.Workers.FletWorkerStep.Name),
+                "next" => FletTypeFacts.MakeFutureType(FletTypeFacts.WorkerStep),
                 "send" => FletTypeFacts.MakeFutureType(FletTypeFacts.Void),
                 "sendBlocking" or "close" => FletTypeFacts.Void,
                 "trySend" or "isClosed" => FletTypeFacts.Bool,

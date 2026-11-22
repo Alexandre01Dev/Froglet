@@ -164,7 +164,7 @@ public sealed partial class FletVirtualMachine : IFletWorkerRuntime
     /// <summary><c>channel.send(value)</c>: a Future that completes once the value is in.</summary>
     internal FletCallResult SendToChannel(FletWorkerChannel channel, FletValue value, bool moved, bool trusted)
     {
-        if (CheckCrossing(value, moved, trusted, "sent on a WorkerChannel") is { } problem)
+        if (FletWorkerChannelOperations.CheckCrossing(value, moved, trusted) is { } problem)
             return problem;
         FletFuture future = NewFuture();
         AsyncSender waiter = new(this, future);
@@ -181,25 +181,6 @@ public sealed partial class FletVirtualMachine : IFletWorkerRuntime
                 break;
         }
         return FletCallResult.Success(FletValue.FromFuture(future));
-    }
-
-    /// <summary><c>channel.trySend(value)</c>: puts the value in if there is room right now.</summary>
-    internal FletCallResult TrySendToChannel(FletWorkerChannel channel, FletValue value)
-    {
-        if (CheckCrossing(value, moved: false, trusted: false, "sent on a WorkerChannel") is { } problem)
-            return problem;
-        return FletCallResult.Success(FletValue.FromBoolean(
-            channel.Send(value, null) == FletWorkerChannel.SendOutcome.Sent));
-    }
-
-    /// <summary><c>channel.sendBlocking(value)</c>: blocks this thread until the value is in.</summary>
-    internal FletCallResult SendToChannelBlocking(FletWorkerChannel channel, FletValue value, bool moved, bool trusted)
-    {
-        if (CheckCrossing(value, moved, trusted, "sent on a WorkerChannel") is { } problem)
-            return problem;
-        return channel.SendBlocking(value)
-            ? FletCallResult.Success(FletValue.Null)
-            : FletCallResult.Failure("ChannelClosed", "This WorkerChannel is closed.");
     }
 
     /// <summary>
@@ -223,15 +204,6 @@ public sealed partial class FletVirtualMachine : IFletWorkerRuntime
                 break;
         }
         return FletValue.FromFuture(future);
-    }
-
-    /// <summary><c>channel.receiveBlocking()</c>: blocks this thread until a value or the end arrives.</summary>
-    internal FletCallResult ReceiveFromChannelBlocking(FletWorkerChannel channel)
-    {
-        if (!channel.ReceiveBlocking(out FletValue crossed))
-            return FletCallResult.Failure("ChannelClosed", "This WorkerChannel is closed and empty.");
-        FletWorkerTransfer.Adopt(crossed, this, deep: false);
-        return FletCallResult.Success(crossed);
     }
 
     // After a public entry point, while no continuation is runnable: wait for the next timer or for what another
@@ -303,21 +275,6 @@ public sealed partial class FletVirtualMachine : IFletWorkerRuntime
         else
             family.JoinHostDriven();
         return family;
-    }
-
-    private FletCallResult? CheckCrossing(FletValue value, bool moved, bool trusted, string where)
-    {
-        if (moved)
-        {
-            return FletWorkerTransfer.IsMovable(value, trusted, out string? moveProblem)
-                ? null
-                : FletCallResult.Failure("FLET2043", $"The value {where} cannot move: {moveProblem}.");
-        }
-        return FletWorkerTransfer.IsShareable(value, out string? problem)
-            ? null
-            : FletCallResult.Failure("FLET2040",
-                $"The value {where} is {problem}, which cannot cross to another worker: give it up with 'move', or " +
-                "send an immutable value (a record, a PersistentList).");
     }
 
     private bool TakeWorkerResult(FletWorker worker, out FletValue result, out FletRuntimeError? failure)

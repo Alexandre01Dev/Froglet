@@ -781,8 +781,8 @@ internal sealed partial class BytecodeCompiler
             if (!state.Reachable)
                 return state;
             string copyHint = FletTypeFacts.IsListType(FletTypeFacts.GetNonNullableTypeName(movedType))
-                ? $"send a copy instead ('{name.IdentifierToken.Text}[:]')"
-                : "send a copy instead";
+                ? $"or move a copy ('var copy = {name.IdentifierToken.Text}[:];', then 'move copy')"
+                : "or move a new object built from it";
             string variable = name.IdentifierToken.Text;
             MoveBinding? binding = scope.Lookup(variable);
             if (binding is null || binding.Kind == MoveBindingKind.Free)
@@ -807,7 +807,7 @@ internal sealed partial class BytecodeCompiler
                 Report("FLET1987",
                     $"'{variable}' cannot move: {why}. A value moves only from a local this function created (a " +
                     "literal, a constructor, a slice, a value received from a worker) and has not stored, passed or " +
-                    $"captured since; {copyHint}.",
+                    $"captured since: move such a value, {copyHint}.",
                     move.Span);
             }
             return state.With(binding, new MoveFact(move, null));

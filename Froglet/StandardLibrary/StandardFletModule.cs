@@ -9,7 +9,8 @@ public sealed class StandardFletModule : IFletModule
 
     public StandardFletModule(TextWriter? output = null)
     {
-        // Workers print from their own threads (std.workers), so the writer is synchronised; a line is written whole.
+        // Workers print from their own threads (std.workers), so the writer is synchronised; Print holds its lock for a
+        // whole line.
         _output = TextWriter.Synchronized(output ?? Console.Out);
     }
 
@@ -621,29 +622,21 @@ public sealed class StandardFletModule : IFletModule
     private static FletCallResult Stringify(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
         FletCallResult.Success(FletValue.FromString(arguments[0].ToDisplayString()));
 
-    // One WriteLine per call: lines printed by workers on their own threads never interleave.
+    // The writer's lock is held for the whole call (the synchronised writer locks itself, and the lock is reentrant),
+    // so lines printed by workers on their own threads never interleave, while a toString hook that prints during the
+    // display still writes where it always did.
     private FletCallResult Print(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
     {
-        switch (arguments.Length)
+        lock (_output)
         {
-            case 0:
-                _output.WriteLine();
-                break;
-            case 1:
-                _output.WriteLine(arguments[0].ToDisplayString());
-                break;
-            default:
+            for (int index = 0; index < arguments.Length; index++)
             {
-                System.Text.StringBuilder line = new();
-                for (int index = 0; index < arguments.Length; index++)
-                {
-                    if (index > 0)
-                        line.Append(' ');
-                    line.Append(arguments[index].ToDisplayString());
-                }
-                _output.WriteLine(line.ToString());
-                break;
+                if (index > 0)
+                    _output.Write(' ');
+                _output.Write(arguments[index].ToDisplayString());
             }
+
+            _output.WriteLine();
         }
         return FletCallResult.Success(FletValue.Null);
     }

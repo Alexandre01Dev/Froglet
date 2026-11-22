@@ -2508,6 +2508,17 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
             }
         }
 
+        // What `for await` reads from a WorkerChannel's next(): a step's value and done, read as Length's are, so no
+        // property named `value` or `done` is registered for every type to see.
+        if (expectedKind == NativeMemberKind.Property && argumentCount == 0 && receiver.Kind == FletValueKind.Shared &&
+            receiver.AsShared() is Workers.FletWorkerStep step && memberName is "value" or "done")
+        {
+            Array.Clear(_stack, receiverIndex, valueCount);
+            _stackPointer = receiverIndex;
+            Push(memberName == "value" ? step.Value : FletValue.FromBoolean(step.Done));
+            return null;
+        }
+
         if (expectedKind == NativeMemberKind.Property && argumentCount == 0 &&
             receiver.Kind == FletValueKind.Object &&
             receiver.AsObject().ClassDefinition.IsAssignableTo(FletTypeFacts.Error) &&

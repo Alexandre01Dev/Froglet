@@ -562,7 +562,8 @@ internal sealed partial class BytecodeCompiler
             FletTypeFacts.TryGetKeyedCollectionType(inferredExpressionType, out _, out _, out _) ||
             FletTypeFacts.TryGetOptionalValueType(inferredExpressionType, out _) ||
             FletTypeFacts.IsFutureTypeName(inferredExpressionType) ||
-            FletTypeFacts.IsSharedWorkerTypeName(inferredExpressionType);
+            FletTypeFacts.IsSharedWorkerTypeName(inferredExpressionType) ||
+            inferredExpressionType == FletTypeFacts.WorkerStep;
         string? inferredTypeName = isKnownReferenceType || IsDimensionalType(inferredExpressionType) ||
             inferredExpressionType == FletTypeFacts.LengthUnit
                 ? inferredExpressionType
@@ -4251,6 +4252,11 @@ internal sealed partial class BytecodeCompiler
 
         CompileExpression(memberAccess.Receiver);
         string memberName = memberAccess.NameToken.Text;
+        if (IsWorkerStepMember(memberAccess))
+        {
+            Emit(OpCode.GetNativeProperty, AddConstant(FletValue.FromString(memberName)), memberAccess.Span);
+            return;
+        }
         IReadOnlyList<NativeMemberDescriptor> candidates = GetMemberCandidatesForReceiver(
             memberName,
             NativeMemberKind.Property,
@@ -5745,6 +5751,8 @@ internal sealed partial class BytecodeCompiler
             return InferEnumMemberType(memberAccess, enumBuilder, enumVariantIndex);
         if (TryInferNewtypeMemberType(memberAccess, out string newtypeMemberType))
             return newtypeMemberType;
+        if (IsWorkerStepMember(memberAccess))
+            return memberAccess.NameToken.Text == "done" ? FletTypeFacts.Bool : FletTypeFacts.Any;
         if (TryGetQualifiedModuleMemberName(memberAccess, out string? qualifiedName) &&
             TryResolveFunction(qualifiedName, out FunctionBuilder? function) && function is not null)
             return InferFunctionValueType(memberAccess, function);

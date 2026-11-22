@@ -79,6 +79,13 @@ internal static class WorkerTestKit
         return await task.WaitAsync(Deadline);
     }
 
+    /// <summary>Runs a check on its own thread under the deadline, so a test that would hang fails instead.</summary>
+    public static async Task Bounded(Action work)
+    {
+        Task task = Task.Factory.StartNew(work, TaskCreationOptions.LongRunning);
+        await task.WaitAsync(Deadline);
+    }
+
     /// <summary>
     /// <c>identity(value)</c>: a number for the .NET object behind a value. <c>trackedChannel()</c>: a WorkerChannel
     /// holding one List the host made; <c>isTracked(value)</c>: whether a value is that very List. Together they show
