@@ -410,6 +410,13 @@ var make: fun(Float): Point = Point.onAxis
 Named constructors share the class's static namespace with static methods and fields. Without a `super(...)` first
 statement, no base constructor runs. See FROGLET_SPEC.md §10, "Named constructors and disjoint overloads".
 
+Functions, methods, static methods and constructors may also be overloaded, as long as the overloads are disjoint:
+no call can fit two of them. `Any` overlaps every type and all numeric types overlap each other, so
+`describe(value: Int)` and `describe(value: String)` coexist while `area(size: Int)` and `area(size: Float)` do
+not (`FLET1442`). A call whose argument types settle it is static; when only an `Any` argument leaves several
+overloads, the choice is made when the program runs, the same way on the VM, typed IL and native C. See
+`Examples/Froglet/constructors.flet`.
+
 ## Structs and static members
 
 `struct` declares a value type. Assignments, ordinary parameters, returns, fields, and collection storage copy its

@@ -117,13 +117,13 @@ public sealed class OverloadFeatureTests : IDisposable
         await using LspTestClient _ = client;
 
         Assert.Equal(Line(Sample, "fun describe(value: Int)"),
-            await DefinitionLine(client, uri, After(Sample, "var a = descr")));
+            await DefinitionLineAsync(client, uri, After(Sample, "var a = descr")));
         Assert.Equal(Line(Sample, "fun describe(value: String)"),
-            await DefinitionLine(client, uri, After(Sample, "var b = descr")));
+            await DefinitionLineAsync(client, uri, After(Sample, "var b = descr")));
         Assert.Equal(Line(Sample, "init polar(label: String)"),
-            await DefinitionLine(client, uri, After(Sample, "var p = Point.pol")));
+            await DefinitionLineAsync(client, uri, After(Sample, "var p = Point.pol")));
         Assert.Equal(Line(Sample, "fun move(label: String)"),
-            await DefinitionLine(client, uri, After(Sample, "var moved = q.mo")));
+            await DefinitionLineAsync(client, uri, After(Sample, "var moved = q.mo")));
     }
 
     [Fact(Timeout = Timeout)]
@@ -179,7 +179,7 @@ public sealed class OverloadFeatureTests : IDisposable
         return (client, uri);
     }
 
-    private static async Task<int> DefinitionLine(LspTestClient client, string uri, (int Line, int Character) at)
+    private static async Task<int> DefinitionLineAsync(LspTestClient client, string uri, (int Line, int Character) at)
     {
         JsonElement definition = await client.RequestAsync("textDocument/definition", PositionParams(uri, at));
         JsonElement location = definition.ValueKind == JsonValueKind.Array ? definition[0] : definition;
