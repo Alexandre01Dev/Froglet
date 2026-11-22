@@ -127,7 +127,7 @@ path in a real VS Code and takes the screenshots used by `Docs/guide/debugging.h
 
 ## Folders you did not write (workspace trust)
 
-Opening a folder never runs a program it chose ([`Docs/froglet/security.md`](../../Docs/froglet/security.md)). The
+Opening a folder never runs a program it chose (the audit is `Docs/froglet/security.md` in the Froglet repository). The
 extension supports VS Code's Restricted Mode in a limited way:
 
 - **Restricted Mode.** The folder's own values of `froglet.lsp.path` and `froglet.debug.adapterPath` are ignored
