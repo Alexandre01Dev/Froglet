@@ -36,7 +36,7 @@ internal sealed partial class BytecodeCompiler
     private string GetVariableReferenceType(NameExpressionSyntax name, VariableSymbol? symbol)
     {
         string declared = symbol?.TypeName ?? symbol?.InferredTypeName ?? FletTypeFacts.Any;
-        if (symbol is null || symbol.Storage == VariableStorage.Global || symbol.IsReference)
+        if (symbol is null || symbol.Storage == VariableStorage.Global || symbol.IsReference || _narrowingSuspended > 0)
             return declared;
         return Narrow(declared, CurrentNarrowing.FindFacts(name.IdentifierToken.Text, name.IdentifierToken.Span.Start));
     }
@@ -56,7 +56,7 @@ internal sealed partial class BytecodeCompiler
     /// </summary>
     private string NarrowMemberAccessType(MemberAccessExpressionSyntax memberAccess, string declared)
     {
-        if (FletNarrowingAnalysis.PathOf(memberAccess) is not { } path ||
+        if (_narrowingSuspended > 0 || FletNarrowingAnalysis.PathOf(memberAccess) is not { } path ||
             !path.StartsWith("this.", StringComparison.Ordinal) ||
             !IsConstFieldOfThis(memberAccess))
         {
@@ -99,17 +99,25 @@ internal sealed partial class BytecodeCompiler
     /// </summary>
     private string InferCoalescingLeftType(ExpressionSyntax left)
     {
-        ExpressionSyntax inner = left;
-        while (inner is ParenthesizedExpressionSyntax parenthesized)
-            inner = parenthesized.Expression;
-        return inner switch
+        string narrowed = InferExpressionType(left);
+        if (FletTypeFacts.IsNullableType(narrowed))
+            return narrowed;
+        _narrowingSuspended++;
+        try
         {
-            NameExpressionSyntax name when TryLookupVariable(name.IdentifierToken.Text, out VariableSymbol? symbol) =>
-                symbol?.TypeName ?? symbol?.InferredTypeName ?? FletTypeFacts.Any,
-            MemberAccessExpressionSyntax member => InferMemberAccessType(member),
-            _ => InferExpressionType(left)
-        };
+            // Optional before any narrowing: it stays what it was. Otherwise the narrowed type is the only one
+            // there is (`thing.target ?? x`, where only the narrowing gives `thing` a `target`).
+            string declared = InferExpressionType(left);
+            return FletTypeFacts.IsNullableType(declared) ? declared : narrowed;
+        }
+        finally
+        {
+            _narrowingSuspended--;
+        }
     }
+
+    /// <summary>Above zero while a type is inferred as if nothing were narrowed: the left side of <c>??</c>.</summary>
+    private int _narrowingSuspended;
 
     /// <summary>
     /// The sentence an error appends when <paramref name="receiver"/> was tested and is not narrowed where it is

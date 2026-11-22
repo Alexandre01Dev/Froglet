@@ -192,6 +192,10 @@ public sealed class NarrowingTests
         AssertCompiles("fun f(value: Int?, fallback: Int): Int {\n    if (value == null) { return fallback; }\n" +
             "    return value ?? 0;\n}");
         AssertCompiles("fun f(text: String?): Int {\n    if (text == null) { return 0; }\n    return (text ?? \"\").length;\n}");
+        AssertCompiles("fun f(thing: Enemy?): Int {\n    if (thing == null) { return 0; }\n    return thing?.dmg ?? 0;\n}");
+        // A `??` that only a narrowing makes possible keeps the narrowed type.
+        AssertCompiles("class Holder extends Base { var target: Enemy? = null; }\nfun f(thing: Base): Int {\n" +
+            "    if (!(thing is Holder)) { return 0; }\n    Enemy found = thing.target ?? Enemy();\n    return found.dmg;\n}");
         // A value that was never optional still reports it.
         Assert.Contains("must be optional", Error("fun f(value: Int): Int {\n    return value ?? 0;\n}", "FLET1236"),
             StringComparison.Ordinal);
