@@ -969,7 +969,8 @@ public sealed class FletExtensionLowerer
                         constructor.OpenParenthesisToken,
                         constructor.Parameters,
                         constructor.CloseParenthesisToken,
-                        body);
+                        body,
+                        constructor.NameToken);
             }
             case EventDeclarationSyntax eventDeclaration:
             {

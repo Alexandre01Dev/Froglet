@@ -363,6 +363,60 @@ public static class FrogDiagnosticCatalog
             "Give it a body in braces.",
             "fun double(n: Int): Int\nprint(1);\n",
             "fun double(n: Int): Int {\n    return n * 2;\n}\nprint(double(1));\n");
+        yield return Compile("FLET1441", Families.Declarations,
+            "A call names an overloaded function, method or constructor, but no overload accepts its arguments: " +
+            "their count, their names or their types fit none. The message lists every overload.",
+            "Pass arguments one of the listed overloads accepts, or add an overload for these.",
+            "fun show(value: Int): String {\n    return \"int\";\n}\nfun show(value: String): String {\n" +
+            "    return \"string\";\n}\nprint(show(true));\n",
+            "fun show(value: Int): String {\n    return \"int\";\n}\nfun show(value: String): String {\n" +
+            "    return \"string\";\n}\nprint(show(1));\n");
+        yield return Compile("FLET1442", Families.Declarations,
+            "Two declarations of one name could both accept the same call, so they cannot be overloads. Overloads " +
+            "must differ in a parameter whose types cannot hold the same value: Any overlaps every type, all " +
+            "numeric types overlap each other (Int, Float and every exact width), a class overlaps its subclasses " +
+            "and interfaces, and a default parameter lets one declaration accept the other's argument count.",
+            "Give one of them another name, or make a parameter's type disjoint from the other's (String and Int, " +
+            "two unrelated classes, two records).",
+            "fun area(size: Int): Int {\n    return size * size;\n}\nfun area(size: Float): Int {\n    return 0;\n}\n" +
+            "print(area(2));\n",
+            "fun area(size: Int): Int {\n    return size * size;\n}\nfun areaOf(size: Float): Int {\n    return 0;\n}\n" +
+            "print(area(2));\n");
+        yield return Compile("FLET1443", Families.Declarations,
+            "An overloaded name is used as a value without a call, and nothing says which overload it means.",
+            "Give the reference a function type that names one overload's parameter types: a typed variable, or a " +
+            "parameter of function type.",
+            "fun show(value: Int): String {\n    return \"int\";\n}\nfun show(value: String): String {\n" +
+            "    return \"string\";\n}\nvar f = show\nprint(f(1));\n",
+            "fun show(value: Int): String {\n    return \"int\";\n}\nfun show(value: String): String {\n" +
+            "    return \"string\";\n}\nvar f: fun(Int): String = show\nprint(f(1));\n");
+        yield return Compile("FLET1444", Families.Declarations,
+            "toString, equals, hashCode and dispose are value hooks the runtime calls by name, so a class cannot " +
+            "declare a second one with other parameters.",
+            "Keep the hook's own signature and give the other method another name.",
+            "class Price {\n    var cents: Int = 0\n    fun toString(): String { return \"price\"; }\n" +
+            "    fun toString(currency: String): String { return currency; }\n}\nprint(Price());\n",
+            "class Price {\n    var cents: Int = 0\n    fun toString(): String { return \"price\"; }\n" +
+            "    fun format(currency: String): String { return currency; }\n}\nprint(Price());\n");
+        yield return Compile("FLET1445", Families.Declarations,
+            "A generic function cannot be overloaded yet: inferring its type arguments and choosing an overload " +
+            "would have to be solved together.",
+            "Give the generic function or the other declaration another name.",
+            "fun first<T>(items: List<T>): T {\n    return items[0];\n}\nfun first(text: String): String {\n" +
+            "    return text;\n}\nprint(first([1, 2]));\n",
+            "fun first<T>(items: List<T>): T {\n    return items[0];\n}\nfun firstLetter(text: String): String {\n" +
+            "    return text;\n}\nprint(first([1, 2]));\n");
+        yield return Compile("FLET1446", Families.Declarations,
+            "super(...) or super.name(...) runs a base-class constructor, so it is only allowed as the first " +
+            "statement of a constructor, in a class that extends another class, and naming a constructor that base " +
+            "class has.",
+            "Move the call to the first line of the init, or call an ordinary method instead.",
+            "class Base {\n    var a: Int = 0\n    init(a: Int) { this.a = a; }\n}\nclass Derived extends Base {\n" +
+            "    var b: Int = 0\n    init(a: Int) {\n        this.b = 1\n        super(a)\n    }\n}\n" +
+            "print(Derived(2).a);\n",
+            "class Base {\n    var a: Int = 0\n    init(a: Int) { this.a = a; }\n}\nclass Derived extends Base {\n" +
+            "    var b: Int = 0\n    init(a: Int) {\n        super(a)\n        this.b = 1\n    }\n}\n" +
+            "print(Derived(2).a);\n");
         yield return Runtime("FLET2501", Families.Collections,
             "A List, Deque or slice was read with an index outside 0 .. length - 1.",
             "Check the index against length before reading.",

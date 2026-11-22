@@ -2759,6 +2759,18 @@ public final class FrogletGeneratedSyntax {
         new DiagnosticInfo("FLET1436", "A struct cannot be abstract or extend a base class."),
         new DiagnosticInfo("FLET1437", "A static method cannot be abstract or override an instance method."),
         new DiagnosticInfo("FLET1438", "A type does not expose the requested static member."),
+        new DiagnosticInfo("FLET1441", "No overload of the called name accepts these arguments."),
+        new DiagnosticInfo("FLET1442", "Two overloads could both accept the same call: overloads must be disjoint."),
+        new DiagnosticInfo(
+            "FLET1443",
+            "An overloaded name used as a value needs a function type that picks one overload."
+        ),
+        new DiagnosticInfo("FLET1444", "A value hook (toString, equals, hashCode, dispose) cannot be overloaded."),
+        new DiagnosticInfo("FLET1445", "A generic function cannot be overloaded yet."),
+        new DiagnosticInfo(
+            "FLET1446",
+            "super(...) or super.name(...) is only allowed as the first statement of a constructor."
+        ),
         new DiagnosticInfo("FLET1501", "Invalid froglet.fletproj declaration or native module name."),
         new DiagnosticInfo("FLET1502", "Duplicate project auto-include."),
         new DiagnosticInfo("FLET1503", "Project manifest cannot be read."),

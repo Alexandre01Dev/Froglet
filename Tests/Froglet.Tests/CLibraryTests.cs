@@ -901,6 +901,51 @@ public sealed class CLibraryTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void AnExportedOverloadSetGetsAReadableSymbolPerOverload()
+    {
+        // FROGLET_SPEC.md §10: a name declared once keeps its plain symbol; each overload's symbol carries a
+        // readable suffix from its Froglet parameter types, and the header shows the Froglet signature.
+        const string source = """
+            record Circle { radius: Float }
+            record Square { side: Float }
+            export fun area(shape: Circle): Float { return shape.radius * shape.radius * 3.0; }
+            export fun area(shape: Square): Float { return shape.side * shape.side; }
+            export fun area(width: Float, height: Float): Float { return width * height; }
+            export fun lone(value: Int): Int { return value + 1; }
+            """;
+        FletCLibraryResult library = Build(source, "geo");
+        Assert.Equal(
+            ["geo_area_circle", "geo_area_float_float", "geo_area_square", "geo_lone"],
+            library.Functions.Select(function => function.Symbol).Order(StringComparer.Ordinal));
+        Assert.Contains("area(Circle)", library.Functions.Select(function => function.FrogletName));
+        Assert.Contains("Froglet: fun area(shape: Circle): Float", library.Header);
+        Assert.Contains("Froglet: fun area(width: Float, height: Float): Float", library.Header);
+
+        if (Need(CCompiler(), "C compiler") is not { } compiler)
+            return;
+        string output = BuildAndRun(compiler, library, """
+            #include "geo.h"
+            #include <stdio.h>
+            int main(void) {
+                geo_runtime *rt = NULL;
+                if (geo_runtime_create(&rt) != 0)
+                    return 1;
+                double circle = 0, square = 0, rectangle = 0;
+                int64_t next = 0;
+                geo_Circle c = { 2.0 };
+                geo_Square s = { 3.0 };
+                printf("%d %d %d %d\n", geo_area_circle(rt, c, &circle), geo_area_square(rt, s, &square),
+                    geo_area_float_float(rt, 2.0, 5.0, &rectangle), geo_lone(rt, 41, &next));
+                printf("%g %g %g %lld\n", circle, square, rectangle, (long long)next);
+                geo_runtime_destroy(rt);
+                printf("live %llu\n", (unsigned long long)geo_debug_live_cells());
+                return 0;
+            }
+            """);
+        Assert.Equal("0 0 0 0\n12 9 10 42\nlive 0", output);
+    }
+
+    [Fact]
     public void TheTopLevelCodeRunsWithEachRuntimeAndItsFailureIsReported()
     {
         if (Need(CCompiler(), "C compiler") is not { } compiler)

@@ -377,7 +377,7 @@ internal sealed class CLibraryWriter
     private Function? TryMapFunction(FletCLibraryExport export, int id, CFunctionSignature signature)
     {
         FletFunction function = _module.Functions[id];
-        string frogletSignature = $"fun {function.Name}(" +
+        string frogletSignature = $"fun {FletOverloadNames.SourceName(function.Name)}(" +
             string.Join(", ", function.Parameters.Select(parameter => $"{parameter.Name}: {parameter.TypeName ?? "?"}")) +
             ")" + (function.ReturnTypeName is { } returned && returned != FletTypeFacts.Void ? $": {returned}" : "");
         string where = $"The exported function '{function.Name}' (line {export.Line})";
@@ -443,7 +443,8 @@ internal sealed class CLibraryWriter
 
         if (!mapped)
             return null;
-        string symbol = $"{_name}_{CIdentifier(function.Name)}";
+        // An overload's symbol carries a readable suffix from its parameter types: area(Circle) is <lib>_area_circle.
+        string symbol = $"{_name}_{CIdentifier(FletOverloadNames.ReadableIdentifier(function.Name))}";
         return new Function(export, id, symbol, parameters, returnType, result, frogletSignature);
     }
 

@@ -1,0 +1,63 @@
+// Several ways to build a Point: an unnamed init, named constructors, and disjoint overloads.
+// FROGLET_SPEC.md §10, "Named constructors and disjoint overloads".
+
+class Point {
+    var x: Float = 0.0
+    var y: Float = 0.0
+
+    // Overloads of the unnamed init: disjoint, because their argument counts differ.
+    init() {}
+    init(x: Float, y: Float) {
+        this.x = x
+        this.y = y
+    }
+
+    // Named constructors say what they build, even with the same parameter types as init(x, y).
+    init onAxis(x: Float) { this.x = x; }
+    init mirrored(other: Point) {
+        this.x = -other.x
+        this.y = -other.y
+    }
+
+    // Overloaded methods: Point and String cannot hold the same value, so these two are disjoint.
+    fun distanceTo(other: Point): Float {
+        return (other.x - this.x) * (other.x - this.x) + (other.y - this.y) * (other.y - this.y)
+    }
+    fun distanceTo(label: String): String {
+        return "no distance to " + label
+    }
+}
+
+class Pixel extends Point {
+    var color: Int = 0
+
+    // A constructor may first run one of the base class's constructors.
+    init lit(x: Float, y: Float, color: Int) {
+        super(x, y)
+        this.color = color
+    }
+}
+
+fun describe(point: Point): String { return "point ${point.x} ${point.y}"; }
+fun describe(text: String): String { return "text ${text}"; }
+
+var origin = Point()
+var a = Point(3.0, 4.0)
+var b = Point.onAxis(2.0)
+var c = Point.mirrored(a)
+var pixel = Pixel.lit(1.0, 1.0, 255)
+
+print(describe(a))
+print(describe(c))
+print(describe("frog"))
+print(origin.distanceTo(a))
+print(b.distanceTo("the moon"))
+print(describe(pixel), pixel.color)
+
+// A gradual value picks its overload when the program runs.
+Any something = "lily pad"
+print(describe(something))
+
+// A named constructor is a function value too.
+var makeOnAxis: fun(Float): Point = Point.onAxis
+print(describe(makeOnAxis(5.0)))

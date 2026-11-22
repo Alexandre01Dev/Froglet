@@ -717,6 +717,9 @@ internal sealed partial class CFunctionEmitter(
             case OpCode.CheckType:
                 return TryEmitTypeCheck(index, instruction, state, depth, out reason);
 
+            case OpCode.TypeIs:
+                return TryEmitTypeTest(index, instruction, state, depth, out reason);
+
             case OpCode.Duplicate:
             {
                 if (_virtualSlots.TryGetValue(depth - 1, out VirtualRecord? duplicated))
@@ -2105,6 +2108,28 @@ internal sealed partial class CFunctionEmitter(
     // Scalars and arithmetic
     // ---------------------------------------------------------------------------------------------------
 
+    /// <summary>
+    /// <c>TypeIs</c> on a dynamic value: the contract test <see cref="TryEmitTypeCheck"/> makes, answered as a Bool
+    /// instead of failing. This is the test a run-time overload choice is built from (FROGLET_SPEC.md §10). A value
+    /// whose type is already concrete is left to the interpreter, which knows its class hierarchy.
+    /// </summary>
+    private bool TryEmitTypeTest(int index, Instruction instruction, FlowState state, int depth,
+        out FletCFallbackReason? reason)
+    {
+        reason = null;
+        string expectedName = module.Constants[instruction.Operand].AsString();
+        IlValueType sourceType = Effective(state, depth - 1);
+        if (!IsDynamicValue(sourceType) || checkTable(expectedName) is not { } table)
+        {
+            reason = FletCFallbackReason.UnsupportedOpCode(OpCode.TypeIs);
+            return false;
+        }
+        if (!TryPeek(state, depth - 1, out string? value, out reason))
+            return false;
+        return TryStore(index, depth - 1, $"froglet_check_accepts(&{table}, {value})", IlValueType.Boolean,
+            owned: false, out reason);
+    }
+
     private bool TryEmitTypeCheck(int index, Instruction instruction, FlowState state, int depth,
         out FletCFallbackReason? reason)
     {
@@ -2442,6 +2467,31 @@ internal sealed partial class CFunctionEmitter(
             owned: false, out reason);
     }
 
+    /// <summary>
+    /// A dynamic argument meeting a typed parameter is tested against the parameter's contract first, as the
+    /// virtual machine tests it when it enters the call, so a wrong kind fails with the interpreter's FLET2005.
+    /// The conversion that follows would otherwise report it as FLET9031, an internal mismatch.
+    /// </summary>
+    private void EmitParameterContract(int functionId, int argument, string value, IlValueType source,
+        IlValueType parameter)
+    {
+        if (!IsDynamicValue(source) || IsDynamicValue(parameter) || (uint)functionId >= (uint)module.Functions.Count)
+            return;
+        IReadOnlyList<FletParameterInfo> declared = module.Functions[functionId].Parameters;
+        if ((uint)argument >= (uint)declared.Count ||
+            (declared[argument].RuntimeTypeName ?? declared[argument].TypeName) is not { } contract ||
+            checkTable(contract) is not { } table)
+            return;
+        _body.Append("    if (!froglet_check_accepts(&").Append(table).Append(", ").Append(value).AppendLine(")) {");
+        _body.Append("        froglet_fail(status, FROGLET_FIELD_CONTRACT, \"Parameter '")
+            .Append(declared[argument].Name.Replace("\"", "\\\"", StringComparison.Ordinal))
+            .Append("' expects '")
+            .Append(module.GetDisplayTypeName(contract).Replace("\"", "\\\"", StringComparison.Ordinal))
+            .AppendLine("'.\");");
+        _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
+        _body.AppendLine("    }");
+    }
+
     private bool TryEmitCall(int index, Instruction instruction, FlowState state, int depth,
         out FletCFallbackReason? reason)
     {
@@ -2474,6 +2524,7 @@ internal sealed partial class CFunctionEmitter(
             }
             if (!TryPeek(state, slot, out string? value, out reason))
                 return false;
+            EmitParameterContract(instruction.Operand, argument, value!, Effective(state, slot), parameters[argument]);
             if (!TryConvert(value!, Effective(state, slot), parameters[argument], out string? converted, out reason))
                 return false;
             // native-objects: a conversion that can fail is checked before the callee runs.
