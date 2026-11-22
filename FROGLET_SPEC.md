@@ -1027,7 +1027,8 @@ initializer, or can be parenthesized to disambiguate a bare expression statement
 
 The condition is evaluated once; only the selected branch is evaluated at runtime. Conditions use truthiness in
 `gradual` code and must produce `Bool` in `strict` code. A direct `x != null` test or `is Type name` binding can
-refine the then branch just as it does for an `if` statement. Both branches are checked at compile time. Equal
+refine the then branch just as it does for an `if` statement; an `is` test without a binding narrows the tested
+variable itself (§9.1). Both branches are checked at compile time. Equal
 branch types are kept; compatible numeric branches use the existing numeric promotion rules. Joining `null` with
 `T` produces `T?`, and a throwing branch does not constrain the type of the other branch. Incompatible branches
 are rejected. Parenthesize the entire conditional to apply a trailing operator to its result instead of to its
@@ -1158,6 +1159,57 @@ is `1`; zero is invalid. `step` is a contextual keyword, so event parameters and
 Ranges lower directly to integer slots and bytecode branches without allocating a range object. `break` and
 `continue` are implemented for `while`, collection `for`, and range `for`. `continue` resumes at the condition check
 for `while` and at the increment step for both `for` forms.
+
+### 9.1 Narrowing: smart casts and exits
+
+An `is` test narrows the tested variable itself, as `x != null` does, beside the `is Type name` binding:
+
+```flet
+fun damage(thing: Entity): Int {
+    if (thing is Enemy) { return thing.damage; }        // thing is an Enemy in the branch
+    return 0;
+}
+fun strong(thing: Entity): Bool { return thing is Enemy && thing.damage > 5; }
+fun hit(thing: Entity): Int {
+    if (!(thing is Enemy)) { return 0; }                 // leaves: thing is an Enemy below
+    thing.damage -= 1;
+    return thing.damage;
+}
+```
+
+**Where a test holds.** `x is T` and `x != null` narrow `x` in the then-branch of an `if` statement or expression,
+in the body of a `while`, and in the right operand of `&&`; `!(x is T)` and `x == null` narrow it in the `else`
+branch and in the right operand of `||`. A chain applies every test in order (`x is Enemy && x is Boss` ends at
+`Boss`), and an inner test refines an outer one. A branch that certainly leaves — every path ends in `return`,
+`throw`, `break` or `continue`, through nested blocks, both branches of an `if`, every arm of a `match` with `_`, a
+`try` whose body and catches leave (or whose `finally` leaves) and a `using` body — narrows the rest of the block by
+the other branch's condition: `if (!(x is T)) { return; }`, `if (x is T) { } else { return; }`, `if (x == null)
+{ return; }`. A `match` statement whose arms all leave except one type pattern `T t` narrows its subject variable to
+`T` after it, and one whose `null` arm leaves and whose `_` arm does not narrows it to its value type.
+
+**What narrows.** A local variable or a parameter of the function, and a `readonly` or `const` field of `this`
+(`if (this.target is Enemy)`): a `readonly` field is fixed once the object is built, and Froglet's `const` holds a
+literal. Never a top-level variable, a variable of an enclosing function seen from a lambda, a `ref` parameter, a
+variable passed anywhere by `ref`, a variable a closure assigns, a `var` field, an element (`list[i]`), a call result or
+another member: those can change behind the compiler's back — in another function, an event handler, a closure or
+through another reference. Bind a name instead: `if (this.target is Enemy enemy)`.
+
+**What ends it.** Any assignment to the variable, compound or through `ref`, and a declaration that shadows its name:
+a narrowing after an exit stops before the statement that does it, and a branch that does it is not narrowed at all. A
+narrowing from before a loop reaches into the loop only if the body never assigns the variable. A lambda inside a
+narrowed region sees the narrowing only if the function never assigns the variable, since the lambda may run later.
+An `await` ends nothing: everything that narrows can only be assigned by code the analysis sees. The analysis runs
+on the source, before the async lowering rewrites a body into continuations, so a function narrows the same with or
+without `await`.
+
+**What a narrowing is.** A test narrows only to a narrower type: `Boss` tested `is Enemy` stays a `Boss`, and a class
+tested against an interface it does not implement keeps the class (Froglet has no intersection type; bind a name to
+use the interface). Narrowing changes what the checker accepts and emits no instruction: every typed boundary still
+checks its value at run time — a field read checks the object's class (`FLET2401`), a parameter, a return, a field
+store and a typed declaration their contract — so typed IL and the native C backend never read an object as a class it
+does not have. Where a test did not narrow, a missing-member error says why: ``Class 'Base' has no field 'dmg'
+(`thing` is not narrowed here: line 9 assigns it)``, and the language server's hover shows the narrowed type, or the
+reason.
 
 ## 10. Functions and Events
 

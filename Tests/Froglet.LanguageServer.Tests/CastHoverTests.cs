@@ -99,7 +99,54 @@ public sealed class CastHoverTests : IDisposable
         Assert.Equal(afterBinding - "found".Length, start.GetProperty("character").GetInt32());
     }
 
-    private async Task<(LspTestClient Client, string Uri)> OpenAsync()
+    private const string SmartCasts = """
+        class Base { var hp: Int = 1; }
+        class Enemy extends Base { var dmg: Int = 7; }
+
+        fun smart(thing: Base): Int {
+            if (thing is Enemy) {
+                return thing.dmg
+            }
+            return 0
+        }
+
+        fun early(other: Base): Int {
+            if (!(other is Enemy)) {
+                return 0
+            }
+            var first = other.dmg
+            other = Base()
+            return first + other.hp
+        }
+        """;
+
+    [Fact(Timeout = Timeout)]
+    public async Task A_smart_cast_and_a_narrowing_after_an_exit_show_the_narrowed_type()
+    {
+        (LspTestClient client, string uri) = await OpenAsync(SmartCasts);
+        await using LspTestClient _ = client;
+
+        string branch = await HoverAsync(client, uri, "return thin", SmartCasts);
+        Assert.Contains("parameter thing: Enemy", branch);
+        Assert.Contains("Narrowed to `Enemy` by the test on line 5; declared `Base`.", branch);
+
+        string afterExit = await HoverAsync(client, uri, "var first = othe", SmartCasts);
+        Assert.Contains("parameter other: Enemy", afterExit);
+        Assert.Contains("by the test on line 12", afterExit);
+
+        // The assignment on line 16 ends it: the next use is the declared type, and the hover says why.
+        string afterAssignment = await HoverAsync(client, uri, "first + othe", SmartCasts);
+        Assert.Contains("parameter other: Base", afterAssignment);
+        Assert.Contains("Not narrowed here by the test on line 12: line 16 assigns it.", afterAssignment);
+
+        string outside = await HoverAsync(client, uri, "if (thin", SmartCasts);
+        Assert.Contains("parameter thing: Base", outside);
+        Assert.DoesNotContain("Narrowed", outside);
+    }
+
+    private Task<(LspTestClient Client, string Uri)> OpenAsync() => OpenAsync(Source);
+
+    private async Task<(LspTestClient Client, string Uri)> OpenAsync(string text)
     {
         LspTestClient client = LspTestClient.Start();
         await client.InitializeAsync(_workspace);
@@ -112,16 +159,17 @@ public sealed class CastHoverTests : IDisposable
                 ["uri"] = uri,
                 ["languageId"] = "froglet",
                 ["version"] = 1,
-                ["text"] = Source,
+                ["text"] = text,
             },
         });
 
         return (client, uri);
     }
 
-    private static async Task<string> HoverAsync(LspTestClient client, string uri, string marker)
+    private static async Task<string> HoverAsync(LspTestClient client, string uri, string marker, string? text = null)
     {
-        JsonElement hover = await client.RequestAsync("textDocument/hover", PositionParams(uri, After(Source, marker)));
+        JsonElement hover = await client.RequestAsync("textDocument/hover",
+            PositionParams(uri, After(text ?? Source, marker)));
         Assert.Equal(JsonValueKind.Object, hover.ValueKind);
         return hover.GetProperty("contents").GetProperty("value").GetString()!;
     }

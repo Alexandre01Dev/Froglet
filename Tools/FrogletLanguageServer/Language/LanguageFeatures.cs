@@ -1,3 +1,4 @@
+using Froglet.Compilation.Semantics;
 using Froglet.LanguageServer.Documents;
 using Froglet.Syntax;
 using Froglet.Text;
@@ -204,6 +205,35 @@ public sealed class LanguageFeatures
                     $"{DescribeKind(declaration.Kind)} {declaration.Name}: {narrowed}",
                     $"Narrowed to `{narrowed}` in this match arm; declared {declared}.",
                     identifier.Span);
+            }
+
+            // A smart cast or a narrowing after an exit (FletNarrowingAnalysis, the compiler's own analysis).
+            if (declaration.NameSpan != identifier.Span &&
+                declaration.Kind is DeclarationKind.Variable or DeclarationKind.Constant or DeclarationKind.Parameter)
+            {
+                FletNarrowingAnalysis narrowing = FletNarrowingAnalysis.Analyze(tree);
+                IReadOnlyList<FletNarrowingFact> facts = narrowing.FindFacts(identifier.Text, identifier.Span.Start);
+                string declared = declaration.Detail is null ? "untyped" : $"`{declaration.Detail}`";
+                if (facts.Count > 0)
+                {
+                    FletNarrowingFact innermost = facts[^1];
+                    string narrowedType = facts.LastOrDefault(fact => fact.TypeName is not null)?.TypeName is { } tested
+                        ? tested.TrimEnd('?')
+                        : declaration.Detail?.TrimEnd('?') ?? "Any";
+                    int line = tree.Text.GetPosition(innermost.Test.Start).Line;
+                    return new HoverInfo(
+                        $"{DescribeKind(declaration.Kind)} {declaration.Name}: {narrowedType}",
+                        $"Narrowed to `{narrowedType}` by the test on line {line}; declared {declared}.",
+                        identifier.Span);
+                }
+                if (narrowing.FindLost(identifier.Text, identifier.Span.Start) is { } lost)
+                {
+                    return new HoverInfo(
+                        $"{DescribeKind(declaration.Kind)} {declaration.Name}{FormatDetail(declaration)}",
+                        $"Not narrowed here by the test on line {tree.Text.GetPosition(lost.Test.Start).Line}: " +
+                        $"{lost.Reason}.",
+                        identifier.Span);
+                }
             }
 
             return new HoverInfo(
