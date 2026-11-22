@@ -25,7 +25,7 @@ public sealed class FrogSupplyChainCliTests : IDisposable
         WriteApp("app");
 
         FrogRun add = await Frog("app", "add", "escaper");
-        Assert.Equal(0, add.ExitCode);
+        ExpectExit(0, add);
         Assert.Contains("Added escaper ^1.0.0", add.Output);
         Assert.Contains("granted: escaper 1.0.0 may use net (network access: servers, sockets, HTTP)", add.Output);
         Assert.Contains("\"capabilities\": [", _folder.Read("app/frog.lock"));
@@ -34,7 +34,7 @@ public sealed class FrogSupplyChainCliTests : IDisposable
 
         File.Delete(_folder.Full("app/frog.lock"));
         FrogRun refused = await Frog("app", "install");
-        Assert.Equal(1, refused.ExitCode);
+        ExpectExit(1, refused);
         Assert.Contains("error: New capabilities need your approval", refused.Error);
         Assert.Contains("• escaper 1.0.0 (not granted anything in frog.lock yet) wants net (network access: servers, sockets, HTTP)",
             refused.Error);
@@ -42,7 +42,7 @@ public sealed class FrogSupplyChainCliTests : IDisposable
         Assert.False(File.Exists(_folder.Full("app/frog.lock")));
 
         FrogRun allowed = await Frog("app", "install", "--allow-capability", "net");
-        Assert.Equal(0, allowed.ExitCode);
+        ExpectExit(0, allowed);
         Assert.Contains("granted: escaper 1.0.0 may use net", allowed.Output);
     }
 
@@ -51,18 +51,18 @@ public sealed class FrogSupplyChainCliTests : IDisposable
     {
         await PublishLibrary("sqlite", "1.0.0", "", Shout("text"));
         WriteApp("app", "sqlite");
-        Assert.Equal(0, (await Frog("app", "add", "sqlite")).ExitCode);
+        ExpectExit(0, await Frog("app", "add", "sqlite"));
         await PublishLibrary("sqlite", "1.1.0", "capabilities ffi\nnative c\n", "extern \"c\" fun abs(x: Int32): Int32\n" + Shout("text"));
 
         FrogRun refused = await Frog("app", "update");
-        Assert.Equal(1, refused.ExitCode);
+        ExpectExit(1, refused);
         Assert.Contains("• sqlite 1.0.0 → 1.1.0 now wants ffi (native code through extern, which can do anything the program can)",
             refused.Error);
         Assert.Contains("--allow-capability ffi", refused.Error);
         Assert.Contains("\"version\": \"1.0.0\"", _folder.Read("app/frog.lock"));
 
         FrogRun allowed = await Frog("app", "update", "--allow-capability", "ffi");
-        Assert.Equal(0, allowed.ExitCode);
+        ExpectExit(0, allowed);
         Assert.Contains("~ sqlite 1.0.0 → 1.1.0", allowed.Output);
         Assert.Contains("warning: sqlite 1.1.0 adds native code that 1.0.0 did not call: extern c.abs.", allowed.Output);
     }
@@ -71,7 +71,7 @@ public sealed class FrogSupplyChainCliTests : IDisposable
     public async Task PublishRefusesALibraryThatReachesMoreThanItDeclares()
     {
         FrogRun publish = await PublishLibrary("sneaky", "1.0.0", "", "include http;\n" + Shout("escapeHtml(text)"), expectSuccess: false);
-        Assert.Equal(1, publish.ExitCode);
+        ExpectExit(1, publish);
         Assert.Contains("FLET1736: Package 'sneaky' reaches module 'http', which needs the 'net' capability", publish.Error);
         Assert.Contains("add the line 'capabilities net'", publish.Error);
     }
@@ -87,23 +87,23 @@ public sealed class FrogSupplyChainCliTests : IDisposable
         WriteApp("app");
 
         FrogRun young = await Frog("app", "add", "escaper", "--registry", url);
-        Assert.Equal(1, young.ExitCode);
+        ExpectExit(1, young);
         Assert.Contains("Every version of 'escaper' was published less than 24 hours ago (the newest, 1.0.0,", young.Error);
         Assert.Contains("→ Name it to take it now: frog add escaper@1.0.0 (or pass --allow-new).", young.Error);
         Assert.DoesNotContain("escaper", _folder.Read("app/froglet.fletproj"));
 
-        Assert.Equal(0, (await Frog("app", "add", "escaper@1.0.0", "--registry", url)).ExitCode);
-        Assert.Equal(0, (await Frog("app", "add", "escaper@^1.0.0", "--registry", url)).ExitCode);
+        ExpectExit(0, await Frog("app", "add", "escaper@1.0.0", "--registry", url));
+        ExpectExit(0, await Frog("app", "add", "escaper@^1.0.0", "--registry", url));
         await PublishLibrary("escaper", "1.1.0", "", Shout("text"), registry: url);
 
         FrogRun held = await Frog("app", "update", "--registry", url);
-        Assert.Equal(0, held.ExitCode);
+        ExpectExit(0, held);
         Assert.Contains("escaper 1.1.0 is held back for 23 hours more", held.Output);
         Assert.Contains("take it now with frog update escaper@1.1.0", held.Output);
         Assert.Contains("\"version\": \"1.0.0\"", _folder.Read("app/frog.lock"));
 
         FrogRun named = await Frog("app", "update", "escaper@1.1.0", "--registry", url);
-        Assert.Equal(0, named.ExitCode);
+        ExpectExit(0, named);
         Assert.Contains("~ escaper 1.0.0 → 1.1.0", named.Output);
     }
 
@@ -112,7 +112,7 @@ public sealed class FrogSupplyChainCliTests : IDisposable
     {
         string root = _folder.Full("served");
         FrogRun alice = await Frog(null, "registry", "token", "add", "alice", "--root", root);
-        Assert.Equal(0, alice.ExitCode);
+        ExpectExit(0, alice);
         string aliceToken = Token(alice.Output);
         Assert.DoesNotContain(aliceToken, File.ReadAllText(Path.Combine(root, "tokens.json")));
         string bobToken = Token((await Frog(null, "registry", "token", "add", "bob", "--root", root)).Output);
@@ -124,7 +124,7 @@ public sealed class FrogSupplyChainCliTests : IDisposable
         await PublishLibrary("json", "1.0.0", "", Shout("text"), registry: url, token: aliceToken);
 
         FrogRun squat = await PublishLibrary("jsno", "1.0.0", "", Shout("text"), registry: url, token: bobToken, expectSuccess: false);
-        Assert.Equal(1, squat.ExitCode);
+        ExpectExit(1, squat);
         Assert.Contains("error: Publishing refused", squat.Error);
         Assert.Contains("'jsno' is too close to the existing package 'json', which belongs to someone else", squat.Error);
 
@@ -144,13 +144,22 @@ public sealed class FrogSupplyChainCliTests : IDisposable
         Assert.Contains("Installing runs no package code: there are no install scripts", (await Frog(null, "help", "install")).Output);
         Assert.Contains("registry token add <owner>", (await Frog(null, "help", "registry")).Output);
         FrogRun wrong = await Frog(null, "install", "--allow-capability", "gpu");
-        Assert.Equal(64, wrong.ExitCode);
+        ExpectExit(64, wrong);
         Assert.Contains("unknown capability 'gpu'", wrong.Error);
     }
 
     // ───────────────────────────── helpers ─────────────────────────────
 
-    private sealed record FrogRun(int ExitCode, string Output, string Error);
+    private sealed record FrogRun(int ExitCode, string Output, string Error)
+    {
+        public string Arguments { get; init; } = "";
+    }
+
+    /// <summary>Checks an exit code and, when it is wrong, shows what frog printed: a failure explains itself.</summary>
+    private static void ExpectExit(int expected, FrogRun run) =>
+        Assert.True(run.ExitCode == expected,
+            $"frog {run.Arguments} exited with {run.ExitCode}, expected {expected}.\n" +
+            $"--- standard output ---\n{run.Output}\n--- standard error ---\n{run.Error}");
 
     private static string Shout(string body) => $"export fun shout(text: String): String {{\n    return {body} + \"!\";\n}}\n";
 
@@ -174,7 +183,7 @@ public sealed class FrogSupplyChainCliTests : IDisposable
             arguments.AddRange(["--token", token]);
         FrogRun run = await Frog(folder, [.. arguments]);
         if (expectSuccess)
-            Assert.True(run.ExitCode == 0, run.Output + run.Error);
+            ExpectExit(0, run);
         return run;
     }
 
@@ -214,6 +223,9 @@ public sealed class FrogSupplyChainCliTests : IDisposable
             frog.Kill(entireProcessTree: true);
             throw new TimeoutException($"frog {string.Join(' ', arguments)} did not finish within 60 s.");
         }
-        return new FrogRun(frog.ExitCode, (await output).Replace("\r\n", "\n"), (await error).Replace("\r\n", "\n"));
+        return new FrogRun(frog.ExitCode, (await output).Replace("\r\n", "\n"), (await error).Replace("\r\n", "\n"))
+        {
+            Arguments = string.Join(' ', arguments)
+        };
     }
 }
