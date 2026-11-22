@@ -173,6 +173,10 @@ public enum SyntaxKind
     RecordPattern,
     RecordFieldPattern,
     AwaitExpression,
+    /// <summary><c>value as Type</c> and <c>value as? Type</c>.</summary>
+    CastExpression,
+    /// <summary><c>Type name</c> in a match arm: a runtime type test that binds the narrowed value.</summary>
+    TypePattern,
     /// <summary>A node the compiler builds while lowering async code; never produced by the parser.</summary>
     LoweredAsyncNode,
     MoveExpression

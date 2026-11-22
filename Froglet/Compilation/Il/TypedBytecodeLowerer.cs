@@ -545,6 +545,24 @@ internal sealed partial class TypedBytecodeLowerer(
                 if (!TryValidateTypeCheck(function, instruction, state, out failureReason))
                     return false;
                 break;
+            case OpCode.CastType:
+                // The guard of `value as T` tests a dynamic value: a typed or nominal one is boxed first, and the
+                // CheckType after the guard narrows it again, so a downcast between two classes lowers too.
+                if (!TryPeek(function, instruction, state, out IlValueType castSource, out failureReason))
+                    return false;
+                if (castSource.IsVoid ||
+                    (uint)instruction.Operand >= (uint)_module.Constants.Count ||
+                    _module.Constants[instruction.Operand].Kind != FletValueKind.String)
+                {
+                    failureReason = Fallback(
+                        FletIlFallbackCode.InvalidMetadataReference,
+                        $"Function '{function.Name}' contains an invalid cast.",
+                        function,
+                        instruction);
+                    return false;
+                }
+                state.Stack[^1] = IlValueType.Dynamic;
+                break;
             case OpCode.TypeIs:
                 if (!TryPop(function, instruction, state, out IlValueType testedType, out failureReason))
                     return false;

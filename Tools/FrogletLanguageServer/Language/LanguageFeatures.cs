@@ -1,3 +1,4 @@
+using Froglet.Compilation.Semantics;
 using Froglet.LanguageServer.Documents;
 using Froglet.Syntax;
 using Froglet.Text;
@@ -184,14 +185,59 @@ public sealed class LanguageFeatures
 
         // A name declared in this file wins over a native one: shadowing is the user's
         // intent, and reporting the library entry would describe something they cannot reach.
-        Declaration? declaration = DeclarationIndex
+        // A binding that only lives here (a match arm's, an `is` test's) wins over an outer name.
+        List<Declaration> candidates = DeclarationIndex
             .InScopeAt(DeclarationIndex.Build(tree.Root), offset)
-            .FirstOrDefault(candidate => string.Equals(candidate.Name, identifier.Text, StringComparison.Ordinal));
+            .Where(candidate => string.Equals(candidate.Name, identifier.Text, StringComparison.Ordinal))
+            .ToList();
+        Declaration? declaration = candidates.LastOrDefault(candidate => candidate.VisibleWithin is not null) ??
+            candidates.FirstOrDefault();
 
         if (declaration is not null)
         {
+            // Inside an arm whose type pattern tests this very variable, the variable is that type.
+            if (declaration.NameSpan != identifier.Span &&
+                declaration.Kind is DeclarationKind.Variable or DeclarationKind.Constant or DeclarationKind.Parameter &&
+                NarrowedTypeAt(tree.Root, offset, identifier.Text) is { } narrowed)
+            {
+                string declared = declaration.Detail is null ? "untyped" : $"`{declaration.Detail}`";
+                return new HoverInfo(
+                    $"{DescribeKind(declaration.Kind)} {declaration.Name}: {narrowed}",
+                    $"Narrowed to `{narrowed}` in this match arm; declared {declared}.",
+                    identifier.Span);
+            }
+
+            // A smart cast or a narrowing after an exit (FletNarrowingAnalysis, the compiler's own analysis).
+            if (declaration.NameSpan != identifier.Span &&
+                declaration.Kind is DeclarationKind.Variable or DeclarationKind.Constant or DeclarationKind.Parameter)
+            {
+                FletNarrowingAnalysis narrowing = FletNarrowingAnalysis.Analyze(tree);
+                IReadOnlyList<FletNarrowingFact> facts = narrowing.FindFacts(identifier.Text, identifier.Span.Start);
+                string declared = declaration.Detail is null ? "untyped" : $"`{declaration.Detail}`";
+                if (facts.Count > 0)
+                {
+                    FletNarrowingFact innermost = facts[^1];
+                    string narrowedType = facts.LastOrDefault(fact => fact.TypeName is not null)?.TypeName is { } tested
+                        ? tested.TrimEnd('?')
+                        : declaration.Detail?.TrimEnd('?') ?? "Any";
+                    int line = tree.Text.GetPosition(innermost.Test.Start).Line;
+                    return new HoverInfo(
+                        $"{DescribeKind(declaration.Kind)} {declaration.Name}: {narrowedType}",
+                        $"Narrowed to `{narrowedType}` by the test on line {line}; declared {declared}.",
+                        identifier.Span);
+                }
+                if (narrowing.FindLost(identifier.Text, identifier.Span.Start) is { } lost)
+                {
+                    return new HoverInfo(
+                        $"{DescribeKind(declaration.Kind)} {declaration.Name}{FormatDetail(declaration)}",
+                        $"Not narrowed here by the test on line {tree.Text.GetPosition(lost.Test.Start).Line}: " +
+                        $"{lost.Reason}.",
+                        identifier.Span);
+                }
+            }
+
             return new HoverInfo(
-                $"{DescribeKind(declaration.Kind)} {declaration.Name}{declaration.Detail}",
+                $"{DescribeKind(declaration.Kind)} {declaration.Name}{FormatDetail(declaration)}",
                 null,
                 identifier.Span);
         }
@@ -204,6 +250,44 @@ public sealed class LanguageFeatures
         return new HoverInfo($"{entry.Signature}", $"*{owner}*{FormatSummary(entry.Summary)}", identifier.Span);
     }
 
+    /// <summary>
+    /// A declaration's detail as hover shows it: a signature follows the name directly, a type after a colon.
+    /// </summary>
+    private static string FormatDetail(Declaration declaration) =>
+        declaration.Detail is null
+            ? string.Empty
+            : declaration.Kind is DeclarationKind.Variable or DeclarationKind.Constant or DeclarationKind.Parameter or
+                DeclarationKind.Field
+                ? $": {declaration.Detail}"
+                : declaration.Detail.StartsWith('(') ? declaration.Detail : $" {declaration.Detail}";
+
+    /// <summary>
+    /// The type the innermost match arm around <paramref name="offset"/> narrows <paramref name="name"/> to, when
+    /// that match tests the variable itself with a type pattern (<c>match (thing) { Enemy e =&gt; … }</c>).
+    /// </summary>
+    internal static string? NarrowedTypeAt(SyntaxNode root, int offset, string name)
+    {
+        IReadOnlyList<SyntaxNode> path = SyntaxNavigator.PathTo(root, offset);
+        for (int index = path.Count - 1; index > 0; index--)
+        {
+            if (path[index] is not MatchArmSyntax { VariantPattern: TypePatternSyntax pattern } arm)
+                continue;
+            ExpressionSyntax? subject = path[index - 1] switch
+            {
+                MatchExpressionSyntax match => match.Subject,
+                MatchStatementSyntax match => match.Subject,
+                _ => null,
+            };
+            if (subject is NameExpressionSyntax subjectName &&
+                string.Equals(subjectName.IdentifierToken.Text, name, StringComparison.Ordinal) &&
+                !SyntaxNavigator.Contains(pattern.Span, offset) && SyntaxNavigator.Contains(arm.Span, offset))
+            {
+                return pattern.Type.Name;
+            }
+        }
+        return null;
+    }
+
     /// <summary>The span where the name at an offset is declared, within this file.</summary>
     public TextSpan? Definition(SyntaxTree tree, int offset)
     {
@@ -214,9 +298,12 @@ public sealed class LanguageFeatures
         if (CalledOverload(tree, offset, identifier) is { } called)
             return called.NameSpan;
 
-        Declaration? declaration = DeclarationIndex
+        List<Declaration> candidates = DeclarationIndex
             .InScopeAt(DeclarationIndex.Build(tree.Root), offset)
-            .FirstOrDefault(candidate => string.Equals(candidate.Name, identifier.Text, StringComparison.Ordinal));
+            .Where(candidate => string.Equals(candidate.Name, identifier.Text, StringComparison.Ordinal))
+            .ToList();
+        Declaration? declaration = candidates.LastOrDefault(candidate => candidate.VisibleWithin is not null) ??
+            candidates.FirstOrDefault();
 
         return declaration?.NameSpan;
     }

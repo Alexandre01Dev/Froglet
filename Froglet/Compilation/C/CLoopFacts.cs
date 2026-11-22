@@ -309,7 +309,7 @@ internal sealed class CLoopFacts
 
                 // Reads, arithmetic, records, element reads and writes, and new lists: none of them can
                 // change the length of a list that already exists, and none reads a version.
-                case OpCode.LoadConstant or OpCode.CheckType or OpCode.TypeIs or OpCode.CopyValue
+                case OpCode.LoadConstant or OpCode.CheckType or OpCode.CastType or OpCode.TypeIs or OpCode.CopyValue
                     or OpCode.Duplicate or OpCode.Add or OpCode.Subtract or OpCode.Multiply or OpCode.Divide
                     or OpCode.Remainder or OpCode.Negate or OpCode.Not or OpCode.Equal or OpCode.NotEqual
                     or OpCode.Less or OpCode.LessOrEqual or OpCode.Greater or OpCode.GreaterOrEqual

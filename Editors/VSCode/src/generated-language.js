@@ -3908,6 +3908,10 @@ module.exports = {
       "summary": "Invalid assignment target."
     },
     {
+      "code": "FLET1113",
+      "summary": "A C-style cast (Enemy) thing: write thing as Enemy, or Int(x) for a number."
+    },
+    {
       "code": "FLET1202",
       "summary": "Undefined value name."
     },
@@ -4296,6 +4300,18 @@ module.exports = {
       "summary": "super(...) or super.name(...) is only allowed as the first statement of a constructor."
     },
     {
+      "code": "FLET1470",
+      "summary": "A cast or a type pattern can never succeed: no value of the static type has the target type."
+    },
+    {
+      "code": "FLET1471",
+      "summary": "Warning: a redundant cast, an upcast or a cast to the type the value already has."
+    },
+    {
+      "code": "FLET1472",
+      "summary": "'as' between two numeric types: a cast never converts a number; use Int(x) or Float(x)."
+    },
+    {
       "code": "FLET1501",
       "summary": "Invalid froglet.fletproj declaration or native module name."
     },
@@ -4382,6 +4398,10 @@ module.exports = {
     {
       "code": "FLET2011",
       "summary": "An assert(condition, message) condition was false."
+    },
+    {
+      "code": "FLET2012",
+      "summary": "A checked cast 'value as T' met a value that is not a T at run time."
     },
     {
       "code": "FLET2401",

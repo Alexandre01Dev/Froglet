@@ -124,6 +124,22 @@ Primary evidence: `Froglet/Lexing`, `Froglet/Parsing`, `Froglet/Syntax`, `Frogle
   variable subject (variant/record patterns narrow `Any` and nullable subjects, non-null literals and arms after a
   `null` arm remove absence) and nullable enum/record subjects exhaustive once `null` is covered; VM/IL differential
   tests
+- [x] Casts (spec §7.1): `value as T` (checked; the runtime error `FLET2012` names both types) and `value as? T` (the
+  value or `null`, typed `T?`), binding tighter than binary operators and looser than prefix operators and member
+  access; redundant casts are the warning `FLET1471`, impossible ones `FLET1470`, numeric conversions `FLET1472`
+  (pointing to `Int(x)` / `Float(x)`), untestable targets `FLET1279`; a `CAST_TYPE` guard plus the ordinary
+  `CHECK_TYPE`; VM, typed IL and native C differential tests, successes, failures and `as?` nulls included
+- [x] Type patterns in `match` (spec §9): `Enemy e =>`, `T _`, nested in payloads and record fields, narrowing the
+  binding and the subject for the arm, unreachable arms after a covering type (`FLET1255`), exhaustive only with `_`
+  or a pattern covering the subject's own type (Froglet has no sealed classes); hover shows the narrowed types;
+  VM, typed IL and native C differential tests
+- [x] A C-style cast `(Enemy) thing` / `(Int) x` is `FLET1113`, saying what to write (`thing as Enemy`, `Int(x)`),
+  while `(a) - b`, `(f)(3)` and `(x)` stay expressions
+- [x] Smart casts and narrowing after an exit (spec §9.1): `is` and null tests narrow locals, parameters and
+  readonly/const fields of `this` in branches, `&&`/`||` operands, `while` bodies and the rest of a block after a
+  branch that certainly leaves; assignments, `ref`, mutating closures, globals, elements and calls never narrow, and
+  the missing-member error and the hover say why; decided on the syntax before the async lowering; no instruction
+  emitted; VM, typed IL and native (ASan/UBSan) differential tests
 - [x] Enum exports and imports across source modules (`export enum`, `import m.{ Direction }`, `include m as alias`
   with `alias.Direction.North`), plain, payload and generic enums, both spellings naming one type; two different enums
   with one declared name visible in a module are refused (`FLET1310`), since enum runtime identity is the declared

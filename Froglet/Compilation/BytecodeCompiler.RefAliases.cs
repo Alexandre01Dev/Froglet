@@ -228,6 +228,9 @@ internal sealed partial class BytecodeCompiler
                 foreach (MatchBindingPatternSyntax binding in arm.VariantPattern.DescendantsAndSelf()
                              .OfType<MatchBindingPatternSyntax>())
                     armScope.Declare(new RefBinding(binding.Identifier.Text));
+                foreach (TypePatternSyntax typed in arm.VariantPattern.DescendantsAndSelf()
+                             .OfType<TypePatternSyntax>().Where(pattern => !pattern.Discards))
+                    armScope.Declare(new RefBinding(typed.Identifier.Text));
             }
             return armScope;
         }

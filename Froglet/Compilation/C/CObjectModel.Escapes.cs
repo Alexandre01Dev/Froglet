@@ -280,7 +280,7 @@ internal sealed partial class CObjectModel
             case OpCode.Duplicate:
                 Push(stack.Count > 0 ? new HashSet<int>(stack[^1]) : UnknownValue());
                 break;
-            case OpCode.CheckType or OpCode.CopyValue or OpCode.FreshLocalCell or OpCode.Jump:
+            case OpCode.CheckType or OpCode.CastType or OpCode.CopyValue or OpCode.FreshLocalCell or OpCode.Jump:
                 break;
             case OpCode.TypeIs or OpCode.Negate or OpCode.Not or OpCode.ToBoolean or OpCode.GetObjectField
                 or OpCode.CreateObjectFieldReference or OpCode.LoadReference or OpCode.GetRecordField
