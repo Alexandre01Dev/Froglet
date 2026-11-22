@@ -714,6 +714,9 @@ internal sealed partial class CFunctionEmitter(
             case OpCode.CheckType:
                 return TryEmitTypeCheck(index, instruction, state, depth, out reason);
 
+            case OpCode.CastType:
+                return TryEmitCastGuard(instruction, state, depth, out reason);
+
             case OpCode.Duplicate:
             {
                 if (_virtualSlots.TryGetValue(depth - 1, out VirtualRecord? duplicated))

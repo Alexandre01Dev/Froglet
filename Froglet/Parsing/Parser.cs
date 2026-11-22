@@ -1356,6 +1356,14 @@ internal sealed partial class Parser
 
         while (true)
         {
+            // `as` binds tighter than every binary operator and looser than a prefix operator, member access,
+            // a call, an index or a postfix `?`: `a + b as Int` casts `b`, `-x as Int` casts `-x`.
+            if (Current.Kind == SyntaxKind.AsKeyword && parentPrecedence < SyntaxFacts.CastPrecedence)
+            {
+                left = ParseCastExpression(left);
+                continue;
+            }
+
             if (Current.Kind == SyntaxKind.IsKeyword && parentPrecedence < 4)
             {
                 SyntaxToken isKeyword = NextToken();
@@ -1378,6 +1386,33 @@ internal sealed partial class Parser
         }
 
         return left;
+    }
+
+    private CastExpressionSyntax ParseCastExpression(ExpressionSyntax operand)
+    {
+        SyntaxToken asKeyword = NextToken();
+        SyntaxToken? questionToken = Current.Kind == SyntaxKind.QuestionToken ? NextToken() : null;
+        SkipLineBreaksAfterBinaryOperator();
+        return new CastExpressionSyntax(operand, asKeyword, questionToken, ParseCastTargetType());
+    }
+
+    /// <summary>
+    /// The type after <c>as</c>. A <c>&lt;</c> opens type arguments only when they close as a type's would, so
+    /// <c>value as Int &lt; limit</c> compares the cast value with <c>limit</c>.
+    /// </summary>
+    private TypeReferenceSyntax ParseCastTargetType()
+    {
+        if (Current.Kind != SyntaxKind.IdentifierToken || GetTypeReferenceTokenLength(0) > 0)
+            return ParseTypeReference();
+        SyntaxToken nameToken = NextToken();
+        List<SyntaxToken> pathSegments = [nameToken];
+        List<SyntaxToken> dotTokens = [];
+        while (Current.Kind == SyntaxKind.DotToken && Peek(1).Kind == SyntaxKind.IdentifierToken)
+        {
+            dotTokens.Add(NextToken());
+            pathSegments.Add(NextToken());
+        }
+        return new TypeReferenceSyntax(nameToken, pathSegments: pathSegments, dotTokens: dotTokens);
     }
 
     private static bool IsAssignmentOperator(SyntaxKind kind) => kind is

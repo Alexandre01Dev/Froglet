@@ -320,6 +320,15 @@ public static class IlDynamicOperations
             $"found '{FletTypeFacts.GetTypeName(value)}'{nominalRecordNote}.");
     }
 
+    /// <summary>The guard of <c>value as T</c>: the value when it is a <c>T</c>, otherwise FLET2012.</summary>
+    public static FletValue CastType(FletValue value, string targetType, int contextId)
+    {
+        if (Contexts[contextId].IsRuntimeValueAssignableTo(value, targetType))
+            return value;
+        throw new InvalidOperationException(
+            "FLET2012: " + FletTypeFacts.DescribeFailedCast(value, FletTypeFacts.DisplayRuntimeTypeName(targetType)));
+    }
+
     public static bool IsType(FletValue value, string expectedType, int contextId) =>
         Contexts[contextId].IsRuntimeValueAssignableTo(value, expectedType);
 

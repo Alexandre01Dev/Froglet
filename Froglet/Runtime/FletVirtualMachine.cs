@@ -351,6 +351,11 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
                         if (error is not null)
                             throw new FletVmErrorException(error);
                         break;
+                    case OpCode.CastType:
+                        error = ExecuteCastType(instruction);
+                        if (error is not null)
+                            throw new FletVmErrorException(error);
+                        break;
                     case OpCode.CopyValue:
                         Push(CopyValue(Pop()));
                         break;
@@ -1505,6 +1510,22 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
         string typeName = _module.Constants[instruction.Operand].AsString();
         Push(FletValue.FromBoolean(IsRuntimeValueAssignableTo(Pop(), typeName)));
         return null;
+    }
+
+    private FletRuntimeError? ExecuteCastType(Instruction instruction)
+    {
+        if ((uint)instruction.Operand >= (uint)_module.Constants.Count ||
+            _module.Constants[instruction.Operand].Kind != FletValueKind.String)
+        {
+            return Error("FLET9028", "CAST_TYPE contains an invalid type name.", instruction.Span);
+        }
+
+        FletValue value = PeekValue();
+        string typeName = _module.Constants[instruction.Operand].AsString();
+        if (IsRuntimeValueAssignableTo(value, typeName))
+            return null;
+        return Error("FLET2012", FletTypeFacts.DescribeFailedCast(value, _module.GetDisplayTypeName(typeName)),
+            instruction.Span);
     }
 
     private FletRuntimeError? ExecuteCreateObject(Instruction instruction)

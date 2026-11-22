@@ -175,15 +175,20 @@ internal sealed partial class BytecodeCompiler
     }
 
     /// <summary>Refuses a runtime type test that would have to check an erased type argument or parameter.</summary>
-    private void ValidateRuntimeTypeTest(TypeReferenceSyntax type)
+    /// <summary>
+    /// Reports FLET1279 when the run time cannot test a value against <paramref name="type"/>; true when it did.
+    /// <paramref name="subject"/> names what tests it: an <c>is</c>, a cast, a type pattern.
+    /// </summary>
+    private bool ValidateRuntimeTypeTest(TypeReferenceSyntax type, string subject = "A runtime type test")
     {
         TypeShape? shape = GenericTypeNames.TryParse(type.Name);
         if (shape is null || !MentionsErasedType(shape))
-            return;
+            return false;
         Report("FLET1279",
-            $"A runtime type test cannot check '{type.Name}': generic type arguments, type parameters and " +
+            $"{subject} cannot check '{type.Name}': generic type arguments, type parameters and " +
             "newtypes are erased at runtime.",
             type.Span);
+        return true;
     }
 
     private bool MentionsErasedType(TypeShape shape) =>

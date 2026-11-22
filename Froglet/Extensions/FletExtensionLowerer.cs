@@ -1381,6 +1381,13 @@ public sealed class FletExtensionLowerer
                     ? throwExpression
                     : new ThrowExpressionSyntax(throwExpression.ThrowKeyword, inner);
             }
+            case CastExpressionSyntax cast:
+            {
+                ExpressionSyntax inner = RewriteExpression(cast.Expression, depth);
+                return ReferenceEquals(inner, cast.Expression)
+                    ? cast
+                    : new CastExpressionSyntax(inner, cast.AsKeyword, cast.QuestionToken, cast.Type);
+            }
             default:
                 return expression;
         }

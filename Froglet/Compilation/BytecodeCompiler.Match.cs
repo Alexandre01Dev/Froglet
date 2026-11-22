@@ -72,6 +72,12 @@ internal sealed partial class BytecodeCompiler
                 }
                 break;
             }
+            case TypePatternSyntax typePattern when !typePattern.Discards:
+            {
+                string type = typePattern.Type.Name;
+                scope.TryAdd(typePattern.Identifier.Text, new VariableSymbol(0, true, VariableStorage.Local, type, type));
+                break;
+            }
             case RecordPatternSyntax recordPattern
                 when TryResolveRecord(recordPattern.TypeName, out RecordBuilder? record) && record is not null:
             {
@@ -117,6 +123,8 @@ internal sealed partial class BytecodeCompiler
         bool analysisSawFalse = false;
         bool seenWildcard = false;
         bool coveredByRecordPattern = false;
+        bool coveredByTypePattern = false;
+        List<string> seenTypePatterns = [];
 
         foreach (MatchArmSyntax arm in arms)
         {
@@ -124,6 +132,9 @@ internal sealed partial class BytecodeCompiler
                 Report("FLET1255", "This match arm is unreachable after '_'.", arm.Span);
             else if (coveredByRecordPattern)
                 Report("FLET1255", "This match arm is unreachable after a record pattern that matches every value.",
+                    arm.Span);
+            else if (coveredByTypePattern)
+                Report("FLET1255", "This match arm is unreachable after a type pattern that matches every value.",
                     arm.Span);
             if (arm.Wildcard is not null)
             {
@@ -150,6 +161,26 @@ internal sealed partial class BytecodeCompiler
                     if (!seenPatternKeys.Add(GetNestedPatternKey(recordPattern)))
                         Report("FLET1255", "Duplicate record pattern match arm.", arm.Span);
                     coveredByRecordPattern |= IsIrrefutablePattern(recordPattern, subjectType);
+                }
+                continue;
+            }
+            if (arm.VariantPattern is TypePatternSyntax typePattern)
+            {
+                if (ValidateTypePattern(typePattern, subjectType, topLevel: true))
+                {
+                    string patternType = typePattern.Type.Name;
+                    // A later type the earlier one already accepts can never reach its arm: Boss after Enemy.
+                    if (seenTypePatterns.FirstOrDefault(earlier => IsTypeAssignableTo(patternType, earlier)) is
+                        { } covering)
+                    {
+                        Report("FLET1255", covering == patternType
+                            ? $"Type '{patternType}' is matched by an earlier arm already."
+                            : $"This arm is unreachable: every '{patternType}' is a '{covering}', which an earlier " +
+                              "arm matches. Put the more specific type first.",
+                            arm.Span);
+                    }
+                    seenTypePatterns.Add(patternType);
+                    coveredByTypePattern |= IsIrrefutableTypePattern(typePattern, subjectType);
                 }
                 continue;
             }
@@ -190,7 +221,8 @@ internal sealed partial class BytecodeCompiler
         bool nullCovered = !subjectIsNullable || arms.Any(IsNullPattern);
         bool exhaustiveEnum = hasEnum && nullCovered && coveredVariants.Count == enumBuilder!.Variants.Count;
         bool exhaustiveRecord = coveredByRecordPattern && nullCovered;
-        if (!hasWildcard && !exhaustiveBool && !exhaustiveEnum && !exhaustiveRecord)
+        bool exhaustiveType = coveredByTypePattern && nullCovered;
+        if (!hasWildcard && !exhaustiveBool && !exhaustiveEnum && !exhaustiveRecord && !exhaustiveType)
         {
             if (hasEnum)
             {
@@ -201,8 +233,12 @@ internal sealed partial class BytecodeCompiler
                 Report("FLET1254", $"Match on '{declaredSubjectType}' is not exhaustive; missing: " +
                     string.Join(", ", missing) + ".", span);
             }
-            else if (coveredByRecordPattern)
+            else if (coveredByRecordPattern || coveredByTypePattern)
                 Report("FLET1254", $"Match on '{declaredSubjectType}' is not exhaustive; missing: null.", span);
+            else if (seenTypePatterns.Count > 0)
+                Report("FLET1250", "A match on types requires '_': Froglet classes are open, with no sealed " +
+                    "hierarchy, so arms cannot list every subclass. Add a '_' arm, or use an enum for a closed set " +
+                    "of cases.", span);
             else
                 Report("FLET1250", "A match requires '_' unless a Bool subject covers both true and false.", span);
         }
@@ -231,7 +267,7 @@ internal sealed partial class BytecodeCompiler
         CompileExpression(subject);
         if (!hasWildcard && exhaustiveBool)
             EmitTypeCheck(FletTypeFacts.Bool, subject.Span);
-        else if (!hasWildcard && (exhaustiveEnum || exhaustiveRecord))
+        else if (!hasWildcard && (exhaustiveEnum || exhaustiveRecord || exhaustiveType))
             EmitTypeCheck(declaredSubjectType, subject.Span);
 
         List<int> endJumps = [];
@@ -264,10 +300,17 @@ internal sealed partial class BytecodeCompiler
             }
             bool recordFinal = exhaustiveRecord && nullHandled && arm.VariantPattern is RecordPatternSyntax armRecord &&
                 IsIrrefutablePattern(armRecord, subjectType);
-            bool unconditional = arm.Wildcard is not null || boolFinal || enumFinal || recordFinal;
+            bool typeFinal = exhaustiveType && nullHandled && arm.VariantPattern is TypePatternSyntax armType &&
+                IsIrrefutableTypePattern(armType, subjectType);
+            bool unconditional = arm.Wildcard is not null || boolFinal || enumFinal || recordFinal || typeFinal;
             if (!unconditional)
             {
-                if (arm.VariantPattern is RecordPatternSyntax recordPattern)
+                if (arm.VariantPattern is TypePatternSyntax typePattern)
+                {
+                    CompilePatternTests(typePattern, subjectIsNullable ? declaredSubjectType : subjectType, [],
+                        previousFailures);
+                }
+                else if (arm.VariantPattern is RecordPatternSyntax recordPattern)
                 {
                     CompilePatternTests(recordPattern, subjectIsNullable ? declaredSubjectType : subjectType, [],
                         previousFailures);
@@ -321,6 +364,10 @@ internal sealed partial class BytecodeCompiler
             else if (arm.VariantPattern is RecordPatternSyntax bindingRecord)
             {
                 BindPattern(bindingRecord, subjectType, []);
+            }
+            else if (arm.VariantPattern is TypePatternSyntax bindingType)
+            {
+                BindPattern(bindingType, subjectType, []);
             }
             Emit(OpCode.Pop, arm.Span);
             if (arm.Body is not null)
@@ -396,6 +443,8 @@ internal sealed partial class BytecodeCompiler
     {
         if (pattern is MatchWildcardPatternSyntax or MatchBindingPatternSyntax)
             return true;
+        if (pattern is TypePatternSyntax typePattern)
+            return IsIrrefutableTypePattern(typePattern, staticType);
         if (pattern is not RecordPatternSyntax recordPattern ||
             !TryResolveRecord(recordPattern.TypeName, out RecordBuilder? record) || record is null ||
             !IsStaticallyRecord(staticType, record))
@@ -430,6 +479,7 @@ internal sealed partial class BytecodeCompiler
         }),
         EnumVariantPatternSyntax variant => (variant.EnumName?.Text ?? string.Empty) + "." +
             variant.VariantName.Text + "(" + string.Join(",", variant.PayloadPatterns.Select(GetNestedPatternKey)) + ")",
+        TypePatternSyntax type => "type:" + type.Type.Name,
         RecordPatternSyntax record => "record:" + record.TypeName + "{" + string.Join(",", record.Fields
             .OrderBy(field => field.FieldName.Text, StringComparer.Ordinal)
             .Select(field => field.FieldName.Text + ":" +
@@ -453,6 +503,9 @@ internal sealed partial class BytecodeCompiler
         {
             case RecordPatternSyntax record:
                 ValidateRecordPattern(record, staticType, topLevel: false);
+                break;
+            case TypePatternSyntax typePattern:
+                ValidateTypePattern(typePattern, staticType, topLevel: false);
                 break;
             case EnumVariantPatternSyntax variantPattern
                 when TryResolvePatternVariant(variantPattern, staticType, out EnumBuilder? nestedEnum, out _,
@@ -507,6 +560,13 @@ internal sealed partial class BytecodeCompiler
             case RecordPatternSyntax record:
                 CompileRecordPatternTests(record, staticType, path, failures);
                 break;
+            case TypePatternSyntax typePattern when !IsIrrefutableTypePattern(typePattern, staticType):
+                EmitLoadMatchPath(path, typePattern.Span);
+                Emit(OpCode.TypeIs,
+                    AddConstant(FletValue.FromString(EncodeRuntimeTypeName(_currentModule, typePattern.Type.Name))),
+                    typePattern.Span);
+                failures.Add(EmitJump(OpCode.JumpIfFalse, typePattern.Span));
+                break;
         }
     }
 
@@ -538,6 +598,9 @@ internal sealed partial class BytecodeCompiler
                 break;
             case RecordPatternSyntax record:
                 BindRecordPattern(record, staticType, path);
+                break;
+            case TypePatternSyntax typePattern when !typePattern.Discards:
+                BindMatchName(typePattern.Identifier, typePattern.Type.Name, path);
                 break;
         }
     }

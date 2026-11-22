@@ -645,6 +645,8 @@ extern uint64_t froglet_cycle_collections;
 
 #define FROGLET_OUT_OF_MEMORY "FLET9030"
 #define FROGLET_FIELD_CONTRACT "FLET2005"
+/* A failed `value as T`: the value is not a T at run time. */
+#define FROGLET_CAST_FAILED "FLET2012"
 
 /*
  * Checked narrowing between numeric widths. The virtual machine holds every integer as 64 bits and checks

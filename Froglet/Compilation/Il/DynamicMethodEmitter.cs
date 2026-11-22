@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 using Froglet.Bytecode;
 using Froglet.Hosting;
 using Froglet.Runtime;
@@ -72,6 +73,11 @@ internal sealed partial class DynamicMethodEmitter(
             AssemblyBuilder assembly = AssemblyBuilder.DefineDynamicAssembly(
                 assemblyName,
                 AssemblyBuilderAccess.RunAndCollect);
+            // The generated code calls internal helpers (IlTypedOperations.AcceptsNumber for a Float contract)
+            // exactly as the assembly of the generated types does, so it needs the same access.
+            assembly.SetCustomAttribute(new CustomAttributeBuilder(
+                typeof(IgnoresAccessChecksToAttribute).GetConstructor([typeof(string)])!,
+                [typeof(FletValue).Assembly.GetName().Name!]));
             dynamicModule = assembly.DefineDynamicModule(assemblyName.Name!);
         }
         TypeBuilder typeBuilder = _moduleTypeBuilder = dynamicModule.DefineType(
@@ -581,6 +587,12 @@ internal sealed partial class DynamicMethodEmitter(
                 break;
             case FletOpCode.CheckType:
                 EmitTypeCheckConversion(il, instruction, state, contextField);
+                break;
+            case FletOpCode.CastType:
+                EmitConversion(il, state.Stack[^1], IlValueType.Dynamic);
+                il.Emit(OpCodes.Ldstr, module.Constants[instruction.Operand].AsString());
+                il.Emit(OpCodes.Ldsfld, contextField);
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CastType)));
                 break;
             case FletOpCode.TypeIs:
                 EmitConversion(il, state.Stack[^1], IlValueType.Dynamic);

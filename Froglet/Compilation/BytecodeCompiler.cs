@@ -2862,6 +2862,9 @@ internal sealed partial class BytecodeCompiler
                 CompileExpression(throwExpression.Expression);
                 Emit(OpCode.Throw, throwExpression.Span);
                 break;
+            case CastExpressionSyntax cast:
+                CompileCastExpression(cast);
+                break;
             case IsExpressionSyntax isExpression:
                 ValidateTypeReference(isExpression.Type);
                 ValidateRuntimeTypeTest(isExpression.Type);
@@ -4473,6 +4476,10 @@ internal sealed partial class BytecodeCompiler
             case ParenthesizedExpressionSyntax parenthesized:
                 ValidateRealTimeExpression(parenthesized.Expression, visitedFunctions);
                 break;
+            case CastExpressionSyntax cast:
+                // A cast tests and never allocates.
+                ValidateRealTimeExpression(cast.Expression, visitedFunctions);
+                break;
             case MatchExpressionSyntax match:
                 ValidateRealTimeMatch(match.Subject, match.Arms, visitedFunctions);
                 break;
@@ -5361,6 +5368,7 @@ internal sealed partial class BytecodeCompiler
         BinaryExpressionSyntax binary => InferBinaryType(binary),
         ThrowExpressionSyntax => FletTypeFacts.Never,
         IsExpressionSyntax => FletTypeFacts.Bool,
+        CastExpressionSyntax cast => InferCastExpressionType(cast),
         GenericConstructionExpressionSyntax construction
             when TryInferExplicitGenericConstructionType(construction, out string explicitType) => explicitType,
         GenericConstructionExpressionSyntax construction => construction.Type.Name,

@@ -1494,6 +1494,7 @@ public sealed partial class FletVirtualMachine
             case OpCode.CreateNativePropertyReference:
             case OpCode.CreateIndexReference:
             case OpCode.TypeIs:
+            case OpCode.CastType:
             case OpCode.CopyValue:
             case OpCode.MakeClosure:
             case OpCode.CreateUpvalueReference:
@@ -2201,6 +2202,8 @@ public sealed partial class FletVirtualMachine
                 return ExecuteStoreReference(instruction, preserveValue: false);
             case OpCode.TypeIs:
                 return ExecuteTypeIs(instruction);
+            case OpCode.CastType:
+                return ExecuteCastType(instruction);
             case OpCode.CopyValue:
                 Push(CopyValue(Pop()));
                 return null;

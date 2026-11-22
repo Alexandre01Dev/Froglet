@@ -44,6 +44,9 @@ internal sealed partial class Parser
 
     private bool IsPatternFollowedByArrow(int offset)
     {
+        int typePatternLength = GetTypePatternTokenLength(offset);
+        if (typePatternLength > 0 && Peek(offset + typePatternLength).Kind == SyntaxKind.ArrowToken)
+            return true;
         int recordPatternLength = GetRecordPatternTokenLength(offset);
         if (recordPatternLength > 0)
             return Peek(offset + recordPatternLength).Kind == SyntaxKind.ArrowToken;
@@ -124,6 +127,9 @@ internal sealed partial class Parser
             if (Current.Kind == SyntaxKind.IdentifierToken && Current.Text == "_" &&
                 !_extensions.TryGetSyntaxes("_", out _) && !_extensions.TryGetInactiveKeywordFeature("_", out _))
                 wildcard = NextToken();
+            else if (GetTypePatternTokenLength(0) is > 0 and var typePatternLength &&
+                     Peek(typePatternLength).Kind == SyntaxKind.ArrowToken)
+                variantPattern = ParseTypePattern();
             else if (IsRecordPatternStart())
                 variantPattern = ParseRecordPattern();
             else if (Current.Kind == SyntaxKind.DotToken ||
@@ -138,7 +144,8 @@ internal sealed partial class Parser
                 pattern = new UnaryExpressionSyntax(NextToken(), new LiteralExpressionSyntax(NextToken()));
             else
             {
-                Diagnostics.Report("FLET1111", "A match pattern must be a literal, enum variant, record pattern, or '_'.",
+                Diagnostics.Report("FLET1111",
+                    "A match pattern must be a literal, enum variant, record pattern, type pattern, or '_'.",
                     _source, Current.Span);
                 pattern = new LiteralExpressionSyntax(NextToken());
             }
@@ -218,6 +225,8 @@ internal sealed partial class Parser
             return new MatchWildcardPatternSyntax(NextToken());
         if (IsRecordPatternStart())
             return ParseRecordPattern();
+        if (GetTypePatternTokenLength(0) > 0)
+            return ParseTypePattern();
         if (Current.Kind == SyntaxKind.DotToken ||
             Current.Kind == SyntaxKind.IdentifierToken &&
             (Peek(1).Kind is SyntaxKind.DotToken or SyntaxKind.OpenParenthesisToken))
@@ -231,7 +240,30 @@ internal sealed partial class Parser
         if (Current.Kind == SyntaxKind.IdentifierToken)
             return new MatchBindingPatternSyntax(NextToken());
         Diagnostics.Report("FLET1111",
-            "Expected a binding, literal, nested variant pattern, or record pattern.", _source, Current.Span);
+            "Expected a binding, literal, nested variant pattern, record pattern, or type pattern.", _source,
+            Current.Span);
         return new MatchWildcardPatternSyntax(NextToken());
+    }
+
+    /// <summary>
+    /// The token length of a type pattern (<c>Enemy e</c>, <c>models.Enemy _</c>) at <paramref name="offset"/>: a
+    /// type followed by a name. Zero when there is none.
+    /// </summary>
+    private int GetTypePatternTokenLength(int offset)
+    {
+        int typeLength = GetTypeReferenceTokenLength(offset);
+        return typeLength > 0 && Peek(offset + typeLength).Kind == SyntaxKind.IdentifierToken ? typeLength + 1 : 0;
+    }
+
+    private TypePatternSyntax ParseTypePattern()
+    {
+        TypeReferenceSyntax type = ParseTypeReference();
+        if (type.QuestionToken is { } question)
+        {
+            Diagnostics.Report("FLET1111",
+                "A type pattern names a type without '?': match null with a 'null' arm of its own.",
+                _source, question.Span);
+        }
+        return new TypePatternSyntax(type, MatchToken(SyntaxKind.IdentifierToken));
     }
 }
