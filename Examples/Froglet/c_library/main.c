@@ -62,6 +62,21 @@ int main(void) {
     if (!failed(runtime, scoring_speed(runtime, 1.5, 0.5, &speed), "speed"))
         printf("speed: %g m/s\n", speed);
 
+    /* A class is a handle: made by a constructor, used through its methods and fields, then released. */
+    scoring_Scorecard *card = NULL;
+    if (!failed(runtime, scoring_Scorecard_new(runtime, name, strlen(name), &card), "Scorecard")) {
+        int64_t added = 0, jumps = 0, best_points = 0;
+        scoring_Scorecard_add(runtime, card, first, &added);
+        scoring_Scorecard_add(runtime, card, second, &added);
+        scoring_Scorecard_get_jumps(runtime, card, &jumps);
+        scoring_Scorecard_get_best(runtime, card, &best_points);
+        scoring_string card_name = { NULL, 0 };
+        scoring_Scorecard_get_name(runtime, card, &card_name);
+        printf("card of %s: %lld jumps, best %lld points\n", card_name.utf8, (long long)jumps, (long long)best_points);
+        scoring_string_free(&card_name);
+        scoring_Scorecard_release(card);
+    }
+
     /* Failures: a throw in Froglet, and a runtime error. */
     scoring_Jump foul = { -5, 0, false };
     failed(runtime, scoring_score(runtime, foul, &points), "score of a foul");

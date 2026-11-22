@@ -53,6 +53,14 @@ def load(path):
             ctypes.POINTER(String))
     declare("speed", ctypes.c_int32, runtime, ctypes.c_double, ctypes.c_double, ctypes.POINTER(ctypes.c_double))
     declare("average", ctypes.c_int32, runtime, ctypes.c_int64, ctypes.c_int64, ctypes.POINTER(ctypes.c_int64))
+    # The class Scorecard: a handle, its constructor, a method, the fields' getters and its release.
+    handle = ctypes.c_void_p
+    declare("Scorecard_new", ctypes.c_int32, runtime, ctypes.c_char_p, ctypes.c_size_t, ctypes.POINTER(handle))
+    declare("Scorecard_add", ctypes.c_int32, runtime, handle, Jump, ctypes.POINTER(ctypes.c_int64))
+    declare("Scorecard_get_jumps", ctypes.c_int32, runtime, handle, ctypes.POINTER(ctypes.c_int64))
+    declare("Scorecard_get_best", ctypes.c_int32, runtime, handle, ctypes.POINTER(ctypes.c_int64))
+    declare("Scorecard_get_name", ctypes.c_int32, runtime, handle, ctypes.POINTER(String))
+    declare("Scorecard_release", None, handle)
     return library
 
 
@@ -113,6 +121,26 @@ class Scoring:
         self._call("speed", metres, seconds, ctypes.byref(speed))
         return speed.value
 
+    def scorecard(self, name, jumps):
+        """A Scorecard for `name`, given the jumps; its name, jump count and best score. The handle is released."""
+        encoded = name.encode("utf-8")
+        card = ctypes.c_void_p()
+        self._call("Scorecard_new", encoded, len(encoded), ctypes.byref(card))
+        try:
+            points = ctypes.c_int64()
+            for jump in jumps:
+                self._call("Scorecard_add", card, Jump(*jump), ctypes.byref(points))
+            count, best, line = ctypes.c_int64(), ctypes.c_int64(), String()
+            self._call("Scorecard_get_jumps", card, ctypes.byref(count))
+            self._call("Scorecard_get_best", card, ctypes.byref(best))
+            self._call("Scorecard_get_name", card, ctypes.byref(line))
+            try:
+                return line.text(), count.value, best.value
+            finally:
+                self.library.scoring_string_free(ctypes.byref(line))
+        finally:
+            self.library.scoring_Scorecard_release(card)
+
     def average(self, total, jumps):
         average = ctypes.c_int64()
         self._call("average", total, jumps, ctypes.byref(average))
@@ -131,6 +159,8 @@ def main():
         print(f"medal: {scoring.medal(points)}")
         print(scoring.banner("  froggy  ", points))
         print(f"speed: {scoring.speed(1.5, 0.5):g} m/s")
+        name, jumps, best = scoring.scorecard("  froggy  ", [(120, 30, True), (150, 10, False)])
+        print(f"card of {name}: {jumps} jumps, best {best} points")
         for what, call in [("score of a foul", lambda: scoring.score(-5, 0, False)),
                            ("average of no jumps", lambda: scoring.average(points, 0))]:
             try:

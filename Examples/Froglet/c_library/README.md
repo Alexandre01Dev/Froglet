@@ -1,8 +1,8 @@
 # Calling Froglet from C, Python and Rust
 
-`scoring.flet` is a small Froglet library — a scoring function over a record, an enum, a String function, a throw
-and a division — that `frog build --lib` turns into a C library. `main.c`, `scoring.py` and `rust/` call it and print
-the same seven lines. The ABI is [Docs/froglet/c-abi.md](../../../Docs/froglet/c-abi.md).
+`scoring.flet` is a small Froglet library — a scoring function over a record, an enum, a String function, a class
+(`Scorecard`: a constructor, a method and fields), a throw and a division — that `frog build --lib` turns into a C
+library. `main.c`, `scoring.py` and `rust/` call it and print the same eight lines. The ABI is [Docs/froglet/c-abi.md](../../../Docs/froglet/c-abi.md).
 
 ```bash
 frog build --lib scoring.flet -o build
@@ -41,10 +41,13 @@ best jump: 150 cm, 10 cm high
 medal: gold
 FROGGY: 360 points
 speed: 3 m/s
+card of froggy: 2 jumps, best 360 points
 score of a foul failed (status 2): JUMP_FOUL A jump cannot go backwards.
 average of no jumps failed (status 2): FLET2002 Division by zero.
 ```
 
+The card is a class instance held through an opaque handle: `scoring_Scorecard_new` makes it,
+`scoring_Scorecard_add` and the `scoring_Scorecard_get_*` getters use it, `scoring_Scorecard_release` lets it go.
 The last two lines are failures read back as a status, an error code and a message: a `throw Error(...)` in Froglet,
 then a runtime error with the VM's own code.
 

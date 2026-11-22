@@ -45,6 +45,25 @@ export fun speed(metres: Float, seconds: Float): Float {
     return metres / seconds;
 }
 
+/// A contestant's card: their name, how many jumps they made and their best score.
+export class Scorecard {
+    readonly name: String = "";
+    var jumps: Int = 0;
+    var best: Int = 0;
+    init(name: String) {
+        this.name = name.trim();
+    }
+    /// Scores a jump, records it on the card and returns its points.
+    fun add(jump: Jump): Int {
+        Int points = score(jump);
+        this.jumps = this.jumps + 1;
+        if (points > this.best) {
+            this.best = points;
+        }
+        return points;
+    }
+}
+
 /// The average of a total over a number of jumps; no jumps is FLET2002, a division by zero.
 export fun average(total: Int, jumps: Int): Int {
     return total / jumps;
