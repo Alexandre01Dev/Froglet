@@ -1236,10 +1236,12 @@ to definition follow that overload, and completion offers an overloaded name onc
 The server reads syntax, so the arguments' types are those the file states: literals, typed variables and
 parameters, constructions.
 
-Not yet: `frog build --lib` (on its own branch) has to prefix the readable identifier with the library name and
-document the Froglet signature next to each symbol in the header, and an exported overload has no explicit export
-name yet. Native modules still register one function per name, so C# overloads need a Froglet name each
-(`FROGGEN104`); mapping disjoint C# overloads to Froglet overloads, with `.fleti` listing them, is still to do.
+`frog build --lib` prefixes the readable identifier with the library's name (`geo_area_circle`) and shows each
+overload's Froglet signature above its symbol in the header (`Docs/froglet/c-abi.md`).
+
+Not yet: an exported overload has no explicit export name. Native modules still register one function per name, so
+C# overloads need a Froglet name each (`FROGGEN104`); mapping disjoint C# overloads to Froglet overloads, with
+`.fleti` listing them, is still to do.
 
 ### Trailing child-builder blocks
 
