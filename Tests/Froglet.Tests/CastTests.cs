@@ -293,6 +293,34 @@ public sealed class CastTests
             };
         }
         """, 2)]
+    // Casts of values that are not objects: an Int, a record and an enum from Any, an Int from Number.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Any count = iterations;
+            Number n = iterations * 2;
+            Any pair = Pair(left: 3, right: 4);
+            Any load = Load.Ready(5);
+            Int total = (count as Int) + (n as Int) * 10;
+            total += (pair as Pair).right * 100;
+            // Bound first: a match whose arms join a payload and a typed value cannot be an operand on typed
+            // IL yet (FLETIL1305, with or without a cast).
+            Int fromLoad = match (load as Load) { Load.Ready(v) => v * 1000, Load.Idle => 0 };
+            return total + fromLoad;
+        }
+        """, 6)]
+    // A record that is not the cast's record, and a Float that is not an Int.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Any pair = Load.Idle;
+            return (pair as Pair).left;
+        }
+        """, 1)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Any half = 2.5;
+            return (half as Int) + iterations;
+        }
+        """, 1)]
     public Task EveryTierGivesTheSameAnswer(string kernel, long argument) => Run(() =>
     {
         AssertAgrees(Hierarchy + kernel, argument);
@@ -315,6 +343,18 @@ public sealed class CastTests
         Assert.Equal("Cannot cast a 'Base' to 'Enemy'.", failure.Error.Message);
         Assert.Equal("Cannot cast null to 'Enemy'.",
             RunAndFail(Hierarchy + "Any? a = null;\nvar e = a as Enemy;").Error!.Message);
+    });
+
+    [Fact(Timeout = Timeout)]
+    public Task AnUnannotatedVariableIsDynamicSoItsCastIsTestedAtRunTime() => Run(() =>
+    {
+        // `var price = 3.7` has no static type in gradual code (it may hold anything later), so `price as Int` is
+        // a run-time test rather than FLET1472, and it fails: a Float is not an Int.
+        FletCompilationResult compilation = Compile("var price = 3.7;\nvar whole = price as Int;");
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+        Assert.Empty(compilation.Diagnostics);
+        Assert.Equal("FLET2012", RunAndFail("var price = 3.7;\nvar whole = price as Int;").Error!.Code);
+        Assert.Equal("FLET1472", Assert.Single(Compile("Float price = 3.7;\nvar whole = price as Int;").Diagnostics).Code);
     });
 
     [Fact(Timeout = Timeout)]

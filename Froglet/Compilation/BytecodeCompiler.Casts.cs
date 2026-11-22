@@ -93,9 +93,8 @@ internal sealed partial class BytecodeCompiler
             return;
         }
 
-        // value as? T:  dup; is T; if not, drop it for null. Both paths reach the end by a jump of their own, even
-        // the one that could fall through: typed IL widens the value and the null into one dynamic slot only where
-        // every way into the merge is an unconditional jump (TypedBytecodeLowerer.TryWidenMergedStack).
+        // value as? T:  dup; is T; if not, drop it for null. Both paths carry one dynamic type and reach the end by
+        // a jump of their own, so typed IL joins them without widening (TypedBytecodeLowerer.TryWidenMergedStack).
         Emit(OpCode.Duplicate, cast.Span);
         Emit(OpCode.TypeIs, AddConstant(FletValue.FromString(runtimeType)), cast.Span);
         int toNull = EmitJump(OpCode.JumpIfFalse, cast.Span);

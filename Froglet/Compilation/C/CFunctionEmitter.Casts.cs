@@ -31,14 +31,8 @@ internal sealed partial class CFunctionEmitter
         }
         if (!TryPeek(state, depth - 1, out string? value, out reason))
             return false;
-        if (checkTable(expected) is not { } table)
-        {
-            reason = FletCFallbackReason.UnsupportedType(expected, "cast");
+        if (!TryRenderCastTest(expected, value!, out string? accepts, out reason))
             return false;
-        }
-        string accepts = objects is not null
-            ? objects.AcceptsExpression(expected, table, value!)
-            : $"froglet_check_accepts(&{table}, {value})";
         // Every Int is a Float at run time (FletNumericType.Contains), which the native Float contract does not
         // accept; the cast's own test must, or the native program would fail where the virtual machine goes on.
         if (FletTypeFacts.TryGetNumericType(FletTypeFacts.GetNonNullableTypeName(module.GetDisplayTypeName(expected)),
@@ -53,6 +47,42 @@ internal sealed partial class CFunctionEmitter
             .AppendLine("'.\");");
         _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
         _body.AppendLine("    }");
+        return true;
+    }
+
+    /// <summary>
+    /// The C test of a dynamic value against the cast's target, as FletTypeFacts.IsValueAssignableTo answers it: an
+    /// enum through its variant table, a record by its identity, anything else through its check table.
+    /// </summary>
+    private bool TryRenderCastTest(string expected, string value, out string? test, out FletCFallbackReason? reason)
+    {
+        reason = null;
+        if (IsEnumContract(expected))
+            return TryRenderEnumTest(value, expected, out test, out reason);
+
+        FletRuntimeTypeCheck resolved = module.GetRuntimeTypeCheck(expected);
+        int record = resolved.Shape is FletRuntimeTypeCheck.Kind.Record
+            ? CValueModel.IndexOfRecord(module, resolved.Record!)
+            : CValueModel.TryResolveRecordByDisplayName(module, expected.TrimEnd('?'), out int named) ? named : -1;
+        if (record >= 0)
+        {
+            test = null;
+            if (!TryGetRecord(record, out _, out reason))
+                return false;
+            string isRecord = $"froglet_is_record_of({value}, &{CValueModel.RecordDefinitionName(record)})";
+            test = expected.EndsWith('?') ? $"({value}.kind == FROGLET_NULL || {isRecord})" : isRecord;
+            return true;
+        }
+
+        if (checkTable(expected) is not { } table)
+        {
+            test = null;
+            reason = FletCFallbackReason.UnsupportedType(expected, "cast");
+            return false;
+        }
+        test = objects is not null
+            ? objects.AcceptsExpression(expected, table, value)
+            : $"froglet_check_accepts(&{table}, {value})";
         return true;
     }
 }
