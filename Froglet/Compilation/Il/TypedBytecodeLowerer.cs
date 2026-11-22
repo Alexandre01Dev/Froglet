@@ -1245,12 +1245,32 @@ internal sealed partial class TypedBytecodeLowerer(
         }
 
         FletExternFunction declaration = _module.Externs[instruction.Operand];
-        state.Stack.RemoveRange(state.Stack.Count - instruction.Operand2, instruction.Operand2);
+        int start = state.Stack.Count - instruction.Operand2;
+        for (int index = 0; index < declaration.Parameters.Count; index++)
+        {
+            // A ref is read and written through a managed reference to the variable; one held any other way
+            // (a dynamic reference to a captured local) has no typed path to the native cell.
+            if (declaration.Parameters[index].IsReference && !state.Stack[start + index].IsManagedReference)
+            {
+                failureReason = Fallback(
+                    FletIlFallbackCode.InvalidOperandMetadata,
+                    $"Function '{caller.Name}' passes a ref to extern '{declaration.Name}' that is not a typed " +
+                    "reference.",
+                    caller,
+                    instruction);
+                return false;
+            }
+        }
+        state.Stack.RemoveRange(start, instruction.Operand2);
         state.Stack.Add(MapExternResult(declaration.ReturnType));
         return true;
     }
 
-    /// <summary>The IL type an extern's C result is held in: null for Void, as for a native function.</summary>
+    /// <summary>
+    /// The IL type an extern's C value is held in — its result, or one of its parameters without the <c>ref</c>:
+    /// null for Void, as for a native function; a Pointer as the Int it is erased to; a <c>String?</c> or a
+    /// <c>Pointer?</c> as the dynamic value a nullable is.
+    /// </summary>
     internal static IlValueType MapExternResult(FletExternType type)
     {
         // A record travels through the typed lowering as a dynamic value named by its display name.
@@ -1258,7 +1278,10 @@ internal sealed partial class TypedBytecodeLowerer(
             return IlValueType.FromDynamic(type.RecordName!);
         if (type.Scalar == FletExternScalar.Void)
             return IlValueType.Null;
-        TryMapType(FletExternType.ScalarTypeName(type.Scalar), out IlValueType mapped);
+        string name = type.Scalar == FletExternScalar.Pointer
+            ? FletTypeFacts.Int
+            : FletExternType.ScalarTypeName(type.Scalar);
+        TryMapType(type.IsNullable ? $"{name}?" : name, out IlValueType mapped);
         return mapped;
     }
 

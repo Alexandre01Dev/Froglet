@@ -1,0 +1,21 @@
+// The package's Froglet API: each call is followed by stats_take_error, which turns a C++ exception caught by the
+// shim into a Froglet error.
+extern "stats" fun stats_median(values: List<Int>): Int
+extern "stats" fun stats_at(values: List<Int>, index: Int): Int
+extern "stats" fun stats_take_error(): Int
+
+fun check(result: Int): Int {
+    Int code = stats_take_error();
+    if (code == 2) { throw Error("STATS_INVALID", "the C++ library refused its argument"); }
+    if (code == 3) { throw Error("STATS_RANGE", "an index outside the list"); }
+    if (code != 0) { throw Error("STATS_FAILED", "the C++ library failed"); }
+    return result;
+}
+
+export fun median(values: List<Int>): Int {
+    return check(stats_median(values));
+}
+
+export fun at(values: List<Int>, index: Int): Int {
+    return check(stats_at(values, index));
+}

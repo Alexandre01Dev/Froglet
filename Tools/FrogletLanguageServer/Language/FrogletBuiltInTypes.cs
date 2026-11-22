@@ -96,6 +96,9 @@ public static class FrogletBuiltInTypes
         [FletTypeFacts.LengthUnit] = new("length unit",
             "The unit of a `Length`: `px`, `em`, `rem`, `vw`, `vh`, `%` or `fr`.",
             CompletionEntryKind.Enum),
+        [FletTypeFacts.Pointer] = new("native handle",
+            "An opaque C pointer (`void *`) only an `extern` function returns, such as a database handle. It can be " +
+            "compared and handed back to the library, nothing else; write `Pointer?` where it may be null."),
     };
 
     // What the numeric table cannot know: which alias the literals default to.

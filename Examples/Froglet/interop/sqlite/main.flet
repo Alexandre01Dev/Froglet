@@ -1,0 +1,33 @@
+// frog run main.flet — the system's SQLite, through the facade in sqlite.flet.
+include sqlite as sqlite;
+
+print("SQLite", sqlite.version());
+match (sqlite.open(":memory:")) {
+    Ok(database) => {
+        using var db = database {
+            db.execute("CREATE TABLE ponds (name TEXT, frogs INTEGER)");
+            match (db.prepare("INSERT INTO ponds (name, frogs) VALUES (?, ?)")) {
+                Ok(insert) => {
+                    using var statement = insert {
+                        statement.bindText(1, "Lily's pond");
+                        statement.bindInt(2, 12);
+                        statement.step();
+                    }
+                },
+                Err(message) => { print("insert failed:", message); }
+            }
+            match (db.prepare("SELECT name, frogs FROM ponds")) {
+                Ok(select) => {
+                    using var rows = select {
+                        match (rows.step()) {
+                            Ok(row) => { print(rows.text(0) ?? "?", "has", rows.int(1), "frogs"); },
+                            Err(message) => { print("select failed:", message); }
+                        }
+                    }
+                },
+                Err(message) => { print("select failed:", message); }
+            }
+        }
+    },
+    Err(message) => { print("open failed:", message); }
+}

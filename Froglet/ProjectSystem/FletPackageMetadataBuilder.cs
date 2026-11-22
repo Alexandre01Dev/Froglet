@@ -12,7 +12,7 @@ namespace Froglet.ProjectSystem;
 /// library, FLET1517 repeated or malformed metadata line, FLET1518 registry, FLET1519 capabilities,
 /// FLET1520 upstream.
 /// </summary>
-internal sealed class FletPackageMetadataBuilder
+internal sealed partial class FletPackageMetadataBuilder
 {
     public const int MaxNameLength = 64;
 
@@ -44,13 +44,15 @@ internal sealed class FletPackageMetadataBuilder
         _name is null && _version is null && _froglet is null && _description is null && _license is null &&
         _authors.Count == 0 && _repository is null && _keywords.Count == 0 && _dependencies.Count == 0 &&
         _natives.Count == 0 && _nativeNames.Count == 0 && _registry is null && !_declaresCapabilities &&
-        _upstreams.Count == 0
+        _upstreams.Count == 0 && _downloads.Count == 0 && _sources.Count == 0
             ? FletPackageMetadata.Empty
             : new FletPackageMetadata(_name, _version, _froglet, _description, _license, _authors.ToArray(),
                 _repository, _keywords.ToArray(), _dependencies.ToArray(), _natives.ToArray(), _registry,
                 _nativeNames.ToArray(), FletCapabilities.Normalize(_capabilities), _upstreams.ToArray())
             {
-                DeclaresCapabilities = _declaresCapabilities
+                DeclaresCapabilities = _declaresCapabilities,
+                NativeDownloads = _downloads.ToArray(),
+                NativeSources = _sources.ToArray()
             };
 
     /// <summary>Whether <paramref name="name"/> can name a package: a lowercase Froglet identifier.</summary>
@@ -272,79 +274,22 @@ internal sealed class FletPackageMetadataBuilder
             return;
         }
         string rangeText = string.Join(' ', parts.Skip(2));
+        if (FletGitSource.LooksLikeGit(rangeText))
+        {
+            if (!FletGitSource.TryParse(rangeText, out FletGitSource? git, out string? gitError))
+            {
+                diagnostics.Report("FLET1516", $"Invalid Git source for '{name}': {gitError}", source, span);
+                return;
+            }
+            _dependencies.Add(new FletProjectDependency(name, FletVersionRange.Parse("*"), line) { Git = git });
+            return;
+        }
         if (!FletVersionRange.TryParse(rangeText, out FletVersionRange? range, out string? error))
         {
             diagnostics.Report("FLET1516", $"Invalid version range for '{name}': {error}", source, span);
             return;
         }
         _dependencies.Add(new FletProjectDependency(name, range!, line));
-    }
-
-    /// <summary>
-    /// <c>native &lt;library&gt;</c> authorizes a library for <c>extern</c> declarations (the C FFI form: a
-    /// logical name or a quoted path); <c>native &lt;library&gt; &lt;platform&gt; &lt;path&gt;</c> also declares
-    /// the file the package ships for that platform, and authorizes the library too.
-    /// </summary>
-    private void ParseNative(string[] parts, int line, SourceText source, TextSpan span, DiagnosticBag diagnostics)
-    {
-        if (parts.Length == 2)
-        {
-            string authorized = parts[1].Length >= 2 && parts[1][0] == '"' && parts[1][^1] == '"' ? parts[1][1..^1] : parts[1];
-            if (string.IsNullOrWhiteSpace(authorized))
-            {
-                diagnostics.Report("FLET1512", "Expected 'native <library>' in the Froglet project manifest, for example 'native m'.",
-                    source, span);
-                return;
-            }
-            if (!_nativeAuthorizations.Add(authorized))
-            {
-                diagnostics.Report("FLET1512", $"Native library '{authorized}' is already authorized by this project.",
-                    source, span);
-                return;
-            }
-            if (!_nativeNames.Contains(authorized, StringComparer.Ordinal))
-                _nativeNames.Add(authorized);
-            return;
-        }
-
-        if (parts.Length != 4)
-        {
-            diagnostics.Report("FLET1512",
-                "Expected 'native <library>' or 'native <library> <platform> <relative-path>', for example " +
-                "'native sqlite3 osx-arm64 native/osx-arm64/libsqlite3.dylib'.", source, span);
-            return;
-        }
-        string library = parts[1];
-        string platform = parts[2];
-        string path = parts[3].Replace('\\', '/');
-        if (library.Length == 0 || !library.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.'))
-        {
-            diagnostics.Report("FLET1512", $"Invalid native library name '{library}'.", source, span);
-            return;
-        }
-        if (!FletNativeLibrary.KnownPlatforms.Contains(platform, StringComparer.Ordinal))
-        {
-            diagnostics.Report("FLET1512",
-                $"Unknown platform '{platform}'; expected one of {string.Join(", ", FletNativeLibrary.KnownPlatforms)}.",
-                source, span);
-            return;
-        }
-        if (path.StartsWith('/') || path.Contains(':') ||
-            path.Split('/').Any(segment => segment is "" or "." or ".."))
-        {
-            diagnostics.Report("FLET1512",
-                $"Native library path '{parts[3]}' must be relative to the package and stay inside it.", source, span);
-            return;
-        }
-        if (_natives.Any(existing => existing.Name == library && existing.Platform == platform))
-        {
-            diagnostics.Report("FLET1512",
-                $"Native library '{library}' is already declared for {platform}.", source, span);
-            return;
-        }
-        _natives.Add(new FletNativeLibrary(library, platform, path, line));
-        if (!_nativeNames.Contains(library, StringComparer.Ordinal))
-            _nativeNames.Add(library);
     }
 
     /// <summary>Whether <paramref name="text"/> is a complete <c>major.minor.patch</c> SemVer version.</summary>

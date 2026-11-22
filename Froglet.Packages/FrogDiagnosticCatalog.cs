@@ -133,6 +133,21 @@ public static class FrogDiagnosticCatalog
     {
         const FrogDiagnosticStage compile = FrogDiagnosticStage.Compile;
         const FrogDiagnosticStage runtime = FrogDiagnosticStage.Runtime;
+        // frog build --lib (Docs/froglet/c-abi.md): the library's own codes, which are not the backend's "not yet".
+        if (code is "FLETC1515" or "FLETC1516")
+        {
+            return (Families.C, "frog build --lib cannot make a C library of this module: an exported signature has a " +
+                "type with no C mapping yet (FLETC1515), or the module exports nothing, or two names would be one C " +
+                "symbol (FLETC1516).",
+                "The message names the function and the parameter. Scalars, String, records, enums, classes, lists and " +
+                "maps cross the C ABI; Docs/froglet/c-abi.md lists the rest.", compile);
+        }
+        if (code == "FLETC1517")
+        {
+            return (Families.C, "A program calling a Froglet C library broke its contract: a NULL pointer, a handle of " +
+                "another type or already released, text that is not UTF-8, or a second runtime while one is alive.",
+                "<lib>_error_message() names the parameter at fault; Docs/froglet/c-abi.md states the rules.", runtime);
+        }
         if (code.StartsWith("FLETC", StringComparison.Ordinal))
         {
             return (Families.C, "The C backend cannot compile this program yet: it covers numbers, booleans, records, " +

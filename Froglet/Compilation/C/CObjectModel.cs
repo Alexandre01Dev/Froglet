@@ -141,6 +141,21 @@ internal sealed partial class CObjectModel
                     return definition;
             }
         }
+
+        // A class written through a module alias — `sqlite.Database` after `include sqlite as sqlite` — is the
+        // class whose own name is the last segment and which the compiler made assignable to that spelling; a
+        // base class or an interface it lists has another last segment, so it cannot be mistaken for it.
+        int dot = name.LastIndexOf('.');
+        if (dot > 0 && dot < name.Length - 1 && !FletTypeFacts.IsFunctionType(name))
+        {
+            string last = name[(dot + 1)..];
+            foreach (FletClass definition in module.Classes)
+            {
+                if (string.Equals(definition.Name, last, StringComparison.Ordinal) &&
+                    definition.IsAssignableTo(name))
+                    return definition;
+            }
+        }
         return null;
     }
 

@@ -16,6 +16,14 @@ namespace Froglet.Compilation.C;
 /// </remarks>
 internal static class CTypeNames
 {
+    /// <summary>
+    /// The unit's own name for a native function: its prototype binds this name to the library's symbol with an
+    /// assembler label (<c>FROGLET_EXTERN_SYMBOL</c>), so the declaration never meets a system header's — the
+    /// unit includes libc's, and <c>getenv</c> returning <c>const char *</c> or <c>strlen</c> returning
+    /// <c>uint64_t</c> would otherwise be conflicting redeclarations of functions it already declares.
+    /// </summary>
+    internal static string ExternName(string symbol) => $"flet_extern_{symbol}";
+
     /// <summary>The C type for a typed value, or <see langword="null"/> when there is no scalar for it.</summary>
     internal static string? TryGetScalarType(IlValueType type)
     {
@@ -68,9 +76,20 @@ internal static class CTypeNames
         {
             builder.Append(char.IsAsciiLetterOrDigit(character) ? character : '_');
         }
+        // A function named like one of the unit's numbered tables — `check` was `flet_check_0`, the first type
+        // check's table, and the unit did not compile — gets one more '_': ids are unique, so nothing else collides.
+        if (ReservedTablePrefixes.Contains(builder.ToString(5, builder.Length - 5)))
+            builder.Append('_');
 
         return builder.Append('_').Append(functionId).ToString();
     }
+
+    /// <summary>The <c>flet_&lt;prefix&gt;_&lt;n&gt;</c> names the emitted unit gives its tables and types.</summary>
+    private static readonly HashSet<string> ReservedTablePrefixes = new(StringComparer.Ordinal)
+    {
+        "record", "struct", "class", "text", "list", "map", "enum", "result", "check", "function", "signature",
+        "invoke", "typed", "case", "box", "contract"
+    };
 
     /// <summary>The C local holding a local slot.</summary>
     internal static string LocalName(int slot) => $"v{slot}";

@@ -6,7 +6,21 @@ using Froglet.Text;
 namespace Froglet.LanguageServer.Engine;
 
 /// <summary>One declared parameter of a native function, member or event.</summary>
-public sealed record InterfaceParameter(string Name, string TypeName, bool IsOptional, string? Description);
+/// <param name="Name">The parameter's name, without its <c>?</c> or <c>ref</c> markers.</param>
+/// <param name="TypeName">
+/// Its declared type as written, a nullable <c>String?</c> keeping its <c>?</c>; <c>Any</c> when undeclared.
+/// </param>
+/// <param name="IsOptional">Declared <c>name?: T</c>, or with a default value.</param>
+/// <param name="Description">Its <c>@param</c> documentation.</param>
+/// <param name="IsReference">Declared <c>ref name: T</c>.</param>
+/// <param name="IsVariadic">Declared <c>name: T...</c>: it takes every remaining argument.</param>
+public sealed record InterfaceParameter(
+    string Name,
+    string TypeName,
+    bool IsOptional,
+    string? Description,
+    bool IsReference = false,
+    bool IsVariadic = false);
 
 /// <summary>Everything one <c>.fleti</c> interface file declares.</summary>
 public sealed record InterfaceModule(
@@ -27,6 +41,15 @@ public sealed record InterfaceModule(
 
     /// <summary>Documentation of each declared name, keyed the same way.</summary>
     public Dictionary<string, string> SummaryByName { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The properties documented <c>Writable: yes.</c>, keyed <c>Type.property</c>.
+    /// </summary>
+    /// <remarks>
+    /// The renderer states writability in a doc line rather than in the declaration, so it is read from there.
+    /// Only <c>ref server.port</c> cares: the compiler refuses a reference to a property it cannot write.
+    /// </remarks>
+    public HashSet<string> WritableProperties { get; } = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Where each declaration sits in the text, keyed by <see cref="NativeTarget.Key"/>: <c>print()</c>,
@@ -88,17 +111,32 @@ public sealed record InterfaceDeclaration(
 /// <summary>Parses a declared parameter list such as <c>x: Number, texture?: Any</c>.</summary>
 public static class InterfaceParameters
 {
+    /// <summary>
+    /// Parses the text between a declaration's parentheses: <c>name?: T</c> is optional, <c>ref name: T</c> a
+    /// reference, <c>name: T...</c> variadic, and <c>name: T?</c> a required parameter of a nullable type.
+    /// </summary>
+    /// <remarks>
+    /// Split on top-level commas only. The http contract's
+    /// <c>get(path: String, handler: fun(HttpRequest, HttpResponse): Void)</c> has two parameters, not three:
+    /// splitting on every comma made <c>server.get("/", handler)</c> an arity error in the editor.
+    /// </remarks>
     public static IReadOnlyList<InterfaceParameter> Parse(string declaration, IReadOnlyDictionary<string, string> docs)
     {
-        string inside = declaration.Trim();
-        if (inside.Length == 0)
-            return [];
-
         List<InterfaceParameter> parameters = [];
 
-        foreach (string part in inside.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        foreach (string part in SplitTopLevel(declaration))
         {
             string text = part;
+
+            // `count: Int = 1` — hand-written contracts may give a default, which makes the parameter optional.
+            bool hasDefault = false;
+            int equals = TopLevelIndexOf(text, '=');
+            if (equals >= 0)
+            {
+                hasDefault = true;
+                text = text[..equals].TrimEnd();
+            }
+
             string name = text;
             string type = "Any";
 
@@ -109,18 +147,72 @@ public static class InterfaceParameters
                 type = text[(colon + 1)..].Trim();
             }
 
-            bool optional = name.EndsWith('?') || type.EndsWith('?');
+            bool reference = false;
+            if (name.StartsWith("ref ", StringComparison.Ordinal))
+            {
+                reference = true;
+                name = name[4..].Trim();
+            }
+
+            bool variadic = type.EndsWith("...", StringComparison.Ordinal);
+            if (variadic)
+                type = type[..^3].TrimEnd();
+
+            bool optional = hasDefault || name.EndsWith('?');
             name = name.TrimEnd('?').Trim();
-            type = type.TrimEnd('?').Trim();
 
             if (name.Length == 0)
                 continue;
 
             parameters.Add(new InterfaceParameter(
-                name, type.Length == 0 ? "Any" : type, optional, docs.GetValueOrDefault(name)));
+                name, type.Length == 0 ? "Any" : type, optional, docs.GetValueOrDefault(name), reference, variadic));
         }
 
         return parameters;
+    }
+
+    /// <summary>Splits on the commas that are not inside <c>()</c>, <c>&lt;&gt;</c> or <c>[]</c>.</summary>
+    internal static IEnumerable<string> SplitTopLevel(string text)
+    {
+        int depth = 0;
+        int start = 0;
+
+        for (int index = 0; index <= text.Length; index++)
+        {
+            char character = index < text.Length ? text[index] : ',';
+            switch (character)
+            {
+                case '(' or '<' or '[':
+                    depth++;
+                    break;
+                case ')' or '>' or ']':
+                    depth = Math.Max(0, depth - 1);
+                    break;
+                case ',' when depth == 0:
+                    string part = text[start..index].Trim();
+                    if (part.Length > 0)
+                        yield return part;
+                    start = index + 1;
+                    break;
+            }
+        }
+    }
+
+    private static int TopLevelIndexOf(string text, char target)
+    {
+        int depth = 0;
+        for (int index = 0; index < text.Length; index++)
+        {
+            char character = text[index];
+            if (character is '(' or '<' or '[')
+                depth++;
+            else if (character is ')' or '>' or ']')
+                depth = Math.Max(0, depth - 1);
+            else if (character == target && depth == 0)
+                return index;
+        }
+
+        return -1;
     }
 }
 
@@ -143,15 +235,22 @@ public static class InterfaceParameters
 /// </remarks>
 public static class InterfaceFileReader
 {
+    // A parameter list whose parentheses balance, so a parameter of function type —
+    // `handler: fun(HttpRequest, HttpResponse): Void` — does not end the list at its own `)`.
+    private const string Parameters = @"\((?<parameters>(?>[^()]+|\((?<depth>)|\)(?<-depth>))*(?(depth)(?!)))\)";
+
+    // A declared type: a name, generic arguments, nullability, or a function type.
+    private const string TypeText = @"[\w?\[\]<>, ():.]+?";
+
     // native fun createSprite(x: Number, y: Number, texture?: Any, layer?: Int): Sprite;
     // The return type may be generic: native fun range(start: Int, end: Int, step?: Int): List<Int>;
     private static readonly Regex FunctionPattern = new(
-        @"^\s*native\s+fun\s+(?<name>[\w.]+)\s*\((?<parameters>[^)]*)\)\s*(:\s*(?<returns>[\w?\[\]<>, ]+?))?\s*;",
+        $@"^\s*native\s+fun\s+(?<name>[\w.]+)\s*{Parameters}\s*(:\s*(?<returns>{TypeText}))?\s*;",
         RegexOptions.Compiled);
 
     // native event game.update(dt: Float);
     private static readonly Regex EventPattern = new(
-        @"^\s*native\s+event\s+(?<name>[\w.]+)\s*\((?<parameters>[^)]*)\)\s*;",
+        $@"^\s*native\s+event\s+(?<name>[\w.]+)\s*{Parameters}\s*;",
         RegexOptions.Compiled);
 
     // native type Sprite { … }
@@ -159,13 +258,13 @@ public static class InterfaceFileReader
         @"^\s*native\s+(type|class|struct)\s+(?<name>\w+)\s*\{?",
         RegexOptions.Compiled);
 
-    // Inside a type block: native fun move(...): Void;  /  native var x: Float;
+    // Inside a type block: native fun move(...): Void;  /  native init(...);  /  native property x: Float;
     private static readonly Regex MemberFunctionPattern = new(
-        @"^\s*native\s+(fun\s+)?(?<name>\w+)\s*\((?<parameters>[^)]*)\)\s*(:\s*(?<returns>[\w?\[\]<>, ]+?))?\s*;",
+        $@"^\s*native\s+(?<fun>fun\s+)?(?<name>\w+)\s*{Parameters}\s*(:\s*(?<returns>{TypeText}))?\s*;",
         RegexOptions.Compiled);
 
     private static readonly Regex MemberPropertyPattern = new(
-        @"^\s*native\s+(var|val|property)\s+(?<name>\w+)\s*:\s*(?<type>[\w?\[\]]+)\s*;",
+        $@"^\s*native\s+(var|val|property)\s+(?<name>\w+)\s*:\s*(?<type>{TypeText})\s*;",
         RegexOptions.Compiled);
 
     private static readonly Regex ModulePattern = new(@"^\s*module\s+(?<name>[\w.]+)\s*;", RegexOptions.Compiled);
@@ -207,7 +306,10 @@ public static class InterfaceFileReader
             string line = raw.TrimEnd('\r');
             string trimmed = line.Trim();
             int indent = line.Length - line.TrimStart().Length;
-            TextSpan lineSpan = TextSpan.FromBounds(lineStart + indent, lineStart + line.TrimEnd().Length);
+            // A line of spaces only has its indent past its trimmed end: an empty span there, not an exception
+            // that cost the whole contract.
+            TextSpan lineSpan = TextSpan.FromBounds(
+                lineStart + indent, lineStart + Math.Max(indent, line.TrimEnd().Length));
             TextSpan NameAt(Group group, int origin = 0) => new(lineStart + origin + group.Index, group.Length);
 
             // Doc comments accumulate until the declaration they belong to consumes them.
@@ -269,10 +371,14 @@ public static class InterfaceFileReader
                     currentType = null;
                     depth = 0;
                     documentation.Clear();
+                    parameterDocs.Clear();
                     continue;
                 }
 
-                AddMember(members, result, currentType, moduleName, trimmed, lineStart + indent, lineSpan, Take(documentation));
+                AddMember(members, result, currentType, moduleName, trimmed, lineStart + indent, lineSpan,
+                    Take(documentation), parameterDocs);
+                // A member's @param lines are its own: left over, they documented the next member's parameters.
+                parameterDocs.Clear();
                 continue;
             }
 
@@ -346,6 +452,7 @@ public static class InterfaceFileReader
             parsed.ParametersByName[key] = value;
         foreach ((string key, string value) in result.SummaryByName)
             parsed.SummaryByName[key] = value;
+        parsed.WritableProperties.UnionWith(result.WritableProperties);
         foreach ((string key, InterfaceDeclaration value) in result.Declarations)
             parsed.Declarations[key] = value;
         parsed.ModuleDeclaration = result.ModuleDeclaration;
@@ -361,7 +468,8 @@ public static class InterfaceFileReader
         string line,
         int lineOffset,
         TextSpan lineSpan,
-        string? documentation)
+        string? documentation,
+        IReadOnlyDictionary<string, string> parameterDocs)
     {
         if (!members.TryGetValue(typeName, out List<LibraryEntry>? list))
             members[typeName] = list = [];
@@ -369,30 +477,41 @@ public static class InterfaceFileReader
         if (MemberPropertyPattern.Match(line) is { Success: true } property)
         {
             string name = property.Groups["name"].Value;
+            string type = property.Groups["type"].Value.Trim();
             Group nameGroup = property.Groups["name"];
             result.Declarations.TryAdd($"{typeName}.{name}", new InterfaceDeclaration(
                 NativeTargetKind.Member, name, typeName, new TextSpan(lineOffset + nameGroup.Index, nameGroup.Length),
                 lineSpan, IsProperty: true));
+            if (IsDocumentedWritable(documentation))
+                result.WritableProperties.Add($"{typeName}.{name}");
             list.Add(new LibraryEntry(
                 name, moduleName, LibraryEntryKind.Property,
-                $"{name}: {property.Groups["type"].Value}", documentation,
-                property.Groups["type"].Value, typeName));
+                $"{name}: {type}", documentation,
+                type, typeName));
             return;
         }
 
         if (MemberFunctionPattern.Match(line) is { Success: true } method)
         {
             string name = method.Groups["name"].Value;
-            string returns = method.Groups["returns"].Value;
+            string returns = method.Groups["returns"].Value.Trim();
             Group nameGroup = method.Groups["name"];
 
             // `native init(…)` — no `fun` — is the type's constructor.
-            NativeTargetKind kind = !method.Groups[1].Success &&
+            NativeTargetKind kind = !method.Groups["fun"].Success &&
                 string.Equals(name, NativeTarget.ConstructorName, StringComparison.Ordinal)
                     ? NativeTargetKind.Constructor
                     : NativeTargetKind.Member;
-            result.Declarations.TryAdd(NativeTarget.KeyOf(kind, name, typeName), new InterfaceDeclaration(
+            string key = NativeTarget.KeyOf(kind, name, typeName);
+            result.Declarations.TryAdd(key, new InterfaceDeclaration(
                 kind, name, typeName, new TextSpan(lineOffset + nameGroup.Index, nameGroup.Length), lineSpan));
+
+            // Under `Type.member` — `HttpServer.init` for the constructor — like a global's under its name, so
+            // registering a constructor keeps the declared names, types and optionality. The first declaration
+            // of a name keeps them, as it keeps the place navigation opens.
+            result.ParametersByName.TryAdd(key, InterfaceParameters.Parse(method.Groups["parameters"].Value, parameterDocs));
+            if (documentation is not null)
+                result.SummaryByName.TryAdd(key, documentation);
 
             list.Add(new LibraryEntry(
                 name, moduleName, LibraryEntryKind.Method,
@@ -403,6 +522,11 @@ public static class InterfaceFileReader
                 typeName));
         }
     }
+
+    /// <summary>Whether a property's documentation carries the renderer's <c>Writable: yes.</c> line.</summary>
+    private static bool IsDocumentedWritable(string? documentation) =>
+        documentation is not null &&
+        documentation.Split('\n').Any(line => line.Trim() is "Writable: yes." or "Writable: yes");
 
     private static int Count(string text, char character) => text.Count(candidate => candidate == character);
 

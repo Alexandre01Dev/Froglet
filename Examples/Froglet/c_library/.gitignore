@@ -1,0 +1,5 @@
+# What frog build --lib, the C compiler and cargo make here.
+build/
+rust/target/
+rust/Cargo.lock
+scores

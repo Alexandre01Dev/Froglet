@@ -26,6 +26,7 @@ internal sealed partial class BytecodeCompiler
     private readonly List<ClassBuilder> _classBuilders = [];
     private readonly List<EnumBuilder> _enumBuilders = [];
     private readonly List<RecordBuilder> _recordBuilders = [];
+    private readonly Dictionary<string, RecordBuilder> _recordsBySignatureName = new(StringComparer.Ordinal);
     private readonly Dictionary<EventContractIdentity, List<FunctionBuilder>> _sourceEventHandlers = [];
     private readonly List<FunctionBuilder> _eventBuilders = [];
     private readonly List<LoopContext> _loopContexts = [];
@@ -42,7 +43,7 @@ internal sealed partial class BytecodeCompiler
         _host = host;
         _edition = edition;
         foreach (SourceModule sourceModule in sourceGraph.Modules)
-            _modules.Add(sourceModule, new ModuleState(sourceModule));
+            _modules.Add(sourceModule, new ModuleState(sourceModule, _recordsBySignatureName));
         _currentModule = _modules[sourceGraph.Entry];
     }
 
@@ -2002,7 +2003,11 @@ internal sealed partial class BytecodeCompiler
             string? contractType = contract is not null && index < contract.ParameterTypes.Count
                 ? contract.ParameterTypes[index]
                 : null;
-            if (parameter.Type is not null && contractType is not null && parameter.Type.Name != contractType)
+            // The contract names its types as its declaring module does; the handler sees them as this module does.
+            if (contractType is not null && contract!.DeclaringModule is { } declaringModule)
+                contractType = ResolveVisibleTypeName(declaringModule, contractType);
+            if (parameter.Type is not null && contractType is not null &&
+                ResolveVisibleTypeName(_currentModule, parameter.Type.Name) != contractType)
             {
                 Report(
                     "FLET1264",
@@ -3867,6 +3872,11 @@ internal sealed partial class BytecodeCompiler
             Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), call.Span);
             return;
         }
+        if (HasReifiedTypeParameters(function))
+        {
+            CompileReifiedNativeCall(call, functionName, function, GetNativeTypeArguments(call, function, expectedType));
+            return;
+        }
 
         call = RejectNamedArguments(call, "native functions take positional arguments only.");
         int argumentCount = call.Arguments.Count;
@@ -3924,6 +3934,11 @@ internal sealed partial class BytecodeCompiler
         {
             Report("FLET1204", $"Undefined function '{functionName}'.", nameSpan);
             Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), call.Span);
+            return;
+        }
+        if (HasReifiedTypeParameters(function))
+        {
+            CompileReifiedNativeCall(call, functionName, function, GetNativeTypeArguments(call, function, expectedType));
             return;
         }
 
@@ -5320,7 +5335,9 @@ internal sealed partial class BytecodeCompiler
             string parameterType = SubstituteParameterType(ResolveVisibleTypeName(
                 declaringModule ?? _currentModule,
                 parameter.Type.Name), typeArguments);
-            string declaredParameterType = typeArguments is null || typeArguments.Count == 0
+            // The parameter as written, unless another module wrote it: its spelling may mean nothing here.
+            bool writtenInThisModule = declaringModule is null || ReferenceEquals(declaringModule, _currentModule);
+            string declaredParameterType = writtenInThisModule && (typeArguments is null || typeArguments.Count == 0)
                 ? parameter.Type.Name
                 : parameterType;
             bool isCompatible = parameter.IsReference
@@ -6343,15 +6360,40 @@ internal sealed partial class BytecodeCompiler
             return true;
         }
 
+        // A registered native module qualifies its own functions (`fory.encode(value)`) unless a variable or a
+        // type of the same name shadows it, so two modules can both have an `encode`.
+        if (!memberAccess.IsSafe &&
+            memberAccess.Receiver is NameExpressionSyntax nativeReceiver &&
+            IsNativeModuleName(nativeReceiver.IdentifierToken.Text) &&
+            _host.TryResolveFunction($"{nativeReceiver.IdentifierToken.Text}.{memberAccess.NameToken.Text}", out _))
+        {
+            qualifiedName = $"{nativeReceiver.IdentifierToken.Text}.{memberAccess.NameToken.Text}";
+            return true;
+        }
+
         qualifiedName = string.Empty;
         return false;
     }
+
+    private bool IsNativeModuleName(string name) =>
+        _host.TryGetModuleInfo(name, out _) &&
+        !TryLookupVariable(name, out _) &&
+        !TryResolveClass(name, out _) &&
+        !TryResolveRecord(name, out _);
 
     private bool TryResolveClass(string name, out ClassBuilder? classBuilder) =>
         _currentModule.Classes.TryGetValue(name, out classBuilder);
 
     private string ResolveVisibleTypeName(ModuleState declaringModule, string typeName)
     {
+        // A callback's signature names types too, and a value reaching this module through it must keep them.
+        if (FletTypeFacts.TryGetFunctionType(typeName, out string[] parameterTypes, out string returnType))
+        {
+            return FletTypeFacts.MakeFunctionType(
+                parameterTypes.Select(parameterType => ResolveVisibleTypeName(declaringModule, parameterType)),
+                ResolveVisibleTypeName(declaringModule, returnType));
+        }
+
         bool isNullable = FletTypeFacts.IsNullableType(typeName);
         string concreteType = isNullable ? FletTypeFacts.GetNonNullableTypeName(typeName) : typeName;
         int genericStart = concreteType.IndexOf('<');
@@ -6374,13 +6416,10 @@ internal sealed partial class BytecodeCompiler
         {
             if (!declaringModule.Records.TryGetValue(concreteType, out RecordBuilder? declaredRecord))
                 return typeName;
-            string? visibleRecordName = _currentModule.Records
-                .Where(pair => ReferenceEquals(pair.Value, declaredRecord))
-                .Select(pair => pair.Key)
-                .OrderBy(name => name.Contains('.') ? 1 : 0)
-                .ThenBy(name => name, StringComparer.Ordinal)
-                .FirstOrDefault();
-            return visibleRecordName is null ? typeName : isNullable ? visibleRecordName + "?" : visibleRecordName;
+            // A record the current module never imported still has one identity here: its signature name, which
+            // this module resolves to the same declaration and which no name of this module can shadow.
+            string visibleRecordName = GetVisibleRecordTypeName(declaredRecord);
+            return isNullable ? visibleRecordName + "?" : visibleRecordName;
         }
 
         string? visibleName = _currentModule.Classes
@@ -6461,13 +6500,25 @@ internal sealed partial class BytecodeCompiler
             return false;
         }
 
-        if (_sourceGraph.EnforceAutoIncludes)
+        // Under a governing manifest a module is reached only once this source brought it in (an include, an
+        // import, a manifest auto-include); its functions are then reachable qualified too, as `fory.encode`.
+        if (_sourceGraph.EnforceAutoIncludes && !IncludesNativeModule(function.ModuleName))
         {
             function = null;
             return false;
         }
 
         return true;
+    }
+
+    private bool IncludesNativeModule(string moduleName)
+    {
+        foreach (NativeFunctionDescriptor included in _currentModule.NativeFunctions.Values)
+        {
+            if (string.Equals(included.ModuleName, moduleName, StringComparison.Ordinal))
+                return true;
+        }
+        return false;
     }
 
     private void SetCurrentModule(ModuleState module)
@@ -6522,7 +6573,8 @@ internal sealed partial class BytecodeCompiler
 
     private sealed record ConditionBinding(string Name, VariableSymbol Symbol);
 
-    private sealed class ModuleState(SourceModule source)
+    private sealed class ModuleState(
+        SourceModule source, IReadOnlyDictionary<string, RecordBuilder> recordsBySignatureName)
     {
         public SourceModule Source { get; } = source;
 
@@ -6544,7 +6596,7 @@ internal sealed partial class BytecodeCompiler
 
         public Dictionary<string, EnumBuilder> LocalEnums { get; } = new(StringComparer.Ordinal);
 
-        public Dictionary<string, RecordBuilder> Records { get; } = new(StringComparer.Ordinal);
+        public RecordScope Records { get; } = new(recordsBySignatureName);
 
         public Dictionary<string, RecordBuilder> LocalRecords { get; } = new(StringComparer.Ordinal);
 

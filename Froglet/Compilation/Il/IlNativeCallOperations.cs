@@ -15,6 +15,10 @@ public static class IlNativeCallOperations
     public static bool AreDynamicReferencesSame(FletValue left, FletValue right) =>
         left.HasSameReferenceTarget(right);
 
+    // Every entry point takes the module's execution context last, so that a native called from typed IL sees the
+    // runtime the virtual machine hands it too (FletCallContext.Runtime): the program's record and enum
+    // definitions, and list identities drawn from the program's own counter. It travels as an object because
+    // these methods stay public: a generated assembly without record types cannot reach internal members.
     public static object? Invoke(
         FletHost host,
         int functionId,
@@ -22,13 +26,15 @@ public static class IlNativeCallOperations
         int spanStart,
         int spanLength,
         string returnTypeName,
-        object?[] arguments)
+        object?[] arguments,
+        object? runtime)
     {
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(arguments);
         NativeFunctionDescriptor descriptor = host.GetFunction(functionId);
         FletValue[] values = arguments.Select(ToFletValue).ToArray();
-        FletCallContext context = new(host, filePath, new TextSpan(spanStart, spanLength));
+        FletCallContext context = new(host, filePath, new TextSpan(spanStart, spanLength),
+            runtime as IFletObjectRuntime);
         FletCallResult result;
         try
         {
@@ -55,37 +61,42 @@ public static class IlNativeCallOperations
     // are Invoke's own.
 
     public static FletValue Invoke1(FletHost host, int functionId, string filePath, int spanStart, int spanLength,
-        FletValue first)
+        FletValue first, object? runtime)
     {
         NativeArguments buffer = default;
         buffer[0] = first;
-        return InvokeDirect(host, functionId, filePath, spanStart, spanLength, MemoryMarshal.CreateSpan(ref buffer[0], 1));
+        return InvokeDirect(host, functionId, filePath, spanStart, spanLength, MemoryMarshal.CreateSpan(ref buffer[0], 1),
+            runtime);
     }
 
     public static FletValue Invoke2(FletHost host, int functionId, string filePath, int spanStart, int spanLength,
-        FletValue first, FletValue second)
+        FletValue first, FletValue second, object? runtime)
     {
         NativeArguments buffer = default;
         buffer[0] = first;
         buffer[1] = second;
-        return InvokeDirect(host, functionId, filePath, spanStart, spanLength, MemoryMarshal.CreateSpan(ref buffer[0], 2));
+        return InvokeDirect(host, functionId, filePath, spanStart, spanLength, MemoryMarshal.CreateSpan(ref buffer[0], 2),
+            runtime);
     }
 
     public static FletValue Invoke3(FletHost host, int functionId, string filePath, int spanStart, int spanLength,
-        FletValue first, FletValue second, FletValue third)
+        FletValue first, FletValue second, FletValue third, object? runtime)
     {
         NativeArguments buffer = default;
         buffer[0] = first;
         buffer[1] = second;
         buffer[2] = third;
-        return InvokeDirect(host, functionId, filePath, spanStart, spanLength, MemoryMarshal.CreateSpan(ref buffer[0], 3));
+        return InvokeDirect(host, functionId, filePath, spanStart, spanLength, MemoryMarshal.CreateSpan(ref buffer[0], 3),
+            runtime);
     }
 
     private static FletValue InvokeDirect(
-        FletHost host, int functionId, string filePath, int spanStart, int spanLength, ReadOnlySpan<FletValue> values)
+        FletHost host, int functionId, string filePath, int spanStart, int spanLength, ReadOnlySpan<FletValue> values,
+        object? runtime)
     {
         NativeFunctionDescriptor descriptor = host.GetFunction(functionId);
-        FletCallContext context = new(host, filePath, new TextSpan(spanStart, spanLength));
+        FletCallContext context = new(host, filePath, new TextSpan(spanStart, spanLength),
+            runtime as IFletObjectRuntime);
         FletCallResult result;
         try
         {

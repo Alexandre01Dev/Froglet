@@ -33,6 +33,21 @@
 #define FROGLET_ALWAYS_INLINE
 #endif
 
+/*
+ * The linkage of the few symbols froglet-rt.c defines: the cell pool, the cycle collector's root buffer and the
+ * allocation counters. External by default, so a program and the generated unit it links share one of each. A
+ * library built by `frog build --lib` compiles the runtime into its own translation unit with FROGLET_RT_PRIVATE
+ * defined, which makes them static: the library then exports its own functions and nothing else, and two Froglet
+ * libraries in one process never share, or clash over, a pool (Docs/froglet/c-abi.md).
+ */
+#ifdef FROGLET_RT_PRIVATE
+#define FROGLET_RT_API FROGLET_MAYBE_UNUSED static
+#define FROGLET_RT_DATA FROGLET_MAYBE_UNUSED static
+#else
+#define FROGLET_RT_API
+#define FROGLET_RT_DATA extern
+#endif
+
 #include <float.h>
 #include <math.h>
 #include <stdbool.h>
@@ -629,16 +644,16 @@ static inline bool froglet_class_set_contains(const FrogletClassSet *set, const 
 
 /* Defined in froglet-rt.c: remembering a cell whose count dropped, collecting, and freeing a dead cell of a
  * kind the inline fast path does not handle itself. */
-void froglet_cycle_candidate(void *cell, uint8_t type);
-void froglet_collect_cycles(void);
-void froglet_release_dead(FrogletValue value);
-void froglet_cell_dead(FrogletCell *cell);
-extern size_t froglet_cycle_root_count;
+FROGLET_RT_API void froglet_cycle_candidate(void *cell, uint8_t type);
+FROGLET_RT_API void froglet_collect_cycles(void);
+FROGLET_RT_API void froglet_release_dead(FrogletValue value);
+FROGLET_RT_API void froglet_cell_dead(FrogletCell *cell);
+FROGLET_RT_DATA size_t froglet_cycle_root_count;
 
 #ifdef FROGLET_TRACK_ALLOCATIONS
 /* Cells remembered as possible cycle roots, and collections run: zero for code that cannot form a cycle. */
-extern uint64_t froglet_cycle_candidates;
-extern uint64_t froglet_cycle_collections;
+FROGLET_RT_DATA uint64_t froglet_cycle_candidates;
+FROGLET_RT_DATA uint64_t froglet_cycle_collections;
 #endif
 
 /* ==== end native-objects (early declarations) ============================================================ */
@@ -691,9 +706,9 @@ static inline float froglet_narrow_f32(double value, FrogletStatus *status) {
  * and a figure taken with it on would be a figure of the instrument.
  */
 #ifdef FROGLET_TRACK_ALLOCATIONS
-extern uint64_t froglet_allocated_bytes;
-extern uint64_t froglet_live_cells;
-extern uint64_t froglet_reused_cells;
+FROGLET_RT_DATA uint64_t froglet_allocated_bytes;
+FROGLET_RT_DATA uint64_t froglet_live_cells;
+FROGLET_RT_DATA uint64_t froglet_reused_cells;
 /* Bytes taken from the system, which a reused cell does not add to: the two counters answer different
  * questions, one about the allocator's traffic and one about a record's footprint. */
 #define FROGLET_ON_ALLOCATE(SIZE) do { froglet_allocated_bytes += (uint64_t)(SIZE); } while (0)
@@ -735,8 +750,8 @@ extern uint64_t froglet_reused_cells;
 #define FROGLET_POOL_CLASSES 17
 #define FROGLET_POOL_CAPACITY 256
 
-extern FrogletRecord *froglet_pool[FROGLET_POOL_CLASSES];
-extern int32_t froglet_pool_depth[FROGLET_POOL_CLASSES];
+FROGLET_RT_DATA FrogletRecord *froglet_pool[FROGLET_POOL_CLASSES];
+FROGLET_RT_DATA int32_t froglet_pool_depth[FROGLET_POOL_CLASSES];
 
 /* The pool class for a size, or FROGLET_POOL_CLASSES when the cell is too large to pool. */
 static inline int32_t froglet_pool_class(size_t size) {
@@ -745,10 +760,10 @@ static inline int32_t froglet_pool_class(size_t size) {
 }
 
 /* Defined in froglet-rt.c; identifies the runtime a generated unit was built against. */
-const char *froglet_runtime_version(void);
+FROGLET_RT_API const char *froglet_runtime_version(void);
 
 /* Hands every pooled cell back to the system. For a host shutting a runtime down, or measuring. */
-void froglet_pool_drain(void);
+FROGLET_RT_API void froglet_pool_drain(void);
 
 static inline FrogletValue froglet_null(void) {
     FrogletValue value;
@@ -2691,6 +2706,167 @@ static inline char *froglet_text_to_cstr(const FrogletString *text) {
         bytes = at + 1;
     }
     return NULL;
+}
+
+/* ==== extern: strings and pointers across the C ABI (FROGLET_SPEC.md §14.6.2) ============================ */
+
+/*
+ * A native function is declared under the unit's own name, flet_extern_<symbol>, bound to the library's symbol by
+ * an assembler label: the platform's symbol prefix (`_` on Apple targets, none on ELF and 64-bit Windows) and
+ * the symbol. A prototype written in Froglet's terms — `uint64_t` where libc says `size_t`, `const char *` where
+ * it says `char *` — therefore never conflicts with a system header this unit includes, while calling the very
+ * function the header declares.
+ */
+#define FROGLET_EXTERN_STRINGIFY_(text) #text
+#define FROGLET_EXTERN_STRINGIFY(text) FROGLET_EXTERN_STRINGIFY_(text)
+#ifdef __USER_LABEL_PREFIX__
+#define FROGLET_EXTERN_SYMBOL(symbol) __asm__(FROGLET_EXTERN_STRINGIFY(__USER_LABEL_PREFIX__) #symbol)
+#else
+#define FROGLET_EXTERN_SYMBOL(symbol) __asm__(#symbol)
+#endif
+
+#define FROGLET_EXTERN_NULL "FLET3105"
+#define FROGLET_EXTERN_CONTRACT "FLET2005"
+
+/*
+ * The next code point of `length` bytes of UTF-8 from *at, which it advances, decoded as .NET's Encoding.UTF8
+ * decodes them: an ill-formed sequence is one U+FFFD per maximal subpart (Unicode §3.9, the WHATWG decoder) —
+ * an invalid lead byte alone, or a valid prefix cut short, whose offending byte starts the next sequence.
+ * Overlong forms, surrogates and points above U+10FFFF are refused through the lead byte's ranges.
+ */
+static inline uint32_t froglet_utf8_next(const uint8_t *bytes, size_t length, size_t *at) {
+    size_t index = *at;
+    uint8_t lead = bytes[index++];
+    uint32_t point;
+    int needed;
+    uint8_t lower = 0x80, upper = 0xBF;
+    if (lead < 0x80) {
+        *at = index;
+        return lead;
+    }
+    if (lead >= 0xC2 && lead <= 0xDF) {
+        needed = 1;
+        point = lead & 0x1Fu;
+    } else if (lead >= 0xE0 && lead <= 0xEF) {
+        needed = 2;
+        point = lead & 0x0Fu;
+        if (lead == 0xE0) lower = 0xA0;
+        else if (lead == 0xED) upper = 0x9F;
+    } else if (lead >= 0xF0 && lead <= 0xF4) {
+        needed = 3;
+        point = lead & 0x07u;
+        if (lead == 0xF0) lower = 0x90;
+        else if (lead == 0xF4) upper = 0x8F;
+    } else {
+        *at = index;
+        return 0xFFFDu;
+    }
+    while (needed > 0) {
+        if (index >= length || bytes[index] < lower || bytes[index] > upper) {
+            *at = index;
+            return 0xFFFDu;
+        }
+        point = (point << 6) | (bytes[index] & 0x3Fu);
+        index++;
+        needed--;
+        lower = 0x80;
+        upper = 0xBF;
+    }
+    *at = index;
+    return point;
+}
+
+/* `length` bytes of UTF-8 as a new String, in the canonical form every native String has. */
+static inline FrogletValue froglet_text_from_utf8(const uint8_t *bytes, size_t length, FrogletStatus *status) {
+    int64_t units = 0;
+    int wide = 0;
+    for (size_t at = 0; at < length;) {
+        uint32_t point = froglet_utf8_next(bytes, length, &at);
+        units += point >= 0x10000u ? 2 : 1;
+        if (point > 0xFFu)
+            wide = 1;
+    }
+    FrogletString *text = froglet_text_allocate(units, wide, status);
+    if (text == NULL)
+        return froglet_null();
+    int64_t written = 0;
+    for (size_t at = 0; at < length;) {
+        uint32_t point = froglet_utf8_next(bytes, length, &at);
+        if (point >= 0x10000u) {
+            point -= 0x10000u;
+            froglet_text_wide_units(text)[written++] = (uint16_t)(0xD800u | (point >> 10));
+            froglet_text_wide_units(text)[written++] = (uint16_t)(0xDC00u | (point & 0x3FFu));
+        } else if (wide) {
+            froglet_text_wide_units(text)[written++] = (uint16_t)point;
+        } else {
+            froglet_text_bytes(text)[written++] = (uint8_t)point;
+        }
+    }
+    text->length = units;
+    return froglet_from_text(text);
+}
+
+/*
+ * A String argument as the NUL-terminated UTF-8 a C function reads, which the caller frees once the call has
+ * returned. NULL for a null `String?`, and NULL without trying once the status has failed, so a call with
+ * several strings converts them in turn and frees them all at one check. U+0000 cannot be in a C string — the
+ * library would read a shorter one — so it is the contract error, as on the virtual machine.
+ */
+static inline char *froglet_extern_text_arg(FrogletValue value, bool nullable, FrogletStatus *status) {
+    if (status->code != NULL || (nullable && value.kind == FROGLET_NULL))
+        return NULL;
+    const FrogletString *text = froglet_as_text(value);
+    for (int64_t index = 0; index < text->length; index++) {
+        if (froglet_text_unit(text, index) == 0) {
+            froglet_fail(status, FROGLET_EXTERN_CONTRACT,
+                "A String passed to a native function contains U+0000, which a C string cannot hold.");
+            return NULL;
+        }
+    }
+    char *bytes = froglet_text_to_cstr(text);
+    if (bytes == NULL)
+        froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A String could not be converted for a native function.");
+    return bytes;
+}
+
+/* A C string a native function returned, copied into a new String; NULL is null for `String?`, else FLET3105. */
+static inline FrogletValue froglet_extern_text_result(const char *text, bool nullable, FrogletStatus *status) {
+    if (text == NULL) {
+        if (!nullable)
+            froglet_fail(status, FROGLET_EXTERN_NULL,
+                "A native function returned NULL where its declaration promises a String.");
+        return froglet_null();
+    }
+    return froglet_text_from_utf8((const uint8_t *)text, strlen(text), status);
+}
+
+/* A `Pointer?` argument: the address its Int holds, or NULL for null. */
+static inline void *froglet_extern_pointer_arg(FrogletValue value) {
+    return value.kind == FROGLET_NULL ? NULL : (void *)(intptr_t)(int64_t)value.payload.bits;
+}
+
+/* A `Pointer` result: its address as the Int a Pointer is; NULL is FLET3105. */
+static inline int64_t froglet_extern_pointer_result(void *pointer, FrogletStatus *status) {
+    if (pointer == NULL) {
+        froglet_fail(status, FROGLET_EXTERN_NULL,
+            "A native function returned NULL where its declaration promises a Pointer.");
+        return 0;
+    }
+    return (int64_t)(intptr_t)pointer;
+}
+
+/* What a library left in a `ref Pointer`: NULL is FLET3105, and the variable keeps what it held. */
+static inline int64_t froglet_extern_pointer_ref_result(void *pointer, int64_t previous, FrogletStatus *status) {
+    if (pointer == NULL) {
+        froglet_fail(status, FROGLET_EXTERN_NULL, "A native function left NULL in a 'ref Pointer'.");
+        return previous;
+    }
+    return (int64_t)(intptr_t)pointer;
+}
+
+/* A `Pointer?` result, or what a library left in a `ref Pointer?`: null for NULL. */
+static inline FrogletValue froglet_extern_nullable_pointer_result(void *pointer) {
+    return pointer == NULL ? froglet_null() : froglet_from_i64((int64_t)(intptr_t)pointer);
 }
 
 /* The field an Error instance keeps its code or message in, borrowed. */

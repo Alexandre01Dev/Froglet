@@ -1,0 +1,10 @@
+# A header-only C++ library (shim/ministats.hpp) behind a small extern "C" shim (shim/shim.cpp).
+name         stats
+version      1.0.0
+froglet      0.1
+description  Median and indexing from a header-only C++ library; C++ exceptions become Froglet errors
+license      MIT
+upstream     https://example.org/froglet-samples/ministats 1.0.0
+capabilities ffi
+include      std
+native stats source shim shim.cpp

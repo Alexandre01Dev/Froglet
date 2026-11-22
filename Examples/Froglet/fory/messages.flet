@@ -1,0 +1,49 @@
+// Messages a game server and its clients exchange, in the Apache Fory XLang binary format.
+// Run: froglet Examples/Froglet/fory/messages.flet   (or: frog run Examples/Froglet/fory/messages.flet)
+
+include fory;
+include codec;
+
+record Vec2 { x: Float32, y: Float32 }
+record Player { id: Int, name: String, position: Vec2, health: Int16, team: Team? }
+enum Team { Red, Blue }
+enum Message {
+    Join(Player),
+    Move(Int, Vec2),
+    Chat(String, String),
+    Leave(Int)
+}
+
+// The peers agree on these names; a Java or Python peer registers the same ones.
+fory.register<Player>("game", "Player");
+fory.register<Vec2>("game", "Vec2");
+fory.register<Team>("game", "Team");
+fory.register<Message>("game", "Message");
+
+// At connection time each side sends its schema hash; equal hashes mean the messages will decode.
+Int handshake = fory.schemaHash<Message>();
+print("schema hash", handshake == fory.schemaHash<Message>());
+
+Player kat = Player(id: 7, name: "Kat", position: Vec2(x: 1.5, y: -3.0), health: 100, team: Team.Blue);
+List<Message> outbox = [
+    Message.Join(kat),
+    Message.Move(7, Vec2(x: 2.0, y: -2.5)),
+    Message.Chat("Kat", "ribbit"),
+    Message.Leave(7)
+];
+
+for (message in outbox) {
+    List<UInt8> binary = fory.encode(message);
+    List<UInt8> json = codec.toBytes("Json", message);
+    match (fory.decode<Message>(binary)) {
+        Ok(back) => print(back, "-", binary.length, "bytes in Binary,", json.length, "in Json"),
+        Err(error) => print("cannot decode:", error.message)
+    }
+}
+
+// Bytes that are not a message are an Err, never a crash.
+List<UInt8> noise = [1, 255, 99, 4];
+match (fory.decode<Message>(noise)) {
+    Ok(back) => print("unexpected", back),
+    Err(error) => print(error.code)
+}

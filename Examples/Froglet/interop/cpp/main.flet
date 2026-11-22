@@ -1,0 +1,16 @@
+// Build the library next to this file (README.md), then: frog run main.flet
+include wordbag as words;
+
+using var bag = words.WordBag() {
+    bag.add("tadpole frog toad newt");
+    match (bag.add("supercalifragilisticexpialidocious-and-then-some")) {
+        Ok(added) => { print("added", added); },
+        Err(message) => { print("the C++ library refused:", message); }
+    }
+    bag.sort();
+    print(bag.count(), "words:", bag.join(", "));
+    match (bag.word(10)) {
+        Ok(word) => { print(word); },
+        Err(message) => { print("no word 10:", message); }
+    }
+}

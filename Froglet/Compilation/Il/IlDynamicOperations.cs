@@ -421,10 +421,18 @@ public static class IlDynamicOperations
 
     /// <summary>
     /// Calls an extern through the marshalling the virtual machine uses, for the signatures generated code
-    /// does not call directly (a list parameter).
+    /// does not call directly: a list, a record, a String, a Pointer, or an owned result.
     /// </summary>
     public static FletValue CallExtern(int contextId, int externId, FletValue[] arguments) =>
         Contexts[contextId].CallExtern(externId, arguments);
+
+    /// <summary>
+    /// <see cref="CallExtern"/> for a declaration with <c>ref</c> parameters: each argument of a <c>ref</c> scalar
+    /// or pointer is the variable's value going in, and is replaced by what the library left in it, which the
+    /// generated code then stores back through its reference.
+    /// </summary>
+    public static FletValue CallExternWithReferences(int contextId, int externId, FletValue[] arguments) =>
+        Contexts[contextId].CallExternWithReferences(externId, arguments);
 
     public static FletValue CreateObject(int contextId, int classId) => Contexts[contextId].CreateObject(classId);
 
@@ -991,10 +999,12 @@ public static class IlDynamicOperations
         private WeakReference<IReadOnlyDictionary<int, MethodInfo>>? _methods;
         private long _nextIdentity = 1;
 
-        public nint ResolveExtern(int externId)
+        public nint ResolveExtern(int externId) => ResolveExtern(externId, out _);
+
+        private nint ResolveExtern(int externId, out nint release)
         {
             FletExternFunction declaration = module.Externs[externId];
-            if (!FletExternCalls.TryResolve(host, module, declaration, out nint address,
+            if (!FletExternCalls.TryResolve(host, module, declaration, out nint address, out release,
                     out string? code, out string? message))
             {
                 throw new InvalidOperationException($"{code}: {message}");
@@ -1005,12 +1015,35 @@ public static class IlDynamicOperations
         public FletValue CallExtern(int externId, FletValue[] arguments)
         {
             FletExternFunction declaration = module.Externs[externId];
+            nint address = ResolveExtern(externId, out nint release);
             return FletExternCalls.Invoke(
                 FletExternCalls.GetStub(declaration),
-                ResolveExtern(externId),
+                address,
                 declaration,
                 arguments,
-                module);
+                module,
+                release);
+        }
+
+        public FletValue CallExternWithReferences(int externId, FletValue[] arguments)
+        {
+            FletExternFunction declaration = module.Externs[externId];
+            nint address = ResolveExtern(externId, out nint release);
+            FletValue[] written = new FletValue[arguments.Length];
+            FletValue result = FletExternCalls.Invoke(
+                FletExternCalls.GetStub(declaration),
+                address,
+                declaration,
+                arguments,
+                module,
+                release,
+                written);
+            for (int index = 0; index < arguments.Length; index++)
+            {
+                if (declaration.Parameters[index] is { IsReference: true, IsList: false })
+                    arguments[index] = written[index];
+            }
+            return result;
         }
 
         /// <summary>The virtual machine's own assignability rule, applied to this module's definitions.</summary>
@@ -1281,6 +1314,10 @@ public static class IlDynamicOperations
         public FletValue CreateDefaultList() => FletValue.FromList(new FletList(_nextIdentity++, []));
 
         public FletValue AdoptList(FletValue[] ownedItems) => CreateListOwning(ownedItems);
+
+        public FletValue AdoptIntegerList(long[] ownedItems) => CreateIntegerList(ownedItems);
+
+        public BytecodeModule Module => module;
 
         public FletValue CreateDefaultMap() => FletValue.FromMap(new FletMap(_nextIdentity++, []));
 

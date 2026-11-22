@@ -1,0 +1,53 @@
+// A facade over the system's libcurl, for what needs no network: the library's version and URL escaping. The
+// strings libcurl allocates — curl_easy_escape's and curl_easy_unescape's results — are the caller's to release
+// with curl_free, which `free "curl_free"` does as soon as Froglet has copied them.
+//
+// curl_easy_setopt, which every transfer needs, is variadic, and an extern cannot call a variadic function yet.
+
+extern "curl" fun curl_version(): String
+extern "curl" fun curl_easy_init(): Pointer?
+extern "curl" fun curl_easy_cleanup(handle: Pointer)
+extern "curl" fun curl_easy_escape(handle: Pointer, text: String, length: Int32): String? free "curl_free"
+extern "curl" fun curl_easy_unescape(handle: Pointer, text: String, length: Int32, ref written: Int32): String? free "curl_free"
+
+/// "libcurl/8.7.1 SecureTransport zlib/1.2.12 ..." — the library and the ones it was built with.
+export fun version(): String {
+    return curl_version();
+}
+
+export class Curl : Disposable {
+    var handle: Pointer? = null;
+    /// How many bytes the last `unescape` decoded, which curl writes through its `int *outlength`.
+    var unescapedLength: Int = 0;
+
+    init() {
+        this.handle = curl_easy_init();
+        if (this.handle == null) {
+            throw Error("CURL_INIT", "curl_easy_init returned no handle.");
+        }
+    }
+
+    fun live(): Pointer {
+        return this.handle ?? throw Error("CURL_CLOSED", "The curl handle is closed.");
+    }
+
+    /// Percent-encodes every byte of the text's UTF-8 that is not unreserved in a URL.
+    fun escape(text: String): String? {
+        return curl_easy_escape(this.live(), text, 0);
+    }
+
+    /// Decodes percent-escapes; `unescapedLength` then says how many bytes the decoded text has.
+    fun unescape(text: String): String? {
+        Int32 written = 0;
+        String? decoded = curl_easy_unescape(this.live(), text, 0, ref written);
+        this.unescapedLength = written;
+        return decoded;
+    }
+
+    fun dispose() {
+        if (this.handle != null) {
+            curl_easy_cleanup(this.live());
+            this.handle = null;
+        }
+    }
+}
