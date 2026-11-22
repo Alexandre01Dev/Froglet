@@ -83,22 +83,34 @@ public sealed class FletNarrowingAnalysis
         return analysis;
     }
 
+    /// <summary>
+    /// Every fact about <paramref name="path"/> that holds at <paramref name="position"/>, outermost first and, in one
+    /// region, in the order the tests run: applied in turn, `thing is Enemy && thing is Boss` ends at Boss, and an
+    /// inner test refines an outer one. A fact cut by a lost narrowing inside it no longer holds there.
+    /// </summary>
+    public IReadOnlyList<FletNarrowingFact> FindFacts(string path, int position)
+    {
+        FletLostNarrowing? lost = FindLostInside(path, position, null);
+        return _facts
+            .Select((fact, order) => (fact, order))
+            .Where(item => item.fact.Path == path && Contains(item.fact.Region, position) &&
+                !item.fact.Excluded.Any(excluded => Contains(excluded, position)) &&
+                !(lost is not null && Encloses(item.fact.Region, lost.Region)))
+            .OrderByDescending(item => item.fact.Region.Length)
+            .ThenBy(item => item.order)
+            .Select(item => item.fact)
+            .ToArray();
+    }
+
     /// <summary>The innermost fact about <paramref name="path"/> at <paramref name="position"/>, if one holds.</summary>
     public FletNarrowingFact? FindFact(string path, int position)
     {
-        FletNarrowingFact? best = null;
-        foreach (FletNarrowingFact fact in _facts)
-        {
-            if (fact.Path != path || !Contains(fact.Region, position) ||
-                fact.Excluded.Any(excluded => Contains(excluded, position)))
-                continue;
-            if (best is null || fact.Region.Length < best.Region.Length)
-                best = fact;
-        }
-        if (best is not null && FindLostInside(path, position, best.Region) is not null)
-            return null;
-        return best;
+        IReadOnlyList<FletNarrowingFact> facts = FindFacts(path, position);
+        return facts.Count == 0 ? null : facts[^1];
     }
+
+    private static bool Encloses(TextSpan outer, TextSpan inner) =>
+        inner.Start >= outer.Start && inner.End <= outer.End && inner.Length < outer.Length;
 
     /// <summary>Why <paramref name="path"/> is not narrowed at <paramref name="position"/>, when a test was there.</summary>
     public FletLostNarrowing? FindLost(string path, int position)
@@ -107,7 +119,8 @@ public sealed class FletNarrowingAnalysis
         if (lost is null)
             return null;
         FletNarrowingFact? fact = _facts
-            .Where(candidate => candidate.Path == path && Contains(candidate.Region, position))
+            .Where(candidate => candidate.Path == path && Contains(candidate.Region, position) &&
+                !candidate.Excluded.Any(excluded => Contains(excluded, position)))
             .OrderBy(candidate => candidate.Region.Length)
             .FirstOrDefault();
         return fact is null || lost.Region.Length <= fact.Region.Length ? lost : null;

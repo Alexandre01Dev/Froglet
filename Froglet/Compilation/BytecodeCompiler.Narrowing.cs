@@ -38,11 +38,22 @@ internal sealed partial class BytecodeCompiler
         string declared = symbol?.TypeName ?? symbol?.InferredTypeName ?? FletTypeFacts.Any;
         if (symbol is null || symbol.Storage == VariableStorage.Global || symbol.IsReference)
             return declared;
-        FletNarrowingFact? fact = CurrentNarrowing.FindFact(name.IdentifierToken.Text, name.IdentifierToken.Span.Start);
-        return fact is null ? declared : ApplyNarrowing(declared, fact.TypeName);
+        return Narrow(declared, CurrentNarrowing.FindFacts(name.IdentifierToken.Text, name.IdentifierToken.Span.Start));
     }
 
-    /// <summary>The static type of <c>this.field</c>, narrowed when the field is <c>const</c> and a test proved more.</summary>
+    /// <summary>The declared type with every fact that holds applied in turn, outermost first.</summary>
+    private string Narrow(string declared, IReadOnlyList<FletNarrowingFact> facts)
+    {
+        string type = declared;
+        foreach (FletNarrowingFact fact in facts)
+            type = ApplyNarrowing(type, fact.TypeName);
+        return type;
+    }
+
+    /// <summary>
+    /// The static type of <c>this.field</c>, narrowed when the field is fixed once the object is built — <c>readonly</c>, or
+    /// <c>const</c> — and a test proved more.
+    /// </summary>
     private string NarrowMemberAccessType(MemberAccessExpressionSyntax memberAccess, string declared)
     {
         if (FletNarrowingAnalysis.PathOf(memberAccess) is not { } path ||
@@ -51,14 +62,13 @@ internal sealed partial class BytecodeCompiler
         {
             return declared;
         }
-        FletNarrowingFact? fact = CurrentNarrowing.FindFact(path, memberAccess.NameToken.Span.Start);
-        return fact is null ? declared : ApplyNarrowing(declared, fact.TypeName);
+        return Narrow(declared, CurrentNarrowing.FindFacts(path, memberAccess.NameToken.Span.Start));
     }
 
     private bool IsConstFieldOfThis(MemberAccessExpressionSyntax memberAccess) =>
         TryResolveReceiverClass(memberAccess.Receiver, out ClassBuilder? classBuilder) && classBuilder is not null &&
-        classBuilder.Fields.TryGetValue(memberAccess.NameToken.Text, out FieldBuilder? field) && field.IsConst &&
-        !field.IsStatic;
+        classBuilder.Fields.TryGetValue(memberAccess.NameToken.Text, out FieldBuilder? field) &&
+        (field.IsConst || field.IsReadOnly) && !field.IsStatic;
 
     /// <summary>
     /// What a test establishes about a value declared <paramref name="declared"/>: null (a non-null test) removes
