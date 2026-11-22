@@ -143,6 +143,59 @@ public sealed class CastTests
         Assert.Equal(output, RunProgram(Hierarchy + body).Trim());
     });
 
+    // ───────────────────────────── C-style casts ─────────────────────────────
+
+    [Theory(Timeout = Timeout)]
+    [InlineData("Any thing = Enemy();\nvar e = (Enemy) thing;", "write 'thing as Enemy', or 'if (thing is Enemy enemy)'")]
+    [InlineData("Float x = 3.7;\nvar i = (Int) x;", "write Int(x): a conversion, which fails instead of wrapping.")]
+    [InlineData("Float x = 3.7;\nvar i = (Int32) x;", "write Int(x)")]
+    [InlineData("Int n = 3;\nvar f = (Float) n;", "write Float(n): a conversion.")]
+    [InlineData("Any items = [1];\nvar l = (List<Int>) items;", "write 'items as List<Int>'")]
+    [InlineData("var s = (String) 42;", "write '42 as String'")]
+    [InlineData("Any thing = Enemy();\nvar e = (Enemy?) thing;", "'thing as Enemy?', or 'if (thing is Enemy enemy)'")]
+    public Task ACStyleCastSaysWhatToWrite(string body, string advice) => Run(() =>
+    {
+        Diagnostic diagnostic = Assert.Single(Compile(Hierarchy + body).Diagnostics);
+        Assert.Equal("FLET1113", diagnostic.Code);
+        Assert.StartsWith("Froglet has no C-style cast: ", diagnostic.Message, StringComparison.Ordinal);
+        Assert.Contains(advice, diagnostic.Message, StringComparison.Ordinal);
+    });
+
+    [Fact(Timeout = Timeout)]
+    public Task ParsingGoesOnAfterACStyleCast() => Run(() =>
+    {
+        // Each C-style cast is reported once, at its own line, and parsing goes on to the next one.
+        FletCompilationResult compilation = Compile(Hierarchy +
+            "Any thing = Enemy();\nvar e = (Enemy) thing;\nvar f = (Boss) thing;\nprint(e, f);");
+        Assert.Equal(["FLET1113", "FLET1113"], compilation.Diagnostics.Select(diagnostic => diagnostic.Code).ToArray());
+        Assert.Equal(1, compilation.Diagnostics[1].Position.Line - compilation.Diagnostics[0].Position.Line);
+        Assert.Contains("'thing as Boss'", compilation.Diagnostics[1].Message, StringComparison.Ordinal);
+    });
+
+    [Theory(Timeout = Timeout)]
+    // Look-alikes that are expressions: a binary operator, a call of a parenthesized value, grouping, a member,
+    // an index, and a value on the next line.
+    [InlineData("Int a = 5;\nInt b = 2;\nprint((a) - b);", "3")]
+    [InlineData("Int a = 5;\nInt b = 2;\nprint((a) -b, (a)*b);", "3 10")]
+    [InlineData("var f = fun(p: Int): Int => p * 2;\nprint((f)(3));", "6")]
+    [InlineData("Int a = 4;\nprint((a));", "4")]
+    [InlineData("Enemy e = Enemy();\nprint((e).dmg);", "7")]
+    [InlineData("List<Int> xs = [8, 9];\nprint((xs)[1]);", "9")]
+    [InlineData("Int a = 1;\nvar b = (a)\nprint(b);", "1")]
+    public Task ParenthesizedValuesAreNotMistakenForCasts(string body, string output) => Run(() =>
+    {
+        Assert.Equal(output, RunProgram(Hierarchy + body).Trim());
+    });
+
+    [Fact(Timeout = Timeout)]
+    public Task ACallOfAParenthesizedTypeNameIsNotACStyleCast() => Run(() =>
+    {
+        // `(Point)(p)` keeps parsing as a call: whatever the checker says of it, it is not FLET1113.
+        FletCompilationResult compilation = Compile(Hierarchy + "Any p = 1;\nvar q = (Point)(p);");
+        Assert.DoesNotContain(compilation.Diagnostics, diagnostic => diagnostic.Code == "FLET1113");
+        Assert.DoesNotContain(compilation.Diagnostics, diagnostic => diagnostic.Code.StartsWith("FLET11", StringComparison.Ordinal));
+    });
+
     // ───────────────────────────── type patterns ─────────────────────────────
 
     [Theory(Timeout = Timeout)]

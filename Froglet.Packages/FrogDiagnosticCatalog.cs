@@ -418,6 +418,13 @@ public static class FrogDiagnosticCatalog
             "class Base {\n    var a: Int = 0\n    init(a: Int) { this.a = a; }\n}\nclass Derived extends Base {\n" +
             "    var b: Int = 0\n    init(a: Int) {\n        super(a)\n        this.b = 1\n    }\n}\n" +
             "print(Derived(2).a);\n");
+        yield return Compile("FLET1113", Families.Casts,
+            "A type in parentheses before a value, '(Enemy) thing' or '(Int) x', is a C-style cast, which Froglet " +
+            "does not have: a checked cast is written after the value, and a number is converted by a function.",
+            "Write 'thing as Enemy' (checked), 'thing as? Enemy' (null when it is not one), test first with " +
+            "'if (thing is Enemy enemy)', or convert a number with Int(x) or Float(x).",
+            "class Enemy { var hp: Int = 1; }\nAny thing = Enemy();\nvar e = (Enemy) thing;\n",
+            "class Enemy { var hp: Int = 1; }\nAny thing = Enemy();\nvar e = thing as Enemy;\nprint(e.hp);\n");
         yield return Compile("FLET1470", Families.Casts,
             "A cast ('as' or 'as?') or a type pattern in a match can never succeed: no value of the static type can " +
             "be of the target type. Two classes unrelated by inheritance, a String cast to a number or a record, " +

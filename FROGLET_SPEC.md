@@ -763,6 +763,12 @@ Map document = { name: "frog", hp: 12 };         // values read from a decoded d
 Int hp = document["hp"] as Int;
 ```
 
+**No C-style cast.** `(Enemy) thing` and `(Int) x` are not Froglet. A type in parentheses directly followed, on the
+same line, by an operand (a name, a literal, `this`) is reported as `FLET1113`, which says what to write: `thing as
+Enemy`, or `if (thing is Enemy enemy)` to test first, and for a number `Int(x)` (a conversion, which fails instead of
+wrapping) or `Float(x)`. Everything else in parentheses stays an expression: `(a) - b`, `(f)(3)`, `(e).dmg`,
+`(xs)[1]` and `(x)`.
+
 **What a cast is.** A cast tests and never converts. Once it succeeds, the value is exactly what a declaration of
 type `T` initialised with it would hold, and its static type is `T` (`T?` for `as?`). `value as T?` lets `null`
 through and checks any other value against `T`; `value as? T?` is `value as? T`. A cast in an expression where the
@@ -1751,7 +1757,8 @@ use the codes the rest of the standard library uses: `FLET3002` for a dynamic ar
 `clamp` whose bounds are out of order or NaN, `FLET2507` for `min` or `max` of an empty collection, and `range`
 reports what a range loop reports (`FLET1220`, `FLET1221`, `FLET2005`, `FLET2505`).
 
-Casts and type patterns (§7.1, §9) report `FLET1470` for a cast or a type pattern that can never succeed, the warning
+Casts and type patterns (§7.1, §9) report `FLET1113` for a C-style cast, `FLET1470` for a cast or a type pattern that
+can never succeed, the warning
 `FLET1471` for a redundant cast, `FLET1472` for `as` between two numeric types, and, at run time, `FLET2012` for a
 failed `value as T`.
 

@@ -2411,6 +2411,10 @@
       "summary": "Invalid assignment target."
     },
     {
+      "code": "FLET1113",
+      "summary": "A C-style cast (Enemy) thing: write thing as Enemy, or Int(x) for a number."
+    },
+    {
       "code": "FLET1202",
       "summary": "Undefined value name."
     },

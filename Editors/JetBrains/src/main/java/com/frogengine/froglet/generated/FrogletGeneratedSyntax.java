@@ -2656,6 +2656,7 @@ public final class FrogletGeneratedSyntax {
         new DiagnosticInfo("FLET1105", "Grouped import cannot be empty."),
         new DiagnosticInfo("FLET1106", "Unsupported declaration in a class body."),
         new DiagnosticInfo("FLET1107", "Invalid assignment target."),
+        new DiagnosticInfo("FLET1113", "A C-style cast (Enemy) thing: write thing as Enemy, or Int(x) for a number."),
         new DiagnosticInfo("FLET1202", "Undefined value name."),
         new DiagnosticInfo("FLET1204", "Undefined function."),
         new DiagnosticInfo("FLET1205", "Function, method, or constructor argument count mismatch."),

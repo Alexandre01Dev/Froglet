@@ -1,6 +1,7 @@
 using Froglet.Diagnostics;
 using Froglet.Extensions;
 using Froglet.Lexing;
+using Froglet.Runtime;
 using Froglet.Syntax;
 using Froglet.Text;
 
@@ -1411,6 +1412,57 @@ internal sealed partial class Parser
         return left;
     }
 
+    /// <summary>
+    /// <c>(Enemy) thing</c> and <c>(Int) x</c>: a C-style cast, which Froglet does not have. It is recognized only
+    /// where a parenthesized expression cannot be: a type in parentheses followed, on the same line, directly by an
+    /// operand (a name, a literal, <c>this</c>). <c>(a) - b</c>, <c>(Point)(p)</c> and <c>(x)</c> stay expressions.
+    /// The diagnostic says what to write, and parsing goes on with the operand.
+    /// </summary>
+    private bool TryParseCStyleCast(out ExpressionSyntax? operand)
+    {
+        operand = null;
+        int typeLength = GetTypeReferenceTokenLength(1);
+        if (typeLength == 0 || Peek(1 + typeLength).Kind != SyntaxKind.CloseParenthesisToken ||
+            !IsCStyleCastOperandStart(Peek(2 + typeLength).Kind))
+        {
+            return false;
+        }
+
+        SyntaxToken open = NextToken();
+        TypeReferenceSyntax type = ParseTypeReference();
+        MatchToken(SyntaxKind.CloseParenthesisToken);
+        operand = ParseBinaryExpression(SyntaxFacts.CastPrecedence);
+        string value = operand.Span.Length is > 0 and <= 32 && _source.GetText(operand.Span) is var text &&
+            !text.Contains('\n')
+                ? text
+                : "value";
+        string baseName = FletTypeFacts.GetNonNullableTypeName(type.Name);
+        string advice = FletTypeFacts.IsIntegerType(baseName)
+            ? $"write Int({value}): a conversion, which fails instead of wrapping."
+            : FletTypeFacts.IsNumericType(baseName)
+                ? $"write Float({value}): a conversion."
+                : $"write '{value} as {type.Name}', or 'if ({value} is {baseName} {SuggestBindingName(baseName)})' to " +
+                  "test first.";
+        Diagnostics.Report("FLET1113", "Froglet has no C-style cast: " + advice, _source,
+            TextSpan.FromBounds(open.Span.Start, operand.Span.End));
+        return true;
+    }
+
+    private static bool IsCStyleCastOperandStart(SyntaxKind kind) => kind is
+        SyntaxKind.IdentifierToken or SyntaxKind.NumberToken or SyntaxKind.UnitNumberToken or SyntaxKind.StringToken or
+        SyntaxKind.InterpolatedStringToken or SyntaxKind.TrueKeyword or SyntaxKind.FalseKeyword or
+        SyntaxKind.NullKeyword or SyntaxKind.ThisKeyword or SyntaxKind.SuperKeyword;
+
+    /// <summary><c>enemy</c> for <c>Enemy</c>: the binding name an advice suggests for a type test.</summary>
+    private static string SuggestBindingName(string typeName)
+    {
+        string last = typeName[(typeName.LastIndexOf('.') + 1)..];
+        int generic = last.IndexOf('<');
+        if (generic > 0)
+            last = last[..generic];
+        return last.Length == 0 ? "it" : char.ToLowerInvariant(last[0]) + last[1..];
+    }
+
     private CastExpressionSyntax ParseCastExpression(ExpressionSyntax operand)
     {
         SyntaxToken asKeyword = NextToken();
@@ -1596,6 +1648,8 @@ internal sealed partial class Parser
 
         if (Current.Kind == SyntaxKind.OpenParenthesisToken)
         {
+            if (TryParseCStyleCast(out ExpressionSyntax? cStyleOperand))
+                return cStyleOperand!;
             SyntaxToken open = NextToken();
             ExpressionSyntax expression = ParseExpression();
             SyntaxToken close = MatchToken(SyntaxKind.CloseParenthesisToken);
