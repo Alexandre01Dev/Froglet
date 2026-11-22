@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using Froglet.ProjectSystem;
 
@@ -33,7 +34,7 @@ public sealed class FrogRegistryServer : IAsyncDisposable
     private readonly FrogFolderRegistry _storage;
     private readonly FrogRegistryTokens? _sharedToken;
     private readonly FrogRateLimiter _publishLimiter;
-    private readonly HttpListener _listener = new();
+    private HttpListener _listener = new();
     private readonly CancellationTokenSource _stopping = new();
     private readonly object _tokenGate = new();
     private FrogRegistryTokens? _fileTokens;
@@ -75,25 +76,103 @@ public sealed class FrogRegistryServer : IAsyncDisposable
     /// <summary>Called for every handled request: method, path, status. For the CLI's access log.</summary>
     public Action<string, string, int>? RequestLogged { get; set; }
 
+    /// <summary>How many ports <see cref="Start"/> tries, when it picks one itself, before it gives up.</summary>
+    internal const int PortAttempts = 32;
+
+    /// <summary>Where port 0 gets its candidates; a test replaces it to stage a port taken under the server's feet.</summary>
+    internal Func<int> CandidatePort { get; init; } = ProbeLoopbackPort;
+
     /// <summary>Starts listening on <paramref name="host"/>:<paramref name="port"/>; port 0 picks a free one.</summary>
+    /// <remarks>
+    /// <see cref="HttpListener"/> cannot bind port 0, so for port 0 a free port is probed and then bound. Two things
+    /// used to make that fail now and then, on a machine running many servers at once (the test suites of several
+    /// projects): the probe looked at 127.0.0.1 only, while <c>localhost</c> binds ::1 on macOS, so a port held by an
+    /// IPv6 listener looked free; and any socket can take the port between the probe and the bind. The probe now
+    /// checks both loopback addresses, and a port taken in between is skipped for the next candidate — the port
+    /// was never the caller's choice. An explicit port is bound once and fails loudly, as before.
+    /// </remarks>
     public void Start(string host = "localhost", int port = 0)
     {
-        if (port == 0)
-            port = FreePort();
         string prefixHost = host is "0.0.0.0" or "*" ? "+" : host;
-        _listener.Prefixes.Add($"http://{prefixHost}:{port}/");
-        _listener.Start();
+        if (port != 0)
+        {
+            Listen(prefixHost, port);
+        }
+        else
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                port = CandidatePort();
+                try
+                {
+                    Listen(prefixHost, port);
+                    break;
+                }
+                catch (HttpListenerException) when (attempt < PortAttempts)
+                {
+                    // Taken between the probe and the bind (or held where the probe cannot see): try another.
+                }
+            }
+        }
         Address = new Uri($"http://{(prefixHost == "+" ? "localhost" : host)}:{port}/");
         _loop = Task.Run(AcceptLoop);
     }
 
-    private static int FreePort()
+    /// <summary>Binds a fresh listener: one whose <c>Start</c> failed is not reused.</summary>
+    private void Listen(string prefixHost, int port)
     {
-        System.Net.Sockets.TcpListener probe = new(IPAddress.Loopback, 0);
-        probe.Start();
-        int port = ((IPEndPoint)probe.LocalEndpoint).Port;
-        probe.Stop();
-        return port;
+        HttpListener listener = new();
+        listener.Prefixes.Add($"http://{prefixHost}:{port}/");
+        try
+        {
+            listener.Start();
+        }
+        catch
+        {
+            listener.Close();
+            throw;
+        }
+        _listener.Close();
+        _listener = listener;
+    }
+
+    /// <summary>
+    /// A port free on both loopback addresses, since <c>localhost</c> may bind either: the system picks it on
+    /// 127.0.0.1, and it is kept only if ::1 has it free too (when the machine has IPv6 loopback at all).
+    /// </summary>
+    internal static int ProbeLoopbackPort()
+    {
+        for (int attempt = 0; attempt < 64; attempt++)
+        {
+            TcpListener ipv4 = new(IPAddress.Loopback, 0);
+            ipv4.Start();
+            try
+            {
+                int port = ((IPEndPoint)ipv4.LocalEndpoint).Port;
+                if (!Socket.OSSupportsIPv6)
+                    return port;
+                TcpListener ipv6 = new(IPAddress.IPv6Loopback, port);
+                try
+                {
+                    ipv6.Start();
+                    ipv6.Stop();
+                    return port;
+                }
+                catch (SocketException exception) when (exception.SocketErrorCode == SocketError.AddressAlreadyInUse)
+                {
+                    // Busy on ::1, which a probe on 127.0.0.1 alone would have missed: the next one.
+                }
+                catch (SocketException)
+                {
+                    return port; // no usable IPv6 loopback here: 127.0.0.1 is all localhost can mean
+                }
+            }
+            finally
+            {
+                ipv4.Stop();
+            }
+        }
+        throw new FrogPackageException("No free local port was found for the registry.");
     }
 
     private async Task AcceptLoop()
