@@ -1548,6 +1548,155 @@ main().detach();
 Typed IL refuses every module that uses them with `FLETIL1407` and nothing else, so such a module stays on the VM;
 the native C backend refuses async with `FLETC1502`/`FLETC1503`.
 
+### 10.6 `std.workers`: shared-nothing parallelism
+
+Async code (§10.1) shares one thread. `std.workers` runs code on several: a **worker** is a thread running a Froglet
+runtime of its own — its own heap, cell pool, statics, scheduler and timers — over the same compiled program. Workers
+share no mutable memory, so there is no data race, no lock in the language and no atomic reference count; they
+communicate by passing values, which cross between runtimes by copy when they are immutable and by `move` when they are
+a mutable collection or object the sender gives up. There are no virtual threads: a worker is an OS thread, and a task
+inside it is an async function on its scheduler.
+
+```flet
+import std.workers.{ Affinity, Band, bands }
+
+fun renderBand(start: Int, end: Int, width: Int, pixels: List<Float>): List<Float> {
+    Int index = 0;
+    for (y in start..end) {
+        for (x in 0..width) { pixels[index] = shade(x, y); index = index + 1; }
+    }
+    return pixels;
+}
+
+fun render(width: Int, height: Int): List<List<Float>> {
+    List<Worker<List<Float>>> workers = [];
+    for (band in bands(height, cpuCount())) {
+        List<Float> pixels = [];
+        for (i in 0..(band.end - band.start) * width) { pixels.add(0.0); }
+        workers.add(Worker.spawn(renderBand, band.start, band.end, width, move pixels,
+            affinity: Affinity.Performance));
+    }
+    List<List<Float>> image = [];
+    for (worker in workers) { image.add(await worker.join()); }   // the buffers come back, not copies
+    return image;
+}
+```
+
+`Worker` and `WorkerChannel` are built in, as `Future` is (a program's own `Worker` takes precedence); `Affinity`,
+`Band` and `bands` come from `std.workers`, which is Froglet source served with `std`; `cpuCount()` is a `std` global.
+
+**What a worker sees of its parent: nothing mutable.** A worker starts with its arguments, the values its function
+captured, and copies of the consts its code reads (a `const` global or a `static const` holding an immutable value);
+every other static of the worker's runtime is its own and starts empty. It cannot reach a mutable object, a mutable
+static, a function value or a Future of the runtime that spawned it. The compiler proves this (below), and the runtime
+checks at each crossing what a value typed `Any` turned out to be.
+
+**`Worker.spawn(entry, arguments…, affinity: Affinity.Any)`** starts a worker and returns a `Worker<R>`, where `R` is
+what `entry` returns (awaited when `entry` is async; `Any` when its return type is not written). The entry is a function
+declared at module scope or a lambda written in the call — never a function value from a variable, nor a method, which
+would carry its object — so the compiler can see what it captures and which statics it reaches (`FLET1981`). Its
+arguments are checked against its parameters (`FLET1205`, `FLET1216`). The worker runs `entry` under the instruction
+budget of the entry point that spawned it, counted separately, then settles what it queued, as an entry point does.
+
+- `worker.join(): Future<R>` completes with what `entry` returned, or fails with the error it failed with — the same
+  `code` and `message`, so a `catch` treats a worker's error as it would its own. The worker's heap is gone once it
+  ends, so its result may be any value, mutable included, and comes back **without a copy**; only a function, a Future,
+  a reference or a native object, bound to the runtime or host that made it, cannot come back (`FLET1991` when the
+  entry's declared return type says so, `FLET2040` at run time). A mutable result belongs to the first runtime that
+  joins (`FLET2044` for another); an immutable one goes to every joiner.
+- `worker.joinBlocking(): R` blocks the calling thread instead, for code with no scheduler (top-level code, typed IL);
+  a worker cannot join itself (`FLET2045`). `isRunning()`, `placement()` (what the affinity became) and `tier()` (where
+  the function ran) complete the handle.
+- **An entry point returns once the workers it spawned have ended**, joined or not, so no thread outlives the run. A
+  worker that failed while nothing joined it fails the run with `FLET2041`, as an unobserved failed Future does
+  (`FLET2032`): an error in a worker is never lost.
+- **Deadlock.** When every runtime of a program waits — for a channel value or a worker's end — with nothing runnable,
+  no timer and no message in flight, the run fails with `FLET2042` instead of hanging. A runtime whose scheduler its host
+  drains (§10.1) can always be called again, so a family that contains one never reports a deadlock, and a thread
+  blocked in `receiveBlocking` or `joinBlocking` is not counted: the detector may miss a deadlock, never invent one.
+- Under a test clock each worker gets a test clock of its own starting at its parent's time, so virtual time in a worker
+  never moves its parent's.
+
+**`WorkerChannel<T>(capacity: n)`** is a queue between workers with std.sync `Channel`'s surface: `send(value)` (a
+`Future<Void>`, waiting while a bounded channel is full), `receive()` (a `Future<T>`, failing with `ChannelClosed` once
+closed and empty), `for await (item in channel)`, `trySend(value)`, `close()`, `isClosed()`, `size()`, and the blocking
+`sendBlocking(value)` and `receiveBlocking()` for code with no scheduler. It is the one object two workers may both
+hold: a host object guarding its own state, never a runtime's object, and a channel or a worker handle may itself be
+sent. Waiters are served first in, first out; a waiting receiver takes a value straight from the sender. A send that
+fails because the channel closed drops its value.
+
+**What crosses.** A value crosses between workers — as a `spawn` argument, a captured value, a value sent, a result — in
+one of three ways:
+
+- **by copy**, when it is immutable all the way down: `Null`, `Bool`, numbers, `String`, `Duration`, `Angle`, `Length`,
+  `Error`, records and enums whose fields are such values, `Result`, optionals, `PersistentList` and `PersistentMap` of
+  such values, and channels and worker handles. Nothing can write through such a value, so on the VM the "copy" is the
+  value itself;
+- **by move**, for a mutable `List`, `Map`, `Set`, `Deque`, `PriorityQueue`, `SortedSet`, `SortedMap` or `SlotMap` whose
+  elements are immutable, or an instance of a self-contained class (below), given up with `move`: the object itself
+  goes over, and the receiver owns it;
+- **handed back**, a worker's result, as above.
+
+A mutable value given without `move` is `FLET1980`, with the advice to move it or send an immutable value; so is a
+function, a Future, a native object, a struct or a record holding a mutable field, and a `WorkerChannel<T>` whose `T`
+can cross neither way. A spawned lambda may capture only `const` locals holding immutable values (`FLET1982`: a `var`
+would silently diverge from the worker's copy), and the code a worker runs — the entry and everything it can call or
+build, followed through the bytecode as the runtime does — may read only consts holding immutable values: reading or
+writing any other static is `FLET1983`. At run time, a value typed `Any` that cannot cross is `FLET2040`, and a value
+written `move x` that cannot move is `FLET2043`.
+
+**`move`** gives up a local variable's value: `Worker.spawn(…, move buffer)`, `channel.send(move buffer)` and
+`channel.sendBlocking(move buffer)`. It is the limited form of the ownership transfer of LILLYFRAME_PLAN.md Part F1 —
+not a general ownership system — and its rules are checked by a flow-sensitive analysis over branches, loops, `break`,
+`continue`, `return`, `throw`, `try`/`catch`/`finally` and `defer`, in the shape of the ref-alias analysis (`FLET1241`):
+
+- `move` is written only where a value crosses to a worker (`FLET1984`), and never with `trySend`, which may refuse the
+  value and would lose it. `move` is a contextual word: followed by a name it is the operator, anywhere else it stays an
+  identifier (`fun move(dx)`, `player.move(1, 2)`, `for (move in moves)`).
+- It names a local variable of the function (`FLET1985`): not a field or an element, not a top-level variable (a static
+  every function can reach), not a variable of an enclosing function.
+- What it holds can move (`FLET1986`): a mutable collection of immutable elements — `List<List<Int>>` cannot move, its
+  rows may be shared — or an instance of a **self-contained class**: every field holds an immutable value, and no
+  constructor or method of the class or its bases lets `this` escape (hands it to a function, stores it, returns it,
+  or captures it in a lambda; `this.field` and `this.method()` are uses, not escapes). Moving an immutable value, which
+  crosses by copy anyway, is refused as pointless.
+- The function holds **the only reference** (`FLET1987`): the variable was created here — from a literal, a constructor,
+  a slice `items[:]`, or a value received from a worker (`receive`, `receiveBlocking`, `join`, `joinBlocking`, the item of
+  `for await` over a WorkerChannel) — and has not been stored, passed to a function, assigned to another variable,
+  captured or passed by `ref` since. A parameter never qualifies: the caller may still hold the value. Reading the value
+  in place keeps it movable: its members and indices, `for … in` over it, comparisons, and `print`, `str`, `len`,
+  `typeOf` and `assert`. The message names what shared it and suggests moving a copy (`var copy = items[:];`, then
+  `move copy`).
+- After the move the variable is dead until it is assigned again (`FLET1988`), on every path that may have moved it,
+  a capture by a lambda included; a value moves once (`FLET1989`), so a loop that moves a variable must assign it again
+  before the next iteration. The compiled code also clears the variable, so no stale reference survives in the sender.
+
+**Affinity**, honest per platform. `Affinity.Performance` and `Affinity.Efficiency` are tiers the system honours as it
+can, and `Affinity.Core(n)` pins the thread to one core where the kernel allows it:
+
+| | macOS | Linux | Windows |
+|---|---|---|---|
+| `Performance` | thread created with QoS user-interactive: performance cores first | the performance cores sysfs lists (`cpu_core`, or the highest `cpu_capacity`), else unchanged | power throttling off |
+| `Efficiency` | thread created with QoS background: efficiency cores only | the efficiency cores sysfs lists, else nice 10 | EcoQoS (power throttling on) |
+| `Core(n)` | refused with `WorkerAffinity`: macOS offers no API to pin a thread | `sched_setaffinity` | `SetThreadAffinityMask` |
+
+A .NET thread cannot take a QoS class once it runs, so on macOS a worker that asks for a tier gets a thread created by
+`pthread_create` with the class in its attributes. A core that does not exist is refused before any thread starts.
+`worker.placement()` says what was applied. Linux and Windows follow their documented APIs and have not been run yet.
+
+**Backends.** The parent runs on the VM, which awaits its workers. A host chooses where workers' functions run
+(`FletHostBuilder.RunWorkersOn`): on the worker's VM, the default, or on typed IL whenever the function lowers there —
+typed, no capture, no await, no static read — each worker compiling an IL artifact of its own so that its statics stay
+its own; `worker.tier()` says which, and why typed IL refused. Code on typed IL uses the blocking channel operations. The
+native C backend keeps one cell pool, cycle-collector state and set of counters per thread when its runtime is built with
+`FROGLET_RT_WORKERS`, so each worker thread could own a runtime's worth of native state with plain (non-atomic) counts —
+tested with one function on four threads under ThreadSanitizer — but it has no worker threads, channels or moves yet: a
+program that spawns a worker or makes a channel is refused whole with `FLETC1530`.
+
+**Not yet.** Spawning from typed IL or native code; a `server (shards: Auto)` shape for thread-per-core servers (the
+networking DSL's); `own` on fields and parameters (LILLYFRAME_PLAN.md Part F1 says what it would add); cancelling a
+worker; moving a class instance built by typed IL.
+
 ## 11. Modern Error Handling
 
 Froglet currently implements structured `Error` values, `throw`, ordered `catch` clauses, and `finally`:
@@ -3200,7 +3349,7 @@ scalar.
 - macros and metaprogramming;
 - arbitrary C# reflection access;
 - complete IL/AOT coverage for dynamic language features;
-- script-controlled parallelism;
+- script-controlled parallelism beyond std.workers (§10.6): shared mutable memory, locks and virtual threads;
 - Python syntax compatibility.
 
 ## 18. MVP Acceptance Criteria
