@@ -34,6 +34,12 @@ public sealed record Declaration(
 {
     /// <summary>Declarations visible from within this one's body, e.g. a function's parameters.</summary>
     public IReadOnlyList<Declaration> Scoped { get; init; } = [];
+
+    /// <summary>
+    /// The only span this declaration is visible in, or null when it follows the ordinary rules: a binding of a match
+    /// arm's type pattern lives in its arm, and an <c>is</c> binding in the branch its condition guards.
+    /// </summary>
+    public TextSpan? VisibleWithin { get; init; }
 }
 
 /// <summary>
@@ -73,6 +79,9 @@ public static class DeclarationIndex
     {
         foreach (Declaration declaration in declarations)
         {
+            if (declaration.VisibleWithin is { } within && !SyntaxNavigator.Contains(within, offset))
+                continue;
+
             yield return declaration;
 
             if (!SyntaxNavigator.Contains(declaration.FullSpan, offset))
@@ -92,6 +101,8 @@ public static class DeclarationIndex
 
         foreach (SyntaxNode child in node.GetChildren())
         {
+            // Bindings a pattern or a type test introduces, visible only where the test holds.
+            declarations.AddRange(DescribeNarrowingBindings(child));
             Declaration? declaration = Describe(child);
 
             if (declaration is not null)
@@ -139,7 +150,7 @@ public static class DeclarationIndex
                 : DeclarationKind.Variable,
             variable.Identifier.Span,
             variable.Span,
-            variable.Type is null ? null : DescribeType(variable.Type),
+            variable.Type is not null ? DescribeType(variable.Type) : DescribeCastType(variable.Initializer),
             []),
 
         RecordDeclarationSyntax record when record.Identifier.Text.Length > 0 => new Declaration(
@@ -224,6 +235,56 @@ public static class DeclarationIndex
 
         string returns = function.ReturnType is null ? string.Empty : $": {DescribeType(function.ReturnType)}";
         return $"({parameters}){returns}";
+    }
+
+    /// <summary>
+    /// The type a cast gives an initializer: <c>var e = thing as Enemy</c> is an <c>Enemy</c>, and
+    /// <c>var e = thing as? Enemy</c> an <c>Enemy?</c>.
+    /// </summary>
+    internal static string? DescribeCastType(ExpressionSyntax? initializer)
+    {
+        while (initializer is ParenthesizedExpressionSyntax parenthesized)
+            initializer = parenthesized.Expression;
+        if (initializer is not CastExpressionSyntax { Type.NameToken.Text.Length: > 0 } cast)
+            return null;
+        string target = DescribeType(cast.Type);
+        return cast.IsSafe && !target.EndsWith('?') ? target + "?" : target;
+    }
+
+    /// <summary>
+    /// The names a match arm's type patterns bind (<c>Enemy e =&gt;</c>), visible in that arm, and the name an
+    /// <c>is</c> test binds in the <c>if</c> or <c>while</c> it guards, visible in its condition and body.
+    /// </summary>
+    private static IEnumerable<Declaration> DescribeNarrowingBindings(SyntaxNode node)
+    {
+        switch (node)
+        {
+            case MatchArmSyntax { VariantPattern: { } pattern } arm:
+                foreach (TypePatternSyntax typed in pattern.DescendantsAndSelf().OfType<TypePatternSyntax>())
+                {
+                    if (typed.Discards || typed.Identifier.Text.Length == 0)
+                        continue;
+                    yield return new Declaration(typed.Identifier.Text, DeclarationKind.Variable, typed.Identifier.Span,
+                        typed.Span, DescribeType(typed.Type), []) { VisibleWithin = arm.Span };
+                }
+                break;
+            case IfStatementSyntax { Condition: IsExpressionSyntax { BindingIdentifier: { } binding } test } statement:
+                yield return Binding(binding, test, TextSpan.FromBounds(test.Span.Start, statement.ThenStatement.Span.End));
+                break;
+            case WhileStatementSyntax { Condition: IsExpressionSyntax { BindingIdentifier: { } binding } test } loop:
+                yield return Binding(binding, test, TextSpan.FromBounds(test.Span.Start, loop.Body.Span.End));
+                break;
+            case IfExpressionSyntax { Condition: IsExpressionSyntax { BindingIdentifier: { } binding } test } conditional:
+                yield return Binding(binding, test,
+                    TextSpan.FromBounds(test.Span.Start, conditional.ThenExpression.Span.End));
+                break;
+        }
+
+        static Declaration Binding(SyntaxToken binding, IsExpressionSyntax test, TextSpan within) => new(
+            binding.Text, DeclarationKind.Variable, binding.Span, test.Span, DescribeType(test.Type), [])
+        {
+            VisibleWithin = within,
+        };
     }
 
     // The written form, type arguments and nullable suffix included: `List<Int>?` says more than `List`.

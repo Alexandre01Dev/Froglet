@@ -44,6 +44,10 @@ public sealed class ExampleFileTests
         "optional_collections.flet",
         "optional false frog\nscore 12 missing true\nloaded 7\n")]
     [InlineData(
+        "casts.flet",
+        "enemy dealing 3\nboss in phase 2\nharmless entity\ndamage 3\nphase 0\nfrog 12 2\n3\n" +
+        "FLET2012 Cannot cast an 'Enemy' to 'Boss'.\n")]
+    [InlineData(
         "source_events.flet",
         "Score received 7 total 7\nScore audit 7\n" +
         "Score received 5 total 12\nScore audit 5\nDoEvent action\n")]

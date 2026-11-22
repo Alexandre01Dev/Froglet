@@ -2759,6 +2759,18 @@ public final class FrogletGeneratedSyntax {
         new DiagnosticInfo("FLET1436", "A struct cannot be abstract or extend a base class."),
         new DiagnosticInfo("FLET1437", "A static method cannot be abstract or override an instance method."),
         new DiagnosticInfo("FLET1438", "A type does not expose the requested static member."),
+        new DiagnosticInfo(
+            "FLET1470",
+            "A cast or a type pattern can never succeed: no value of the static type has the target type."
+        ),
+        new DiagnosticInfo(
+            "FLET1471",
+            "Warning: a redundant cast, an upcast or a cast to the type the value already has."
+        ),
+        new DiagnosticInfo(
+            "FLET1472",
+            "'as' between two numeric types: a cast never converts a number; use Int(x) or Float(x)."
+        ),
         new DiagnosticInfo("FLET1501", "Invalid froglet.fletproj declaration or native module name."),
         new DiagnosticInfo("FLET1502", "Duplicate project auto-include."),
         new DiagnosticInfo("FLET1503", "Project manifest cannot be read."),
@@ -2784,6 +2796,7 @@ public final class FrogletGeneratedSyntax {
         ),
         new DiagnosticInfo("FLET2010", "The program called panic(message)."),
         new DiagnosticInfo("FLET2011", "An assert(condition, message) condition was false."),
+        new DiagnosticInfo("FLET2012", "A checked cast 'value as T' met a value that is not a T at run time."),
         new DiagnosticInfo("FLET2401", "Invalid runtime object or field access."),
         new DiagnosticInfo("FLET2402", "Runtime assignment to a constant field."),
         new DiagnosticInfo("FLET2403", "Runtime typed-field mismatch."),

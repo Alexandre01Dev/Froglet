@@ -359,6 +359,10 @@ public sealed class CastTests
     // Regression: on a class-typed value the value path carried the class into the merge, and the temporary of
     // `?.` disagreed with itself between two passes (FLETIL1306); the value path is now dynamic too.
     [InlineData("Base thing = Enemy();\n    return (thing as? Enemy)?.dmg ?? 1;")]
+    // Regression: in a function with a try, typed IL never widens a merge, so the value and the null of `as?`
+    // must already join as one dynamic type.
+    [InlineData("Any a = Enemy();\n    Int factor = 0;\n    try { factor = 1; } catch (error: Error) { factor = 2; }\n" +
+                "    return ((a as? Enemy)?.dmg ?? 0) * factor;")]
     public Task ASafeCastLowersToTypedIlRatherThanFallingBack(string body) => Run(() =>
     {
         BytecodeModule module = CompileModule(Hierarchy + "fun kernel(iterations: Int): Int {\n    " + body + "\n}\n");

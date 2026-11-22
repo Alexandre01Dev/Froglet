@@ -117,6 +117,7 @@ public static class FrogDiagnosticCatalog
         public const string Tooling = "Project analysis";
         public const string Calls = "Calls at run time";
         public const string Objects = "Objects at run time";
+        public const string Casts = "Casts and type patterns";
         public const string Collections = "Collections at run time";
         public const string Analyzers = "Analyzers and @allow";
         public const string Library = "Standard library";
@@ -348,6 +349,36 @@ public static class FrogDiagnosticCatalog
             "Give it a body in braces.",
             "fun double(n: Int): Int\nprint(1);\n",
             "fun double(n: Int): Int {\n    return n * 2;\n}\nprint(double(1));\n");
+        yield return Compile("FLET1470", Families.Casts,
+            "A cast ('as' or 'as?') or a type pattern in a match can never succeed: no value of the static type can " +
+            "be of the target type. Two classes unrelated by inheritance, a String cast to a number or a record, " +
+            "null cast to a type without '?', and a newtype read through a cast are all refused.",
+            "Cast from a type the value may really have (Any, a base class, an interface), cast to 'T?' or use " +
+            "'as?' for a value that may be null, and read a newtype with '.value'.",
+            "class Player { }\nclass Enemy { }\nPlayer p = Player();\nvar e = p as Enemy;\n",
+            "class Player { }\nclass Enemy extends Player { var damage: Int = 7; }\nPlayer p = Enemy();\n" +
+            "var e = p as Enemy;\nprint(e.damage);\n");
+        yield return Compile("FLET1471", Families.Casts,
+            "A warning: the cast cannot fail, because the value's static type already is the target. That is an " +
+            "upcast to a base class or an interface, or a cast to the type the value has. The program still runs.",
+            "Remove the cast, or declare the variable with the type you want: Base b = enemy;",
+            "class Base { }\nclass Enemy extends Base { }\nEnemy e = Enemy();\nvar b = e as Base;\n",
+            "class Base { }\nclass Enemy extends Base { }\nEnemy e = Enemy();\nBase b = e;\nprint(b is Enemy);\n");
+        yield return Compile("FLET1472", Families.Casts,
+            "'as' was used between two different numeric types. A cast never converts a number: 3.7 as Int would " +
+            "have to choose between truncating and rounding, and 3 as Float between keeping an Int and making a Float.",
+            "Convert with Int(x), which truncates toward zero, or with Float(x). From a value of type Any or Number, " +
+            "'as Int' is a real test and is allowed.",
+            "Float price = 3.7;\nvar whole = price as Int;\n",
+            "Float price = 3.7;\nvar whole = Int(price);\nprint(whole);\n");
+        yield return Runtime("FLET2012", Families.Casts,
+            "A checked cast 'value as T' met a value that is not a T at run time. The message names the value's " +
+            "type and T. It never gives a wrong value instead: a cast either succeeds or stops here.",
+            "Test first with 'if (value is T t)' or a match arm 'T t =>', or use 'value as? T', which gives null " +
+            "when the value is not a T.",
+            "class Enemy { var damage: Int = 7; }\nclass Player { }\nAny thing = Player();\nvar enemy = thing as Enemy;\n",
+            "class Enemy { var damage: Int = 7; }\nclass Player { }\nAny thing = Player();\n" +
+            "var damage = (thing as? Enemy)?.damage ?? 0;\nprint(damage);\n");
         yield return Runtime("FLET2501", Families.Collections,
             "A List, Deque or slice was read with an index outside 0 .. length - 1.",
             "Check the index against length before reading.",

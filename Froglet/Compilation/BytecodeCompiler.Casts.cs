@@ -99,14 +99,18 @@ internal sealed partial class BytecodeCompiler
         Emit(OpCode.Duplicate, cast.Span);
         Emit(OpCode.TypeIs, AddConstant(FletValue.FromString(runtimeType)), cast.Span);
         int toNull = EmitJump(OpCode.JumpIfFalse, cast.Span);
-        // A value of a class type is held by typed IL as that class; the guard, which cannot fail here, makes it
-        // the dynamic value the null joins, rather than widening the merge after a local already took the class.
-        if (!IsDynamicCastSource(sourceType))
-            Emit(OpCode.CastType, AddConstant(FletValue.FromString(runtimeType)), cast.Span);
+        // Typed IL may hold the value as its class — even an `Any` whose every assignment it has seen — so both
+        // paths pass a check that cannot fail and leaves the value dynamic: the merge then joins two dynamic
+        // values and needs no widening, which typed IL refuses in a function with a try and which, after a local
+        // took the class, it cannot undo (FLETIL1306).
+        EmitTypeCheck(MakeNullableTypeName(FletTypeFacts.Any), cast.Span);
         int valueToEnd = EmitJump(OpCode.Jump, cast.Span);
         PatchJump(toNull, _instructions.Count);
         Emit(OpCode.Pop, cast.Span);
         Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), cast.Span);
+        // The null joins as the same dynamic value the other path carries, exactly as `Any? x = null` holds it, so
+        // the merge needs no widening — which typed IL refuses in a function with a try (exception regions).
+        EmitTypeCheck(MakeNullableTypeName(FletTypeFacts.Any), cast.Span);
         int nullToEnd = EmitJump(OpCode.Jump, cast.Span);
         PatchJump(valueToEnd, _instructions.Count);
         PatchJump(nullToEnd, _instructions.Count);

@@ -536,8 +536,8 @@ signatures, while its immutable runtime payload uses the data-enum representatio
 redeclared. Immutable user records and copy-with updates are implemented as described in §16.2. Functions, records and
 enums can be generic (§16.4): type parameters are checked statically and erased at runtime. Newtypes such as
 `type UserId = Int` are distinct nominal types erased to their underlying type (§16.5). `ReadList<T>` and
-`ReadMap<K, V>` are read-only views of the mutable collections (§8). Match-based type narrowing remains planned, not
-implemented.
+`ReadMap<K, V>` are read-only views of the mutable collections (§8). `value as T`, `value as? T` (§7.1) and type
+patterns in `match` (§9) turn a value of a base class, an interface or `Any` into a narrower type.
 
 Unannotated integer and floating-point literals infer `Int` and `Float`, keeping ordinary scripts simple. A literal
 uses its annotation as a checked context, so `UInt8 alpha = 255` needs no suffix or manual cast. Integer-to-integer,
@@ -725,6 +725,7 @@ From highest to lowest precedence:
 | Access and call | `.`, `[]`, `()` |
 | Error propagation | postfix `?` |
 | Unary | `!`, `-`, `+` |
+| Cast | `as`, `as?` |
 | Multiplicative | `*`, `/`, `%` |
 | Additive | `+`, `-` |
 | Range | `..` |
@@ -742,6 +743,70 @@ is statically nullable or `null`. A statically `Null` left operand takes the typ
 operand can leave the result type dynamic. A statically non-optional left operand is rejected (`FLET1236`).
 
 `start..end` includes `start` and excludes `end`.
+
+### 7.1 Casts: `as` and `as?`
+
+`value as T` is a checked cast: it is the value when `value is T` holds at run time, and otherwise the runtime error
+`FLET2012`, whose message names the value's run-time type and `T` (`Cannot cast a 'Base' to 'Enemy'.`). It never
+gives a wrong value. `value as? T` is the value or `null`, and its static type is `T?`, so the usual null operators
+finish the read:
+
+```flet
+class Entity { var name: String = "entity"; }
+class Enemy extends Entity { var damage: Int = 3; }
+
+Entity thing = Enemy();
+Enemy enemy = thing as Enemy;                    // checked: FLET2012 if thing is not an Enemy
+Int damage = (thing as? Enemy)?.damage ?? 0;     // the damage, or 0
+
+Map document = { name: "frog", hp: 12 };         // values read from a decoded document are Any
+Int hp = document["hp"] as Int;
+```
+
+**What a cast is.** A cast tests and never converts. Once it succeeds, the value is exactly what a declaration of
+type `T` initialised with it would hold, and its static type is `T` (`T?` for `as?`). `value as T?` lets `null`
+through and checks any other value against `T`; `value as? T?` is `value as? T`. A cast in an expression where the
+target type is known still has its own static type: `Enemy e = thing as? Enemy` is `FLET1215`, as for any `Enemy?`.
+
+**Precedence.** `as` and `as?` bind tighter than every binary operator and looser than a prefix operator, member
+access, a call, an index and postfix `?` (§7): `a + b as Int` casts `b`, `-x as Int` casts `-x`, `x as Int < 3`
+compares the cast value, and `(thing as? Enemy)?.damage` needs its parentheses. A line may end after `as` or `as?`;
+the type follows on the next line. A `<` after the target type opens type arguments only when they close as a type
+would, so `value as Int < limit` is a comparison.
+
+**The checker.** Every cast falls in one of five cases, decided from the static type `S` of the value (for `as?`,
+from `S` without its `?`) and the target `T`:
+
+- *Dynamic*: a value of `S` may or may not be a `T`. That is a cast from `Any` (the main use: values from JSON or a
+  `Map`), from an unannotated variable, from a type parameter, from a base class to a subclass, between an interface
+  and a class or two interfaces, from `Number` to an integer or floating type, and from `T?` to `T` (`null` fails).
+  The run time tests the value.
+- *Redundant*: every value of `S` is a `T`, so the cast cannot fail. That is an upcast to a base class or an
+  interface, a cast to `Any` or `Number`, or to the type the value already has. It is the warning `FLET1471`, and the
+  cast emits nothing.
+- *A numeric conversion*: `S` and `T` are two different number types (`3.7 as Int`, `3 as Float`, `n as Int32`,
+  `seconds as Duration`). That is `FLET1472`, which points to `Int(x)` (truncation toward zero) and `Float(x)`
+  (§13.1): a cast never chooses between truncating and rounding. From `Any` or `Number`, `as Int` is a real test.
+- *Impossible*: no value of `S` can be a `T`: two classes unrelated by inheritance, a struct and an interface it does
+  not implement, two different records or enums, a `String` and a number, `null` cast to a type without `?`. That is
+  `FLET1470`. A newtype is never its underlying type at compile time, so `id as Int` is `FLET1470` too: read it with
+  `.value`.
+- *Untestable*: the run time cannot tell whether a value is a `T`, because `T` is a generic instance, a type parameter
+  or a newtype (§16.4, §16.5). That is `FLET1279`, the limit `is` has.
+
+**Numbers at run time.** A cast tests what `is` tests. An `Int` value is a `Float` at run time (`3 is Float`), so
+`(3 as Any) as Float` succeeds and leaves the `Int` as it is on every tier, and `(2.5 as Any) as Int` is `FLET2012`.
+
+**`Any` and overloads.** A cast gives its operand a static type. Disjoint overloads (decided on 2026-11-22, being
+implemented) drop the overloads an argument's static type cannot reach, so `describe(value as String)` with
+`value: Any` selects the `String` overload at compile time, where `describe(value)` leaves the choice to the run-time
+test made for a gradual argument.
+
+**Backends.** `value as T` compiles to a guard, `CAST_TYPE T`, which fails with `FLET2012` unless the value is a `T`,
+followed by the ordinary `CHECK_TYPE T`, which then narrows the value for typed IL and the C backend and can no longer
+fail (it is left out for a floating target, where it would turn an `Int` into a `Float`). `value as? T` is a `TYPE_IS`
+test whose two paths both join as a dynamic value. The VM, typed IL and the native C backend give the same results and
+the same error codes; the native message names `T` only, because native messages are static text.
 
 ## 8. Strings and Collections
 
@@ -1048,9 +1113,35 @@ field listed twice, and a record pattern on a value of another static type repor
 field patterns all match every value covers its record type, so it makes the match exhaustive and later arms
 unreachable (`FLET1255`).
 
+A type pattern `T name` matches a value that is a `T` at run time and binds it, narrowed to `T`, for the arm; `T _`
+tests without binding. `T` is anything `is` can test: a class, an interface, a record, an enum, a built-in type such as
+`String`, `Int` or `List`. Type patterns are the `match` form of `as?`:
+
+```flet
+fun describe(thing: Entity): String {
+    return match (thing) {
+        Boss boss => "boss in phase ${boss.phase}",
+        Enemy enemy => "enemy dealing ${enemy.damage}",
+        _ => "harmless ${thing.name}"
+    };
+}
+var count = match (document["tags"]) { List tags => tags.length, String one => 1, _ => 0 };
+```
+
+A type pattern may also sit in an enum payload or a record field (`Slot.Full(Boss b)`). It is checked like a cast: a
+type the value can never have is `FLET1470` and an untestable one `FLET1279`; a nullable type pattern is `FLET1111`
+(match `null` with its own arm). Arms are tested in order, so a type an earlier type pattern already accepts can never
+be reached: a subclass after its base, a type after an interface it implements, or the same type twice is `FLET1255`
+— write the most specific type first. Froglet has no sealed classes: a class can always gain a subclass, in another
+module or later, so arms never list every case of a hierarchy, and a match on types needs `_` (`FLET1250`). The
+exception is a type pattern that covers the subject's own static type (`Base b` on a `Base`), which matches every
+non-null value and makes the match exhaustive once `null` is covered (otherwise `FLET1254` lists `null`). For a closed
+set of cases, use an enum.
+
 When the subject is a variable, each arm sees it narrowed to what the arm's pattern established, as the then-branch of
 `if (x != null)` does: an enum-variant or record pattern narrows an `Any` subject to that enum or record and a nullable
-subject to its value type, a non-null literal removes absence, and `_` and every arm after a `null` arm see the value
+subject to its value type, a type pattern narrows it to the pattern's type (never widening it: `Base b` on an `Enemy`
+only removes absence), a non-null literal removes absence, and `_` and every arm after a `null` arm see the value
 type (`match (name) { null => "anon", _ => name.toUpper() }`). Patterns are resolved against the subject's value type,
 and absence is covered by a `null` arm or `_`, so a nullable enum or record subject is exhaustive once every variant and
 `null` are covered; otherwise `FLET1254` lists `null` among the missing cases. The narrowing lasts for the arm only:
@@ -1498,8 +1589,8 @@ Programming errors are fatal and include `SyntaxError`, `NameError`, `TypeError`
 
 `defer` runs at scope exit, including normal return, `?` propagation, and fatal failure. Deferred actions run in reverse
 order. The built-in Result and propagation behavior described above is implemented, as are nongeneric immutable records
-(§16.2). Generic user types, newtypes, `ReadList<T>` / `ReadMap<K, V>`, read-only views, and match-based type narrowing
-remain future A7 work.
+(§16.2). Generic user types (§16.4), newtypes (§16.5), read-only views (§8), casts (§7.1) and type patterns in `match`
+(§9) are implemented too.
 
 ## 12. Diagnostics
 
@@ -1546,6 +1637,10 @@ or an out-of-range value), `FLET2010` for `panic`, and `FLET2011` for a failed `
 use the codes the rest of the standard library uses: `FLET3002` for a dynamic argument of the wrong kind or a
 `clamp` whose bounds are out of order or NaN, `FLET2507` for `min` or `max` of an empty collection, and `range`
 reports what a range loop reports (`FLET1220`, `FLET1221`, `FLET2005`, `FLET2505`).
+
+Casts and type patterns (§7.1, §9) report `FLET1470` for a cast or a type pattern that can never succeed, the warning
+`FLET1471` for a redundant cast, `FLET1472` for `as` between two numeric types, and, at run time, `FLET2012` for a
+failed `value as T`.
 
 `FLET1224` reports an operator whose operands are statically known to be incompatible. Operators involving `Any`
 remain valid at compile time and retain their runtime type checks (`FLET2001`).
@@ -2705,7 +2800,8 @@ matchExpression = "match", "(", expression, ")", "{", separators,
                   matchValueArm, {matchSeparator, matchValueArm}, [matchSeparator], "}" ;
 matchValueArm   = matchPattern, "=>", expression ;
 matchPattern    = ["+" | "-"], (INTEGER | FLOAT) | STRING | "true" | "false" | "null"
-                | enumVariantPattern | recordPattern | "_" ;
+                | enumVariantPattern | recordPattern | typePattern | "_" ;
+typePattern     = typeRef, IDENTIFIER ;                  (* IDENTIFIER may be "_"; typeRef without "?" *)
 recordPattern   = IDENTIFIER, [".", IDENTIFIER], "{", separators,
                   [fieldPattern, {",", separators, fieldPattern}], [separators], "}" ;
 fieldPattern    = IDENTIFIER, [":", matchPattern] ;
@@ -2730,7 +2826,8 @@ equality        = comparison, {("==" | "!="), comparison} ;
 comparison      = range, {("<" | "<=" | ">" | ">="), range} ;
 range           = additive, ["..", additive] ;
 additive        = multiplicative, {("+" | "-"), multiplicative} ;
-multiplicative  = unary, {("*" | "/" | "%"), unary} ;
+multiplicative  = cast, {("*" | "/" | "%"), cast} ;
+cast            = unary, {("as" | "as?"), lineBreaks, typeRef} ;
 unary           = [("!" | "+" | "-")], unary | awaitExpr | postfix ;
 awaitExpr       = "await", (awaitExpr | postfix), {"?" | call | memberAccess | indexAccess} ;
                   (* the operand stops before a trailing "?", which applies to the awaited value *)

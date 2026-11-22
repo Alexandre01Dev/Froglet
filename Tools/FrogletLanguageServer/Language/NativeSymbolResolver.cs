@@ -460,6 +460,7 @@ public static class NativeSymbolResolver
                 ListExpressionSyntax => "List",
                 MapExpressionSyntax => "Map",
                 GenericConstructionExpressionSyntax construction => BaseTypeName(construction.Type.Name),
+                CastExpressionSyntax cast => BaseTypeName(cast.Type.Name),
                 CallExpressionSyntax call => CallResult(call, depth),
                 MemberAccessExpressionSyntax access => MemberResult(access, depth),
                 NameExpressionSyntax name => NameType(name, depth),

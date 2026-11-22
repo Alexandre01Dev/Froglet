@@ -162,7 +162,7 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
           <span class="stat-label">Événements indexés</span>
         </a>
         <a class="stat" href="#diagnostics">
-          <span class="stat-value">152</span>
+          <span class="stat-value">156</span>
           <span class="stat-label">Diagnostics listés ici</span>
         </a></div>
       <div class="callout">
@@ -171,7 +171,7 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
         interfaces <code>.fleti</code> sélectionnées. <code>node Editors/Language/generate.mjs --check</code>
         vérifie seulement que les fichiers générés correspondent à ces entrées ; il ne teste pas la
         conformité sémantique du compilateur ni l'exhaustivité de l'inventaire.</p>
-        <p class="note">Les 35 types et 152 diagnostics affichés sont les entrées de ces métadonnées,
+        <p class="note">Les 35 types et 156 diagnostics affichés sont les entrées de ces métadonnées,
         pas le total livré : des types d'unités et les diagnostics <code>FLET27xx</code> et
         <code>FLET1801</code> n'y figurent pas. Version d'index :
         <code>0.14-implemented</code> · schéma
@@ -4131,6 +4131,21 @@ fun hashCode(): Int {
             <td><code><a class="anchor" href="#diag-flet1438">FLET1438</a></code></td>
             <td>A type does not expose the requested static member.</td>
           </tr>
+          <tr id="diag-flet1470"
+              data-search="flet1470 a cast or a type pattern can never succeed: no value of the static type has the target type.">
+            <td><code><a class="anchor" href="#diag-flet1470">FLET1470</a></code></td>
+            <td>A cast or a type pattern can never succeed: no value of the static type has the target type.</td>
+          </tr>
+          <tr id="diag-flet1471"
+              data-search="flet1471 warning: a redundant cast, an upcast or a cast to the type the value already has.">
+            <td><code><a class="anchor" href="#diag-flet1471">FLET1471</a></code></td>
+            <td>Warning: a redundant cast, an upcast or a cast to the type the value already has.</td>
+          </tr>
+          <tr id="diag-flet1472"
+              data-search="flet1472 'as' between two numeric types: a cast never converts a number; use int(x) or float(x).">
+            <td><code><a class="anchor" href="#diag-flet1472">FLET1472</a></code></td>
+            <td>'as' between two numeric types: a cast never converts a number; use Int(x) or Float(x).</td>
+          </tr>
           <tr id="diag-flet1501"
               data-search="flet1501 invalid froglet.fletproj declaration or native module name.">
             <td><code><a class="anchor" href="#diag-flet1501">FLET1501</a></code></td>
@@ -4240,6 +4255,11 @@ fun hashCode(): Int {
               data-search="flet2011 an assert(condition, message) condition was false.">
             <td><code><a class="anchor" href="#diag-flet2011">FLET2011</a></code></td>
             <td>An assert(condition, message) condition was false.</td>
+          </tr>
+          <tr id="diag-flet2012"
+              data-search="flet2012 a checked cast 'value as t' met a value that is not a t at run time.">
+            <td><code><a class="anchor" href="#diag-flet2012">FLET2012</a></code></td>
+            <td>A checked cast 'value as T' met a value that is not a T at run time.</td>
           </tr>
           <tr id="diag-flet2401"
               data-search="flet2401 invalid runtime object or field access.">
