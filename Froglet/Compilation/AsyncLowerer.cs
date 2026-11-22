@@ -996,6 +996,8 @@ internal sealed class AsyncLowerer
                     propagation.QuestionToken);
             case ReferenceExpressionSyntax reference:
                 return new ReferenceExpressionSyntax(reference.RefKeyword, Linearize(reference.Target, before));
+            case MoveExpressionSyntax move:
+                return move;
             default:
                 // A trailing child block, or anything else whose statements the lowering cannot split: the
                 // compiler reports the await it finds there.
@@ -1037,6 +1039,7 @@ internal sealed class AsyncLowerer
                 NamedArgumentSyntax named => new NamedArgumentSyntax(named.NameToken, named.ColonToken,
                     LinearizeSpilled(named.Expression, before, laterAwaits)),
                 ReferenceExpressionSyntax reference => reference,
+                MoveExpressionSyntax move => move,
                 ChildBlockSyntax childBlock => childBlock,
                 ExpressionSyntax item => LinearizeSpilled(item, before, laterAwaits)
             });
@@ -1369,6 +1372,7 @@ internal sealed class AsyncLowerer
                 Inner(throwExpression.Expression)),
             ReferenceExpressionSyntax reference => new ReferenceExpressionSyntax(reference.RefKeyword,
                 Inner(reference.Target)),
+            MoveExpressionSyntax move => new MoveExpressionSyntax(move.MoveKeyword, Inner(move.Target)),
             LoweredRangeValueExpressionSyntax rangeValue => new LoweredRangeValueExpressionSyntax(
                 Optional(rangeValue.Value), rangeValue.Role, rangeValue.Span),
             _ => expression

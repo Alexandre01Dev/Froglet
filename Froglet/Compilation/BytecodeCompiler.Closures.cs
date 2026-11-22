@@ -118,6 +118,7 @@ internal sealed partial class BytecodeCompiler
             index = function.Captures.Count;
             function.Captures.Add(capture);
             function.CaptureSlots.Add(key, index);
+            function.CapturedSymbols[index] = symbol;
             if (name is not null)
                 function.CaptureNames[index] = name;
         }
@@ -218,6 +219,7 @@ internal sealed partial class BytecodeCompiler
             index = function.Captures.Count;
             function.Captures.Add(capture);
             function.CaptureSlots.Add(key, index);
+            function.CapturedSymbols[index] = symbol;
             if (name is not null)
                 function.CaptureNames[index] = name;
         }

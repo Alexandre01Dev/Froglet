@@ -90,6 +90,20 @@ public sealed partial class FletVirtualMachine
         return fired;
     }
 
+    // The deadline of the earliest live timer, without waiting for it.
+    private bool TryPeekNextTimer(out TimeSpan deadline)
+    {
+        deadline = TimeSpan.Zero;
+        if (_liveTimerCount == 0 || _timers is null)
+            return false;
+        while (_timers.TryPeek(out FletTimer? timer, out _) && timer.IsDone)
+            _timers.Dequeue();
+        if (!_timers.TryPeek(out _, out (TimeSpan Deadline, long Sequence) next))
+            return false;
+        deadline = next.Deadline;
+        return true;
+    }
+
     // When this runtime owns its queue and nothing is runnable: wait for the earliest timer — or jump a virtual clock
     // to it — and fire everything due by then. False when no timer is left to wait for.
     private bool AwaitNextTimer()

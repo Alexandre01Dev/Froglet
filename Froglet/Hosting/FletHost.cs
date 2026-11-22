@@ -40,6 +40,33 @@ public sealed class FletHost
         _features = features;
     }
 
+    /// <summary>
+    /// The host a worker's runtime runs on (FROGLET_SPEC.md §10.6): the same natives, modules and libraries, but no
+    /// shared scheduler — the worker owns its queue and drains it on its own thread — a registry of native objects of
+    /// its own, and, under a test clock, a test clock of its own that starts at the parent's time, so virtual time in a
+    /// worker never moves the parent's.
+    /// </summary>
+    internal FletHost CreateWorkerHost() => new(
+        _functionsByName,
+        _functionsById,
+        _membersByType,
+        _membersByName,
+        _nativeTypes,
+        _eventsByName,
+        _modules.Values.ToArray(),
+        _features)
+    {
+        Packages = Packages,
+        LoweringHandlers = LoweringHandlers,
+        SourceModuleProviders = SourceModuleProviders,
+        GeneratedModuleProviders = GeneratedModuleProviders,
+        ManifestDirectiveProviders = ManifestDirectiveProviders,
+        NativeLibraries = NativeLibraries,
+        Analyzers = Analyzers,
+        Scheduler = null,
+        Clock = Clock.IsVirtual ? new FletTestClock(Clock.Now) : Clock
+    };
+
     /// <summary>The JSON language-extension packages installed on this host.</summary>
     public IReadOnlyList<Froglet.Extensions.FletPackage> Packages { get; internal set; } =
         Array.Empty<Froglet.Extensions.FletPackage>();

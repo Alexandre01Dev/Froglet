@@ -1342,6 +1342,10 @@ internal sealed partial class Parser
         {
             left = ParsePostfixOperators(ParseAwaitExpression(), stopBeforePropagation: false);
         }
+        else if (IsMoveExpressionStart())
+        {
+            left = ParseMoveExpression();
+        }
         else if (unaryPrecedence != 0 && unaryPrecedence >= parentPrecedence)
         {
             SyntaxToken operatorToken = NextToken();

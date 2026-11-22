@@ -33,6 +33,8 @@ public static partial class FletTypeFacts
     public const string Void = "Void";
     public const string Error = "Error";
     public const string Future = "Future";
+    public const string Worker = "Worker";
+    public const string WorkerChannel = "WorkerChannel";
     public const string Disposable = "Disposable";
     public const string Never = "Never";
 
@@ -108,7 +110,7 @@ public static partial class FletTypeFacts
     /// </remarks>
     public static IReadOnlyList<string> BuiltInTypeNames { get; } =
         [.. NamedBuiltInTypes, .. NumericTypesByName.Keys, Result, Future, .. ElementCollectionNames,
-            .. KeyedCollectionNames];
+            .. KeyedCollectionNames, Worker, WorkerChannel];
 
     /// <summary>
     /// Gets how many type arguments a built-in generic takes when written with them, or zero for a type that
@@ -117,7 +119,7 @@ public static partial class FletTypeFacts
     public static int GetTypeArgumentCount(string baseTypeName) => baseTypeName switch
     {
         List or Optional or Set or Deque or PriorityQueue or PersistentList or SortedSet or SlotMap or ReadList or
-            Future => 1,
+            Future or Worker or WorkerChannel => 1,
         Map or Result or PersistentMap or SortedMap or ReadMap => 2,
         _ => 0
     };
@@ -141,7 +143,8 @@ public static partial class FletTypeFacts
             TryGetResultTypes(nonNullableTypeName, out _, out _) ||
             IsElementCollectionType(nonNullableTypeName) ||
             TryGetKeyedCollectionType(nonNullableTypeName, out _, out _, out _) ||
-            IsFutureTypeName(nonNullableTypeName);
+            IsFutureTypeName(nonNullableTypeName) ||
+            IsSharedWorkerTypeName(nonNullableTypeName);
     }
 
     /// <summary>Returns whether a type explicitly permits the absence of a value.</summary>
@@ -326,6 +329,10 @@ public static partial class FletTypeFacts
             return keyedName;
         if (IsFutureTypeName(nonNullableTypeName))
             return Future;
+        if (IsWorkerTypeName(nonNullableTypeName))
+            return Worker;
+        if (IsWorkerChannelTypeName(nonNullableTypeName))
+            return WorkerChannel;
         return nonNullableTypeName;
     }
 
@@ -380,6 +387,7 @@ public static partial class FletTypeFacts
         FletValueKind.SortedSet => SortedSet,
         FletValueKind.SortedMap => SortedMap,
         FletValueKind.SlotMap => SlotMap,
+        FletValueKind.Shared => value.AsShared().TypeName,
         _ => throw new InvalidOperationException($"Unknown Froglet value kind: {value.Kind}.")
     };
 
@@ -486,6 +494,8 @@ public static partial class FletTypeFacts
             return collectionAssignable;
         if (TryGetFutureAssignability(sourceTypeName, targetTypeName, out bool futureAssignable))
             return futureAssignable;
+        if (TryGetWorkerAssignability(sourceTypeName, targetTypeName, out bool workerAssignable))
+            return workerAssignable;
         if (targetTypeName == Number)
             return IsNumericType(sourceTypeName);
         if (TryGetNumericType(sourceTypeName, out FletNumericType? sourceNumericType) &&

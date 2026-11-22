@@ -60,6 +60,7 @@ public sealed class StandardFletModule : IFletModule
         RegisterSlotMapMembers(module);
         RegisterErrorMembers(module);
         RegisterFutureMembers(module);
+        Workers.StandardWorkers.Register(module);
     }
 
     // Future.resolved, Future.failed and Future.from are compiler built-ins (a type offers no statics through the

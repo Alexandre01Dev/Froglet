@@ -2551,7 +2551,8 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
         if (bridgeError is not null)
             return bridgeError;
         ReadOnlySpan<FletValue> invocationArguments = bridgedArguments is null ? arguments : bridgedArguments;
-        FletCallContext context = new(_host, CurrentSource.FilePath, instruction.Span);
+        // The runtime lends itself to members too: a WorkerChannel's send and a Worker's join post back to it.
+        FletCallContext context = new(_host, CurrentSource.FilePath, instruction.Span, this);
         FletCallResult callResult;
         try
         {

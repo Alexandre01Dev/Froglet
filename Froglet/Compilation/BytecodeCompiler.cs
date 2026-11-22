@@ -157,6 +157,8 @@ internal sealed partial class BytecodeCompiler
         PatchCapturedLoopCells();
         ValidateRealTimeClosureBytecode();
         AnalyzeReferenceAliasLifetimes();
+        AnalyzeMoves();
+        AnalyzeWorkerSpawnSites();
 
         if (_diagnostics.Count > 0)
             return new FletCompilationResult(null, [.. _diagnostics, .. _warnings], _sourceGraph.Features);
@@ -179,6 +181,9 @@ internal sealed partial class BytecodeCompiler
             _eventBuilders.Select(function => function.ToEventHandler()).ToArray(),
             _externs.ToArray(),
             BuildDebugInfo(functions));
+        AnalyzeWorkerStatics(module);
+        if (_diagnostics.Count > 0)
+            return new FletCompilationResult(null, [.. _diagnostics, .. _warnings], _sourceGraph.Features);
         return new FletCompilationResult(module, _warnings.ToArray(), _sourceGraph.Features);
     }
 
@@ -554,7 +559,8 @@ internal sealed partial class BytecodeCompiler
             FletTypeFacts.IsElementCollectionType(inferredExpressionType) ||
             FletTypeFacts.TryGetKeyedCollectionType(inferredExpressionType, out _, out _, out _) ||
             FletTypeFacts.TryGetOptionalValueType(inferredExpressionType, out _) ||
-            FletTypeFacts.IsFutureTypeName(inferredExpressionType);
+            FletTypeFacts.IsFutureTypeName(inferredExpressionType) ||
+            FletTypeFacts.IsSharedWorkerTypeName(inferredExpressionType);
         string? inferredTypeName = isKnownReferenceType || IsDimensionalType(inferredExpressionType) ||
             inferredExpressionType == FletTypeFacts.LengthUnit
                 ? inferredExpressionType
@@ -2816,6 +2822,9 @@ internal sealed partial class BytecodeCompiler
                 ReportMisplacedReference(reference);
                 CompileExpression(reference.Target);
                 break;
+            case MoveExpressionSyntax move:
+                CompileStrayMove(move);
+                break;
             case AssignmentExpressionSyntax assignment:
                 CompileAssignmentExpression(assignment);
                 break;
@@ -3358,6 +3367,8 @@ internal sealed partial class BytecodeCompiler
         if (TryCompileExplicitGenericConstruction(construction))
             return;
         ValidateTypeReference(construction.Type);
+        if (TryCompileWorkerChannelConstruction(construction))
+            return;
         if (TryCompileElementCollectionConstruction(construction))
             return;
         bool isSupportedList = construction.Type.BaseName == FletTypeFacts.List &&
@@ -3609,6 +3620,8 @@ internal sealed partial class BytecodeCompiler
         if (TryCompileInferredCollectionConstruction(call))
             return;
         if (TryCompileFutureCall(call, expectedType))
+            return;
+        if (TryCompileWorkerCall(call))
             return;
         if (call.Target is MemberAccessExpressionSyntax memberAccess)
         {
@@ -5339,6 +5352,7 @@ internal sealed partial class BytecodeCompiler
         LiteralExpressionSyntax literal => TypeAnalysisFacts.InferLiteralType(literal.Value),
         InterpolatedStringExpressionSyntax => FletTypeFacts.String,
         ReferenceExpressionSyntax reference => InferExpressionType(reference.Target),
+        MoveExpressionSyntax move => InferExpressionType(move.Target),
         NamedArgumentSyntax named => InferExpressionType(named.Expression),
         ChildBlockSyntax => FletTypeFacts.List,
         NameExpressionSyntax name when TryLookupVariable(name.IdentifierToken.Text, out VariableSymbol? symbol) =>
@@ -5375,6 +5389,7 @@ internal sealed partial class BytecodeCompiler
             inferredCollection,
         CallExpressionSyntax call when TryGetResultConstructorVariant(call, out _) => InferResultConstructorType(call),
         CallExpressionSyntax call when TryInferFutureCallType(call, out string futureCallType) => futureCallType,
+        CallExpressionSyntax call when TryInferWorkerCallType(call, out string workerCallType) => workerCallType,
         CallExpressionSyntax call when TryInferFunctionValueCall(call, out string valueResultType) => valueResultType,
         CallExpressionSyntax { Target: NameExpressionSyntax name } call
             when TryResolveRecord(name.IdentifierToken.Text, out RecordBuilder? recordBuilder) &&
@@ -6311,6 +6326,12 @@ internal sealed partial class BytecodeCompiler
 
         /// <summary>Source names of the captures, by capture index, for debuggers.</summary>
         public Dictionary<int, string> CaptureNames { get; } = [];
+
+        /// <summary>
+        /// The variable each capture reads, as declared where it lives: what the checks of a spawned worker's
+        /// captures read (constness and type), by capture index.
+        /// </summary>
+        public Dictionary<int, VariableSymbol> CapturedSymbols { get; } = [];
 
         public string InferredReturnTypeName { get; private set; } = FletTypeFacts.Void;
 

@@ -58,6 +58,18 @@ public sealed class FletFuture
         }
     }
 
+    /// <summary>
+    /// Marks the future observed without registering a continuation: the runtime that will read its result itself, as
+    /// a worker reads its async function's, does not want its failure reported as unobserved.
+    /// </summary>
+    internal void MarkObserved()
+    {
+        lock (_gate)
+        {
+            _observed = true;
+        }
+    }
+
     /// <summary>Whether the future already carries its result.</summary>
     public bool IsCompleted
     {

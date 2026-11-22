@@ -174,5 +174,6 @@ public enum SyntaxKind
     RecordFieldPattern,
     AwaitExpression,
     /// <summary>A node the compiler builds while lowering async code; never produced by the parser.</summary>
-    LoweredAsyncNode
+    LoweredAsyncNode,
+    MoveExpression
 }

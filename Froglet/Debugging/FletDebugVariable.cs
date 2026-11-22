@@ -333,6 +333,9 @@ internal static class FletDebugValueFormatter
             case FletValueKind.Future:
                 text.Append("Future");
                 break;
+            case FletValueKind.Shared:
+                text.Append(value.ToDisplayString());
+                break;
             case FletValueKind.Function:
             {
                 FletFunction function = value.AsClosure().Function;
