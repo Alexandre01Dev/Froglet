@@ -172,6 +172,21 @@ public sealed class ExternFunctionTests(ExternFunctionTests.TestLibrary library)
             }
             """, 16
         },
+        // An extern overload set: one Froglet name over three C symbols, chosen by the arguments' types.
+        {
+            """
+            record Vec2 { x: Float, y: Float }
+            extern "frogtest" fun combine(a: Vec2, b: Vec2): Float as "ft_vec2_dot"
+            extern "frogtest" fun combine(a: Int, b: Int): Int as "ft_mul_i64"
+            extern "frogtest" fun combine(flag: Bool, whenTrue: Int, whenFalse: Int): Int as "ft_select"
+            fun kernel(iterations: Int): Float {
+                var v = Vec2(x: 1.5, y: 2.0);
+                Int product = combine(iterations, 3);
+                Int selected = combine(iterations % 2 == 0, 10, 20);
+                return combine(v, v) + product + selected;
+            }
+            """, 7
+        },
         // Twenty-four bytes of mixed fields, a bool among them: too large for registers, so it is returned
         // through a hidden pointer, and on Windows passed through a hidden copy.
         {

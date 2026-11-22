@@ -30,7 +30,7 @@ internal sealed partial class BytecodeCompiler
 {
     private readonly List<FletExternFunction> _externs = [];
 
-    private void DeclareExternFunction(FunctionDeclarationSyntax function)
+    private void DeclareExternFunction(FunctionDeclarationSyntax function, bool isExported = false)
     {
         string name = function.Identifier.Text;
         if (function.HasBody)
@@ -57,10 +57,13 @@ internal sealed partial class BytecodeCompiler
             function.ReturnType)
         {
             ExternId = externId,
-            IsExtern = true
+            IsExtern = true,
+            IsExported = isExported,
+            DeclarationSpan = function.Identifier.Span
         };
-        _currentModule.LocalFunctions.Add(name, builder);
-        _currentModule.Functions.Add(name, builder);
+        // Externs may form an overload set too, each over its own C symbol.
+        if (!TryJoinFunctionOverloads(function, builder))
+            return;
         _functionBuilders.Add(builder);
     }
 

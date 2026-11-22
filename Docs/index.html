@@ -162,7 +162,7 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
           <span class="stat-label">Événements indexés</span>
         </a>
         <a class="stat" href="#diagnostics">
-          <span class="stat-value">152</span>
+          <span class="stat-value">158</span>
           <span class="stat-label">Diagnostics listés ici</span>
         </a></div>
       <div class="callout">
@@ -171,7 +171,7 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
         interfaces <code>.fleti</code> sélectionnées. <code>node Editors/Language/generate.mjs --check</code>
         vérifie seulement que les fichiers générés correspondent à ces entrées ; il ne teste pas la
         conformité sémantique du compilateur ni l'exhaustivité de l'inventaire.</p>
-        <p class="note">Les 35 types et 152 diagnostics affichés sont les entrées de ces métadonnées,
+        <p class="note">Les 35 types et 158 diagnostics affichés sont les entrées de ces métadonnées,
         pas le total livré : des types d'unités et les diagnostics <code>FLET27xx</code> et
         <code>FLET1801</code> n'y figurent pas. Version d'index :
         <code>0.14-implemented</code> · schéma
@@ -4130,6 +4130,36 @@ fun hashCode(): Int {
               data-search="flet1438 a type does not expose the requested static member.">
             <td><code><a class="anchor" href="#diag-flet1438">FLET1438</a></code></td>
             <td>A type does not expose the requested static member.</td>
+          </tr>
+          <tr id="diag-flet1441"
+              data-search="flet1441 no overload of the called name accepts these arguments.">
+            <td><code><a class="anchor" href="#diag-flet1441">FLET1441</a></code></td>
+            <td>No overload of the called name accepts these arguments.</td>
+          </tr>
+          <tr id="diag-flet1442"
+              data-search="flet1442 two overloads could both accept the same call: overloads must be disjoint.">
+            <td><code><a class="anchor" href="#diag-flet1442">FLET1442</a></code></td>
+            <td>Two overloads could both accept the same call: overloads must be disjoint.</td>
+          </tr>
+          <tr id="diag-flet1443"
+              data-search="flet1443 an overloaded name used as a value needs a function type that picks one overload.">
+            <td><code><a class="anchor" href="#diag-flet1443">FLET1443</a></code></td>
+            <td>An overloaded name used as a value needs a function type that picks one overload.</td>
+          </tr>
+          <tr id="diag-flet1444"
+              data-search="flet1444 a value hook (tostring, equals, hashcode, dispose) cannot be overloaded.">
+            <td><code><a class="anchor" href="#diag-flet1444">FLET1444</a></code></td>
+            <td>A value hook (toString, equals, hashCode, dispose) cannot be overloaded.</td>
+          </tr>
+          <tr id="diag-flet1445"
+              data-search="flet1445 a generic function cannot be overloaded yet.">
+            <td><code><a class="anchor" href="#diag-flet1445">FLET1445</a></code></td>
+            <td>A generic function cannot be overloaded yet.</td>
+          </tr>
+          <tr id="diag-flet1446"
+              data-search="flet1446 super(...) or super.name(...) is only allowed as the first statement of a constructor.">
+            <td><code><a class="anchor" href="#diag-flet1446">FLET1446</a></code></td>
+            <td>super(...) or super.name(...) is only allowed as the first statement of a constructor.</td>
           </tr>
           <tr id="diag-flet1501"
               data-search="flet1501 invalid froglet.fletproj declaration or native module name.">

@@ -1,5 +1,6 @@
 using Froglet.Bytecode;
 using Froglet.Compilation;
+using Froglet.Diagnostics;
 using Froglet.Hosting;
 using Froglet.Runtime;
 using Froglet.StandardLibrary;
@@ -480,10 +481,11 @@ public sealed class ClassTests
             var missing = Player();
             var wrong = Player(42);
             """).Compile(CreateHost());
+        // Two constructors with the same parameter types; init() and init(name: String) are an overload set.
         FletCompilationResult duplicate = FletCompilation.Create("""
             class Player {
-                init() {}
                 init(name: String) {}
+                init(label: String) {}
             }
             """).Compile(CreateHost());
         FletCompilationResult explicitReturn = FletCompilation.Create("""
@@ -572,7 +574,10 @@ public sealed class ClassTests
 
         Assert.Contains(invalidInterfaceBody.Diagnostics, diagnostic => diagnostic.Code == "FLET1416");
         Assert.Contains(missingImplementation.Diagnostics, diagnostic => diagnostic.Code == "FLET1426");
-        Assert.Contains(signatureMismatch.Diagnostics, diagnostic => diagnostic.Code == "FLET1425");
+        // speed(value: Int) is a new overload, disjoint from speed(), so speed() stays unimplemented.
+        Diagnostic unimplemented = Assert.Single(signatureMismatch.Diagnostics);
+        Assert.Equal("FLET1426", unimplemented.Code);
+        Assert.Contains("speed(value: Int)", unimplemented.Message, StringComparison.Ordinal);
         Assert.Contains(abstractInstantiation.Diagnostics, diagnostic => diagnostic.Code == "FLET1428");
         Assert.Contains(interfaceInstantiation.Diagnostics, diagnostic => diagnostic.Code == "FLET1427");
     }

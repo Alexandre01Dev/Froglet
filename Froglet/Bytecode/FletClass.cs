@@ -37,6 +37,13 @@ public sealed record FletMethod(
 {
     /// <summary>Nominal runtime return contract, separate from the source-visible return type.</summary>
     internal string? RuntimeReturnTypeName { get; init; }
+
+    /// <summary>
+    /// The name the method is declared with. <see cref="Name"/>, which dispatch uses, is the same unless the
+    /// class sees several methods of that name: an overload is then named by its parameter types,
+    /// <c>describe(Int)</c>.
+    /// </summary>
+    public string SourceName { get; init; } = Name;
 }
 
 public sealed record FletStaticField(

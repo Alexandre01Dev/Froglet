@@ -11,6 +11,9 @@ internal sealed class SyntaxEmitter(BoundCalls calls)
 {
     private readonly StringBuilder _output = new();
     private readonly Dictionary<string, string> _functions = new(StringComparer.Ordinal);
+
+    /// <summary>The bytecode name of each declared function, which overloads make different from its source name.</summary>
+    private readonly Dictionary<FunctionDeclarationSyntax, string> _declarations = [];
     private int _bindingId;
     private int _indent;
 
@@ -20,7 +23,16 @@ internal sealed class SyntaxEmitter(BoundCalls calls)
         FunctionDeclarationSyntax[] functions = root.Statements.OfType<FunctionDeclarationSyntax>().ToArray();
         foreach (FunctionDeclarationSyntax function in functions)
         {
-            _functions.Add(function.Identifier.Text, NewBinding(function.Identifier.Text));
+            // Keyed by the bytecode name a call is bound to. A name declared once keeps it; an overload set
+            // (only by arity here, every parameter being untyped) is named by its parameter types, as in the
+            // compiler, and its JavaScript binding carries the same readable suffix: area(Any) is area_any.
+            string name = function.Identifier.Text;
+            bool overloaded = functions.Count(other => other.Identifier.Text == name) > 1;
+            string bytecodeName = overloaded
+                ? $"{name}({string.Join(",", function.Parameters.Select(_ => "Any"))})"
+                : name;
+            _functions.Add(bytecodeName, NewBinding(FletOverloadNames.ReadableIdentifier(bytecodeName)));
+            _declarations.Add(function, bytecodeName);
         }
 
         Line("export function run(write) {");
@@ -67,7 +79,7 @@ internal sealed class SyntaxEmitter(BoundCalls calls)
     {
         Scope parameters = new(globals);
         string[] names = function.Parameters.Select(parameter => Declare(parameter.Identifier, parameters)).ToArray();
-        string binding = _functions[function.Identifier.Text];
+        string binding = _functions[_declarations[function]];
         Line($"function {binding}({string.Join(", ", names)}) {{");
         _indent++;
         EmitBlockContents(function.Body!, parameters);

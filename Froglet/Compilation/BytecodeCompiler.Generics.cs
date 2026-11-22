@@ -348,6 +348,10 @@ internal sealed partial class BytecodeCompiler
         }
         if (expression is CallExpressionSyntax or MemberAccessExpressionSyntax or GenericConstructionExpressionSyntax)
             _expectedTypeHints[expression] = expectedType;
+        // A function type picks one overload when an overloaded name is used as a value.
+        else if (expression is NameExpressionSyntax && FletTypeFacts.IsFunctionType(
+                     FletTypeFacts.GetNonNullableTypeName(expectedType)))
+            _expectedTypeHints[expression] = expectedType;
     }
 
     private string? GetExpectedTypeHint(ExpressionSyntax expression) =>
@@ -477,6 +481,14 @@ internal sealed partial class BytecodeCompiler
     /// <summary>The static result type of a call to a Froglet function, generic or not.</summary>
     private string InferFletCallReturnType(CallExpressionSyntax call, FunctionBuilder function)
     {
+        IReadOnlyList<FunctionBuilder> overloads = VisibleOverloads(function);
+        if (overloads.Count > 1)
+        {
+            return InferOverloadedReturnType(call, overloads.Select(member => FunctionCandidate(member)).ToList(),
+                candidate => ((FunctionBuilder)candidate.Callee).ReturnType is { } returnType
+                    ? ResolveVisibleTypeName(candidate.Module, returnType.Name)
+                    : FletTypeFacts.Any);
+        }
         if (function.ReturnType is null)
             return FletTypeFacts.Any;
         string returnType = ResolveVisibleTypeName(function.Module, function.ReturnType.Name);

@@ -233,28 +233,29 @@ public sealed class SignatureHelpRequestHandler(RequestContext context, Language
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        (SignatureHelper.Signature Signature, int ActiveParameter)? help =
-            SignatureHelper.Help(tree, offset, features.Library);
+        (IReadOnlyList<SignatureHelper.Signature> Signatures, int ActiveSignature, int ActiveParameter)? help =
+            SignatureHelper.HelpAll(tree, offset, features.Library);
 
         if (help is null)
             return Task.FromResult<SignatureHelp?>(null);
 
         return Task.FromResult<SignatureHelp?>(new SignatureHelp
         {
-            ActiveSignature = 0,
+            ActiveSignature = help.Value.ActiveSignature,
             ActiveParameter = help.Value.ActiveParameter,
-            Signatures = new Container<SignatureInformation>(new SignatureInformation
-            {
-                Label = help.Value.Signature.Label,
-                Documentation = help.Value.Signature.Documentation is null
-                    ? null
-                    : new StringOrMarkupContent(help.Value.Signature.Documentation),
-                Parameters = new Container<ParameterInformation>(
-                    help.Value.Signature.Parameters.Select(parameter => new ParameterInformation
-                    {
-                        Label = new ParameterInformationLabel(parameter),
-                    })),
-            }),
+            Signatures = new Container<SignatureInformation>(help.Value.Signatures.Select(signature =>
+                new SignatureInformation
+                {
+                    Label = signature.Label,
+                    Documentation = signature.Documentation is null
+                        ? null
+                        : new StringOrMarkupContent(signature.Documentation),
+                    Parameters = new Container<ParameterInformation>(
+                        signature.Parameters.Select(parameter => new ParameterInformation
+                        {
+                            Label = new ParameterInformationLabel(parameter),
+                        })),
+                })),
         });
     }
 }

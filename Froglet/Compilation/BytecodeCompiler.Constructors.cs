@@ -79,9 +79,22 @@ internal sealed partial class BytecodeCompiler
             return;
         }
 
-        FunctionBuilder? target = name is null
-            ? baseClass.UnnamedConstructors.FirstOrDefault()
-            : baseClass.NamedConstructors[name][0];
+        List<FunctionBuilder> targets = name is null ? baseClass.UnnamedConstructors : baseClass.NamedConstructors[name];
+        if (targets.Count > 1)
+        {
+            CompileOverloadedCall(call, name is null ? $"{baseClass.Name}.init" : $"{baseClass.Name}.{name}",
+                targets.Select(ConstructorCandidate).ToList(), null,
+                (boundCall, _, candidate) => CompileSuperConstructorCallTo(
+                    boundCall, baseClass, name, (FunctionBuilder)candidate.Callee, thisSymbol));
+            return;
+        }
+        CompileSuperConstructorCallTo(call, baseClass, name, targets.FirstOrDefault(), thisSymbol);
+    }
+
+    private void CompileSuperConstructorCallTo(
+        CallExpressionSyntax call, ClassBuilder baseClass, string? name, FunctionBuilder? target,
+        VariableSymbol thisSymbol)
+    {
         string description = name is null
             ? $"Constructor '{baseClass.Name}'"
             : $"Constructor '{baseClass.Name}.{name}'";
@@ -158,7 +171,7 @@ internal sealed partial class BytecodeCompiler
             new SyntaxToken(SyntaxKind.CloseBraceToken, span.Start, string.Empty));
         thunk = new FunctionBuilder(
             _functionBuilders.Count,
-            $"{DescribeConstructor(constructor)}$value",
+            $"{constructor.Name}$value",
             constructor.Parameters,
             body,
             constructor.Module,

@@ -1193,8 +1193,11 @@ With these rules `init()` and `init(x: Any)` coexist, `init(x: Any)` then `init(
 - The value hooks `toString`, `equals`, `hashCode` and `dispose` cannot be overloaded (`FLET1444`), because the
   runtime finds them by name.
 - A method whose parameter types are exactly those of an inherited method with the same name overrides it. Return
-  types must match (`FLET1425`). `override` on a method that matches no inherited overload is `FLET1430`. A method
-  that matches none must be disjoint from every inherited one of that name (`FLET1442`).
+  types must match (`FLET1425`). `override` on a method that matches no inherited overload is `FLET1425`, which
+  lists the inherited overloads, or `FLET1430` when nothing of that name is inherited. A method that overrides none
+  must be disjoint from every inherited method of that name (`FLET1425` otherwise): it is then a new overload.
+  Dispatch goes through the overload's bytecode name, so a call through a base-class or interface type reaches the
+  override.
 
 **Calls.** The compiler drops the overloads that cannot bind the call: argument count, names, and argument types
 whose static types cannot reach the parameter type. When one overload is left, the call is static, exactly as for
@@ -1203,8 +1206,11 @@ be left only because an argument is gradual (`Any` or untyped). The call then co
 the arguments are evaluated once, in order, the gradual ones are tested against the remaining overloads'
 parameter types, and the one overload that fits is called. Disjointness guarantees at most one fits. When none
 does, the last candidate is called and its parameter contract reports the ordinary run-time type error. The choice
-uses only `TypeIs` and direct calls, so it means the same on the VM, typed IL and native C. A method call on an
-untyped receiver makes the same choice at run time among the receiver class's methods of that name.
+uses only `TypeIs` and direct calls, so it means the same on the VM, typed IL and native C. A `ref` argument is
+passed as written, never copied into a temporary. Froglet methods are only reached through a receiver whose class
+the compiler knows: on an untyped receiver a method call reaches native members only (`FLET1213`). Every method
+call is therefore resolved as above, and a dynamic method call, if one is added, must make the same choice at run
+time.
 
 **Function values.** Referring to an overloaded name without calling it needs an expected function type that
 picks exactly one overload by its parameter types, for example `var f: fun(String): String = describe` or an
@@ -1213,21 +1219,27 @@ argument passed to a parameter of function type. Without one, the reference is `
 **Names.** A name declared once keeps its plain name in bytecode, stack traces, C and JavaScript, so existing
 modules and host handles do not change. Each member of an overload set is named by its Froglet parameter types:
 `describe(String)`, `Point.init(Float,Float)`, `Point.polar(Float,Float)`, with `Any` for an untyped parameter.
-That name appears in bytecode, stack traces and diagnostics, and host handles use it. An override takes the name of
-the method it overrides. A new method keeps the plain name only if no other method of that name is visible in its
-class. The C and JavaScript names add a readable suffix built from the same types (`area(Circle)` becomes
-`area_circle`, prefixed by the library name in `frog build --lib`). `extern` declarations may form an overload set
-over different C symbols:
+That name appears in bytecode, stack traces and diagnostics, and host handles use it (`FletMethod.SourceName`
+keeps the declared name). An override takes the name of the method it overrides. A new method keeps the plain name
+only if no other method of that name is visible in its class. Native C gives every function its own C name
+(`flet_<name>_<id>`). Identifiers meant to be read are built by `FletOverloadNames.ReadableIdentifier` from the
+same types (`area(Circle)` becomes `area_circle`), and the JavaScript emitter names its bindings this way.
+`extern` declarations may form an overload set over different C symbols:
 
 ```flet
 extern "render" fun draw(sprite: Sprite) as "draw_sprite"
 extern "render" fun draw(label: String) as "draw_text"
 ```
 
-C# bindings map disjoint C# overloads to Froglet overloads. Overloads that are not disjoint (`Foo(int)`,
-`Foo(long)`, `Foo(object)`) get a generator diagnostic asking for a Froglet name. `.fleti` files list every
-overload. The language server shows every overload in completion and signature help, highlights the active one,
-and hover and go-to-definition follow the resolved overload.
+The language server shows every overload in signature help and marks the one the arguments select. Hover and go
+to definition follow that overload, and completion offers an overloaded name once, with its number of overloads.
+The server reads syntax, so the arguments' types are those the file states: literals, typed variables and
+parameters, constructions.
+
+Not yet: `frog build --lib` (on its own branch) has to prefix the readable identifier with the library name and
+document the Froglet signature next to each symbol in the header, and an exported overload has no explicit export
+name yet. Native modules still register one function per name, so C# overloads need a Froglet name each
+(`FROGGEN104`); mapping disjoint C# overloads to Froglet overloads, with `.fleti` listing them, is still to do.
 
 ### Trailing child-builder blocks
 
