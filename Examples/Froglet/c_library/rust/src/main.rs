@@ -12,6 +12,11 @@ struct Runtime {
 }
 
 #[repr(C)]
+struct Scorecard {
+    _private: [u8; 0],
+}
+
+#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 struct Jump {
     distance: i64,
@@ -42,6 +47,13 @@ extern "C" {
         result: *mut FrogString) -> i32;
     fn scoring_speed(runtime: *mut Runtime, metres: f64, seconds: f64, result: *mut f64) -> i32;
     fn scoring_average(runtime: *mut Runtime, total: i64, jumps: i64, result: *mut i64) -> i32;
+    // The class Scorecard: an opaque handle with its constructor, a method, the fields' getters and its release.
+    fn scoring_Scorecard_new(runtime: *mut Runtime, name: *const c_char, name_length: usize, result: *mut *mut Scorecard) -> i32;
+    fn scoring_Scorecard_add(runtime: *mut Runtime, card: *mut Scorecard, jump: Jump, result: *mut i64) -> i32;
+    fn scoring_Scorecard_get_jumps(runtime: *mut Runtime, card: *mut Scorecard, result: *mut i64) -> i32;
+    fn scoring_Scorecard_get_best(runtime: *mut Runtime, card: *mut Scorecard, result: *mut i64) -> i32;
+    fn scoring_Scorecard_get_name(runtime: *mut Runtime, card: *mut Scorecard, result: *mut FrogString) -> i32;
+    fn scoring_Scorecard_release(card: *mut Scorecard);
 }
 
 /// A Froglet failure: the status, the error code and its message.
@@ -118,6 +130,29 @@ impl Scoring {
         Ok(speed)
     }
 
+    /// A Scorecard given the jumps: its name, jump count and best score. The handle is released before returning.
+    fn scorecard(&self, name: &str, jumps: &[Jump]) -> Result<(String, i64, i64), FrogletError> {
+        let mut card: *mut Scorecard = std::ptr::null_mut();
+        self.check(unsafe { scoring_Scorecard_new(self.runtime, name.as_ptr().cast(), name.len(), &mut card) })?;
+        let outcome = (|| {
+            let mut points = 0;
+            for jump in jumps {
+                self.check(unsafe { scoring_Scorecard_add(self.runtime, card, *jump, &mut points) })?;
+            }
+            let (mut count, mut best) = (0, 0);
+            self.check(unsafe { scoring_Scorecard_get_jumps(self.runtime, card, &mut count) })?;
+            self.check(unsafe { scoring_Scorecard_get_best(self.runtime, card, &mut best) })?;
+            let mut line = FrogString { utf8: std::ptr::null_mut(), length: 0 };
+            self.check(unsafe { scoring_Scorecard_get_name(self.runtime, card, &mut line) })?;
+            let bytes = unsafe { std::slice::from_raw_parts(line.utf8.cast::<u8>(), line.length) };
+            let text = String::from_utf8(bytes.to_vec()).expect("the library returns UTF-8");
+            unsafe { scoring_string_free(&mut line) };
+            Ok((text, count, best))
+        })();
+        unsafe { scoring_Scorecard_release(card) };
+        outcome
+    }
+
     fn average(&self, total: i64, jumps: i64) -> Result<i64, FrogletError> {
         let mut average = 0;
         self.check(unsafe { scoring_average(self.runtime, total, jumps, &mut average) })?;
@@ -142,6 +177,8 @@ fn main() -> Result<(), FrogletError> {
     println!("medal: {}", scoring.medal(points)?);
     println!("{}", scoring.banner("  froggy  ", points)?);
     println!("speed: {} m/s", scoring.speed(1.5, 0.5)?);
+    let (name, jumps, best) = scoring.scorecard("  froggy  ", &[first, second])?;
+    println!("card of {name}: {jumps} jumps, best {best} points");
     if let Err(error) = scoring.score(Jump { distance: -5, height: 0, clean: false }) {
         println!("score of a foul failed {error}");
     }

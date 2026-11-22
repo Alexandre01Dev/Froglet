@@ -2571,7 +2571,11 @@ a runtime error, `<LIB>_MISUSE` for a broken contract), with the result through 
 in and a library-owned `<lib>_string` out, a record of scalars a C struct by value, an enum without payloads an
 `int32_t`, anything else an opaque handle with `_retain`/`_release`. Only those symbols are visible; a signature that
 cannot cross is `FLETC1515` at build time, a module with no export or colliding names `FLETC1516`, a misuse at run
-time `FLETC1517`.
+time `FLETC1517`. An exported class or interface is a handle type with its members as functions (`<lib>_<Class>_new`, a named
+constructor's or a method's `<lib>_<Class>_<name>`, `_get_`/`_set_` for public fields), a subclass handle accepted
+where its base is expected; a member that cannot cross is left out with the warning `FLETC1518`. The built-in
+annotation `@symbol("name")` before an exported function, constructor or method gives it that C symbol; the VM and the
+IL tier ignore it.
 
 Below that, a function compiled by the native C backend is a plain C function, which a host embedding the backend
 can call directly. `FletCCompiler.CompileFunction("kernel")` emits a translation unit whose entry point is named by

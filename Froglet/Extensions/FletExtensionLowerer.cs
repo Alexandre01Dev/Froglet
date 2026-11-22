@@ -163,7 +163,7 @@ public sealed class FletExtensionLowerer
 
         foreach (AnnotationStatementSyntax orphan in pending)
         {
-            if (string.Equals(orphan.QualifiedName, "allow", StringComparison.Ordinal))
+            if (IsBuiltInAnnotation(orphan.QualifiedName))
                 continue;
             _diagnostics.Report(
                 "FLET1713",
@@ -430,6 +430,9 @@ public sealed class FletExtensionLowerer
             closeBrace);
     }
 
+    /// <summary>The annotations the compiler itself understands, which no extension package declares.</summary>
+    private static bool IsBuiltInAnnotation(string name) => name is "allow" or "symbol";
+
     private void ApplyAnnotations(
         IReadOnlyList<AnnotationStatementSyntax> annotations,
         List<StatementSyntax> produced)
@@ -442,7 +445,8 @@ public sealed class FletExtensionLowerer
         {
             // @allow is a built-in diagnostic directive, not a feature annotation. It is parsed
             // and validated by FletAllowAnnotationProcessor and removed at this lowering boundary.
-            if (string.Equals(annotation.QualifiedName, "allow", StringComparison.Ordinal))
+            // @symbol names the C symbol of an export; only frog build --lib reads it (FletCLibraryExports).
+            if (IsBuiltInAnnotation(annotation.QualifiedName))
                 continue;
 
             if (targetIndex < 0)

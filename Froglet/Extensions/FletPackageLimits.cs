@@ -136,7 +136,7 @@ public static class FletCoreKeywords
     };
 
     /// <summary>Annotations the compiler itself understands.</summary>
-    private static readonly HashSet<string> BuiltInAnnotations = new(StringComparer.Ordinal) { "allow" };
+    private static readonly HashSet<string> BuiltInAnnotations = new(StringComparer.Ordinal) { "allow", "symbol" };
 
     /// <summary>True when <paramref name="word"/> is a Froglet keyword, lexer or contextual.</summary>
     public static bool IsKeyword(string word) =>

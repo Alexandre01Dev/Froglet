@@ -107,6 +107,34 @@ public sealed class FrogBuildLibTests : IDisposable
     }
 
     [Fact]
+    public async Task AnExportedClassIsBuiltWithItsMembersAndAMemberThatCannotCrossIsAWarning()
+    {
+        _folder.Write("geo.flet", """
+            export class Point {
+                var x: Float = 0.0;
+                init(x: Float) {
+                    this.x = x;
+                }
+                @symbol("geo_point_double")
+                fun twice(): Float { return this.x * 2.0; }
+                fun maybe(value: Int?): Int { return 1; }
+            }
+            """);
+        (int exitCode, string output, string error) = await RunFrog("build", "--lib", "geo.flet", "--plain", "--static");
+        if (NoCompiler(exitCode, error))
+            return;
+        Assert.True(exitCode == 0, output + error);
+        Assert.Contains("FLETC1518", output + error);
+        Assert.Contains("Point.maybe(value: Int?)", output + error);
+        Assert.Contains("1 export left out", output);
+        string header = File.ReadAllText(_folder.Full("build/geo.h"));
+        Assert.Contains("GEO_API geo_status geo_Point_new(geo_runtime *runtime, double x, geo_Point **result);", header);
+        Assert.Contains("GEO_API geo_status geo_point_double(geo_runtime *runtime, geo_Point *self, double *result);", header);
+        Assert.Contains("GEO_API geo_status geo_Point_set_x(geo_runtime *runtime, geo_Point *self, double value);", header);
+        Assert.DoesNotContain("maybe(geo_runtime", header);
+    }
+
+    [Fact]
     public async Task ASignatureThatCannotCrossFailsTheBuildNamingTheParameter()
     {
         _folder.Write("maybe.flet", "export fun pick(value: Int?): Int { return 1; }\n");

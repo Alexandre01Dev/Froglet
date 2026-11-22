@@ -43,8 +43,9 @@ internal sealed partial class Cli
 
         using HttpFletModule http = new(new FletEventLoop(), TextWriter.Null);
         FletHost host = CreateHost(TextWriter.Null, InstalledNativeLibraries(project), http);
-        FletCompilation compilation = FletCompilation.Create(File.ReadAllText(entry, Encoding.UTF8), entry);
-        FletCompilationResult compiled = compilation.Compile(host);
+        // The module, compiled with the glue its exported classes' members are called through (FletCLibrary.CompileSource).
+        FletCLibraryResult library = FletCLibrary.CompileSource(File.ReadAllText(entry, Encoding.UTF8), entry, name, host,
+            out FletCompilationResult compiled, Path.GetFileName(entry));
         if (!compiled.IsSuccess)
         {
             int errors = PrintDiagnostics(compiled.Diagnostics);
@@ -53,8 +54,6 @@ internal sealed partial class Cli
             return FailureExitCode;
         }
 
-        FletCLibraryResult library = FletCLibrary.Compile(compiled.Module!, compilation.SyntaxTree, name, host,
-            Path.GetFileName(entry));
         if (!library.IsSuccess)
         {
             Fail($"'{Path.GetFileName(entry)}' cannot be built as a C library",
@@ -62,6 +61,10 @@ internal sealed partial class Cli
                 "frog explain " + library.Diagnostics[0].Code + " says why; Docs/froglet/c-abi.md lists what crosses the C ABI.");
             return FailureExitCode;
         }
+
+        // What is exported but left out — a class member that cannot cross, an exported struct — said before building.
+        foreach (FletCFallbackReason warning in library.Warnings)
+            Warn(Wrap(warning.ToString(), Math.Clamp(_out.Width - 12, 40, 100)).Replace("\n", "\n    "));
 
         string? compiler = FindCCompiler(_args.Value("cc"));
         if (compiler is null)
@@ -97,6 +100,8 @@ internal sealed partial class Cli
             details.Add($"{DisplayPath(file)}  {FrogFormat.Bytes(new FileInfo(file).Length)}");
         details.Add($"{FrogFormat.Count(library.Functions.Count, "function", "functions")} exported: " +
             string.Join(", ", library.Functions.Select(function => function.Symbol)));
+        if (library.Warnings.Count > 0)
+            details.Add($"{FrogFormat.Count(library.Warnings.Count, "export", "exports")} left out (FLETC1518), listed above and in the header");
         if (library.NativeLibraries.Count > 0)
             details.Add("A program linking the static library also links: " + string.Join(", ", library.NativeLibraries));
         details.Add($"built with {Path.GetFileName(compiler)} in {FrogFormat.Duration(clock.Elapsed)}; the C sources are in " +
