@@ -1,20 +1,21 @@
 # Froglet.Sdk
 
-`Froglet.Sdk` generates strongly typed C# bindings for exported Froglet classes and globals during Rider design-time
-builds and ordinary `dotnet build` invocations.
+`Froglet.Sdk` generates strongly typed C# bindings for exported Froglet classes and globals. The local preview
+package is smoke-tested with .NET SDK 10.0.103 on macOS arm64; other compiler hosts and design-time builds have not
+been verified for this package.
 
 The package automatically reads `Scripts/**/*.flet`. Projects may set `FrogletScriptRoot` and
 `FrogletGeneratedNamespace` to customize discovery and generated namespaces. Set `EnableFrogletGenerator` to
-`false` to disable generation.
+`false` to disable script discovery.
 
-The generated code requires the Froglet runtime assembly, which FrogEngine project templates reference through
-`Core`.
+The generated code requires the Froglet runtime assembly. Package consumers must reference `Froglet` separately;
+`Froglet.Sdk` supplies only the analyzer and build assets.
 
 ## Implementation Status
 
 - [x] Exported Froglet global, class, struct, static-member, runtime-handle, and `ref` proxy generation is operational.
 - [x] `[FletModule]` and `[FletFunction]` generate reflection-free adapters and descriptors.
-- [x] Normal and design-time builds generate deterministic `obj/Froglet/interfaces/<module>.fleti` files.
+- [x] Normal builds generate deterministic `obj/Froglet/interfaces/<module>.fleti` files.
 - [x] One canonical shared interface model and renderer drives generated and runtime `.fleti` output.
 - [x] `[FletType]`, `[FletConstructor]`, `[FletMethod]`, `[FletProperty]`, and `[FletEvent]` are implemented.
 - [ ] Registered native-object and Froglet `ref` adapters are implemented.
@@ -98,7 +99,7 @@ write back only after success. `out`, `in`, `params`, ref constructors/events, v
 
 The generator creates runtime descriptor metadata without reflection, maps it to the dependency-free
 `Froglet.InterfaceModel` contract, and embeds the rendered interface payload in the compiler-generated source.
-`Froglet.Sdk.targets` writes it during ordinary and Rider design-time builds to:
+`Froglet.Sdk.targets` writes it during ordinary builds to:
 
 ```text
 obj/Froglet/interfaces/<module>.fleti

@@ -292,15 +292,17 @@ export class Player {
 export Player player = Player();
 ```
 
-`Froglet.Sdk` is an incremental Roslyn generator. Its NuGet package contains the analyzer and transitive MSBuild
-configuration, so a consuming FrogEngine project needs only a package reference for binding generation. It
-automatically reads `Scripts/**/*.flet` during Rider design-time builds and ordinary `dotnet build` invocations. No
-game process or background Froglet daemon is required. The project must also reference the Froglet runtime, either
-directly or through FrogEngine.
+`Froglet.Sdk` is an experimental preview Roslyn generator package containing the analyzer and transitive MSBuild
+configuration. It discovers `Scripts/**/*.flet` during ordinary builds without a game process or Froglet daemon.
+The local preview has been smoke-tested with .NET SDK 10.0.103 on macOS arm64; other compiler hosts and IDE design-time
+builds have not been verified. Reference the `Froglet` runtime separately at the same preview version:
 
 ```xml
-<PackageReference Include="Froglet.Sdk" Version="0.1.0" />
+<PackageReference Include="Froglet" Version="0.2.0-preview.1" />
+<PackageReference Include="Froglet.Sdk" Version="0.2.0-preview.1" PrivateAssets="all" />
 ```
+
+See [local preview packaging](../docs/froglet-packaging.md) for feed setup, license and verification limitations.
 
 The generated API uses ordinary C# types and extension methods:
 

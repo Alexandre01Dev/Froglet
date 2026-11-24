@@ -1,6 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
+    <PackageId>Froglet</PackageId>
+    <Version>0.2.0-preview.1</Version>
+    <Authors>FrogEngine</Authors>
+    <Description>Froglet compiler, runtime, hosting APIs and standard library.</Description>
+    <PackageLicenseFile>LICENSE</PackageLicenseFile>
+    <PackageRequireLicenseAcceptance>true</PackageRequireLicenseAcceptance>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <!-- Extern functions marshal Froglet values into native memory and call through unmanaged function
@@ -30,10 +36,24 @@
     <EmbeddedResource Include="Native/froglet-rt-lib.h" LogicalName="Froglet.Native.froglet-rt-lib.h" />
   </ItemGroup>
   <ItemGroup>
-    <Content Include="Interfaces/*.fleti">
+    <Content Include="Interfaces/*.fleti" Pack="true"
+             PackagePath="contentFiles/any/any/Froglet/Interfaces/%(Filename)%(Extension)"
+             PackageCopyToOutput="true">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
       <Link>Froglet/Interfaces/%(Filename)%(Extension)</Link>
     </Content>
+    <None Include="../LICENSE" Pack="true" PackagePath="" />
   </ItemGroup>
+  <!-- NuGet normally writes a minimum version for project dependencies. Keep this pair in lockstep. -->
+  <Target Name="PinInterfaceModelPackageDependency" AfterTargets="_GetProjectReferenceVersions">
+    <Error Condition="'%(_ProjectReferencesWithVersions.Filename)' == 'Froglet.InterfaceModel' and
+                      '%(_ProjectReferencesWithVersions.ProjectVersion)' != '$(PackageVersion)'"
+           Text="Froglet.InterfaceModel must have the same package version as Froglet." />
+    <ItemGroup>
+      <_ProjectReferencesWithVersions Update="@(_ProjectReferencesWithVersions)"
+                                      Condition="'%(Filename)' == 'Froglet.InterfaceModel'"
+                                      ProjectVersion="[$(PackageVersion)]" />
+    </ItemGroup>
+  </Target>
 </Project>
