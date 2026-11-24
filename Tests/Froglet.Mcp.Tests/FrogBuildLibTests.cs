@@ -1,0 +1,216 @@
+using System.Diagnostics;
+using Froglet.Mcp.Tests.Harness;
+using Xunit;
+
+namespace Froglet.Mcp.Tests;
+
+/// <summary>
+/// <c>frog build --lib</c> through the real <c>frog</c>: the files it writes, a C program linked against them, a build
+/// that is the same twice, a refusal that names the parameter, and the command line's own rules. The C ABI itself is
+/// tested in Froglet.Tests (CLibraryTests); these tests skip, passing, on a machine without a C compiler.
+/// </summary>
+public sealed class FrogBuildLibTests : IDisposable
+{
+    private const string Scoring = """
+        /// Scores a game.
+
+        /// Ten points a hit, three off a miss.
+        export fun score(hits: Int, misses: Int): Int {
+            return hits * 10 - misses * 3;
+        }
+        export fun greet(name: String): String {
+            return "Hello, " + name + "!";
+        }
+        """;
+
+    private readonly TestFolder _folder = new();
+
+    public void Dispose() => _folder.Dispose();
+
+    [Fact]
+    public async Task BuildLibWritesTheHeaderBothLibrariesAndTheSourcesAndACallerLinksThem()
+    {
+        _folder.Write("scoring.flet", Scoring);
+        (int exitCode, string output, string error) = await RunFrog("build", "--lib", "scoring.flet", "--plain");
+        if (NoCompiler(exitCode, error))
+            return;
+        Assert.True(exitCode == 0, output + error);
+        Assert.Contains("Built the C library scoring", output);
+        Assert.Contains("scoring_score, scoring_greet", output);
+
+        string build = _folder.Full("build");
+        string shared = OperatingSystem.IsWindows() ? "scoring.dll" : OperatingSystem.IsMacOS() ? "libscoring.dylib" : "libscoring.so";
+        string archive = OperatingSystem.IsWindows() ? "scoring_static.lib" : "libscoring.a";
+        foreach (string file in (string[])["scoring.h", archive, shared, "src/scoring.c", "src/scoring.h", "src/froglet-rt.h",
+                     "src/froglet-rt-lib.h", "src/froglet-rt.c"])
+            Assert.True(File.Exists(Path.Combine(build, file)), $"frog build --lib did not write {file}");
+        string header = File.ReadAllText(Path.Combine(build, "scoring.h"));
+        Assert.Contains("Ten points a hit, three off a miss.", header);
+        Assert.Contains("SCORING_API scoring_status scoring_score(scoring_runtime *runtime, int64_t hits, int64_t misses, int64_t *result);", header);
+
+        if (OperatingSystem.IsWindows() || (Find("cc") ?? Find("clang")) is not { } compiler)
+            return;
+        _folder.Write("main.c", """
+            #include "scoring.h"
+            #include <stdio.h>
+            int main(void) {
+                scoring_runtime *runtime = NULL;
+                if (scoring_runtime_create(&runtime) != SCORING_OK)
+                    return 1;
+                int64_t points = 0;
+                scoring_string greeting = { NULL, 0 };
+                scoring_score(runtime, 7, 2, &points);
+                scoring_greet(runtime, "frog", 4, &greeting);
+                printf("%lld %s\n", (long long)points, greeting.utf8);
+                scoring_string_free(&greeting);
+                scoring_runtime_destroy(runtime);
+                return 0;
+            }
+            """);
+        // Against the static library: the program needs nothing else.
+        Run(compiler, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-I", build, "main.c", Path.Combine(build, archive), "-o", "static-caller", "-lm"]);
+        Assert.Equal("64 Hello, frog!", Run(_folder.Full("static-caller"), []).Trim());
+        // Against the shared one, found through an rpath.
+        Run(compiler, ["-std=c11", "-I", build, "main.c", "-L", build, "-lscoring", "-Wl,-rpath," + build, "-o", "shared-caller"]);
+        Assert.Equal("64 Hello, frog!", Run(_folder.Full("shared-caller"), []).Trim());
+    }
+
+    [Fact]
+    public async Task TwoBuildsInTwoFoldersAreTheSameBytes()
+    {
+        _folder.Write("scoring.flet", Scoring);
+        (int first, string output, string error) = await RunFrog("build", "--lib", "scoring.flet", "--plain", "-o", "one");
+        if (NoCompiler(first, error))
+            return;
+        Assert.True(first == 0, output + error);
+        (int second, output, error) = await RunFrog("build", "--lib", "scoring.flet", "--plain", "--output", "elsewhere/two");
+        Assert.True(second == 0, output + error);
+        foreach (string file in Directory.EnumerateFiles(_folder.Full("one"), "*", SearchOption.AllDirectories))
+        {
+            string relative = Path.GetRelativePath(_folder.Full("one"), file);
+            Assert.True(File.ReadAllBytes(file).AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(_folder.Full("elsewhere/two"), relative))),
+                $"{relative} differs between two builds");
+        }
+    }
+
+    [Fact]
+    public async Task StaticOrSharedBuildsOnlyThatOneAndNameChangesThePrefix()
+    {
+        _folder.Write("scoring.flet", Scoring);
+        (int exitCode, string output, string error) = await RunFrog("build", "--lib", "scoring.flet", "--plain", "--static", "--name", "points");
+        if (NoCompiler(exitCode, error))
+            return;
+        Assert.True(exitCode == 0, output + error);
+        string[] files = Directory.EnumerateFiles(_folder.Full("build")).Select(Path.GetFileName).Order().ToArray()!;
+        Assert.Equal(OperatingSystem.IsWindows() ? ["points.h", "points_static.lib"] : ["libpoints.a", "points.h"], files);
+        Assert.Contains("points_status points_score(points_runtime *runtime", File.ReadAllText(_folder.Full("build/points.h")));
+    }
+
+    [Fact]
+    public async Task AnExportedClassIsBuiltWithItsMembersAndAMemberThatCannotCrossIsAWarning()
+    {
+        _folder.Write("geo.flet", """
+            export class Point {
+                var x: Float = 0.0;
+                init(x: Float) {
+                    this.x = x;
+                }
+                @symbol("geo_point_double")
+                fun twice(): Float { return this.x * 2.0; }
+                fun maybe(value: Int?): Int { return 1; }
+            }
+            """);
+        (int exitCode, string output, string error) = await RunFrog("build", "--lib", "geo.flet", "--plain", "--static");
+        if (NoCompiler(exitCode, error))
+            return;
+        Assert.True(exitCode == 0, output + error);
+        Assert.Contains("FLETC1518", output + error);
+        Assert.Contains("Point.maybe(value: Int?)", output + error);
+        Assert.Contains("1 export left out", output);
+        string header = File.ReadAllText(_folder.Full("build/geo.h"));
+        Assert.Contains("GEO_API geo_status geo_Point_new(geo_runtime *runtime, double x, geo_Point **result);", header);
+        Assert.Contains("GEO_API geo_status geo_point_double(geo_runtime *runtime, geo_Point *self, double *result);", header);
+        Assert.Contains("GEO_API geo_status geo_Point_set_x(geo_runtime *runtime, geo_Point *self, double value);", header);
+        Assert.DoesNotContain("maybe(geo_runtime", header);
+    }
+
+    [Fact]
+    public async Task ASignatureThatCannotCrossFailsTheBuildNamingTheParameter()
+    {
+        _folder.Write("maybe.flet", "export fun pick(value: Int?): Int { return 1; }\n");
+        (int exitCode, string output, string error) = await RunFrog("build", "--lib", "maybe.flet", "--plain");
+        Assert.Equal(1, exitCode);
+        Assert.Contains("cannot be built as a C library", error);
+        Assert.Contains("FLETC1515", error);
+        Assert.Contains("parameter 'value'", error);
+        Assert.False(Directory.Exists(_folder.Full("build")));
+    }
+
+    [Fact]
+    public async Task BuildWithoutLibIsAUsageErrorAndHelpDescribesTheCommand()
+    {
+        _folder.Write("scoring.flet", Scoring);
+        (int exitCode, _, string error) = await RunFrog("build", "scoring.flet", "--plain");
+        Assert.Equal(64, exitCode);
+        Assert.Contains("frog build --lib", error);
+
+        (int helpCode, string help, string helpError) = await RunFrog("help", "build", "--plain");
+        Assert.True(helpCode == 0, help + helpError);
+        Assert.Contains("build --lib [file.flet] [--static | --shared] [-o <folder>]", help);
+        Assert.Contains("Docs/froglet/c-abi.md", help);
+        (_, string overview, _) = await RunFrog("help", "--plain");
+        Assert.Contains("build --lib [file.flet]", overview);
+    }
+
+    private static bool NoCompiler(int exitCode, string error) =>
+        exitCode != 0 && error.Contains("No C compiler", StringComparison.OrdinalIgnoreCase);
+
+    private async Task<(int ExitCode, string Output, string Error)> RunFrog(params string[] arguments)
+    {
+        ProcessStartInfo start = new("dotnet")
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            WorkingDirectory = _folder.Path,
+        };
+        start.ArgumentList.Add(RepositoryLayout.FrogAssemblyPath);
+        foreach (string argument in arguments)
+            start.ArgumentList.Add(argument);
+        using Process frog = Process.Start(start)!;
+        Task<string> output = frog.StandardOutput.ReadToEndAsync();
+        Task<string> error = frog.StandardError.ReadToEndAsync();
+        using CancellationTokenSource timeout = new(TimeSpan.FromMinutes(3));
+        await frog.WaitForExitAsync(timeout.Token);
+        return (frog.ExitCode, await output, await error);
+    }
+
+    private string Run(string file, string[] arguments)
+    {
+        ProcessStartInfo start = new(file)
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            WorkingDirectory = _folder.Path,
+        };
+        foreach (string argument in arguments)
+            start.ArgumentList.Add(argument);
+        using Process process = Process.Start(start)!;
+        Task<string> output = process.StandardOutput.ReadToEndAsync();
+        Task<string> error = process.StandardError.ReadToEndAsync();
+        if (!process.WaitForExit(TimeSpan.FromMinutes(2)))
+        {
+            process.Kill(entireProcessTree: true);
+            Assert.Fail($"{Path.GetFileName(file)} did not finish within two minutes.");
+        }
+        Assert.True(process.ExitCode == 0, $"{Path.GetFileName(file)} failed: {error.Result}{output.Result}");
+        return output.Result;
+    }
+
+    private static string? Find(string tool) =>
+        (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)
+            .Where(directory => directory.Length > 0)
+            .Select(directory => Path.Combine(directory, tool))
+            .FirstOrDefault(File.Exists);
+}

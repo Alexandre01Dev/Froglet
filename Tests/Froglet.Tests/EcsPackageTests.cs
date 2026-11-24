@@ -625,7 +625,7 @@ public sealed class EcsPackageTests
             File.WriteAllText(Path.Combine(work, "main.c"), main);
             string binary = Path.Combine(work, "kernel");
             (int exitCode, string output, string error) build = Execute(compiler,
-                ["-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-error=unused-but-set-variable", "-O1", "-g",
+                ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g",
                     "-fsanitize=address,undefined", .. defines, "-I", work, Path.Combine(work, "kernel.c"),
                     Path.Combine(work, "froglet-rt.c"), Path.Combine(work, "main.c"), "-o", binary, "-lm"],
                 work);

@@ -6,6 +6,35 @@ namespace Froglet.Parsing;
 
 internal sealed partial class Parser
 {
+    /// <summary>How many extension constructs the parser is inside right now.</summary>
+    private int _extensionNesting;
+
+    private bool _extensionNestingReported;
+
+    /// <summary>The index of <see cref="Current"/>: <c>_position</c> keeps counting past the end-of-file token, this does not.</summary>
+    private int TokenIndex => Math.Min(_position, _tokens.Length - 1);
+
+    /// <summary>
+    /// True when one more extension construct would nest deeper than <see cref="FletPackageLimits.MaxExpansionDepth"/>.
+    /// Lowering refuses such a program anyway (FLET1711); stopping here also keeps a hostile source such as
+    /// <c>wrap wrap wrap … x</c> from recursing until the parser runs out of stack.
+    /// </summary>
+    private bool ExtensionNestingExceeded()
+    {
+        if (_extensionNesting < FletPackageLimits.MaxExpansionDepth)
+            return false;
+        if (!_extensionNestingReported)
+        {
+            _extensionNestingReported = true;
+            Diagnostics.Report(
+                "FLET1711",
+                $"Extension constructs are nested more than {FletPackageLimits.MaxExpansionDepth} levels deep.",
+                _source,
+                Current.Span);
+        }
+        return true;
+    }
+
     /// <summary>
     /// Parses one activated JSON-declared syntax extension at a statement position, or reports
     /// that an installed-but-inactive extension keyword needs its `use` activation. The parser
@@ -35,7 +64,9 @@ internal sealed partial class Parser
                 }
                 if (!IsSecondElementMatch(candidate.Definition))
                     continue;
-                statement = ParseExtensionDeclaration(candidate);
+                statement = ExtensionNestingExceeded()
+                    ? SkipUnactivatedExtensionConstruct()
+                    : ParseExtensionDeclaration(candidate);
                 return true;
             }
         }
@@ -70,6 +101,12 @@ internal sealed partial class Parser
                 continue;
             if (!IsSecondElementMatch(candidate.Definition))
                 continue;
+            if (ExtensionNestingExceeded())
+            {
+                SyntaxToken skipped = NextToken();
+                expression = new LiteralExpressionSyntax(new SyntaxToken(SyntaxKind.NullKeyword, skipped.Position, "null"));
+                return true;
+            }
             SyntaxToken keyword = NextToken();
             List<FletSyntaxCapture> captures = [];
             ParseAllPatternElements(candidate, keyword, captures, out TextSpan fullSpan);
@@ -104,10 +141,18 @@ internal sealed partial class Parser
         out TextSpan fullSpan)
     {
         int end = keyword.Span.End;
-        foreach (FletPatternElement element in candidate.Definition.Pattern.Skip(1))
+        _extensionNesting++;
+        try
         {
-            if (!ParsePatternElement(candidate, element, captures, ref end))
-                break;
+            foreach (FletPatternElement element in candidate.Definition.Pattern.Skip(1))
+            {
+                if (!ParsePatternElement(candidate, element, captures, ref end))
+                    break;
+            }
+        }
+        finally
+        {
+            _extensionNesting--;
         }
         fullSpan = TextSpan.FromBounds(keyword.Span.Start, Math.Max(end, keyword.Span.End));
     }
@@ -239,12 +284,17 @@ internal sealed partial class Parser
                 int count = 0;
                 while (count < element.MaxCount && IsElementStartMatch(element.Elements![0]))
                 {
+                    int iterationStart = TokenIndex;
                     foreach (FletPatternElement child in element.Elements!)
                     {
                         if (!ParsePatternElement(candidate, child, captures, ref end))
                             return false;
                     }
                     count++;
+                    // An iteration that consumed nothing would match the same tokens again, maxCount times, and nested
+                    // repeats would multiply that: progress is required, so the work stays linear in the tokens.
+                    if (TokenIndex == iterationStart)
+                        break;
                     if (element.Separator is not null)
                     {
                         if (!string.Equals(Current.Text, element.Separator, StringComparison.Ordinal))
@@ -296,11 +346,13 @@ internal sealed partial class Parser
         if (Current.Kind == SyntaxKind.OpenParenthesisToken)
         {
             openParenthesis = NextToken();
-            if (string.Equals(string.Join('.', pathSegments.Select(segment => segment.Text)), "allow",
-                    StringComparison.Ordinal))
+            // The built-in annotations take their first argument by position: @allow(FLET2801, reason: "…") and
+            // @symbol("geo_area_of_circle"), the C symbol frog build --lib exports a declaration as.
+            string qualified = string.Join('.', pathSegments.Select(segment => segment.Text));
+            if (qualified == "allow" || (qualified == "symbol" && Current.Kind != SyntaxKind.CloseParenthesisToken))
             {
                 ExpressionSyntax code = ParseExpression();
-                SyntaxToken codeName = new(SyntaxKind.IdentifierToken, code.Span.Start, "code");
+                SyntaxToken codeName = new(SyntaxKind.IdentifierToken, code.Span.Start, qualified == "allow" ? "code" : "name");
                 SyntaxToken codeEquals = new(SyntaxKind.EqualsToken, code.Span.Start, string.Empty);
                 arguments.Add(new AnnotationArgumentSyntax(codeName, codeEquals, code));
                 if (Current.Kind == SyntaxKind.CommaToken)

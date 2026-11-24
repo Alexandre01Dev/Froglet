@@ -14,4 +14,8 @@
   <ItemGroup>
     <ProjectReference Include="../Froglet/Froglet.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- The seeded random-input tests read registry JSON through the same internal reader frog uses. -->
+    <InternalsVisibleTo Include="Froglet.Tests" />
+  </ItemGroup>
 </Project>

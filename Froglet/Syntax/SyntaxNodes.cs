@@ -715,7 +715,9 @@ public sealed class FunctionDeclarationSyntax(
     SyntaxToken? externAsKeyword = null,
     SyntaxToken? externSymbol = null,
     TypeParameterListSyntax? typeParameters = null,
-    SyntaxToken? asyncKeyword = null) : StatementSyntax
+    SyntaxToken? asyncKeyword = null,
+    SyntaxToken? externFreeKeyword = null,
+    SyntaxToken? externFreeSymbol = null) : StatementSyntax
 {
     public override SyntaxKind Kind => SyntaxKind.FunctionDeclaration;
 
@@ -736,6 +738,15 @@ public sealed class FunctionDeclarationSyntax(
 
     /// <summary>The string literal naming the exported C symbol, when it differs from the Froglet name.</summary>
     public SyntaxToken? ExternSymbol { get; } = externSymbol;
+
+    /// <summary>The contextual <c>free</c> of <c>... : String free "release"</c>: the result is the caller's.</summary>
+    public SyntaxToken? ExternFreeKeyword { get; } = externFreeKeyword;
+
+    /// <summary>The string literal naming the library function that releases an owned result.</summary>
+    public SyntaxToken? ExternFreeSymbol { get; } = externFreeSymbol;
+
+    /// <summary>The decoded symbol of the release function, or null when the library keeps the result.</summary>
+    public string? ExternFreeSymbolName => ExternFreeSymbol?.Value as string;
 
     /// <summary>Whether this declares a function implemented by a native library rather than by a body.</summary>
     public bool IsExtern => ExternKeyword is not null;
@@ -783,7 +794,8 @@ public sealed class FunctionDeclarationSyntax(
         Math.Min(AsyncKeyword?.Span.Start ?? int.MaxValue,
             ExternKeyword?.Span.Start ?? OverrideKeyword?.Span.Start ?? AbstractKeyword?.Span.Start ??
             StaticKeyword?.Span.Start ?? FunKeyword.Span.Start),
-        Body?.Span.End ?? ExternSymbol?.Span.End ?? ReturnType?.Span.End ?? CloseParenthesisToken.Span.End);
+        Body?.Span.End ?? ExternFreeSymbol?.Span.End ?? ExternSymbol?.Span.End ?? ReturnType?.Span.End ??
+        CloseParenthesisToken.Span.End);
 }
 
 public sealed class ConstructorDeclarationSyntax(
@@ -791,11 +803,15 @@ public sealed class ConstructorDeclarationSyntax(
     SyntaxToken openParenthesisToken,
     IReadOnlyList<ParameterSyntax> parameters,
     SyntaxToken closeParenthesisToken,
-    BlockStatementSyntax body) : StatementSyntax
+    BlockStatementSyntax body,
+    SyntaxToken? nameToken = null) : StatementSyntax
 {
     public override SyntaxKind Kind => SyntaxKind.ConstructorDeclaration;
 
     public SyntaxToken InitKeyword { get; } = initKeyword;
+
+    /// <summary>The name of a named constructor (<c>init polar(...)</c>), or null for the unnamed one.</summary>
+    public SyntaxToken? NameToken { get; } = nameToken;
 
     public SyntaxToken OpenParenthesisToken { get; } = openParenthesisToken;
 

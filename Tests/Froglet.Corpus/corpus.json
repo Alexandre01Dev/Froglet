@@ -780,6 +780,14 @@
       "expected": "expected/example-ds-persistent-history.out",
       "source": "Examples/Froglet/data_structures/07_persistent_history.flet",
       "il": "match"
+    },
+    {
+      "id": "example-workers-move",
+      "path": "programs/example-workers-move.flet",
+      "entry": "script",
+      "expected": "expected/example-workers-move.out",
+      "source": "Examples/Froglet/workers/move.flet",
+      "il": "fallback:FLETIL1407"
     }
   ]
 }

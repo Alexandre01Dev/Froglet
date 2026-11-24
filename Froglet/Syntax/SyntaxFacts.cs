@@ -51,6 +51,12 @@ public static class SyntaxFacts
         _ => SyntaxKind.IdentifierToken
     };
 
+    /// <summary>
+    /// The precedence of <c>as</c> and <c>as?</c>: above every binary operator, at the level of a prefix operator,
+    /// so a prefix operator's operand stops before <c>as</c> and the cast applies to the whole prefix expression.
+    /// </summary>
+    public const int CastPrecedence = 7;
+
     public static int GetUnaryOperatorPrecedence(SyntaxKind kind) => kind switch
     {
         SyntaxKind.PlusToken or SyntaxKind.MinusToken or SyntaxKind.BangToken => 7,

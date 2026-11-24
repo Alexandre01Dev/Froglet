@@ -37,6 +37,9 @@ internal static class ProjectTests
     /// <summary>Each test's instruction budget: real work fits, a runaway loop fails in seconds.</summary>
     public const long DefaultInstructionBudget = 1_000_000_000;
 
+    /// <summary>The most a client may ask for one test: about a minute of VM time, never hours.</summary>
+    public const long MaxInstructionBudget = 10_000_000_000;
+
     public static bool IsTestFile(string path)
     {
         string name = Path.GetFileName(path);
@@ -80,17 +83,22 @@ internal static class ProjectTests
         return tests;
     }
 
-    /// <summary>Compiles one test file and runs the tests whose name contains <paramref name="filter"/>.</summary>
+    /// <summary>
+    /// Compiles one test file and runs the tests whose name contains <paramref name="filter"/>, with native libraries only
+    /// when <paramref name="allowNative"/> (the server's <c>--allow-native</c>): a test of a cloned repository must not
+    /// load the libraries it names.
+    /// </summary>
     public static TestFileOutcome RunFile(
         string path,
         string? filter,
         long instructionBudget,
         int outputLimit,
+        bool allowNative,
         CancellationToken cancellationToken)
     {
         CapturedOutput output = new(outputLimit);
         FletProjectManifest? manifest = FletProjectManifest.Discover(path).Manifest;
-        FletHost host = ProgramRunner.CreateHost(output, manifest, allowNative: true);
+        FletHost host = ProgramRunner.CreateHost(output, manifest, allowNative);
         FletCompilationResult compilation = FletCompilation.Create(File.ReadAllText(path, Encoding.UTF8), path).Compile(host);
         output.Take();
         if (!compilation.IsSuccess)

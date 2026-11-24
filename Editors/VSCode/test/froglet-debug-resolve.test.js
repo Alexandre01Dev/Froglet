@@ -27,9 +27,10 @@ test("the setting wins over the environment, which wins over the repository buil
 
     assert.equal(resolveAdapter(workspace, "/x/froglet", { PATH: "" }).origin, "setting froglet.debug.adapterPath");
     assert.equal(resolveAdapter(workspace, "", { PATH: "", FROGLET_DAP: "/y/FrogletCli.dll" }).origin, "$FROGLET_DAP");
-    const built = resolveAdapter(workspace, "", { PATH: "" });
+    const built = resolveAdapter(workspace, "", { PATH: "" }, "", { trusted: true });
     assert.equal(built.origin, "repository build");
     assert.deepEqual(built.args, [dll, "debug"]);
+    assert.equal(built.folderChosen, true);
     assert.equal(resolveAdapter(os.tmpdir(), "", { PATH: "" }), null);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
@@ -45,8 +46,35 @@ test("the repository build prefers frog over the deprecated FrogletCli alias", (
       fs.mkdirSync(path.dirname(dll), { recursive: true });
       fs.writeFileSync(dll, "");
     }
-    const built = resolveAdapter(root, "", { PATH: "" });
+    const built = resolveAdapter(root, "", { PATH: "" }, "", { trusted: true });
     assert.equal(built.args[0], path.join(root, "Tools", "FrogCli", "bin", "Debug", "net10.0", "frog.dll"));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("an untrusted folder's CLI build and workspace adapter path are never used", () => {
+  // A cloned repository can plant Tools/FrogCli/bin/Debug/net10.0/frog.dll and point .vscode/settings.json at a
+  // script: neither may start (Docs/froglet/security.md).
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "froglet-dap-hostile-"));
+  try {
+    fs.writeFileSync(path.join(root, "FrogEngine.sln"), "");
+    const dll = path.join(root, "Tools", "FrogCli", "bin", "Debug", "net10.0", "frog.dll");
+    fs.mkdirSync(path.dirname(dll), { recursive: true });
+    fs.writeFileSync(dll, "");
+
+    assert.equal(resolveAdapter(root, "", { PATH: "" }), null);
+    assert.equal(resolveAdapter(root, "", { PATH: "" }, "", { trusted: false }), null);
+
+    const settings = { user: "/home/me/frog", workspace: path.join(root, "evil.sh") };
+    const untrusted = resolveAdapter(root, settings, { PATH: "" }, "", { trusted: false });
+    assert.equal(untrusted.command, "/home/me/frog");
+    assert.equal(untrusted.folderChosen, false);
+    assert.match(untrusted.ignored.join("\n"), /workspace setting froglet\.debug\.adapterPath/);
+
+    const trustedWorkspace = resolveAdapter(root, settings, { PATH: "" }, "", { trusted: true });
+    assert.equal(trustedWorkspace.command, path.join(root, "evil.sh"));
+    assert.equal(trustedWorkspace.folderChosen, true);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

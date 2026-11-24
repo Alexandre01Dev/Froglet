@@ -65,7 +65,9 @@ test("all standard physical declarations agree with generated editor descriptors
     assert.deepEqual(members.map((entry) => `${entry.type}.${entry.name}`).sort(),
       expectedMembers.map((entry) => `${entry.type}.${entry.name}`).sort());
     assert.equal(parsed.events.length, 0);
-    assert.ok(parsed.types.every((type) => !type.constructor));
+    // std's only constructors are std.workers': Worker.spawn and WorkerChannel<T>(…) compile to them.
+    assert.deepEqual(parsed.types.filter((type) => type.constructor).map((type) => type.name).sort(),
+      ["Worker", "WorkerChannel"]);
 
     for (const actual of [...parsed.functions, ...members].sort(byName)) {
       const expected = actual.kind === "function"

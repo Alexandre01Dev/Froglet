@@ -107,6 +107,9 @@ internal static partial class CValueModel
         /// <summary>String keys, held as counted values and compared ordinally.</summary>
         internal bool TextKeys => KeyCType == "FrogletValue" && !AnyKeys;
 
+        /// <summary>Float keys, held as doubles: a SortedSet's or a SortedMap's only, never a hash Map's.</summary>
+        internal bool FloatKeys => KeyCType == "double";
+
         /// <summary>Whether values hold a count: Strings, and values of any kind.</summary>
         internal bool CountedValues => ValueCType == "FrogletValue";
 
@@ -115,7 +118,8 @@ internal static partial class CValueModel
 
         internal string EntryName => DefinitionName + "_entry";
 
-        internal string KeyKind => AnyKeys ? "FROGLET_MAP_ANY" : TextKeys ? "FROGLET_STRING" : "FROGLET_INTEGER";
+        internal string KeyKind => AnyKeys ? "FROGLET_MAP_ANY" : TextKeys ? "FROGLET_STRING" :
+            FloatKeys ? "FROGLET_FLOAT" : "FROGLET_INTEGER";
 
         internal string ValueKind => AnyValues ? "FROGLET_MAP_ANY" : ValueCType switch
         {

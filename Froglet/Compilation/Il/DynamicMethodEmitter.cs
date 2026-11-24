@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 using Froglet.Bytecode;
 using Froglet.Hosting;
 using Froglet.Runtime;
@@ -72,6 +73,11 @@ internal sealed partial class DynamicMethodEmitter(
             AssemblyBuilder assembly = AssemblyBuilder.DefineDynamicAssembly(
                 assemblyName,
                 AssemblyBuilderAccess.RunAndCollect);
+            // The generated code calls internal helpers (IlTypedOperations.AcceptsNumber for a Float contract)
+            // exactly as the assembly of the generated types does, so it needs the same access.
+            assembly.SetCustomAttribute(new CustomAttributeBuilder(
+                typeof(IgnoresAccessChecksToAttribute).GetConstructor([typeof(string)])!,
+                [typeof(FletValue).Assembly.GetName().Name!]));
             dynamicModule = assembly.DefineDynamicModule(assemblyName.Name!);
         }
         TypeBuilder typeBuilder = _moduleTypeBuilder = dynamicModule.DefineType(
@@ -581,6 +587,12 @@ internal sealed partial class DynamicMethodEmitter(
                 break;
             case FletOpCode.CheckType:
                 EmitTypeCheckConversion(il, instruction, state, contextField);
+                break;
+            case FletOpCode.CastType:
+                EmitConversion(il, state.Stack[^1], IlValueType.Dynamic);
+                il.Emit(OpCodes.Ldstr, module.Constants[instruction.Operand].AsString());
+                il.Emit(OpCodes.Ldsfld, contextField);
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CastType)));
                 break;
             case FletOpCode.TypeIs:
                 EmitConversion(il, state.Stack[^1], IlValueType.Dynamic);
@@ -1578,8 +1590,13 @@ internal sealed partial class DynamicMethodEmitter(
         FletExternFunction declaration = module.Externs[instruction.Operand];
         int count = instruction.Operand2;
         int start = state.Stack.Count - count;
-        if (declaration.Parameters.Any(parameter => parameter.IsList || parameter.IsRecord) ||
-            declaration.ReturnType.IsRecord)
+        if (declaration.Parameters.Any(parameter => parameter.IsReference))
+        {
+            EmitExternCallWithReferences(il, instruction, state, contextField, declaration);
+            return;
+        }
+        if (declaration.Parameters.Any(parameter => !parameter.IsPlainScalar) ||
+            !declaration.ReturnType.IsPlainScalar)
         {
             EmitDynamicArray(il, state, count);
             LocalBuilder arguments = il.DeclareLocal(typeof(FletValue[]));
@@ -1637,6 +1654,70 @@ internal sealed partial class DynamicMethodEmitter(
                 il.Emit(OpCodes.Cgt_Un);
                 break;
         }
+    }
+
+    /// <summary>
+    /// An extern with <c>ref</c> parameters, through the shared marshalling: each managed reference is kept in a
+    /// local, the variable's value goes into the argument array, and what the library left in a scalar or a
+    /// pointer comes back in the same slot, stored through the reference once the call has returned — as the
+    /// virtual machine stores it. A ref list is the list itself: its elements are written back into it.
+    /// </summary>
+    private static void EmitExternCallWithReferences(ILGenerator il, Instruction instruction, FlowState state,
+        FieldBuilder contextField, FletExternFunction declaration)
+    {
+        int count = instruction.Operand2;
+        int start = state.Stack.Count - count;
+        LocalBuilder[] spilled = new LocalBuilder[count];
+        for (int index = count - 1; index >= 0; index--)
+        {
+            spilled[index] = il.DeclareLocal(state.Stack[start + index].ClrType);
+            il.Emit(OpCodes.Stloc, spilled[index]);
+        }
+
+        LocalBuilder arguments = il.DeclareLocal(typeof(FletValue[]));
+        il.Emit(OpCodes.Ldc_I4, count);
+        il.Emit(OpCodes.Newarr, typeof(FletValue));
+        il.Emit(OpCodes.Stloc, arguments);
+        for (int index = 0; index < count; index++)
+        {
+            IlValueType type = state.Stack[start + index];
+            il.Emit(OpCodes.Ldloc, arguments);
+            il.Emit(OpCodes.Ldc_I4, index);
+            il.Emit(OpCodes.Ldloc, spilled[index]);
+            if (declaration.Parameters[index].IsReference)
+            {
+                il.Emit(OpCodes.Ldobj, type.ElementType.ClrType);
+                EmitConversion(il, type.ElementType, IlValueType.Dynamic);
+            }
+            else
+            {
+                EmitConversion(il, type, IlValueType.Dynamic);
+            }
+            il.Emit(OpCodes.Stelem, typeof(FletValue));
+        }
+
+        il.Emit(OpCodes.Ldsfld, contextField);
+        il.Emit(OpCodes.Ldc_I4, instruction.Operand);
+        il.Emit(OpCodes.Ldloc, arguments);
+        il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CallExternWithReferences)));
+        LocalBuilder result = il.DeclareLocal(typeof(FletValue));
+        il.Emit(OpCodes.Stloc, result);
+
+        for (int index = 0; index < count; index++)
+        {
+            if (declaration.Parameters[index] is not { IsReference: true, IsList: false })
+                continue;
+            IlValueType element = state.Stack[start + index].ElementType;
+            il.Emit(OpCodes.Ldloc, spilled[index]);
+            il.Emit(OpCodes.Ldloc, arguments);
+            il.Emit(OpCodes.Ldc_I4, index);
+            il.Emit(OpCodes.Ldelem, typeof(FletValue));
+            EmitConversion(il, IlValueType.Dynamic, element);
+            il.Emit(OpCodes.Stobj, element.ClrType);
+        }
+
+        il.Emit(OpCodes.Ldloc, result);
+        EmitConversion(il, IlValueType.Dynamic, TypedBytecodeLowerer.MapExternResult(declaration.ReturnType));
     }
 
     private void EmitNativeCall(
@@ -1697,6 +1778,7 @@ internal sealed partial class DynamicMethodEmitter(
         il.Emit(OpCodes.Ldc_I4, instruction.Span.Length);
         il.Emit(OpCodes.Ldstr, descriptor.ReturnTypeName ?? FletTypeFacts.Any);
         il.Emit(OpCodes.Ldloc, argumentArray);
+        il.Emit(OpCodes.Ldsfld, _contextObjectField!);
         il.Emit(OpCodes.Call, typeof(IlNativeCallOperations).GetMethod(nameof(IlNativeCallOperations.Invoke))!);
 
         TypedBytecodeLowerer.TryMapType(descriptor.ReturnTypeName, out IlValueType returnType);
@@ -1743,6 +1825,7 @@ internal sealed partial class DynamicMethodEmitter(
         il.Emit(OpCodes.Ldc_I4, instruction.Span.Length);
         foreach (LocalBuilder argument in arguments)
             il.Emit(OpCodes.Ldloc, argument);
+        il.Emit(OpCodes.Ldsfld, _contextObjectField!);
         il.Emit(OpCodes.Call, typeof(IlNativeCallOperations).GetMethod($"Invoke{count}")!);
         if (returnType.IsVoid)
         {
@@ -1870,6 +1953,7 @@ internal sealed partial class DynamicMethodEmitter(
         il.Emit(OpCodes.Ldc_I4, instruction.Span.Length);
         il.Emit(OpCodes.Ldstr, descriptor.ReturnTypeName ?? FletTypeFacts.Any);
         il.Emit(OpCodes.Ldloc, argumentArray);
+        il.Emit(OpCodes.Ldsfld, _contextObjectField!);
         il.Emit(OpCodes.Call, typeof(IlNativeCallOperations).GetMethod(nameof(IlNativeCallOperations.Invoke))!);
         LocalBuilder result = il.DeclareLocal(typeof(object));
         il.Emit(OpCodes.Stloc, result);

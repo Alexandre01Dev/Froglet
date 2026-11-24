@@ -351,6 +351,11 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
                         if (error is not null)
                             throw new FletVmErrorException(error);
                         break;
+                    case OpCode.CastType:
+                        error = ExecuteCastType(instruction);
+                        if (error is not null)
+                            throw new FletVmErrorException(error);
+                        break;
                     case OpCode.CopyValue:
                         Push(CopyValue(Pop()));
                         break;
@@ -1061,6 +1066,11 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
     FletValue IFletObjectRuntime.AdoptList(FletValue[] ownedItems) =>
         FletValue.FromList(FletList.Adopt(_nextObjectIdentity++, ownedItems));
 
+    FletValue IFletObjectRuntime.AdoptIntegerList(long[] ownedItems) =>
+        FletValue.FromList(FletList.AdoptIntegers(_nextObjectIdentity++, ownedItems));
+
+    BytecodeModule IFletObjectRuntime.Module => _module;
+
     FletValue IFletObjectRuntime.CreateEmptyCollection(FletValueKind kind) =>
         TryCreateEmptyCollection(kind, out FletValue created)
             ? created
@@ -1505,6 +1515,22 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
         string typeName = _module.Constants[instruction.Operand].AsString();
         Push(FletValue.FromBoolean(IsRuntimeValueAssignableTo(Pop(), typeName)));
         return null;
+    }
+
+    private FletRuntimeError? ExecuteCastType(Instruction instruction)
+    {
+        if ((uint)instruction.Operand >= (uint)_module.Constants.Count ||
+            _module.Constants[instruction.Operand].Kind != FletValueKind.String)
+        {
+            return Error("FLET9028", "CAST_TYPE contains an invalid type name.", instruction.Span);
+        }
+
+        FletValue value = PeekValue();
+        string typeName = _module.Constants[instruction.Operand].AsString();
+        if (IsRuntimeValueAssignableTo(value, typeName))
+            return null;
+        return Error("FLET2012", FletTypeFacts.DescribeFailedCast(value, _module.GetDisplayTypeName(typeName)),
+            instruction.Span);
     }
 
     private FletRuntimeError? ExecuteCreateObject(Instruction instruction)
@@ -2503,6 +2529,17 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
             }
         }
 
+        // What `for await` reads from a WorkerChannel's next(): a step's value and done, read as Length's are, so no
+        // property named `value` or `done` is registered for every type to see.
+        if (expectedKind == NativeMemberKind.Property && argumentCount == 0 && receiver.Kind == FletValueKind.Shared &&
+            receiver.AsShared() is Workers.FletWorkerStep step && memberName is "value" or "done")
+        {
+            Array.Clear(_stack, receiverIndex, valueCount);
+            _stackPointer = receiverIndex;
+            Push(memberName == "value" ? step.Value : FletValue.FromBoolean(step.Done));
+            return null;
+        }
+
         if (expectedKind == NativeMemberKind.Property && argumentCount == 0 &&
             receiver.Kind == FletValueKind.Object &&
             receiver.AsObject().ClassDefinition.IsAssignableTo(FletTypeFacts.Error) &&
@@ -2551,7 +2588,8 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
         if (bridgeError is not null)
             return bridgeError;
         ReadOnlySpan<FletValue> invocationArguments = bridgedArguments is null ? arguments : bridgedArguments;
-        FletCallContext context = new(_host, CurrentSource.FilePath, instruction.Span);
+        // The runtime lends itself to members too: a WorkerChannel's send and a Worker's join post back to it.
+        FletCallContext context = new(_host, CurrentSource.FilePath, instruction.Span, this);
         FletCallResult callResult;
         try
         {

@@ -118,7 +118,7 @@ internal sealed partial class CFunctionEmitter
         OpCode.LoadLocal or OpCode.LoadConstant or OpCode.Duplicate => 0,
         OpCode.CreateMap => instruction.Operand * 2,
         OpCode.Pop or OpCode.StoreLocal or OpCode.JumpIfFalse or OpCode.Negate or OpCode.Not or OpCode.CheckType or
-            OpCode.CopyValue or OpCode.GetNativeProperty or OpCode.ToBoolean or OpCode.LoadReference or
+            OpCode.CastType or OpCode.CopyValue or OpCode.GetNativeProperty or OpCode.ToBoolean or OpCode.LoadReference or
             OpCode.GetIterationVersion => 1,
         OpCode.Add or OpCode.Subtract or OpCode.Multiply or OpCode.Divide or OpCode.Remainder or OpCode.Equal or
             OpCode.NotEqual or OpCode.Less or OpCode.LessOrEqual or OpCode.Greater or OpCode.GreaterOrEqual or
@@ -138,7 +138,7 @@ internal sealed partial class CFunctionEmitter
     private bool KeepsMapLookups(Instruction instruction, int depth) => instruction.OpCode switch
     {
         OpCode.LoadLocal or OpCode.LoadConstant or OpCode.Duplicate or OpCode.Pop or OpCode.CopyValue or
-            OpCode.CheckType or OpCode.Add or OpCode.Subtract or OpCode.Multiply or OpCode.Divide or
+            OpCode.CheckType or OpCode.CastType or OpCode.Add or OpCode.Subtract or OpCode.Multiply or OpCode.Divide or
             OpCode.Remainder or OpCode.Negate or OpCode.Not or OpCode.Less or
             OpCode.LessOrEqual or OpCode.Greater or OpCode.GreaterOrEqual or OpCode.JumpIfFalse or
             OpCode.ToBoolean or OpCode.GetNativeProperty or OpCode.GetIndex or OpCode.CreateIndexReference or

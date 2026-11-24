@@ -1,0 +1,169 @@
+using Froglet.Bytecode;
+using Froglet.Compilation.Semantics;
+using Froglet.Hosting;
+using Froglet.Runtime;
+using Froglet.Syntax;
+using Froglet.Text;
+
+namespace Froglet.Compilation;
+
+/// <summary>
+/// Native functions with reified type parameters (<see cref="FletNativeFunctionInterface.TypeParameters"/>).
+/// </summary>
+/// <remarks>
+/// <para>
+/// Froglet generics are erased (<see cref="BytecodeCompiler"/>, Generics.cs), which is right for Froglet code and
+/// wrong for a native that must build a value of a type it is only told about statically: a decoder asked for a
+/// <c>List&lt;Point&gt;</c> has to know it is building Points. Such a native declares its type parameters, and at
+/// each call the compiler resolves them like a generic Froglet call's — written out (<c>decode&lt;Point&gt;(b)</c>),
+/// else unified from the arguments (<c>encode(point)</c>), else from the expected type, else <c>Any</c> — and
+/// passes each one as a hidden leading String argument: the type's runtime contract name, the same text the
+/// <c>CheckType</c> instruction carries, records named by their nominal runtime key.
+/// </para>
+/// <para>
+/// Nothing else changes: the call is an ordinary <c>CallNative</c> whose argument count includes the hidden
+/// arguments, so the virtual machine, the typed IL tier and the C backend need no case of their own.
+/// </para>
+/// </remarks>
+internal sealed partial class BytecodeCompiler
+{
+    private static bool HasReifiedTypeParameters(NativeFunctionDescriptor? function) =>
+        function?.Interface is { TypeParameters.Count: > 0 };
+
+    /// <summary>Resolves the type arguments of a call to a native function with reified type parameters.</summary>
+    private IReadOnlyDictionary<string, string> GetNativeTypeArguments(
+        CallExpressionSyntax call, NativeFunctionDescriptor function, string? expectedType)
+    {
+        FletNativeFunctionInterface functionInterface = function.Interface!;
+        IReadOnlyList<string> parameters = functionInterface.TypeParameters;
+        expectedType ??= GetExpectedTypeHint(call);
+        if (TryGetCachedInstantiation(call, expectedType, out IReadOnlyDictionary<string, string> cached))
+            return cached;
+
+        Dictionary<string, List<string>> observations = new(StringComparer.Ordinal);
+        int count = Math.Min(call.Arguments.Count, functionInterface.Parameters.Count);
+        for (int index = 0; index < count; index++)
+        {
+            ExpressionSyntax argument = call.Arguments[index] is NamedArgumentSyntax named
+                ? named.Expression
+                : call.Arguments[index];
+            GenericTypeNames.Unify(functionInterface.Parameters[index].TypeName, InferExpressionType(argument),
+                parameters, observations);
+        }
+        return CompleteInstantiation(call, expectedType, parameters, ResolveObservations(parameters, observations),
+            functionInterface.ReturnTypeName, _currentModule, FletTypeFacts.Any);
+    }
+
+    /// <summary>The static result of a reified native call: its declared return type, instantiated.</summary>
+    private string InferReifiedNativeCallType(
+        CallExpressionSyntax call, NativeFunctionDescriptor function, IReadOnlyDictionary<string, string>? explicitArguments)
+    {
+        string declared = function.ReturnTypeName ?? FletTypeFacts.Any;
+        return GenericTypeNames.Substitute(declared, explicitArguments ?? GetNativeTypeArguments(call, function, null));
+    }
+
+    /// <summary>Compiles <c>decode&lt;Point&gt;(bytes)</c> when <c>decode</c> is a native with type parameters.</summary>
+    private bool TryCompileReifiedNativeConstruction(GenericConstructionExpressionSyntax construction)
+    {
+        TypeReferenceSyntax type = construction.Type;
+        if (type.IsNullable || !TryResolveNativeFunction(type.BaseName, out NativeFunctionDescriptor? function) ||
+            !HasReifiedTypeParameters(function))
+        {
+            return false;
+        }
+
+        IReadOnlyList<string> parameters = function!.Interface!.TypeParameters;
+        if (type.TypeArguments.Count != parameters.Count)
+        {
+            Report("FLET1278",
+                $"Native function '{type.BaseName}' requires {parameters.Count} type argument(s): " +
+                $"{type.BaseName}<{string.Join(", ", parameters)}>.",
+                type.Span);
+        }
+        foreach (TypeReferenceSyntax argument in type.TypeArguments)
+            ValidateTypeReference(argument);
+        Dictionary<string, string> typeArguments = new(StringComparer.Ordinal);
+        for (int index = 0; index < parameters.Count; index++)
+        {
+            typeArguments[parameters[index]] = index < type.TypeArguments.Count
+                ? ResolveVisibleTypeName(_currentModule, type.TypeArguments[index].Name)
+                : FletTypeFacts.Any;
+        }
+        CompileReifiedNativeCall(CreateExplicitCall(construction), type.BaseName, function, typeArguments);
+        return true;
+    }
+
+    private bool TryInferReifiedNativeConstructionType(GenericConstructionExpressionSyntax construction,
+        out string typeName)
+    {
+        typeName = FletTypeFacts.Any;
+        TypeReferenceSyntax type = construction.Type;
+        if (type.IsNullable || !TryResolveNativeFunction(type.BaseName, out NativeFunctionDescriptor? function) ||
+            !HasReifiedTypeParameters(function))
+        {
+            return false;
+        }
+        IReadOnlyList<string> parameters = function!.Interface!.TypeParameters;
+        Dictionary<string, string> typeArguments = new(StringComparer.Ordinal);
+        for (int index = 0; index < parameters.Count; index++)
+        {
+            typeArguments[parameters[index]] = index < type.TypeArguments.Count
+                ? ResolveVisibleTypeName(_currentModule, type.TypeArguments[index].Name)
+                : FletTypeFacts.Any;
+        }
+        typeName = InferReifiedNativeCallType(CreateExplicitCall(construction), function, typeArguments);
+        return true;
+    }
+
+    /// <summary>
+    /// Emits the hidden type arguments, then the visible ones, then the call. Arity and argument types are checked
+    /// against the instantiated signature.
+    /// </summary>
+    private void CompileReifiedNativeCall(CallExpressionSyntax call, string functionName,
+        NativeFunctionDescriptor function, IReadOnlyDictionary<string, string> typeArguments)
+    {
+        FletNativeFunctionInterface functionInterface = function.Interface!;
+        call = RejectNamedArguments(call, "native functions take positional arguments only.");
+        int hidden = functionInterface.TypeParameters.Count;
+        int argumentCount = call.Arguments.Count;
+        int minimum = function.MinimumArguments - hidden;
+        int maximum = function.MaximumArguments - hidden;
+        if (argumentCount < minimum || argumentCount > maximum)
+        {
+            string expected = minimum == maximum ? minimum.ToString() : $"between {minimum} and {maximum}";
+            Report("FLET1205",
+                $"Function '{functionName}' expects {expected} argument(s), but received {argumentCount}.",
+                call.Span);
+        }
+
+        foreach (string parameter in functionInterface.TypeParameters)
+        {
+            string typeArgument = typeArguments.TryGetValue(parameter, out string? argument)
+                ? argument
+                : FletTypeFacts.Any;
+            Emit(OpCode.LoadConstant,
+                AddConstant(FletValue.FromString(EncodeRuntimeTypeName(_currentModule, typeArgument))), call.Span);
+        }
+        CompileNativeArguments(call, functionInterface);
+
+        for (int index = 0; index < argumentCount && index < functionInterface.Parameters.Count; index++)
+        {
+            FletNativeParameterInfo parameter = functionInterface.Parameters[index];
+            string parameterType = GenericTypeNames.Substitute(parameter.TypeName, typeArguments);
+            string argumentType = InferExpressionType(call.Arguments[index]);
+            if (IsTypeAssignableTo(argumentType, parameterType))
+                continue;
+            Report("FLET1216",
+                $"Argument for native parameter '{parameter.Name}' expects '{parameterType}', " +
+                $"but received '{argumentType}'.",
+                call.Arguments[index].Span);
+        }
+
+        _instructions.Add(new Instruction(
+            OpCode.CallNative,
+            function.Id,
+            argumentCount + hidden,
+            call.Span,
+            _currentModule.Source.SourceIndex));
+    }
+}

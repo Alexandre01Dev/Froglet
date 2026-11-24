@@ -1,27 +1,73 @@
 using System.Net;
-using System.Security.Cryptography;
+using System.Net.Sockets;
 using System.Text;
 using Froglet.ProjectSystem;
 
 namespace Froglet.Packages;
+
+/// <summary>How a <see cref="FrogRegistryServer"/> guards publishing.</summary>
+public sealed class FrogRegistryServerOptions
+{
+    /// <summary>Publish attempts — accepted, refused or unauthenticated — one client address may make per <see cref="Window"/>.</summary>
+    public int PublishAttemptsPerWindow { get; init; } = 10;
+
+    public TimeSpan Window { get; init; } = TimeSpan.FromMinutes(1);
+
+    /// <summary>The clock of the rate limiter.</summary>
+    public Func<DateTimeOffset>? Clock { get; init; }
+}
 
 /// <summary>
 /// A self-hostable registry: serves a <see cref="FrogFolderRegistry"/> over the protocol documented
 /// on <see cref="FrogHttpRegistry"/>. It has no dependency beyond the base library — start it with
 /// <c>frog registry serve</c>, put it behind any reverse proxy for TLS, back up its folder.
 /// </summary>
+/// <remarks>
+/// Publishing is open when the server has no token at all; otherwise it needs one: the shared <c>--token</c>
+/// (anonymous: everyone holding it is one publisher) or a token of <c>tokens.json</c> (<see cref="FrogRegistryTokens"/>),
+/// which publishes as its owner — the owner then owns the names it publishes first, and names one edit away from
+/// someone else's are refused (<see cref="FrogFolderRegistry.PublishAsAsync"/>). Tokens are only ever held hashed.
+/// Every publish attempt counts against the client's rate limit, before the token is even looked at.
+/// </remarks>
 public sealed class FrogRegistryServer : IAsyncDisposable
 {
     private readonly FrogFolderRegistry _storage;
-    private readonly string? _token;
-    private readonly HttpListener _listener = new();
+    private readonly FrogRegistryTokens? _sharedToken;
+    private readonly FrogRateLimiter _publishLimiter;
+    private HttpListener _listener = new();
     private readonly CancellationTokenSource _stopping = new();
+    private readonly object _tokenGate = new();
+    private FrogRegistryTokens? _fileTokens;
+    private DateTime _fileTokensStamp;
     private Task? _loop;
 
-    public FrogRegistryServer(FrogFolderRegistry storage, string? token = null)
+    public FrogRegistryServer(FrogFolderRegistry storage, string? token = null, FrogRegistryServerOptions? options = null)
     {
         _storage = storage ?? throw new ArgumentNullException(nameof(storage));
-        _token = string.IsNullOrEmpty(token) ? null : token;
+        // Hashed at once: the clear token is not kept, even in memory.
+        _sharedToken = string.IsNullOrEmpty(token) ? null : FrogRegistryTokens.InMemory(token, owner: null);
+        options ??= new FrogRegistryServerOptions();
+        _publishLimiter = new FrogRateLimiter(options.PublishAttemptsPerWindow, options.Window, options.Clock);
+        FileTokens();
+    }
+
+    /// <summary>Whether publishing needs a token: <c>--token</c> was given or <c>tokens.json</c> holds one.</summary>
+    public bool RequiresToken => _sharedToken is not null || FileTokens().Count > 0;
+
+    /// <summary>The tokens of <c>tokens.json</c>, reread when the file changes, so a token added while serving works at once.</summary>
+    private FrogRegistryTokens FileTokens()
+    {
+        string path = Path.Combine(_storage.Root, FrogRegistryTokens.FileName);
+        DateTime stamp = File.Exists(path) ? File.GetLastWriteTimeUtc(path) : DateTime.MinValue;
+        lock (_tokenGate)
+        {
+            if (_fileTokens is null || stamp != _fileTokensStamp)
+            {
+                _fileTokens = FrogRegistryTokens.Load(_storage.Root);
+                _fileTokensStamp = stamp;
+            }
+            return _fileTokens;
+        }
     }
 
     /// <summary>The base URL clients use, once started.</summary>
@@ -30,25 +76,97 @@ public sealed class FrogRegistryServer : IAsyncDisposable
     /// <summary>Called for every handled request: method, path, status. For the CLI's access log.</summary>
     public Action<string, string, int>? RequestLogged { get; set; }
 
+    /// <summary>How many ports <see cref="Start"/> tries, when it picks one itself, before it gives up.</summary>
+    internal const int PortAttempts = 32;
+
+    /// <summary>Where port 0 gets its candidates; a test replaces it to stage a port taken under the server's feet.</summary>
+    internal Func<int> CandidatePort { get; init; } = ProbeLoopbackPort;
+
     /// <summary>Starts listening on <paramref name="host"/>:<paramref name="port"/>; port 0 picks a free one.</summary>
+    /// <remarks>
+    /// <see cref="HttpListener"/> cannot bind port 0, so for port 0 a free port is probed and then bound. Two things
+    /// used to make that fail now and then, on a machine running many servers at once (the test suites of several
+    /// projects): the probe looked at 127.0.0.1 only, while <c>localhost</c> binds ::1 on macOS, so a port held by an
+    /// IPv6 listener looked free; and any socket can take the port between the probe and the bind. The probe now
+    /// checks both loopback addresses, and a port taken in between is skipped for the next candidate — the port
+    /// was never the caller's choice. An explicit port is bound once and fails loudly, as before.
+    /// </remarks>
     public void Start(string host = "localhost", int port = 0)
     {
-        if (port == 0)
-            port = FreePort();
         string prefixHost = host is "0.0.0.0" or "*" ? "+" : host;
-        _listener.Prefixes.Add($"http://{prefixHost}:{port}/");
-        _listener.Start();
+        if (port != 0)
+        {
+            Listen(prefixHost, port);
+        }
+        else
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                port = CandidatePort();
+                try
+                {
+                    Listen(prefixHost, port);
+                    break;
+                }
+                catch (HttpListenerException) when (attempt < PortAttempts)
+                {
+                    // Taken between the probe and the bind (or held where the probe cannot see): try another.
+                }
+            }
+        }
         Address = new Uri($"http://{(prefixHost == "+" ? "localhost" : host)}:{port}/");
         _loop = Task.Run(AcceptLoop);
     }
 
-    private static int FreePort()
+    /// <summary>Binds a fresh listener: one whose <c>Start</c> failed is neither reused nor touched again.</summary>
+    private void Listen(string prefixHost, int port)
     {
-        System.Net.Sockets.TcpListener probe = new(IPAddress.Loopback, 0);
-        probe.Start();
-        int port = ((IPEndPoint)probe.LocalEndpoint).Port;
-        probe.Stop();
-        return port;
+        HttpListener listener = new();
+        listener.Prefixes.Add($"http://{prefixHost}:{port}/");
+        // A listener whose Start fails has already closed itself. It is not closed again here: in .NET's managed
+        // HttpListener a close unregisters the prefixes, and to do so binds the port — the very one just refused.
+        listener.Start();
+        _listener.Close();
+        _listener = listener;
+    }
+
+    /// <summary>
+    /// A port free on both loopback addresses, since <c>localhost</c> may bind either: the system picks it on
+    /// 127.0.0.1, and it is kept only if ::1 has it free too (when the machine has IPv6 loopback at all).
+    /// </summary>
+    internal static int ProbeLoopbackPort()
+    {
+        for (int attempt = 0; attempt < 64; attempt++)
+        {
+            TcpListener ipv4 = new(IPAddress.Loopback, 0);
+            ipv4.Start();
+            try
+            {
+                int port = ((IPEndPoint)ipv4.LocalEndpoint).Port;
+                if (!Socket.OSSupportsIPv6)
+                    return port;
+                TcpListener ipv6 = new(IPAddress.IPv6Loopback, port);
+                try
+                {
+                    ipv6.Start();
+                    ipv6.Stop();
+                    return port;
+                }
+                catch (SocketException exception) when (exception.SocketErrorCode == SocketError.AddressAlreadyInUse)
+                {
+                    // Busy on ::1, which a probe on 127.0.0.1 alone would have missed: the next one.
+                }
+                catch (SocketException)
+                {
+                    return port; // no usable IPv6 loopback here: 127.0.0.1 is all localhost can mean
+                }
+            }
+            finally
+            {
+                ipv4.Stop();
+            }
+        }
+        throw new FrogPackageException("No free local port was found for the registry.");
     }
 
     private async Task AcceptLoop()
@@ -77,8 +195,14 @@ public sealed class FrogRegistryServer : IAsyncDisposable
         }
         catch (FrogPackageException exception)
         {
-            status = exception is FrogPublishConflictException ? 409 : 400;
-            await WriteError(context.Response, status, exception.Message).ConfigureAwait(false);
+            status = exception switch
+            {
+                FrogPublishConflictException => 409,
+                FrogPublishForbiddenException => 403,
+                _ => 400
+            };
+            await WriteError(context.Response, status,
+                exception.Hint is null ? exception.Message : exception.Message + " " + exception.Hint).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
@@ -118,7 +242,7 @@ public sealed class FrogRegistryServer : IAsyncDisposable
             return await WriteHome(response).ConfigureAwait(false);
 
         if (segments.Length < 2 || segments[0] != "v1")
-            return await WriteError(response, 404, "Route inconnue.").ConfigureAwait(false);
+            return await WriteError(response, 404, "Unknown route.").ConfigureAwait(false);
 
         if (request.HttpMethod == "GET" && segments is ["v1", "search"])
         {
@@ -154,26 +278,48 @@ public sealed class FrogRegistryServer : IAsyncDisposable
 
         if (request.HttpMethod == "PUT" && segments is ["v1", "packages"])
         {
-            if (_token is not null && !Authorized(request.Headers["Authorization"]))
+            string client = request.RemoteEndPoint?.Address.ToString() ?? "?";
+            if (!_publishLimiter.TryAcquire(client, out TimeSpan wait))
+            {
+                int seconds = Math.Max(1, (int)Math.Ceiling(wait.TotalSeconds));
+                response.Headers["Retry-After"] = seconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                return await WriteError(response, 429,
+                    $"Too many publish attempts from {client}: at most {_publishLimiter.Limit} per " +
+                    $"{FrogFormat.Age(_publishLimiter.Window)}. Try again in {FrogFormat.Age(TimeSpan.FromSeconds(seconds))}.")
+                    .ConfigureAwait(false);
+            }
+            string? publisher = null;
+            if (RequiresToken && !TryAuthenticate(request.Headers["Authorization"], out publisher))
                 return await WriteError(response, 401, "Missing or invalid publish token.").ConfigureAwait(false);
             if (request.ContentLength64 > FrogArchive.MaxArchiveBytes)
                 return await WriteError(response, 413, "Archive too large.").ConfigureAwait(false);
             byte[] body = await ReadBody(request, cancellation).ConfigureAwait(false);
-            FrogPublishedVersion published = await _storage.PublishAsync(body, null, cancellation).ConfigureAwait(false);
+            FrogPublishedVersion published = await _storage.PublishAsAsync(body, publisher, cancellation).ConfigureAwait(false);
             return await WriteJson(response, 201, FrogJson.Serialize(published)).ConfigureAwait(false);
         }
 
         return await WriteError(response, 405, "Method not supported on this route.").ConfigureAwait(false);
     }
 
-    private bool Authorized(string? header)
+    /// <summary>
+    /// Checks the bearer token against the shared token and <c>tokens.json</c>, by SHA-256 in constant time.
+    /// <paramref name="publisher"/> is the owner of a <c>tokens.json</c> token, null for the shared one.
+    /// </summary>
+    private bool TryAuthenticate(string? header, out string? publisher)
     {
+        publisher = null;
         const string prefix = "Bearer ";
         if (header is null || !header.StartsWith(prefix, StringComparison.Ordinal))
             return false;
-        byte[] given = Encoding.UTF8.GetBytes(header[prefix.Length..].Trim());
-        byte[] expected = Encoding.UTF8.GetBytes(_token!);
-        return CryptographicOperations.FixedTimeEquals(given, expected);
+        string presented = header[prefix.Length..].Trim();
+        string? shared = _sharedToken?.Authenticate(presented);
+        string? owner = FileTokens().Authenticate(presented);
+        if (owner is not null)
+        {
+            publisher = owner;
+            return true;
+        }
+        return shared is not null;
     }
 
     private static async Task<byte[]> ReadBody(HttpListenerRequest request, CancellationToken cancellation)
@@ -223,8 +369,9 @@ public sealed class FrogRegistryServer : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await _stopping.CancelAsync().ConfigureAwait(false);
-        if (_listener.IsListening)
-            _listener.Stop();
+        // Close once, never Stop then Close: in .NET's managed HttpListener (macOS, Linux) Stop() already releases
+        // the endpoint, and the Close() after it then binds the port again just to unregister its prefix — which
+        // throws "Address already in use" whenever another socket took the port in between.
         _listener.Close();
         if (_loop is not null)
             await _loop.ConfigureAwait(false);

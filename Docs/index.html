@@ -146,15 +146,15 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
           <span class="stat-label">Mots-clés indexés</span>
         </a>
         <a class="stat" href="#types">
-          <span class="stat-value">35</span>
+          <span class="stat-value">37</span>
           <span class="stat-label">Types indexés ici</span>
         </a>
         <a class="stat" href="#api-native">
-          <span class="stat-value">41</span>
+          <span class="stat-value">42</span>
           <span class="stat-label">Fonctions natives indexées</span>
         </a>
         <a class="stat" href="#membres">
-          <span class="stat-value">98</span>
+          <span class="stat-value">112</span>
           <span class="stat-label">Membres de types indexés</span>
         </a>
         <a class="stat" href="#evenements">
@@ -162,7 +162,7 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
           <span class="stat-label">Événements indexés</span>
         </a>
         <a class="stat" href="#diagnostics">
-          <span class="stat-value">152</span>
+          <span class="stat-value">166</span>
           <span class="stat-label">Diagnostics listés ici</span>
         </a></div>
       <div class="callout">
@@ -171,7 +171,7 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
         interfaces <code>.fleti</code> sélectionnées. <code>node Editors/Language/generate.mjs --check</code>
         vérifie seulement que les fichiers générés correspondent à ces entrées ; il ne teste pas la
         conformité sémantique du compilateur ni l'exhaustivité de l'inventaire.</p>
-        <p class="note">Les 35 types et 152 diagnostics affichés sont les entrées de ces métadonnées,
+        <p class="note">Les 37 types et 166 diagnostics affichés sont les entrées de ces métadonnées,
         pas le total livré : des types d'unités et les diagnostics <code>FLET27xx</code> et
         <code>FLET1801</code> n'y figurent pas. Version d'index :
         <code>0.14-implemented</code> · schéma
@@ -529,6 +529,22 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
             <div class="badges"><span class="badge badge-muted">intégré</span></div>
           </header>
           <p class="doc">Function returns null and has no useful result.</p>
+        </article>
+        <article class="symbol compact" id="type-worker"
+                 data-search="worker a worker: a thread running its own froglet runtime, with its own heap and statics. worker.spawn(entry, arguments…, affinity:) starts one; join() and joinblocking() give its result or its error.">
+          <header>
+            <h3><a class="anchor" href="#type-worker">Worker</a></h3>
+            <div class="badges"><span class="badge badge-muted">intégré</span></div>
+          </header>
+          <p class="doc">A worker: a thread running its own Froglet runtime, with its own heap and statics. Worker.spawn(entry, arguments…, affinity:) starts one; join() and joinBlocking() give its result or its error.</p>
+        </article>
+        <article class="symbol compact" id="type-workerchannel"
+                 data-search="workerchannel a queue between workers, with std.sync channel's surface: workerchannel&lt;t&gt;(capacity: n). immutable values cross by copy, mutable ones only as send(move x).">
+          <header>
+            <h3><a class="anchor" href="#type-workerchannel">WorkerChannel</a></h3>
+            <div class="badges"><span class="badge badge-muted">intégré</span></div>
+          </header>
+          <p class="doc">A queue between workers, with std.sync Channel's surface: WorkerChannel&lt;T&gt;(capacity: n). Immutable values cross by copy, mutable ones only as send(move x).</p>
         </article></div>
     </section>
 
@@ -1100,7 +1116,7 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
       </div>
       <div class="module">
         <h3 id="module-std">Module <code>std</code>
-          <span class="count">15</span></h3>
+          <span class="count">16</span></h3>
 
       <article class="symbol" id="fn-assert" data-search="assert assert(condition: bool, message?: string): void fails with runtime error flet2011 when condition is false; the message is evaluated only then.">
         <header>
@@ -1156,6 +1172,16 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
           </tr>
           </tbody>
         </table>
+      </article>
+      <article class="symbol" id="fn-cpucount" data-search="cpucount cpucount(): int returns how many logical cores this machine has: how many workers keep every core busy.">
+        <header>
+          <h3><a class="anchor" href="#fn-cpucount">cpuCount</a></h3>
+          <span class="subtitle">→ Int</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>cpuCount(): Int</code></pre>
+        <p class="doc">Returns how many logical cores this machine has: how many workers keep every core busy.</p>
+
       </article>
       <article class="symbol" id="fn-float" data-search="float float(value: number): float converts a number to float.">
         <header>
@@ -3108,6 +3134,196 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
 
       </article>
       </div>
+      <div class="module">
+        <h3 id="membres-worker"><code>Worker</code>
+          <span class="count">5</span></h3>
+
+      <article class="symbol" id="m-worker-isrunning" data-search="isrunning isrunning(): bool whether the worker's function is still running.">
+        <header>
+          <h3><a class="anchor" href="#m-worker-isrunning">isRunning</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>isRunning(): Bool</code></pre>
+        <p class="doc">Whether the worker's function is still running.</p>
+
+      </article>
+      <article class="symbol" id="m-worker-join" data-search="join join(): future a future of what the worker's function returns, or of the error it failed with. the worker's heap is gone once it ends, so a mutable result comes back without a copy.">
+        <header>
+          <h3><a class="anchor" href="#m-worker-join">join</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-muted">peut allouer</span></div>
+        </header>
+        <pre class="signature"><code>join(): Future</code></pre>
+        <p class="doc">A Future of what the worker's function returns, or of the error it failed with. The worker's heap is gone once it ends, so a mutable result comes back without a copy.</p>
+
+      </article>
+      <article class="symbol" id="m-worker-joinblocking" data-search="joinblocking joinblocking(): any blocks this thread until the worker ends, then returns its result or throws its error. for code with no scheduler (typed il, native c); async code awaits join().">
+        <header>
+          <h3><a class="anchor" href="#m-worker-joinblocking">joinBlocking</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-muted">peut allouer</span></div>
+        </header>
+        <pre class="signature"><code>joinBlocking(): Any</code></pre>
+        <p class="doc">Blocks this thread until the worker ends, then returns its result or throws its error. For code with no scheduler (typed IL, native C); async code awaits join().</p>
+
+      </article>
+      <article class="symbol" id="m-worker-placement" data-search="placement placement(): string what the affinity became on this platform, such as &quot;efficiency cores (qos background)&quot;.">
+        <header>
+          <h3><a class="anchor" href="#m-worker-placement">placement</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-muted">peut allouer</span></div>
+        </header>
+        <pre class="signature"><code>placement(): String</code></pre>
+        <p class="doc">What the affinity became on this platform, such as &quot;efficiency cores (QoS background)&quot;.</p>
+
+      </article>
+      <article class="symbol" id="m-worker-tier" data-search="tier tier(): string where the worker's function ran: &quot;virtual machine&quot; or &quot;typed il&quot; (the host chooses).">
+        <header>
+          <h3><a class="anchor" href="#m-worker-tier">tier</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-muted">peut allouer</span></div>
+        </header>
+        <pre class="signature"><code>tier(): String</code></pre>
+        <p class="doc">Where the worker's function ran: &quot;virtual machine&quot; or &quot;typed IL&quot; (the host chooses).</p>
+
+      </article>
+      </div>
+      <div class="module">
+        <h3 id="membres-workerchannel"><code>WorkerChannel</code>
+          <span class="count">9</span></h3>
+
+      <article class="symbol" id="m-workerchannel-close" data-search="close close(): void ends the channel: receivers see the end once it is empty, waiting senders fail.">
+        <header>
+          <h3><a class="anchor" href="#m-workerchannel-close">close</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>close(): Void</code></pre>
+        <p class="doc">Ends the channel: receivers see the end once it is empty, waiting senders fail.</p>
+
+      </article>
+      <article class="symbol" id="m-workerchannel-isclosed" data-search="isclosed isclosed(): bool whether close() was called.">
+        <header>
+          <h3><a class="anchor" href="#m-workerchannel-isclosed">isClosed</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>isClosed(): Bool</code></pre>
+        <p class="doc">Whether close() was called.</p>
+
+      </article>
+      <article class="symbol" id="m-workerchannel-next" data-search="next next(): future a future of the next step, its value or the end: what 'for await' reads.">
+        <header>
+          <h3><a class="anchor" href="#m-workerchannel-next">next</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-muted">peut allouer</span></div>
+        </header>
+        <pre class="signature"><code>next(): Future</code></pre>
+        <p class="doc">A Future of the next step, its value or the end: what 'for await' reads.</p>
+
+      </article>
+      <article class="symbol" id="m-workerchannel-receive" data-search="receive receive(): future a future of the next value, waiting while the channel is empty; fails with channelclosed once it is closed and empty.">
+        <header>
+          <h3><a class="anchor" href="#m-workerchannel-receive">receive</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-muted">peut allouer</span></div>
+        </header>
+        <pre class="signature"><code>receive(): Future</code></pre>
+        <p class="doc">A Future of the next value, waiting while the channel is empty; fails with ChannelClosed once it is closed and empty.</p>
+
+      </article>
+      <article class="symbol" id="m-workerchannel-receiveblocking" data-search="receiveblocking receiveblocking(): any blocks this thread until a value arrives; fails with channelclosed once closed and empty.">
+        <header>
+          <h3><a class="anchor" href="#m-workerchannel-receiveblocking">receiveBlocking</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-muted">peut allouer</span></div>
+        </header>
+        <pre class="signature"><code>receiveBlocking(): Any</code></pre>
+        <p class="doc">Blocks this thread until a value arrives; fails with ChannelClosed once closed and empty.</p>
+
+      </article>
+      <article class="symbol" id="m-workerchannel-send" data-search="send send(value: any, moved?: int): future puts a value in: at once while there is room or a receiver waiting, otherwise once a receiver makes room. a mutable value crosses only as 'send(move x)'. fails with channelclosed once closed.">
+        <header>
+          <h3><a class="anchor" href="#m-workerchannel-send">send</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-muted">peut allouer</span></div>
+        </header>
+        <pre class="signature"><code>send(value: Any, moved?: Int): Future</code></pre>
+        <p class="doc">Puts a value in: at once while there is room or a receiver waiting, otherwise once a receiver makes room. A mutable value crosses only as 'send(move x)'. Fails with ChannelClosed once closed.</p>
+
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>value</code></td>
+            <td><code class="type">Any</code></td>
+            <td>The value; a mutable one written 'move x'.</td>
+          </tr>
+          <tr>
+            <td><code>moved</code> <span class="optional">optionnel</span></td>
+            <td><code class="type">Int</code></td>
+            <td>Written by the compiler: 1 when the value was given up with 'move', 3 when its contents are also proved immutable.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-workerchannel-sendblocking" data-search="sendblocking sendblocking(value: any, moved?: int): void blocks this thread until the value is in; fails with channelclosed once closed.">
+        <header>
+          <h3><a class="anchor" href="#m-workerchannel-sendblocking">sendBlocking</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-muted">peut allouer</span></div>
+        </header>
+        <pre class="signature"><code>sendBlocking(value: Any, moved?: Int): Void</code></pre>
+        <p class="doc">Blocks this thread until the value is in; fails with ChannelClosed once closed.</p>
+
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>value</code></td>
+            <td><code class="type">Any</code></td>
+            <td>The value; a mutable one written 'move x'.</td>
+          </tr>
+          <tr>
+            <td><code>moved</code> <span class="optional">optionnel</span></td>
+            <td><code class="type">Int</code></td>
+            <td>Written by the compiler: 1 when the value was given up with 'move', 3 when its contents are also proved immutable.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-workerchannel-size" data-search="size size(): int how many values are buffered.">
+        <header>
+          <h3><a class="anchor" href="#m-workerchannel-size">size</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>size(): Int</code></pre>
+        <p class="doc">How many values are buffered.</p>
+
+      </article>
+      <article class="symbol" id="m-workerchannel-trysend" data-search="trysend trysend(value: any): bool puts a shareable value in if there is room right now; never waits.">
+        <header>
+          <h3><a class="anchor" href="#m-workerchannel-trysend">trySend</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-muted">peut allouer</span></div>
+        </header>
+        <pre class="signature"><code>trySend(value: Any): Bool</code></pre>
+        <p class="doc">Puts a shareable value in if there is room right now; never waits.</p>
+
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>value</code></td>
+            <td><code class="type">Any</code></td>
+            <td>An immutable value.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      </div>
     </section>
 
     <section id="evenements">
@@ -3676,6 +3892,11 @@ fun hashCode(): Int {
             <td><code><a class="anchor" href="#diag-flet1107">FLET1107</a></code></td>
             <td>Invalid assignment target.</td>
           </tr>
+          <tr id="diag-flet1113"
+              data-search="flet1113 a c-style cast (enemy) thing: write thing as enemy, or int(x) for a number.">
+            <td><code><a class="anchor" href="#diag-flet1113">FLET1113</a></code></td>
+            <td>A C-style cast (Enemy) thing: write thing as Enemy, or Int(x) for a number.</td>
+          </tr>
           <tr id="diag-flet1202"
               data-search="flet1202 undefined value name.">
             <td><code><a class="anchor" href="#diag-flet1202">FLET1202</a></code></td>
@@ -4131,6 +4352,51 @@ fun hashCode(): Int {
             <td><code><a class="anchor" href="#diag-flet1438">FLET1438</a></code></td>
             <td>A type does not expose the requested static member.</td>
           </tr>
+          <tr id="diag-flet1441"
+              data-search="flet1441 no overload of the called name accepts these arguments.">
+            <td><code><a class="anchor" href="#diag-flet1441">FLET1441</a></code></td>
+            <td>No overload of the called name accepts these arguments.</td>
+          </tr>
+          <tr id="diag-flet1442"
+              data-search="flet1442 two overloads could both accept the same call: overloads must be disjoint.">
+            <td><code><a class="anchor" href="#diag-flet1442">FLET1442</a></code></td>
+            <td>Two overloads could both accept the same call: overloads must be disjoint.</td>
+          </tr>
+          <tr id="diag-flet1443"
+              data-search="flet1443 an overloaded name used as a value needs a function type that picks one overload.">
+            <td><code><a class="anchor" href="#diag-flet1443">FLET1443</a></code></td>
+            <td>An overloaded name used as a value needs a function type that picks one overload.</td>
+          </tr>
+          <tr id="diag-flet1444"
+              data-search="flet1444 a value hook (tostring, equals, hashcode, dispose) cannot be overloaded.">
+            <td><code><a class="anchor" href="#diag-flet1444">FLET1444</a></code></td>
+            <td>A value hook (toString, equals, hashCode, dispose) cannot be overloaded.</td>
+          </tr>
+          <tr id="diag-flet1445"
+              data-search="flet1445 a generic function cannot be overloaded yet.">
+            <td><code><a class="anchor" href="#diag-flet1445">FLET1445</a></code></td>
+            <td>A generic function cannot be overloaded yet.</td>
+          </tr>
+          <tr id="diag-flet1446"
+              data-search="flet1446 super(...) or super.name(...) is only allowed as the first statement of a constructor.">
+            <td><code><a class="anchor" href="#diag-flet1446">FLET1446</a></code></td>
+            <td>super(...) or super.name(...) is only allowed as the first statement of a constructor.</td>
+          </tr>
+          <tr id="diag-flet1470"
+              data-search="flet1470 a cast or a type pattern can never succeed: no value of the static type has the target type.">
+            <td><code><a class="anchor" href="#diag-flet1470">FLET1470</a></code></td>
+            <td>A cast or a type pattern can never succeed: no value of the static type has the target type.</td>
+          </tr>
+          <tr id="diag-flet1471"
+              data-search="flet1471 warning: a redundant cast, an upcast or a cast to the type the value already has.">
+            <td><code><a class="anchor" href="#diag-flet1471">FLET1471</a></code></td>
+            <td>Warning: a redundant cast, an upcast or a cast to the type the value already has.</td>
+          </tr>
+          <tr id="diag-flet1472"
+              data-search="flet1472 'as' between two numeric types: a cast never converts a number; use int(x) or float(x).">
+            <td><code><a class="anchor" href="#diag-flet1472">FLET1472</a></code></td>
+            <td>'as' between two numeric types: a cast never converts a number; use Int(x) or Float(x).</td>
+          </tr>
           <tr id="diag-flet1501"
               data-search="flet1501 invalid froglet.fletproj declaration or native module name.">
             <td><code><a class="anchor" href="#diag-flet1501">FLET1501</a></code></td>
@@ -4241,6 +4507,11 @@ fun hashCode(): Int {
             <td><code><a class="anchor" href="#diag-flet2011">FLET2011</a></code></td>
             <td>An assert(condition, message) condition was false.</td>
           </tr>
+          <tr id="diag-flet2012"
+              data-search="flet2012 a checked cast 'value as t' met a value that is not a t at run time.">
+            <td><code><a class="anchor" href="#diag-flet2012">FLET2012</a></code></td>
+            <td>A checked cast 'value as T' met a value that is not a T at run time.</td>
+          </tr>
           <tr id="diag-flet2401"
               data-search="flet2401 invalid runtime object or field access.">
             <td><code><a class="anchor" href="#diag-flet2401">FLET2401</a></code></td>
@@ -4325,6 +4596,21 @@ fun hashCode(): Int {
               data-search="flet3202 an httprequest or httpresponse was used after its handler returned.">
             <td><code><a class="anchor" href="#diag-flet3202">FLET3202</a></code></td>
             <td>An HttpRequest or HttpResponse was used after its handler returned.</td>
+          </tr>
+          <tr id="diag-flet3301"
+              data-search="flet3301 a value has no apache fory xlang form, or a fory registration was refused.">
+            <td><code><a class="anchor" href="#diag-flet3301">FLET3301</a></code></td>
+            <td>A value has no Apache Fory XLang form, or a fory registration was refused.</td>
+          </tr>
+          <tr id="diag-flet3302"
+              data-search="flet3302 bytes are not a valid message of the requested type (returned as err by fory.decode and codec.frombytes).">
+            <td><code><a class="anchor" href="#diag-flet3302">FLET3302</a></code></td>
+            <td>Bytes are not a valid message of the requested type (returned as Err by fory.decode and codec.fromBytes).</td>
+          </tr>
+          <tr id="diag-flet3303"
+              data-search="flet3303 unknown codec name; the codecs are json, binary and raw.">
+            <td><code><a class="anchor" href="#diag-flet3303">FLET3303</a></code></td>
+            <td>Unknown codec name; the codecs are Json, Binary and Raw.</td>
           </tr>
           <tr id="diag-flet4005"
               data-search="flet4005 c# used an invalid or stale froglet object handle.">

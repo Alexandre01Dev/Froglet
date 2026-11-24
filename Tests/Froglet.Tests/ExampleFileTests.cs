@@ -22,6 +22,10 @@ public sealed class ExampleFileTests
         "frog player 12 8\nplayers created 1\n")]
     [InlineData("classes.flet", "score 6\n")]
     [InlineData(
+        "constructors.flet",
+        "point 3 4\npoint -3 -4\ntext frog\n25\nno distance to the moon\npoint 1 1 255\n" +
+        "text lily pad\npoint 5 0\n")]
+    [InlineData(
         "error_handling.flet",
         "Save failed: saves/slot-1.json\nSave attempt finished\nRequired score: 7\n" +
         "Missing score: SCORE_REQUIRED A score is required\n" +
@@ -43,6 +47,10 @@ public sealed class ExampleFileTests
     [InlineData(
         "optional_collections.flet",
         "optional false frog\nscore 12 missing true\nloaded 7\n")]
+    [InlineData(
+        "casts.flet",
+        "enemy dealing 3\nboss in phase 2\nharmless entity\ndamage of each 3 0\ndamage 3\nphase 0\nfrog 12 2\n3\n" +
+        "FLET2012 Cannot cast an 'Enemy' to 'Boss'.\n")]
     [InlineData(
         "source_events.flet",
         "Score received 7 total 7\nScore audit 7\n" +

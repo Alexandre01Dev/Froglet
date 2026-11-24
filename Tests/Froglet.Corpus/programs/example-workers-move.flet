@@ -1,0 +1,30 @@
+// `move` hands a mutable value to another worker without copying it (FROGLET_SPEC.md §10.6).
+// Each worker has its own memory; only pure values (numbers, strings, records, enums) are copied across.
+// A List is mutable, so it either is copied or moves: after `move`, the sender's variable is dead.
+
+fun total(values: List<Int>): Int {
+    var sum = 0;
+    for (value in values) {
+        sum = sum + value;
+    }
+    return sum;
+}
+
+fun main() {
+    List<Int> numbers = [];
+    for (i in 1..101) {
+        numbers.add(i);
+    }
+
+    var worker = Worker.spawn(total, move numbers);   // the very List goes to the worker, no copy
+
+    // Both of these are refused at compile time:
+    //   print(numbers.length);            FLET1988: 'numbers' was moved to another worker and is used here
+    //   (and before the move)  List<List<Int>> keep = [numbers];
+    //                                     FLET1987: 'numbers' cannot move: another reference to it may exist
+    //                                     (move a copy instead: var copy = numbers[:]; then move copy)
+
+    print("sum of 1..100 computed by a worker:", await worker.join());
+}
+
+main().detach();

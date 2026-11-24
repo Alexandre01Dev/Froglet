@@ -1,4 +1,5 @@
 using Froglet.Bytecode;
+using Froglet.ProjectSystem;
 using Froglet.Runtime;
 using Froglet.Syntax;
 using Froglet.Text;
@@ -20,15 +21,16 @@ namespace Froglet.Compilation;
 /// <para>
 /// Native code is opt-in twice. The host has to allow it (<c>FletHostBuilder.AllowNativeLibraries</c>), because
 /// the host is the process the library is loaded into; and a project governed by <c>froglet.fletproj</c> has to
-/// list each library with <c>native &lt;name&gt;</c>, so that a dependency cannot start loading native code
-/// without the project saying so.
+/// list each library with <c>native &lt;name&gt;</c>. A library package lists the libraries its own externs bind in
+/// its own manifest, and the project consents by granting it the <c>ffi</c> capability (<c>frog.lock</c>), so a
+/// dependency cannot start loading native code without the project saying so.
 /// </para>
 /// </remarks>
 internal sealed partial class BytecodeCompiler
 {
     private readonly List<FletExternFunction> _externs = [];
 
-    private void DeclareExternFunction(FunctionDeclarationSyntax function)
+    private void DeclareExternFunction(FunctionDeclarationSyntax function, bool isExported = false)
     {
         string name = function.Identifier.Text;
         if (function.HasBody)
@@ -55,10 +57,13 @@ internal sealed partial class BytecodeCompiler
             function.ReturnType)
         {
             ExternId = externId,
-            IsExtern = true
+            IsExtern = true,
+            IsExported = isExported,
+            DeclarationSpan = function.Identifier.Span
         };
-        _currentModule.LocalFunctions.Add(name, builder);
-        _currentModule.Functions.Add(name, builder);
+        // Externs may form an overload set too, each over its own C symbol.
+        if (!TryJoinFunctionOverloads(function, builder))
+            return;
         _functionBuilders.Add(builder);
     }
 
@@ -99,12 +104,19 @@ internal sealed partial class BytecodeCompiler
             valid = false;
         }
 
-        if (library is not null && _sourceGraph.ProjectSettings.Manifest is { } manifest &&
-            !manifest.NativeLibraries.Contains(library, StringComparer.Ordinal))
+        // A package names the libraries its own externs bind, in its own manifest; the project consents by granting
+        // it the ffi capability (frog.lock, checked with the other capabilities). The project's own code is
+        // authorized by the project's manifest.
+        FletProjectManifest? governing = _currentModule.Source.Package?.Manifest ?? _sourceGraph.ProjectSettings.Manifest;
+        if (library is not null && governing is not null &&
+            !governing.NativeLibraries.Contains(library, StringComparer.Ordinal))
         {
             Report("FLET1851",
-                $"Native library '{library}' is not authorized by {Path.GetFileName(manifest.FilePath)}; " +
-                $"add the line 'native {library}' to allow it.",
+                _currentModule.Source.Package is { } package
+                    ? $"Package '{package.Name}' binds native library '{library}' without declaring it; its " +
+                      $"{Path.GetFileName(governing.FilePath)} needs the line 'native {library}'."
+                    : $"Native library '{library}' is not authorized by {Path.GetFileName(governing.FilePath)}; " +
+                      $"add the line 'native {library}' to allow it.",
                 function.ExternLibrary.Span);
             valid = false;
         }
@@ -112,19 +124,20 @@ internal sealed partial class BytecodeCompiler
         List<FletExternType> parameters = [];
         foreach (ParameterSyntax parameter in function.Parameters)
         {
-            if (parameter.IsReference)
-            {
-                Report("FLET1855",
-                    $"Extern parameter '{parameter.Identifier.Text}' cannot be a ref: a native function receives " +
-                    "values, or a list as a pointer and a length.",
-                    parameter.Span);
-                valid = false;
-                continue;
-            }
             string? typeName = parameter.Type?.Name;
-            if (TryResolveExternRecord(typeName, parameter.Type?.Span ?? parameter.Span, out FletExternType record,
-                    out bool recordRefused))
+            TextSpan typeSpan = parameter.Type?.Span ?? parameter.Span;
+            if (TryResolveExternRecord(typeName, typeSpan, out FletExternType record, out bool recordRefused))
             {
+                if (parameter.IsReference)
+                {
+                    Report("FLET1855",
+                        $"Extern parameter '{parameter.Identifier.Text}' cannot be a ref to the record " +
+                        $"'{typeName}': a record crosses the C ABI by value, and a struct by pointer is not " +
+                        "supported yet.",
+                        parameter.Span);
+                    valid = false;
+                    continue;
+                }
                 parameters.Add(record);
                 continue;
             }
@@ -137,8 +150,9 @@ internal sealed partial class BytecodeCompiler
             {
                 Report("FLET1852",
                     $"Extern parameter '{parameter.Identifier.Text}' has type '{typeName ?? FletTypeFacts.Any}', " +
-                    "which has no C representation; declare Bool, an Int or Float type, or a List of one.",
-                    parameter.Type?.Span ?? parameter.Span);
+                    "which has no C representation; declare Bool, an Int or Float type, String, Pointer, or a " +
+                    "List of a number type or Bool.",
+                    typeSpan);
                 valid = false;
                 continue;
             }
@@ -147,9 +161,26 @@ internal sealed partial class BytecodeCompiler
                 Report("FLET1852",
                     $"Extern parameter '{parameter.Identifier.Text}' is a '{typeName}'; a list crosses the C ABI " +
                     "as a pointer to its own storage, which exists for a List of Bool or of a number type.",
-                    parameter.Type?.Span ?? parameter.Span);
+                    typeSpan);
                 valid = false;
                 continue;
+            }
+            if (parameter.IsReference)
+            {
+                // A ref is one C pointer to the argument's storage: a scalar or a Pointer through a temporary
+                // copied back, a list's elements without their count. A string has an owner a pointer to it
+                // cannot name, so `char **` out-parameters are not one of them.
+                if (type.Scalar == FletExternScalar.String)
+                {
+                    Report("FLET1855",
+                        $"Extern parameter '{parameter.Identifier.Text}' cannot be a ref String: a string written " +
+                        "back through 'char **' has an owner the declaration cannot name. Return the string " +
+                        "instead, or receive it as a Pointer.",
+                        parameter.Span);
+                    valid = false;
+                    continue;
+                }
+                type = type.AsReference();
             }
             parameters.Add(type);
         }
@@ -172,9 +203,31 @@ internal sealed partial class BytecodeCompiler
         {
             Report("FLET1852",
                 $"Extern function '{name}' returns '{function.ReturnType.Name}', which has no C representation; " +
-                "declare Void, Bool, or an Int or Float type.",
+                "declare Void, Bool, an Int or Float type, String, Pointer, or a record of number fields.",
                 function.ReturnType.Span);
             valid = false;
+        }
+
+        string? freeSymbol = function.ExternFreeSymbolName;
+        if (function.ExternFreeSymbol is not null)
+        {
+            if (returnType.Scalar != FletExternScalar.String || returnType.IsList || returnType.IsRecord)
+            {
+                Report("FLET1857",
+                    $"Extern function '{name}' names a release function with 'free', which only a String result " +
+                    "takes: the string is copied and the library's pointer released at once. A Pointer is " +
+                    "released by calling the library's own function when the program is done with it.",
+                    function.ExternFreeKeyword!.Span);
+                valid = false;
+            }
+            if (freeSymbol is null || !IsCIdentifier(freeSymbol))
+            {
+                Report("FLET1853",
+                    $"'{freeSymbol}' is not a C symbol name; 'free' names a function of letters, digits and " +
+                    "underscores.",
+                    function.ExternFreeSymbol.Span);
+                valid = false;
+            }
         }
 
         if (!valid)
@@ -187,7 +240,8 @@ internal sealed partial class BytecodeCompiler
             parameters.ToArray(),
             returnType,
             _currentModule.Source.SourceIndex,
-            function.Span);
+            function.Span,
+            freeSymbol);
         return true;
     }
 
@@ -248,8 +302,39 @@ internal sealed partial class BytecodeCompiler
             return -1;
         }
 
+        // The release function is a C symbol too: `void release(void *)`, which an extern declaring it must agree with.
+        foreach (FletExternFunction existing in _externs)
+        {
+            FletExternFunction? conflicting =
+                FreeSymbolConflicts(declaration, existing) ?? FreeSymbolConflicts(existing, declaration);
+            if (conflicting is not null)
+            {
+                Report("FLET1856",
+                    $"Symbol '{conflicting.Symbol}' is declared as '{conflicting.CPrototype}', but a 'free' clause " +
+                    $"releases strings with it, which needs 'void {conflicting.Symbol}(void *)': declare it " +
+                    "taking one Pointer (or Pointer?) and returning Void.",
+                    function.Identifier.Span);
+                return -1;
+            }
+        }
+
         _externs.Add(declaration);
         return _externs.Count - 1;
+    }
+
+    /// <summary>
+    /// The extern among the two that binds the other's release function with a signature other than
+    /// <c>void (void *)</c>, or null when they agree.
+    /// </summary>
+    private static FletExternFunction? FreeSymbolConflicts(FletExternFunction releasing, FletExternFunction other)
+    {
+        if (releasing.FreeSymbol is null ||
+            !string.Equals(releasing.FreeSymbol, other.Symbol, StringComparison.Ordinal))
+            return null;
+        bool releases = other.ReturnType.Scalar == FletExternScalar.Void && !other.ReturnType.IsRecord &&
+            other.Parameters.Count == 1 && other.Parameters[0] is
+            { Scalar: FletExternScalar.Pointer, IsList: false, IsReference: false, IsRecord: false };
+        return releases ? null : other;
     }
 
     /// <summary>

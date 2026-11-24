@@ -1,0 +1,17 @@
+# A Rust library exported through the C ABI for Froglet's extern: a cdylib for the VM and the IL tier, which load
+# it at run time, and a staticlib a native binary links. No dependencies, so it builds offline:
+#
+#   cargo build --offline --release
+[package]
+name = "frogrs"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "staticlib"]
+path = "src/lib.rs"
+
+[profile.release]
+# A panic unwinds to the catch_unwind at the boundary; "abort" would end the process instead.
+panic = "unwind"

@@ -27,12 +27,47 @@ public static class FletPackageLayout
 /// <param name="Integrity"><c>sha256:</c> followed by the lowercase hex SHA-256 of the package archive.</param>
 /// <param name="Froglet">The minimum Froglet language version the package declared, if any.</param>
 /// <param name="Dependencies">Each dependency's name and the exact version it resolved to.</param>
+/// <param name="Capabilities">
+/// What the project granted this package's code (<see cref="FletCapabilities"/> names): the capabilities its
+/// manifest declared when it was added or last allowed. The compiler refuses the package's code beyond them.
+/// </param>
 public sealed record FletLockedLibrary(
     string Name,
     string Version,
     string Integrity,
     string? Froglet,
-    IReadOnlyDictionary<string, string> Dependencies);
+    IReadOnlyDictionary<string, string> Dependencies,
+    IReadOnlyList<string>? Capabilities = null)
+{
+    /// <summary>The granted capabilities, never null, in documented order.</summary>
+    public IReadOnlyList<string> GrantedCapabilities => FletCapabilities.Normalize(Capabilities);
+
+    /// <summary>
+    /// Every prebuilt native file the package downloads, for every platform it names — so the lock is the same on
+    /// every machine — ordered by library then platform. <c>frog install --frozen</c> downloads nothing else.
+    /// </summary>
+    public IReadOnlyList<FletLockedNativeFile> NativeFiles { get; init; } = [];
+
+    /// <summary>
+    /// Whether the project allowed this package to build a Rust crate with cargo, which runs the crate's
+    /// <c>build.rs</c>: granted when the user adds the package by name (<c>frog add</c>), never to a package
+    /// brought in by another.
+    /// </summary>
+    public bool CargoAllowed { get; init; }
+
+    /// <summary>The Git source the package was taken from (<c>git+…@v1.2.0</c>), or null for a registry package.</summary>
+    public string? Source { get; init; }
+
+    /// <summary>The full commit hash <see cref="Source"/> resolved to; installs check that commit out.</summary>
+    public string? Commit { get; init; }
+}
+
+/// <summary>One downloaded native file recorded in <c>frog.lock</c>.</summary>
+/// <param name="Library">The logical library name.</param>
+/// <param name="Platform">The .NET runtime identifier it is for.</param>
+/// <param name="Url">Where it is downloaded from.</param>
+/// <param name="Sha256">Its lowercase hex SHA-256.</param>
+public sealed record FletLockedNativeFile(string Library, string Platform, string Url, string Sha256);
 
 /// <summary>
 /// The <c>frog.lock</c> file: the root ranges the lock was computed from, and every package of the
@@ -71,7 +106,7 @@ public sealed class FletDependencyLock
     public bool MatchesManifest(IReadOnlyList<FletProjectDependency> dependencies) =>
         dependencies.Count == Requires.Count &&
         dependencies.All(dependency => Requires.TryGetValue(dependency.Name, out string? range) &&
-                                       string.Equals(range, dependency.Range.Text, StringComparison.Ordinal));
+                                       string.Equals(range, dependency.Requirement, StringComparison.Ordinal));
 
     public byte[] ToBytes()
     {
@@ -96,10 +131,42 @@ public sealed class FletDependencyLock
                 writer.WriteString("integrity", package.Integrity);
                 if (package.Froglet is not null)
                     writer.WriteString("froglet", package.Froglet);
+                // Written only when granted, so the lock of pure packages keeps its exact earlier bytes.
+                if (package.GrantedCapabilities.Count > 0)
+                {
+                    writer.WriteStartArray("capabilities");
+                    foreach (string capability in package.GrantedCapabilities)
+                        writer.WriteStringValue(capability);
+                    writer.WriteEndArray();
+                }
                 writer.WriteStartObject("dependencies");
                 foreach ((string name, string version) in package.Dependencies.OrderBy(pair => pair.Key, StringComparer.Ordinal))
                     writer.WriteString(name, version);
                 writer.WriteEndObject();
+                // Both written only when present, so the lock of packages without native files keeps its bytes.
+                if (package.NativeFiles.Count > 0)
+                {
+                    writer.WriteStartArray("natives");
+                    foreach (FletLockedNativeFile file in package.NativeFiles
+                                 .OrderBy(file => file.Library, StringComparer.Ordinal)
+                                 .ThenBy(file => file.Platform, StringComparer.Ordinal))
+                    {
+                        writer.WriteStartObject();
+                        writer.WriteString("library", file.Library);
+                        writer.WriteString("platform", file.Platform);
+                        writer.WriteString("sha256", file.Sha256);
+                        writer.WriteString("url", file.Url);
+                        writer.WriteEndObject();
+                    }
+                    writer.WriteEndArray();
+                }
+                if (package.CargoAllowed)
+                    writer.WriteBoolean("cargoAllowed", true);
+                if (package.Source is not null)
+                {
+                    writer.WriteString("source", package.Source);
+                    writer.WriteString("commit", package.Commit);
+                }
                 writer.WriteEndObject();
             }
             writer.WriteEndObject();
@@ -131,7 +198,8 @@ public sealed class FletDependencyLock
                 {
                     Expect(FletPackageMetadataBuilder.IsValidPackageName(property.Name), $"invalid package name '{property.Name}'");
                     string range = property.Value.GetString() ?? "";
-                    Expect(FletVersionRange.TryParse(range, out _), $"invalid range '{range}' for '{property.Name}'");
+                    Expect(FletGitSource.LooksLikeGit(range) ? FletGitSource.TryParse(range, out _, out _) : FletVersionRange.TryParse(range, out _),
+                        $"invalid range '{range}' for '{property.Name}'");
                     Expect(requires.TryAdd(property.Name, range), $"'{property.Name}' is required twice");
                 }
             }
@@ -154,6 +222,18 @@ public sealed class FletDependencyLock
                 string? froglet = entry.TryGetProperty("froglet", out JsonElement frogletElement)
                     ? frogletElement.GetString()
                     : null;
+                List<string> capabilities = [];
+                if (entry.TryGetProperty("capabilities", out JsonElement capabilitiesElement))
+                {
+                    Expect(capabilitiesElement.ValueKind == JsonValueKind.Array, $"capabilities of '{name}' must be an array");
+                    foreach (JsonElement capability in capabilitiesElement.EnumerateArray())
+                    {
+                        string? text = capability.ValueKind == JsonValueKind.String ? capability.GetString() : null;
+                        Expect(FletCapabilities.IsKnown(text), $"unknown capability '{text ?? capability.ToString()}' for '{name}'");
+                        Expect(!capabilities.Contains(text!, StringComparer.Ordinal), $"'{name}' is granted '{text}' twice");
+                        capabilities.Add(text!);
+                    }
+                }
                 Dictionary<string, string> dependencies = new(StringComparer.Ordinal);
                 if (entry.TryGetProperty("dependencies", out JsonElement dependenciesElement))
                 {
@@ -166,7 +246,14 @@ public sealed class FletDependencyLock
                         Expect(dependencies.TryAdd(dependency.Name, pinned), $"'{name}' depends twice on '{dependency.Name}'");
                     }
                 }
-                packages.Add(new FletLockedLibrary(name, version, integrity, froglet, dependencies));
+                packages.Add(new FletLockedLibrary(name, version, integrity, froglet, dependencies,
+                    capabilities.Count == 0 ? null : FletCapabilities.Normalize(capabilities))
+                {
+                    NativeFiles = ReadNativeFiles(entry, name),
+                    CargoAllowed = ReadCargoAllowed(entry, name),
+                    Source = ReadGitSource(entry, name, out string? commit),
+                    Commit = commit
+                });
             }
 
             foreach (FletLockedLibrary package in packages)
@@ -187,6 +274,57 @@ public sealed class FletDependencyLock
             error = exception.Message;
             return null;
         }
+    }
+
+    private static string? ReadGitSource(JsonElement entry, string name, out string? commit)
+    {
+        commit = null;
+        if (!entry.TryGetProperty("source", out JsonElement source))
+            return null;
+        string spec = source.ValueKind == JsonValueKind.String ? source.GetString()! : "";
+        Expect(FletGitSource.TryParse(spec, out FletGitSource? git, out _) && git!.Spec == spec, $"invalid Git source for '{name}'");
+        commit = RequiredString(entry, "commit", name);
+        Expect(commit.Length == 40 && commit.All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f'),
+            $"invalid commit for '{name}'");
+        return spec;
+    }
+
+    private static bool ReadCargoAllowed(JsonElement entry, string name)
+    {
+        if (!entry.TryGetProperty("cargoAllowed", out JsonElement cargo))
+            return false;
+        Expect(cargo.ValueKind is JsonValueKind.True or JsonValueKind.False, $"'cargoAllowed' of '{name}' must be true or false");
+        return cargo.GetBoolean();
+    }
+
+    private static IReadOnlyList<FletLockedNativeFile> ReadNativeFiles(JsonElement entry, string name)
+    {
+        if (!entry.TryGetProperty("natives", out JsonElement natives))
+            return [];
+        Expect(natives.ValueKind == JsonValueKind.Array, $"natives of '{name}' must be an array");
+        List<FletLockedNativeFile> files = [];
+        foreach (JsonElement native in natives.EnumerateArray())
+        {
+            Expect(native.ValueKind == JsonValueKind.Object, $"each native file of '{name}' must be an object");
+            string library = RequiredString(native, "library", name);
+            string platform = RequiredString(native, "platform", name);
+            string url = RequiredString(native, "url", name);
+            string sha256 = RequiredString(native, "sha256", name);
+            Expect(library.Length > 0 && library.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.'),
+                $"invalid native library name '{library}' for '{name}'");
+            Expect(FletNativeLibrary.KnownPlatforms.Contains(platform, StringComparer.Ordinal),
+                $"unknown platform '{platform}' for '{name}'");
+            Expect(FletNativeFiles.IsDownloadUrl(url), $"native file URL '{url}' of '{name}' is not https");
+            Expect(FletNativeFiles.TryParseSha256("sha256:" + sha256, out string hex) && hex == sha256,
+                $"invalid sha256 for native library '{library}' of '{name}'");
+            Expect(!files.Any(file => file.Library == library && file.Platform == platform),
+                $"'{name}' locks native library '{library}' for {platform} twice");
+            files.Add(new FletLockedNativeFile(library, platform, url, sha256));
+        }
+        return files
+            .OrderBy(file => file.Library, StringComparer.Ordinal)
+            .ThenBy(file => file.Platform, StringComparer.Ordinal)
+            .ToArray();
     }
 
     /// <summary>Formats a SHA-256 digest the way the lock stores it.</summary>

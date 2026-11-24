@@ -25,7 +25,7 @@ internal abstract class FletObject
 
     public abstract IFletObjectRuntime Owner { get; }
 
-    public long Identity { get; }
+    public long Identity { get; protected set; }
 
     public abstract FletValue GetField(int slot);
 
@@ -78,10 +78,12 @@ internal sealed class FletArrayObject : FletObject
 {
     private readonly FletValue[] _fields;
 
+    private IFletObjectRuntime _owner;
+
     public FletArrayObject(IFletObjectRuntime owner, FletClass classDefinition, long identity)
         : base(identity)
     {
-        Owner = owner;
+        _owner = owner;
         ClassDefinition = classDefinition;
         IReadOnlyList<FletField> fields = classDefinition.Fields;
         _fields = fields.Count == 0 ? [] : new FletValue[fields.Count];
@@ -91,7 +93,17 @@ internal sealed class FletArrayObject : FletObject
 
     public override FletClass ClassDefinition { get; }
 
-    public override IFletObjectRuntime Owner { get; }
+    public override IFletObjectRuntime Owner => _owner;
+
+    /// <summary>
+    /// Makes this object belong to another runtime: one it moved to with <c>move</c>, or the one that joined the
+    /// worker that built it (FROGLET_SPEC.md §10.6). Only a runtime that holds the only reference may call it.
+    /// </summary>
+    internal void Rehome(IFletObjectRuntime owner, long identity)
+    {
+        _owner = owner;
+        Identity = identity;
+    }
 
     public override FletValue GetField(int slot) => _fields[slot];
 

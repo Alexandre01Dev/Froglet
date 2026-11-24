@@ -1327,8 +1327,26 @@ internal sealed partial class CFunctionEmitter
 
         if (!_staticStrings.TryGetValue(depth - 1, out string? message))
         {
-            reason = FletCFallbackReason.UnsupportedType(Effective(state, depth - 1).DisplayName, "an error message");
-            return false;
+            // A message computed at run time — `panic(text)`, `assert(ok, describe(level))`, `Error(code, a + b)` —
+            // is kept by the runtime with the Error it makes.
+            if (!Effective(state, depth - 1).IsString || !TryPeek(state, depth - 1, out string? text, out reason))
+            {
+                reason ??= FletCFallbackReason.UnsupportedType(Effective(state, depth - 1).DisplayName, "an error message");
+                return false;
+            }
+            Instruction made = module.Instructions[index];
+            string variable = $"r{index}_error";
+            Declare(variable, CValueModel.ErrorCType, owned: false);
+            _body.Append("    ").Append(variable).Append(" = froglet_error_of_text(").Append(code).Append(", ")
+                .Append(text).Append(", ").Append(made.Span.Start).Append(", ").Append(made.Span.Length).Append(", ")
+                .Append(made.SourceIndex).AppendLine(", status);");
+            EmitStatusCheck();
+            for (int slot = depth - arguments; slot < depth; slot++)
+            {
+                _staticStrings.Remove(slot);
+                ForgetSlot(slot);
+            }
+            return TryStore(index, depth - arguments, variable, ErrorType, owned: false, out reason);
         }
 
         for (int slot = depth - arguments; slot < depth; slot++)

@@ -49,7 +49,7 @@ internal sealed partial class CObjectModel
                 OpCode.Add or OpCode.Subtract or OpCode.Multiply or OpCode.Divide or OpCode.Remainder or
                 OpCode.Negate or OpCode.Not or OpCode.Equal or OpCode.NotEqual or OpCode.Less or
                 OpCode.LessOrEqual or OpCode.Greater or OpCode.GreaterOrEqual or OpCode.Jump or
-                OpCode.JumpIfFalse or OpCode.ToBoolean or OpCode.CheckType or OpCode.Return))
+                OpCode.JumpIfFalse or OpCode.ToBoolean or OpCode.CheckType or OpCode.CastType or OpCode.Return))
                 return false;
         }
         return true;

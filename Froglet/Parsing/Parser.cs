@@ -1,6 +1,7 @@
 using Froglet.Diagnostics;
 using Froglet.Extensions;
 using Froglet.Lexing;
+using Froglet.Runtime;
 using Froglet.Syntax;
 using Froglet.Text;
 
@@ -874,8 +875,9 @@ internal sealed partial class Parser
         Peek(1).Kind == SyntaxKind.StringToken;
 
     /// <summary>
-    /// Parses <c>extern "library" fun name(parameters): Return as "symbol"</c>. The signature is parsed exactly
-    /// as a function's; an extern has no body, and one written anyway is kept so the compiler can say so.
+    /// Parses <c>extern "library" fun name(parameters): Return as "symbol" free "release"</c>. The signature is
+    /// parsed exactly as a function's; an extern has no body, and one written anyway is kept so the compiler can
+    /// say so. <c>free</c> is contextual, like <c>extern</c>: only a string literal after it makes it the clause.
     /// </summary>
     private FunctionDeclarationSyntax ParseExternFunctionDeclaration()
     {
@@ -912,6 +914,15 @@ internal sealed partial class Parser
             symbol = MatchToken(SyntaxKind.StringToken);
         }
 
+        SyntaxToken? freeKeyword = null;
+        SyntaxToken? freeSymbol = null;
+        if (Current.Kind == SyntaxKind.IdentifierToken && Current.Text == "free" &&
+            Peek(1).Kind == SyntaxKind.StringToken)
+        {
+            freeKeyword = NextToken();
+            freeSymbol = NextToken();
+        }
+
         BlockStatementSyntax? body = Current.Kind == SyntaxKind.OpenBraceToken ? ParseBlockStatement() : null;
         return new FunctionDeclarationSyntax(
             overrideKeyword: null,
@@ -928,7 +939,9 @@ internal sealed partial class Parser
             externKeyword,
             library,
             asKeyword,
-            symbol);
+            symbol,
+            externFreeKeyword: freeKeyword,
+            externFreeSymbol: freeSymbol);
     }
 
     private bool IsFunctionDeclarationStart() =>
@@ -940,6 +953,7 @@ internal sealed partial class Parser
     private ConstructorDeclarationSyntax ParseConstructorDeclaration()
     {
         SyntaxToken initKeyword = MatchToken(SyntaxKind.InitKeyword);
+        SyntaxToken? name = Current.Kind == SyntaxKind.IdentifierToken ? NextToken() : null;
         SyntaxToken openParenthesis = MatchToken(SyntaxKind.OpenParenthesisToken);
         List<ParameterSyntax> parameters = [];
 
@@ -961,7 +975,8 @@ internal sealed partial class Parser
             openParenthesis,
             parameters,
             closeParenthesis,
-            body);
+            body,
+            name);
     }
 
     private ReturnStatementSyntax ParseReturnStatement()
@@ -1180,6 +1195,15 @@ internal sealed partial class Parser
             SyntaxKind.SemicolonToken or SyntaxKind.CloseBraceToken or SyntaxKind.EndOfFileToken;
     }
 
+    /// <summary>Whether a name, dotted or not, is directly followed by <c>&lt;</c>.</summary>
+    private bool IsGenericNameAhead()
+    {
+        int offset = 1;
+        while (Peek(offset).Kind == SyntaxKind.DotToken && Peek(offset + 1).Kind == SyntaxKind.IdentifierToken)
+            offset += 2;
+        return Peek(offset).Kind == SyntaxKind.LessToken;
+    }
+
     private int GetTypeReferenceTokenLength(int offset)
     {
         if (Peek(offset).Kind == SyntaxKind.FunKeyword)
@@ -1342,6 +1366,10 @@ internal sealed partial class Parser
         {
             left = ParsePostfixOperators(ParseAwaitExpression(), stopBeforePropagation: false);
         }
+        else if (IsMoveExpressionStart())
+        {
+            left = ParseMoveExpression();
+        }
         else if (unaryPrecedence != 0 && unaryPrecedence >= parentPrecedence)
         {
             SyntaxToken operatorToken = NextToken();
@@ -1356,6 +1384,14 @@ internal sealed partial class Parser
 
         while (true)
         {
+            // `as` binds tighter than every binary operator and looser than a prefix operator, member access,
+            // a call, an index or a postfix `?`: `a + b as Int` casts `b`, `-x as Int` casts `-x`.
+            if (Current.Kind == SyntaxKind.AsKeyword && parentPrecedence < SyntaxFacts.CastPrecedence)
+            {
+                left = ParseCastExpression(left);
+                continue;
+            }
+
             if (Current.Kind == SyntaxKind.IsKeyword && parentPrecedence < 4)
             {
                 SyntaxToken isKeyword = NextToken();
@@ -1378,6 +1414,84 @@ internal sealed partial class Parser
         }
 
         return left;
+    }
+
+    /// <summary>
+    /// <c>(Enemy) thing</c> and <c>(Int) x</c>: a C-style cast, which Froglet does not have. It is recognized only
+    /// where a parenthesized expression cannot be: a type in parentheses followed, on the same line, directly by an
+    /// operand (a name, a literal, <c>this</c>). <c>(a) - b</c>, <c>(Point)(p)</c> and <c>(x)</c> stay expressions.
+    /// The diagnostic says what to write, and parsing goes on with the operand.
+    /// </summary>
+    private bool TryParseCStyleCast(out ExpressionSyntax? operand)
+    {
+        operand = null;
+        int typeLength = GetTypeReferenceTokenLength(1);
+        if (typeLength == 0 || Peek(1 + typeLength).Kind != SyntaxKind.CloseParenthesisToken ||
+            !IsCStyleCastOperandStart(Peek(2 + typeLength).Kind))
+        {
+            return false;
+        }
+
+        SyntaxToken open = NextToken();
+        TypeReferenceSyntax type = ParseTypeReference();
+        MatchToken(SyntaxKind.CloseParenthesisToken);
+        operand = ParseBinaryExpression(SyntaxFacts.CastPrecedence);
+        string value = operand.Span.Length is > 0 and <= 32 && _source.GetText(operand.Span) is var text &&
+            !text.Contains('\n')
+                ? text
+                : "value";
+        string baseName = FletTypeFacts.GetNonNullableTypeName(type.Name);
+        string advice = FletTypeFacts.IsIntegerType(baseName)
+            ? $"write Int({value}): a conversion, which fails instead of wrapping."
+            : FletTypeFacts.IsNumericType(baseName)
+                ? $"write Float({value}): a conversion."
+                : $"write '{value} as {type.Name}', or 'if ({value} is {baseName} {SuggestBindingName(baseName)})' to " +
+                  "test first.";
+        Diagnostics.Report("FLET1113", "Froglet has no C-style cast: " + advice, _source,
+            TextSpan.FromBounds(open.Span.Start, operand.Span.End));
+        return true;
+    }
+
+    private static bool IsCStyleCastOperandStart(SyntaxKind kind) => kind is
+        SyntaxKind.IdentifierToken or SyntaxKind.NumberToken or SyntaxKind.UnitNumberToken or SyntaxKind.StringToken or
+        SyntaxKind.InterpolatedStringToken or SyntaxKind.TrueKeyword or SyntaxKind.FalseKeyword or
+        SyntaxKind.NullKeyword or SyntaxKind.ThisKeyword or SyntaxKind.SuperKeyword;
+
+    /// <summary><c>enemy</c> for <c>Enemy</c>: the binding name an advice suggests for a type test.</summary>
+    private static string SuggestBindingName(string typeName)
+    {
+        string last = typeName[(typeName.LastIndexOf('.') + 1)..];
+        int generic = last.IndexOf('<');
+        if (generic > 0)
+            last = last[..generic];
+        return last.Length == 0 ? "it" : char.ToLowerInvariant(last[0]) + last[1..];
+    }
+
+    private CastExpressionSyntax ParseCastExpression(ExpressionSyntax operand)
+    {
+        SyntaxToken asKeyword = NextToken();
+        SyntaxToken? questionToken = Current.Kind == SyntaxKind.QuestionToken ? NextToken() : null;
+        SkipLineBreaksAfterBinaryOperator();
+        return new CastExpressionSyntax(operand, asKeyword, questionToken, ParseCastTargetType());
+    }
+
+    /// <summary>
+    /// The type after <c>as</c>. A <c>&lt;</c> opens type arguments only when they close as a type's would, so
+    /// <c>value as Int &lt; limit</c> compares the cast value with <c>limit</c>.
+    /// </summary>
+    private TypeReferenceSyntax ParseCastTargetType()
+    {
+        if (Current.Kind != SyntaxKind.IdentifierToken || GetTypeReferenceTokenLength(0) > 0)
+            return ParseTypeReference();
+        SyntaxToken nameToken = NextToken();
+        List<SyntaxToken> pathSegments = [nameToken];
+        List<SyntaxToken> dotTokens = [];
+        while (Current.Kind == SyntaxKind.DotToken && Peek(1).Kind == SyntaxKind.IdentifierToken)
+        {
+            dotTokens.Add(NextToken());
+            pathSegments.Add(NextToken());
+        }
+        return new TypeReferenceSyntax(nameToken, pathSegments: pathSegments, dotTokens: dotTokens);
     }
 
     private static bool IsAssignmentOperator(SyntaxKind kind) => kind is
@@ -1510,8 +1624,8 @@ internal sealed partial class Parser
         if (TryParseExtensionExpression(out ExpressionSyntax? extensionExpression))
             return extensionExpression!;
 
-        int genericTypeLength = Current.Kind == SyntaxKind.IdentifierToken &&
-            Peek(1).Kind == SyntaxKind.LessToken
+        // `name<T>(…)`, and the qualified `module.name<T>(…)` a reified native call such as fory.decode needs.
+        int genericTypeLength = Current.Kind == SyntaxKind.IdentifierToken && IsGenericNameAhead()
                 ? GetTypeReferenceTokenLength(0)
                 : 0;
         if (genericTypeLength > 0 && Peek(genericTypeLength).Kind == SyntaxKind.OpenParenthesisToken)
@@ -1538,6 +1652,8 @@ internal sealed partial class Parser
 
         if (Current.Kind == SyntaxKind.OpenParenthesisToken)
         {
+            if (TryParseCStyleCast(out ExpressionSyntax? cStyleOperand))
+                return cStyleOperand!;
             SyntaxToken open = NextToken();
             ExpressionSyntax expression = ParseExpression();
             SyntaxToken close = MatchToken(SyntaxKind.CloseParenthesisToken);

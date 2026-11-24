@@ -146,6 +146,8 @@ internal sealed class SourceModuleGraphBuilder
     private readonly Dictionary<string, FletConstantModule?> _constantModulesByPath = new(StringComparer.Ordinal);
     private readonly List<FletProviderModuleInfo> _providerModules = [];
     private readonly HashSet<string> _validatedPackages = new(StringComparer.Ordinal);
+    private readonly HashSet<SourceModule> _generatedModules = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<SourceModule, string> _generatedModuleNames = new(ReferenceEqualityComparer.Instance);
 
     private readonly FletExtensionPipeline? _extensions;
 
@@ -178,6 +180,10 @@ internal sealed class SourceModuleGraphBuilder
             return new SourceModuleGraphResult(null, builder._diagnostics.ToArray());
 
         SourceModule entry = builder.LoadEntry(entryTree);
+        if (builder._diagnostics.Count > 0)
+            return new SourceModuleGraphResult(null, builder._diagnostics.ToArray(), builder._providerModules);
+
+        builder.CheckCapabilities();
         if (builder._diagnostics.Count > 0)
             return new SourceModuleGraphResult(null, builder._diagnostics.ToArray(), builder._providerModules);
 
@@ -233,7 +239,12 @@ internal sealed class SourceModuleGraphBuilder
                 };
                 if (exportName is not null)
                 {
-                    if (!module.Exports.TryAdd(exportName, export.Declaration))
+                    // Several exported functions of one name are an overload set; the compiler checks they are
+                    // disjoint. The first stands for the name here.
+                    bool overload = export.Declaration is FunctionDeclarationSyntax &&
+                        module.Exports.TryGetValue(exportName, out StatementSyntax? exported) &&
+                        exported is FunctionDeclarationSyntax;
+                    if (!overload && !module.Exports.TryAdd(exportName, export.Declaration))
                     {
                         Report(
                             "FLET1304",
@@ -507,6 +518,18 @@ internal sealed class SourceModuleGraphBuilder
         }
 
         string fullPath = Path.GetFullPath(Path.Combine(baseDirectory, relativePath));
+        if (module.Package is { } package && !IsInside(package.RootDirectory, fullPath))
+        {
+            // A package reads its own files only: reaching into the project (its .env, its sources) or into
+            // another package would bypass both the capability check and the dependency declarations.
+            Report(
+                "FLET1738",
+                $"Package '{package.Name}' includes \"{relativePath}\", which is outside the package folder; a " +
+                "package may only include its own files.",
+                module,
+                pathSpan);
+            return;
+        }
         string extension = Path.GetExtension(fullPath);
         if (string.Equals(extension, ".flet", StringComparison.OrdinalIgnoreCase))
         {
@@ -696,9 +719,181 @@ internal sealed class SourceModuleGraphBuilder
         }
 
         SourceModule module = CreateModule(tree, isEntry: false);
+        _generatedModules.Add(module);
+        _generatedModuleNames[module] = provider.ModuleName;
         _modulesByPath.Add(key, module);
         VisitModule(module, key);
         return module;
+    }
+
+    // ───────────────────────────── capabilities ─────────────────────────────
+
+    /// <summary>
+    /// Holds every library package's code (and the project's own, when its manifest declares <c>capabilities</c>
+    /// or it is compiled as a package) to its capabilities: what it reaches through <c>include</c>, <c>import</c>,
+    /// its manifest's <c>include</c> lines and <c>extern</c>. Froglet has no reflection, eval or dynamic import, so
+    /// these declarations are everything a module can reach. Host code it imports — generated modules — counts
+    /// with everything that code reaches. Another package's API is that package's own business: its code is held
+    /// to its own grant. FLET1736.
+    /// </summary>
+    private void CheckCapabilities()
+    {
+        Dictionary<SourceModule, IReadOnlySet<string>> footprints = new(ReferenceEqualityComparer.Instance);
+        foreach (SourceModule module in _dependencyOrder)
+        {
+            IReadOnlyList<string>? allowed = AllowedCapabilities(module);
+            if (allowed is null)
+                continue;
+
+            HashSet<string> reported = new(StringComparer.Ordinal);
+            foreach (ResolvedModuleImport import in module.Imports)
+            {
+                string? nativeModule = import.NativeFunction?.ModuleName ?? import.NativeEvent?.ModuleName;
+                if (nativeModule is not null)
+                {
+                    string? capability = CapabilityOf(nativeModule);
+                    if (capability is not null && !allowed.Contains(capability, StringComparer.Ordinal) &&
+                        reported.Add(capability + "|" + nativeModule))
+                    {
+                        string what = import.IsAutomatic
+                            ? $"module '{nativeModule}' (the 'include {nativeModule}' line of its manifest)"
+                            : $"module '{nativeModule}'";
+                        ReportCapability(module, capability, what, import.Span);
+                    }
+                    continue;
+                }
+
+                if (import.SourceModule is not { } target || AllowedCapabilities(target) is not null)
+                    continue;
+                foreach (string capability in Footprint(target, footprints, []))
+                {
+                    if (!allowed.Contains(capability, StringComparer.Ordinal) &&
+                        reported.Add(capability + "|" + DisplayName(target)))
+                    {
+                        ReportCapability(module, capability, $"module '{DisplayName(target)}', which needs it,", import.Span);
+                    }
+                }
+            }
+
+            if (allowed.Contains(FletCapabilities.Ffi, StringComparer.Ordinal))
+                continue;
+            foreach (FunctionDeclarationSyntax extern_ in TopLevelExterns(module))
+            {
+                TextSpan span = TextSpan.FromBounds(extern_.ExternKeyword!.Span.Start,
+                    extern_.ExternLibrary?.Span.End ?? extern_.ExternKeyword.Span.End);
+                ReportCapability(module, FletCapabilities.Ffi,
+                    $"native code (extern \"{extern_.ExternLibraryName}\" fun {extern_.Identifier.Text})", span);
+            }
+        }
+    }
+
+    /// <summary>
+    /// What a module may reach, or null when it is unrestricted: the project's own code (unless its manifest
+    /// declares <c>capabilities</c>, or the project is compiled as a package) and host-generated code.
+    /// </summary>
+    private IReadOnlyList<string>? AllowedCapabilities(SourceModule module)
+    {
+        if (module.Package is { } package)
+        {
+            return package.Manifest.Package.Capabilities
+                .Where(capability => package.GrantedCapabilities.Contains(capability, StringComparer.Ordinal))
+                .ToArray();
+        }
+        if (_generatedModules.Contains(module))
+            return null;
+        FletProjectManifest? manifest = _projectSettings.Manifest;
+        if (manifest is null)
+            return null;
+        return _projectSettings.HoldProjectToCapabilities || manifest.Package.DeclaresCapabilities
+            ? manifest.Package.Capabilities
+            : null;
+    }
+
+    /// <summary>Everything an unrestricted module reaches, through the unrestricted modules it imports.</summary>
+    private IReadOnlySet<string> Footprint(
+        SourceModule module,
+        Dictionary<SourceModule, IReadOnlySet<string>> memo,
+        HashSet<SourceModule> visiting)
+    {
+        if (memo.TryGetValue(module, out IReadOnlySet<string>? known))
+            return known;
+        if (!visiting.Add(module))
+            return new HashSet<string>(StringComparer.Ordinal);
+
+        HashSet<string> capabilities = new(StringComparer.Ordinal);
+        foreach (ResolvedModuleImport import in module.Imports)
+        {
+            string? nativeModule = import.NativeFunction?.ModuleName ?? import.NativeEvent?.ModuleName;
+            if (nativeModule is not null)
+            {
+                if (CapabilityOf(nativeModule) is { } capability)
+                    capabilities.Add(capability);
+            }
+            else if (import.SourceModule is { } target && AllowedCapabilities(target) is null)
+            {
+                capabilities.UnionWith(Footprint(target, memo, visiting));
+            }
+        }
+        if (TopLevelExterns(module).Any())
+            capabilities.Add(FletCapabilities.Ffi);
+
+        visiting.Remove(module);
+        memo[module] = capabilities;
+        return capabilities;
+    }
+
+    private string? CapabilityOf(string moduleName) =>
+        _host.TryGetModuleInfo(moduleName, out FletModuleInfo? info) ? info?.Capability : null;
+
+    private static IEnumerable<FunctionDeclarationSyntax> TopLevelExterns(SourceModule module)
+    {
+        // Externs exist only at module scope (FLET1854 refuses one in a block), so the top level is all of them.
+        foreach (StatementSyntax statement in module.SyntaxTree.Root.Statements)
+        {
+            StatementSyntax declaration = statement is ExportDeclarationSyntax export ? export.Declaration : statement;
+            if (declaration is FunctionDeclarationSyntax { IsExtern: true } function)
+                yield return function;
+        }
+    }
+
+    private string DisplayName(SourceModule module) =>
+        _generatedModuleNames.TryGetValue(module, out string? name)
+            ? name
+            : Path.GetFileNameWithoutExtension(module.SyntaxTree.Text.FilePath);
+
+    private void ReportCapability(SourceModule module, string capability, string what, TextSpan span)
+    {
+        string need = $"the '{capability}' capability ({FletCapabilities.Describe(capability)})";
+        if (module.Package is { } package)
+        {
+            Report(
+                "FLET1736",
+                $"Package '{package.Name}' {package.Version} reaches {what}, which needs {need}, but the package does " +
+                $"not declare it, so it cannot be compiled into this project. Its froglet.fletproj must list it " +
+                $"('capabilities {capability}'); if you did not write '{package.Name}', remove it or report it to its author.",
+                module,
+                span);
+            return;
+        }
+
+        FletPackageMetadata metadata = _projectSettings.Manifest!.Package;
+        string fix = metadata.DeclaresCapabilities
+            ? $"add '{capability}' to its 'capabilities' line"
+            : $"add the line 'capabilities {capability}' (a library declares what its code reaches, and its users grant it)";
+        string who = metadata.Name is { } name ? $"Package '{name}'" : "This project";
+        Report(
+            "FLET1736",
+            $"{who} reaches {what}, which needs {need}, but its froglet.fletproj does not declare it; {fix}.",
+            module,
+            span);
+    }
+
+    private static bool IsInside(string root, string path)
+    {
+        string relative = Path.GetRelativePath(Path.GetFullPath(root), path);
+        return !Path.IsPathRooted(relative) && relative != ".." &&
+               !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) &&
+               !relative.StartsWith("../", StringComparison.Ordinal);
     }
 
     private static bool IsIdentifier(string value) =>

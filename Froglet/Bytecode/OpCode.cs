@@ -107,5 +107,13 @@ public enum OpCode : byte
     /// <c>Result&lt;T, Error&gt;</c>. It is always posted to the scheduler, never run here, even when the Future has
     /// already completed.
     /// </summary>
-    FutureThen
+    FutureThen,
+
+    /// <summary>
+    /// The guard of a checked cast, <c>value as T</c>: peeks the value and fails with FLET2012, naming the value's
+    /// type and <c>T</c>, unless the value is a <c>T</c> as <see cref="TypeIs"/> tests it. The value stays on the
+    /// stack unchanged; the compiler follows the guard with a <see cref="CheckType"/> against the same type, which
+    /// narrows the value for the typed tiers and can no longer fail.
+    /// </summary>
+    CastType
 }

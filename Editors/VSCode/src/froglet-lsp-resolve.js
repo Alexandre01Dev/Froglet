@@ -1,24 +1,27 @@
 "use strict";
 
-// Localisation du serveur et comparaison de versions, sans dépendance à `vscode`.
+// Finding the language server and comparing versions, without depending on `vscode`.
 //
-// Séparé du client pour deux raisons : c'est testable hors de VS Code (ce qui est le seul
-// moyen de vérifier cette logique automatiquement), et c'est la traduction littérale de
-// `Editors/Neovim/lua/froglet/server.lua`. Une divergence entre les deux, ce serait le même
-// problème rapporté deux fois de deux façons.
+// Kept apart from the client for two reasons: it is testable outside VS Code (the only way to check this logic
+// automatically), and it is the literal translation of `Editors/Neovim/lua/froglet/server.lua`. A difference between
+// the two would be the same problem reported twice in two shapes.
+//
+// Opening a folder must never run a program that folder chose (Docs/froglet/security.md). Two candidates are chosen
+// by the folder: a workspace value of `froglet.lsp.path` (from its `.vscode/settings.json`) and a server built inside
+// it. Both are skipped unless the workspace is trusted, and both come back marked `folderChosen`, so the client asks
+// the user once before starting them.
 
 const fs = require("fs");
 const path = require("path");
 
-/** Version minimale du serveur attendue par cette extension. */
+/** Minimum server version this extension expects. */
 const MINIMUM_SERVER_VERSION = "0.1.0";
 
 /**
- * Construit la commande à partir d'un chemin fourni par l'utilisateur.
+ * Builds the command for a path the user gave.
  *
- * `dotnet build` ne produit pas de lanceur natif ici : ce que l'utilisateur a en main après
- * avoir suivi le README est un `.dll`. Accepter les deux écritures coûte une branche et évite
- * le « il dit que le serveur est introuvable alors qu'il est juste là ».
+ * `dotnet build` produces no native launcher here: what the user has after following the README is a `.dll`.
+ * Accepting both spellings costs one branch and removes "it says the server is missing" when it is right there.
  * @param {string} target
  */
 function commandFor(target) {
@@ -28,7 +31,7 @@ function commandFor(target) {
 }
 
 /**
- * Cherche une compilation du serveur dans le dépôt, en remontant depuis un chemin.
+ * Looks for a build of the server inside the repository, walking up from a path.
  * @param {string} startPath
  * @returns {string|null}
  */
@@ -55,58 +58,92 @@ function findRepositoryBuild(startPath) {
 }
 
 /**
- * Localise le serveur. Ordre identique à celui du greffon Neovim : réglage explicite, variable
- * d'environnement, PATH, puis — en dernier — une compilation du dépôt, pour qu'elle ne puisse
- * jamais masquer silencieusement un serveur installé.
- * @param {string} workspacePath
- * @param {string} configuredPath Réglage `froglet.lsp.path`, vide si absent.
- * @param {Record<string, string|undefined>} environment
- * @param {string} loginPath PATH du shell de connexion, vide si inconnu ou non applicable.
+ * The two values of a path setting: the user's (their settings, outside any folder) and the workspace's (the
+ * folder's `.vscode/settings.json` or the workspace file). A plain string is the user's value.
+ * @param {string|{user?: string, workspace?: string}|undefined} configured
+ * @returns {{user: string, workspace: string}}
  */
-function resolveServer(workspacePath, configuredPath, environment, loginPath = "") {
-  if (configuredPath) {
-    return { ...commandFor(configuredPath), origin: "réglage froglet.lsp.path" };
+function settingValues(configured) {
+  if (typeof configured === "string" || configured === undefined || configured === null) {
+    return { user: configured || "", workspace: "" };
+  }
+  return { user: configured.user || "", workspace: configured.workspace || "" };
+}
+
+/**
+ * Finds the server. The order matches the Neovim plugin's: an explicit setting, the environment variable, the PATH,
+ * then — last — a build inside the repository, so it can never silently hide an installed server.
+ *
+ * @param {string} workspacePath
+ * @param {string|{user?: string, workspace?: string}} configured `froglet.lsp.path`; a string is the user's value.
+ * @param {Record<string, string|undefined>} environment
+ * @param {string} loginPath The login shell's PATH, empty when unknown or not applicable.
+ * @param {{trusted?: boolean}} policy `trusted` is `vscode.workspace.isTrusted`; absent means untrusted.
+ * @returns {{command: string, args: string[], origin: string, folderChosen: boolean, ignored: string[]}}
+ */
+function resolveServer(workspacePath, configured, environment, loginPath = "", policy = {}) {
+  const trusted = policy.trusted === true;
+  const { user, workspace } = settingValues(configured);
+  const ignored = [];
+  const found = (command, origin, folderChosen = false) => ({ ...command, origin, folderChosen, ignored });
+
+  if (workspace) {
+    if (trusted) {
+      return found(commandFor(workspace), "workspace setting froglet.lsp.path", true);
+    }
+    ignored.push(`the workspace setting froglet.lsp.path (${workspace}): the folder is not trusted`);
+  }
+
+  if (user) {
+    return found(commandFor(user), "setting froglet.lsp.path");
   }
 
   if (environment.FROGLET_LSP) {
-    return { ...commandFor(environment.FROGLET_LSP), origin: "$FROGLET_LSP" };
+    return found(commandFor(environment.FROGLET_LSP), "$FROGLET_LSP");
   }
 
-  // PATH AVANT la compilation du dépôt, comme le dit le commentaire ci-dessus et comme le fait
-  // le greffon Neovim. Les deux étaient inversés ici : sur une machine où « froglet-lsp » est
-  // installé ET où le dépôt est compilé, VS Code lançait la compilation de développement là où
-  // Neovim et le Studio lançaient l'installée — exactement le contraire de « le même fichier
-  // donne les mêmes réponses dans les trois ».
-  //
-  // Il n'y a pas d'`executable()` ici comme dans Vim, donc le PATH est parcouru à la main.
-  if (findOnPath("froglet-lsp", environment)) {
-    return { command: "froglet-lsp", args: ["--stdio"], origin: "$PATH" };
+  // The PATH before the repository build, as the comment above says and as the Neovim plugin does. The absolute path
+  // is returned: a bare name would be searched again at start, and on Windows that search includes the current folder.
+  const onPath = findOnPath("froglet-lsp", environment);
+  if (onPath) {
+    return found({ command: onPath, args: ["--stdio"] }, "$PATH");
   }
 
-  // Lancé depuis le Dock ou le Finder, VS Code n'hérite pas du PATH du shell de connexion : un
-  // serveur parfaitement installé y est alors invisible, et la résolution tombait sur la
-  // compilation du dépôt, voire sur rien. On retente donc avec le PATH du shell, et on renvoie le
-  // chemin ABSOLU trouvé : le processus fils hérite du PATH tronqué de VS Code, donc un nom nu
-  // échouerait encore au lancement.
+  // Started from the Dock or the Finder, VS Code does not inherit the login shell's PATH: a server installed by
+  // Homebrew is then invisible. The login shell's PATH is tried too, and the ABSOLUTE path returned, since the child
+  // process inherits VS Code's truncated PATH and a bare name would still fail to start.
   const fromLoginShell = loginPath
     ? findOnPath("froglet-lsp", { PATH: loginPath })
     : null;
   if (fromLoginShell) {
-    return { command: fromLoginShell, args: ["--stdio"], origin: "PATH du shell de connexion" };
+    return found({ command: fromLoginShell, args: ["--stdio"] }, "login shell PATH");
   }
 
   const built = findRepositoryBuild(workspacePath);
   if (built) {
-    return { command: "dotnet", args: [built, "--stdio"], origin: "dépôt (développement)" };
+    if (trusted) {
+      return found({ command: "dotnet", args: [built, "--stdio"] }, "repository build", true);
+    }
+    ignored.push(`the language server built inside this folder (${built}): the folder is not trusted`);
   }
 
-  // Rien de trouvé. On renvoie quand même la commande nue plutôt que null : le démarrage échoue
-  // alors avec un message qui NOMME ce qui a été tenté, ce qui vaut mieux qu'un silence.
-  return { command: "froglet-lsp", args: ["--stdio"], origin: "$PATH" };
+  // Nothing found. The bare command is returned rather than null: starting then fails with a message that NAMES what
+  // was tried, which beats silence.
+  return found({ command: "froglet-lsp", args: ["--stdio"] }, "$PATH");
 }
 
 /**
- * Cherche un exécutable sur le PATH.
+ * The key under which the user's answer about starting a folder-chosen program is remembered: per folder and per
+ * program, so a different path (or a different folder) asks again.
+ * @param {string} workspacePath
+ * @param {{command: string, args: string[]}} resolved
+ */
+function consentKey(workspacePath, resolved) {
+  return `froglet.consent:${path.resolve(workspacePath || ".")}:${[resolved.command, ...resolved.args].join(" ")}`;
+}
+
+/**
+ * Looks for an executable on the PATH.
  * @param {string} name
  * @param {Record<string, string|undefined>} environment
  * @returns {string|null}
@@ -116,7 +153,9 @@ function findOnPath(name, environment) {
   const suffixes = process.platform === "win32" ? [".exe", ".cmd", ""] : [""];
 
   for (const directory of (environment.PATH || "").split(separator)) {
-    if (!directory) {
+    // An empty entry or "." means the current directory: never a place to find a program, since it may be the opened
+    // folder.
+    if (!directory || directory === "." || !path.isAbsolute(directory)) {
       continue;
     }
 
@@ -126,7 +165,7 @@ function findOnPath(name, environment) {
           return path.join(directory, name + suffix);
         }
       } catch {
-        // Un dossier du PATH illisible, c'est un dossier — pas la recherche.
+        // An unreadable PATH folder is a folder, not the search.
       }
     }
   }
@@ -134,7 +173,7 @@ function findOnPath(name, environment) {
   return null;
 }
 
-/** Compare deux versions pointées. Vrai si `actual` vaut au moins `wanted`. */
+/** Compares two dotted versions. True when `actual` is at least `wanted`. */
 function atLeast(actual, wanted) {
   if (!actual) {
     return false;
@@ -154,4 +193,13 @@ function atLeast(actual, wanted) {
   return true;
 }
 
-module.exports = { commandFor, findRepositoryBuild, findOnPath, resolveServer, atLeast, MINIMUM_SERVER_VERSION };
+module.exports = {
+  commandFor,
+  consentKey,
+  findRepositoryBuild,
+  findOnPath,
+  resolveServer,
+  settingValues,
+  atLeast,
+  MINIMUM_SERVER_VERSION,
+};

@@ -222,7 +222,7 @@ test("generated completion metadata contains exact types, members, globals, and 
     [
       "Any", "Null", "Bool", "Int", "Int8", "Int16", "Int32", "Int64", "Byte", "UInt8", "UInt16",
       "UInt32", "UInt64", "Float", "Float32", "Float64", "Number", "String", "Error", "Duration", "Future",
-      "Disposable", "List",
+      "Worker", "WorkerChannel", "Disposable", "List",
       "Map",
       "Set", "Deque", "PriorityQueue", "PersistentList", "PersistentMap", "SortedSet", "SortedMap", "SlotMap",
       "Optional", "Void",

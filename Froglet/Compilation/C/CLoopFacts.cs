@@ -51,7 +51,11 @@ internal sealed class CLoopFacts
         /// <summary>List locals the loop reads and never writes or gives away.</summary>
         internal HashSet<int> SteadyLists { get; } = [];
 
-        /// <summary>Steady lists the loop writes elements of: their version is bumped once, when it is left.</summary>
+        /// <summary>
+        /// Steady lists the loop writes elements of: their version is bumped once, when it is left. In a calm loop,
+        /// or in one whose only other effect is iterating collections that cannot be these lists — another kind, or
+        /// lists of another element layout, which are never the same list — so no iteration in it watches them.
+        /// </summary>
         internal HashSet<int> FoldedTouches { get; } = [];
 
         /// <summary>
@@ -87,6 +91,19 @@ internal sealed class CLoopFacts
         foreach (Loop loop in _loops)
         {
             if (loop.Calm && loop.Contains(index) && (best is null || loop.End - loop.Header < best.End - best.Header))
+                best = loop;
+        }
+        return best;
+    }
+
+    /// <summary>The innermost loop containing <paramref name="index"/> that folds the touches of <paramref name="local"/>.</summary>
+    internal Loop? InnermostFolding(int index, int local)
+    {
+        Loop? best = null;
+        foreach (Loop loop in _loops)
+        {
+            if (loop.FoldedTouches.Contains(local) && loop.Contains(index) &&
+                (best is null || loop.End - loop.Header < best.End - best.Header))
                 best = loop;
         }
         return best;
@@ -191,6 +208,10 @@ internal sealed class CLoopFacts
             jumpsTo[loop.Header].All(loop.Contains);
 
         bool calm = true;
+        // Calm but for iterations, whose collections' layouts are collected: none of them can be a list of another
+        // layout, so a write to one of those cannot be watched by them.
+        bool calmButIterations = true;
+        HashSet<string> iteratedLayouts = new(StringComparer.Ordinal);
         bool appendOnly = true;
         List<(int Index, int Depth)> appends = [];
         HashSet<int> written = [];
@@ -233,8 +254,34 @@ internal sealed class CLoopFacts
                     appendOnly = false;
                     break;
 
+                case OpCode.GetIterationVersion or OpCode.GetIterationCount or OpCode.GetIterationItem:
+                {
+                    calm = false;
+                    appendOnly = false;
+                    int collection = depth - (instruction.OpCode switch
+                    {
+                        OpCode.GetIterationVersion => 1,
+                        OpCode.GetIterationCount => 2,
+                        _ => 3
+                    });
+                    string? iterated = collection >= 0 ? state.Stack[collection].DynamicTypeName : null;
+                    if (iterated is null)
+                        calmButIterations = false;
+                    else if (FletTypeFacts.TryGetListElementType(iterated, out _))
+                    {
+                        if (CValueModel.TryGetListElement(module, iterated) is { } layout)
+                            iteratedLayouts.Add(layout.DefinitionName);
+                        else
+                            calmButIterations = false;
+                    }
+                    else if (iterated is FletTypeFacts.List or FletTypeFacts.Any)
+                        calmButIterations = false;
+                    break;
+                }
+
                 case OpCode.CallNativeMethod:
                     calm = false;
+                    calmButIterations = false;
                     if (module.Constants[instruction.Operand] is { Kind: FletValueKind.String } method &&
                         method.AsString() == "add" && instruction.Operand2 == 1)
                     {
@@ -256,12 +303,13 @@ internal sealed class CLoopFacts
                     else
                     {
                         calm = false;
+                        calmButIterations = false;
                     }
                     break;
 
                 // Reads, arithmetic, records, element reads and writes, and new lists: none of them can
                 // change the length of a list that already exists, and none reads a version.
-                case OpCode.LoadConstant or OpCode.CheckType or OpCode.TypeIs or OpCode.CopyValue
+                case OpCode.LoadConstant or OpCode.CheckType or OpCode.CastType or OpCode.TypeIs or OpCode.CopyValue
                     or OpCode.Duplicate or OpCode.Add or OpCode.Subtract or OpCode.Multiply or OpCode.Divide
                     or OpCode.Remainder or OpCode.Negate or OpCode.Not or OpCode.Equal or OpCode.NotEqual
                     or OpCode.Less or OpCode.LessOrEqual or OpCode.Greater or OpCode.GreaterOrEqual
@@ -275,11 +323,15 @@ internal sealed class CLoopFacts
                     // native-objects: a store through a ref to a local can rewrite a list's local with no
                     // StoreLocal in the loop, so such a loop's lists are not steady.
                     if (instruction.OpCode != OpCode.LoadReference && depth >= 2 && state.Stack[depth - 2].IsManagedReference)
+                    {
                         calm = false;
+                        calmButIterations = false;
+                    }
                     break;
 
                 default:
                     calm = false;
+                    calmButIterations = false;
                     appendOnly = false;
                     break;
             }
@@ -301,14 +353,23 @@ internal sealed class CLoopFacts
             if (appends.All(site => ProducerLocal(module, typed, loop, site.Index, site.Depth, jumpsTo) == target))
                 loop.AppendTarget = target;
         }
+        if (calm || calmButIterations)
+        {
+            foreach ((int index, int depth) in elementWrites)
+            {
+                if (ProducerLocal(module, typed, loop, index, depth, jumpsTo) is not { } local ||
+                    !loop.SteadyLists.Contains(local))
+                    continue;
+                // Not calm: only a list no iteration of the loop can be is folded.
+                if (!calm && (typed.States[index - entry] is not { } writeState ||
+                        CValueModel.TryGetListElement(module, writeState.Stack[depth].DynamicTypeName) is not { } layout ||
+                        iteratedLayouts.Contains(layout.DefinitionName)))
+                    continue;
+                loop.FoldedTouches.Add(local);
+            }
+        }
         if (!calm)
             return;
-
-        foreach ((int index, int depth) in elementWrites)
-        {
-            if (ProducerLocal(module, typed, loop, index, depth, jumpsTo) is { } local && loop.SteadyLists.Contains(local))
-                loop.FoldedTouches.Add(local);
-        }
         if (!loop.HasPreheader)
             return;
         foreach ((int index, int depth) in lengthReads)

@@ -76,6 +76,7 @@ public sealed partial class FletVirtualMachine
         List<FletRuntimeError> failures = [.. _continuationFailures];
         _continuationFailures.Clear();
         failures.AddRange(TakeUnobservedFailures());
+        failures.AddRange(TakeUnobservedWorkerFailures());
         return failures;
     }
 
@@ -99,13 +100,14 @@ public sealed partial class FletVirtualMachine
         try
         {
             // Run what is runnable; then, while no continuation has failed, wait for the next timer (a test clock
-            // jumps to it) and run what it woke, until neither work nor timers are left.
+            // jumps to it) or for what a worker or a WorkerChannel will post, and run what it woke, until neither work
+            // nor timers nor workers are left.
             do
             {
                 while (_ownedScheduler.PendingCount > 0)
                     _ownedScheduler.RunPending();
             }
-            while (_continuationFailures.Count == 0 && AwaitNextTimer());
+            while (_continuationFailures.Count == 0 && AwaitNextEvent());
         }
         finally
         {
@@ -121,7 +123,7 @@ public sealed partial class FletVirtualMachine
             return FletExecutionResult.Failure(failure, executed);
         }
 
-        IReadOnlyList<FletRuntimeError> unobserved = TakeUnobservedFailures();
+        List<FletRuntimeError> unobserved = [.. TakeUnobservedFailures(), .. TakeUnobservedWorkerFailures()];
         return unobserved.Count == 0
             ? result with { ExecutedInstructionCount = executed }
             : FletExecutionResult.Failure(unobserved[0], executed);

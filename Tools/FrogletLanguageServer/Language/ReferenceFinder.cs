@@ -130,6 +130,20 @@ public static class SignatureHelper
         int offset,
         StandardLibraryIndex library)
     {
+        if (HelpAll(tree, offset, library) is not { } help)
+            return null;
+        return (help.Signatures[help.ActiveSignature], help.ActiveParameter);
+    }
+
+    /// <summary>
+    /// Every signature the call at an offset can reach — all the overloads of its name — with the one the
+    /// arguments written so far select, and the argument the caret is in.
+    /// </summary>
+    public static (IReadOnlyList<Signature> Signatures, int ActiveSignature, int ActiveParameter)? HelpAll(
+        SyntaxTree tree,
+        int offset,
+        StandardLibraryIndex library)
+    {
         IReadOnlyList<SyntaxNode> path = SyntaxNavigator.PathTo(tree.Root, offset);
         CallExpressionSyntax? call = SyntaxNavigator.NearestAncestor<CallExpressionSyntax>(path);
 
@@ -146,34 +160,28 @@ public static class SignatureHelper
         if (string.IsNullOrEmpty(name))
             return null;
 
-        Signature? signature = FromFile(tree, name) ?? FromLibrary(library, name);
+        int argumentIndex = call.Arguments
+            .Count(argument => argument.Span.End < offset && argument.Span.Length > 0);
+
+        IReadOnlyList<OverloadPicker.Callable> callables = OverloadPicker.CandidatesFor(tree, call);
+        if (callables.Count > 0)
+        {
+            Signature[] signatures = callables
+                .Select(callable => new Signature(
+                    callable.Label,
+                    callable.Parameters.Select(OverloadPicker.FormatParameter).ToList(),
+                    callables.Count > 1 ? $"Overload {callables.ToList().IndexOf(callable) + 1} of {callables.Count}." : null))
+                .ToArray();
+            int active = OverloadPicker.Pick(tree, call, callables);
+            return (signatures, active,
+                Math.Min(argumentIndex, Math.Max(0, signatures[active].Parameters.Count - 1)));
+        }
+
+        Signature? signature = FromLibrary(library, name);
         if (signature is null)
             return null;
 
-        int activeParameter = call.Arguments
-            .Count(argument => argument.Span.End < offset && argument.Span.Length > 0);
-
-        return (signature, Math.Min(activeParameter, Math.Max(0, signature.Parameters.Count - 1)));
-    }
-
-    private static Signature? FromFile(SyntaxTree tree, string name)
-    {
-        foreach (SyntaxNode node in tree.Root.DescendantsAndSelf())
-        {
-            if (node is not FunctionDeclarationSyntax function
-                || !string.Equals(function.Identifier.Text, name, StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            List<string> parameters = function.Parameters
-                .Select(parameter => parameter.Identifier.Text)
-                .ToList();
-
-            return new Signature($"{name}({string.Join(", ", parameters)})", parameters, null);
-        }
-
-        return null;
+        return ([signature], 0, Math.Min(argumentIndex, Math.Max(0, signature.Parameters.Count - 1)));
     }
 
     private static Signature? FromLibrary(StandardLibraryIndex library, string name)

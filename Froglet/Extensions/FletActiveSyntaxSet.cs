@@ -76,7 +76,7 @@ public sealed class FletActiveSyntaxSet
 
     /// <summary>
     /// Builds the registry for one module from its activated features. Keywords colliding with
-    /// reserved Froglet words are rejected at build time; a keyword owned by two active features
+    /// core Froglet words are rejected at build time (FLET1744); a keyword owned by two active features
     /// in the same category reports the conflict against both manifests.
     /// </summary>
     public static FletActiveSyntaxSet Create(
@@ -97,12 +97,13 @@ public sealed class FletActiveSyntaxSet
             foreach (FletSyntaxExtension definition in feature.Feature.Syntaxes)
             {
                 string keyword = definition.Pattern[0].Text!;
-                if (SyntaxFacts.GetKeywordKind(keyword) != SyntaxKind.IdentifierToken)
+                // The reader refuses these already; a package a host builds in C# reaches this point unchecked.
+                if (FletCoreKeywords.IsKeyword(keyword))
                 {
                     diagnostics.Report(
-                        "FLET1708",
-                        $"Feature '{feature.Feature.Name}' cannot use the reserved Froglet word " +
-                        $"'{keyword}' as an extension keyword.",
+                        FletPackageCodes.CoreKeyword,
+                        $"Feature '{feature.Feature.Name}' cannot use the core Froglet keyword " +
+                        $"'{keyword}' as an extension keyword: a package may not redefine or shadow it.",
                         source,
                         span);
                     continue;
@@ -127,6 +128,16 @@ public sealed class FletActiveSyntaxSet
 
             foreach (FletAnnotationExtension annotation in feature.Feature.Annotations)
             {
+                if (FletCoreKeywords.IsReservedAnnotation(annotation.Name))
+                {
+                    diagnostics.Report(
+                        FletPackageCodes.CoreKeyword,
+                        $"Feature '{feature.Feature.Name}' cannot declare the annotation '@{annotation.Name}': it would " +
+                        "shadow a core Froglet keyword or built-in annotation.",
+                        source,
+                        span);
+                    continue;
+                }
                 FletActiveAnnotation active = new(feature.Feature.Name, annotation);
                 if (annotationOwners.TryGetValue(annotation.Name, out FletActiveAnnotation? owner) &&
                     !string.Equals(owner.FeatureName, feature.Feature.Name, StringComparison.Ordinal))

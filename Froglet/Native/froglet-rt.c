@@ -14,23 +14,24 @@
  * different builds — a figure taken with the counters on would partly be a figure of the counters.
  */
 #ifdef FROGLET_TRACK_ALLOCATIONS
-uint64_t froglet_allocated_bytes = 0;
-uint64_t froglet_live_cells = 0;
-uint64_t froglet_reused_cells = 0;
+FROGLET_RT_API FROGLET_RT_TLS uint64_t froglet_allocated_bytes = 0;
+FROGLET_RT_API FROGLET_RT_TLS uint64_t froglet_live_cells = 0;
+FROGLET_RT_API FROGLET_RT_TLS uint64_t froglet_reused_cells = 0;
 #endif
 
 /*
  * The cell pool. One set of free lists for the runtime, shared by the generated unit and the host, which is
- * why it is here and not in the header. One thread owns them, as the scheduler's contract already says.
+ * why it is here and not in the header. One thread owns them, as the scheduler's contract already says; with
+ * workers (FROGLET_RT_WORKERS) each thread has a set of its own.
  */
-FrogletRecord *froglet_pool[FROGLET_POOL_CLASSES] = { 0 };
-int32_t froglet_pool_depth[FROGLET_POOL_CLASSES] = { 0 };
+FROGLET_RT_API FROGLET_RT_TLS FrogletRecord *froglet_pool[FROGLET_POOL_CLASSES] = { 0 };
+FROGLET_RT_API FROGLET_RT_TLS int32_t froglet_pool_depth[FROGLET_POOL_CLASSES] = { 0 };
 
 /*
  * Hands every pooled cell back to the system. A host that is shutting a runtime down, or one measuring a
  * footprint, wants the pool empty; a program that is still running does not need to call this.
  */
-void froglet_pool_drain(void) {
+FROGLET_RT_API void froglet_pool_drain(void) {
     for (int32_t class_index = 0; class_index < FROGLET_POOL_CLASSES; class_index++) {
         FrogletRecord *cell = froglet_pool[class_index];
         while (cell != NULL) {
@@ -109,13 +110,13 @@ static void froglet_nodes_free(FrogletNodes *nodes) {
 /* The root buffer, and how full it may get before a collection runs. */
 #define FROGLET_CYCLE_THRESHOLD 4096u
 
-static FrogletNodes froglet_cycle_roots = { NULL, 0, 0 };
-size_t froglet_cycle_root_count = 0;
-static bool froglet_collecting = false;
+static FROGLET_RT_TLS FrogletNodes froglet_cycle_roots = { NULL, 0, 0 };
+FROGLET_RT_API FROGLET_RT_TLS size_t froglet_cycle_root_count = 0;
+static FROGLET_RT_TLS bool froglet_collecting = false;
 
 #ifdef FROGLET_TRACK_ALLOCATIONS
-uint64_t froglet_cycle_candidates = 0;
-uint64_t froglet_cycle_collections = 0;
+FROGLET_RT_API FROGLET_RT_TLS uint64_t froglet_cycle_candidates = 0;
+FROGLET_RT_API FROGLET_RT_TLS uint64_t froglet_cycle_collections = 0;
 #define FROGLET_ON_CANDIDATE() do { froglet_cycle_candidates++; } while (0)
 #define FROGLET_ON_COLLECTION() do { froglet_cycle_collections++; } while (0)
 #else
@@ -402,8 +403,8 @@ static void froglet_free_cell(void *cell, uint8_t type) {
  * rather than freed by recursion, so a long chain of objects is freed in a loop instead of overflowing the
  * stack in the one place a program has already finished with the data. */
 
-static FrogletNodes froglet_dying = { NULL, 0, 0 };
-static bool froglet_releasing = false;
+static FROGLET_RT_TLS FrogletNodes froglet_dying = { NULL, 0, 0 };
+static FROGLET_RT_TLS bool froglet_releasing = false;
 
 static void froglet_release_slot(FrogletValue *slot) {
     FrogletValue value = *slot;
@@ -461,7 +462,7 @@ static void froglet_queue_dead(void *cell, uint8_t type) {
     froglet_releasing = false;
 }
 
-void froglet_release_dead(FrogletValue value) {
+FROGLET_RT_API void froglet_release_dead(FrogletValue value) {
     switch (value.kind) {
         case FROGLET_OBJECT:
         case FROGLET_FUNCTION:
@@ -486,13 +487,13 @@ void froglet_release_dead(FrogletValue value) {
     }
 }
 
-void froglet_cell_dead(FrogletCell *cell) {
+FROGLET_RT_API void froglet_cell_dead(FrogletCell *cell) {
     froglet_queue_dead(cell, FROGLET_CAPTURE_CELL);
 }
 
 /* ---- the root buffer ------------------------------------------------------------------------------------ */
 
-void froglet_cycle_candidate(void *cell, uint8_t type) {
+FROGLET_RT_API void froglet_cycle_candidate(void *cell, uint8_t type) {
     uint8_t *state = froglet_state_of(cell, type);
     if ((*state & FROGLET_COLOR_MASK) == FROGLET_PURPLE)
         return;
@@ -613,7 +614,7 @@ static void froglet_release_acyclic(void *context, void *cell, uint8_t type) {
     froglet_release_child(value);
 }
 
-void froglet_collect_cycles(void) {
+FROGLET_RT_API void froglet_collect_cycles(void) {
     if (froglet_collecting || froglet_releasing || froglet_cycle_roots.count == 0)
         return;
     froglet_collecting = true;
@@ -682,6 +683,6 @@ void froglet_collect_cycles(void) {
  * later. It also keeps this translation unit from being empty when the counters are compiled out, which ISO
  * C does not allow.
  */
-const char *froglet_runtime_version(void) {
+FROGLET_RT_API const char *froglet_runtime_version(void) {
     return "froglet-rt 0.1";
 }

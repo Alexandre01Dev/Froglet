@@ -536,8 +536,8 @@ signatures, while its immutable runtime payload uses the data-enum representatio
 redeclared. Immutable user records and copy-with updates are implemented as described in §16.2. Functions, records and
 enums can be generic (§16.4): type parameters are checked statically and erased at runtime. Newtypes such as
 `type UserId = Int` are distinct nominal types erased to their underlying type (§16.5). `ReadList<T>` and
-`ReadMap<K, V>` are read-only views of the mutable collections (§8). Match-based type narrowing remains planned, not
-implemented.
+`ReadMap<K, V>` are read-only views of the mutable collections (§8). `value as T`, `value as? T` (§7.1) and type
+patterns in `match` (§9) turn a value of a base class, an interface or `Any` into a narrower type.
 
 Unannotated integer and floating-point literals infer `Int` and `Float`, keeping ordinary scripts simple. A literal
 uses its annotation as a checked context, so `UInt8 alpha = 255` needs no suffix or manual cast. Integer-to-integer,
@@ -725,6 +725,7 @@ From highest to lowest precedence:
 | Access and call | `.`, `[]`, `()` |
 | Error propagation | postfix `?` |
 | Unary | `!`, `-`, `+` |
+| Cast | `as`, `as?` |
 | Multiplicative | `*`, `/`, `%` |
 | Additive | `+`, `-` |
 | Range | `..` |
@@ -742,6 +743,76 @@ is statically nullable or `null`. A statically `Null` left operand takes the typ
 operand can leave the result type dynamic. A statically non-optional left operand is rejected (`FLET1236`).
 
 `start..end` includes `start` and excludes `end`.
+
+### 7.1 Casts: `as` and `as?`
+
+`value as T` is a checked cast: it is the value when `value is T` holds at run time, and otherwise the runtime error
+`FLET2012`, whose message names the value's run-time type and `T` (`Cannot cast a 'Base' to 'Enemy'.`). It never
+gives a wrong value. `value as? T` is the value or `null`, and its static type is `T?`, so the usual null operators
+finish the read:
+
+```flet
+class Entity { var name: String = "entity"; }
+class Enemy extends Entity { var damage: Int = 3; }
+
+Entity thing = Enemy();
+Enemy enemy = thing as Enemy;                    // checked: FLET2012 if thing is not an Enemy
+Int damage = (thing as? Enemy)?.damage ?? 0;     // the damage, or 0
+
+Map document = { name: "frog", hp: 12 };         // values read from a decoded document are Any
+Int hp = document["hp"] as Int;
+```
+
+**No C-style cast.** `(Enemy) thing` and `(Int) x` are not Froglet. A type in parentheses directly followed, on the
+same line, by an operand (a name, a literal, `this`) is reported as `FLET1113`, which says what to write: `thing as
+Enemy`, or `if (thing is Enemy enemy)` to test first, and for a number `Int(x)` (a conversion, which fails instead of
+wrapping) or `Float(x)`. Everything else in parentheses stays an expression: `(a) - b`, `(f)(3)`, `(e).dmg`,
+`(xs)[1]` and `(x)`.
+
+**What a cast is.** A cast tests and never converts. Once it succeeds, the value is exactly what a declaration of
+type `T` initialised with it would hold, and its static type is `T` (`T?` for `as?`). `value as T?` lets `null`
+through and checks any other value against `T`; `value as? T?` is `value as? T`. A cast in an expression where the
+target type is known still has its own static type: `Enemy e = thing as? Enemy` is `FLET1215`, as for any `Enemy?`.
+
+**Precedence.** `as` and `as?` bind tighter than every binary operator and looser than a prefix operator, member
+access, a call, an index and postfix `?` (§7): `a + b as Int` casts `b`, `-x as Int` casts `-x`, `x as Int < 3`
+compares the cast value, and `(thing as? Enemy)?.damage` needs its parentheses. A line may end after `as` or `as?`;
+the type follows on the next line. A `<` after the target type opens type arguments only when they close as a type
+would, so `value as Int < limit` is a comparison.
+
+**The checker.** Every cast falls in one of five cases, decided from the static type `S` of the value (for `as?`,
+from `S` without its `?`) and the target `T`:
+
+- *Dynamic*: a value of `S` may or may not be a `T`. That is a cast from `Any` (the main use: values from JSON or a
+  `Map`), from an unannotated variable, from a type parameter, from a base class to a subclass, between an interface
+  and a class or two interfaces, from `Number` to an integer or floating type, and from `T?` to `T` (`null` fails).
+  The run time tests the value.
+- *Redundant*: every value of `S` is a `T`, so the cast cannot fail. That is an upcast to a base class or an
+  interface, a cast to `Any` or `Number`, or to the type the value already has. It is the warning `FLET1471`, and the
+  cast emits nothing.
+- *A numeric conversion*: `S` and `T` are two different number types (`3.7 as Int`, `3 as Float`, `n as Int32`,
+  `seconds as Duration`). That is `FLET1472`, which points to `Int(x)` (truncation toward zero) and `Float(x)`
+  (§13.1): a cast never chooses between truncating and rounding. From `Any` or `Number`, `as Int` is a real test.
+- *Impossible*: no value of `S` can be a `T`: two classes unrelated by inheritance, a struct and an interface it does
+  not implement, two different records or enums, a `String` and a number, `null` cast to a type without `?`. That is
+  `FLET1470`. A newtype is never its underlying type at compile time, so `id as Int` is `FLET1470` too: read it with
+  `.value`.
+- *Untestable*: the run time cannot tell whether a value is a `T`, because `T` is a generic instance, a type parameter
+  or a newtype (§16.4, §16.5). That is `FLET1279`, the limit `is` has.
+
+**Numbers at run time.** A cast tests what `is` tests. An `Int` value is a `Float` at run time (`3 is Float`), so
+`(3 as Any) as Float` succeeds and leaves the `Int` as it is on every tier, and `(2.5 as Any) as Int` is `FLET2012`.
+
+**`Any` and overloads.** A cast gives its operand a static type, and overload resolution drops the overloads an
+argument's static type cannot reach (§10, disjoint overloads): `describe(value as String)` with `value: Any` calls the
+`String` overload directly, where `describe(value)` leaves the choice to the run-time test made for a gradual
+argument. The cast is checked first, so an `Int` is never handed to the `String` overload: it is `FLET2012`.
+
+**Backends.** `value as T` compiles to a guard, `CAST_TYPE T`, which fails with `FLET2012` unless the value is a `T`,
+followed by the ordinary `CHECK_TYPE T`, which then narrows the value for typed IL and the C backend and can no longer
+fail (it is left out for a floating target, where it would turn an `Int` into a `Float`). `value as? T` is a `TYPE_IS`
+test whose two paths both join as a dynamic value. The VM, typed IL and the native C backend give the same results and
+the same error codes; the native message names `T` only, because native messages are static text.
 
 ## 8. Strings and Collections
 
@@ -956,7 +1027,8 @@ initializer, or can be parenthesized to disambiguate a bare expression statement
 
 The condition is evaluated once; only the selected branch is evaluated at runtime. Conditions use truthiness in
 `gradual` code and must produce `Bool` in `strict` code. A direct `x != null` test or `is Type name` binding can
-refine the then branch just as it does for an `if` statement. Both branches are checked at compile time. Equal
+refine the then branch just as it does for an `if` statement; an `is` test without a binding narrows the tested
+variable itself (§9.1). Both branches are checked at compile time. Equal
 branch types are kept; compatible numeric branches use the existing numeric promotion rules. Joining `null` with
 `T` produces `T?`, and a throwing branch does not constrain the type of the other branch. Incompatible branches
 are rejected. Parenthesize the entire conditional to apply a trailing operator to its result instead of to its
@@ -1048,9 +1120,35 @@ field listed twice, and a record pattern on a value of another static type repor
 field patterns all match every value covers its record type, so it makes the match exhaustive and later arms
 unreachable (`FLET1255`).
 
+A type pattern `T name` matches a value that is a `T` at run time and binds it, narrowed to `T`, for the arm; `T _`
+tests without binding. `T` is anything `is` can test: a class, an interface, a record, an enum, a built-in type such as
+`String`, `Int` or `List`. Type patterns are the `match` form of `as?`:
+
+```flet
+fun describe(thing: Entity): String {
+    return match (thing) {
+        Boss boss => "boss in phase ${boss.phase}",
+        Enemy enemy => "enemy dealing ${enemy.damage}",
+        _ => "harmless ${thing.name}"
+    };
+}
+var count = match (document["tags"]) { List tags => tags.length, String one => 1, _ => 0 };
+```
+
+A type pattern may also sit in an enum payload or a record field (`Slot.Full(Boss b)`). It is checked like a cast: a
+type the value can never have is `FLET1470` and an untestable one `FLET1279`; a nullable type pattern is `FLET1111`
+(match `null` with its own arm). Arms are tested in order, so a type an earlier type pattern already accepts can never
+be reached: a subclass after its base, a type after an interface it implements, or the same type twice is `FLET1255`
+— write the most specific type first. Froglet has no sealed classes: a class can always gain a subclass, in another
+module or later, so arms never list every case of a hierarchy, and a match on types needs `_` (`FLET1250`). The
+exception is a type pattern that covers the subject's own static type (`Base b` on a `Base`), which matches every
+non-null value and makes the match exhaustive once `null` is covered (otherwise `FLET1254` lists `null`). For a closed
+set of cases, use an enum.
+
 When the subject is a variable, each arm sees it narrowed to what the arm's pattern established, as the then-branch of
 `if (x != null)` does: an enum-variant or record pattern narrows an `Any` subject to that enum or record and a nullable
-subject to its value type, a non-null literal removes absence, and `_` and every arm after a `null` arm see the value
+subject to its value type, a type pattern narrows it to the pattern's type (never widening it: `Base b` on an `Enemy`
+only removes absence), a non-null literal removes absence, and `_` and every arm after a `null` arm see the value
 type (`match (name) { null => "anon", _ => name.toUpper() }`). Patterns are resolved against the subject's value type,
 and absence is covered by a `null` arm or `_`, so a nullable enum or record subject is exhaustive once every variant and
 `null` are covered; otherwise `FLET1254` lists `null` among the missing cases. The narrowing lasts for the arm only:
@@ -1061,6 +1159,57 @@ is `1`; zero is invalid. `step` is a contextual keyword, so event parameters and
 Ranges lower directly to integer slots and bytecode branches without allocating a range object. `break` and
 `continue` are implemented for `while`, collection `for`, and range `for`. `continue` resumes at the condition check
 for `while` and at the increment step for both `for` forms.
+
+### 9.1 Narrowing: smart casts and exits
+
+An `is` test narrows the tested variable itself, as `x != null` does, beside the `is Type name` binding:
+
+```flet
+fun damage(thing: Entity): Int {
+    if (thing is Enemy) { return thing.damage; }        // thing is an Enemy in the branch
+    return 0;
+}
+fun strong(thing: Entity): Bool { return thing is Enemy && thing.damage > 5; }
+fun hit(thing: Entity): Int {
+    if (!(thing is Enemy)) { return 0; }                 // leaves: thing is an Enemy below
+    thing.damage -= 1;
+    return thing.damage;
+}
+```
+
+**Where a test holds.** `x is T` and `x != null` narrow `x` in the then-branch of an `if` statement or expression,
+in the body of a `while`, and in the right operand of `&&`; `!(x is T)` and `x == null` narrow it in the `else`
+branch and in the right operand of `||`. A chain applies every test in order (`x is Enemy && x is Boss` ends at
+`Boss`), and an inner test refines an outer one. A branch that certainly leaves — every path ends in `return`,
+`throw`, `break` or `continue`, through nested blocks, both branches of an `if`, every arm of a `match` with `_`, a
+`try` whose body and catches leave (or whose `finally` leaves) and a `using` body — narrows the rest of the block by
+the other branch's condition: `if (!(x is T)) { return; }`, `if (x is T) { } else { return; }`, `if (x == null)
+{ return; }`. A `match` statement whose arms all leave except one type pattern `T t` narrows its subject variable to
+`T` after it, and one whose `null` arm leaves and whose `_` arm does not narrows it to its value type.
+
+**What narrows.** A local variable or a parameter of the function, and a `readonly` or `const` field of `this`
+(`if (this.target is Enemy)`): a `readonly` field is fixed once the object is built, and Froglet's `const` holds a
+literal. Never a top-level variable, a variable of an enclosing function seen from a lambda, a `ref` parameter, a
+variable passed anywhere by `ref`, a variable a closure assigns, a `var` field, an element (`list[i]`), a call result or
+another member: those can change behind the compiler's back — in another function, an event handler, a closure or
+through another reference. Bind a name instead: `if (this.target is Enemy enemy)`.
+
+**What ends it.** Any assignment to the variable, compound or through `ref`, and a declaration that shadows its name:
+a narrowing after an exit stops before the statement that does it, and a branch that does it is not narrowed at all. A
+narrowing from before a loop reaches into the loop only if the body never assigns the variable. A lambda inside a
+narrowed region sees the narrowing only if the function never assigns the variable, since the lambda may run later.
+An `await` ends nothing: everything that narrows can only be assigned by code the analysis sees. The analysis runs
+on the source, before the async lowering rewrites a body into continuations, so a function narrows the same with or
+without `await`.
+
+**What a narrowing is.** A test narrows only to a narrower type: `Boss` tested `is Enemy` stays a `Boss`, and a class
+tested against an interface it does not implement keeps the class (Froglet has no intersection type; bind a name to
+use the interface). Narrowing changes what the checker accepts and emits no instruction: every typed boundary still
+checks its value at run time — a field read checks the object's class (`FLET2401`), a parameter, a return, a field
+store and a typed declaration their contract — so typed IL and the native C backend never read an object as a class it
+does not have. Where a test did not narrow, a missing-member error says why: ``Class 'Base' has no field 'dmg'
+(`thing` is not narrowed here: line 9 assigns it)``, and the language server's hover shows the narrowed type, or the
+reason.
 
 ## 10. Functions and Events
 
@@ -1124,6 +1273,124 @@ backends only ever see positional calls:
   a default must match the parameter type (`FLET1216`).
 - Native functions, `Error(...)` and implicit Error constructors take positional arguments only (`FLET1294`). A named
   argument passed anywhere else that cannot bind names — collection methods, event emission — is `FLET1297`.
+
+### Named constructors and disjoint overloads
+
+Decided by the user on 2026-11-22: a class has named constructors, and functions, methods, static methods and
+constructors may be overloaded when the overloads are *disjoint*. Rejected alternatives are recorded in
+`Docs/froglet/overloads-vs-named-constructors.md`.
+
+#### Named constructors
+
+A class has at most one unnamed `init(...)` (or a disjoint overload set of them, below) and any number of named
+constructors, in the Dart style:
+
+```flet
+class Point {
+    var x: Float
+    var y: Float
+    init(x: Float, y: Float) { this.x = x; this.y = y; }
+    init polar(radius: Float, degrees: Float) { ... }
+    init origin() { this.x = 0.0; this.y = 0.0; }
+}
+
+var a = Point(1.0, 2.0)
+var b = Point.polar(2.0, 90.0)
+var polar: fun(Float, Float): Point = Point.polar
+```
+
+- A named constructor is a full constructor. Required fields must be assigned on every path (`FLET1433`), it may
+  write `readonly` fields, and it may use a bare `return`. It is called as `Type.name(arguments)`, with named
+  arguments and defaults bound as for any call, and it returns the new instance.
+- Named constructors, static methods and static fields share one namespace per class. A clash is `FLET1402`, and
+  so is a named constructor named like an instance field or method of the same class. Constructors are not
+  inherited.
+- `Type.name` without a call is a function value whose type is `fun(parameters): Type`. Each use builds a value
+  that allocates and runs that constructor. An overloaded named constructor follows the function-value rule below.
+- The first statement of any constructor may be `super(arguments)`, which runs the base class's unnamed
+  constructor on `this`, or `super.name(arguments)`, which runs the base class's named constructor `name`. Either
+  form anywhere else, in a class without a user-declared base class, or naming a constructor the base class does not
+  have, is `FLET1446`. Without such a statement no base constructor runs, which keeps the meaning existing programs
+  have.
+- Default construction (a field or variable of class type with no initializer) uses the unnamed constructor that
+  accepts no arguments.
+
+#### Disjoint overloads
+
+Several functions of a module, several instance methods or static methods of a class, several unnamed `init`
+constructors, or several named constructors with the same name, may share that name. The condition: no call can
+fit two of them. When the second declaration's parameters overlap an earlier one, it is `FLET1442`, and the message
+names both. Two declarations overlap when there is an argument count both accept (counting defaults, and named
+arguments by name) at which every argument position has types that can hold the same value:
+
+- `Any`, and an untyped parameter, overlap every type.
+- All numeric types overlap each other (`Int`, `Float`, `Number`, every exact width, and `Duration` and `Angle`,
+  which are numbers at run time), because widening lets one numeric argument reach any of them. A new overload can
+  therefore never silently capture a call an older one accepted.
+- `T` overlaps `T?`, and two nullable types overlap each other, since both hold `null`.
+- A class overlaps its base classes and its subclasses, and overlaps every interface, because it or a subclass could
+  implement it. A struct overlaps only the interfaces it implements. Two interfaces always overlap.
+- Two instantiations of the same generic type overlap (`List<Int>` and `List<String>`: an untyped list fits both).
+  So do two function types, and two `Future` types.
+- `String`, `Bool`, numbers, each record, each enum and each other collection kind are disjoint from each other.
+  So are classes unrelated by inheritance, and a struct and any class.
+
+With these rules `init()` and `init(x: Any)` coexist, `init(x: Any)` then `init(x: Int)` is refused, and
+`init(a: Any, b: Int)` with `init(a: Any, b: String)` coexist. Other declaration rules:
+
+- A generic function or method cannot be overloaded yet (`FLET1445`).
+- The value hooks `toString`, `equals`, `hashCode` and `dispose` cannot be overloaded (`FLET1444`), because the
+  runtime finds them by name.
+- A method whose parameter types are exactly those of an inherited method with the same name overrides it. Return
+  types must match (`FLET1425`). `override` on a method that matches no inherited overload is `FLET1425`, which
+  lists the inherited overloads, or `FLET1430` when nothing of that name is inherited. A method that overrides none
+  must be disjoint from every inherited method of that name (`FLET1425` otherwise): it is then a new overload.
+  Dispatch goes through the overload's bytecode name, so a call through a base-class or interface type reaches the
+  override.
+
+**Calls.** The compiler drops the overloads that cannot bind the call: argument count, names, and argument types
+whose static types cannot reach the parameter type. When one overload is left, the call is static, exactly as for
+an ordinary function. When none is left, it is `FLET1441`, which lists every overload with its signature. Several can
+be left only because an argument is gradual (`Any` or untyped). The call then compiles to a small run-time choice:
+the arguments are evaluated once, in order, the gradual ones are tested against the remaining overloads'
+parameter types, and the one overload that fits is called. Disjointness guarantees at most one fits. When none
+does, the last candidate is called and its parameter contract reports the ordinary run-time type error. The choice
+uses only `TypeIs` and direct calls, so it means the same on the VM, typed IL and native C. A `ref` argument is
+passed as written, never copied into a temporary. Froglet methods are only reached through a receiver whose class
+the compiler knows: on an untyped receiver a method call reaches native members only (`FLET1213`). Every method
+call is therefore resolved as above, and a dynamic method call, if one is added, must make the same choice at run
+time.
+
+**Function values.** Referring to an overloaded name without calling it needs an expected function type that
+picks exactly one overload by its parameter types, for example `var f: fun(String): String = describe` or an
+argument passed to a parameter of function type. Without one, the reference is `FLET1443`.
+
+**Names.** A name declared once keeps its plain name in bytecode, stack traces, C and JavaScript, so existing
+modules and host handles do not change. Each member of an overload set is named by its Froglet parameter types:
+`describe(String)`, `Point.init(Float,Float)`, `Point.polar(Float,Float)`, with `Any` for an untyped parameter.
+That name appears in bytecode, stack traces and diagnostics, and host handles use it (`FletMethod.SourceName`
+keeps the declared name). An override takes the name of the method it overrides. A new method keeps the plain name
+only if no other method of that name is visible in its class. Native C gives every function its own C name
+(`flet_<name>_<id>`). Identifiers meant to be read are built by `FletOverloadNames.ReadableIdentifier` from the
+same types (`area(Circle)` becomes `area_circle`), and the JavaScript emitter names its bindings this way.
+`extern` declarations may form an overload set over different C symbols:
+
+```flet
+extern "render" fun draw(sprite: Sprite) as "draw_sprite"
+extern "render" fun draw(label: String) as "draw_text"
+```
+
+The language server shows every overload in signature help and marks the one the arguments select. Hover and go
+to definition follow that overload, and completion offers an overloaded name once, with its number of overloads.
+The server reads syntax, so the arguments' types are those the file states: literals, typed variables and
+parameters, constructions.
+
+`frog build --lib` prefixes the readable identifier with the library's name (`geo_area_circle`) and shows each
+overload's Froglet signature above its symbol in the header (`Docs/froglet/c-abi.md`).
+
+Not yet: an exported overload has no explicit export name. Native modules still register one function per name, so
+C# overloads need a Froglet name each (`FROGGEN104`); mapping disjoint C# overloads to Froglet overloads, with
+`.fleti` listing them, is still to do.
 
 ### Trailing child-builder blocks
 
@@ -1383,11 +1650,6 @@ module functions: `ActorRef<M>` (`id`, `name` and the actor's internal cell) and
 - Not yet: nested supervisors (a Supervisor supervising Supervisors), restart intensities per actor, links and
   monitors between arbitrary actors, and distribution — the cluster of Part G routes through the registry by name.
 
-**A compiler limitation to know.** A record imported by a module whose values another module builds can be given a
-different identity in the entry file unless the entry file imports that record too (`FLET2005` "record type identity
-does not match"). It is not specific to std.actors, but message enums defined in their own module meet it: the entry
-file imports `Reply` as well (`Examples/Froglet/actors`).
-
 ### 10.5 `std.streams`
 
 `std.streams` gives typed asynchronous streams over bounded channels, in Froglet, without Reactor's machinery: a
@@ -1434,6 +1696,155 @@ main().detach();
 **Backends.** std.actors and std.streams are Froglet source served with `std` (like std.sync); they run on the VM.
 Typed IL refuses every module that uses them with `FLETIL1407` and nothing else, so such a module stays on the VM;
 the native C backend refuses async with `FLETC1502`/`FLETC1503`.
+
+### 10.6 `std.workers`: shared-nothing parallelism
+
+Async code (§10.1) shares one thread. `std.workers` runs code on several: a **worker** is a thread running a Froglet
+runtime of its own — its own heap, cell pool, statics, scheduler and timers — over the same compiled program. Workers
+share no mutable memory, so there is no data race, no lock in the language and no atomic reference count; they
+communicate by passing values, which cross between runtimes by copy when they are immutable and by `move` when they are
+a mutable collection or object the sender gives up. There are no virtual threads: a worker is an OS thread, and a task
+inside it is an async function on its scheduler.
+
+```flet
+import std.workers.{ Affinity, Band, bands }
+
+fun renderBand(start: Int, end: Int, width: Int, pixels: List<Float>): List<Float> {
+    Int index = 0;
+    for (y in start..end) {
+        for (x in 0..width) { pixels[index] = shade(x, y); index = index + 1; }
+    }
+    return pixels;
+}
+
+fun render(width: Int, height: Int): List<List<Float>> {
+    List<Worker<List<Float>>> workers = [];
+    for (band in bands(height, cpuCount())) {
+        List<Float> pixels = [];
+        for (i in 0..(band.end - band.start) * width) { pixels.add(0.0); }
+        workers.add(Worker.spawn(renderBand, band.start, band.end, width, move pixels,
+            affinity: Affinity.Performance));
+    }
+    List<List<Float>> image = [];
+    for (worker in workers) { image.add(await worker.join()); }   // the buffers come back, not copies
+    return image;
+}
+```
+
+`Worker` and `WorkerChannel` are built in, as `Future` is (a program's own `Worker` takes precedence); `Affinity`,
+`Band` and `bands` come from `std.workers`, which is Froglet source served with `std`; `cpuCount()` is a `std` global.
+
+**What a worker sees of its parent: nothing mutable.** A worker starts with its arguments, the values its function
+captured, and copies of the consts its code reads (a `const` global or a `static const` holding an immutable value);
+every other static of the worker's runtime is its own and starts empty. It cannot reach a mutable object, a mutable
+static, a function value or a Future of the runtime that spawned it. The compiler proves this (below), and the runtime
+checks at each crossing what a value typed `Any` turned out to be.
+
+**`Worker.spawn(entry, arguments…, affinity: Affinity.Any)`** starts a worker and returns a `Worker<R>`, where `R` is
+what `entry` returns (awaited when `entry` is async; `Any` when its return type is not written). The entry is a function
+declared at module scope or a lambda written in the call — never a function value from a variable, nor a method, which
+would carry its object — so the compiler can see what it captures and which statics it reaches (`FLET1981`). Its
+arguments are checked against its parameters (`FLET1205`, `FLET1216`). The worker runs `entry` under the instruction
+budget of the entry point that spawned it, counted separately, then settles what it queued, as an entry point does.
+
+- `worker.join(): Future<R>` completes with what `entry` returned, or fails with the error it failed with — the same
+  `code` and `message`, so a `catch` treats a worker's error as it would its own. The worker's heap is gone once it
+  ends, so its result may be any value, mutable included, and comes back **without a copy**; only a function, a Future,
+  a reference or a native object, bound to the runtime or host that made it, cannot come back (`FLET1991` when the
+  entry's declared return type says so, `FLET2040` at run time). A mutable result belongs to the first runtime that
+  joins (`FLET2044` for another); an immutable one goes to every joiner.
+- `worker.joinBlocking(): R` blocks the calling thread instead, for code with no scheduler (top-level code, typed IL);
+  a worker cannot join itself (`FLET2045`). `isRunning()`, `placement()` (what the affinity became) and `tier()` (where
+  the function ran) complete the handle.
+- **An entry point returns once the workers it spawned have ended**, joined or not, so no thread outlives the run. A
+  worker that failed while nothing joined it fails the run with `FLET2041`, as an unobserved failed Future does
+  (`FLET2032`): an error in a worker is never lost.
+- **Deadlock.** When every runtime of a program waits — for a channel value or a worker's end — with nothing runnable,
+  no timer and no message in flight, the run fails with `FLET2042` instead of hanging. A runtime whose scheduler its host
+  drains (§10.1) can always be called again, so a family that contains one never reports a deadlock, and a thread
+  blocked in `receiveBlocking` or `joinBlocking` is not counted: the detector may miss a deadlock, never invent one.
+- Under a test clock each worker gets a test clock of its own starting at its parent's time, so virtual time in a worker
+  never moves its parent's.
+
+**`WorkerChannel<T>(capacity: n)`** is a queue between workers with std.sync `Channel`'s surface: `send(value)` (a
+`Future<Void>`, waiting while a bounded channel is full), `receive()` (a `Future<T>`, failing with `ChannelClosed` once
+closed and empty), `for await (item in channel)`, `trySend(value)`, `close()`, `isClosed()`, `size()`, and the blocking
+`sendBlocking(value)` and `receiveBlocking()` for code with no scheduler. It is the one object two workers may both
+hold: a host object guarding its own state, never a runtime's object, and a channel or a worker handle may itself be
+sent. Waiters are served first in, first out; a waiting receiver takes a value straight from the sender. A send that
+fails because the channel closed drops its value.
+
+**What crosses.** A value crosses between workers — as a `spawn` argument, a captured value, a value sent, a result — in
+one of three ways:
+
+- **by copy**, when it is immutable all the way down: `Null`, `Bool`, numbers, `String`, `Duration`, `Angle`, `Length`,
+  `Error`, records and enums whose fields are such values, `Result`, optionals, `PersistentList` and `PersistentMap` of
+  such values, and channels and worker handles. Nothing can write through such a value, so on the VM the "copy" is the
+  value itself;
+- **by move**, for a mutable `List`, `Map`, `Set`, `Deque`, `PriorityQueue`, `SortedSet`, `SortedMap` or `SlotMap` whose
+  elements are immutable, or an instance of a self-contained class (below), given up with `move`: the object itself
+  goes over, and the receiver owns it;
+- **handed back**, a worker's result, as above.
+
+A mutable value given without `move` is `FLET1980`, with the advice to move it or send an immutable value; so is a
+function, a Future, a native object, a struct or a record holding a mutable field, and a `WorkerChannel<T>` whose `T`
+can cross neither way. A spawned lambda may capture only `const` locals holding immutable values (`FLET1982`: a `var`
+would silently diverge from the worker's copy), and the code a worker runs — the entry and everything it can call or
+build, followed through the bytecode as the runtime does — may read only consts holding immutable values: reading or
+writing any other static is `FLET1983`. At run time, a value typed `Any` that cannot cross is `FLET2040`, and a value
+written `move x` that cannot move is `FLET2043`.
+
+**`move`** gives up a local variable's value: `Worker.spawn(…, move buffer)`, `channel.send(move buffer)` and
+`channel.sendBlocking(move buffer)`. It is the limited form of the ownership transfer of LILYFRAME_PLAN.md Part F1 —
+not a general ownership system — and its rules are checked by a flow-sensitive analysis over branches, loops, `break`,
+`continue`, `return`, `throw`, `try`/`catch`/`finally` and `defer`, in the shape of the ref-alias analysis (`FLET1241`):
+
+- `move` is written only where a value crosses to a worker (`FLET1984`), and never with `trySend`, which may refuse the
+  value and would lose it. `move` is a contextual word: followed by a name it is the operator, anywhere else it stays an
+  identifier (`fun move(dx)`, `player.move(1, 2)`, `for (move in moves)`).
+- It names a local variable of the function (`FLET1985`): not a field or an element, not a top-level variable (a static
+  every function can reach), not a variable of an enclosing function.
+- What it holds can move (`FLET1986`): a mutable collection of immutable elements — `List<List<Int>>` cannot move, its
+  rows may be shared — or an instance of a **self-contained class**: every field holds an immutable value, and no
+  constructor or method of the class or its bases lets `this` escape (hands it to a function, stores it, returns it,
+  or captures it in a lambda; `this.field` and `this.method()` are uses, not escapes). Moving an immutable value, which
+  crosses by copy anyway, is refused as pointless.
+- The function holds **the only reference** (`FLET1987`): the variable was created here — from a literal, a constructor,
+  a slice `items[:]`, or a value received from a worker (`receive`, `receiveBlocking`, `join`, `joinBlocking`, the item of
+  `for await` over a WorkerChannel) — and has not been stored, passed to a function, assigned to another variable,
+  captured or passed by `ref` since. A parameter never qualifies: the caller may still hold the value. Reading the value
+  in place keeps it movable: its members and indices, `for … in` over it, comparisons, and `print`, `str`, `len`,
+  `typeOf` and `assert`. The message names what shared it and suggests moving a copy (`var copy = items[:];`, then
+  `move copy`).
+- After the move the variable is dead until it is assigned again (`FLET1988`), on every path that may have moved it,
+  a capture by a lambda included; a value moves once (`FLET1989`), so a loop that moves a variable must assign it again
+  before the next iteration. The compiled code also clears the variable, so no stale reference survives in the sender.
+
+**Affinity**, honest per platform. `Affinity.Performance` and `Affinity.Efficiency` are tiers the system honours as it
+can, and `Affinity.Core(n)` pins the thread to one core where the kernel allows it:
+
+| | macOS | Linux | Windows |
+|---|---|---|---|
+| `Performance` | thread created with QoS user-interactive: performance cores first | the performance cores sysfs lists (`cpu_core`, or the highest `cpu_capacity`), else unchanged | power throttling off |
+| `Efficiency` | thread created with QoS background: efficiency cores only | the efficiency cores sysfs lists, else nice 10 | EcoQoS (power throttling on) |
+| `Core(n)` | refused with `WorkerAffinity`: macOS offers no API to pin a thread | `sched_setaffinity` | `SetThreadAffinityMask` |
+
+A .NET thread cannot take a QoS class once it runs, so on macOS a worker that asks for a tier gets a thread created by
+`pthread_create` with the class in its attributes. A core that does not exist is refused before any thread starts.
+`worker.placement()` says what was applied. Linux and Windows follow their documented APIs and have not been run yet.
+
+**Backends.** The parent runs on the VM, which awaits its workers. A host chooses where workers' functions run
+(`FletHostBuilder.RunWorkersOn`): on the worker's VM, the default, or on typed IL whenever the function lowers there —
+typed, no capture, no await, no static read — each worker compiling an IL artifact of its own so that its statics stay
+its own; `worker.tier()` says which, and why typed IL refused. Code on typed IL uses the blocking channel operations. The
+native C backend keeps one cell pool, cycle-collector state and set of counters per thread when its runtime is built with
+`FROGLET_RT_WORKERS`, so each worker thread could own a runtime's worth of native state with plain (non-atomic) counts —
+tested with one function on four threads under ThreadSanitizer — but it has no worker threads, channels or moves yet: a
+program that spawns a worker or makes a channel is refused whole with `FLETC1530`.
+
+**Not yet.** Spawning from typed IL or native code; a `server (shards: Auto)` shape for thread-per-core servers (the
+networking DSL's); `own` on fields and parameters (LILYFRAME_PLAN.md Part F1 says what it would add); cancelling a
+worker; moving a class instance built by typed IL.
 
 ## 11. Modern Error Handling
 
@@ -1498,8 +1909,8 @@ Programming errors are fatal and include `SyntaxError`, `NameError`, `TypeError`
 
 `defer` runs at scope exit, including normal return, `?` propagation, and fatal failure. Deferred actions run in reverse
 order. The built-in Result and propagation behavior described above is implemented, as are nongeneric immutable records
-(§16.2). Generic user types, newtypes, `ReadList<T>` / `ReadMap<K, V>`, read-only views, and match-based type narrowing
-remain future A7 work.
+(§16.2). Generic user types (§16.4), newtypes (§16.5), read-only views (§8), casts (§7.1) and type patterns in `match`
+(§9) are implemented too.
 
 ## 12. Diagnostics
 
@@ -1547,6 +1958,11 @@ use the codes the rest of the standard library uses: `FLET3002` for a dynamic ar
 `clamp` whose bounds are out of order or NaN, `FLET2507` for `min` or `max` of an empty collection, and `range`
 reports what a range loop reports (`FLET1220`, `FLET1221`, `FLET2005`, `FLET2505`).
 
+Casts and type patterns (§7.1, §9) report `FLET1113` for a C-style cast, `FLET1470` for a cast or a type pattern that
+can never succeed, the warning
+`FLET1471` for a redundant cast, `FLET1472` for `as` between two numeric types, and, at run time, `FLET2012` for a
+failed `value as T`.
+
 `FLET1224` reports an operator whose operands are statically known to be incompatible. Operators involving `Any`
 remain valid at compile time and retain their runtime type checks (`FLET2001`).
 
@@ -1561,8 +1977,9 @@ strict `if` expression.
 `FLET1850`–`FLET1856` report `extern` declarations (§14.6): the host does not allow native libraries (`FLET1850`),
 the project manifest does not list the library (`FLET1851`), a type with no C representation (`FLET1852`), a
 missing library name or a symbol that is not a C identifier (`FLET1853`), a body or a declaration outside module
-scope (`FLET1854`), a `ref` parameter (`FLET1855`), and one symbol declared with two signatures (`FLET1856`). Their
-runtime counterparts are `FLET3101`–`FLET3104`.
+scope (`FLET1854`), a `ref` parameter of a type no pointer can stand for (`FLET1855`), one symbol declared with two
+signatures (`FLET1856`), and a `free` clause on a result that is not a String (`FLET1857`). Their runtime
+counterparts are `FLET3101`–`FLET3105`.
 
 ### Host analyzers and allow annotations (FLET27xx)
 
@@ -1624,7 +2041,11 @@ now()            sleep(duration)          (the host clock, §10.3)
 Every one of them but `sleep`, which needs the VM's scheduler (§10.3), runs on the virtual machine and on typed IL
 with the same results and the same error codes and messages; the rules are written once (`Froglet/StandardLibrary/FletStandardFunctions.cs`) and both backends call
 them. Arguments are positional. A source function, class, record or local of the same name takes precedence, as for
-every native function. The native C backend does not emit these calls yet.
+every native function. The native C backend emits all of them but `now` and `sleep` with the same results and codes
+(`Froglet/Compilation/C/CFunctionEmitter.Standard.cs`); a failure message that names a value — the type found, a
+number formatted as .NET formats it — is not rewritten natively, so reading it there is `FLET9032`, while the constant
+ones (`Cannot convert NaN to Int.`, `min() requires a non-empty collection.`, a `panic` or `assert` message) read the
+same.
 
 ### 13.1 Conversions
 
@@ -1769,6 +2190,12 @@ import noise.perlin2d;
 
 var value = perlin2d(10.0, 20.0);
 ```
+
+A registered module also qualifies its own functions: `noise.perlin2d(10.0, 20.0)` needs no import, unless a
+variable, class or record named `noise` is in scope, which then wins. Under a project manifest that enforces
+auto-includes (§15.1), a module is reachable only once the source brought it in (`include noise;`, an import, or
+a manifest `include`), and is then reachable qualified as well. Two modules that both export `encode` can
+therefore be used side by side as `fory.encode` and another module's `encode`.
 
 ### 14.2 Low-Level API
 
@@ -1971,6 +2398,34 @@ externDecl = "extern", STRING, "fun", IDENTIFIER, "(", [parameters], ")", [":", 
 | `Void` (result only) | `void` | the call's value is `null` |
 | `List<T>` of any type above but `Void` (parameter only) | `T *` at its C width, followed by `size_t` | one Froglet parameter is two C parameters: the elements and their count — `List<Float32>` is `float *, size_t`, `List<UInt8>` is `uint8_t *, size_t` |
 | a `record` whose fields are all of the scalar types above | a `struct` of those fields, in declaration order | passed and returned by value |
+| `String` | `const char *` | NUL-terminated UTF-8; going in a copy valid for the call, coming back decoded at once |
+| `String?` | `const char *` | `null` is `NULL`, both ways |
+| `Pointer` | `void *` | an opaque address only a native function produces; a `NULL` result is `FLET3105` |
+| `Pointer?` | `void *` | `null` is `NULL`, both ways |
+| `ref x: T`, `T` a number type, `Bool` or `Pointer[?]` (parameter only) | `T *` | an out or in-out parameter: `ref n: Int` is `int64_t *`, `ref p: Pointer?` is `void **` |
+| `ref xs: List<T>` (parameter only) | `T *` | the elements **without** their count, for a function that takes the count elsewhere |
+
+**Strings.** A `String` argument is a fresh UTF-8 copy ending in a zero byte, freed when the call returns; a lone
+surrogate is encoded as U+FFFD. A String holding U+0000 is `FLET2005` — a C string would end there — so bytes that
+may be zero cross as a `List<UInt8>`. A `String` result is decoded into a new Froglet String before the call
+returns, ill-formed UTF-8 becoming one U+FFFD per maximal subpart (.NET's rule, which the native runtime's decoder
+follows), so a library's buffer is never held past the call; the library keeps it. A result the caller owns names
+its release function: `extern "c" fun strdup(text: String): String free "free"` copies the string, then passes the
+pointer to `void free(void *)` from the same library, exactly once, and never a `NULL`. `free` is contextual, like
+`extern`; only a String or `String?` result takes it (`FLET1857`), the release function is resolved with the extern
+(`FLET3103` when missing), and an extern declaring the same symbol must be `void (Pointer)` (`FLET1856`).
+
+**Pointers.** `Pointer` is a built-in type for a C handle — `sqlite3 *`, a C++ object, a Rust `Box`. Nothing but a
+`Pointer` is assignable to one and it has no literal, constructor, member or arithmetic (`Pointer p = 5`,
+`Int a = p` and `p + 1` are compile errors); it is compared, stored and handed back. At runtime it is erased to its
+address as an `Int`, as a newtype is to its underlying type, so `str` shows the address. A facade wraps each handle
+in a `Disposable` class whose `dispose` releases it with the library's own function.
+
+**Out-parameters.** A `ref` parameter is one C pointer to the argument's storage, written back when the call returns:
+natively the variable's own address, on the VM and in IL a cell holding its value, stored back through the
+reference with the target's contract. A `UInt64` written back above `Int64.MaxValue` is `FLET2003`, a `NULL` left in a
+`ref Pointer` is `FLET3105`. `ref` String (`char **`) and `ref` records are `FLET1855`. Who allocates and frees each
+kind of value is summed up in `Docs/froglet/ffi-ownership.md`.
 
 A record crosses as the C struct a library would declare for it: `record Vec2 { x: Float, y: Float }` is
 `struct { double x; double y; }`, `record Item { id: Int, weight: Float, active: Bool }` is
@@ -1984,8 +2439,9 @@ order and types do. A record with any other field type, a nested record, or no f
 field keeps its contract: `Color(r: 300, ...)` is `FLET2005` on every backend before any struct is built.
 
 An argument is converted to its C type exactly as an exact-width parameter contract converts it: out of range is the
-contract error (`FLET2005` on every backend), never a truncated value. Strings, maps, nullable types, objects
-and `ref` parameters have no C representation yet (`FLET1852`, `FLET1855`).
+contract error (`FLET2005` on every backend), never a truncated value. Maps, objects, nullable types other than
+`String?` and `Pointer?`, lists of strings or pointers, and records with a `String` or `Pointer` field have no C
+representation yet (`FLET1852`).
 
 A list is passed as a pointer to its elements, valid for the duration of the call only, and its element count. The
 library may read and write the elements; what it writes is what the list holds afterwards, on every backend. Writing
@@ -2015,7 +2471,8 @@ them exact in `float`.
 A library is named by a **logical name** so that the same source runs on every platform. A name is resolved, in order:
 
 1. a host mapping — `FletNativeLibraryOptions.Map("sqlite3", "/opt/app/lib/libsqlite3.so.0")` — which is how a
-   package manager binds a package's per-platform files to the name its Froglet code uses;
+   package manager binds a package's per-platform files to the name its Froglet code uses (`frog run` maps what
+   `frog install` shipped, downloaded or built for this platform: `FrogNativeInstaller.LoadableLibraries`);
 2. a file path: a name containing `/` or `\`, or ending in `.dylib`, `.so`, `.so.N` or `.dll`. A relative path is
    resolved against the directory of the source file that declares the extern;
 3. the C runtime and libm, as `c` and `m`: `libSystem.B.dylib` on macOS, `libc.so.6` / `libm.so.6` on Linux and
@@ -2045,9 +2502,16 @@ the process down. Calling native code is therefore opt-in, twice:
   native sqlite3
   ```
 
-  An extern naming a library the manifest does not list is `FLET1851`, so a dependency cannot start loading native
-  code without the project saying so. The line authorizes; it loads nothing by itself. Embedded source (no
-  manifest) is governed by the host's opt-in alone.
+  An extern naming a library the manifest does not list is `FLET1851`. The line authorizes; it loads nothing by
+  itself. Embedded source (no manifest) is governed by the host's opt-in alone.
+- **A library package** lists the libraries its own externs bind in its own manifest (`FLET1851` otherwise) and
+  declares the `ffi` capability; the project consents by granting it, a grant `frog.lock` records (§15.1.2), so a
+  dependency cannot start loading native code without the project saying so (`FLET1736`).
+
+A C++ library is called through an `extern "C"` boundary that keeps exceptions on the C++ side: `frog` builds C++
+sources with `froglet_boundary.hpp` on the include path, whose `froglet::guard` catches every exception and records a
+code the package's Froglet wrapper turns into a Froglet `Error`; boundary functions are `noexcept`, so a missed guard
+terminates instead of unwinding through Froglet.
 
 #### 14.6.5 Resolution and failure
 
@@ -2061,6 +2525,7 @@ declaration, never a crash, and the next call tries again:
 | `FLET3102` | the library could not be loaded; the message lists every file tried |
 | `FLET3103` | the library does not export the symbol |
 | `FLET3104` | the runtime cannot generate the native call stub (no dynamic code, e.g. NativeAOT) |
+| `FLET3105` | the library returned `NULL`, or left it in a `ref Pointer`, where the declaration promises a String or a Pointer |
 
 Libraries are never unloaded: a function pointer held by generated code has no owner that could know its last
 call has returned.
@@ -2079,10 +2544,13 @@ in typed IL and as a native binary, including more integer arguments than any AB
   its fields, so the JIT applies the platform's struct convention.
 - **Typed IL.** A signature of scalars is called directly: each argument converted to its exact C type and the
   address passed to `calli unmanaged cdecl`, the address held in a static field of the generated module once
-  resolved. A signature with a list or a record goes through the VM's marshalling, so the two cannot disagree on
-  what either looks like natively.
-- **Native C.** The unit declares each extern's prototype as the library's own header would
-  (`double cos(double);`) and calls it directly; clang inlines the extern's Froglet function away. A record is the
+  resolved. A signature with a list, a record, a String, a Pointer, a `ref` or a `free` goes through the VM's
+  marshalling, so the two cannot disagree on what any of them looks like natively.
+- **Native C.** The unit declares each extern's prototype in Froglet's terms under a name of its own bound to the
+  library's symbol by an assembler label — `double flet_extern_cos(double) FROGLET_EXTERN_SYMBOL(cos);` — and calls
+  it directly; clang inlines the extern's Froglet function away. The alias is what lets a program bind libc, whose
+  headers the unit includes: `strlen(text: String): Int` and `getenv(name: String): String?` would otherwise be
+  conflicting redeclarations of `size_t strlen(const char *)` and `char *getenv(const char *)`. A record is the
   unit's own value struct for it, and a record taken apart into its fields is passed and received without ever
   being allocated.
   `FletCCompilationResult.Externs` and `NativeLibraries` say what the unit calls, and
@@ -2095,8 +2563,22 @@ the backends would disagree on the program and the C one could not compile it.
 
 #### 14.6.7 The other direction: calling Froglet from C, Rust, Go, Zig or C++
 
-A Froglet function compiled by the native C backend is a plain C function, so any language with a C FFI calls it
-directly. `FletCCompiler.CompileFunction("kernel")` emits a translation unit whose entry point is named by
+**`frog build --lib` is the supported way** (Docs/froglet/c-abi.md). It compiles a module's `export fun`s, with the
+native runtime inside, into a static library, a shared library and a public header: every function takes the
+library's runtime first and returns a status (`<LIB>_OK`, `<LIB>_ERR` for `Result.Err`, `<LIB>_FAILED` for a throw or
+a runtime error, `<LIB>_MISUSE` for a broken contract), with the result through its last pointer. `Int` is `int64_t`,
+`Float` `double`, `Bool` `bool`, exact widths their `<stdint.h>` types, a `String` `(const char *utf8, size_t length)`
+in and a library-owned `<lib>_string` out, a record of scalars a C struct by value, an enum without payloads an
+`int32_t`, anything else an opaque handle with `_retain`/`_release`. Only those symbols are visible; a signature that
+cannot cross is `FLETC1515` at build time, a module with no export or colliding names `FLETC1516`, a misuse at run
+time `FLETC1517`. An exported class or interface is a handle type with its members as functions (`<lib>_<Class>_new`, a named
+constructor's or a method's `<lib>_<Class>_<name>`, `_get_`/`_set_` for public fields), a subclass handle accepted
+where its base is expected; a member that cannot cross is left out with the warning `FLETC1518`. The built-in
+annotation `@symbol("name")` before an exported function, constructor or method gives it that C symbol; the VM and the
+IL tier ignore it.
+
+Below that, a function compiled by the native C backend is a plain C function, which a host embedding the backend
+can call directly. `FletCCompiler.CompileFunction("kernel")` emits a translation unit whose entry point is named by
 `FletCCompilationResult.EntryPointName` (`flet_<name>_<function id>`), with the Froglet parameters as C scalars of
 their exact type (`Int` is `int64_t`, `Float32` is `float`, ...) followed by a `FrogletStatus *`:
 
@@ -2119,14 +2601,49 @@ The status carries the same error codes the VM reports; when `code` is non-null 
 record or list at the entry point is a `FrogletValue` built with the runtime header's API (`froglet_record_new`,
 ...); between functions inside one unit, records cross as C structs by value. Compile the unit with a C11 compiler
 together with `froglet-rt.c`, as a static or shared library, and export the entry point the usual way for the
-platform. A stable, id-free export name is planned.
+platform. Those names carry function ids and change when the module does; `frog build --lib` gives the stable ones.
 
 #### 14.6.8 Not yet
 
-Records with nested fields, pointers and opaque handles, strings (`const char *`), callbacks
-(a Froglet function as a C function pointer), variadic functions such as `printf`, and calling conventions other
-than the platform's C one. Extern calls are not checked by the real-time validator: an extern called from a
+Records with nested fields, structs passed by pointer and records holding a `String` or a `Pointer`, callbacks
+(a Froglet function as a C function pointer), variadic functions such as `printf` or `curl_easy_setopt`, strings
+written back through `char **`, C types whose width depends on the platform (`long`), and calling conventions other
+than the platform's C one. `Docs/froglet/ffi-ownership.md` says what each of these needs. Extern calls are not checked by the real-time validator: an extern called from a
 real-time callback is trusted to be real-time safe.
+
+### 14.7 Native Functions with Type Parameters
+
+Froglet generics are erased (§16.4). That is right for Froglet code. It is wrong for a native that must build a value
+of a type it only knows statically: a decoder asked for a `List<Point>` has to know it is building Points. Such a
+native declares **reified type parameters**:
+
+```csharp
+module.NativeFunction("decode", 2, 2, Decode, functionInterface: new FletNativeFunctionInterface(
+    "Decodes a message into a T.", "Result<T, Error>",
+    [new FletNativeParameterInfo("bytes", "List<UInt8>")], typeParameters: ["T"]));
+```
+
+```flet
+native fun decode<T>(bytes: List<UInt8>): Result<T, Error>;   // the .fleti form
+
+var point = fory.decode<Point>(bytes);                // written out
+List<UInt8> again = fory.encode(point);              // inferred from the argument: T = Point
+Result<Point, Error> inferred = fory.decode(bytes);   // inferred from the expected type
+```
+
+At each call the compiler resolves the type arguments the way it resolves a generic Froglet call's. In order, it
+takes the explicit `<…>`, then unification with the arguments' static types, then the expected type, then `Any`. It
+substitutes them into the declared parameter and return types for checking. It passes each type argument as a
+**hidden leading String argument**: the type's runtime contract name, the same text a `CheckType` instruction
+carries, with records named by their nominal key. The implementation therefore sees `arguments[0]` as the first type
+argument, and the registered minimum and maximum argument counts include the hidden ones. The call remains an
+ordinary `CallNative`, so the virtual machine, typed IL and the C backend treat it like any other native call. Typed
+IL hands natives its runtime (`FletCallContext.Runtime`), as the virtual machine does, so a native can build the
+program's records and enums on either tier. A reified native cannot be variadic or take `ref` parameters. An explicit
+type argument count that does not match is FLET1278.
+
+The `fory` and `codec` modules (`Froglet.Fory`, an optional host assembly, not part of the core) are the first users.
+`Froglet.Fory/README.md` documents them.
 
 ## 15. Source Modules and Classes
 
@@ -2245,8 +2762,28 @@ outdated dependencies (`FLET1703`), dependency cycles (`FLET1704`), and unsafe o
 (`FLET1706`, `FLET1701`) are stable diagnostics. `use vendor.feature` activates an installed, authorized feature;
 before parsing, the compiler scans the module's `use` directives so activated keywords parse through controlled
 pattern shapes compiled from the JSON. An installed-but-unactivated keyword reports `FLET1709` with the exact `use`
-line to add. Keyword conflicts between two active manifests name both features (`FLET1707`) and reserved Froglet
-words are rejected as extension keywords (`FLET1708`).
+line to add. Keyword conflicts between two active features of one package name both features (`FLET1707`).
+
+A package is untrusted data and is bounded (`FletPackageLimits`; the audit is `Docs/froglet/security.md`). A document
+is at most 256 KB, refused before parsing and never read past the limit (`FLET1740`). JSON nests at most 32 levels,
+`optional`/`repeat`/`choice` pattern elements at most 4 and expression templates at most 8 (`FLET1741`). A package
+has at most 32 features, 128 syntaxes and 128 annotations, a syntax at most 64 pattern elements (nested ones
+included) and 16 lowered declarations, a `repeat` at most 256 iterations, a declaration at most 64 fields and 8
+handlers, an annotation at most 32 parameters, a `call` at most 32 arguments, a metadata object at most 32 entries;
+ids and names are at most 128 characters, identifiers 64, templates 256, free text 8 192 (`FLET1742`). Package,
+dependency and syntax ids use `[a-z0-9._-]` (starting and ending with a letter or digit, no `..`); feature names and
+`incompatibleFeatures` are dotted lower-case identifiers (`vendor.feature`), `requiredModules` lower-case module
+names; keywords, captures, annotations, parameters, `call` names and `interfaces` are ASCII identifiers; handler ids
+are ASCII letters, digits, `.`, `_` and `-`; punctuation is one to three ASCII symbols (`FLET1743`). A syntax may not
+start with a core Froglet keyword (every lexer keyword and the contextual words `async await extern match record step
+strict type with native module package feature new let yield case default switch do`), and an annotation may not be
+named like one or like `@allow` (`FLET1744`); the reader refuses such a package and activation refuses one a host
+built in C#. Two installed packages claiming the same leading keyword or annotation name is `FLET1745`, naming both
+packages and features, whether or not both are activated. Lowering a module spends at most 100 000 units plus 16 per
+source character (a node visited inside an expansion, a declaration produced, 64 characters of generated text); a
+generated name or type over 1 024 characters or string over 64 KB, or an exhausted budget, is `FLET1746`. A `repeat`
+iteration that consumes no token ends the repeat, and extension constructs nest at most 16 deep in the source and in
+lowering (`FLET1711`).
 
 **A20 source resolution and locks (opt-in host API).** `IFletPackageSource.GetCandidates(id)` returns raw UTF-8
 JSON bytes and stable source locators. The host supplies the complete source list; Froglet has no registry, HTTP,
@@ -2368,7 +2905,8 @@ manifest lines (for example `web`, `server`, `db`). All claimed lines of a manif
 provider, which returns diagnostics (mapped to the manifest) and a typed configuration object retrievable from the
 compilation result; a throwing provider reports `FLET1511`. Built-in words (`include`, `feature`, `package`,
 `startup`, `edition`, and the library-package words of §15.1.2: `name`, `version`, `froglet`, `description`,
-`license`, `author`, `repository`, `keywords`, `dependency`, `native`, `registry`) cannot be claimed, and a first
+`license`, `author`, `repository`, `keywords`, `dependency`, `native`, `registry`, `capabilities`, `upstream`) cannot
+be claimed, and a first
 word no provider claims is still rejected with `FLET1501`, so existing manifests parse exactly as before.
 
 ### 15.1.2 Library Packages
@@ -2385,22 +2923,38 @@ version     1.2.0                     # full SemVer
 froglet     0.1                       # minimum language version
 description Write JSON                # also license, author (repeatable), repository, keywords, registry
 dependency  texte ^0.3.1              # the range is the rest of the line
-native      sqlite3 linux-x64 native/linux-x64/libsqlite3.so
+dependency  colors git+https://codeberg.org/frogs/colors@v1.2.0   # from Git: a tag or a commit, never a range
+native      sqlite3 linux-x64 native/linux-x64/libsqlite3.so      # a file the package ships
+native      sqlite3 osx-arm64 https://example.org/libsqlite3.dylib sha256:5d41402a…   # downloaded, checked by hash
+native      fnv source csrc fnv1a.c -DFNV_UNROLL=4                # C/C++ sources frog builds for the platform
+native      rfnv cargo crate                                      # a Rust crate with a C ABI, built with cargo
+capabilities ffi                      # what the package's own code reaches: net fs process env ffi
+upstream    https://sqlite.org/2024/sqlite-amalgamation-3460000.zip 3.46.0   # origin of repackaged code
 ```
 
 `name` and `version` make a project publishable. A `froglet` value newer than the compiler is an error.
 Dependency ranges are npm-style (`FletVersionRange`): exact, `^`, `~`, partial and `x`/`*` wildcards,
 comparators joined by spaces, hyphen ranges and `||` alternatives; a prerelease only satisfies a range naming a
-prerelease of the same `major.minor.patch`. `native` declares one shipped file per (library, .NET runtime
-identifier); it is metadata for the C FFI, nothing loads it here. Diagnostics: `FLET1513` name, `FLET1514`
+prerelease of the same `major.minor.patch`. A dependency may instead name a Git repository at a tag or a full commit
+(`git+https://…@v1.2.0`, `github:user/repo@v1.2.0`); `frog` packs the tree at that commit as `frog publish` would.
+`native` declares, per library, files shipped or downloaded per .NET runtime identifier (a download names an https
+URL and its SHA-256), or C/C++ sources or a cargo crate `frog` builds for the installing platform; the compiler only
+reads the names, which authorize the library for `extern` (§14.6), and nothing is loaded or built here.
+`Docs/PACKAGES.md` (Native libraries) has the rules. Diagnostics: `FLET1513` name, `FLET1514`
 version, `FLET1515` language version, `FLET1516` dependency, `FLET1512` native line (shared with the `native
-<library>` authorization form of the C FFI), `FLET1517` repeated or empty metadata line, `FLET1518` registry. `FletProjectManifest.ParsePackageManifest` reads a dependency's manifest
-tolerantly, skipping host-claimed directive lines.
+<library>` authorization form of the C FFI), `FLET1517` repeated or empty metadata line, `FLET1518` registry,
+`FLET1519` capabilities, `FLET1520` upstream (an http(s), git or ssh URL and a version; repeatable).
+`FletProjectManifest.ParsePackageManifest` reads a dependency's manifest tolerantly, skipping host-claimed
+directive lines.
 
 **Lock and install.** `frog.lock` (JSON format 1, next to the manifest, committed) records the manifest's ranges
 (`requires`) and every package of the graph with its exact version, `sha256:` archive integrity, declared language
-version and the exact versions of its dependencies; its bytes are deterministic. Packages are unpacked into
-`.frog/packages/<name>/` (not committed).
+version, the exact versions of its dependencies and, when there is one, the capabilities the project granted it
+(`"capabilities": ["net"]`), the downloaded native files of every platform with their SHA-256 (`natives`), whether
+its cargo build was allowed (`cargoAllowed`) and, for a Git package, its `source` and `commit`; its bytes are
+deterministic. Packages are unpacked into `.frog/packages/<name>/` and native libraries put in `.frog/native/`
+(neither committed). Installing runs no package code — no install scripts — except the `build.rs` of a Rust crate
+the user added by name.
 
 **Compilation.** When the manifest declares dependencies or a `frog.lock` exists, the compiler loads the
 installed set before parsing modules: a missing lock (`FLET1730`), a malformed lock (`FLET1731`), a lock that no
@@ -2411,6 +2965,16 @@ or the package folder for package modules), then, when its first segment names a
 package (`json` → `json.flet`, `json.lexer` → `json/lexer.flet`) — only if the importer declares that package: the
 project in its manifest, a package in its own (`FLET1734` otherwise). Package modules use their own manifest's
 auto-includes; one the host does not register is `FLET1735`. Projects without dependencies or lock are unaffected.
+
+**Capabilities.** A package's code reaches outside the program only as far as its `capabilities` line declares
+and `frog.lock` grants it: `net`, `fs`, `process` and `env` for a host module whose `FletModuleInfo.Capability`
+says so (`http` is `net`), `ffi` for any `extern`. Froglet has no reflection, eval or dynamic import, so the check
+is complete at compile time: an `include`, an `import`, a manifest `include` line, a host-generated module that
+reaches a capability, or an `extern` beyond the package's capabilities is `FLET1736`; a capability the package
+declares but the lock does not grant is `FLET1737`; a path include leaving the package folder is `FLET1738`. A
+project's own code is unrestricted unless its manifest has a `capabilities` line; `FletCompilation.CompileAsPackage`
+holds a library to its declaration as its users will. Granting, the new-version cooldown and the registry's
+rules belong to `frog` (`Docs/PACKAGES.md`, "Supply-chain defences").
 
 ### 15.2 C# Binding Exports
 
@@ -2467,7 +3031,8 @@ IL share this typed export bridge, including ref write-back and struct-copy sema
 implement the same `IFletRuntimeExports` contract when that backend is introduced.
 
 Entry-module classes support mutable `var` fields, read-only `const` fields, methods, `this`, member assignment, and
-one typed `init` constructor. Construction uses `ClassName(arguments)` without `new` and returns the new instance
+typed constructors: an unnamed `init`, named `init name(...)` constructors and disjoint overloads (§10).
+Construction uses `ClassName(arguments)` or `ClassName.name(arguments)` without `new` and returns the new instance
 implicitly. Constructor parameters follow ordinary function type rules. A constructor may use bare `return` for an
 early exit but cannot return an explicit value. It may initialize `const` fields; those fields remain read-only in
 every other method. Explicit field initializer expressions remain restricted, while safe implicit defaults are
@@ -2475,8 +3040,8 @@ implemented for primitives, nullable values, mutable collections, structs, and d
 
 By default, instances use identity equality and a stable VM-assigned identity hash; mutable fields do not
 participate in that default hash. Class allocation is forbidden in real-time callbacks, while existing instances
-and bounded methods can be used there. Inheritance plus imported/exported source classes are implemented. Constructor
-overloads remain future work; immutable records are described in §16.2.
+and bounded methods can be used there. Inheritance plus imported/exported source classes are implemented. Named
+constructors and disjoint overloads are described in §10; immutable records in §16.2.
 
 Classes may override their default value behavior with `toString(): String`,
 `equals(other: ClassName): Bool`, and `hashCode(): Int`. The signatures are exact, and `equals` plus `hashCode` must
@@ -2530,11 +3095,11 @@ FLET1703 package dependency missing or does not satisfy its version constraint
 FLET1704 package dependency cycle
 FLET1705 duplicate package id or duplicate feature across packages
 FLET1706 invalid, unsafe, duplicate, or unreadable package path
-FLET1707 syntax or annotation conflict between two active manifests
-FLET1708 invalid pattern or reserved word used as an extension keyword
+FLET1707 syntax or annotation conflict between two active features of one package
+FLET1708 invalid lowering template for an extension syntax
 FLET1709 installed extension syntax used without its `use` activation
 FLET1710 extension syntax used in an invalid context
-FLET1711 extension lowering exceeded the maximum expansion depth
+FLET1711 extension constructs nested deeper than 16, in the source or in lowering
 FLET1712 annotation is not declared by any active manifest
 FLET1713 annotation target is missing or invalid
 FLET1714 invalid annotation arguments or non-repeatable duplication
@@ -2550,6 +3115,13 @@ FLET1732 frog.lock does not match the manifest dependencies
 FLET1733 locked library package missing from .frog/packages or different from the lock
 FLET1734 import of a library package the importer does not declare as a dependency
 FLET1735 library package auto-includes a native module the host does not register
+FLET1740 language-extension package larger than 256 KB
+FLET1741 package nesting too deep (JSON, pattern elements or expression templates)
+FLET1742 package has too many of something, or something too long
+FLET1743 package id, name or identifier outside its strict alphabet
+FLET1744 package redefines or shadows a core keyword or the built-in @allow
+FLET1745 two packages claim the same syntax keyword or annotation name
+FLET1746 extension lowering exceeded its expansion budget, or generated text too long
 FLET1602 feature is not authorized by froglet.fletproj
 FLET1603 feature requires an ungranted permission
 FLET1604 feature requires a missing include module
@@ -2610,7 +3182,7 @@ typeParameters  = "<", IDENTIFIER, {",", IDENTIFIER}, ">" ;
 newtypeDecl     = "type", IDENTIFIER, "=", typeRef ;
 classMember     = {"private" | "readonly" | "static"}, variableDecl |
                   constructorDecl | {"abstract" | "override" | "static"}, functionDecl ;
-constructorDecl = "init", "(", [parameters], ")", block ;
+constructorDecl = "init", [IDENTIFIER], "(", [parameters], ")", block ;   (* named: see §10 *)
 
 variableDecl    = referenceVariableDecl | inferredVariableDecl | typeFirstVariableDecl ;
 referenceVariableDecl
@@ -2660,7 +3232,8 @@ matchExpression = "match", "(", expression, ")", "{", separators,
                   matchValueArm, {matchSeparator, matchValueArm}, [matchSeparator], "}" ;
 matchValueArm   = matchPattern, "=>", expression ;
 matchPattern    = ["+" | "-"], (INTEGER | FLOAT) | STRING | "true" | "false" | "null"
-                | enumVariantPattern | recordPattern | "_" ;
+                | enumVariantPattern | recordPattern | typePattern | "_" ;
+typePattern     = typeRef, IDENTIFIER ;                  (* IDENTIFIER may be "_"; typeRef without "?" *)
 recordPattern   = IDENTIFIER, [".", IDENTIFIER], "{", separators,
                   [fieldPattern, {",", separators, fieldPattern}], [separators], "}" ;
 fieldPattern    = IDENTIFIER, [":", matchPattern] ;
@@ -2685,7 +3258,8 @@ equality        = comparison, {("==" | "!="), comparison} ;
 comparison      = range, {("<" | "<=" | ">" | ">="), range} ;
 range           = additive, ["..", additive] ;
 additive        = multiplicative, {("+" | "-"), multiplicative} ;
-multiplicative  = unary, {("*" | "/" | "%"), unary} ;
+multiplicative  = cast, {("*" | "/" | "%"), cast} ;
+cast            = unary, {("as" | "as?"), lineBreaks, typeRef} ;
 unary           = [("!" | "+" | "-")], unary | awaitExpr | postfix ;
 awaitExpr       = "await", (awaitExpr | postfix), {"?" | call | memberAccess | indexAccess} ;
                   (* the operand stops before a trailing "?", which applies to the awaited value *)
@@ -2784,7 +3358,13 @@ var older = ada with { age: 38 };
 A local can be reassigned, but a field cannot be assigned or passed by `ref`. `with { field: value }` returns a fresh
 record value, including for an empty update. Unknown or repeated field names and incompatible values are compile errors;
 the source value is unchanged. Record type identity is nominal: a module alias refers to the same declaration, while two
-same-named records from different modules or independently compiled modules remain distinct. The opaque VM identity is
+same-named records from different modules or independently compiled modules remain distinct. A record keeps that
+identity in a module that never imports it: a value can reach such a module through a signature (a callback parameter,
+an enum payload, a return type, an event contract), and its fields can be read and its value passed on there. That
+module has no name of its own for the record, so diagnostics name it by its signature name, the record, the keyword
+`in` and its module's file name (`Cannot assign a value of type 'Plain.in.lib3' to variable 'mine' of type 'Plain'`
+when the entry declares a `Plain` of its own). `in` is a keyword, so no program can write that name; importing the
+record stays the only way to name it. The opaque VM identity is
 scoped to one compiled module instance; Froglet exposes no bytecode serialization ABI for persisting it. Equality and
 hashing compare that record identity and field values structurally. Equality and hashing traverse nested record/enum values
 iteratively, following record fields and enum payloads only: `List`, `Map` and class instances held in a record field
@@ -2921,7 +3501,6 @@ scalar.
 
 ## 17. Out of Scope for Froglet 0.1
 
-- constructor overloads;
 - downloadable packages, version resolution, and re-exports;
 - coroutines beyond `async`/`await` (§10.1): `task`, `after`, `every` and `wait` remain reserved, and async code
   runs on the VM only (typed IL `FLETIL1407`, native C `FLETC15xx`);
@@ -2930,7 +3509,7 @@ scalar.
 - macros and metaprogramming;
 - arbitrary C# reflection access;
 - complete IL/AOT coverage for dynamic language features;
-- script-controlled parallelism;
+- script-controlled parallelism beyond std.workers (§10.6): shared mutable memory, locks and virtual threads;
 - Python syntax compatibility.
 
 ## 18. MVP Acceptance Criteria
@@ -2959,7 +3538,7 @@ Froglet 0.1 is functional when it can:
 
 ## 19. Open Questions for Froglet 0.2
 
-- records and constructor overloading semantics;
+- records semantics;
 - exported variables and module initialization order;
 - dedicated immutable-record syntax;
 - deep immutability of constants;

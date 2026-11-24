@@ -29,7 +29,17 @@ public enum FletExternScalar : byte
     /// <summary>C <c>float</c>.</summary>
     Float32,
     /// <summary>C <c>double</c>.</summary>
-    Float64
+    Float64,
+    /// <summary>
+    /// C <c>void *</c>: an opaque address only a native function produces, held by Froglet as the built-in
+    /// <c>Pointer</c> type — erased to its address as an <c>Int</c>, never dereferenced, never computed.
+    /// </summary>
+    Pointer,
+    /// <summary>
+    /// C <c>const char *</c>: a NUL-terminated UTF-8 string. Going in it is a copy of a Froglet <c>String</c>,
+    /// valid for the duration of the call; coming back it is decoded into a new Froglet <c>String</c> at once.
+    /// </summary>
+    String
 }
 
 /// <summary>
@@ -37,8 +47,33 @@ public enum FletExternScalar : byte
 /// passed as a pointer to its first element followed by a <c>size_t</c> element count, or a record passed and
 /// returned by value as the C struct of its fields.
 /// </summary>
+/// <remarks>
+/// Two qualifiers apply to the pointer-shaped types: <see cref="IsNullable"/> (<c>String?</c>, <c>Pointer?</c>:
+/// <c>null</c> is C's <c>NULL</c>, both ways) and <see cref="IsReference"/> — a <c>ref</c> parameter, which is one
+/// C pointer to the argument's storage: <c>ref x: Int32</c> is <c>int32_t *</c>, <c>ref p: Pointer?</c> is
+/// <c>void **</c>, and <c>ref bytes: List&lt;UInt8&gt;</c> is <c>uint8_t *</c> — the elements without their count,
+/// for a function that takes the count elsewhere, as zlib's <c>compress2(dest, &amp;destLen, ...)</c> does.
+/// </remarks>
 public readonly record struct FletExternType(FletExternScalar Scalar, bool IsList = false)
 {
+    /// <summary>Whether <c>null</c> crosses as <c>NULL</c>: <c>String?</c> and <c>Pointer?</c> only.</summary>
+    public bool IsNullable { get; init; }
+
+    /// <summary>
+    /// Whether this is a <c>ref</c> parameter: one C pointer to a temporary holding the variable's value, written
+    /// back when the call returns — or, for a list, to its elements.
+    /// </summary>
+    public bool IsReference { get; init; }
+
+    /// <summary>Whether the C value is a pointer Froglet represents: a <c>Pointer</c> or a <c>String</c>.</summary>
+    public bool IsPointerShaped => !IsList && !IsRecord &&
+        Scalar is FletExternScalar.Pointer or FletExternScalar.String;
+
+    /// <summary>
+    /// Whether every backend can call this type the plain way — a scalar number or Bool by value — rather than
+    /// through the marshalling the virtual machine shares with the typed IL tier.
+    /// </summary>
+    public bool IsPlainScalar => !IsList && !IsRecord && !IsReference && !IsPointerShaped;
     // The record's id plus one, so the default value of this struct is a scalar rather than record 0.
     private readonly int _recordSlot;
     private readonly FletExternScalar[]? _recordFields;
@@ -76,17 +111,21 @@ public readonly record struct FletExternType(FletExternScalar Scalar, bool IsLis
     /// <summary>The C scalar of each field, in declaration order, for a record.</summary>
     public IReadOnlyList<FletExternScalar> RecordFields => _recordFields ?? [];
 
-    /// <summary>Two extern types are the same C type: the same scalar, list-ness and record.</summary>
+    /// <summary>
+    /// Two extern types are the same C type: the same scalar, list-ness, record, nullability and reference.
+    /// </summary>
     public bool Equals(FletExternType other) =>
-        Scalar == other.Scalar && IsList == other.IsList && _recordSlot == other._recordSlot;
+        Scalar == other.Scalar && IsList == other.IsList && _recordSlot == other._recordSlot &&
+        IsNullable == other.IsNullable && IsReference == other.IsReference;
 
     /// <inheritdoc />
-    public override int GetHashCode() => HashCode.Combine(Scalar, IsList, _recordSlot);
+    public override int GetHashCode() => HashCode.Combine(Scalar, IsList, _recordSlot, IsNullable, IsReference);
 
-    /// <summary>The Froglet type this C type is written as in an extern declaration.</summary>
+    /// <summary>The Froglet type this C type is written as in an extern declaration, without <c>ref</c>.</summary>
     public string FletTypeName => IsRecord
         ? _recordName!
-        : IsList ? $"{FletTypeFacts.List}<{ScalarTypeName(Scalar)}>" : ScalarTypeName(Scalar);
+        : IsList ? $"{FletTypeFacts.List}<{ScalarTypeName(Scalar)}>"
+        : IsNullable ? $"{ScalarTypeName(Scalar)}?" : ScalarTypeName(Scalar);
 
     /// <summary>The C spelling of the scalar (the element type for a list).</summary>
     public string CScalarName => Scalar switch
@@ -103,6 +142,8 @@ public readonly record struct FletExternType(FletExternScalar Scalar, bool IsLis
         FletExternScalar.UInt64 => "uint64_t",
         FletExternScalar.Float32 => "float",
         FletExternScalar.Float64 => "double",
+        FletExternScalar.Pointer => "void *",
+        FletExternScalar.String => "const char *",
         _ => throw new InvalidOperationException($"Unknown extern scalar '{Scalar}'.")
     };
 
@@ -124,6 +165,7 @@ public readonly record struct FletExternType(FletExternScalar Scalar, bool IsLis
         FletExternScalar.UInt64 => typeof(ulong),
         FletExternScalar.Float32 => typeof(float),
         FletExternScalar.Float64 => typeof(double),
+        FletExternScalar.Pointer or FletExternScalar.String => typeof(nint),
         _ => throw new InvalidOperationException($"Unknown extern scalar '{Scalar}'.")
     };
 
@@ -155,19 +197,42 @@ public readonly record struct FletExternType(FletExternScalar Scalar, bool IsLis
         FletExternScalar.UInt64 => FletTypeFacts.UInt64,
         FletExternScalar.Float32 => FletTypeFacts.Float32,
         FletExternScalar.Float64 => FletTypeFacts.Float64,
+        FletExternScalar.Pointer => FletTypeFacts.Pointer,
+        FletExternScalar.String => FletTypeFacts.String,
         _ => throw new InvalidOperationException($"Unknown extern scalar '{scalar}'.")
     };
 
     /// <summary>
     /// Maps a written Froglet type to its C representation: the numeric types (with their aliases — <c>Int</c>
     /// is <c>Int64</c>, <c>Float</c> is <c>Float64</c>, <c>Byte</c> is <c>UInt8</c>), <c>Bool</c>, <c>Void</c>
-    /// for a return, and <c>List&lt;T&gt;</c> of any of those scalars.
+    /// for a return, <c>List&lt;T&gt;</c> of any of those scalars, and <c>String</c>, <c>String?</c>,
+    /// <c>Pointer</c> and <c>Pointer?</c>. No other nullable type has a C representation.
     /// </summary>
     public static bool TryFromFletTypeName(string? typeName, bool allowVoid, out FletExternType type)
     {
         type = default;
         if (typeName is null)
             return false;
+        if (typeName.Length > 1 && typeName.EndsWith('?') && !FletTypeFacts.IsFunctionType(typeName))
+        {
+            string valueTypeName = typeName[..^1];
+            if (valueTypeName is not (FletTypeFacts.String or FletTypeFacts.Pointer))
+                return false;
+            type = new FletExternType(valueTypeName == FletTypeFacts.String
+                ? FletExternScalar.String
+                : FletExternScalar.Pointer) { IsNullable = true };
+            return true;
+        }
+        if (typeName == FletTypeFacts.String)
+        {
+            type = new FletExternType(FletExternScalar.String);
+            return true;
+        }
+        if (typeName == FletTypeFacts.Pointer)
+        {
+            type = new FletExternType(FletExternScalar.Pointer);
+            return true;
+        }
         if (FletTypeFacts.TryGetListElementType(typeName, out string elementTypeName))
         {
             if (!TryMapScalar(elementTypeName, out FletExternScalar element) || element == FletExternScalar.Void)
@@ -209,10 +274,18 @@ public readonly record struct FletExternType(FletExternScalar Scalar, bool IsLis
         return scalar != FletExternScalar.Void;
     }
 
+    /// <summary>This type as a <c>ref</c> parameter: a C pointer to it, or to a list's elements.</summary>
+    public FletExternType AsReference() => this with { IsReference = true };
+
     /// <inheritdoc />
+    /// <remarks>The C parameter spelling: two parameters for a list, one pointer for a <c>ref</c>.</remarks>
     public override string ToString() => IsRecord
         ? $"struct {_recordName}"
+        : IsReference ? PointerTo(CScalarName)
         : IsList ? $"{CScalarName} *, size_t" : CScalarName;
+
+    // `void *` becomes `void **`, `int32_t` becomes `int32_t *`.
+    private static string PointerTo(string cType) => cType.EndsWith('*') ? cType + "*" : cType + " *";
 
     /// <summary>The C scalar spelling of one record field.</summary>
     public static string CScalarNameOf(FletExternScalar scalar) => new FletExternType(scalar).CScalarName;
@@ -229,6 +302,11 @@ public readonly record struct FletExternType(FletExternScalar Scalar, bool IsLis
 /// <param name="ReturnType">The C return type.</param>
 /// <param name="SourceIndex">The module source the declaration is written in, for relative library paths.</param>
 /// <param name="Span">The declaration, for runtime errors.</param>
+/// <param name="FreeSymbol">
+/// For a <c>String</c> result the library allocates and the caller owns — <c>... : String free "release"</c> —
+/// the function of the same library that releases it, <c>void release(void *)</c>: each backend copies the
+/// string, then passes the pointer to it exactly once. Null for a result the library keeps.
+/// </param>
 public sealed record FletExternFunction(
     string Name,
     string Library,
@@ -236,15 +314,28 @@ public sealed record FletExternFunction(
     IReadOnlyList<FletExternType> Parameters,
     FletExternType ReturnType,
     int SourceIndex,
-    TextSpan Span)
+    TextSpan Span,
+    string? FreeSymbol = null)
 {
     /// <summary>The C prototype, written as a reader of the library's header would recognise it.</summary>
     public string CPrototype =>
-        $"{ReturnType.CScalarName} {Symbol}({(Parameters.Count == 0 ? "void" : string.Join(", ", Parameters))})";
+        $"{CReturnTypeName} {Symbol}({(Parameters.Count == 0 ? "void" : string.Join(", ", Parameters))})";
+
+    /// <summary>
+    /// The C spelling of the result: an owned string is <c>char *</c>, since the caller frees it, a borrowed one
+    /// <c>const char *</c>.
+    /// </summary>
+    public string CReturnTypeName => FreeSymbol is not null && ReturnType.Scalar == FletExternScalar.String
+        ? "char *"
+        : ReturnType.CScalarName;
+
+    /// <summary>The prototype of the release function a <see cref="FreeSymbol"/> names.</summary>
+    public string? CFreePrototype => FreeSymbol is null ? null : $"void {FreeSymbol}(void *)";
 
     /// <summary>Whether two declarations describe the same C function: same library, symbol and signature.</summary>
     internal bool HasSameSignature(FletExternFunction other) =>
         string.Equals(Symbol, other.Symbol, StringComparison.Ordinal) &&
         ReturnType == other.ReturnType &&
-        Parameters.SequenceEqual(other.Parameters);
+        Parameters.SequenceEqual(other.Parameters) &&
+        string.Equals(FreeSymbol, other.FreeSymbol, StringComparison.Ordinal);
 }

@@ -48,6 +48,7 @@ internal sealed partial class Cli
         Section("Develop",
         [
             ("run [file.flet]", "run a file or the project (--vm, --il, --native)"),
+            ("build --lib [file.flet]", "a C library of the exported functions, and its header"),
             ("check [file.flet…]", "compile without running and show every problem"),
             ("test [file|folder…]", "run the *_test.flet files"),
             ("explain <code>", "what a diagnostic means, with an example and its fix"),
@@ -58,7 +59,7 @@ internal sealed partial class Cli
             ("add <package>[@range]", "add a dependency and install it"),
             ("remove <package>", "remove a dependency"),
             ("install [--frozen]", "install what frog.lock pins, or create it"),
-            ("update [package…]", "move to the newest allowed versions"),
+            ("update [package[@version]…]", "move to the newest allowed versions"),
             ("list", "show the dependency tree"),
         ]);
         Section("Registry",
@@ -66,12 +67,15 @@ internal sealed partial class Cli
             ("search <text>", "search for a package"),
             ("publish [--dry-run]", "publish this project as a library"),
             ("registry serve", "host an HTTP registry on this machine"),
+            ("registry token add <owner>", "create a publish token for that registry"),
         ]);
         Section("AI agents", AiHelpRows);
         Section("Options",
         [
             ("--registry <url|folder>", "the registry to use"),
             ("--token <token>", "publish token (or FROG_TOKEN)"),
+            ("--allow-capability <c>", "let packages gain capability c (net, fs, process, env, ffi)"),
+            ("--allow-new", "accept versions published less than a day ago"),
             ("--plain, --no-color", "plain text output, no animation"),
             ("-h, --help", "detailed help: frog help <command>"),
         ]);
@@ -150,31 +154,72 @@ internal sealed partial class Cli
             "Not available yet: Froglet has no formatter. frog fmt will reuse the language",
             "server's formatter once it has one, so the editor and frog never disagree.",
         ]),
-        ["add"] = ("add <package>[@range]…",
+        ["add"] = ("add <package>[@range]… | git+https://host/user/repo@<tag> | github:user/repo@<tag> [--allow-new]",
         [
             "Adds a 'dependency' line to the manifest, then installs.",
             "Without a range, takes the latest published version with a '^': json → json ^1.4.0.",
             "Examples: frog add json   frog add json@~1.2   frog add text@\">=0.3 <0.5\"",
+            "",
+            "From Git, without a registry: frog add git+https://host/user/repo@v1.2.0, or",
+            "frog add github:user/repo@v1.2.0. A tag or a full commit, never a branch or a range;",
+            "frog.lock records the commit and the SHA-256 of the packed tree.",
+            "",
+            "A package with native code says what it brings: its license and upstream, the files it",
+            "downloads or builds for this platform, and — for a Rust crate, built with cargo only for",
+            "a package you add by name — that cargo runs the crate's build.rs.",
+            "",
+            "Prints the capabilities the new packages declare (net, fs, process, env, ffi) and",
+            "grants them: frog.lock records what each package's code may reach, and the",
+            "compiler refuses package code that reaches more.",
+            "Versions published less than 24 hours ago are passed over (from an HTTP registry)",
+            "unless you name the version (json@1.4.0) or pass --allow-new.",
         ]),
         ["remove"] = ("remove <package>…", ["Removes the dependency from the manifest and uninstalls what is no longer needed."]),
-        ["install"] = ("install [--frozen]",
+        ["install"] = ("install [--frozen] [--allow-capability <c>]… [--allow-new] [--from-source | --prebuilt]",
         [
             "Installs exactly the versions in frog.lock; creates or completes the lock when the",
             "manifest changed, keeping the versions already pinned while they still fit.",
             "--frozen (for CI) fails instead of changing frog.lock.",
+            "",
+            "A package that would hold a capability frog.lock does not grant it — because the",
+            "lock is missing, or the manifest gained a dependency — is refused: on a terminal",
+            "frog asks, elsewhere pass --allow-capability <c> (repeatable, or net,fs).",
+            "Installing runs no package code: there are no install scripts. The only programs it",
+            "starts are git for Git sources, the C/C++ compiler for packages that carry C or C++",
+            "sources, and cargo for a Rust crate of a package you added by name (cargo runs its",
+            "build.rs).",
+            "",
+            "Native libraries, for this platform only: a prebuilt file is downloaded over https and",
+            "checked against its SHA-256 (--frozen downloads only what frog.lock lists); sources are",
+            "built with --cc <path> (else FROGLET_CC, CC, clang, gcc, cc) and --cxx <path> (else",
+            "FROGLET_CXX, CXX, clang++, g++), Rust crates with --cargo <path> (else cargo on PATH).",
+            "--from-source builds even when a prebuilt file exists, and is remembered; --prebuilt",
+            "goes back. A crate that downloads crates needs --allow-network-build (or a yes).",
         ]),
-        ["update"] = ("update [package…]",
+        ["update"] = ("update [package[@version]…] [--allow-capability <c>]… [--allow-new]",
         [
             "Re-resolves the versions — all of them, or only those of the named packages —",
             "to the newest the manifest's ranges allow.",
+            "",
+            "Versions published less than 24 hours ago (from an HTTP registry) are held back",
+            "and listed; json@1.4.0 takes that exact version now, --allow-new takes them all.",
+            "A new version that declares a capability it was not granted before is refused",
+            "unless you answer yes on a terminal or pass --allow-capability <c>. frog also says",
+            "when a package changes hands or adds extern (native) functions.",
         ]),
-        ["list"] = ("list", ["Shows the dependency tree pinned by frog.lock."]),
+        ["list"] = ("list", ["Shows the dependency tree pinned by frog.lock, with the capabilities granted",
+            "to each package in brackets: json 1.2.0 [net]."]),
         ["search"] = ("search <text>", ["Searches the registry's package names, keywords and descriptions."]),
         ["publish"] = ("publish [--dry-run] [--token <token>]",
         [
-            "Checks that <name>.flet compiles, packs the project and sends it to the registry.",
+            "Checks that <name>.flet compiles as its users will compile it — held to the",
+            "manifest's 'capabilities' line — packs the project and sends it to the registry.",
             "A published version never changes: raise 'version' to publish again.",
             "--dry-run shows the archive without sending anything.",
+            "",
+            "Registries require a 'license' line. A package that ships native binaries or",
+            "C/C++/Rust sources is repackaged code: it needs 'upstream <source-url> <version>'",
+            "and the upstream's LICENSE file at its root.",
         ]),
         ["run"] = ("run [file.flet] [--vm | --il | --native] [--entry <function>] [--port <n>] [--max-instructions <n>]",
         [
@@ -184,9 +229,9 @@ internal sealed partial class Cli
             "",
             "--vm       the virtual machine (default): runs every Froglet program.",
             "--il       the IL tier: compiled to IL, then optimized by the .NET JIT.",
-            "--native   the C backend: built with clang, gcc or cc (or $CC), then cached.",
-            "           It runs the top-level code, then main (or --entry) if declared, and",
-            "           prints that function's result; it does not handle strings yet.",
+            "--native   the C backend: built with clang, gcc or cc (--cc, $FROGLET_CC or $CC),",
+            "           then cached. It runs the top-level code, then main (or --entry) if",
+            "           declared, and prints that function's result.",
             "When a tier refuses a program, frog explains why and offers the VM.",
             "",
             "--entry <function>        calls this function after initialization and prints",
@@ -200,11 +245,39 @@ internal sealed partial class Cli
             "Ctrl+C or SIGTERM. --port <n> imposes the port of every server it starts",
             "(0 picks a free one), whatever the program asks for.",
         ]),
+        ["build"] = ("build --lib [file.flet] [--static | --shared] [-o <folder>] [--name <name>] [--cc <compiler>]",
+        [
+            "Compiles a module's exported functions (export fun) through the native C backend",
+            "into a C library that Rust, C, C++, Go, Python or Swift can call: lib<name>.a,",
+            "lib<name>.dylib (.so on Linux, .dll on Windows) and the header <name>.h, with the",
+            "native runtime (CCMEL) compiled in and nothing to link but libc and libm. Only the",
+            "exported functions are visible. Without a file: the project's <name>.flet.",
+            "",
+            "--static, --shared       only that kind of library (both by default).",
+            "-o, --output <folder>    where to write them (default: build/ beside the module);",
+            "                         the C sources go to <folder>/src, to build elsewhere.",
+            "--name <name>            the C prefix of every symbol (default: the project's or",
+            "                         the file's name, as a C identifier).",
+            "--cc <compiler>          the C compiler (default: $FROGLET_CC, $CC, clang, gcc, cc).",
+            "",
+            "Int is int64_t, Float double, Bool bool, a String a UTF-8 pointer and length, a",
+            "record of scalars a struct, anything else an opaque handle; every function returns",
+            "a status. A signature that cannot cross is refused with FLETC1515 at build time.",
+            "Docs/froglet/c-abi.md is the full contract, with C, Python and Rust examples.",
+        ]),
         ["registry"] = ("registry serve [--root <folder>] [--port 4873] [--host localhost] [--token <token>]",
         [
             "Hosts an HTTP registry. Packages are stored in --root",
             $"(default {DisplayPath(FrogPaths.DefaultRegistry)}), in the same layout as a folder registry.",
             "With --token (or FROG_REGISTRY_TOKEN), publishing requires that token.",
+            "",
+            "registry token add <owner> [--root <folder>]",
+            "    creates a token that publishes as <owner>, prints it once and stores only its",
+            "    SHA-256 in <root>/tokens.json. An owner owns the names it publishes first;",
+            "    others cannot publish them, nor a name one letter away from them.",
+            "registry token list | remove <owner>",
+            "",
+            "Each client may try to publish 10 times a minute; further attempts get HTTP 429.",
         ]),
     };
 
@@ -213,8 +286,10 @@ internal sealed partial class Cli
     private async Task<int> RegistryCommand()
     {
         string? sub = _args.Positionals.FirstOrDefault();
+        if (sub is "token")
+            return RegistryToken();
         if (sub is not "serve")
-            throw new CliUsageException("only 'frog registry serve' exists for now.");
+            throw new CliUsageException("expected 'frog registry serve' or 'frog registry token add|list|remove'.");
 
         string root = Path.GetFullPath(_args.Value("root") ?? FrogPaths.DefaultRegistry);
         string host = _args.Value("host") ?? "localhost";
@@ -255,7 +330,11 @@ internal sealed partial class Cli
             _out.Line($"Froglet registry running on {server.Address!.AbsoluteUri}");
         }
         _out.Line($"  {_out.Bold("Storage")}     {DisplayPath(root)} · {FrogFormat.Count(packages.Count, "package", "packages")}");
-        _out.Line($"  {_out.Bold("Publishing")}  {(token is null ? _out.Yellow("open to anyone (no --token)") : "token required")}");
+        int owners = FrogRegistryTokens.Load(root).Owners.Count;
+        string publishing = !server.RequiresToken
+            ? _out.Yellow("open to anyone (no --token, no tokens.json)")
+            : "token required" + (owners > 0 ? $" · {FrogFormat.Count(owners, "owner", "owners")} in tokens.json" : "");
+        _out.Line($"  {_out.Bold("Publishing")}  {publishing}");
         _out.Line($"  {_out.Bold("To use it")}   {Code($"frog add <package> --registry {server.Address.AbsoluteUri.TrimEnd('/')}")}");
         _out.Line(_out.Dim("  Ctrl+C to stop."));
         _out.Line();
@@ -270,6 +349,48 @@ internal sealed partial class Cli
         _out.Line();
         _out.Line(_out.Dim("  Registry stopped."));
         return 0;
+    }
+
+    /// <summary>
+    /// <c>frog registry token add &lt;owner&gt;</c> creates a publish token, prints it once and stores only its
+    /// SHA-256; <c>list</c> shows the owners; <c>remove &lt;owner&gt;</c> revokes their tokens. The registry being
+    /// served picks the change up at once.
+    /// </summary>
+    private int RegistryToken()
+    {
+        string root = Path.GetFullPath(_args.Value("root") ?? FrogPaths.DefaultRegistry);
+        string? action = _args.Positionals.ElementAtOrDefault(1);
+        string? owner = _args.Positionals.ElementAtOrDefault(2);
+        FrogRegistryTokens tokens = FrogRegistryTokens.Load(root);
+        switch (action)
+        {
+            case "add" when owner is not null:
+                string token = tokens.Add(owner);
+                Succeed($"Created a publish token for '{owner}'",
+                [
+                    _out.Bold(token),
+                    _out.Dim("Shown once: the registry keeps only its SHA-256, in " + DisplayPath(tokens.FilePath!) + "."),
+                    _out.Dim("Publish with: ") + Code("frog publish --registry <url> --token <token>") + _out.Dim(" (or FROG_TOKEN)."),
+                ]);
+                return 0;
+            case "remove" when owner is not null:
+                int removed = tokens.Remove(owner);
+                if (removed == 0)
+                    throw new FrogPackageException($"'{owner}' has no token in {DisplayPath(tokens.FilePath!)}.", "See: frog registry token list");
+                Succeed($"Revoked {FrogFormat.Count(removed, "token", "tokens")} of '{owner}'", []);
+                return 0;
+            case "list":
+                if (tokens.Count == 0)
+                {
+                    _out.Line($"No tokens in {DisplayPath(tokens.FilePath!)}: create one with frog registry token add <owner>.");
+                    return 0;
+                }
+                foreach (string name in tokens.Owners)
+                    _out.Line("  " + name);
+                return 0;
+            default:
+                throw new CliUsageException("expected 'frog registry token add <owner>', 'list' or 'remove <owner>'.");
+        }
     }
 
     // ───────────────────────────── showcase (hidden) ─────────────────────────────

@@ -11,7 +11,7 @@ namespace Froglet.ProjectSystem;
 public sealed class FletPackageMetadata
 {
     public static FletPackageMetadata Empty { get; } = new(
-        null, null, null, null, null, [], null, [], [], [], null, []);
+        null, null, null, null, null, [], null, [], [], [], null, [], [], []);
 
     internal FletPackageMetadata(
         string? name,
@@ -25,9 +25,13 @@ public sealed class FletPackageMetadata
         IReadOnlyList<FletProjectDependency> dependencies,
         IReadOnlyList<FletNativeLibrary> nativeLibraries,
         string? registry,
-        IReadOnlyList<string> nativeLibraryNames)
+        IReadOnlyList<string> nativeLibraryNames,
+        IReadOnlyList<string> capabilities,
+        IReadOnlyList<FletPackageUpstream> upstreams)
     {
         NativeLibraryNames = nativeLibraryNames;
+        Capabilities = capabilities;
+        Upstreams = upstreams;
         Name = name;
         Version = version;
         FrogletVersion = frogletVersion;
@@ -78,6 +82,37 @@ public sealed class FletPackageMetadata
     /// <summary>The registry the project installs from (<c>registry &lt;url-or-folder&gt;</c>), when pinned.</summary>
     public string? Registry { get; }
 
+    /// <summary>
+    /// What this package's own code may reach (<c>capabilities net fs</c>), as <see cref="FletCapabilities"/>
+    /// names in documented order. Empty: pure code. A dependency's code is held to it by the compiler, and a
+    /// project that declares the line holds its own code to it too.
+    /// </summary>
+    public IReadOnlyList<string> Capabilities { get; }
+
+    /// <summary>
+    /// Where repackaged code comes from (<c>upstream &lt;source-url&gt; &lt;version&gt;</c>, repeatable): a package
+    /// that ships native binaries or C sources carries someone else's code, and registries require it to say whose.
+    /// </summary>
+    public IReadOnlyList<FletPackageUpstream> Upstreams { get; }
+
+    /// <summary>Whether the manifest has a <c>capabilities</c> line, even an empty-looking one.</summary>
+    public bool DeclaresCapabilities { get; internal init; }
+
+    /// <summary>
+    /// Prebuilt native files <c>frog install</c> downloads, one per (library, platform), each pinned by its SHA-256
+    /// (<c>native fnv osx-arm64 https://… sha256:…</c>). Only the installing platform's file is ever fetched.
+    /// </summary>
+    public IReadOnlyList<FletNativeDownload> NativeDownloads { get; internal init; } = [];
+
+    /// <summary>
+    /// Native libraries built from sources the package carries (<c>native fnv source csrc …</c>, <c>native rfnv cargo
+    /// crate</c>), for whatever platform installs the package; at most one per library.
+    /// </summary>
+    public IReadOnlyList<FletNativeSource> NativeSources { get; internal init; } = [];
+
+    /// <summary>Whether the package brings native code: a shipped file, a downloaded file or sources to build.</summary>
+    public bool HasNativeCode => NativeLibraries.Count > 0 || NativeDownloads.Count > 0 || NativeSources.Count > 0;
+
     /// <summary>Whether <paramref name="name"/> can name a package: a lowercase Froglet identifier, not a keyword.</summary>
     public static bool IsValidName(string? name) => FletPackageMetadataBuilder.IsValidPackageName(name);
 
@@ -106,8 +141,21 @@ public sealed class FletPackageMetadata
         NativeLibraries.Where(library => string.Equals(library.Platform, platform, StringComparison.Ordinal)).ToArray();
 }
 
-/// <summary>One <c>dependency &lt;name&gt; &lt;range&gt;</c> line.</summary>
-public sealed record FletProjectDependency(string Name, FletVersionRange Range, int Line);
+/// <summary>One <c>upstream &lt;source-url&gt; &lt;version&gt;</c> line: the origin of code a package repackages.</summary>
+public sealed record FletPackageUpstream(string Url, string Version, int Line);
+
+/// <summary>One <c>dependency &lt;name&gt; &lt;range&gt;</c> line, or <c>dependency &lt;name&gt; git+&lt;url&gt;@&lt;tag&gt;</c>.</summary>
+public sealed record FletProjectDependency(string Name, FletVersionRange Range, int Line)
+{
+    /// <summary>
+    /// The Git repository the package comes from instead of a registry, when the line names one; its
+    /// <see cref="Range"/> is then <c>*</c> until <c>frog</c> has read the version the tag holds.
+    /// </summary>
+    public FletGitSource? Git { get; init; }
+
+    /// <summary>What the line asks for, as <c>frog.lock</c> records it: the Git source's spelling, else the range.</summary>
+    public string Requirement => Git?.Spec ?? Range.Text;
+}
 
 /// <summary>
 /// One <c>native &lt;name&gt; &lt;platform&gt; &lt;path&gt;</c> line: the file a package ships for a native

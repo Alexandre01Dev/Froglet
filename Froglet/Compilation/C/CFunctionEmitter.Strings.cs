@@ -222,6 +222,9 @@ internal sealed partial class CFunctionEmitter
         reason = null;
         string? name = nativeFunctionName?.Invoke(instruction.Operand);
         int arguments = instruction.Operand2;
+        // The §13 globals, recognised by the standard module's own tag: CFunctionEmitter.Standard.cs.
+        if (TryEmitStandardFunction(index, instruction.Operand, state, depth, arguments, out reason) is { } standard)
+            return standard;
         switch (name)
         {
             case "std.str" when arguments == 1:

@@ -165,10 +165,30 @@ public sealed class FletIlCompiler
     /// Compiles the module initializer and all declared event handlers into one shared IL artifact.
     /// Globals and runtime-created objects therefore retain their state across callbacks.
     /// </summary>
-    public FletIlModuleCompilationResult CompileModule()
+    public FletIlModuleCompilationResult CompileModule() => CompileModule(entryFunction: null);
+
+    /// <summary>
+    /// The module as <see cref="CompileModule()"/> compiles it, plus <paramref name="entryFunction"/> and every function
+    /// it reaches, so <see cref="FletIlCompiledModule.InvokeFunction"/> can start the program on it after the
+    /// top-level code — the entry function a host or <c>frog run --entry</c> names. Null compiles none.
+    /// </summary>
+    public FletIlModuleCompilationResult CompileModule(string? entryFunction)
     {
         if (!RuntimeFeature.IsDynamicCodeSupported || !RuntimeFeature.IsDynamicCodeCompiled)
             return FletIlModuleCompilationResult.Unsupported(DynamicCodeUnavailable());
+
+        int entryFunctionId = -1;
+        if (entryFunction is not null)
+        {
+            entryFunctionId = _module.Functions.ToList().FindIndex(function => function.Name == entryFunction);
+            if (entryFunctionId < 0)
+            {
+                return FletIlModuleCompilationResult.Unsupported(new FletIlFallbackReason(
+                    FletIlFallbackCode.InvalidMetadataReference,
+                    $"Function '{entryFunction}' was not found.",
+                    Construct: entryFunction));
+            }
+        }
 
         FletFunction initializer = new(
             "$module",
@@ -176,12 +196,20 @@ public sealed class FletIlCompiler
             Array.Empty<FletParameterInfo>(),
             0,
             Froglet.Runtime.FletTypeFacts.Void);
-        return CompileRefinedFirst(types => CompileModule(initializer, types), result => result.IsSuccess);
+        return CompileRefinedFirst(types => CompileModule(initializer, types, entryFunctionId),
+            result => result.IsSuccess);
     }
 
-    private FletIlModuleCompilationResult CompileModule(FletFunction initializer, IlGeneratedTypes? types)
+    private FletIlModuleCompilationResult CompileModule(FletFunction initializer, IlGeneratedTypes? types,
+        int entryFunctionId)
     {
         HashSet<int> reachableFunctions = _loweredModule.CollectReachableFunctionIds(initializer);
+        if (entryFunctionId >= 0)
+        {
+            if (RequiresCapturedEnvironment(_module.Functions[entryFunctionId]) is { } entryFailure)
+                return FletIlModuleCompilationResult.Unsupported(entryFailure);
+            reachableFunctions.UnionWith(_loweredModule.CollectReachableFunctionIds(entryFunctionId));
+        }
         Dictionary<string, List<int>> eventFunctionIds = new(StringComparer.Ordinal);
         foreach (FletLoweredEventGroup eventGroup in _loweredModule.EventGroups)
         {

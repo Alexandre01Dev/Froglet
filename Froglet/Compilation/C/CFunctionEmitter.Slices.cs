@@ -231,7 +231,8 @@ internal sealed partial class CFunctionEmitter
     {
         switch (instruction.OpCode)
         {
-            case OpCode.LoadLocal or OpCode.LoadConstant or OpCode.CheckType or OpCode.StoreLocal or OpCode.Pop or
+            case OpCode.LoadLocal or OpCode.LoadConstant or OpCode.CheckType or OpCode.CastType or OpCode.StoreLocal or
+                OpCode.Pop or
                 OpCode.Add or OpCode.Subtract or OpCode.Multiply or OpCode.Divide or OpCode.Remainder or
                 OpCode.Negate or OpCode.Not or OpCode.Equal or OpCode.NotEqual or OpCode.Less or
                 OpCode.LessOrEqual or OpCode.Greater or OpCode.GreaterOrEqual or OpCode.ToBoolean or

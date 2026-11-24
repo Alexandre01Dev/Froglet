@@ -120,10 +120,30 @@ read-only watch and hover expressions (calls and assignments are refused), and a
 `Run > Add Configuration...` offers *Froglet: Debug the current file* and *Froglet: Debug a project*; a project runs
 its manifest's startup entry after the module, like `frog run`.
 
-The adapter is `froglet debug` (the Froglet CLI). The extension finds it through `froglet.debug.adapterPath`, then
-`FROGLET_DAP`, then `froglet` on the PATH, then a repository build of `Tools/FrogletCli`. A debugging session always
-runs on the VM, never the IL or native C tier. `test/e2e/run-debug-e2e.sh` checks the whole path in a real VS Code
-and takes the screenshots used by `Docs/guide/debugging.html`.
+The adapter is `frog debug` (the Froglet CLI). The extension finds it through `froglet.debug.adapterPath`, then
+`FROGLET_DAP`, then `frog` (or the older `froglet`) on the PATH, then a repository build of `Tools/FrogCli`. A
+debugging session always runs on the VM, never the IL or native C tier. `test/e2e/run-debug-e2e.sh` checks the whole
+path in a real VS Code and takes the screenshots used by `Docs/guide/debugging.html`.
+
+## Folders you did not write (workspace trust)
+
+Opening a folder never runs a program it chose (the audit is `Docs/froglet/security.md` in the Froglet repository). The
+extension supports VS Code's Restricted Mode in a limited way:
+
+- **Restricted Mode.** The folder's own values of `froglet.lsp.path` and `froglet.debug.adapterPath` are ignored
+  (they are `restrictedConfigurations`), a language server or CLI built inside the folder (`Tools/…/bin/…` beside a
+  `FrogEngine.sln`) is not used, and Run and Debug are refused. The language server you installed (your user settings,
+  `FROGLET_LSP`, or the PATH) still runs: it only reads files. The *Froglet Language Server* output says what was
+  skipped.
+- **Trusted folder.** A program the folder chose — a workspace value of one of those settings, or a build inside the
+  folder — starts only after you say yes once in a dialog naming the exact command; the answer is kept in VS Code's
+  global state for that folder and that program, never in the folder. *Use the installed one* falls back to your
+  settings, the environment variable or the PATH. Trusting a folder restarts the language server.
+- The language server starts from your home folder, never from the opened one, by its absolute path; empty or
+  relative PATH entries are never searched.
+
+To use a development build of the server in this repository, either trust the repository and accept the dialog once,
+or put its path in your **user** settings (`froglet.lsp.path`), or set `FROGLET_LSP`.
 
 ## Source module root
 

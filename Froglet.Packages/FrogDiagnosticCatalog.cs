@@ -117,6 +117,7 @@ public static class FrogDiagnosticCatalog
         public const string Tooling = "Project analysis";
         public const string Calls = "Calls at run time";
         public const string Objects = "Objects at run time";
+        public const string Casts = "Casts and type patterns";
         public const string Collections = "Collections at run time";
         public const string Analyzers = "Analyzers and @allow";
         public const string Library = "Standard library";
@@ -127,12 +128,49 @@ public static class FrogDiagnosticCatalog
         public const string Internal = "Internal consistency";
         public const string Il = "The IL tier (frog run --il)";
         public const string C = "The C backend (frog run --native)";
+        public const string Workers = "Workers and move";
     }
 
     private static (string Family, string Reason, string Help, FrogDiagnosticStage Stage) FamilyOf(string code)
     {
         const FrogDiagnosticStage compile = FrogDiagnosticStage.Compile;
         const FrogDiagnosticStage runtime = FrogDiagnosticStage.Runtime;
+        // frog build --lib (Docs/froglet/c-abi.md): the library's own codes, which are not the backend's "not yet".
+        if (code is "FLETC1515" or "FLETC1516")
+        {
+            return (Families.C, "frog build --lib cannot make a C library of this module: an exported signature has a " +
+                "type with no C mapping yet (FLETC1515), or the module exports nothing, or two names would be one C " +
+                "symbol (FLETC1516).",
+                "The message names the function and the parameter. Scalars, String, records, enums, classes, lists and " +
+                "maps cross the C ABI; Docs/froglet/c-abi.md lists the rest.", compile);
+        }
+        if (code == "FLETC1518")
+        {
+            return (Families.C, "frog build --lib left an export out of the C library and built the rest: a member of an " +
+                "exported class with a type that has no C mapping yet, an exported struct, or an exported variable.",
+                "The warning names it and why. Change its signature, or call it through a function that crosses; the " +
+                "header lists what was left out.", compile);
+        }
+        if (code == "FLETC1517")
+        {
+            return (Families.C, "A program calling a Froglet C library broke its contract: a NULL pointer, a handle of " +
+                "another type or already released, text that is not UTF-8, or a second runtime while one is alive.",
+                "<lib>_error_message() names the parameter at fault; Docs/froglet/c-abi.md states the rules.", runtime);
+        }
+        if (code is "FLETC1530")
+        {
+            return (Families.C, "The C backend does not run std.workers yet: its runtime keeps one cell pool and one set " +
+                "of counters per thread, but no worker threads, channels or moves.",
+                "Run the program on the VM (frog run --vm); a worker's function may run on typed IL.", compile);
+        }
+        if (IsWorkerCode(code, out FrogDiagnosticStage workerStage))
+        {
+            return (Families.Workers, "A value crossing between workers, or a 'move', breaks a rule of shared-nothing " +
+                "parallelism: only immutable values are copied to a worker, a mutable List, Map or object crosses only " +
+                "as 'move x' from a local the function holds the one reference to, and a worker reaches none of its " +
+                "parent's mutable statics.",
+                "The message says what crosses and why it cannot; FROGLET_SPEC.md §10.6 states the rules.", workerStage);
+        }
         if (code.StartsWith("FLETC", StringComparison.Ordinal))
         {
             return (Families.C, "The C backend cannot compile this program yet: it covers numbers, booleans, records, " +
@@ -159,13 +197,16 @@ public static class FrogDiagnosticCatalog
                 "a missing body, a misplaced constructor, a private or unknown member.",
                 "Follow the declaration rules the message states.", compile),
             "15" => (Families.Project, "A line of froglet.fletproj is not understood, or the package metadata (name, " +
-                "version, dependency, native) is invalid.",
+                "version, dependency, native, capabilities, upstream) is invalid.",
                 "Fix the manifest line the message points at; frog help init shows a valid manifest.", compile),
             "16" => (Families.Features, "A 'feature' authorization or a 'use' activation in the source does not match " +
                 "what the host installed.", "Authorize the feature in the manifest, or remove the 'use' line.", compile),
-            "17" => (Families.Packages, "A package cannot be resolved or is not installed: frog.lock and .frog/packages do " +
-                "not match the manifest, or a language extension is invalid.",
-                "Run frog install; import only packages listed as 'dependency' in the manifest.", compile),
+            "17" => (Families.Packages, "A package cannot be resolved or is not installed (frog.lock and .frog/packages do " +
+                "not match the manifest), its code reaches more than the capabilities it declares and frog.lock grants it " +
+                "(net, fs, process, env, ffi), or a language extension is invalid.",
+                "Run frog install; import only packages listed as 'dependency' in the manifest. A package lists what its " +
+                "code reaches in its own froglet.fletproj ('capabilities net'), and frog install asks before granting more.",
+                compile),
             "18" => (Families.Externs, "An extern (C) function declaration, or a strict-mode rule, is not respected.",
                 "Follow the message: an extern needs a library name and no body, and strict mode needs explicit types.",
                 compile),
@@ -198,6 +239,23 @@ public static class FrogDiagnosticCatalog
                 "not in your program.", "Please report it with the program that triggers it.", runtime),
             _ => ("Other", "A Froglet diagnostic.", "The message describes the case.", compile)
         };
+    }
+
+    // std.workers (FROGLET_SPEC.md §10.6): FLET1980–FLET1991 at compile time, FLET2040–FLET2046 at run time.
+    private static bool IsWorkerCode(string code, out FrogDiagnosticStage stage)
+    {
+        stage = FrogDiagnosticStage.Compile;
+        if (code.Length != 8 || !code.StartsWith("FLET", StringComparison.Ordinal) ||
+            !int.TryParse(code.AsSpan(4), out int number))
+        {
+            return false;
+        }
+        if (number is >= 2040 and <= 2046)
+        {
+            stage = FrogDiagnosticStage.Runtime;
+            return true;
+        }
+        return number is >= 1980 and <= 1991;
     }
 
     private static FrogDiagnosticExplanation Compile(string code, string family, string reason, string help, string bad,
@@ -345,6 +403,97 @@ public static class FrogDiagnosticCatalog
             "Give it a body in braces.",
             "fun double(n: Int): Int\nprint(1);\n",
             "fun double(n: Int): Int {\n    return n * 2;\n}\nprint(double(1));\n");
+        yield return Compile("FLET1441", Families.Declarations,
+            "A call names an overloaded function, method or constructor, but no overload accepts its arguments: " +
+            "their count, their names or their types fit none. The message lists every overload.",
+            "Pass arguments one of the listed overloads accepts, or add an overload for these.",
+            "fun show(value: Int): String {\n    return \"int\";\n}\nfun show(value: String): String {\n" +
+            "    return \"string\";\n}\nprint(show(true));\n",
+            "fun show(value: Int): String {\n    return \"int\";\n}\nfun show(value: String): String {\n" +
+            "    return \"string\";\n}\nprint(show(1));\n");
+        yield return Compile("FLET1442", Families.Declarations,
+            "Two declarations of one name could both accept the same call, so they cannot be overloads. Overloads " +
+            "must differ in a parameter whose types cannot hold the same value: Any overlaps every type, all " +
+            "numeric types overlap each other (Int, Float and every exact width), a class overlaps its subclasses " +
+            "and interfaces, and a default parameter lets one declaration accept the other's argument count.",
+            "Give one of them another name, or make a parameter's type disjoint from the other's (String and Int, " +
+            "two unrelated classes, two records).",
+            "fun area(size: Int): Int {\n    return size * size;\n}\nfun area(size: Float): Int {\n    return 0;\n}\n" +
+            "print(area(2));\n",
+            "fun area(size: Int): Int {\n    return size * size;\n}\nfun areaOf(size: Float): Int {\n    return 0;\n}\n" +
+            "print(area(2));\n");
+        yield return Compile("FLET1443", Families.Declarations,
+            "An overloaded name is used as a value without a call, and nothing says which overload it means.",
+            "Give the reference a function type that names one overload's parameter types: a typed variable, or a " +
+            "parameter of function type.",
+            "fun show(value: Int): String {\n    return \"int\";\n}\nfun show(value: String): String {\n" +
+            "    return \"string\";\n}\nvar f = show\nprint(f(1));\n",
+            "fun show(value: Int): String {\n    return \"int\";\n}\nfun show(value: String): String {\n" +
+            "    return \"string\";\n}\nvar f: fun(Int): String = show\nprint(f(1));\n");
+        yield return Compile("FLET1444", Families.Declarations,
+            "toString, equals, hashCode and dispose are value hooks the runtime calls by name, so a class cannot " +
+            "declare a second one with other parameters.",
+            "Keep the hook's own signature and give the other method another name.",
+            "class Price {\n    var cents: Int = 0\n    fun toString(): String { return \"price\"; }\n" +
+            "    fun toString(currency: String): String { return currency; }\n}\nprint(Price());\n",
+            "class Price {\n    var cents: Int = 0\n    fun toString(): String { return \"price\"; }\n" +
+            "    fun format(currency: String): String { return currency; }\n}\nprint(Price());\n");
+        yield return Compile("FLET1445", Families.Declarations,
+            "A generic function cannot be overloaded yet: inferring its type arguments and choosing an overload " +
+            "would have to be solved together.",
+            "Give the generic function or the other declaration another name.",
+            "fun first<T>(items: List<T>): T {\n    return items[0];\n}\nfun first(text: String): String {\n" +
+            "    return text;\n}\nprint(first([1, 2]));\n",
+            "fun first<T>(items: List<T>): T {\n    return items[0];\n}\nfun firstLetter(text: String): String {\n" +
+            "    return text;\n}\nprint(first([1, 2]));\n");
+        yield return Compile("FLET1446", Families.Declarations,
+            "super(...) or super.name(...) runs a base-class constructor, so it is only allowed as the first " +
+            "statement of a constructor, in a class that extends another class, and naming a constructor that base " +
+            "class has.",
+            "Move the call to the first line of the init, or call an ordinary method instead.",
+            "class Base {\n    var a: Int = 0\n    init(a: Int) { this.a = a; }\n}\nclass Derived extends Base {\n" +
+            "    var b: Int = 0\n    init(a: Int) {\n        this.b = 1\n        super(a)\n    }\n}\n" +
+            "print(Derived(2).a);\n",
+            "class Base {\n    var a: Int = 0\n    init(a: Int) { this.a = a; }\n}\nclass Derived extends Base {\n" +
+            "    var b: Int = 0\n    init(a: Int) {\n        super(a)\n        this.b = 1\n    }\n}\n" +
+            "print(Derived(2).a);\n");
+        yield return Compile("FLET1113", Families.Casts,
+            "A type in parentheses before a value, '(Enemy) thing' or '(Int) x', is a C-style cast, which Froglet " +
+            "does not have: a checked cast is written after the value, and a number is converted by a function.",
+            "Write 'thing as Enemy' (checked), 'thing as? Enemy' (null when it is not one), test first with " +
+            "'if (thing is Enemy enemy)', or convert a number with Int(x) or Float(x).",
+            "class Enemy { var hp: Int = 1; }\nAny thing = Enemy();\nvar e = (Enemy) thing;\n",
+            "class Enemy { var hp: Int = 1; }\nAny thing = Enemy();\nvar e = thing as Enemy;\nprint(e.hp);\n");
+        yield return Compile("FLET1470", Families.Casts,
+            "A cast ('as' or 'as?') or a type pattern in a match can never succeed: no value of the static type can " +
+            "be of the target type. Two classes unrelated by inheritance, a String cast to a number or a record, " +
+            "null cast to a type without '?', and a newtype read through a cast are all refused.",
+            "Cast from a type the value may really have (Any, a base class, an interface), cast to 'T?' or use " +
+            "'as?' for a value that may be null, and read a newtype with '.value'.",
+            "class Player { }\nclass Enemy { }\nPlayer p = Player();\nvar e = p as Enemy;\n",
+            "class Player { }\nclass Enemy extends Player { var damage: Int = 7; }\nPlayer p = Enemy();\n" +
+            "var e = p as Enemy;\nprint(e.damage);\n");
+        yield return Compile("FLET1471", Families.Casts,
+            "A warning: the cast cannot fail, because the value's static type already is the target. That is an " +
+            "upcast to a base class or an interface, or a cast to the type the value has. The program still runs.",
+            "Remove the cast, or declare the variable with the type you want: Base b = enemy;",
+            "class Base { }\nclass Enemy extends Base { }\nEnemy e = Enemy();\nvar b = e as Base;\n",
+            "class Base { }\nclass Enemy extends Base { }\nEnemy e = Enemy();\nBase b = e;\nprint(b is Enemy);\n");
+        yield return Compile("FLET1472", Families.Casts,
+            "'as' was used between two different numeric types. A cast never converts a number: 3.7 as Int would " +
+            "have to choose between truncating and rounding, and 3 as Float between keeping an Int and making a Float.",
+            "Convert with Int(x), which truncates toward zero, or with Float(x). From a value of type Any or Number, " +
+            "'as Int' is a real test and is allowed.",
+            "Float price = 3.7;\nvar whole = price as Int;\n",
+            "Float price = 3.7;\nvar whole = Int(price);\nprint(whole);\n");
+        yield return Runtime("FLET2012", Families.Casts,
+            "A checked cast 'value as T' met a value that is not a T at run time. The message names the value's " +
+            "type and T. It never gives a wrong value instead: a cast either succeeds or stops here.",
+            "Test first with 'if (value is T t)' or a match arm 'T t =>', or use 'value as? T', which gives null " +
+            "when the value is not a T.",
+            "class Enemy { var damage: Int = 7; }\nclass Player { }\nAny thing = Player();\nvar enemy = thing as Enemy;\n",
+            "class Enemy { var damage: Int = 7; }\nclass Player { }\nAny thing = Player();\n" +
+            "var damage = (thing as? Enemy)?.damage ?? 0;\nprint(damage);\n");
         yield return Runtime("FLET2501", Families.Collections,
             "A List, Deque or slice was read with an index outside 0 .. length - 1.",
             "Check the index against length before reading.",
@@ -367,5 +516,164 @@ public static class FrogDiagnosticCatalog
             "Make the loop end, or raise the budget.",
             "while (true) {\n}\n",
             "var i = 0;\nwhile (i < 10) {\n    i += 1;\n}\nprint(i);\n");
+        foreach (FrogDiagnosticExplanation entry in PackageEntries())
+            yield return entry;
+        foreach (FrogDiagnosticExplanation entry in WorkerEntries())
+            yield return entry;
     }
+
+    private const string WorkerTotal =
+        "fun total(values: List<Float>): Float {\n    var sum = 0.0;\n    for (v in values) { sum = sum + v; }\n" +
+        "    return sum;\n}\n";
+
+    private static IEnumerable<FrogDiagnosticExplanation> WorkerEntries()
+    {
+        yield return Compile("FLET1980", Families.Workers,
+            "A mutable value — a List, a Map, a class instance — was given to a worker by copy. Workers share no mutable " +
+            "memory, so only immutable values (numbers, strings, records, enums, persistent collections) are copied.",
+            "Give the value up with 'move' (the worker then owns it, without a copy), or send an immutable value.",
+            WorkerTotal + "fun main() {\n    List<Float> values = [1.0, 2.0];\n" +
+            "    print(await Worker.spawn(total, values).join());\n}\nmain().detach();\n",
+            WorkerTotal + "fun main() {\n    List<Float> values = [1.0, 2.0];\n" +
+            "    print(await Worker.spawn(total, move values).join());\n}\nmain().detach();\n");
+        yield return Compile("FLET1983", Families.Workers,
+            "Code a worker runs reads or writes a mutable static of the program. A worker has statics of its own and " +
+            "sees none of its parent's mutable ones: it would read a copy, or write one nobody else sees.",
+            "Pass the value as an argument, and send results back as the worker's result or on a WorkerChannel; a const " +
+            "holding an immutable value may be read.",
+            "var calls = 0;\nfun work(n: Int): Int {\n    calls = calls + 1;\n    return n * 2;\n}\n" +
+            "fun main() { print(await Worker.spawn(work, 21).join()); }\nmain().detach();\n",
+            "const FACTOR = 2;\nfun work(n: Int): Int { return n * FACTOR; }\n" +
+            "fun main() { print(await Worker.spawn(work, 21).join()); }\nmain().detach();\n");
+        yield return Compile("FLET1987", Families.Workers,
+            "A value given up with 'move' may still be referenced elsewhere: it was stored, passed, captured or " +
+            "assigned to another variable since it was created, or it was not created in this function. A move hands " +
+            "over the only reference, without a copy; with a second one, two workers would share it.",
+            "Move a value this function created and has not shared, or move a copy: 'var copy = values[:];', then " +
+            "'move copy'.",
+            WorkerTotal + "fun main() {\n    List<Float> values = [1.0, 2.0];\n    var kept = values;\n" +
+            "    print(await Worker.spawn(total, move values).join(), kept.length);\n}\nmain().detach();\n",
+            WorkerTotal + "fun main() {\n    List<Float> values = [1.0, 2.0];\n    var kept = values;\n" +
+            "    var copy = values[:];\n    print(await Worker.spawn(total, move copy).join(), kept.length);\n}\n" +
+            "main().detach();\n");
+        yield return Compile("FLET1988", Families.Workers,
+            "A variable is used after its value was moved to another worker: after 'move' it holds nothing until it is " +
+            "assigned again.",
+            "Read what you need before the move, or assign the variable a new value.",
+            WorkerTotal + "fun main() {\n    List<Float> values = [1.0, 2.0];\n" +
+            "    var worker = Worker.spawn(total, move values);\n    print(values.length, await worker.join());\n}\n" +
+            "main().detach();\n",
+            WorkerTotal + "fun main() {\n    List<Float> values = [1.0, 2.0];\n    var count = values.length;\n" +
+            "    var worker = Worker.spawn(total, move values);\n    print(count, await worker.join());\n}\n" +
+            "main().detach();\n");
+    }
+
+    /// <summary>An entry without examples, for a code no short program can show (a 256 KB file, for one).</summary>
+    private static FrogDiagnosticExplanation Described(string code, string family, string reason, string help) =>
+        new(code, reason, help, null, null) { Family = family };
+
+    /// <summary>The rules every language-extension package (froglet-package.json) obeys: FLET1740–FLET1746.</summary>
+    private static IEnumerable<FrogDiagnosticExplanation> PackageEntries()
+    {
+        const string limits = "Docs/froglet/security.md lists every limit.";
+        yield return Described("FLET1740", Families.Packages,
+            "A language-extension package (froglet-package.json) is larger than 256 KB. Packages are data written by " +
+            "someone else, so Froglet refuses to read one that large rather than spend the time and memory.",
+            "Split the package into smaller packages, or remove what it does not need (long documentation, unused " +
+            "syntaxes). " + limits);
+        yield return Compile("FLET1741", Families.Packages,
+            "A package nests too deeply: JSON objects and arrays deeper than 32 levels, optional/repeat/choice pattern " +
+            "elements deeper than 4, or expression templates deeper than 8.",
+            "Flatten the pattern or the template. " + limits,
+            TwiceExample(pattern: Nested("optional", 5) + ", " + ValueCapture),
+            TwiceExample());
+        yield return Compile("FLET1742", Families.Packages,
+            "A package has too many of something, or something too long: more than 32 features, 128 syntaxes or 128 " +
+            "annotations, 64 pattern elements in one syntax, 16 declarations in one lowering, a repeat of more than " +
+            "256, or a string over its length.",
+            "Stay within the limit the message names. " + limits,
+            TwiceExample(pattern: ValueCapture + ", " + Repeat(1000)),
+            TwiceExample(pattern: ValueCapture + ", " + Repeat(3)));
+        yield return Compile("FLET1743", Families.Packages,
+            "An id or a name in a package uses characters outside its strict alphabet. Package, dependency and syntax " +
+            "ids use [a-z0-9._-]; feature names are dotted lower-case names (vendor.feature); keywords, captures, " +
+            "annotations and parameters are ASCII identifiers. ASCII only, so no two names can look alike.",
+            "Rename it in the package and in the 'feature' line of froglet.fletproj.",
+            TwiceExample(feature: "Acme.Twice"),
+            TwiceExample());
+        yield return Compile("FLET1744", Families.Packages,
+            "A package starts a syntax with a core Froglet keyword (if, else, for, while, return, fun, class, record, " +
+            "enum, import, include, using, var, on, …) or declares an annotation named like one or like @allow. A " +
+            "package may add words to the language, never redefine or shadow its own.",
+            "Pick another keyword for the syntax.",
+            TwiceExample(keyword: "while", use: "print(while 21);\n"),
+            TwiceExample());
+        yield return Compile("FLET1745", Families.Packages,
+            "Two installed packages claim the same syntax keyword or the same annotation name. Which one a line means " +
+            "would depend on the 'use' lines around it, so installing both is an error; the message names both.",
+            "Install only one of the two packages, or ask one author to rename the keyword.",
+            Files(
+                ("first-package.json", TwicePackage("acme.twice", "acme.twice", "twice", ValueCapture, TimesTwo)),
+                ("second-package.json", TwicePackage("other.twice", "other.twice", "twice", ValueCapture, TimesTwo)),
+                ("froglet.fletproj",
+                    "include std\npackage first-package.json\npackage second-package.json\nfeature acme.twice\nfeature other.twice\n"),
+                ("main.flet", "use acme.twice;\nprint(twice 21);\n")),
+            TwiceExample());
+        yield return Compile("FLET1746", Families.Packages,
+            "Lowering the extensions of a module spent its expansion budget, or generated a name or a string that is " +
+            "too long. Each nested use of a syntax that copies what it captures several times multiplies the work; " +
+            "the budget stops it long before the compiler, the editor or the playground freezes.",
+            "Make the lowering use each capture once, or nest the construct less.",
+            TwiceExample(keyword: "four", expression: FourCopies,
+                use: "print(four four four four four four four four four 1);\n"),
+            TwiceExample(keyword: "four", expression: FourCopies, use: "print(four 1);\n"));
+    }
+
+    private const string ValueCapture = """{ "kind": "expression", "capture": "value" }""";
+
+    private const string TimesTwo =
+        """{ "kind": "binary", "operator": "*", "left": { "kind": "capture", "capture": "value" }, "right": { "kind": "intLiteral", "value": 2 } }""";
+
+    private const string Pair =
+        """{ "kind": "binary", "operator": "+", "left": { "kind": "capture", "capture": "value" }, "right": { "kind": "capture", "capture": "value" } }""";
+
+    private const string FourCopies = $$"""{ "kind": "binary", "operator": "+", "left": {{Pair}}, "right": {{Pair}} }""";
+
+    private static string Repeat(int maxCount) =>
+        $$"""{ "kind": "repeat", "maxCount": {{maxCount}}, "elements": [ { "kind": "punctuation", "text": "!" } ] }""";
+
+    /// <summary><paramref name="levels"/> <paramref name="kind"/> pattern elements, each inside the previous one.</summary>
+    private static string Nested(string kind, int levels) => levels == 0
+        ? """{ "kind": "punctuation", "text": "!" }"""
+        : $$"""{ "kind": "{{kind}}", "elements": [ {{Nested(kind, levels - 1)}} ] }""";
+
+    /// <summary>A project with one package whose syntax lowers <c>twice x</c> (or another keyword) to an expression.</summary>
+    private static string TwiceExample(
+        string feature = "acme.twice",
+        string keyword = "twice",
+        string pattern = ValueCapture,
+        string expression = TimesTwo,
+        string? use = null) => Files(
+            ("froglet-package.json", TwicePackage("acme.twice", feature, keyword, pattern, expression)),
+            ("froglet.fletproj", $"include std\npackage froglet-package.json\nfeature {feature}\n"),
+            ("main.flet", $"use {feature};\n" + (use ?? $"print({keyword} 21);\n")));
+
+    private static string TwicePackage(string id, string feature, string keyword, string pattern, string expression) =>
+        $$"""
+        {
+          "schemaVersion": 1, "id": "{{id}}", "version": "1.0.0",
+          "features": [ {
+            "name": "{{feature}}",
+            "syntaxes": [ {
+              "id": "{{keyword}}", "category": "expressionHead",
+              "pattern": [ { "kind": "keyword", "text": "{{keyword}}" }, {{pattern}} ],
+              "lowering": { "declarations": [ { "kind": "expressionStatement", "expression": {{expression}} } ] }
+            } ]
+          } ]
+        }
+
+        """;
+
+    private static string Files(params (string Name, string Text)[] files) =>
+        string.Concat(files.Select(file => FileMarker + file.Name + "\n" + file.Text));
 }

@@ -495,6 +495,7 @@ module.exports = {
     "std.panic",
     "std.now",
     "std.sleep",
+    "std.cpuCount",
     "std.assert",
     "core.windowWidth",
     "core.windowHeight",
@@ -803,6 +804,18 @@ module.exports = {
       "realTimeSafe": false,
       "mayAllocate": true,
       "documentation": "Returns a Future that completes once duration has passed on the host clock; cancel() stops it."
+    },
+    {
+      "name": "cpuCount",
+      "kind": "function",
+      "module": "std",
+      "signature": "cpuCount(): Int",
+      "returnType": "Int",
+      "parameters": [],
+      "isVariadic": false,
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns how many logical cores this machine has: how many workers keep every core busy."
     },
     {
       "name": "assert",
@@ -1518,6 +1531,16 @@ module.exports = {
       "name": "Future",
       "kind": "builtin",
       "documentation": "A value that is not ready yet, such as what an async function returns: await it for its T, or then(fun(result)) for its Result<T, Error>. Made by Future.resolved, Future.failed and Future.from."
+    },
+    {
+      "name": "Worker",
+      "kind": "builtin",
+      "documentation": "A worker: a thread running its own Froglet runtime, with its own heap and statics. Worker.spawn(entry, arguments…, affinity:) starts one; join() and joinBlocking() give its result or its error."
+    },
+    {
+      "name": "WorkerChannel",
+      "kind": "builtin",
+      "documentation": "A queue between workers, with std.sync Channel's surface: WorkerChannel<T>(capacity: n). Immutable values cross by copy, mutable ones only as send(move x)."
     },
     {
       "name": "Disposable",
@@ -3617,6 +3640,254 @@ module.exports = {
       "module": "std",
       "interfaceFileName": "std.fleti",
       "isWritable": false
+    },
+    {
+      "type": "Worker",
+      "name": "isRunning",
+      "kind": "method",
+      "signature": "isRunning(): Bool",
+      "returnType": "Bool",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Whether the worker's function is still running.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "Worker",
+      "name": "join",
+      "kind": "method",
+      "signature": "join(): Future",
+      "returnType": "Future",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "A Future of what the worker's function returns, or of the error it failed with. The worker's heap is gone once it ends, so a mutable result comes back without a copy.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "Worker",
+      "name": "joinBlocking",
+      "kind": "method",
+      "signature": "joinBlocking(): Any",
+      "returnType": "Any",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Blocks this thread until the worker ends, then returns its result or throws its error. For code with no scheduler (typed IL, native C); async code awaits join().",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "Worker",
+      "name": "placement",
+      "kind": "method",
+      "signature": "placement(): String",
+      "returnType": "String",
+      "realTimeSafe": true,
+      "mayAllocate": true,
+      "documentation": "What the affinity became on this platform, such as \"efficiency cores (QoS background)\".",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "Worker",
+      "name": "tier",
+      "kind": "method",
+      "signature": "tier(): String",
+      "returnType": "String",
+      "realTimeSafe": true,
+      "mayAllocate": true,
+      "documentation": "Where the worker's function ran: \"virtual machine\" or \"typed IL\" (the host chooses).",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "WorkerChannel",
+      "name": "close",
+      "kind": "method",
+      "signature": "close(): Void",
+      "returnType": "Void",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Ends the channel: receivers see the end once it is empty, waiting senders fail.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "WorkerChannel",
+      "name": "isClosed",
+      "kind": "method",
+      "signature": "isClosed(): Bool",
+      "returnType": "Bool",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Whether close() was called.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "WorkerChannel",
+      "name": "next",
+      "kind": "method",
+      "signature": "next(): Future",
+      "returnType": "Future",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "A Future of the next step, its value or the end: what 'for await' reads.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "WorkerChannel",
+      "name": "receive",
+      "kind": "method",
+      "signature": "receive(): Future",
+      "returnType": "Future",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "A Future of the next value, waiting while the channel is empty; fails with ChannelClosed once it is closed and empty.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "WorkerChannel",
+      "name": "receiveBlocking",
+      "kind": "method",
+      "signature": "receiveBlocking(): Any",
+      "returnType": "Any",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Blocks this thread until a value arrives; fails with ChannelClosed once closed and empty.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "WorkerChannel",
+      "name": "send",
+      "kind": "method",
+      "signature": "send(value: Any, moved?: Int): Future",
+      "returnType": "Future",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Puts a value in: at once while there is room or a receiver waiting, otherwise once a receiver makes room. A mutable value crosses only as 'send(move x)'. Fails with ChannelClosed once closed.",
+      "parameters": [
+        {
+          "name": "value",
+          "type": "Any",
+          "optional": false,
+          "variadic": false,
+          "description": "The value; a mutable one written 'move x'."
+        },
+        {
+          "name": "moved",
+          "type": "Int",
+          "optional": true,
+          "variadic": false,
+          "description": "Written by the compiler: 1 when the value was given up with 'move', 3 when its contents are also proved immutable."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "WorkerChannel",
+      "name": "sendBlocking",
+      "kind": "method",
+      "signature": "sendBlocking(value: Any, moved?: Int): Void",
+      "returnType": "Void",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Blocks this thread until the value is in; fails with ChannelClosed once closed.",
+      "parameters": [
+        {
+          "name": "value",
+          "type": "Any",
+          "optional": false,
+          "variadic": false,
+          "description": "The value; a mutable one written 'move x'."
+        },
+        {
+          "name": "moved",
+          "type": "Int",
+          "optional": true,
+          "variadic": false,
+          "description": "Written by the compiler: 1 when the value was given up with 'move', 3 when its contents are also proved immutable."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "WorkerChannel",
+      "name": "size",
+      "kind": "method",
+      "signature": "size(): Int",
+      "returnType": "Int",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "How many values are buffered.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "WorkerChannel",
+      "name": "trySend",
+      "kind": "method",
+      "signature": "trySend(value: Any): Bool",
+      "returnType": "Bool",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Puts a shareable value in if there is room right now; never waits.",
+      "parameters": [
+        {
+          "name": "value",
+          "type": "Any",
+          "optional": false,
+          "variadic": false,
+          "description": "An immutable value."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
     }
   ],
   "diagnostics": [
@@ -3635,6 +3906,10 @@ module.exports = {
     {
       "code": "FLET1107",
       "summary": "Invalid assignment target."
+    },
+    {
+      "code": "FLET1113",
+      "summary": "A C-style cast (Enemy) thing: write thing as Enemy, or Int(x) for a number."
     },
     {
       "code": "FLET1202",
@@ -4001,6 +4276,42 @@ module.exports = {
       "summary": "A type does not expose the requested static member."
     },
     {
+      "code": "FLET1441",
+      "summary": "No overload of the called name accepts these arguments."
+    },
+    {
+      "code": "FLET1442",
+      "summary": "Two overloads could both accept the same call: overloads must be disjoint."
+    },
+    {
+      "code": "FLET1443",
+      "summary": "An overloaded name used as a value needs a function type that picks one overload."
+    },
+    {
+      "code": "FLET1444",
+      "summary": "A value hook (toString, equals, hashCode, dispose) cannot be overloaded."
+    },
+    {
+      "code": "FLET1445",
+      "summary": "A generic function cannot be overloaded yet."
+    },
+    {
+      "code": "FLET1446",
+      "summary": "super(...) or super.name(...) is only allowed as the first statement of a constructor."
+    },
+    {
+      "code": "FLET1470",
+      "summary": "A cast or a type pattern can never succeed: no value of the static type has the target type."
+    },
+    {
+      "code": "FLET1471",
+      "summary": "Warning: a redundant cast, an upcast or a cast to the type the value already has."
+    },
+    {
+      "code": "FLET1472",
+      "summary": "'as' between two numeric types: a cast never converts a number; use Int(x) or Float(x)."
+    },
+    {
       "code": "FLET1501",
       "summary": "Invalid froglet.fletproj declaration or native module name."
     },
@@ -4089,6 +4400,10 @@ module.exports = {
       "summary": "An assert(condition, message) condition was false."
     },
     {
+      "code": "FLET2012",
+      "summary": "A checked cast 'value as T' met a value that is not a T at run time."
+    },
+    {
       "code": "FLET2401",
       "summary": "Invalid runtime object or field access."
     },
@@ -4155,6 +4470,18 @@ module.exports = {
     {
       "code": "FLET3202",
       "summary": "An HttpRequest or HttpResponse was used after its handler returned."
+    },
+    {
+      "code": "FLET3301",
+      "summary": "A value has no Apache Fory XLang form, or a fory registration was refused."
+    },
+    {
+      "code": "FLET3302",
+      "summary": "Bytes are not a valid message of the requested type (returned as Err by fory.decode and codec.fromBytes)."
+    },
+    {
+      "code": "FLET3303",
+      "summary": "Unknown codec name; the codecs are Json, Binary and Raw."
     },
     {
       "code": "FLET4005",

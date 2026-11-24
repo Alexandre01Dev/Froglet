@@ -9,7 +9,9 @@ public sealed class StandardFletModule : IFletModule
 
     public StandardFletModule(TextWriter? output = null)
     {
-        _output = output ?? Console.Out;
+        // Workers print from their own threads (std.workers), so the writer is synchronised; Print holds its lock for a
+        // whole line.
+        _output = TextWriter.Synchronized(output ?? Console.Out);
     }
 
     public FletModuleInfo Info { get; } = new(
@@ -60,6 +62,7 @@ public sealed class StandardFletModule : IFletModule
         RegisterSlotMapMembers(module);
         RegisterErrorMembers(module);
         RegisterFutureMembers(module);
+        Workers.StandardWorkers.Register(module);
     }
 
     // Future.resolved, Future.failed and Future.from are compiler built-ins (a type offers no statics through the
@@ -198,6 +201,17 @@ public sealed class StandardFletModule : IFletModule
                 FletTypeFacts.Float,
                 [Parameter("value", FletTypeFacts.Number, "Number to convert.")]),
             FletStandardFunction.Float);
+
+        // std.workers (FROGLET_SPEC.md §10.6): Worker and WorkerChannel themselves are registered in
+        // StandardLibrary/Workers/StandardWorkers.cs.
+        module.NativeFunction("cpuCount", 0, 0,
+            (ref FletCallContext _, ReadOnlySpan<FletValue> _) =>
+                FletCallResult.Success(FletValue.FromInteger(Environment.ProcessorCount)),
+            realTimeSafe: true, mayAllocate: false,
+            new FletNativeFunctionInterface(
+                "Returns how many logical cores this machine has: how many workers keep every core busy.",
+                FletTypeFacts.Int,
+                []));
 
         module.NativeFunction("String", 1, 1,
             Stringify,
@@ -608,16 +622,22 @@ public sealed class StandardFletModule : IFletModule
     private static FletCallResult Stringify(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
         FletCallResult.Success(FletValue.FromString(arguments[0].ToDisplayString()));
 
+    // The writer's lock is held for the whole call (the synchronised writer locks itself, and the lock is reentrant),
+    // so lines printed by workers on their own threads never interleave, while a toString hook that prints during the
+    // display still writes where it always did.
     private FletCallResult Print(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
     {
-        for (int index = 0; index < arguments.Length; index++)
+        lock (_output)
         {
-            if (index > 0)
-                _output.Write(' ');
-            _output.Write(arguments[index].ToDisplayString());
-        }
+            for (int index = 0; index < arguments.Length; index++)
+            {
+                if (index > 0)
+                    _output.Write(' ');
+                _output.Write(arguments[index].ToDisplayString());
+            }
 
-        _output.WriteLine();
+            _output.WriteLine();
+        }
         return FletCallResult.Success(FletValue.Null);
     }
 

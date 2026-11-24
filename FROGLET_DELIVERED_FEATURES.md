@@ -124,6 +124,22 @@ Primary evidence: `Froglet/Lexing`, `Froglet/Parsing`, `Froglet/Syntax`, `Frogle
   variable subject (variant/record patterns narrow `Any` and nullable subjects, non-null literals and arms after a
   `null` arm remove absence) and nullable enum/record subjects exhaustive once `null` is covered; VM/IL differential
   tests
+- [x] Casts (spec §7.1): `value as T` (checked; the runtime error `FLET2012` names both types) and `value as? T` (the
+  value or `null`, typed `T?`), binding tighter than binary operators and looser than prefix operators and member
+  access; redundant casts are the warning `FLET1471`, impossible ones `FLET1470`, numeric conversions `FLET1472`
+  (pointing to `Int(x)` / `Float(x)`), untestable targets `FLET1279`; a `CAST_TYPE` guard plus the ordinary
+  `CHECK_TYPE`; VM, typed IL and native C differential tests, successes, failures and `as?` nulls included
+- [x] Type patterns in `match` (spec §9): `Enemy e =>`, `T _`, nested in payloads and record fields, narrowing the
+  binding and the subject for the arm, unreachable arms after a covering type (`FLET1255`), exhaustive only with `_`
+  or a pattern covering the subject's own type (Froglet has no sealed classes); hover shows the narrowed types;
+  VM, typed IL and native C differential tests
+- [x] A C-style cast `(Enemy) thing` / `(Int) x` is `FLET1113`, saying what to write (`thing as Enemy`, `Int(x)`),
+  while `(a) - b`, `(f)(3)` and `(x)` stay expressions
+- [x] Smart casts and narrowing after an exit (spec §9.1): `is` and null tests narrow locals, parameters and
+  readonly/const fields of `this` in branches, `&&`/`||` operands, `while` bodies and the rest of a block after a
+  branch that certainly leaves; assignments, `ref`, mutating closures, globals, elements and calls never narrow, and
+  the missing-member error and the hover say why; decided on the syntax before the async lowering; no instruction
+  emitted; VM, typed IL and native (ASan/UBSan) differential tests
 - [x] Enum exports and imports across source modules (`export enum`, `import m.{ Direction }`, `include m as alias`
   with `alias.Direction.North`), plain, payload and generic enums, both spellings naming one type; two different enums
   with one declared name visible in a module are refused (`FLET1310`), since enum runtime identity is the declared
@@ -426,6 +442,30 @@ Primary evidence: `Froglet/Compilation/BytecodeCompiler.Externs.cs`, `Froglet/Ru
 
 Primary evidence: `Froglet/StandardLibrary/Http`, `Froglet/Hosting/FletEventLoop.cs`,
 `Examples/Froglet/web_server`, and `Tests/Froglet.Tests/HttpServerTests.cs`.
+
+## Binary Serialization: Apache Fory XLang and Codecs
+
+- [x] Reified type parameters on native functions: the compiler passes each type argument (explicit, inferred
+  from the arguments or from the expected type) as a hidden leading String; `.fleti` renders `native fun f<T>(…)`;
+  typed IL hands natives its runtime as the VM does
+- [x] A registered native module qualifies its own functions (`fory.encode`), shadowed by any variable or type of
+  that name; under a project manifest an included module is reachable qualified too
+- [x] `Froglet.Fory`, an optional host assembly (`AddForyModules()`), registered by `froglet` and `frog run`:
+  the XLang wire format from the open specification — varints, tagged integers, strings, meta strings in all five
+  encodings with dedup, primitive arrays in bulk, LIST/SET/MAP, STRUCT/NAMED_STRUCT in the specification's field
+  order, ENUM/NAMED_ENUM, enums with payloads as unions, DURATION, MurmurHash3
+- [x] `fory.encode`, `fory.decode<T>` (Result, never a crash), `fory.schemaHash<T>`, `fory.register<T>`,
+  `fory.registerId<T>`; plans built once per type from the compiler's record and enum definitions
+- [x] Fail-closed decoder: bounded lengths, an element budget, bounded nesting, refused reserved bits, unknown ids,
+  dangling references and trailing bytes; a seeded random-input test in the normal suite
+- [x] `IFletCodec` with `Json` (the HTTP module's JSON and a typed decoder), `Binary` and `Raw`, and the `codec`
+  module (`toBytes`, `fromBytes<T>`, `contentType`)
+- [x] Size and speed against JSON recorded (`Tools/FrogletBenchmarks/Reports/serialization-2026-11-21.md`)
+- [ ] Native C: functions calling fory are refused with FLETC15xx; the C encoder is designed, not written
+- [ ] Interoperability run against pyfory or the Java library (`Tools/ForyInterop/interop.sh`, once installed)
+
+Primary evidence: `Froglet.Fory`, `Froglet/Compilation/BytecodeCompiler.ReifiedNatives.cs`,
+`Examples/Froglet/fory`, and `Tests/Froglet.Tests/Fory*Tests.cs`, `CodecTests.cs`, `ReifiedNativeTests.cs`.
 
 ## C# Source Generation
 

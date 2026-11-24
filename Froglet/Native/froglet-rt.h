@@ -28,9 +28,39 @@
 #if defined(__GNUC__) || defined(__clang__)
 #define FROGLET_MAYBE_UNUSED __attribute__((unused))
 #define FROGLET_ALWAYS_INLINE __attribute__((always_inline))
+#define FROGLET_LIKELY(CONDITION) __builtin_expect(!!(CONDITION), 1)
 #else
 #define FROGLET_MAYBE_UNUSED
 #define FROGLET_ALWAYS_INLINE
+#define FROGLET_LIKELY(CONDITION) (CONDITION)
+#endif
+
+/*
+ * The linkage of the few symbols froglet-rt.c defines: the cell pool, the cycle collector's root buffer and the
+ * allocation counters. External by default, so a program and the generated unit it links share one of each. A
+ * library built by `frog build --lib` compiles the runtime into its own translation unit with FROGLET_RT_PRIVATE
+ * defined, which makes them static: the library then exports its own functions and nothing else, and two Froglet
+ * libraries in one process never share, or clash over, a pool (Docs/froglet/c-abi.md).
+ */
+#ifdef FROGLET_RT_PRIVATE
+#define FROGLET_RT_API FROGLET_MAYBE_UNUSED static
+#define FROGLET_RT_DATA FROGLET_MAYBE_UNUSED static
+#else
+#define FROGLET_RT_API
+#define FROGLET_RT_DATA extern
+#endif
+
+/*
+ * Per-worker state (std.workers, FROGLET_SPEC.md §10.6). Workers share no mutable memory, so each worker thread
+ * owns a runtime's worth of state: a program that runs workers builds the runtime with FROGLET_RT_WORKERS, and the
+ * cell pool, the cycle collector's buffers, the text scratch buffer and the allocation counters become
+ * thread-local — one of each per thread, exactly as each worker has its own heap on the virtual machine, and no
+ * reference count needs to be atomic. A program without workers is built without it and pays nothing.
+ */
+#ifdef FROGLET_RT_WORKERS
+#define FROGLET_RT_TLS _Thread_local
+#else
+#define FROGLET_RT_TLS
 #endif
 
 #include <float.h>
@@ -629,22 +659,24 @@ static inline bool froglet_class_set_contains(const FrogletClassSet *set, const 
 
 /* Defined in froglet-rt.c: remembering a cell whose count dropped, collecting, and freeing a dead cell of a
  * kind the inline fast path does not handle itself. */
-void froglet_cycle_candidate(void *cell, uint8_t type);
-void froglet_collect_cycles(void);
-void froglet_release_dead(FrogletValue value);
-void froglet_cell_dead(FrogletCell *cell);
-extern size_t froglet_cycle_root_count;
+FROGLET_RT_API void froglet_cycle_candidate(void *cell, uint8_t type);
+FROGLET_RT_API void froglet_collect_cycles(void);
+FROGLET_RT_API void froglet_release_dead(FrogletValue value);
+FROGLET_RT_API void froglet_cell_dead(FrogletCell *cell);
+FROGLET_RT_DATA FROGLET_RT_TLS size_t froglet_cycle_root_count;
 
 #ifdef FROGLET_TRACK_ALLOCATIONS
 /* Cells remembered as possible cycle roots, and collections run: zero for code that cannot form a cycle. */
-extern uint64_t froglet_cycle_candidates;
-extern uint64_t froglet_cycle_collections;
+FROGLET_RT_DATA FROGLET_RT_TLS uint64_t froglet_cycle_candidates;
+FROGLET_RT_DATA FROGLET_RT_TLS uint64_t froglet_cycle_collections;
 #endif
 
 /* ==== end native-objects (early declarations) ============================================================ */
 
 #define FROGLET_OUT_OF_MEMORY "FLET9030"
 #define FROGLET_FIELD_CONTRACT "FLET2005"
+/* A failed `value as T`: the value is not a T at run time. */
+#define FROGLET_CAST_FAILED "FLET2012"
 
 /*
  * Checked narrowing between numeric widths. The virtual machine holds every integer as 64 bits and checks
@@ -691,9 +723,9 @@ static inline float froglet_narrow_f32(double value, FrogletStatus *status) {
  * and a figure taken with it on would be a figure of the instrument.
  */
 #ifdef FROGLET_TRACK_ALLOCATIONS
-extern uint64_t froglet_allocated_bytes;
-extern uint64_t froglet_live_cells;
-extern uint64_t froglet_reused_cells;
+FROGLET_RT_DATA FROGLET_RT_TLS uint64_t froglet_allocated_bytes;
+FROGLET_RT_DATA FROGLET_RT_TLS uint64_t froglet_live_cells;
+FROGLET_RT_DATA FROGLET_RT_TLS uint64_t froglet_reused_cells;
 /* Bytes taken from the system, which a reused cell does not add to: the two counters answer different
  * questions, one about the allocator's traffic and one about a record's footprint. */
 #define FROGLET_ON_ALLOCATE(SIZE) do { froglet_allocated_bytes += (uint64_t)(SIZE); } while (0)
@@ -724,7 +756,8 @@ extern uint64_t froglet_reused_cells;
  * One thread. Froglet already states that a runtime belongs to the thread that drains its scheduler, so the
  * lists need no locking; that is a constraint this file now relies on rather than one it introduces, and it
  * is worth knowing it is relied upon. Replacing malloc with a list that is not thread-safe would otherwise
- * be a quiet change to what the runtime promises.
+ * be a quiet change to what the runtime promises. With workers (FROGLET_RT_WORKERS) the lists are per thread,
+ * so the same holds for each worker: a cell freed on a thread goes back to that thread's lists.
  * ------------------------------------------------------------------------------------------------------ */
 
 /*
@@ -735,8 +768,8 @@ extern uint64_t froglet_reused_cells;
 #define FROGLET_POOL_CLASSES 17
 #define FROGLET_POOL_CAPACITY 256
 
-extern FrogletRecord *froglet_pool[FROGLET_POOL_CLASSES];
-extern int32_t froglet_pool_depth[FROGLET_POOL_CLASSES];
+FROGLET_RT_DATA FROGLET_RT_TLS FrogletRecord *froglet_pool[FROGLET_POOL_CLASSES];
+FROGLET_RT_DATA FROGLET_RT_TLS int32_t froglet_pool_depth[FROGLET_POOL_CLASSES];
 
 /* The pool class for a size, or FROGLET_POOL_CLASSES when the cell is too large to pool. */
 static inline int32_t froglet_pool_class(size_t size) {
@@ -745,10 +778,10 @@ static inline int32_t froglet_pool_class(size_t size) {
 }
 
 /* Defined in froglet-rt.c; identifies the runtime a generated unit was built against. */
-const char *froglet_runtime_version(void);
+FROGLET_RT_API const char *froglet_runtime_version(void);
 
 /* Hands every pooled cell back to the system. For a host shutting a runtime down, or measuring. */
-void froglet_pool_drain(void);
+FROGLET_RT_API void froglet_pool_drain(void);
 
 static inline FrogletValue froglet_null(void) {
     FrogletValue value;
@@ -791,10 +824,16 @@ static inline double froglet_as_f64(FrogletValue value) {
     return result;
 }
 
-static inline bool froglet_is_reference(FrogletValue value) {
-    return value.kind == FROGLET_RECORD || value.kind == FROGLET_LIST || value.kind == FROGLET_ENUM ||
-        value.kind == FROGLET_ERROR || value.kind == FROGLET_STRING || value.kind == FROGLET_MAP ||
-        value.kind == FROGLET_OBJECT || value.kind == FROGLET_FUNCTION || FROGLET_IS_COLLECTION_KIND(value.kind);
+/*
+ * Every kind from FROGLET_RECORD to FROGLET_ERROR is a counted cell, and so is every collection kind: two range
+ * tests, which every retain and release starts with, where a test per kind was nine compares and branches.
+ */
+static inline FROGLET_ALWAYS_INLINE bool froglet_is_reference(FrogletValue value) {
+    _Static_assert(FROGLET_RECORD == 4 && FROGLET_LIST == 5 && FROGLET_STRING == 6 && FROGLET_MAP == 7 &&
+        FROGLET_ENUM == 8 && FROGLET_OBJECT == 9 && FROGLET_FUNCTION == 10 && FROGLET_ERROR == 11,
+        "froglet_is_reference reads the counted kinds as one range");
+    return (unsigned)value.kind - (unsigned)FROGLET_RECORD <= (unsigned)(FROGLET_ERROR - FROGLET_RECORD) ||
+        (unsigned)value.kind - (unsigned)FROGLET_SET <= (unsigned)(FROGLET_SLOT_MAP - FROGLET_SET);
 }
 
 /* The count and the definition of a collection of froglet-rt-collections.h, whatever its kind. */
@@ -813,7 +852,7 @@ static inline FrogletRecord *froglet_as_record(FrogletValue value) {
 }
 
 /* Retains a value that is about to be stored in a second place. A scalar has nothing to retain. */
-static inline FrogletValue froglet_retain(FrogletValue value) {
+static inline FROGLET_ALWAYS_INLINE FrogletValue froglet_retain(FrogletValue value) {
     /* native-objects: a frame cell is not counted; see FROGLET_AUX_FRAME. */
     if (froglet_is_reference(value) && !(value.auxiliary & FROGLET_AUX_FRAME))
         (*froglet_references_of(value))++;
@@ -1004,7 +1043,7 @@ static inline FROGLET_ALWAYS_INLINE void froglet_assign(FrogletValue *slot, Frog
  * moved in carries its own count: the release takes the object from two holders to one rather than to zero.
  * An earlier version special-cased that, which both leaked and was unnecessary.
  */
-static inline void froglet_move(FrogletValue *slot, FrogletValue value) {
+static inline FROGLET_ALWAYS_INLINE void froglet_move(FrogletValue *slot, FrogletValue value) {
     froglet_release(slot);
     *slot = value;
 }
@@ -1269,12 +1308,14 @@ static inline void froglet_list_touch(FrogletList *list) {
 }
 
 /*
- * Makes room for one more element, doubling the array. Out of line in effect — it is the rare branch of
- * `add` — but kept inline-able so the common case, room already there, is a compare and a store.
+ * Makes room for one more element, doubling the array: the rare branch of `add`, out of line, so the call site
+ * keeps only the compare (froglet_list_reserve_one). Inline, clang judged the whole function too large and
+ * called it on every `add` — a sixth of the ecs kernel's time.
  */
-static inline bool froglet_list_reserve_one(FrogletList *list, FrogletStatus *status) {
-    if (list->count < list->capacity)
-        return true;
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((noinline, cold))
+#endif
+FROGLET_MAYBE_UNUSED static bool froglet_list_grow(FrogletList *list, FrogletStatus *status) {
     int64_t grown = list->capacity < 4 ? 4 : list->capacity * 2;
     size_t element = list->definition->element_size;
     if (grown > (int64_t)(SIZE_MAX / 2 / (element == 0 ? 1 : element))) {
@@ -1302,6 +1343,13 @@ static inline bool froglet_list_reserve_one(FrogletList *list, FrogletStatus *st
     list->items = items;
     list->capacity = grown;
     return true;
+}
+
+/* Room for one more element: a compare when there is room, the out-of-line growth when there is not. */
+static inline FROGLET_ALWAYS_INLINE bool froglet_list_reserve_one(FrogletList *list, FrogletStatus *status) {
+    if (FROGLET_LIKELY(list->count < list->capacity))
+        return true;
+    return froglet_list_grow(list, status);
 }
 
 #define FROGLET_LIST_INDEX "FLET2501"
@@ -2398,7 +2446,25 @@ static inline bool froglet_message_is_exact(const char *code, const char *messag
     return (strcmp(code, FROGLET_DIVIDE_BY_ZERO) == 0 && strcmp(message, "Division by zero.") == 0) ||
         (strcmp(code, FROGLET_OVERFLOW) == 0 && strcmp(message, "Integer arithmetic overflow.") == 0) ||
         (strcmp(code, FROGLET_ENUM_PAYLOAD) == 0 &&
-            strcmp(message, "Enum payload access does not match the selected variant.") == 0);
+            strcmp(message, "Enum payload access does not match the selected variant.") == 0) ||
+        /* A NaN key or range bound for a Float-keyed sorted collection (CFunctionEmitter.SortedCollections.cs):
+           the only value such a key can be refused for, so the interpreter's text is constant. */
+        (strcmp(code, "FLET2508") == 0 &&
+            (strcmp(message, "A SortedMap orders numbers or Strings, one kind per collection, and cannot hold "
+                "'Float' NaN here.") == 0 ||
+             strcmp(message, "A SortedSet orders numbers or Strings, one kind per collection, and cannot hold "
+                "'Float' NaN here.") == 0 ||
+             strcmp(message, "A SortedMap range needs two bounds of its own key kind, all numbers or all Strings.") == 0 ||
+             strcmp(message, "A SortedSet range needs two bounds of its own key kind, all numbers or all Strings.") == 0)) ||
+        /* The standard-library globals' constant messages (the section at the end of this file). */
+        (strcmp(code, "FLET2009") == 0 &&
+            (strcmp(message, "Cannot convert NaN to Int.") == 0 ||
+             strcmp(message, "Cannot convert Infinity to Int.") == 0 ||
+             strcmp(message, "Cannot convert -Infinity to Int.") == 0)) ||
+        (strcmp(code, "FLET2507") == 0 &&
+            (strcmp(message, "min() requires a non-empty collection.") == 0 ||
+             strcmp(message, "max() requires a non-empty collection.") == 0)) ||
+        (strcmp(code, "FLET2505") == 0 && strcmp(message, "A range step cannot be zero.") == 0);
 }
 
 /*
@@ -2693,6 +2759,167 @@ static inline char *froglet_text_to_cstr(const FrogletString *text) {
     return NULL;
 }
 
+/* ==== extern: strings and pointers across the C ABI (FROGLET_SPEC.md §14.6.2) ============================ */
+
+/*
+ * A native function is declared under the unit's own name, flet_extern_<symbol>, bound to the library's symbol by
+ * an assembler label: the platform's symbol prefix (`_` on Apple targets, none on ELF and 64-bit Windows) and
+ * the symbol. A prototype written in Froglet's terms — `uint64_t` where libc says `size_t`, `const char *` where
+ * it says `char *` — therefore never conflicts with a system header this unit includes, while calling the very
+ * function the header declares.
+ */
+#define FROGLET_EXTERN_STRINGIFY_(text) #text
+#define FROGLET_EXTERN_STRINGIFY(text) FROGLET_EXTERN_STRINGIFY_(text)
+#ifdef __USER_LABEL_PREFIX__
+#define FROGLET_EXTERN_SYMBOL(symbol) __asm__(FROGLET_EXTERN_STRINGIFY(__USER_LABEL_PREFIX__) #symbol)
+#else
+#define FROGLET_EXTERN_SYMBOL(symbol) __asm__(#symbol)
+#endif
+
+#define FROGLET_EXTERN_NULL "FLET3105"
+#define FROGLET_EXTERN_CONTRACT "FLET2005"
+
+/*
+ * The next code point of `length` bytes of UTF-8 from *at, which it advances, decoded as .NET's Encoding.UTF8
+ * decodes them: an ill-formed sequence is one U+FFFD per maximal subpart (Unicode §3.9, the WHATWG decoder) —
+ * an invalid lead byte alone, or a valid prefix cut short, whose offending byte starts the next sequence.
+ * Overlong forms, surrogates and points above U+10FFFF are refused through the lead byte's ranges.
+ */
+static inline uint32_t froglet_utf8_next(const uint8_t *bytes, size_t length, size_t *at) {
+    size_t index = *at;
+    uint8_t lead = bytes[index++];
+    uint32_t point;
+    int needed;
+    uint8_t lower = 0x80, upper = 0xBF;
+    if (lead < 0x80) {
+        *at = index;
+        return lead;
+    }
+    if (lead >= 0xC2 && lead <= 0xDF) {
+        needed = 1;
+        point = lead & 0x1Fu;
+    } else if (lead >= 0xE0 && lead <= 0xEF) {
+        needed = 2;
+        point = lead & 0x0Fu;
+        if (lead == 0xE0) lower = 0xA0;
+        else if (lead == 0xED) upper = 0x9F;
+    } else if (lead >= 0xF0 && lead <= 0xF4) {
+        needed = 3;
+        point = lead & 0x07u;
+        if (lead == 0xF0) lower = 0x90;
+        else if (lead == 0xF4) upper = 0x8F;
+    } else {
+        *at = index;
+        return 0xFFFDu;
+    }
+    while (needed > 0) {
+        if (index >= length || bytes[index] < lower || bytes[index] > upper) {
+            *at = index;
+            return 0xFFFDu;
+        }
+        point = (point << 6) | (bytes[index] & 0x3Fu);
+        index++;
+        needed--;
+        lower = 0x80;
+        upper = 0xBF;
+    }
+    *at = index;
+    return point;
+}
+
+/* `length` bytes of UTF-8 as a new String, in the canonical form every native String has. */
+static inline FrogletValue froglet_text_from_utf8(const uint8_t *bytes, size_t length, FrogletStatus *status) {
+    int64_t units = 0;
+    int wide = 0;
+    for (size_t at = 0; at < length;) {
+        uint32_t point = froglet_utf8_next(bytes, length, &at);
+        units += point >= 0x10000u ? 2 : 1;
+        if (point > 0xFFu)
+            wide = 1;
+    }
+    FrogletString *text = froglet_text_allocate(units, wide, status);
+    if (text == NULL)
+        return froglet_null();
+    int64_t written = 0;
+    for (size_t at = 0; at < length;) {
+        uint32_t point = froglet_utf8_next(bytes, length, &at);
+        if (point >= 0x10000u) {
+            point -= 0x10000u;
+            froglet_text_wide_units(text)[written++] = (uint16_t)(0xD800u | (point >> 10));
+            froglet_text_wide_units(text)[written++] = (uint16_t)(0xDC00u | (point & 0x3FFu));
+        } else if (wide) {
+            froglet_text_wide_units(text)[written++] = (uint16_t)point;
+        } else {
+            froglet_text_bytes(text)[written++] = (uint8_t)point;
+        }
+    }
+    text->length = units;
+    return froglet_from_text(text);
+}
+
+/*
+ * A String argument as the NUL-terminated UTF-8 a C function reads, which the caller frees once the call has
+ * returned. NULL for a null `String?`, and NULL without trying once the status has failed, so a call with
+ * several strings converts them in turn and frees them all at one check. U+0000 cannot be in a C string — the
+ * library would read a shorter one — so it is the contract error, as on the virtual machine.
+ */
+static inline char *froglet_extern_text_arg(FrogletValue value, bool nullable, FrogletStatus *status) {
+    if (status->code != NULL || (nullable && value.kind == FROGLET_NULL))
+        return NULL;
+    const FrogletString *text = froglet_as_text(value);
+    for (int64_t index = 0; index < text->length; index++) {
+        if (froglet_text_unit(text, index) == 0) {
+            froglet_fail(status, FROGLET_EXTERN_CONTRACT,
+                "A String passed to a native function contains U+0000, which a C string cannot hold.");
+            return NULL;
+        }
+    }
+    char *bytes = froglet_text_to_cstr(text);
+    if (bytes == NULL)
+        froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A String could not be converted for a native function.");
+    return bytes;
+}
+
+/* A C string a native function returned, copied into a new String; NULL is null for `String?`, else FLET3105. */
+static inline FrogletValue froglet_extern_text_result(const char *text, bool nullable, FrogletStatus *status) {
+    if (text == NULL) {
+        if (!nullable)
+            froglet_fail(status, FROGLET_EXTERN_NULL,
+                "A native function returned NULL where its declaration promises a String.");
+        return froglet_null();
+    }
+    return froglet_text_from_utf8((const uint8_t *)text, strlen(text), status);
+}
+
+/* A `Pointer?` argument: the address its Int holds, or NULL for null. */
+static inline void *froglet_extern_pointer_arg(FrogletValue value) {
+    return value.kind == FROGLET_NULL ? NULL : (void *)(intptr_t)(int64_t)value.payload.bits;
+}
+
+/* A `Pointer` result: its address as the Int a Pointer is; NULL is FLET3105. */
+static inline int64_t froglet_extern_pointer_result(void *pointer, FrogletStatus *status) {
+    if (pointer == NULL) {
+        froglet_fail(status, FROGLET_EXTERN_NULL,
+            "A native function returned NULL where its declaration promises a Pointer.");
+        return 0;
+    }
+    return (int64_t)(intptr_t)pointer;
+}
+
+/* What a library left in a `ref Pointer`: NULL is FLET3105, and the variable keeps what it held. */
+static inline int64_t froglet_extern_pointer_ref_result(void *pointer, int64_t previous, FrogletStatus *status) {
+    if (pointer == NULL) {
+        froglet_fail(status, FROGLET_EXTERN_NULL, "A native function left NULL in a 'ref Pointer'.");
+        return previous;
+    }
+    return (int64_t)(intptr_t)pointer;
+}
+
+/* A `Pointer?` result, or what a library left in a `ref Pointer?`: null for NULL. */
+static inline FrogletValue froglet_extern_nullable_pointer_result(void *pointer) {
+    return pointer == NULL ? froglet_null() : froglet_from_i64((int64_t)(intptr_t)pointer);
+}
+
 /* The field an Error instance keeps its code or message in, borrowed. */
 static inline FrogletValue froglet_error_object_field(FrogletValue value, bool code) {
     const FrogletObject *object = (const FrogletObject *)value.payload.reference;
@@ -2748,6 +2975,38 @@ static inline froglet_error_value froglet_error_of_object(
     return error;
 }
 
+/*
+ * `Error(code, message)` whose message is a String computed at run time — `panic("unknown '${name}'")`, an assert's
+ * message: the text is kept as an instance's is, in an entry with no instance, so the Error stays two C strings
+ * that live until the entry point after this one returns, and its message is exactly the program's.
+ */
+static inline froglet_error_value froglet_error_of_text(const char *code, FrogletValue message, int32_t site,
+        int32_t site_length, int32_t site_source, FrogletStatus *status) {
+    froglet_error_value error = { FROGLET_OUT_OF_MEMORY, "An Error message could not be kept.", -1, 0, 0, false,
+        NULL };
+    FrogletErrorObject *entry = (FrogletErrorObject *)malloc(sizeof *entry);
+    char *text = entry != NULL ? froglet_text_to_cstr(froglet_as_text(message)) : NULL;
+    if (text == NULL) {
+        free(entry);
+        froglet_fail(status, FROGLET_OUT_OF_MEMORY, "An Error message could not be kept.");
+        return error;
+    }
+    entry->value = froglet_null();
+    entry->code = code;
+    entry->message = text;
+    entry->owned_code = NULL;
+    entry->owned_message = text;
+    entry->next = froglet_error_objects;
+    froglet_error_objects = entry;
+    error.code = code;
+    error.message = text;
+    error.site = site;
+    error.site_length = site_length;
+    error.site_source = site_source;
+    error.exact = true;
+    return error;
+}
+
 /* `error.code` or `error.message` of an Error that is an instance: the field itself, as GET_NATIVE_PROPERTY
  * reads it, so a code the program changed after the throw is the code it reads. */
 static inline FrogletValue froglet_error_field(froglet_error_value error, bool code) {
@@ -2787,5 +3046,296 @@ static inline void froglet_error_objects_release(void) {
 }
 
 /* ==== end native-objects, part 2 ======================================================================== */
+
+/* ==== The standard-library globals (FROGLET_SPEC.md §13) ============================================== *
+ *
+ * Int, Float, min, max, clamp, len, typeOf and range, as FletStandardFunctions.cs writes the rules: the same
+ * results, NaN and the signs of zero included, and the same codes when they fail. A message that names a value —
+ * a type found, a number formatted as .NET formats it — is not reproduced: reading it is FLET9032, as for every
+ * runtime message the native runtime does not write exactly (froglet_message_is_exact). The constant ones are.
+ * The emitter calls these only where the typed lowering left a dynamic value or a check to make; a typed Int of a
+ * typed integer, say, is a C conversion in place (CFunctionEmitter.Standard.cs).
+ */
+
+#define FROGLET_STD_CONVERSION "FLET2009"
+#define FROGLET_STD_INVALID "FLET3002"
+#define FROGLET_STD_CONTRACT "FLET2005"
+
+/* Int of a Float: truncation toward zero; NaN, an infinity or a truncation outside Int64 is FLET2009. -2^63 and
+   2^63 are exact doubles and NaN fails both comparisons, so one range test covers every failure. */
+static inline int64_t froglet_std_int_f64(double value, FrogletStatus *status) {
+    if (value >= -9223372036854775808.0 && value < 9223372036854775808.0)
+        return (int64_t)value;
+    froglet_fail(status, FROGLET_STD_CONVERSION,
+        isnan(value) ? "Cannot convert NaN to Int."
+            : isinf(value) ? (value > 0 ? "Cannot convert Infinity to Int." : "Cannot convert -Infinity to Int.")
+            : "Cannot convert this Float to Int: it is outside the Int range -9223372036854775808..9223372036854775807.");
+    return 0;
+}
+
+/* Int of a UInt64 (typed IL's case too): a value above Int64's maximum has no Int. */
+static inline int64_t froglet_std_int_u64(uint64_t value, FrogletStatus *status) {
+    if (value <= (uint64_t)INT64_MAX)
+        return (int64_t)value;
+    froglet_fail(status, FROGLET_STD_CONVERSION,
+        "Cannot convert this UInt64 to Int: it is outside the Int range -9223372036854775808..9223372036854775807.");
+    return 0;
+}
+
+static inline int64_t froglet_std_int_value(FrogletValue value, FrogletStatus *status) {
+    if (value.kind == FROGLET_INTEGER)
+        return froglet_as_i64(value);
+    if (value.kind == FROGLET_FLOAT)
+        return froglet_std_int_f64(froglet_as_f64(value), status);
+    froglet_fail(status, FROGLET_STD_INVALID, "Int expects a number.");
+    return 0;
+}
+
+static inline double froglet_std_float_value(FrogletValue value, FrogletStatus *status) {
+    if (value.kind == FROGLET_INTEGER)
+        return (double)froglet_as_i64(value);
+    if (value.kind == FROGLET_FLOAT)
+        return froglet_as_f64(value);
+    froglet_fail(status, FROGLET_STD_INVALID, "Float expects a number.");
+    return 0;
+}
+
+/* IEEE 754-2019 minimum and maximum, as .NET's Math.Min and Math.Max: NaN propagates, -0.0 is below 0.0. Not C's
+   fmin and fmax, which drop a NaN. */
+static inline double froglet_std_min_f64(double a, double b) {
+    if (a != b)
+        return isnan(a) ? a : (a < b ? a : b);
+    return signbit(a) ? a : b;
+}
+
+static inline double froglet_std_max_f64(double a, double b) {
+    if (a != b)
+        return isnan(a) ? a : (b < a ? a : b);
+    return signbit(b) ? a : b;
+}
+
+static inline float froglet_std_min_f32(float a, float b) {
+    if (a != b)
+        return isnan(a) ? a : (a < b ? a : b);
+    return signbit(a) ? a : b;
+}
+
+static inline float froglet_std_max_f32(float a, float b) {
+    if (a != b)
+        return isnan(a) ? a : (b < a ? a : b);
+    return signbit(b) ? a : b;
+}
+
+/* The two-number rule on dynamic values: two Ints compare exactly and stay an Int, anything else as Floats. */
+static inline FrogletValue froglet_std_extreme_value(FrogletValue a, FrogletValue b, bool maximum,
+        FrogletStatus *status) {
+    bool numbers = (a.kind == FROGLET_INTEGER || a.kind == FROGLET_FLOAT) &&
+        (b.kind == FROGLET_INTEGER || b.kind == FROGLET_FLOAT);
+    if (!numbers) {
+        froglet_fail(status, FROGLET_STD_INVALID, maximum
+            ? "max expects two numbers or one List, Set or Deque of numbers."
+            : "min expects two numbers or one List, Set or Deque of numbers.");
+        return froglet_null();
+    }
+    if (a.kind == FROGLET_INTEGER && b.kind == FROGLET_INTEGER) {
+        int64_t x = froglet_as_i64(a);
+        int64_t y = froglet_as_i64(b);
+        return froglet_from_i64(maximum ? (x > y ? x : y) : (x < y ? x : y));
+    }
+    double x = a.kind == FROGLET_INTEGER ? (double)froglet_as_i64(a) : froglet_as_f64(a);
+    double y = b.kind == FROGLET_INTEGER ? (double)froglet_as_i64(b) : froglet_as_f64(b);
+    return froglet_from_f64(maximum ? froglet_std_max_f64(x, y) : froglet_std_min_f64(x, y));
+}
+
+/* min or max of one List, Set or Deque: the two-number rule folded in iteration order; empty is FLET2507. */
+static inline FrogletValue froglet_std_extreme_of(FrogletValue values, bool maximum, FrogletStatus *status) {
+    int64_t count;
+    if (values.kind == FROGLET_LIST)
+        count = froglet_as_list(values)->count;
+    else if (values.kind == FROGLET_SET || values.kind == FROGLET_DEQUE)
+        count = froglet_collection_count(values);
+    else {
+        froglet_fail(status, FROGLET_STD_INVALID, maximum
+            ? "max with one argument expects a List, Set or Deque of numbers."
+            : "min with one argument expects a List, Set or Deque of numbers.");
+        return froglet_null();
+    }
+    if (count == 0) {
+        froglet_fail(status, FROGLET_LIST_EMPTY,
+            maximum ? "max() requires a non-empty collection." : "min() requires a non-empty collection.");
+        return froglet_null();
+    }
+    FrogletValue result = froglet_null();
+    for (int64_t index = 0; index < count; index++) {
+        FrogletValue element;
+        if (values.kind == FROGLET_LIST) {
+            FrogletList *list = froglet_as_list(values);
+            element = froglet_element_boxed(list->definition,
+                (const char *)list->items + (size_t)index * list->definition->element_size);
+        } else if (values.kind == FROGLET_DEQUE) {
+            FrogletDeque *deque = (FrogletDeque *)values.payload.reference;
+            element = froglet_element_boxed(deque->definition, froglet_deque_at(deque, deque->definition, index));
+        } else {
+            FrogletMap *set = (FrogletMap *)values.payload.reference;
+            int64_t slot = froglet_map_iteration_slot(set, index);
+            element = froglet_entry_part_boxed(set->definition->key_kind,
+                set->entries + (size_t)slot * set->definition->entry_size + set->definition->key_offset);
+        }
+        if (element.kind != FROGLET_INTEGER && element.kind != FROGLET_FLOAT) {
+            froglet_fail(status, FROGLET_STD_INVALID, maximum
+                ? "max expects a collection of numbers."
+                : "min expects a collection of numbers.");
+            return froglet_null();
+        }
+        result = index == 0 ? element : froglet_std_extreme_value(result, element, maximum, status);
+    }
+    return result;
+}
+
+/* clamp: the bounds checked first — a NaN bound or minimum > maximum is FLET3002 — then min(max(v, lo), hi). */
+static inline int64_t froglet_std_clamp_i64(int64_t value, int64_t minimum, int64_t maximum, FrogletStatus *status) {
+    if (minimum > maximum) {
+        froglet_fail(status, FROGLET_STD_INVALID,
+            "clamp requires minimum <= maximum, neither of them NaN.");
+        return 0;
+    }
+    int64_t raised = value > minimum ? value : minimum;
+    return raised < maximum ? raised : maximum;
+}
+
+static inline double froglet_std_clamp_f64(double value, double minimum, double maximum, FrogletStatus *status) {
+    if (isnan(minimum) || isnan(maximum) || minimum > maximum) {
+        froglet_fail(status, FROGLET_STD_INVALID,
+            "clamp requires minimum <= maximum, neither of them NaN.");
+        return 0;
+    }
+    return froglet_std_min_f64(froglet_std_max_f64(value, minimum), maximum);
+}
+
+static inline float froglet_std_clamp_f32(float value, float minimum, float maximum, FrogletStatus *status) {
+    if (isnan(minimum) || isnan(maximum) || minimum > maximum) {
+        froglet_fail(status, FROGLET_STD_INVALID,
+            "clamp requires minimum <= maximum, neither of them NaN.");
+        return 0;
+    }
+    return froglet_std_min_f32(froglet_std_max_f32(value, minimum), maximum);
+}
+
+static inline FrogletValue froglet_std_clamp_value(FrogletValue value, FrogletValue minimum, FrogletValue maximum,
+        FrogletStatus *status) {
+    bool numbers = (value.kind == FROGLET_INTEGER || value.kind == FROGLET_FLOAT) &&
+        (minimum.kind == FROGLET_INTEGER || minimum.kind == FROGLET_FLOAT) &&
+        (maximum.kind == FROGLET_INTEGER || maximum.kind == FROGLET_FLOAT);
+    if (!numbers) {
+        froglet_fail(status, FROGLET_STD_INVALID, "clamp expects three numbers.");
+        return froglet_null();
+    }
+    if (value.kind == FROGLET_INTEGER && minimum.kind == FROGLET_INTEGER && maximum.kind == FROGLET_INTEGER)
+        return froglet_from_i64(froglet_std_clamp_i64(froglet_as_i64(value), froglet_as_i64(minimum),
+            froglet_as_i64(maximum), status));
+    double v = value.kind == FROGLET_INTEGER ? (double)froglet_as_i64(value) : froglet_as_f64(value);
+    double lo = minimum.kind == FROGLET_INTEGER ? (double)froglet_as_i64(minimum) : froglet_as_f64(minimum);
+    double hi = maximum.kind == FROGLET_INTEGER ? (double)froglet_as_i64(maximum) : froglet_as_f64(maximum);
+    return froglet_from_f64(froglet_std_clamp_f64(v, lo, hi, status));
+}
+
+/* len of a dynamic value: a String's UTF-16 length or a collection's count, else FLET3002. */
+static inline int64_t froglet_std_len_value(FrogletValue value, FrogletStatus *status) {
+    switch (value.kind) {
+        case FROGLET_STRING:
+            return froglet_as_text(value)->length;
+        case FROGLET_LIST:
+            return froglet_as_list(value)->count;
+        case FROGLET_MAP:
+            return froglet_as_map(value)->count;
+        case FROGLET_SET:
+        case FROGLET_DEQUE:
+        case FROGLET_PRIORITY_QUEUE:
+            return froglet_collection_count(value);
+        default:
+            froglet_fail(status, FROGLET_STD_INVALID, "len expects a String or a collection.");
+            return 0;
+    }
+}
+
+/* typeOf: FletTypeFacts.GetTypeName of the value's runtime representation, as a String. */
+static inline FrogletValue froglet_std_type_of(FrogletValue value, FrogletStatus *status) {
+    const char *name;
+    switch (value.kind) {
+        case FROGLET_NULL: name = "Null"; break;
+        case FROGLET_BOOL: name = "Bool"; break;
+        case FROGLET_INTEGER: name = "Int"; break;
+        case FROGLET_FLOAT: name = "Float"; break;
+        case FROGLET_STRING: name = "String"; break;
+        case FROGLET_LIST: name = "List"; break;
+        case FROGLET_MAP: name = "Map"; break;
+        case FROGLET_ERROR: name = "Error"; break;
+        case FROGLET_FUNCTION: name = "Function"; break;
+        case FROGLET_SET: name = "Set"; break;
+        case FROGLET_DEQUE: name = "Deque"; break;
+        case FROGLET_PRIORITY_QUEUE: name = "PriorityQueue"; break;
+        case FROGLET_PERSISTENT_LIST: name = "PersistentList"; break;
+        case FROGLET_PERSISTENT_MAP: name = "PersistentMap"; break;
+        case FROGLET_SORTED_SET: name = "SortedSet"; break;
+        case FROGLET_SORTED_MAP: name = "SortedMap"; break;
+        case FROGLET_SLOT_MAP: name = "SlotMap"; break;
+        case FROGLET_OBJECT: name = froglet_as_object(value)->klass->name; break;
+        case FROGLET_RECORD: name = froglet_as_record(value)->header.definition->name; break;
+        case FROGLET_ENUM: {
+            /* A variant's definition is named Enum.Variant: the enum's name is what precedes the last dot. */
+            const char *variant = froglet_as_record(value)->header.definition->name;
+            const char *dot = strrchr(variant, '.');
+            if (dot == NULL) {
+                name = variant;
+                break;
+            }
+            char enum_name[256];
+            size_t length = (size_t)(dot - variant);
+            if (length >= sizeof enum_name)
+                length = sizeof enum_name - 1;
+            memcpy(enum_name, variant, length);
+            enum_name[length] = 0;
+            return froglet_text_from_cstr(enum_name, status);
+        }
+        default:
+            froglet_fail(status, FROGLET_DISPLAY_FAILED, "The native runtime cannot name this value's type.");
+            return froglet_null();
+    }
+    return froglet_text_from_cstr(name, status);
+}
+
+/*
+ * range(start, end, step): a new List<Int> of exactly the values `for (i in start..end step step)` visits. The
+ * count is computed in 128 bits, so neither it nor the last value overflows; a zero step is the loop's FLET2505,
+ * and more values than a List can hold is FLET3002.
+ */
+static inline FrogletValue froglet_std_range(int64_t start, int64_t end, int64_t step, const FrogletListDef *definition,
+        FrogletStatus *status) {
+    if (step == 0) {
+        froglet_fail(status, "FLET2505", "A range step cannot be zero.");
+        return froglet_null();
+    }
+    __int128 distance = step > 0 ? (__int128)end - start : (__int128)start - end;
+    __int128 magnitude = step > 0 ? (__int128)step : -(__int128)step;
+    __int128 count = distance <= 0 ? 0 : (distance + magnitude - 1) / magnitude;
+    if (count > 2147483591) {
+        froglet_fail(status, FROGLET_STD_INVALID, "range would hold more values than a List can.");
+        return froglet_null();
+    }
+    FrogletValue list = froglet_list_new(definition, (int64_t)count, status);
+    if (froglet_failed(status))
+        return froglet_null();
+    int64_t *items = (int64_t *)froglet_as_list(list)->items;
+    uint64_t current = (uint64_t)start;
+    for (int64_t index = 0; index < (int64_t)count; index++) {
+        items[index] = (int64_t)current;
+        /* The step past the last value may leave Int64; that value is never stored. */
+        current += (uint64_t)step;
+    }
+    froglet_as_list(list)->count = (int64_t)count;
+    return list;
+}
+
+/* ==== end of the standard-library globals ============================================================== */
 
 #endif /* FROGLET_RT_H */

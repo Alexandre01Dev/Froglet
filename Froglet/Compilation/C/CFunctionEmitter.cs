@@ -381,7 +381,8 @@ internal sealed partial class CFunctionEmitter(
         // Every function but the entry point is called only from this unit, so it is static: clang inlines
         // a static function with one call site as a matter of course, which is what lets a record passed by
         // value stay in registers across the call.
-        if (!IsEntryPoint)
+        // frog build --lib: a library's entry point (its top-level code) is static too, called by its wrappers.
+        if (!IsEntryPoint || PrivateLinkage)
             builder.Append("FROGLET_MAYBE_UNUSED static ");
         if (ByValueReturn >= 0)
             returnType = CValueModel.RecordValueName(ByValueReturn);
@@ -464,10 +465,14 @@ internal sealed partial class CFunctionEmitter(
             // append loop's add.
             // An Error local too: a finally keeps the pending error in one and rethrows from the caught-error
             // stack instead, so nothing reads it back.
-            bool fieldVariable = (name.Length > 1 && name[0] is 'r' or 'j' or 'c' or 'b' or 'x' && char.IsAsciiDigit(name[1])) ||
+            // A stack slot as well: a call whose result is discarded (`sqlite3_close_v2(db);` as a statement)
+            // writes its slot, and the Pop that follows emits nothing.
+            bool fieldVariable = (name.Length > 1 && name[0] is 'r' or 'j' or 'c' or 'b' or 'x' or 's' && char.IsAsciiDigit(name[1])) ||
                 name.StartsWith("flet_count", StringComparison.Ordinal) || cType == CValueModel.ErrorCType ||
                 // A virtual list's elements are written once each, and the program may read only some.
-                name.StartsWith("vl", StringComparison.Ordinal);
+                name.StartsWith("vl", StringComparison.Ordinal) ||
+                // A local the Froglet code writes and never reads.
+                IsNeverReadLocal(name);
             builder.Append("    ").Append(fieldVariable ? "FROGLET_MAYBE_UNUSED " : string.Empty)
                 .Append(cType).Append(' ').Append(name)
                 .AppendLine(cType == "FrogletValue" ? " = froglet_null();" :
@@ -602,7 +607,20 @@ internal sealed partial class CFunctionEmitter(
             if (_fused.Contains(index))
                 continue;
             if (!TryEmitWithSumTypes(index, module.Instructions[index], state, out reason))
+            {
+                if (reason is { Where: null })
+                {
+                    Instruction failed = module.Instructions[index];
+                    reason = reason with
+                    {
+                        Where = $"'{_function.Name}', instruction {index} ({failed.OpCode})",
+                        SourceOffset = failed.Span.Start,
+                        SourceIndex = failed.SourceIndex,
+                        FunctionName = _function.Name
+                    };
+                }
                 return false;
+            }
             if (module.Instructions[index].OpCode is OpCode.Jump or OpCode.Return)
                 _reachable = false;
         }
@@ -713,6 +731,12 @@ internal sealed partial class CFunctionEmitter(
 
             case OpCode.CheckType:
                 return TryEmitTypeCheck(index, instruction, state, depth, out reason);
+
+            case OpCode.CastType:
+                return TryEmitCastGuard(instruction, state, depth, out reason);
+
+            case OpCode.TypeIs:
+                return TryEmitTypeTest(index, instruction, state, depth, out reason);
 
             case OpCode.Duplicate:
             {
@@ -1671,8 +1695,10 @@ internal sealed partial class CFunctionEmitter(
             reason ??= UnsupportedList("an iteration version that is not an Int");
             return false;
         }
-        // native-objects: in a loop nothing in which can change a list, the version cannot have moved.
-        if (!IsQuietIteration(index, instruction))
+        // native-objects: in a loop nothing in which can change a list, the version cannot have moved. Nor can it
+        // between a loop's header test and the element read right after it (IsCheckedByLoopHeader).
+        bool checkedByHeader = instruction.OpCode == OpCode.GetIterationItem && IsCheckedByLoopHeader(index);
+        if (!checkedByHeader && !IsQuietIteration(index, instruction))
         {
             _body.Append("    if ((int64_t)").Append(ListOf(list!)).Append("->version != ").Append(version).AppendLine(") {");
             _body.AppendLine("        froglet_fail(status, FROGLET_LIST_MODIFIED, \"A collection cannot be modified while it is being iterated.\");");
@@ -1692,8 +1718,12 @@ internal sealed partial class CFunctionEmitter(
             reason ??= UnsupportedList("an iteration index that is not an Int");
             return false;
         }
-        string slot = EmitListSlot(index, list!, position!, "FROGLET_ITERATION_INDEX",
-            "Collection bytecode contains an invalid iteration index.");
+        // The header just tested `index < count` and the index is the loop's own counter, which starts at 0: it
+        // is in bounds, and the read needs no check.
+        string slot = checkedByHeader && IsLoopCounterRead(index - 2)
+            ? position!
+            : EmitListSlot(index, list!, position!, "FROGLET_ITERATION_INDEX",
+                "Collection bytecode contains an invalid iteration index.");
         return TryPushElement(index, listDepth, list!, slot, element!, out reason);
     }
 
@@ -1811,7 +1841,7 @@ internal sealed partial class CFunctionEmitter(
     /// </summary>
     private void EmitTouch(int index, string list, int? loanRoot)
     {
-        if (loanRoot is { } local && _loops.InnermostCalm(index) is { } loop && loop.FoldedTouches.Contains(local))
+        if (loanRoot is { } local && _loops.InnermostFolding(index, local) is { } loop)
         {
             string flag = TouchFlagName(loop, local);
             Declare(flag, "bool", owned: false);
@@ -2102,6 +2132,28 @@ internal sealed partial class CFunctionEmitter(
     // Scalars and arithmetic
     // ---------------------------------------------------------------------------------------------------
 
+    /// <summary>
+    /// <c>TypeIs</c> on a dynamic value: the contract test <see cref="TryEmitTypeCheck"/> makes, answered as a Bool
+    /// instead of failing. This is the test a run-time overload choice is built from (FROGLET_SPEC.md §10). A value
+    /// whose type is already concrete is left to the interpreter, which knows its class hierarchy.
+    /// </summary>
+    private bool TryEmitTypeTest(int index, Instruction instruction, FlowState state, int depth,
+        out FletCFallbackReason? reason)
+    {
+        reason = null;
+        string expectedName = module.Constants[instruction.Operand].AsString();
+        IlValueType sourceType = Effective(state, depth - 1);
+        if (!IsDynamicValue(sourceType) || checkTable(expectedName) is not { } table)
+        {
+            reason = FletCFallbackReason.UnsupportedOpCode(OpCode.TypeIs);
+            return false;
+        }
+        if (!TryPeek(state, depth - 1, out string? value, out reason))
+            return false;
+        return TryStore(index, depth - 1, $"froglet_check_accepts(&{table}, {value})", IlValueType.Boolean,
+            owned: false, out reason);
+    }
+
     private bool TryEmitTypeCheck(int index, Instruction instruction, FlowState state, int depth,
         out FletCFallbackReason? reason)
     {
@@ -2237,14 +2289,18 @@ internal sealed partial class CFunctionEmitter(
                 operandCType == CValueModel.TryGetCType(module, Effective(state, depth - 1)) &&
                 CValueModel.TryGetHelperSuffix(operandCType) is { } typedSuffix)
             {
-                string typed = CValueModel.IsFloatingPoint(operandCType) && instruction.OpCode is
-                        OpCode.Add or OpCode.Subtract or OpCode.Multiply
+                bool plainOperator = CValueModel.IsFloatingPoint(operandCType) && instruction.OpCode is
+                    OpCode.Add or OpCode.Subtract or OpCode.Multiply;
+                string typed = plainOperator
                     ? $"{dynamicLeft} {(instruction.OpCode == OpCode.Add ? "+" :
                         instruction.OpCode == OpCode.Subtract ? "-" : "*")} {dynamicRight}"
                     : $"froglet_{helper}_{typedSuffix}({dynamicLeft}, {dynamicRight}, status)";
                 if (!TryStore(index, depth - 2, typed, Effective(state, depth - 2), owned: false, out reason))
                     return false;
-                EmitStatusCheck();
+                // A floating +, - or * cannot fail, and the status load after it is not free: it is memory the
+                // element stores may alias, so clang keeps it in every iteration of the loop.
+                if (!plainOperator)
+                    EmitStatusCheck();
                 return true;
             }
             if (!TryConvert(dynamicLeft!, Effective(state, depth - 2), dynamic, out string? boxedLeft, out reason) ||
@@ -2439,6 +2495,31 @@ internal sealed partial class CFunctionEmitter(
             owned: false, out reason);
     }
 
+    /// <summary>
+    /// A dynamic argument meeting a typed parameter is tested against the parameter's contract first, as the
+    /// virtual machine tests it when it enters the call, so a wrong kind fails with the interpreter's FLET2005.
+    /// The conversion that follows would otherwise report it as FLET9031, an internal mismatch.
+    /// </summary>
+    private void EmitParameterContract(int functionId, int argument, string value, IlValueType source,
+        IlValueType parameter)
+    {
+        if (!IsDynamicValue(source) || IsDynamicValue(parameter) || (uint)functionId >= (uint)module.Functions.Count)
+            return;
+        IReadOnlyList<FletParameterInfo> declared = module.Functions[functionId].Parameters;
+        if ((uint)argument >= (uint)declared.Count ||
+            (declared[argument].RuntimeTypeName ?? declared[argument].TypeName) is not { } contract ||
+            checkTable(contract) is not { } table)
+            return;
+        _body.Append("    if (!froglet_check_accepts(&").Append(table).Append(", ").Append(value).AppendLine(")) {");
+        _body.Append("        froglet_fail(status, FROGLET_FIELD_CONTRACT, \"Parameter '")
+            .Append(declared[argument].Name.Replace("\"", "\\\"", StringComparison.Ordinal))
+            .Append("' expects '")
+            .Append(module.GetDisplayTypeName(contract).Replace("\"", "\\\"", StringComparison.Ordinal))
+            .AppendLine("'.\");");
+        _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
+        _body.AppendLine("    }");
+    }
+
     private bool TryEmitCall(int index, Instruction instruction, FlowState state, int depth,
         out FletCFallbackReason? reason)
     {
@@ -2471,6 +2552,7 @@ internal sealed partial class CFunctionEmitter(
             }
             if (!TryPeek(state, slot, out string? value, out reason))
                 return false;
+            EmitParameterContract(instruction.Operand, argument, value!, Effective(state, slot), parameters[argument]);
             if (!TryConvert(value!, Effective(state, slot), parameters[argument], out string? converted, out reason))
                 return false;
             // native-objects: a conversion that can fail is checked before the callee runs.
@@ -2539,6 +2621,13 @@ internal sealed partial class CFunctionEmitter(
     /// a pointer to its own storage and its element count, so what the library writes is what the list holds.
     /// The arguments are the extern function's own parameters, already of their exact C types.
     /// </summary>
+    /// <remarks>
+    /// A String goes in as a UTF-8 copy the runtime allocates and frees once the call returns, before any
+    /// status check can leave the function, so no failure path keeps one; a String result is decoded at once
+    /// and, with <c>free</c>, handed to the library's release function right after. A <c>ref</c> scalar is the
+    /// variable's own address — the variable already has the C type, by ref invariance — and a <c>ref</c>
+    /// Pointer goes through a <c>void *</c> cell, written back as the virtual machine writes it.
+    /// </remarks>
     private bool TryEmitExternCall(int index, Instruction instruction, FlowState state, int depth,
         out FletCFallbackReason? reason)
     {
@@ -2552,10 +2641,14 @@ internal sealed partial class CFunctionEmitter(
 
         FletExternFunction declaration = module.Externs[instruction.Operand];
         int argumentCount = declaration.Parameters.Count;
-        StringBuilder call = new(declaration.Symbol);
+        StringBuilder call = new(CTypeNames.ExternName(declaration.Symbol));
         // What native code wrote that the virtual machine could not hold — a UInt64 above INT64_MAX — is its
         // FLET2003 there, so the same values are checked here once the call has returned.
         List<string> afterCall = [];
+        // The C strings this call allocated, freed as soon as it returns.
+        List<string> texts = [];
+        // What the library left in a ref Pointer's cell, stored back into the variable.
+        List<string> writeBacks = [];
         call.Append('(');
         for (int argument = 0; argument < argumentCount; argument++)
         {
@@ -2571,6 +2664,13 @@ internal sealed partial class CFunctionEmitter(
                     !TryEmitByValue(state, slot, parameter.RecordId, out string? byValue, out reason))
                     return false;
                 call.Append(byValue);
+                continue;
+            }
+            if (parameter.IsReference)
+            {
+                if (!TryEmitExternReference(index, argument, parameter, state, slot, call, afterCall, writeBacks,
+                        out reason))
+                    return false;
                 continue;
             }
             if (parameter.IsList)
@@ -2591,6 +2691,29 @@ internal sealed partial class CFunctionEmitter(
 
             if (!TryPeek(state, slot, out string? value, out reason))
                 return false;
+            if (parameter.Scalar == FletExternScalar.String)
+            {
+                if (!TryConvert(value!, Effective(state, slot), AnyType, out string? text, out reason))
+                    return false;
+                string bytes = $"x{index}_{argument}";
+                Declare(bytes, "char *", owned: false);
+                // NULL, without trying, once an earlier string has failed: the check below frees them all.
+                _body.Append("    ").Append(bytes).Append(" = froglet_extern_text_arg(").Append(text)
+                    .Append(parameter.IsNullable ? ", true" : ", false").AppendLine(", status);");
+                texts.Add(bytes);
+                call.Append(bytes);
+                continue;
+            }
+            if (parameter.Scalar == FletExternScalar.Pointer)
+            {
+                IlValueType target = TypedBytecodeLowerer.MapExternResult(parameter);
+                if (!TryConvert(value!, Effective(state, slot), target, out string? address, out reason))
+                    return false;
+                call.Append(parameter.IsNullable
+                    ? $"froglet_extern_pointer_arg({address})"
+                    : $"(void *)(intptr_t)({address})");
+                continue;
+            }
             if (!TryConvert(value!, Effective(state, slot), TypedBytecodeLowerer.MapExternResult(parameter),
                     out string? converted, out reason))
                 return false;
@@ -2599,62 +2722,195 @@ internal sealed partial class CFunctionEmitter(
         call.Append(')');
         _usedExterns.Add(instruction.Operand);
 
+        // A string that could not be converted fails before the call, and every one allocated is freed first.
+        if (texts.Count > 0)
+        {
+            _body.Append("    if (status->code != NULL) { ");
+            foreach (string text in texts)
+                _body.Append("free(").Append(text).Append("); ");
+            _body.Append("goto ").Append(EpilogueLabel).AppendLine("; }");
+        }
+
         int resultDepth = depth - argumentCount;
-        if (declaration.ReturnType.IsRecord)
+        FletExternType returns = declaration.ReturnType;
+        if (returns.IsRecord)
         {
             // A struct result becomes a virtual over its members, exactly as a record returned by value from
             // another emitted function does: no cell unless it escapes.
-            int recordId = declaration.ReturnType.RecordId;
-            if (!TryGetExternRecord(declaration.ReturnType, out reason))
+            int recordId = returns.RecordId;
+            if (!TryGetExternRecord(returns, out reason))
                 return false;
             string received = $"c{index}";
             Declare(received, CValueModel.RecordValueName(recordId), owned: false);
             _body.Append("    ").Append(received).Append(" = ").Append(call).AppendLine(";");
-            IReadOnlyList<FletExternScalar> fields = declaration.ReturnType.RecordFields;
+            EmitAfterExternCall(texts, writeBacks, afterCall);
+            IReadOnlyList<FletExternScalar> fields = returns.RecordFields;
             for (int field = 0; field < fields.Count; field++)
             {
                 if (fields[field] == FletExternScalar.UInt64)
-                    afterCall.Add($"(void)froglet_native_u64({received}.{CValueModel.RecordFieldName(field)}, status);");
+                    _body.Append("    (void)froglet_native_u64(").Append(received).Append('.')
+                        .Append(CValueModel.RecordFieldName(field)).AppendLine(", status);");
             }
-            EmitAfterExternCall(afterCall);
+            if (fields.Contains(FletExternScalar.UInt64) || afterCall.Count > 0 || writeBacks.Count > 0)
+                EmitStatusCheck();
             SetVirtualSlot(resultDepth, new VirtualRecord(
                 recordId, ByValueFields(recordId, received), DeclaredFieldTypes(recordId)));
             _usedRecords.Add(recordId);
             return true;
         }
-        if (declaration.ReturnType.Scalar == FletExternScalar.Void)
+        if (returns.Scalar == FletExternScalar.Void)
         {
             _body.Append("    ").Append(call).AppendLine(";");
-            EmitAfterExternCall(afterCall);
+            if (EmitAfterExternCall(texts, writeBacks, afterCall))
+                EmitStatusCheck();
             return true;
         }
 
+        IlValueType resultType = TypedBytecodeLowerer.MapExternResult(returns);
+        if (returns.Scalar == FletExternScalar.String)
+        {
+            string received = $"c{index}";
+            Declare(received, declaration.CReturnTypeName, owned: false);
+            _body.Append("    ").Append(received).Append(" = ").Append(call).AppendLine(";");
+            EmitAfterExternCall(texts, writeBacks, afterCall);
+            if (!TryStore(index, resultDepth,
+                    $"froglet_extern_text_result({received}, {(returns.IsNullable ? "true" : "false")}, status)",
+                    resultType, owned: true, out reason))
+                return false;
+            if (declaration.FreeSymbol is { } release)
+            {
+                _body.Append("    if (").Append(received).Append(" != NULL) ").Append(CTypeNames.ExternName(release))
+                    .Append("((void *)").Append(received).AppendLine(");");
+            }
+            EmitStatusCheck();
+            return true;
+        }
+        if (returns.Scalar == FletExternScalar.Pointer)
+        {
+            string received = $"c{index}";
+            Declare(received, "void *", owned: false);
+            _body.Append("    ").Append(received).Append(" = ").Append(call).AppendLine(";");
+            bool checks = EmitAfterExternCall(texts, writeBacks, afterCall);
+            if (returns.IsNullable)
+            {
+                if (checks)
+                    EmitStatusCheck();
+                return TryStore(index, resultDepth, $"froglet_extern_nullable_pointer_result({received})",
+                    resultType, owned: false, out reason);
+            }
+            string address = $"r{index}";
+            Declare(address, "int64_t", owned: false);
+            _body.Append("    ").Append(address).Append(" = froglet_extern_pointer_result(").Append(received)
+                .AppendLine(", status);");
+            EmitStatusCheck();
+            return TryStore(index, resultDepth, address, resultType, owned: false, out reason);
+        }
+
         string result = call.ToString();
-        if (declaration.ReturnType.Scalar == FletExternScalar.UInt64)
+        if (returns.Scalar == FletExternScalar.UInt64)
             result = $"froglet_native_u64({result}, status)";
-        if (afterCall.Count > 0 || declaration.ReturnType.Scalar == FletExternScalar.UInt64)
+        if (texts.Count > 0 || writeBacks.Count > 0 || afterCall.Count > 0 ||
+            returns.Scalar == FletExternScalar.UInt64)
         {
             // Into its own variable first, so the checks run after the call and before anything reads it.
             string received = $"c{index}";
-            Declare(received, declaration.ReturnType.CScalarName, owned: false);
+            Declare(received, returns.CScalarName, owned: false);
             _body.Append("    ").Append(received).Append(" = ").Append(result).AppendLine(";");
-            if (afterCall.Count == 0)
+            EmitAfterExternCall(texts, writeBacks, afterCall);
+            if (afterCall.Count > 0 || writeBacks.Count > 0 || returns.Scalar == FletExternScalar.UInt64)
                 EmitStatusCheck();
-            EmitAfterExternCall(afterCall);
             result = received;
         }
 
-        return TryStore(index, resultDepth, result,
-            TypedBytecodeLowerer.MapExternResult(declaration.ReturnType), owned: false, out reason);
+        return TryStore(index, resultDepth, result, resultType, owned: false, out reason);
     }
 
-    private void EmitAfterExternCall(List<string> checks)
+    /// <summary>
+    /// A <c>ref</c> argument: a list's elements, a scalar variable's own address, or a <c>void *</c> cell for a
+    /// Pointer, which the virtual machine holds as its address in an Int.
+    /// </summary>
+    private bool TryEmitExternReference(int index, int argument, FletExternType parameter, FlowState state, int slot,
+        StringBuilder call, List<string> afterCall, List<string> writeBacks, out FletCFallbackReason? reason)
     {
-        if (checks.Count == 0)
-            return;
+        reason = null;
+        IlValueType referenceType = Effective(state, slot);
+        if (!referenceType.IsReference || !TryPeek(state, slot, out string? pointer, out reason))
+        {
+            reason ??= FletCFallbackReason.UnsupportedType(referenceType.DisplayName, "a ref passed to a native function");
+            return false;
+        }
+
+        IlValueType element = referenceType.ElementType;
+        if (parameter.IsList)
+        {
+            // The lowering keeps no name for the list a ref points to; ref invariance makes it the parameter's.
+            CValueModel.ListElement? listElement = CValueModel.TryGetListElement(module,
+                element.DynamicTypeName ?? parameter.FletTypeName);
+            if (listElement is null ||
+                !string.Equals(listElement.CType, parameter.CScalarName, StringComparison.Ordinal))
+            {
+                reason = UnsupportedList($"passing a ref '{element.DisplayName}' to a native function");
+                return false;
+            }
+            UseList(listElement);
+            string list = $"(*{pointer})";
+            call.Append(Items(list, listElement));
+            if (parameter.Scalar == FletExternScalar.UInt64)
+                afterCall.Add($"froglet_native_list_u64({ListOf(list)}, status);");
+            return true;
+        }
+
+        string? elementCType = CValueModel.TryGetReferencedCType(module, element);
+        if (parameter.Scalar == FletExternScalar.Pointer)
+        {
+            string cell = $"x{index}_{argument}";
+            Declare(cell, "void *", owned: false);
+            if (parameter.IsNullable && elementCType == "FrogletValue")
+            {
+                _body.Append("    ").Append(cell).Append(" = froglet_extern_pointer_arg(*").Append(pointer)
+                    .AppendLine(");");
+                writeBacks.Add($"froglet_assign({pointer}, froglet_extern_nullable_pointer_result({cell}));");
+            }
+            else if (!parameter.IsNullable && elementCType == "int64_t")
+            {
+                _body.Append("    ").Append(cell).Append(" = (void *)(intptr_t)(*").Append(pointer).AppendLine(");");
+                writeBacks.Add($"*{pointer} = froglet_extern_pointer_ref_result({cell}, *{pointer}, status);");
+            }
+            else
+            {
+                reason = FletCFallbackReason.UnsupportedType(element.DisplayName, "a ref Pointer passed to a native function");
+                return false;
+            }
+            call.Append('&').Append(cell);
+            return true;
+        }
+
+        // Ref invariance makes the variable's type the parameter's, so its storage already has the C type.
+        if (!string.Equals(elementCType, parameter.CScalarName, StringComparison.Ordinal))
+        {
+            reason = FletCFallbackReason.UnsupportedType(element.DisplayName, "a ref passed to a native function");
+            return false;
+        }
+        call.Append(pointer);
+        if (parameter.Scalar == FletExternScalar.UInt64)
+            afterCall.Add($"(void)froglet_native_u64(*{pointer}, status);");
+        return true;
+    }
+
+    /// <summary>
+    /// What follows every extern call, in an order that leaks nothing whichever check fails: the C strings it was
+    /// given are freed, a ref Pointer's cell stored back, then the checks of what the library wrote. Returns
+    /// whether anything emitted can fail, so the caller adds the one status check.
+    /// </summary>
+    private bool EmitAfterExternCall(List<string> texts, List<string> writeBacks, List<string> checks)
+    {
+        foreach (string text in texts)
+            _body.Append("    free(").Append(text).AppendLine(");");
+        foreach (string writeBack in writeBacks)
+            _body.Append("    ").AppendLine(writeBack);
         foreach (string check in checks)
             _body.Append("    ").AppendLine(check);
-        EmitStatusCheck();
+        return writeBacks.Count > 0 || checks.Count > 0;
     }
 
     /// <summary>Whether an extern's record has the typed layout its C struct is: one C scalar per field.</summary>
@@ -2887,6 +3143,41 @@ internal sealed partial class CFunctionEmitter(
         Declare(CTypeNames.LocalName(slot), cType!, owned: cType == "FrogletValue" && !IsUncountedLocal(slot));
         return true;
     }
+
+    /// <summary>
+    /// The locals some instruction of this function reads — a load, a reference to it, or a closure's capture.
+    /// A Froglet local written and never read (`for (row in rows) { seen += 1; }`, or `Int unused = f();`) is a
+    /// correct program, and its C variable is then set and never read.
+    /// </summary>
+    private HashSet<int> ReadLocals => _readLocals ??= ComputeReadLocals();
+
+    private HashSet<int>? _readLocals;
+
+    private HashSet<int> ComputeReadLocals()
+    {
+        HashSet<int> read = [.. _function.CapturedLocals];
+        for (int index = _function.EntryPoint; index < typed.EndPoint; index++)
+        {
+            Instruction instruction = module.Instructions[index];
+            if (instruction.OpCode is OpCode.LoadLocal or OpCode.CreateLocalReference)
+                read.Add(instruction.Operand);
+            else if (instruction.OpCode == OpCode.MakeClosure &&
+                     instruction.Operand >= 0 && instruction.Operand < module.Functions.Count)
+            {
+                foreach (FletCapture capture in module.Functions[instruction.Operand].Captures)
+                {
+                    if (capture.Source == FletCaptureSource.Local)
+                        read.Add(capture.Slot);
+                }
+            }
+        }
+        return read;
+    }
+
+    /// <summary>Whether <paramref name="name"/> is the C variable of a local no instruction reads.</summary>
+    private bool IsNeverReadLocal(string name) =>
+        name.Length > 1 && name[0] == 'v' && int.TryParse(name.AsSpan(1), out int local) &&
+        CTypeNames.LocalName(local) == name && !ReadLocals.Contains(local);
 
     private void Declare(string name, string cType, bool owned)
     {

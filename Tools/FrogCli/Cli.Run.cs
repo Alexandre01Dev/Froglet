@@ -11,6 +11,7 @@ using Froglet.Compilation.Il;
 using Froglet.Diagnostics;
 using Froglet.Hosting;
 using Froglet.Packages;
+using Froglet.Packages.Native;
 using Froglet.ProjectSystem;
 using Froglet.Runtime;
 using Froglet.StandardLibrary.Http;
@@ -217,6 +218,7 @@ internal sealed partial class Cli
     private async Task InstallBeforeRun(FrogProject project)
     {
         using RegistryScope scope = new(OpenRegistry(project));
+        using GitScope git = new(this);
         FrogInstallReport report;
         using (RiverLoader loader = new(_out, "Resolving dependencies"))
         {
@@ -225,16 +227,37 @@ internal sealed partial class Cli
                 Project = project,
                 Registry = scope.Registry,
                 Cache = new FrogCache(FrogPaths.Cache),
-                Progress = new InstallProgress(loader)
+                Progress = new InstallProgress(loader),
+                // The same rules as frog install: young versions wait, new capabilities are asked about.
+                Cooldown = _args.Flag("allow-new") ? TimeSpan.Zero : FrogCooldown.For(scope.Registry),
+                AllowedCapabilities = AllowedCapabilities(),
+                Native = NativeOptions(loader),
+                Git = GitFetcher,
+                ConfirmCapabilities = CanAsk
+                    ? requests =>
+                    {
+                        loader.Complete(success: false);
+                        return AskCapabilities(requests);
+                    }
+                    : null
             });
             loader.Complete(success: true);
         }
         _out.Error(_out.Dim($"  {FrogFormat.Count(report.Lock.Packages.Count, "dependency installed", "dependencies installed")}" +
             $" in {FrogFormat.Duration(report.Elapsed)}"));
+        foreach (FrogCapabilityGrant grant in report.Granted)
+            _out.Error(_out.Dim($"  granted: {grant.Name} {grant.Version} may use {string.Join(", ", grant.Added)}"));
+        foreach (string line in NativeLines(report))
+            _out.Error("  " + line);
+        foreach (string notice in report.Notices.Concat(report.Warnings))
+            _out.Error("  " + _out.Yellow(_out.Interactive ? "⚠ " : "warning: ") + notice);
     }
 
     private static bool NeedsInstall(FrogProject project)
     {
+        // Native libraries to download or build, the project's own included, that are not in place for this platform.
+        if (FrogNativeInstaller.NeedsInstall(project))
+            return true;
         if (project.Manifest.Dependencies.Count == 0 && !File.Exists(project.LockPath))
             return false;
         FletDependencyLock? packageLock = project.ReadLock();
@@ -242,21 +265,6 @@ internal sealed partial class Cli
             return true;
         return packageLock.Packages.Any(package => !File.Exists(Path.Combine(
             FletPackageLayout.PackageDirectory(project.Directory, package.Name), FletProjectManifest.DefaultFileName)));
-    }
-
-    /// <summary>The native files the installed packages ship, so <c>extern</c> calls find them.</summary>
-    private static IReadOnlyList<FletNativeLibrary> InstalledNativeLibraries(FrogProject? project)
-    {
-        if (project is null)
-            return [];
-        FletInstalledPackageSet? installed = FletInstalledPackageSet.Load(project.Manifest, new DiagnosticBag());
-        if (installed is null)
-            return [];
-        HashSet<string> mapped = new(StringComparer.Ordinal);
-        return installed.Packages
-            .SelectMany(package => package.NativeLibraries)
-            .Where(library => library.Platform == FletNativeLibrary.CurrentPlatform && mapped.Add(library.Name))
-            .ToArray();
     }
 
     // ───────────────────────────── VM ─────────────────────────────
@@ -301,14 +309,7 @@ internal sealed partial class Cli
 
     private int RunOnIl(RunContext run)
     {
-        if (run.EntryFunction is not null)
-        {
-            return RefusedTier(run, "The IL tier cannot start on a function yet",
-                $"The entry function '{run.EntryFunction}' (a startup line or --entry) runs on the VM; " +
-                "the IL tier runs the file's top-level code and its events.");
-        }
-
-        FletIlModuleCompilationResult il = new FletIlCompiler(run.Module, run.Host).CompileModule();
+        FletIlModuleCompilationResult il = new FletIlCompiler(run.Module, run.Host).CompileModule(run.EntryFunction);
         if (!il.IsSuccess)
         {
             return RefusedTier(run, "The IL tier cannot compile this program yet",
@@ -321,6 +322,21 @@ internal sealed partial class Cli
         try
         {
             module.Initialize();
+            if (run.EntryFunction is not null)
+            {
+                // As on the VM: the entry function runs after the top-level code, and what it returns is shown.
+                FletExecutionResult entry = module.InvokeFunction(run.EntryFunction, ReadOnlySpan<FletValue>.Empty);
+                if (!entry.IsSuccess)
+                {
+                    Console.Out.Flush();
+                    if (entry.Error is { } error)
+                        PrintRuntimeError(error);
+                    Fail("Runtime error", null, null);
+                    return RuntimeErrorExitCode;
+                }
+                if (entry.Value.Kind != FletValueKind.Null)
+                    Console.Out.WriteLine(entry.Value.ToDisplayString());
+            }
             if (run.StartupEvent is not null)
                 module.InvokeEventValues(run.StartupEvent);
             foreach (EventInvocation invocation in run.Invocations)
@@ -372,16 +388,12 @@ internal sealed partial class Cli
         FletCCompilationResult emitted = new FletCCompiler(run.Module, run.Host).CompileProgram(function);
         if (!emitted.IsSuccess)
         {
-            return UsesText(run.Module, run.Host)
-                ? RefusedTier(run, "The C backend has no strings yet",
-                    "This program prints or works with text, and strings and print are not native yet. " +
-                    "Numbers, booleans, records, enums and lists are: a program made of those runs natively, " +
-                    "and prints what its main function returns.",
-                    emitted.FailureReason?.ToString())
-                : RefusedTier(run, "The C backend cannot compile this program yet",
-                    "For now it compiles numbers, booleans, records, enums and lists; strings and print are not " +
-                    "native yet.",
-                    emitted.FailureReason?.ToString());
+            // The headline is the backend's own reason: its code and message, where it stopped, and the code to
+            // look up — never a guess at what the program contains.
+            FletCFallbackReason refused = emitted.FailureReason!;
+            return RefusedTier(run, $"{refused.Code}: {refused.Message}",
+                $"The native backend does not compile this program yet{NativeRefusalPlace(run, refused)}; the VM " +
+                $"runs it as written. frog explain {refused.Code} says what the code covers.");
         }
 
         string? returnType = null;
@@ -401,11 +413,11 @@ internal sealed partial class Cli
             returnType = declaredReturn;
         }
 
-        string? compiler = FindCCompiler();
+        string? compiler = FindCCompiler(_args.Value("cc"));
         if (compiler is null)
         {
             return RefusedTier(run, "No C compiler found",
-                "The native backend builds the program with clang, gcc or cc (or the CC variable).\n" +
+                "The native backend builds the program with clang, gcc or cc (--cc, FROGLET_CC or CC choose one).\n" +
                 (OperatingSystem.IsMacOS()
                     ? "On macOS: xcode-select --install"
                     : OperatingSystem.IsWindows() ? "On Windows: install LLVM (clang)." : "On Linux: install gcc or clang."));
@@ -416,6 +428,7 @@ internal sealed partial class Cli
         string source = emitted.Source! + NativeMainSource(emitted.EntryPointName!, emitted.EntryFunctionName, returnType);
         IReadOnlyList<string> linkerArguments = run.Host.NativeLibraries?.GetLinkerArguments(
             emitted.NativeLibraries, Path.GetDirectoryName(run.Entry)) ?? [];
+        linkerArguments = [.. linkerArguments, .. RunPathArguments(linkerArguments)];
         string[] flags = ["-std=c11", "-O2"];
         string key = NativeCacheKey(compiler, flags, linkerArguments, source);
         string directory = Path.Combine(FrogPaths.Cache, "native", key);
@@ -451,11 +464,31 @@ internal sealed partial class Cli
             candidate.EntryPoint >= 0 && candidate.EntryPoint < module.Instructions.Count &&
             module.Instructions[candidate.EntryPoint].SourceIndex == 0);
 
-    /// <summary>Whether the program holds text: a string literal, or a call to print or str.</summary>
-    private static bool UsesText(Froglet.Bytecode.BytecodeModule module, FletHost host) =>
-        module.Constants.Any(constant => constant.Kind == FletValueKind.String) ||
-        module.Instructions.Any(instruction => instruction.OpCode == Froglet.Bytecode.OpCode.CallNative &&
-            host.GetFunction(instruction.Operand).Name is "print" or "str");
+    /// <summary>
+    /// Where the C backend stopped, as " in 'f' at line 12" — the line when the instruction is in the entry file — or
+    /// nothing when the reason is not tied to an instruction.
+    /// </summary>
+    private static string NativeRefusalPlace(RunContext run, FletCFallbackReason refused)
+    {
+        string place = refused.FunctionName is { } name && name != "$module" ? $" in '{name}'" : "";
+        if (refused.SourceOffset < 0 || refused.SourceIndex != 0)
+            return place;
+        try
+        {
+            string text = File.ReadAllText(run.Entry);
+            int line = 1;
+            for (int index = 0; index < Math.Min(refused.SourceOffset, text.Length); index++)
+            {
+                if (text[index] == '\n')
+                    line++;
+            }
+            return $"{place} at line {line}";
+        }
+        catch (IOException)
+        {
+            return place;
+        }
+    }
 
     /// <summary>
     /// Reads the C return type of a function the unit declares and checks it takes only the status pointer.
@@ -630,39 +663,15 @@ internal sealed partial class Cli
         return process.ExitCode;
     }
 
-    /// <summary>The C compiler: <c>CC</c> if set, else the first of clang, gcc and cc that answers.</summary>
-    private static string? FindCCompiler()
-    {
-        List<string> candidates = [];
-        if (Environment.GetEnvironmentVariable("CC") is { Length: > 0 } configured)
-            candidates.Add(configured);
-        candidates.AddRange(["clang", "gcc", "cc"]);
-        foreach (string candidate in candidates)
-        {
-            string? path = ResolveExecutable(candidate);
-            if (path is not null)
-                return path;
-        }
-        return null;
-    }
+    /// <summary>
+    /// The C compiler, found as every frog command finds it (<see cref="FrogNativeTools.FindCCompiler"/>): <c>--cc</c>,
+    /// else <c>FROGLET_CC</c>, else <c>CC</c>, else the first of clang, gcc and cc on the PATH — the order the
+    /// benchmarks use too. A compiler named by <c>--cc</c> or <c>FROGLET_CC</c> that does not exist is an error naming
+    /// it, the same for <c>frog run --native</c>, <c>frog build</c> and native libraries built from sources.
+    /// </summary>
+    private static string? FindCCompiler(string? requested = null) => FrogNativeTools.FindCCompiler(requested)?.Path;
 
-    private static string? ResolveExecutable(string name)
-    {
-        if (Path.IsPathRooted(name))
-            return File.Exists(name) ? name : null;
-        string[] extensions = OperatingSystem.IsWindows() ? [".exe", ".cmd", ""] : [""];
-        foreach (string directory in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator,
-                     StringSplitOptions.RemoveEmptyEntries))
-        {
-            foreach (string extension in extensions)
-            {
-                string path = Path.Combine(directory, name + extension);
-                if (File.Exists(path))
-                    return path;
-            }
-        }
-        return null;
-    }
+    private static string? ResolveExecutable(string name) => FrogNativeTools.ResolveExecutable(name);
 
     // ───────────────────────────── refused tier ─────────────────────────────
 

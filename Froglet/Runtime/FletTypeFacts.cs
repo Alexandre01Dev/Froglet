@@ -33,8 +33,18 @@ public static partial class FletTypeFacts
     public const string Void = "Void";
     public const string Error = "Error";
     public const string Future = "Future";
+    public const string Worker = "Worker";
+    public const string WorkerChannel = "WorkerChannel";
+    public const string WorkerStep = "WorkerStep";
     public const string Disposable = "Disposable";
     public const string Never = "Never";
+
+    /// <summary>
+    /// An opaque C pointer (<c>void *</c>) only a native function produces (FROGLET_SPEC.md §14.6.2). Erased to its
+    /// address as an <c>Int</c> at runtime, as a newtype is to its underlying type; the checker keeps it distinct,
+    /// so nothing but a <c>Pointer</c> is assignable to one and it has no literal, constructor, member or arithmetic.
+    /// </summary>
+    public const string Pointer = "Pointer";
 
     private static readonly FletNumericType Int8Type = new(
         Int8, typeof(sbyte), 8, true, true, sbyte.MinValue, sbyte.MaxValue);
@@ -94,7 +104,7 @@ public static partial class FletTypeFacts
     // rejected on length, cost less than building any set.
     private static readonly string[] NamedBuiltInTypes =
         [Any, Null, Bool, Number, String, List, Map, Optional, Void, Error, Disposable, Duration, Angle, Length, LengthUnit,
-            ReadList, ReadMap];
+            ReadList, ReadMap, Pointer];
 
     /// <summary>
     /// Gets every built-in type name a source file can write in a type position without declaring it.
@@ -108,7 +118,7 @@ public static partial class FletTypeFacts
     /// </remarks>
     public static IReadOnlyList<string> BuiltInTypeNames { get; } =
         [.. NamedBuiltInTypes, .. NumericTypesByName.Keys, Result, Future, .. ElementCollectionNames,
-            .. KeyedCollectionNames];
+            .. KeyedCollectionNames, Worker, WorkerChannel];
 
     /// <summary>
     /// Gets how many type arguments a built-in generic takes when written with them, or zero for a type that
@@ -117,7 +127,7 @@ public static partial class FletTypeFacts
     public static int GetTypeArgumentCount(string baseTypeName) => baseTypeName switch
     {
         List or Optional or Set or Deque or PriorityQueue or PersistentList or SortedSet or SlotMap or ReadList or
-            Future => 1,
+            Future or Worker or WorkerChannel => 1,
         Map or Result or PersistentMap or SortedMap or ReadMap => 2,
         _ => 0
     };
@@ -141,7 +151,8 @@ public static partial class FletTypeFacts
             TryGetResultTypes(nonNullableTypeName, out _, out _) ||
             IsElementCollectionType(nonNullableTypeName) ||
             TryGetKeyedCollectionType(nonNullableTypeName, out _, out _, out _) ||
-            IsFutureTypeName(nonNullableTypeName);
+            IsFutureTypeName(nonNullableTypeName) ||
+            IsSharedWorkerTypeName(nonNullableTypeName);
     }
 
     /// <summary>Returns whether a type explicitly permits the absence of a value.</summary>
@@ -326,6 +337,10 @@ public static partial class FletTypeFacts
             return keyedName;
         if (IsFutureTypeName(nonNullableTypeName))
             return Future;
+        if (IsWorkerTypeName(nonNullableTypeName))
+            return Worker;
+        if (IsWorkerChannelTypeName(nonNullableTypeName))
+            return WorkerChannel;
         return nonNullableTypeName;
     }
 
@@ -380,8 +395,22 @@ public static partial class FletTypeFacts
         FletValueKind.SortedSet => SortedSet,
         FletValueKind.SortedMap => SortedMap,
         FletValueKind.SlotMap => SlotMap,
+        FletValueKind.Shared => value.AsShared().TypeName,
         _ => throw new InvalidOperationException($"Unknown Froglet value kind: {value.Kind}.")
     };
+
+    /// <summary>
+    /// The message of a failed <c>value as T</c> (FLET2012), shared by the virtual machine and typed IL so that both
+    /// say the same thing: it names the type the value has at run time and the type it was cast to.
+    /// </summary>
+    public static string DescribeFailedCast(FletValue value, string displayTargetTypeName)
+    {
+        if (value.Kind == FletValueKind.Null)
+            return $"Cannot cast null to '{displayTargetTypeName}'.";
+        string actual = GetTypeName(value);
+        string article = actual.Length > 0 && "AEIOU".Contains(actual[0]) ? "an" : "a";
+        return $"Cannot cast {article} '{actual}' to '{displayTargetTypeName}'.";
+    }
 
     /// <summary>Checks whether a runtime value satisfies a type contract.</summary>
     public static bool IsValueAssignableTo(FletValue value, string targetTypeName)
@@ -414,6 +443,8 @@ public static partial class FletTypeFacts
             return value.Kind is FletValueKind.Integer or FletValueKind.Float;
         if (targetTypeName is Duration or Angle)
             return value.Kind == FletValueKind.Float;
+        if (targetTypeName == Pointer)
+            return value.Kind == FletValueKind.Integer;
         if (targetTypeName == Length)
             return value.Kind == FletValueKind.Length;
         if (targetTypeName == LengthUnit)
@@ -486,6 +517,8 @@ public static partial class FletTypeFacts
             return collectionAssignable;
         if (TryGetFutureAssignability(sourceTypeName, targetTypeName, out bool futureAssignable))
             return futureAssignable;
+        if (TryGetWorkerAssignability(sourceTypeName, targetTypeName, out bool workerAssignable))
+            return workerAssignable;
         if (targetTypeName == Number)
             return IsNumericType(sourceTypeName);
         if (TryGetNumericType(sourceTypeName, out FletNumericType? sourceNumericType) &&

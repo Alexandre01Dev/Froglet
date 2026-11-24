@@ -11,15 +11,17 @@ internal sealed class CliArguments
 {
     private static readonly HashSet<string> ValueOptions = new(StringComparer.Ordinal)
     {
-        "registry", "token", "root", "port", "host", "max-instructions", "entry", "server-command", "template"
+        "registry", "token", "root", "port", "host", "max-instructions", "entry", "server-command", "template",
+        "output", "name", "cc", "cxx", "cargo"
     };
 
     /// <summary>Options that may appear several times, kept in command-line order: <c>--invoke e --arg v</c>.</summary>
-    private static readonly HashSet<string> RepeatableOptions = new(StringComparer.Ordinal) { "invoke", "arg" };
+    private static readonly HashSet<string> RepeatableOptions = new(StringComparer.Ordinal) { "invoke", "arg", "allow-capability" };
 
     private static readonly HashSet<string> FlagOptions = new(StringComparer.Ordinal)
     {
-        "plain", "no-color", "help", "version", "frozen", "dry-run", "lib", "showcase-frames", "vm", "il", "native", "ccmel", "force", "json"
+        "plain", "no-color", "help", "version", "frozen", "dry-run", "lib", "showcase-frames", "vm", "il", "native", "ccmel", "force", "json",
+        "allow-new", "allow-native", "static", "shared", "from-source", "prebuilt", "allow-network-build"
     };
 
     private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal);
@@ -58,6 +60,15 @@ internal sealed class CliArguments
             if (argument is "-v" or "-V")
             {
                 result._flags.Add("version");
+                continue;
+            }
+            // -o is --output, the folder frog build writes to.
+            if (argument == "-o")
+            {
+                string? folder = index + 1 < args.Length ? args[++index] : null;
+                if (string.IsNullOrEmpty(folder))
+                    throw new CliUsageException("option -o needs a value.");
+                result._values["output"] = folder;
                 continue;
             }
             if (argument.StartsWith("--", StringComparison.Ordinal) && argument.Length > 2)

@@ -402,7 +402,8 @@ function validateMetadata(value) {
       "Any", "Bool", "Byte", "Deque", "Disposable", "Duration", "Error", "Float", "Float32", "Float64", "Future", "Int", "Int16",
       "Int32", "Int64",
       "Int8", "List", "Map", "Null", "Number", "Optional", "PersistentList", "PersistentMap", "PriorityQueue", "Set",
-      "SlotMap", "SortedMap", "SortedSet", "String", "UInt16", "UInt32", "UInt64", "UInt8", "Void"
+      "SlotMap", "SortedMap", "SortedSet", "String", "UInt16", "UInt32", "UInt64", "UInt8", "Void", "Worker",
+      "WorkerChannel"
     ],
     "Canonical built-in types must match Froglet."
   );
@@ -451,7 +452,7 @@ function validateMetadata(value) {
     "FLET1601", "FLET1602", "FLET1603", "FLET1604", "FLET1605", "FLET1606",
     "FLET2005", "FLET2006", "FLET2007", "FLET2008", "FLET2401", "FLET2402", "FLET2403",
     "FLET2501", "FLET2502", "FLET2503", "FLET2504", "FLET2505", "FLET2506", "FLET3003", "FLET3004",
-    "FLET3201", "FLET3202",
+    "FLET3201", "FLET3202", "FLET3301", "FLET3302", "FLET3303",
     "FLET4005", "FLET4006", "FLET4007",
     "FROGGEN101", "FROGGEN102", "FROGGEN103", "FROGGEN104", "FROGGEN105", "FROGGEN106",
     "FROGGEN107", "FROGGEN108", "FROGGEN109", "FROGGEN110", "FROGGEN111", "FROGGEN112",

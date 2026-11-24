@@ -1,0 +1,9 @@
+// A C++ exception, caught on the C++ side, arrives as a Froglet error.
+import stats.{median};
+
+List<Int> nothing = [];
+try {
+    print(median(nothing));
+} catch (error: Error) {
+    print("caught " + error.code + ": " + error.message);
+}

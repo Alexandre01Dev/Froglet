@@ -40,9 +40,9 @@ public final class FrogletLspServerSupportProvider implements LspServerSupportPr
             // Silence here would look like a broken plugin. The log names the four places
             // looked at, which is what a user needs in order to fix it.
             LOG.warn(
-                "froglet-lsp est introuvable ; les diagnostics et la complétion resteront muets. "
-                + "Renseignez la propriété " + FrogletLspServerLocator.PATH_SETTING
-                + ", la variable FROGLET_LSP, ou placez « froglet-lsp » dans le PATH.");
+                "froglet-lsp was not found; diagnostics and completion stay silent. "
+                + "Set the property " + FrogletLspServerLocator.PATH_SETTING
+                + ", the FROGLET_LSP variable, or put froglet-lsp on the PATH.");
             return;
         }
 
@@ -72,13 +72,12 @@ public final class FrogletLspServerSupportProvider implements LspServerSupportPr
         @Override
         public @NotNull GeneralCommandLine createCommandLine() {
             List<String> command = resolved.command();
-            LOG.info("froglet-lsp : " + String.join(" ", command) + " (source : " + resolved.origin() + ")");
+            LOG.info("froglet-lsp: " + String.join(" ", command) + " (from " + resolved.origin() + ")");
 
             GeneralCommandLine commandLine = new GeneralCommandLine(command);
-            String basePath = getProject().getBasePath();
-            if (basePath != null) {
-                commandLine.setWorkDirectory(basePath);
-            }
+            // Started from the home folder, never from the project: its files are data, and on Windows a process's
+            // current folder is searched for native libraries (Docs/froglet/security.md).
+            commandLine.setWorkDirectory(System.getProperty("user.home"));
 
             commandLine.setCharset(java.nio.charset.StandardCharsets.UTF_8);
             return commandLine;
