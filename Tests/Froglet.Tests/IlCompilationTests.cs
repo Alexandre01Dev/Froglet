@@ -936,6 +936,73 @@ public sealed class IlCompilationTests
         Assert.Equal($"11 15 12{Environment.NewLine}", output.ToString());
     }
 
+    /// <summary>
+    /// A native with no argument (a game's cameraX(), mouseX()) or with four to eight (setColor's five) is called
+    /// directly, its arguments in a buffer on the stack: nothing is allocated per call. They went through an object[]
+    /// and a box per argument.
+    /// </summary>
+    [Fact]
+    public void CompileFunction_CallsNativesWithNoneOrManyArgumentsWithoutAllocating()
+    {
+        ProbeModule probe = new();
+        FletHost host = new FletHostBuilder().AddModule(probe, exposeGlobally: true).Build();
+        FletCompilationResult compilation = FletCompilation.Create("""
+            fun frame(count: Int): Float {
+                Float total = 0.0;
+                Int index = 0;
+                while (index < count) {
+                    total = total + tick();
+                    total = total + paint(1.0, 2.0, 3.0, 4.0, total);
+                    index += 1;
+                }
+                return total;
+            }
+            """, "probe.flet").Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+        FletIlCompilationResult ilCompilation = new FletIlCompiler(compilation.Module!, host).CompileFunction("frame");
+        Assert.True(ilCompilation.IsSuccess, ilCompilation.FailureReason);
+        Func<long, double> frame = ilCompilation.Function!.CreateDelegate<Func<long, double>>();
+
+        Assert.Equal(1.0 + 10.0 + 0.5, frame(1));
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        frame(10_000);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal(20_002, probe.Calls);
+        Assert.True(allocated < 1024, $"{allocated} bytes allocated by 20,000 native calls");
+    }
+
+    private sealed class ProbeModule : IFletModule
+    {
+        public FletModuleInfo Info { get; } = new("probe", new Version(1, 0, 0), FletApiVersion.V1);
+
+        public long Calls { get; private set; }
+
+        public void Register(FletModuleBuilder module)
+        {
+            module.NativeFunction("tick", 0, 0, (ref FletCallContext _, ReadOnlySpan<Froglet.Runtime.FletValue> arguments) =>
+                {
+                    Calls++;
+                    return FletCallResult.Success(Froglet.Runtime.FletValue.FromFloat(1.0));
+                }, realTimeSafe: true, mayAllocate: false,
+                functionInterface: new FletNativeFunctionInterface("One.", FletTypeFacts.Float, []));
+            module.NativeFunction("paint", 5, 5, (ref FletCallContext _, ReadOnlySpan<Froglet.Runtime.FletValue> arguments) =>
+                {
+                    Calls++;
+                    double sum = 0;
+                    foreach (var argument in arguments[..4])
+                        sum += argument.AsFloat();
+                    return FletCallResult.Success(Froglet.Runtime.FletValue.FromFloat(sum + (arguments[4].AsFloat() == 1.0 ? 0.5 : 0.0)));
+                }, realTimeSafe: true, mayAllocate: false,
+                functionInterface: new FletNativeFunctionInterface("A sum.", FletTypeFacts.Float,
+                    [new FletNativeParameterInfo("a", FletTypeFacts.Float, false, "A."),
+                        new FletNativeParameterInfo("b", FletTypeFacts.Float, false, "B."),
+                        new FletNativeParameterInfo("c", FletTypeFacts.Float, false, "C."),
+                        new FletNativeParameterInfo("d", FletTypeFacts.Float, false, "D."),
+                        new FletNativeParameterInfo("e", FletTypeFacts.Float, false, "E.")]));
+        }
+    }
+
     [Fact]
     public void CompileModuleInitializer_SupportsNativePropertyReferences()
     {

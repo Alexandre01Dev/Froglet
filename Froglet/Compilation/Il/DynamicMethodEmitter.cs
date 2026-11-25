@@ -1738,7 +1738,7 @@ internal sealed partial class DynamicMethodEmitter(
             EmitNativeCallWithReferences(il, instruction, state, hostField, contextField, descriptor);
             return;
         }
-        if (instruction.Operand2 is >= 1 and <= 3 &&
+        if (instruction.Operand2 is >= 0 and <= IlNativeCallOperations.DirectArgumentLimit &&
             TypedBytecodeLowerer.TryMapType(descriptor.ReturnTypeName, out IlValueType directReturn) &&
             (directReturn.IsVoid || directReturn.IsDynamic || directReturn.IsBoolean || directReturn.IsString ||
              (directReturn.IsNumeric && directReturn.NumericType!.BitWidth == 64)))

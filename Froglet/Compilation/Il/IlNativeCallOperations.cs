@@ -55,10 +55,64 @@ public static class IlNativeCallOperations
         return ToClrValue(result.Value, returnTypeName);
     }
 
-    // Direct calls of a native function with one to three arguments and no ref parameter: the arguments sit in
+    // Direct calls of a native function with up to eight arguments and no ref parameter: the arguments sit in
     // a buffer on the stack, handed over as the span the native takes, so nothing is allocated for them; the
     // result stays a Froglet value, which generated code converts the way ToClrValue would. The failure messages
-    // are Invoke's own.
+    // are Invoke's own. None and four to eight came later: cameraX(), mouseX(), windowWidth() each frame, and
+    // setColor's five, went through an object[] and a box per argument.
+
+    public static FletValue Invoke0(FletHost host, int functionId, string filePath, int spanStart, int spanLength,
+        object? runtime) =>
+        InvokeDirect(host, functionId, filePath, spanStart, spanLength, ReadOnlySpan<FletValue>.Empty, runtime);
+
+    public static FletValue Invoke4(FletHost host, int functionId, string filePath, int spanStart, int spanLength,
+        FletValue a, FletValue b, FletValue c, FletValue d, object? runtime)
+    {
+        ManyNativeArguments buffer = default;
+        (buffer[0], buffer[1], buffer[2], buffer[3]) = (a, b, c, d);
+        return InvokeDirect(host, functionId, filePath, spanStart, spanLength, MemoryMarshal.CreateSpan(ref buffer[0], 4),
+            runtime);
+    }
+
+    public static FletValue Invoke5(FletHost host, int functionId, string filePath, int spanStart, int spanLength,
+        FletValue a, FletValue b, FletValue c, FletValue d, FletValue e, object? runtime)
+    {
+        ManyNativeArguments buffer = default;
+        (buffer[0], buffer[1], buffer[2], buffer[3], buffer[4]) = (a, b, c, d, e);
+        return InvokeDirect(host, functionId, filePath, spanStart, spanLength, MemoryMarshal.CreateSpan(ref buffer[0], 5),
+            runtime);
+    }
+
+    public static FletValue Invoke6(FletHost host, int functionId, string filePath, int spanStart, int spanLength,
+        FletValue a, FletValue b, FletValue c, FletValue d, FletValue e, FletValue f, object? runtime)
+    {
+        ManyNativeArguments buffer = default;
+        (buffer[0], buffer[1], buffer[2], buffer[3], buffer[4], buffer[5]) = (a, b, c, d, e, f);
+        return InvokeDirect(host, functionId, filePath, spanStart, spanLength, MemoryMarshal.CreateSpan(ref buffer[0], 6),
+            runtime);
+    }
+
+    public static FletValue Invoke7(FletHost host, int functionId, string filePath, int spanStart, int spanLength,
+        FletValue a, FletValue b, FletValue c, FletValue d, FletValue e, FletValue f, FletValue g, object? runtime)
+    {
+        ManyNativeArguments buffer = default;
+        (buffer[0], buffer[1], buffer[2], buffer[3], buffer[4], buffer[5], buffer[6]) = (a, b, c, d, e, f, g);
+        return InvokeDirect(host, functionId, filePath, spanStart, spanLength, MemoryMarshal.CreateSpan(ref buffer[0], 7),
+            runtime);
+    }
+
+    public static FletValue Invoke8(FletHost host, int functionId, string filePath, int spanStart, int spanLength,
+        FletValue a, FletValue b, FletValue c, FletValue d, FletValue e, FletValue f, FletValue g, FletValue h,
+        object? runtime)
+    {
+        ManyNativeArguments buffer = default;
+        (buffer[0], buffer[1], buffer[2], buffer[3], buffer[4], buffer[5], buffer[6], buffer[7]) = (a, b, c, d, e, f, g, h);
+        return InvokeDirect(host, functionId, filePath, spanStart, spanLength, MemoryMarshal.CreateSpan(ref buffer[0], 8),
+            runtime);
+    }
+
+    /// <summary>The highest argument count with a direct entry point (Invoke0 to Invoke8).</summary>
+    internal const int DirectArgumentLimit = 8;
 
     public static FletValue Invoke1(FletHost host, int functionId, string filePath, int spanStart, int spanLength,
         FletValue first, object? runtime)
@@ -164,6 +218,12 @@ public static class IlNativeCallOperations
         if (!result.IsSuccess)
             throw new InvalidOperationException($"{result.Error!.Code}: {result.Error.Message}");
         return result.Value;
+    }
+
+    [InlineArray(8)]
+    private struct ManyNativeArguments
+    {
+        private FletValue _first;
     }
 
     [InlineArray(3)]
