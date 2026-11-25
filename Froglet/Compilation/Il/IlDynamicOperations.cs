@@ -729,8 +729,7 @@ public static class IlDynamicOperations
         int spanLength) =>
         TryGetInlineLengthProperty(receiver, memberName, out FletValue inlineMember)
             ? inlineMember
-            : Contexts[contextId].InvokeNativeMember(
-                receiver, memberName, NativeMemberKind.Property, [], filePath, spanStart, spanLength);
+            : Contexts[contextId].InvokeNativePropertyDirect(receiver, memberName, filePath, spanStart, spanLength);
 
     /// <summary>
     /// Mirrors the inline Length members the VM answers directly (see the property path of
@@ -1422,6 +1421,34 @@ public static class IlDynamicOperations
             }
             if (count < member.MinimumArguments || count > member.MaximumArguments)
                 throw new InvalidOperationException($"FLET9015: '{member.QualifiedName}' received invalid arguments.");
+            return InvokeDirect(member.Implementation, member.QualifiedName, count, receiver, first, second, third,
+                filePath, spanStart, spanLength);
+        }
+
+        /// <summary>A native property read (sprite.x): its receiver in the kept buffer, not in an array of its own.</summary>
+        public FletValue InvokeNativePropertyDirect(FletValue receiver, string memberName, string filePath, int spanStart, int spanLength)
+        {
+            NativeMemberDescriptor member = ResolveNativeMember(receiver, memberName, NativeMemberKind.Property);
+            // A property takes no argument; one registered as taking some is refused as InvokeNativeMember refuses it.
+            if (member.MinimumArguments > 0)
+                throw new InvalidOperationException($"FLET9015: '{member.QualifiedName}' received invalid arguments.");
+            return InvokeDirect(member.Implementation, member.QualifiedName, 0, receiver, default, default, default,
+                filePath, spanStart, spanLength);
+        }
+
+        // The receiver and up to three arguments laid out in this depth's buffer, the native called on that span.
+        private FletValue InvokeDirect(
+            FletNativeFunction implementation,
+            string qualifiedName,
+            int count,
+            FletValue receiver,
+            FletValue first,
+            FletValue second,
+            FletValue third,
+            string filePath,
+            int spanStart,
+            int spanLength)
+        {
             if (_directDepth == _directArguments.Length)
                 Array.Resize(ref _directArguments, _directDepth * 2);
             FletValue[] values = _directArguments[_directDepth] ??= new FletValue[4];
@@ -1429,7 +1456,7 @@ public static class IlDynamicOperations
             try
             {
                 (values[0], values[1], values[2], values[3]) = (receiver, first, second, third);
-                return InvokeNative(member.Implementation, member.QualifiedName, values.AsSpan(0, count + 1), filePath, spanStart, spanLength);
+                return InvokeNative(implementation, qualifiedName, values.AsSpan(0, count + 1), filePath, spanStart, spanLength);
             }
             finally
             {
@@ -1584,10 +1611,9 @@ public static class IlDynamicOperations
             if (implementation is null)
                 throw new InvalidOperationException(
                     $"FLET3004: Native property '{member.QualifiedName}' is not writable.");
-            FletValue[] values = assignedValue.HasValue
-                ? [reference.ReferenceNativeReceiver, assignedValue.Value]
-                : [reference.ReferenceNativeReceiver];
-            return InvokeNative(implementation, member.QualifiedName, values, string.Empty, 0, 0);
+            // A read or a write through a native property's reference (sprite.x += 1): in the kept buffer too.
+            return InvokeDirect(implementation, member.QualifiedName, assignedValue.HasValue ? 1 : 0,
+                reference.ReferenceNativeReceiver, assignedValue ?? default, default, default, string.Empty, 0, 0);
         }
 
         private FletValue InvokeNative(
