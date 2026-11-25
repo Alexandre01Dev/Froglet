@@ -43,6 +43,34 @@ public sealed class FletIlCompiledFunction
     /// <summary>Gets the configured instruction limit, or null for uninstrumented IL.</summary>
     public long? InstructionBudgetLimit => _instructionBudget?.Limit;
 
+    /// <summary>The module's budget (one for all its functions), or null for uninstrumented IL.</summary>
+    internal FletIlInstructionBudget? Budget => _instructionBudget;
+
+    /// <summary>
+    /// This function as a handler called each frame with one Float (its seconds) and returning nothing: a typed
+    /// delegate over its entry (which starts the budget anew, as <see cref="Invoke"/> does), so that a call neither
+    /// reflects nor allocates. False for any other signature.
+    /// </summary>
+    internal bool TryBindFrameHandler([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Action<double>? handler)
+    {
+        handler = null;
+        if (_returnType != typeof(void) || _parameterTypes.Length != 1)
+            return false;
+        if (_parameterTypes[0] == typeof(double))
+        {
+            handler = _method.CreateDelegate<Action<double>>();
+            return true;
+        }
+        if (_parameterTypes[0] == typeof(FletValue))
+        {
+            // An untyped parameter: the seconds as a Froglet value, as InvokeFletValues would pass them.
+            Action<FletValue> dynamicHandler = _method.CreateDelegate<Action<FletValue>>();
+            handler = seconds => dynamicHandler(FletValue.FromFloat(seconds));
+            return true;
+        }
+        return false;
+    }
+
     /// <summary>
     /// Invokes the compiled method through the tooling boundary. Runtime hot paths should create a typed delegate.
     /// </summary>

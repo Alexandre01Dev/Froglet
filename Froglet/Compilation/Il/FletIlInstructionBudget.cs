@@ -12,8 +12,26 @@ public sealed class FletIlInstructionBudget(long limit)
         ? limit
         : throw new ArgumentOutOfRangeException(nameof(limit));
 
+    // The limit root invocations run under now: the configured one, or a lower one a host set for an event of its own
+    // (FletIlCompiledModule.SetInstructionLimit), as the virtual machine takes a budget per execution.
+    private long _activeLimit = limit;
+
+    /// <summary>Gets the limit invocations run under now: <see cref="Limit"/>, or the lower one a host set.</summary>
+    public long ActiveLimit => _activeLimit;
+
     /// <summary>Gets the instructions consumed by the current or most recent invocation.</summary>
     public long ExecutedInstructions => _executedInstructions;
+
+    /// <summary>
+    /// Runs the next root invocations under <paramref name="limit"/> instructions, at most <see cref="Limit"/>: the
+    /// generated checks compare with it, the code is not compiled again.
+    /// </summary>
+    internal void SetActiveLimit(long limit)
+    {
+        if (limit <= 0 || limit > Limit)
+            throw new ArgumentOutOfRangeException(nameof(limit), limit, $"The limit must be between 1 and {Limit}.");
+        _activeLimit = limit;
+    }
 
     /// <summary>Starts a new root invocation with an empty counter.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -28,9 +46,30 @@ public sealed class FletIlInstructionBudget(long limit)
     {
         if (instructionCount <= 0)
             throw new ArgumentOutOfRangeException(nameof(instructionCount));
-        if (_executedInstructions > Limit - instructionCount)
-            throw new FletIlInstructionBudgetExceededException(Limit, _executedInstructions);
+        if (_executedInstructions > _activeLimit - instructionCount)
+            throw new FletIlInstructionBudgetExceededException(_activeLimit, _executedInstructions);
         _executedInstructions += instructionCount;
+    }
+
+    /// <summary>
+    /// Refuses a call when the thread's stack is nearly spent: generated code with a budget checks it at each function's
+    /// entry. Its calls nest on the .NET stack, where the virtual machine's live in a growing array, and the budget
+    /// alone would let a runaway recursion reach a stack overflow, which ends the process (the Studio with its game).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void EnsureCallDepth()
+    {
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            throw new FletIlCallDepthExceededException();
+    }
+}
+
+/// <summary>Indicates that generated IL nested its calls until the thread's stack was nearly spent.</summary>
+public sealed class FletIlCallDepthExceededException : Exception
+{
+    internal FletIlCallDepthExceededException()
+        : base("FLET5002: The call stack is too deep: a function calls itself without end, or nests too many calls.")
+    {
     }
 }
 

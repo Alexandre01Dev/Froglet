@@ -15,6 +15,7 @@ public sealed class FletIlCompiledModule : IFletRuntimeExports, IFletRuntimeHand
     private readonly IReadOnlyDictionary<string, IReadOnlyList<FletIlCompiledFunction>> _eventHandlerGroups;
     private readonly FieldInfo?[] _globalFields;
     private readonly IlDynamicOperations.IlContextLease _contextLease;
+    private readonly IlSourceMap? _sourceMap;
     private long _handleGeneration;
     private int _executionState;
     private bool _isInitialized;
@@ -26,8 +27,10 @@ public sealed class FletIlCompiledModule : IFletRuntimeExports, IFletRuntimeHand
         IReadOnlyDictionary<string, IReadOnlyList<FletIlCompiledFunction>> eventHandlers,
         IReadOnlyDictionary<int, FletIlCompiledFunction> functions,
         FieldInfo?[] globalFields,
-        IlDynamicOperations.IlContextLease contextLease)
+        IlDynamicOperations.IlContextLease contextLease,
+        IlSourceMap? sourceMap = null)
     {
+        _sourceMap = sourceMap;
         _bytecodeModule = bytecodeModule ?? throw new ArgumentNullException(nameof(bytecodeModule));
         Initializer = initializer ?? throw new ArgumentNullException(nameof(initializer));
         _eventHandlerGroups = eventHandlers ?? throw new ArgumentNullException(nameof(eventHandlers));
@@ -212,6 +215,72 @@ public sealed class FletIlCompiledModule : IFletRuntimeExports, IFletRuntimeHand
     /// <summary>Tries to get a generated event handler without throwing for missing events.</summary>
     public bool TryGetEventHandler(string eventName, out FletIlCompiledFunction? handler) =>
         _eventHandlers.TryGetValue(eventName, out handler);
+
+    /// <summary>
+    /// Runs the next invocations under at most <paramref name="limit"/> instructions, below the budget the module was
+    /// compiled with (<see cref="FletIlCompilationOptions.InstructionBudget"/>): a host giving each event a budget of
+    /// its own, as the virtual machine's execution options do (a frame's update a smaller one than the start). A
+    /// module compiled without a budget has nothing to limit; a limit above the compiled one is refused.
+    /// </summary>
+    public void SetInstructionLimit(long limit) => Initializer.Budget?.SetActiveLimit(limit);
+
+    /// <summary>
+    /// The handlers of <paramref name="eventName"/>, bound for a call each frame with one Float (its seconds): typed
+    /// delegates, so that a call neither reflects nor allocates as <see cref="InvokeEventValues"/> does. Null when the
+    /// event has no handler, or one that does not take one Float and return nothing.
+    /// </summary>
+    public FletIlFrameEvent? BindFrameEvent(string eventName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(eventName);
+        if (!_eventHandlerGroups.TryGetValue(eventName, out IReadOnlyList<FletIlCompiledFunction>? handlers) ||
+            handlers.Count == 0)
+        {
+            return null;
+        }
+        var bound = new Action<double>[handlers.Count];
+        for (int index = 0; index < handlers.Count; index++)
+        {
+            if (!handlers[index].TryBindFrameHandler(out Action<double>? handler))
+                return null;
+            bound[index] = handler;
+        }
+        return new FletIlFrameEvent(this, eventName, bound);
+    }
+
+    internal void EnterFrameEvent()
+    {
+        EnsureInitialized();
+        EnterExecution();
+    }
+
+    internal void ExitFrameEvent() => ExitExecution();
+
+    /// <summary>
+    /// <paramref name="error"/> at the span and position of the instruction <paramref name="exception"/> came from:
+    /// the innermost frame of its trace in this module's generated code (the instruction that threw, or made the call
+    /// that threw), in that instruction's source, as the virtual machine reports a runtime error. The error as it is
+    /// when no frame is in this module's code.
+    /// </summary>
+    public FletRuntimeError LocateFailure(FletRuntimeError error, Exception exception)
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        ArgumentNullException.ThrowIfNull(exception);
+        if (_sourceMap is null || !_sourceMap.TryFindInstruction(exception, out int index) ||
+            (uint)index >= (uint)_bytecodeModule.Instructions.Count)
+        {
+            return error;
+        }
+        Instruction instruction = _bytecodeModule.Instructions[index];
+        if ((uint)instruction.SourceIndex >= (uint)_bytecodeModule.Sources.Count)
+            return error;
+        SourceText source = _bytecodeModule.Sources[instruction.SourceIndex];
+        return error with
+        {
+            FilePath = source.FilePath,
+            Span = instruction.Span,
+            Position = source.GetPosition(Math.Clamp(instruction.Span.Start, 0, source.Length)),
+        };
+    }
 
     /// <inheritdoc />
     public bool TryGetExportedValue(string name, out FletValue value)

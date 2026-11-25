@@ -516,6 +516,13 @@ public static class FrogDiagnosticCatalog
             "Make the loop end, or raise the budget.",
             "while (true) {\n}\n",
             "var i = 0;\nwhile (i < 10) {\n    i += 1;\n}\nprint(i);\n");
+        // Only code compiled to IL reports it (a game in the Studio, a module run in IL): the virtual machine keeps its
+        // calls on the heap and stops a runaway recursion with FLET5001. No example, then: the examples run on the VM.
+        yield return Described("FLET5002", Families.Budgets,
+            "The program nested its calls until the thread's stack was nearly spent: a function that calls itself " +
+            "without end, or calls nested too deep. Code compiled to IL stops there, before the stack overflows and " +
+            "ends the program running it (the Studio, a game).",
+            "Give the recursion a case that ends it, or turn it into a loop.");
         foreach (FrogDiagnosticExplanation entry in PackageEntries())
             yield return entry;
         foreach (FrogDiagnosticExplanation entry in WorkerEntries())

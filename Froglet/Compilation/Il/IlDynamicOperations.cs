@@ -406,6 +406,18 @@ public static class IlDynamicOperations
 
     public static Exception CreateThrownException(FletValue value) => new FletIlThrownException(value);
 
+    /// <summary>
+    /// What a script's <c>catch</c> receives for <paramref name="exception"/>: its value, as <see cref="GetExceptionValue"/>
+    /// gives it, except for an exhausted budget or a call stack too deep, which no script catches (the virtual machine
+    /// ends the execution there, out of the script's reach): thrown on as they are, their trace kept.
+    /// </summary>
+    public static FletValue GetCaughtExceptionValue(Exception exception)
+    {
+        if (exception is FletIlInstructionBudgetExceededException or FletIlCallDepthExceededException)
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(exception);
+        return GetExceptionValue(exception);
+    }
+
     public static FletValue GetExceptionValue(Exception exception)
     {
         if (exception is FletIlThrownException thrown)
@@ -416,6 +428,7 @@ public static class IlDynamicOperations
             DivideByZeroException => "FLET2002",
             OverflowException => "FLET2003",
             FletIlInstructionBudgetExceededException => "FLET5001",
+            FletIlCallDepthExceededException => "FLET5002",
             _ => TryReadErrorCode(exception.Message, out string parsedCode) ? parsedCode : "FLET4000"
         };
         string message = StripErrorCode(exception.Message, code);

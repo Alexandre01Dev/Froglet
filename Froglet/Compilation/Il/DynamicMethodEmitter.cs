@@ -27,6 +27,9 @@ internal sealed partial class DynamicMethodEmitter(
     /// </summary>
     private FieldBuilder[] _externAddressFields = [];
 
+    /// <summary>Per generated method (by name), the IL offset each bytecode instruction starts at (IlSourceMap).</summary>
+    private readonly Dictionary<string, List<(int IlOffset, int Instruction)>> _sourceOffsets = new(StringComparer.Ordinal);
+
     /// <summary>The generated module's execution context, held for the code that draws object identities.</summary>
     private FieldBuilder? _contextObjectField;
 
@@ -159,7 +162,8 @@ internal sealed partial class DynamicMethodEmitter(
                 hostField,
                 contextField,
                 budgetField,
-                globalFields);
+                globalFields,
+                _sourceOffsets[methods[functionId].Name] = []);
 
         HashSet<int> entryFunctionIds = [initializerFunctionId];
         entryFunctionIds.UnionWith(eventFunctionIds.Values.SelectMany(functionIds => functionIds));
@@ -245,7 +249,8 @@ internal sealed partial class DynamicMethodEmitter(
             compiledEvents,
             compiledFunctions,
             compiledGlobalFields,
-            contextLease);
+            contextLease,
+            new IlSourceMap(generatedType, _sourceOffsets));
     }
 
     private static FletIlCompiledFunction CreateCompiledFunction(
@@ -272,7 +277,8 @@ internal sealed partial class DynamicMethodEmitter(
         FieldBuilder? hostField,
         FieldBuilder contextField,
         FieldBuilder? budgetField,
-        FieldBuilder?[] globalFields)
+        FieldBuilder?[] globalFields,
+        List<(int IlOffset, int Instruction)> sourceOffsets)
     {
         LocalBuilder?[] locals = DeclareLocals(il, function);
         Dictionary<IlValueType, LocalBuilder> numericScratches = DeclareNumericScratches(il);
@@ -280,6 +286,13 @@ internal sealed partial class DynamicMethodEmitter(
         IReadOnlyDictionary<int, int> exactBlockCosts = options.BudgetMode == FletIlBudgetMode.Exact
             ? CalculateBasicBlockCosts(function)
             : new Dictionary<int, int>();
+        // A budget asks for runaway code to end in an error: a runaway recursion too, before the stack overflows (which
+        // no handler survives), as the virtual machine's frames, on the heap, never do.
+        if (options.BudgetMode != FletIlBudgetMode.Off)
+        {
+            il.Emit(OpCodes.Call, typeof(FletIlInstructionBudget).GetMethod(
+                nameof(FletIlInstructionBudget.EnsureCallDepth), BindingFlags.Public | BindingFlags.Static)!);
+        }
         if (options.BudgetMode == FletIlBudgetMode.Safe)
             EmitBudgetConsumption(il, budgetField!, 1);
 
@@ -323,10 +336,13 @@ internal sealed partial class DynamicMethodEmitter(
             if (exceptionRegions.Any(region => region.CatchStart == instructionIndex))
             {
                 il.BeginCatchBlock(typeof(Exception));
-                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.GetExceptionValue)));
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.GetCaughtExceptionValue)));
             }
 
             il.MarkLabel(labels[instructionIndex - entryPoint]!.Value);
+            // Where this instruction's code starts, its budget check included: a failure in it (or in a call it makes)
+            // is reported at its span, as the virtual machine reports it.
+            sourceOffsets.Add((il.ILOffset, instructionIndex));
             if (exactBlockCosts.TryGetValue(instructionIndex, out int blockCost))
                 EmitBudgetConsumption(il, budgetField!, blockCost);
             if (options.BudgetMode == FletIlBudgetMode.Safe &&
