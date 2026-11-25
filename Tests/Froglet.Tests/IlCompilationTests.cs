@@ -1487,6 +1487,50 @@ public sealed class IlCompilationTests
         Assert.Equal(vmOutput.ToString(), ilOutput.ToString());
     }
 
+    /// <summary>
+    /// Slices go through one FletList.Slice on both runtimes: a list of Ints stays a list of Ints, a slice is a
+    /// new list, and Python's rules (negative bounds and steps, clamping, a step as large as a long) hold on both.
+    /// </summary>
+    [Fact]
+    public void CompileModule_MatchesVmForListSlices()
+    {
+        const string source = """
+            List<Int> ints = [10, 11, 12, 13, 14, 15, 16, 17, 18, 19];
+            print(ints[2:5], ints[:3], ints[-3:], ints[::-1], ints[8:2:-2], ints[-100:100:3], ints[5:5]);
+            print(ints[100:-100:-4], ints[1::9223372036854775807], ints[8::-9223372036854775807], ints[::4]);
+            List<Int> part = ints[1:4];
+            part.add(99);
+            part[0] = -1;
+            print(part, ints.length, ints[1], part[1:][::-1]);
+            List<Float> floats = [1.5, 2.5, 3.5, 4.5];
+            print(floats[1:], floats[::-2], floats[3:0:-1]);
+            List<String> words = ["a", "b", "c", "d", "e"];
+            print(words[1:4:2], words[-2:], words[:0]);
+            """;
+
+        StringWriter vmOutput = new();
+        FletHost vmHost = new FletHostBuilder()
+            .AddModule(new StandardFletModule(vmOutput), exposeGlobally: true)
+            .Build();
+        FletCompilationResult vmCompilation = FletCompilation.Create(source, "slices-vm.flet").Compile(vmHost);
+        Assert.True(vmCompilation.IsSuccess, string.Join(Environment.NewLine, vmCompilation.Diagnostics));
+        using FletVirtualMachine vm = new(vmCompilation.Module!, vmHost);
+        Assert.True(vm.Execute().IsSuccess);
+
+        StringWriter ilOutput = new();
+        FletHost ilHost = new FletHostBuilder()
+            .AddModule(new StandardFletModule(ilOutput), exposeGlobally: true)
+            .Build();
+        FletCompilationResult ilSource = FletCompilation.Create(source, "slices-il.flet").Compile(ilHost);
+        Assert.True(ilSource.IsSuccess, string.Join(Environment.NewLine, ilSource.Diagnostics));
+        FletIlModuleCompilationResult ilCompilation = new FletIlCompiler(ilSource.Module!, ilHost).CompileModule();
+        Assert.True(ilCompilation.IsSuccess, ilCompilation.FailureReason);
+        ilCompilation.Module!.Initialize();
+
+        Assert.Contains("[12, 13, 14] [10, 11, 12] [17, 18, 19]", vmOutput.ToString());
+        Assert.Equal(vmOutput.ToString(), ilOutput.ToString());
+    }
+
     private static FletCompilationResult Compile(string source)
     {
         FletHost host = new FletHostBuilder().Build();

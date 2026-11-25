@@ -1922,28 +1922,10 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
         long sliceEnd = forward
             ? NormalizeForwardSliceIndex(rawEnd, source.Count, source.Count)
             : NormalizeReverseSliceIndex(rawEnd, source.Count, -1);
-        // Walked twice, to count and then to fill one exact array the list adopts: growing a List and copying
-        // it into the list allocated about three times the slice.
-        int sliceCount = WalkSlice(source, sliceStart, sliceEnd, step, null);
-        FletValue[] values = sliceCount == 0 ? [] : new FletValue[sliceCount];
-        WalkSlice(source, sliceStart, sliceEnd, step, values);
-        Push(FletValue.FromList(FletList.Adopt(_nextObjectIdentity++, values)));
+        // One exact array, in the source's form: a list of Ints slices into a list of Ints (FletList.Slice, shared
+        // with the IL).
+        Push(FletValue.FromList(source.Slice(_nextObjectIdentity++, sliceStart, sliceEnd, step)));
         return null;
-    }
-
-    /// <summary>The elements of a slice, in order: counts them, and copies them when given an array.</summary>
-    private static int WalkSlice(FletList source, long start, long end, long step, FletValue[]? into)
-    {
-        int count = 0;
-        for (long index = start; step > 0 ? index < end : index > end;)
-        {
-            if (into is not null)
-                into[count] = source[(int)index];
-            count++;
-            if (!TryAddSliceStep(index, step, out index))
-                break;
-        }
-        return count;
     }
 
     private FletRuntimeError? ExecuteGetIterationVersion(Instruction instruction)
@@ -2176,20 +2158,6 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
         if (index < 0)
             index += count;
         return Math.Clamp(index, -1, count - 1L);
-    }
-
-    private static bool TryAddSliceStep(long index, long step, out long result)
-    {
-        try
-        {
-            result = checked(index + step);
-            return true;
-        }
-        catch (OverflowException)
-        {
-            result = 0;
-            return false;
-        }
     }
 
     private FletRuntimeError? TryGetObjectAndField(

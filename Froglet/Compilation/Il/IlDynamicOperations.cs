@@ -659,32 +659,15 @@ public static class IlDynamicOperations
             throw new InvalidOperationException("FLET2506: A List slice step cannot be zero.");
 
         FletList source = receiver.AsList();
-        List<FletValue> values = [];
-        if (step > 0)
-        {
-            long start = NormalizeForward(rawStart, source.Count, 0);
-            long end = NormalizeForward(rawEnd, source.Count, source.Count);
-            for (long index = start; index < end;)
-            {
-                values.Add(source[(int)index]);
-                if (!TryAdvance(index, step, out long next))
-                    break;
-                index = next;
-            }
-        }
-        else
-        {
-            long start = NormalizeReverse(rawStart, source.Count, source.Count - 1L);
-            long end = NormalizeReverse(rawEnd, source.Count, -1);
-            for (long index = start; index > end;)
-            {
-                values.Add(source[(int)index]);
-                if (!TryAdvance(index, step, out long next))
-                    break;
-                index = next;
-            }
-        }
-        return Contexts[contextId].CreateList(values);
+        bool forward = step > 0;
+        long start = forward
+            ? NormalizeForward(rawStart, source.Count, 0)
+            : NormalizeReverse(rawStart, source.Count, source.Count - 1L);
+        long end = forward
+            ? NormalizeForward(rawEnd, source.Count, source.Count)
+            : NormalizeReverse(rawEnd, source.Count, -1);
+        // One exact array, in the source's form (FletList.Slice, shared with the virtual machine).
+        return Contexts[contextId].CreateSlice(source, start, end, step);
     }
 
     public static long GetIterationVersion(FletValue collection)
@@ -858,19 +841,6 @@ public static class IlDynamicOperations
         return Math.Clamp(index, -1, count - 1L);
     }
 
-    private static bool TryAdvance(long index, long step, out long result)
-    {
-        try
-        {
-            result = checked(index + step);
-            return true;
-        }
-        catch (OverflowException)
-        {
-            result = 0;
-            return false;
-        }
-    }
 
     private static void GetCollectionState(FletValue collection, out int count, out int version)
     {
@@ -1311,6 +1281,10 @@ public static class IlDynamicOperations
         /// <summary>A list of Ints over an array the caller gives up, drawing its identity as any list does.</summary>
         public FletValue CreateIntegerList(long[] ownedValues) =>
             FletValue.FromList(FletList.AdoptIntegers(_nextIdentity++, ownedValues));
+
+        /// <summary>A slice of <paramref name="source"/>, bounds normalized, drawing its identity as any list does.</summary>
+        internal FletValue CreateSlice(FletList source, long start, long end, long step) =>
+            FletValue.FromList(source.Slice(_nextIdentity++, start, end, step));
 
         public FletValue CreateMap(IReadOnlyList<FletValue> values)
         {

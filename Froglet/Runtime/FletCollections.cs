@@ -80,6 +80,42 @@ internal sealed class FletList : IReadOnlyList<FletValue>
     /// <summary>Builds a list of Ints over an array the caller gives up, in the Int form.</summary>
     internal static FletList AdoptIntegers(long identity, long[] ownedIntegers) => new(identity, ownedIntegers);
 
+    /// <summary>
+    /// The slice of this list from <paramref name="start"/> toward <paramref name="end"/> (excluded) by
+    /// <paramref name="step"/>, bounds already normalized by the caller: a new list, in this list's form (a list of
+    /// Ints slices into a list of Ints), over one array of exactly the slice's length. The virtual machine and the IL
+    /// both slice through here: the IL grew a List and copied it (about three times the slice), and both turned a list
+    /// of Ints into one of tagged values.
+    /// </summary>
+    internal FletList Slice(long identity, long start, long end, long step)
+    {
+        // Counted, not walked: start + i * step for i in [0, count). A step as large as a long gives one element, and
+        // the quotients below cannot overflow (the bounds are within [-1, Count]).
+        long count = step > 0
+            ? (start < end ? 1 + (end - 1 - start) / step : 0)
+            : (start > end ? 1 + (start - end - 1) / -Math.Max(step, -long.MaxValue) : 0);
+        if (_integers is { } integers)
+        {
+            if (count == 0)
+                return AdoptIntegers(identity, []);
+            var slice = new long[count];
+            if (step == 1)
+                Array.Copy(integers, start, slice, 0, count);
+            else
+                for (long i = 0, index = start; i < count; i++, index += step)
+                    slice[i] = integers[index];
+            return AdoptIntegers(identity, slice);
+        }
+
+        var items = count == 0 ? [] : new FletValue[count];
+        if (step == 1 && count > 0)
+            Array.Copy(_items!, start, items, 0, count);
+        else
+            for (long i = 0, index = start; i < count; i++, index += step)
+                items[i] = _items![index];
+        return Adopt(identity, items);
+    }
+
     public long Identity { get; }
 
     public int Count => _count;
