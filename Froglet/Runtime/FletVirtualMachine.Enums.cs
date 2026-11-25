@@ -4,6 +4,9 @@ namespace Froglet.Runtime;
 
 public sealed partial class FletVirtualMachine
 {
+    /// <summary>The value of each payload-free variant, by enum then variant index, made at its first construction.</summary>
+    private FletValue?[]?[]? _emptyEnumVariants;
+
     private FletRuntimeError? ExecuteMakeEnum(Instruction instruction)
     {
         if ((uint)instruction.Operand >= (uint)_module.Enums.Count)
@@ -14,6 +17,14 @@ public sealed partial class FletVirtualMachine
         FletEnumVariantDefinition variant = definition.Variants[instruction.Operand2];
         if (_stackPointer < variant.PayloadTypes.Count)
             return Error("FLET9016", "Enum construction bytecode has an invalid stack shape.", instruction.Span);
+        if (variant.PayloadTypes.Count == 0)
+        {
+            // One immutable value with no identity per payload-free variant, shared (as the fast path and the IL do).
+            _emptyEnumVariants ??= new FletValue?[_module.Enums.Count][];
+            FletValue?[] ofEnum = _emptyEnumVariants[instruction.Operand] ??= new FletValue?[definition.Variants.Count];
+            Push(ofEnum[instruction.Operand2] ??= FletValue.FromEnumOwning(definition.Name, variant.Name, []));
+            return null;
+        }
         FletValue[] payload = new FletValue[variant.PayloadTypes.Count];
         for (int index = payload.Length - 1; index >= 0; index--)
             payload[index] = Pop();

@@ -239,6 +239,8 @@ public sealed partial class FletVirtualMachine
         public string? Name;
         public string? VariantName;
         public FletRecordDefinition? Record;
+        /// <summary>The one value of a payload-free enum variant built at this site, made at its first use.</summary>
+        public FletValue? EmptyVariant;
     }
 
     /// <summary>
@@ -1145,7 +1147,14 @@ public sealed partial class FletVirtualMachine
                     if (check is not null && !check.Accepts(stack[start + index]))
                         return -1;
                 }
-                FletValue[] payload = payloadCount == 0 ? [] : stack.AsSpan(start, payloadCount).ToArray();
+                if (payloadCount == 0)
+                {
+                    // A variant carrying nothing is one immutable value with no identity: made once per site and
+                    // shared, as the IL shares its singleton. Equality then meets it on the reference fast path.
+                    stack[start] = site.EmptyVariant ??= FletValue.FromEnumOwning(site.Name!, site.VariantName!, []);
+                    return start + 1;
+                }
+                FletValue[] payload = stack.AsSpan(start, payloadCount).ToArray();
                 stack.AsSpan(start, payloadCount).Clear();
                 stack[start] = FletValue.FromEnumOwning(site.Name!, site.VariantName!, payload);
                 return start + 1;
