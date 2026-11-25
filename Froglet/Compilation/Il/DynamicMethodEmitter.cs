@@ -1293,6 +1293,31 @@ internal sealed partial class DynamicMethodEmitter(
         }
 
         IlValueType receiverType = state.Stack[state.Stack.Count - instruction.Operand2 - 1];
+        if (instruction.Operand2 <= 3)
+        {
+            // Up to three arguments (sprite.move(dx, dy), every frame for every sprite): passed as they are and laid
+            // out in a buffer the context keeps, instead of two arrays allocated for each call (FL6).
+            int count = instruction.Operand2;
+            int start = state.Stack.Count - count;
+            LocalBuilder[] values = new LocalBuilder[count];
+            for (int index = count - 1; index >= 0; index--)
+            {
+                EmitConversion(il, state.Stack[start + index], IlValueType.Dynamic);
+                values[index] = il.DeclareLocal(typeof(FletValue));
+                il.Emit(OpCodes.Stloc, values[index]);
+            }
+            LocalBuilder directReceiver = il.DeclareLocal(typeof(FletValue));
+            EmitConversion(il, receiverType, IlValueType.Dynamic);
+            il.Emit(OpCodes.Stloc, directReceiver);
+            il.Emit(OpCodes.Ldsfld, contextField);
+            il.Emit(OpCodes.Ldloc, directReceiver);
+            il.Emit(OpCodes.Ldstr, memberName);
+            foreach (LocalBuilder value in values)
+                il.Emit(OpCodes.Ldloc, value);
+            EmitSourceLocation(il, instruction);
+            il.Emit(OpCodes.Call, DynamicMethod("CallNativeMethod" + count));
+            return;
+        }
         EmitDynamicArray(il, state, instruction.Operand2);
         LocalBuilder arguments = il.DeclareLocal(typeof(FletValue[]));
         LocalBuilder receiver = il.DeclareLocal(typeof(FletValue));

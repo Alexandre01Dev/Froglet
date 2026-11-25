@@ -767,6 +767,24 @@ public static class IlDynamicOperations
         Contexts[contextId].InvokeNativeMember(
             receiver, memberName, NativeMemberKind.Method, arguments, filePath, spanStart, spanLength);
 
+    // A native method called with up to three arguments: laid out, after the receiver, in a buffer the context keeps
+    // for its depth of native calls, where CallNativeMethod allocates two arrays a call (FL6).
+    public static FletValue CallNativeMethod0(int contextId, FletValue receiver, string memberName,
+        string filePath, int spanStart, int spanLength) =>
+        Contexts[contextId].InvokeNativeMethodDirect(receiver, memberName, 0, default, default, default, filePath, spanStart, spanLength);
+
+    public static FletValue CallNativeMethod1(int contextId, FletValue receiver, string memberName, FletValue first,
+        string filePath, int spanStart, int spanLength) =>
+        Contexts[contextId].InvokeNativeMethodDirect(receiver, memberName, 1, first, default, default, filePath, spanStart, spanLength);
+
+    public static FletValue CallNativeMethod2(int contextId, FletValue receiver, string memberName, FletValue first, FletValue second,
+        string filePath, int spanStart, int spanLength) =>
+        Contexts[contextId].InvokeNativeMethodDirect(receiver, memberName, 2, first, second, default, filePath, spanStart, spanLength);
+
+    public static FletValue CallNativeMethod3(int contextId, FletValue receiver, string memberName, FletValue first, FletValue second,
+        FletValue third, string filePath, int spanStart, int spanLength) =>
+        Contexts[contextId].InvokeNativeMethodDirect(receiver, memberName, 3, first, second, third, filePath, spanStart, spanLength);
+
     public static FletValue CreateNativePropertyReference(
         int contextId,
         FletValue receiver,
@@ -1378,12 +1396,65 @@ public static class IlDynamicOperations
             return result;
         }
 
+        // One buffer of four values (the receiver and up to three arguments) for each depth of native calls in
+        // progress: a native that calls back into the script, which calls a native, takes the next one.
+        private FletValue[][] _directArguments = new FletValue[4][];
+        private int _directDepth;
+
+        public FletValue InvokeNativeMethodDirect(
+            FletValue receiver,
+            string memberName,
+            int count,
+            FletValue first,
+            FletValue second,
+            FletValue third,
+            string filePath,
+            int spanStart,
+            int spanLength)
+        {
+            NativeMemberDescriptor member = ResolveNativeMember(receiver, memberName, NativeMemberKind.Method);
+            if (HasReferenceParameter(member.Parameters))
+            {
+                // References are written back: the general way (the emitter sends none here; a member of the same name
+                // registered since could).
+                FletValue[] arguments = count switch { 0 => [], 1 => [first], 2 => [first, second], _ => [first, second, third] };
+                return InvokeNativeMember(receiver, memberName, NativeMemberKind.Method, arguments, filePath, spanStart, spanLength);
+            }
+            if (count < member.MinimumArguments || count > member.MaximumArguments)
+                throw new InvalidOperationException($"FLET9015: '{member.QualifiedName}' received invalid arguments.");
+            if (_directDepth == _directArguments.Length)
+                Array.Resize(ref _directArguments, _directDepth * 2);
+            FletValue[] values = _directArguments[_directDepth] ??= new FletValue[4];
+            _directDepth++;
+            try
+            {
+                (values[0], values[1], values[2], values[3]) = (receiver, first, second, third);
+                return InvokeNative(member.Implementation, member.QualifiedName, values.AsSpan(0, count + 1), filePath, spanStart, spanLength);
+            }
+            finally
+            {
+                // Nothing kept alive by the buffer once the call is over.
+                Array.Clear(values);
+                _directDepth--;
+            }
+        }
+
+        private static bool HasReferenceParameter(IReadOnlyList<FletNativeParameterInfo> parameters)
+        {
+            for (int index = 0; index < parameters.Count; index++)
+            {
+                if (parameters[index].IsReference)
+                    return true;
+            }
+            return false;
+        }
+
         private List<(FletValue Reference, FletReferenceCell Cell)>? PrepareNativeReferenceArguments(
             IReadOnlyList<FletNativeParameterInfo> parameters,
             FletValue[] arguments,
             int hiddenArguments)
         {
-            if (!parameters.Any(parameter => parameter.IsReference))
+            if (!HasReferenceParameter(parameters))
                 return null;
 
             List<(FletValue Reference, FletReferenceCell Cell)> writeBacks = [];
@@ -1522,7 +1593,7 @@ public static class IlDynamicOperations
         private FletValue InvokeNative(
             FletNativeFunction implementation,
             string qualifiedName,
-            FletValue[] values,
+            ReadOnlySpan<FletValue> values,
             string filePath,
             int spanStart,
             int spanLength)
