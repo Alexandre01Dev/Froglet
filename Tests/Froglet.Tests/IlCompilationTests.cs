@@ -1488,6 +1488,63 @@ public sealed class IlCompilationTests
     }
 
     /// <summary>
+    /// Duration and Angle are carried by the IL as Float64 (they are Floats at run time): arithmetic, comparisons,
+    /// mixed with Float, through functions, records, lists and printing, the same output as the virtual machine.
+    /// </summary>
+    [Fact]
+    public void CompileModule_MatchesVmForDurationsAndAngles()
+    {
+        const string source = """
+            fun halve(d: Duration): Duration { return d / 2.0; }
+            fun spin(a: Angle, times: Int): Angle {
+                Angle total = a;
+                Int i = 1;
+                while (i < times) { total = total + a; i += 1; }
+                return total;
+            }
+            Duration elapsed = 0ms;
+            Angle heading = 0deg;
+            Int index = 0;
+            while (index < 100) {
+                elapsed = elapsed + 16ms;
+                heading = heading + 3deg;
+                if (elapsed >= 1s) { elapsed = elapsed - 1s; }
+                if (heading >= 360deg) { heading = heading - 360deg; }
+                index += 1;
+            }
+            print(elapsed, heading, halve(1500ms), spin(90deg, 5), 2s * 1.5, 1500ms < 2s, 1s == 1000ms);
+            Duration left = 250ms;
+            Angle turn = 45deg;
+            List<Duration> waits = [1s, 250ms, halve(left)];
+            Duration sum = 0s;
+            for (w in waits) { sum = sum + w; }
+            print(left, turn, sum, waits.length, left > 100ms);
+            """;
+
+        StringWriter vmOutput = new();
+        FletHost vmHost = new FletHostBuilder()
+            .AddModule(new StandardFletModule(vmOutput), exposeGlobally: true)
+            .Build();
+        FletCompilationResult vmCompilation = FletCompilation.Create(source, "units-vm.flet").Compile(vmHost);
+        Assert.True(vmCompilation.IsSuccess, string.Join(Environment.NewLine, vmCompilation.Diagnostics));
+        using FletVirtualMachine vm = new(vmCompilation.Module!, vmHost);
+        Assert.True(vm.Execute().IsSuccess);
+
+        StringWriter ilOutput = new();
+        FletHost ilHost = new FletHostBuilder()
+            .AddModule(new StandardFletModule(ilOutput), exposeGlobally: true)
+            .Build();
+        FletCompilationResult ilSource = FletCompilation.Create(source, "units-il.flet").Compile(ilHost);
+        Assert.True(ilSource.IsSuccess, string.Join(Environment.NewLine, ilSource.Diagnostics));
+        FletIlModuleCompilationResult ilCompilation = new FletIlCompiler(ilSource.Module!, ilHost).CompileModule();
+        Assert.True(ilCompilation.IsSuccess, ilCompilation.FailureReason);
+        ilCompilation.Module!.Initialize();
+
+        Assert.NotEmpty(vmOutput.ToString());
+        Assert.Equal(vmOutput.ToString(), ilOutput.ToString());
+    }
+
+    /// <summary>
     /// Slices go through one FletList.Slice on both runtimes: a list of Ints stays a list of Ints, a slice is a
     /// new list, and Python's rules (negative bounds and steps, clamping, a step as large as a long) hold on both.
     /// </summary>

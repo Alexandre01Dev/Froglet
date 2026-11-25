@@ -2312,6 +2312,15 @@ internal sealed partial class TypedBytecodeLowerer(
             type = IlValueType.FromNumeric(numericType!);
             return true;
         }
+        // A Duration or an Angle is always a Float at run time (FletTypeFacts.IsRuntimeValueAssignableTo), its dimension
+        // checked at compile time: carried as a Float64, as Float is, rather than as a dynamic value — the units kernel
+        // ran 21 times slower than C# for it.
+        if (typeName is FletTypeFacts.Duration or FletTypeFacts.Angle &&
+            FletTypeFacts.TryGetNumericType(FletTypeFacts.Float, out FletNumericType? floatType))
+        {
+            type = IlValueType.FromNumeric(floatType!);
+            return true;
+        }
 
         if (!string.IsNullOrWhiteSpace(typeName))
         {
