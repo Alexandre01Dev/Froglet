@@ -250,7 +250,7 @@ internal sealed partial class DynamicMethodEmitter(
             compiledFunctions,
             compiledGlobalFields,
             contextLease,
-            new IlSourceMap(generatedType, _sourceOffsets));
+            IlDynamicOperations.GetContext(contextId).SourceMap = new IlSourceMap(generatedType, _sourceOffsets));
     }
 
     private static FletIlCompiledFunction CreateCompiledFunction(
@@ -307,6 +307,8 @@ internal sealed partial class DynamicMethodEmitter(
             EmitBudgetConsumption(il, budgetField!, 1);
 
         ExceptionRegion[] exceptionRegions = FindExceptionRegions(function);
+        // Each region's caught exception, set aside by its handler (the function's own locals: never shared).
+        _caughtExceptions = exceptionRegions.ToDictionary(region => region, _ => il.DeclareLocal(typeof(Exception)));
         LocalBuilder? protectedReturn = exceptionRegions.Length > 0 && !function.ReturnType.IsVoid
             ? il.DeclareLocal(function.ReturnType.IsNominal ? typeof(FletValue) : function.ReturnType.ClrType)
             : null;
@@ -327,12 +329,6 @@ internal sealed partial class DynamicMethodEmitter(
         for (int instructionIndex = entryPoint; instructionIndex < function.EndPoint; instructionIndex++)
         {
             pooled.BeginInstruction(instructionIndex);
-            foreach (ExceptionRegion region in exceptionRegions
-                         .Where(region => region.End == instructionIndex)
-                         .OrderByDescending(region => region.Start))
-            {
-                il.EndExceptionBlock();
-            }
 
             FlowState? state = function.States[instructionIndex - entryPoint];
             if (state is null)
@@ -352,7 +348,16 @@ internal sealed partial class DynamicMethodEmitter(
                 il.BeginExceptFilterBlock();
                 il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.IsCatchableByScript)));
                 il.BeginCatchBlock(null);
+                // The handler only sets the exception aside and ends. What the script wrote in its catch (and what a
+                // finally or a defer is compiled to: a catch that throws on) runs after it, as the function's ordinary
+                // code, once the frames under it are gone. Run inside the handler, a throw from it started a new
+                // unwinding on top of all the frames the first had not yet let go: a few kilobytes a level, so an
+                // error rising through 200 levels of try/finally overflowed 1 MB (security audit, H1).
+                LocalBuilder caught = _caughtExceptions[exceptionRegions.Single(region => region.CatchStart == instructionIndex)];
                 il.Emit(OpCodes.Castclass, typeof(Exception));
+                il.Emit(OpCodes.Stloc, caught);
+                il.EndExceptionBlock();
+                il.Emit(OpCodes.Ldloc, caught);
                 il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.GetExceptionValue)));
             }
 
@@ -401,12 +406,6 @@ internal sealed partial class DynamicMethodEmitter(
             throw new IlEmissionUnsupportedException(
                 $"Function '{function.Function.Name}' compiles to {il.ILOffset} bytes of IL and {pooled.LocalCount} locals, " +
                 $"more than the {MaximumFunctionIlBytes} bytes and {MaximumFunctionLocals} locals a bounded frame allows.");
-        }
-        foreach (ExceptionRegion region in exceptionRegions
-                     .Where(region => region.End == function.EndPoint)
-                     .OrderByDescending(region => region.Start))
-        {
-            il.EndExceptionBlock();
         }
         if (exceptionRegions.Length > 0)
         {
@@ -941,7 +940,15 @@ internal sealed partial class DynamicMethodEmitter(
             case FletOpCode.Throw:
                 if (instruction.Operand == 1)
                 {
-                    il.Emit(OpCodes.Rethrow);
+                    // The exception of the catch this is in, thrown again from ordinary code (see the handler).
+                    ExceptionRegion rethrown = exceptionRegions
+                        .Where(region => instructionIndex >= region.CatchStart && instructionIndex < region.End)
+                        .OrderByDescending(region => region.Start)
+                        .First();
+                    il.Emit(OpCodes.Ldsfld, contextField);
+                    il.Emit(OpCodes.Ldloc, _caughtExceptions[rethrown]);
+                    il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.PrepareRethrow)));
+                    il.Emit(OpCodes.Throw);
                 }
                 else
                 {
@@ -1039,14 +1046,18 @@ internal sealed partial class DynamicMethodEmitter(
     private static bool IsProtected(int instructionIndex, IReadOnlyList<ExceptionRegion> regions) =>
         regions.Any(region => instructionIndex > region.Start && instructionIndex < region.End);
 
+    // The IL try block of a region is its try part alone (its catch body is ordinary code after the block): a jump out
+    // of that part is a leave.
     private static bool RequiresLeave(
         int source,
         int target,
         IReadOnlyList<ExceptionRegion> regions) =>
-        regions.Any(region => source > region.Start && source < region.End &&
-            (target <= region.Start || target >= region.End));
+        regions.Any(region => source > region.Start && source < region.CatchStart &&
+            (target <= region.Start || target >= region.CatchStart));
 
     private readonly record struct ExceptionRegion(int Start, int CatchStart, int End, int TryExitJump);
+
+    private Dictionary<ExceptionRegion, LocalBuilder> _caughtExceptions = [];
 
     private void EmitFletCall(
         ILGenerator il,

@@ -426,6 +426,25 @@ public static class IlDynamicOperations
         return thrown is Exception;
     }
 
+    /// <summary>Where an exception thrown again was first thrown (a bytecode instruction), kept in its Data.</summary>
+    internal const string OriginKey = "Froglet.Il.Origin";
+
+    /// <summary>
+    /// <paramref name="exception"/>, about to be thrown again by generated code (a finally, a defer, a catch that
+    /// throws on): the instruction it first came from is noted on it, since throwing it again starts its trace anew.
+    /// Thrown with a plain throw, not with its whole trace kept: that trace would grow with each level it rises
+    /// through, a cost in the square of a recursion's depth.
+    /// </summary>
+    public static Exception PrepareRethrow(int contextId, Exception exception)
+    {
+        if (!exception.Data.Contains(OriginKey) &&
+            Contexts[contextId].SourceMap is { } map && map.TryFindInstruction(exception, out int instruction))
+        {
+            exception.Data[OriginKey] = instruction;
+        }
+        return exception;
+    }
+
     /// <summary>Whether <paramref name="exception"/> is the end of a budget or of the call stack's depth.</summary>
     internal static bool IsLimit(Exception exception) =>
         exception is FletIlInstructionBudgetExceededException or FletIlCallDepthExceededException;
@@ -1113,6 +1132,9 @@ public static class IlDynamicOperations
         // its code, and a recursion through function values threw a new wrapper from each frame of a stack nearly
         // spent, which overflowed it.
         private readonly Dictionary<int, Func<object?[], object?>> _invokers = [];
+
+        /// <summary>The module's map from IL offsets back to bytecode instructions (set once it is emitted).</summary>
+        public IlSourceMap? SourceMap { get; set; }
 
         private Func<object?[], object?> InvokerFor(int functionId, MethodInfo method)
         {

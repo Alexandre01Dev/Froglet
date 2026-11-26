@@ -323,11 +323,14 @@ public sealed class FletIlCompiledModule : IFletRuntimeExports, IFletRuntimeHand
     {
         ArgumentNullException.ThrowIfNull(error);
         ArgumentNullException.ThrowIfNull(exception);
-        if (_sourceMap is null || !_sourceMap.TryFindInstruction(exception, out int index) ||
-            (uint)index >= (uint)_bytecodeModule.Instructions.Count)
-        {
+        // Thrown again on its way up (a finally, a catch that throws on): where it first came from was noted then.
+        int index;
+        if (exception.Data.Contains(IlDynamicOperations.OriginKey) && exception.Data[IlDynamicOperations.OriginKey] is int origin)
+            index = origin;
+        else if (_sourceMap is null || !_sourceMap.TryFindInstruction(exception, out index))
             return error;
-        }
+        if ((uint)index >= (uint)_bytecodeModule.Instructions.Count)
+            return error;
         Instruction instruction = _bytecodeModule.Instructions[index];
         if ((uint)instruction.SourceIndex >= (uint)_bytecodeModule.Sources.Count)
             return error;
