@@ -37,7 +37,29 @@ public sealed class FletIlInstructionBudget(long limit)
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Reset()
     {
-        _executedInstructions = 0;
+        // Inside an event's group the handlers share one count (see BeginGroup).
+        if (_groupDepth == 0)
+            _executedInstructions = 0;
+    }
+
+    private int _groupDepth;
+
+    /// <summary>
+    /// Starts one count for several root invocations: the handlers of one event, which share the event's budget as on
+    /// the virtual machine (one execution for the whole event), where each entry would otherwise start its own and N
+    /// handlers run N budgets. Ended by <see cref="EndGroup"/>.
+    /// </summary>
+    internal void BeginGroup()
+    {
+        if (_groupDepth == 0)
+            _executedInstructions = 0;
+        _groupDepth++;
+    }
+
+    internal void EndGroup()
+    {
+        if (_groupDepth > 0)
+            _groupDepth--;
     }
 
     /// <summary>Consumes a positive batch of Froglet bytecode instructions.</summary>

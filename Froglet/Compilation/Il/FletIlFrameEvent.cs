@@ -28,6 +28,8 @@ public sealed class FletIlFrameEvent
     public void Invoke(double seconds)
     {
         _module.EnterFrameEvent();
+        FletIlInstructionBudget? budget = _module.Initializer.Budget;
+        budget?.BeginGroup();
         try
         {
             foreach (Action<double> handler in _handlers)
@@ -35,6 +37,7 @@ public sealed class FletIlFrameEvent
         }
         finally
         {
+            budget?.EndGroup();
             _module.ExitFrameEvent();
         }
     }

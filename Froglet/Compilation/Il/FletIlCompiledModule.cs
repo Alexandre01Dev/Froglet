@@ -80,13 +80,13 @@ public sealed class FletIlCompiledModule : IFletRuntimeExports, IFletRuntimeHand
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(eventName);
         IReadOnlyList<FletIlCompiledFunction> handlers = GetEventHandlers(eventName);
-        return InvokeGenerated(() =>
+        return InvokeGenerated(() => InEventGroup(() =>
         {
             object? result = null;
             foreach (FletIlCompiledFunction handler in handlers)
                 result = handler.Invoke(arguments);
             return result;
-        });
+        }));
     }
 
     /// <summary>Invokes an event using Froglet values, converting them to the generated event signature.</summary>
@@ -94,13 +94,71 @@ public sealed class FletIlCompiledModule : IFletRuntimeExports, IFletRuntimeHand
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(eventName);
         IReadOnlyList<FletIlCompiledFunction> handlers = GetEventHandlers(eventName);
-        return InvokeGenerated(() =>
+        return InvokeGenerated(() => InEventGroup(() =>
         {
             object? result = null;
             foreach (FletIlCompiledFunction handler in handlers)
                 result = handler.InvokeFletValues(arguments);
             return result;
-        });
+        }));
+    }
+
+    /// <summary>
+    /// Calls the module's <c>on runtime.error</c> handlers with what <paramref name="exception"/> carries (the value the
+    /// script threw, or the error of a failure), as the virtual machine does when its top level or an event fails: each
+    /// handler taking one parameter, in order, until one fails; under one budget for them all. What they throw stays
+    /// here. Call it between executions, with the exception a failed invocation gave.
+    /// </summary>
+    public void DispatchUnhandledError(Exception exception)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+        if (_isDisposed ||
+            !_eventHandlerGroups.TryGetValue("runtime.error", out IReadOnlyList<FletIlCompiledFunction>? handlers))
+        {
+            return;
+        }
+        FletValue error = IlDynamicOperations.GetExceptionValue(Unwrap(exception));
+        if (Interlocked.CompareExchange(ref _executionState, 1, 0) != 0)
+            return;
+        try
+        {
+            InEventGroup(() =>
+            {
+                foreach (FletIlCompiledFunction handler in handlers)
+                {
+                    if (handler.ParameterTypes.Count != 1)
+                        continue;
+                    try
+                    {
+                        handler.InvokeFletValues(error);
+                    }
+                    catch (Exception failure) when (failure is not (OutOfMemoryException or StackOverflowException or AccessViolationException))
+                    {
+                        break;
+                    }
+                }
+                return null;
+            });
+        }
+        finally
+        {
+            Volatile.Write(ref _executionState, 0);
+        }
+    }
+
+    // An event's handlers under one budget, the event's, as the virtual machine runs them.
+    private object? InEventGroup(Func<object?> handlers)
+    {
+        FletIlInstructionBudget? budget = Initializer.Budget;
+        budget?.BeginGroup();
+        try
+        {
+            return handlers();
+        }
+        finally
+        {
+            budget?.EndGroup();
+        }
     }
 
     /// <summary>
