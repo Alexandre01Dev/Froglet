@@ -40,7 +40,7 @@ public static class IlNativeCallOperations
         {
             result = descriptor.Implementation(ref context, values);
         }
-        catch (Exception exception)
+        catch (Exception exception) when (IlDynamicOperations.IsCatchableByScript(exception))
         {
             throw new InvalidOperationException(
                 $"Native function '{descriptor.QualifiedName}' failed: {exception.Message}",
@@ -156,7 +156,7 @@ public static class IlNativeCallOperations
         {
             result = descriptor.Implementation(ref context, values);
         }
-        catch (Exception exception)
+        catch (Exception exception) when (IlDynamicOperations.IsCatchableByScript(exception))
         {
             throw new InvalidOperationException(
                 $"Native function '{descriptor.QualifiedName}' failed: {exception.Message}",
@@ -210,7 +210,7 @@ public static class IlNativeCallOperations
         {
             result = member.Implementation(ref context, values);
         }
-        catch (Exception exception)
+        catch (Exception exception) when (IlDynamicOperations.IsCatchableByScript(exception))
         {
             throw new InvalidOperationException(
                 $"FLET3001: Native member '{member.QualifiedName}' failed: {exception.Message}", exception);

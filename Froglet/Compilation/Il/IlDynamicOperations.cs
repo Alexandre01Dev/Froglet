@@ -407,19 +407,44 @@ public static class IlDynamicOperations
     public static Exception CreateThrownException(FletValue value) => new FletIlThrownException(value);
 
     /// <summary>
-    /// What a script's <c>catch</c> receives for <paramref name="exception"/>: its value, as <see cref="GetExceptionValue"/>
-    /// gives it, except for an exhausted budget or a call stack too deep, which no script catches (the virtual machine
-    /// ends the execution there, out of the script's reach): thrown on as they are, their trace kept.
+    /// The filter of every <c>catch</c> generated code holds: whether a script may catch <paramref name="thrown"/>.
+    /// Not an exhausted budget nor a call stack too deep (the virtual machine ends the execution there, out of the
+    /// script's reach), wrapped or not by something they went through; and not what is the host's own trouble, which
+    /// the virtual machine lets out to the host (no memory left, no stack left).
     /// </summary>
-    public static FletValue GetCaughtExceptionValue(Exception exception)
+    public static bool IsCatchableByScript(object thrown)
     {
-        if (exception is FletIlInstructionBudgetExceededException or FletIlCallDepthExceededException)
-            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(exception);
-        return GetExceptionValue(exception);
+        for (Exception? exception = thrown as Exception; exception is not null; exception = exception.InnerException)
+        {
+            if (IsLimit(exception) ||
+                exception is OutOfMemoryException or InsufficientExecutionStackException or StackOverflowException
+                    or AccessViolationException or ThreadInterruptedException)
+            {
+                return false;
+            }
+        }
+        return thrown is Exception;
+    }
+
+    /// <summary>Whether <paramref name="exception"/> is the end of a budget or of the call stack's depth.</summary>
+    internal static bool IsLimit(Exception exception) =>
+        exception is FletIlInstructionBudgetExceededException or FletIlCallDepthExceededException;
+
+    /// <summary>The limit exception <paramref name="exception"/> is or wraps, if any.</summary>
+    internal static Exception? FindLimit(Exception? exception)
+    {
+        for (; exception is not null; exception = exception.InnerException)
+        {
+            if (IsLimit(exception))
+                return exception;
+        }
+        return null;
     }
 
     public static FletValue GetExceptionValue(Exception exception)
     {
+        // A limit reached under something that wrapped it is that limit.
+        exception = FindLimit(exception) ?? exception;
         if (exception is FletIlThrownException thrown)
             return thrown.Value;
 
@@ -1082,6 +1107,39 @@ public static class IlDynamicOperations
         public void AttachMethods(IReadOnlyDictionary<int, MethodInfo> methods) =>
             _methods = new WeakReference<IReadOnlyDictionary<int, MethodInfo>>(methods);
 
+        // A generated method called from the runtime (a function value, a method a native calls: toString, equals,
+        // hashCode): through a delegate compiled once, not MethodInfo.Invoke. Reflection wraps what the callee throws in
+        // a TargetInvocationException at each level: a budget run out could then be caught by the script, an error lost
+        // its code, and a recursion through function values threw a new wrapper from each frame of a stack nearly
+        // spent, which overflowed it.
+        private readonly Dictionary<int, Func<object?[], object?>> _invokers = [];
+
+        private Func<object?[], object?> InvokerFor(int functionId, MethodInfo method)
+        {
+            if (_invokers.TryGetValue(functionId, out Func<object?[], object?>? invoker))
+                return invoker;
+            ParameterInfo[] parameters = method.GetParameters();
+            if (parameters.Any(parameter => parameter.ParameterType.IsByRef))
+            {
+                // A reference parameter is written back into the array: by reflection, asked not to wrap.
+                invoker = arguments => method.Invoke(null, BindingFlags.DoNotWrapExceptions, null, arguments, null);
+            }
+            else
+            {
+                var arguments = System.Linq.Expressions.Expression.Parameter(typeof(object?[]), "arguments");
+                var call = System.Linq.Expressions.Expression.Call(method, parameters.Select((parameter, index) =>
+                    (System.Linq.Expressions.Expression)System.Linq.Expressions.Expression.Convert(
+                        System.Linq.Expressions.Expression.ArrayIndex(arguments, System.Linq.Expressions.Expression.Constant(index)),
+                        parameter.ParameterType)));
+                System.Linq.Expressions.Expression body = method.ReturnType == typeof(void)
+                    ? System.Linq.Expressions.Expression.Block(call, System.Linq.Expressions.Expression.Constant(null, typeof(object)))
+                    : System.Linq.Expressions.Expression.Convert(call, typeof(object));
+                invoker = System.Linq.Expressions.Expression.Lambda<Func<object?[], object?>>(body, arguments).Compile();
+            }
+            _invokers[functionId] = invoker;
+            return invoker;
+        }
+
         private bool TryGetMethod(int functionId, [NotNullWhen(true)] out MethodInfo? method)
         {
             method = null;
@@ -1234,7 +1292,7 @@ public static class IlDynamicOperations
                 throw new InvalidOperationException(
                     "FLET2028: The called function value does not match its compiled method.");
 
-            object? result = method.Invoke(null, converted);
+            object? result = InvokerFor(closure.FunctionId, method)(converted);
             return result is null ? FletValue.Null : IlNativeCallOperations.ToFletValue(result);
         }
 
@@ -1600,7 +1658,7 @@ public static class IlDynamicOperations
             values[0] = ConvertArgument(FletValue.FromObject(receiver), target.GetParameters()[0].ParameterType);
             for (int index = 0; index < arguments.Count; index++)
                 values[index + 1] = ConvertArgument(arguments[index], target.GetParameters()[index + 1].ParameterType);
-            object? result = target.Invoke(null, values);
+            object? result = InvokerFor(method.FunctionId, target)(values);
             return result is null ? FletValue.Null : IlNativeCallOperations.ToFletValue(result);
         }
 
@@ -1630,7 +1688,9 @@ public static class IlDynamicOperations
             {
                 result = implementation(ref callContext, values);
             }
-            catch (Exception exception)
+            // Not what a script must not catch (a budget run out in a toString the native called, the host out of
+            // memory): that goes on as it is.
+            catch (Exception exception) when (IsCatchableByScript(exception))
             {
                 throw new InvalidOperationException(
                     $"FLET3001: Native member '{qualifiedName}' failed: {exception.Message}", exception);

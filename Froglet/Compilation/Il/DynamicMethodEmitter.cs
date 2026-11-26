@@ -335,8 +335,14 @@ internal sealed partial class DynamicMethodEmitter(
             }
             if (exceptionRegions.Any(region => region.CatchStart == instructionIndex))
             {
-                il.BeginCatchBlock(typeof(Exception));
-                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.GetCaughtExceptionValue)));
+                // A filter, not a catch that throws on: what a script must not catch (its budget run out, its calls too
+                // deep, the host out of memory) never enters the handler, so nothing is thrown again from a frame of a
+                // stack already nearly spent (a throw from each catch of a deep recursion overflowed it).
+                il.BeginExceptFilterBlock();
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.IsCatchableByScript)));
+                il.BeginCatchBlock(null);
+                il.Emit(OpCodes.Castclass, typeof(Exception));
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.GetExceptionValue)));
             }
 
             il.MarkLabel(labels[instructionIndex - entryPoint]!.Value);
