@@ -412,18 +412,33 @@ public static class IlDynamicOperations
     /// script's reach), wrapped or not by something they went through; and not what is the host's own trouble, which
     /// the virtual machine lets out to the host (no memory left, no stack left).
     /// </summary>
-    public static bool IsCatchableByScript(object thrown)
+    public static bool IsCatchableByScript(object thrown) =>
+        thrown is Exception exception && Find(exception, static candidate => IsLimit(candidate) || IsHostTrouble(candidate), 0) is null;
+
+    private static bool IsHostTrouble(Exception exception) =>
+        exception is OutOfMemoryException or InsufficientExecutionStackException or StackOverflowException
+            or AccessViolationException or ThreadInterruptedException;
+
+    // The first exception matching, in an exception and all it wraps: its InnerException, and every one an
+    // AggregateException holds (a limit may sit in any of them, not only the first). To a depth no real chain reaches.
+    private static Exception? Find(Exception? exception, Func<Exception, bool> matches, int depth)
     {
-        for (Exception? exception = thrown as Exception; exception is not null; exception = exception.InnerException)
+        for (; exception is not null && depth < 64; exception = exception.InnerException, depth++)
         {
-            if (IsLimit(exception) ||
-                exception is OutOfMemoryException or InsufficientExecutionStackException or StackOverflowException
-                    or AccessViolationException or ThreadInterruptedException)
+            if (matches(exception))
+                return exception;
+            if (exception is AggregateException aggregate)
             {
-                return false;
+                foreach (Exception inner in aggregate.InnerExceptions)
+                {
+                    if (Find(inner, matches, depth + 1) is { } found)
+                        return found;
+                }
+                return null;
             }
         }
-        return thrown is Exception;
+        // Deeper than any chain a runtime makes: refused rather than left unlooked at.
+        return exception;
     }
 
     /// <summary>Where an exception thrown again was first thrown (a bytecode instruction), kept in its Data.</summary>
@@ -450,15 +465,8 @@ public static class IlDynamicOperations
         exception is FletIlInstructionBudgetExceededException or FletIlCallDepthExceededException;
 
     /// <summary>The limit exception <paramref name="exception"/> is or wraps, if any.</summary>
-    internal static Exception? FindLimit(Exception? exception)
-    {
-        for (; exception is not null; exception = exception.InnerException)
-        {
-            if (IsLimit(exception))
-                return exception;
-        }
-        return null;
-    }
+    internal static Exception? FindLimit(Exception? exception) =>
+        Find(exception, static candidate => IsLimit(candidate), 0) is { } found && IsLimit(found) ? found : null;
 
     public static FletValue GetExceptionValue(Exception exception)
     {

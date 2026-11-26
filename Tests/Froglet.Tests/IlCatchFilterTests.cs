@@ -38,6 +38,23 @@ public sealed class IlCatchFilterTests
         Assert.Null(IlDynamicOperations.FindLimit(new InvalidOperationException("FLET2005: no limit here")));
     }
 
+    /// <summary>Audit H5: a limit in any branch of an AggregateException, not only the first, is found.</summary>
+    [Fact]
+    public void ALimitAnywhereInAnAggregate_IsNotCatchable()
+    {
+        foreach (Exception limit in new[] { Budget, Depth })
+        {
+            var aggregate = new AggregateException(new InvalidOperationException("FLET2005: first"), new ArgumentException("second"),
+                new InvalidOperationException("third", new AggregateException(new DivideByZeroException(), limit)));
+            Assert.False(IlDynamicOperations.IsCatchableByScript(aggregate));
+            Assert.Same(limit, IlDynamicOperations.FindLimit(aggregate));
+        }
+        var harmless = new AggregateException(new InvalidOperationException("FLET2005: a"), new DivideByZeroException());
+        Assert.True(IlDynamicOperations.IsCatchableByScript(harmless));
+        Assert.Null(IlDynamicOperations.FindLimit(harmless));
+        Assert.False(IlDynamicOperations.IsCatchableByScript(new AggregateException(new DivideByZeroException(), new OutOfMemoryException())));
+    }
+
     [Fact]
     public void TheHostsOwnTrouble_IsNotCatchable()
     {

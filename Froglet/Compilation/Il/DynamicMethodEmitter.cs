@@ -269,8 +269,11 @@ internal sealed partial class DynamicMethodEmitter(
             instructionBudget);
     }
 
-    /// <summary>The most locals one generated function may declare (24 to 70 bytes each).</summary>
-    internal const int MaximumFunctionLocals = 512;
+    /// <summary>
+    /// The most the locals of one generated function may take (PooledIlGenerator.LocalBytes): with the frame the IL
+    /// bound allows, still well inside the guard's 128 KB.
+    /// </summary>
+    internal const int MaximumFunctionLocalBytes = 24 * 1024;
 
     /// <summary>The most IL one generated function may hold: a frame of 45 KB or so, inside the guard's 128 KB.</summary>
     internal const int MaximumFunctionIlBytes = 32 * 1024;
@@ -401,11 +404,11 @@ internal sealed partial class DynamicMethodEmitter(
         // JIT optimises (to about 60 KB of IL), 2 beyond; sharing temporaries keeps the locals few, but the JIT's own
         // temporaries still grow with the body. A function past either bound stays on the virtual machine, whose
         // frames are on the heap, and its module with it (security audit of 2026-11-25, F3).
-        if (pooled.LocalCount > MaximumFunctionLocals || il.ILOffset > MaximumFunctionIlBytes)
+        if (pooled.LocalBytes > MaximumFunctionLocalBytes || il.ILOffset > MaximumFunctionIlBytes)
         {
             throw new IlEmissionUnsupportedException(
-                $"Function '{function.Function.Name}' compiles to {il.ILOffset} bytes of IL and {pooled.LocalCount} locals, " +
-                $"more than the {MaximumFunctionIlBytes} bytes and {MaximumFunctionLocals} locals a bounded frame allows.");
+                $"Function '{function.Function.Name}' compiles to {il.ILOffset} bytes of IL and {pooled.LocalBytes} bytes of locals, " +
+                $"more than the {MaximumFunctionIlBytes} bytes of IL and {MaximumFunctionLocalBytes} bytes of locals a bounded frame allows.");
         }
         if (exceptionRegions.Length > 0)
         {

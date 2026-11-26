@@ -33,6 +33,24 @@ internal sealed class PooledIlGenerator(ILGenerator inner) : ILGenerator
     /// <summary>How many locals the function declared in all.</summary>
     public int LocalCount { get; private set; }
 
+    /// <summary>
+    /// What the function's locals take on the stack, at most: 8 bytes for a reference or a scalar, a Froglet value's
+    /// size, and for a generated value struct the most its fields may take (IlStructAnalysis.MaximumValueStructFields
+    /// Froglet values).
+    /// </summary>
+    public long LocalBytes { get; private set; }
+
+    private static readonly int FletValueBytes = System.Runtime.CompilerServices.Unsafe.SizeOf<Runtime.FletValue>();
+
+    private LocalBuilder Declare(Type localType, bool pinned)
+    {
+        LocalCount++;
+        LocalBytes += !localType.IsValueType || localType.IsPrimitive || localType.IsEnum ? 8
+            : localType == typeof(Runtime.FletValue) ? FletValueBytes
+            : (long)IlStructAnalysis.MaximumValueStructFields * FletValueBytes;
+        return inner.DeclareLocal(localType, pinned);
+    }
+
     /// <summary>The code of bytecode instruction <paramref name="index"/> starts: the temporaries before it are free.</summary>
     public void BeginInstruction(int index)
     {
@@ -54,10 +72,7 @@ internal sealed class PooledIlGenerator(ILGenerator inner) : ILGenerator
     {
         // The function's own locals (declared before its first instruction), and pinned ones: never shared.
         if (_instruction < 0 || pinned)
-        {
-            LocalCount++;
-            return inner.DeclareLocal(localType, pinned);
-        }
+            return Declare(localType, pinned);
         if (_free.TryGetValue(localType, out Stack<LocalBuilder>? free) && free.Count > 0)
         {
             LocalBuilder reused = free.Pop();
@@ -76,8 +91,7 @@ internal sealed class PooledIlGenerator(ILGenerator inner) : ILGenerator
             _held.Add(reused);
             return reused;
         }
-        LocalCount++;
-        LocalBuilder local = inner.DeclareLocal(localType, pinned);
+        LocalBuilder local = Declare(localType, pinned);
         _holder[local] = _instruction;
         _held.Add(local);
         return local;

@@ -89,8 +89,38 @@ internal static class IlStructAnalysis
         }
 
         candidates.ExceptWith(unsafeStructs);
+        // A struct of many fields stays an object: as a value, each local, argument and temporary of its type would take
+        // its whole size on the stack (a struct of 500 Float in 100 locals: 400 KB a frame, past the margin the depth
+        // guard keeps; security audit, H2). The fields of a field that is itself such a struct count too.
+        Dictionary<string, int> candidateIds = candidates.ToDictionary(id => module.Classes[id].Name, id => id, StringComparer.Ordinal);
+        Dictionary<int, int> weights = [];
+        candidates.RemoveWhere(id => Weight(module, id, candidateIds, weights, depth: 0) > MaximumValueStructFields);
         // An address load only matters for a struct that becomes a value; the others keep loading the object.
         return new Result(candidates, addressLoads);
+    }
+
+    /// <summary>The most fields (those of nested value structs included) a struct may have and be a value in generated code.</summary>
+    internal const int MaximumValueStructFields = 16;
+
+    private static int Weight(BytecodeModule module, int structId, Dictionary<string, int> candidateIds, Dictionary<int, int> weights,
+        int depth)
+    {
+        if (weights.TryGetValue(structId, out int known))
+            return known;
+        // A struct cannot hold itself by value; a chain this deep is treated as too large rather than followed.
+        if (depth > 8)
+            return int.MaxValue / 2;
+        long weight = 0;
+        foreach (FletField field in module.Classes[structId].Fields)
+        {
+            string? type = field.RuntimeTypeName ?? field.TypeName;
+            weight += type is not null && candidateIds.TryGetValue(type, out int nested) && nested != structId
+                ? Weight(module, nested, candidateIds, weights, depth + 1)
+                : 1;
+            if (weight > int.MaxValue / 2)
+                break;
+        }
+        return weights[structId] = (int)Math.Min(weight, int.MaxValue / 2);
     }
 
     private static bool IsDirectlyCallable(
