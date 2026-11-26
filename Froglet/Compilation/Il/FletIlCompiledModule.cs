@@ -247,6 +247,19 @@ public sealed class FletIlCompiledModule : IFletRuntimeExports, IFletRuntimeHand
     /// reported as it is, an object of an Error class by its code and message, and anything else — a String
     /// most often — as <c>FLET4000</c> with its display text, which is what the virtual machine reports.
     /// </summary>
+    /// <summary>
+    /// The error a host reports for what generated code threw: the code and message of the value the script threw or of
+    /// the runtime's own error (a division by zero is FLET2002, a thrown Error keeps its code), as the virtual machine
+    /// reports an uncaught error, at the place it came from (<see cref="LocateFailure"/>).
+    /// </summary>
+    public FletRuntimeError DescribeFailure(Exception exception, string filePath)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+        Exception thrown = Unwrap(exception);
+        FletRuntimeError error = ToRuntimeError(IlDynamicOperations.GetExceptionValue(thrown));
+        return LocateFailure(error with { FilePath = filePath }, thrown);
+    }
+
     private static FletRuntimeError ToRuntimeError(FletValue thrown)
     {
         if (thrown.Kind == FletValueKind.Error)
