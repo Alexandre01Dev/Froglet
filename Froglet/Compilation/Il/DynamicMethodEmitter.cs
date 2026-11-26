@@ -269,6 +269,12 @@ internal sealed partial class DynamicMethodEmitter(
             instructionBudget);
     }
 
+    /// <summary>The most locals one generated function may declare (24 to 70 bytes each).</summary>
+    internal const int MaximumFunctionLocals = 512;
+
+    /// <summary>The most IL one generated function may hold: a frame of 45 KB or so, inside the guard's 128 KB.</summary>
+    internal const int MaximumFunctionIlBytes = 32 * 1024;
+
     private void EmitFunction(
         ILGenerator il,
         TypedFunction function,
@@ -280,6 +286,10 @@ internal sealed partial class DynamicMethodEmitter(
         FieldBuilder?[] globalFields,
         List<(int IlOffset, int Instruction)> sourceOffsets)
     {
+        // Each instruction's temporaries are handed on to the next (PooledIlGenerator): the frame no longer grows with
+        // the function's length.
+        PooledIlGenerator pooled = new(il);
+        il = pooled;
         LocalBuilder?[] locals = DeclareLocals(il, function);
         Dictionary<IlValueType, LocalBuilder> numericScratches = DeclareNumericScratches(il);
         CopyParametersToLocals(il, function, locals, contextField);
@@ -316,6 +326,7 @@ internal sealed partial class DynamicMethodEmitter(
 
         for (int instructionIndex = entryPoint; instructionIndex < function.EndPoint; instructionIndex++)
         {
+            pooled.BeginInstruction(instructionIndex);
             foreach (ExceptionRegion region in exceptionRegions
                          .Where(region => region.End == instructionIndex)
                          .OrderByDescending(region => region.Start))
@@ -379,6 +390,18 @@ internal sealed partial class DynamicMethodEmitter(
                 protectedReturnTarget);
         }
 
+        pooled.EndInstructions();
+        // A frame the depth guard can vouch for: the guard is checked once the frame is taken, so a frame must fit
+        // the margin it keeps (128 KB on 64 bits). Measured, a frame takes 1 to 1.4 bytes for each byte of IL while the
+        // JIT optimises (to about 60 KB of IL), 2 beyond; sharing temporaries keeps the locals few, but the JIT's own
+        // temporaries still grow with the body. A function past either bound stays on the virtual machine, whose
+        // frames are on the heap, and its module with it (security audit of 2026-11-25, F3).
+        if (pooled.LocalCount > MaximumFunctionLocals || il.ILOffset > MaximumFunctionIlBytes)
+        {
+            throw new IlEmissionUnsupportedException(
+                $"Function '{function.Function.Name}' compiles to {il.ILOffset} bytes of IL and {pooled.LocalCount} locals, " +
+                $"more than the {MaximumFunctionIlBytes} bytes and {MaximumFunctionLocals} locals a bounded frame allows.");
+        }
         foreach (ExceptionRegion region in exceptionRegions
                      .Where(region => region.End == function.EndPoint)
                      .OrderByDescending(region => region.Start))

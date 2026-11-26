@@ -53,7 +53,7 @@ public sealed class FletIlCompiler
         if (RequiresCapturedEnvironment(matches[0]) is { } rootCaptureFailure)
             return FletIlCompilationResult.Unsupported(rootCaptureFailure);
         HashSet<int> reachableFunctions = _loweredModule.CollectReachableFunctionIds(rootFunctionId);
-        return CompileRefinedFirst(types =>
+        return Guarded(() => CompileRefinedFirst(types =>
         {
             Dictionary<int, TypedFunction>? Lower(IReadOnlySet<int>? addressLoads, out FletIlFallbackReason? failure)
             {
@@ -79,7 +79,7 @@ public sealed class FletIlCompiler
             FletIlCompiledFunction function = new DynamicMethodEmitter(_module, _host, _options, types)
                 .Emit(lowered, rootFunctionId);
             return FletIlCompilationResult.Success(function);
-        }, result => result.IsSuccess);
+        }, result => result.IsSuccess));
     }
 
     /// <summary>
@@ -145,7 +145,7 @@ public sealed class FletIlCompiler
             Array.Empty<FletParameterInfo>(),
             0,
             Froglet.Runtime.FletTypeFacts.Void);
-        return CompileRefinedFirst(types =>
+        return Guarded(() => CompileRefinedFirst(types =>
         {
             HashSet<int> reachableFunctions = _loweredModule.CollectReachableFunctionIds(initializer);
             if (LowerWithInitializer(initializer, reachableFunctions, types, null, out FletIlFallbackReason? failure)
@@ -158,7 +158,7 @@ public sealed class FletIlCompiler
             FletIlCompiledFunction function = new DynamicMethodEmitter(_module, _host, _options, types)
                 .Emit(lowered, -1);
             return FletIlCompilationResult.Success(function);
-        }, result => result.IsSuccess);
+        }, result => result.IsSuccess));
     }
 
     /// <summary>
@@ -196,8 +196,15 @@ public sealed class FletIlCompiler
             Array.Empty<FletParameterInfo>(),
             0,
             Froglet.Runtime.FletTypeFacts.Void);
-        return CompileRefinedFirst(types => CompileModule(initializer, types, entryFunctionId),
-            result => result.IsSuccess);
+        try
+        {
+            return CompileRefinedFirst(types => CompileModule(initializer, types, entryFunctionId),
+                result => result.IsSuccess);
+        }
+        catch (IlEmissionUnsupportedException exception)
+        {
+            return FletIlModuleCompilationResult.Unsupported(TooLarge(exception));
+        }
     }
 
     private FletIlModuleCompilationResult CompileModule(FletFunction initializer, IlGeneratedTypes? types,
@@ -296,6 +303,22 @@ public sealed class FletIlCompiler
                 $"Function '{function.Name}' captures {function.Captures.Count} cell(s) and can only be " +
                 "entered through a function value, so it cannot be an IL entry point.",
                 function.Name);
+
+    private static FletIlCompilationResult Guarded(Func<FletIlCompilationResult> compile)
+    {
+        try
+        {
+            return compile();
+        }
+        catch (IlEmissionUnsupportedException exception)
+        {
+            return FletIlCompilationResult.Unsupported(TooLarge(exception));
+        }
+    }
+
+    // What the emitter refused (a frame too large): a reason to stay on the virtual machine, not an error.
+    private static FletIlFallbackReason TooLarge(IlEmissionUnsupportedException exception) =>
+        new(FletIlFallbackCode.FunctionTooLarge, exception.Message);
 
     private static FletIlFallbackReason DynamicCodeUnavailable() => new(
         FletIlFallbackCode.DynamicCodeUnavailable,

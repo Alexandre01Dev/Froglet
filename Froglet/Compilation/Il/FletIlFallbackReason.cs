@@ -88,6 +88,7 @@ public enum FletIlFallbackCode
     ClosureUnsupported = 1405,
     RecordUnsupported = 1406,
     AsyncUnsupported = 1407,
+    FunctionTooLarge = 1408,
 
     NativeHostMissing = 1501,
     NativeReturnTypeUnknown = 1502,

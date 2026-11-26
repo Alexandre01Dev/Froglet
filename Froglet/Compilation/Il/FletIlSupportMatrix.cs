@@ -263,6 +263,15 @@ public static class FletIlSupportMatrix
             "VM owns, and an async function is lowered onto those continuations. Typed IL has no scheduler of its " +
             "own yet, so a module that creates, completes or awaits a Future stays on the VM."),
         Entry(
+            FletIlFallbackCode.FunctionTooLarge,
+            FletIlFallbackCategory.Construct,
+            FletIlSupportLevel.VmByPolicy,
+            "Functions too large for a bounded frame",
+            "Generated code keeps its calls on the thread's stack, and ends a runaway recursion in an error only while " +
+            "each frame fits the margin its depth guard keeps. A function with more locals than a frame is allowed, " +
+            "or whose type inference would need too much memory, stays on the virtual machine, whose frames live on " +
+            "the heap, and its module with it."),
+        Entry(
             FletIlFallbackCode.NativeHostMissing,
             FletIlFallbackCategory.NativeInterop,
             FletIlSupportLevel.Rejected,

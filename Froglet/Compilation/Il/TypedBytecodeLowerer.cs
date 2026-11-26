@@ -34,6 +34,9 @@ internal sealed partial class TypedBytecodeLowerer(
     /// <summary>The local a failed refined attempt could not type nominally, or -1.</summary>
     private int _conflictingLocal = -1;
 
+    /// <summary>The most (instructions times locals) one function may ask of the inference: about 40 MB.</summary>
+    internal const long MaximumFlowCells = 500_000;
+
     public bool TryLower(
         FletFunction function,
         out TypedFunction? typedFunction,
@@ -63,6 +66,19 @@ internal sealed partial class TypedBytecodeLowerer(
         typedFunction = null;
         failureReason = null;
         int endPoint = loweredModule.GetExtentEnd(function.EntryPoint);
+        // The inference keeps the type of every local at every instruction: instructions times locals, 80 bytes or so
+        // each (8 000 locals in one function took 11 GB). Past this the function, and its module, stays on the virtual
+        // machine, which compiles it flat (security audit of 2026-11-25, F6).
+        long flowCells = (long)(endPoint - function.EntryPoint) * function.LocalCount;
+        if (flowCells > MaximumFlowCells)
+        {
+            failureReason = Fallback(
+                FletIlFallbackCode.FunctionTooLarge,
+                $"Function '{function.Name}' has {function.LocalCount} locals over {endPoint - function.EntryPoint} " +
+                $"instructions: inferring their types would take more memory than typed IL allows itself.",
+                function);
+            return false;
+        }
         if (!TryGetSignature(function, out IlValueType[] parameterTypes, out IlValueType returnType, out failureReason))
             return false;
 
