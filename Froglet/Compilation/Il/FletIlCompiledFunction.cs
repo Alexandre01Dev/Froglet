@@ -102,8 +102,7 @@ public sealed class FletIlCompiledFunction
             }
         }
 
-        // Not wrapped: what the generated code throws reaches the caller as it is (a host out of memory included).
-        return _method.Invoke(null, BindingFlags.DoNotWrapExceptions, null, arguments, null);
+        return _method.Invoke(null, arguments);
     }
 
     /// <summary>Invokes the generated function after converting Froglet values to its CLR signature.</summary>
