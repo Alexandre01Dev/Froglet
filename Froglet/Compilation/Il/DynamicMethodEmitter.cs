@@ -250,7 +250,7 @@ internal sealed partial class DynamicMethodEmitter(
             compiledFunctions,
             compiledGlobalFields,
             contextLease,
-            IlDynamicOperations.GetContext(contextId).SourceMap = new IlSourceMap(generatedType, _sourceOffsets));
+            IlDynamicOperations.AttachSourceMap(contextLease, new IlSourceMap(generatedType, _sourceOffsets)));
     }
 
     private static FletIlCompiledFunction CreateCompiledFunction(

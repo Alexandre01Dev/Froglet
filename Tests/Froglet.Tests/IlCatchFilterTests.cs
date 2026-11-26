@@ -64,6 +64,34 @@ public sealed class IlCatchFilterTests
         Assert.False(IlDynamicOperations.IsCatchableByScript("not an exception"));
     }
 
+    /// <summary>
+    /// Audit H4: the filter looks 64 exceptions deep. A longer chain is refused rather than left unlooked at, even
+    /// with nothing harmful in it: what sits below the 64th (here a budget run out) is never read.
+    /// </summary>
+    [Fact]
+    public void AChainDeeperThanTheFilterLooks_IsNotCatchable()
+    {
+        Assert.True(IlDynamicOperations.IsCatchableByScript(Chain(30, null)));
+        Assert.True(IlDynamicOperations.IsCatchableByScript(Chain(64, null)));
+        Assert.False(IlDynamicOperations.IsCatchableByScript(Chain(65, null)));
+        Assert.False(IlDynamicOperations.IsCatchableByScript(Chain(100, null)));
+        Assert.False(IlDynamicOperations.IsCatchableByScript(Chain(100, Budget)));
+        Assert.False(IlDynamicOperations.IsCatchableByScript(Chain(30, Budget)));
+        Assert.Same(Budget, IlDynamicOperations.FindLimit(Chain(30, Budget)));
+        // An aggregate counts its branches one level deeper than itself.
+        Assert.True(IlDynamicOperations.IsCatchableByScript(Chain(30, new AggregateException(Chain(30, null)))));
+        Assert.False(IlDynamicOperations.IsCatchableByScript(Chain(30, new AggregateException(Chain(40, null)))));
+    }
+
+    // <paramref name="length"/> exceptions, each wrapping the next; the last wraps <paramref name="bottom"/> if any.
+    private static Exception Chain(int length, Exception? bottom)
+    {
+        Exception? exception = bottom;
+        for (int i = 0; i < length; i++)
+            exception = new InvalidOperationException($"FLET2005: level {length - i}", exception);
+        return exception!;
+    }
+
     [Fact]
     public void AWrappedLimit_IsReportedAsThatLimit()
     {

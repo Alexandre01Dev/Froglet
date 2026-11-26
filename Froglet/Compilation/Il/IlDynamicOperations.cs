@@ -77,6 +77,17 @@ public static class IlDynamicOperations
     }
 
     /// <summary>
+    /// Gives the context of <paramref name="lease"/> its source map: held strongly by the lease, weakly by the
+    /// context, as the method table is (see <see cref="AttachMethods"/>).
+    /// </summary>
+    internal static IlSourceMap AttachSourceMap(IlContextLease lease, IlSourceMap map)
+    {
+        lease.SourceMap = map;
+        Contexts[lease.ContextId].AttachSourceMap(map);
+        return map;
+    }
+
+    /// <summary>
     /// Records the methods generated for a context, so calls the generated code makes back into the runtime —
     /// a method on an object, a function value — can find their target.
     /// </summary>
@@ -1141,8 +1152,15 @@ public static class IlDynamicOperations
         // spent, which overflowed it.
         private readonly Dictionary<int, Func<object?[], object?>> _invokers = [];
 
-        /// <summary>The module's map from IL offsets back to bytecode instructions (set once it is emitted).</summary>
-        public IlSourceMap? SourceMap { get; set; }
+        // The module's map from IL offsets back to bytecode instructions, held weakly like the method table: the map
+        // holds the generated type, and the registry is static, so a strong reference here kept every compiled module
+        // alive for good. The lease and the compiled module hold it strongly.
+        private WeakReference<IlSourceMap>? _sourceMap;
+
+        /// <summary>The module's map from IL offsets back to bytecode instructions, once it is emitted and while it lives.</summary>
+        public IlSourceMap? SourceMap => _sourceMap is { } reference && reference.TryGetTarget(out IlSourceMap? map) ? map : null;
+
+        public void AttachSourceMap(IlSourceMap map) => _sourceMap = new WeakReference<IlSourceMap>(map);
 
         private Func<object?[], object?> InvokerFor(int functionId, MethodInfo method)
         {
@@ -1762,6 +1780,9 @@ public static class IlDynamicOperations
         /// field, so this table lives exactly as long as the code that calls into it.
         /// </summary>
         internal IReadOnlyDictionary<int, MethodInfo>? Methods { get; set; }
+
+        /// <summary>The module's source map, held strongly for the same reason as <see cref="Methods"/>.</summary>
+        internal IlSourceMap? SourceMap { get; set; }
 
         public void Dispose()
         {
