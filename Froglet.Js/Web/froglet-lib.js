@@ -125,4 +125,4 @@ const $cl=(v,a,b)=>a>b?$E("FLET3002","clamp bounds are out of order."):v<a?a:v>b
 //# as E
 const $as=(c,m)=>c===true?null:$E("FLET2011",m===undefined?"Assertion failed":m);
 //# pf
-const $pf=()=>typeof matchMedia=="function"&&matchMedia("(hover: none) and (pointer: coarse)").matches?"mobile":"desktop";
+const $pf=()=>typeof matchMedia=="function"&&matchMedia("(hover: none) and (pointer: coarse)").matches?Math.min(screen.width,screen.height)>=600?"tablet":"mobile":"desktop";

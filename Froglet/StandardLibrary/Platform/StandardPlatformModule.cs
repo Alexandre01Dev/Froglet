@@ -10,12 +10,16 @@ namespace Froglet.StandardLibrary.Platform;
 /// <remarks>
 /// <para>
 /// <c>target()</c> is <c>"native"</c> or <c>"web"</c> and is fixed by the build, so a backend folds the branches on it
-/// like any call to a function returning a constant. <c>form()</c> is <c>"desktop"</c> or <c>"mobile"</c>: a native
-/// build runs on a desktop today (FrogLight), and a web build asks the browser when the program starts (a coarse
-/// pointer without hover is mobile), through the JavaScript backend's <c>webplatform.form</c> native, which only a web
+/// like any call to a function returning a constant. <c>name()</c> is what a page's root says in
+/// <c>data-platform</c>: <c>"web"</c> in a browser, natively the operating system the build is for (<c>"windows"</c>,
+/// <c>"macos"</c>, <c>"linux"</c>, later <c>"android"</c> and <c>"ios"</c>; the machine that builds it today, since
+/// native builds are for their own machine). <c>form()</c> is what the root says in <c>data-form-factor</c>:
+/// <c>"mobile"</c>, <c>"tablet"</c> or <c>"desktop"</c>. A native build runs on a desktop today (FrogLight); a web build
+/// asks the browser when the program starts (a coarse pointer without hover is a phone, or a tablet when the screen's
+/// shorter side is at least 600 CSS pixels), through the JavaScript backend's <c>webplatform.form</c> native, which only a web
 /// build's host registers.
 /// </para>
-/// <para>Its text depends only on the target, so its inputs are the target's name.</para>
+/// <para>Its text depends only on the target and, natively, the operating system, so those are its inputs.</para>
 /// </remarks>
 public sealed class StandardPlatformModule(FletBuildTarget target) : IFletGeneratedModuleProvider
 {
@@ -30,6 +34,20 @@ public sealed class StandardPlatformModule(FletBuildTarget target) : IFletGenera
 
     /// <inheritdoc />
     public string ModuleName => Name;
+
+    /// <summary>
+    /// The operating system a native build is for, as <c>data-platform</c> names it: <c>windows</c>, <c>macos</c>,
+    /// <c>linux</c>, <c>android</c>, <c>ios</c>, else <c>unknown</c>.
+    /// </summary>
+    public static string NativeSystem() =>
+        OperatingSystem.IsWindows() ? "windows" :
+        OperatingSystem.IsAndroid() ? "android" :
+        OperatingSystem.IsIOS() ? "ios" :
+        OperatingSystem.IsMacOS() ? "macos" :
+        OperatingSystem.IsLinux() ? "linux" : "unknown";
+
+    /// <summary>The platform's name for <paramref name="target"/>: <c>web</c>, or the native operating system.</summary>
+    public static string PlatformName(FletBuildTarget target) => target == FletBuildTarget.Web ? "web" : NativeSystem();
 
     /// <summary>The Froglet source of the module for <paramref name="target"/>.</summary>
     public static string TextFor(FletBuildTarget target)
@@ -47,12 +65,21 @@ public sealed class StandardPlatformModule(FletBuildTarget target) : IFletGenera
             /// Whether this build runs in a browser.
             export fun isWeb(): Bool { return {{(target == FletBuildTarget.Web ? "true" : "false")}}; }
 
-            /// The device's form: "desktop" or "mobile". Native builds run on desktops; a web build asks the browser
-            /// once, when the program starts (a coarse pointer that cannot hover is mobile).
+            /// The platform, as the page's root says it in data-platform: "web" in a browser; natively the operating
+            /// system ("windows", "macos", "linux", later "android" and "ios").
+            export fun name(): String { return "{{PlatformName(target)}}"; }
+
+            /// The device's form, as the page's root says it in data-form-factor: "mobile", "tablet" or "desktop".
+            /// Native builds run on desktops; a web build asks the browser once, when the program starts (a coarse
+            /// pointer that cannot hover is a phone, or a tablet when the screen's shorter side is at least 600 CSS
+            /// pixels).
             export fun form(): String { {{form}} }
 
-            /// Whether the device is a phone or a tablet.
+            /// Whether the device is a phone.
             export fun isMobile(): Bool { return form() == "mobile"; }
+
+            /// Whether the device is a tablet.
+            export fun isTablet(): Bool { return form() == "tablet"; }
 
             /// Whether the device is a desktop or a laptop.
             export fun isDesktop(): Bool { return form() == "desktop"; }
@@ -62,7 +89,7 @@ public sealed class StandardPlatformModule(FletBuildTarget target) : IFletGenera
 
     /// <inheritdoc />
     public FletGeneratedModuleInputs GetInputs(FletGeneratedModuleContext context) =>
-        new([], "std.platform:" + Target.Name());
+        new([], "std.platform:" + Target.Name() + ":" + PlatformName(Target));
 
     /// <inheritdoc />
     public FletGeneratedModuleResult Generate(FletGeneratedModuleContext context) =>

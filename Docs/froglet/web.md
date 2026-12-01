@@ -45,7 +45,7 @@ For the LilyFrame counter (`examples/FrogletPageLogic/site`), the CLI prints:
 ```text
 Built the site for the web
   logic.js  2.9 KiB (1.2 KiB gzipped)
-  froglet-page.js  4.9 KiB (2.5 KiB gzipped)
+  froglet-page.js  5 KiB (2.6 KiB gzipped)
   3 files written to ...
   page runtime parts: send, timer
 ```
@@ -129,7 +129,8 @@ A page script can replace the channel: `froglet.channel = (channel, payload) => 
 `froglet-page.js` puts `globalThis.froglet` on the page:
 - `froglet.effects[name] = {n, check(fields), apply(fields)}` registers an effect of the page's own before the logic
   starts. `n` is its field count, the name included. `check` throws a message to refuse the batch, and `apply`
-  runs in order with the others. An unregistered name is refused, so the page fails closed.
+  runs in order with the others. An unregistered name is refused, so the page fails closed. The registry has no
+  prototype, so `constructor`, `__proto__` or `toString` names no effect.
 - `froglet.channel` replaces the channel; `froglet.message(channel, payload)` calls the logic's `message`.
 - `froglet.parse(text)` checks a batch as the runtime does. It returns the effects or throws the refusal, for hosts
   and tests.
@@ -159,10 +160,15 @@ export fun start(): String {
 | --- | --- | --- |
 | `target()` | `"native"` | `"web"` |
 | `isNative()`, `isWeb()` | `true`, `false` | `false`, `true` |
-| `form()` | `"desktop"` (FrogLight runs on desktops today) | `"mobile"` when the browser's pointer is coarse and cannot hover (`(hover: none) and (pointer: coarse)`), else `"desktop"`, read when the program starts |
-| `isMobile()`, `isDesktop()` | from `form()` | from `form()` |
+| `name()`: what the root's `data-platform` says | the operating system: `"windows"`, `"macos"`, `"linux"` (later `"android"`, `"ios"`) | `"web"` |
+| `form()`: what the root's `data-form-factor` says | `"desktop"` (FrogLight runs on desktops today) | read when the program starts: `"mobile"` when the pointer is coarse and cannot hover (`(hover: none) and (pointer: coarse)`), `"tablet"` when it is and the screen's shorter side is at least 600 CSS pixels, else `"desktop"` |
+| `isMobile()`, `isTablet()`, `isDesktop()` | from `form()` | from `form()` |
 
-`target()` is a constant of the build, so a backend can fold the branch away.
+`target()` is a constant of the build, so a backend can fold the branch away. Natively, `name()` is the system the
+build is for, which today is the machine that builds it (native builds are for their own machine).
+
+The tablet test reads the screen, not the viewport. On a phone, a page without a viewport meta is laid out 980 px
+wide, which a width media query would take for a tablet.
 
 **Replacing.** A module may have a per-target file beside it: `keys.web.flet` or `keys.native.flet` next to
 `keys.flet`. For that target, it replaces the whole module, so it declares everything the module exports there.
@@ -171,21 +177,30 @@ This applies to modules found by name (`include keys as keys;`, `import keys.sho
 `logic.native.flet`). An include by explicit path is not redirected. Put only what differs in the per-target file:
 a shortcut's text, a gesture's name, a layout constant.
 
-**The page side.** The root element says where the page runs:
-- in a browser, `froglet-page.js` sets `data-platform` to `web desktop` or `web mobile`;
-- LilyFrame's host sets `native desktop`.
+**The page side.** The root element carries two attributes (LILYFRAME_MOBILE_PLAN.md §9), with the values of
+`name()` and `form()`:
+
+| | In a browser (`froglet-page.js`) | In LilyFrame's host (`froglet.rs`) |
+| --- | --- | --- |
+| `data-platform` | `web` | the operating system: `windows`, `macos`, `linux` (`froglet::PLATFORM`) |
+| `data-form-factor` | `mobile`, `tablet` or `desktop`, as `form()` reads it | `desktop` (`froglet::FORM_FACTOR`) |
 
 The CSS can then follow the platform without a script, alongside its media queries:
 
 ```css
-[data-platform~=mobile] button { min-height: 44px; }      /* touch targets */
-[data-platform~=native] .install-banner { display: none; }
+[data-form-factor=mobile] button, [data-form-factor=tablet] button { min-height: 44px; }   /* touch targets */
+:root:not([data-platform=web]) .install-banner { display: none; }                          /* natively */
+[data-platform=macos] .shortcut::after { content: " (Cmd)"; }
 @media (max-width: 600px) { main { padding: 12px; } }
 ```
 
-Tests: `WebBuildTests.StdPlatform_AnswersWebInAWebBuildAndNativeOnTheVirtualMachine` and
-`PerTargetFiles_ReplaceTheirModuleForTheirTargetOnly` (`keys.web.flet` replaces `keys.flet` on the web only).
-`page-shim-test.mjs` checks `data-platform`, and LilyFrame's `froglet_web.rs` checks `native desktop`.
+Tests:
+- `WebBuildTests.StdPlatform_AnswersWebInAWebBuildAndNativeOnTheVirtualMachine`;
+- `StdPlatform_FormInABrowser_FollowsThePointerAndTheScreen` (phone, tablet, mouse);
+- `PerTargetFiles_ReplaceTheirModuleForTheirTargetOnly` (`keys.web.flet` replaces `keys.flet` on the web only);
+- `page-shim-test.mjs` checks both attributes: a phone upright and sideways, a tablet, a small tablet, a mouse with
+  a big or a small screen;
+- LilyFrame's `froglet_web.rs` checks the host's two attributes.
 
 ## What the web build takes
 
@@ -270,9 +285,9 @@ holds it there. Today:
 
 | | Raw | Gzipped |
 | --- | --- | --- |
-| `froglet-page.js`, every part | 5,864 B | 2,932 B |
-| `froglet-page.js`, the counter's parts (timer, send) | 5,038 B | 2,562 B |
-| `froglet-page.js`, no part (text, attributes, logs) | 3,971 B | 2,106 B |
+| `froglet-page.js`, every part | 5,990 B | 2,999 B |
+| `froglet-page.js`, the counter's parts (timer, send) | 5,164 B | 2,629 B |
+| `froglet-page.js`, no part (text, attributes, logs) | 4,097 B | 2,174 B |
 | the counter's `logic.js` (its code and 656 B gzipped of runtime) | 3,002 B | 1,243 B |
 
 Gzipped as the CLI prints it (.NET, smallest size); the bench below uses Node's gzip at level 9, a few bytes apart.
@@ -294,20 +309,23 @@ Setup:
 - a local server with no caching and cross-origin isolation, 2026-12-01;
 - each page in a fresh iframe, 40 rounds interleaved.
 
+The byte figures are for the runtime as committed. The times and memory were measured just before the root's two
+platform attributes and the prototype-free registry were added, with a runtime 67 B smaller gzipped.
+
 The figures are medians. Two runs are shown where they differ.
 
 | | Froglet | Preact | Vue | Svelte |
 | --- | --- | --- | --- | --- |
-| JavaScript, raw | **8,040 B** | 13,567 B | 56,408 B | 58,183 B |
-| JavaScript, gzipped (each file alone, summed) | **3,826 B** | 5,689 B | 22,581 B | 21,685 B |
-| page and JavaScript, gzipped | **4,725 B** | 6,353 B | 23,244 B | 22,350 B |
+| JavaScript, raw | **8,166 B** | 13,567 B | 56,408 B | 58,183 B |
+| JavaScript, gzipped (each file alone, summed) | **3,893 B** | 5,689 B | 22,581 B | 21,685 B |
+| page and JavaScript, gzipped | **4,792 B** | 6,353 B | 23,244 B | 22,350 B |
 | time to "Count: 0" (from navigation start; two runs) | 12.7 / 16.1 ms | 12.3 / 14.5 ms | 14.9 / 18.4 ms | 15.0 / 17.8 ms |
 | a click, to the DOM updated (500 clicks × 5; two runs) | 0.069 / 0.058 ms | 0.071 / 0.063 ms | 0.073 / 0.054 ms | 0.082 / 0.071 ms |
 | of which synchronous in the event handlers | 0.051 ms | 0.031 ms | 0.029 ms | 0.042 ms |
 | JS heap the page adds, after a full GC | **30.5 KB** | 34.1 KB | 88.4 KB | 69.2 KB |
 | memory the browser attributes to the frame, above a blank page (one sample) | **77–99 KB** | 165–194 KB | 404–437 KB | 278–364 KB |
 
-Froglet minified again by esbuild is 3,588 B gzipped. The `frog build` output is already compact, and the bench
+Froglet minified again by esbuild is 3,656 B gzipped. The `frog build` output is already compact, and the bench
 ships it as written.
 
 What the figures say:
@@ -335,11 +353,13 @@ To run it: copy `Tests/Froglet.Js.Tests/Web/bench/` outside the repository, then
   - it runs `page-shim-test.mjs`.
 - `Tests/Froglet.Js.Tests/Web/page-shim-test.mjs` runs the page runtime in Node with a DOM shim and a fake clock:
   - the counter; the security checks one by one; timers (floor, replace, cancel, the bound);
-  - handlers and clicks; channels; hooks; `data-platform`.
+  - handlers and clicks; channels; hooks;
+  - effects named after Object's members (`constructor`, `__proto__`) refused;
+  - `data-platform` and `data-form-factor`.
 - LilyFrame `native/lilyframe-host/tests/froglet_web.rs`:
   - the native and web builds of the counter return the same effects;
   - `froglet.rs` and `froglet-page.js` take and refuse the same 50,000 batches;
-  - the root says `native desktop`.
+  - the root carries the host's `data-platform` (its system) and `data-form-factor` (`desktop`).
 - In a browser, the exported counter was clicked six times. It shows "Count: 6", Reset is enabled, and the console
   says `froglet: message milestone 5`. Its capture was compared with FrogLight's native one through `overlay.mjs`.
   The card, the text and the button states are the same. They differ in the text's antialiasing, the clock (1 s

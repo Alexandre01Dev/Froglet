@@ -21,14 +21,18 @@
 const D=document,C=console,
 S=D.querySelector("script[data-froglet]"),
 A=n=>S&&S.getAttribute("data-"+n),
-// The device's form, as std.platform's form() answers it: CSS can use [data-platform~=mobile].
 on=(t,f)=>D.addEventListener(t,f,!0);
-D.documentElement.setAttribute("data-platform","web "+(matchMedia("(hover: none) and (pointer: coarse)").matches?"mobile":"desktop"));
+// Where the page runs, as std.platform's name() and form() answer it, for CSS ([data-platform=web],
+// [data-form-factor=mobile]): the target, and the device's form read once (a pointer media query: coarse and unable to
+// hover is a phone, or a tablet when the screen's shorter side is at least 600 CSS pixels; the screen, not the
+// viewport, which is 980 px wide on a phone when the page has no viewport meta).
+{const r=D.documentElement;r.setAttribute("data-platform","web");r.setAttribute("data-form-factor",matchMedia("(hover: none) and (pointer: coarse)").matches?Math.min(screen.width,screen.height)>=600?"tablet":"mobile":"desktop")}
 let L,
 // Structure effects (html, insert, remove, move: LilyFrame's branch lily/scalpel-v2) are not part of this runtime yet.
 // A host page may register effects of its own before the logic starts: froglet.effects[name] = {n: field count,
-// check(fields) (throws a message to refuse the batch), apply(fields)}. Unregistered names are refused.
-X={},
+// check(fields) (throws a message to refuse the batch), apply(fields)}. Unregistered names are refused. The registry and
+// the table of known effects have no prototype, so that "constructor" or "__proto__" names nothing.
+X=Object.create(null),
 H=new Set;
 // The page's handle on the runtime: froglet.message(channel, payload) calls the logic's message; froglet.parse(text)
 // checks a batch as the runtime does (its effects, or the refusal thrown), for hosts and tests.
@@ -45,7 +49,7 @@ T=s=>s.replace(/^[\t-\r \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u300
 // A URL attribute's value as the URL parser reads its scheme.
 Y=(n,v)=>{if(!/^(href|src|action|formaction|data|poster|background|cite|codebase|longdesc|lowsrc|dynsrc|ping|manifest|icon|archive|classid|profile|usemap)$/i.test(n.split(":").pop()))return;const u=Q(v.replace(/^[\0- ]+/,"").replace(/[\t\n\r]/g,"")).replace(/[A-Z]/g,c=>c.toLowerCase()),i=u.indexOf(":");if(i<0)return;const s=u.slice(0,i),r=T(u.slice(i+1));if(s=="javascript"||s=="vbscript"||s=="data"&&(!r.startsWith("image/")||r.startsWith("image/svg")))E(`the logic may not give '${n}' a ${s}: address`)},
 // The effects of one call, all checked, or the reason none is taken.
-P=t=>{const y=t.length>349525&&new TextEncoder().encode(t).length;if(y>1048576)E(`${y} bytes of effects (at most 1048576)`);const o=[];let n=0;for(const z of t.split("\n")){n++;const l=z.endsWith("\r")?z.slice(0,-1):z;if(!l)continue;if(o.length==1e4)E("more than 10000 effects");const f=l.split("\t"),k=f[0],h=X[k],w={text:3,attr:4,rmattr:3,log:2,
+P=t=>{const y=t.length>349525&&new TextEncoder().encode(t).length;if(y>1048576)E(`${y} bytes of effects (at most 1048576)`);const o=[];let n=0;for(const z of t.split("\n")){n++;const l=z.endsWith("\r")?z.slice(0,-1):z;if(!l)continue;if(o.length==1e4)E("more than 10000 effects");const f=l.split("\t"),k=f[0],h=X[k],w={__proto__:null,text:3,attr:4,rmattr:3,log:2,
 //#if timer
 timer:4,cancel:2,
 //#end

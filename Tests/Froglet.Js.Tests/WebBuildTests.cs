@@ -228,12 +228,34 @@ public sealed class WebBuildTests
         const string source = """
             include std.platform as platform;
             export fun main() {
-                print(platform.target(), platform.isWeb(), platform.isNative(), platform.form(), platform.isDesktop());
+                print(platform.target(), platform.isWeb(), platform.isNative(), platform.name(), platform.form(),
+                    platform.isDesktop(), platform.isTablet(), platform.isMobile());
             }
             """;
-        Assert.Equal("native false true desktop true\n", RunVmPrints(source).Output);
+        // Natively the name is the operating system, as the page's data-platform says it; in a browser, "web".
+        string system = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "macos" : "linux";
+        Assert.Equal($"native false true {system} desktop true false false\n", RunVmPrints(source).Output);
         NodeRun web = await RunJsMain(Compile(source));
-        Assert.Equal("web true false desktop true\n", web.Output);
+        Assert.Equal("web true false web desktop true false false\n", web.Output);
+    }
+
+    /// <summary>In a browser, form() is what froglet-page.js puts in data-form-factor: a coarse pointer that cannot hover
+    /// is a phone, or a tablet when the screen's shorter side is at least 600 CSS pixels.</summary>
+    [Theory]
+    [InlineData(true, 390, 844, "mobile false true")]
+    [InlineData(true, 1180, 820, "tablet true false")]
+    [InlineData(false, 390, 844, "desktop false false")]
+    public async Task StdPlatform_FormInABrowser_FollowsThePointerAndTheScreen(bool coarse, int width, int height, string expected)
+    {
+        string module = Compile("""
+            include std.platform as platform;
+            export fun main() { print(platform.form(), platform.isTablet(), platform.isMobile()); }
+            """);
+        NodeRun run = await RunModule(module,
+            $"globalThis.matchMedia = q => ({{ matches: q === \"(hover: none) and (pointer: coarse)\" && {(coarse ? "true" : "false")} }});\n" +
+            $"globalThis.screen = {{ width: {width}, height: {height} }};\nm.main();\n");
+        Assert.True(run.ExitCode == 0, run.Error);
+        Assert.Equal(expected + "\n", run.Output);
     }
 
     [Fact]

@@ -106,7 +106,8 @@ const counterBody = () => [
     new El("span", { id: "status" }), new El("span", { id: "clock" })
 ];
 let root = await open(counterBody(), counterUrl);
-check("platform attribute", root.getAttribute("data-platform") === "web desktop", root.getAttribute("data-platform"));
+check("platform attribute", root.getAttribute("data-platform") === "web", root.getAttribute("data-platform"));
+check("form factor attribute", root.getAttribute("data-form-factor") === "desktop", root.getAttribute("data-form-factor"));
 check("start text", byId("count").textContent === "Count: 0", byId("count").textContent);
 check("start attribute", byId("reset").getAttribute("disabled") === "");
 check("start status", byId("status").textContent === "Froglet logic running");
@@ -136,6 +137,18 @@ globalThis.froglet.message("reset", "from the host");
 check("message", byId("count").textContent === "Count: 0" && logs.includes("log: froglet: message reset from the host"), logs);
 click(byId("reset"));
 check("reset handler", logs.includes("log: froglet: reset from reset"), logs);
+
+// ───────────── the device's form, from media queries ─────────────
+for (const [name, coarse, screen, expected] of [
+    ["a phone", true, { width: 390, height: 844 }, "mobile"], ["a phone held sideways", true, { width: 844, height: 390 }, "mobile"],
+    ["a tablet", true, { width: 820, height: 1180 }, "tablet"], ["a small tablet", true, { width: 600, height: 960 }, "tablet"],
+    ["a mouse and a screen", false, { width: 1920, height: 1080 }, "desktop"], ["a mouse and a small screen", false, { width: 390, height: 844 }, "desktop"]]) {
+    globalThis.matchMedia = query => ({ matches: query === "(hover: none) and (pointer: coarse)" && coarse, media: query });
+    globalThis.screen = screen;
+    const r = await open(counterBody(), counterUrl);
+    check("form factor: " + name, r.getAttribute("data-form-factor") === expected && r.getAttribute("data-platform") === "web", r.getAttribute("data-form-factor"));
+}
+globalThis.matchMedia = query => ({ matches: false, media: query });
 
 // ───────────── the checks the native host makes ─────────────
 const element = () => [new El("a", { id: "x" }), new El("div", { id: "y" })];
@@ -168,6 +181,11 @@ await refused("an attribute name with a space", "attr\tx\ta b\tv\n");
 await refused("an attribute name of 257 characters", "attr\tx\t" + "a".repeat(257) + "\tv\n");
 await accepted("an attribute name of 256 characters", "attr\tx\t" + "a".repeat(256) + "\tv\n");
 await refused("an unknown effect", "html\tx\t<b>x</b>\n");
+await refused("an effect named constructor", "constructor\tx\n");
+await refused("an effect named __proto__", "__proto__\tx\n");
+await refused("an effect named toString", "toString\tx\n");
+await refused("an effect named hasOwnProperty, with two fields", "hasOwnProperty\tx\ty\n");
+check("the effects registry has no prototype", Object.getPrototypeOf(globalThis.froglet.effects) === null);
 await refused("an unknown escape", "text\tx\ta\\qb\n");
 await refused("a field ending in a lone backslash", "text\tx\tab\\\n");
 await refused("too few fields", "text\tx\n");

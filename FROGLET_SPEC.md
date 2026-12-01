@@ -3173,18 +3173,20 @@ if (platform.isWeb() && platform.isMobile()) { print("a phone's browser"); }
 | --- | --- |
 | `target(): String` | `"native"` or `"web"`, a constant of the build |
 | `isNative(): Bool`, `isWeb(): Bool` | from `target()` |
-| `form(): String` | `"desktop"` or `"mobile"`. A native build answers `"desktop"`; a web build asks the browser when the program starts (a coarse pointer that cannot hover is mobile) |
-| `isMobile(): Bool`, `isDesktop(): Bool` | from `form()` |
+| `name(): String` | the platform, as a page's `data-platform` says it: `"web"` in a browser; natively the operating system the build is for (`"windows"`, `"macos"`, `"linux"`, later `"android"`, `"ios"`) |
+| `form(): String` | the device's form, as a page's `data-form-factor` says it: `"mobile"`, `"tablet"` or `"desktop"`. A native build answers `"desktop"`. A web build asks the browser when the program starts: a coarse pointer that cannot hover is `"mobile"`, or `"tablet"` when the screen's shorter side is at least 600 CSS pixels |
+| `isMobile(): Bool`, `isTablet(): Bool`, `isDesktop(): Bool` | from `form()` |
 
 **Per-target files.** A source module `dir/name.flet` may have `dir/name.web.flet` or `dir/name.native.flet` beside
 it. For that target the per-target file replaces the whole module, so it declares everything the module exports.
 The rule applies to modules found by name (`include`, `import`) and to the entry file; an include by explicit path
 is not redirected. Only what differs belongs in a per-target file.
 
-**The page.** A page's root element carries `data-platform`, so that its CSS can follow the platform next to its
-media queries (`[data-platform~=mobile] button { min-height: 44px; }`):
-- in a browser, `web desktop` or `web mobile` (set by the web build's page runtime);
-- in LilyFrame's host, `native desktop`.
+**The page.** A page's root element carries two attributes, the values of `name()` and `form()` (LILYFRAME_MOBILE_PLAN.md
+§9), so that its CSS can follow them next to its media queries (`[data-form-factor=mobile] button { min-height: 44px; }`):
+- `data-platform`: `web` in a browser (set by the web build's page runtime); in LilyFrame's host, the operating
+  system (`windows`, `macos`, `linux`);
+- `data-form-factor`: `mobile`, `tablet` or `desktop` in a browser; `desktop` in LilyFrame's host today.
 
 **Int in the web build.** An `Int` is a JavaScript Number while it is a safe integer (|n| ≤ 2^53 − 1) and a BigInt
 beyond that, within the 64-bit range. Arithmetic is exact, and a result outside the 64-bit range fails with
