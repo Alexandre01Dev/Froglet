@@ -328,6 +328,8 @@ public sealed class FrogSupplyChainTests : IDisposable
             // A page script reaches the page it runs in (the host decides what that page may do), and JSON nothing.
             [nameof(Froglet.StandardLibrary.Dom.StandardDomModule)] = null,
             [nameof(Froglet.StandardLibrary.Dom.StandardJsonModule)] = null,
+            // std.platform's natives: the operating system and the form, or what the attached page's root says.
+            [nameof(Froglet.StandardLibrary.Platform.NativePlatformModule)] = null,
         };
         string[] modules = typeof(StandardFletModule).Assembly.GetTypes()
             .Where(type => typeof(IFletModule).IsAssignableFrom(type) && type is { IsClass: true, IsAbstract: false })

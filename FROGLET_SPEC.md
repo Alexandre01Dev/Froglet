@@ -3173,8 +3173,8 @@ if (platform.isWeb() && platform.isMobile()) { print("a phone's browser"); }
 | --- | --- |
 | `target(): String` | `"native"` or `"web"`, a constant of the build |
 | `isNative(): Bool`, `isWeb(): Bool` | from `target()` |
-| `name(): String` | the platform, as a page's `data-platform` says it: `"web"` in a browser; natively the operating system the build is for (`"windows"`, `"macos"`, `"linux"`, later `"android"`, `"ios"`) |
-| `form(): String` | the device's form, as a page's `data-form-factor` says it: `"mobile"`, `"tablet"` or `"desktop"`. A native build answers `"desktop"`. A web build asks the browser when the program starts: a coarse pointer that cannot hover is `"mobile"`, or `"tablet"` when the screen's shorter side is at least 600 CSS pixels |
+| `name(): String` | the platform, as a page's `data-platform` says it: `"web"` in a browser; natively, in a library attached to a page, what the page's root says (its host sets it from the device: `"android"` on a phone), else the operating system the build is for (`"windows"`, `"macos"`, `"linux"`, `"android"`, `"ios"`) |
+| `form(): String` | the device's form, as a page's `data-form-factor` says it: `"mobile"`, `"tablet"` or `"desktop"`. A native build attached to a page answers what its root says, else `"desktop"`. A web build asks the browser when the program starts: a coarse pointer that cannot hover is `"mobile"`, or `"tablet"` when the screen's shorter side is at least 600 CSS pixels |
 | `isMobile(): Bool`, `isTablet(): Bool`, `isDesktop(): Bool` | from `form()` |
 
 **Per-target files.** A source module `dir/name.flet` may have `dir/name.web.flet` or `dir/name.native.flet` beside
@@ -3184,9 +3184,14 @@ is not redirected. Only what differs belongs in a per-target file.
 
 **The page.** A page's root element carries two attributes, the values of `name()` and `form()` (LILYFRAME_MOBILE_PLAN.md
 §9), so that its CSS can follow them next to its media queries (`[data-form-factor=mobile] button { min-height: 44px; }`):
-- `data-platform`: `web` in a browser (set by the web build's page runtime); in LilyFrame's host, the operating
-  system (`windows`, `macos`, `linux`);
-- `data-form-factor`: `mobile`, `tablet` or `desktop` in a browser; `desktop` in LilyFrame's host today.
+- `data-platform`: `web` in a browser (set by the web build's page runtime); in LilyFrame's host, the device it was
+  told (the operating system; `android` or `ios` on a phone);
+- `data-form-factor`: `mobile`, `tablet` or `desktop`, in a browser as `form()` reads it, in LilyFrame's host the
+  device's.
+
+Natively `name()` and `form()` ask `nativeplatform`, which a host building for `native` registers with `std`: the
+virtual machine answers its operating system and `"desktop"`; a C library attached to a page reads its root's two
+attributes, so the logic and the page agree.
 
 **Int in the web build.** An `Int` is a JavaScript Number while it is a safe integer (|n| ≤ 2^53 − 1) and a BigInt
 beyond that, within the 64-bit range. Arithmetic is exact, and a result outside the 64-bit range fails with

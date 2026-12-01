@@ -160,8 +160,8 @@ export fun start(): String {
 | --- | --- | --- |
 | `target()` | `"native"` | `"web"` |
 | `isNative()`, `isWeb()` | `true`, `false` | `false`, `true` |
-| `name()`: what the root's `data-platform` says | the operating system: `"windows"`, `"macos"`, `"linux"` (later `"android"`, `"ios"`) | `"web"` |
-| `form()`: what the root's `data-form-factor` says | `"desktop"` (FrogLight runs on desktops today) | read when the program starts: `"mobile"` when the pointer is coarse and cannot hover (`(hover: none) and (pointer: coarse)`), `"tablet"` when it is and the screen's shorter side is at least 600 CSS pixels, else `"desktop"` |
+| `name()`: what the root's `data-platform` says | a library attached to a page (`frog build --lib`): what the page's root says, which LilyFrame's host sets from the device (`"android"` on a phone); otherwise the operating system the code was built for: `"windows"`, `"macos"`, `"linux"`, `"android"`, `"ios"` | `"web"` |
+| `form()`: what the root's `data-form-factor` says | a library attached to a page: what its root says (`"mobile"`, `"tablet"` on a phone or a tablet); otherwise `"desktop"` | read when the program starts: `"mobile"` when the pointer is coarse and cannot hover (`(hover: none) and (pointer: coarse)`), `"tablet"` when it is and the screen's shorter side is at least 600 CSS pixels, else `"desktop"` |
 | `isMobile()`, `isTablet()`, `isDesktop()` | from `form()` | from `form()` |
 
 `target()` is a constant of the build, so a backend can fold the branch away. Natively, `name()` is the system the
@@ -182,8 +182,12 @@ a shortcut's text, a gesture's name, a layout constant.
 
 | | In a browser (`froglet-page.js`) | In LilyFrame's host (`froglet.rs`) |
 | --- | --- | --- |
-| `data-platform` | `web` | the operating system: `windows`, `macos`, `linux` (`froglet::PLATFORM`) |
-| `data-form-factor` | `mobile`, `tablet` or `desktop`, as `form()` reads it | `desktop` (`froglet::FORM_FACTOR`) |
+| `data-platform` | `web` | the device the host was told (`lilyframe_compiler::device`): the operating system, `android` or `ios` on a phone |
+| `data-form-factor` | `mobile`, `tablet` or `desktop`, as `form()` reads it | the device's: `desktop`, or `mobile` / `tablet` on a phone or a tablet |
+
+Natively, `std.platform` reads the same two attributes when its library is attached to a page (`nativeplatform.name`
+and `nativeplatform.form`, FletCDom.cs's `froglet_platform_text`), so the logic and the page's CSS never disagree;
+LilyFrame's `tests/froglet_dom.rs` checks it with the device set to windows/desktop, android/mobile and ios/tablet.
 
 The CSS can then follow the platform without a script, alongside its media queries:
 

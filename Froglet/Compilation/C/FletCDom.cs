@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using Froglet.Compilation.Il;
 using Froglet.StandardLibrary.Dom;
+using Froglet.StandardLibrary.Platform;
 
 namespace Froglet.Compilation.C;
 
@@ -71,6 +72,11 @@ internal static class FletCDom
                 new CNativeFunctions.Native(parameters, Il(member.Return), member.CFunction, TakesStatus: true,
                     Definition: Runtime + JsonRuntime));
         }
+        // std.platform's natives (StandardPlatformModule.cs): what the attached page's root says, else the build's.
+        foreach (string function in (string[])["name", "form"])
+            CNativeFunctions.Register(StandardPlatformModule.NativeHostModule + "." + function, 0,
+                new CNativeFunctions.Native([], IlValueType.String, "froglet_platform_" + function, TakesStatus: true,
+                    Definition: Runtime + PlatformRuntime));
     }
 
     private static IEnumerable<string> Flat(DomMember member) =>
@@ -444,6 +450,85 @@ internal static class FletCDom
             froglet_dom_listener_count = froglet_dom_listener_capacity = 0;
             froglet_dom_host = NULL;
             froglet_dom_context = NULL;
+        }
+        #endif
+
+        """;
+
+    /// <summary>
+    /// std.platform natively (<c>nativeplatform.name</c> and <c>nativeplatform.form</c>): when the library's host has
+    /// attached a page, what its root says in <c>data-platform</c> and <c>data-form-factor</c> (LilyFrame's host sets
+    /// them from the device it runs on, so a phone says android and mobile); otherwise, or when the host does not answer,
+    /// the operating system the C is compiled for and <c>"desktop"</c>. A host's refusal is not the script's failure:
+    /// the build's values stand.
+    /// </summary>
+    internal static readonly string PlatformRuntime = """
+        #ifndef FROGLET_PLATFORM_RT
+        #define FROGLET_PLATFORM_RT 1
+        #if defined(__ANDROID__)
+        #define FROGLET_PLATFORM_SYSTEM "android"
+        #elif defined(_WIN32)
+        #define FROGLET_PLATFORM_SYSTEM "windows"
+        #elif defined(__APPLE__)
+        #include <TargetConditionals.h>
+        #if TARGET_OS_IPHONE
+        #define FROGLET_PLATFORM_SYSTEM "ios"
+        #else
+        #define FROGLET_PLATFORM_SYSTEM "macos"
+        #endif
+        #elif defined(__linux__)
+        #define FROGLET_PLATFORM_SYSTEM "linux"
+        #else
+        #define FROGLET_PLATFORM_SYSTEM "unknown"
+        #endif
+
+        /* The host asked once, without failing: whether it answered. */
+        FROGLET_MAYBE_UNUSED static bool froglet_platform_ask(FrogletDomCall *call, FrogletDomResult *result) {
+            memset(result, 0, sizeof *result);
+            froglet_dom_host(froglet_dom_context, call, result);
+            return result->status == 0;
+        }
+
+        FROGLET_MAYBE_UNUSED static FrogletValue froglet_platform_text(const char *attribute, const char *fallback,
+                FrogletStatus *status) {
+            if (froglet_dom_host != NULL) {
+                FrogletDomCall call;
+                FrogletDomResult result;
+                memset(&call, 0, sizeof call);
+                call.op = 1u; /* document */
+                call.number = -1;
+                if (froglet_platform_ask(&call, &result) && result.value > 0) {
+                    int64_t document = result.value;
+                    memset(&call, 0, sizeof call);
+                    call.op = 15u; /* document.documentElement */
+                    call.node = document;
+                    call.number = -1;
+                    if (froglet_platform_ask(&call, &result) && result.value > 0) {
+                        int64_t root = result.value;
+                        memset(&call, 0, sizeof call);
+                        call.op = 47u; /* getAttribute */
+                        call.node = root;
+                        call.number = -1;
+                        call.text = attribute;
+                        call.text_length = strlen(attribute);
+                        if (froglet_platform_ask(&call, &result) && result.has_text && result.text != NULL &&
+                                result.text_length > 0)
+                            return froglet_dom_result_text(&result, false, status);
+                    }
+                }
+            }
+            FrogletValue out = froglet_null();
+            if (froglet_lib_text_from_utf8(fallback, strlen(fallback), &out, status) != 0 && status->code == NULL)
+                froglet_fail(status, FROGLET_OUT_OF_MEMORY, "The platform's name could not be allocated.");
+            return out;
+        }
+
+        FROGLET_MAYBE_UNUSED static FrogletValue froglet_platform_name(FrogletStatus *status) {
+            return froglet_platform_text("data-platform", FROGLET_PLATFORM_SYSTEM, status);
+        }
+
+        FROGLET_MAYBE_UNUSED static FrogletValue froglet_platform_form(FrogletStatus *status) {
+            return froglet_platform_text("data-form-factor", "desktop", status);
         }
         #endif
 

@@ -219,7 +219,16 @@ public sealed class FletHostBuilder
                 throw new InvalidOperationException($"Feature manifest '{feature.Name}' is already registered.");
         }
 
-        foreach (ModuleRegistration registration in _modules)
+        // A native build's std.platform asks nativeplatform for the platform and the form (StandardPlatformModule.cs):
+        // registered with std, as std.platform is generated with it.
+        List<ModuleRegistration> registrations = [.. _modules];
+        if (_buildTarget == FletBuildTarget.Native &&
+            registrations.Any(registration => registration.Module.Info.Name == "std") &&
+            !registrations.Any(registration =>
+                registration.Module.Info.Name == StandardLibrary.Platform.StandardPlatformModule.NativeHostModule))
+            registrations.Add(new ModuleRegistration(new StandardLibrary.Platform.NativePlatformModule(), false));
+
+        foreach (ModuleRegistration registration in registrations)
         {
             IFletModule module = registration.Module;
             if (!moduleNames.Add(module.Info.Name))
