@@ -1,0 +1,522 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO.Compression;
+using System.Text;
+using System.Text.Json;
+using Froglet.Compilation;
+using Froglet.Diagnostics;
+using Froglet.Hosting;
+using Froglet.Js.Web;
+using Froglet.Runtime;
+using Froglet.StandardLibrary;
+using Xunit;
+
+namespace Froglet.Js.Tests;
+
+/// <summary>
+/// frog build --target web: the JavaScript a module compiles to does what the virtual machine does with the same
+/// module (the differential: same calls, same results, same prints, same failures), the page runtime behaves as
+/// LilyFrame's native host, and both stay within their budgets. Node.js runs the JavaScript.
+/// </summary>
+public sealed class WebBuildTests
+{
+    private static readonly string WEB = Path.Combine(AppContext.BaseDirectory, "Web");
+
+    // ───────────────────────────── page logic: the counter ─────────────────────────────
+
+    /// <summary>The event script the differential replays: what a visitor of the counter page does.</summary>
+    private static readonly (string Function, object[] Arguments)[] COUNTER_SCRIPT =
+    [
+        ("start", []),
+        .. Enumerable.Repeat<(string, object[])>(("handle", ["click", "increment", "increment"]), 6),
+        ("handle", ["keydown", "nothing", ""]),
+        ("timer", [1L]), ("timer", [1L]), ("timer", [2L]),
+        ("message", ["reset", "from the host"]),
+        ("handle", ["click", "increment", "increment"]),
+        ("handle", ["click", "reset", "reset"]),
+        ("message", ["other", "tab\there\nline \\ backslash"]),
+        ("timer", [1L])
+    ];
+
+    [Fact]
+    public async Task CounterLogic_ReturnsTheVirtualMachinesEffects()
+    {
+        string source = File.ReadAllText(Path.Combine(WEB, "counter", "logic.flet"));
+        List<string> vm = RunVmCalls(source, COUNTER_SCRIPT);
+        List<string> js = await RunJsCalls(Compile(source), COUNTER_SCRIPT);
+        Assert.Equal(vm, js);
+        Assert.Equal("text\tcount\tCount: 0\nattr\treset\tdisabled\t\ntext\tstatus\tFroglet logic running\n" +
+            "timer\t1\t1000\t1\nlog\tfroglet: the counter page started\nsend\tready\tcounter\n", js[0]);
+        Assert.Contains("send\tmilestone\t5\n", js[5]);
+    }
+
+    [Fact]
+    public void CounterLogic_LinksOnlyTheRuntimeItUses()
+    {
+        string js = Compile(File.ReadAllText(Path.Combine(WEB, "counter", "logic.flet")));
+        // Strings, Ints and checks; no list, map, record or display helper.
+        Assert.Contains("const $a=", js);
+        Assert.DoesNotContain("const $la=", js);
+        Assert.DoesNotContain("const $M=", js);
+        Assert.DoesNotContain("class $R", js);
+        Assert.DoesNotContain("const $S=", js);
+        Assert.Contains("export{$x0 as start,$x1 as handle,$x2 as timer,$x3 as message};", js);
+    }
+
+    [Fact]
+    public async Task ExportedFunctions_CheckWhatThePagePasses()
+    {
+        string js = Compile(File.ReadAllText(Path.Combine(WEB, "counter", "logic.flet")));
+        List<string> results = await RunJsCalls(js, [("handle", [1L, "a", "b"]), ("timer", ["1"])]);
+        Assert.Equal(["error FLET2005", "error FLET2005"], results);
+    }
+
+    // ───────────────────────────── the language: the same prints as the VM ─────────────────────────────
+
+    [Fact]
+    public async Task RecordsEnumsCollectionsStringsAndLoops_PrintWhatTheVirtualMachinePrints() => await AssertSamePrints(
+        """
+        record Row { id: Int, label: String }
+        enum Shape { Circle(Int), Rect(Int, Int), Empty }
+
+        var rows: List<Row> = [];
+        var names = {"a": 1, "b": 2};
+
+        fun area(shape: Shape): Int {
+            return match (shape) {
+                Shape.Circle(r) => 3 * r * r,
+                Shape.Rect(w, h) => w * h,
+                Shape.Empty => 0
+            };
+        }
+
+        fun build(n: Int): String {
+            var out = "";
+            var i = 0;
+            while (i < n) {
+                rows.add(Row(id: i, label: "row ${i}"));
+                i += 1;
+            }
+            for (r in rows) {
+                if (r.id % 2 == 0 && r.label.length > 0) { out = out + r.label; }
+            }
+            for (k in names) { out = out + k + str(names[k]); }
+            Row first = rows[0];
+            Row second = first with { label: "x" };
+            rows[0] = second;
+            var t = if (rows.length > 3) "big" else "small";
+            for (j in 0..3) {
+                if (j == 2) { break; }
+                out = out + str(j);
+            }
+            return out + t + second.label;
+        }
+
+        fun grade(score: Int): String {
+            if (score >= 90) { return "A"; }
+            else if (score >= 80) { return "B"; }
+            else if (score >= 70) { return "C"; }
+            return "F";
+        }
+
+        export fun main() {
+            print(build(4));
+            print(area(Shape.Circle(2)), area(Shape.Rect(3, 4)), area(Shape.Empty));
+            print(Shape.Rect(1, 2), Shape.Empty, Row(id: 1, label: "x"));
+            print(rows, names);
+            print(Row(id: 1, label: "a") == Row(id: 1, label: "a"), Shape.Circle(1) == Shape.Circle(2), rows == rows);
+            print(grade(95), grade(85), grade(75), grade(5));
+            var total = 0;
+            for (i in 0..10) {
+                if (i % 3 == 0) { continue; }
+                if (i > 7) { break; }
+                total += i;
+            }
+            var k = 0;
+            while (true) {
+                k += 1;
+                if (k >= 5) { break; }
+            }
+            print(total, k, "interp ${k} ${rows.length}");
+            var list = [3, 1, 2];
+            list.add(4);
+            print(list.length, list.contains(2), list.indexOf(4), list.removeAt(0), list);
+            var m = {"x": 1};
+            m["y"] = 2;
+            print(m.containsKey("y"), m.remove("x"), m.length, m, len(m), len("héllo"));
+            var s = "  Hello, World  ";
+            print(s.trim(), s.toUpper(), s.toLower(), s.trim().length, s.contains("World"), s.indexOf("o"));
+            print(s.replace("l", "L"), s.trim().substring(7), s.trim().substring(0, 5), s.startsWith("  H"), s.endsWith("x"));
+            print(min(3, 4), max(3, 4), clamp(10, 0, 5), typeOf(k), typeOf("s"), typeOf(null), typeOf(true));
+        }
+        """);
+
+    [Fact]
+    public async Task Integers_AreExactToSixtyFourBitsAndOverflowAsTheVirtualMachine() => await AssertSamePrints(
+        """
+        export fun main() {
+            var big = 9007199254740991;
+            print(big + 1, big * 4, (big + 10) - 20, -big - 5, big / 3, (big + 2) % 1000);
+            print(4611686018427387904 + 4611686018427387903, -4611686018427387904 - 4611686018427387904);
+            print(-7 / 2, -7 % 2, 7 / -2, 7 % -2, -6 % 3, 0 - 0);
+            print(3037000499 * 3037000499, (big + 1) == 9007199254740992, (big + 2) != (big + 1));
+            var x = 9223372036854775807;
+            print(x - 1);
+            print(x + 1);
+        }
+        """, expectedError: "FLET2003");
+
+    /// <summary>
+    /// Beyond 2^53 the virtual machine compares Ints as doubles (9007199254740993 > 9007199254740992 is false there);
+    /// the C backend compares them as int64, and the web build as the C backend: exactly (FROGLET_SPEC.md §15.3).
+    /// </summary>
+    [Fact]
+    public async Task IntegersBeyondTwoToThe53_CompareExactlyAsNativeCodeDoes()
+    {
+        NodeRun js = await RunJsMain(Compile(
+            """
+            export fun main() {
+                var big = 9007199254740991;
+                print((big + 2) > (big + 1), (big + 2) == (big + 1), min(big + 2, big + 1), max(big + 2, big + 1));
+            }
+            """));
+        Assert.Equal("true false 9007199254740992 9007199254740993\n", js.Output);
+    }
+
+    [Fact]
+    public async Task DivisionByZero_FailsAsTheVirtualMachine() => await AssertSamePrints(
+        """
+        export fun main() {
+            var zero = 0;
+            print("before");
+            print(1 / zero);
+        }
+        """, expectedError: "FLET2002");
+
+    [Fact]
+    public async Task ModificationDuringIteration_FailsAsTheVirtualMachine() => await AssertSamePrints(
+        """
+        export fun main() {
+            var list = [1, 2, 3];
+            for (item in list) {
+                print(item);
+                list.add(item);
+            }
+        }
+        """, expectedError: "FLET2504");
+
+    // ───────────────────────────── what is refused, and where ─────────────────────────────
+
+    [Theory]
+    [InlineData("export fun main() { var f = 1.5; print(f); }", "FLETJS003")]
+    [InlineData("export fun main() { var add = fun(a: Int): Int => a + 1; print(add(1)); }", "FLETJS002")]
+    [InlineData("export fun main() { try { print(1); } catch (e) { print(2); } }", "FLETJS002")]
+    public void UnsupportedConstructs_AreRefusedWithACodeAtTheirSource(string source, string code)
+    {
+        FletWebCompilationResult result = FletWebCompiler.CompileSource(source);
+        Assert.False(result.IsSuccess);
+        Diagnostic diagnostic = Assert.Single(result.Diagnostics, d => d.Code.StartsWith("FLETJS", StringComparison.Ordinal));
+        Assert.Equal(code, diagnostic.Code);
+        Assert.Equal(1, diagnostic.Position.Line);
+    }
+
+    // ───────────────────────────── one code base, every target ─────────────────────────────
+
+    [Fact]
+    public async Task StdPlatform_AnswersWebInAWebBuildAndNativeOnTheVirtualMachine()
+    {
+        const string source = """
+            include std.platform as platform;
+            export fun main() {
+                print(platform.target(), platform.isWeb(), platform.isNative(), platform.form(), platform.isDesktop());
+            }
+            """;
+        Assert.Equal("native false true desktop true\n", RunVmPrints(source).Output);
+        NodeRun web = await RunJsMain(Compile(source));
+        Assert.Equal("web true false desktop true\n", web.Output);
+    }
+
+    [Fact]
+    public async Task PerTargetFiles_ReplaceTheirModuleForTheirTargetOnly()
+    {
+        string folder = Directory.CreateTempSubdirectory("froglet-web-").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(folder, "keys.flet"), "export fun shortcut(): String { return \"Ctrl+S\"; }\n");
+            File.WriteAllText(Path.Combine(folder, "keys.web.flet"), "export fun shortcut(): String { return \"web Ctrl+S\"; }\n");
+            string entry = Path.Combine(folder, "main.flet");
+            File.WriteAllText(entry, "include keys as keys;\nexport fun main() { print(keys.shortcut()); }\n");
+
+            using StringWriter output = new() { NewLine = "\n" };
+            FletHost native = new FletHostBuilder().AddModule(new StandardFletModule(output), exposeGlobally: true).Build();
+            FletCompilationResult compiled = FletCompilation.Create(File.ReadAllText(entry), entry).Compile(native);
+            Assert.True(compiled.IsSuccess, string.Join("\n", compiled.Diagnostics));
+            using (FletVirtualMachine vm = new(compiled.Module!, native))
+            {
+                Assert.True(vm.Execute().IsSuccess);
+                Assert.True(vm.InvokeFunction("main").IsSuccess);
+            }
+            Assert.Equal("Ctrl+S\n", output.ToString());
+
+            FletWebCompilationResult web = FletWebCompiler.CompileFile(entry);
+            Assert.True(web.IsSuccess, string.Join("\n", web.Diagnostics));
+            Assert.Equal("web Ctrl+S\n", (await RunJsMain(web.JavaScript!)).Output);
+
+            // The entry file too: main.web.flet is the web build's entry.
+            File.WriteAllText(Path.Combine(folder, "main.web.flet"), "export fun main() { print(\"web entry\"); }\n");
+            FletWebCompilationResult webEntry = FletWebCompiler.CompileFile(entry);
+            Assert.EndsWith("main.web.flet", webEntry.SourcePath);
+            Assert.Equal("web entry\n", (await RunJsMain(webEntry.JavaScript!)).Output);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    // ───────────────────────────── the site and the page runtime ─────────────────────────────
+
+    [Fact]
+    public void Site_RewritesTheScriptTagAndKeepsOnlyTheRuntimePartsTheLogicNames()
+    {
+        string output = Path.Combine(Path.GetTempPath(), "froglet-web-site-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            FletWebSiteResult site = FletWebSite.Build(Path.Combine(WEB, "counter"), output);
+            Assert.True(site.Success, string.Join("\n", site.Diagnostics));
+            Assert.Equal(["send", "timer"], site.RuntimeParts);
+            string html = File.ReadAllText(Path.Combine(output, "index.html"));
+            Assert.Contains("<link rel=\"modulepreload\" href=\"logic.js\"><script type=\"module\" src=\"froglet-page.js\" data-froglet=\"logic.js\"></script>", html);
+            Assert.DoesNotContain("application/froglet", html);
+            Assert.True(File.Exists(Path.Combine(output, "logic.js")));
+            Assert.False(File.Exists(Path.Combine(output, "logic.flet")));
+            Assert.Contains("setTimeout", site.PageRuntime);
+            Assert.DoesNotContain("WebSocket", site.PageRuntime);
+            Assert.DoesNotContain("//", site.PageRuntime.Replace("://", "", StringComparison.Ordinal));
+        }
+        finally
+        {
+            if (Directory.Exists(output))
+                Directory.Delete(output, recursive: true);
+        }
+    }
+
+    /// <summary>A page in a sub-folder loads the one runtime at the site's root and its own logic beside it (data-froglet
+    /// is read against the page's address).</summary>
+    [Fact]
+    public void Site_PageInASubFolder_LoadsTheRootRuntimeAndTheLogicBesideIt()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "froglet-web-sub-" + Guid.NewGuid().ToString("N"));
+        string site = Path.Combine(root, "site"), output = Path.Combine(root, "out");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(site, "docs"));
+            File.WriteAllText(Path.Combine(site, "docs", "logic.flet"),
+                "export fun start(): String { return \"text\\tstatus\\tready\\n\"; }\n" +
+                "export fun handle(kind: String, action: String, id: String): String { return \"\"; }\n");
+            File.WriteAllText(Path.Combine(site, "docs", "page.html"),
+                "<!doctype html><p id=\"status\"></p><script type=\"application/froglet\" src=\"logic.flet\"></script>");
+            FletWebSiteResult result = FletWebSite.Build(site, output);
+            Assert.True(result.Success, string.Join("\n", result.Diagnostics));
+            string html = File.ReadAllText(Path.Combine(output, "docs", "page.html"));
+            Assert.Contains("<link rel=\"modulepreload\" href=\"logic.js\"><script type=\"module\" src=\"../froglet-page.js\" data-froglet=\"logic.js\"></script>", html);
+            Assert.True(File.Exists(Path.Combine(output, "froglet-page.js")));
+            Assert.True(File.Exists(Path.Combine(output, "docs", "logic.js")));
+            Assert.Contains("D.baseURI", result.PageRuntime);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void PageRuntime_LeavesOutWhatTheLogicNeverNames()
+    {
+        string none = FletWebSite.PageRuntimeWith([]);
+        Assert.DoesNotContain("setTimeout", none);
+        Assert.DoesNotContain("send:3", none);
+        Assert.Equal(["timer"], FletWebSite.PartsUsedBy(["timer\t", "x"]));
+        Assert.Equal(["send"], FletWebSite.PartsUsedBy(["a\nsend\tb"]));
+        Assert.Empty(FletWebSite.PartsUsedBy(["timers", "resend\t"]));
+        Assert.Equal("ws", FletWebSite.ChannelPart("wss://example.org/socket"));
+    }
+
+    [Fact]
+    public void PageRuntime_IsUnderThreeKilobytesGzipped()
+    {
+        byte[] full = Encoding.UTF8.GetBytes(FletWebSite.PageRuntime);
+        using MemoryStream compressed = new();
+        using (GZipStream gzip = new(compressed, CompressionLevel.SmallestSize, leaveOpen: true))
+            gzip.Write(full);
+        Assert.True(compressed.Length < 3072, $"froglet-page.js with every part is {compressed.Length} bytes gzipped.");
+    }
+
+    [Fact]
+    public async Task PageRuntime_BehavesAsTheNativeHostUnderADomShim()
+    {
+        string folder = Directory.CreateTempSubdirectory("froglet-page-").FullName;
+        try
+        {
+            string page = Path.Combine(folder, "froglet-page.js");
+            File.WriteAllText(page, FletWebSite.PageRuntime);
+            string logic = Path.Combine(folder, "logic.js");
+            File.WriteAllText(logic, Compile(File.ReadAllText(Path.Combine(WEB, "counter", "logic.flet"))));
+            NodeRun run = await RunNode(["--no-warnings", Path.Combine(WEB, "page-shim-test.mjs"), page, logic], null);
+            Assert.True(run.ExitCode == 0, run.Output + run.Error);
+            Assert.EndsWith("all passed\n", run.Output.ReplaceLineEndings("\n"));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    // ───────────────────────────── harness ─────────────────────────────
+
+    private static string Compile(string source)
+    {
+        FletWebCompilationResult result = FletWebCompiler.CompileSource(source);
+        Assert.True(result.IsSuccess, string.Join("\n", result.Diagnostics));
+        return result.JavaScript!;
+    }
+
+    private static async Task AssertSamePrints(string source, string? expectedError = null)
+    {
+        VmRun vm = RunVmPrints(source);
+        Assert.Equal(expectedError, vm.Error?.Code);
+        NodeRun js = await RunJsMain(Compile(source));
+        Assert.Equal(vm.Output, js.Output);
+        if (expectedError is null)
+            Assert.True(js.ExitCode == 0, js.Error);
+        else
+            Assert.StartsWith(expectedError + ":", js.Error);
+    }
+
+    private static VmRun RunVmPrints(string source)
+    {
+        using StringWriter output = new() { NewLine = "\n" };
+        FletHost host = new FletHostBuilder().AddModule(new StandardFletModule(output), exposeGlobally: true).Build();
+        FletCompilationResult compiled = FletCompilation.Create(source).Compile(host);
+        Assert.True(compiled.IsSuccess, string.Join("\n", compiled.Diagnostics));
+        using FletVirtualMachine vm = new(compiled.Module!, host);
+        FletExecutionResult execution = vm.Execute();
+        if (execution.IsSuccess)
+            execution = vm.InvokeFunction("main");
+        return new(output.ToString(), execution.Error);
+    }
+
+    private static List<string> RunVmCalls(string source, IEnumerable<(string Function, object[] Arguments)> calls)
+    {
+        FletHost host = new FletHostBuilder().AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true).Build();
+        FletCompilationResult compiled = FletCompilation.Create(source).Compile(host);
+        Assert.True(compiled.IsSuccess, string.Join("\n", compiled.Diagnostics));
+        using FletVirtualMachine vm = new(compiled.Module!, host);
+        Assert.True(vm.Execute().IsSuccess);
+        List<string> results = [];
+        foreach ((string function, object[] arguments) in calls)
+        {
+            FletValue[] values = arguments.Select(argument => argument switch
+            {
+                long number => FletValue.FromInteger(number),
+                string text => FletValue.FromString(text),
+                _ => throw new ArgumentException("An argument is an Int (long) or a String.")
+            }).ToArray();
+            FletExecutionResult result = vm.InvokeFunction(function, values);
+            results.Add(result.IsSuccess ? result.Value.AsString() : "error " + result.Error!.Code);
+        }
+        return results;
+    }
+
+    private static async Task<List<string>> RunJsCalls(string module, IEnumerable<(string Function, object[] Arguments)> calls)
+    {
+        StringBuilder script = new();
+        script.Append("const out=[];const call=(f,...a)=>{try{out.push(String(m[f](...a)))}catch(e){out.push(\"error \"+e.code)}};\n");
+        foreach ((string function, object[] arguments) in calls)
+        {
+            script.Append("call(").Append(JsonSerializer.Serialize(function));
+            foreach (object argument in arguments)
+                script.Append(',').Append(JsonSerializer.Serialize(argument));
+            script.Append(");\n");
+        }
+        script.Append("process.stdout.write(JSON.stringify(out));\n");
+        NodeRun run = await RunModule(module, script.ToString());
+        Assert.True(run.ExitCode == 0, run.Error);
+        return JsonSerializer.Deserialize<List<string>>(run.Output)!;
+    }
+
+    private static Task<NodeRun> RunJsMain(string module) => RunModule(module,
+        """
+        try { m.main(); } catch (e) {
+            process.stderr.write((typeof e?.code === "string" ? e.message : "Uncoded JavaScript error: " + e) + "\n");
+            process.exitCode = 1;
+        }
+        """);
+
+    /// <summary>The module written to a file and imported as <c>m</c> by <paramref name="script"/>.</summary>
+    private static async Task<NodeRun> RunModule(string module, string script)
+    {
+        string folder = Directory.CreateTempSubdirectory("froglet-web-").FullName;
+        try
+        {
+            string path = Path.Combine(folder, "module.mjs");
+            await File.WriteAllTextAsync(path, module, new UTF8Encoding(false));
+            string harness = $"import * as m from {JsonSerializer.Serialize(new Uri(path).AbsoluteUri)};\n" + script;
+            return await RunNode(["--input-type=module", "-"], harness);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    private static async Task<NodeRun> RunNode(IEnumerable<string> arguments, string? input)
+    {
+        ProcessStartInfo start = new("node")
+        {
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardInputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+            UseShellExecute = false
+        };
+        foreach (string argument in arguments)
+            start.ArgumentList.Add(argument);
+        start.Environment.Remove("NODE_OPTIONS");
+        Process process;
+        try
+        {
+            process = Process.Start(start) ?? throw new InvalidOperationException("Could not start Node.js.");
+        }
+        catch (Win32Exception exception)
+        {
+            throw new InvalidOperationException("The web build's tests require Node.js (node on PATH).", exception);
+        }
+        using (process)
+        {
+            using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(30));
+            Task<string> stdout = process.StandardOutput.ReadToEndAsync(timeout.Token);
+            Task<string> stderr = process.StandardError.ReadToEndAsync(timeout.Token);
+            try
+            {
+                if (input is not null)
+                    await process.StandardInput.WriteAsync(input.AsMemory(), timeout.Token);
+                process.StandardInput.Close();
+                await process.WaitForExitAsync(timeout.Token);
+                return new(await stdout, await stderr, process.ExitCode);
+            }
+            finally
+            {
+                if (!process.HasExited)
+                    process.Kill(entireProcessTree: true);
+            }
+        }
+    }
+
+    private sealed record VmRun(string Output, FletRuntimeError? Error);
+
+    private sealed record NodeRun(string Output, string Error, int ExitCode);
+}

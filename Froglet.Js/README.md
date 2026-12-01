@@ -1,5 +1,10 @@
 # Froglet → JavaScript spike (not full A18)
 
+> **The web build is separate from this spike.** `frog build --target web` (`Froglet.Js/Web/`) compiles typed
+> modules and a site's page logic to ES modules and a page runtime. It is documented in
+> [Docs/froglet/web.md](../Docs/froglet/web.md), with its targets, `std.platform`, sizes and benchmark. The rest of
+> this page is about `FletJsCompiler`, the older single-buffer script spike.
+
 This is an opt-in, experimental emitter for small **gradual, single-buffer scripts**. It is not a Froglet
 backend for LilyFrame, a complete A18 implementation, a replacement for the VM, or a sandbox.
 

@@ -49,6 +49,7 @@ internal sealed partial class Cli
         [
             ("run [file.flet]", "run a file or the project (--vm, --il, --native)"),
             ("build --lib [file.flet]", "a C library of the exported functions, and its header"),
+            ("build --target web [site]", "a site or module as plain HTML, CSS and JavaScript"),
             ("check [file.flet…]", "compile without running and show every problem"),
             ("test [file|folder…]", "run the *_test.flet files"),
             ("explain <code>", "what a diagnostic means, with an example and its fix"),
@@ -245,7 +246,7 @@ internal sealed partial class Cli
             "Ctrl+C or SIGTERM. --port <n> imposes the port of every server it starts",
             "(0 picks a free one), whatever the program asks for.",
         ]),
-        ["build"] = ("build --lib [file.flet] [--static | --shared] [-o <folder>] [--name <name>] [--cc <compiler>]",
+        ["build"] = ("build --lib [file.flet] [--static | --shared] [-o <folder>] [--name <name>] [--cc <compiler>] | build --target web [site | file.flet] [-o <folder>]",
         [
             "Compiles a module's exported functions (export fun) through the native C backend",
             "into a C library that Rust, C, C++, Go, Python or Swift can call: lib<name>.a,",
@@ -264,6 +265,16 @@ internal sealed partial class Cli
             "record of scalars a struct, anything else an opaque handle; every function returns",
             "a status. A signature that cannot cross is refused with FLETC1515 at build time.",
             "Docs/froglet/c-abi.md is the full contract, with C, Python and Rust examples.",
+            "",
+            "build --target web [site | file.flet] [-o <folder>]",
+            "    A site whose pages name their logic with <script type=\"application/froglet\"",
+            "    src=\"logic.flet\"> (as LilyFrame runs it natively) built into plain files any",
+            "    browser runs: each logic an ES module beside its page, the tag rewritten to load",
+            "    it through froglet-page.js (default folder: <site>-web beside the site). With a",
+            "    .flet file: that module as <name>.js, its export funs its exports (default",
+            "    folder: build/web). name.web.flet replaces name.flet in a web build, and",
+            "    name.native.flet in --lib; std.platform tells the code which target it is.",
+            "    Docs/froglet/web.md is the contract.",
         ]),
         ["registry"] = ("registry serve [--root <folder>] [--port 4873] [--host localhost] [--token <token>]",
         [

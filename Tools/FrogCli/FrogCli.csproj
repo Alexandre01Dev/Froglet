@@ -35,5 +35,7 @@
     <ProjectReference Include="../FrogletMcp/FrogletMcp.csproj" />
     <!-- frog debug (Cli.Debug.cs): the Debug Adapter Protocol server on the VM. -->
     <ProjectReference Include="../../Froglet.DebugAdapter/Froglet.DebugAdapter.csproj" />
+    <!-- frog build with the web target (Cli.BuildWeb.cs): the JavaScript backend and the page runtime. -->
+    <ProjectReference Include="../../Froglet.Js/Froglet.Js.csproj" />
   </ItemGroup>
 </Project>

@@ -3153,6 +3153,57 @@ FLET4012 C# static method call arity mismatch
 FLET4013 per-invocation budget does not match the generated IL module budget
 ```
 
+### 15.3 Build Targets and the Web Build
+
+One source tree builds for every target. A program never forks into one copy per platform: it asks which target it
+runs on where it must, and replaces only what differs. The targets are `native` (the VM, typed IL, the C backend,
+`frog build --lib`) and `web` (the JavaScript backend, `frog build --target web`). The contract of the web build,
+its page runtime, its sizes and its benchmark are in `Docs/froglet/web.md`.
+
+**`std.platform`.** Every host that offers `std` offers this module, generated for the host's build target
+(`FletHostBuilder.ForTarget`):
+
+```flet
+include std.platform as platform;
+
+if (platform.isWeb() && platform.isMobile()) { print("a phone's browser"); }
+```
+
+| Function | Result |
+| --- | --- |
+| `target(): String` | `"native"` or `"web"`, a constant of the build |
+| `isNative(): Bool`, `isWeb(): Bool` | from `target()` |
+| `form(): String` | `"desktop"` or `"mobile"`. A native build answers `"desktop"`; a web build asks the browser when the program starts (a coarse pointer that cannot hover is mobile) |
+| `isMobile(): Bool`, `isDesktop(): Bool` | from `form()` |
+
+**Per-target files.** A source module `dir/name.flet` may have `dir/name.web.flet` or `dir/name.native.flet` beside
+it. For that target the per-target file replaces the whole module, so it declares everything the module exports.
+The rule applies to modules found by name (`include`, `import`) and to the entry file; an include by explicit path
+is not redirected. Only what differs belongs in a per-target file.
+
+**The page.** A page's root element carries `data-platform`, so that its CSS can follow the platform next to its
+media queries (`[data-platform~=mobile] button { min-height: 44px; }`):
+- in a browser, `web desktop` or `web mobile` (set by the web build's page runtime);
+- in LilyFrame's host, `native desktop`.
+
+**Int in the web build.** An `Int` is a JavaScript Number while it is a safe integer (|n| ≤ 2^53 − 1) and a BigInt
+beyond that, within the 64-bit range. Arithmetic is exact, and a result outside the 64-bit range fails with
+`FLET2003` as on the VM. The differences from the VM are these:
+- the VM compares Ints beyond 2^53 as doubles (2^53 and 2^53 + 1 compare equal), while the web build and the native
+  C build compare them exactly;
+- the web build has no instruction budget, and its printing has no output limit or cycle detection;
+- run-time errors carry the VM's codes, but their wording may differ.
+
+**What the web build refuses.** It compiles Int, String, Bool, null, List, Map, records, enums, top-level
+functions and loops. It refuses the rest with a diagnostic at the source line:
+- functions as values, `try`/`catch`/`throw`, classes and structs, `async`, list slices and the collections other
+  than List and Map (`FLETJS002`);
+- `Float` and the sized numbers (`FLETJS003`);
+- natives with no JavaScript implementation (`FLETJS001`);
+- members it does not implement (`FLETJS007`);
+- exports a page cannot call (`FLETJS008`);
+- `extern`.
+
 ## 16. Indicative Grammar
 
 ```ebnf

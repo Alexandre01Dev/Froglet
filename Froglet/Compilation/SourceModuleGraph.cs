@@ -1316,7 +1316,8 @@ internal sealed class SourceModuleGraphBuilder
     {
         owner = module.Package;
         string root = owner?.RootDirectory ?? _sourceRoot!;
-        path = Path.GetFullPath(Path.Combine(root, Path.Combine(segments)) + ".flet");
+        // A per-target file (name.web.flet) stands for the module when the host builds for that target (FROGLET_SPEC.md §15.3).
+        path = FletBuildTargets.ResolveSourceFile(Path.GetFullPath(Path.Combine(root, Path.Combine(segments)) + ".flet"), _host.BuildTarget);
         FletInstalledPackageSet installed = _projectSettings.InstalledPackages;
         if (File.Exists(path) || !installed.TryGet(segments[0], out FletInstalledPackage? target) || target is null ||
             ReferenceEquals(target, owner))
@@ -1339,7 +1340,8 @@ internal sealed class SourceModuleGraphBuilder
         }
 
         owner = target;
-        path = Path.GetFullPath(Path.Combine(target.RootDirectory, Path.Combine(segments)) + ".flet");
+        path = FletBuildTargets.ResolveSourceFile(
+            Path.GetFullPath(Path.Combine(target.RootDirectory, Path.Combine(segments)) + ".flet"), _host.BuildTarget);
         return true;
     }
 

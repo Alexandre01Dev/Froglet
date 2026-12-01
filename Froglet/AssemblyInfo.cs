@@ -10,3 +10,7 @@ using System.Runtime.CompilerServices;
 // The optional Fory XLang codec builds records, enums and lists of the running program, through the same
 // internal value types the backends use; it is a separate assembly so that the language core does not carry it.
 [assembly: InternalsVisibleTo("Froglet.Fory")]
+
+// The JavaScript backend (Froglet.Js) lowers a module with the same typed lowering as the C backend
+// (TypedBytecodeLowerer, FletCLibraryExports), so both builds of one source accept the same programs.
+[assembly: InternalsVisibleTo("Froglet.Js")]

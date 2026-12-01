@@ -1,0 +1,12 @@
+{
+  "name": "froglet-web-counter-bench",
+  "private": true,
+  "type": "module",
+  "description": "The Froglet counter against the same counter in Vue, Preact and Svelte: bytes, time to first state, click cost, memory. Docs/froglet/web.md says how to run it.",
+  "dependencies": {
+    "esbuild": "0.25.12",
+    "preact": "10.29.8",
+    "svelte": "5.59.2",
+    "vue": "3.5.46"
+  }
+}

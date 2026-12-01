@@ -9,5 +9,7 @@
   <ItemGroup>
     <ProjectReference Include="../Froglet/Froglet.csproj" />
     <EmbeddedResource Include="froglet-rt.js" LogicalName="Froglet.Js.froglet-rt.js" />
+    <EmbeddedResource Include="Web/froglet-lib.js" LogicalName="Froglet.Js.Web.froglet-lib.js" />
+    <EmbeddedResource Include="Web/froglet-page.js" LogicalName="Froglet.Js.Web.froglet-page.js" Condition="Exists('Web/froglet-page.js')" />
   </ItemGroup>
 </Project>

@@ -1,0 +1,346 @@
+# Froglet in the browser: `frog build --target web`
+
+`frog build --target web` turns a site whose page logic is Froglet into plain HTML, CSS and JavaScript that any
+browser runs, with no plug-in and no WebAssembly. The `logic.flet` that LilyFrame runs natively (`frog build --lib`,
+[c-abi.md](c-abi.md); LilyFrame's `docs/froglet-page-logic.md`) builds unchanged: the same exports, the same effect
+text, checked by the same rules. One source tree builds for every target, and the program asks which one it runs on
+only where it must (see "One code base, several targets" below).
+
+This page is the contract. The implementation is in `Froglet.Js/Web/`:
+- `FletWebCompiler.cs`: a module's bytecode to an ES module, through the typed lowering the C backend uses;
+- `JsFunctionEmitter.cs`: one function's bytecode to structured JavaScript;
+- `froglet-lib.js`: the module runtime, linked chunk by chunk;
+- `froglet-page.js`: the page runtime;
+- `FletWebSite.cs`: the site build.
+
+The command is `Tools/FrogCli/Cli.BuildWeb.cs`. The language-level rules (std.platform, per-target files, Int) are
+in FROGLET_SPEC.md §15.3.
+
+## Quick start
+
+```bash
+frog build --target web site/            # a site: written to site-web/ (or -o <folder>)
+frog build --target web scoring.flet     # one module: build/web/scoring.js, its export funs its exports
+```
+
+The site's page names its logic as LilyFrame reads it:
+
+```html
+<button id="increment" data-on-click="increment">Add one</button>
+<script type="application/froglet" src="logic.flet"></script>
+```
+
+The build writes the page with that tag replaced:
+
+```html
+<link rel="modulepreload" href="logic.js"><script type="module" src="froglet-page.js" data-froglet="logic.js"></script>
+```
+
+It also writes `logic.js` beside the page and one `froglet-page.js` at the site's root. Every other file is copied
+as it is, except `.flet` sources and `.lily/` (native builds). The output folder may not be inside the site. A page
+names at most one Froglet script (`FLETJS011`).
+
+For the LilyFrame counter (`examples/FrogletPageLogic/site`), the CLI prints:
+
+```text
+Built the site for the web
+  logic.js  2.9 KiB (1.2 KiB gzipped)
+  froglet-page.js  4.9 KiB (2.5 KiB gzipped)
+  3 files written to ...
+  page runtime parts: send, timer
+```
+
+## The contract
+
+The logic exports the functions the native host calls, with the same signatures:
+
+| Export | Called |
+| --- | --- |
+| `start(): String` | once, when the page has loaded its logic |
+| `handle(kind: String, action: String, id: String): String` | for an event: its type, the handler attribute's value, the element's id or `""` |
+| `timer(id: Int): String` | when a timer the logic set is due |
+| `message(channel: String, payload: String): String` | when the page's channel delivers a message |
+
+Each call returns its **effects**: one per line, fields separated by tabs, with `\\`, `\t` and `\n` escaped in a
+field. These are exactly the lines LilyFrame's `froglet.rs` reads:
+
+| Effect | Fields | What it does |
+| --- | --- | --- |
+| `text` | id, text | the element's text (`textContent`) |
+| `attr` | id, name, value | an attribute set |
+| `rmattr` | id, name | an attribute removed |
+| `log` | text | a console line |
+| `timer` | id, ms, `0` or `1` | calls `timer(id)` after ms, and again every ms when `1`; the same id replaces it |
+| `cancel` | id | the timer stopped |
+| `send` | channel, payload | a message to the host, through the page's channel |
+
+`froglet-page.js` checks a batch as the native host checks it. If one effect breaks a rule, the whole batch is
+refused, nothing is applied, and the console says why (`froglet: the logic's effects were refused, none applied:
+...`):
+- at most 1 MiB of effects, 10,000 effects, and 1,024 live timers (counted over the batch: a `timer` adds its id, a
+  `cancel` removes it);
+- the exact field count; known escapes only; Int fields read as Rust reads an `i64` (a leading `+` is allowed);
+- a timer's delay clamped to 0 .. 2,147,483,647 ms; a repeating timer runs at least every 4 ms;
+- attribute names match `[A-Za-z][-\w:.]{0,255}`, never `on*` (in any case) and never `srcdoc`;
+- in a URL attribute, no `javascript:`, no `vbscript:`, and no `data:` other than raster images (`data:image/...`
+  but not `data:image/svg...`). The URL attributes are `href`, `src`, `action`, `formaction`, `data`, `poster`,
+  `background`, `cite`, `codebase`, `longdesc`, `lowsrc`, `dynsrc`, `ping`, `manifest`, `icon`, `archive`,
+  `classid`, `profile` and `usemap`, matched on the name after its last `:`. The scheme is read as the URL parser
+  reads it: leading control characters and spaces dropped, tabs and line breaks removed, the first 64 characters,
+  ASCII lower case.
+
+An effect on an id that is not in the page is a console warning, and that effect is skipped, as natively. If the
+logic throws, the error goes to the console (`froglet: FLET2003: ...`) and the page goes on.
+
+LilyFrame's `native/lilyframe-host/tests/froglet_web.rs` holds the two runtimes to this:
+- the native library and the web build of the counter return the same effects for the same 16 calls;
+- `froglet-page.js` and `froglet.rs`'s `parse_effects` take and refuse the same 50,000 seeded batches, and take the
+  same number of effects from each.
+
+### Events
+
+The element nearest the event's target with `data-on-<type>` receives the event. The search starts at the target
+itself and goes at most 4,096 steps up. The logic's `handle(type, value, id)` is called with that attribute's value
+and that element's id.
+
+A **click** is a press and a release of button 0, sent to the nearest element holding both, as LilyFrame's host
+makes it. A press on one button released on another is no click on either; it is a click on their common
+ancestor. A click with no pointer behind it is one too: Enter or Space on a button, or assistive technologies
+(`click` with `detail` 0). Other types (`keydown`, `input`, `pointermove` ...) are listened for when a page names
+them, at load or later through an `attr` effect that sets a `data-on-*` attribute.
+
+### Channels: where `send` goes and where `message` comes from
+
+The script's `data-channel` attribute names the channel (it is kept by the rewrite, as `data-origin` is):
+
+| `data-channel` | `send(channel, payload)` | `message(channel, payload)` |
+| --- | --- | --- |
+| `console` (default) | `froglet: message <channel> <payload>` on the console | — |
+| `none` | dropped | — |
+| `post` | `postMessage({froglet: "send", channel, payload}, origin)` to the parent frame or the opener | a `message` event from `data-origin` (the page's origin by default) carrying `{froglet: "message", channel, payload}` |
+| `fetch:<url>` | `POST <url>` with `{"channel", "payload"}` as JSON | the response: one `{"channel", "payload"}` or an array of `[channel, payload]` |
+| `ws:<url>`, `wss:<url>` | a WebSocket frame `{"channel", "payload"}` (queued until the socket opens) | each frame, read as for `fetch` |
+
+A page script can replace the channel: `froglet.channel = (channel, payload) => ...`. It can also call the logic:
+`froglet.message(channel, payload)`.
+
+### Hooks
+
+`froglet-page.js` puts `globalThis.froglet` on the page:
+- `froglet.effects[name] = {n, check(fields), apply(fields)}` registers an effect of the page's own before the logic
+  starts. `n` is its field count, the name included. `check` throws a message to refuse the batch, and `apply`
+  runs in order with the others. An unregistered name is refused, so the page fails closed.
+- `froglet.channel` replaces the channel; `froglet.message(channel, payload)` calls the logic's `message`.
+- `froglet.parse(text)` checks a batch as the runtime does. It returns the effects or throws the refusal, for hosts
+  and tests.
+
+The **structure effects** (`html`, `insert`, `remove`, `move`: LilyFrame's branch `lily/scalpel-v2`) are not in this
+runtime yet. They will be effects like the others, with their bounds. Until then a page that needs them can
+register them through `froglet.effects`, at its own risk.
+
+## One code base, several targets
+
+One source tree builds for every target. This is a requirement, not a convenience: the web build takes the same
+`logic.flet`, and a program never forks into one copy per platform. What differs is asked for, or replaced, where
+it differs and nowhere else.
+
+**Asking.** `std.platform` is offered by every host that offers `std`:
+
+```flet
+include std.platform as platform;
+
+export fun start(): String {
+    if (platform.isWeb()) { log("in a browser, " + platform.form()); }
+    return drain();
+}
+```
+
+| Function | Native build | Web build |
+| --- | --- | --- |
+| `target()` | `"native"` | `"web"` |
+| `isNative()`, `isWeb()` | `true`, `false` | `false`, `true` |
+| `form()` | `"desktop"` (FrogLight runs on desktops today) | `"mobile"` when the browser's pointer is coarse and cannot hover (`(hover: none) and (pointer: coarse)`), else `"desktop"`, read when the program starts |
+| `isMobile()`, `isDesktop()` | from `form()` | from `form()` |
+
+`target()` is a constant of the build, so a backend can fold the branch away.
+
+**Replacing.** A module may have a per-target file beside it: `keys.web.flet` or `keys.native.flet` next to
+`keys.flet`. For that target, it replaces the whole module, so it declares everything the module exports there.
+This applies to modules found by name (`include keys as keys;`, `import keys.shortcut;`) and to the entry file
+(`frog build --target web logic.flet` reads `logic.web.flet` when it exists; `frog build --lib` reads
+`logic.native.flet`). An include by explicit path is not redirected. Put only what differs in the per-target file:
+a shortcut's text, a gesture's name, a layout constant.
+
+**The page side.** The root element says where the page runs:
+- in a browser, `froglet-page.js` sets `data-platform` to `web desktop` or `web mobile`;
+- LilyFrame's host sets `native desktop`.
+
+The CSS can then follow the platform without a script, alongside its media queries:
+
+```css
+[data-platform~=mobile] button { min-height: 44px; }      /* touch targets */
+[data-platform~=native] .install-banner { display: none; }
+@media (max-width: 600px) { main { padding: 12px; } }
+```
+
+Tests: `WebBuildTests.StdPlatform_AnswersWebInAWebBuildAndNativeOnTheVirtualMachine` and
+`PerTargetFiles_ReplaceTheirModuleForTheirTargetOnly` (`keys.web.flet` replaces `keys.flet` on the web only).
+`page-shim-test.mjs` checks `data-platform`, and LilyFrame's `froglet_web.rs` checks `native desktop`.
+
+## What the web build takes
+
+The web build compiles the bytecode the VM runs: the compiler checks and lowers the source as for every other
+backend. The typed lowering the C backend uses gives each value its type, and each function becomes structured
+JavaScript (blocks, loops, `if`/`else`; no interpreter loop, no `switch` on a program counter).
+
+**In:**
+- `Int`, `String`, `Bool` and `null`;
+- `List` and `Map` (insertion order), records and enums, with typed and gradual (`Any`) values and the run-time
+  checks of typed parameters and returns (`FLET2005`, `FLET2006`);
+- top-level functions (exported or not, calling each other in any order), globals and the module's top-level code;
+- `if`, `while`, `for` over ranges, lists and maps, `break` and `continue`; string concatenation;
+- the standard natives `print`, `str`, `len`, `typeOf`, `Int`, `min`, `max`, `clamp`, `panic`, `assert` and `range`;
+- the members:
+  - of String: `length`, `isEmpty`, `contains`, `startsWith`, `endsWith`, `indexOf`, `substring`, `replace`,
+    `trim`, `toUpper`, `toLower`;
+  - of List: `length`, `last`, `add`, `removeAt`, `contains`, `indexOf`, `clear`, `pop`;
+  - of Map: `length`, `containsKey`, `get`, `set`, `remove`, `clear`;
+- `std.platform`.
+
+The run-time errors are the VM's, with their codes:
+- overflow `FLET2003`;
+- division by zero `FLET2002`;
+- a collection changed while it is iterated `FLET2504`;
+- a typed parameter or return given another type `FLET2005`, `FLET2006`.
+
+**Refused, with a diagnostic at the source line** (nothing is emitted half-way):
+
+| Code | What |
+| --- | --- |
+| `FLETJS001` | a native function with no JavaScript implementation (a host's own modules) |
+| `FLETJS002` | functions as values (closures, lambdas), `try`/`catch`/`throw`, classes and structs (use records), `async`, `Set` and the other collections (use List and Map), list slices, `extern` |
+| `FLETJS003` | `Float` and the sized numbers: only `Int` numbers are in the web build |
+| `FLETJS006` | a run-time check of a type the web build does not represent |
+| `FLETJS007` | a member not listed above, or a member of a value whose type is unknown when compiled (give it a type) |
+| `FLETJS008` | an export a page cannot call: generic, async, overloaded, or taking a `ref` parameter |
+| `FLETJS009`, `FLETJS010` | control flow or types the emitter could not rebuild (a compiler bug: please report it) |
+| `FLETJS011` | a site error: a Froglet script that names no `.flet` beside the page, a missing file, two scripts in a page |
+
+`frog build --lib` and `--target web` cannot be combined.
+
+### Int: Number where it can, BigInt where it must
+
+Froglet's `Int` is a 64-bit signed integer, and in the web build every `Int` operation stays exact:
+- An `Int` is a JavaScript **Number** while it is a safe integer (|n| ≤ 2^53 − 1), which covers every counter, index
+  and id a page uses.
+- Beyond that it becomes a **BigInt**, up to the 64-bit range.
+- A result outside the 64-bit range fails with `FLET2003`, where the VM and the native build fail.
+
+So arithmetic gives the same values on every target. The fast path is one `typeof` test and one range test per
+operation; the BigInt path is taken only beyond 2^53.
+
+The differences from the VM are listed exactly. Each has a test in `WebBuildTests`:
+
+| Where | VM (`frog run`) | Web build (and the native C build) |
+| --- | --- | --- |
+| `<`, `<=`, `>`, `>=`, `==` between Ints beyond 2^53 | compares them as doubles: 2^53 and 2^53 + 1 compare equal | compares them exactly |
+| run-time error messages | the VM's text | the same code, wording that may differ |
+| execution budget | the VM's instruction budget (`FletExecutionOptions.InstructionBudget`, 1,000,000 by default) stops a runaway call | no budget: a runaway loop holds the page, as JavaScript's would; deep recursion ends in the browser's stack overflow |
+| printing a value (`print`, `str`) | at most 16,384 characters, 4,096 elements and 256 levels, cycles shown as `<cycle>` | no limit, a cycle is not detected |
+
+At the boundary, an `Int` an export returns is a Number or a BigInt as above, and an `Int` argument may be either.
+The page runtime parses Int fields of effects (timer ids, delays) into a Number when safe, and into a BigInt
+otherwise.
+
+## Size: what a page pays for
+
+The two runtimes are linked by use:
+- **The module runtime** (`froglet-lib.js`) is cut into chunks, each naming the chunks it needs. The compiler keeps
+  only the chunks the module's code names. The counter's `logic.js` carries 656 bytes gzipped of runtime; a module
+  that uses no List, Map or BigInt arithmetic carries none of their code.
+- **The page runtime** (`froglet-page.js`) has optional parts between `//#if <part>` and `//#end`:
+  - `timer` and `send` are kept when the logic's string constants name the effect;
+  - `post`, `fetch` and `ws` are kept when the page's `data-channel` names that channel.
+
+  An effect the build dropped is then refused as unknown, so the page fails closed. Comment lines and indentation are
+  dropped from the built file.
+
+**Budget: the page runtime stays under 3 KB gzipped with every part in.** `WebBuildTests.PageRuntime_IsUnderThreeKilobytesGzipped`
+holds it there. Today:
+
+| | Raw | Gzipped |
+| --- | --- | --- |
+| `froglet-page.js`, every part | 5,864 B | 2,932 B |
+| `froglet-page.js`, the counter's parts (timer, send) | 5,038 B | 2,562 B |
+| `froglet-page.js`, no part (text, attributes, logs) | 3,971 B | 2,106 B |
+| the counter's `logic.js` (its code and 656 B gzipped of runtime) | 3,002 B | 1,243 B |
+
+Gzipped as the CLI prints it (.NET, smallest size); the bench below uses Node's gzip at level 9, a few bytes apart.
+
+## Against Vue, Preact and Svelte
+
+The bench compares the same counter in four implementations:
+- the count, "Add one", "Reset" disabled at 0, a status line;
+- a clock ticking every second;
+- a console line every fifth count.
+
+Froglet is the LilyFrame example as `frog build --target web` writes it. Vue 3.5.46 uses `h()` render functions
+and the runtime-only build. Preact is 10.29.8 with hooks. Svelte 5.59.2 uses runes, compiled by `svelte/compiler`.
+All three are bundled by esbuild 0.25.12 with `--minify` in production mode. The 1,000-row list was not run: it needs
+structure effects, which this runtime does not have yet.
+
+Setup:
+- Windows 11, headless Chromium 149 started with `--enable-precise-memory-info --js-flags=--expose-gc`;
+- a local server with no caching and cross-origin isolation, 2026-12-01;
+- each page in a fresh iframe, 40 rounds interleaved.
+
+The figures are medians. Two runs are shown where they differ.
+
+| | Froglet | Preact | Vue | Svelte |
+| --- | --- | --- | --- | --- |
+| JavaScript, raw | **8,040 B** | 13,567 B | 56,408 B | 58,183 B |
+| JavaScript, gzipped (each file alone, summed) | **3,826 B** | 5,689 B | 22,581 B | 21,685 B |
+| page and JavaScript, gzipped | **4,725 B** | 6,353 B | 23,244 B | 22,350 B |
+| time to "Count: 0" (from navigation start; two runs) | 12.7 / 16.1 ms | 12.3 / 14.5 ms | 14.9 / 18.4 ms | 15.0 / 17.8 ms |
+| a click, to the DOM updated (500 clicks × 5; two runs) | 0.069 / 0.058 ms | 0.071 / 0.063 ms | 0.073 / 0.054 ms | 0.082 / 0.071 ms |
+| of which synchronous in the event handlers | 0.051 ms | 0.031 ms | 0.029 ms | 0.042 ms |
+| JS heap the page adds, after a full GC | **30.5 KB** | 34.1 KB | 88.4 KB | 69.2 KB |
+| memory the browser attributes to the frame, above a blank page (one sample) | **77–99 KB** | 165–194 KB | 404–437 KB | 278–364 KB |
+
+Froglet minified again by esbuild is 3,588 B gzipped. The `frog build` output is already compact, and the bench
+ships it as written.
+
+What the figures say:
+- **Bytes.** Froglet ships about two thirds of Preact's JavaScript and a sixth of Vue's or Svelte's.
+- **Start.** All four are within the noise of each other: the page's own bytes dominate at this size. Froglet loads
+  two modules, and the `modulepreload` the build writes fetches them at once rather than one after the other.
+- **A click** costs the same in all four, about 0.06 to 0.08 ms. Froglet's part is synchronous: event, logic, checked
+  effects, DOM, all in the handler. The frameworks schedule their render after the handler.
+- **Memory.** Froglet and Preact are close on the JS heap; Vue and Svelte hold two to three times more. In what the
+  browser attributes to the frame, Froglet is the smallest.
+
+To run it: copy `Tests/Froglet.Js.Tests/Web/bench/` outside the repository, then run `npm install` and
+`node build.mjs <the site-web folder of the counter>`. Then run `node serve.mjs site 8766`, open
+`http://localhost:8766/harness.html` in a Chromium started with the flags above, and run `node summary.mjs`.
+
+## Tests
+
+- `Tests/Froglet.Js.Tests/WebBuildTests.cs`:
+  - the counter on the VM and in JavaScript gives the same effects for the same event script;
+  - the language features print the same as on the VM;
+  - Int exactness and `FLET2003`; the comparisons beyond 2^53;
+  - `FLET2002` and `FLET2504`; the export argument checks;
+  - the refusals; std.platform; per-target files;
+  - the site rewrite (and a page in a sub-folder); the page runtime's parts and budget;
+  - it runs `page-shim-test.mjs`.
+- `Tests/Froglet.Js.Tests/Web/page-shim-test.mjs` runs the page runtime in Node with a DOM shim and a fake clock:
+  - the counter; the security checks one by one; timers (floor, replace, cancel, the bound);
+  - handlers and clicks; channels; hooks; `data-platform`.
+- LilyFrame `native/lilyframe-host/tests/froglet_web.rs`:
+  - the native and web builds of the counter return the same effects;
+  - `froglet.rs` and `froglet-page.js` take and refuse the same 50,000 batches;
+  - the root says `native desktop`.
+- In a browser, the exported counter was clicked six times. It shows "Count: 6", Reset is enabled, and the console
+  says `froglet: message milestone 5`. Its capture was compared with FrogLight's native one through `overlay.mjs`.
+  The card, the text and the button states are the same. They differ in the text's antialiasing, the clock (1 s
+  against 8 s, the time each run took), and FrogLight's selection highlight on "Reset" after the repeated clicks.

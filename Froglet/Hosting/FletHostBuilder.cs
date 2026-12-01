@@ -17,6 +17,7 @@ public sealed class FletHostBuilder
     private readonly List<Froglet.ProjectSystem.IFletManifestDirectiveProvider> _manifestDirectiveProviders = [];
     private readonly List<IFletAnalyzer> _analyzers = [];
     private FletNativeLibraryOptions? _nativeLibraries;
+    private FletBuildTarget _buildTarget = FletBuildTarget.Native;
 
     /// <summary>
     /// Sends the continuations of every runtime built on this host to <paramref name="scheduler"/>, the host's own
@@ -100,6 +101,20 @@ public sealed class FletHostBuilder
 
         foreach (string extension in provider.Extensions)
             _sourceModuleProviders.Add(extension, provider);
+        return this;
+    }
+
+    /// <summary>
+    /// The platform the program is built for (FROGLET_SPEC.md §15.3): <see cref="FletBuildTarget.Native"/> by default
+    /// (the virtual machine, typed IL, <c>frog build --lib</c>), <see cref="FletBuildTarget.Web"/> for the JavaScript
+    /// backend (<c>frog build --target web</c>). It decides what <c>std.platform</c> answers and which of a module's
+    /// per-target files is compiled: <c>import ui.keys</c> reads <c>ui/keys.web.flet</c> instead of <c>ui/keys.flet</c>
+    /// when the target is web and that file exists, so one source tree builds for every target and a target overrides
+    /// only the files that differ.
+    /// </summary>
+    public FletHostBuilder ForTarget(FletBuildTarget target)
+    {
+        _buildTarget = target;
         return this;
     }
 
@@ -315,6 +330,7 @@ public sealed class FletHostBuilder
         host.Scheduler = _scheduler;
         host.Clock = _clock;
         host.WorkerTier = _workerTier;
+        host.BuildTarget = _buildTarget;
         host.Packages = _packages.ToArray();
         host.SourceModuleProviders = new Dictionary<string, IFletSourceModuleProvider>(
             _sourceModuleProviders,
@@ -333,6 +349,9 @@ public sealed class FletHostBuilder
                 StandardLibrary.Streams.StandardStreamsModule.Name, new StandardLibrary.Streams.StandardStreamsModule());
             generatedModules.TryAdd(
                 StandardLibrary.Workers.StandardWorkersModule.Name, new StandardLibrary.Workers.StandardWorkersModule());
+            generatedModules.TryAdd(
+                StandardLibrary.Platform.StandardPlatformModule.Name,
+                new StandardLibrary.Platform.StandardPlatformModule(_buildTarget));
         }
         host.GeneratedModuleProviders = generatedModules;
         host.ManifestDirectiveProviders = _manifestDirectiveProviders.ToArray();

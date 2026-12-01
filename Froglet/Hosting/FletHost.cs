@@ -65,8 +65,12 @@ public sealed class FletHost
         Analyzers = Analyzers,
         Scheduler = null,
         Clock = Clock.IsVirtual ? new FletTestClock(Clock.Now) : Clock,
+        BuildTarget = BuildTarget,
         WorkerTier = WorkerTier
     };
+
+    /// <summary>The platform programs compiled on this host are built for (<see cref="FletHostBuilder.ForTarget"/>).</summary>
+    public FletBuildTarget BuildTarget { get; internal set; } = FletBuildTarget.Native;
 
     /// <summary>Where the functions of workers execute, given to <see cref="FletHostBuilder.RunWorkersOn"/>.</summary>
     public FletWorkerTier WorkerTier { get; internal set; } = FletWorkerTier.VirtualMachine;

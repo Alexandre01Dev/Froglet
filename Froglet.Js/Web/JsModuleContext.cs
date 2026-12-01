@@ -1,0 +1,127 @@
+using System.Globalization;
+using System.Text;
+using Froglet.Bytecode;
+using Froglet.Compilation.Il;
+using Froglet.Hosting;
+
+namespace Froglet.Js.Web;
+
+/// <summary>What the functions of one module share while they are emitted: the runtime chunks, type tests and definitions they use.</summary>
+internal sealed class JsModuleContext(BytecodeModule module, FletHost host, IReadOnlyDictionary<int, TypedFunction> functions)
+{
+    private readonly Dictionary<string, string> _predicates = new(StringComparer.Ordinal);
+    private readonly StringBuilder _predicateDefinitions = new();
+
+    public BytecodeModule Module { get; } = module;
+
+    public FletHost Host { get; } = host;
+
+    public JsTypes Types { get; } = new(module);
+
+    /// <summary>The typed functions emitted, by function id.</summary>
+    public IReadOnlyDictionary<int, TypedFunction> Functions { get; } = functions;
+
+    /// <summary>The runtime chunks (froglet-lib.js) the code names.</summary>
+    public HashSet<string> Needs { get; } = new(StringComparer.Ordinal);
+
+    public SortedSet<int> Records { get; } = [];
+
+    public SortedSet<int> Enums { get; } = [];
+
+    /// <summary>The definitions of the type tests in use, one constant each.</summary>
+    public string PredicateDefinitions => _predicateDefinitions.ToString();
+
+    /// <summary>A runtime helper: the chunk is linked in, its name returned.</summary>
+    public string Use(string chunk)
+    {
+        Needs.Add(chunk);
+        return "$" + chunk;
+    }
+
+    /// <summary>The constant holding the test of the written type <paramref name="typeName"/>.</summary>
+    public string Predicate(string typeName)
+    {
+        if (_predicates.TryGetValue(typeName, out string? name))
+            return name;
+        string code = Types.Predicate(typeName, (kind, definition) =>
+        {
+            if (kind == JsKind.Record)
+            {
+                Records.Add(definition);
+                Needs.Add("R");
+            }
+            else
+            {
+                Enums.Add(definition);
+                Needs.Add("N");
+            }
+        });
+        name = "$T" + _predicates.Count.ToString(CultureInfo.InvariantCulture);
+        _predicates.Add(typeName, name);
+        _predicateDefinitions.Append("const ").Append(name).Append('=').Append(code).Append(";\n");
+        return name;
+    }
+
+    /// <summary>A value checked against the written type: the code of <c>$ck(value, test, code, name)</c>.</summary>
+    public string Check(string value, string typeName, string code) =>
+        $"{Use("ck")}({value},{Predicate(typeName)},\"{code}\",{JsText.Quote(Types.Display(typeName))})";
+
+    public string Record(int id)
+    {
+        Records.Add(id);
+        Needs.Add("R");
+        return "R" + id.ToString(CultureInfo.InvariantCulture);
+    }
+
+    public string Enum(int id)
+    {
+        Enums.Add(id);
+        Needs.Add("N");
+        return "N" + id.ToString(CultureInfo.InvariantCulture);
+    }
+}
+
+/// <summary>JavaScript literals.</summary>
+internal static class JsText
+{
+    /// <summary>
+    /// A JavaScript string literal for <paramref name="text"/>: quotes, backslashes, control characters, line and
+    /// paragraph separators and lone surrogates escaped; every other character kept as it is (UTF-8 in the file).
+    /// </summary>
+    public static string Quote(string text)
+    {
+        StringBuilder output = new(text.Length + 2);
+        output.Append('"');
+        for (int index = 0; index < text.Length; index++)
+        {
+            char c = text[index];
+            switch (c)
+            {
+                case '"': output.Append("\\\""); break;
+                case '\\': output.Append("\\\\"); break;
+                case '\n': output.Append("\\n"); break;
+                case '\r': output.Append("\\r"); break;
+                case '\t': output.Append("\\t"); break;
+                default:
+                    if (c < ' ' || c is '\u2028' or '\u2029' or '\u007f' ||
+                        (char.IsHighSurrogate(c) && (index + 1 >= text.Length || !char.IsLowSurrogate(text[index + 1]))) ||
+                        (char.IsLowSurrogate(c) && (index == 0 || !char.IsHighSurrogate(text[index - 1]))))
+                    {
+                        output.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
+                    }
+                    else
+                    {
+                        output.Append(c);
+                    }
+                    break;
+            }
+        }
+        return output.Append('"').ToString();
+    }
+
+    /// <summary>An Int literal: a Number when it is a safe integer, else a BigInt (the module's Int representation).</summary>
+    public static string Int(long value) =>
+        value is >= -9007199254740991L and <= 9007199254740991L
+            ? value.ToString(CultureInfo.InvariantCulture)
+            : value.ToString(CultureInfo.InvariantCulture) + "n";
+}

@@ -23,4 +23,8 @@
              Link="Corpus/%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- The web build's tests: the counter page (LilyFrame's examples/FrogletPageLogic/site) and the page runtime's DOM shim. -->
+    <Content Include="Web/**" Exclude="Web/bench/**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

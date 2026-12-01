@@ -21,15 +21,26 @@ internal sealed partial class Cli
     /// </summary>
     private async Task<int> Build()
     {
+        FletBuildTarget target = _args.Value("target") is null ? FletBuildTarget.Native : FletBuildTargets.Parse(_args.Value("target"))
+            ?? throw new CliUsageException($"--target '{_args.Value("target")}' is not a target: native or web.");
+        if (target == FletBuildTarget.Web)
+        {
+            if (_args.Flag("lib"))
+                throw new CliUsageException("--lib builds a C library, which is native: frog build --target web builds for browsers.");
+            return BuildWeb();
+        }
         if (!_args.Flag("lib"))
         {
             throw new CliUsageException(
-                "frog build makes C libraries for now: frog build --lib [file.flet]. To run a program natively, use frog run --native.");
+                "frog build makes C libraries and web builds: frog build --lib [file.flet], frog build --target web [site | file.flet]. " +
+                "To run a program natively, use frog run --native.");
         }
         bool wantStatic = _args.Flag("static") || !_args.Flag("shared");
         bool wantShared = _args.Flag("shared") || !_args.Flag("static");
 
         (string entry, FrogProject? project) = ResolveLibraryEntry();
+        // One code base for every target (FROGLET_SPEC.md §15.3): logic.native.flet, when there is one, is the native build's.
+        entry = FletBuildTargets.ResolveSourceFile(entry, FletBuildTarget.Native);
         string name = _args.Value("name") is { } requested
             ? FletCLibrary.IsValidName(requested)
                 ? requested
