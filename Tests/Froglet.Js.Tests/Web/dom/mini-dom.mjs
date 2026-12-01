@@ -167,6 +167,11 @@ export class Element extends Node {
     get tagName() { return this.nodeName; }
     get clientWidth() { return 0; }
     get clientHeight() { return 0; }
+    // (No layout: the boxes are 0, as the native host answers outside a window.)
+    get offsetLeft() { return 0; }
+    get offsetTop() { return 0; }
+    get offsetWidth() { return 0; }
+    get offsetHeight() { return 0; }
     getAttribute(n) { const a = this.attributes.find(a => a.name === n.toLowerCase()); return a ? a.value : null; }
     setAttribute(n, v) { n = n.toLowerCase(); const a = this.attributes.find(a => a.name === n); if (a) a.value = String(v); else this.attributes.push({ name: n, value: String(v) }); }
     removeAttribute(n) { this.attributes = this.attributes.filter(a => a.name !== n.toLowerCase()); }
