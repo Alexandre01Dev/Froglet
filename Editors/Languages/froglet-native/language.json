@@ -1,0 +1,19 @@
+{
+  "$schema": "../registry.schema.json",
+  "schemaVersion": 1,
+  "id": "froglet-native",
+  "kind": "variant",
+  "base": "froglet",
+  "displayName": "Froglet (native target)",
+  "description": "name.native.flet replaces name.flet in a native build: analysed with the native host.",
+  "match": {
+    "patterns": [
+      "*.native.flet",
+      "*.native.fletx"
+    ]
+  },
+  "editorIdentity": "base",
+  "options": {
+    "target": "native"
+  }
+}

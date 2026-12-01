@@ -1,0 +1,47 @@
+{
+  "description": "Shared corpus (plan A16): what each file is (editor language, registry language, options) and the diagnostic codes the server gives it. Read by the LSP tests (LanguageCorpusTests), the Neovim test (test/languages.lua) and generate.mjs --check (every file must resolve as expected from the registry).",
+  "files": {
+    "keys.flet": {
+      "editorLanguage": "froglet",
+      "language": "froglet",
+      "options": {},
+      "diagnostics": []
+    },
+    "keys.web.flet": {
+      "editorLanguage": "froglet",
+      "language": "froglet",
+      "options": {
+        "target": "web"
+      },
+      "diagnostics": []
+    },
+    "page.web.flet": {
+      "editorLanguage": "froglet",
+      "language": "froglet",
+      "options": {
+        "target": "web"
+      },
+      "diagnostics": []
+    },
+    "page.native.flet": {
+      "editorLanguage": "froglet",
+      "language": "froglet",
+      "options": {
+        "target": "native"
+      },
+      "diagnostics": [
+        "FLET1202"
+      ]
+    },
+    "refs.web.flet": {
+      "editorLanguage": "froglet",
+      "language": "froglet",
+      "options": {
+        "target": "web"
+      },
+      "diagnostics": [
+        "FLETJS008"
+      ]
+    }
+  }
+}

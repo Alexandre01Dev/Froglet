@@ -1,0 +1,19 @@
+{
+  "$schema": "../registry.schema.json",
+  "schemaVersion": 1,
+  "id": "froglet-desktop",
+  "kind": "variant",
+  "base": "froglet",
+  "displayName": "Froglet (desktop form)",
+  "description": "name.desktop.flet(x) replaces a component on desktops, chosen at run time from data-form-factor (plan §2.4). The server passes the form to the analyzer; checking the variant against its component's contract is step J7.",
+  "match": {
+    "patterns": [
+      "*.desktop.flet",
+      "*.desktop.fletx"
+    ]
+  },
+  "editorIdentity": "base",
+  "options": {
+    "formFactor": "desktop"
+  }
+}

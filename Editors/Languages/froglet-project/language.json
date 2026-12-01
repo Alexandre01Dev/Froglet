@@ -1,0 +1,38 @@
+{
+  "$schema": "../registry.schema.json",
+  "schemaVersion": 1,
+  "id": "froglet-project",
+  "kind": "language",
+  "displayName": "Froglet Project",
+  "aliases": [
+    "Froglet Project",
+    "froglet-project"
+  ],
+  "description": "froglet.fletproj, a project's manifest (includes, startup, features).",
+  "match": {
+    "filenames": [
+      "froglet.fletproj"
+    ]
+  },
+  "grammar": {
+    "kind": "generated",
+    "generator": "froglet-project",
+    "scopeName": "source.froglet.project"
+  },
+  "icon": "frog",
+  "analyzer": "none",
+  "editors": {
+    "vscode": {
+      "grammarPath": "froglet-project.tmLanguage.json"
+    },
+    "jetbrains": {
+      "fileType": "Froglet Project",
+      "language": "FrogletProject",
+      "implementationClass": "com.frogengine.froglet.project.FrogletProjectFileType"
+    },
+    "neovim": {
+      "detect": "generated",
+      "filetype": "json"
+    }
+  }
+}

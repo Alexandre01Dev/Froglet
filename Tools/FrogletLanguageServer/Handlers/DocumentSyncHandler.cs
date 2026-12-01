@@ -27,13 +27,27 @@ public sealed class DocumentSyncHandler : TextDocumentSyncHandlerBase
         _broker = broker;
     }
 
-    /// <summary>Documents this server claims, by extension.</summary>
-    public static TextDocumentSelector Selector { get; } = new(
-        new TextDocumentFilter { Pattern = "**/*.flet" },
-        new TextDocumentFilter { Pattern = "**/*.fleti" });
+    /// <summary>
+    /// Documents this server claims: every file name of the language registry whose analyzer is not <c>none</c>
+    /// (Editors/Languages, plus the configured and workspace packages), read when a client registers.
+    /// </summary>
+    public static TextDocumentSelector Selector
+    {
+        get
+        {
+            IReadOnlyList<string> patterns = Registry.ServedLanguages.Registry.DocumentPatterns();
+            // Without a registry (a build that lost its languages folder) the server still claims Froglet.
+            if (patterns.Count == 0)
+                patterns = ["**/*.flet", "**/*.fleti"];
+            return new TextDocumentSelector(patterns.Select(pattern => new TextDocumentFilter { Pattern = pattern }));
+        }
+    }
 
-    public override TextDocumentAttributes GetTextDocumentAttributes(DocumentUri uri) =>
-        new(uri, FrogletServerInfo.LanguageId);
+    public override TextDocumentAttributes GetTextDocumentAttributes(DocumentUri uri)
+    {
+        Registry.ResolvedLanguage? language = Registry.ServedLanguages.Registry.Resolve(uri.GetFileSystemPath());
+        return new(uri, language?.Entry.Id ?? FrogletServerInfo.LanguageId);
+    }
 
     public override async Task<Unit> Handle(DidOpenTextDocumentParams request, CancellationToken cancellationToken)
     {

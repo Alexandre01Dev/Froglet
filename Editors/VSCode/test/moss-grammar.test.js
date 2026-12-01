@@ -63,7 +63,8 @@ test("typed rules cover comments, values, conditions and nested style references
 test("MOSS fallback includes CSS but does not inject into the explicitly selected CSS language", () => {
   assert.equal(grammar.scopeName, "source.moss");
   assert.equal(JSON.stringify(grammar).includes("source.froglet"), false);
-  assert.equal(manifest.activationEvents.includes("onLanguage:moss"), false);
+  // froglet-lsp analyses MOSS now (LilyFrame's compiler, Editors/Languages/moss): a .moss file starts the client.
+  assert.equal(manifest.activationEvents.includes("onLanguage:moss"), true);
   assert.ok(manifest.contributes.grammars.find((entry) => entry.language === "moss"));
   // Fallback is only inside source.moss; it is not an injection into CSS mode.
   assert.equal(grammar.patterns.at(-1).include, "source.css");

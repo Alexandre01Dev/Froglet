@@ -53,6 +53,39 @@ public sealed class AnalysisResult
 }
 
 /// <summary>
+/// What a file is compiled for, from the variants of the language registry that match its name
+/// (LILYFRAME_FLETX_MOSS_PLAN.md §4.1): <c>name.web.flet</c> is analysed for the web target, <c>name.mobile.flet</c>
+/// carries its form, a <c>.fletx</c> file is markup.
+/// </summary>
+/// <param name="Target">The host, <c>std.platform</c> and per-target modules the file is compiled with.</param>
+/// <param name="FormFactor"><c>mobile</c>, <c>tablet</c> or <c>desktop</c>, or null; chosen at run time, carried for later checks.</param>
+/// <param name="Markup">A <c>.fletx</c> component. Its markup syntax does not exist yet (plan step J5).</param>
+public sealed record FrogletAnalysisOptions(
+    FletBuildTarget Target = FletBuildTarget.Native,
+    string? FormFactor = null,
+    bool Markup = false)
+{
+    /// <summary>A plain <c>.flet</c> file: native, no form, no markup.</summary>
+    public static FrogletAnalysisOptions Default { get; } = new();
+}
+
+/// <summary>
+/// What a target needs beyond the compiler core: the web target's host modules and the web build's own checks live in
+/// <c>Froglet.Js</c>, which the server references and the hosts that link this file (MCP, playground) do not.
+/// </summary>
+public interface IFrogletTargetSupport
+{
+    /// <summary>Adds the modules a host building for <paramref name="target"/> registers (<c>webplatform</c> for the web).</summary>
+    void Configure(FletHostBuilder builder, FletBuildTarget target);
+
+    /// <summary>
+    /// The backend's own diagnostics for a file that compiled (the web build's FLETJS refusals), empty when the target
+    /// has none.
+    /// </summary>
+    IReadOnlyList<Diagnostic> CheckBackend(string source, string filePath, FletHost host, FletBuildTarget target);
+}
+
+/// <summary>
 /// Runs the Froglet front-end over a buffer.
 /// </summary>
 /// <remarks>
@@ -75,6 +108,10 @@ public sealed class FrogletAnalyzer
         new(StringComparer.Ordinal);
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Language.StandardLibraryIndex>
         _librariesByProject = new(StringComparer.Ordinal);
+    /// <summary>The information a <c>.fletx</c> file gets while its markup does not exist.</summary>
+    public const string MarkupNotImplementedCode = "FROG2101";
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<FletBuildTarget, FletHost> _hostsByTarget = new();
     private readonly Action<FletHostBuilder>? _configureHost;
     private FletHost? _host;
     private Language.StandardLibraryIndex? _library;
@@ -93,6 +130,19 @@ public sealed class FrogletAnalyzer
         _configureHost = configureHost;
     }
 
+    /// <summary>
+    /// What each file is compiled for (its target, form and markup), from the language registry; null analyses every
+    /// file as a plain native <c>.flet</c>, as the hosts that link this file without the registry do.
+    /// </summary>
+    public Func<string, FrogletAnalysisOptions>? OptionsFor { get; init; }
+
+    /// <summary>The modules and backend checks of the targets other than native (the web, from Froglet.Js).</summary>
+    public IFrogletTargetSupport? TargetSupport { get; init; }
+
+    /// <summary>The options a file is analysed with.</summary>
+    public FrogletAnalysisOptions OptionsOf(string sourceFilePath) =>
+        OptionsFor?.Invoke(sourceFilePath) ?? FrogletAnalysisOptions.Default;
+
     private FletHostBuilder Configure(FletHostBuilder builder)
     {
         _configureHost?.Invoke(builder);
@@ -101,25 +151,54 @@ public sealed class FrogletAnalyzer
     private Engine.EngineAwareness? _engine;
 
     /// <summary>
-    /// The compilation host, built once and reused.
+    /// A builder with what every host of the server has, as <c>frog</c> registers it (Tools/FrogCli/Cli.cs,
+    /// CreateHost): the standard library exposed globally, <c>std.dom</c> and <c>std.json</c>; <c>std.platform</c>
+    /// comes with std, generated for <paramref name="target"/>, and the target's own modules (the web's
+    /// <c>webplatform</c>) from <see cref="TargetSupport"/>.
     /// </summary>
     /// <remarks>
     /// Standard library output is discarded: the server compiles but never runs a program, and
     /// a language server that could print to its own stdout would corrupt the protocol stream.
     /// </remarks>
+    private FletHostBuilder NewBuilder(FletBuildTarget target)
+    {
+        FletHostBuilder builder = new FletHostBuilder()
+            .ForTarget(target)
+            .AddStandardLoweringHandlers()
+            .AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true)
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardDomModule())
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardJsonModule());
+        TargetSupport?.Configure(builder, target);
+        return builder;
+    }
+
+    /// <summary>The modules every host registers itself, which no contract may register again.</summary>
+    private static readonly string[] RegisteredByEveryHost =
+    [
+        "std", Froglet.StandardLibrary.Dom.DomApi.ModuleName, Froglet.StandardLibrary.Dom.StandardJsonModule.ModuleName,
+        Froglet.StandardLibrary.Platform.StandardPlatformModule.WebHostModule,
+        Froglet.StandardLibrary.Platform.StandardPlatformModule.NativeHostModule,
+    ];
+
+    /// <summary>
+    /// The native compilation host, built once and reused.
+    /// </summary>
     private FletHost Host
     {
         get
         {
             lock (_hostGate)
             {
-                return _host ??= Configure(new FletHostBuilder()
-                    .AddStandardLoweringHandlers()
-                    .AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true))
-                    .Build();
+                return _host ??= Configure(NewBuilder(FletBuildTarget.Native)).Build();
             }
         }
     }
+
+    /// <summary>The plain host of a target: the native one is <see cref="Host"/>.</summary>
+    private FletHost HostForTarget(FletBuildTarget target) =>
+        target == FletBuildTarget.Native
+            ? Host
+            : _hostsByTarget.GetOrAdd(target, _ => Configure(NewBuilder(target)).Build());
 
     /// <summary>
     /// The host's native surface, indexed once for completion and hover.
@@ -145,22 +224,23 @@ public sealed class FrogletAnalyzer
     /// </remarks>
     public FletHost HostFor(string sourceFilePath)
     {
+        FletBuildTarget target = OptionsOf(sourceFilePath).Target;
         IReadOnlyList<string> interfaces = Froglet.LanguageServer.Engine.InterfaceFileReader.Discover(sourceFilePath);
         if (interfaces.Count == 0)
-            return Host;
+            return HostForTarget(target);
 
-        string key = string.Join('|', interfaces);
+        // Keyed by the target too: a web file of a project and a native one see the same contracts with different
+        // std.platform and per-target modules.
+        string key = target.Name() + "|" + string.Join('|', interfaces);
 
         return _hostsByProject.GetOrAdd(key, _ =>
         {
-            FletHostBuilder builder = new FletHostBuilder()
-                .AddStandardLoweringHandlers()
-                .AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true);
+            FletHostBuilder builder = NewBuilder(target);
 
             // One registration per module name. A file at a repository's root sees both Froglet/Interfaces and
             // Editors/VSCode/interfaces, which declare the same modules: registering both made Build throw
             // "Module 'http' is already registered" and the file got no analysis at all.
-            HashSet<string> registered = new(StringComparer.Ordinal) { "std" };
+            HashSet<string> registered = new(RegisteredByEveryHost, StringComparer.Ordinal);
 
             foreach (string path in Froglet.LanguageServer.Engine.InterfaceFileReader.ByPrecedence(interfaces))
             {
@@ -198,7 +278,7 @@ public sealed class FrogletAnalyzer
                 // Two contracts declaring one native type or event make the host refuse to build. The file is
                 // then analysed with the plain host: missing names beat no analysis at all.
                 ServerLog.Warning($"the native contracts for {sourceFilePath} conflict ({exception.Message}); analysing without them");
-                return Host;
+                return HostForTarget(target);
             }
         });
     }
@@ -210,7 +290,8 @@ public sealed class FrogletAnalyzer
         return ReferenceEquals(host, _host)
             ? Library
             : _librariesByProject.GetOrAdd(
-                sourceFilePath, _ => Language.StandardLibraryIndex.Build(host));
+                OptionsOf(sourceFilePath).Target.Name() + "|" + sourceFilePath,
+                _ => Language.StandardLibraryIndex.Build(host));
     }
 
     /// <summary>
@@ -246,6 +327,7 @@ public sealed class FrogletAnalyzer
         // Parse first, and keep the tree whatever happens next. This is the tree the editor
         // features read: it exists for source that does not compile, which is precisely when
         // the user is asking for completion.
+        FrogletAnalysisOptions options = OptionsOf(document.FilePath);
         FletHost host = HostFor(document.FilePath);
         FletParseResult parse = FletSyntaxAnalysis.Parse(document.Content, document.FilePath, host);
         IReadOnlyList<Diagnostic> diagnostics = parse.Diagnostics;
@@ -271,6 +353,16 @@ public sealed class FrogletAnalyzer
                 diagnostics = result.Diagnostics.Count == 0
                     ? parse.ProjectDiagnostics
                     : result.Diagnostics;
+
+                // A file that compiles for its target can still be refused by that target's backend: the web build
+                // says what it cannot emit yet (FLETJS), and the editor says it where frog build --target web would.
+                if (result.IsSuccess && options.Target != FletBuildTarget.Native && TargetSupport is not null)
+                {
+                    IReadOnlyList<Diagnostic> backend =
+                        TargetSupport.CheckBackend(document.Content, document.FilePath, host, options.Target);
+                    if (backend.Count > 0)
+                        diagnostics = [.. diagnostics, .. backend];
+                }
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
@@ -291,6 +383,21 @@ public sealed class FrogletAnalyzer
         {
             combined.Add(new Diagnostic(
                 "FROG2001", message, document.FilePath, span, document.Text.GetPosition(span.Start)));
+        }
+
+        // A .fletx file is registered so that editors know it, before its markup exists (plan step J5): it is
+        // analysed as the Froglet it can only contain today, and the editor says so once, quietly.
+        if (options.Markup)
+        {
+            TextSpan first = new(0, Math.Min(1, document.Text.Length));
+            combined.Add(new Diagnostic(
+                MarkupNotImplementedCode,
+                ".fletx markup is not implemented yet (LILYFRAME_FLETX_MOSS_PLAN.md, step J5): this file is analysed " +
+                "as plain Froglet.",
+                document.FilePath, first, document.Text.GetPosition(0))
+            {
+                Severity = FletDiagnosticSeverity.Information,
+            });
         }
 
         TimeSpan duration = Stopwatch.GetElapsedTime(start);

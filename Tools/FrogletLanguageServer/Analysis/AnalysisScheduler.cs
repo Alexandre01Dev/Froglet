@@ -36,6 +36,21 @@ public sealed class AnalysisScheduler : IAsyncDisposable
     {
     }
 
+    /// <summary>Analyses each document with the analyzer its registered language names.</summary>
+    public AnalysisScheduler(
+        LanguageAnalyzers languages,
+        AnalysisStatistics statistics,
+        Func<AnalysisResult, CancellationToken, Task> publish,
+        TimeSpan? debounce = null)
+        : this(
+            (document, cancellationToken) =>
+                Task.Run(() => languages.Analyze(document, cancellationToken), cancellationToken),
+            statistics,
+            publish,
+            debounce)
+    {
+    }
+
     /// <summary>Test seam for a controlled asynchronous analysis operation.</summary>
     internal AnalysisScheduler(
         Func<TextDocumentState, CancellationToken, Task<AnalysisResult>> analyze,

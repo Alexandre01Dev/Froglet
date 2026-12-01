@@ -1,0 +1,2 @@
+// A phone variant: analysed as Froglet, its form carried to the analyzer.
+export fun columns(): Int { return 1; }

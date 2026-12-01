@@ -13,11 +13,12 @@ public static class FrogletServerInfo
     /// Editor plugins compare this against the version they were built for, so it is bumped
     /// deliberately rather than derived from the assembly version.
     /// </remarks>
-    public const string Version = "0.1.0";
+    public const string Version = "0.2.0";
 
-    /// <summary>File extensions the server claims to understand.</summary>
-    public static readonly string[] SourceExtensions = [".flet", ".fleti"];
-
-    /// <summary>The LSP language identifier editors must use for Froglet documents.</summary>
+    /// <summary>
+    /// The LSP language identifier of Froglet documents, the root of the registry's Froglet variants. Which files the
+    /// server claims, and as what, is the language registry's (Editors/Languages, <c>froglet/languages</c>), not a
+    /// list here.
+    /// </summary>
     public const string LanguageId = "froglet";
 }

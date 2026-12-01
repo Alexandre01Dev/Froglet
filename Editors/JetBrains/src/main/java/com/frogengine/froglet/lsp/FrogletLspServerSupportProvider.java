@@ -1,7 +1,6 @@
 package com.frogengine.froglet.lsp;
 
-import com.frogengine.froglet.FrogletFileType;
-import com.frogengine.froglet.FrogletInterfaceFileType;
+import com.frogengine.froglet.generated.FrogletGeneratedLanguages;
 import com.intellij.execution.configurations.GeneralCommandLine;
 import com.intellij.openapi.diagnostic.Logger;
 import com.intellij.openapi.project.Project;
@@ -49,9 +48,12 @@ public final class FrogletLspServerSupportProvider implements LspServerSupportPr
         starter.ensureServerStarted(new FrogletLspServerDescriptor(project, resolved));
     }
 
+    /**
+     * Whether froglet-lsp serves the file: the list generated from the language registry (Editors/Languages), so
+     * .flet, .fleti, .fletx and .moss today, and whatever the registry adds tomorrow, without a hand-kept list here.
+     */
     private static boolean isFroglet(@NotNull VirtualFile file) {
-        return file.getFileType() instanceof FrogletFileType
-            || file.getFileType() instanceof FrogletInterfaceFileType;
+        return FrogletGeneratedLanguages.isServed(file.getName());
     }
 
     /** One server per project, which is what the server itself assumes. */
@@ -67,6 +69,13 @@ public final class FrogletLspServerSupportProvider implements LspServerSupportPr
         @Override
         public boolean isSupportedFile(@NotNull VirtualFile file) {
             return isFroglet(file);
+        }
+
+        /** The registry's language id (froglet, froglet-interface, fletx, moss), not the platform's guess. */
+        @Override
+        public @NotNull String getLanguageId(@NotNull VirtualFile file) {
+            String languageId = FrogletGeneratedLanguages.languageId(file.getName());
+            return languageId != null ? languageId : super.getLanguageId(file);
         }
 
         @Override

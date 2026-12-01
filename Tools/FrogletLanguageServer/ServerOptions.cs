@@ -9,6 +9,9 @@ public sealed record ServerOptions
     /// <summary>Optional log file path. Records always go to standard error as well.</summary>
     public string? LogFile { get; init; }
 
+    /// <summary>Folders of language packages to load beside the shipped ones (<c>--languages</c>, repeatable).</summary>
+    public IReadOnlyList<string> LanguageFolders { get; init; } = [];
+
     /// <summary>Set when <c>--help</c> or <c>--version</c> was requested.</summary>
     public bool ShowHelp { get; init; }
 
@@ -21,6 +24,7 @@ public sealed record ServerOptions
     {
         ServerLogLevel logLevel = ServerLogLevel.Information;
         string? logFile = null;
+        List<string> languageFolders = [];
 
         for (int index = 0; index < args.Count; index++)
         {
@@ -43,6 +47,12 @@ public sealed record ServerOptions
                         return new ServerOptions { Error = "--log-level expects a value" };
                     if (!TryParseLogLevel(args[++index], out logLevel))
                         return new ServerOptions { Error = $"unknown log level '{args[index]}'" };
+                    break;
+
+                case "--languages":
+                    if (index + 1 >= args.Count)
+                        return new ServerOptions { Error = "--languages expects a folder" };
+                    languageFolders.Add(args[++index]);
                     break;
 
                 case "--log-file":
@@ -69,7 +79,7 @@ public sealed record ServerOptions
             }
         }
 
-        return new ServerOptions { LogLevel = logLevel, LogFile = logFile };
+        return new ServerOptions { LogLevel = logLevel, LogFile = logFile, LanguageFolders = languageFolders };
     }
 
     private static bool TryParseLogLevel(string value, out ServerLogLevel level) =>
@@ -85,6 +95,8 @@ public sealed record ServerOptions
           --stdio              Speak LSP on stdin/stdout (default, accepted for compatibility)
           --log-level <level>  trace | debug | information | warning | error | none
           --log-file <path>    Append log records to this file as well as standard error
+          --languages <folder> Load the language packages in this folder too (repeatable;
+                               also FROGLET_LANGUAGES, separated like PATH)
           --version            Print the server version and exit
           --help               Print this help and exit
 

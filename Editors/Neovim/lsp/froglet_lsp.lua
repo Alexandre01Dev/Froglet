@@ -10,13 +10,19 @@
 -- same server, resolved the same way.
 
 local server = require("froglet.server")
+local languages = require("froglet.languages")
 
 local cmd = server.resolve(vim.fn.getcwd()) or { "froglet-lsp", "--stdio" }
 
 return {
   cmd = cmd,
   cmd_cwd = server.working_directory(),
-  filetypes = { "froglet" },
+  -- From the language registry (Editors/Languages, generated into lua/froglet/registry.lua): froglet, fletx, moss.
+  -- A language a workspace package brings is added when the server starts (on_init, lua/froglet/languages.lua).
+  filetypes = languages.filetypes,
+  on_init = function(client)
+    languages.adopt(client)
+  end,
   -- The plugin's own rule, shared with require("froglet").setup(): the nearest *.frogproj, else
   -- froglet.fletproj, else the file's folder — and a .fleti contract joins the server it was opened from.
   -- (A root marker cannot say "*.frogproj": markers are literal names.)

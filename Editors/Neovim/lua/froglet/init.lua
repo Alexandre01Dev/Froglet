@@ -4,6 +4,7 @@
 -- index, no type table and no diagnostic logic here — that is the whole point of the exercise.
 
 local server = require("froglet.server")
+local languages = require("froglet.languages")
 
 local M = {}
 
@@ -59,6 +60,10 @@ function M.attach(bufnr)
     root_dir = root,
     settings = M.config.settings or {},
     capabilities = M.config.capabilities,
+    -- The languages a workspace package brings (lua/froglet/languages.lua).
+    on_init = function(client)
+      languages.adopt(client)
+    end,
     on_attach = function(client, buffer)
       server.check_version(client)
       server.protect_contract(client, buffer)
@@ -80,9 +85,10 @@ function M.setup(options)
     return
   end
 
+  -- The filetypes froglet-lsp serves, from the language registry (lua/froglet/registry.lua).
   vim.api.nvim_create_autocmd("FileType", {
     group = group,
-    pattern = "froglet",
+    pattern = languages.filetypes,
     callback = function(event)
       M.attach(event.buf)
     end,
@@ -91,7 +97,7 @@ function M.setup(options)
   -- Buffers already open when setup runs — reloading the config should not require
   -- reopening every file.
   for _, bufnr in ipairs(vim.api.nvim_list_bufs()) do
-    if vim.api.nvim_buf_is_loaded(bufnr) and vim.bo[bufnr].filetype == "froglet" then
+    if vim.api.nvim_buf_is_loaded(bufnr) and vim.tbl_contains(languages.filetypes, vim.bo[bufnr].filetype) then
       M.attach(bufnr)
     end
   end

@@ -23,13 +23,28 @@ public sealed class SemanticTokensRequestHandler(RequestContext context)
             Legend = new SemanticTokensLegend
             {
                 TokenTypes = new Container<SemanticTokenType>(
-                    SemanticTokenBuilder.TokenTypeLegend.Select(legendName => new SemanticTokenType(legendName))),
+                    Legend().Select(legendName => new SemanticTokenType(legendName))),
                 TokenModifiers = new Container<SemanticTokenModifier>(
                     SemanticTokenBuilder.TokenModifierLegend.Select(name => new SemanticTokenModifier(name))),
             },
             Full = true,
             Range = false,
         };
+
+    /// <summary>
+    /// The token types of the legend, in index order: Froglet's own (fixed), then the other standard types the other
+    /// analyzers emit, then every type a registered language declares (LILYFRAME_FLETX_MOSS_PLAN.md §4.3).
+    /// </summary>
+    public static IReadOnlyList<string> Legend()
+    {
+        List<string> serverTypes = [.. SemanticTokenBuilder.TokenTypeLegend];
+        foreach (string standard in Registry.LanguageManifest.StandardTokenTypes.Order(StringComparer.Ordinal))
+        {
+            if (!serverTypes.Contains(standard))
+                serverTypes.Add(standard);
+        }
+        return Registry.ServedLanguages.Registry.TokenLegend(serverTypes);
+    }
 
     protected override Task<SemanticTokensDocument> GetSemanticTokensDocument(
         ITextDocumentIdentifierParams @params, CancellationToken cancellationToken) =>
@@ -41,6 +56,34 @@ public sealed class SemanticTokensRequestHandler(RequestContext context)
         // A contract is coloured by its grammar; Froglet tokens computed from a Froglet parse of it would be wrong.
         if (context.TryResolveContract(identifier.TextDocument.Uri, position: null, out _, out _))
             return Task.CompletedTask;
+
+        // Another registered language: its analyzer's tokens. A type the registered legend does not hold (a package
+        // loaded after the client registered the legend) is sent as the standard type it falls back to.
+        if (context.TryResolveOther(identifier.TextDocument.Uri, position: null, out TextDocumentState other,
+                out Analysis.IDocumentLanguageAnalyzer analyzer, out Registry.ResolvedLanguage language, out _))
+        {
+            HashSet<string> registered = RegistrationOptions.Legend.TokenTypes.Select(type => type.ToString())
+                .ToHashSet(StringComparer.Ordinal);
+            foreach (Analysis.LanguageToken token in analyzer.Tokens(other, language))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                ((int Line, int Character) start, (int Line, int Character) end) = other.Coordinates.ToRange(token.Span);
+                if (start.Line != end.Line || end.Character <= start.Character)
+                    continue;
+                string type = registered.Contains(token.Type)
+                    ? token.Type
+                    : Registry.ServedLanguages.Registry.SuperTypeOf(token.Type) is { } superType && registered.Contains(superType)
+                        ? superType
+                        : "";
+                if (type.Length == 0)
+                    continue;
+                builder.Push(start.Line, start.Character, end.Character - start.Character, new SemanticTokenType(type),
+                    token.IsDeclaration
+                        ? [new SemanticTokenModifier(SemanticTokenBuilder.TokenModifierLegend[0])]
+                        : Array.Empty<SemanticTokenModifier>());
+            }
+            return Task.CompletedTask;
+        }
 
         if (!context.TryResolve(identifier.TextDocument.Uri, position: null,
                 out TextDocumentState document, out SyntaxTree tree, out _))

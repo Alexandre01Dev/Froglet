@@ -1,0 +1,19 @@
+{
+  "$schema": "../registry.schema.json",
+  "schemaVersion": 1,
+  "id": "froglet-tablet",
+  "kind": "variant",
+  "base": "froglet",
+  "displayName": "Froglet (tablet form)",
+  "description": "name.tablet.flet(x) replaces a component on tablets, chosen at run time from data-form-factor (plan §2.4). The server passes the form to the analyzer; checking the variant against its component's contract is step J7.",
+  "match": {
+    "patterns": [
+      "*.tablet.flet",
+      "*.tablet.fletx"
+    ]
+  },
+  "editorIdentity": "base",
+  "options": {
+    "formFactor": "tablet"
+  }
+}

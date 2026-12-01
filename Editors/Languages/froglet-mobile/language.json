@@ -1,0 +1,19 @@
+{
+  "$schema": "../registry.schema.json",
+  "schemaVersion": 1,
+  "id": "froglet-mobile",
+  "kind": "variant",
+  "base": "froglet",
+  "displayName": "Froglet (mobile form)",
+  "description": "name.mobile.flet(x) replaces a component on phones, chosen at run time from data-form-factor (plan §2.4). The server passes the form to the analyzer; checking the variant against its component's contract is step J7.",
+  "match": {
+    "patterns": [
+      "*.mobile.flet",
+      "*.mobile.fletx"
+    ]
+  },
+  "editorIdentity": "base",
+  "options": {
+    "formFactor": "mobile"
+  }
+}

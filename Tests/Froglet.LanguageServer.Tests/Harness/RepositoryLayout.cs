@@ -25,6 +25,14 @@ public static class RepositoryLayout
                 Root, "Tools", "FrogletLanguageServer", "bin", configuration, "net10.0",
                 "FrogletLanguageServer.dll");
 
+            // A build with --artifacts-path puts every project under <artifacts>/bin/<project>/<configuration>:
+            // the server is then the test assembly's sibling.
+            string artifacts = Path.GetFullPath(Path.Combine(
+                AppContext.BaseDirectory, "..", "..", "FrogletLanguageServer", configuration.ToLowerInvariant(),
+                "FrogletLanguageServer.dll"));
+            if (!File.Exists(path) && File.Exists(artifacts))
+                path = artifacts;
+
             if (!File.Exists(path))
             {
                 throw new FileNotFoundException(
@@ -48,6 +56,14 @@ public static class RepositoryLayout
 
             directory = directory.Parent;
         }
+
+        // Built outside the repository (--artifacts-path): the project recorded where it was.
+        string? recorded = typeof(RepositoryLayout).Assembly
+            .GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), inherit: false)
+            .Cast<System.Reflection.AssemblyMetadataAttribute>()
+            .FirstOrDefault(attribute => attribute.Key == "FrogletRepositoryRoot")?.Value;
+        if (recorded is not null && File.Exists(Path.Combine(recorded, "FrogEngine.sln")))
+            return recorded;
 
         throw new DirectoryNotFoundException(
             $"No FrogEngine.sln found above '{AppContext.BaseDirectory}'.");

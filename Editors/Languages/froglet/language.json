@@ -1,0 +1,68 @@
+{
+  "$schema": "../registry.schema.json",
+  "schemaVersion": 1,
+  "id": "froglet",
+  "kind": "language",
+  "displayName": "Froglet",
+  "aliases": [
+    "Froglet",
+    "froglet"
+  ],
+  "description": "FrogEngine's scripting language: page logic, game scripts, libraries built for native and web targets.",
+  "match": {
+    "extensions": [
+      ".flet"
+    ]
+  },
+  "comments": {
+    "line": "//",
+    "block": [
+      "/*",
+      "*/"
+    ]
+  },
+  "brackets": [
+    [
+      "{",
+      "}"
+    ],
+    [
+      "(",
+      ")"
+    ],
+    [
+      "[",
+      "]"
+    ]
+  ],
+  "quotes": [
+    "\""
+  ],
+  "indentation": {
+    "increase": "^.*[\\{\\[][^}\\]]*$",
+    "decrease": "^\\s*[}\\]]"
+  },
+  "grammar": {
+    "kind": "generated",
+    "generator": "froglet",
+    "scopeName": "source.froglet"
+  },
+  "snippets": "metadata",
+  "icon": "frog",
+  "analyzer": "froglet",
+  "editors": {
+    "vscode": {
+      "configuration": "language-configuration.json",
+      "grammarPath": "froglet.tmLanguage.json"
+    },
+    "jetbrains": {
+      "fileType": "Froglet",
+      "language": "Froglet",
+      "implementationClass": "com.frogengine.froglet.FrogletFileType"
+    },
+    "neovim": {
+      "detect": "generated",
+      "syntax": "provided"
+    }
+  }
+}

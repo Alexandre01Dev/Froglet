@@ -14,6 +14,10 @@ internal sealed partial class Cli
     /// </summary>
     private int New()
     {
+        // frog new language <id>: a language package, not a project (Cli.NewLanguage.cs). A project named
+        // "language" is still frog new ./language.
+        if (_args.Positionals is ["language", _, ..])
+            return NewLanguage();
         string requested = _args.Positionals.FirstOrDefault() ??
             throw new CliUsageException("give the project a name: frog new hello  (or frog new hello --template web)");
         if (_args.Positionals.Count > 1)

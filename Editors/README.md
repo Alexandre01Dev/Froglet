@@ -1,12 +1,71 @@
 # Froglet Editor Tooling
 
+## The language registry
+
+Which files are which language, for the server and the three editors, is declared once in
+`Languages/<id>/language.json` (schema `Languages/registry.schema.json`, version 1; LILYFRAME_FLETX_MOSS_PLAN.md §4).
+A **language** has its own files and analyzer; a **variant** derives from a base, is recognised by an extension or a
+file-name pattern, and adds options the analyzer receives.
+
+| Entry | Kind | Files | Editor language | Analyzer, options |
+|---|---|---|---|---|
+| `froglet` | language | `*.flet` | `froglet` | Froglet |
+| `froglet-interface` | variant of froglet | `*.fleti` | `froglet-interface` | Froglet, `contract` |
+| `froglet-project` | language | `froglet.fletproj` | `froglet-project` | none (the extension's own checks) |
+| `froglet-web`, `froglet-native` | variants | `*.web.flet(x)`, `*.native.flet(x)` | the base's | Froglet, `target` web or native |
+| `froglet-mobile`, `-tablet`, `-desktop` | variants | `*.mobile.flet(x)`, ... | the base's | Froglet, `formFactor` |
+| `fletx` | variant, reserved | `*.fletx` | `fletx` | Froglet, `markup` (not parsed yet: FROG2101) |
+| `moss` | language | `*.moss` | `moss` | MOSS (LilyFrame's compiler) |
+
+Options combine: `Card.web.fletx` is `fletx` with `markup` and `target=web`. A manifest is data only: its `analyzer`
+names one of the server's (`froglet`, `moss`, `declarative`, `none`), never a file to load, and a workspace package
+cannot replace a shipped language.
+
+**froglet-lsp** loads the registry shipped beside it (`languages/`), the folders given with `--languages <folder>` or
+`FROGLET_LANGUAGES`, and the workspace's packages (`.froglet/languages/<id>/`, `.frog/packages/<name>/languages/<id>/`).
+Each document goes to the analyzer its name says, with its options: a `.web.flet` is compiled for the web
+(`std.platform` is the web one, `keys.web.flet` replaces `keys.flet`, and the web emitter's FLETJS diagnostics are
+reported); `std.dom` and `std.json` are known to every file, as in `frog`. `froglet/languages` returns the registry,
+the token legend and the refused manifests; the capability `experimental.frogletLanguages` announces it.
+
+**MOSS** is analysed by LilyFrame's own compiler (`src/LilyFrame.Style`, referenced from the LilyFrame tree as
+LilyFrame.FrogEngine does: `LILYFRAME_ROOT`, else a `LillyFrame` checkout beside this repository): its diagnostics
+(LF codes, with their help), hover on tokens, styles and properties, completion of properties, states, breakpoints,
+platforms and tokens, and semantic tokens (`styleName`, `designToken`). A server built without the LilyFrame tree says
+so once per `.moss` file (FROG2102) and the grammars still colour it.
+
+**Generated** by `Language/generate.mjs` from the registry, and checked by `--check`:
+
+| Editor | Generated | Hand-written |
+|---|---|---|
+| VS Code | `package.json` languages, grammars (with `embeddedLanguages`), `semanticTokenTypes`, `onLanguage` events; `moss-language-configuration.json`; `syntaxes/moss.tmLanguage.json` (copied from `Languages/moss`); `syntaxes/fletx.tmLanguage.json`; `src/generated-registry.js` (the client's selector) | `src/froglet-languages.js` (the no-republish path), the Froglet grammars' generator (from `froglet-language.json`) |
+| JetBrains | the `<fileType>` block of `plugin.xml` (between markers); `generated/FrogletGeneratedLanguages.java` (the files the LSP client hands the server and their language id) | file type classes, lexers, parsers |
+| Neovim | `ftdetect/froglet.lua`, `lua/froglet/registry.lua` (LSP filetypes, token types), `syntax/fletx.vim` | `ftdetect/moss.lua` (moss or css), `syntax/froglet.vim`, `syntax/moss.vim`, `lua/froglet/languages.lua` |
+
+`Language/froglet-language.json` stays the description of Froglet's syntax (keywords, types, natives) that the Froglet
+grammars, snippets and documentation are generated from; the registry owns the identity, and the generation stops if
+the two disagree on Froglet's extensions, comments or brackets.
+
+**A language without republishing an extension.** A package in the workspace (`frog new language <id>` writes one in
+`.froglet/languages/<id>/`: a manifest with the declarative analyzer and empty rules, and a corpus) is served as soon as
+the folder is opened. The server reads the workspace folders from the client's first message, before it registers its
+selectors and token legend. VS Code asks `froglet/languages`, remembers the new languages for the workspace and restarts
+its client once with their file patterns; Neovim adds their file names to `vim.filetype` and attaches the running
+client; both show a package's own token types as the standard type each declares as its `superType`. JetBrains claims
+only the generated list: a package's files are not handed to the server there.
+
+**Corpus** (plan A16): `Languages/<id>/corpus/expect.json` says what each file beside it is and which diagnostic codes
+it gets. `generate.mjs --check` resolves every file against the registry, the LSP tests (`LanguageCorpusTests`) open
+each one in the server, and `Neovim/test/languages.lua` checks its filetype.
+
 ## MOSS and future languages
 
 `.moss` is separate from `.flet`. LilyFrame defines two **explicit host-selected modes**: historical typed MOSS
 (`tokens`, `style name extends`, nested states/breakpoints) and standard CSS web pass-through. Neither editors nor file
 extensions choose the compiler mode. The same text can be valid in either mode: `style card { color:red }`, `tokens {}`
 and `breakpoints {}` are also valid CSS selectors. Choose the **editor** language explicitly rather than infer the build
-mode from highlighting. No MOSS semantic LSP, editor formatter, or `.moss`-to-Froglet module provider exists here.
+mode from highlighting. froglet-lsp analyses typed MOSS (see above); no MOSS editor formatter or `.moss`-to-Froglet
+module provider exists here.
 
 | Editor | Typed MOSS editing | Standard CSS editing |
 |---|---|---|
@@ -18,9 +77,9 @@ Editor settings affect highlighting and editor services only; the build/host sti
 MOSS highlighting can misclassify CSS and `//` in CSS values; use the pure CSS path for CSS. JetBrains' MOSS lexer does
 not color typed `//` comments so it cannot consume a CSS custom-property value as a comment.
 
-See each editor's README for setup and limitations. MOSS editor files are independent of the Froglet-only generated
-metadata in `Language/froglet-language.json`; they are not generated Froglet artifacts. User-defined language packages,
-registration and a language-server protocol are future work, not an arbitrary plugin-loading mechanism.
+See each editor's README for setup and limitations. MOSS's grammar and editor configuration come from
+`Languages/moss` (the registry), not from the Froglet-only metadata in `Language/froglet-language.json`. Language
+packages are data read by the server's own analyzers, never a plugin-loading mechanism.
 
 Editor integrations share a reviewed language description in `Language/froglet-language.json`. Schema version 14
 tracks a curated set of implemented syntax, canonical/native types and interfaces, real-time/allocation properties,

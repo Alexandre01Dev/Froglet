@@ -1,0 +1,94 @@
+-- The language registry in Neovim (LILYFRAME_FLETX_MOSS_PLAN.md §4): every file of the shared corpus
+-- (Editors/Languages/<id>/corpus/expect.json) gets the filetype its editor language says, .fletx reads as Froglet,
+-- the LSP configuration attaches to every served filetype, and a language package no plugin knows (the toy package of
+-- Editors/VSCode/test/fixtures/languages) is adopted from a froglet/languages answer: filetype, colours, attach.
+-- Run from the repository root with: nvim --headless --clean -l Editors/Neovim/test/languages.lua
+local root = vim.fn.getcwd()
+vim.opt.runtimepath:prepend(root .. '/Editors/Neovim')
+vim.cmd('filetype off')
+vim.cmd('filetype on')
+vim.cmd('syntax on')
+
+local failures = {}
+local function check(condition, message)
+  if not condition then
+    table.insert(failures, message)
+  end
+end
+
+local function read_json(path)
+  return vim.json.decode(table.concat(vim.fn.readfile(path), '\n'))
+end
+
+-- The editor language of the corpus as a Neovim filetype: an interface is read as Froglet.
+local filetype_of = { ['froglet-interface'] = 'froglet' }
+
+local corpus_files = 0
+for _, expect in ipairs(vim.fn.glob(root .. '/Editors/Languages/*/corpus/expect.json', false, true)) do
+  for name, expected in pairs(read_json(expect).files) do
+    corpus_files = corpus_files + 1
+    local detected = vim.filetype.match({ filename = '/work/' .. name })
+    local wanted = filetype_of[expected.editorLanguage] or expected.editorLanguage
+    check(detected == wanted, ('%s: filetype %s, expected %s'):format(name, tostring(detected), wanted))
+  end
+end
+check(corpus_files >= 10, 'the corpus has ' .. corpus_files .. ' files')
+check(vim.filetype.match({ filename = '/work/froglet.fletproj' }) == 'json', 'froglet.fletproj is json')
+check(vim.filetype.match({ filename = '/work/std.fleti' }) == 'froglet', '.fleti is froglet')
+
+-- .fletx reads as Froglet until its markup exists.
+vim.cmd('enew!')
+vim.api.nvim_buf_set_name(0, 'Card.fletx')
+vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'class Card {', '  var x = 1', '}' })
+vim.cmd('filetype detect')
+check(vim.bo.filetype == 'fletx', 'Card.fletx filetype ' .. vim.bo.filetype)
+check(vim.b.current_syntax == 'fletx', 'fletx syntax ' .. tostring(vim.b.current_syntax))
+check(vim.fn.synIDattr(vim.fn.synID(1, 1, 1), 'name') == 'frogletKeyword', 'fletx colours Froglet keywords')
+
+-- The LSP configuration serves every analysed filetype of the registry.
+local config = dofile(root .. '/Editors/Neovim/lsp/froglet_lsp.lua')
+for _, filetype in ipairs({ 'froglet', 'fletx', 'moss' }) do
+  check(vim.tbl_contains(config.filetypes, filetype), 'froglet_lsp serves ' .. filetype)
+end
+check(not vim.tbl_contains(config.filetypes, 'json'), 'froglet_lsp does not take json')
+check(type(config.on_init) == 'function', 'froglet_lsp asks the server for its languages')
+
+-- MOSS's own token types fall back to their superTypes.
+local function link_of(group)
+  return vim.api.nvim_get_hl(0, { name = group, link = true }).link
+end
+check(link_of('@lsp.type.styleName') == '@lsp.type.class', 'styleName shows as a class')
+check(link_of('@lsp.type.designToken') == '@lsp.type.variable', 'designToken shows as a variable')
+
+-- A package the plugin does not know, as froglet-lsp reports it.
+local toy = read_json(root .. '/Editors/VSCode/test/fixtures/languages/.froglet/languages/toy/language.json')
+local languages = require('froglet.languages')
+local answer = {
+  schemaVersion = 1,
+  languages = {
+    { id = 'froglet', editorLanguage = 'froglet', analyzer = 'froglet', match = { extensions = { '.flet' } } },
+    { id = 'draft', editorLanguage = 'draft', analyzer = 'none', match = { extensions = { '.draft' } } },
+    { id = 'evil', editorLanguage = 'evil', analyzer = 'declarative', match = { filenames = { '../x' }, patterns = { 'a/*' } } },
+    {
+      id = toy.id, editorLanguage = toy.id, analyzer = toy.analyzer, match = toy.match,
+      semanticTokenTypes = toy.semanticTokenTypes, source = 'workspace',
+    },
+  },
+}
+local added = languages.apply(answer, nil)
+local added_ids = vim.tbl_map(function(extra) return extra.filetype end, added)
+check(vim.deep_equal(added_ids, { 'toy' }), 'added ' .. vim.inspect(added_ids))
+check(vim.filetype.match({ filename = '/work/story.toy' }) == 'toy', 'story.toy is toy')
+check(vim.filetype.match({ filename = '/work/notes.toy.txt' }) == 'toy', 'notes.toy.txt is toy (pattern)')
+check(vim.filetype.match({ filename = '/work/notes.draft' }) == nil, 'an unanalysed language is not adopted')
+check(vim.filetype.match({ filename = '/work/x' }) ~= 'evil', 'a file name with a folder is refused')
+check(vim.tbl_contains(languages.filetypes, 'toy'), 'the server is attached to toy buffers')
+check(link_of('@lsp.type.toyRune') == '@lsp.type.keyword', 'toyRune shows as a keyword')
+check(#languages.apply(answer, nil) == 0, 'a second answer adds nothing')
+
+if #failures > 0 then
+  io.stderr:write('Language registry checks failed:\n  ' .. table.concat(failures, '\n  ') .. '\n')
+  vim.cmd('cquit 1')
+end
+print(('Language registry checks passed (%d corpus files)'):format(corpus_files))
+vim.cmd('qa!')

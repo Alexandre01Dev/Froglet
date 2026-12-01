@@ -1,0 +1,79 @@
+{
+  "$schema": "../registry.schema.json",
+  "schemaVersion": 1,
+  "id": "moss",
+  "kind": "language",
+  "displayName": "MOSS",
+  "aliases": [
+    "MOSS",
+    "moss"
+  ],
+  "description": "LilyFrame's typed style language (tokens, breakpoints, styles as named values, states, platform blocks), compiled to standard CSS.",
+  "match": {
+    "extensions": [
+      ".moss"
+    ]
+  },
+  "comments": {
+    "line": "//",
+    "block": [
+      "/*",
+      "*/"
+    ]
+  },
+  "brackets": [
+    [
+      "{",
+      "}"
+    ],
+    [
+      "(",
+      ")"
+    ],
+    [
+      "[",
+      "]"
+    ]
+  ],
+  "quotes": [
+    "\"",
+    "'"
+  ],
+  "indentation": {
+    "increase": "^.*\\{[^}]*$",
+    "decrease": "^\\s*\\}"
+  },
+  "grammar": {
+    "kind": "provided",
+    "file": "moss.tmLanguage.json",
+    "scopeName": "source.moss"
+  },
+  "analyzer": "moss",
+  "semanticTokenTypes": [
+    {
+      "id": "styleName",
+      "superType": "class",
+      "description": "A MOSS style: a named value, not a selector (D2)."
+    },
+    {
+      "id": "designToken",
+      "superType": "variable",
+      "description": "An entry of a MOSS tokens block, read as a dotted name."
+    }
+  ],
+  "editors": {
+    "vscode": {
+      "configuration": "moss-language-configuration.json",
+      "grammarPath": "moss.tmLanguage.json"
+    },
+    "jetbrains": {
+      "fileType": "MOSS",
+      "language": "MOSS",
+      "implementationClass": "com.frogengine.froglet.moss.MossFileType"
+    },
+    "neovim": {
+      "detect": "provided",
+      "syntax": "provided"
+    }
+  }
+}

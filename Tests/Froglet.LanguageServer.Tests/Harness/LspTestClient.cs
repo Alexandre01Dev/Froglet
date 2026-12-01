@@ -28,6 +28,7 @@ public sealed class LspTestClient : IAsyncDisposable
     private readonly ConcurrentDictionary<int, TaskCompletionSource<JsonElement>> _pending = new();
     private readonly ConcurrentQueue<JsonDocument> _notifications = new();
     private readonly ConcurrentQueue<JsonElement> _notificationHistory = new();
+    private readonly ConcurrentQueue<JsonElement> _serverRequests = new();
     private readonly SemaphoreSlim _notificationSignal = new(0);
     private readonly List<JsonDocument> _ownedDocuments = [];
     private readonly StringBuilder _standardError = new();
@@ -268,7 +269,7 @@ public sealed class LspTestClient : IAsyncDisposable
         {
             throw new TimeoutException(
                 $"No '{method}' notification within {timeoutMilliseconds} ms. " +
-                $"Saw: {string.Join(", ", skipped.Select(d => d.RootElement.GetProperty("method").GetString()))}." +
+                $"Saw: {string.Join(", ", skipped.Select(Describe))}." +
                 $"{Environment.NewLine}Server stderr:{Environment.NewLine}{StandardError}");
         }
         finally
@@ -277,6 +278,23 @@ public sealed class LspTestClient : IAsyncDisposable
                 _ownedDocuments.AddRange(skipped);
         }
     }
+
+    /// <summary>A skipped notification as a timeout names it: its method, and the document it was about if any.</summary>
+    private static string Describe(JsonDocument document)
+    {
+        JsonElement root = document.RootElement;
+        string method = root.GetProperty("method").GetString() ?? "?";
+        return root.TryGetProperty("params", out JsonElement parameters)
+               && parameters.ValueKind == JsonValueKind.Object
+               && parameters.TryGetProperty("uri", out JsonElement uri)
+            ? $"{method} ({uri.GetString()}: {parameters})"
+            : method;
+    }
+
+    /// <summary>The requests the server sent for one method (client/registerCapability, ...), in order.</summary>
+    public IReadOnlyList<JsonElement> GetServerRequests(string method) => _serverRequests
+        .Where(root => root.TryGetProperty("method", out JsonElement name) && name.GetString() == method)
+        .ToArray();
 
     /// <summary>Returns a snapshot of notifications received for one method, including consumed ones.</summary>
     public IReadOnlyList<JsonElement> GetNotificationHistory(string method) => _notificationHistory
@@ -354,6 +372,7 @@ public sealed class LspTestClient : IAsyncDisposable
                 {
                     // A request from the server. Answering null keeps the server moving; the
                     // tests never depend on a richer reply.
+                    _serverRequests.Enqueue(root.Clone());
                     await RespondAsync(idElement, serverMethod.GetString());
                     document.Dispose();
                     continue;
