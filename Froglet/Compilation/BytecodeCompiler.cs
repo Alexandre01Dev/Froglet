@@ -554,6 +554,11 @@ internal sealed partial class BytecodeCompiler
             IsTypeParameterInScope(inferredExpressionType) ||
             TryResolveNewtype(inferredExpressionType, out _) ||
             _host.IsKnownType(inferredExpressionType) && !FletTypeFacts.IsBuiltIn(inferredExpressionType) ||
+            // A native handle that may be absent (std.dom's Element?, from getElementById): kept, so that a variable
+            // declared from it reaches its members.
+            FletTypeFacts.IsNullableType(inferredExpressionType) &&
+            _host.IsKnownType(FletTypeFacts.GetNonNullableTypeName(inferredExpressionType)) &&
+            !FletTypeFacts.IsBuiltIn(FletTypeFacts.GetNonNullableTypeName(inferredExpressionType)) ||
             inferredExpressionType == FletTypeFacts.String ||
             FletTypeFacts.IsFunctionType(inferredExpressionType) ||
             FletTypeFacts.IsListType(inferredExpressionType) ||
@@ -3090,6 +3095,13 @@ internal sealed partial class BytecodeCompiler
             return;
         }
 
+        // A native global (document, window): read by calling its getter where the name is read.
+        if (TryResolveNativeGlobal(name.IdentifierToken.Text, out NativeFunctionDescriptor? global))
+        {
+            _instructions.Add(new Instruction(OpCode.CallNative, global!.Id, 0, name.Span, _currentModule.Source.SourceIndex));
+            return;
+        }
+
         Report("FLET1202", $"Undefined name '{name.IdentifierToken.Text}'.", name.Span);
         Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), name.Span);
     }
@@ -3305,6 +3317,11 @@ internal sealed partial class BytecodeCompiler
         }
         if (!TryResolveReceiverClass(target.Receiver, out ClassBuilder? classBuilder) || classBuilder is null)
         {
+            if (TryGetFlatNative(target.Receiver, target.NameToken.Text, "=", 2, out NativeFunctionDescriptor? setter))
+            {
+                CompileFlatPropertyAssignment(assignment, setter!, valueRequired);
+                return;
+            }
             CompileReferenceAssignment(
                 target,
                 assignment.OperatorToken,
@@ -3365,6 +3382,53 @@ internal sealed partial class BytecodeCompiler
             "field",
             field.Name,
             valueRequired);
+    }
+
+    /// <summary>
+    /// <c>receiver.name = value</c> (or <c>op=</c>) on a property whose module gives a flat setter: the receiver, the
+    /// value, and a call to <c>$Type.name=</c>, which answers the value it set, as an assignment expression does.
+    /// </summary>
+    private void CompileFlatPropertyAssignment(MemberAssignmentExpressionSyntax assignment,
+        NativeFunctionDescriptor setter, bool valueRequired)
+    {
+        MemberAccessExpressionSyntax target = assignment.Target;
+        string targetType = InferExpressionType(target);
+        CompileExpression(target.Receiver);
+        string assignedType;
+        if (assignment.OperatorToken.Kind == SyntaxKind.EqualsToken)
+        {
+            CompileExpression(assignment.Expression, targetType);
+            assignedType = InferExpressionType(assignment.Expression);
+        }
+        else
+        {
+            if (!TryGetFlatNative(target.Receiver, target.NameToken.Text, "", 1, out NativeFunctionDescriptor? getter))
+            {
+                Report("FLET1231", $"Property '{target.NameToken.Text}' cannot be read, so it cannot be updated.",
+                    target.Span);
+                CompileExpression(assignment.Expression);
+                assignedType = InferExpressionType(assignment.Expression);
+            }
+            else
+            {
+                Emit(OpCode.Duplicate, target.Span);
+                _instructions.Add(new Instruction(OpCode.CallNative, getter!.Id, 1, target.Span,
+                    _currentModule.Source.SourceIndex));
+                CompileExpression(assignment.Expression);
+                BinaryExpressionSyntax binary = CreateCompoundAssignmentExpression(target, assignment.OperatorToken,
+                    assignment.Expression);
+                ValidateBinaryOperator(binary);
+                EmitBinaryOperator(binary);
+                assignedType = InferBinaryType(binary);
+            }
+        }
+        ValidateTypeCompatibility(assignedType, targetType, "property", target.NameToken.Text, assignment.Expression.Span);
+        if (assignedType == FletTypeFacts.Any)
+            EmitTypeCheck(targetType, assignment.Expression.Span);
+        _instructions.Add(new Instruction(OpCode.CallNative, setter.Id, 2, assignment.Span,
+            _currentModule.Source.SourceIndex));
+        if (!valueRequired)
+            Emit(OpCode.Pop, assignment.Span);
     }
 
     private void CompileIndexAssignmentExpression(
@@ -4271,6 +4335,13 @@ internal sealed partial class BytecodeCompiler
             return;
         }
 
+        if (TryGetFlatNative(memberAccess.Receiver, memberName, "", 1, out NativeFunctionDescriptor? flatGetter))
+        {
+            _instructions.Add(new Instruction(OpCode.CallNative, flatGetter!.Id, 1, memberAccess.Span,
+                _currentModule.Source.SourceIndex));
+            return;
+        }
+
         Emit(OpCode.GetNativeProperty, AddConstant(FletValue.FromString(memberName)), memberAccess.Span);
     }
 
@@ -4661,6 +4732,14 @@ internal sealed partial class BytecodeCompiler
         ValidateTypedListMemberArguments(call, memberAccess);
         ValidateTypedMapMemberArguments(call, memberAccess);
         ValidateTypedElementCollectionMemberArguments(call, memberAccess);
+
+        if (TryGetFlatNative(memberAccess.Receiver, memberName, "", argumentCount + 1,
+                out NativeFunctionDescriptor? flatMethod))
+        {
+            _instructions.Add(new Instruction(OpCode.CallNative, flatMethod!.Id, argumentCount + 1, call.Span,
+                _currentModule.Source.SourceIndex));
+            return;
+        }
 
         _instructions.Add(new Instruction(
             OpCode.CallNativeMethod,
@@ -5686,6 +5765,8 @@ internal sealed partial class BytecodeCompiler
             GetVariableReferenceType(name, symbol),
         NameExpressionSyntax name when TryResolveFunction(name.IdentifierToken.Text, out FunctionBuilder? function) &&
             function is not null => InferFunctionValueType(name, function),
+        NameExpressionSyntax name when TryResolveNativeGlobal(name.IdentifierToken.Text, out NativeFunctionDescriptor? global) =>
+            global!.ReturnTypeName ?? FletTypeFacts.Any,
         AnonymousFunctionExpressionSyntax anonymous => InferLambdaType(anonymous),
         AssignmentExpressionSyntax assignment
             when TryLookupVariable(assignment.IdentifierToken.Text, out VariableSymbol? symbol) =>
@@ -5966,6 +6047,10 @@ internal sealed partial class BytecodeCompiler
     {
         string receiverType = InferExpressionType(memberAccess.Receiver);
         if (!FletTypeFacts.IsNullableType(receiverType))
+            return;
+        // std.dom reads as JavaScript does: document.getElementById("x").textContent, the call failing (FLET3304) where
+        // there is no element, as JavaScript throws a TypeError there (Docs/froglet/dom.md).
+        if (IsPageHandleType(FletTypeFacts.GetNonNullableTypeName(receiverType)))
             return;
 
         Report(
@@ -6526,6 +6611,42 @@ internal sealed partial class BytecodeCompiler
         ClassBuilder? baseClass = GetLexicalDeclaringClass()?.BaseClass;
         methods = baseClass is null ? [] : FindMethods(baseClass.Methods, methodName);
         return methods.Count > 0;
+    }
+
+    /// <summary>Whether a type is one of std.dom's handles, whose members may be reached through a nullable value.</summary>
+    private bool IsPageHandleType(string typeName) =>
+        (StandardLibrary.Dom.DomApi.IsHandleType(typeName) || typeName == "Json") && _host.IsKnownType(typeName) &&
+        _host.TryResolveFunction(StandardLibrary.Dom.DomApi.ModuleName + ".document", out _);
+
+    /// <summary>A native global the name reads (<see cref="NativeFunctionDescriptor.IsGlobalValue"/>).</summary>
+    private bool TryResolveNativeGlobal(string name, out NativeFunctionDescriptor? global)
+    {
+        if (TryResolveNativeFunction(name, out global) && global is { IsGlobalValue: true })
+            return true;
+        global = null;
+        return false;
+    }
+
+    /// <summary>
+    /// The flat native a member of a native type compiles to, when its module gives one: <c>$Type.member</c> for a
+    /// property read or a method, <c>$Type.member=</c> for a property write (<paramref name="suffix"/>). A backend then
+    /// sees a call to a native with the receiver first, which it can emit as a direct call (std.dom: a host call
+    /// natively, a DOM call on the web), instead of a dynamic member access on an object it cannot represent.
+    /// </summary>
+    private bool TryGetFlatNative(ExpressionSyntax receiver, string member, string suffix, int arguments,
+        out NativeFunctionDescriptor? flat)
+    {
+        flat = null;
+        string receiverType = FletTypeFacts.GetRuntimeTypeName(InferExpressionType(receiver));
+        if (!_host.TryResolveMember(receiverType, member, out NativeMemberDescriptor? descriptor) || descriptor is null)
+            return false;
+        if (!_host.TryResolveFunction($"{descriptor.ModuleName}.${receiverType}.{member}{suffix}", out flat) ||
+            flat is null || arguments < flat.MinimumArguments || arguments > flat.MaximumArguments)
+        {
+            flat = null;
+            return false;
+        }
+        return true;
     }
 
     private bool TryResolveNativeFunction(string name, out NativeFunctionDescriptor? function)

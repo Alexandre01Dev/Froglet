@@ -5,6 +5,12 @@
 // and data-origin="<origin>" (the window a post channel talks to; the page's own origin by default). The build keeps
 // the code of the channel the page names only (a channel the build did not keep falls back to the console).
 //
+// A logic that uses std.dom (Docs/froglet/dom.md) is a script beside the page, as JavaScript is: its start() finds
+// elements and adds its listeners itself, and the runtime only starts it, hands it the host's messages
+// (froglet.message, to its onMessage listener) and carries its send(channel, payload) (froglet.send) to the channel.
+// Such a logic exports __froglet; what follows about events and effects is for logic that returns effects instead
+// (the build keeps that part only when a page's logic has no std.dom).
+//
 // Events: the element nearest the event's target (itself first, at most 4,096 steps up) with data-on-<type> gets it;
 // the logic's handle(type, action, id) is called with that attribute's value and that element's id (or ""). A click is
 // a press and a release of button 0, sent to the nearest element holding both, as LilyFrame's host makes it; a click
@@ -27,16 +33,24 @@ on=(t,f)=>D.addEventListener(t,f,!0);
 // hover is a phone, or a tablet when the screen's shorter side is at least 600 CSS pixels; the screen, not the
 // viewport, which is 980 px wide on a phone when the page has no viewport meta).
 {const r=D.documentElement;r.setAttribute("data-platform","web");r.setAttribute("data-form-factor",matchMedia("(hover: none) and (pointer: coarse)").matches?Math.min(screen.width,screen.height)>=600?"tablet":"mobile":"desktop")}
-let L,
-// Structure effects (html, insert, remove, move: LilyFrame's branch lily/scalpel-v2) are not part of this runtime yet.
+let L;
+// The page's handle on the runtime: froglet.message(channel, payload) calls the logic's message (a std.dom logic's
+// onMessage listener); froglet.send(channel, payload) is a std.dom logic's way out.
+const W=globalThis.froglet={channel:null,message:(c,p)=>L&&(L.__froglet?V(L.__froglet.message,""+c,""+p):V(L.message,""+c,""+p))},
+// A call into the logic: an effects logic's effects applied, or the error on the console (the page goes on).
+V=(f,...a)=>{if(!f)return;let t;try{t=f(...a)}catch(e){return C.error("froglet: "+(e&&e.message||e))}
+//#if effects
+if(!L.__froglet)try{K(t==null?"":""+t)}catch(e){C.error("froglet: the logic's effects were refused, none applied: "+e)}
+//#end
+};
+//#if effects
+// Structure effects (html, insert, remove, move: LilyFrame's branch lily/scalpel-v2) are not part of this runtime.
 // A host page may register effects of its own before the logic starts: froglet.effects[name] = {n: field count,
 // check(fields) (throws a message to refuse the batch), apply(fields)}. Unregistered names are refused. The registry and
-// the table of known effects have no prototype, so that "constructor" or "__proto__" names nothing.
-X=Object.create(null),
-H=new Set;
-// The page's handle on the runtime: froglet.message(channel, payload) calls the logic's message; froglet.parse(text)
+// the table of known effects have no prototype, so that "constructor" or "__proto__" names nothing. froglet.parse(text)
 // checks a batch as the runtime does (its effects, or the refusal thrown), for hosts and tests.
-const W=globalThis.froglet={effects:X,channel:null,message:(c,p)=>V(L&&L.message,""+c,""+p),parse:t=>P(""+t)},
+const X=W.effects=Object.create(null),
+H=new Set,
 E=m=>{throw m},
 // A field unescaped: \\ \t \n only.
 U=f=>f.replace(/\\([\s\S]?)/g,(_,c)=>c=="\\"?"\\":c=="t"?"\t":c=="n"?"\n":E(c?"an unknown escape \\"+c:"a field ending in a lone backslash")),
@@ -71,24 +85,6 @@ M=new Map,
 G=(i,d,r)=>{const o=M.get(i);o&&clearTimeout(o[0]);const t=performance.now()+d,v=[0,t,r?Math.max(d,4):0];v[0]=setTimeout(()=>B(i,v),d);M.set(i,v)},
 B=(i,v)=>{if(M.get(i)!==v)return;if(v[2]){const n=performance.now();v[1]=v[1]+v[2]>n?v[1]+v[2]:n+v[2];v[0]=setTimeout(()=>B(i,v),v[1]-n)}else M.delete(i);V(L.timer,i)},
 //#end
-//#if send
-// Where send effects go: a function the page set (froglet.channel), else the script's data-channel.
-O=(()=>{const c=A("channel")||"console",g=(a,b)=>V(L&&L.message,""+a,""+b);
-//#if fetch ws
-const j=x=>{try{x=JSON.parse(x)}catch{return}for(const[a,b]of Array.isArray(x)?x:[[x.channel,x.payload]])g(a,b)};
-//#end
-if(c=="none")return()=>{};
-//#if post
-if(c=="post"){const o=A("origin")||location.origin,p=parent!=window?parent:opener;addEventListener("message",e=>{const d=e.data;e.origin==o&&d&&d.froglet=="message"&&g(d.channel,d.payload)});return(a,b)=>p&&p.postMessage({froglet:"send",channel:a,payload:b},o)}
-//#end
-//#if fetch
-if(c.startsWith("fetch:")){const u=c.slice(6);return(a,b)=>fetch(u,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({channel:a,payload:b})}).then(r=>r.text()).then(j,e=>C.error("froglet: "+e))}
-//#end
-//#if ws
-if(/^wss?:/.test(c)){const s=new WebSocket(c),q=[];s.onopen=()=>{for(const m of q.splice(0))s.send(m)};s.onmessage=e=>j(e.data);return(a,b)=>{const m=JSON.stringify({channel:a,payload:b});s.readyState==1?s.send(m):q.push(m)}}
-//#end
-return(a,b)=>C.log(`froglet: message ${a} ${b.replace(/\n/g,"\\n")}`)})(),
-//#end
 // A batch applied: the timer bound checked over it first (a set of ids), then each effect in order.
 K=t=>{const o=P(t);
 //#if timer
@@ -102,8 +98,6 @@ if(k=="timer"){G(e[1],e[2],e[3]);continue}if(k=="cancel"){const v=M.get(e[1]);v&
 if(k=="send"){(W.channel||O)(e[1],e[2]);continue}
 //#end
 if(X[k]&&k!="text"&&k!="attr"&&k!="rmattr"){X[k].apply(e[1]);continue}const l=D.getElementById(e[1]);if(!l){C.warn(`froglet: no element with the id '${e[1]}'`);continue}if(k=="text")l.textContent=e[2];else if(e[3]==null)l.removeAttribute(e[2]);else{l.setAttribute(e[2],e[3]);/^data-on-/.test(e[2])&&Z(e[2].slice(8))}}},
-// A call into the logic: its effects applied, or the error on the console (the page goes on).
-V=(f,...a)=>{if(!f)return;let t;try{t=f(...a)}catch(e){return C.error("froglet: "+(e&&e.message||e))}try{K(t==null?"":""+t)}catch(e){C.error("froglet: the logic's effects were refused, none applied: "+e)}},
 // The element nearest n (itself first) naming a handler for type k, and the call.
 J=(n,k)=>{for(let i=0;n&&i<=4096;i++,n=n.parentElement){const a=n.getAttribute&&n.getAttribute("data-on-"+k);if(a!=null)return V(L.handle,k,a,n.id)}},
 Z=k=>{if(H.has(k)||/^(click|pointerdown|pointerup)$/.test(k))return;H.add(k);on(k,e=>J(e.target,k))};
@@ -113,6 +107,28 @@ on("pointerup",e=>{const t=e.target,q=p;p=null;J(t,"pointerup");if(e.button==0&&
 on("pointercancel",()=>p=null);
 on("click",e=>e.detail||J(e.target,"click"));
 for(const e of D.querySelectorAll("*"))for(const a of e.getAttributeNames())a.startsWith("data-on-")&&Z(a.slice(8));
+W.parse=t=>P(""+t);
+//#end
+//#if send
+// Where send effects and a std.dom logic's send go: a function the page set (froglet.channel), else the script's
+// data-channel.
+const O=(()=>{const c=A("channel")||"console",g=(a,b)=>W.message(a,b);
+//#if fetch ws
+const j=x=>{try{x=JSON.parse(x)}catch{return}for(const[a,b]of Array.isArray(x)?x:[[x.channel,x.payload]])g(a,b)};
+//#end
+if(c=="none")return()=>{};
+//#if post
+if(c=="post"){const o=A("origin")||location.origin,p=parent!=window?parent:opener;addEventListener("message",e=>{const d=e.data;e.origin==o&&d&&d.froglet=="message"&&g(d.channel,d.payload)});return(a,b)=>p&&p.postMessage({froglet:"send",channel:a,payload:b},o)}
+//#end
+//#if fetch
+if(c.startsWith("fetch:")){const u=c.slice(6);return(a,b)=>fetch(u,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({channel:a,payload:b})}).then(r=>r.text()).then(j,e=>C.error("froglet: "+e))}
+//#end
+//#if ws
+if(/^wss?:/.test(c)){const s=new WebSocket(c),q=[];s.onopen=()=>{for(const m of q.splice(0))s.send(m)};s.onmessage=e=>j(e.data);return(a,b)=>{const m=JSON.stringify({channel:a,payload:b});s.readyState==1?s.send(m):q.push(m)}}
+//#end
+return(a,b)=>C.log(`froglet: message ${a} ${b.replace(/\n/g,"\\n")}`)})();
+W.send=(a,b)=>(W.channel||O)(""+a,""+b);
+//#end
 try{L=await import(new URL(A("froglet")||"logic.js",D.baseURI||(S?S.src:location.href)))}catch(e){C.error("froglet: the logic's top-level code failed: "+(e&&e.message||e))}
 L&&(L.start?V(L.start):C.error("froglet: the logic exports no start"));
 export default W;

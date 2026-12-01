@@ -29,7 +29,7 @@ public static partial class FletWebSite
 
     /// <summary>The page runtime as shipped, every part in, comments and indentation removed.</summary>
     public static string PageRuntime =>
-        Shake(JsRuntimeLibrary.Resource("Froglet.Js.Web.froglet-page.js"), ["timer", "send", .. CHANNELS]);
+        Shake(JsRuntimeLibrary.Resource("Froglet.Js.Web.froglet-page.js"), ["effects", "timer", "send", .. CHANNELS]);
 
     /// <summary>The channels other than the console a page may name (data-channel), each a part of the runtime.</summary>
     private static readonly string[] CHANNELS = ["post", "fetch", "ws"];
@@ -170,7 +170,17 @@ public static partial class FletWebSite
                         failed = true;
                         return match.Value;
                     }
-                    parts.UnionWith(PartsUsedBy(compiled.StringConstants));
+                    if (compiled.UsesDom)
+                    {
+                        // A script: it sends through froglet.send when it calls send().
+                        if (compiled.JavaScript!.Contains("$fl.send(", StringComparison.Ordinal))
+                            parts.Add("send");
+                    }
+                    else
+                    {
+                        parts.Add("effects");
+                        parts.UnionWith(PartsUsedBy(compiled.StringConstants));
+                    }
                     string module = Path.ChangeExtension(Path.Combine(output, Path.GetRelativePath(site, flet)), ".js");
                     Directory.CreateDirectory(Path.GetDirectoryName(module)!);
                     File.WriteAllText(module, compiled.JavaScript, new UTF8Encoding(false));

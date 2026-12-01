@@ -681,6 +681,8 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             .AddStandardLoweringHandlers()
             .AddModule(new StandardFletModule(output), exposeGlobally: true)
             .AddModule(http)
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardDomModule())
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardJsonModule())
             .AddForyModules()
             .AllowNativeLibraries(options =>
             {

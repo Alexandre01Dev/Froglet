@@ -56,6 +56,8 @@ internal sealed class JsModuleContext(BytecodeModule module, FletHost host, IRea
                 Needs.Add("N");
             }
         });
+        if (code.Contains("$J", StringComparison.Ordinal))
+            Needs.Add("J");
         name = "$T" + _predicates.Count.ToString(CultureInfo.InvariantCulture);
         _predicates.Add(typeName, name);
         _predicateDefinitions.Append("const ").Append(name).Append('=').Append(code).Append(";\n");
@@ -65,6 +67,48 @@ internal sealed class JsModuleContext(BytecodeModule module, FletHost host, IRea
     /// <summary>A value checked against the written type: the code of <c>$ck(value, test, code, name)</c>.</summary>
     public string Check(string value, string typeName, string code) =>
         $"{Use("ck")}({value},{Predicate(typeName)},\"{code}\",{JsText.Quote(Types.Display(typeName))})";
+
+    /// <summary>The module globals a closure captures, each through a cell over the global's variable.</summary>
+    public SortedSet<int> GlobalCells { get; } = [];
+
+    /// <summary>The functions whose capture-less function value is made once, by id.</summary>
+    public SortedSet<int> FunctionValues { get; } = [];
+
+    /// <summary>
+    /// The cell of global <paramref name="slot"/> a closure holds (<c>$G3</c>, a getter and setter over <c>g3</c>), so
+    /// that the closure reads and writes the module's variable itself, as on the virtual machine.
+    /// </summary>
+    public string GlobalCell(int slot)
+    {
+        GlobalCells.Add(slot);
+        return "$G" + slot.ToString(CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>The variable caching function <paramref name="id"/>'s value when it captures nothing.</summary>
+    public string FunctionValue(int id)
+    {
+        FunctionValues.Add(id);
+        return "$c" + id.ToString(CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>The declarations of the global cells and of the cached function values in use.</summary>
+    public string CellDeclarations()
+    {
+        StringBuilder output = new();
+        foreach (int slot in GlobalCells)
+        {
+            string text = slot.ToString(CultureInfo.InvariantCulture);
+            output.Append("const $G").Append(text).Append("={get v(){return g").Append(text)
+                .Append("},set v(x){g").Append(text).Append("=x}};\n");
+        }
+        if (FunctionValues.Count > 0)
+        {
+            output.Append("let ")
+                .Append(string.Join(',', FunctionValues.Select(id => "$c" + id.ToString(CultureInfo.InvariantCulture))))
+                .Append(";\n");
+        }
+        return output.ToString();
+    }
 
     public string Record(int id)
     {

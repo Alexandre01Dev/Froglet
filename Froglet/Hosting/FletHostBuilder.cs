@@ -257,7 +257,8 @@ public sealed class FletHostBuilder
                     function.Interface,
                     function.Implementation,
                     function.DeclaringTypeName,
-                    function.StandardFunction);
+                    function.StandardFunction,
+                    function.IsGlobalValue);
 
                 AddFunctionName(functionsByName, qualifiedName, descriptor);
                 if (registration.ExposeGlobally)

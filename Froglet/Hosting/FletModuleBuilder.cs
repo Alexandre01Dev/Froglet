@@ -111,6 +111,24 @@ public sealed class FletModuleBuilder
             standardFunction));
     }
 
+    /// <summary>
+    /// Registers a native global: a name the source reads without parentheses, as a constant (<c>document</c>,
+    /// <c>window</c>). Each read calls <paramref name="getter"/> with no argument, so the value may be the host's (a
+    /// handle it gives out) rather than a constant of the compilation. It is a function under the hood: a backend that
+    /// emits calls to natives emits it as one. It cannot be assigned.
+    /// </summary>
+    public void NativeGlobal(string name, string typeName, FletNativeFunction getter, string summary)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentException.ThrowIfNullOrWhiteSpace(typeName);
+        ArgumentNullException.ThrowIfNull(getter);
+        if (_functions.Any(function => string.Equals(function.Name, name, StringComparison.Ordinal)))
+            throw new InvalidOperationException($"Function '{name}' is already registered in module '{Info.Name}'.");
+        _functions.Add(new PendingNativeFunction(name, 0, 0, RealTimeSafe: false, MayAllocate: true,
+            new FletNativeFunctionInterface(summary, typeName, []), getter, null, FletStandardFunction.None,
+            IsGlobalValue: true));
+    }
+
     /// <summary>Registers the single constructor callable for a native type.</summary>
     public void NativeConstructor(
         string typeName,
@@ -334,7 +352,8 @@ public sealed class FletModuleBuilder
         FletNativeFunctionInterface? Interface,
         FletNativeFunction Implementation,
         string? DeclaringTypeName,
-        FletStandardFunction StandardFunction = FletStandardFunction.None);
+        FletStandardFunction StandardFunction = FletStandardFunction.None,
+        bool IsGlobalValue = false);
 
     internal sealed record PendingNativeMember(
         string TypeName,

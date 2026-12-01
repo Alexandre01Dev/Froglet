@@ -16,8 +16,10 @@ public sealed class NativeFunctionDescriptor
         FletNativeFunctionInterface? functionInterface,
         FletNativeFunction implementation,
         string? declaringTypeName = null,
-        FletStandardFunction standardFunction = FletStandardFunction.None)
+        FletStandardFunction standardFunction = FletStandardFunction.None,
+        bool isGlobalValue = false)
     {
+        IsGlobalValue = isGlobalValue;
         Id = id;
         ModuleName = moduleName;
         Name = name;
@@ -52,6 +54,13 @@ public sealed class NativeFunctionDescriptor
     public string? DeclaringTypeName { get; }
 
     public bool IsConstructor => DeclaringTypeName is not null;
+
+    /// <summary>
+    /// Whether the function is a native global: a name read without parentheses (<c>document</c>, <c>window</c>), whose
+    /// value the compiler gets by calling the function with no argument where the name is read
+    /// (<see cref="FletModuleBuilder.NativeGlobal"/>).
+    /// </summary>
+    public bool IsGlobalValue { get; }
 
     public FletNativeFunctionInterface? Interface { get; }
 

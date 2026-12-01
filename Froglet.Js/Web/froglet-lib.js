@@ -11,7 +11,7 @@
 //# E
 const $E=(c,m)=>{const e=new Error(c+": "+m);e.code=c;throw e};
 //# tn
-const $tn=v=>v===null?"Null":typeof v=="boolean"?"Bool":typeof v=="string"?"String":typeof v=="number"||typeof v=="bigint"?"Int":Array.isArray(v)?"List":v instanceof Map?"Map":v.d?v.d.n:"Any";
+const $tn=v=>v===null?"Null":typeof v=="boolean"?"Bool":typeof v=="string"?"String":typeof v=="number"||typeof v=="bigint"?"Int":typeof v=="function"?"Function":Array.isArray(v)?"List":v instanceof Map?"Map":v.d?v.d.n:typeof Node!="undefined"&&v instanceof Node?"Element":v.j!==undefined?"Json":"Any";
 //# B E
 const $B=r=>r< -9223372036854775808n||r>9223372036854775807n?$E("FLET2003","Integer arithmetic overflow."):r>=-9007199254740991n&&r<=9007199254740991n?Number(r):r;
 //# a B
@@ -126,3 +126,99 @@ const $cl=(v,a,b)=>a>b?$E("FLET3002","clamp bounds are out of order."):v<a?a:v>b
 const $as=(c,m)=>c===true?null:$E("FLET2011",m===undefined?"Assertion failed":m);
 //# pf
 const $pf=()=>typeof matchMedia=="function"&&matchMedia("(hover: none) and (pointer: coarse)").matches?Math.min(screen.width,screen.height)>=600?"tablet":"mobile":"desktop";
+// A function value called with n arguments (CallValue): the VM's FLET2028 and FLET2029.
+//# cv E
+const $cv=(f,n)=>typeof f!="function"?$E("FLET2028","The called value is not a function belonging to this runtime."):f.length!==n?$E("FLET2029",`Function expects ${f.length} argument(s), but received ${n}.`):f;
+// A std.dom or std.json receiver that may be null (getElementById found nothing): FLET3304 where JavaScript would
+// throw a TypeError, as a native build fails.
+//# nn E
+const $nn=v=>v===null||v===undefined?$E("FLET3304","The receiver of a page call is null (an element that was not found?)."):v;
+// std.dom's helpers where the browser's own call needs the checks a native host makes (Docs/froglet/dom.md): no
+// event handler attributes, no srcdoc, no script URLs, no data: URL other than a raster image, no script, frame or
+// plug-in elements created or moved in, no children for script, style or frame elements; listeners and timers that
+// report a failure on the console instead of stopping the page; timers bounded. __froglet is the page runtime's way in.
+//# fl E S
+const $fl=(()=>{
+const W=new WeakMap,T=new Set,MT=4096,F=[];
+const BT=/^(script|iframe|frame|frameset|object|embed|applet|base|meta|link|portal|noscript)$/i,BS="script,iframe,frame,frameset,object,embed,applet,base,meta,link,portal,noscript";
+const BP=/^(script|style|iframe|frame|frameset|object|embed|applet|noscript)$/i;
+const NAME=/^[A-Za-z_:][-A-Za-z0-9_:.]*$/,URLA=/^(href|src|srcset|action|formaction|xlink:href|poster|data|background|cite|ping|codebase|manifest|longdesc|lowsrc|dynsrc|archive|classid|imagesrcset)$/i;
+const RAW=/^data:image\/(png|jpeg|gif|webp|bmp|avif|x-icon|vnd\.microsoft\.icon)[;,]/;
+const refuse=m=>$E("FLET3305",m);
+const report=x=>console.error(x&&x.code?x.message:String(x));
+const run=(f,a)=>{try{f(...a.slice(0,f.length))}catch(x){report(x)}};
+const wrap=f=>{if(typeof f!="function")$E("FLET2028","A listener must be a function.");let w=W.get(f);if(!w){w=e=>run(f,[e]);W.set(f,w)}return w};
+const url=(n,v)=>{const u=v.replace(/[\0-\x20\x7f]+/g,"").toLowerCase();const each=/srcset$/i.test(n)?u.split(","):[u];for(const c of each){if(/^(javascript|vbscript):/.test(c)||/^data:/.test(c)&&!RAW.test(c))refuse(`The URL of ${n} is refused (script and non-raster data: URLs).`)}};
+const css=v=>{if(/(javascript|vbscript):|expression\s*\(|-moz-binding|behavior\s*:/i.test(v))refuse("A style with a script URL or a CSS expression is refused.")};
+const attr=(n,v)=>{if(typeof n!="string"||!NAME.test(n))refuse(`'${n}' is not an attribute name.`);if(/^on/i.test(n)||/^srcdoc$/i.test(n)||/^formaction$/i.test(n)&&/^\s*(javascript|vbscript):/i.test(v))refuse(`The attribute ${n} is refused (event handler attributes and srcdoc).`);if(URLA.test(n))url(n,v);if(/^style$/i.test(n))css(v)};
+const node=n=>{if(!(n instanceof Node))$E("FLET2005","Expected a value of type 'Element'.");if(BT.test(n.nodeName)||n.querySelector&&n.querySelector(BS))refuse(`A ${n.nodeName.toLowerCase()} element cannot be put in the page.`);return n};
+const parent=p=>{if(p===null||p===undefined)$E("FLET3304","The element has no parent.");if(BP.test(p.nodeName))refuse(`A ${p.nodeName.toLowerCase()} element cannot take children.`);return p};
+const ms=v=>Math.max(0,Math.min(2147483647,Number(v)));
+const fl={
+on(t,y,f){t.addEventListener(y,wrap(f));return null},
+off(t,y,f){const w=typeof f=="function"&&W.get(f);if(w)t.removeEventListener(y,w);return null},
+timer(f,d,r){if(typeof f!="function")$E("FLET2028","A timer's callback must be a function.");if(T.size>=MT)$E("FLET3306",`More than ${MT} timers at once.`);let id;const go=()=>{if(!r)T.delete(id);run(f,[])};id=r?setInterval(go,ms(d)):setTimeout(go,ms(d));T.add(id);return id},
+clear(id){if(T.delete(Number(id))){clearTimeout(Number(id));clearInterval(Number(id))}return null},
+send(c,p){const h=globalThis.froglet;if(h&&typeof h.send=="function")h.send(String(c),String(p));return null},
+onMessage(f){if(typeof f!="function")$E("FLET2028","A message listener must be a function.");F.push(f);return null},
+message(c,p){for(const f of F.slice())run(f,[c,p]);return null},
+create(d,t){if(typeof t!="string"||!/^[A-Za-z][A-Za-z0-9-]*$/.test(t))refuse(`'${t}' is not an element name.`);if(BT.test(t))refuse(`A ${t.toLowerCase()} element cannot be created.`);return d.createElement(t)},
+text(e,v){if(BP.test(e.nodeName))refuse(`The text of a ${e.nodeName.toLowerCase()} element cannot be set.`);e.textContent=v;return v},
+setAttribute(e,n,v){attr(n,v);e.setAttribute(n,v);return null},
+toggleAttribute(e,n,f){attr(n,"");return f===undefined?e.toggleAttribute(n):e.toggleAttribute(n,f)},
+append(p,n){parent(p).append(node(n));return null},
+appendChild(p,n){parent(p).appendChild(node(n));return n},
+prepend(p,n){parent(p).prepend(node(n));return null},
+insertBefore(p,n,c){parent(p).insertBefore(node(n),c);return n},
+replaceWith(e,n){parent(e.parentNode);e.replaceWith(node(n));return null},
+before(e,n){parent(e.parentNode).insertBefore(node(n),e);return null},
+after(e,n){parent(e.parentNode).insertBefore(node(n),e.nextSibling);return null},
+content(e){return e instanceof HTMLTemplateElement?e.content:$E("FLET3304","content is a template element's.")},
+value(e){const v=e.value;return typeof v=="string"?v:e.getAttribute("value")??""},
+setValue(e,v){if("value" in e)e.value=v;else e.setAttribute("value",v);return v},
+flag(e,n,b){e.toggleAttribute(n,b===true);return b},
+focus(e){if(typeof e.focus=="function")e.focus();return null},
+blur(e){if(typeof e.blur=="function")e.blur();return null},
+element(t){return t instanceof Element?t:t instanceof Node&&t.parentElement?t.parentElement:null},
+active(d){const a=d.activeElement;return a&&a!==d.body?a:null},
+closest(e,s){return e.closest?e.closest(s):null},
+matches(e,s){return e.matches?e.matches(s):false},
+setStyle(s,p,v){css(String(v));s.setProperty(p,v);return null},
+log(v){console.log(v instanceof Node||v instanceof Event?v:$S(v));return null},
+error(v){console.error(v instanceof Node||v instanceof Event?v:$S(v));return null}
+};
+return fl})();
+// std.json: a value read from JSON text. Objects are Maps (the text's order, a repeated name keeps its first place and
+// its last value), numbers keep their text, strings are JS strings (an unpaired \u surrogate becomes U+FFFD).
+//# J
+class $J{constructor(v){this.j=v}toString(){return $J.w(this.j)}static w(v){return v===null?"null":typeof v=="boolean"?String(v):typeof v=="string"?JSON.stringify(v):v instanceof $Jn?v.t:Array.isArray(v)?"["+v.map($J.w).join(",")+"]":"{"+[...v].map(([k,x])=>JSON.stringify(k)+":"+$J.w(x)).join(",")+"}"}}
+class $Jn{constructor(t){this.t=t}}
+//# fj J E B
+const $fj=(()=>{
+const MB=33554432,MD=256,MV=1000000;
+const bad=(m,i)=>$E("FLET3303",`Not JSON: ${m} at ${i}.`);
+const parse=s=>{
+if(typeof s!="string")$E("FLET2005","parse expects a String.");
+if(s.length>MB/3&&new TextEncoder().encode(s).length>MB)$E("FLET3303",`The JSON text is longer than ${MB} bytes.`);
+let i=0,n=0;const ws=()=>{for(;;){const c=s.charCodeAt(i);if(c===32||c===9||c===10||c===13)i++;else return}};
+const str=()=>{i++;let o="";for(;;){if(i>=s.length)bad("an unterminated string",i);const c=s.charCodeAt(i);if(c===34){i++;return o}if(c<32)bad("a control character in a string",i);if(c!==92){const j=i;while(i<s.length){const d=s.charCodeAt(i);if(d===34||d===92||d<32)break;i++}o+=s.slice(j,i);continue}const e=s[i+1];i+=2;switch(e){case'"':o+='"';break;case"\\":o+="\\";break;case"/":o+="/";break;case"b":o+="\b";break;case"f":o+="\f";break;case"n":o+="\n";break;case"r":o+="\r";break;case"t":o+="\t";break;case"u":{const h=s.slice(i,i+4);if(!/^[0-9a-fA-F]{4}$/.test(h))bad("a bad \\u escape",i);i+=4;let u=parseInt(h,16);if(u>=0xd800&&u<=0xdbff){const l=s.slice(i,i+6);if(/^\\u[dD][c-fC-F][0-9a-fA-F]{2}$/.test(l)){i+=6;o+=String.fromCharCode(u,parseInt(l.slice(2),16));break}u=0xfffd}else if(u>=0xdc00&&u<=0xdfff)u=0xfffd;o+=String.fromCharCode(u);break}default:bad("a bad escape",i-1)}}};
+const val=d=>{if(d>MD)$E("FLET3303",`The JSON text is nested deeper than ${MD} levels.`);if(++n>MV)$E("FLET3303",`The JSON text holds more than ${MV} values.`);ws();const c=s[i];
+if(c==="{"){i++;const m=new Map;ws();if(s[i]==="}"){i++;return m}for(;;){ws();if(s[i]!=='"')bad("a name expected",i);const k=str();ws();if(s[i]!==":")bad("':' expected",i);i++;m.set(k,val(d+1));ws();if(s[i]===","){i++;continue}if(s[i]==="}"){i++;return m}bad("',' or '}' expected",i)}}
+if(c==="["){i++;const a=[];ws();if(s[i]==="]"){i++;return a}for(;;){a.push(val(d+1));ws();if(s[i]===","){i++;continue}if(s[i]==="]"){i++;return a}bad("',' or ']' expected",i)}}
+if(c==='"')return str();
+if(s.startsWith("true",i)){i+=4;return true}if(s.startsWith("false",i)){i+=5;return false}if(s.startsWith("null",i)){i+=4;return null}
+const r=/-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][-+]?[0-9]+)?/y;r.lastIndex=i;const x=r.exec(s);if(!x||!x[0].length||x[0]==="-")bad("a value expected",i);i=r.lastIndex;return new $Jn(x[0])};
+const v=val(1);ws();if(i!==s.length)bad("text after the value",i);return new $J(v)};
+const obj=v=>v instanceof Map,J=v=>new $J(v);
+const int=t=>{if(/^-?[0-9]+$/.test(t)){const b=BigInt(t);return b< -9223372036854775808n||b>9223372036854775807n?0:$B(b)}const f=Math.trunc(Number(t));return Number.isFinite(f)&&Math.abs(f)<9223372036854775807?(Number.isSafeInteger(f)?f+0:$B(BigInt(f))):0};
+return{parse,
+get(j,k){return obj(j.j)&&j.j.has(k)?J(j.j.get(k)):null},
+at(j,x){x=Number(x);return Array.isArray(j.j)&&x>=0&&x<j.j.length?J(j.j[x]):null},
+has(j,k){return obj(j.j)&&j.j.has(k)},
+keys(j){return obj(j.j)?[...j.j.keys()]:[]},
+items(j){return Array.isArray(j.j)?j.j.map(J):[]},
+length(j){const v=j.j;return Array.isArray(v)?v.length:obj(v)?v.size:typeof v=="string"?v.length:0},
+text(j){const v=j.j;return typeof v=="string"?v:v===null?"null":typeof v=="boolean"?String(v):v instanceof $Jn?v.t:""},
+int(j){return j.j instanceof $Jn?int(j.j.t):0},
+bool(j){return j.j===true},
+kind(j){const v=j.j;return v===null?0:typeof v=="boolean"?1:v instanceof $Jn?2:typeof v=="string"?3:Array.isArray(v)?4:5}}})();

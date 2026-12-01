@@ -1,0 +1,57 @@
+// Runs a std.dom logic built for the web on mini-dom.mjs, with a clock of its own, and prints what it did:
+//   node dom-run.mjs <page.html> <logic.js> <steps.json>
+// steps.json is a list of steps:
+//   {"event": "click", "target": "#id", "init": {...}}   an event dispatched at the first element the selector finds
+//                                                         (bubbling; "target": "window" or "document" for those)
+//   {"message": ["channel", "payload"]}                   the host's message to the page
+//   {"advance": 100}                                      the clock moved by that many milliseconds
+//   {"dump": true}                                        the page's tree printed (mini-dom's serialize)
+// Output: one line per console call ("log: …", "error: …"), per send ("send: channel payload"), and the dumps.
+// LilyFrame's differential test runs the same page, logic and steps on its native host and compares the outputs.
+import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+import { parseHTML, serialize, install, Event } from "./mini-dom.mjs";
+
+const [pagePath, logicPath, stepsPath] = process.argv.slice(2);
+const out = [];
+const text = v => typeof v === "string" ? v : v && v.nodeName ? "<" + v.nodeName.toLowerCase() + ">" : String(v);
+globalThis.console = { log: (...a) => out.push("log: " + a.map(text).join(" ")), error: (...a) => out.push("error: " + a.map(text).join(" ")), warn: (...a) => out.push("warn: " + a.map(text).join(" ")), info: () => {} };
+
+let now = 0, next = 1;
+const timers = new Map();
+globalThis.setTimeout = (f, d) => { const h = next++; timers.set(h, { due: now + Math.max(0, d | 0), f, every: 0 }); return h; };
+globalThis.setInterval = (f, d) => { const h = next++; const every = Math.max(1, d | 0); timers.set(h, { due: now + every, f, every }); return h; };
+globalThis.clearTimeout = globalThis.clearInterval = h => timers.delete(h);
+function advance(ms) {
+    const end = now + ms;
+    for (;;) {
+        let first = null;
+        for (const [h, t] of timers) if (t.due <= end && (first === null || t.due < timers.get(first).due)) first = h;
+        if (first === null) break;
+        const t = timers.get(first);
+        now = t.due;
+        if (t.every) t.due += t.every; else timers.delete(first);
+        t.f();
+    }
+    now = end;
+}
+
+const doc = parseHTML(readFileSync(pagePath, "utf8"));
+const win = install(doc);
+globalThis.froglet = { send: (c, p) => out.push(`send: ${c} ${p}`) };
+const logic = await import(pathToFileURL(logicPath).href);
+try { logic.start?.(); } catch (e) { out.push("error: " + (e && e.message || e)); }
+for (const step of JSON.parse(readFileSync(stepsPath, "utf8"))) {
+    if (step.event) {
+        const target = step.target === "window" ? win : step.target === "document" ? doc : doc.querySelector(step.target);
+        if (!target) { out.push(`missing: ${step.target}`); continue; }
+        target.dispatchEvent(new Event(step.event, { bubbles: true, ...(step.init ?? {}) }));
+    } else if (step.message) {
+        logic.__froglet?.message(step.message[0], step.message[1]);
+    } else if (step.advance !== undefined) {
+        advance(step.advance);
+    } else if (step.dump) {
+        out.push("dump:", ...serialize(doc.documentElement));
+    }
+}
+process.stdout.write(out.join("\n") + "\n");

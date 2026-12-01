@@ -205,11 +205,39 @@ public sealed class WebBuildTests
         }
         """, expectedError: "FLET2504");
 
+    [Fact]
+    public async Task Closures_CaptureCellsAsTheVirtualMachine() => await AssertSamePrints(
+        """
+        var total = 0;
+        fun counter(): fun(): Int {
+            var n = 0;
+            return fun(): Int { n += 1; total += 10; return n; };
+        }
+        export fun main() {
+            const a = counter();
+            const b = counter();
+            print(a(), a(), b(), total);
+            const fs: List<fun(): Int> = [];
+            for (i in [1, 2, 3]) { fs.add(fun(): Int => i * 2); }
+            for (f in fs) { print(f()); }
+            const add = fun(x: Int, y: Int): Int => x + y;
+            print(add(2, 3));
+        }
+        """);
+
+    [Fact]
+    public async Task FunctionValues_CalledWithTheWrongCountFailAsTheVirtualMachine() => await AssertSamePrints(
+        """
+        export fun main() {
+            var f: Any = fun(x: Int): Int => x;
+            print(f(1, 2));
+        }
+        """, expectedError: "FLET2029");
+
     // ───────────────────────────── what is refused, and where ─────────────────────────────
 
     [Theory]
     [InlineData("export fun main() { var f = 1.5; print(f); }", "FLETJS003")]
-    [InlineData("export fun main() { var add = fun(a: Int): Int => a + 1; print(add(1)); }", "FLETJS002")]
     [InlineData("export fun main() { try { print(1); } catch (e) { print(2); } }", "FLETJS002")]
     public void UnsupportedConstructs_AreRefusedWithACodeAtTheirSource(string source, string code)
     {
@@ -306,7 +334,7 @@ public sealed class WebBuildTests
         {
             FletWebSiteResult site = FletWebSite.Build(Path.Combine(WEB, "counter"), output);
             Assert.True(site.Success, string.Join("\n", site.Diagnostics));
-            Assert.Equal(["send", "timer"], site.RuntimeParts);
+            Assert.Equal(["effects", "send", "timer"], site.RuntimeParts);
             string html = File.ReadAllText(Path.Combine(output, "index.html"));
             Assert.Contains("<link rel=\"modulepreload\" href=\"logic.js\"><script type=\"module\" src=\"froglet-page.js\" data-froglet=\"logic.js\"></script>", html);
             Assert.DoesNotContain("application/froglet", html);
@@ -393,6 +421,103 @@ public sealed class WebBuildTests
         {
             Directory.Delete(folder, recursive: true);
         }
+    }
+
+    // ───────────────────────────── std.dom: a page's script ─────────────────────────────
+
+    [Fact]
+    public async Task DomScript_RunsOnAPageAsJavaScriptWould()
+    {
+        string folder = Directory.CreateTempSubdirectory("froglet-dom-").FullName;
+        try
+        {
+            string todo = Path.Combine(WEB, "dom", "todo");
+            string logic = Path.Combine(folder, "logic.js");
+            FletWebCompilationResult result = FletWebCompiler.CompileFile(Path.Combine(todo, "logic.flet"));
+            Assert.True(result.IsSuccess, string.Join("\n", result.Diagnostics));
+            Assert.True(result.UsesDom);
+            Assert.Contains("$fl as __froglet", result.JavaScript);
+            File.WriteAllText(logic, result.JavaScript);
+            NodeRun run = await RunNode(["--no-warnings", Path.Combine(WEB, "dom", "dom-run.mjs"),
+                Path.Combine(todo, "page.html"), logic, Path.Combine(todo, "steps.json")], null);
+            Assert.True(run.ExitCode == 0, run.Output + run.Error);
+            Assert.Equal(File.ReadAllText(Path.Combine(todo, "expected.txt")).ReplaceLineEndings("\n"),
+                run.Output.ReplaceLineEndings("\n"));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("document.body.setAttribute(\"onclick\", \"x()\");", "FLET3305")]
+    [InlineData("document.body.setAttribute(\"SRCDOC\", \"<b>\");", "FLET3305")]
+    [InlineData("document.body.setAttribute(\"href\", \" java\\tscript:alert(1)\");", "FLET3305")]
+    [InlineData("document.body.setAttribute(\"src\", \"data:text/html,<script>\");", "FLET3305")]
+    [InlineData("document.body.setAttribute(\"src\", \"data:image/svg+xml,<svg>\");", "FLET3305")]
+    [InlineData("document.body.setAttribute(\"style\", \"background: url(javascript:x)\");", "FLET3305")]
+    [InlineData("document.body.append(document.createElement(\"script\"));", "FLET3305")]
+    [InlineData("document.body.append(document.createElement(\"IFRAME\"));", "FLET3305")]
+    [InlineData("document.getElementById(\"s\").textContent = \"alert(1)\";", "FLET3305")]
+    [InlineData("document.getElementById(\"s\").append(document.createElement(\"b\"));", "FLET3305")]
+    [InlineData("document.getElementById(\"missing\").textContent = \"x\";", "FLET3304")]
+    [InlineData("json.parse(\"[1,]\");", "FLET3303")]
+    [InlineData("json.parse(\"01\");", "FLET3303")]
+    [InlineData("json.parse(\"[1 2]\");", "FLET3303")]
+    [InlineData("json.parse(\"{\\\"a\\\": tru}\");", "FLET3303")]
+    public async Task DomScript_RefusesWhatTheNativeHostRefuses(string statement, string code)
+    {
+        string folder = Directory.CreateTempSubdirectory("froglet-dom-").FullName;
+        try
+        {
+            string source = "include std.dom;\ninclude std.json as json;\nexport fun start() {\n" + statement + "\nconsole.log(\"not refused\");\n}\n";
+            string logic = Path.Combine(folder, "logic.js");
+            File.WriteAllText(logic, Compile(source));
+            string page = Path.Combine(folder, "page.html");
+            File.WriteAllText(page, "<!doctype html><body><p id=\"p\"></p><script id=\"s\"></script></body>");
+            string steps = Path.Combine(folder, "steps.json");
+            File.WriteAllText(steps, "[]");
+            NodeRun run = await RunNode(["--no-warnings", Path.Combine(WEB, "dom", "dom-run.mjs"), page, logic, steps], null);
+            Assert.True(run.ExitCode == 0, run.Output + run.Error);
+            Assert.StartsWith("error: " + code + ":", run.Output);
+            Assert.DoesNotContain("not refused", run.Output);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Json_ReadsAsTheNativeRuntimeDoes() => await AssertSamePrintsJs(
+        """
+        include std.json as json;
+        export fun main() {
+            const v = json.parse("{\"b\": 1, \"a\": [true, null, \"x\\u00e9\\ud83d\\ude00\", -12.5e1, 9007199254740993], \"b\": 2, \"10\": {}}");
+            print(v.keys(), v.get("b").int, v.get("a").length, v.has("c"), v.get("c") == null);
+            for (item in v.get("a").items()) {
+                print(item.text, item.int, item.bool, item.isNull, item.isString, item.isNumber, item.length);
+            }
+            print(json.quote("a\"b\\c\n"), v.get("10").isObject, v.get("10").length, v.at(0) == null);
+        }
+        """,
+        """
+        [b, a, 10] 2 5 false true
+        true 0 true false false false 0
+        null 0 false true false false 0
+        xé😀 0 false false true false 4
+        -12.5e1 -125 false false false true 0
+        9007199254740993 9007199254740993 false false false true 0
+        "a\"b\\c\n" true 0 true
+
+        """);
+
+    private static async Task AssertSamePrintsJs(string source, string expected)
+    {
+        NodeRun js = await RunJsMain(Compile(source));
+        Assert.True(js.ExitCode == 0, js.Error);
+        Assert.Equal(expected.ReplaceLineEndings("\n"), js.Output.ReplaceLineEndings("\n"));
     }
 
     // ───────────────────────────── harness ─────────────────────────────

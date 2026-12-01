@@ -125,7 +125,26 @@ internal sealed class JsTypes(BytecodeModule module)
                 return "v=>typeof v==\"boolean\"";
             case FletTypeFacts.Null or FletTypeFacts.Void:
                 return "v=>v===null";
+            // std.dom's handles are the browser's own objects, std.json's values the fj chunk's $J.
+            case "Element":
+                return "v=>v instanceof Node";
+            case "Document":
+                return "v=>v instanceof Document";
+            case "Event":
+                return "v=>v instanceof Event";
+            case "DOMTokenList":
+                return "v=>v instanceof DOMTokenList";
+            case "CSSStyleDeclaration":
+                return "v=>v instanceof CSSStyleDeclaration";
+            case "Window":
+                return "v=>v===window";
+            case "Console":
+                return "v=>v===console";
+            case "Json":
+                return "v=>v instanceof $J";
         }
+        if (FletTypeFacts.IsFunctionType(name))
+            return "v=>typeof v==\"function\"";
         (JsKind kind, int definition) = KindOfName(name);
         switch (kind)
         {

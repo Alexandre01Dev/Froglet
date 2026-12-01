@@ -125,7 +125,17 @@ internal sealed class JsFunctionEmitter
         if (!_topLevel)
         {
             for (int local = Function.ParameterCount; local < Function.LocalCount; local++)
-                variables.Add("l" + local.ToString(CultureInfo.InvariantCulture));
+            {
+                if (!IsCaptured(local))
+                    variables.Add("l" + local.ToString(CultureInfo.InvariantCulture));
+            }
+            // A captured variable lives in a cell, as on the virtual machine: the closures made here hold the cell, and
+            // a parameter starts its cell with the argument.
+            foreach (int local in Function.CapturedLocals.Order())
+            {
+                string slot = local.ToString(CultureInfo.InvariantCulture);
+                variables.Add("c" + slot + "={v:" + (local < Function.ParameterCount ? "l" + slot : "null") + "}");
+            }
         }
         for (int slot = 0; slot < _slots; slot++)
             variables.Add("s" + slot.ToString(CultureInfo.InvariantCulture));
@@ -692,6 +702,38 @@ internal sealed class JsFunctionEmitter
             case OpCode.Halt:
                 _live = false;
                 break;
+            case OpCode.MakeClosure:
+                EmitMakeClosure(instruction.Operand);
+                break;
+            case OpCode.LoadUpvalue:
+                Push(new Val("u" + instruction.Operand.ToString(CultureInfo.InvariantCulture) + ".v", true, false));
+                break;
+            case OpCode.StoreUpvalue:
+                Statement("u" + instruction.Operand.ToString(CultureInfo.InvariantCulture) + ".v=" + Pop().Code);
+                break;
+            case OpCode.CreateUpvalueReference:
+            {
+                string cell = "u" + instruction.Operand.ToString(CultureInfo.InvariantCulture);
+                Push(new Val("{g:()=>" + cell + ".v,s:x=>" + cell + ".v=x}", true, false));
+                break;
+            }
+            case OpCode.FreshLocalCell:
+            {
+                if (!IsCaptured(instruction.Operand))
+                    break;
+                string cell = "c" + instruction.Operand.ToString(CultureInfo.InvariantCulture);
+                Statement(cell + "={v:" + cell + ".v}");
+                break;
+            }
+            case OpCode.CallValue:
+            {
+                int count = instruction.Operand2;
+                Val[] values = PopMany(count);
+                Val target = Pop();
+                Push(Call(_context.Use("cv") + "(" + target.Code + "," + count.ToString(CultureInfo.InvariantCulture) + ")(" +
+                    Args(values) + ")"));
+                break;
+            }
             default:
                 throw Unsupported("FLETJS002", WhatIsRefused(instruction.OpCode));
         }
@@ -699,8 +741,8 @@ internal sealed class JsFunctionEmitter
 
     private static string WhatIsRefused(OpCode opCode) => opCode switch
     {
-        OpCode.MakeClosure or OpCode.CallValue or OpCode.LoadUpvalue or OpCode.StoreUpvalue or OpCode.CreateUpvalueReference
-            or OpCode.FreshLocalCell or OpCode.FreshGlobalCell => "functions as values (closures, lambdas) are not in the web build yet",
+        OpCode.FreshGlobalCell => "a closure made in a loop of the module's top-level code is not in the web build yet: " +
+            "make it in a function",
         OpCode.EnterTry or OpCode.LeaveTry or OpCode.LeaveCatch or OpCode.Throw or OpCode.CreateError =>
             "try, catch and throw are not in the web build yet",
         OpCode.CreateObject or OpCode.GetObjectField or OpCode.SetObjectField or OpCode.InitializeObjectField
@@ -730,7 +772,56 @@ internal sealed class JsFunctionEmitter
     {
         if (_topLevel)
             throw Unsupported("FLETJS002", "a local variable in the module's top-level code");
-        return "l" + slot.ToString(CultureInfo.InvariantCulture);
+        return IsCaptured(slot)
+            ? "c" + slot.ToString(CultureInfo.InvariantCulture) + ".v"
+            : "l" + slot.ToString(CultureInfo.InvariantCulture);
+    }
+
+    private bool IsCaptured(int slot) => !_topLevel && Function.CapturedLocals.Contains(slot);
+
+    /// <summary>
+    /// MakeClosure: a JavaScript function holding the cells the closure captures, taking exactly the function's
+    /// parameters and checking each against its declared type, as the virtual machine checks a function value's
+    /// arguments on entering it. A function that captures nothing is made once (its value keeps one identity, so that
+    /// <c>removeEventListener("click", onClick)</c> finds what <c>addEventListener("click", onClick)</c> added).
+    /// </summary>
+    private void EmitMakeClosure(int id)
+    {
+        FletFunction callee = _module.Functions[id];
+        List<string> cells = [];
+        foreach (FletCapture capture in callee.Captures)
+        {
+            string slot = capture.Slot.ToString(CultureInfo.InvariantCulture);
+            cells.Add(capture.Source switch
+            {
+                FletCaptureSource.Local => "c" + slot,
+                FletCaptureSource.Upvalue => "u" + slot,
+                _ => _context.GlobalCell(capture.Slot)
+            });
+        }
+        List<string> parameters = [];
+        // The cells are taken now, not when the closure runs: a loop's fresh cell (FreshLocalCell) replaces the
+        // variable that names it, and each closure keeps its own.
+        List<string> held = cells.Select((_, index) => "k" + index.ToString(CultureInfo.InvariantCulture)).ToList();
+        List<string> arguments = [.. held];
+        for (int index = 0; index < callee.ParameterCount; index++)
+        {
+            string name = "a" + index.ToString(CultureInfo.InvariantCulture);
+            parameters.Add(name);
+            FletParameterInfo parameter = callee.Parameters[index];
+            string? typeName = parameter.RuntimeTypeName ?? parameter.TypeName;
+            arguments.Add(parameter.IsReference || typeName is null || typeName == FletTypeFacts.Any + "?"
+                ? name
+                : _context.Check(name, typeName, "FLET2005"));
+        }
+        string wrapper = "(" + string.Join(',', parameters) + ")=>" + FunctionName(id) + "(" + string.Join(',', arguments) + ")";
+        if (callee.Captures.Count == 0)
+        {
+            string cached = _context.FunctionValue(id);
+            Push(new Val("(" + cached + "||(" + cached + "=" + wrapper + "))", true, false));
+            return;
+        }
+        Push(new Val("((" + string.Join(',', held) + ")=>" + wrapper + ")(" + string.Join(',', cells) + ")", true, false));
     }
 
     private static string Global(int slot) => "g" + slot.ToString(CultureInfo.InvariantCulture);
@@ -976,9 +1067,66 @@ internal sealed class JsFunctionEmitter
                 Push(Call(_context.Use("pf") + "()"));
                 return;
             default:
+                if (JsPageNatives.TryGet(native.QualifiedName, out JsPageNatives.Native? page))
+                {
+                    // A std.dom logic exports its table (__froglet), through which the page runtime reaches it.
+                    if (native.QualifiedName.StartsWith("std.dom.", StringComparison.Ordinal))
+                        _context.Use("fl");
+                    Push(EmitPageNative(pc, page!, arguments));
+                    return;
+                }
                 throw Unsupported("FLETJS001",
                     $"the native function {native.QualifiedName}({count} argument{(count == 1 ? "" : "s")}) has no JavaScript implementation in the web build");
         }
+    }
+
+    /// <summary>
+    /// A std.dom or std.json native: its JavaScript, the receiver as <c>$0</c> and the arguments as <c>$1</c>…; a
+    /// receiver that may be null is checked first, so that a missing element fails as FLET3304 where JavaScript would
+    /// throw a TypeError. An optional argument left out drops its place in the call.
+    /// </summary>
+    private Val EmitPageNative(int pc, JsPageNatives.Native native, Val[] arguments)
+    {
+        int count = arguments.Length;
+        string[] codes = new string[count];
+        for (int index = 0; index < count; index++)
+            codes[index] = arguments[index].Operand;
+        if (native.HasReceiver && count > 0)
+        {
+            IlValueType receiver = TypeAt(pc, count - 1);
+            bool nullable = receiver.IsNull || !receiver.IsDynamic || receiver.DynamicTypeName is null ||
+                receiver.DynamicTypeName.EndsWith('?') || receiver.DynamicTypeName == FletTypeFacts.Any;
+            if (nullable)
+                codes[0] = _context.Use("nn") + "(" + arguments[0].Code + ")";
+        }
+        string template = native.Js;
+        int first = native.HasReceiver ? 0 : 1;
+        // Absent optional arguments, from the last: ",$k" goes.
+        for (int index = native.Arity - 1; index >= count; index--)
+            template = template.Replace(",$" + (index + first).ToString(CultureInfo.InvariantCulture), "", StringComparison.Ordinal);
+        StringBuilder code = new();
+        for (int at = 0; at < template.Length; at++)
+        {
+            char c = template[at];
+            if (c == '$' && at + 1 < template.Length && char.IsAsciiDigit(template[at + 1]))
+            {
+                int index = template[at + 1] - '0';
+                code.Append(codes[index - first]);
+                at++;
+            }
+            else if (c == '$' && at + 2 < template.Length && template[at + 1] == 'f' && template[at + 2] is 'l' or 'j')
+            {
+                code.Append(_context.Use("f" + template[at + 2]));
+                at += 2;
+            }
+            else
+            {
+                code.Append(c);
+            }
+        }
+        return native.ReturnsBool
+            ? Bool(code.ToString(), "!(" + code + ")")
+            : Call(code.ToString()) with { Atomic = false };
     }
 
     private void EmitMember(int pc, string name, int count, bool property)

@@ -42,6 +42,8 @@ public static class FletWebCompiler
             .ForTarget(FletBuildTarget.Web)
             .AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true)
             .AddModule(new WebPlatformModule())
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardDomModule())
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardJsonModule())
             .Build();
 
     /// <summary>
@@ -115,12 +117,13 @@ public static class FletWebCompiler
                 if (body is null)
                     continue;
                 functions.Append("function ").Append(JsFunctionEmitter.FunctionName(id)).Append('(');
+                // A closure's cells come first (u0…, what MakeClosure passes), then its parameters.
+                List<string> parameterNames = [];
+                for (int capture = 0; capture < function.Function.Captures.Count; capture++)
+                    parameterNames.Add("u" + capture.ToString(CultureInfo.InvariantCulture));
                 for (int parameter = 0; parameter < function.Function.ParameterCount; parameter++)
-                {
-                    if (parameter > 0)
-                        functions.Append(',');
-                    functions.Append('l').Append(parameter.ToString(CultureInfo.InvariantCulture));
-                }
+                    parameterNames.Add("l" + parameter.ToString(CultureInfo.InvariantCulture));
+                functions.Append(string.Join(',', parameterNames));
                 functions.Append("){\n").Append(body).Append("}\n");
             }
             string? topLevel = EmitBody(context, typedInitializer, 0, initializerEnd, topLevel: true);
@@ -162,16 +165,21 @@ public static class FletWebCompiler
                 output.Append("let ").Append(string.Join(',', Enumerable.Range(0, module.GlobalNames.Count)
                     .Select(global => "g" + global.ToString(CultureInfo.InvariantCulture) + "=null"))).Append(";\n");
             }
+            output.Append(context.CellDeclarations());
             output.Append(functions);
             output.Append(wrappers);
             if (!string.IsNullOrWhiteSpace(topLevel))
                 output.Append("{\n").Append(topLevel).Append("}\n");
+            // A page's script (std.dom) hands the page runtime its table of listeners: the host's messages reach the
+            // script's onMessage listener through it (froglet-page.js).
+            if (context.Needs.Contains("fl"))
+                exportList.Add("$fl as __froglet");
             output.Append("export{").Append(string.Join(',', exportList)).Append("};\n");
 
             string[] strings = module.Constants.Where(constant => constant.Kind == FletValueKind.String)
                 .Select(constant => constant.AsString()).Distinct(StringComparer.Ordinal).ToArray();
             return new FletWebCompilationResult(output.ToString(), _diagnostics, exports.Select(export => export.Name).ToArray(),
-                tree.Text.FilePath) { StringConstants = strings };
+                tree.Text.FilePath) { StringConstants = strings, UsesDom = context.Needs.Contains("fl") };
         }
 
         private bool HasErrors => _diagnostics.Any(diagnostic => diagnostic.Severity == FletDiagnosticSeverity.Error);
@@ -364,6 +372,9 @@ public sealed class FletWebCompilationResult
 
     /// <summary>The module's string constants: what the page runtime's tree-shaking looks for (effect names).</summary>
     public IReadOnlyList<string> StringConstants { get; init; } = [];
+
+    /// <summary>Whether the module is a std.dom script (it exports __froglet), rather than a logic returning effects.</summary>
+    public bool UsesDom { get; init; }
 
     /// <summary>Whether JavaScript was emitted.</summary>
     public bool IsSuccess => JavaScript is not null;
