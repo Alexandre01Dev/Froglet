@@ -108,6 +108,8 @@ internal sealed partial class BytecodeCompiler
             if (ReferenceEquals(parent, owner))
             {
                 owner.CapturedLocals.Add(symbol.Slot);
+                if (owner.DeclaredLocalTypes.TryGetValue(symbol.Slot, out string? cellType))
+                    owner.CellTypeNames[symbol.Slot] = cellType;
                 capture = new FletCapture(FletCaptureSource.Local, symbol.Slot);
             }
             else
@@ -119,6 +121,8 @@ internal sealed partial class BytecodeCompiler
             function.Captures.Add(capture);
             function.CaptureSlots.Add(key, index);
             function.CapturedSymbols[index] = symbol;
+            if (owner.DeclaredLocalTypes.TryGetValue(symbol.Slot, out string? captureType))
+                function.CaptureTypeNames[index] = captureType;
             if (name is not null)
                 function.CaptureNames[index] = name;
         }

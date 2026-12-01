@@ -92,6 +92,44 @@ internal static class FletStandardFunctions
         }
     }
 
+    /// <summary>
+    /// <c>x.toFixed(digits)</c>: <see cref="FormatFixed"/> of an Int or a Float; digits outside 0..20 is FLET3002.
+    /// </summary>
+    internal static FletCallResult ToFixed(FletValue value, FletValue digits)
+    {
+        if (!IsNumber(value))
+            return NotANumber("toFixed", value);
+        if (digits.Kind != FletValueKind.Integer || digits.AsInteger() is < 0 or > 20)
+            return FletCallResult.Failure(InvalidArgumentCode, "toFixed expects a number of digits from 0 to 20.");
+        return FletCallResult.Success(FletValue.FromString(FormatFixed(value.AsFloat(), (int)digits.AsInteger())));
+    }
+
+    /// <summary>
+    /// A double with <paramref name="digits"/> figures after the point, as JavaScript's toFixed writes it below 1e21:
+    /// n, the integer closest to |value| * 10^digits computed exactly (the larger on a tie), with "-" when value &lt; 0
+    /// (so -0 gives "0.00" and -0.001 "-0.00"). From 1e21 up the exact integer digits, where JavaScript switches to
+    /// its exponent form; NaN and the infinities by name. The C runtime's froglet_text_to_fixed and the web build's
+    /// $tf write the same.
+    /// </summary>
+    internal static string FormatFixed(double value, int digits)
+    {
+        if (double.IsNaN(value))
+            return "NaN";
+        if (double.IsInfinity(value))
+            return value < 0 ? "-Infinity" : "Infinity";
+        long bits = BitConverter.DoubleToInt64Bits(Math.Abs(value));
+        int biased = (int)((bits >> 52) & 0x7FF);
+        long mantissa = bits & 0xFFFFFFFFFFFFFL;
+        long m = biased == 0 ? mantissa : mantissa | (1L << 52);
+        int e = biased == 0 ? -1074 : biased - 1075;
+        BigInteger scaled = m * BigInteger.Pow(10, digits);
+        BigInteger n = e >= 0 ? scaled << e : (scaled + (BigInteger.One << (-e - 1))) >> -e;
+        string text = n.ToString(CultureInfo.InvariantCulture).PadLeft(digits + 1, '0');
+        if (digits > 0)
+            text = text[..^digits] + "." + text[^digits..];
+        return value < 0 ? "-" + text : text;
+    }
+
     internal static FletCallResult ToFloat(FletValue value) => value.Kind switch
     {
         FletValueKind.Integer => FletCallResult.Success(FletValue.FromFloat(value.AsInteger())),

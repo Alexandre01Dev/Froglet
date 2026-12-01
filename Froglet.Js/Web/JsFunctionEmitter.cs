@@ -47,7 +47,36 @@ internal sealed class JsFunctionEmitter
 
         /// <summary>A concatenation of Strings, which another concatenation takes without parentheses.</summary>
         public bool Concat { get; init; }
+
+        /// <summary>
+        /// A Float held as a raw JavaScript number: where the typed lowering proves the value a Float. Anywhere else (a
+        /// dynamic value, a list's element, a record's field, a closure's cell) a Float is boxed as <c>$F</c>, so that
+        /// it stays apart from an Int with the same value (<c>typeOf</c>, <c>is Int</c>, integer division).
+        /// </summary>
+        public bool F { get; init; }
     }
+
+    /// <summary>Whether the lowering's type is Float (or a Duration or an Angle, Floats at run time): a raw number.</summary>
+    private static bool IsFloat(IlValueType type) =>
+        type.IsNumeric && type.NumericType!.CanonicalName is FletTypeFacts.Float or "Float64";
+
+    /// <summary>The value in the representation of <paramref name="type"/>: raw when it is a Float, boxed otherwise.</summary>
+    private Val Adjust(Val value, IlValueType type) => IsFloat(type) ? Raw(value) : Dyn(value);
+
+    /// <summary>The value as a raw Float: unboxed, or an Int made a number (an Int is a Float at run time).</summary>
+    private Val Raw(Val value) =>
+        value.F ? value : Call(_context.Use("fu") + "(" + value.Code + ")") with { F = true };
+
+    /// <summary>The value as a dynamic one: a raw Float boxed, anything else as it is.</summary>
+    private Val Dyn(Val value) =>
+        value.F ? Call(_context.Use("fb") + "(" + value.Code + ")") : value;
+
+    /// <summary>The representation a local slot holds: a captured one is a cell's dynamic value.</summary>
+    private IlValueType StorageOf(int slot) =>
+        IsCaptured(slot) ? IlValueType.Dynamic : _typed.LocalTypes[slot] ?? IlValueType.Dynamic;
+
+    private IlValueType GlobalStorageOf(int slot) =>
+        (uint)slot < (uint)_typed.GlobalTypes.Length ? _typed.GlobalTypes[slot] ?? IlValueType.Dynamic : IlValueType.Dynamic;
 
     private static string ConcatOperand(Val value) => value.Concat ? value.Code : value.Operand;
 
@@ -96,7 +125,7 @@ internal sealed class JsFunctionEmitter
             if (target || opening.Count > 0)
             {
                 if (_live)
-                    Flush();
+                    Flush(pc);
                 foreach (Region region in opening)
                 {
                     _body.Append(Label(region));
@@ -108,7 +137,16 @@ internal sealed class JsFunctionEmitter
             _live = true;
             try
             {
-                Emit(pc, _module.Instructions[pc]);
+                Instruction instruction = _module.Instructions[pc];
+                Emit(pc, instruction);
+                // The value an instruction leaves on top takes the representation its type has there: a Float the
+                // lowering proves is raw, any other value dynamic (a Float read from a list or a cell is unboxed).
+                if (_live && _stack.Count > 0 && pc + 1 < _end && Reachable(pc + 1) &&
+                    instruction.OpCode is not (OpCode.Jump or OpCode.JumpIfFalse or OpCode.Return or OpCode.Halt) &&
+                    State(pc + 1).Stack.Count == _stack.Count)
+                {
+                    _stack[^1] = Adjust(_stack[^1], TypeAt(pc + 1, 0));
+                }
             }
             catch (JsUnsupportedException exception)
             {
@@ -134,7 +172,13 @@ internal sealed class JsFunctionEmitter
             foreach (int local in Function.CapturedLocals.Order())
             {
                 string slot = local.ToString(CultureInfo.InvariantCulture);
-                variables.Add("c" + slot + "={v:" + (local < Function.ParameterCount ? "l" + slot : "null") + "}");
+                // A cell holds a dynamic value: a Float parameter is boxed into it.
+                string initial = local >= Function.ParameterCount
+                    ? "null"
+                    : local < _typed.ParameterTypes.Length && IsFloat(_typed.ParameterTypes[local])
+                        ? _context.Use("fb") + "(l" + slot + ")"
+                        : "l" + slot;
+                variables.Add("c" + slot + "={v:" + initial + "}");
             }
         }
         for (int slot = 0; slot < _slots; slot++)
@@ -286,7 +330,7 @@ internal sealed class JsFunctionEmitter
         {
             Region region = _open[^1];
             if (_live)
-                Flush();
+                Flush(pc);
             switch (region.Kind)
             {
                 case RegionKind.Loop:
@@ -394,7 +438,7 @@ internal sealed class JsFunctionEmitter
                 continue;
             string temp = "t" + (_temps++).ToString(CultureInfo.InvariantCulture);
             _body.Append("const ").Append(temp).Append('=').Append(value.Code).Append(";\n");
-            _stack[index] = new Val(temp, true, true, value.Negated is null ? null : "!" + temp);
+            _stack[index] = new Val(temp, true, true, value.Negated is null ? null : "!" + temp) { F = value.F };
         }
     }
 
@@ -405,27 +449,35 @@ internal sealed class JsFunctionEmitter
         _body.Append(code).Append(";\n");
     }
 
-    /// <summary>The stack into the slot variables, as a jump or a join expects it.</summary>
-    private void Flush()
+    /// <summary>
+    /// The stack into the slot variables, as a jump or a join expects it; each entry in the representation it has at
+    /// <paramref name="target"/> (a Float raw there, or boxed where the join widened it), when that is known.
+    /// </summary>
+    private void Flush(int? target = null)
     {
         MaterializeAll();
+        List<IlValueType>? types = target is { } at && at >= _start && at < _end && Reachable(at) &&
+            State(at).Stack.Count == _stack.Count
+                ? State(at).Stack
+                : null;
         for (int index = 0; index < _stack.Count; index++)
         {
             string slot = "s" + index.ToString(CultureInfo.InvariantCulture);
             _slots = Math.Max(_slots, index + 1);
-            if (_stack[index].Code != slot)
-                _body.Append(slot).Append('=').Append(_stack[index].Code).Append(";\n");
+            Val value = types is null ? _stack[index] : Adjust(_stack[index], types[index]);
+            if (value.Code != slot)
+                _body.Append(slot).Append('=').Append(value.Code).Append(";\n");
         }
     }
 
     private void ResetToSlots(int pc)
     {
         _stack.Clear();
-        int depth = State(pc).Stack.Count;
-        for (int index = 0; index < depth; index++)
+        List<IlValueType> types = State(pc).Stack;
+        for (int index = 0; index < types.Count; index++)
         {
             _slots = Math.Max(_slots, index + 1);
-            _stack.Add(new Val("s" + index.ToString(CultureInfo.InvariantCulture), true, false));
+            _stack.Add(new Val("s" + index.ToString(CultureInfo.InvariantCulture), true, false) { F = IsFloat(types[index]) });
         }
     }
 
@@ -450,7 +502,8 @@ internal sealed class JsFunctionEmitter
 
     private static Val Bool(string code, string negated) => new(code, false, false, negated);
 
-    private static string Args(IEnumerable<Val> values) => string.Join(',', values.Select(value => value.Code));
+    /// <summary>Arguments for a runtime helper or a JavaScript call, which take dynamic values: a raw Float is boxed.</summary>
+    private string Args(IEnumerable<Val> values) => string.Join(',', values.Select(value => Dyn(value).Code));
 
     // ───────────────────────────── instructions ─────────────────────────────
 
@@ -462,16 +515,16 @@ internal sealed class JsFunctionEmitter
                 Push(Constant(_module.Constants[instruction.Operand]));
                 break;
             case OpCode.LoadGlobal:
-                Push(new Val(Global(instruction.Operand), true, false));
+                Push(new Val(Global(instruction.Operand), true, false) { F = IsFloat(GlobalStorageOf(instruction.Operand)) });
                 break;
             case OpCode.StoreGlobal:
-                Statement(Global(instruction.Operand) + "=" + Pop().Code);
+                Statement(Global(instruction.Operand) + "=" + Adjust(Pop(), GlobalStorageOf(instruction.Operand)).Code);
                 break;
             case OpCode.LoadLocal:
-                Push(new Val(Local(instruction.Operand), true, false));
+                Push(new Val(Local(instruction.Operand), true, false) { F = IsFloat(StorageOf(instruction.Operand)) });
                 break;
             case OpCode.StoreLocal:
-                Statement(Local(instruction.Operand) + "=" + Pop().Code);
+                Statement(Local(instruction.Operand) + "=" + Adjust(Pop(), StorageOf(instruction.Operand)).Code);
                 break;
             case OpCode.CopyValue:
                 break;
@@ -495,14 +548,14 @@ internal sealed class JsFunctionEmitter
                 string typeName = ConstantText(instruction.Operand);
                 if (_context.Types.Satisfies(TypeAt(pc, 0), typeName))
                     break;
-                Val value = Pop();
+                Val value = Dyn(Pop());
                 Push(Call(_context.Check(value.Code, typeName, instruction.OpCode == OpCode.CheckType ? "FLET2005" : "FLET2012")));
                 break;
             }
             case OpCode.TypeIs:
             {
                 string typeName = ConstantText(instruction.Operand);
-                Val value = Pop();
+                Val value = Dyn(Pop());
                 string test = _context.Predicate(typeName) + "(" + value.Code + ")";
                 Push(Bool(test, "!" + test));
                 break;
@@ -514,9 +567,15 @@ internal sealed class JsFunctionEmitter
             {
                 (JsKind kind, _) = KindAt(pc, 0);
                 Val value = Pop();
+                if (value.F)
+                {
+                    Push(Expr("-" + value.Operand) with { F = true });
+                    break;
+                }
+                value = Dyn(value);
                 Push(Call(kind == JsKind.Int
                     ? _context.Use("n") + "(" + value.Code + ")"
-                    : _context.Use("n") + "(" + _context.Use("N0") + "(" + value.Code + "))"));
+                    : _context.Use("N0") + "(" + value.Code + ")"));
                 break;
             }
             case OpCode.Not:
@@ -532,6 +591,11 @@ internal sealed class JsFunctionEmitter
                 if (kind != JsKind.Bool)
                 {
                     Val value = Pop();
+                    if (value.F)
+                    {
+                        Push(Bool(value.Operand + "!==0", value.Operand + "===0"));
+                        break;
+                    }
                     string test = _context.Use("t") + "(" + value.Code + ")";
                     Push(Bool(test, "!" + test));
                 }
@@ -584,7 +648,7 @@ internal sealed class JsFunctionEmitter
                 {
                     if (index > 0)
                         entries.Append(',');
-                    entries.Append('[').Append(values[index].Code).Append(',').Append(values[index + 1].Code).Append(']');
+                    entries.Append('[').Append(Dyn(values[index]).Code).Append(',').Append(Dyn(values[index + 1]).Code).Append(']');
                 }
                 Push(Call(_context.Use("M") + "([" + entries + "])"));
                 break;
@@ -609,14 +673,12 @@ internal sealed class JsFunctionEmitter
             }
             case OpCode.CreateLocalReference:
             {
-                string local = Local(instruction.Operand);
-                Push(new Val("{g:()=>" + local + ",s:x=>" + local + "=x}", true, false));
+                Push(new Val(Reference(Local(instruction.Operand), IsFloat(StorageOf(instruction.Operand))), true, false));
                 break;
             }
             case OpCode.CreateGlobalReference:
             {
-                string global = Global(instruction.Operand);
-                Push(new Val("{g:()=>" + global + ",s:x=>" + global + "=x}", true, false));
+                Push(new Val(Reference(Global(instruction.Operand), IsFloat(GlobalStorageOf(instruction.Operand))), true, false));
                 break;
             }
             case OpCode.LoadReference:
@@ -624,7 +686,7 @@ internal sealed class JsFunctionEmitter
                 break;
             case OpCode.StoreReference or OpCode.StoreReferenceDiscard:
             {
-                Val value = Pop();
+                Val value = Dyn(Pop());
                 Val reference = Pop();
                 string store = reference.Operand + ".s(" + value.Code + ")";
                 if (instruction.OpCode == OpCode.StoreReference)
@@ -655,7 +717,7 @@ internal sealed class JsFunctionEmitter
             {
                 Val[] values = PopMany(2);
                 Push(Call(_context.Use("ru") + "(" + values[0].Code + "," +
-                    instruction.Operand.ToString(CultureInfo.InvariantCulture) + "," + values[1].Code + ")"));
+                    instruction.Operand.ToString(CultureInfo.InvariantCulture) + "," + Dyn(values[1]).Code + ")"));
                 break;
             }
             case OpCode.CopyRecord:
@@ -688,13 +750,14 @@ internal sealed class JsFunctionEmitter
             case OpCode.Return:
             {
                 Val value = Pop();
-                string code = value.Code;
                 string? returnType = Function.RuntimeReturnTypeName ?? Function.ReturnTypeName;
                 if (!_topLevel && returnType is not null && returnType != FletTypeFacts.Void &&
                     !_context.Types.Satisfies(TypeAt(pc, 0), returnType))
                 {
-                    code = _context.Check(code, returnType, "FLET2006");
+                    value = Call(_context.Check(Dyn(value).Code, returnType, "FLET2006"));
                 }
+                // Returned in the representation the function's callers take (CallFlet): a Float return raw.
+                string code = _topLevel ? Dyn(value).Code : Adjust(value, _typed.ReturnType).Code;
                 Statement("return " + code);
                 _live = false;
                 break;
@@ -709,7 +772,7 @@ internal sealed class JsFunctionEmitter
                 Push(new Val("u" + instruction.Operand.ToString(CultureInfo.InvariantCulture) + ".v", true, false));
                 break;
             case OpCode.StoreUpvalue:
-                Statement("u" + instruction.Operand.ToString(CultureInfo.InvariantCulture) + ".v=" + Pop().Code);
+                Statement("u" + instruction.Operand.ToString(CultureInfo.InvariantCulture) + ".v=" + Dyn(Pop()).Code);
                 break;
             case OpCode.CreateUpvalueReference:
             {
@@ -739,6 +802,11 @@ internal sealed class JsFunctionEmitter
         }
     }
 
+    /// <summary>A reference to a variable: a getter and a setter of dynamic values (a raw Float variable boxed out, unboxed in).</summary>
+    private string Reference(string variable, bool rawFloat) => rawFloat
+        ? "{g:()=>" + _context.Use("fb") + "(" + variable + "),s:x=>" + variable + "=" + _context.Use("fu") + "(x)}"
+        : "{g:()=>" + variable + ",s:x=>" + variable + "=x}";
+
     private static string WhatIsRefused(OpCode opCode) => opCode switch
     {
         OpCode.FreshGlobalCell => "a closure made in a loop of the module's top-level code is not in the web build yet: " +
@@ -762,7 +830,7 @@ internal sealed class JsFunctionEmitter
         FletValueKind.String => Literal(JsText.Quote(value.AsString())),
         FletValueKind.Bool => new Val(value.AsBoolean() ? "true" : "false", true, true, value.AsBoolean() ? "false" : "true"),
         FletValueKind.Null => Literal("null"),
-        FletValueKind.Float => throw Unsupported("FLETJS003", "Float values are not in the web build yet: only Int numbers are"),
+        FletValueKind.Float => Literal(JsText.Float(value.AsFloat())) with { F = true },
         _ => throw Unsupported("FLETJS002", $"a constant of kind {value.Kind} is not in the web build yet")
     };
 
@@ -804,17 +872,26 @@ internal sealed class JsFunctionEmitter
         // variable that names it, and each closure keeps its own.
         List<string> held = cells.Select((_, index) => "k" + index.ToString(CultureInfo.InvariantCulture)).ToList();
         List<string> arguments = [.. held];
+        _context.Functions.TryGetValue(id, out TypedFunction? typedCallee);
         for (int index = 0; index < callee.ParameterCount; index++)
         {
             string name = "a" + index.ToString(CultureInfo.InvariantCulture);
             parameters.Add(name);
             FletParameterInfo parameter = callee.Parameters[index];
             string? typeName = parameter.RuntimeTypeName ?? parameter.TypeName;
-            arguments.Add(parameter.IsReference || typeName is null || typeName == FletTypeFacts.Any + "?"
+            string argument = parameter.IsReference || typeName is null || typeName == FletTypeFacts.Any + "?"
                 ? name
-                : _context.Check(name, typeName, "FLET2005"));
+                : _context.Check(name, typeName, "FLET2005");
+            // A function value takes dynamic values; a Float parameter of its body takes a raw number.
+            if (typedCallee is not null && index < typedCallee.ParameterTypes.Length && IsFloat(typedCallee.ParameterTypes[index]))
+                argument = _context.Use("fu") + "(" + argument + ")";
+            arguments.Add(argument);
         }
-        string wrapper = "(" + string.Join(',', parameters) + ")=>" + FunctionName(id) + "(" + string.Join(',', arguments) + ")";
+        string call = FunctionName(id) + "(" + string.Join(',', arguments) + ")";
+        // ...and gives a dynamic value back: a Float result boxed.
+        if (typedCallee is not null && IsFloat(typedCallee.ReturnType))
+            call = _context.Use("fb") + "(" + call + ")";
+        string wrapper = "(" + string.Join(',', parameters) + ")=>" + call;
         if (callee.Captures.Count == 0)
         {
             string cached = _context.FunctionValue(id);
@@ -834,6 +911,9 @@ internal sealed class JsFunctionEmitter
             return Bool(value.Negated, value.Code);
         if (kind == JsKind.Bool)
             return Bool("!" + value.Operand, value.Code);
+        // A Float is falsy only at zero (NaN is truthy, as on the virtual machine).
+        if (value.F)
+            return Bool(value.Operand + "===0", value.Operand + "!==0");
         string test = _context.Use("t") + "(" + value.Code + ")";
         return Bool("!" + test, test);
     }
@@ -870,7 +950,32 @@ internal sealed class JsFunctionEmitter
             Push(Call(_context.Use(helper) + "(" + Args(values) + ")"));
             return;
         }
-        Push(Call(_context.Use("X") + "(\"" + symbol + "\"," + Args(values) + ")"));
+        // A Float with a Float or an Int: IEEE arithmetic on numbers, as the virtual machine computes in doubles; a
+        // division or a remainder by zero (either zero) fails with FLET2002 there too.
+        if ((values[0].F || values[1].F) && left is JsKind.Int or JsKind.Float && right is JsKind.Int or JsKind.Float)
+        {
+            string a = FloatOperand(values[0], left);
+            string b = FloatOperand(values[1], right);
+            Push(opCode switch
+            {
+                OpCode.Divide => Call(_context.Use("fd") + "(" + a + "," + b + ")") with { F = true },
+                OpCode.Remainder => Call(_context.Use("fr") + "(" + a + "," + b + ")") with { F = true },
+                _ => Expr(a + symbol + b) with { F = true }
+            });
+            return;
+        }
+        Push(Call(_context.Use("X") + "(\"" + symbol + "\"," + Dyn(values[0]).Code + "," + Dyn(values[1]).Code + ")"));
+    }
+
+    /// <summary>An operand of Float arithmetic: a raw Float as it is, an Int as a number (a BigInt one converted).</summary>
+    private string FloatOperand(Val value, JsKind kind)
+    {
+        if (value.F)
+            return value.Operand;
+        // An Int literal is a safe number already.
+        if (value.Pure && value.Code.All(c => char.IsAsciiDigit(c)))
+            return value.Code;
+        return kind == JsKind.Int ? _context.Use("fi") + "(" + value.Code + ")" : Raw(value).Operand;
     }
 
     private void EmitEquality(int pc, bool equal)
@@ -878,8 +983,19 @@ internal sealed class JsFunctionEmitter
         (JsKind left, _) = KindAt(pc, 1);
         (JsKind right, _) = KindAt(pc, 0);
         Val[] values = PopMany(2);
-        bool primitive = left is JsKind.Int or JsKind.String or JsKind.Bool or JsKind.Null ||
-            right is JsKind.Int or JsKind.String or JsKind.Bool or JsKind.Null;
+        // A Float equals a number of the same value, an Int included, and NaN equals NaN, as the virtual machine's
+        // FletValue.Equals has it.
+        if (values[0].F || values[1].F)
+        {
+            string floats = _context.Use("fq") + "(" + values[0].Code + "," + values[1].Code + ")";
+            Push(equal ? Bool(floats, "!" + floats) : Bool("!" + floats, floats));
+            return;
+        }
+        // Two Ints, or anything with a String, a Bool or null, compare as JavaScript primitives; an Int with a value
+        // of unknown type may meet a boxed Float of the same value, which $q compares.
+        bool primitive = left is JsKind.String or JsKind.Bool or JsKind.Null ||
+            right is JsKind.String or JsKind.Bool or JsKind.Null ||
+            left == JsKind.Int && right == JsKind.Int;
         if (primitive)
         {
             string same = values[0].Operand + "===" + values[1].Operand;
@@ -903,12 +1019,16 @@ internal sealed class JsFunctionEmitter
             OpCode.Greater => (">", "<="),
             _ => (">=", "<")
         };
-        if (left == JsKind.Int && right == JsKind.Int)
+        // Ints and Floats compare as JavaScript numbers (a BigInt with a Number exactly); NaN compares false.
+        if (left is JsKind.Int or JsKind.Float && right is JsKind.Int or JsKind.Float)
         {
-            Push(Bool(values[0].Operand + symbol + values[1].Operand, values[0].Operand + inverse + values[1].Operand));
+            bool floats = values[0].F || values[1].F;
+            Push(floats
+                ? Bool(values[0].Operand + symbol + values[1].Operand, "!(" + values[0].Operand + symbol + values[1].Operand + ")")
+                : Bool(values[0].Operand + symbol + values[1].Operand, values[0].Operand + inverse + values[1].Operand));
             return;
         }
-        string test = _context.Use("C") + "(\"" + symbol + "\"," + Args(values) + ")";
+        string test = _context.Use("C") + "(\"" + symbol + "\"," + Dyn(values[0]).Code + "," + Dyn(values[1]).Code + ")";
         Push(Bool(test, "!" + test));
     }
 
@@ -944,27 +1064,37 @@ internal sealed class JsFunctionEmitter
 
     /// <summary>The JavaScript condition true exactly when Froglet finds <paramref name="value"/> truthy.</summary>
     private string Truth(Val value, JsKind kind) =>
-        kind == JsKind.Bool || value.Negated is not null ? value.Code : _context.Use("t") + "(" + value.Code + ")";
+        kind == JsKind.Bool || value.Negated is not null ? value.Code
+        : value.F ? value.Operand + "!==0"
+        : _context.Use("t") + "(" + value.Code + ")";
 
     private void EmitCall(int pc, Instruction instruction)
     {
         FletFunction callee = _module.Functions[instruction.Operand];
+        _context.Functions.TryGetValue(instruction.Operand, out TypedFunction? typedCallee);
         int count = instruction.Operand2;
         Val[] arguments = PopMany(count);
         string[] codes = new string[count];
         for (int index = 0; index < count; index++)
         {
-            codes[index] = arguments[index].Code;
-            if (index >= callee.Parameters.Count)
-                continue;
-            FletParameterInfo parameter = callee.Parameters[index];
-            string? typeName = parameter.RuntimeTypeName ?? parameter.TypeName;
-            if (parameter.IsReference || typeName is null || typeName == FletTypeFacts.Any + "?")
-                continue;
-            if (!_context.Types.Satisfies(TypeAt(pc, count - 1 - index), typeName))
-                codes[index] = _context.Check(codes[index], typeName, "FLET2005");
+            Val argument = arguments[index];
+            if (index < callee.Parameters.Count)
+            {
+                FletParameterInfo parameter = callee.Parameters[index];
+                string? typeName = parameter.RuntimeTypeName ?? parameter.TypeName;
+                if (!parameter.IsReference && typeName is not null && typeName != FletTypeFacts.Any + "?" &&
+                    !_context.Types.Satisfies(TypeAt(pc, count - 1 - index), typeName))
+                {
+                    argument = Call(_context.Check(Dyn(argument).Code, typeName, "FLET2005"));
+                }
+            }
+            // In the representation the callee's parameter has: a Float parameter takes a raw number.
+            codes[index] = typedCallee is not null && index < typedCallee.ParameterTypes.Length
+                ? Adjust(argument, typedCallee.ParameterTypes[index]).Code
+                : Dyn(argument).Code;
         }
-        Push(Call(FunctionName(instruction.Operand) + "(" + string.Join(',', codes) + ")"));
+        bool rawResult = typedCallee is not null && IsFloat(typedCallee.ReturnType);
+        Push(Call(FunctionName(instruction.Operand) + "(" + string.Join(',', codes) + ")") with { F = rawResult });
     }
 
     internal static string FunctionName(int id) => "f" + id.ToString(CultureInfo.InvariantCulture);
@@ -977,7 +1107,8 @@ internal sealed class JsFunctionEmitter
         string[] codes = new string[count];
         for (int index = 0; index < count; index++)
         {
-            codes[index] = values[index].Code;
+            // A record's fields hold dynamic values (a Float boxed).
+            codes[index] = Dyn(values[index]).Code;
             FletRecordFieldDefinition field = definition.Fields[index];
             string typeName = field.RuntimeTypeName ?? field.TypeName;
             if (!_context.Types.Satisfies(TypeAt(pc, count - 1 - index), typeName))
@@ -1003,8 +1134,8 @@ internal sealed class JsFunctionEmitter
         {
             string typeName = variant.RuntimePayloadTypes?[index] ?? variant.PayloadTypes[index];
             codes[index] = _context.Types.KindOfName(typeName).Kind == JsKind.Unknown && typeName.StartsWith(FletTypeFacts.Any, StringComparison.Ordinal)
-                ? payload[index].Code
-                : _context.Check(payload[index].Code, typeName, "FLET2005");
+                ? Dyn(payload[index]).Code
+                : _context.Check(Dyn(payload[index]).Code, typeName, "FLET2005");
         }
         Push(Call("new $N(" + name + "," + variantIndex + ",[" + string.Join(',', codes) + "])"));
     }
@@ -1018,6 +1149,8 @@ internal sealed class JsFunctionEmitter
             kinds[index] = KindAt(pc, count - 1 - index).Kind;
         Val[] arguments = PopMany(count);
         string args = Args(arguments);
+        bool numbers = kinds.All(kind => kind is JsKind.Int or JsKind.Float);
+        bool anyFloat = arguments.Any(argument => argument.F);
         switch (native.QualifiedName)
         {
             case "std.print":
@@ -1028,8 +1161,28 @@ internal sealed class JsFunctionEmitter
                 {
                     JsKind.String => arguments[0],
                     JsKind.Int or JsKind.Bool => Call("String(" + args + ")"),
+                    // A Float as the virtual machine writes it (.NET's "G": 1E+21, 1E-05, -0).
+                    _ when arguments[0].F => Call(_context.Use("fs") + "(" + arguments[0].Code + ")"),
                     _ => Call(_context.Use("S") + "(" + args + ")")
                 });
+                return;
+            case "std.Int" when arguments[0].F || kinds[0] != JsKind.Int:
+                Push(Call(_context.Use("fI") + "(" + (arguments[0].F ? arguments[0].Code : args) + ")"));
+                return;
+            case "std.Float":
+                Push(arguments[0].F
+                    ? arguments[0]
+                    : kinds[0] == JsKind.Int
+                        ? Call(_context.Use("fi") + "(" + args + ")") with { F = true }
+                        : Call(_context.Use("fF") + "(" + args + ")") with { F = true });
+                return;
+            case "std.min" or "std.max" when count == 2 && numbers && anyFloat:
+                Push(Call("Math." + (native.QualifiedName == "std.min" ? "min" : "max") + "(" +
+                    FloatOperand(arguments[0], kinds[0]) + "," + FloatOperand(arguments[1], kinds[1]) + ")") with { F = true });
+                return;
+            case "std.clamp" when numbers && anyFloat:
+                Push(Call(_context.Use("fc") + "(" + string.Join(',', arguments.Select((argument, index) =>
+                    FloatOperand(argument, kinds[index]))) + ")") with { F = true });
                 return;
             case "std.len":
                 Push(kinds[0] switch
@@ -1090,7 +1243,7 @@ internal sealed class JsFunctionEmitter
         int count = arguments.Length;
         string[] codes = new string[count];
         for (int index = 0; index < count; index++)
-            codes[index] = arguments[index].Operand;
+            codes[index] = Dyn(arguments[index]).Operand;
         if (native.HasReceiver && count > 0)
         {
             IlValueType receiver = TypeAt(pc, count - 1);
@@ -1151,6 +1304,8 @@ internal sealed class JsFunctionEmitter
             (JsKind.String, "trim", false, 0) => Call(_context.Use("st") + "(" + all + ")"),
             (JsKind.String, "toUpper", false, 0) => Call(_context.Use("su") + "(" + all + ")"),
             (JsKind.String, "toLower", false, 0) => Call(_context.Use("sl") + "(" + all + ")"),
+            (JsKind.Float or JsKind.Int, "toFixed", false, 1) =>
+                Call(_context.Use("tf") + "(" + Raw(receiver).Code + "," + arguments[0].Code + ")"),
             (JsKind.List, "length", true, 0) => new Val(r + ".length", true, false),
             (JsKind.List, "last", true, 0) => Call(_context.Use("ll") + "(" + all + ")"),
             (JsKind.List, "add", false, 1) => Call(_context.Use("la") + "(" + all + ")"),

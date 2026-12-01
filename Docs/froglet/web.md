@@ -213,15 +213,19 @@ backend. The typed lowering the C backend uses gives each value its type, and ea
 JavaScript (blocks, loops, `if`/`else`; no interpreter loop, no `switch` on a program counter).
 
 **In:**
-- `Int`, `String`, `Bool` and `null`;
+- `Int`, `Float`, `String`, `Bool` and `null` (Float: see below);
 - `List` and `Map` (insertion order), records and enums, with typed and gradual (`Any`) values and the run-time
   checks of typed parameters and returns (`FLET2005`, `FLET2006`);
 - top-level functions (exported or not, calling each other in any order), globals and the module's top-level code;
+- functions as values: lambdas and closures, which capture their variables by reference as on the VM (a captured
+  variable is a cell the closure and its maker share), called with the VM's checks (`FLET2028`, `FLET2029`);
 - `if`, `while`, `for` over ranges, lists and maps, `break` and `continue`; string concatenation;
-- the standard natives `print`, `str`, `len`, `typeOf`, `Int`, `min`, `max`, `clamp`, `panic`, `assert` and `range`;
+- the standard natives `print`, `str`, `len`, `typeOf`, `Int`, `Float`, `min`, `max`, `clamp`, `panic`, `assert` and
+  `range`;
 - the members:
   - of String: `length`, `isEmpty`, `contains`, `startsWith`, `endsWith`, `indexOf`, `substring`, `replace`,
     `trim`, `toUpper`, `toLower`;
+  - of Float and Int: `toFixed(digits)`;
   - of List: `length`, `last`, `add`, `removeAt`, `contains`, `indexOf`, `clear`, `pop`;
   - of Map: `length`, `containsKey`, `get`, `set`, `remove`, `clear`;
 - `std.platform`.
@@ -237,8 +241,8 @@ The run-time errors are the VM's, with their codes:
 | Code | What |
 | --- | --- |
 | `FLETJS001` | a native function with no JavaScript implementation (a host's own modules) |
-| `FLETJS002` | functions as values (closures, lambdas), `try`/`catch`/`throw`, classes and structs (use records), `async`, `Set` and the other collections (use List and Map), list slices, `extern` |
-| `FLETJS003` | `Float` and the sized numbers: only `Int` numbers are in the web build |
+| `FLETJS002` | `try`/`catch`/`throw`, classes and structs (use records), `async`, `Set` and the other collections (use List and Map), list slices, `extern` |
+| `FLETJS003` | the sized numbers (`Int32`, `Float32`, `UInt8`…): only `Int` and `Float` numbers are in the web build |
 | `FLETJS006` | a run-time check of a type the web build does not represent |
 | `FLETJS007` | a member not listed above, or a member of a value whose type is unknown when compiled (give it a type) |
 | `FLETJS008` | an export a page cannot call: generic, async, overloaded, or taking a `ref` parameter |
@@ -257,6 +261,38 @@ Froglet's `Int` is a 64-bit signed integer, and in the web build every `Int` ope
 
 So arithmetic gives the same values on every target. The fast path is one `typeof` test and one range test per
 operation; the BigInt path is taken only beyond 2^53.
+
+### Float: a number where the type is known, a box where it is not
+
+An `Int` and a `Float` are both JavaScript numbers, yet Froglet keeps them apart: `2` is an Int and `2.0` a Float,
+`typeOf` and `str` tell them apart, and `7 / 2` is 3 while `7.0 / 2` is 3.5. So the web build gives a Float two forms:
+- where the typed lowering proves a value a Float (a `Float` local or parameter, the result of Float arithmetic, a
+  typed function's Float return), it is a plain JavaScript **number**, and arithmetic on it is plain `+ - * / %`;
+- where the type is only known at run time (an element of a List, a record field, a Map value, an `Any`, a captured
+  variable's cell, a native's argument), it is a **box** `$F` holding the number, so that it never passes for an Int.
+
+The emitter boxes and unboxes at the boundaries, and the runtime helpers (equality, `$S`, `$X`, `typeOf`) know the
+box. An exported function's Float parameters take a page's numbers.
+
+What a Float does is the VM's (`FletVirtualMachine`, `FletStandardFunctions`):
+- Int and Float mixed: the Int is read as a double (`1 + 0.5` is 1.5);
+- `/` and `%` by zero (or -0) fail with `FLET2002`, as for Ints, rather than giving an infinity;
+- `==` compares numbers as doubles (`2 == 2.0`), NaN equals NaN (.NET's `double.Equals`);
+- a Float is false when it is 0 or -0 (NaN is true);
+- `Int(x)` truncates; NaN, the infinities and values outside the Int range fail with `FLET2009`;
+- `min`, `max` and `clamp` follow `Math.Min` and `Math.Max` (NaN wins, -0 is below 0); `clamp` with a NaN or
+  reversed bound fails with `FLET3002`;
+- `str` and `print` write a Float as .NET's `"G"` does: the shortest digits that read back as the same double,
+  `1E+17` from 18 integer digits up and `1E-05` below 0.0001, `-0`, `NaN`, `Infinity` (`$fs` in froglet-lib.js);
+- `x.toFixed(digits)` (0 to 20 digits, else `FLET3002`) writes as JavaScript's `toFixed` below 1e21: the decimal
+  closest to the exact double, the larger on a tie (`(1.005).toFixed(2)` is `1.00`, `(2.345).toFixed(2)` is
+  `2.35`), `-0.00` for a small negative, `0.00` for -0. From 1e21 up it writes the integer's exact digits, where
+  JavaScript would switch to an exponent. The VM (`FormatFixed`, exact with BigInteger) and the C runtime
+  (`froglet_text_to_fixed`, 128-bit and decimal arithmetic) write the same.
+
+A Float as a Map key is refused at run time (`FLETJS005`), as records and collections are. Tests:
+`Floats_ComputeAndPrintAsTheVirtualMachine`, `FloatFormatting_MatchesTheVirtualMachineOnRandomDoubles` (1500
+doubles of every magnitude, printed and passed to `toFixed`), `FloatDivisionByZero_FailsAsTheVirtualMachine`.
 
 The differences from the VM are listed exactly. Each has a test in `WebBuildTests`:
 

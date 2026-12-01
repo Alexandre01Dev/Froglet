@@ -10,6 +10,8 @@ internal enum JsKind
     /// <summary>Anything, or null: decided at run time.</summary>
     Unknown,
     Int,
+    /// <summary>A Float the lowering proves: a raw JavaScript number (elsewhere a Float is a boxed $F).</summary>
+    Float,
     String,
     Bool,
     Null,
@@ -25,17 +27,20 @@ internal enum JsKind
 /// </summary>
 internal sealed class JsTypes(BytecodeModule module)
 {
-    /// <summary>The kind of a value the lowering typed <paramref name="type"/>; Float and units are refused.</summary>
+    /// <summary>The kind of a value the lowering typed <paramref name="type"/>; the sized numbers are refused.</summary>
     public (JsKind Kind, int Definition) KindOf(IlValueType type)
     {
         if (type.IsReference)
             return (JsKind.Unknown, -1);
         if (type.IsNumeric)
         {
-            return type.NumericType!.CanonicalName is FletTypeFacts.Int or FletTypeFacts.Int64
-                ? (JsKind.Int, -1)
-                : throw new JsUnsupportedException("FLETJS003",
-                    $"{type.NumericType.CanonicalName} values are not in the web build yet: only Int numbers are.");
+            return type.NumericType!.CanonicalName switch
+            {
+                FletTypeFacts.Int or FletTypeFacts.Int64 => (JsKind.Int, -1),
+                FletTypeFacts.Float or "Float64" => (JsKind.Float, -1),
+                _ => throw new JsUnsupportedException("FLETJS003",
+                    $"{type.NumericType.CanonicalName} values are not in the web build yet: only Int and Float numbers are.")
+            };
         }
         if (type.IsString)
             return (JsKind.String, -1);
@@ -61,12 +66,10 @@ internal sealed class JsTypes(BytecodeModule module)
             return (JsKind.Bool, -1);
         if (name is FletTypeFacts.Null or FletTypeFacts.Void)
             return (JsKind.Null, -1);
-        if (name is FletTypeFacts.Float or "Float32" or "Float64")
-        {
-            throw new JsUnsupportedException("FLETJS003", "Float values are not in the web build yet: only Int numbers are.");
-        }
+        if (name is FletTypeFacts.Float or "Float64" or FletTypeFacts.Duration or FletTypeFacts.Angle)
+            return (JsKind.Float, -1);
         if (FletTypeFacts.TryGetNumericType(name, out _))
-            throw new JsUnsupportedException("FLETJS003", $"{name} values are not in the web build yet: only Int numbers are.");
+            throw new JsUnsupportedException("FLETJS003", $"{name} values are not in the web build yet: only Int and Float numbers are.");
         if (FletTypeFacts.IsListType(name) || FletTypeFacts.IsReadOnlyListType(name))
             return (JsKind.List, -1);
         if (FletTypeFacts.IsMapType(name) || FletTypeFacts.IsReadOnlyMapType(name))
@@ -95,7 +98,7 @@ internal sealed class JsTypes(BytecodeModule module)
         if (inner is FletTypeFacts.Any)
             return true;
         if (inner is FletTypeFacts.Number)
-            return kind == JsKind.Int;
+            return kind is JsKind.Int or JsKind.Float;
         (JsKind expected, int expectedDefinition) = KindOfName(inner);
         return expected == kind && expectedDefinition == definition &&
             // A List<Int> contract keeps only the collection's kind at run time, as the virtual machine's does.
@@ -117,8 +120,11 @@ internal sealed class JsTypes(BytecodeModule module)
         {
             case FletTypeFacts.Any:
                 return "v=>v!==null";
-            case FletTypeFacts.Int or FletTypeFacts.Int64 or FletTypeFacts.Number:
+            case FletTypeFacts.Int or FletTypeFacts.Int64:
                 return "v=>typeof v==\"number\"||typeof v==\"bigint\"";
+            // An Int is a Float at run time (3 is Float), as on the virtual machine; a raw Float is a number too.
+            case FletTypeFacts.Number or FletTypeFacts.Float or "Float64" or FletTypeFacts.Duration or FletTypeFacts.Angle:
+                return "v=>typeof v==\"number\"||typeof v==\"bigint\"||v instanceof $F";
             case FletTypeFacts.String:
                 return "v=>typeof v==\"string\"";
             case FletTypeFacts.Bool:

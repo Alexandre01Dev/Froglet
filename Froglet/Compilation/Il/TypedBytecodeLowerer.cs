@@ -18,7 +18,8 @@ internal sealed partial class TypedBytecodeLowerer(
     IlValueType?[]? knownGlobalTypes = null,
     bool typedMaps = false,
     IlGeneratedTypes? types = null,
-    IReadOnlySet<int>? addressLoads = null)
+    IReadOnlySet<int>? addressLoads = null,
+    bool typedCells = false)
 {
     private readonly BytecodeModule _module = loweredModule.Module;
 
@@ -320,7 +321,8 @@ internal sealed partial class TypedBytecodeLowerer(
             case OpCode.LoadUpvalue:
                 if (!TryValidateUpvalue(function, instruction, out failureReason))
                     return false;
-                state.Stack.Add(IlValueType.Dynamic);
+                state.Stack.Add(CellReadType(function.CaptureTypeNames is { } captureTypes &&
+                    instruction.Operand < captureTypes.Count ? captureTypes[instruction.Operand] : null));
                 break;
             case OpCode.StoreUpvalue:
                 if (!TryValidateUpvalue(function, instruction, out failureReason) ||
@@ -374,6 +376,13 @@ internal sealed partial class TypedBytecodeLowerer(
             case OpCode.LoadLocal:
                 if (!TryGetLocal(function, instruction, state, out IlValueType localType, out failureReason))
                     return false;
+                // A captured local is read as the type its variable is declared with (typedCells).
+                if (localType.IsDynamic && function.CellTypeNames is { } cellTypes &&
+                    cellTypes.TryGetValue(instruction.Operand, out string? cellTypeName) &&
+                    function.CapturedLocals.Contains(instruction.Operand))
+                {
+                    localType = CellReadType(cellTypeName);
+                }
                 // A struct local whose load feeds a mutating receiver is loaded as its address, so the
                 // mutation lands in the local, as it lands in the virtual machine's shared object.
                 if (Refined && localType.IsNominal && localType.Nominal is IlStructLayout &&
@@ -1591,6 +1600,26 @@ internal sealed partial class TypedBytecodeLowerer(
 
         state.Stack.Add(IlValueType.FromDynamic(FletTypeFacts.Any));
         return true;
+    }
+
+    /// <summary>
+    /// The type a read of a closure's cell pushes. A cell holds a dynamic value; with <c>typedCells</c> (the C and web
+    /// builds) one whose variable is declared with a type every store is checked against (a typed parameter or
+    /// variable, a const: FletFunction.CellTypeNames) is read as that type, as a parameter of that type is, so that
+    /// members of a page handle or a String's concatenation keep their static types inside a function that makes a
+    /// closure (FLETC1511). The emitters convert the cell's value as they convert any dynamic value to its type.
+    /// </summary>
+    private IlValueType CellReadType(string? declaredType)
+    {
+        if (!typedCells || declaredType is null || declaredType == FletTypeFacts.Any ||
+            declaredType == FletTypeFacts.Any + "?" || FletTypeFacts.IsFunctionType(declaredType))
+        {
+            return IlValueType.Dynamic;
+        }
+        return TryMapType(declaredType, out IlValueType mapped) && !mapped.IsVoid && !mapped.IsNull &&
+            !mapped.IsReference
+            ? mapped
+            : IlValueType.Dynamic;
     }
 
     private bool TryValidateUpvalue(

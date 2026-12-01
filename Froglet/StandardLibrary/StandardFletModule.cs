@@ -50,6 +50,7 @@ public sealed class StandardFletModule : IFletModule
         RegisterGlobalFunctions(module);
         RegisterClockFunctions(module);
         RegisterStringMembers(module);
+        RegisterNumberMembers(module);
         RegisterListMembers(module);
         RegisterMapMembers(module);
         RegisterSetMembers(module);
@@ -349,6 +350,24 @@ public sealed class StandardFletModule : IFletModule
         module.NativeMethod(FletTypeFacts.String, "toLower", 0, 0, StringToLower, false, true,
             Method("Returns an invariant lowercase String.", FletTypeFacts.String));
     }
+
+    /// <summary>
+    /// <c>x.toFixed(digits)</c> on Float and Int (an Int is a Float at run time): the number with digits figures after
+    /// the point, as JavaScript's <c>Number.prototype.toFixed</c> writes it (FletStandardFunctions.FormatFixed).
+    /// </summary>
+    private static void RegisterNumberMembers(FletModuleBuilder module)
+    {
+        foreach (string type in new[] { FletTypeFacts.Float, FletTypeFacts.Int })
+        {
+            module.NativeMethod(type, "toFixed", 1, 1, NumberToFixed, false, true,
+                Method("Returns the number written with the given count of digits after the point, rounded half away from zero.",
+                    FletTypeFacts.String,
+                    Parameter("digits", FletTypeFacts.Int, "Digits after the point, from 0 to 20.")));
+        }
+    }
+
+    private static FletCallResult NumberToFixed(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        FletStandardFunctions.ToFixed(arguments[0], arguments[1]);
 
     private static void RegisterListMembers(FletModuleBuilder module)
     {

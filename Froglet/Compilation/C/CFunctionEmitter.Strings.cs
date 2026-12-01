@@ -118,6 +118,12 @@ internal sealed partial class CFunctionEmitter
                                               IsText(state, depth - instruction.Operand2 - 1):
                 return TryEmitTextMethod(index, instruction, state, depth, out reason);
 
+            case OpCode.CallNativeMethod when instruction.Operand2 == 1 && depth >= 2 &&
+                                              MemberName(instruction) == "toFixed" &&
+                                              CValueModel.TryGetCType(module, Effective(state, depth - 2)) is
+                                                  "double" or "float" or "int64_t" or "FrogletValue":
+                return TryEmitToFixed(index, state, depth, out reason);
+
             case OpCode.GetNativeProperty when depth >= 1 && IsDynamicValue(Effective(state, depth - 1)) &&
                                                MemberName(instruction) == "length" &&
                                                CValueModel.TryGetListElement(module, Effective(state, depth - 1).DynamicTypeName) is null &&
@@ -508,6 +514,23 @@ internal sealed partial class CFunctionEmitter
             return $"((int64_t)({value}))";
         reason = UnsupportedText($"a String member given a '{type.DisplayName}' where it takes an Int");
         return null;
+    }
+
+    /// <summary>
+    /// <c>x.toFixed(digits)</c> on an Int, a Float or a dynamic number: froglet_text_to_fixed (froglet-rt.h), which
+    /// writes what FletStandardFunctions.FormatFixed and the web build's $tf write.
+    /// </summary>
+    private bool TryEmitToFixed(int index, FlowState state, int depth, out FletCFallbackReason? reason)
+    {
+        int receiver = depth - 2;
+        if (!TryPeek(state, receiver, out string? number, out reason))
+            return false;
+        if (TryIntegerArgument(state, depth - 1, out reason) is not { } digits)
+            return false;
+        string call = CValueModel.TryGetCType(module, Effective(state, receiver)) == "FrogletValue"
+            ? $"froglet_text_to_fixed_value({number}, {digits}, status)"
+            : $"froglet_text_to_fixed((double)({number}), {digits}, status)";
+        return TryStoreOwnedCall(index, receiver, call, out reason);
     }
 
     private bool TryEmitTextMethod(int index, Instruction instruction, FlowState state, int depth,

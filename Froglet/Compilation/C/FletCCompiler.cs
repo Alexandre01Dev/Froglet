@@ -151,7 +151,7 @@ public sealed class FletCCompiler
         if (RefuseWorkers(reachable, topLevel: false) is { } workers)
             return FletCCompilationResult.Unsupported(workers);
         // Typed map reads: the C backend holds a map's values by type, so `m[k]` is the value type.
-        TypedBytecodeLowerer lowerer = new(_loweredModule, _host, typedMaps: true);
+        TypedBytecodeLowerer lowerer = new(_loweredModule, _host, typedMaps: true, typedCells: true);
         Dictionary<int, TypedFunction> typedFunctions = [];
         foreach (int functionId in reachable)
         {
@@ -236,7 +236,7 @@ public sealed class FletCCompiler
     private FletCCompilationResult CompileWhole(IEnumerable<int> roots, CLibraryUnit? library)
     {
         FletFunction initializer = new("$module", 0, Array.Empty<FletParameterInfo>(), 0, Froglet.Runtime.FletTypeFacts.Void);
-        TypedBytecodeLowerer initializerLowerer = new(_loweredModule, _host, typedMaps: true);
+        TypedBytecodeLowerer initializerLowerer = new(_loweredModule, _host, typedMaps: true, typedCells: true);
         if (!initializerLowerer.TryLower(initializer, out TypedFunction? typedInitializer,
                 out FletIlFallbackReason? initializerFailure))
         {
@@ -247,7 +247,7 @@ public sealed class FletCCompiler
         int initializerId = _module.Functions.Count;
         Dictionary<int, TypedFunction> typedFunctions = new() { [initializerId] = typedInitializer! };
         TypedBytecodeLowerer functionLowerer = new(_loweredModule, _host,
-            GlobalTypesForFunctions(typedInitializer!.GlobalTypes, _loweredModule.GetExtentEnd(0)), typedMaps: true);
+            GlobalTypesForFunctions(typedInitializer!.GlobalTypes, _loweredModule.GetExtentEnd(0)), typedMaps: true, typedCells: true);
         // native-objects: the `runtime.error` handlers the virtual machine runs after an unhandled failure,
         // and what they call; the program's entry point dispatches to them (CFunctionEmitter.Closures).
         HashSet<int> programFunctions = _loweredModule.CollectReachableFunctionIds(initializer);

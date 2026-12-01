@@ -577,6 +577,9 @@ internal sealed partial class BytecodeCompiler
         if (_currentFunction is not null)
         {
             int localSlot = _currentFunction.NextLocalSlot++;
+            // The type every store into the slot is checked against, which a closure's cell keeps (FLETC1511).
+            if ((typeName ?? (isReadOnly ? inferredTypeName : null)) is { } declaredType)
+                _currentFunction.DeclaredLocalTypes[localSlot] = declaredType;
             currentScope.Add(name, new VariableSymbol(
                 localSlot,
                 isReadOnly,
@@ -2211,6 +2214,8 @@ internal sealed partial class BytecodeCompiler
         {
             ParameterSyntax parameter = function.Parameters[index];
             string? parameterTypeName = function.ParameterTypeNames[index];
+            if (parameterTypeName is not null && !parameter.IsReference)
+                function.DeclaredLocalTypes[index + parameterOffset] = parameterTypeName;
             VariableSymbol symbol = new(
                 index + parameterOffset,
                 false,
@@ -6869,6 +6874,18 @@ internal sealed partial class BytecodeCompiler
         /// </summary>
         public Dictionary<int, VariableSymbol> CapturedSymbols { get; } = [];
 
+        /// <summary>
+        /// The type each local slot was declared with, where every store into it is checked against it: a
+        /// parameter's, a typed variable's, a const's inferred type (FletFunction.CellTypeNames).
+        /// </summary>
+        public Dictionary<int, string> DeclaredLocalTypes { get; } = [];
+
+        /// <summary>Of the captured local slots, their declared types (FletFunction.CellTypeNames).</summary>
+        public Dictionary<int, string> CellTypeNames { get; } = [];
+
+        /// <summary>Of the captures, by index, the declared type of the variable each reads.</summary>
+        public Dictionary<int, string> CaptureTypeNames { get; } = [];
+
         public string InferredReturnTypeName { get; private set; } = FletTypeFacts.Void;
 
         public void ObserveReturnType(string typeName)
@@ -6918,7 +6935,11 @@ internal sealed partial class BytecodeCompiler
             {
                 RuntimeReturnTypeName = runtimeReturnType == returnType ? null : runtimeReturnType,
                 CapturedLocals = CapturedLocals.Order().ToArray(),
-                Captures = Captures.ToArray()
+                Captures = Captures.ToArray(),
+                CellTypeNames = CellTypeNames.Count == 0 ? null : new Dictionary<int, string>(CellTypeNames),
+                CaptureTypeNames = CaptureTypeNames.Count == 0
+                    ? null
+                    : Enumerable.Range(0, Captures.Count).Select(index => CaptureTypeNames.GetValueOrDefault(index)).ToArray()
             };
         }
 

@@ -1612,6 +1612,49 @@ public sealed class CLibraryTests(ITestOutputHelper output)
         """;
 
     /// <summary>
+    /// A function that makes a closure keeps its locals' declared types natively (FLETC1511 before): <c>id</c>, a
+    /// String parameter the closure captures, and <c>z</c>, a local holding an Element, reach typed page calls as a
+    /// String and an Element through their cells, as the virtual machine and the web build have them.
+    /// </summary>
+    [Fact]
+    public void AClosureMakingFunctionKeepsItsCapturedLocalsTypes()
+    {
+        FletHost pageHost = new FletHostBuilder()
+            .AddStandardLoweringHandlers()
+            .AddModule(new Froglet.StandardLibrary.StandardFletModule(TextWriter.Null), exposeGlobally: true)
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardDomModule())
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardJsonModule())
+            .Build();
+        const string source = """
+            include std.dom;
+
+            fun byId(id: String): Element {
+                const e = document.getElementById(id);
+                if (e != null) { return e; }
+                return document.createElement("div");
+            }
+
+            fun popOut(id: String, delay: Int, scale: Float) {
+                const z = byId("z" + id);
+                z.id = "z" + id + "-gone";
+                z.classList.add("leaving");
+                setTimeout(fun() {
+                    z.textContent = id + " " + str(scale * 2.0);
+                    byId("z" + id + "-gone").remove();
+                }, delay + 1);
+            }
+
+            export fun start() {
+                popOut("1", 200, 1.5);
+            }
+            """;
+        FletCLibraryResult library = FletCLibrary.CompileSource(source, "<memory>", "page", pageHost,
+            out FletCompilationResult compilation, "page.flet");
+        Assert.True(compilation.IsSuccess, string.Join("\n", compilation.Diagnostics));
+        Assert.True(library.IsSuccess, string.Join("\n", library.Diagnostics));
+    }
+
+    /// <summary>
     /// A logic that includes std.dom is a page script: its library exports <c>_dom_attach</c>, <c>_dom_dispatch</c> and
     /// <c>_dom_message</c> beside a <c>start</c> that returns nothing, and asks its host for every page call, the
     /// receiver's handle in <c>node</c>, Strings in <c>text</c>, a listener's number in <c>other</c>, a Bool in

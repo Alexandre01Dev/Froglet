@@ -2427,6 +2427,25 @@ internal sealed partial class CFunctionEmitter(
         WidenExactWidth(ref left, ref leftType);
         WidenExactWidth(ref right, ref rightType);
 
+        // A dynamic value against an Int or a Float compares as the virtual machine does, by the value's own kind:
+        // an Any holding 2.5 against 2 is 2.5 > 2 there, never 2.5 unboxed as an Int (FLET9031).
+        if (IsDynamicValue(leftType) != IsDynamicValue(rightType))
+        {
+            bool leftDynamic = IsDynamicValue(leftType);
+            string? staticCType = CValueModel.TryGetCType(module, leftDynamic ? rightType : leftType);
+            if (staticCType is "int64_t" or "double")
+            {
+                string boxed = staticCType == "int64_t"
+                    ? $"froglet_from_i64({(leftDynamic ? right : left)})"
+                    : $"froglet_from_f64({(leftDynamic ? right : left)})";
+                if (leftDynamic)
+                    right = boxed;
+                else
+                    left = boxed;
+                leftType = rightType = IlValueType.Dynamic;
+            }
+        }
+
         // Two dynamic values compare structurally, which for records means definition by reference then
         // field by field — the virtual machine's own rule, rendered in C rather than restated.
         if (IsDynamicValue(leftType) && IsDynamicValue(rightType))

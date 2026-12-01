@@ -131,6 +131,23 @@ public sealed partial class CBackendTests
         Assert.Contains(nullable.Diagnostics, diagnostic => diagnostic.Code == "FLET1215");
     }
 
+    /// <summary>
+    /// toFixed writes as JavaScript's toFixed on every tier (froglet_text_to_fixed natively), and a dynamic number
+    /// compares with an Int or a Float by its own kind: an Any holding 2.5 is greater than 2, never unboxed as an Int.
+    /// </summary>
+    [Fact]
+    public void ToFixedAndDynamicNumberComparisonsGiveTheSameValuesOnEveryTier() => AssertTiersAgree("""
+        Float a = 2.345;
+        Float tiny = -0.001;
+        Int seven = 7;
+        Any any = 2.5;
+        var big = 1.0;
+        for (k in 0..25) { big = big * 10.0; }
+        print(a.toFixed(2), tiny.toFixed(2), (1234.5678).toFixed(0), (0.5).toFixed(0), (1.005).toFixed(2));
+        print(seven.toFixed(3), (-0.0).toFixed(1), big.toFixed(2), (0.1 + 0.2).toFixed(20));
+        print(any > 2, 2 < any, any == 2, any >= 2.5, any < 3.0, any + 1 > 3);
+        """);
+
     [Fact]
     public void CoalescingGivesTheSameValuesOnEveryTier() => AssertTiersAgree("""
         SortedMap<Int, String> checkpoints = SortedMap<Int, String>();

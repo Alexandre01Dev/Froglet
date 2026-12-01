@@ -3201,11 +3201,18 @@ beyond that, within the 64-bit range. Arithmetic is exact, and a result outside 
 - the web build has no instruction budget, and its printing has no output limit or cycle detection;
 - run-time errors carry the VM's codes, but their wording may differ.
 
-**What the web build refuses.** It compiles Int, String, Bool, null, List, Map, records, enums, top-level
-functions and loops. It refuses the rest with a diagnostic at the source line:
-- functions as values, `try`/`catch`/`throw`, classes and structs, `async`, list slices and the collections other
-  than List and Map (`FLETJS002`);
-- `Float` and the sized numbers (`FLETJS003`);
+**Float in the web build.** A Float the typed lowering proves is a JavaScript number; one whose type is only known at
+run time (in a List, a record, a Map, an `Any`, a captured variable) is boxed, so that `2` and `2.0` stay an Int and a
+Float as on the VM. Arithmetic, equality (NaN equals NaN), truthiness, `Int(x)` (`FLET2009`), division by zero
+(`FLET2002`), `min`, `max` and `clamp` are the VM's, `str` writes .NET's "G" form (`1E+17`, `1E-05`, `-0`), and
+`x.toFixed(digits)` writes as JavaScript's `toFixed` on every target (exact integer digits from 1e21 up).
+
+**What the web build refuses.** It compiles Int, Float, String, Bool, null, List, Map, records, enums, top-level
+functions, functions as values (lambdas and closures, capturing by reference as on the VM) and loops. It refuses the
+rest with a diagnostic at the source line:
+- `try`/`catch`/`throw`, classes and structs, `async`, list slices and the collections other than List and Map
+  (`FLETJS002`);
+- the sized numbers, `Int32`, `Float32` and the others (`FLETJS003`);
 - natives with no JavaScript implementation (`FLETJS001`);
 - members it does not implement (`FLETJS007`);
 - exports a page cannot call (`FLETJS008`);

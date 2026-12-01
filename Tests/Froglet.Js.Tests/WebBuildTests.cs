@@ -237,7 +237,7 @@ public sealed class WebBuildTests
     // ───────────────────────────── what is refused, and where ─────────────────────────────
 
     [Theory]
-    [InlineData("export fun main() { var f = 1.5; print(f); }", "FLETJS003")]
+    [InlineData("export fun main() { var f: Int32 = 5; print(f); }", "FLETJS003")]
     [InlineData("export fun main() { try { print(1); } catch (e) { print(2); } }", "FLETJS002")]
     public void UnsupportedConstructs_AreRefusedWithACodeAtTheirSource(string source, string code)
     {
@@ -487,6 +487,137 @@ public sealed class WebBuildTests
         {
             Directory.Delete(folder, recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task Floats_ComputeAndPrintAsTheVirtualMachine() => await AssertSamePrints(
+        """
+        record P { x: Float, y: Float }
+        fun half(x: Float): Float { return x / 2.0; }
+        fun avg(values: List<Float>): Float {
+            var total = 0.0;
+            for (v in values) { total = total + v; }
+            return total / Float(len(values));
+        }
+        fun sum(p: P): Float { return p.x + p.y; }
+        fun pick(flag: Bool): Any { return if (flag) 1.5 else 2; }
+        export fun main() {
+            const a = 0.1 + 0.2;
+            print(a, half(3.0), avg([1.5, 2.5, 4.0]), str(a), "in ${a}");
+            const p = P(x: 1.25, y: 2.5);
+            print(sum(p), p, p with { y: -0.0 }, p == P(x: 1.25, y: 2.5));
+            var xs: List<Float> = [1.0, 2.5, -0.0];
+            xs.add(3.0);
+            xs[0] = xs[0] + 0.5;
+            print(xs, xs[1] * 2.0, xs[0] + 1, xs.contains(2.5), xs.indexOf(3.0), xs.contains(3));
+            const i = 7;
+            const f = i * 1.5;
+            print(f, Int(f), Int(-f), Float(3), 1.0 / 3.0, 100000000000000000.0, 10000000000000000.0, 0.00001, 0.0001, -0.0);
+            print(2.0 == 2, 3 is Float, 2.5 is Int, 2.5 is Number, min(1.5, 2), max(1, 2), clamp(5.5, 0.0, 2.0), min(-0.0, 0.0), max(-0.0, 0.0));
+            print((2.345).toFixed(2), (-0.001).toFixed(2), (1234.5678).toFixed(0), (0.5).toFixed(0), (1.005).toFixed(2), i.toFixed(3), (-0.0).toFixed(1));
+            var big = 1.0;
+            for (k in 0..25) { big = big * 10.0; }
+            print(big.toFixed(2), big, -big, Int(big / 100000000.0));
+            var m: Map<String, Any> = {"a": 1.5, "b": 2};
+            print(m, m["a"] == 1.5, m["b"] == 2.0);
+            var any: Any = 2.5;
+            print(any + 1, 1 + any, any == 2.5, typeOf(any), typeOf(1.0), typeOf(1), any * any, any > 2, any / 2, any % 2, -any);
+            print(pick(true), pick(false), pick(true) == 1.5, typeOf(pick(false)));
+            const twice = fun(x: Float): Float { return x * 2.0; };
+            print(twice(1.25), twice(3));
+            var acc = 0.0;
+            const add = fun(x: Float) { acc = acc + x; };
+            add(1.5);
+            add(2.25);
+            print(acc);
+            if (0.0) { print("truthy zero"); } else { print("falsy zero"); }
+            if (-0.0) { print("truthy minus zero"); } else { print("falsy minus zero"); }
+            print(-a, 10.0 % 3.0, -10.0 % 3.0, a < 0.5, a >= 0.3, -i * 0.5, 7 / 2, 7.0 / 2);
+            var counter = 0.5;
+            counter += 1;
+            counter *= 3.0;
+            print(counter, "s ${counter} ${a}");
+            var huge = 1.0;
+            for (k in 0..400) { huge = huge * 10.0; }
+            const nan = huge - huge;
+            print(huge, -huge, nan, nan == nan, nan != nan, nan < 1.0, huge.toFixed(1), nan.toFixed(1), min(nan, 1.0));
+            if (nan) { print("nan is truthy"); }
+            var tiny = 1.0;
+            for (k in 0..25) { tiny = tiny / 2.0; }
+            var tinier = 1.0;
+            for (k in 0..958) { tinier = tinier / 2.0; }
+            print(tiny, -tiny, tinier, 1.0 / 1024.0, 123456789012345678.0, 0.1 * 3.0);
+            print(Int(huge));
+        }
+        """, expectedError: "FLET2009");
+
+    [Fact]
+    public async Task FloatDivisionByZero_FailsAsTheVirtualMachine() => await AssertSamePrints(
+        """
+        export fun main() {
+            var zero = 0.0;
+            print(1.0 / 3.0);
+            print(1.0 / zero);
+        }
+        """, expectedError: "FLET2002");
+
+    [Fact]
+    public async Task FloatConversionsOfOtherValues_FailAsTheVirtualMachine() => await AssertSamePrints(
+        """
+        export fun main() {
+            var text: Any = "x";
+            print(clamp(1.0, 0.0, 2.0));
+            print(Float(text));
+        }
+        """, expectedError: "FLET3002");
+
+    /// <summary>
+    /// A Float is written as .NET's "G" writes it, and toFixed as JavaScript's toFixed (exact below 1e21, the
+    /// integer's digits above): thousands of doubles of every magnitude, as literals, through both runtimes.
+    /// </summary>
+    [Fact]
+    public async Task FloatFormatting_MatchesTheVirtualMachineOnRandomDoubles()
+    {
+        Random random = new(20261202);
+        StringBuilder source = new("export fun main() {\n");
+        for (int index = 0; index < 1500; index++)
+        {
+            double value = (index % 3) switch
+            {
+                0 => (random.NextDouble() - 0.5) * Math.Pow(10, random.Next(-30, 30)),
+                1 => BitConverter.Int64BitsToDouble(random.NextInt64()),
+                _ => Math.Round(random.NextDouble() * 100000) / 1000 + 0.0005
+            };
+            if (!double.IsFinite(value))
+                value = 1.5;
+            string literal = PlainDecimal(Math.Abs(value));
+            string written = value < 0 ? "-" + literal : literal;
+            source.Append("    print(").Append(written).Append(", (").Append(written).Append(").toFixed(")
+                .Append(random.Next(0, 21)).Append("));\n");
+        }
+        source.Append("}\n");
+        VmRun vm = RunVmPrints(source.ToString());
+        Assert.Null(vm.Error);
+        NodeRun js = await RunJsMain(Compile(source.ToString()));
+        Assert.True(js.ExitCode == 0, js.Error);
+        Assert.Equal(vm.Output, js.Output);
+    }
+
+    /// <summary>A double's exact shortest decimal without an exponent (Froglet has no exponent literals).</summary>
+    private static string PlainDecimal(double value)
+    {
+        string round = value.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+        int e = round.IndexOf('E');
+        if (e < 0)
+            return round.Contains('.') ? round : round + ".0";
+        string mantissa = round[..e].Replace(".", "");
+        int exponent = int.Parse(round[(e + 1)..], System.Globalization.CultureInfo.InvariantCulture);
+        int point = exponent + 1;
+        return point <= 0
+            ? "0." + new string('0', -point) + mantissa
+            : point >= mantissa.Length
+                ? mantissa + new string('0', point - mantissa.Length) + ".0"
+                : mantissa[..point] + "." + mantissa[point..];
     }
 
     [Fact]

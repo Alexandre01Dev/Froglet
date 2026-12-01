@@ -58,6 +58,8 @@ internal sealed class JsModuleContext(BytecodeModule module, FletHost host, IRea
         });
         if (code.Contains("$J", StringComparison.Ordinal))
             Needs.Add("J");
+        if (code.Contains("$F", StringComparison.Ordinal))
+            Needs.Add("F");
         name = "$T" + _predicates.Count.ToString(CultureInfo.InvariantCulture);
         _predicates.Add(typeName, name);
         _predicateDefinitions.Append("const ").Append(name).Append('=').Append(code).Append(";\n");
@@ -168,4 +170,22 @@ internal static class JsText
         value is >= -9007199254740991L and <= 9007199254740991L
             ? value.ToString(CultureInfo.InvariantCulture)
             : value.ToString(CultureInfo.InvariantCulture) + "n";
+
+    /// <summary>
+    /// A Float literal: the shortest decimal that reads back as the same double (JavaScript reads "1E+21" and "5E-324"
+    /// as .NET writes them); NaN and the infinities by name, negative zero as <c>-0</c>. An integral value keeps a
+    /// form JavaScript reads as the same number.
+    /// </summary>
+    public static string Float(double value)
+    {
+        if (double.IsNaN(value))
+            return "NaN";
+        if (double.IsPositiveInfinity(value))
+            return "Infinity";
+        if (double.IsNegativeInfinity(value))
+            return "-Infinity";
+        if (value == 0)
+            return double.IsNegative(value) ? "-0" : "0";
+        return value.ToString("R", CultureInfo.InvariantCulture);
+    }
 }

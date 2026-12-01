@@ -3253,6 +3253,90 @@ static inline FrogletValue froglet_std_clamp_value(FrogletValue value, FrogletVa
     return froglet_from_f64(froglet_std_clamp_f64(v, lo, hi, status));
 }
 
+/* x.toFixed(digits) as JavaScript writes it below 1e21: n, the integer closest to |x| * 10^digits computed exactly
+   (the larger on a tie), with "-" when x < 0 (so -0 gives "0.00" and -0.001 "-0.00"); from 1e21 up the exact integer
+   digits, where JavaScript would switch to its exponent form; NaN and the infinities by name. Digits outside 0..20
+   is FLET3002. x = m * 2^e exactly (m < 2^53): for e >= 0, n is m doubled e times then shifted by digits zeros, in
+   decimal; for e < 0, n = (m * 10^digits + 2^(k-1)) >> k with k = -e, in 128 bits (m * 10^20 < 2^120), and 0 once
+   k > 120 since m * 10^digits < 2^120 <= 2^(k-1) there. */
+static inline FrogletValue froglet_text_to_fixed(double value, int64_t digits, FrogletStatus *status) {
+    if (digits < 0 || digits > 20) {
+        froglet_fail(status, FROGLET_STD_INVALID, "toFixed expects a number of digits from 0 to 20.");
+        return froglet_null();
+    }
+    char out[400];
+    int length = 0;
+    if (isnan(value)) {
+        memcpy(out, "NaN", 3);
+        length = 3;
+    } else if (isinf(value)) {
+        length = value < 0 ? 9 : 8;
+        memcpy(out, value < 0 ? "-Infinity" : "Infinity", (size_t)length);
+    } else {
+        int f = (int)digits;
+        int exponent;
+        double fraction = frexp(fabs(value), &exponent);
+        uint64_t m = (uint64_t)ldexp(fraction, 53);
+        int e = exponent - 53;
+        unsigned char decimal[400]; /* n's digits, least significant first */
+        int count = 0;
+        if (m == 0) {
+            decimal[count++] = 0;
+        } else if (e >= 0) {
+            for (uint64_t rest = m; rest != 0; rest /= 10)
+                decimal[count++] = (unsigned char)(rest % 10);
+            for (int doubling = 0; doubling < e; doubling++) {
+                int carry = 0;
+                for (int at = 0; at < count; at++) {
+                    int twice = decimal[at] * 2 + carry;
+                    decimal[at] = (unsigned char)(twice % 10);
+                    carry = twice / 10;
+                }
+                if (carry != 0)
+                    decimal[count++] = (unsigned char)carry;
+            }
+            memmove(decimal + f, decimal, (size_t)count);
+            memset(decimal, 0, (size_t)f);
+            count += f;
+        } else {
+            int k = -e;
+            unsigned __int128 scaled = m;
+            for (int at = 0; at < f; at++)
+                scaled *= 10;
+            unsigned __int128 n = k > 120 ? 0 : (scaled + ((unsigned __int128)1 << (k - 1))) >> k;
+            do {
+                decimal[count++] = (unsigned char)(n % 10);
+                n /= 10;
+            } while (n != 0);
+        }
+        while (count < f + 1)
+            decimal[count++] = 0;
+        if (value < 0)
+            out[length++] = '-';
+        for (int at = count - 1; at >= 0; at--) {
+            out[length++] = (char)('0' + decimal[at]);
+            if (at == f && f > 0)
+                out[length++] = '.';
+        }
+    }
+    FrogletString *text = froglet_text_allocate(length + 8, 0, status);
+    if (text == NULL)
+        return froglet_null();
+    memcpy(froglet_text_bytes(text), out, (size_t)length);
+    text->length = length;
+    return froglet_from_text(text);
+}
+
+/* toFixed of a dynamic receiver: an Int or a Float, else FLET3002. */
+static inline FrogletValue froglet_text_to_fixed_value(FrogletValue value, int64_t digits, FrogletStatus *status) {
+    if (value.kind != FROGLET_INTEGER && value.kind != FROGLET_FLOAT) {
+        froglet_fail(status, FROGLET_STD_INVALID, "toFixed expects a number.");
+        return froglet_null();
+    }
+    return froglet_text_to_fixed(value.kind == FROGLET_INTEGER ? (double)froglet_as_i64(value) : froglet_as_f64(value),
+        digits, status);
+}
+
 /* len of a dynamic value: a String's UTF-16 length or a collection's count, else FLET3002. */
 static inline int64_t froglet_std_len_value(FrogletValue value, FrogletStatus *status) {
     switch (value.kind) {

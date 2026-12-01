@@ -80,7 +80,7 @@ public static class FletWebCompiler
 
             FletLoweredModule lowered = FletLoweredModule.Create(module);
             FletFunction initializer = new("$module", 0, Array.Empty<FletParameterInfo>(), 0, FletTypeFacts.Void);
-            TypedBytecodeLowerer initializerLowerer = new(lowered, host, typedMaps: true);
+            TypedBytecodeLowerer initializerLowerer = new(lowered, host, typedMaps: true, typedCells: true);
             if (!initializerLowerer.TryLower(initializer, out TypedFunction? typedInitializer, out FletIlFallbackReason? failure))
             {
                 Report("FLETJS010", $"The module's top-level code could not be typed for the web build: {failure}", 0, 0);
@@ -88,7 +88,7 @@ public static class FletWebCompiler
             }
             int initializerEnd = lowered.GetExtentEnd(0);
             TypedBytecodeLowerer functionLowerer = new(lowered, host,
-                GlobalTypesForFunctions(typedInitializer!.GlobalTypes, initializerEnd), typedMaps: true);
+                GlobalTypesForFunctions(typedInitializer!.GlobalTypes, initializerEnd), typedMaps: true, typedCells: true);
             HashSet<int> reachable = lowered.CollectReachableFunctionIds(initializer);
             foreach ((_, int id) in exports)
                 reachable.UnionWith(lowered.CollectReachableFunctionIds(id));
@@ -229,9 +229,17 @@ public static class FletWebCompiler
                 }
                 try
                 {
-                    arguments.Add(typeName is null || typeName == FletTypeFacts.Any + "?"
+                    string argument = typeName is null || typeName == FletTypeFacts.Any + "?"
                         ? name
-                        : context.Check(name, typeName, "FLET2005"));
+                        : context.Check(name, typeName, "FLET2005");
+                    // A Float parameter the typed function holds raw: the page's number (or an Int) as a double.
+                    if (context.Functions.TryGetValue(id, out TypedFunction? typed) && index < typed.ParameterTypes.Length &&
+                        typed.ParameterTypes[index] is { IsNumeric: true } numeric &&
+                        numeric.NumericType!.CanonicalName is FletTypeFacts.Float or "Float64")
+                    {
+                        argument = context.Use("fu") + "(" + argument + ")";
+                    }
+                    arguments.Add(argument);
                 }
                 catch (JsUnsupportedException exception)
                 {
