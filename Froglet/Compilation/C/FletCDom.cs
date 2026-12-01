@@ -1092,6 +1092,27 @@ internal static class FletCDom
             return value > -9223372036854775808.0 && value < 9223372036854775808.0 ? (int64_t)value : 0;
         }
 
+        /* A number's value: strtod's nearest double (HUGE_VAL past the range, as .NET's double.Parse and
+           JavaScript's Number give an infinity); 0 for anything else. */
+        FROGLET_MAYBE_UNUSED static FrogletValue froglet_json_float(FrogletValue json, FrogletStatus *status) {
+            const FrogletJsonNode *node = froglet_json_node(json, status);
+            if (node == NULL || node->kind != 2)
+                return froglet_from_f64(0.0);
+            char digits[64];
+            const char *text = (const char *)froglet_json_bytes + node->text;
+            char *copy = node->length < sizeof digits ? digits : (char *)malloc((size_t)node->length + 1);
+            if (copy == NULL) {
+                froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A number could not be copied.");
+                return froglet_null();
+            }
+            memcpy(copy, text, node->length);
+            copy[node->length] = '\0';
+            double value = strtod(copy, NULL);
+            if (copy != digits)
+                free(copy);
+            return froglet_from_f64(value);
+        }
+
         FROGLET_MAYBE_UNUSED static bool froglet_json_bool(FrogletValue json, FrogletStatus *status) {
             const FrogletJsonNode *node = froglet_json_node(json, status);
             return node != NULL && node->kind == 1 && node->count != 0;

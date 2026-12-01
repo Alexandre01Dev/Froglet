@@ -676,6 +676,8 @@ internal sealed partial class BytecodeCompiler
                 CreateExplicitTypeArguments(parameters, type.TypeArguments));
             return true;
         }
+        if (TryCompileJsonDecode(construction))
+            return true;
         return TryCompileReifiedNativeConstruction(construction);
     }
 

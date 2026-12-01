@@ -111,6 +111,15 @@ public sealed class FletCompilation
         if (loweringDiagnostics.Count > 0)
             return new FletCompilationResult(null, loweringDiagnostics.ToArray());
 
+        // json.decode<T>: the entry again, with the decoders it asks for appended (FletJsonDecodeSynthesis).
+        if (FletJsonDecodeSynthesis.Generate(entryTree) is { } decoders)
+        {
+            entryTree = pipeline.ParseAndLower(
+                SourceText.From(entryTree.Text + "\n" + decoders, entryTree.Text.FilePath), loweringDiagnostics);
+            if (loweringDiagnostics.Count > 0)
+                return new FletCompilationResult(null, loweringDiagnostics.ToArray());
+        }
+
         if (entryTree.Diagnostics.Count > 0)
             return new FletCompilationResult(null, entryTree.Diagnostics);
 

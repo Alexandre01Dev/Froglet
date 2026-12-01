@@ -1655,6 +1655,78 @@ public sealed class CLibraryTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// json.decode&lt;T&gt; natively: records holding typed lists and maps of records (checked against their element's
+    /// definition when stored), optional members and elements, and the decoder's errors naming the failing member's
+    /// path, as on the virtual machine and the web.
+    /// </summary>
+    [Fact]
+    public void JsonDecodeReadsTypedRecordsAndNamesWhereItFails()
+    {
+        FletHost jsonHost = new FletHostBuilder()
+            .AddStandardLoweringHandlers()
+            .AddModule(new Froglet.StandardLibrary.StandardFletModule(TextWriter.Null), exposeGlobally: true)
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardJsonModule())
+            .Build();
+        const string source = """
+            include std.json as json;
+
+            record Item { name: String, price: Float, tags: List<String>, note: String? }
+            record Order { id: Int, items: List<Item>, paid: Bool, extra: Map<String, Int>, raw: Json?, parent: Order? }
+
+            export fun count(text: String): Int {
+                const order = json.decode<Order>(text);
+                var total = 0;
+                for (item in order.items) { total += item.tags.length; }
+                return order.items.length * 100 + total;
+            }
+
+            export fun sum(text: String): Int {
+                var total = 0;
+                for (value in json.decode<List<Int?>>(text)) { total += value ?? 1000; }
+                return total;
+            }
+            """;
+        FletCLibraryResult library = FletCLibrary.CompileSource(source, "<memory>", "dec", jsonHost,
+            out FletCompilationResult compilation, "dec.flet");
+        Assert.True(compilation.IsSuccess, string.Join("\n", compilation.Diagnostics));
+        Assert.True(library.IsSuccess, string.Join("\n", library.Diagnostics));
+        if (Need(CCompiler(), "C compiler") is not { } compiler)
+            return;
+        string main = CPrelude("dec") + """
+            static void count(const char *text) {
+                int64_t value = 0;
+                if (report(dec_count(rt, text, strlen(text), &value), 1)) print_i64(value);
+            }
+            int main(void) {
+                if (dec_runtime_create(&rt) != DEC_OK)
+                    return 1;
+                count("{\"id\": 42, \"paid\": true, \"items\": [{\"name\": \"pen\", \"price\": 1.5, \"tags\": [\"a\", \"b\"]}, {\"name\": \"ink\", \"price\": 2, \"tags\": [], \"note\": \"blue\"}], \"extra\": {\"x\": 1, \"y\": -2}, \"raw\": [1, {\"k\": null}], \"parent\": {\"id\": 1, \"paid\": false, \"items\": [], \"extra\": {}, \"parent\": null}}");
+                count("{\"id\": 1, \"paid\": true, \"items\": [{\"name\": \"pen\", \"price\": \"cheap\", \"tags\": []}], \"extra\": {}}");
+                count("{\"id\": 1.5, \"paid\": true, \"items\": [], \"extra\": {}}");
+                count("{\"id\": 1, \"items\": [], \"extra\": {}}");
+                count("{\"id\": 1, \"paid\": true, \"items\": [], \"extra\": {\"a\": \"x\"}}");
+                count("[1, 2]");
+                count("{\"id\": 1, \"paid\": true, \"items\": [{\"name\": \"pen\", \"price\": 1, \"tags\": [1]}], \"extra\": {}}");
+                int64_t value = 0;
+                if (report(dec_sum(rt, "[1, null, 3]", 12, &value), 1)) print_i64(value);
+                dec_runtime_destroy(rt);
+                return 0;
+            }
+            """;
+        // (Checked by hand with MinGW's gcc, without the sanitizers it has not got: the same lines.)
+        Assert.Equal("""
+            ok 202
+            status 2 FLET2010|json.decode: at $.items[0].price: expected a Float, found a String.
+            status 2 FLET2010|json.decode: at $.id: expected an Int, found the number 1.5.
+            status 2 FLET2010|json.decode: $.paid is missing (expected a Bool).
+            status 2 FLET2010|json.decode: at $.extra["a"]: expected an Int, found a String.
+            status 2 FLET2010|json.decode: at $: expected an object (Order), found an array.
+            status 2 FLET2010|json.decode: at $.items[0].tags[0]: expected a String, found the number 1.
+            ok 1004
+            """.ReplaceLineEndings("\n"), BuildAndRun(compiler, library, main).ReplaceLineEndings("\n"));
+    }
+
+    /// <summary>
     /// A logic that includes std.dom is a page script: its library exports <c>_dom_attach</c>, <c>_dom_dispatch</c> and
     /// <c>_dom_message</c> beside a <c>start</c> that returns nothing, and asks its host for every page call, the
     /// receiver's handle in <c>node</c>, Strings in <c>text</c>, a listener's number in <c>other</c>, a Bool in

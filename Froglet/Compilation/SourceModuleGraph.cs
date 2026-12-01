@@ -1258,9 +1258,16 @@ internal sealed class SourceModuleGraphBuilder
 
     private SyntaxTree ParseModuleTree(string source, string modulePath)
     {
-        if (_extensions is null)
-            return SyntaxTree.Parse(source, modulePath);
-        return _extensions.ParseAndLower(SourceText.From(source, modulePath), _diagnostics);
+        SyntaxTree tree = _extensions is null
+            ? SyntaxTree.Parse(source, modulePath)
+            : _extensions.ParseAndLower(SourceText.From(source, modulePath), _diagnostics);
+        // json.decode<T>: the module again, with the decoders it asks for appended (FletJsonDecodeSynthesis).
+        if (FletJsonDecodeSynthesis.Generate(tree) is not { } decoders)
+            return tree;
+        string augmented = source + "\n" + decoders;
+        return _extensions is null
+            ? SyntaxTree.Parse(augmented, modulePath)
+            : _extensions.ParseAndLower(SourceText.From(augmented, modulePath), _diagnostics);
     }
 
     private SourceModule? LoadIncludedModule(

@@ -3969,6 +3969,8 @@ internal sealed partial class BytecodeCompiler
         }
         if (HasReifiedTypeParameters(function))
         {
+            if (function.QualifiedName == JsonDecodeName)
+                ReportUntypedJsonDecode(call.Span);
             CompileReifiedNativeCall(call, functionName, function, GetNativeTypeArguments(call, function, expectedType));
             return;
         }
@@ -4033,6 +4035,8 @@ internal sealed partial class BytecodeCompiler
         }
         if (HasReifiedTypeParameters(function))
         {
+            if (function.QualifiedName == JsonDecodeName)
+                ReportUntypedJsonDecode(call.Span);
             CompileReifiedNativeCall(call, functionName, function, GetNativeTypeArguments(call, function, expectedType));
             return;
         }
@@ -4733,7 +4737,12 @@ internal sealed partial class BytecodeCompiler
                 call.Span);
         }
 
-        ValidateNativeMemberArguments(call, candidates);
+        // A typed list's add takes what its element type takes, optional elements included: the native's 'value: Any'
+        // would refuse an Int? for a List<Int?>, so ValidateTypedListMemberArguments checks that argument alone.
+        bool typedListAdd = memberName == "add" &&
+            FletTypeFacts.TryGetListElementType(InferExpressionType(memberAccess.Receiver), out string addElement) &&
+            addElement != FletTypeFacts.Any;
+        ValidateNativeMemberArguments(call, candidates, skipFirst: typedListAdd);
         ValidateTypedListMemberArguments(call, memberAccess);
         ValidateTypedMapMemberArguments(call, memberAccess);
         ValidateTypedElementCollectionMemberArguments(call, memberAccess);
@@ -5648,7 +5657,8 @@ internal sealed partial class BytecodeCompiler
 
     private void ValidateNativeMemberArguments(
         CallExpressionSyntax call,
-        IReadOnlyList<NativeMemberDescriptor> candidates)
+        IReadOnlyList<NativeMemberDescriptor> candidates,
+        bool skipFirst = false)
     {
         NativeMemberDescriptor? member = candidates.FirstOrDefault(candidate =>
             call.Arguments.Count >= candidate.MinimumArguments &&
@@ -5659,7 +5669,7 @@ internal sealed partial class BytecodeCompiler
             return;
         }
 
-        for (int index = 0; index < call.Arguments.Count; index++)
+        for (int index = skipFirst ? 1 : 0; index < call.Arguments.Count; index++)
         {
             int parameterIndex = memberInterface.IsVariadic
                 ? Math.Min(index, memberInterface.Parameters.Count - 1)

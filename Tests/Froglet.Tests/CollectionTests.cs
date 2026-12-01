@@ -78,6 +78,39 @@ public sealed class CollectionTests
         Assert.True(dynamic.IsSuccess, FormatDiagnostics(dynamic));
     }
 
+    /// <summary>
+    /// A list of optional elements takes them through add (the native's <c>value: Any</c> refused an <c>Int?</c>
+    /// before), and a list of plain elements still refuses one.
+    /// </summary>
+    [Fact]
+    public void CompileAndExecute_AddsOptionalElementsToAListOfThem()
+    {
+        FletHost host = CreateHost();
+        FletCompilationResult optional = FletCompilation.Create("""
+            fun maybe(value: Int, present: Bool): Int? {
+                if (present) { return value; }
+                return null;
+            }
+            List<Int?> values = [];
+            values.add(maybe(1, true));
+            values.add(maybe(2, false));
+            """).Compile(host);
+        FletCompilationResult plain = FletCompilation.Create("""
+            fun maybe(value: Int, present: Bool): Int? {
+                if (present) { return value; }
+                return null;
+            }
+            List<Int> values = [];
+            values.add(maybe(1, true));
+            """).Compile(host);
+
+        Assert.True(optional.IsSuccess, FormatDiagnostics(optional));
+        FletVirtualMachine vm = new(optional.Module!, host);
+        Assert.True(vm.Execute().IsSuccess);
+        AssertList(vm, "values", "[1, null]");
+        Assert.Single(plain.Diagnostics, diagnostic => diagnostic.Code == "FLET1226");
+    }
+
     [Fact]
     public void CompileAndExecute_InfersAndEnforcesTypedMaps()
     {

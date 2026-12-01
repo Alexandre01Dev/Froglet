@@ -30,6 +30,59 @@ internal sealed partial class BytecodeCompiler
     private static bool HasReifiedTypeParameters(NativeFunctionDescriptor? function) =>
         function?.Interface is { TypeParameters.Count: > 0 };
 
+    private const string JsonDecodeName = "std.json.decode";
+
+    private void ReportUntypedJsonDecode(TextSpan span) =>
+        Report("FLET3306", "json.decode needs the type it reads written out: json.decode<Order>(text).", span);
+
+    /// <summary>
+    /// <c>json.decode&lt;T&gt;(text)</c> or <c>json.decode&lt;T&gt;(value)</c> with a <c>Json</c>: a call to the entry point
+    /// FletJsonDecodeSynthesis wrote into the module for <c>T</c>, in place of the native. A <c>T</c> it could not
+    /// write a decoder for is FLET3306, naming the types it reads.
+    /// </summary>
+    private bool TryCompileJsonDecode(GenericConstructionExpressionSyntax construction)
+    {
+        TypeReferenceSyntax type = construction.Type;
+        if (type.IsNullable || !TryResolveNativeFunction(type.BaseName, out NativeFunctionDescriptor? native) ||
+            native?.QualifiedName != JsonDecodeName)
+        {
+            return false;
+        }
+        if (type.TypeArguments.Count != 1 || construction.Arguments.Count != 1 ||
+            construction.Arguments[0] is NamedArgumentSyntax)
+        {
+            Report("FLET3306", "json.decode takes one type and one argument: json.decode<Order>(text).", construction.Span);
+            Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), construction.Span);
+            return true;
+        }
+        TypeReferenceSyntax target = type.TypeArguments[0];
+        ValidateTypeReference(target);
+        string argumentType = InferExpressionType(construction.Arguments[0]);
+        bool fromJson = argumentType == "Json";
+        if (!fromJson && !IsTypeAssignableTo(argumentType, FletTypeFacts.String))
+        {
+            Report("FLET1216",
+                $"json.decode reads a String or a Json, but received '{argumentType}'" +
+                (argumentType == "Json?" ? " (check it for null first)." : "."),
+                construction.Arguments[0].Span);
+        }
+        string entry = FletJsonDecodeSynthesis.EntryName(target.Name, fromJson);
+        if (!TryResolveFunction(entry, out FunctionBuilder? function) || function is null)
+        {
+            Report("FLET3306",
+                $"json.decode cannot read a '{target.Name}': it reads Int, Float, Bool, String, Json, List<…>, " +
+                "Map<String, …>, optional types and the non-generic records declared in the same file.",
+                target.Span);
+            Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), construction.Span);
+            return true;
+        }
+        CallExpressionSyntax call = new(
+            new NameExpressionSyntax(new SyntaxToken(SyntaxKind.IdentifierToken, type.NameToken.Position, entry)),
+            construction.OpenParenthesisToken, construction.Arguments, construction.CloseParenthesisToken);
+        CompileFletFunctionCall(call, function, entry, new Dictionary<string, string>(StringComparer.Ordinal));
+        return true;
+    }
+
     /// <summary>Resolves the type arguments of a call to a native function with reified type parameters.</summary>
     private IReadOnlyDictionary<string, string> GetNativeTypeArguments(
         CallExpressionSyntax call, NativeFunctionDescriptor function, string? expectedType)

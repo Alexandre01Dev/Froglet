@@ -606,6 +606,33 @@ internal static partial class CValueModel
             return true;
         }
 
+        // A typed List or Map (List<String>, List<Item>, Map<String, Int>): its kind and its layout, as for the
+        // collections above. The virtual machine tests the kind alone; a native list or map is stored by its
+        // element type, so one laid out for another type (a gradual list that went through Any) fails the
+        // contract instead of being misread.
+        if (objects is not null)
+        {
+            string bare = contract.EndsWith('?') ? contract[..^1] : contract;
+            if (FletTypeFacts.IsListType(bare) && !IsGradualList(bare) &&
+                TryGetListElement(module, bare) is { } element && !IsBareList(element))
+            {
+                objects.UseCheckedList(element);
+                if (element.IsRecord)
+                    useRecord(element.RecordId);
+                rendered = $"{{ FROGLET_CHECK_COLLECTION, FROGLET_LIST, {nullable}, " +
+                    $"(const FrogletRecordDef *)(const void *)&{element.DefinitionName} }}";
+                return true;
+            }
+            if (FletTypeFacts.IsMapType(bare) && bare != FletTypeFacts.Map &&
+                TryGetMapLayout(module, bare) is { AnyKeys: false, AnyValues: false } map)
+            {
+                objects.UseCheckedMap(map);
+                rendered = $"{{ FROGLET_CHECK_COLLECTION, FROGLET_MAP, {nullable}, " +
+                    $"(const FrogletRecordDef *)(const void *)&{map.DefinitionName} }}";
+                return true;
+            }
+        }
+
         // A field declared with a record's source-visible name, where the compiler did not also record a
         // runtime contract for it. The resolver keys on the runtime name, so the display name reaches here
         // unresolved; the check it produces is the same nominal one, against the same definition.

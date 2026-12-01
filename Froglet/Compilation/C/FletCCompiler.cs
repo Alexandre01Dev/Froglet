@@ -494,6 +494,11 @@ public sealed class FletCCompiler
                 if (layout.Element is { IsRecord: true } element)
                     usedRecords.Add(element.RecordId);
             }
+            foreach (CValueModel.ListElement element in objects.CheckedLists)
+            {
+                if (element.IsRecord)
+                    usedRecords.Add(element.RecordId);
+            }
             if (usedRecords.Count == known)
                 break;
             CValueModel.ExpandRecordClosure(_module, usedRecords);
@@ -523,6 +528,18 @@ public sealed class FletCCompiler
             .AppendLine();
         source.Append(objectDeclarations);
         source.Append(CValueModel.RenderCollectionForwardDeclarations(objects.UsedCollections));
+        // The typed lists and maps record fields' checks name (List<String>, Map<String, Int>): declared before the
+        // tables, defined with the unit's other lists and maps.
+        foreach (CValueModel.ListElement element in objects.CheckedLists.OrderBy(element => element.DefinitionName, StringComparer.Ordinal))
+        {
+            source.Append("static const FrogletListDef ").Append(element.DefinitionName).AppendLine(";");
+            usedLists[element.DefinitionName] = element;
+        }
+        foreach (CValueModel.MapLayout map in objects.CheckedMaps.OrderBy(map => map.DefinitionName, StringComparer.Ordinal))
+        {
+            source.Append("static const FrogletMapDef ").Append(map.DefinitionName).AppendLine(";");
+            unitDefinitions.TryAdd(map.DefinitionName, CValueModel.RenderMapDefinition(map));
+        }
         if (tables!.Length > 0)
             source.Append(tables);
         source.Append(checks.Render());

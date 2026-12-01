@@ -797,6 +797,19 @@ internal sealed class JsFunctionEmitter
                     Args(values) + ")"));
                 break;
             }
+            // An error made and thrown (panic, assert, throw Error(...)) with no try to catch it: the page's call fails
+            // with the error's code and message, as the virtual machine's run fails. try and catch stay refused.
+            case OpCode.CreateError when instruction.Operand is 1 or 2:
+            {
+                Val message = Dyn(Pop());
+                Val code = instruction.Operand == 2 ? Dyn(Pop()) : Literal(JsText.Quote("FLET4000"));
+                Push(Call(_context.Use("er") + "(" + code.Code + "," + message.Code + ")"));
+                break;
+            }
+            case OpCode.Throw when instruction.Operand == 0:
+                Statement(_context.Use("th") + "(" + Dyn(Pop()).Code + ")");
+                _live = false;
+                break;
             default:
                 throw Unsupported("FLETJS002", WhatIsRefused(instruction.OpCode));
         }
@@ -812,7 +825,7 @@ internal sealed class JsFunctionEmitter
         OpCode.FreshGlobalCell => "a closure made in a loop of the module's top-level code is not in the web build yet: " +
             "make it in a function",
         OpCode.EnterTry or OpCode.LeaveTry or OpCode.LeaveCatch or OpCode.Throw or OpCode.CreateError =>
-            "try, catch and throw are not in the web build yet",
+            "try and catch are not in the web build yet (an uncaught throw, panic and assert are)",
         OpCode.CreateObject or OpCode.GetObjectField or OpCode.SetObjectField or OpCode.InitializeObjectField
             or OpCode.CallObjectMethod or OpCode.CreateObjectFieldReference =>
             "classes and structs are not in the web build yet: use records",

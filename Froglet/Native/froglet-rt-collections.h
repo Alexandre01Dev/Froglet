@@ -2536,6 +2536,10 @@ static inline int64_t froglet_collection_count(FrogletValue value) {
 
 static inline const void *froglet_collection_definition(FrogletValue value) {
     switch (value.kind) {
+        /* A record field typed List<String> or Map<String, Int> checks its list's or map's layout too. */
+        case FROGLET_LIST:
+            return froglet_as_list(value)->definition;
+        case FROGLET_MAP:
         case FROGLET_SET:
             return froglet_as_map(value)->definition;
         case FROGLET_DEQUE:

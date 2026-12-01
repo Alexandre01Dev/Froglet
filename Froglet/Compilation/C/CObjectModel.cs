@@ -723,6 +723,19 @@ internal sealed partial class CObjectModel
     /// <summary>The collection layouts the unit's check tables name.</summary>
     internal IReadOnlyCollection<CValueModel.CollectionLayout> UsedCollections => _usedCollections.Values;
 
+    private readonly Dictionary<string, CValueModel.ListElement> _checkedLists = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, CValueModel.MapLayout> _checkedMaps = new(StringComparer.Ordinal);
+
+    /// <summary>A typed List a record field's check names (List&lt;String&gt;): its definition is emitted and declared early.</summary>
+    internal void UseCheckedList(CValueModel.ListElement element) => _checkedLists.TryAdd(element.DefinitionName, element);
+
+    /// <summary>A typed Map a record field's check names (Map&lt;String, Int&gt;): its definition is emitted and declared early.</summary>
+    internal void UseCheckedMap(CValueModel.MapLayout layout) => _checkedMaps.TryAdd(layout.DefinitionName, layout);
+
+    internal IReadOnlyCollection<CValueModel.ListElement> CheckedLists => _checkedLists.Values;
+
+    internal IReadOnlyCollection<CValueModel.MapLayout> CheckedMaps => _checkedMaps.Values;
+
     private void ComputeCyclicTypes()
     {
         // Nodes and edges. An edge is mutable when the link it stands for can be written after its holder is

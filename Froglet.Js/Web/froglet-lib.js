@@ -160,6 +160,11 @@ const $mn=(a,b)=>a instanceof $F||b instanceof $F?($fn(a)===undefined||$fn(b)===
 const $mx=(a,b)=>a instanceof $F||b instanceof $F?($fn(a)===undefined||$fn(b)===undefined?$E("FLET2001",`max expects numbers, found ${$tn(a)} and ${$tn(b)}.`):new $F(Math.max($fn(a),$fn(b)))):$I(a)&&$I(b)?(b>a?b:a):$E("FLET2001",`max expects numbers, found ${$tn(a)} and ${$tn(b)}.`);
 //# cl E
 const $cl=(v,a,b)=>a>b?$E("FLET3002","clamp bounds are out of order."):v<a?a:v>b?b:v;
+// An Error value (CreateError) and its uncaught throw: the call fails with its code and message.
+//# er
+const $er=(c,m)=>({c,m,e:1});
+//# th E
+const $th=v=>v!==null&&typeof v=="object"&&v.e===1?$E(v.c,v.m):$E("FLET2005","Only an Error can be thrown.");
 //# as E
 const $as=(c,m)=>c===true?null:$E("FLET2011",m===undefined?"Assertion failed":m);
 //# pf
@@ -231,7 +236,7 @@ return fl})();
 //# J
 class $J{constructor(v){this.j=v}toString(){return $J.w(this.j)}static w(v){return v===null?"null":typeof v=="boolean"?String(v):typeof v=="string"?JSON.stringify(v):v instanceof $Jn?v.t:Array.isArray(v)?"["+v.map($J.w).join(",")+"]":"{"+[...v].map(([k,x])=>JSON.stringify(k)+":"+$J.w(x)).join(",")+"}"}}
 class $Jn{constructor(t){this.t=t}}
-//# fj J E B
+//# fj J E B F
 const $fj=(()=>{
 const MB=33554432,MD=256,MV=1000000;
 const bad=(m,i)=>$E("FLET3303",`Not JSON: ${m} at ${i}.`);
@@ -258,5 +263,6 @@ items(j){return Array.isArray(j.j)?j.j.map(J):[]},
 length(j){const v=j.j;return Array.isArray(v)?v.length:obj(v)?v.size:typeof v=="string"?v.length:0},
 text(j){const v=j.j;return typeof v=="string"?v:v===null?"null":typeof v=="boolean"?String(v):v instanceof $Jn?v.t:""},
 int(j){return j.j instanceof $Jn?int(j.j.t):0},
+float(j){return new $F(j.j instanceof $Jn?Number(j.j.t):0)},
 bool(j){return j.j===true},
 kind(j){const v=j.j;return v===null?0:typeof v=="boolean"?1:v instanceof $Jn?2:typeof v=="string"?3:Array.isArray(v)?4:5}}})();

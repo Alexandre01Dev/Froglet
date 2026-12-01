@@ -73,6 +73,8 @@ public sealed class StandardJsonModule : IFletModule
             "$fj.text($0)", "A string's text; a number, true, false or null as JSON writes it; \"\" for an array or an object."),
         new("Json", "int", DomMemberKind.Get, "Int", [], "froglet_json_int",
             "$fj.int($0)", "A number's integer part (0 for anything else, or out of the Int range)."),
+        new("Json", "float", DomMemberKind.Get, "Float", [], "froglet_json_float",
+            "$fj.float($0)", "A number's value as a Float, the double nearest its text (an infinity past the range); 0 for anything else."),
         new("Json", "bool", DomMemberKind.Get, "Bool", [], "froglet_json_bool",
             "$fj.bool($0)", "Whether the value is true."),
         new("Json", "isNull", DomMemberKind.Get, "Bool", [], "froglet_json_is_null",
@@ -94,6 +96,7 @@ public sealed class StandardJsonModule : IFletModule
     public void Register(FletModuleBuilder module)
     {
         module.NativeObjectType<JsonElementBox>("Json", "A JSON value read by std.json.parse.");
+        RegisterDecode(module);
         foreach (JsonMember member in Members)
         {
             FletNativeParameterInfo[] parameters = member.Parameters
@@ -119,6 +122,21 @@ public sealed class StandardJsonModule : IFletModule
                 new FletNativeFunctionInterface(member.Summary, member.Return, flat));
         }
     }
+
+    /// <summary>
+    /// <c>decode&lt;T&gt;(text)</c>: declared here for the compiler and the language tools; every call is compiled to the
+    /// decoder the compiler writes for <c>T</c> (FletJsonDecodeSynthesis), so this body only answers a call made
+    /// without one (FLET3306).
+    /// </summary>
+    public static void RegisterDecode(FletModuleBuilder module) =>
+        module.NativeFunction("decode", 2, 2,
+            (ref FletCallContext _, ReadOnlySpan<FletValue> _) => FletCallResult.Failure("FLET3306",
+                "json.decode<T> is compiled to a decoder for T; write the type: json.decode<Order>(text)."),
+            false, true,
+            new FletNativeFunctionInterface(
+                "Reads JSON text, or a Json, into a value of type T: records of the same file, List, Map<String, …>, " +
+                "optional types, Int, Float, Bool, String, Json. A value of another kind fails, naming where ($.items[2].price).",
+                "T", [new FletNativeParameterInfo("text", "Any")], typeParameters: ["T"]));
 
     private static long s_identity = long.MaxValue / 2;
 
@@ -263,6 +281,11 @@ public sealed class StandardJsonModule : IFletModule
                 }
                 return FletCallResult.Success(FletValue.FromInteger(value));
             }
+            case "float":
+                return FletCallResult.Success(FletValue.FromFloat(element.ValueKind == JsonValueKind.Number
+                    ? double.Parse(element.GetRawText(), System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture)
+                    : 0.0));
             case "bool":
                 return FletCallResult.Success(FletValue.FromBoolean(element.ValueKind == JsonValueKind.True));
             case "isNull":

@@ -222,6 +222,9 @@ JavaScript (blocks, loops, `if`/`else`; no interpreter loop, no `switch` on a pr
 - `if`, `while`, `for` over ranges, lists and maps, `break` and `continue`; string concatenation;
 - the standard natives `print`, `str`, `len`, `typeOf`, `Int`, `Float`, `min`, `max`, `clamp`, `panic`, `assert` and
   `range`;
+- `throw` of an `Error` (`Error("CODE", "message")`), `panic` and `assert`, uncaught: the run stops with that
+  error, as the VM's does, and a page logs it (`froglet: CODE: message`);
+- `std.json`, `json.decode<T>` included ([json.md](json.md));
 - the members:
   - of String: `length`, `isEmpty`, `contains`, `startsWith`, `endsWith`, `indexOf`, `substring`, `replace`,
     `trim`, `toUpper`, `toLower`;
@@ -241,7 +244,7 @@ The run-time errors are the VM's, with their codes:
 | Code | What |
 | --- | --- |
 | `FLETJS001` | a native function with no JavaScript implementation (a host's own modules) |
-| `FLETJS002` | `try`/`catch`/`throw`, classes and structs (use records), `async`, `Set` and the other collections (use List and Map), list slices, `extern` |
+| `FLETJS002` | `try`/`catch` (an uncaught `throw` is in), classes and structs (use records), `async`, `Set` and the other collections (use List and Map), list slices, `extern` |
 | `FLETJS003` | the sized numbers (`Int32`, `Float32`, `UInt8`…): only `Int` and `Float` numbers are in the web build |
 | `FLETJS006` | a run-time check of a type the web build does not represent |
 | `FLETJS007` | a member not listed above, or a member of a value whose type is unknown when compiled (give it a type) |

@@ -620,6 +620,95 @@ public sealed class WebBuildTests
                 : mantissa[..point] + "." + mantissa[point..];
     }
 
+    private const string DecodeRecords = """
+        include std.json as json;
+
+        record Item { name: String, price: Float, tags: List<String>, note: String? }
+        record Order { id: Int, items: List<Item>, paid: Bool, extra: Map<String, Int>, raw: Json?, parent: Order? }
+
+        fun show(order: Order): String {
+            var out = str(order.id) + " " + str(order.paid) + " " + str(order.items.length);
+            for (item in order.items) {
+                out = out + " | " + item.name + " " + str(item.price) + " " + str(item.tags) + " " + (item.note ?? "-");
+            }
+            const raw = order.raw;
+            var parentText = "none";
+            const parent = order.parent;
+            if (parent != null) {
+                const known: Order = parent;
+                parentText = str(known.id);
+            }
+            return out + " " + str(order.extra) + " raw " + (if (raw == null) "none" else raw.text) +
+                " parent " + parentText;
+        }
+
+        """;
+
+    /// <summary>
+    /// json.decode&lt;T&gt; reads records, lists, maps, optional members, Ints, Floats, Bools, Strings and Json values the
+    /// same on both runtimes, from text and from a Json already parsed.
+    /// </summary>
+    [Fact]
+    public async Task JsonDecode_ReadsTypedValuesAsTheVirtualMachine() => await AssertSamePrints(DecodeRecords +
+        """
+        export fun main() {
+            const text = "{\"id\": 42, \"paid\": true, \"items\": [{\"name\": \"pen\", \"price\": 1.5, \"tags\": [\"a\", \"b\"]}, {\"name\": \"ink\", \"price\": 2, \"tags\": [], \"note\": \"blue\", \"unknown\": [1]}], \"extra\": {\"x\": 1, \"y\": -2}, \"raw\": \"kept\", \"parent\": {\"id\": 1, \"paid\": false, \"items\": [], \"extra\": {}, \"parent\": null}}";
+            print(show(json.decode<Order>(text)));
+            print(json.decode<List<Float>>("[1, 2.5, -0, 1e3, -1.5E-7, 123456789012345678901234567890]"));
+            print(json.decode<Map<String, String>>("{\"b\": \"x\", \"a\": \"y\", \"b\": \"z\"}"));
+            print(json.decode<List<List<Int>>>("[[1, 2], [], [-9223372036854775808, 9223372036854775807]]"));
+            print(json.decode<List<Int?>>("[1, null, 3]"), json.decode<Bool>("false"), json.decode<String>("\"\\u00e9\\ud83d\\ude00\""));
+            const items = json.parse(text).get("items");
+            if (items != null) {
+                const list = json.decode<List<Item>>(items);
+                print(list.length, list[1].name, list[1].note ?? "-");
+            }
+            print(json.decode<Int?>("null") ?? -1, json.decode<Json>("[1, 2]").length, json.decode<Float>("7"));
+        }
+        """);
+
+    [Theory]
+    [InlineData("{\"id\": 1, \"paid\": true, \"items\": [{\"name\": \"pen\", \"price\": \"cheap\", \"tags\": []}], \"extra\": {}}")]
+    [InlineData("{\"id\": 1.5, \"paid\": true, \"items\": [], \"extra\": {}}")]
+    [InlineData("{\"id\": 9223372036854775808, \"paid\": true, \"items\": [], \"extra\": {}}")]
+    [InlineData("{\"id\": 1, \"items\": [], \"extra\": {}}")]
+    [InlineData("{\"id\": 1, \"paid\": \"true\", \"items\": [], \"extra\": {}}")]
+    [InlineData("{\"id\": 1, \"paid\": true, \"items\": [], \"extra\": {\"a b\": \"x\"}}")]
+    [InlineData("[1, 2]")]
+    [InlineData("null")]
+    [InlineData("{\"id\": 1, \"paid\": true, \"items\": [{\"name\": \"pen\", \"price\": 1, \"tags\": [1]}], \"extra\": {}}")]
+    [InlineData("{\"id\": 1, \"paid\": true, \"items\": [], \"extra\": {}, \"parent\": {\"id\": 2, \"paid\": true, \"items\": {}, \"extra\": {}}}")]
+    [InlineData("{\"id\": 1, \"paid\": true, \"items\": [], \"extra\": {}} trailing")]
+    public async Task JsonDecode_FailsAsTheVirtualMachineNamingWhere(string text)
+    {
+        string source = DecodeRecords + "export fun main() {\n    print(\"before\");\n    print(show(json.decode<Order>(" +
+            "\"" + text.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"" + ")));\n}\n";
+        VmRun vm = RunVmPrints(source);
+        Assert.NotNull(vm.Error);
+        NodeRun js = await RunJsMain(Compile(source));
+        Assert.Equal(vm.Output, js.Output);
+        // Text that is not JSON at all is json.parse's FLET3303, worded by each runtime's reader (System.Text.Json on
+        // the virtual machine); the decoder's own messages are the same everywhere.
+        if (vm.Error!.Code == "FLET3303")
+            Assert.StartsWith("FLET3303: Not JSON: ", js.Error);
+        else
+            Assert.Equal(vm.Error.Code + ": " + vm.Error.Message, js.Error.TrimEnd('\n', '\r'));
+    }
+
+    [Fact]
+    public void JsonDecode_RefusesTypesItCannotRead()
+    {
+        foreach ((string type, string code) in (ReadOnlySpan<(string, string)>)[
+                     ("Set<Int>", "FLET3306"), ("Any", "FLET3306"), ("Pair<Int>", "FLET3306"), ("Map<Int, Int>", "FLET3306")])
+        {
+            FletCompilationResult result = FletCompilation.Create(
+                "include std.json as json;\nrecord Pair<T> { a: T }\nexport fun main() { print(json.decode<" + type + ">(\"1\")); }\n")
+                .Compile(new FletHostBuilder().AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true)
+                    .AddModule(new Froglet.StandardLibrary.Dom.StandardJsonModule()).Build());
+            Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Code == code);
+        }
+    }
+
     [Fact]
     public async Task Json_ReadsAsTheNativeRuntimeDoes() => await AssertSamePrintsJs(
         """
@@ -675,7 +764,8 @@ public sealed class WebBuildTests
     private static VmRun RunVmPrints(string source)
     {
         using StringWriter output = new() { NewLine = "\n" };
-        FletHost host = new FletHostBuilder().AddModule(new StandardFletModule(output), exposeGlobally: true).Build();
+        FletHost host = new FletHostBuilder().AddModule(new StandardFletModule(output), exposeGlobally: true)
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardJsonModule()).Build();
         FletCompilationResult compiled = FletCompilation.Create(source).Compile(host);
         Assert.True(compiled.IsSuccess, string.Join("\n", compiled.Diagnostics));
         using FletVirtualMachine vm = new(compiled.Module!, host);
