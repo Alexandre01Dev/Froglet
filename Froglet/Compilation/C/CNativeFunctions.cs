@@ -43,6 +43,9 @@ internal static class CNativeFunctions
 
     private static readonly ConcurrentDictionary<(string QualifiedName, int Arguments), Native> s_natives = new();
 
+    /// <summary>std.dom and std.json are entries of this table, declared by FletCDom.</summary>
+    static CNativeFunctions() => FletCDom.Register();
+
     /// <summary>
     /// Declares the C implementation of a host function. Its contract is the virtual machine's: whatever the
     /// .NET implementation answers or fails with, this must answer or fail with too, for every input the

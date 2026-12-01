@@ -140,9 +140,9 @@ const $nn=v=>v===null||v===undefined?$E("FLET3304","The receiver of a page call 
 //# fl E S
 const $fl=(()=>{
 const W=new WeakMap,T=new Set,MT=4096,F=[];
-const BT=/^(script|iframe|frame|frameset|object|embed|applet|base|meta|link|portal|noscript)$/i,BS="script,iframe,frame,frameset,object,embed,applet,base,meta,link,portal,noscript";
-const BP=/^(script|style|iframe|frame|frameset|object|embed|applet|noscript)$/i;
-const NAME=/^[A-Za-z_:][-A-Za-z0-9_:.]*$/,URLA=/^(href|src|srcset|action|formaction|xlink:href|poster|data|background|cite|ping|codebase|manifest|longdesc|lowsrc|dynsrc|archive|classid|imagesrcset)$/i;
+const BT=/^(script|iframe|frame|frameset|object|embed|applet|portal|fencedframe|base|meta|link|noscript|style|title|set|animate|animatemotion|animatetransform|discard|handler|listener)$/i,BS="script,iframe,frame,frameset,object,embed,applet,portal,fencedframe,base,meta,link,noscript,style,title,set,animate,animatemotion,animatetransform,discard,handler,listener";
+const BP=/^(script|style|iframe|frame|frameset|object|embed|applet|noscript|title)$/i;
+const NAME=/^[A-Za-z_:][-A-Za-z0-9_:.]*$/,URLA=/^(href|src|srcset|imagesrcset|action|formaction|poster|data|background|cite|ping|codebase|manifest|longdesc|lowsrc|dynsrc|archive|classid|icon|profile|usemap)$/i,CP=/^(--[-A-Za-z0-9_]+|-?[A-Za-z][-A-Za-z0-9]*)$/;
 const RAW=/^data:image\/(png|jpeg|gif|webp|bmp|avif|x-icon|vnd\.microsoft\.icon)[;,]/;
 const refuse=m=>$E("FLET3305",m);
 const report=x=>console.error(x&&x.code?x.message:String(x));
@@ -150,7 +150,7 @@ const run=(f,a)=>{try{f(...a.slice(0,f.length))}catch(x){report(x)}};
 const wrap=f=>{if(typeof f!="function")$E("FLET2028","A listener must be a function.");let w=W.get(f);if(!w){w=e=>run(f,[e]);W.set(f,w)}return w};
 const url=(n,v)=>{const u=v.replace(/[\0-\x20\x7f]+/g,"").toLowerCase();const each=/srcset$/i.test(n)?u.split(","):[u];for(const c of each){if(/^(javascript|vbscript):/.test(c)||/^data:/.test(c)&&!RAW.test(c))refuse(`The URL of ${n} is refused (script and non-raster data: URLs).`)}};
 const css=v=>{if(/(javascript|vbscript):|expression\s*\(|-moz-binding|behavior\s*:/i.test(v))refuse("A style with a script URL or a CSS expression is refused.")};
-const attr=(n,v)=>{if(typeof n!="string"||!NAME.test(n))refuse(`'${n}' is not an attribute name.`);if(/^on/i.test(n)||/^srcdoc$/i.test(n)||/^formaction$/i.test(n)&&/^\s*(javascript|vbscript):/i.test(v))refuse(`The attribute ${n} is refused (event handler attributes and srcdoc).`);if(URLA.test(n))url(n,v);if(/^style$/i.test(n))css(v)};
+const attr=(n,v)=>{if(typeof n!="string"||!NAME.test(n))refuse(`'${n}' is not an attribute name.`);if(/^on/i.test(n)||/^srcdoc$/i.test(n)||/^formaction$/i.test(n)&&/^\s*(javascript|vbscript):/i.test(v))refuse(`The attribute ${n} is refused (event handler attributes and srcdoc).`);if(URLA.test(n.replace(/^.*:/,"")))url(n,v);if(/^style$/i.test(n))css(v)};
 const node=n=>{if(!(n instanceof Node))$E("FLET2005","Expected a value of type 'Element'.");if(BT.test(n.nodeName)||n.querySelector&&n.querySelector(BS))refuse(`A ${n.nodeName.toLowerCase()} element cannot be put in the page.`);return n};
 const parent=p=>{if(p===null||p===undefined)$E("FLET3304","The element has no parent.");if(BP.test(p.nodeName))refuse(`A ${p.nodeName.toLowerCase()} element cannot take children.`);return p};
 const ms=v=>Math.max(0,Math.min(2147483647,Number(v)));
@@ -183,7 +183,7 @@ element(t){return t instanceof Element?t:t instanceof Node&&t.parentElement?t.pa
 active(d){const a=d.activeElement;return a&&a!==d.body?a:null},
 closest(e,s){return e.closest?e.closest(s):null},
 matches(e,s){return e.matches?e.matches(s):false},
-setStyle(s,p,v){css(String(v));s.setProperty(p,v);return null},
+setStyle(s,p,v){if(typeof p!="string"||!CP.test(p)||p.length>256)refuse(`'${p}' is not a CSS property.`);css(String(v));s.setProperty(p,v);return null},
 log(v){console.log(v instanceof Node||v instanceof Event?v:$S(v));return null},
 error(v){console.error(v instanceof Node||v instanceof Event?v:$S(v));return null}
 };

@@ -2605,6 +2605,14 @@ FROGLET_MAYBE_UNUSED static void froglet_display_value(FrogletDisplay *display, 
             /* native-objects: FletValue.ToDisplayString of any function value. */
             froglet_display_append(display, "<function>", 10);
             return;
+        case FROGLET_HANDLE: {
+            /* A page value shows its type, as a browser's console names a node: <Element>. */
+            const char *name = froglet_handle_type_name(value.auxiliary);
+            froglet_display_append(display, "<", 1);
+            froglet_display_append(display, name, (int64_t)strlen(name));
+            froglet_display_append(display, ">", 1);
+            return;
+        }
         default:
             if (FROGLET_IS_COLLECTION_KIND(value.kind)) {
                 froglet_display_collection(display, value, depth);

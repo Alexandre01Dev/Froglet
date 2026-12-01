@@ -295,6 +295,11 @@ typedef enum FrogletKind {
     /* A boxed Error: a record-layout cell holding the error's code and message (the sum types section). */
     FROGLET_ERROR,
     /*
+     * A page value (std.dom: an element, the document, an event…) or a std.json value: the host's id in the
+     * payload, its type's tag in the auxiliary byte (FletCDom.cs). Not counted: the page owns what it names.
+     */
+    FROGLET_HANDLE = 12,
+    /*
      * The collections beside List and Map: froglet-rt-collections.h. Numbered from 32 so they never meet the
      * exact-width slot kinds, which start at 16 and share the byte a list definition stores its element kind
      * in. A Set is a map cell without values; every other one has a cell of its own.
@@ -308,6 +313,13 @@ typedef enum FrogletKind {
     FROGLET_SORTED_MAP,
     FROGLET_SLOT_MAP
 } FrogletKind;
+
+/* The name of a page or Json value's type, by its tag (DomApi.Types, FletCDom.JsonTag). */
+static inline const char *froglet_handle_type_name(uint8_t tag) {
+    static const char *const names[] = { "Handle", "Document", "Element", "Event", "DOMTokenList",
+        "CSSStyleDeclaration", "Window", "Console", "Json" };
+    return tag < sizeof names / sizeof names[0] ? names[tag] : "Handle";
+}
 
 /* Whether a kind is one of the collections of froglet-rt-collections.h. */
 #define FROGLET_IS_COLLECTION_KIND(KIND) ((KIND) >= FROGLET_SET && (KIND) <= FROGLET_SLOT_MAP)
@@ -1701,6 +1713,8 @@ static inline bool froglet_equals(FrogletValue left, FrogletValue right) {
                 return froglet_text_equal(left, right);
             case FROGLET_ERROR:
                 return froglet_error_equals(left, right);
+            case FROGLET_HANDLE:
+                return left.payload.bits == right.payload.bits && left.auxiliary == right.auxiliary;
             default:
                 return false;
         }
@@ -3271,6 +3285,7 @@ static inline FrogletValue froglet_std_type_of(FrogletValue value, FrogletStatus
         case FROGLET_MAP: name = "Map"; break;
         case FROGLET_ERROR: name = "Error"; break;
         case FROGLET_FUNCTION: name = "Function"; break;
+        case FROGLET_HANDLE: name = froglet_handle_type_name(value.auxiliary); break;
         case FROGLET_SET: name = "Set"; break;
         case FROGLET_DEQUE: name = "Deque"; break;
         case FROGLET_PRIORITY_QUEUE: name = "PriorityQueue"; break;

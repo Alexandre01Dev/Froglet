@@ -300,7 +300,7 @@ scoring_status scoring_runtime_create(scoring_runtime **runtime);
 void scoring_runtime_destroy(scoring_runtime *runtime);
 const char *scoring_error_code(const scoring_runtime *runtime);
 const char *scoring_error_message(const scoring_runtime *runtime);
-int32_t scoring_abi_version(void);   /* SCORING_ABI_VERSION: 1 */
+int32_t scoring_abi_version(void);   /* SCORING_ABI_VERSION: 2 */
 ```
 
 A runtime handle is needed, for four reasons. The module's top-level code — its globals' initialisers — must run once
@@ -322,6 +322,38 @@ what lets a test prove no cell is left; and it keeps the ABI the same the day CC
 
 A library built with `-DFROGLET_TRACK_ALLOCATIONS` also exports `<lib>_debug_live_cells()`, the Froglet cells alive,
 which is 0 once the runtime is destroyed; the tests use it.
+
+## Pages (ABI 2)
+
+ABI 2 adds what a page script needs ([dom.md](dom.md)); a library that does not include std.dom exports nothing more,
+its only change being the version. A library whose logic includes std.dom (or std.json) also exports:
+
+```c
+logic_status logic_dom_attach(logic_runtime *runtime, FrogletDomHostFn host, void *context);
+logic_status logic_dom_dispatch(logic_runtime *runtime, int64_t listener, int64_t event);
+logic_status logic_dom_message(logic_runtime *runtime, int64_t listener, const char *channel, size_t channel_length,
+                               const char *payload, size_t payload_length);
+```
+
+`FrogletDomCall`, `FrogletDomResult` and `FrogletDomHostFn` are in the header (guarded by `FROGLET_DOM_TYPES`, so that
+two libraries' headers can be included together). The host attaches its function before `start`; every page call
+the script makes is one call of it, `op` naming the member (DomApi.cs), `node` the receiver's handle, `text` and
+`text2` the String arguments (UTF-8, the library's until the host returns), `other` then `number` the node, listener and
+Int arguments, a Bool always in `number` (0, 1; -1 when an optional one is left out). The host answers `status` 0, 1
+(refused: FLET3305), 2 (no such node: FLET3304) or 3 (a bound: FLET3306), with the reason in `text`; `value` for an
+Int, a Bool or a node (0: null); `text` with `has_text` for a String (the host's until it is called again); `nodes` for
+a list of elements.
+
+Handles are the host's numbers: a page value is a `FROGLET_HANDLE` (kind 12, the type's tag in the auxiliary byte),
+not counted, never dereferenced by the library. The script's listeners and callbacks are kept in a table on the
+library's side (65,536 functions at most); the host is handed their 1-based index (`addEventListener`,
+`setTimeout`, `onMessage`) and calls `dom_dispatch(listener, event)` (the event's handle, 0 for a timer) or
+`dom_message(listener, channel, payload)`. A listener that fails returns `<LIB>_FAILED` with the error, which the host
+reports and goes on, as a browser reports a listener's exception. std.json's documents are freed when the call from
+the host returns (FLET3302 for a value kept longer).
+
+LilyFrame's host (`native/lilyframe-host/src/froglet/dom.rs`) implements the function on its copy of the page,
+checks every call as the web build does, and turns the changes into the page's mutation records.
 
 ## Refusals: FLETC1515 and FLETC1516
 
@@ -420,7 +452,7 @@ timeout. Calling C, C++ and Rust libraries from Froglet, the other direction, is
 ## Not yet
 
 - Nullable types (`T?`): a nullable handle could be `NULL`, a nullable scalar needs a flag; refused for now.
-- Callbacks: a C function pointer passed where Froglet takes a function value.
+- Callbacks: a C function pointer passed where Froglet takes a function value (a page script's listeners are the one case: numbered, called through `dom_dispatch`).
 - Reading a non-class handle from C: a record handle's fields, a list's elements. A class's public fields have getters;
   other handles are passed back to Froglet.
 - Exported variables (FLETC1518 today): a getter and a setter per global would follow the field rule.

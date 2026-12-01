@@ -117,7 +117,7 @@ public sealed class FletCLibraryResult
 public static class FletCLibrary
 {
     /// <summary>The ABI version the header states; it changes when a library built before would break.</summary>
-    public const int AbiVersion = 1;
+    public const int AbiVersion = 2;
 
     /// <summary>The code of every <c>&lt;LIB&gt;_MISUSE</c>: the caller broke the ABI's contract (FROGLET_LIB_MISUSE_CODE).</summary>
     public const string MisuseCode = "FLETC1517";
@@ -294,6 +294,10 @@ internal sealed class CLibraryWriter
     private readonly List<int> _enums = [];
     private readonly HashSet<string> _sumUses = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _symbols = new(StringComparer.Ordinal);
+    /* A page script (std.dom): the library exports _dom_attach, _dom_dispatch and _dom_message (FletCDom.cs). */
+    private bool _usesDom;
+    /* std.json: its values live for one exported call, so every entry point lets the previous call's go. */
+    private bool _usesJson;
 
     internal CLibraryWriter(BytecodeModule module, FletCLibraryExports exports, string name, FletHost? host, string? sourceName)
     {
@@ -392,6 +396,8 @@ internal sealed class CLibraryWriter
             }
         }
         RegisterExportedTypes();
+        _usesDom = compiled.Source!.Contains("#define " + FletCDom.Marker + " 1", StringComparison.Ordinal);
+        _usesJson = compiled.Source.Contains("#define FROGLET_JSON_RT 1", StringComparison.Ordinal);
         ReserveSymbols(functions);
         if (_diagnostics.Count > 0)
             return FletCLibrary.Failed(_name, [.. _diagnostics]);
@@ -852,6 +858,11 @@ internal sealed class CLibraryWriter
         foreach (string own in (string[])["runtime_create", "runtime_destroy", "error_code", "error_message",
                      "string_free", "abi_version"])
             Reserve($"{_name}_{own}", "the library's own function");
+        if (_usesDom)
+        {
+            foreach (string own in (string[])["dom_attach", "dom_dispatch", "dom_message"])
+                Reserve($"{_name}_{own}", "the library's page function");
+        }
         foreach (HandleType handle in _handles)
         {
             Reserve($"{handle.CName}_retain", $"the retain of '{handle.FrogletType}' handles");
@@ -985,6 +996,8 @@ internal sealed class CLibraryWriter
         h.Append(ApiMacro).Append(" void ").Append(_name).Append("_string_free(").Append(StringType).AppendLine(" *string);");
         h.Append("/* The library's ABI version: ").Append(_macro).Append("_ABI_VERSION for a header that fits it. */\n");
         h.Append(ApiMacro).Append(" int32_t ").Append(_name).AppendLine("_abi_version(void);").AppendLine();
+        if (_usesDom)
+            RenderDomHeader(h);
 
         foreach (Function function in functions)
         {
@@ -1107,11 +1120,17 @@ internal sealed class CLibraryWriter
         c.Append("#define FLET_LIB_HANDLE_MAGIC 0x").Append(HandleMagic.ToString("X8", CultureInfo.InvariantCulture))
             .AppendLine("u").AppendLine();
         c.AppendLine("#define FLET_LIB_RUNTIME(runtime) ((FrogletLibRuntime *)(void *)(runtime))");
+        // A page script's listeners and Json values go with its runtime; Json values also go at each call's start.
+        c.Append("#define FLET_LIB_PAGE_RELEASE() do { ").Append(_usesDom ? "froglet_dom_release(); " : "")
+            .Append(_usesJson ? "froglet_json_free(); " : "").AppendLine("} while (0)");
+        c.Append("#define FLET_LIB_PAGE_ENTER() do { ").Append(_usesJson ? "froglet_json_reset(); " : "").AppendLine("} while (0)");
         c.AppendLine("#define FLET_LIB_HANDLE(handle) ((FrogletLibHandle *)(void *)(handle))");
         c.AppendLine("/* A wrapper's exit with an outcome: every path leaves through its one epilogue. */");
         c.AppendLine("#define FLET_LIB_RETURN(expression) do { outcome = (expression); goto flet_lib_done; } while (0)")
             .AppendLine();
         RenderLifecycle(c);
+        if (_usesDom)
+            RenderDomFunctions(c);
         foreach (HandleType handle in _handles)
             RenderHandleFunctions(c, handle);
         foreach (Function function in functions)
@@ -1164,6 +1183,7 @@ internal sealed class CLibraryWriter
                 if (state == NULL || state->magic != FLET_LIB_MAGIC)
                     return;
                 if (state == froglet_lib_current) {
+                    FLET_LIB_PAGE_RELEASE();
                     froglet_lib_runtime_free(state, flet_program_release);
                     return;
                 }
@@ -1201,6 +1221,139 @@ internal sealed class CLibraryWriter
             """);
         c.Append(ApiMacro).Append(" int32_t ").Append(_name).AppendLine("_abi_version(void) {");
         c.Append("    return ").Append(FletCLibrary.AbiVersion).AppendLine(";").AppendLine("}").AppendLine();
+    }
+
+    /// <summary>A page script's part of the header: the host's table and the three entry points (c-abi.md, "Pages").</summary>
+    private void RenderDomHeader(StringBuilder h)
+    {
+        h.AppendLine("""
+            /*
+             * A page script (std.dom). The host that shows the page attaches one function, which answers every call the
+             * script makes on the page: `op` says which (Docs/froglet/dom.md lists them), `node` is the receiver's id,
+             * `text` and `text2` the String arguments, `other` and `number` the others (a node's id, a listener's
+             * index or an Int in `other`, then `number`; a Bool always in `number`, 0 or 1, -1 when left out). The host fills the result: `status` 0, or 1
+             * when it refuses the call, 2 for a node it does not have, 3 past a bound, with the reason in `text`; else
+             * `value` (an Int, a Bool, a node's id, 0 for none), `text` (has_text set; it stays the host's and must
+             * live until the host is called again) or `nodes`.
+             */
+            #ifndef FROGLET_DOM_TYPES
+            #define FROGLET_DOM_TYPES 1
+            typedef struct FrogletDomCall {
+                uint32_t op;
+                uint32_t reserved;
+                int64_t node;
+                int64_t other;
+                int64_t number;
+                const char *text;
+                size_t text_length;
+                const char *text2;
+                size_t text2_length;
+            } FrogletDomCall;
+            typedef struct FrogletDomResult {
+                int32_t status;
+                int32_t has_text;
+                int64_t value;
+                const char *text;
+                size_t text_length;
+                const int64_t *nodes;
+                size_t node_count;
+            } FrogletDomResult;
+            typedef void (*FrogletDomHostFn)(void *context, const FrogletDomCall *call, FrogletDomResult *result);
+            #endif
+            """);
+        h.Append("/* Gives the runtime its page: attach before calling start. A NULL host detaches it. */\n");
+        h.Append(ApiMacro).Append(' ').Append(Status).Append(' ').Append(_name).Append("_dom_attach(").Append(Runtime)
+            .AppendLine(" *runtime, FrogletDomHostFn host, void *context);");
+        h.Append("/* Calls the listener (or timer callback) the host was handed, with the event's id (0 for a timer). */\n");
+        h.Append(ApiMacro).Append(' ').Append(Status).Append(' ').Append(_name).Append("_dom_dispatch(").Append(Runtime)
+            .AppendLine(" *runtime, int64_t listener, int64_t event);");
+        h.Append("/* Calls the onMessage listener the host was handed with a message: channel and payload, UTF-8. */\n");
+        h.Append(ApiMacro).Append(' ').Append(Status).Append(' ').Append(_name).Append("_dom_message(").Append(Runtime)
+            .AppendLine(" *runtime, int64_t listener, const char *channel, size_t channel_length, const char *payload, size_t payload_length);")
+            .AppendLine();
+    }
+
+    private void RenderDomFunctions(StringBuilder c)
+    {
+        c.Append(ApiMacro).Append(' ').Append(Status).Append(' ').Append(_name).Append("_dom_attach(").Append(Runtime)
+            .AppendLine(" *runtime, FrogletDomHostFn host, void *context) {");
+        c.AppendLine("""
+                FrogletLibRuntime *state = FLET_LIB_RUNTIME(runtime);
+                int32_t outcome = froglet_lib_enter(state, FLET_LIB_MAGIC);
+                if (outcome != FROGLET_LIB_OK)
+                    return outcome;
+                froglet_dom_host = host;
+                froglet_dom_context = host != NULL ? context : NULL;
+                froglet_lib_leave();
+                return FROGLET_LIB_OK;
+            }
+            """);
+        c.Append(ApiMacro).Append(' ').Append(Status).Append(' ').Append(_name).Append("_dom_dispatch(").Append(Runtime)
+            .AppendLine(" *runtime, int64_t listener, int64_t event) {");
+        c.AppendLine("""
+                FrogletLibRuntime *state = FLET_LIB_RUNTIME(runtime);
+                int32_t outcome = froglet_lib_enter(state, FLET_LIB_MAGIC);
+                if (outcome != FROGLET_LIB_OK)
+                    return outcome;
+                FLET_LIB_PAGE_ENTER();
+                FrogletStatus status = FROGLET_OK;
+                if (listener < 1 || listener > froglet_dom_listener_count) {
+                    outcome = froglet_lib_misuse(state, "The listener is not one this runtime handed the host.");
+                } else {
+                    FrogletValue argument = froglet_dom_handle(event, 3);
+                    froglet_dom_call_listener(listener, &argument, event != 0 ? 1 : 0, &status);
+                    if (status.code != NULL)
+                        outcome = froglet_lib_failed(state, &status);
+                }
+                froglet_lib_leave();
+                return outcome;
+            }
+            """);
+        c.Append(ApiMacro).Append(' ').Append(Status).Append(' ').Append(_name).Append("_dom_message(").Append(Runtime)
+            .AppendLine(" *runtime, int64_t listener, const char *channel, size_t channel_length, const char *payload, size_t payload_length) {");
+        c.AppendLine("""
+                FrogletLibRuntime *state = FLET_LIB_RUNTIME(runtime);
+                int32_t outcome = froglet_lib_enter(state, FLET_LIB_MAGIC);
+                if (outcome != FROGLET_LIB_OK)
+                    return outcome;
+                FLET_LIB_PAGE_ENTER();
+                FrogletStatus status = FROGLET_OK;
+                FrogletValue arguments[2] = { froglet_null(), froglet_null() };
+                if (listener < 1 || listener > froglet_dom_listener_count) {
+                    outcome = froglet_lib_misuse(state, "The listener is not one this runtime handed the host.");
+                    goto flet_lib_done;
+                }
+                switch (froglet_lib_text_from_utf8(channel, channel_length, &arguments[0], &status)) {
+                case FROGLET_LIB_OK:
+                    break;
+                case FROGLET_LIB_MISUSE:
+                    outcome = froglet_lib_misuse(state, "The channel is not UTF-8 (or is NULL with a length).");
+                    goto flet_lib_done;
+                default:
+                    outcome = froglet_lib_failed(state, &status);
+                    goto flet_lib_done;
+                }
+                switch (froglet_lib_text_from_utf8(payload, payload_length, &arguments[1], &status)) {
+                case FROGLET_LIB_OK:
+                    break;
+                case FROGLET_LIB_MISUSE:
+                    outcome = froglet_lib_misuse(state, "The payload is not UTF-8 (or is NULL with a length).");
+                    goto flet_lib_done;
+                default:
+                    outcome = froglet_lib_failed(state, &status);
+                    goto flet_lib_done;
+                }
+                froglet_dom_call_listener(listener, arguments, 2, &status);
+                if (status.code != NULL)
+                    outcome = froglet_lib_failed(state, &status);
+                goto flet_lib_done;
+            flet_lib_done:
+                froglet_release(&arguments[0]);
+                froglet_release(&arguments[1]);
+                froglet_lib_leave();
+                return outcome;
+            }
+            """);
     }
 
     private void RenderHandleFunctions(StringBuilder c, HandleType handle)
@@ -1249,6 +1402,7 @@ internal sealed class CLibraryWriter
             }).AppendLine(";");
         }
         body.AppendLine("    if (outcome != FROGLET_LIB_OK)\n        return outcome;");
+        body.AppendLine("    FLET_LIB_PAGE_ENTER();");
 
         List<string> arguments = [];
         for (int index = 0; index < function.Parameters.Length; index++)

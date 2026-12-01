@@ -229,6 +229,10 @@ public static class FrogDiagnosticCatalog
             "32" => (Families.Http, "An http server could not listen, or a request or response was used after its " +
                 "handler returned.", "Pick a free port (frog run --port 0), and answer each request inside its handler.",
                 runtime),
+            "33" => (Families.Library, "A page call (std.dom) or a JSON text (std.json) was refused: a member of null, a " +
+                "node the page no longer has, a Json kept past the call that parsed it, text that is not JSON, a call the " +
+                "page's checks refuse (an on… attribute, a script URL, a script element) or one past a bound.",
+                "The message says which; Docs/froglet/dom.md lists the checks and the bounds, json.md the reader's.", runtime),
             "40" => (Families.Errors, "The program raised an error and nothing caught it: a throw, an Error value, or a " +
                 "call made before the module finished initializing.",
                 "Catch it with try { … } catch (error) { … }, or fix what made it throw.", runtime),

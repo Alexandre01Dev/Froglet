@@ -1596,6 +1596,103 @@ public sealed class CLibraryTests(ITestOutputHelper output)
         }
     }
 
+    // ───────────────────────────── page scripts (std.dom, ABI 2) ─────────────────────────────
+
+    private const string PageSource = """
+        include std.dom;
+
+        export fun start() {
+            const button = document.getElementById("go");
+            button.textContent = "ready " + str(button.childElementCount);
+            button.addEventListener("click", fun(e: Event) {
+                console.log("clicked " + e.type);
+                e.currentTarget.classList.toggle("on", true);
+            });
+        }
+        """;
+
+    /// <summary>
+    /// A logic that includes std.dom is a page script: its library exports <c>_dom_attach</c>, <c>_dom_dispatch</c> and
+    /// <c>_dom_message</c> beside a <c>start</c> that returns nothing, and asks its host for every page call, the
+    /// receiver's handle in <c>node</c>, Strings in <c>text</c>, a listener's number in <c>other</c>, a Bool in
+    /// <c>number</c>; the host's answers come back as the members' values, and a listener it was handed runs when it
+    /// dispatches an event to it. Compiled under ASan and UBSan, as the other libraries are.
+    /// </summary>
+    [Fact]
+    public void APageScriptAsksItsHostForEveryPageCallAndRunsTheListenersItIsHanded()
+    {
+        // (The host frog build --lib compiles with: std.dom and std.json beside std.)
+        FletHost pageHost = new FletHostBuilder()
+            .AddStandardLoweringHandlers()
+            .AddModule(new Froglet.StandardLibrary.StandardFletModule(TextWriter.Null), exposeGlobally: true)
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardDomModule())
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardJsonModule())
+            .Build();
+        FletCLibraryResult library = FletCLibrary.CompileSource(PageSource, "<memory>", "page", pageHost,
+            out FletCompilationResult compilation, "page.flet");
+        Assert.True(compilation.IsSuccess, string.Join("\n", compilation.Diagnostics));
+        Assert.True(library.IsSuccess, string.Join("\n", library.Diagnostics));
+        foreach (string symbol in (string[])["page_dom_attach", "page_dom_dispatch", "page_dom_message", "page_start"])
+            Assert.Contains(symbol, library.ExportedSymbols);
+        Assert.Contains("#define PAGE_ABI_VERSION 2", library.Header);
+        Assert.Contains("FrogletDomHostFn", library.Header);
+        if (Need(CCompiler(), "C compiler") is not { } compiler)
+            return;
+        string main = CPrelude("page") + """
+            static int64_t listener = 0;
+            static void host(void *context, const FrogletDomCall *call, FrogletDomResult *result) {
+                (void)context;
+                memset(result, 0, sizeof *result);
+                printf("op %u node %lld", (unsigned)call->op, (long long)call->node);
+                if (call->text != NULL)
+                    printf(" text '%.*s'", (int)call->text_length, call->text);
+                if (call->op == 30 || call->op == 102)
+                    printf(" other %lld number %lld", (long long)call->other, (long long)call->number);
+                printf("\n");
+                switch (call->op) {
+                    case 1: result->value = 1000; break;     /* document */
+                    case 10: result->value = 7; break;       /* getElementById("go") */
+                    case 70: result->value = 3; break;       /* childElementCount */
+                    case 30: listener = call->other; break;  /* addEventListener */
+                    case 120: result->has_text = 1; result->text = "click"; result->text_length = 5; break;
+                    case 122: result->value = 7; break;      /* currentTarget */
+                    case 102: result->value = 1; break;      /* classList.toggle */
+                    default: break;
+                }
+            }
+            int main(void) {
+                if (page_runtime_create(&rt) != PAGE_OK)
+                    return 1;
+                line("attach");
+                if (report(page_dom_attach(rt, host, NULL), 1)) printf("done\n");
+                line("start");
+                if (report(page_start(rt), 1)) printf("done\n");
+                line("dispatch");
+                if (report(page_dom_dispatch(rt, listener, 55), 1)) printf("done\n");
+                line("unknown listener");
+                report(page_dom_dispatch(rt, listener + 1, 55), 0);
+                page_runtime_destroy(rt);
+                return 0;
+            }
+            """;
+        // (Checked by hand with MinGW's gcc, without the sanitizers it has not got: the same lines.)
+        Assert.Equal("""
+            attach: ok done
+            start: op 1 node 0
+            op 10 node 1000 text 'go'
+            op 70 node 7
+            op 41 node 7 text 'ready 3'
+            op 30 node 7 text 'click' other 1 number -1
+            ok done
+            dispatch: op 120 node 55
+            op 150 node 0 text 'clicked click'
+            op 122 node 55
+            op 102 node 7 text 'on' other 0 number 1
+            ok done
+            unknown listener: status 3 FLETC1517
+            """.ReplaceLineEndings("\n"), BuildAndRun(compiler, library, main).ReplaceLineEndings("\n"));
+    }
+
     // ───────────────────────────── helpers ─────────────────────────────
 
     private static string RepositoryRoot()

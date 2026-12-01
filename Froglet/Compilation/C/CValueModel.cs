@@ -216,6 +216,9 @@ internal static partial class CValueModel
             return false;
         if (TryResolveRecordByDisplayName(module, typeName, out _))
             return true;
+        // A page value or a Json value (FletCDom.cs): a handle inside the unit, never at the entry point.
+        if (FletCDom.IsHandleTypeName(typeName))
+            return !atBoundary;
 
         // A list is representable inside the unit. At the entry point it is not: a host could hand over a
         // list whose elements are not the type the signature names, and nothing native could tell.
@@ -612,6 +615,13 @@ internal static partial class CValueModel
             useRecord(namedRecord);
             rendered = $"{{ FROGLET_CHECK_RECORD, 0, {(contract.EndsWith('?') ? "true" : "false")}, " +
                 $"&{RecordDefinitionName(namedRecord)} }}";
+            return true;
+        }
+
+        // A page value or a Json value: a handle (FletCDom.cs); its tag is the host's to check, at its next call.
+        if (FletCDom.IsHandleTypeName(contract))
+        {
+            rendered = $"{{ FROGLET_CHECK_EXACT_KIND, FROGLET_HANDLE, {(contract.EndsWith('?') ? "true" : "false")}, NULL }}";
             return true;
         }
 
