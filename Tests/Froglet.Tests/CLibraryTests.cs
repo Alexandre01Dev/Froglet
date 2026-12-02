@@ -2124,6 +2124,108 @@ public sealed class CLibraryTests(ITestOutputHelper output)
             output.ReplaceLineEndings("\n"));
     }
 
+    /// <summary>
+    /// The memory exports take what a host hands them and trust none of it (CONSIGNES §5, class A: the C ABI): a NULL or
+    /// foreign runtime, a NULL struct, a size too small to hold anything, and settings at their extremes — a one-byte
+    /// quota, every allocation failing, caps at UINT64_MAX — end in a status, never in a crash; AddressSanitizer and
+    /// UBSan watch every call.
+    /// </summary>
+    [Fact]
+    public void ALibrarysMemoryExportsRefuseWhatTheyAreNotGiven()
+    {
+        const string source = """
+            var names: List<String> = ["a", "b"];
+            export fun count(extra: Int): Int { names.add("n" + str(extra)); return names.length; }
+            """;
+        FletCLibraryResult library = FletCLibrary.CompileSource(source, "<memory>", "hostile", Host,
+            out FletCompilationResult compilation, "hostile.flet");
+        Assert.True(compilation.IsSuccess, string.Join("\n", compilation.Diagnostics));
+        Assert.True(library.IsSuccess, string.Join("\n", library.Diagnostics));
+        if (Need(CCompiler(), "C compiler") is not { } compiler)
+            return;
+        string output = BuildAndRun(compiler, library, CPrelude("hostile") + """
+            #include <stdint.h>
+            static void ignore(void *context, uint64_t bytes, uint64_t quota) { (void)context; (void)bytes; (void)quota; }
+            static void attempt(const char *label, FrogletWorldConfig *config) {
+                hostile_runtime *runtime = NULL;
+                hostile_status status = hostile_runtime_create_with(&runtime, config);
+                int64_t answer = 0;
+                hostile_status call = status == HOSTILE_OK ? hostile_count(runtime, 1, &answer) : status;
+                printf("%s: create %d call %d code %s\n", label, (int)status, (int)call,
+                    runtime != NULL ? hostile_error_code(runtime) : "-");
+                hostile_runtime_destroy(runtime);
+                printf("%s: live %llu\n", label, (unsigned long long)hostile_debug_live_cells());
+            }
+            int main(void) {
+                FrogletMemoryStats stats;
+                memset(&stats, 0, sizeof stats);
+                stats.size = sizeof stats;
+                printf("stats NULL runtime %d\n", (int)hostile_memory_stats(NULL, &stats));
+                printf("configure NULL runtime %d\n", (int)hostile_memory_configure(NULL, NULL));
+                printf("collect NULL runtime %d\n", hostile_memory_collect(NULL, 0) == UINT64_MAX);
+                printf("pressure NULL runtime %d\n", (int)hostile_memory_on_pressure(NULL, ignore, NULL));
+                printf("create NULL out %d\n", (int)hostile_runtime_create_with(NULL, NULL));
+                if (hostile_runtime_create(&rt) != HOSTILE_OK) return 1;
+                printf("stats NULL %d\n", (int)hostile_memory_stats(rt, NULL));
+                stats.size = 4;
+                printf("stats size 4 %d\n", (int)hostile_memory_stats(rt, &stats));
+                stats.size = 0xFFFFFFFFu;
+                printf("stats size max %d size %d\n", (int)hostile_memory_stats(rt, &stats), stats.size == sizeof stats);
+                printf("configure NULL %d\n", (int)hostile_memory_configure(rt, NULL));
+                FrogletWorldConfig tiny;
+                memset(&tiny, 0, sizeof tiny);
+                tiny.size = 1; /* too small to hold any field: nothing changes */
+                tiny.quota_bytes = 1;
+                printf("configure size 1 %d\n", (int)hostile_memory_configure(rt, &tiny));
+                int64_t answer = 0;
+                printf("still runs %d\n", (int)hostile_count(rt, 3, &answer));
+                hostile_runtime_destroy(rt);
+                rt = NULL;
+                FrogletWorldConfig config;
+                memset(&config, 0, sizeof config);
+                config.size = sizeof config;
+                config.quota_bytes = 1;
+                attempt("one byte", &config);
+                memset(&config, 0, sizeof config);
+                config.size = sizeof config;
+                config.fail_one_in = 1;
+                attempt("every allocation fails", &config);
+                memset(&config, 0, sizeof config);
+                config.size = sizeof config;
+                config.gc_threshold = UINT64_MAX;
+                config.pool_capacity = UINT64_MAX;
+                config.pressure_percent = 4000000000u;
+                config.slowdown_percent = 0;
+                config.gc_budget_ns = UINT64_MAX;
+                attempt("extremes", &config);
+                config.size = 0;
+                attempt("size 0", &config);
+                return 0;
+            }
+            """);
+        Assert.Equal("""
+            stats NULL runtime 3
+            configure NULL runtime 3
+            collect NULL runtime 1
+            pressure NULL runtime 3
+            create NULL out 3
+            stats NULL 3
+            stats size 4 3
+            stats size max 0 size 1
+            configure NULL 3
+            configure size 1 0
+            still runs 0
+            one byte: create 2 call 2 code FLET9030
+            one byte: live 0
+            every allocation fails: create 2 call 2 code FLET9030
+            every allocation fails: live 0
+            extremes: create 0 call 0 code 
+            extremes: live 0
+            size 0: create 0 call 0 code 
+            size 0: live 0
+            """.ReplaceLineEndings("\n"), output.ReplaceLineEndings("\n"));
+    }
+
     internal const string PageBoundsMain = """
         #include <stdint.h>
         static int64_t listener = 0;
