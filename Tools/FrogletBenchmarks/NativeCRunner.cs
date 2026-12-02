@@ -170,7 +170,7 @@ internal sealed class NativeBinary : IDisposable
         [
             "-std=c11", "-O2", "-I", work,
             Path.Combine(work, "kernel.c"), Path.Combine(work, "froglet-rt.c"),
-            Path.Combine(work, "main.c"), "-lm"
+            Path.Combine(work, "main.c"), .. AllocatorArguments(compiler), "-lm"
         ];
 
         string timed = Path.Combine(work, "timed");
@@ -182,6 +182,36 @@ internal sealed class NativeBinary : IDisposable
 
         DeleteQuietly(work);
         return null;
+    }
+
+    private static readonly Dictionary<string, string?> s_mimallocObjects = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The runtime's allocator for a native column: mimalloc (the default where its sources are found, as frog
+    /// build --lib does), or the C library's malloc with FROGLET_BENCH_MALLOC=system. mimalloc is compiled once per
+    /// compiler and linked as an object, so the suite does not pay its 3.5 s per kernel. Hand-written C is given the
+    /// same arguments; it does not call the runtime's allocator, so they change nothing for it.
+    /// </summary>
+    private static string[] AllocatorArguments(string compiler)
+    {
+        if (Environment.GetEnvironmentVariable("FROGLET_BENCH_MALLOC") == "system" || FletCMimalloc.SourceDirectory is not { } directory)
+            return [];
+        string? objectFile;
+        lock (s_mimallocObjects)
+        {
+            if (!s_mimallocObjects.TryGetValue(compiler, out objectFile))
+            {
+                string work = Directory.CreateTempSubdirectory("froglet-mimalloc").FullName;
+                objectFile = Path.Combine(work, "mimalloc.o");
+                (int exitCode, _, _) = NativeCRunner.Execute(compiler,
+                    ["-std=c11", "-O2", "-DMI_BUILD_RELEASE", "-Dmi_decl_export=", "-I", Path.Combine(directory, "include"),
+                        "-c", Path.Combine(directory, "src", "static.c"), "-o", objectFile], work);
+                if (exitCode != 0)
+                    objectFile = null;
+                s_mimallocObjects[compiler] = objectFile;
+            }
+        }
+        return objectFile is null ? [] : ["-DFROGLET_MIMALLOC", "-I", Path.Combine(directory, "include"), objectFile];
     }
 
     /// <summary>Runs the counted build once, after its warm-up, and reads the allocation counters.</summary>

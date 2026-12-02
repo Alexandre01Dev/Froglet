@@ -50,6 +50,8 @@ typedef struct FrogletLibRuntime {
     char *message;
     /* The handles alive, so that destroying the runtime releases what they hold. */
     FrogletLibHandle *handles;
+    /* The runtime's world (froglet-rt-mem.h): its heap, counters and limits, closed with the runtime. */
+    FrogletWorld *world;
 } FrogletLibRuntime;
 
 /*
@@ -130,6 +132,11 @@ static inline int32_t froglet_lib_enter(FrogletLibRuntime *runtime, uint32_t mag
     if (!runtime->started)
         return FROGLET_LIB_MISUSE;
     froglet_lib_clear(runtime);
+    froglet_world_enter(runtime->world);
+#ifdef FROGLET_FUEL
+    /* Each exported call is a tick, as each root invocation of the IL tier resets its budget. */
+    froglet_fuel_begin_tick();
+#endif
     return FROGLET_LIB_OK;
 }
 
@@ -143,7 +150,12 @@ static inline void froglet_lib_leave(void) {
     if (froglet_error_objects != NULL || froglet_error_objects_retired != NULL)
         froglet_error_objects_release();
     if (froglet_cycle_root_count != 0)
-        froglet_collect_cycles();
+        froglet_gc_at_return();
+    /* The pressure event, if the call crossed the mark; the host's handler runs here, between calls. */
+    froglet_world_safe_point();
+#ifdef FROGLET_FUEL
+    froglet_fuel_end_tick();
+#endif
 }
 
 /* ---- strings ------------------------------------------------------------------------------------------- */
@@ -428,6 +440,7 @@ static inline FrogletLibRuntime *froglet_lib_runtime_new(uint32_t magic) {
     runtime->started = false;
     runtime->message = NULL;
     runtime->handles = NULL;
+    runtime->world = NULL;
     return runtime;
 }
 
@@ -447,11 +460,16 @@ static inline void froglet_lib_runtime_free(FrogletLibRuntime *runtime, void (*r
     /* Twice: the first retires what the last call kept, the second frees what was retired. */
     froglet_error_objects_release();
     froglet_error_objects_release();
-    free(froglet_caught_errors);
+    froglet_mem_free(froglet_caught_errors);
     froglet_caught_errors = NULL;
     froglet_caught_capacity = 0;
     froglet_caught_count = 0;
     froglet_pool_drain();
+    /* The world goes last: what is still alive in it now is a leak, reported with FROGLET_LEAK_REPORT set, and
+     * with mimalloc its heap is given back whole. */
+    if (runtime->world != NULL)
+        froglet_world_close(runtime->world, NULL, NULL);
+    runtime->world = NULL;
     froglet_lib_clear(runtime);
     runtime->magic = FROGLET_LIB_DEAD;
     if (froglet_lib_current == runtime)

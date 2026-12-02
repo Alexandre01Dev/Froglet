@@ -1399,8 +1399,11 @@ internal sealed partial class CFunctionEmitter
         return jumps == 1 && guarded;
     }
 
+    // FLET5001 and FLET5002 are the budget's (froglet_catchable never lets a handler see them): an Error a program
+    // builds with one of them is caught on the virtual machine, so natively it is refused, as the FLET9 codes are.
     private static bool IsReservedCode(string literal) =>
-        literal is "\"FLET9025\"" or "\"FLET9026\"" or "\"FLET9030\"" or "\"FLET9031\"" or "\"FLET9032\"";
+        literal is "\"FLET9025\"" or "\"FLET9026\"" or "\"FLET9030\"" or "\"FLET9031\"" or "\"FLET9032\""
+            or "\"FLET5001\"" or "\"FLET5002\"";
 
     /// <summary>`error.code`, as a static string. The message is refused: see the remarks on catching.</summary>
     private bool TryEmitErrorProperty(int index, Instruction instruction, FlowState state, int depth,

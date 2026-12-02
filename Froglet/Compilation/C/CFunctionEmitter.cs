@@ -510,6 +510,12 @@ internal sealed partial class CFunctionEmitter(
         if (dynamicParameters.Count > 0)
             builder.AppendLine();
         builder.Append(EmitCellPrologue()); // native-objects
+        // Fuel (froglet-rt-mem.h): a function's entry takes 1, as FletIlBudgetMode.Safe charges it. Without
+        // -DFROGLET_FUEL the condition is a constant 0 and the line compiles to nothing.
+        // The program's entry point is a tick of its own: it starts with the world's whole budget.
+        if (IsEntryPoint)
+            builder.AppendLine("#ifdef FROGLET_FUEL").AppendLine("    froglet_fuel_begin_tick();").AppendLine("#endif");
+        builder.Append("    if (FROGLET_FUEL_SPENT(1) && froglet_fuel_out(status)) goto ").Append(EpilogueLabel).AppendLine(";");
 
 
         builder.Append(_body);
@@ -783,6 +789,7 @@ internal sealed partial class CFunctionEmitter(
             case OpCode.Jump:
                 if (!TryNormaliseAtBoundary(state, instruction.Operand, out reason))
                     return false;
+                _body.Append(FuelCharge(index, instruction.Operand, "    "));
                 _body.Append(EmitCarriedCopies(instruction.Operand));
                 _body.Append(LoopExitCode(index, instruction.Operand, "    "));
                 _body.Append("    goto L").Append(instruction.Operand).AppendLine(";");
@@ -796,7 +803,8 @@ internal sealed partial class CFunctionEmitter(
                     return false;
                 // The join variables of the target are written only on the path that goes there, and so is
                 // what a loop this jump leaves had deferred.
-                string copies = EmitCarriedCopies(instruction.Operand) + LoopExitCode(index, instruction.Operand, "        ");
+                string copies = FuelCharge(index, instruction.Operand, "        ") + EmitCarriedCopies(instruction.Operand) +
+                    LoopExitCode(index, instruction.Operand, "        ");
                 if (copies.Length == 0)
                 {
                     _body.Append("    if (!").Append(condition).Append(") goto L")
@@ -3395,6 +3403,16 @@ internal sealed partial class CFunctionEmitter(
         !target.IsVoid &&
         CValueModel.TryGetCType(module, target) is { } to && to != "FrogletValue") ||
         IsCheckedTextConversion(source, target);
+
+    /// <summary>
+    /// The fuel a backward jump takes: the length of the loop's body in bytecode instructions, from the target to the
+    /// jump inclusive — exactly what FletIlBudgetMode.Safe charges at the same jump, so the native backend and the IL
+    /// tier run out at the same back edge. Nothing for a forward jump. Compiles to nothing without -DFROGLET_FUEL.
+    /// </summary>
+    private static string FuelCharge(int index, int target, string indent) =>
+        target > index ? string.Empty
+            : indent + "if (FROGLET_FUEL_SPENT(" + (index - target + 1).ToString(System.Globalization.CultureInfo.InvariantCulture) +
+              ") && froglet_fuel_out(status)) goto " + EpilogueLabel + ";\n";
 
     // A failure is returned, not thrown, so every call that can fail jumps to the one epilogue — which
     // releases what the function holds before returning, on the failing path as on every other.

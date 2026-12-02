@@ -18,7 +18,7 @@ internal static class BoundedProcess
     internal static readonly TimeSpan DefaultTimeout = TimeSpan.FromMinutes(2);
 
     internal static (int ExitCode, string Output, string Error) Run(string file, IEnumerable<string> arguments,
-        string directory, TimeSpan? timeout = null)
+        string directory, TimeSpan? timeout = null, IReadOnlyDictionary<string, string>? environment = null)
     {
         ProcessStartInfo info = new(file)
         {
@@ -28,6 +28,11 @@ internal static class BoundedProcess
         };
         foreach (string argument in arguments)
             info.ArgumentList.Add(argument);
+        if (environment is not null)
+        {
+            foreach ((string name, string value) in environment)
+                info.Environment[name] = value;
+        }
         using Process process = Process.Start(info) ?? throw new InvalidOperationException($"'{file}' could not start.");
         Task<string> output = process.StandardOutput.ReadToEndAsync();
         Task<string> error = process.StandardError.ReadToEndAsync();

@@ -147,7 +147,7 @@ static inline FrogletString *froglet_text_allocate(int64_t capacity, int wide, F
         text = (FrogletString *)(void *)cell;
         FROGLET_ON_REUSE();
     } else {
-        text = (FrogletString *)malloc(size);
+        text = (FrogletString *)froglet_mem_alloc(size);
         if (text == NULL) {
             froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet string could not be allocated.");
             return NULL;
@@ -155,6 +155,7 @@ static inline FrogletString *froglet_text_allocate(int64_t capacity, int wide, F
         FROGLET_ON_ALLOCATE(size);
     }
     FROGLET_ON_LIVE();
+    FROGLET_ON_BORN(text, "String");
     text->references = 1;
     text->hash = 0;
     text->length = 0;
@@ -206,15 +207,16 @@ static inline FrogletString *froglet_text_allocate_in(int64_t capacity, int wide
 /* Hands a string's block back: to its pool class, or to the system past the cap. */
 FROGLET_MAYBE_UNUSED static void froglet_release_text(FrogletString *text) {
     FROGLET_ON_DEAD();
+    FROGLET_ON_DIED(text);
     size_t size = froglet_text_block_size(text->capacity, text->wide);
     int32_t pool_class = froglet_pool_class(size);
-    if (pool_class < FROGLET_POOL_CLASSES && froglet_pool_depth[pool_class] < FROGLET_POOL_CAPACITY) {
+    if (pool_class < FROGLET_POOL_CLASSES && froglet_pool_depth[pool_class] < froglet_pool_capacity) {
         FrogletRecord *cell = (FrogletRecord *)(void *)text;
         cell->header.pool_next = froglet_pool[pool_class];
         froglet_pool[pool_class] = cell;
         froglet_pool_depth[pool_class]++;
     } else {
-        free(text);
+        froglet_mem_free(text);
     }
 }
 
@@ -1502,7 +1504,7 @@ static inline FrogletValue froglet_map_new(const FrogletMapDef *definition, Frog
         map = (FrogletMap *)(void *)cell;
         FROGLET_ON_REUSE();
     } else {
-        map = (FrogletMap *)malloc(size);
+        map = (FrogletMap *)froglet_mem_alloc(size);
         if (map == NULL) {
             froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet map could not be allocated.");
             return froglet_null();
@@ -1510,6 +1512,7 @@ static inline FrogletValue froglet_map_new(const FrogletMapDef *definition, Frog
         FROGLET_ON_ALLOCATE(size);
     }
     FROGLET_ON_LIVE();
+    FROGLET_ON_BORN(map, definition->name);
     map->references = 1;
     map->version = 0;
     map->count = 0;
@@ -1617,7 +1620,7 @@ static inline bool froglet_map_resize(FrogletMap *map, int64_t capacity, Froglet
     }
     size_t entry_bytes = (size_t)capacity * size;
     size_t index_bytes = (size_t)capacity * 2 * sizeof(int32_t);
-    char *block = (char *)calloc(1, entry_bytes + index_bytes);
+    char *block = (char *)froglet_mem_calloc(1, entry_bytes + index_bytes);
     if (block == NULL) {
         froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet map could not grow.");
         return false;
@@ -1630,7 +1633,7 @@ static inline bool froglet_map_resize(FrogletMap *map, int64_t capacity, Froglet
         memcpy(block + (size_t)write * size, froglet_map_entry(map, read), size);
         write++;
     }
-    free(map->entries);
+    froglet_mem_free(map->entries);
     map->entries = block;
     map->index = (int32_t *)(void *)(block + entry_bytes);
     map->capacity = capacity;
@@ -2129,7 +2132,7 @@ FROGLET_MAYBE_UNUSED static void froglet_release_map(FrogletMap *map) {
                 froglet_map_clear_entry(map, slot);
         }
     }
-    free(map->entries);
+    froglet_mem_free(map->entries);
     /* native-objects: a map the cycle collector still lists is left for it to free, coloured black — its
      * buffer would otherwise point at a cell already reused. */
     if (map->collector & FROGLET_BUFFERED) {
@@ -2141,14 +2144,15 @@ FROGLET_MAYBE_UNUSED static void froglet_release_map(FrogletMap *map) {
         return;
     }
     FROGLET_ON_DEAD();
+    FROGLET_ON_DIED(map);
     int32_t pool_class = froglet_pool_class(sizeof(FrogletMap));
-    if (pool_class < FROGLET_POOL_CLASSES && froglet_pool_depth[pool_class] < FROGLET_POOL_CAPACITY) {
+    if (pool_class < FROGLET_POOL_CLASSES && froglet_pool_depth[pool_class] < froglet_pool_capacity) {
         FrogletRecord *cell = (FrogletRecord *)(void *)map;
         cell->header.pool_next = froglet_pool[pool_class];
         froglet_pool[pool_class] = cell;
         froglet_pool_depth[pool_class]++;
     } else {
-        free(map);
+        froglet_mem_free(map);
     }
 }
 
