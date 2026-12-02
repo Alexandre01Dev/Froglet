@@ -214,12 +214,19 @@ public static class FrogArchive
     {
         if (archive.LongLength > MaxArchiveBytes)
             throw new FrogPackageException($"The archive is over {FrogFormat.Bytes(MaxArchiveBytes)}.");
+        ZipArchive? zip = null;
         try
         {
-            return new ZipArchive(new MemoryStream(archive, writable: false), ZipArchiveMode.Read);
+            zip = new ZipArchive(new MemoryStream(archive, writable: false), ZipArchiveMode.Read);
+            // The central directory is read lazily, on the first look at the entries: read it here, inside this guard,
+            // so a corrupt directory is a refusal with a message and never an InvalidDataException later (found by
+            // FuzzTests, seed 20261202).
+            _ = zip.Entries.Count;
+            return zip;
         }
         catch (InvalidDataException exception)
         {
+            zip?.Dispose();
             throw new FrogPackageException("The package archive is corrupt.", exception);
         }
     }
@@ -235,8 +242,8 @@ public static class FrogArchive
             if (name.EndsWith('/'))
                 continue;
             if (name.Length == 0 || name.Contains('\\') || name.Contains(':') || name.StartsWith('/') ||
-                name.Split('/').Any(segment => segment is "" or "." or ".."))
-                throw new FrogPackageException($"Unsafe path in the archive: '{name}'.");
+                name.Split('/').Any(segment => segment is "" or "." or ".." || !IsPortableSegment(segment)))
+                throw new FrogPackageException($"Unsafe path in the archive: '{Printable(name)}'.");
             if (!seen.Add(name))
                 throw new FrogPackageException($"Duplicate file in the archive: '{name}'.");
             total += entry.Length;
@@ -246,6 +253,28 @@ public static class FrogArchive
         }
         return files;
     }
+
+    private static readonly HashSet<string> WindowsDevices = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
+        "COM0", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "COM¹", "COM²", "COM³",
+        "LPT0", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9", "LPT¹", "LPT²", "LPT³",
+    };
+
+    /// <summary>
+    /// Whether a path segment names the same plain file on every system: no control character (NUL among them, which
+    /// .NET refuses with an exception of its own — found by FuzzTests, seed 20261202), none of <c>&lt;&gt;"|?*</c>,
+    /// no trailing dot or space (Windows drops them, so two entries could land on one file), and not a Windows device
+    /// name (<c>NUL</c>, <c>CON.flet</c>, <c>COM1</c>…), which Windows opens as a device instead of a file.
+    /// </summary>
+    internal static bool IsPortableSegment(string segment) =>
+        segment.Length is > 0 and <= 255 &&
+        !segment.Any(character => char.IsControl(character) || character is '<' or '>' or '"' or '|' or '?' or '*') &&
+        !segment.EndsWith('.') && !segment.EndsWith(' ') &&
+        !WindowsDevices.Contains(segment.Split('.')[0].TrimEnd(' '));
+
+    private static string Printable(string name) =>
+        new(name.Select(character => char.IsControl(character) ? '?' : character).Take(200).ToArray());
 
     private static void CopyBounded(Stream input, Stream output, long declared)
     {

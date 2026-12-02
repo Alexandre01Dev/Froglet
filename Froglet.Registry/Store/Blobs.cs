@@ -197,7 +197,11 @@ public sealed class S3BlobStore(S3Options options, HttpMessageHandler? handler =
         {
             request.Content = new ByteArrayContent(payload);
             foreach ((string name, string value) in extra ?? new Dictionary<string, string>())
-                request.Content.Headers.TryAddWithoutValidation(name, value);
+            {
+                // Content-Type belongs to the content, Cache-Control to the request; either refusing it would drop it.
+                if (!request.Content.Headers.TryAddWithoutValidation(name, value) && !request.Headers.TryAddWithoutValidation(name, value))
+                    throw new InvalidOperationException($"The header {name} cannot be sent.");
+            }
         }
         return await _http.SendAsync(request, cancellation).ConfigureAwait(false);
     }

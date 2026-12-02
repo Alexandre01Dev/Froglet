@@ -18,6 +18,8 @@ public sealed class ArchiveSecurityTests
     [
         "../evil.flet", "../../etc/passwd", "/etc/passwd", "a/../../b.flet", "C:/windows/evil.flet", "C:evil.flet",
         "a\\..\\..\\evil.flet", "\\\\server\\share\\x", "a//b.flet", "./a.flet", "a/./b.flet",
+        "nul\0.flet", "a/\u0001b.flet", "CON", "con.flet", "aux/x.flet", "COM1.txt", "lpt9", "a./b.flet", "a /b.flet", "a<b.flet", "a|b",
+        "what?.flet", "star*.flet", "quote\".flet",
     ];
 
     [Theory]
@@ -105,6 +107,20 @@ public sealed class ArchiveSecurityTests
         FrogPackageException refused = Assert.Throws<FrogPackageException>(() => FrogArchive.ExtractTo(archive, target));
         Assert.Contains("too large", refused.Message);
         Assert.False(Directory.Exists(target));
+    }
+
+    [Fact]
+    public void ACorruptCentralDirectoryIsARefusalNotACrash()
+    {
+        // Regression (FuzzTests, seed 20261202): the entry count of the end record no longer matches the directory.
+        byte[] archive = RegistryFixture.RawZip(("froglet.fletproj", RegistryFixture.Manifest("corrupt")), ("corrupt.flet", Source));
+        int end = archive.Length - 22; // the end-of-central-directory record, without comment
+        Assert.Equal(0x06054b50u, BitConverter.ToUInt32(archive, end));
+        archive[end + 10] = 7; // total entries
+        archive[end + 8] = 7;  // entries on this disk
+        Assert.Throws<FrogPackageException>(() => FrogArchive.ListEntries(archive));
+        Assert.Throws<FrogPackageException>(() => FrogArchive.ReadManifestText(archive));
+        Assert.Throws<FrogPackageException>(() => FrogFolderRegistry.Describe(archive, out _));
     }
 
     [Fact]
