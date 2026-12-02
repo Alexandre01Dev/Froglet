@@ -132,6 +132,13 @@ internal sealed class NativeBinary : IDisposable
 
     private readonly string _work;
     private readonly string _timed;
+
+    /// <summary>
+    /// What the peak-memory log calls this binary (kernel and column); set by the suite. When FROGLET_BENCH_RSS_LOG
+    /// names a file, each timed run appends its label and the process's peak resident set, in KiB, to it: the
+    /// suite's report counts bytes allocated, which says nothing about what the allocator keeps from the system.
+    /// </summary>
+    internal string Label { get; set; } = "";
     private readonly string _counted;
 
     private NativeBinary(string work, string timed, string counted)
@@ -212,6 +219,10 @@ internal sealed class NativeBinary : IDisposable
             {
                 elapsed.Add(milliseconds);
             }
+            else if (parts[0] == "maxrss_kb" && Environment.GetEnvironmentVariable("FROGLET_BENCH_RSS_LOG") is { Length: > 0 } log)
+            {
+                File.AppendAllText(log, $"{Label}\t{parts[1]}{Environment.NewLine}");
+            }
             else if (parts[0] == "checksum" &&
                 long.TryParse(parts[1], CultureInfo.InvariantCulture, out long value))
             {
@@ -227,12 +238,18 @@ internal sealed class NativeBinary : IDisposable
     private static string BuildHarness(string entryPoint, KernelResultKind resultKind)
     {
         string returnType = resultKind == KernelResultKind.Float ? "double" : "int64_t";
+        // clock_gettime and CLOCK_MONOTONIC are POSIX, not ISO C: glibc hides them under -std=c11 unless asked
+        // (macOS shows them anyway, which is why the harness built there and not on Linux).
         return $$"""
+            #define _POSIX_C_SOURCE 200809L
             #include "froglet-rt.h"
             #include <stdio.h>
             #include <stdlib.h>
             #include <string.h>
             #include <time.h>
+            #if !defined(_WIN32) && !defined(__linux__)
+            #include <sys/resource.h>
+            #endif
 
             {{returnType}} {{entryPoint}}(int64_t, FrogletStatus *);
 
@@ -277,6 +294,25 @@ internal sealed class NativeBinary : IDisposable
                 }
 
                 printf("checksum %lld\n", checksum_bits(sink));
+            #if defined(__linux__)
+                /* VmHWM, not getrusage: Linux keeps ru_maxrss across exec, so a child of the .NET process would
+                   report the parent's peak. VmHWM starts again at exec. */
+                FILE *status_file = fopen("/proc/self/status", "r");
+                char status_line[256];
+                while (status_file != NULL && fgets(status_line, sizeof status_line, status_file) != NULL)
+                    if (strncmp(status_line, "VmHWM:", 6) == 0)
+                        printf("maxrss_kb %ld\n", atol(status_line + 6));
+                if (status_file != NULL)
+                    fclose(status_file);
+            #elif !defined(_WIN32)
+                struct rusage usage;
+                if (getrusage(RUSAGE_SELF, &usage) == 0)
+            #if defined(__APPLE__)
+                    printf("maxrss_kb %ld\n", (long)(usage.ru_maxrss / 1024));
+            #else
+                    printf("maxrss_kb %ld\n", (long)usage.ru_maxrss);
+            #endif
+            #endif
                 froglet_pool_drain();
                 if (status.code != NULL)
                     fprintf(stderr, "%s: %s\n", status.code, status.message);
