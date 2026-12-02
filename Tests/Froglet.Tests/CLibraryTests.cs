@@ -1881,7 +1881,7 @@ public sealed class CLibraryTests(ITestOutputHelper output)
             free(text);
             /* An array of a million values (999,999 zeros): four parses hold four million, a fifth would pass. */
             size_t count = 999999, length = 2 * count + 1;
-            char *array = (char *)malloc(length);
+            char *array = (char *)malloc(length + 2);
             if (array == NULL)
                 return 1;
             array[0] = '[';
@@ -1891,7 +1891,27 @@ public sealed class CLibraryTests(ITestOutputHelper output)
             }
             held(array, length, 4);
             held(array, length, 5);
+            /* One parse's own bounds: a million zeros (a million and one values), 32 MiB, 256 levels. */
+            array[2 * count] = ',';
+            array[2 * count + 1] = '0';
+            array[2 * count + 2] = ']';
+            held(array, length + 2, 1);
             free(array);
+            size_t over = 32u * 1024u * 1024u + 1u;
+            text = (char *)malloc(over);
+            if (text == NULL)
+                return 1;
+            memset(text, 'a', over);
+            text[0] = text[over - 1] = '"';
+            held(text, over, 1);
+            free(text);
+            char nested[514];
+            for (int index = 0; index < 257; index++) {
+                nested[index] = '[';
+                nested[257 + index] = ']';
+            }
+            held(nested + 1, 512, 1);
+            held(nested, 514, 1);
             const char *repeated = "{\"a\":1,\"b\":2,\"a\":3,\"\":4,\"c\":5,\"\":6,\"d\":7,\"e\":8,\"f\":9,\"b\":10,\"g\":11}";
             names(repeated, strlen(repeated));
             /* Half a million distinct names less one, then each again: a million values with the object. */
@@ -1917,8 +1937,106 @@ public sealed class CLibraryTests(ITestOutputHelper output)
         status 2 FLET3303|The JSON read in one call holds more than 268435456 bytes.
         ok 3999996
         status 2 FLET3303|Not JSON: more than 4000000 values read in one call at 0.
+        status 2 FLET3303|Not JSON: more than a million values at 1999999.
+        status 2 FLET3303|The JSON text is longer than 33554432 bytes.
+        ok 1
+        status 2 FLET3303|Not JSON: nested deeper than 256 levels at 256.
         ok 8000008
         ok 499999499999
+        """;
+
+    /// <summary>
+    /// What a page script's library takes from its host stays within bounds: a refusal's reason longer than the
+    /// library's buffer is cut to 255 bytes, and a listener index it never handed (0, negative, past its table, the
+    /// extremes) is refused as misuse, for a dispatch, a message or a forget, before any table is read.
+    /// </summary>
+    [Fact]
+    public void APageScriptReadsWhatItsHostGivesWithinBounds()
+    {
+        FletHost pageHost = new FletHostBuilder()
+            .AddStandardLoweringHandlers()
+            .AddModule(new Froglet.StandardLibrary.StandardFletModule(TextWriter.Null), exposeGlobally: true)
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardDomModule())
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardJsonModule())
+            .Build();
+        FletCLibraryResult library = FletCLibrary.CompileSource(PageSource, "<memory>", "page", pageHost,
+            out FletCompilationResult compilation, "page.flet");
+        Assert.True(compilation.IsSuccess, string.Join("\n", compilation.Diagnostics));
+        Assert.True(library.IsSuccess, string.Join("\n", library.Diagnostics));
+        if (Need(CCompiler(), "C compiler") is not { } compiler)
+            return;
+        Assert.Equal(PageBoundsExpected.ReplaceLineEndings("\n"),
+            BuildAndRun(compiler, library, CPrelude("page") + PageBoundsMain).ReplaceLineEndings("\n"));
+    }
+
+    internal const string PageBoundsMain = """
+        #include <stdint.h>
+        static int64_t listener = 0;
+        static int refusing = 0;
+        static char reason[1000];
+        static void host(void *context, const FrogletDomCall *call, FrogletDomResult *result) {
+            (void)context;
+            memset(result, 0, sizeof *result);
+            switch (call->op) {
+                case 1: result->value = 1000; break;
+                case 10: result->value = 7; break;
+                case 30: listener = call->other; break;
+                case 41:
+                    if (refusing) {
+                        result->status = 1;
+                        result->text = reason;
+                        result->text_length = sizeof reason;
+                    }
+                    break;
+                default: break;
+            }
+        }
+        int main(void) {
+            memset(reason, 'x', sizeof reason);
+            if (page_runtime_create(&rt) != PAGE_OK || page_dom_attach(rt, host, NULL) != PAGE_OK)
+                return 1;
+            line("start");
+            if (report(page_start(rt), 1)) printf("listener %lld\n", (long long)listener);
+            refusing = 1;
+            line("a long refusal");
+            if (report(page_start(rt), 0)) printf("taken\n");
+            printf("its reason: %zu bytes\n", strlen(page_error_message(rt)));
+            int64_t wrong[] = { 0, -1, 2, 1000, INT64_MAX, INT64_MIN };
+            for (size_t index = 0; index < sizeof wrong / sizeof wrong[0]; index++) {
+                printf("listener %lld: ", (long long)wrong[index]);
+                report(page_dom_dispatch(rt, wrong[index], 55), 0);
+                printf("  message: ");
+                report(page_dom_message(rt, wrong[index], "c", 1, "p", 1), 0);
+                printf("  forget: ");
+                report(page_dom_forget(rt, wrong[index]), 0);
+            }
+            page_runtime_destroy(rt);
+            return 0;
+        }
+        """;
+
+    internal const string PageBoundsExpected = """
+        start: ok listener 1
+        a long refusal: status 2 FLET3305
+        its reason: 255 bytes
+        listener 0: status 3 FLETC1517
+          message: status 3 FLETC1517
+          forget: status 3 FLETC1517
+        listener -1: status 3 FLETC1517
+          message: status 3 FLETC1517
+          forget: status 3 FLETC1517
+        listener 2: status 3 FLETC1517
+          message: status 3 FLETC1517
+          forget: status 3 FLETC1517
+        listener 1000: status 3 FLETC1517
+          message: status 3 FLETC1517
+          forget: status 3 FLETC1517
+        listener 9223372036854775807: status 3 FLETC1517
+          message: status 3 FLETC1517
+          forget: status 3 FLETC1517
+        listener -9223372036854775808: status 3 FLETC1517
+          message: status 3 FLETC1517
+          forget: status 3 FLETC1517
         """;
 
     /// <summary>
