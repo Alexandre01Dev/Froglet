@@ -15,7 +15,14 @@ namespace Froglet.Packages;
 /// <param name="Exported">Whether it is <c>export</c>ed: what an importer reaches.</param>
 /// <param name="Members">Methods, fields or variants of a type.</param>
 public sealed record FrogDocItem(
-    string Kind, string Name, string Signature, string? Doc, int Line, bool Exported, IReadOnlyList<FrogDocItem> Members);
+    string Kind, string Name, string Signature, string? Doc, int Line, bool Exported, IReadOnlyList<FrogDocItem> Members)
+{
+    /// <summary>A function's or method's parameters: name and written type (null when untyped).</summary>
+    public IReadOnlyList<(string Name, string? Type)> Params { get; init; } = [];
+
+    /// <summary>A function's or method's written return type, or null.</summary>
+    public string? Returns { get; init; }
+}
 
 /// <summary>One module of a package: <c>json</c> for <c>json.flet</c>, <c>json.format</c> for <c>json/format.flet</c>.</summary>
 public sealed record FrogDocModule(string Name, string Path, string? Doc, IReadOnlyList<FrogDocItem> Items);
@@ -34,8 +41,8 @@ public sealed record FrogDocModel(
     IReadOnlyList<FrogDocModule> Modules,
     string? Readme)
 {
-    /// <summary>The model's schema name and version, provisional until frog-docs publishes its own (thread docs-frogpkg).</summary>
-    public const string Schema = "frogdocs-model/0";
+    /// <summary>frog-docs' common model (~/src/frog-docs/schema/model.schema.json, format 1; thread docs-frogpkg).</summary>
+    public const string Schema = "frog-docs-model/1";
 
     /// <summary>Bounds for untrusted packages: past them the model is refused, not truncated silently.</summary>
     public const int MaxModules = 500;
@@ -149,8 +156,7 @@ public sealed record FrogDocModel(
         switch (declaration)
         {
             case FunctionDeclarationSyntax function:
-                return new FrogDocItem(function.StaticKeyword is null ? "function" : "method", function.Identifier.Text,
-                    Header(text, declaration.Span.Start, function.Body?.Span.Start ?? declaration.Span.End), doc, line, exported, []);
+                return Function(text, function, function.StaticKeyword is null ? "function" : "method", doc, line, exported);
             case ClassDeclarationSyntax type:
                 return new FrogDocItem("class", type.Identifier.Text, Header(text, declaration.Span.Start, type.OpenBraceToken.Span.Start),
                     doc, line, exported, Members(text, type.Members));
@@ -181,11 +187,7 @@ public sealed record FrogDocModel(
         foreach (StatementSyntax member in members)
         {
             if (member is FunctionDeclarationSyntax function)
-            {
-                items.Add(new FrogDocItem("method", function.Identifier.Text,
-                    Header(text, member.Span.Start, function.Body?.Span.Start ?? member.Span.End), DocBefore(text, member.Span.Start),
-                    text.GetPosition(member.Span.Start).Line, true, []));
-            }
+                items.Add(Function(text, function, "method", DocBefore(text, member.Span.Start), text.GetPosition(member.Span.Start).Line, true));
             else if (member is VariableDeclarationSyntax { IsPrivate: false } field)
             {
                 string signature = OneLine(text.GetText(field.Span));
@@ -199,6 +201,14 @@ public sealed record FrogDocModel(
         }
         return items;
     }
+
+    private static FrogDocItem Function(SourceText text, FunctionDeclarationSyntax function, string kind, string? doc, int line, bool exported) =>
+        new(kind, function.Identifier.Text, Header(text, function.Span.Start, function.Body?.Span.Start ?? function.Span.End), doc, line,
+            exported, [])
+        {
+            Params = function.Parameters.Select(parameter => (parameter.Identifier.Text, parameter.Type?.Name)).ToArray(),
+            Returns = function.ReturnType?.Name,
+        };
 
     private static string Header(SourceText text, int start, int end) =>
         OneLine(text.GetText(TextSpan.FromBounds(start, Math.Max(start, end))));
@@ -264,61 +274,155 @@ public sealed record FrogDocModel(
     private static string LineText(SourceText text, int lineIndex) =>
         text.GetText(TextSpan.FromBounds(text.GetLineStart(lineIndex), text.GetLineEnd(lineIndex)));
 
-    /// <summary>The model as JSON (<see cref="Schema"/>): stable key order, two-space indentation, LF, final newline.</summary>
+    /// <summary>
+    /// The model as frog-docs' JSON (<see cref="Schema"/>, format 1): modules, then every documented item flat with a
+    /// unique id (<c>froglet:json.format.object</c>), its kind mapped onto frog-docs' kinds, signature, summary (the
+    /// first paragraph of its <c>///</c> comment) and the rest as doc, parameters, return type, children and source
+    /// line. Only exported items (and the members of exported types) are documented: they are what an importer
+    /// reaches. The README becomes the page <c>readme</c>. Stable key order, two-space indentation, LF, final newline.
+    /// </summary>
     public byte[] ToJson()
     {
+        List<(FrogDocItem Item, string Id, string Qualified, string? Parent, string Path, IReadOnlyList<string> Children)> flat = [];
+        HashSet<string> ids = new(StringComparer.Ordinal);
+        Dictionary<FrogDocModule, List<string>> moduleItems = [];
+        foreach (FrogDocModule module in Modules)
+        {
+            List<string> top = [];
+            foreach (FrogDocItem item in module.Items.Where(item => item.Exported))
+                top.Add(Flatten(item, module.Name, null, module.Path));
+            moduleItems[module] = top;
+        }
+
         using MemoryStream stream = new();
         using (Utf8JsonWriter writer = new(stream, new JsonWriterOptions { Indented = true }))
         {
             writer.WriteStartObject();
-            writer.WriteString("schema", Schema);
-            writer.WriteString("generator", "frog " + FrogVersion.Text);
+            writer.WriteString("$schema", Schema);
+            writer.WriteNumber("format_version", 1);
             writer.WriteStartObject("package");
-            writer.WriteString("kind", "froglet-library");
             writer.WriteString("name", Name);
             writer.WriteString("version", Version);
-            WriteOptional(writer, "description", Description);
+            WriteOptional(writer, "summary", Description);
             WriteOptional(writer, "license", License);
-            writer.WriteStartArray("keywords");
-            foreach (string keyword in Keywords)
-                writer.WriteStringValue(keyword);
-            writer.WriteEndArray();
-            WriteOptional(writer, "readme", Readme);
             writer.WriteEndObject();
             writer.WriteStartArray("modules");
             foreach (FrogDocModule module in Modules)
             {
                 writer.WriteStartObject();
+                writer.WriteString("id", "froglet:" + module.Name);
                 writer.WriteString("name", module.Name);
-                writer.WriteString("path", module.Path);
+                writer.WriteString("language", "froglet");
                 WriteOptional(writer, "doc", module.Doc);
-                WriteItems(writer, "items", module.Items);
+                writer.WriteStartArray("items");
+                foreach (string id in moduleItems[module])
+                    writer.WriteStringValue(id);
+                writer.WriteEndArray();
+                WriteSource(writer, module.Path, 1);
                 writer.WriteEndObject();
             }
             writer.WriteEndArray();
+            writer.WriteStartArray("items");
+            foreach ((FrogDocItem item, string id, string qualified, string? parent, string path, IReadOnlyList<string> children) in flat)
+            {
+                writer.WriteStartObject();
+                writer.WriteString("id", id);
+                writer.WriteString("name", item.Name);
+                writer.WriteString("qualified_name", qualified);
+                writer.WriteString("kind", KindOf(item.Kind));
+                writer.WriteString("language", "froglet");
+                if (parent is not null)
+                    writer.WriteString("parent", parent);
+                writer.WriteString("signature", item.Signature);
+                (string? summary, string? rest) = SplitDoc(item.Doc);
+                WriteOptional(writer, "summary", summary);
+                WriteOptional(writer, "doc", rest);
+                if (item.Params.Count > 0)
+                {
+                    writer.WriteStartArray("params");
+                    foreach ((string name, string? type) in item.Params)
+                    {
+                        writer.WriteStartObject();
+                        writer.WriteString("name", name);
+                        WriteOptional(writer, "type", type);
+                        writer.WriteEndObject();
+                    }
+                    writer.WriteEndArray();
+                }
+                if (item.Returns is not null)
+                {
+                    writer.WriteStartObject("returns");
+                    writer.WriteString("type", item.Returns);
+                    writer.WriteEndObject();
+                }
+                if (children.Count > 0)
+                {
+                    writer.WriteStartArray("children");
+                    foreach (string child in children)
+                        writer.WriteStringValue(child);
+                    writer.WriteEndArray();
+                }
+                WriteSource(writer, path, item.Line);
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+            if (Readme is not null)
+            {
+                writer.WriteStartArray("pages");
+                writer.WriteStartObject();
+                writer.WriteString("slug", "readme");
+                writer.WriteString("title", "README");
+                writer.WriteString("markdown", Readme);
+                writer.WriteEndObject();
+                writer.WriteEndArray();
+            }
             writer.WriteEndObject();
         }
         string json = Encoding.UTF8.GetString(stream.ToArray()).Replace("\r\n", "\n", StringComparison.Ordinal);
         return Encoding.UTF8.GetBytes(json + "\n");
+
+        string Flatten(FrogDocItem item, string owner, string? parent, string path)
+        {
+            string qualified = owner + "." + item.Name;
+            string id = "froglet:" + qualified;
+            // Overloads share a name: the second is name~2, and so on, so every id stays unique.
+            for (int index = 2; !ids.Add(id); index++)
+                id = "froglet:" + qualified + "~" + index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            int slot = flat.Count;
+            flat.Add((item, id, qualified, parent, path, []));
+            List<string> children = item.Members.Select(member => Flatten(member, qualified, id, path)).ToList();
+            flat[slot] = (item, id, qualified, parent, path, children);
+            return id;
+        }
     }
 
-    private static void WriteItems(Utf8JsonWriter writer, string property, IReadOnlyList<FrogDocItem> items)
+    /// <summary>The frog-docs kind of a Froglet declaration.</summary>
+    internal static string KindOf(string kind) => kind switch
     {
-        writer.WriteStartArray(property);
-        foreach (FrogDocItem item in items)
-        {
-            writer.WriteStartObject();
-            writer.WriteString("kind", item.Kind);
-            writer.WriteString("name", item.Name);
-            writer.WriteString("signature", item.Signature);
-            WriteOptional(writer, "doc", item.Doc);
-            writer.WriteNumber("line", item.Line);
-            writer.WriteBoolean("exported", item.Exported);
-            if (item.Members.Count > 0)
-                WriteItems(writer, "members", item.Members);
-            writer.WriteEndObject();
-        }
-        writer.WriteEndArray();
+        "record" => "struct",
+        "type" => "typedef",
+        _ => kind // function, method, class, interface, enum, variant, field are frog-docs' names too
+    };
+
+    /// <summary>The first paragraph of a comment as its summary, the rest as its doc.</summary>
+    internal static (string? Summary, string? Body) SplitDoc(string? doc)
+    {
+        if (string.IsNullOrWhiteSpace(doc))
+            return (null, null);
+        string text = doc.Replace("\r\n", "\n", StringComparison.Ordinal).Trim();
+        int blank = text.IndexOf("\n\n", StringComparison.Ordinal);
+        if (blank < 0)
+            return (text, null);
+        string rest = text[(blank + 2)..].Trim();
+        return (text[..blank].Trim(), rest.Length == 0 ? null : rest);
+    }
+
+    private static void WriteSource(Utf8JsonWriter writer, string path, int line)
+    {
+        writer.WriteStartObject("source");
+        writer.WriteString("path", path);
+        writer.WriteNumber("line", line);
+        writer.WriteEndObject();
     }
 
     private static void WriteOptional(Utf8JsonWriter writer, string name, string? value)

@@ -33,6 +33,9 @@ public sealed class DocBuilder(RegistryService registry)
         [".woff2"] = "font/woff2",
     };
 
+    /// <summary>The registry's own files in a version's docs, which frog-docs may not write and readers may not fetch.</summary>
+    public static bool IsReserved(string path) => path is "_files.json" or "_body.html";
+
     /// <summary>The content type a docs file is served with, or null when such files are not served at all.</summary>
     public static string? ContentTypeOf(string path) => ContentTypes.GetValueOrDefault(Path.GetExtension(path));
 
@@ -56,9 +59,10 @@ public sealed class DocBuilder(RegistryService registry)
         };
         if (registry.Options.DocsCommand is { } command)
         {
-            foreach ((string path, (byte[] bytes, string type)) in await RunFrogDocsAsync(command, modelJson, basePath, cancellation)
-                         .ConfigureAwait(false))
-                files.TryAdd(path, (bytes, type));
+            // frog-docs' own api.json, index.md and llms.txt are richer than the built-in ones: its files win.
+            foreach ((string path, (byte[] bytes, string type)) in await RunFrogDocsAsync(command, modelJson, archive, name, version,
+                         basePath, cancellation).ConfigureAwait(false))
+                files[path] = (bytes, type);
         }
         foreach ((string path, (byte[] bytes, string type)) in files)
             await registry.Blobs.PutAsync(BlobKeys.Doc(name, version, path), bytes, type, BlobCache.Immutable, cancellation).ConfigureAwait(false);
@@ -74,16 +78,25 @@ public sealed class DocBuilder(RegistryService registry)
     /// environment reduced to PATH, a time limit after which the process tree is killed, and the output bounded and
     /// filtered (known extensions, valid key names, no links followed).
     /// </summary>
-    internal static async Task<Dictionary<string, (byte[], string)>> RunFrogDocsAsync(string command, byte[] modelJson, string basePath,
-        CancellationToken cancellation)
+    /// <remarks>
+    /// The command's words may use <c>{model}</c> (the model JSON), <c>{root}</c> (the package unpacked by the same
+    /// hostile-archive extraction as frog install), <c>{out}</c> (an empty folder), <c>{version}</c>, <c>{name}</c> and
+    /// <c>{base}</c> (the URL path the docs are served under). frog-docs writes a version under
+    /// <c>{out}/{version}/</c>; that folder is what is kept. The expected command is
+    /// <c>frog-docs build --untrusted --root {root} --model {model} --out {out} --version-name {version}</c>.
+    /// </remarks>
+    internal static async Task<Dictionary<string, (byte[], string)>> RunFrogDocsAsync(string command, byte[] modelJson, byte[] archive,
+        string name, string version, string basePath, CancellationToken cancellation)
     {
         string work = Path.Combine(Path.GetTempPath(), "frogpkg-docs-" + Guid.NewGuid().ToString("N"));
         string output = Path.Combine(work, "out");
+        string root = Path.Combine(work, "package");
         Directory.CreateDirectory(output);
         try
         {
             string modelPath = Path.Combine(work, "model.json");
             await File.WriteAllBytesAsync(modelPath, modelJson, cancellation).ConfigureAwait(false);
+            FrogArchive.ExtractTo(archive, root);
             string[] words = command.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             ProcessStartInfo start = new(words[0])
             {
@@ -93,7 +106,8 @@ public sealed class DocBuilder(RegistryService registry)
                 RedirectStandardError = true,
             };
             foreach (string word in words.Skip(1))
-                start.ArgumentList.Add(word.Replace("{model}", modelPath).Replace("{out}", output).Replace("{base}", basePath));
+                start.ArgumentList.Add(word.Replace("{model}", modelPath).Replace("{out}", output).Replace("{base}", basePath)
+                    .Replace("{root}", root).Replace("{version}", version).Replace("{name}", name));
             string? path = Environment.GetEnvironmentVariable("PATH");
             start.Environment.Clear();
             start.Environment["PATH"] = path;
@@ -117,7 +131,8 @@ public sealed class DocBuilder(RegistryService registry)
                 string text = await errors.ConfigureAwait(false);
                 throw new InvalidOperationException($"frog-docs failed ({process.ExitCode}): {(text.Length > 500 ? text[..500] : text)}");
             }
-            return Collect(output);
+            string versioned = Path.Combine(output, version);
+            return Collect(Directory.Exists(versioned) ? versioned : output);
         }
         finally
         {
@@ -152,7 +167,7 @@ public sealed class DocBuilder(RegistryService registry)
                     Walk(entry, relative + "/");
                     continue;
                 }
-                if (ContentTypeOf(relative) is not { } type || !BlobKeys.IsValid(relative) || relative.StartsWith('_'))
+                if (ContentTypeOf(relative) is not { } type || !BlobKeys.IsValid(relative) || IsReserved(relative))
                     continue;
                 long length = new FileInfo(entry).Length;
                 total += length;

@@ -128,6 +128,13 @@ public static partial class RegistryApp
         return new Uri(url.Replace("[::]", "localhost", StringComparison.Ordinal).TrimEnd('/') + "/");
     }
 
+    /// <summary>
+    /// A page handler as a request delegate that writes its result. Needed because a method or lambda taking only an
+    /// HttpContext and returning Task&lt;IResult&gt; binds to RequestDelegate, which would drop the result unwritten.
+    /// </summary>
+    private static RequestDelegate Run(Func<HttpContext, Task<IResult>> handler) =>
+        async context => await (await handler(context).ConfigureAwait(false)).ExecuteAsync(context).ConfigureAwait(false);
+
     private static bool IsApi(HttpContext context) =>
         context.Request.Path.StartsWithSegments("/v1") || context.Request.Path.StartsWithSegments("/api");
 
@@ -178,12 +185,12 @@ public static partial class RegistryApp
         })));
 
         app.MapGet("/healthz", () => Results.Text("ok"));
-        app.MapGet("/readyz", async (HttpContext context) =>
+        app.MapGet("/readyz", Run(async context =>
         {
             long schema = await registry.Repository.Db.SchemaVersionAsync(context.RequestAborted);
             bool blobs = await registry.Blobs.PingAsync(context.RequestAborted);
             return blobs ? Results.Text($"ok schema {schema}") : Results.Text("blob store unreachable", statusCode: 503);
-        });
+        }));
 
         // v1: what frog speaks today (Docs/PACKAGES.md), byte for byte.
         app.MapGet("/v1/packages/{name}", async (HttpContext context, string name) =>
@@ -453,8 +460,8 @@ public static partial class RegistryApp
     private static void MapSite(WebApplication app, RegistryService registry)
     {
         Pages pages = app.Services.GetRequiredService<Pages>();
-        app.MapGet("/", pages.Home);
-        app.MapGet("/search", pages.Search);
+        app.MapGet("/", Run(pages.Home));
+        app.MapGet("/search", Run(pages.Search));
         app.MapGet("/packages/{name}", (HttpContext context, string name) => pages.Package(context, name, null));
         app.MapGet("/packages/{name}/settings", (HttpContext context, string name) => pages.Settings(context, name));
         app.MapGet("/packages/{name}/{version}", (HttpContext context, string name, string version) => pages.Package(context, name, version));
@@ -463,17 +470,17 @@ public static partial class RegistryApp
         app.MapPost("/packages/{name}/settings/owners/add", (HttpContext context, string name) => pages.SettingsAction(context, name, "owners/add"));
         app.MapPost("/packages/{name}/settings/owners/remove", (HttpContext context, string name) => pages.SettingsAction(context, name, "owners/remove"));
         app.MapGet("/users/{name}", (HttpContext context, string name) => pages.Publisher(context, name));
-        app.MapGet("/login", (HttpContext context) => pages.LoginForm(context));
-        app.MapPost("/login", pages.Login);
-        app.MapPost("/logout", pages.Logout);
-        app.MapGet("/register", (HttpContext context) => pages.RegisterForm(context));
-        app.MapPost("/register", pages.Register);
-        app.MapGet("/account", (HttpContext context) => pages.Account(context));
-        app.MapPost("/account/tokens", pages.CreateToken);
-        app.MapPost("/account/tokens/revoke", pages.RevokeToken);
-        app.MapPost("/account/keys", pages.AddKey);
-        app.MapPost("/account/keys/revoke", pages.RevokeKey);
-        app.MapPost("/account/password", pages.ChangePassword);
+        app.MapGet("/login", Run(context => pages.LoginForm(context)));
+        app.MapPost("/login", Run(pages.Login));
+        app.MapPost("/logout", Run(pages.Logout));
+        app.MapGet("/register", Run(context => pages.RegisterForm(context)));
+        app.MapPost("/register", Run(pages.Register));
+        app.MapGet("/account", Run(context => pages.Account(context)));
+        app.MapPost("/account/tokens", Run(pages.CreateToken));
+        app.MapPost("/account/tokens/revoke", Run(pages.RevokeToken));
+        app.MapPost("/account/keys", Run(pages.AddKey));
+        app.MapPost("/account/keys/revoke", Run(pages.RevokeKey));
+        app.MapPost("/account/password", Run(pages.ChangePassword));
 
         app.MapGet("/static/registry.css", () => Results.Text(Layout.Css, "text/css; charset=utf-8"));
         app.MapGet("/static/theme/{file}", (string file) =>
@@ -514,12 +521,12 @@ public static partial class RegistryApp
     {
         Pages pages = app.Services.GetRequiredService<Pages>();
 
-        app.MapGet("/llms.txt", async (HttpContext context) =>
+        app.MapGet("/llms.txt", Run(async context =>
         {
             List<PackageSummary> popular = await registry.Repository.PopularAsync(LlmsTxt.MaxPackagesListed, context.RequestAborted);
             long total = await registry.Repository.PackageCountAsync(context.RequestAborted);
             return Results.Text(LlmsTxt.ForRegistry(popular, total, registry.Options.PublicUrl), "text/plain; charset=utf-8");
-        });
+        }));
 
         app.MapGet("/docs/{name}/llms.txt", async (HttpContext context, string name) =>
         {
@@ -544,7 +551,7 @@ public static partial class RegistryApp
             if (!FletPackageMetadata.TryParseVersion(version, out _))
                 return await pages.NotFound(context, "No such version.");
             path = string.IsNullOrEmpty(path) ? "index.html" : path;
-            if (!BlobKeys.IsValid(path) || path.StartsWith('_'))
+            if (!BlobKeys.IsValid(path) || DocBuilder.IsReserved(path))
                 return await pages.NotFound(context, "No such page.");
             byte[]? listing = await registry.Blobs.GetAsync(BlobKeys.Doc(name, version, "_files.json"), context.RequestAborted);
             if (listing is null)
