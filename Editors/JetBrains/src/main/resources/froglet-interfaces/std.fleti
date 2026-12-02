@@ -146,6 +146,14 @@ native type Error {
     native property message: String;
 }
 
+native type Float {
+
+    /// Returns the number written with the given count of digits after the point, rounded half away from zero.
+    /// @param digits Digits after the point, from 0 to 20.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun toFixed(digits: Int): String;
+}
+
 native type Future {
 
     /// Stops the host operation behind this pending Future, which then never completes; only a sleep can be stopped today. Returns whether one was stopped.
@@ -160,6 +168,14 @@ native type Future {
     /// @param callback A fun(Result<T, Error>): Void.
     /// Real-time: unsafe. Allocation: possible.
     native fun then(callback: Any): Void;
+}
+
+native type Int {
+
+    /// Returns the number written with the given count of digits after the point, rounded half away from zero.
+    /// @param digits Digits after the point, from 0 to 20.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun toFixed(digits: Int): String;
 }
 
 native type List {
