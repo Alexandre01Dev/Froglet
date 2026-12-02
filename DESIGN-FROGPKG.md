@@ -31,7 +31,7 @@ serveur produit.
 |---|---|---|---|
 | F1 | Un seul registre pour toutes les sortes de paquets | **Oui**, colonne `kind` (`froglet-library` aujourd'hui ; `lilyframe-plugin`, `native-c`, `native-rust`, `native-csharp` réservés) ; un validateur d'archive par sorte | un seul compte, une seule recherche, une seule politique de sécurité ; D21 se branche comme une sorte de plus |
 | F2 | Langage du serveur | **C# maintenant** (ASP.NET Core / Kestrel, pages HTML rendues côté serveur, sans JS obligatoire) ; D21 (LilyFrame) quand son côté serveur existera | réutilise `FrogArchive`, `Describe`, `FrogNames` à l'identique : le client et le serveur valident pareil. Le protocole est documenté et versionné : réécrire le serveur ne change rien côté client |
-| F3 | Stockage | **SQLite (WAL) + fichiers adressés par contenu** (`blobs/sha256/ab/<hex>.zip`, `docs/<p>/<v>/`) ; Postgres derrière la même interface plus tard | zéro service à installer, sauvegarde = un fichier + un dossier ; l'archive est immuable et nommée par son hachage |
+| F3 | Stockage et redondance (**décision de l'utilisateur, 02/12** : « redondant », « des millions d'users comme npm », « une option simple sans trop gros setup, gratuit au début, par exemple le S3 Cloudflare ») | **Un seul binaire, deux profils choisis par la configuration**, sans changer de code : métadonnées **SQLite** ou **Postgres** (même SQL, un dialecte) ; fichiers sur **disque** ou dans un **stockage objet S3** (Cloudflare R2, AWS S3, Backblaze B2, MinIO…). Voir §3 bis | le profil simple tient sur une petite machine et des offres gratuites ; le profil grande échelle ajoute des nœuds sans état derrière un répartiteur |
 | F4 | Compatibilité | **protocole v1 inchangé** (octet pour octet sur l'index) + **v2** sous `/api/v2/` ; découverte `GET /.well-known/frogpkg.json` | aucun client existant ne casse ; les champs nouveaux de l'index (`signature`) sont optionnels et ignorés par l'ancien client |
 | F5 | Signatures | **Ed25519** (BouncyCastle, MIT, managé) ; l'éditeur signe `frogpkg-sig-v1\n<nom>\n<version>\n<sha256>\n` ; en-tête `Frog-Signature` sur `PUT v1/packages` | lie la signature au nom et à la version (pas de rejeu sur un autre paquet). .NET 10 n'a pas d'Ed25519 seul ; pas de crypto maison |
 | F6 | Ce que la signature garantit | une fois qu'un éditeur a une clé, **le serveur refuse ses publications non signées** (un jeton volé seul ne publie plus) ; le client vérifie la signature, **épingle la clé dans `frog.lock`** (`signer`) et refuse un changement de clé ou un retour au non signé sans `--allow-signer-change` | un registre compromis peut changer index et archive, mais pas la clé épinglée chez les projets existants (TOFU, comme SSH) |
@@ -44,12 +44,30 @@ serveur produit.
 | F13 | Exposition | écoute **127.0.0.1 seulement** ; toute autre adresse exige `--allow-remote` ; aucun service installé | consigne ; le déploiement est une question (Q4) |
 | F14 | Yank | `POST /api/v2/packages/{n}/{v}/yank` (et `unyank`), `frog yank` ; une version retirée reste téléchargeable pour les verrous existants, n'est plus choisie par une plage | sémantique de cargo |
 
+## 3 bis. Deux profils, un binaire
+
+| | **Simple (gratuit au départ)** | **Grande échelle** |
+|---|---|---|
+| Serveur | 1 nœud `frogpkg serve` (petite VM, ou le homelab derrière Cloudflare Tunnel) | N nœuds identiques, sans état, derrière un répartiteur |
+| Métadonnées | SQLite (WAL) ; **sauvegarde en ligne vers R2** toutes les 15 min (`--backup-every`), `frogpkg restore` | Postgres géré (Neon ou Supabase gratuits au départ, puis primaire + réplicas) ; `--db-read` pour les lectures publiques ; migrations sous verrou consultatif |
+| Archives, index, doc | **Cloudflare R2** (10 Go gratuits, sortie gratuite) ou disque | R2 / S3 |
+| Lectures de `frog` | servies par le nœud, ou **directement par le CDN** : le stockage objet reçoit une copie statique de `v1/packages/<n>` (index) et `v1/packages/<n>/<v>.zip` à chaque publication, yank et dépublication, donc `frog install` marche encore quand tous les nœuds sont en panne | CDN devant le bucket (Cloudflare, gratuit) ; les nœuds ne servent plus que les écritures, le site et la recherche |
+| Sessions, débit | en base (partagées par tous les nœuds) ; débit de connexion et de publication compté en base (une attaque par force brute ne se répartit pas sur les nœuds) ; débit de lecture au bord (CDN, proxy) | idem |
+| Tâches (doc) | table `jobs`, prise par n'importe quel nœud (`FOR UPDATE SKIP LOCKED` sur Postgres), reprises avec attente | idem, nœuds `--worker` dédiés possibles |
+| Téléchargements comptés | agrégés en mémoire par nœud, écrits par lots toutes les 30 s (`downloads_daily`) | idem |
+| Cache | index : `ETag` + `Cache-Control: max-age=60` ; archives : `immutable`, un an | idem |
+
+Ce qui rend la montée en charge possible sans réécriture : aucun état utile en mémoire d'un nœud, des archives
+immuables nommées par leur version (et vérifiées par leur SHA-256 chez le client), un index statique servi par un
+CDN, et le même SQL pour SQLite et Postgres. `deploy/frogpkg/` donne les deux configurations commentées ; rien n'est
+déployé (Q4).
+
 ## 4. Architecture
 
 ```text
 Froglet.Packages/   (client et règles communes)  FrogSignatures · FrogDocModel · FrogHttpRegistry (+v2, signatures)
 Froglet.Registry/   (exécutable frogpkg, ASP.NET Core)
-  Store/      RegistryDb (SQLite, migrations), BlobStore
+  Store/      RegistryDb (SQLite | Postgres, un dialecte, migrations), IBlobStore (disque | S3 signé SigV4), StaticMirror, Backups
   Security/   Passwords, Sessions, Csrf, ApiTokens, SecurityHeaders, SafeMarkdown, Html (échappement par défaut)
   Api/        V1 (compatible), V2 (JSON), Discovery
   Web/        pages : accueil, recherche, paquet, version, éditeur, connexion, compte, jetons, clés, docs
