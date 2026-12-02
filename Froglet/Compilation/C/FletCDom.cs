@@ -554,6 +554,11 @@ internal static class FletCDom
         #define FROGLET_JSON_MAX_BYTES (32u * 1024u * 1024u)
         #define FROGLET_JSON_MAX_DEPTH 256
         #define FROGLET_JSON_MAX_VALUES 1000000u
+        /* What every parse of one call holds together (a value lives until the call returns): without it, a loop
+         * parsing the same large text again and again grew the stores past their 32-bit counts, and an offset that
+         * wrapped wrote past the byte store. */
+        #define FROGLET_JSON_MAX_HELD_BYTES (256u * 1024u * 1024u)
+        #define FROGLET_JSON_MAX_HELD_VALUES 4000000u
         FROGLET_MAYBE_UNUSED static FrogletJsonNode *froglet_json_nodes;
         FROGLET_MAYBE_UNUSED static uint32_t froglet_json_node_count, froglet_json_node_capacity;
         FROGLET_MAYBE_UNUSED static uint32_t *froglet_json_kids;
@@ -720,6 +725,10 @@ internal static class FletCDom
 
         static uint32_t froglet_json_new_node(FrogletJsonReader *reader, uint8_t kind) {
             if (++reader->values > FROGLET_JSON_MAX_VALUES) { reader->error = "more than a million values"; return UINT32_MAX; }
+            if (froglet_json_node_count >= FROGLET_JSON_MAX_HELD_VALUES) {
+                reader->error = "more than 4000000 values read in one call";
+                return UINT32_MAX;
+            }
             if (!froglet_json_grow((void **)&froglet_json_nodes, &froglet_json_node_capacity, froglet_json_node_count + 1,
                     sizeof(FrogletJsonNode))) { reader->error = "out of memory"; return UINT32_MAX; }
             FrogletJsonNode *node = &froglet_json_nodes[froglet_json_node_count];
@@ -899,6 +908,12 @@ internal static class FletCDom
                 froglet_fail(status, "FLET3303", "The JSON text is longer than 33554432 bytes.");
                 return froglet_null();
             }
+            /* (A text's strings, names and numbers take at most its length once decoded.) */
+            if ((uint64_t)froglet_json_byte_count + length > FROGLET_JSON_MAX_HELD_BYTES) {
+                free(utf8);
+                froglet_fail(status, "FLET3303", "The JSON read in one call holds more than 268435456 bytes.");
+                return froglet_null();
+            }
             uint32_t nodes = froglet_json_node_count, kids = froglet_json_kid_count, bytes = froglet_json_byte_count;
             FrogletJsonReader reader = { (const uint8_t *)utf8, length, 0, 0, NULL };
             uint32_t root = froglet_json_value(&reader, 1);
@@ -957,6 +972,51 @@ internal static class FletCDom
             return true;
         }
 
+        /* For each member of an object, whether it is the first with its name: through a table of the names seen, so
+         * that keys and length over an object of a million members take linear time, not a million squared. NULL when
+         * it could not be allocated (the caller fails). */
+        static bool *froglet_json_firsts(const FrogletJsonNode *node) {
+            uint32_t count = node->count;
+            bool *first = (bool *)malloc(count > 0 ? count : 1);
+            if (first == NULL || count == 0)
+                return first;
+            if (count <= 8) {
+                for (uint32_t index = 0; index < count; index++)
+                    first[index] = froglet_json_first_name(node, index);
+                return first;
+            }
+            uint32_t size = 16;
+            while (size < count * 2u)
+                size *= 2;
+            uint32_t *slots = (uint32_t *)calloc(size, sizeof(uint32_t));
+            if (slots == NULL) {
+                free(first);
+                return NULL;
+            }
+            for (uint32_t index = 0; index < count; index++) {
+                const FrogletJsonNode *member = &froglet_json_nodes[froglet_json_kids[node->first + index]];
+                const uint8_t *name = member->key_length > 0 ? froglet_json_bytes + member->key : NULL;
+                uint32_t hash = 2166136261u;
+                for (uint32_t at = 0; at < member->key_length; at++)
+                    hash = (hash ^ name[at]) * 16777619u;
+                first[index] = true;
+                for (uint32_t slot = hash & (size - 1);; slot = (slot + 1) & (size - 1)) {
+                    if (slots[slot] == 0) {
+                        slots[slot] = index + 1;
+                        break;
+                    }
+                    const FrogletJsonNode *other = &froglet_json_nodes[froglet_json_kids[node->first + slots[slot] - 1]];
+                    if (other->key_length == member->key_length &&
+                            (member->key_length == 0 || memcmp(froglet_json_bytes + other->key, name, member->key_length) == 0)) {
+                        first[index] = false;
+                        break;
+                    }
+                }
+            }
+            free(slots);
+            return first;
+        }
+
         FROGLET_MAYBE_UNUSED static FrogletValue froglet_json_get(FrogletValue json, FrogletValue key, FrogletStatus *status) {
             const FrogletJsonNode *node = froglet_json_node(json, status);
             if (node == NULL)
@@ -987,9 +1047,15 @@ internal static class FletCDom
                 return froglet_null();
             FrogletValue *items = (FrogletValue *)froglet_as_list(list)->items;
             int64_t written = 0;
+            bool *firsts = count > 0 ? froglet_json_firsts(node) : NULL;
+            if (count > 0 && firsts == NULL) {
+                froglet_release(&list);
+                froglet_fail(status, FROGLET_OUT_OF_MEMORY, "An object's names could not be gathered.");
+                return froglet_null();
+            }
             for (uint32_t index = 0; index < count; index++) {
                 node = &froglet_json_nodes[(uint32_t)(json.payload.bits & 0xFFFFFFFFu)];
-                if (!froglet_json_first_name(node, index))
+                if (!firsts[index])
                     continue;
                 const FrogletJsonNode *member = &froglet_json_nodes[froglet_json_kids[node->first + index]];
                 items[written] = froglet_json_text_of(member->key, member->key_length, status);
@@ -997,6 +1063,7 @@ internal static class FletCDom
                     break;
                 written++;
             }
+            free(firsts);
             froglet_as_list(list)->count = written;
             if (status->code != NULL) {
                 froglet_release(&list);
@@ -1027,9 +1094,17 @@ internal static class FletCDom
             if (node->kind == 4)
                 return node->count;
             if (node->kind == 5) {
+                if (node->count == 0)
+                    return 0;
+                bool *firsts = froglet_json_firsts(node);
+                if (firsts == NULL) {
+                    froglet_fail(status, FROGLET_OUT_OF_MEMORY, "An object's names could not be gathered.");
+                    return 0;
+                }
                 int64_t names = 0;
                 for (uint32_t index = 0; index < node->count; index++)
-                    names += froglet_json_first_name(node, index) ? 1 : 0;
+                    names += firsts[index] ? 1 : 0;
+                free(firsts);
                 return names;
             }
             if (node->kind == 3) {

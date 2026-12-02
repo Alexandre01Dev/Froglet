@@ -1612,6 +1612,116 @@ public sealed class CLibraryTests(ITestOutputHelper output)
         """;
 
     /// <summary>
+    /// std.json natively holds every value one call reads until the call returns: a loop that parses again and again
+    /// is bounded over the whole call (256 MiB of strings and numbers, four million values), failing closed with
+    /// FLET3303, where its 32-bit stores used to wrap and write past their end. An object's distinct names (keys,
+    /// length) are counted through a table, in linear time: half a million members took the old pairwise comparison
+    /// hours. Repeated names, the empty one included, count once.
+    /// </summary>
+    [Fact]
+    public void JsonHeldByOneCallIsBoundedAndNamesAreCountedInLinearTime()
+    {
+        FletHost jsonHost = new FletHostBuilder()
+            .AddStandardLoweringHandlers()
+            .AddModule(new Froglet.StandardLibrary.StandardFletModule(TextWriter.Null), exposeGlobally: true)
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardJsonModule())
+            .Build();
+        FletCLibraryResult library = FletCLibrary.CompileSource(JsonHeldSource, "<memory>", "held", jsonHost,
+            out FletCompilationResult compilation, "held.flet");
+        Assert.True(compilation.IsSuccess, string.Join("\n", compilation.Diagnostics));
+        Assert.True(library.IsSuccess, string.Join("\n", library.Diagnostics));
+        Assert.Contains("FROGLET_JSON_MAX_HELD_BYTES", library.Source);
+        if (Need(CCompiler(), "C compiler") is not { } compiler)
+            return;
+        Assert.Equal(JsonHeldExpected.ReplaceLineEndings("\n"),
+            BuildAndRun(compiler, library, CPrelude("held") + JsonHeldMain).ReplaceLineEndings("\n"));
+    }
+
+    internal const string JsonHeldSource = """
+        include std.json as json;
+
+        export fun held(text: String, times: Int): Int {
+            var total = 0;
+            var index = 0;
+            while (index < times) {
+                total += json.parse(text).length;
+                index += 1;
+            }
+            return total;
+        }
+
+        export fun names(text: String): Int {
+            const value = json.parse(text);
+            return value.keys().length * 1000000 + value.length;
+        }
+        """;
+
+    internal const string JsonHeldMain = """
+        #include <stdlib.h>
+        static void held(const char *text, size_t length, int64_t times) {
+            int64_t value = 0;
+            if (report(held_held(rt, text, length, times, &value), 1)) print_i64(value);
+        }
+        static void names(const char *text, size_t length) {
+            int64_t value = 0;
+            if (report(held_names(rt, text, length, &value), 1)) print_i64(value);
+        }
+        int main(void) {
+            if (held_runtime_create(&rt) != HELD_OK)
+                return 1;
+            /* A string of 30 MiB with its quotes: 8 parses hold 240 MiB, a 9th would pass 256. */
+            size_t big = 30u * 1024u * 1024u;
+            char *text = (char *)malloc(big);
+            if (text == NULL)
+                return 1;
+            memset(text, 'a', big);
+            text[0] = text[big - 1] = '"';
+            held(text, big, 8);
+            held(text, big, 9);
+            free(text);
+            /* An array of a million values (999,999 zeros): four parses hold four million, a fifth would pass. */
+            size_t count = 999999, length = 2 * count + 1;
+            char *array = (char *)malloc(length);
+            if (array == NULL)
+                return 1;
+            array[0] = '[';
+            for (size_t index = 0; index < count; index++) {
+                array[1 + 2 * index] = '0';
+                array[2 + 2 * index] = index + 1 < count ? ',' : ']';
+            }
+            held(array, length, 4);
+            held(array, length, 5);
+            free(array);
+            const char *repeated = "{\"a\":1,\"b\":2,\"a\":3,\"\":4,\"c\":5,\"\":6,\"d\":7,\"e\":8,\"f\":9,\"b\":10,\"g\":11}";
+            names(repeated, strlen(repeated));
+            /* Half a million distinct names less one, then each again: a million values with the object. */
+            size_t members = 499999;
+            char *object = (char *)malloc(members * 2 * 16 + 2);
+            if (object == NULL)
+                return 1;
+            size_t at = 0;
+            object[at++] = '{';
+            for (size_t round = 0; round < 2; round++)
+                for (size_t index = 0; index < members; index++)
+                    at += (size_t)sprintf(object + at, "%s\"k%lu\":0", round + index > 0 ? "," : "", (unsigned long)index);
+            object[at++] = '}';
+            names(object, at);
+            free(object);
+            held_runtime_destroy(rt);
+            return 0;
+        }
+        """;
+
+    internal const string JsonHeldExpected = """
+        ok 251658224
+        status 2 FLET3303|The JSON read in one call holds more than 268435456 bytes.
+        ok 3999996
+        status 2 FLET3303|Not JSON: more than 4000000 values read in one call at 0.
+        ok 8000008
+        ok 499999499999
+        """;
+
+    /// <summary>
     /// A logic that includes std.dom is a page script: its library exports <c>_dom_attach</c>, <c>_dom_dispatch</c> and
     /// <c>_dom_message</c> beside a <c>start</c> that returns nothing, and asks its host for every page call, the
     /// receiver's handle in <c>node</c>, Strings in <c>text</c>, a listener's number in <c>other</c>, a Bool in

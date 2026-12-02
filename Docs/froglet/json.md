@@ -32,7 +32,9 @@ onMessage(fun(channel: String, payload: String) {
 | `isNull`, `isString`, `isNumber`, `isArray`, `isObject` | the value's kind |
 
 Bounds: 32 MiB of text, 256 levels, a million values; past one `parse` fails whole and never answers part of a
-document. A lone `\u` surrogate in a string is read as U+FFFD.
+document. Natively, where every value read lives until the call returns, the parses of one call hold at most 256 MiB of
+strings and numbers and four million values together: past that, `parse` fails (FLET3303). A lone `\u` surrogate in a
+string is read as U+FFFD.
 
 The three runtimes read alike: the virtual machine (System.Text.Json, `StandardJsonModule`), the C backend (its own
 reader in `FletCDom.cs`, `FROGLET_JSON_RT`) and the web build (froglet-lib.js chunk `fj`, a reader of its own rather
