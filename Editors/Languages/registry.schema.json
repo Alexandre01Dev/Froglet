@@ -75,7 +75,7 @@
           "type": "array",
           "items": {
             "type": "string",
-            "pattern": "^[^*/\\\\]+$",
+            "pattern": "^(?!.*\\.\\.)(?!\\.$)[A-Za-z0-9._+-]+$",
             "maxLength": 128
           },
           "maxItems": 16
@@ -84,7 +84,7 @@
           "type": "array",
           "items": {
             "type": "string",
-            "pattern": "^[^/\\\\*]*\\*[^/\\\\*]*$",
+            "pattern": "^(?!.*\\.\\.)[A-Za-z0-9._+-]*\\*[A-Za-z0-9._+-]*$",
             "maxLength": 128
           },
           "maxItems": 16

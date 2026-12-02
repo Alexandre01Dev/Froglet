@@ -229,6 +229,9 @@ public sealed class LanguageRegistryTests : IDisposable
     [InlineData("Toy", ".toy")]
     [InlineData("froglet-x", ".x")]
     [InlineData("toy", "toy")]
+    [InlineData("toy\n", ".toy")]
+    [InlineData("toy", ".toy\n")]
+    [InlineData("../toy", ".toy")]
     public void Frog_new_language_refuses_an_id_or_extension_the_registry_would_refuse(string id, string extension)
     {
         Assert.Throws<ArgumentException>(() => Froglet.Cli.LanguagePackageTemplate.Files(id, extension));

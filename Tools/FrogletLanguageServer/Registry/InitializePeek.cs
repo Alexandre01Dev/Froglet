@@ -13,10 +13,10 @@ namespace Froglet.LanguageServer.Registry;
 public static class InitializePeek
 {
     /// <summary>A header block longer than this is not LSP: nothing is parsed, everything is replayed.</summary>
-    private const int MaximumHeaderBytes = 8 * 1024;
+    public const int MaximumHeaderBytes = 8 * 1024;
 
     /// <summary>An initialize message larger than this is replayed without being read for its folders.</summary>
-    private const int MaximumBodyBytes = 16 * 1024 * 1024;
+    public const int MaximumBodyBytes = 16 * 1024 * 1024;
 
     /// <summary>The input to give the protocol layer, and the folders the first message named (none if it named none).</summary>
     public static async Task<(Stream Input, IReadOnlyList<string> Roots)> ReadAsync(
@@ -24,6 +24,7 @@ public static class InitializePeek
     {
         MemoryStream consumed = new();
         int contentLength = -1;
+        bool headersEnded = false;
         StringBuilder line = new();
         byte[] one = new byte[1];
 
@@ -44,7 +45,10 @@ public static class InitializePeek
             string header = line.ToString();
             line.Clear();
             if (header.Length == 0)
+            {
+                headersEnded = true;
                 break;
+            }
             int colon = header.IndexOf(':');
             if (colon > 0
                 && header[..colon].Trim().Equals("Content-Length", StringComparison.OrdinalIgnoreCase)
@@ -54,7 +58,9 @@ public static class InitializePeek
             }
         }
 
-        if (contentLength < 0 || contentLength > MaximumBodyBytes || line.Length > 0)
+        // Headers that never ended within their cap (a full block of header lines, no empty one) are not read on into
+        // the body: everything is replayed for the protocol layer to judge.
+        if (!headersEnded || contentLength < 0 || contentLength > MaximumBodyBytes)
             return (new ReplayStream(consumed.ToArray(), input), []);
 
         byte[] body = new byte[contentLength];

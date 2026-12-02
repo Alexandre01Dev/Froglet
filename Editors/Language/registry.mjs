@@ -22,8 +22,9 @@ export const STANDARD_TOKEN_TYPES = [
 
 const ID = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/u;
 const EXTENSION = /^\.[A-Za-z0-9][A-Za-z0-9_-]*$/u;
-const FILENAME = /^[^*/\\]+$/u;
-const PATTERN = /^[^/\\*]*\*[^/\\*]*$/u;
+// As froglet-lsp (FileNamePattern): letters, digits, . _ + - and never "..", so nothing a glob or a Lua pattern reads.
+const FILENAME = /^(?!.*\.\.)(?!\.$)[A-Za-z0-9._+-]{1,128}$/u;
+const PATTERN = /^(?!.*\.\.)(?=.{2,128}$)[A-Za-z0-9._+-]*\*[A-Za-z0-9._+-]*$/u;
 const TOKEN_TYPE = /^[a-z][A-Za-z0-9]*$/u;
 
 /**
@@ -71,7 +72,7 @@ export function validateManifest(value, where = "manifest") {
   const filenames = match.filenames ?? [];
   const patterns = match.patterns ?? [];
   for (const extension of extensions) if (!EXTENSION.test(extension)) fail(`extension '${extension}' is not .name`);
-  for (const filename of filenames) if (!FILENAME.test(filename)) fail(`filename '${filename}' has a folder or a *`);
+  for (const filename of filenames) if (!FILENAME.test(filename)) fail(`filename '${filename}' is not a plain name (letters, digits, . _ + -)`);
   for (const pattern of patterns) if (!PATTERN.test(pattern)) fail(`pattern '${pattern}' needs exactly one * and no folder`);
   if (extensions.length + filenames.length + patterns.length === 0) fail("match recognises no file");
 

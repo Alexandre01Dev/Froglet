@@ -33,8 +33,23 @@ public sealed record ResolvedLanguage(
 /// </summary>
 public sealed class LanguageRegistry
 {
-    /// <summary>At most this many manifests are read from one folder, so a hostile folder cannot make the server read forever.</summary>
+    /// <summary>
+    /// A folder with more languages than this is refused whole, unread, so a hostile folder cannot make the server read
+    /// forever, nor have it take the first few of a set it was never meant to take in part.
+    /// </summary>
     public const int MaximumManifestsPerFolder = 64;
+
+    /// <summary>A folder with more sub-folders than this is refused unlisted (it is not sorted, nor are they opened).</summary>
+    public const int MaximumFoldersScanned = 256;
+
+    /// <summary>
+    /// One load (the shipped languages and the configured folders, or a workspace's packages) reads at most this many
+    /// manifests; the folder that would go beyond it and every folder after it are refused.
+    /// </summary>
+    public const int MaximumManifestsPerLoad = 256;
+
+    /// <summary>One load reads at most this many bytes of manifests, under the same rule.</summary>
+    public const long MaximumBytesPerLoad = 4L * 1024 * 1024;
 
     private readonly Dictionary<string, LanguageManifest> _byId;
 
@@ -74,20 +89,35 @@ public sealed class LanguageRegistry
     {
         List<LanguageManifest> candidates = [];
         List<LanguageRegistryProblem> problems = [.. Problems];
+        int manifestsRead = 0;
+        long bytesRead = 0;
+        bool spent = false;
 
         foreach ((string folder, LanguageSource source) in folders)
         {
+            if (spent)
+            {
+                problems.Add(new LanguageRegistryProblem(folder, "not read: the language budget of this load is spent"));
+                continue;
+            }
             if (!Directory.Exists(folder))
                 continue;
 
-            IEnumerable<string> manifests;
+            string[] manifests;
             try
             {
-                manifests = Directory.EnumerateDirectories(folder)
+                string[] directories = Directory.EnumerateDirectories(folder).Take(MaximumFoldersScanned + 1).ToArray();
+                if (directories.Length > MaximumFoldersScanned)
+                {
+                    problems.Add(new LanguageRegistryProblem(folder,
+                        $"refused: more than {MaximumFoldersScanned} folders, none read"));
+                    continue;
+                }
+
+                manifests = directories
                     .Order(StringComparer.Ordinal)
                     .Select(directory => Path.Combine(directory, "language.json"))
                     .Where(File.Exists)
-                    .Take(MaximumManifestsPerFolder + 1)
                     .ToArray();
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -96,26 +126,56 @@ public sealed class LanguageRegistry
                 continue;
             }
 
-            int read = 0;
+            if (manifests.Length > MaximumManifestsPerFolder)
+            {
+                problems.Add(new LanguageRegistryProblem(folder,
+                    $"refused: more than {MaximumManifestsPerFolder} languages, none read"));
+                continue;
+            }
+            if (manifestsRead + manifests.Length > MaximumManifestsPerLoad)
+            {
+                problems.Add(new LanguageRegistryProblem(folder,
+                    $"refused: more than {MaximumManifestsPerLoad} languages in one load, none read"));
+                spent = true;
+                continue;
+            }
+
+            // A folder is taken whole or not at all: one over the byte budget leaves nothing of it behind.
+            List<LanguageManifest> taken = [];
+            List<LanguageRegistryProblem> refused = [];
             foreach (string path in manifests)
             {
-                if (++read > MaximumManifestsPerFolder)
+                LanguageManifest? manifest = ReadManifest(path, source, MaximumBytesPerLoad - bytesRead,
+                    out long length, out string? problem);
+                bytesRead += length;
+                manifestsRead++;
+                if (bytesRead > MaximumBytesPerLoad)
                 {
-                    problems.Add(new LanguageRegistryProblem(folder,
-                        $"more than {MaximumManifestsPerFolder} languages; the rest were not read"));
+                    spent = true;
                     break;
                 }
-
-                LanguageManifest? manifest = ReadManifest(path, source, out string? problem);
                 if (manifest is null)
-                    problems.Add(new LanguageRegistryProblem(path, problem!));
+                    refused.Add(new LanguageRegistryProblem(path, problem!));
                 else
-                    candidates.Add(manifest);
+                    taken.Add(manifest);
             }
+
+            if (spent)
+            {
+                problems.Add(new LanguageRegistryProblem(folder,
+                    $"refused: more than {MaximumBytesPerLoad / 1024} KB of languages in one load, none taken"));
+                continue;
+            }
+            candidates.AddRange(taken);
+            problems.AddRange(refused);
         }
 
         return Combine(candidates, problems);
     }
+
+    /// <summary>The same entries, with more problems found by whoever chose the folders.</summary>
+    public LanguageRegistry WithProblems(IEnumerable<LanguageRegistryProblem> problems) =>
+        new(Entries, [.. Problems, .. problems]);
 
     /// <summary>A registry with this one's entries plus <paramref name="manifests"/> (tests build them in memory).</summary>
     public LanguageRegistry With(IEnumerable<LanguageManifest> manifests) => Combine([.. manifests], [.. Problems]);
@@ -146,7 +206,7 @@ public sealed class LanguageRegistry
             changed = false;
             foreach (LanguageManifest entry in ordered.ToArray())
             {
-                string? problem = ChainProblem(entry, accepted);
+                string? problem = ChainProblem(entry, accepted) ?? ShippedRootProblem(entry, accepted);
                 if (problem is null)
                     continue;
 
@@ -175,18 +235,55 @@ public sealed class LanguageRegistry
         return null;
     }
 
-    private static LanguageManifest? ReadManifest(string path, LanguageSource source, out string? problem)
+    /// <summary>
+    /// A package may add variants of a shipped language (options for its analyzer), not swap that analyzer: a variant
+    /// that names one of its own would let a package turn off or replace the analysis of files the user wrote.
+    /// </summary>
+    private static string? ShippedRootProblem(LanguageManifest entry, IReadOnlyDictionary<string, LanguageManifest> entries)
     {
+        if (entry.Source == LanguageSource.Builtin || entry.Analyzer is null)
+            return null;
+        LanguageManifest current = entry;
+        while (current.Base is { } baseId && entries.TryGetValue(baseId, out LanguageManifest? next))
+            current = next;
+        return current.Source == LanguageSource.Builtin && !ReferenceEquals(current, entry)
+            ? $"'{entry.Id}' is a variant of the shipped '{current.Id}' and cannot name an analyzer of its own"
+            : null;
+    }
+
+    /// <summary>
+    /// Reads at most <see cref="LanguageManifest.MaximumBytes"/> (or <paramref name="budget"/>) plus one byte, whatever
+    /// the file says its length is: a link's length, or a file that grows while it is read, cannot get past the cap.
+    /// </summary>
+    private static LanguageManifest? ReadManifest(string path, LanguageSource source, long budget, out long length,
+        out string? problem)
+    {
+        length = 0;
         try
         {
-            FileInfo info = new(path);
-            if (info.Length > LanguageManifest.MaximumBytes)
+            int limit = (int)Math.Min(LanguageManifest.MaximumBytes, Math.Max(budget, 0)) + 1;
+            byte[] buffer = new byte[limit];
+            using (FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.SequentialScan))
+            {
+                int read;
+                while (length < limit && (read = stream.Read(buffer, (int)length, limit - (int)length)) > 0)
+                    length += read;
+            }
+
+            if (length > LanguageManifest.MaximumBytes)
             {
                 problem = $"larger than {LanguageManifest.MaximumBytes / 1024} KB";
                 return null;
             }
 
-            LanguageManifest? manifest = LanguageManifest.Parse(File.ReadAllText(path), path, source, out problem);
+            string json;
+            using (StreamReader reader = new(new MemoryStream(buffer, 0, (int)length), System.Text.Encoding.UTF8,
+                       detectEncodingFromByteOrderMarks: true))
+            {
+                json = reader.ReadToEnd();
+            }
+
+            LanguageManifest? manifest = LanguageManifest.Parse(json, path, source, out problem);
             if (manifest is not null && !string.Equals(Path.GetFileName(Path.GetDirectoryName(path)), manifest.Id,
                     StringComparison.Ordinal))
             {
@@ -250,6 +347,11 @@ public sealed class LanguageRegistry
             .Select(entry => (entry, Specificity(entry, fileName)))
             .Where(match => match.Item2 >= 0)
             .ToList();
+
+        // A file a shipped language recognises stays that language's: a package's own language cannot take it with a
+        // longer pattern (*a.flet beats .flet). Its variants of a shipped language still apply.
+        if (matches.Any(match => RootOf(match.Entry).Source == LanguageSource.Builtin))
+            matches.RemoveAll(match => RootOf(match.Entry).Source != LanguageSource.Builtin);
 
         LanguageManifest? primary = matches
             .Where(match => match.Entry.HasOwnEditorIdentity)

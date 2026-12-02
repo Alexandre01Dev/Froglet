@@ -13,10 +13,10 @@ internal sealed record LanguagePackageFile(string Path, string Content, string D
 /// </summary>
 internal static partial class LanguagePackageTemplate
 {
-    [GeneratedRegex("^[a-z][a-z0-9]*(-[a-z0-9]+)*$")]
+    [GeneratedRegex("^[a-z][a-z0-9]*(-[a-z0-9]+)*\\z")]
     private static partial Regex IdPattern();
 
-    [GeneratedRegex("^\\.[A-Za-z0-9][A-Za-z0-9_-]*$")]
+    [GeneratedRegex("^\\.[A-Za-z0-9][A-Za-z0-9_-]*\\z")]
     private static partial Regex ExtensionPattern();
 
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };

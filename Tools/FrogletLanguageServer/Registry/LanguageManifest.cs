@@ -62,9 +62,9 @@ public sealed record LanguageManifest
         "string", "number", "regexp", "operator", "decorator",
     };
 
-    private static readonly Regex IdPattern = new("^[a-z][a-z0-9]*(-[a-z0-9]+)*$", RegexOptions.CultureInvariant);
-    private static readonly Regex ExtensionPattern = new("^\\.[A-Za-z0-9][A-Za-z0-9_-]*$", RegexOptions.CultureInvariant);
-    private static readonly Regex TokenTypePattern = new("^[a-z][A-Za-z0-9]*$", RegexOptions.CultureInvariant);
+    private static readonly Regex IdPattern = new("^[a-z][a-z0-9]*(-[a-z0-9]+)*\\z", RegexOptions.CultureInvariant);
+    private static readonly Regex ExtensionPattern = new("^\\.[A-Za-z0-9][A-Za-z0-9_-]*\\z", RegexOptions.CultureInvariant);
+    private static readonly Regex TokenTypePattern = new("^[a-z][A-Za-z0-9]*\\z", RegexOptions.CultureInvariant);
 
     public required string Id { get; init; }
     public required string Kind { get; init; }
@@ -175,8 +175,8 @@ public sealed record LanguageManifest
         }
         foreach (string filename in filenames)
         {
-            if (filename.Length == 0 || filename.Length > 128 || filename.IndexOfAny(['*', '/', '\\']) >= 0)
-                throw new ManifestException($"file name '{filename}' must be a plain name");
+            if (!FileNamePattern.IsPlainName(filename))
+                throw new ManifestException($"file name '{filename}' must be a plain name (letters, digits, . _ + -)");
         }
         foreach (string pattern in patterns)
         {
@@ -238,6 +238,8 @@ public sealed record LanguageManifest
                 string superType = RequiredString(type, "superType");
                 if (!TokenTypePattern.IsMatch(typeId))
                     throw new ManifestException($"token type '{typeId}' must be a camelCase word");
+                if (StandardTokenTypes.Contains(typeId))
+                    throw new ManifestException($"token type '{typeId}' is a standard token type already");
                 if (!StandardTokenTypes.Contains(superType))
                     throw new ManifestException($"token type '{typeId}' falls back to '{superType}', which is not a standard token type");
                 tokenTypes.Add(new LanguageTokenType(typeId, superType, OptionalString(type, "description") ?? ""));
@@ -401,12 +403,23 @@ public sealed record LanguageManifest
 }
 
 /// <summary>A file-name pattern of the registry: one <c>*</c>, no folder (<c>*.web.flet</c>).</summary>
+/// <remarks>
+/// Names and patterns reach editors as globs (<c>**/</c> + pattern) and Lua patterns, so they hold only characters
+/// no glob, Lua pattern or file system reads specially: letters, digits, <c>. _ + -</c>, and never <c>..</c>. A
+/// <c>?</c>, <c>[</c>, <c>{</c>, <c>:</c> (an NTFS stream), a separator or a control character is refused.
+/// </remarks>
 public static class FileNamePattern
 {
+    private static readonly Regex PlainName = new("^[A-Za-z0-9._+-]+\\z", RegexOptions.CultureInvariant);
+    private static readonly Regex OneStar = new("^[A-Za-z0-9._+-]*\\*[A-Za-z0-9._+-]*\\z", RegexOptions.CultureInvariant);
+
+    /// <summary>Whether <paramref name="name"/> can be a file name of the registry (<c>froglet.fletproj</c>).</summary>
+    public static bool IsPlainName(string name) =>
+        name.Length is > 0 and <= 128 && PlainName.IsMatch(name) && !name.Contains("..", StringComparison.Ordinal) &&
+        name != ".";
+
     public static bool IsValid(string pattern) =>
-        pattern.Length is > 1 and <= 128 &&
-        pattern.Count(character => character == '*') == 1 &&
-        pattern.IndexOfAny(['/', '\\']) < 0;
+        pattern.Length is > 1 and <= 128 && OneStar.IsMatch(pattern) && !pattern.Contains("..", StringComparison.Ordinal);
 
     /// <summary>Whether <paramref name="fileName"/> matches; case-insensitive, as file systems mostly are here.</summary>
     public static bool Matches(string pattern, string fileName)

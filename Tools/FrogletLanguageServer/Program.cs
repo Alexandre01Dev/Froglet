@@ -54,7 +54,7 @@ ServedLanguages.Registry = ServedLanguages.LoadInitial(
 (Stream protocolInput, IReadOnlyList<string> initialRoots) =
     await InitializePeek.ReadAsync(Console.OpenStandardInput());
 // Data, never code: a manifest names one of the server's own analyzers.
-ServedLanguages.Registry = ServedLanguages.Registry.With(ServedLanguages.WorkspaceFolders(initialRoots));
+ServedLanguages.Registry = ServedLanguages.WithWorkspace(ServedLanguages.Registry, initialRoots);
 foreach (LanguageRegistryProblem problem in ServedLanguages.Registry.Problems)
     ServerLog.Warning($"language {problem.Path ?? "<unknown>"} refused: {problem.Message}");
 ServerLog.Information(

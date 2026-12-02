@@ -21,6 +21,15 @@ Options combine: `Card.web.fletx` is `fletx` with `markup` and `target=web`. A m
 names one of the server's (`froglet`, `moss`, `declarative`, `none`), never a file to load, and a workspace package
 cannot replace a shipped language.
 
+Workspace and `--languages` manifests are untrusted input (`LanguageRegistrySecurityTests`). Beyond the schema, the
+server refuses: an id, extension, file name or pattern holding anything but letters, digits and `. _ + -` (no folder,
+no `..`, no glob or Lua pattern character, no `:`); a token type that is a standard one; a package's variant of a
+shipped language that names an analyzer (it may add options, not switch the analysis off). A file a shipped language
+recognises stays that language's whatever a package's longer pattern says. Budgets refuse whole folders rather than
+keep part of one: 256 KB per manifest, 64 manifests per folder, 256 sub-folders listed, 256 manifests and 4 MB per
+load, 256 installed packages per workspace root; the initialize message read before the server starts is parsed only
+when its headers end within 8 KB and its body is at most 16 MB.
+
 **froglet-lsp** loads the registry shipped beside it (`languages/`), the folders given with `--languages <folder>` or
 `FROGLET_LANGUAGES`, and the workspace's packages (`.froglet/languages/<id>/`, `.frog/packages/<name>/languages/<id>/`).
 Each document goes to the analyzer its name says, with its options: a `.web.flet` is compiled for the web

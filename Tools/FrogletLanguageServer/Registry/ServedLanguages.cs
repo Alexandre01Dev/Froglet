@@ -22,6 +22,16 @@ public static class ServedLanguages
     /// <summary>The environment variable naming more language folders (separated like PATH).</summary>
     public const string EnvironmentVariable = "FROGLET_LANGUAGES";
 
+    /// <summary>A workspace root with more installed packages than this has none of their languages read.</summary>
+    public const int MaximumPackages = 256;
+
+    /// <summary>The registry with the language packages of the workspace roots, and the reasons any were refused.</summary>
+    public static LanguageRegistry WithWorkspace(LanguageRegistry registry, IEnumerable<string> roots)
+    {
+        List<LanguageRegistryProblem> problems = [];
+        return registry.With(WorkspaceFolders(roots, problems)).WithProblems(problems);
+    }
+
     /// <summary>The shipped languages, the folders given on the command line, then those of <c>FROGLET_LANGUAGES</c>.</summary>
     public static LanguageRegistry LoadInitial(IEnumerable<string> configuredFolders, string? environmentValue)
     {
@@ -41,7 +51,12 @@ public static class ServedLanguages
     /// The language folders of the workspace roots: <c>.froglet/languages</c>, and the <c>languages</c> folder of each
     /// package <c>frog add</c> installed (<c>.frog/packages/&lt;package&gt;/languages</c>).
     /// </summary>
-    public static IEnumerable<(string Folder, LanguageSource Source)> WorkspaceFolders(IEnumerable<string> roots)
+    /// <remarks>
+    /// More than <see cref="MaximumPackages"/> packages in a root is refused whole: none of their languages is read, and
+    /// the reason goes to <paramref name="problems"/> (filled as the folders are enumerated).
+    /// </remarks>
+    public static IEnumerable<(string Folder, LanguageSource Source)> WorkspaceFolders(
+        IEnumerable<string> roots, ICollection<LanguageRegistryProblem>? problems = null)
     {
         foreach (string root in roots)
         {
@@ -52,13 +67,22 @@ public static class ServedLanguages
             try
             {
                 installed = Directory.Exists(packages)
-                    ? Directory.EnumerateDirectories(packages).Order(StringComparer.Ordinal).Take(256).ToArray()
+                    ? Directory.EnumerateDirectories(packages).Take(MaximumPackages + 1).ToArray()
                     : [];
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
+                problems?.Add(new LanguageRegistryProblem(packages, $"could not list the packages: {exception.Message}"));
                 installed = [];
             }
+
+            if (installed.Length > MaximumPackages)
+            {
+                problems?.Add(new LanguageRegistryProblem(packages,
+                    $"refused: more than {MaximumPackages} packages, none of their languages read"));
+                installed = [];
+            }
+            Array.Sort(installed, StringComparer.Ordinal);
 
             foreach (string package in installed)
                 yield return (Path.Combine(package, "languages"), LanguageSource.Workspace);
