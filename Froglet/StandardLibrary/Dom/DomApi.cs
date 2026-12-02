@@ -75,8 +75,32 @@ public static class DomApi
         ["DOMTokenList"] = 4,
         ["CSSStyleDeclaration"] = 5,
         ["Window"] = 6,
-        ["Console"] = 7
+        ["Console"] = 7,
+        // (8 is std.json's Json natively: FletCDom.JsonTag.)
+        ["Text"] = 9,
+        ["DocumentFragment"] = 10,
+        ["Node"] = 11,
+        ["DOMStringMap"] = 12
     };
+
+    /// <summary>The types whose values a <c>Node</c> parameter takes (natively: their tags).</summary>
+    public static readonly IReadOnlyList<string> NodeTypes = ["Element", "Text", "DocumentFragment"];
+
+    /// <summary>
+    /// <c>bind(element, value)</c>: the compiler encodes the value as JSON (FletDomSynthesis) and calls this host
+    /// operation with the element and the text; it fills the element's <c>data-text</c>, <c>data-attr-*</c>,
+    /// <c>data-class-*</c> and <c>data-show</c> attributes from it (Docs/froglet/dom.md).
+    /// </summary>
+    public const string BindJsonName = "__bindJson";
+
+    /// <summary>A String that names a node for as long as it lives, without a host call (dom.list's state).</summary>
+    public const string NodeKeyName = "__nodeKey";
+
+    /// <summary>The host operation of <see cref="BindJsonName"/>.</summary>
+    public const int OpBind = 170;
+
+    /// <summary>append(String) and prepend(String): a text node made and put in one host call.</summary>
+    public const int OpAppendText = 160;
 
     /// <summary>A page call on a null receiver (an element getElementById did not find).</summary>
     public const string NullReceiverCode = "FLET3304";
@@ -135,6 +159,15 @@ public static class DomApi
                 "$fl.send($1,$2)", "Sends a message to the host on a channel (an app's main process, or the console)."),
             new("", "onMessage", DomMemberKind.Function, 6, "Void", [P("listener", "Any")],
                 "$fl.onMessage($1)", "Calls the listener, a fun(channel: String, payload: String), for each message the host sends the page."),
+            new("", "bind", DomMemberKind.Function, 0, "Void", [P("element", "Element"), P("value", "Any")],
+                "", "Fills the element's data-text, data-attr-*, data-class-* and data-show attributes, and its descendants', from a record, a Map<String, …> or a Json."),
+            new("", "list", DomMemberKind.Function, 0, "Void",
+                [P("parent", "Element"), P("items", "Any"), P("key", "Any"), P("render", "Any")],
+                "", "Makes the parent's children the items' elements, in order, by key: renders the new and the changed items, removes the gone ones, moves the others, keeps their nodes."),
+            new("", BindJsonName, DomMemberKind.Function, OpBind, "Void", [P("element", "Element"), P("json", "String")],
+                "$fg($1,$2)", "bind's host call: the value as JSON text."),
+            new("", NodeKeyName, DomMemberKind.Function, 0, "String", [P("node", "Element")],
+                "$fl.key($1)", "A String naming the node while it lives."),
 
             Method("Document", "getElementById", 10, "Element?", [P("id", "String")],
                 "$0.getElementById($1)", "The element with this id, or null."),
@@ -144,6 +177,10 @@ public static class DomApi
                 "Array.from($0.querySelectorAll($1))", "Every element the selectors match, in the document's order."),
             Method("Document", "createElement", 13, "Element", [P("tagName", "String")],
                 "$fl.create($0,$1)", "A new element, not in the page yet (script, frame and plug-in elements are refused)."),
+            Method("Document", "createTextNode", 19, "Text", [P("data", "String")],
+                "$0.createTextNode($1)", "A new text node, not in the page yet."),
+            Method("Document", "createDocumentFragment", 20, "DocumentFragment", None,
+                "$0.createDocumentFragment()", "A new empty fragment, to fill and put in the page at once."),
             .. Property("Document", "body", 14, 0, "Element", "$0.body", null, "The body element."),
             .. Property("Document", "documentElement", 15, 0, "Element", "$0.documentElement", null, "The root element."),
             .. Property("Document", "title", 16, 17, "String", "$0.title", "($0.title=$1)", "The page's title."),
@@ -169,21 +206,21 @@ public static class DomApi
                 "$fl.toggleAttribute($0,$1,$2)", "Adds the (empty) attribute when it is absent (or force is true), removes it otherwise; answers whether it is there."),
             .. Property("Element", "classList", 0, 0, "DOMTokenList", "$0.classList", null, "The element's classes."),
             .. Property("Element", "style", 0, 0, "CSSStyleDeclaration", "$0.style", null, "The element's inline style."),
-            Method("Element", "append", 52, "Void", [P("node", "Element")], "$fl.append($0,$1)",
-                "Puts the node (or a fragment's children) at the end of the element's children."),
-            Method("Element", "appendChild", 52, "Element", [P("node", "Element")], "$fl.appendChild($0,$1)",
+            Method("Element", "append", 52, "Void", [P("node", "Any")], "$fl.append($0,$1)",
+                "Puts the node (an Element, a Text, a fragment's children) or a String's text at the end of the element's children."),
+            Method("Element", "appendChild", 52, "Node", [P("node", "Node")], "$fl.appendChild($0,$1)",
                 "Puts the node at the end of the element's children; answers it."),
-            Method("Element", "prepend", 53, "Void", [P("node", "Element")], "$fl.prepend($0,$1)",
-                "Puts the node (or a fragment's children) first among the element's children."),
+            Method("Element", "prepend", 53, "Void", [P("node", "Any")], "$fl.prepend($0,$1)",
+                "Puts the node (an Element, a Text, a fragment's children) or a String's text first among the element's children."),
             Method("Element", "remove", 54, "Void", None, "$0.remove()", "Takes the element out of its parent."),
             Method("Element", "replaceChildren", 55, "Void", None, "$0.replaceChildren()", "Removes every child."),
-            Method("Element", "insertBefore", 56, "Element", [P("node", "Element"), P("child", "Element?")],
+            Method("Element", "insertBefore", 56, "Node", [P("node", "Node"), P("child", "Node?")],
                 "$fl.insertBefore($0,$1,$2)", "Puts the node before the child (at the end when the child is null); answers it."),
-            Method("Element", "replaceWith", 57, "Void", [P("node", "Element")], "$fl.replaceWith($0,$1)",
+            Method("Element", "replaceWith", 57, "Void", [P("node", "Node")], "$fl.replaceWith($0,$1)",
                 "Puts the node where the element is, and takes the element out."),
-            Method("Element", "before", 58, "Void", [P("node", "Element")], "$fl.before($0,$1)",
+            Method("Element", "before", 58, "Void", [P("node", "Node")], "$fl.before($0,$1)",
                 "Puts the node just before the element."),
-            Method("Element", "after", 59, "Void", [P("node", "Element")], "$fl.after($0,$1)",
+            Method("Element", "after", 59, "Void", [P("node", "Node")], "$fl.after($0,$1)",
                 "Puts the node just after the element."),
             Method("Element", "querySelector", 60, "Element?", [P("selectors", "String")],
                 "$0.querySelector($1)", "The first descendant the selectors match, or null."),
@@ -203,8 +240,10 @@ public static class DomApi
             .. Property("Element", "childElementCount", 70, 0, "Int", "$0.childElementCount", null, "How many child elements."),
             Method("Element", "cloneNode", 71, "Element", [P("deep", "Bool")], "$0.cloneNode($1)",
                 "A copy of the element, with its descendants when deep (listeners are not copied)."),
-            .. Property("Element", "content", 72, 0, "Element", "$fl.content($0)", null,
+            .. Property("Element", "content", 72, 0, "DocumentFragment", "$fl.content($0)", null,
                 "A template's contents, a fragment to clone (cloneNode(true)) and append."),
+            .. Property("Element", "dataset", 0, 0, "DOMStringMap", "$0", null,
+                "The element's data-* attributes by their names in camel case (data-row-id is rowId)."),
             .. Property("Element", "value", 73, 74, "String", "$fl.value($0)", "$fl.setValue($0,$1)",
                 "An input's, a textarea's or a select's value."),
             .. Property("Element", "checked", 75, 76, "Bool", "($0.checked===true)", "($0.checked=$1)",
@@ -243,6 +282,42 @@ public static class DomApi
                 "Whether the element has the class."),
             Method("DOMTokenList", "replace", 104, "Bool", [P("token", "String"), P("newToken", "String")],
                 "$0.replace($1,$2)", "Replaces a class by another; answers whether it was there."),
+
+            Method("DOMStringMap", "get", 165, "String?", [P("name", "String")], "$fl.dget($0,$1)",
+                "The data-* attribute of this camel-case name (rowId reads data-row-id), or null."),
+            Method("DOMStringMap", "set", 166, "Void", [P("name", "String"), P("value", "String")], "$fl.dset($0,$1,$2)",
+                "Sets the data-* attribute of this camel-case name."),
+            Method("DOMStringMap", "delete", 167, "Void", [P("name", "String")], "$fl.ddel($0,$1)",
+                "Removes the data-* attribute of this camel-case name."),
+            Method("DOMStringMap", "has", 168, "Bool", [P("name", "String")], "$fl.dhas($0,$1)",
+                "Whether the element has the data-* attribute of this camel-case name."),
+
+            .. Property("Text", "data", 40, 41, "String", "$0.data", "$fl.tdata($0,$1)", "The text node's text."),
+            .. Property("Text", "textContent", 40, 41, "String", "$0.data", "$fl.tdata($0,$1)", "The text node's text."),
+            Method("Text", "remove", 54, "Void", None, "$0.remove()", "Takes the text node out of its parent."),
+            .. Property("Text", "parentElement", 64, 0, "Element?", "$0.parentElement", null, "The parent element, or null."),
+
+            .. Property("DocumentFragment", "textContent", 40, 0, "String", "$0.textContent", null,
+                "The text of the fragment's descendants."),
+            Method("DocumentFragment", "append", 52, "Void", [P("node", "Any")], "$fl.append($0,$1)",
+                "Puts the node (an Element, a Text, a fragment's children) or a String's text at the end of the fragment."),
+            Method("DocumentFragment", "prepend", 53, "Void", [P("node", "Any")], "$fl.prepend($0,$1)",
+                "Puts the node (an Element, a Text, a fragment's children) or a String's text first in the fragment."),
+            Method("DocumentFragment", "replaceChildren", 55, "Void", None, "$0.replaceChildren()", "Removes every child."),
+            Method("DocumentFragment", "querySelector", 60, "Element?", [P("selectors", "String")],
+                "$0.querySelector($1)", "The first descendant the selectors match, or null."),
+            Method("DocumentFragment", "querySelectorAll", 61, "List<Element>", [P("selectors", "String")],
+                "Array.from($0.querySelectorAll($1))", "Every descendant the selectors match."),
+            .. Property("DocumentFragment", "children", 65, 0, "List<Element>", "Array.from($0.children)", null,
+                "The child elements."),
+            .. Property("DocumentFragment", "firstElementChild", 66, 0, "Element?", "$0.firstElementChild", null,
+                "The first child element."),
+            .. Property("DocumentFragment", "lastElementChild", 67, 0, "Element?", "$0.lastElementChild", null,
+                "The last child element."),
+            .. Property("DocumentFragment", "childElementCount", 70, 0, "Int", "$0.childElementCount", null,
+                "How many child elements."),
+            Method("DocumentFragment", "cloneNode", 71, "DocumentFragment", [P("deep", "Bool")], "$0.cloneNode($1)",
+                "A copy of the fragment, with its descendants when deep."),
 
             Method("CSSStyleDeclaration", "setProperty", 110, "Void", [P("property", "String"), P("value", "String")],
                 "$fl.setStyle($0,$1,$2)", "Sets a property of the inline style (custom properties --name too)."),
@@ -311,7 +386,12 @@ public sealed class StandardDomModule : IFletModule
     public void Register(FletModuleBuilder module)
     {
         foreach (string type in DomApi.Types.Keys)
-            module.NativeType(type, $"A page's {type}, as the web names it (std.dom).");
+        {
+            if (DomApi.NodeTypes.Contains(type))
+                module.NativeType(type, $"A page's {type}, as the web names it (std.dom).", ["Node"]);
+            else
+                module.NativeType(type, $"A page's {type}, as the web names it (std.dom).");
+        }
         HashSet<(string, string)> properties = [];
         foreach (DomMember member in DomApi.Members)
         {

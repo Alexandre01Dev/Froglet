@@ -83,6 +83,70 @@ internal sealed partial class BytecodeCompiler
         return true;
     }
 
+    /// <summary>
+    /// std.dom's <c>bind(element, value)</c> and <c>list(parent, items, key, render)</c>: a call to the Froglet
+    /// FletDomSynthesis wrote into the module, <c>__db_&lt;T&gt;</c> for a value of type <c>T</c> (a record the file
+    /// declares, or a Json) and <c>__dom_list</c>, in place of the native.
+    /// </summary>
+    private bool TryCompileDomHelperCall(CallExpressionSyntax call, NativeFunctionDescriptor function, string? expectedType)
+    {
+        string entry;
+        if (function.QualifiedName == StandardLibrary.Dom.DomApi.ModuleName + ".bind")
+        {
+            if (call.Arguments.Count != 2 || call.Arguments.Any(argument => argument is NamedArgumentSyntax))
+            {
+                Report("FLET1205", "bind takes an element and a value: dom.bind(row, item).", call.Span);
+                Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), call.Span);
+                return true;
+            }
+            string valueType = InferExpressionType(call.Arguments[1]);
+            entry = FletDomSynthesis.BindName(valueType);
+            if (!TryResolveFunction(entry, out FunctionBuilder? bind) || bind is null)
+            {
+                Report("FLET3306",
+                    $"dom.bind reads a record declared in this file or a Json, not a '{valueType}'" +
+                    (valueType.EndsWith('?') ? " (check it for null first)." : "."),
+                    call.Arguments[1].Span);
+                Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), call.Span);
+                return true;
+            }
+            CompileRedirectedCall(call, bind, entry, expectedType);
+            return true;
+        }
+        if (function.QualifiedName == StandardLibrary.Dom.DomApi.ModuleName + ".list")
+        {
+            if (call.Arguments.Count != 4 || call.Arguments.Any(argument => argument is NamedArgumentSyntax))
+            {
+                Report("FLET1205", "list takes a parent, the items, a key and a render: dom.list(parent, items, key, render).",
+                    call.Span);
+                Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), call.Span);
+                return true;
+            }
+            string itemsType = InferExpressionType(call.Arguments[1]);
+            string element = FletTypeFacts.TryGetListElementType(itemsType, out string listed) ? listed : itemsType;
+            entry = FletDomSynthesis.ListName(element);
+            if (!TryResolveFunction(entry, out FunctionBuilder? list) || list is null)
+            {
+                Report("FLET3306",
+                    $"dom.list takes a List of a record declared in this file, of Json, String or Int, not a '{itemsType}'.",
+                    call.Arguments[1].Span);
+                Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), call.Span);
+                return true;
+            }
+            CompileRedirectedCall(call, list, entry, expectedType);
+            return true;
+        }
+        return false;
+    }
+
+    private void CompileRedirectedCall(CallExpressionSyntax call, FunctionBuilder function, string name, string? expectedType)
+    {
+        CallExpressionSyntax redirected = new(
+            new NameExpressionSyntax(new SyntaxToken(SyntaxKind.IdentifierToken, call.Target.Span.Start, name)),
+            call.OpenParenthesisToken, call.Arguments, call.CloseParenthesisToken);
+        CompileFunctionCallSite(redirected, function, name, expectedType);
+    }
+
     /// <summary>Resolves the type arguments of a call to a native function with reified type parameters.</summary>
     private IReadOnlyDictionary<string, string> GetNativeTypeArguments(
         CallExpressionSyntax call, NativeFunctionDescriptor function, string? expectedType)

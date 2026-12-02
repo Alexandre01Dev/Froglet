@@ -1280,7 +1280,7 @@ internal sealed class JsFunctionEmitter
                 code.Append(codes[index - first]);
                 at++;
             }
-            else if (c == '$' && at + 2 < template.Length && template[at + 1] == 'f' && template[at + 2] is 'l' or 'j')
+            else if (c == '$' && at + 2 < template.Length && template[at + 1] == 'f' && template[at + 2] is 'l' or 'j' or 'g')
             {
                 code.Append(_context.Use("f" + template[at + 2]));
                 at += 2;

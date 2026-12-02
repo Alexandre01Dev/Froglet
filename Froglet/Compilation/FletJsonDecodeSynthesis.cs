@@ -74,7 +74,7 @@ internal static class FletJsonDecodeSynthesis
     }
 
     /// <summary>A type name as a C and JavaScript identifier's tail: one name per type, never two types per name.</summary>
-    private static string Mangle(string typeName)
+    internal static string Mangle(string typeName)
     {
         StringBuilder output = new(typeName.Length + 8);
         foreach (char c in typeName)

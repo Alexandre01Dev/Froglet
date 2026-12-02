@@ -47,13 +47,20 @@ the standard output), `onMessage(listener: fun(channel: String, payload: String)
 
 | Type | Members |
 |---|---|
-| Document | `getElementById`, `querySelector`, `querySelectorAll` (List<Element>), `createElement`, `body`, `documentElement`, `title` (read and write), `activeElement`, `addEventListener`, `removeEventListener` |
-| Element | `textContent`, `id`, `className`, `tagName`, `getAttribute` (String?), `setAttribute`, `removeAttribute`, `hasAttribute`, `toggleAttribute(name, force?)`, `classList`, `style`, `append`, `appendChild`, `prepend`, `remove`, `replaceChildren()`, `insertBefore(node, child?)`, `replaceWith`, `before`, `after`, `querySelector`, `querySelectorAll`, `closest`, `matches`, `parentElement`, `children`, `firstElementChild`, `lastElementChild`, `nextElementSibling`, `previousElementSibling`, `childElementCount`, `cloneNode(deep)`, `content` (a template's), `value`, `checked`, `disabled`, `hidden`, `focus`, `blur`, `scrollIntoView`, `scrollTop`, `scrollLeft`, `clientWidth`, `clientHeight`, `offsetLeft`, `offsetTop`, `offsetWidth`, `offsetHeight`, `addEventListener`, `removeEventListener` |
+| Document | `getElementById`, `querySelector`, `querySelectorAll` (List<Element>), `createElement`, `createTextNode(data): Text`, `createDocumentFragment(): DocumentFragment`, `body`, `documentElement`, `title` (read and write), `activeElement`, `addEventListener`, `removeEventListener` |
+| Element | `textContent`, `id`, `className`, `tagName`, `getAttribute` (String?), `setAttribute`, `removeAttribute`, `hasAttribute`, `toggleAttribute(name, force?)`, `classList`, `style`, `dataset`, `append(node or String)`, `appendChild`, `prepend(node or String)`, `remove`, `replaceChildren()`, `insertBefore(node, child?)`, `replaceWith`, `before`, `after`, `querySelector`, `querySelectorAll`, `closest`, `matches`, `parentElement`, `children`, `firstElementChild`, `lastElementChild`, `nextElementSibling`, `previousElementSibling`, `childElementCount`, `cloneNode(deep)`, `content` (a template's, a DocumentFragment), `value`, `checked`, `disabled`, `hidden`, `focus`, `blur`, `scrollIntoView`, `scrollTop`, `scrollLeft`, `clientWidth`, `clientHeight`, `offsetLeft`, `offsetTop`, `offsetWidth`, `offsetHeight`, `addEventListener`, `removeEventListener` |
+| Text | `data` (read and write), `textContent`, `remove()`, `parentElement` |
+| DocumentFragment | `append(node or String)`, `prepend(node or String)`, `replaceChildren()`, `querySelector`, `querySelectorAll`, `children`, `firstElementChild`, `lastElementChild`, `childElementCount`, `textContent`, `cloneNode(deep)` |
+| DOMStringMap | `get(name): String?`, `set(name, value)`, `delete(name)`, `has(name)`: `dataset.set("rowId", "7")` is `data-row-id="7"`; a name with a hyphen before a lower-case letter is refused (FLET3305), as the web refuses it |
 | DOMTokenList | `add`, `remove`, `toggle(token, force?)`, `contains`, `replace` |
 | CSSStyleDeclaration | `setProperty`, `removeProperty`, `getPropertyValue` |
 | Event | `type`, `target`, `currentTarget`, `key`, `code`, `shiftKey`, `ctrlKey`, `altKey`, `metaKey`, `clientX`, `clientY`, `button`, `deltaX`, `deltaY`, `data`, `detail`, `repeat`, `preventDefault()`, `stopPropagation()` |
 | Window | `innerWidth`, `innerHeight`, `addEventListener`, `removeEventListener` |
 | Console | `log(value)`, `error(value)` (a value is shown as `str` shows it) |
+
+Element, Text and DocumentFragment are Nodes: `appendChild`, `insertBefore`, `replaceWith`, `before` and `after` take
+any of them, `append` and `prepend` also take a String (a text node made from it, never parsed as markup).
+`template.content` is a DocumentFragment: `content.cloneNode(true)` is one too, and appending it moves its children.
 
 A member of a nullable receiver (`document.getElementById("x").textContent`) is accepted, as JavaScript accepts it,
 and fails at run time with FLET3304 when the receiver is null. A listener is a function value; `removeEventListener`
@@ -63,6 +70,77 @@ listener is reported on the console and does not stop the page, as a browser rep
 std.json (`include std.json as json;`) reads the JSON a message carries: `json.parse(text): Json`, then `get(name)`,
 `has(name)`, `at(index)`, `keys()`, `items()`, `length`, `text`, `int`, `bool`, the `isNull`/`isObject`/`isArray`/
 `isString`/`isNumber` tests, and `json.quote(text)` to write a String as JSON. See [json.md](json.md).
+
+## Filling from data: bind and list
+
+The page's HTML says where a value goes; the script hands the value over.
+
+```html
+<template id="row">
+  <li><span data-text="name"></span> <a data-attr-href="link" data-show="link">site</a>
+      <em data-class-late="late" data-text="due.day"></em></li>
+</template>
+<ul id="rows"></ul>
+```
+
+```froglet
+include std.dom;
+
+record Due { day: String }
+record Row { id: Int, name: String, link: String?, late: Bool, due: Due }
+
+fun draw(rows: List<Row>) {
+    const template = document.getElementById("row");
+    list(document.getElementById("rows"), rows, fun(r: Row): String { return str(r.id); }, fun(r: Row): Element {
+        const li = template.content.cloneNode(true).firstElementChild;
+        bind(li, r);
+        return li;
+    });
+}
+```
+
+`bind(element, value)` fills `element` and the elements under it from `value`: a record declared in the same file, or a
+`Json` (json.parse's). Each binding attribute names a member, or a dotted path through records and
+objects (`due.day`); a missing member is null.
+
+| Attribute | Effect |
+|---|---|
+| `data-text="path"` | `textContent` set to the value shown as text |
+| `data-show="path"` | `hidden` removed when the value is there, set when it is null, missing or false |
+| `data-attr-<name>="path"` | the attribute `<name>` set to the value shown as text (`""` for true), removed when the value is null, missing or false |
+| `data-class-<name>="path"` | the class `<name>` on when the value is there and not false, off otherwise |
+
+- Shown as text: a String as it is, a number as its JSON text (a Float's NaN and infinities are null), `true`/`false`, `""` for null, a list, record
+  or map as compact JSON (JSON.stringify's quoting, the members in the record's order).
+- Order: the element first, then its element children depth first, each element's attributes by name (UTF-16 order),
+  each read when its turn comes, so a `data-attr-data-text` changes the path a later `data-text` reads.
+- bind stops at an element that carries `data-key` (a `list` item: its own render binds it) and does not go into a
+  template's content; a template's text does not count in its ancestors' `textContent` there.
+- Only what differs is written: a text, an attribute, a class that already holds the value is left as it is.
+- Every write goes through the checks below: `data-attr-onclick` or `data-attr-href` given a `javascript:` URL fails
+  with FLET3305, as `setAttribute` does, and a `data-text` on a `title`, `script` or `style` with another text fails as
+  `textContent` does. The writes before the failure stay.
+- The value is written once as JSON by code the compiler generates for its type, and the host fills the tree in one
+  call (native operation 170, the web build's `$fg`).
+
+`list(parent, items, key, render)` keeps `parent`'s children in step with `items` (a list of a record of the file,
+`Json`, `String` or `Int`): `key(item)` names each item (two items with one key fail with FLET3305) and `render(item)`
+makes its element, which `list` marks with `data-key`.
+
+- A new key is rendered and put in place; a key gone has its element removed.
+- A kept key keeps its element, unless the item changed (its `str` differs from the last call's): then it is rendered
+  again and the new element replaces the old one.
+- Elements move only as needed: the longest run of kept items already in order stays, the others are moved before
+  their next sibling.
+- `parent` belongs to the list: its other children are not touched, but the list's own are placed by it alone. Its
+  state (keys, elements, the items' `str`) is the script's, keyed by `parent`.
+
+`bind` and `list` are written as functions in std.dom; the compiler turns each call into a call of code written for the
+value's type (`__db_<Type>`, `__dl_<Type>`), appended to the module, for the VM, the C backend and the web alike. With
+`include std.dom as dom;` they are `dom.bind` and `dom.list` (under an alias std.dom's globals, `document` among
+them, are not reached yet: a page script includes std.dom bare). The value's type must be known where the call is made:
+a record declared in the same file or `Json` for `bind`, and also `String` or `Int` items for `list` (FLET3306
+otherwise).
 
 ## The checks (both hosts)
 

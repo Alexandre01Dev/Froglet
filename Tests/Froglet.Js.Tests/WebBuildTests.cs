@@ -425,13 +425,20 @@ public sealed class WebBuildTests
 
     // ───────────────────────────── std.dom: a page's script ─────────────────────────────
 
-    [Fact]
-    public async Task DomScript_RunsOnAPageAsJavaScriptWould()
+    /// <summary>
+    /// A page script on dom-run.mjs's small DOM, its output compared with expected.txt; LilyFrame's host runs the same
+    /// cases natively (native/lilyframe-host/tests/froglet_dom.rs) and must print the same. <c>bind</c>: dom.bind from
+    /// records and Json values, dom.list's adds, moves, re-renders and removals, dataset, text nodes and fragments.
+    /// </summary>
+    [Theory]
+    [InlineData("todo")]
+    [InlineData("bind")]
+    public async Task DomScript_RunsOnAPageAsJavaScriptWould(string name)
     {
         string folder = Directory.CreateTempSubdirectory("froglet-dom-").FullName;
         try
         {
-            string todo = Path.Combine(WEB, "dom", "todo");
+            string todo = Path.Combine(WEB, "dom", name);
             string logic = Path.Combine(folder, "logic.js");
             FletWebCompilationResult result = FletWebCompiler.CompileFile(Path.Combine(todo, "logic.flet"));
             Assert.True(result.IsSuccess, string.Join("\n", result.Diagnostics));
@@ -462,6 +469,11 @@ public sealed class WebBuildTests
     [InlineData("document.getElementById(\"s\").textContent = \"alert(1)\";", "FLET3305")]
     [InlineData("document.getElementById(\"s\").append(document.createElement(\"b\"));", "FLET3305")]
     [InlineData("document.getElementById(\"missing\").textContent = \"x\";", "FLET3304")]
+    [InlineData("document.getElementById(\"s\").append(\"alert(1)\");", "FLET3305")]
+    [InlineData("document.body.dataset.set(\"row-id\", \"x\");", "FLET3305")]
+    [InlineData("const p = document.createElement(\"p\");\ndocument.body.append(p);\np.setAttribute(\"data-attr-onclick\", \"a\");\nbind(p, json.parse(\"{\\\"a\\\": \\\"x()\\\"}\"));", "FLET3305")]
+    [InlineData("const p = document.createElement(\"p\");\ndocument.body.append(p);\np.setAttribute(\"data-attr-href\", \"a\");\nbind(p, json.parse(\"{\\\"a\\\": \\\" JavaScript:x\\\"}\"));", "FLET3305")]
+    [InlineData("list(document.body, [\"a\", \"b\", \"a\"], fun(s: String): String { return s; }, fun(s: String): Element { return document.createElement(\"i\"); });", "FLET3305")]
     [InlineData("json.parse(\"[1,]\");", "FLET3303")]
     [InlineData("json.parse(\"01\");", "FLET3303")]
     [InlineData("json.parse(\"[1 2]\");", "FLET3303")]

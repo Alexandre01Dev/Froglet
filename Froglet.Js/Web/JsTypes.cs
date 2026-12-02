@@ -133,7 +133,16 @@ internal sealed class JsTypes(BytecodeModule module)
                 return "v=>v===null";
             // std.dom's handles are the browser's own objects, std.json's values the fj chunk's $J.
             case "Element":
+                return "v=>v instanceof Element";
+            case "Text":
+                return "v=>v instanceof Text";
+            case "DocumentFragment":
+                return "v=>v instanceof DocumentFragment";
+            case "Node":
                 return "v=>v instanceof Node";
+            // (dataset is its element on the web: froglet-lib.js's dget, dset…)
+            case "DOMStringMap":
+                return "v=>v instanceof Element";
             case "Document":
                 return "v=>v instanceof Document";
             case "Event":

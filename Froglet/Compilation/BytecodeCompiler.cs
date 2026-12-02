@@ -3967,6 +3967,8 @@ internal sealed partial class BytecodeCompiler
             Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), call.Span);
             return;
         }
+        if (TryCompileDomHelperCall(call, function, expectedType))
+            return;
         if (HasReifiedTypeParameters(function))
         {
             if (function.QualifiedName == JsonDecodeName)
@@ -4033,6 +4035,8 @@ internal sealed partial class BytecodeCompiler
             Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), call.Span);
             return;
         }
+        if (TryCompileDomHelperCall(call, function, expectedType))
+            return;
         if (HasReifiedTypeParameters(function))
         {
             if (function.QualifiedName == JsonDecodeName)
@@ -5265,6 +5269,13 @@ internal sealed partial class BytecodeCompiler
     {
         if (FletTypeFacts.IsTypeAssignableTo(sourceTypeName, targetTypeName))
             return true;
+        // A native type declared a subtype of another (std.dom: an Element, a Text or a DocumentFragment is a Node).
+        if (_host.IsNativeSubtype(FletTypeFacts.GetNonNullableTypeName(sourceTypeName),
+                FletTypeFacts.GetNonNullableTypeName(targetTypeName)) &&
+            (!FletTypeFacts.IsNullableType(sourceTypeName) || FletTypeFacts.IsNullableType(targetTypeName)))
+        {
+            return true;
+        }
         if (TryGetGenericAssignability(sourceTypeName, targetTypeName, out bool genericAssignable))
             return genericAssignable;
         if (TryGetNewtypeAssignability(sourceTypeName, targetTypeName, out bool newtypeAssignable))

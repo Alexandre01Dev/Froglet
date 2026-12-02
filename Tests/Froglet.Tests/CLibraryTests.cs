@@ -1655,6 +1655,91 @@ public sealed class CLibraryTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// dom.bind and dom.list natively, under both include forms: the compiler's code for each record, Json, String and
+    /// Int compiles to C; a bind is one host call (op 170) with the value's JSON, append of a String one call (160), and
+    /// a Text or a fragment goes where a Node is taken. What the host does with them is LilyFrame's (froglet_dom.rs).
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BindAndListCompileNatively(bool aliased)
+    {
+        FletHost pageHost = new FletHostBuilder()
+            .AddStandardLoweringHandlers()
+            .AddModule(new Froglet.StandardLibrary.StandardFletModule(TextWriter.Null), exposeGlobally: true)
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardDomModule())
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardJsonModule())
+            .Build();
+        // (Under an alias std.dom's globals are not reached, document among them: that form gets its elements given.)
+        string source = aliased ? """
+            include std.dom as dom;
+            include std.json as json;
+            record Row { id: Int, name: String, tags: List<String> }
+
+            fun draw(parent: Element, rows: List<Row>) {
+                dom.list(parent, rows, fun(r: Row): String { return str(r.id); }, fun(r: Row): Element {
+                    const li = parent.cloneNode(false);
+                    dom.bind(li, r);
+                    li.append(r.name);
+                    return li;
+                });
+                dom.bind(parent, json.parse("{\"a\": 1}"));
+            }
+
+            export fun start() { }
+
+            fun fill(parent: Element) {
+                var none: List<Row> = [];
+                draw(parent, none);
+            }
+            """ : """
+            include std.dom;
+            include std.json as json;
+            record Due { day: String, at: Float }
+            record Row { id: Int, name: String, link: String?, late: Bool, due: Due, tags: List<String> }
+
+            fun draw(parent: Element, rows: List<Row>) {
+                list(parent, rows, fun(r: Row): String { return str(r.id); }, fun(r: Row): Element {
+                    const li = document.createElement("li");
+                    li.dataset.set("rowId", str(r.id));
+                    li.append(r.name);
+                    li.prepend(document.createTextNode("#"));
+                    bind(li, r);
+                    return li;
+                });
+                list(parent, [1, 2], fun(n: Int): String { return str(n); }, fun(n: Int): Element {
+                    return document.createElement("b");
+                });
+                list(parent, ["a"], fun(s: String): String { return s; }, fun(s: String): Element {
+                    const f = document.createDocumentFragment();
+                    f.append(s);
+                    const e = document.createElement("i");
+                    e.appendChild(f);
+                    return e;
+                });
+                bind(parent, json.parse("{\"a\": 1}"));
+            }
+
+            export fun start() {
+                var none: List<Row> = [];
+                draw(document.createElement("ul"), none);
+            }
+            """;
+        FletCLibraryResult library = FletCLibrary.CompileSource(source, "<memory>", "page", pageHost,
+            out FletCompilationResult compilation, "page.flet");
+        Assert.True(compilation.IsSuccess, string.Join("\n", compilation.Diagnostics));
+        Assert.True(library.IsSuccess, string.Join("\n", library.Diagnostics));
+        // (The aliased form has no document to reach its functions from start: it is checked to compile, not run.)
+        if (aliased)
+            return;
+        Assert.Contains("call.op = 170u;", library.Source);
+        Assert.Contains("call.op = 160u;", library.Source);
+        Assert.Contains("call.op = 161u;", library.Source);
+        Assert.Contains("call.op = 166u;", library.Source);
+        Assert.Contains("call.op = 19u;", library.Source);
+    }
+
+    /// <summary>
     /// json.decode&lt;T&gt; natively: records holding typed lists and maps of records (checked against their element's
     /// definition when stored), optional members and elements, and the decoder's errors naming the failing member's
     /// path, as on the virtual machine and the web.

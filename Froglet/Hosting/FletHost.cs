@@ -188,6 +188,11 @@ public sealed class FletHost
         .OrderBy(feature => feature.Name, StringComparer.Ordinal)
         .ToArray();
 
+    /// <summary>Whether a native type's values are values of another native type too (its declared supertypes).</summary>
+    public bool IsNativeSubtype(string typeName, string supertypeName) =>
+        _nativeTypes.TryGetValue(typeName, out NativeTypeDescriptor? descriptor) &&
+        descriptor.Supertypes.Contains(supertypeName, StringComparer.Ordinal);
+
     internal FletValue RegisterNativeObject<T>(string typeName, T value) where T : class
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(typeName);

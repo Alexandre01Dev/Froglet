@@ -182,7 +182,7 @@ const $nn=v=>v===null||v===undefined?$E("FLET3304","The receiver of a page call 
 // report a failure on the console instead of stopping the page; timers bounded. __froglet is the page runtime's way in.
 //# fl E S
 const $fl=(()=>{
-const W=new WeakMap,T=new Set,MT=4096,F=[];
+const W=new WeakMap,T=new Set,MT=4096,F=[],K=new WeakMap;let KN=0;
 const BT=/^(script|iframe|frame|frameset|object|embed|applet|portal|fencedframe|base|meta|link|noscript|style|title|set|animate|animatemotion|animatetransform|discard|handler|listener)$/i,BS="script,iframe,frame,frameset,object,embed,applet,portal,fencedframe,base,meta,link,noscript,style,title,set,animate,animatemotion,animatetransform,discard,handler,listener";
 const BP=/^(script|style|iframe|frame|frameset|object|embed|applet|noscript|title)$/i;
 const NAME=/^[A-Za-z_:][-A-Za-z0-9_:.]*$/,URLA=/^(href|src|srcset|imagesrcset|action|formaction|poster|data|background|cite|ping|codebase|manifest|longdesc|lowsrc|dynsrc|archive|classid|icon|profile|usemap)$/i,CP=/^(--[-A-Za-z0-9_]+|-?[A-Za-z][-A-Za-z0-9]*)$/;
@@ -197,6 +197,7 @@ const attr=(n,v)=>{if(typeof n!="string"||!NAME.test(n))refuse(`'${n}' is not an
 const node=n=>{if(!(n instanceof Node))$E("FLET2005","Expected a value of type 'Element'.");if(BT.test(n.nodeName)||n.querySelector&&n.querySelector(BS))refuse(`A ${n.nodeName.toLowerCase()} element cannot be put in the page.`);return n};
 const parent=p=>{if(p===null||p===undefined)$E("FLET3304","The element has no parent.");if(BP.test(p.nodeName))refuse(`A ${p.nodeName.toLowerCase()} element cannot take children.`);return p};
 const ms=v=>Math.max(0,Math.min(2147483647,Number(v)));
+const dn=n=>{if(typeof n!="string"||/-[a-z]/.test(n))refuse(`'${n}' is not a dataset name (a hyphen before a lower-case letter).`);return "data-"+n.replace(/[A-Z]/g,c=>"-"+c.toLowerCase())};
 const fl={
 on(t,y,f){t.addEventListener(y,wrap(f));return null},
 off(t,y,f){const w=typeof f=="function"&&W.get(f);if(w)t.removeEventListener(y,w);return null},
@@ -209,9 +210,15 @@ create(d,t){if(typeof t!="string"||!/^[A-Za-z][A-Za-z0-9-]*$/.test(t))refuse(`'$
 text(e,v){if(BP.test(e.nodeName))refuse(`The text of a ${e.nodeName.toLowerCase()} element cannot be set.`);e.textContent=v;return v},
 setAttribute(e,n,v){attr(n,v);e.setAttribute(n,v);return null},
 toggleAttribute(e,n,f){attr(n,"");return f===undefined?e.toggleAttribute(n):e.toggleAttribute(n,f)},
-append(p,n){parent(p).append(node(n));return null},
+append(p,n){parent(p).append(typeof n=="string"?n:node(n));return null},
 appendChild(p,n){parent(p).appendChild(node(n));return n},
-prepend(p,n){parent(p).prepend(node(n));return null},
+prepend(p,n){parent(p).prepend(typeof n=="string"?n:node(n));return null},
+tdata(t,v){const p=t.parentNode;if(p&&BP.test(p.nodeName))refuse(`The text of a ${p.nodeName.toLowerCase()} element cannot be set.`);t.data=v;return v},
+dget(e,n){return e.getAttribute(dn(n))},
+dset(e,n,v){const a=dn(n);attr(a,v);e.setAttribute(a,v);return null},
+ddel(e,n){e.removeAttribute(dn(n));return null},
+dhas(e,n){return e.hasAttribute(dn(n))},
+key(e){if(!(e instanceof Node))$E("FLET2005","Expected a value of type 'Element'.");let k=K.get(e);if(k===undefined){k=String(++KN);K.set(e,k)}return k},
 insertBefore(p,n,c){parent(p).insertBefore(node(n),c);return n},
 replaceWith(e,n){parent(e.parentNode);e.replaceWith(node(n));return null},
 before(e,n){parent(e.parentNode).insertBefore(node(n),e);return null},
@@ -233,6 +240,20 @@ error(v){console.error(v instanceof Node||v instanceof Event?v:$S(v));return nul
 return fl})();
 // std.json: a value read from JSON text. Objects are Maps (the text's order, a repeated name keeps its first place and
 // its last value), numbers keep their text, strings are JS strings (an unpaired \u surrogate becomes U+FFFD).
+// dom.bind: an element and its descendants filled from a value (its JSON text): data-text, data-show, data-attr-*,
+// data-class-*, each naming a member or a dotted path; not under a descendant that carries data-key (a dom.list item).
+//# fg fl fj J E
+const $fg=(()=>{
+const look=(v,p)=>{for(const k of p.split(".")){if(!(v instanceof Map)||!v.has(k))return null;v=v.get(k)}return v};
+const show=v=>v===null?"":typeof v=="string"?v:typeof v=="boolean"?String(v):v instanceof $Jn?v.t:$J.w(v);
+const on=v=>v!==null&&v!==false;
+const one=(e,v)=>{for(const n of e.getAttributeNames().sort()){const p=e.getAttribute(n);if(p===null)continue;
+if(n==="data-text"){const s=show(look(v,p));if(e.textContent!==s)$fl.text(e,s)}
+else if(n==="data-show"){const h=!on(look(v,p));if(e.hasAttribute("hidden")!==h)e.toggleAttribute("hidden",h)}
+else if(n.startsWith("data-attr-")&&n.length>10){const a=n.slice(10),x=look(v,p);if(!on(x)){if(e.hasAttribute(a))e.removeAttribute(a)}else{const s=x===true?"":show(x);if(e.getAttribute(a)!==s)$fl.setAttribute(e,a,s)}}
+else if(n.startsWith("data-class-")&&n.length>11){const c=n.slice(11),w=on(look(v,p));if(e.classList.contains(c)!==w)e.classList.toggle(c,w)}}};
+const walk=(e,v)=>{one(e,v);for(const c of [...e.children])if(!c.hasAttribute("data-key"))walk(c,v)};
+return(e,s)=>{let v;try{v=$fj.parse(s).j}catch(x){$E("FLET3305","dom.bind was given a value that is not JSON.")}walk(e,v);return null}})();
 //# J
 class $J{constructor(v){this.j=v}toString(){return $J.w(this.j)}static w(v){return v===null?"null":typeof v=="boolean"?String(v):typeof v=="string"?JSON.stringify(v):v instanceof $Jn?v.t:Array.isArray(v)?"["+v.map($J.w).join(",")+"]":"{"+[...v].map(([k,x])=>JSON.stringify(k)+":"+$J.w(x)).join(",")+"}"}}
 class $Jn{constructor(t){this.t=t}}

@@ -244,7 +244,8 @@ public sealed class FletHostBuilder
                     module.Info.Name,
                     type.Name,
                     type.Summary,
-                    type.ObjectAdapter);
+                    type.ObjectAdapter,
+                    type.Supertypes);
                 if (!nativeTypes.TryAdd(type.Name, descriptor))
                 {
                     throw new InvalidOperationException($"Native type '{type.Name}' is already registered.");

@@ -53,6 +53,9 @@ internal static class FletCDom
         {
             string name = "froglet_dom_m" + index.ToString(CultureInfo.InvariantCulture);
             index++;
+            // bind and list are compiled into calls of Froglet the compiler writes (FletDomSynthesis): no C of their own.
+            if (member.Kind == DomMemberKind.Function && member.Op == 0 && member.Js.Length == 0)
+                continue;
             int optional = member.Parameters.Length - member.RequiredParameters;
             for (int left = 0; left <= optional; left++)
             {
@@ -134,6 +137,19 @@ internal static class FletCDom
         c.AppendLine("FrogletStatus *status) {");
         string fail = "        return" + (returns == "Void" ? "" : " " + Zero(returns)) + ";";
 
+        // A node's key (dom.list's state): its handle's number as text, without a host call.
+        if (member.Name == DomApi.NodeKeyName)
+        {
+            c.AppendLine("    int64_t node = 0;");
+            c.AppendLine("    if (!froglet_dom_node(a0, 2, &node, status))\n        return froglet_null();");
+            c.AppendLine("    char digits[24];\n    size_t at = sizeof digits;\n    uint64_t rest = (uint64_t)node;");
+            c.AppendLine("    do {\n        digits[--at] = (char)('0' + rest % 10u);\n        rest /= 10u;\n    } while (rest != 0u && at > 0);");
+            c.AppendLine("    FrogletValue out = froglet_null();");
+            c.AppendLine("    if (froglet_lib_text_from_utf8(digits + at, sizeof digits - at, &out, status) != 0)\n        return froglet_null();");
+            c.AppendLine("    return out;\n}");
+            return c.ToString();
+        }
+
         // Members that need no host: a handle on the same node with another tag, the console.
         if (member.Op == 0)
         {
@@ -171,6 +187,18 @@ internal static class FletCDom
                 case "Bool":
                     // (Always in number, so that a Bool left out, -1, differs from false.)
                     c.Append("    call.number = ").Append(name).AppendLine(" ? 1 : 0;");
+                    break;
+                case "Any" when member.Name is "append" or "prepend":
+                    // A String's text (one host call makes the text node and puts it), else a node: an Element, a
+                    // Text, a DocumentFragment.
+                    c.Append("    if (ok) {\n        if (").Append(name).AppendLine(".kind == FROGLET_STRING) {");
+                    c.Append("            call.op = ").Append((DomApi.OpAppendText + (member.Name == "prepend" ? 1 : 0))
+                        .ToString(CultureInfo.InvariantCulture)).AppendLine("u;");
+                    c.Append("            ok = froglet_dom_text_argument(&call, ").Append(name).AppendLine(", owned, &texts, status);");
+                    c.AppendLine("        } else {\n            int64_t node = 0;");
+                    c.Append("            ok = froglet_dom_node(").Append(name).Append(", ")
+                        .Append(Tag("Node").ToString(CultureInfo.InvariantCulture)).AppendLine(", &node, status);");
+                    c.AppendLine("            froglet_dom_number_argument(&call, node, &numbers);\n        }\n    }");
                     break;
                 case "Any" when member.Type == "Console":
                     // console.log(value): the value as str() shows it, a String as it is.
@@ -229,6 +257,10 @@ internal static class FletCDom
                 break;
             case "List<Element>":
                 c.AppendLine("    return froglet_dom_result_nodes(&result, status);");
+                break;
+            case "Node":
+                // appendChild and insertBefore answer the node they were given, with its own type.
+                c.AppendLine("    return froglet_retain(a0);");
                 break;
             default:
             {
@@ -304,7 +336,10 @@ internal static class FletCDom
                 froglet_fail(status, "FLET3304", "The receiver of a page call is null (an element that was not found?).");
                 return false;
             }
-            if (value.kind != FROGLET_HANDLE || (tag != 0 && value.auxiliary != tag) || value.auxiliary == 8) {
+            /* (11, a Node parameter, takes an Element, a Text or a DocumentFragment: 2, 9, 10.) */
+            bool fits = tag == 0 || value.auxiliary == tag ||
+                (tag == 11 && (value.auxiliary == 2 || value.auxiliary == 9 || value.auxiliary == 10));
+            if (value.kind != FROGLET_HANDLE || !fits || value.auxiliary == 8) {
                 froglet_fail(status, "FLET2005", "A page call was given a value of another type.");
                 return false;
             }

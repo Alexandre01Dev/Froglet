@@ -9,13 +9,18 @@ public sealed class NativeTypeDescriptor
         string moduleName,
         string name,
         string? summary,
-        INativeObjectTypeAdapter? objectAdapter)
+        INativeObjectTypeAdapter? objectAdapter,
+        IReadOnlyList<string>? supertypes = null)
     {
         ModuleName = moduleName;
         Name = name;
         Summary = summary;
         _objectAdapter = objectAdapter;
+        Supertypes = supertypes ?? [];
     }
+
+    /// <summary>The native types whose parameters take this type's values too (std.dom's Element is a Node).</summary>
+    public IReadOnlyList<string> Supertypes { get; }
 
     public string ModuleName { get; }
 

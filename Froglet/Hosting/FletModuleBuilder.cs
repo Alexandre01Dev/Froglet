@@ -36,6 +36,17 @@ public sealed class FletModuleBuilder
         _types.Add(new PendingNativeType(name, summary, null));
     }
 
+    /// <summary>
+    /// Registers a source-visible native type whose values are also values of <paramref name="supertypes"/> (other
+    /// native types of the host): a parameter typed with a supertype takes them, as std.dom's Node takes an Element.
+    /// </summary>
+    public void NativeType(string name, string? summary, IReadOnlyList<string> supertypes)
+    {
+        NativeType(name, summary);
+        ArgumentNullException.ThrowIfNull(supertypes);
+        _types[^1] = _types[^1] with { Supertypes = [.. supertypes] };
+    }
+
     /// <summary>Registers a source-visible native type backed by CLR object instances owned by this host.</summary>
     public void NativeObjectType<T>(string name, string? summary = null) where T : class
     {
@@ -372,5 +383,8 @@ public sealed class FletModuleBuilder
     internal sealed record PendingNativeType(
         string Name,
         string? Summary,
-        INativeObjectTypeAdapter? ObjectAdapter);
+        INativeObjectTypeAdapter? ObjectAdapter)
+    {
+        public IReadOnlyList<string> Supertypes { get; init; } = [];
+    }
 }
