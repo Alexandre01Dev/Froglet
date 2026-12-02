@@ -478,7 +478,41 @@ public sealed class WebBuildTests
     [InlineData("json.parse(\"01\");", "FLET3303")]
     [InlineData("json.parse(\"[1 2]\");", "FLET3303")]
     [InlineData("json.parse(\"{\\\"a\\\": tru}\");", "FLET3303")]
+    // An attribute name of 257 characters (the host takes 256 at most), and the root emptied, which would take the
+    // head and the body out of the page (the host keeps them where they are).
+    [InlineData(LongName + "a\";\ndocument.body.setAttribute(name, \"x\");", "FLET3305")]
+    [InlineData(LongName + "a\";\ndocument.body.toggleAttribute(name);", "FLET3305")]
+    [InlineData("document.documentElement.textContent = \"x\";", "FLET3305")]
+    [InlineData("document.documentElement.textContent = \"\";", "FLET3305")]
+    [InlineData("document.documentElement.replaceChildren();", "FLET3305")]
     public async Task DomScript_RefusesWhatTheNativeHostRefuses(string statement, string code)
+    {
+        string output = await RunDomStatement(statement);
+        Assert.StartsWith("error: " + code + ":", output);
+        Assert.DoesNotContain("not refused", output);
+    }
+
+    /// <summary>A name of 256 characters in a Froglet statement: <c>const name = "aaa…</c>, its closing quote left out.</summary>
+    private const string LongName = "const name = \"" +
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" +
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" +
+        "aaaaaaaa";
+
+    // What the host takes, the web build takes too: a name of 256 characters, the body emptied.
+    [Theory]
+    [InlineData(LongName + "\";\ndocument.body.setAttribute(name, \"x\");")]
+    [InlineData("document.body.textContent = \"x\";")]
+    [InlineData("document.body.replaceChildren();")]
+    [InlineData("document.getElementById(\"p\").replaceChildren();")]
+    public async Task DomScript_TakesWhatTheNativeHostTakes(string statement)
+    {
+        string output = await RunDomStatement(statement);
+        Assert.Contains("not refused", output);
+        Assert.DoesNotContain("error:", output);
+    }
+
+    /// <summary>A page script whose start runs the statement, then logs "not refused"; what it wrote.</summary>
+    private async Task<string> RunDomStatement(string statement)
     {
         string folder = Directory.CreateTempSubdirectory("froglet-dom-").FullName;
         try
@@ -492,8 +526,7 @@ public sealed class WebBuildTests
             File.WriteAllText(steps, "[]");
             NodeRun run = await RunNode(["--no-warnings", Path.Combine(WEB, "dom", "dom-run.mjs"), page, logic, steps], null);
             Assert.True(run.ExitCode == 0, run.Output + run.Error);
-            Assert.StartsWith("error: " + code + ":", run.Output);
-            Assert.DoesNotContain("not refused", run.Output);
+            return run.Output;
         }
         finally
         {

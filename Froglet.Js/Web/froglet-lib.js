@@ -178,14 +178,15 @@ const $cv=(f,n)=>typeof f!="function"?$E("FLET2028","The called value is not a f
 const $nn=v=>v===null||v===undefined?$E("FLET3304","The receiver of a page call is null (an element that was not found?)."):v;
 // std.dom's helpers where the browser's own call needs the checks a native host makes (Docs/froglet/dom.md): no
 // event handler attributes, no srcdoc, no script URLs, no data: URL other than a raster image, no script, frame or
-// plug-in elements created or moved in, no children for script, style or frame elements; listeners and timers that
+// plug-in elements created or moved in, no children for script, style or frame elements, attribute names of 256
+// characters at most, the root never emptied (textContent, replaceChildren: its head and body stay); listeners and timers that
 // report a failure on the console instead of stopping the page; timers bounded. __froglet is the page runtime's way in.
 //# fl E S
 const $fl=(()=>{
 const W=new WeakMap,T=new Set,MT=4096,F=[],K=new WeakMap;let KN=0;
 const BT=/^(script|iframe|frame|frameset|object|embed|applet|portal|fencedframe|base|meta|link|noscript|style|title|set|animate|animatemotion|animatetransform|discard|handler|listener)$/i,BS="script,iframe,frame,frameset,object,embed,applet,portal,fencedframe,base,meta,link,noscript,style,title,set,animate,animatemotion,animatetransform,discard,handler,listener";
 const BP=/^(script|style|iframe|frame|frameset|object|embed|applet|noscript|title)$/i;
-const NAME=/^[A-Za-z_:][-A-Za-z0-9_:.]*$/,URLA=/^(href|src|srcset|imagesrcset|action|formaction|poster|data|background|cite|ping|codebase|manifest|longdesc|lowsrc|dynsrc|archive|classid|icon|profile|usemap)$/i,CP=/^(--[-A-Za-z0-9_]+|-?[A-Za-z][-A-Za-z0-9]*)$/;
+const NAME=/^[A-Za-z_:][-A-Za-z0-9_:.]{0,255}$/,URLA=/^(href|src|srcset|imagesrcset|action|formaction|poster|data|background|cite|ping|codebase|manifest|longdesc|lowsrc|dynsrc|archive|classid|icon|profile|usemap)$/i,CP=/^(--[-A-Za-z0-9_]+|-?[A-Za-z][-A-Za-z0-9]*)$/;
 const RAW=/^data:image\/(png|jpeg|gif|webp|bmp|avif|x-icon|vnd\.microsoft\.icon)[;,]/;
 const refuse=m=>$E("FLET3305",m);
 const report=x=>console.error(x&&x.code?x.message:String(x));
@@ -198,6 +199,7 @@ const node=n=>{if(!(n instanceof Node))$E("FLET2005","Expected a value of type '
 const parent=p=>{if(p===null||p===undefined)$E("FLET3304","The element has no parent.");if(BP.test(p.nodeName))refuse(`A ${p.nodeName.toLowerCase()} element cannot take children.`);return p};
 const ms=v=>Math.max(0,Math.min(2147483647,Number(v)));
 const dn=n=>{if(typeof n!="string"||/-[a-z]/.test(n))refuse(`'${n}' is not a dataset name (a hyphen before a lower-case letter).`);return "data-"+n.replace(/[A-Z]/g,c=>"-"+c.toLowerCase())};
+const own=e=>{if(e.ownerDocument&&e===e.ownerDocument.documentElement)refuse("The document's own elements stay where they are.");return e};
 const fl={
 on(t,y,f){t.addEventListener(y,wrap(f));return null},
 off(t,y,f){const w=typeof f=="function"&&W.get(f);if(w)t.removeEventListener(y,w);return null},
@@ -207,7 +209,8 @@ send(c,p){const h=globalThis.froglet;if(h&&typeof h.send=="function")h.send(Stri
 onMessage(f){if(typeof f!="function")$E("FLET2028","A message listener must be a function.");F.push(f);return null},
 message(c,p){for(const f of F.slice())run(f,[c,p]);return null},
 create(d,t){if(typeof t!="string"||!/^[A-Za-z][A-Za-z0-9-]*$/.test(t))refuse(`'${t}' is not an element name.`);if(BT.test(t))refuse(`A ${t.toLowerCase()} element cannot be created.`);return d.createElement(t)},
-text(e,v){if(BP.test(e.nodeName))refuse(`The text of a ${e.nodeName.toLowerCase()} element cannot be set.`);e.textContent=v;return v},
+text(e,v){own(e);if(BP.test(e.nodeName))refuse(`The text of a ${e.nodeName.toLowerCase()} element cannot be set.`);e.textContent=v;return v},
+empty(e){own(e).replaceChildren();return null},
 setAttribute(e,n,v){attr(n,v);e.setAttribute(n,v);return null},
 toggleAttribute(e,n,f){attr(n,"");return f===undefined?e.toggleAttribute(n):e.toggleAttribute(n,f)},
 append(p,n){parent(p).append(typeof n=="string"?n:node(n));return null},

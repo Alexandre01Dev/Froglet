@@ -213,7 +213,7 @@ public static class DomApi
             Method("Element", "prepend", 53, "Void", [P("node", "Any")], "$fl.prepend($0,$1)",
                 "Puts the node (an Element, a Text, a fragment's children) or a String's text first among the element's children."),
             Method("Element", "remove", 54, "Void", None, "$0.remove()", "Takes the element out of its parent."),
-            Method("Element", "replaceChildren", 55, "Void", None, "$0.replaceChildren()", "Removes every child."),
+            Method("Element", "replaceChildren", 55, "Void", None, "$fl.empty($0)", "Removes every child."),
             Method("Element", "insertBefore", 56, "Node", [P("node", "Node"), P("child", "Node?")],
                 "$fl.insertBefore($0,$1,$2)", "Puts the node before the child (at the end when the child is null); answers it."),
             Method("Element", "replaceWith", 57, "Void", [P("node", "Node")], "$fl.replaceWith($0,$1)",
