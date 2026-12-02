@@ -14,7 +14,8 @@ the product: accounts, signed packages, a site, docs, and a storage that grows f
 | For | What |
 |---|---|
 | Readers | Home (search, recently updated, most downloaded), package pages (README rendered safely, versions, dependencies, dependents, capabilities and what changed since the previous version, licence, upstream, size, SHA-256, signature, yanked and cooldown state), publisher pages (verified badge, signing keys, packages) |
-| AI agents | `/llms.txt` for the registry, `/docs/<p>/llms.txt` per package, and per version `/docs/<p>/<v>/index.md`, `api.json` (frog-docs' model) and `llms.txt` |
+| Docs | each version's **documentation package** (`docs/` in the archive: `frogdoc.json`, Markdown pages, `api.json`, examples), validated at publish time and shown by the registry: guide pages, the API by module with links between symbols, a search, the examples |
+| AI agents | `/llms.txt` for the registry, `/docs/<p>/llms.txt` per package, and per version `llms.txt`, each page's `.md`, `api.json` as shipped and `api.md` |
 | Publishers | Accounts, API tokens with scopes (`publish`, `yank`, `keys`), an optional list of packages and an expiry; Ed25519 signing keys; owners; yank and restore |
 | `frog` | Protocol v1 unchanged (any frog speaks to frogpkg), plus `frog key`, `frog yank`, signed `frog publish`, signatures checked and pinned in `frog.lock`, `frog doc --json` |
 | Operators | One binary, SQLite or Postgres, disk or any S3 bucket, a static mirror of v1 for a CDN, backups, jobs shared by every node, health and readiness routes |
@@ -40,7 +41,6 @@ signing key, two packages published signed, the site and the docs, an applicatio
 | `--blobs` | `file:frogpkg-data/blobs` | or `s3://<bucket>?endpoint=https://…&region=…`, keys in `FROGPKG_S3_ACCESS_KEY_ID` and `FROGPKG_S3_SECRET_ACCESS_KEY` |
 | `--public-url` | — | the address readers use: links in `llms.txt`, the CSRF origin check |
 | `--archive-base` | — | the public address of the bucket (a CDN): archive downloads redirect there |
-| `--docs-command` | built-in pages | `frog-docs build --untrusted --root {root} --model {model} --out {out} --version-name {version}` |
 | `--theme` | — | frog-docs' theme folder, served under `/static/theme/` |
 | `--backup-every` | — | minutes between SQLite backups to the blob store |
 | `--open-registration` | off | accounts are created by an administrator until moderation exists |
@@ -76,6 +76,24 @@ configuration of each profile. Nothing is deployed by this repository (see `QUES
 capabilities and docs status; dependents; `POST …/{version}/yank` and `…/unyank` (scope `yank`, owner); publisher
 details with their keys; `POST /api/v2/me/keys` (scope `keys`). Discovery: `GET /.well-known/frogpkg.json`.
 
+## Documentation packages
+
+A library's docs travel in its archive under `docs/` (`Froglet.Packages/FrogDocPackage.cs`):
+
+| File | What |
+|---|---|
+| `docs/frogdoc.json` | `{"format": "frogdoc/0", "package": {name, version}, "pages": [{path, title}…], "api": "api.json", "examples": [{path, title}…]}`: the pages in navigation order |
+| `docs/*.md`, `docs/**/*.md` | the pages; a link to a symbol is `[`json.quote`]` or `[text](sym:json.quote)`; relative links go to other pages, examples and images of the package only |
+| `docs/api.json` | the symbols in frog-docs' common model (`frog-docs-model/1`), from the sources by the parser |
+| `docs/examples/*` | examples, shown and served as text |
+| `docs/**/*.png` (jpg, gif, webp) | images pages may show; never SVG |
+
+`frog publish` makes it (api.json always regenerated; `frogdoc.json` unless the project writes its own; the README as
+`index.md` when there is no `docs/index.md`) and checks it exactly as the registry will; `frog doc` writes it to
+`.frog/doc`. The registry refuses an invalid package with its code (FD001 no manifest … FD009 another package's
+docs) and the reason, and renders a valid one in a job. The format is frog-docs' (`FORMAT.md`); until its v0 is
+published, frogpkg reads the shape agreed on the `docs-frogpkg` thread.
+
 ## Signatures
 
 A publisher makes a key (`frog key generate`, kept in `~/.frog/keys/default.ed25519`, readable by its owner only)
@@ -101,7 +119,7 @@ the project's rules. What guards each surface, and the tests that hold it (`Test
 |---|---|---|
 | Archives | the same extraction as frog: no absolute, escaping, duplicate (case-insensitive) or unportable name (control characters, `<>:"\|?*`, trailing dots, Windows device names), at most 10 000 entries, 50 MiB packed, 200 MiB unpacked, never more read than an entry declares; the central directory read inside the guard | `ArchiveSecurityTests`, `FuzzTests` |
 | Pages | every hole of every page HTML-encoded by construction (`Html.Of`), Markdown with raw HTML disabled and links filtered in the syntax tree (`SafeMarkdown`), no image loaded from elsewhere, a Content-Security-Policy without script on the site | `WebSecurityTests` (30 payloads through README, doc comments, keywords, upstream, search) |
-| Docs | frog-docs run without a shell, with PATH and HOME only, 60 s, 2 000 files and 50 MB at most, known file types only, links not followed | `SiteTests` |
+| Docs | the documentation package read like any archive content: paths checked, every size and count bounded (500 pages of 512 KiB, 20 000 symbols, 200 images of 2 MiB, 24 MiB in all), strict UTF-8, api.json checked (schema, references, modules of this package); pages rendered by `SafeMarkdown`, relative links resolved inside the package or to nothing, images only the package's own; no script on any docs page | `DocPackageTests` |
 | Accounts | PBKDF2-SHA256 600 000 iterations, sessions of 256 random bits stored hashed, cookies HttpOnly, SameSite=Strict, `__Host-` and Secure over HTTPS; sign-in limited per address and per account (across nodes) | `WebSecurityTests` |
 | CSRF | a token per session (double-submit before sign-in), Origin and Sec-Fetch-Site checked | `WebSecurityTests` |
 | Tokens | 256 random bits, stored as SHA-256, scopes, package lists, expiry, revocation, last use | `WebSecurityTests` |
@@ -122,7 +140,7 @@ reader that the existing tests had not, now fixed with regression tests.
 | Publish, tokens, keys, names, yank, the v1 index | `RegistryService.cs` |
 | Store (SQLite and Postgres, one SQL), every query | `Store/RegistryDb.cs`, `Store/Repository.cs` |
 | Blobs (disk, S3 with SigV4) | `Store/Blobs.cs` |
-| Docs jobs, frog-docs, llms.txt | `Docs/DocBuilder.cs` |
+| Docs jobs: documentation packages rendered, search, llms.txt | `Docs/DocBuilder.cs`; the package format `Froglet.Packages/FrogDocPackage.cs` |
 | Jobs, mirror, backups, download batches | `Worker.cs` |
 | Pages, sessions, CSRF, headers | `Web/Pages.cs`, `Web/Layout.cs`, `Web/WebAuth.cs` |
 | HTML and Markdown safety, passwords, secrets | `Security/` |
