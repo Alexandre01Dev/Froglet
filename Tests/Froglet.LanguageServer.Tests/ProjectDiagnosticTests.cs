@@ -14,7 +14,7 @@ namespace Froglet.LanguageServer.Tests;
 /// </remarks>
 public sealed class ProjectDiagnosticTests : IDisposable
 {
-    private readonly string _workspace = Directory.CreateTempSubdirectory("froglet-lsp-proj-").FullName;
+    private readonly string _workspace = TempPaths.CreateDirectory("froglet-lsp-proj-");
 
     public void Dispose()
     {

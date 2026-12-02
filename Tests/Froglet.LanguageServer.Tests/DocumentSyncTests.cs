@@ -213,7 +213,7 @@ public sealed class DocumentSyncTests
     [Fact]
     public async Task An_unsaved_buffer_wins_over_the_file_on_disk()
     {
-        string path = Path.Combine(Path.GetTempPath(), $"froglet-{Guid.NewGuid():N}.flet");
+        string path = Path.Combine(TempPaths.Root, $"froglet-{Guid.NewGuid():N}.flet");
         await File.WriteAllTextAsync(path, "ce que le disque contient");
 
         try

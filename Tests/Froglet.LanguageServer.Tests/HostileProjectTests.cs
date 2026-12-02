@@ -26,7 +26,7 @@ public sealed class HostileProjectTests
         if (!ProcessInspection.IsSupported)
             return;
 
-        string folder = Directory.CreateTempSubdirectory("froglet-inspection-").FullName;
+        string folder = TempPaths.CreateDirectory("froglet-inspection-");
         AssemblyLoadContext? context = null;
         try
         {

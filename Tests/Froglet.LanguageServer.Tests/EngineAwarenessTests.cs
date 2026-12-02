@@ -15,7 +15,7 @@ namespace Froglet.LanguageServer.Tests;
 /// </remarks>
 public sealed class EngineAwarenessTests : IDisposable
 {
-    private readonly string _workspace = Directory.CreateTempSubdirectory("froglet-lsp-engine-").FullName;
+    private readonly string _workspace = TempPaths.CreateDirectory("froglet-lsp-engine-");
     private readonly string _projectDirectory;
 
     public EngineAwarenessTests()

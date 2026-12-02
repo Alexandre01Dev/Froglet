@@ -12,8 +12,8 @@ namespace Froglet.LanguageServer.Tests;
 /// </summary>
 public sealed class ContractAccessTests : IDisposable
 {
-    private readonly string _project = Directory.CreateTempSubdirectory("froglet-lsp-access-").FullName;
-    private readonly string _bundled = Path.Combine(Path.GetTempPath(), "froglet-lsp-server-under-test", "interfaces");
+    private readonly string _project = TempPaths.CreateDirectory("froglet-lsp-access-");
+    private readonly string _bundled = Path.Combine(TempPaths.Root, "froglet-lsp-server-under-test", "interfaces");
 
     public ContractAccessTests()
     {

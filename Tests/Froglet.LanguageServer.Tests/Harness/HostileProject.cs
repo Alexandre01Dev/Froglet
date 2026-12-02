@@ -65,7 +65,7 @@ internal sealed class HostileProject : IDisposable
 
     public static HostileProject Create()
     {
-        HostileProject project = new(Directory.CreateTempSubdirectory("froglet-hostile-").FullName);
+        HostileProject project = new(TempPaths.CreateDirectory("froglet-hostile-"));
         project.Build();
         return project;
     }

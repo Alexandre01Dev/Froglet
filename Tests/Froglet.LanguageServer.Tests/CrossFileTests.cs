@@ -16,7 +16,7 @@ namespace Froglet.LanguageServer.Tests;
 /// </remarks>
 public sealed class CrossFileTests : IDisposable
 {
-    private readonly string _project = Directory.CreateTempSubdirectory("froglet-lsp-cross-").FullName;
+    private readonly string _project = TempPaths.CreateDirectory("froglet-lsp-cross-");
 
     public CrossFileTests()
     {
