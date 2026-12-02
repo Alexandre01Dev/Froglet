@@ -1693,6 +1693,102 @@ public sealed class CLibraryTests(ITestOutputHelper output)
             """.ReplaceLineEndings("\n"), BuildAndRun(compiler, library, main).ReplaceLineEndings("\n"));
     }
 
+    private const string TimersPageSource = """
+        include std.dom;
+
+        var clicks = 0;
+
+        export fun start() {
+            const button = document.getElementById("go");
+            button.addEventListener("click", fun(e: Event) {
+                clicks = clicks + 1;
+                const label = "tick " + str(clicks);
+                setTimeout(fun() { console.log(label); }, 10);
+            });
+        }
+        """;
+
+    /// <summary>
+    /// A page script that sets a timer at every click (a closure over the click's own text, as scalpel v3 sets one at
+    /// every pane move): the host lets each timer's index go once it ran (<c>_dom_forget</c>), and the library holds no
+    /// more cells after a thousand clicks than after ten, hands the same slot again for the next timer, and refuses a
+    /// listener let go (dispatched or forgotten again) as one it never handed. Before, every function given was kept
+    /// until the runtime ended (and the 65,537th refused).
+    /// </summary>
+    [Fact]
+    public void APageScriptLetsGoTheTimersItsHostForgets()
+    {
+        FletHost pageHost = new FletHostBuilder()
+            .AddStandardLoweringHandlers()
+            .AddModule(new Froglet.StandardLibrary.StandardFletModule(TextWriter.Null), exposeGlobally: true)
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardDomModule())
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardJsonModule())
+            .Build();
+        FletCLibraryResult library = FletCLibrary.CompileSource(TimersPageSource, "<memory>", "page", pageHost,
+            out FletCompilationResult compilation, "page.flet");
+        Assert.True(compilation.IsSuccess, string.Join("\n", compilation.Diagnostics));
+        Assert.True(library.IsSuccess, string.Join("\n", library.Diagnostics));
+        Assert.Contains("page_dom_forget", library.ExportedSymbols);
+        Assert.Contains("page_dom_forget(page_runtime *runtime, int64_t listener);", library.Header);
+        if (Need(CCompiler(), "C compiler") is not { } compiler)
+            return;
+        string main = CPrelude("page") + """
+            static int64_t listener = 0, timer = 0, timers = 0, logged = 0;
+            static void host(void *context, const FrogletDomCall *call, FrogletDomResult *result) {
+                (void)context;
+                memset(result, 0, sizeof *result);
+                switch (call->op) {
+                    case 1: result->value = 1000; break;                         /* document */
+                    case 10: result->value = 7; break;                           /* getElementById("go") */
+                    case 30: listener = call->other; break;                      /* addEventListener */
+                    case 2: timer = call->other; result->value = ++timers; break; /* setTimeout */
+                    case 150: logged++; break;                                   /* console.log */
+                    default: break;
+                }
+            }
+            int main(void) {
+                if (page_runtime_create(&rt) != PAGE_OK)
+                    return 1;
+                if (page_dom_attach(rt, host, NULL) != PAGE_OK || page_start(rt) != PAGE_OK)
+                    return 2;
+                uint64_t at10 = 0;
+                int64_t highest = 0;
+                for (int click = 1; click <= 1000; click++) {
+                    if (page_dom_dispatch(rt, listener, 55) != PAGE_OK || page_dom_dispatch(rt, timer, 0) != PAGE_OK)
+                        return 3;
+                    if (page_dom_forget(rt, timer) != PAGE_OK)
+                        return 4;
+                    if (timer > highest)
+                        highest = timer;
+                    if (click == 10)
+                        at10 = page_debug_live_cells();
+                }
+                printf("timers %lld logged %lld, the highest index %lld\n", (long long)timers, (long long)logged,
+                    (long long)highest);
+                printf("cells after 10 clicks %s after 1000\n", at10 == page_debug_live_cells() ? "as many as" : "not as many as");
+                line("a timer forgotten, dispatched");
+                report(page_dom_dispatch(rt, timer, 0), 0);
+                line("forgotten again");
+                report(page_dom_forget(rt, timer), 0);
+                line("the click listener forgotten");
+                if (report(page_dom_forget(rt, listener), 0)) printf("done\n");
+                line("and dispatched");
+                report(page_dom_dispatch(rt, listener, 55), 0);
+                page_runtime_destroy(rt);
+                return 0;
+            }
+            """;
+        // (Checked by hand with MinGW's gcc, without the sanitizers it has not got: the same lines.)
+        Assert.Equal("""
+            timers 1000 logged 1000, the highest index 2
+            cells after 10 clicks as many as after 1000
+            a timer forgotten, dispatched: status 3 FLETC1517
+            forgotten again: status 3 FLETC1517
+            the click listener forgotten: ok done
+            and dispatched: status 3 FLETC1517
+            """.ReplaceLineEndings("\n"), BuildAndRun(compiler, library, main).ReplaceLineEndings("\n"));
+    }
+
     // ───────────────────────────── helpers ─────────────────────────────
 
     private static string RepositoryRoot()

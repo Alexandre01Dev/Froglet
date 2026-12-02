@@ -294,7 +294,7 @@ internal sealed class CLibraryWriter
     private readonly List<int> _enums = [];
     private readonly HashSet<string> _sumUses = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _symbols = new(StringComparer.Ordinal);
-    /* A page script (std.dom): the library exports _dom_attach, _dom_dispatch and _dom_message (FletCDom.cs). */
+    /* A page script (std.dom): the library exports _dom_attach, _dom_dispatch, _dom_message and _dom_forget (FletCDom.cs). */
     private bool _usesDom;
     /* std.json: its values live for one exported call, so every entry point lets the previous call's go. */
     private bool _usesJson;
@@ -860,7 +860,7 @@ internal sealed class CLibraryWriter
             Reserve($"{_name}_{own}", "the library's own function");
         if (_usesDom)
         {
-            foreach (string own in (string[])["dom_attach", "dom_dispatch", "dom_message"])
+            foreach (string own in (string[])["dom_attach", "dom_dispatch", "dom_message", "dom_forget"])
                 Reserve($"{_name}_{own}", "the library's page function");
         }
         foreach (HandleType handle in _handles)
@@ -1269,7 +1269,11 @@ internal sealed class CLibraryWriter
             .AppendLine(" *runtime, int64_t listener, int64_t event);");
         h.Append("/* Calls the onMessage listener the host was handed with a message: channel and payload, UTF-8. */\n");
         h.Append(ApiMacro).Append(' ').Append(Status).Append(' ').Append(_name).Append("_dom_message(").Append(Runtime)
-            .AppendLine(" *runtime, int64_t listener, const char *channel, size_t channel_length, const char *payload, size_t payload_length);")
+            .AppendLine(" *runtime, int64_t listener, const char *channel, size_t channel_length, const char *payload, size_t payload_length);");
+        h.Append("/* Lets go a listener the host keeps no more (a timer that ran or was cleared, a listener removed), between two\n")
+            .Append(" * calls: its function is released and its index may be handed again for another. */\n");
+        h.Append(ApiMacro).Append(' ').Append(Status).Append(' ').Append(_name).Append("_dom_forget(").Append(Runtime)
+            .AppendLine(" *runtime, int64_t listener);")
             .AppendLine();
     }
 
@@ -1297,7 +1301,7 @@ internal sealed class CLibraryWriter
                     return outcome;
                 FLET_LIB_PAGE_ENTER();
                 FrogletStatus status = FROGLET_OK;
-                if (listener < 1 || listener > froglet_dom_listener_count) {
+                if (!froglet_dom_listener_held(listener)) {
                     outcome = froglet_lib_misuse(state, "The listener is not one this runtime handed the host.");
                 } else {
                     FrogletValue argument = froglet_dom_handle(event, 3);
@@ -1305,6 +1309,19 @@ internal sealed class CLibraryWriter
                     if (status.code != NULL)
                         outcome = froglet_lib_failed(state, &status);
                 }
+                froglet_lib_leave();
+                return outcome;
+            }
+            """);
+        c.Append(ApiMacro).Append(' ').Append(Status).Append(' ').Append(_name).Append("_dom_forget(").Append(Runtime)
+            .AppendLine(" *runtime, int64_t listener) {");
+        c.AppendLine("""
+                FrogletLibRuntime *state = FLET_LIB_RUNTIME(runtime);
+                int32_t outcome = froglet_lib_enter(state, FLET_LIB_MAGIC);
+                if (outcome != FROGLET_LIB_OK)
+                    return outcome;
+                if (!froglet_dom_forget_listener(listener))
+                    outcome = froglet_lib_misuse(state, "The listener is not one this runtime handed the host.");
                 froglet_lib_leave();
                 return outcome;
             }
@@ -1319,7 +1336,7 @@ internal sealed class CLibraryWriter
                 FLET_LIB_PAGE_ENTER();
                 FrogletStatus status = FROGLET_OK;
                 FrogletValue arguments[2] = { froglet_null(), froglet_null() };
-                if (listener < 1 || listener > froglet_dom_listener_count) {
+                if (!froglet_dom_listener_held(listener)) {
                     outcome = froglet_lib_misuse(state, "The listener is not one this runtime handed the host.");
                     goto flet_lib_done;
                 }

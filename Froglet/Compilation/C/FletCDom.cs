@@ -20,7 +20,10 @@ namespace Froglet.Compilation.C;
 /// <para>
 /// A function given to addEventListener, setTimeout or onMessage is kept in the library's table of listeners and the
 /// host is handed its index; the host calls <c>&lt;lib&gt;_dom_dispatch</c> or <c>&lt;lib&gt;_dom_message</c> with it.
-/// The same function value has the same index, so removeEventListener names what addEventListener added.
+/// The same function value has the same index, so removeEventListener names what addEventListener added. The host
+/// lets an index go (<c>&lt;lib&gt;_dom_forget</c>) once nothing it keeps names it (a timer that ran or was cleared, a
+/// listener removed): the function is released and its slot taken by the next one, so a script that sets a timer at
+/// every gesture holds as many functions as it has live timers and listeners, not one for each it ever set.
 /// </para>
 /// </remarks>
 internal static class FletCDom
@@ -280,6 +283,8 @@ internal static class FletCDom
         FROGLET_MAYBE_UNUSED static FrogletValue *froglet_dom_listeners;
         FROGLET_MAYBE_UNUSED static int64_t froglet_dom_listener_count;
         FROGLET_MAYBE_UNUSED static int64_t froglet_dom_listener_capacity;
+        /* The slots holding a function: the others were let go by the host (dom_forget) and are taken again. */
+        FROGLET_MAYBE_UNUSED static int64_t froglet_dom_listener_live;
         FROGLET_MAYBE_UNUSED static char froglet_dom_message[256];
         #define FROGLET_DOM_MAX_LISTENERS 65536
         FROGLET_MAYBE_UNUSED static const FrogletListDef froglet_dom_value_list =
@@ -347,20 +352,36 @@ internal static class FletCDom
             (*numbers)++;
         }
 
-        /* The index of a function in the table of listeners, added when asked; 0 for one never added. */
+        /* Whether a listener index names a function the table holds (not one the host let go). */
+        static inline bool froglet_dom_listener_held(int64_t listener) {
+            return listener >= 1 && listener <= froglet_dom_listener_count
+                && froglet_dom_listeners[listener - 1].kind != FROGLET_NULL;
+        }
+
+        /* The index of a function in the table of listeners, added when asked (in a slot let go, else at the end); 0
+         * for one never added. */
         FROGLET_MAYBE_UNUSED static int64_t froglet_dom_listener(FrogletValue function, bool add, FrogletStatus *status) {
             if (function.kind != FROGLET_FUNCTION || (function.auxiliary & FROGLET_AUX_FRAME)) {
                 froglet_fail(status, "FLET2028", "A listener must be a function.");
                 return -1;
             }
             for (int64_t index = 0; index < froglet_dom_listener_count; index++)
-                if (froglet_dom_listeners[index].payload.reference == function.payload.reference)
+                if (froglet_dom_listeners[index].kind != FROGLET_NULL
+                        && froglet_dom_listeners[index].payload.reference == function.payload.reference)
                     return index + 1;
             if (!add)
                 return 0;
-            if (froglet_dom_listener_count >= FROGLET_DOM_MAX_LISTENERS) {
+            if (froglet_dom_listener_live >= FROGLET_DOM_MAX_LISTENERS) {
                 froglet_fail(status, "FLET3306", "A page script may hold 65536 listeners at most.");
                 return -1;
+            }
+            if (froglet_dom_listener_live < froglet_dom_listener_count) {
+                for (int64_t index = 0; index < froglet_dom_listener_count; index++)
+                    if (froglet_dom_listeners[index].kind == FROGLET_NULL) {
+                        froglet_dom_listeners[index] = froglet_retain(function);
+                        froglet_dom_listener_live++;
+                        return index + 1;
+                    }
             }
             if (froglet_dom_listener_count == froglet_dom_listener_capacity) {
                 int64_t grown = froglet_dom_listener_capacity < 16 ? 16 : froglet_dom_listener_capacity * 2;
@@ -373,7 +394,17 @@ internal static class FletCDom
                 froglet_dom_listener_capacity = grown;
             }
             froglet_dom_listeners[froglet_dom_listener_count++] = froglet_retain(function);
+            froglet_dom_listener_live++;
             return froglet_dom_listener_count;
+        }
+
+        /* A listener the host keeps no more (dom_forget): its function released, its slot free for the next one. */
+        FROGLET_MAYBE_UNUSED static bool froglet_dom_forget_listener(int64_t listener) {
+            if (!froglet_dom_listener_held(listener))
+                return false;
+            froglet_release(&froglet_dom_listeners[listener - 1]);
+            froglet_dom_listener_live--;
+            return true;
         }
 
         /* The host asked: its refusal is FLET3305, a node it does not have FLET3304, a bound FLET3306. */
@@ -427,7 +458,7 @@ internal static class FletCDom
         /* Calls a listener with its arguments (as many as it takes, up to what is given): a page's own call. */
         FROGLET_MAYBE_UNUSED static void froglet_dom_call_listener(int64_t listener, const FrogletValue *arguments,
                 int32_t given, FrogletStatus *status) {
-            if (listener < 1 || listener > froglet_dom_listener_count) {
+            if (!froglet_dom_listener_held(listener)) {
                 froglet_fail(status, "FLET2028", "The host named no listener of this library.");
                 return;
             }
@@ -447,7 +478,7 @@ internal static class FletCDom
                 froglet_release(&froglet_dom_listeners[index]);
             free(froglet_dom_listeners);
             froglet_dom_listeners = NULL;
-            froglet_dom_listener_count = froglet_dom_listener_capacity = 0;
+            froglet_dom_listener_count = froglet_dom_listener_capacity = froglet_dom_listener_live = 0;
             froglet_dom_host = NULL;
             froglet_dom_context = NULL;
         }
