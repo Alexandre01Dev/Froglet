@@ -537,6 +537,36 @@ public static partial class RegistryApp
         });
 
         app.MapGet("/docs/{name}", (string name) => Results.Redirect($"/docs/{Uri.EscapeDataString(name)}/latest/"));
+        app.MapGet("/docs/{name}/index.html", (string name) => Results.Redirect($"/docs/{Uri.EscapeDataString(name)}/latest/index.html"));
+
+        // frog-docs' version selector (its Versions, frog-docs/src/output.rs): newest first, releases before
+        // pre-releases, yanked versions left out; versions.js for pages read from file://, where fetch is refused.
+        async Task<(string Json, List<string> Versions)?> VersionsOf(HttpContext context, string name)
+        {
+            if (!FletPackageMetadata.IsValidName(name))
+                return null;
+            List<VersionRecord> all = await registry.Repository.VersionsAsync(name, c: context.RequestAborted);
+            if (all.Count == 0)
+                return null;
+            List<string> versions = all.Where(v => !v.Yanked).Select(v => v.Version).Reverse()
+                .OrderBy(v => v.Contains('-') ? 1 : 0).ToList();
+            string json = JsonSerializer.Serialize(new { package = name, latest = versions.FirstOrDefault(), versions });
+            return (json, versions);
+        }
+        app.MapGet("/docs/{name}/versions.json", Run(async context =>
+            await VersionsOf(context, (string)context.Request.RouteValues["name"]!) is { } found
+                ? Results.Text(found.Json, "application/json; charset=utf-8") : Results.NotFound()));
+        app.MapGet("/docs/{name}/versions.js", Run(async context =>
+            await VersionsOf(context, (string)context.Request.RouteValues["name"]!) is { } found
+                ? Results.Text("window.__FD_VERSIONS__=" + found.Json + ";", "text/javascript; charset=utf-8") : Results.NotFound()));
+        app.MapGet("/docs/{name}/versions.html", Run(async context =>
+        {
+            string name = (string)context.Request.RouteValues["name"]!;
+            if (await VersionsOf(context, name) is not { } found)
+                return await pages.NotFound(context, "No such package.");
+            return await pages.DocsPage(context, name, found.Versions.FirstOrDefault() ?? "", Html.Of(
+                $"<h1>{name}: every version</h1><ul>{Html.Join(found.Versions.Select(v => Html.Of($"<li><a href=\"{SafeUrl.Path("docs", name, v)}/\">{v}</a></li>")))}</ul>"));
+        }));
         app.MapGet("/docs/{name}/{version}/{**path}", async (HttpContext context, string name, string version, string? path) =>
         {
             if (!FletPackageMetadata.IsValidName(name))
@@ -553,7 +583,7 @@ public static partial class RegistryApp
             if (!FletPackageMetadata.TryParseVersion(version, out _))
                 return await pages.NotFound(context, "No such version.");
             path = string.IsNullOrEmpty(path) ? "index.html" : path;
-            if (!BlobKeys.IsValid(path) || DocBuilder.IsReserved(path))
+            if (!BlobKeys.IsValid(path))
                 return await pages.NotFound(context, "No such page.");
             byte[]? listing = await registry.Blobs.GetAsync(BlobKeys.Doc(name, version, "_files.json"), context.RequestAborted);
             if (listing is null)

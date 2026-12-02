@@ -279,7 +279,7 @@ public sealed record FrogDocModel(
     /// unique id (<c>froglet:json.format.object</c>), its kind mapped onto frog-docs' kinds, signature, summary (the
     /// first paragraph of its <c>///</c> comment) and the rest as doc, parameters, return type, children and source
     /// line. Only exported items (and the members of exported types) are documented: they are what an importer
-    /// reaches. The README becomes the page <c>readme</c>. Stable key order, two-space indentation, LF, final newline.
+    /// reaches. The README is not repeated here: frog-docs reads it from the package itself (<c>--root</c>). Stable key order, two-space indentation, LF, final newline.
     /// </summary>
     public byte[] ToJson()
     {
@@ -366,16 +366,6 @@ public sealed record FrogDocModel(
                 writer.WriteEndObject();
             }
             writer.WriteEndArray();
-            if (Readme is not null)
-            {
-                writer.WriteStartArray("pages");
-                writer.WriteStartObject();
-                writer.WriteString("slug", "readme");
-                writer.WriteString("title", "README");
-                writer.WriteString("markdown", Readme);
-                writer.WriteEndObject();
-                writer.WriteEndArray();
-            }
             writer.WriteEndObject();
         }
         string json = Encoding.UTF8.GetString(stream.ToArray()).Replace("\r\n", "\n", StringComparison.Ordinal);

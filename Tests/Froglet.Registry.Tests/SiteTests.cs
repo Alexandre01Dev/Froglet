@@ -99,6 +99,9 @@ public sealed class SiteTests
         Assert.Contains("# frogpkg", all);
         Assert.Contains("[greet](https://frogpkg.example/docs/greet/llms.txt)", all);
 
+        Assert.Equal("{\"package\":\"greet\",\"latest\":\"1.0.0\",\"versions\":[\"1.0.0\"]}", await registry.Http.GetStringAsync("/docs/greet/versions.json"));
+        Assert.StartsWith("window.__FD_VERSIONS__={", await registry.Http.GetStringAsync("/docs/greet/versions.js"));
+        Assert.Contains("/docs/greet/1.0.0/", await registry.Http.GetStringAsync("/docs/greet/versions.html"));
         HttpResponseMessage latest = await registry.Http.GetAsync("/docs/greet/latest/");
         Assert.Equal(HttpStatusCode.Redirect, latest.StatusCode);
         Assert.Equal("/docs/greet/1.0.0/", latest.Headers.Location!.OriginalString);
@@ -225,7 +228,7 @@ public sealed class SiteTests
             using JsonDocument json = JsonDocument.Parse(model.ToJson());
             JsonElement root = json.RootElement;
             Assert.Equal(1, root.GetProperty("format_version").GetInt32());
-            Assert.Equal(["$schema", "format_version", "package", "modules", "items", "pages"], root.EnumerateObject().Select(p => p.Name));
+            Assert.Equal(["$schema", "format_version", "package", "modules", "items"], root.EnumerateObject().Select(p => p.Name));
             Assert.Equal(["lib", "lib.more"], root.GetProperty("modules").EnumerateArray().Select(m => m.GetProperty("name").GetString()));
             Assert.Equal("The lib module.", root.GetProperty("modules")[0].GetProperty("doc").GetString());
             JsonElement[] items = root.GetProperty("items").EnumerateArray().ToArray();
@@ -243,7 +246,6 @@ public sealed class SiteTests
             Assert.Equal(["froglet:lib.Shape.name", "froglet:lib.Shape.scale"], shape.GetProperty("children").EnumerateArray().Select(c => c.GetString()));
             Assert.Equal("struct", items.First(item => item.GetProperty("name").GetString() == "Pair").GetProperty("kind").GetString());
             Assert.Equal("variant", items.First(item => item.GetProperty("name").GetString() == "Red").GetProperty("kind").GetString());
-            Assert.Equal("readme", root.GetProperty("pages")[0].GetProperty("slug").GetString());
             HashSet<string> kinds = ["function", "method", "constructor", "macro", "struct", "union", "enum", "variant", "field", "typedef",
                 "constant", "static", "trait", "impl", "class", "interface", "property", "event", "delegate", "module"];
             Assert.All(items, item => Assert.Contains(item.GetProperty("kind").GetString()!, kinds));
