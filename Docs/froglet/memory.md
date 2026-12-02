@@ -1,0 +1,205 @@
+# Memory in native Froglet: worlds, the collector, leaks, and the simulated machine
+
+The native runtime (CCMEL, `Froglet/Native/`) counts references, collects cycles by trial deletion (Bacon and
+Rajan), and keeps a pool of small cells. This page says where its memory comes from, what a host can read and set,
+how to find a leak, and how to make a fast machine behave like a small one. The header is
+`Froglet/Native/froglet-rt-mem.h`; the library exports are in [c-abi.md](c-abi.md#memory-additive-still-abi-2).
+
+## Worlds
+
+A **world** is one running program, one library runtime (from `<lib>_runtime_create` to `_destroy`), or one worker
+thread. Every allocation the runtime makes for Froglet values — cells, strings, the storage of lists and maps — is
+charged to the current world:
+
+| | with mimalloc (`-DFROGLET_MIMALLOC`, the default of `frog build --lib` and `frog run --native`) | with the C library's `malloc` |
+|---|---|---|
+| heap | a mimalloc heap of its own (v3.7.2, `ThirdParty/mimalloc`) | the process heap |
+| closing the world | the heap is destroyed whole: every block, a leak's included, goes back at once | each block was freed by its owner; a leak stays leaked (and is reported) |
+| quota ≥ 32 MiB | the heap lives in an exclusive arena of that size, reserved, not committed: a hard ceiling | the counter alone |
+
+What crosses to the host stays on `malloc` whatever the allocator: a library's runtime struct, its handles, error
+messages, the UTF-8 strings it returns (`<lib>_string_free`), and the C strings an `extern` function receives. The host
+frees those, possibly after the world is gone.
+
+`frog build --lib --malloc system` (or `FROGLET_SYSTEM_MALLOC=1` for `frog run`, or compiling without
+`-DFROGLET_MIMALLOC`) builds on `malloc`. mimalloc is compiled from its single-file build next to the runtime
+(`src/static.c`, about 3.5 s with gcc); its sources are found beside the tool, in `FROGLET_MIMALLOC_DIR`, or in the
+repository. A static library carries mimalloc as its own object, so a program linking two Froglet libraries pulls it
+once. Why v3: its heaps can be allocated from on any thread, which a library called from several host threads (one at
+a time) needs.
+
+**Checking mode.** Built on `malloc` under AddressSanitizer, or with `-DFROGLET_MEM_CHECK`, every runtime block has a
+16-byte tag: a block freed by the wrong allocator (the runtime's `froglet_mem_free` given a `malloc` block, or
+`free` given a runtime block) stops the program at once instead of corrupting a heap. The native test suites run in
+this mode.
+
+## Reading a world
+
+```c
+FrogletMemoryStats stats;
+stats.size = sizeof stats;                              /* fields are only ever added at the end */
+froglet_world_stats(froglet_world_current(), &stats);   /* a library: <lib>_memory_stats(runtime, &stats) */
+```
+
+| field | |
+|---|---|
+| `allocator` | 1 mimalloc, 0 `malloc` |
+| `bytes`, `peak_bytes` | the usable size of every live block, pooled cells included; its highest value |
+| `allocations`, `live_blocks` | blocks taken since the world opened; alive now |
+| `failed_allocations` | refused: over the quota, injected, or by the system |
+| `quota_bytes`, `pressure_events` | the quota (0: none); crossings of the pressure mark |
+| `collector_bytes` | the collector's own memory (outside the quota) |
+| `collections`, `cycle_cells_freed`, `candidates_dropped` | runs of the cycle collector; cells it freed; candidates it could not remember |
+| `pooled_cells` | cells waiting in the pool for reuse |
+| `fuel_per_tick`, `fuel_spent`, `fuel_exhausted` | the budget, spent in the last tick, ticks interrupted |
+
+The counters are kept on every build: an addition and a comparison per allocation, beside an allocator call that costs
+far more. They are what FrogLight's memory budget and the engine's black box read.
+
+A Froglet program reads its own through `std.memory`:
+
+```haxe
+include std.memory as memory;
+memory.collect();          // the cycles it no longer reaches, now; returns the cells freed (0 on the VM)
+memory.collectFor(500);    // for about 500 µs; returns the candidates still waiting
+memory.bytes();            // the world's bytes (natively), .NET's managed heap (VM), -1 (web)
+memory.underPressure();    // true once after each crossing of the pressure mark
+```
+
+`std.memory` is the first part of the `Memory` namespace FROGLET_SPEC.md §2.7 plans; its final shape is a question
+for the user (QUESTIONS.md of the memory work).
+
+## Settings
+
+Every setting is off (or at its default) unless set; **0 or unset means off**. From strongest to weakest: what the host
+passes (`froglet_world_open(&config)`, `<lib>_runtime_create_with`, `<lib>_memory_configure`), the environment, the
+device profile, the default.
+
+| config field | environment | default | |
+|---|---|---|---|
+| `quota_bytes` | `FROGLET_MEMORY_QUOTA` (`64M`, `512K`, `1G`, bytes) | off | bytes the world may hold; past it an allocation fails with `FLET9030` |
+| `pressure_percent` | `FROGLET_MEMORY_PRESSURE` | 80 | the mark, in percent of the quota, that raises the pressure event |
+| `gc_threshold` | `FROGLET_GC_THRESHOLD` | 4096 (`-DFROGLET_CYCLE_THRESHOLD`) | candidates buffered before the collector runs |
+| `gc_budget_ns` | `FROGLET_GC_BUDGET_NS` | off: all | how long the collection a call's return triggers may take; the rest waits |
+| `gc_idle_only` | `FROGLET_GC_IDLE_ONLY` | off | no collection at a call's return: only at the threshold and when the host collects |
+| `pool_capacity` | `FROGLET_POOL_CAPACITY` | 256 (`-DFROGLET_POOL_CAPACITY`) | cells each size class of the pool keeps |
+| `fail_at` | `FROGLET_FAIL_ALLOC_AT` | off | the N-th allocation fails (1 is the first) |
+| `fail_one_in`, `fail_seed` | `FROGLET_FAIL_ALLOC_ONE_IN`, `FROGLET_FAIL_ALLOC_SEED` | off, 1 | one allocation in N fails, drawn from the seed (the same on every platform) |
+| `fuel_per_tick` | `FROGLET_FUEL` | off | fuel per tick, with `-DFROGLET_FUEL` |
+| `slowdown_percent` | `FROGLET_SLOWDOWN` | off | each tick lasts this many percent longer |
+| `profile` | `FROGLET_DEVICE_PROFILE` | none | see below |
+
+`<lib>_memory_configure` changes a live world: a field at 0 is kept, `UINT64_MAX` turns one off.
+
+## The collector
+
+Reference counting frees what is not on a cycle, the moment it is garbage. A cell whose count drops without reaching
+zero, of a type that can be on a cycle, is a *candidate*. Candidates are collected:
+
+- when the buffer reaches the threshold (anywhere outside a release);
+- when an entry point returns and after each exported call of a library (`froglet_gc_at_return`): all of them, or for
+  `gc_budget_ns` at most, or not at all with `gc_idle_only`;
+- when the program asks (`memory.collect()`, `memory.collectFor(us)`) or the host does (`froglet_gc_collect`,
+  `froglet_gc_step(budget_ns)`, `<lib>_memory_collect(runtime, budget_ns)`) — an idle moment, a frame's end;
+- under pressure (below), before the handler runs.
+
+A bounded collection takes the candidates in slices of 256 (`-DFROGLET_GC_SLICE`): trial deletion is sound on any
+subset, since it frees only what is held from inside what it traced; a waiting candidate the slice found to be garbage
+is freed with it.
+
+**A library driven by events** (`frog build --lib`, LilyFrame's `scalpel.dll`): its top-level code returns from
+`create`, and every event is an exported call (`<lib>_dom_dispatch`, `_dom_message`, a handle's release). The
+collector therefore runs as each event returns — not only at 4096 candidates — which was already so before this work
+and is now the `gc_at_return` policy. A page whose live graph is large and whose events each leave a candidate in it
+pays a trace of that graph per event: `gc_budget_ns` bounds it, or `gc_idle_only` with `<lib>_memory_collect` when the host
+is idle moves it out of the events.
+
+**It never stops the process.** Its root buffer (and a spare), marking stack, garbage list and dying queue are
+reserved when the world opens (1024, 1024, 256, 256 entries of 16 bytes: 40 KiB — `-DFROGLET_GC_RESERVE_ENTRIES`), on
+the system allocator, outside the quota and the injected failures, so neither can reach them. Past the reserve they
+grow; if the system itself refuses:
+
+- a candidate that does not fit is not remembered (safe: it is only not traced; counted in `candidates_dropped`, and
+  its next decrement proposes it again);
+- a cell that does not fit on the marking stack is marked at once by recursion instead (the same result, a deeper C
+  stack);
+- a collection whose garbage list cannot grow is given up before anything is freed: scan black restores every count
+  trial deletion took, and the roots are dropped;
+- a dead cell that does not fit in the dying queue is released at once, by recursion.
+
+The tests force each of these with `-DFROGLET_GC_NO_GROWTH -DFROGLET_GC_RESERVE_ENTRIES=4`.
+
+## Leaks
+
+Build with `-DFROGLET_TRACK_ALLOCATIONS` (the counted build of the tests and the benchmarks) and the world keeps a
+registry of its live cells, by type:
+
+- **"This block does not leak"**: `uint64_t mark = froglet_leak_mark();` … the block … then
+  `froglet_leak_check(mark, line, context)` collects the cycles and reports each type of the cells born since the mark
+  and still alive, as `"<count> <type>"` lines (`"3 Node"`, `"1 List<Node>"`, `"1 String"`), most numerous first, and
+  returns their number. 0: the block left nothing.
+- **Closing a world** (`froglet_world_close`, a library's `destroy`) reports what is still alive then as a leak, by
+  type — with `FROGLET_LEAK_REPORT=1`, on stderr, or to the callback given.
+
+The leak tests (`Tests/Froglet.Tests/CMemoryTests.cs`) cover simple and crossed cycles, closures capturing themselves,
+closures stored in what they capture, mutable lists holding each other and themselves, a long-running program whose
+peak must level off, and a page script's listeners (`FROGLET_DOM_MAX_LISTENERS`).
+
+## The simulated machine
+
+Off unless asked for. It exists to run a desktop build as a smaller device would, and to test what a program does when
+it runs out.
+
+**Quota.** Past `quota_bytes` an allocation fails with `FLET9030`. In a world with a quota (or injected failures),
+`FLET9030` **can be caught** — running out is what is being simulated and the program is meant to recover; without one
+it cannot, as on the virtual machine, where it is a .NET `OutOfMemoryException`. The pressure event comes before: when
+the world crosses `pressure_percent` of its quota, at the next safe point (a library call's return, an entry point's
+return, `memory.collect()`), the collector runs, then the host's handler (`froglet_world_set_pressure_handler`,
+`<lib>_memory_on_pressure`), and `memory.underPressure()` answers true once. It is armed again once the world is a tenth
+below the mark.
+
+**Injected failures.** `FROGLET_FAIL_ALLOC_AT=N` fails the N-th allocation; `FROGLET_FAIL_ALLOC_ONE_IN=N` with a seed
+fails one in N at random, the same sequence on every platform. The test `NoPathCrashesWhenAnAllocationFails` runs every
+example program and every benchmark kernel with each of its first 64 allocations failing, a sample of the later ones,
+and five seeds, under ASan and UBSan: no run may crash, and none may leave a cell alive.
+
+**Fuel.** Built with `-DFROGLET_FUEL`, the emitted code charges each function's entry 1 and each taken back edge the
+length of its loop in bytecode instructions — exactly what the IL tier's `FletIlBudgetMode.Safe` charges, at the same
+places, so the two run out at the same back edge with the same count (`NativeFuelRunsOutWhereTheIlTiersSafeBudgetDoes`).
+A tick is a library's exported call or a program's entry point. Past the budget the code fails with `FLET5001`
+("Instruction budget of N was exceeded."), which no handler catches (as on the IL tier); the world is ready for the
+next tick, which starts with its whole budget. The virtual machine counts every instruction instead (its
+`InstructionBudget`), so a budget that is enough for a program on the VM is not always enough under Safe counting:
+compare natively with the IL tier, and with the VM only "runs out or not" on programs well away from the limit.
+Without `-DFROGLET_FUEL` every charge is the constant 0 and compiles to nothing; with it, the cost is in
+[the measurements](#measurements).
+
+**Slowdown.** `slowdown_percent` makes each tick last that many percent longer, by a busy wait after it (a slower
+processor is busy too; a sleep would hand the time to the host's other threads).
+
+### Device profiles
+
+`FROGLET_DEVICE_PROFILE=<name>`, or `config.profile`. A profile sets what is not set otherwise. They are a simulation,
+chosen by hand, not a measurement of a device:
+
+| profile | quota | fuel per tick | slowdown |
+|---|---|---|---|
+| `phone-low` | 16 MiB | 2 000 000 | 300 % (4× slower) |
+| `phone` | 64 MiB | 10 000 000 | 100 % (2×) |
+| `tablet` | 128 MiB | 20 000 000 | 50 % |
+| `desktop` | off | off | off |
+
+The fuel of a profile only applies to a build with `-DFROGLET_FUEL`.
+
+## Platforms
+
+Linux, macOS, iOS and Android (clang, gcc), Windows (MinGW gcc, clang; the runtime's C is also MSVC-clean C11) and
+WebAssembly (Emscripten, WASI). mimalloc supports all of them; on WebAssembly and 32-bit targets a quota is never an
+arena (reserving there is committing). The usable size of a `malloc` block comes from `malloc_usable_size` (glibc,
+bionic, Emscripten), `_msize` (Windows), `malloc_size` (Apple), and from a header of the runtime's own elsewhere.
+Worker threads close the world they opened when they end (a pthread key, or a fiber-local slot on Windows).
+
+## Measurements
+
+See `HANDOVER-froglet-memoire.md` of the branch for the tables measured when this landed (benchmark suite before and
+after, peak resident memory, the cost of fuel), and `VERIF-WINDOWS.md` for what is still to be checked on Windows.

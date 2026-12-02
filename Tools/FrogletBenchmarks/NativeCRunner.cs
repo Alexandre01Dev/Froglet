@@ -170,7 +170,11 @@ internal sealed class NativeBinary : IDisposable
         [
             "-std=c11", "-O2", "-I", work,
             Path.Combine(work, "kernel.c"), Path.Combine(work, "froglet-rt.c"),
-            Path.Combine(work, "main.c"), .. AllocatorArguments(compiler), "-lm"
+            Path.Combine(work, "main.c"), .. AllocatorArguments(compiler),
+            // FROGLET_BENCH_FUEL=1 builds with the fuel checks on (Docs/froglet/memory.md), with no budget: what they
+            // cost when compiled in, the figure the memory work reports.
+            .. Environment.GetEnvironmentVariable("FROGLET_BENCH_FUEL") == "1" ? ["-DFROGLET_FUEL"] : Array.Empty<string>(),
+            "-lm"
         ];
 
         string timed = Path.Combine(work, "timed");

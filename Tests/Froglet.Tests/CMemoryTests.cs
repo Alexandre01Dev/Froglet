@@ -402,6 +402,48 @@ public sealed class CMemoryTests
         }
     }
 
+    [Theory]
+    [InlineData(Allocator.SystemWithSanitizers)]
+    [InlineData(Allocator.Mimalloc)]
+    public void TrimmingAWorldGivesBackItsPoolAndItsCycles(Allocator allocator)
+    {
+        // The releaser a host's memory governor calls (frog-memory): in a world that collects only when idle, the
+        // cycles a call left and the pool's cells are still held; trim gives them back and says how many bytes.
+        const string source = """
+            class Node { var value: Int = 0; var next: Node? = null; }
+            fun kernel(iterations: Int): Int {
+                Int index = 0;
+                while (index < iterations) {
+                    Node a = Node();
+                    Node b = Node();
+                    a.next = b;
+                    b.next = a;
+                    index += 1;
+                }
+                return iterations;
+            }
+            """;
+        if (Build(source, allocator, """
+                int64_t answer = kernel(n, &status);
+                printf("ok %lld\n", (long long)answer);
+                FrogletMemoryStats stats;
+                stats.size = sizeof stats;
+                froglet_world_stats(froglet_world_current(), &stats);
+                uint64_t held = stats.bytes;
+                uint64_t given = froglet_world_trim(froglet_world_current(), 0);
+                froglet_world_stats(froglet_world_current(), &stats);
+                printf("given_all=%d left=%llu\n", given == held - stats.bytes && given > 0, (unsigned long long)stats.bytes);
+                """, config: "config.gc_threshold = 1000000u; config.gc_idle_only = 1u;") is not { } program)
+            return;
+        using (program)
+        {
+            Report report = program.Run(2000);
+            Assert.Equal("ok 2000", report.Answer);
+            Assert.Equal(1, report.Value("given_all"));
+            Assert.Equal(0, report.Value("left"));
+        }
+    }
+
     // ---- the collector's reserve: no room, and still no stop ---------------------------------------------------
 
     [Fact]
@@ -485,8 +527,17 @@ public sealed class CMemoryTests
 
     /// <summary>A native program built once and run as many times as a test needs, each time with its own
     /// environment.</summary>
-    internal sealed class NativeProgram(string work, string binary) : IDisposable
+    internal sealed class NativeProgram(string work, string binary, string[] compileArguments) : IDisposable
     {
+        /// <summary>
+        /// With FROGLET_MEMORY_TEST_KEEP=&lt;folder&gt;, each program is kept there with its compile command and every run
+        /// (arguments, environment, output): the mutation runner (Tools/FrogletMutants) rebuilds them on a mutated
+        /// runtime and compares.
+        /// </summary>
+        private static readonly string? s_keep = Environment.GetEnvironmentVariable("FROGLET_MEMORY_TEST_KEEP");
+
+        private int _runs;
+
         public Report Run(long argument, Dictionary<string, string>? environment = null)
         {
             Dictionary<string, string> variables = environment ?? [];
@@ -505,6 +556,13 @@ public sealed class CMemoryTests
                     values[token[..equals]] = value;
             }
             string answer = output.Split('\n')[0].Trim();
+            if (s_keep is not null)
+            {
+                string run = Path.Combine(work, $"run{_runs++}");
+                File.WriteAllLines(run + ".env", variables.Select(pair => pair.Key + "=" + pair.Value));
+                File.WriteAllText(run + ".arg", argument.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                File.WriteAllText(run + ".out", output);
+            }
             return new Report(answer, output + error, values);
         }
 
@@ -512,6 +570,14 @@ public sealed class CMemoryTests
         {
             try
             {
+                if (s_keep is not null)
+                {
+                    File.WriteAllLines(Path.Combine(work, "compile.args"), compileArguments);
+                    string kept = Path.Combine(s_keep, Path.GetFileName(work));
+                    Directory.CreateDirectory(s_keep);
+                    Directory.Move(work, kept);
+                    return;
+                }
                 Directory.Delete(work, recursive: true);
             }
             catch (IOException)
@@ -526,7 +592,7 @@ public sealed class CMemoryTests
         #include <stdio.h>
         #include <stdlib.h>
 
-        static void line(void *context, const char *text) { (void)context; printf("leak %s\n", text); }
+        FROGLET_MAYBE_UNUSED static void line(void *context, const char *text) { (void)context; printf("leak %s\n", text); }
 
         FROGLET_MAYBE_UNUSED static void report_stats(const char *prefix) {
             FrogletMemoryStats stats;
@@ -551,12 +617,12 @@ public sealed class CMemoryTests
     /// <c>status</c>, and runs <paramref name="body"/>. Null where no C compiler (or, for mimalloc, no source) is found.
     /// </summary>
     internal static NativeProgram? Build(string source, Allocator allocator, string body, string[]? extraFlags = null,
-        string? config = null)
+        string? config = null, string prologue = "")
     {
         BytecodeModule module = Compile(source);
         FletCCompilationResult emitted = new FletCCompiler(module, Host).CompileFunction("kernel");
         Assert.True(emitted.IsSuccess, emitted.FailureReason?.ToString());
-        string main = MainPrologue + $$"""
+        string main = MainPrologue + prologue + $$"""
 
             int64_t {{emitted.EntryPointName}}(int64_t, FrogletStatus *);
             #define kernel {{emitted.EntryPointName}}
@@ -584,7 +650,13 @@ public sealed class CMemoryTests
         BytecodeModule module = Compile(source + "\n" + topLevel);
         FletCCompilationResult emitted = new FletCCompiler(module, Host).CompileProgram();
         Assert.True(emitted.IsSuccess, emitted.FailureReason?.ToString());
-        int global = module.GlobalNames.ToList().IndexOf("result");
+        return BuildEmitted(emitted, allocator, body, extraFlags, module.GlobalNames.ToList().IndexOf("result"));
+    }
+
+    /// <summary>A whole program already emitted, with the same main as <see cref="BuildProgram"/>.</summary>
+    internal static NativeProgram? BuildEmitted(FletCCompilationResult emitted, Allocator allocator, string body,
+        string[]? extraFlags = null, int global = -1)
+    {
         string main = MainPrologue + $$"""
 
             void {{emitted.EntryPointName}}(FrogletStatus *);
@@ -653,12 +725,11 @@ public sealed class CMemoryTests
         File.WriteAllText(Path.Combine(work, "unit.c"), unit);
         File.WriteAllText(Path.Combine(work, "main.c"), main);
         string binary = Path.Combine(work, "program");
-        (int exitCode, _, string error) = BoundedProcess.Run(compiler,
-            ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g", "-DFROGLET_TRACK_ALLOCATIONS",
-                .. extraFlags, "-I", work, Path.Combine(work, "unit.c"), Path.Combine(work, "froglet-rt.c"),
-                Path.Combine(work, "main.c"), .. allocatorArguments, "-o", binary, "-lm"], work);
+        string[] arguments = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g", "-DFROGLET_TRACK_ALLOCATIONS",
+            .. extraFlags, "-I", ".", "unit.c", "froglet-rt.c", "main.c", .. allocatorArguments, "-o", "program", "-lm"];
+        (int exitCode, _, string error) = BoundedProcess.Run(compiler, arguments, work);
         Assert.True(exitCode == 0, $"The C did not compile:\n{error}");
-        return new NativeProgram(work, binary);
+        return new NativeProgram(work, binary, [compiler, .. arguments]);
     }
 
     internal static BytecodeModule Compile(string source)

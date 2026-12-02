@@ -97,7 +97,7 @@ typedef struct FrogletWorldConfig {
      * host's froglet_gc_step (a frame's end). */
     uint64_t gc_budget_ns;
     /* Not at all when a call returns (1): only when the buffer reaches the threshold, and when the host collects
-     * while the program is idle (froglet_gc_step, <lib>_collect). */
+     * while the program is idle (froglet_gc_step, <lib>_memory_collect). */
     uint64_t gc_idle_only;
 } FrogletWorldConfig;
 #endif
@@ -124,9 +124,18 @@ FROGLET_RT_API FrogletWorld *froglet_world_enter(FrogletWorld *world);
  */
 FROGLET_RT_API uint64_t froglet_world_close(FrogletWorld *world, void (*leak_report)(void *context, const char *line),
     void *context);
+/* On the world's own thread (its counters are plain integers, not atomics): a host that reads them from elsewhere
+ * reads them at a safe point and posts them on. */
 FROGLET_RT_API bool froglet_world_stats(const FrogletWorld *world, FrogletMemoryStats *stats);
 /* Changes the settings of a live world. Fields at 0 are left as they are; ~0 sets one to "off". */
 FROGLET_RT_API void froglet_world_configure(FrogletWorld *world, const FrogletWorldConfig *config);
+/*
+ * Gives memory back, cheapest first, until `max_bytes` came back (0: everything it can): the pool's cells, then the
+ * cycles (a full collection), then — with mimalloc — the heap's free pages to the system. Returns the bytes the world
+ * holds less (pages returned to the system are not in that figure: they were already counted free). On the world's
+ * thread, between calls, as a host's memory governor's releaser.
+ */
+FROGLET_RT_API uint64_t froglet_world_trim(FrogletWorld *world, uint64_t max_bytes);
 FROGLET_RT_API void froglet_world_set_pressure_handler(FrogletWorld *world, FrogletPressureHandler handler,
     void *context);
 /* Delivers a pending pressure event, and runs the collector when its policy asks: a library calls it after each
@@ -158,6 +167,13 @@ FROGLET_RT_API void froglet_gc_at_return(void);
  * still waiting.
  */
 FROGLET_RT_API uint64_t froglet_gc_step(uint64_t budget_ns);
+
+/* std.memory natively (StandardMemoryModule.cs): collect() — the cells freed; collectFor(us) — the candidates still
+ * waiting; bytes() — the world's; underPressure() — true once after each crossing of the pressure mark. */
+FROGLET_RT_API int64_t froglet_memory_collect(void);
+FROGLET_RT_API int64_t froglet_memory_collect_for(int64_t microseconds);
+FROGLET_RT_API int64_t froglet_memory_bytes(void);
+FROGLET_RT_API bool froglet_memory_under_pressure(void);
 
 /* The pool's cap per size class, read on every give-back: the world's setting, kept here for the inline path. */
 FROGLET_RT_DATA FROGLET_RT_TLS int32_t froglet_pool_capacity;

@@ -78,6 +78,15 @@ internal static class FletCDom
                 new CNativeFunctions.Native(parameters, Il(member.Return), member.CFunction, TakesStatus: true,
                     Definition: Runtime + JsonRuntime));
         }
+        // std.memory's natives (StandardMemoryModule.cs): the runtime's world and collector (froglet-rt-mem.h).
+        foreach ((string function, IlValueType[] parameters, IlValueType result, string cFunction) in
+            ((string, IlValueType[], IlValueType, string)[])[
+                ("collect", [], Il("Int"), "froglet_memory_collect"),
+                ("collectFor", [Il("Int")], Il("Int"), "froglet_memory_collect_for"),
+                ("bytes", [], Il("Int"), "froglet_memory_bytes"),
+                ("underPressure", [], IlValueType.Boolean, "froglet_memory_under_pressure")])
+            CNativeFunctions.Register(StandardLibrary.Memory.StandardMemoryModule.NativeHostModule + "." + function,
+                parameters.Length, new CNativeFunctions.Native(parameters, result, cFunction, TakesStatus: false));
         // std.platform's natives (StandardPlatformModule.cs): what the attached page's root says, else the build's.
         foreach (string function in (string[])["name", "form"])
             CNativeFunctions.Register(StandardPlatformModule.NativeHostModule + "." + function, 0,

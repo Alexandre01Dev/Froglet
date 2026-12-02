@@ -856,7 +856,8 @@ internal sealed class CLibraryWriter
         }
 
         foreach (string own in (string[])["runtime_create", "runtime_destroy", "error_code", "error_message",
-                     "string_free", "abi_version"])
+                     "string_free", "abi_version", "runtime_create_with", "memory_stats", "memory_configure", "memory_collect",
+                     "memory_on_pressure"])
             Reserve($"{_name}_{own}", "the library's own function");
         if (_usesDom)
         {
@@ -1166,7 +1167,7 @@ internal sealed class CLibraryWriter
             .AppendLine(" *runtime, const FrogletWorldConfig *config);");
         h.Append("/* Collects cycles for about budget_ns nanoseconds (0: all of them), for an idle moment or a frame's end.\n")
             .Append(" * Returns the candidates still waiting; UINT64_MAX for a runtime that is not this library's. */\n");
-        h.Append(ApiMacro).Append(" uint64_t ").Append(_name).Append("_collect(").Append(Runtime)
+        h.Append(ApiMacro).Append(" uint64_t ").Append(_name).Append("_memory_collect(").Append(Runtime)
             .AppendLine(" *runtime, uint64_t budget_ns);");
         h.Append("/* Called between calls once the world passed its pressure mark (80 % of the quota by default). */\n");
         h.Append(ApiMacro).Append(' ').Append(Status).Append(' ').Append(_name).Append("_memory_on_pressure(").Append(Runtime)
@@ -1209,7 +1210,7 @@ internal sealed class CLibraryWriter
                 return FROGLET_LIB_OK;
             }
             """);
-        c.Append(ApiMacro).Append(" uint64_t ").Append(_name).Append("_collect(").Append(Runtime)
+        c.Append(ApiMacro).Append(" uint64_t ").Append(_name).Append("_memory_collect(").Append(Runtime)
             .AppendLine(" *runtime, uint64_t budget_ns) {");
         c.AppendLine("""
                 FrogletLibRuntime *state = FLET_LIB_RUNTIME(runtime);

@@ -148,6 +148,7 @@ struct FrogletWorld {
     uint64_t pressure_mark;
     bool pressure_armed;
     bool pressure_pending;
+    bool pressure_unread;
     uint64_t pressure_events;
     FrogletPressureHandler pressure_handler;
     void *pressure_context;
@@ -440,6 +441,16 @@ FROGLET_RT_API FrogletWorld *froglet_world_open(const FrogletWorldConfig *config
      * reserved and not committed: the heap cannot grow past it whatever the counters say. A smaller quota, and a
      * 32-bit or WebAssembly target where reserving is committing, is held by the counters alone. */
     mi_heap_t *heap = NULL;
+    /* mimalloc commits its first arena whole on a system that overcommits (Linux): 4 MiB of resident memory for a
+     * program that holds a few hundred KiB (the list kernel: 6.3 MiB peak against 2.0 MiB on malloc). Committed on
+     * demand instead, the peak is malloc's within a few hundred KiB, for no measurable time. Set once, before the first
+     * heap; MIMALLOC_ARENA_EAGER_COMMIT in the environment still decides when it is given. */
+    static bool froglet_mimalloc_configured = false;
+    if (!froglet_mimalloc_configured) {
+        froglet_mimalloc_configured = true;
+        if (getenv("MIMALLOC_ARENA_EAGER_COMMIT") == NULL)
+            mi_option_set(mi_option_arena_eager_commit, 0);
+    }
 #if UINTPTR_MAX > 0xFFFFFFFFu && !defined(__EMSCRIPTEN__) && !defined(__wasi__)
     if (world->quota >= 32u * 1024u * 1024u) {
         mi_arena_id_t arena;
@@ -480,9 +491,11 @@ FROGLET_RT_API FrogletWorld *froglet_world_open(const FrogletWorldConfig *config
     return world;
 }
 
+static FrogletWorld *froglet_world_open_default(void);
+
 FROGLET_RT_API FrogletWorld *froglet_world_current(void) {
     if (froglet_world_now == NULL)
-        froglet_world_open(NULL);
+        froglet_world_open_default();
     return froglet_world_now;
 }
 
@@ -611,6 +624,7 @@ static void froglet_mem_taken(FrogletWorld *world, size_t usable) {
     if (world->pressure_armed && world->pressure_mark != 0 && world->bytes >= world->pressure_mark) {
         world->pressure_armed = false;
         world->pressure_pending = true;
+        world->pressure_unread = true;
         world->pressure_events++;
     }
 }
@@ -659,9 +673,83 @@ static char *froglet_mem_base(void *block) {
 }
 #endif
 
+/*
+ * A world a worker thread opened by allocating (froglet_world_current, froglet_mem_alloc) is its own: workers share
+ * nothing, so when the thread ends nothing can use the world any more, and it is closed then — the collector's
+ * reserve, the registry and, with mimalloc, the heap go back. A thread-local destructor does it: pthread's where
+ * there is pthread, a fiber-local one on Windows. A world a host opened itself is the host's to close.
+ */
+#if defined(FROGLET_RT_WORKERS) && !defined(FROGLET_RT_NO_THREAD_EXIT)
+#if defined(_WIN32)
+static DWORD froglet_world_slot = FLS_OUT_OF_INDEXES;
+static INIT_ONCE froglet_world_slot_once = INIT_ONCE_STATIC_INIT;
+
+static void WINAPI froglet_world_thread_exit(void *world) {
+    if (world != NULL)
+        froglet_world_close((FrogletWorld *)world, NULL, NULL);
+}
+
+static BOOL CALLBACK froglet_world_slot_init(PINIT_ONCE once, PVOID parameter, PVOID *context) {
+    (void)once;
+    (void)parameter;
+    (void)context;
+    froglet_world_slot = FlsAlloc(froglet_world_thread_exit);
+    return TRUE;
+}
+
+static void froglet_world_own_by_thread(FrogletWorld *world) {
+    InitOnceExecuteOnce(&froglet_world_slot_once, froglet_world_slot_init, NULL, NULL);
+    if (froglet_world_slot != FLS_OUT_OF_INDEXES)
+        FlsSetValue(froglet_world_slot, world);
+}
+
+/* A world closed by hand is no longer the thread's to close. */
+static void froglet_world_disown(FrogletWorld *world) {
+    if (froglet_world_slot != FLS_OUT_OF_INDEXES && FlsGetValue(froglet_world_slot) == world)
+        FlsSetValue(froglet_world_slot, NULL);
+}
+#else
+#include <pthread.h>
+static pthread_key_t froglet_world_key;
+static pthread_once_t froglet_world_key_once = PTHREAD_ONCE_INIT;
+static bool froglet_world_key_ready = false;
+
+static void froglet_world_thread_exit(void *world) {
+    if (world != NULL)
+        froglet_world_close((FrogletWorld *)world, NULL, NULL);
+}
+
+static void froglet_world_key_init(void) {
+    froglet_world_key_ready = pthread_key_create(&froglet_world_key, froglet_world_thread_exit) == 0;
+}
+
+static void froglet_world_own_by_thread(FrogletWorld *world) {
+    pthread_once(&froglet_world_key_once, froglet_world_key_init);
+    if (froglet_world_key_ready)
+        pthread_setspecific(froglet_world_key, world);
+}
+
+/* A world closed by hand is no longer the thread's to close. */
+static void froglet_world_disown(FrogletWorld *world) {
+    if (froglet_world_key_ready && pthread_getspecific(froglet_world_key) == world)
+        pthread_setspecific(froglet_world_key, NULL);
+}
+#endif
+#else
+static void froglet_world_own_by_thread(FrogletWorld *world) { (void)world; }
+static void froglet_world_disown(FrogletWorld *world) { (void)world; }
+#endif
+
+static FrogletWorld *froglet_world_open_default(void) {
+    FrogletWorld *world = froglet_world_open(NULL);
+    if (world != NULL)
+        froglet_world_own_by_thread(world);
+    return world;
+}
+
 static FrogletWorld *froglet_mem_world(void) {
     FrogletWorld *world = froglet_world_now;
-    return world != NULL ? world : froglet_world_open(NULL);
+    return world != NULL ? world : froglet_world_open_default();
 }
 
 FROGLET_RT_API void *froglet_mem_alloc(size_t size) {
@@ -1701,6 +1789,33 @@ FROGLET_RT_API void froglet_gc_at_return(void) {
         froglet_gc_step(world->gc_budget_ns);
 }
 
+FROGLET_RT_API int64_t froglet_memory_collect(void) {
+    FrogletWorld *world = froglet_world_current();
+    uint64_t freed = froglet_collect_some(world, SIZE_MAX);
+    return freed > INT64_MAX ? INT64_MAX : (int64_t)freed;
+}
+
+FROGLET_RT_API int64_t froglet_memory_collect_for(int64_t microseconds) {
+    if (froglet_world_current() == NULL)
+        return 0;
+    uint64_t budget = microseconds <= 0 ? 1u : (uint64_t)microseconds * 1000u;
+    uint64_t left = froglet_gc_step(budget);
+    return left > INT64_MAX ? INT64_MAX : (int64_t)left;
+}
+
+FROGLET_RT_API int64_t froglet_memory_bytes(void) {
+    FrogletWorld *world = froglet_world_current();
+    return world == NULL ? -1 : (int64_t)(world->bytes > INT64_MAX ? INT64_MAX : world->bytes);
+}
+
+FROGLET_RT_API bool froglet_memory_under_pressure(void) {
+    FrogletWorld *world = froglet_world_current();
+    if (world == NULL || !world->pressure_unread)
+        return false;
+    world->pressure_unread = false;
+    return true;
+}
+
 /* ---- safe points, closing, fuel ---------------------------------------------------------------------------- */
 
 FROGLET_RT_API void froglet_world_safe_point(void) {
@@ -1716,10 +1831,30 @@ FROGLET_RT_API void froglet_world_safe_point(void) {
     }
 }
 
+FROGLET_RT_API uint64_t froglet_world_trim(FrogletWorld *world, uint64_t max_bytes) {
+    if (world == NULL || world->magic != FROGLET_WORLD_MAGIC || world->collecting || world->releasing)
+        return 0;
+    FrogletWorld *previous = froglet_world_enter(world);
+    uint64_t before = world->bytes;
+    froglet_pool_drain();
+    if (max_bytes == 0 || before - world->bytes < max_bytes) {
+        froglet_collect_some(world, SIZE_MAX);
+        /* What the collection freed went back to the pool: given back too. */
+        froglet_pool_drain();
+    }
+#if defined(FROGLET_USES_MIMALLOC)
+    mi_heap_collect(world->heap, true);
+#endif
+    uint64_t given = before > world->bytes ? before - world->bytes : 0;
+    froglet_world_enter(previous);
+    return given;
+}
+
 FROGLET_RT_API uint64_t froglet_world_close(FrogletWorld *world, void (*leak_report)(void *context, const char *line),
         void *context) {
     if (world == NULL || world->magic != FROGLET_WORLD_MAGIC)
         return 0;
+    froglet_world_disown(world);
     FrogletWorld *previous = froglet_world_enter(world);
     froglet_collect_some(world, SIZE_MAX);
     froglet_pool_drain();
