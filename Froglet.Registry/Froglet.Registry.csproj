@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!-- frogpkg: the Froglet package registry as a product, with its site (DESIGN-FROGPKG.md). It speaks protocol v1
+       of frog (Docs/PACKAGES.md) unchanged, adds v2, keeps its metadata in SQLite and its archives as files named by
+       their SHA-256. `frog registry serve` stays the small dependency-free registry; this is the hosted one. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>frogpkg</AssemblyName>
+    <RootNamespace>Froglet.Registry</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Froglet/Froglet.csproj" />
+    <ProjectReference Include="../Froglet.Packages/Froglet.Packages.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- SQLite (MIT): the metadata store (F3). Markdig (BSD-2): README and doc comments, raw HTML disabled (F11). -->
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />
+    <PackageReference Include="Markdig" Version="1.5.1" />
+    <!-- Npgsql (PostgreSQL licence): the large-scale profile (F3), the same SQL as SQLite through one dialect. -->
+    <PackageReference Include="Npgsql" Version="10.0.4" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Froglet.Registry.Tests" />
+  </ItemGroup>
+</Project>

@@ -71,6 +71,13 @@ public sealed class FrogInstallRequest
 
     /// <summary>Checks Git sources out (<c>dependency x git+…@v1.2.0</c>); null refuses them (<see cref="FrogGitSources"/>).</summary>
     public IFrogGitFetcher? Git { get; init; }
+
+    /// <summary>
+    /// Accept a package whose signing key differs from the one <c>frog.lock</c> pinned, or that is no longer signed
+    /// (<c>--allow-signer-change</c>). Without it such a package is refused: that is how a taken-over registry or
+    /// account shows. An invalid signature is refused whatever this says.
+    /// </summary>
+    public bool AllowSignerChange { get; init; }
 }
 
 /// <summary>A package whose installed version changed: <see cref="From"/> is null when added, <see cref="To"/> when removed.</summary>
@@ -266,7 +273,7 @@ public static class FrogInstaller
         // Native libraries: recorded in the lock, refused or allowed, and this platform's files downloaded and
         // verified — all before anything is unpacked.
         FrogNativeInstaller natives = FrogNativeInstaller.Plan(request, current, target, archives);
-        target = natives.Lock;
+        target = await CheckSignaturesAsync(request, registry, current, natives.Lock, resolution, cancellationToken).ConfigureAwait(false);
         byte[] targetBytes = target.ToBytes();
         bool lockChanges = current is null || !targetBytes.AsSpan().SequenceEqual(current.ToBytes());
         if (request.Frozen && lockChanges)
@@ -341,6 +348,62 @@ public static class FrogInstaller
             Natives = natives.Outcomes,
             CargoGranted = natives.CargoGranted
         };
+    }
+
+    /// <summary>
+    /// Checks the registry signature of every package that is new or changed against the lock, and pins its signer in
+    /// the lock (DESIGN-FROGPKG.md F6). An invalid signature is always refused. A signer that differs from the pinned
+    /// one — another key, or no signature after a signed version — is refused unless
+    /// <see cref="FrogInstallRequest.AllowSignerChange"/>. Packages the lock already holds at the same version and
+    /// integrity keep their pinned signer without asking the registry again.
+    /// </summary>
+    private static async Task<FletDependencyLock> CheckSignaturesAsync(FrogInstallRequest request, IFrogRegistry registry,
+        FletDependencyLock? current, FletDependencyLock target, FrogResolution? resolution, CancellationToken cancellationToken)
+    {
+        List<FletLockedLibrary> packages = [];
+        List<string> changed = [];
+        foreach (FletLockedLibrary package in target.Packages)
+        {
+            FletLockedLibrary? before = current?.Find(package.Name);
+            if (package.Source is not null)
+            {
+                packages.Add(package);
+                continue;
+            }
+            if (before is not null && before.Version == package.Version && before.Integrity == package.Integrity)
+            {
+                packages.Add(package with { Signer = before.Signer });
+                continue;
+            }
+            FrogPackageIndex? index = resolution?.Index(package.Name) ??
+                await registry.GetIndexAsync(package.Name, cancellationToken).ConfigureAwait(false);
+            FrogSignature? signature = index?.Find(package.Version)?.Signature;
+            if (signature is not null &&
+                !FrogSignatures.Verify(signature, package.Name, package.Version, package.Integrity, out string? reason))
+            {
+                throw new FrogPackageException(
+                    $"The registry signature of {package.Name} {package.Version} is invalid: {reason}.",
+                    "Nothing was installed. The package or the registry may have been tampered with: report it to the registry.");
+            }
+            string? signer = signature?.KeyId;
+            string? pinned = before?.Signer;
+            if (pinned is not null && !string.Equals(signer, pinned, StringComparison.Ordinal))
+            {
+                changed.Add(signer is null
+                    ? $"{package.Name} {before!.Version} → {package.Version} is no longer signed (the lock pins {pinned})"
+                    : $"{package.Name} {before!.Version} → {package.Version} is signed by {signer}, the lock pins {pinned}");
+            }
+            packages.Add(package with { Signer = signer });
+        }
+        if (changed.Count > 0 && !request.AllowSignerChange)
+        {
+            throw new FrogPackageException(
+                "A package's signing key changed:\n" + string.Join("\n", changed.Select(line => "  • " + line)) +
+                "\n  A new key, or a signature that disappears, is how a taken-over account or registry shows.",
+                "Check with the publisher (their page on the registry lists their keys), then run the same command again " +
+                "with --allow-signer-change.");
+        }
+        return new FletDependencyLock(target.Requires, packages);
     }
 
     private static bool SameVersions(FletDependencyLock left, FletDependencyLock right) =>
@@ -625,4 +688,10 @@ public static class FrogPublisher
     public static Task<FrogPublishedVersion> PublishAsync(
         FrogPackPreview preview, IFrogRegistry registry, string? token, CancellationToken cancellationToken = default) =>
         registry.PublishAsync(preview.Archive, token, cancellationToken);
+
+    /// <summary>Publishes a packed package signed with <paramref name="privateSeed"/> (an Ed25519 key of <c>frog key</c>).</summary>
+    public static Task<FrogPublishedVersion> PublishSignedAsync(FrogPackPreview preview, IFrogRegistry registry, string? token,
+        byte[] privateSeed, CancellationToken cancellationToken = default) =>
+        registry.PublishAsync(preview.Archive, token,
+            FrogSignatures.Sign(privateSeed, preview.Name, preview.Version, preview.Integrity), cancellationToken);
 }

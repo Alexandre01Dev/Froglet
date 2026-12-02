@@ -137,6 +137,30 @@ public static class FrogArchive
         return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
     }
 
+    /// <summary>
+    /// Reads the text of every entry <paramref name="wanted"/> selects, in one pass over a validated archive: each
+    /// entry at most <paramref name="perEntryLimit"/> bytes, all together at most <paramref name="totalLimit"/>.
+    /// Past either bound the archive is refused, never read in part.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> ReadTextEntries(
+        byte[] archive, Func<string, bool> wanted, Func<string, long> perEntryLimit, long totalLimit)
+    {
+        using ZipArchive zip = Open(archive);
+        Dictionary<string, string> texts = new(StringComparer.Ordinal);
+        long total = 0;
+        foreach (ZipArchiveEntry entry in Validate(zip))
+        {
+            if (!wanted(entry.FullName))
+                continue;
+            long limit = perEntryLimit(entry.FullName);
+            total += entry.Length;
+            if (entry.Length > limit || total > totalLimit)
+                throw new FrogPackageException($"The archive's '{entry.FullName}' is too large to read.");
+            texts[entry.FullName] = ReadText(entry, limit);
+        }
+        return texts;
+    }
+
     /// <summary>The entry names of an archive, validated.</summary>
     public static IReadOnlyList<string> ListEntries(byte[] archive)
     {
