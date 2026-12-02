@@ -65,6 +65,9 @@ public readonly struct Html
         public void AppendFormatted<T>(T value) => _text.Append(Encoder.Encode(
             Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? ""));
 
+        public void AppendFormatted<T>(T value, string? format) where T : IFormattable =>
+            _text.Append(Encoder.Encode(value.ToString(format, System.Globalization.CultureInfo.InvariantCulture)));
+
         internal Html ToHtml() => Raw(_text.ToString());
     }
 }

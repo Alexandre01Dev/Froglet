@@ -33,6 +33,9 @@ public interface IBlobStore
 
     Task DeleteAsync(string key, CancellationToken cancellation = default);
 
+    /// <summary>Whether a blob exists, without reading it.</summary>
+    Task<bool> ExistsAsync(string key, CancellationToken cancellation = default);
+
     /// <summary>Whether the store answers, for <c>/readyz</c>.</summary>
     Task<bool> PingAsync(CancellationToken cancellation = default);
 }
@@ -102,6 +105,8 @@ public sealed class FileBlobStore(string root) : IBlobStore
         string path = PathOf(key);
         return File.Exists(path) ? await File.ReadAllBytesAsync(path, cancellation).ConfigureAwait(false) : null;
     }
+
+    public Task<bool> ExistsAsync(string key, CancellationToken cancellation = default) => Task.FromResult(File.Exists(PathOf(key)));
 
     public Task DeleteAsync(string key, CancellationToken cancellation = default)
     {
@@ -216,6 +221,16 @@ public sealed class S3BlobStore(S3Options options, HttpMessageHandler? handler =
         if (!response.IsSuccessStatusCode)
             throw new IOException($"The object store refused to read '{key}': HTTP {(int)response.StatusCode}.");
         return await response.Content.ReadAsByteArrayAsync(cancellation).ConfigureAwait(false);
+    }
+
+    public async Task<bool> ExistsAsync(string key, CancellationToken cancellation = default)
+    {
+        using HttpResponseMessage response = await SendAsync(HttpMethod.Head, UriOf(key), [], null, cancellation).ConfigureAwait(false);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+            return false;
+        if (!response.IsSuccessStatusCode)
+            throw new IOException($"The object store refused to look up '{key}': HTTP {(int)response.StatusCode}.");
+        return true;
     }
 
     public async Task DeleteAsync(string key, CancellationToken cancellation = default)

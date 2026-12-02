@@ -59,6 +59,9 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             "mcp" => await Mcp(),
             "ai" => Ai(),
             "debug" => Debug(),
+            "doc" => Doc(),
+            "key" => await Key(),
+            "yank" => await Yank(),
             _ => throw new CliUsageException(SuggestCommand(command))
         };
     }
@@ -73,7 +76,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     private static readonly string[] Commands =
     [
         "new", "init", "run", "build", "check", "test", "explain", "add", "remove", "install", "update", "publish", "search", "list",
-        "registry", "mcp", "ai", "debug", "help"
+        "registry", "mcp", "ai", "debug", "doc", "key", "yank", "help"
     ];
 
     public static bool IsCommand(string name) => Commands.Contains(name) || name is "fmt" or "format";
@@ -219,6 +222,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                 Exact = exact,
                 Native = NativeOptions(loader),
                 Git = GitFetcher,
+                AllowSignerChange = _args.Flag("allow-signer-change"),
                 ConfirmCapabilities = CanAsk
                     ? requests =>
                     {
@@ -626,13 +630,17 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
 
             using RegistryScope scope = new(OpenRegistry(project));
             loader.Report(0.6, "Uploading", DisplayRegistry(scope.Registry));
-            FrogPublishedVersion published = await FrogPublisher.PublishAsync(preview, scope.Registry, Token());
+            byte[]? signingKey = SigningKey();
+            FrogPublishedVersion published = signingKey is null
+                ? await FrogPublisher.PublishAsync(preview, scope.Registry, Token())
+                : await FrogPublisher.PublishSignedAsync(preview, scope.Registry, Token(), signingKey);
             loader.Complete(success: true);
             Succeed($"Published {preview.Name} {published.Version}",
             [
                 "to " + DisplayRegistry(scope.Registry),
                 _out.Dim($"{FrogFormat.Count(preview.Files.Count, "file", "files")} · " +
                          $"{FrogFormat.Bytes(preview.Archive.LongLength)} · {published.Integrity[..19]}…"),
+                published.Signature is { } signature ? _out.Dim("signed by " + signature.KeyId) : _out.Dim("unsigned (frog key generate)"),
                 _out.Dim("To use it: ") + Code($"frog add {preview.Name}"),
             ]);
         }
