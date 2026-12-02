@@ -675,7 +675,14 @@ public static class FrogPublisher
                 warnings.Add($"The native library '{native.Path}' ({native.Platform}) is declared but missing.");
         }
 
-        byte[] archive = FrogArchive.Pack(project.Directory);
+        // The documentation package travels in the archive under docs/ (FrogDocPackage): api.json from the sources,
+        // the pages from docs/*.md and the README. It is checked here exactly as the registry will check it.
+        byte[] archive = FrogArchive.Pack(project.Directory, FrogDocPackage.Build(project.Directory));
+        FrogDocPackage? docs = FrogDocPackage.FromArchive(archive);
+        if (docs is not null && (docs.Name != package.Name || docs.Version != package.Version.ToString()))
+            throw new FrogDocPackageException("FD009", $"docs/frogdoc.json describes {docs.Name} {docs.Version}, not {package.Name} {package.Version}.");
+        if (docs is { Pages.Count: 0 })
+            warnings.Add("No documentation page: add a README.md or docs/*.md; the registry shows the API reference alone.");
         IReadOnlyList<string> files = FrogArchive.ListEntries(archive);
         // The registry applies the same rules to what it receives; checking here first means nothing is sent.
         FrogPublishRules.Validate(package, files);

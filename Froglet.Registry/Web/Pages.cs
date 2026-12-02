@@ -555,11 +555,11 @@ public sealed class Pages(RegistryService registry, WebAuth auth, Limits limits)
 
     // ───────────────────────────── docs ─────────────────────────────
 
-    /// <summary>The built-in docs page of a version, inside the site's frame.</summary>
-    public async Task<IResult> DocsPage(HttpContext context, string name, string version, Html body) =>
-        await Show(context, $"{name} {version} docs", Html.Of($"""
-            <p class="muted"><a href="{SafeUrl.Path("packages", name, version)}">← {name} {version}</a> · <a href="{SafeUrl.Path("docs", name, version, "index.md")}">Markdown</a> · <a href="{SafeUrl.Path("docs", name, version, "api.json")}">JSON</a> · <a href="{SafeUrl.Path("docs", name, "llms.txt")}">llms.txt</a></p>
-            {body}
+    /// <summary>A docs page of a version, inside the site's frame, with the version's navigation beside it.</summary>
+    public async Task<IResult> DocsPage(HttpContext context, string name, string version, string title, Html navigation, Html body) =>
+        await Show(context, $"{title} · {name} {version} docs", Html.Of($"""
+            <p class="muted"><a href="{SafeUrl.Path("packages", name, version)}">← {name} {version}</a> · <a href="{SafeUrl.Path("docs", name, "versions.html")}">other versions</a></p>
+            <div class="docs"><aside>{navigation}</aside><article class="doc">{body}</article></div>
             """));
 
     private static string? NullIfEmpty(string text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();

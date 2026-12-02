@@ -33,9 +33,6 @@ public sealed class RegistryOptions
     /// <summary>Whether anyone may create an account on the site (Q6: by invitation by default).</summary>
     public bool OpenRegistration { get; set; }
 
-    /// <summary>The frog-docs command run for each version, with {model}, {out} and {base} replaced; null uses the built-in pages.</summary>
-    public string? DocsCommand { get; set; }
-
     /// <summary>frog-docs' theme folder, served under /static/theme/ (the theme is frog-docs', never copied here).</summary>
     public string? ThemeDirectory { get; set; }
 

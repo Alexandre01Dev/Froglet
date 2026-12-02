@@ -564,13 +564,14 @@ public static partial class RegistryApp
             string name = (string)context.Request.RouteValues["name"]!;
             if (await VersionsOf(context, name) is not { } found)
                 return await pages.NotFound(context, "No such package.");
-            return await pages.DocsPage(context, name, found.Versions.FirstOrDefault() ?? "", Html.Of(
+            return await pages.DocsPage(context, name, found.Versions.FirstOrDefault() ?? "", "Versions", Html.Empty, Html.Of(
                 $"<h1>{name}: every version</h1><ul>{Html.Join(found.Versions.Select(v => Html.Of($"<li><a href=\"{SafeUrl.Path("docs", name, v)}/\">{v}</a></li>")))}</ul>"));
         }));
-        app.MapGet("/docs/{name}/{version}/{**path}", async (HttpContext context, string name, string version, string? path) =>
+        app.MapGet("/docs/{name}/{version}/{**path}", async Task<IResult> (HttpContext context, string name, string version, string? path) =>
         {
             if (!FletPackageMetadata.IsValidName(name))
                 return await pages.NotFound(context, "No such package.");
+            path = path?.TrimEnd('/');
             if (!string.IsNullOrEmpty(path) && (!BlobKeys.IsValid(path) || DocBuilder.IsReserved(path)))
                 return await pages.NotFound(context, "No such page.");
             if (version == "latest")
@@ -582,11 +583,8 @@ public static partial class RegistryApp
             }
             if (!FletPackageMetadata.TryParseVersion(version, out _))
                 return await pages.NotFound(context, "No such version.");
-            path = string.IsNullOrEmpty(path) ? "index.html" : path;
-            if (!BlobKeys.IsValid(path))
-                return await pages.NotFound(context, "No such page.");
-            byte[]? listing = await registry.Blobs.GetAsync(BlobKeys.Doc(name, version, "_files.json"), context.RequestAborted);
-            if (listing is null)
+            byte[]? listingBytes = await registry.Blobs.GetAsync(BlobKeys.Doc(name, version, "_files.json"), context.RequestAborted);
+            if (listingBytes is null)
             {
                 bool exists = await registry.Repository.VersionAsync(name, version, context.RequestAborted) is not null;
                 return exists
@@ -594,20 +592,48 @@ public static partial class RegistryApp
                         "text/html; charset=utf-8", statusCode: 404)
                     : await pages.NotFound(context, $"{name} has no version {version}.");
             }
-            string[] files = JsonSerializer.Deserialize<string[]>(listing) ?? [];
-            if (path == "index.html" && !files.Contains("index.html"))
+            DocListing listing = DocListing.Read(listingBytes);
+            path = (path ?? "").TrimEnd('/');
+
+            async Task<IResult> Framed(string key, string title)
             {
-                byte[]? body = await registry.Blobs.GetAsync(BlobKeys.Doc(name, version, "_body.html"), context.RequestAborted);
-                // _body.html is the registry's own rendering (Html.Of and SafeMarkdown), stored by DocBuilder.
-                return await pages.DocsPage(context, name, version, Html.Raw(body is null ? "" : Encoding.UTF8.GetString(body)));
+                byte[]? body = await registry.Blobs.GetAsync(BlobKeys.Doc(name, version, key), context.RequestAborted);
+                byte[]? nav = await registry.Blobs.GetAsync(BlobKeys.Doc(name, version, "_nav.html"), context.RequestAborted);
+                if (body is null)
+                    return await pages.NotFound(context, "No such page.");
+                // Both are the registry's own rendering (Html.Of and SafeMarkdown), stored by DocBuilder.
+                return await pages.DocsPage(context, name, version, title, Html.Raw(Encoding.UTF8.GetString(nav ?? [])),
+                    Html.Raw(Encoding.UTF8.GetString(body)));
             }
-            if (!files.Contains(path) || DocBuilder.ContentTypeOf(path) is not { } type)
-                return await pages.NotFound(context, "No such page.");
-            byte[]? content = await registry.Blobs.GetAsync(BlobKeys.Doc(name, version, path), context.RequestAborted);
-            if (content is null)
-                return await pages.NotFound(context, "No such page.");
-            context.Response.Headers.CacheControl = BlobKeys.CacheControl(BlobCache.Immutable);
-            return Results.Bytes(content, type);
+
+            if (path.Length == 0)
+                return listing.First is { } first ? await Framed("_page/" + first + ".html", name) : await Framed("_api/index.html", "API");
+            if (path == "api")
+                return await Framed("_api/index.html", "API");
+            if (path.StartsWith("api/", StringComparison.Ordinal) && listing.Modules.Contains(path[4..]))
+                return await Framed("_api/" + path[4..] + ".html", path[4..]);
+            if (path == "examples")
+                return await Framed("_examples.html", "Examples");
+            if (path == "search")
+            {
+                string query = context.Request.Query["q"].ToString();
+                byte[]? index = await registry.Blobs.GetAsync(BlobKeys.Doc(name, version, "_search.json"), context.RequestAborted);
+                List<SearchEntry> entries = index is null ? [] : JsonSerializer.Deserialize<List<SearchEntry>>(index) ?? [];
+                byte[]? nav = await registry.Blobs.GetAsync(BlobKeys.Doc(name, version, "_nav.html"), context.RequestAborted);
+                return await pages.DocsPage(context, name, version, "Search", Html.Raw(Encoding.UTF8.GetString(nav ?? [])),
+                    DocSearch.Render(entries, query.Length > 100 ? query[..100] : query));
+            }
+            if (listing.Files.Contains(path) && DocBuilder.ContentTypeOf(path) is { } type)
+            {
+                byte[]? content = await registry.Blobs.GetAsync(BlobKeys.Doc(name, version, path), context.RequestAborted);
+                if (content is null)
+                    return await pages.NotFound(context, "No such page.");
+                context.Response.Headers.CacheControl = BlobKeys.CacheControl(BlobCache.Immutable);
+                return Results.Bytes(content, type);
+            }
+            if (listing.Files.Contains(path + ".md"))
+                return await Framed("_page/" + path + ".md.html", path);
+            return await pages.NotFound(context, "No such page.");
         });
     }
 }

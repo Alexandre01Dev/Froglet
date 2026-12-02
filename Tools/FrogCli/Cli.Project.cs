@@ -71,7 +71,7 @@ internal sealed partial class Cli
             ("registry token add <owner>", "create a publish token for that registry"),
             ("yank <package>@<version>", "stop ranges from picking a version (--undo)"),
             ("key generate | register", "your Ed25519 signing key for publishing"),
-            ("doc [--json]", "the documentation model of this library"),
+            ("doc [--json]", "the documentation package of this library"),
         ]);
         Section("AI agents", AiHelpRows);
         Section("Options",
@@ -284,12 +284,14 @@ internal sealed partial class Cli
             "    name.native.flet in --lib; std.platform tells the code which target it is.",
             "    Docs/froglet/web.md is the contract.",
         ]),
-        ["doc"] = ("doc [folder] [--json] [--output file]",
+        ["doc"] = ("doc [folder] [--json] [--output path]",
         [
-            "The documentation model of a library: its modules, their exported functions and",
-            "types with signatures and /// comments, read by the parser (nothing compiled or run).",
-            $"--json prints the model frog-docs renders (schema {FrogDocModel.Schema}); frogpkg",
-            "builds the same at publish for the docs of each version.",
+            "The documentation package of a library, as frog publish puts it in the archive",
+            "under docs/ and the registry shows it: docs/frogdoc.json (the pages in order), the",
+            "pages (README.md as index.md, docs/**/*.md; link a symbol with [`json.quote`]),",
+            "api.json (the symbols, read by the parser: nothing compiled or run), docs/examples/.",
+            "Written to .frog/doc (or --output) after the registry's own checks.",
+            $"--json prints api.json alone (frog-docs' model, {FrogDocModel.Schema}).",
         ]),
         ["key"] = ("key generate | show | register [--label text] [--key file]",
         [

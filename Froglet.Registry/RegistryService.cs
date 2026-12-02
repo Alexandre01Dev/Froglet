@@ -148,6 +148,16 @@ public sealed class RegistryService(RegistryOptions options, Repository reposito
         }
         if (!caller.MayTouch(name))
             throw new RegistryException(403, $"This token may not publish '{name}'.");
+        // The documentation package is checked now, with its own message: an invalid one is refused, never half shown.
+        try
+        {
+            if (FrogDocPackage.FromArchive(archive) is { } docs && (docs.Name != name || docs.Version != entry.Version))
+                throw new FrogDocPackageException("FD009", $"docs/frogdoc.json describes {docs.Name} {docs.Version}, not {name} {entry.Version}.");
+        }
+        catch (FrogPackageException exception)
+        {
+            throw new RegistryException(400, exception.Message);
+        }
 
         PackageSummary? existing = await repository.PackageAsync(name, cancellation).ConfigureAwait(false);
         if (existing is null)

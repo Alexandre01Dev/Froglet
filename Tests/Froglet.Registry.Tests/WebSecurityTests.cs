@@ -58,7 +58,7 @@ public sealed partial class WebSecurityTests
     private static partial Regex Href();
 
     /// <summary>A whole page: its own frame is trusted, what is inside &lt;main&gt; must be inert, and every form posts to the site.</summary>
-    private static void AssertPageInert(string page)
+    internal static void AssertPageInert(string page)
     {
         int start = page.IndexOf("<main>", StringComparison.Ordinal);
         int end = page.LastIndexOf("</main>", StringComparison.Ordinal);
@@ -121,7 +121,7 @@ public sealed partial class WebSecurityTests
                           "upstream https://ok.example/\"><script>alert(1)</script> 2.0";
         // A script URL as upstream is refused by the manifest rules before any page could show it.
         Assert.Equal(HttpStatusCode.BadRequest, (await registry.PublishAsync(token, registry.Archive("xss0",
-            manifestExtra: "upstream javascript:alert(1) 1.0"))).StatusCode);
+            manifestExtra: "upstream javascript:alert(1) 1.0", docs: false))).StatusCode);
         byte[] archive = registry.Archive("xss", source: "/// <img src=x onerror=alert(1)> [x](javascript:alert(1))\n" +
                 "export fun f(a: Int): Int { return a; }\n", manifestExtra: manifest,
             files: new Dictionary<string, string> { ["README.md"] = readme, ["LICENSE"] = "MIT" });

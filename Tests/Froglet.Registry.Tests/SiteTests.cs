@@ -68,131 +68,20 @@ public sealed class SiteTests
     }
 
     [Fact]
-    public async Task EachVersionGetsItsDocsWithMarkdownJsonAndLlmsTxt()
+    public async Task AVersionWithoutADocPackageGetsDocsBuiltFromItsSources()
     {
-        await using RegistryFixture registry = await RegistryFixture.StartAsync(options => options.PublicUrl = new Uri("https://frogpkg.example/"));
+        // A package from a frog that predates documentation packages: the registry builds one from its sources.
+        await using RegistryFixture registry = await RegistryFixture.StartAsync();
         string token = await registry.TokenAsync(await registry.UserAsync("alice"));
-        await registry.PublishAsync(token, registry.Archive("greet", files: new Dictionary<string, string>
-        {
-            ["greet/extra.flet"] = "/// Extra helpers.\n\n/// A point.\nexport record Point { x: Int, y: Int }\n",
-        }));
+        await registry.PublishAsync(token, registry.Archive("greet", docs: false,
+            files: new Dictionary<string, string> { ["README.md"] = "# Greet\n\nSee [`greet.hello`]." }));
         Assert.Contains("being built", await (await registry.Http.GetAsync("/docs/greet/1.0.0/")).Content.ReadAsStringAsync());
         Assert.Equal(2, await registry.RunJobsAsync()); // docs and mirror
-
-        string page = await registry.Http.GetStringAsync("/docs/greet/1.0.0/");
-        Assert.Contains("Module <code>greet</code>", page);
-        Assert.Contains("fun hello(who: String): String", page);
-        Assert.Contains("Says hello.", page);
-        Assert.Contains("Module <code>greet.extra</code>", page);
-
-        string markdown = await registry.Http.GetStringAsync("/docs/greet/1.0.0/index.md");
-        Assert.StartsWith("# greet 1.0.0", markdown);
-        Assert.Contains("```froglet\nfun hello(who: String): String\n```", markdown);
-
-        using JsonDocument model = JsonDocument.Parse(await registry.Http.GetStringAsync("/docs/greet/1.0.0/api.json"));
-        Assert.Equal("frog-docs-model/1", model.RootElement.GetProperty("$schema").GetString());
-
-        string llms = await registry.Http.GetStringAsync("/docs/greet/1.0.0/llms.txt");
-        Assert.Contains("https://frogpkg.example/docs/greet/1.0.0/index.md", llms);
-        Assert.Contains("# greet", await registry.Http.GetStringAsync("/docs/greet/llms.txt"));
-        string all = await registry.Http.GetStringAsync("/llms.txt");
-        Assert.Contains("# frogpkg", all);
-        Assert.Contains("[greet](https://frogpkg.example/docs/greet/llms.txt)", all);
-
-        Assert.Equal("{\"package\":\"greet\",\"latest\":\"1.0.0\",\"versions\":[\"1.0.0\"]}", await registry.Http.GetStringAsync("/docs/greet/versions.json"));
-        Assert.StartsWith("window.__FD_VERSIONS__={", await registry.Http.GetStringAsync("/docs/greet/versions.js"));
-        Assert.Contains("/docs/greet/1.0.0/", await registry.Http.GetStringAsync("/docs/greet/versions.html"));
-        HttpResponseMessage latest = await registry.Http.GetAsync("/docs/greet/latest/");
-        Assert.Equal(HttpStatusCode.Redirect, latest.StatusCode);
-        Assert.Equal("/docs/greet/1.0.0/", latest.Headers.Location!.OriginalString);
-        Assert.Contains("read</a>", await registry.Http.GetStringAsync("/packages/greet"));
-    }
-
-    [Fact]
-    public async Task FrogDocsIsRunWithoutAShellOnTheModelAndItsOutputIsServed()
-    {
-        if (OperatingSystem.IsWindows())
-            return; // the stand-in for frog-docs is a shell script
-        string script = Path.Combine(Path.GetTempPath(), "fake-frog-docs-" + Guid.NewGuid().ToString("N") + ".sh");
-        // Stands for `frog-docs build --untrusted --root {root} --model {model} --out {out} --version-name {version}`.
-        await File.WriteAllTextAsync(script, """
-            #!/bin/sh
-            out="$4/$6"; mkdir -p "$out/sub"
-            grep -q '"frog-docs-model/1"' "$2" || exit 3
-            test -f "$8/froglet.fletproj" || exit 4
-            printf '<!doctype html><title>frog-docs</title><p>rendered %s</p>' "$6" > "$out/index.html"
-            printf 'body{}' > "$out/sub/theme.css"
-            printf 'x' > "$out/evil.svg"
-            ln -s /etc/passwd "$out/leak.txt"
-            env > "$out/env.txt"
-            """);
-        File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        Environment.SetEnvironmentVariable("FROGPKG_TEST_SECRET", "must-not-leak");
-        try
-        {
-            await using RegistryFixture registry = await RegistryFixture.StartAsync(options =>
-                options.DocsCommand = $"{script} --model {{model}} --out {{out}} --version-name {{version}} --root {{root}}");
-            string token = await registry.TokenAsync(await registry.UserAsync("alice"));
-            await registry.PublishAsync(token, registry.Archive("greet"));
-            await registry.RunJobsAsync();
-            Assert.Equal("frog-docs", (await registry.Store.VersionAsync("greet", "1.0.0"))!.DocStatus);
-
-            HttpResponseMessage index = await registry.Http.GetAsync("/docs/greet/1.0.0/");
-            Assert.Contains("rendered 1.0.0", await index.Content.ReadAsStringAsync());
-            Assert.Contains("script-src 'self'", index.Headers.GetValues("Content-Security-Policy").Single());
-            Assert.Equal("text/css", (await registry.Http.GetAsync("/docs/greet/1.0.0/sub/theme.css")).Content.Headers.ContentType!.MediaType);
-            Assert.Equal(HttpStatusCode.NotFound, (await registry.Http.GetAsync("/docs/greet/1.0.0/evil.svg")).StatusCode); // not a served type
-            Assert.Equal(HttpStatusCode.NotFound, (await registry.Http.GetAsync("/docs/greet/1.0.0/leak.txt")).StatusCode); // link not followed
-            string environment = await registry.Http.GetStringAsync("/docs/greet/1.0.0/env.txt");
-            Assert.DoesNotContain("must-not-leak", environment); // frog-docs gets PATH and HOME only
-            Assert.Contains("PATH=", environment);
-            Assert.Contains("rendered", await registry.Http.GetStringAsync("/docs/greet/1.0.0/index.html"));
-            Assert.Contains("# greet 1.0.0", await registry.Http.GetStringAsync("/docs/greet/1.0.0/index.md")); // the AI mode stays
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("FROGPKG_TEST_SECRET", null);
-            File.Delete(script);
-        }
-    }
-
-    [Fact]
-    public async Task TheRealFrogDocsRendersAPublishedVersionWhenItIsInstalled()
-    {
-        // FROG_DOCS_BIN=…/frog-docs (cargo build --release in ~/src/frog-docs); skipped without it.
-        if (Environment.GetEnvironmentVariable("FROG_DOCS_BIN") is not { Length: > 0 } binary || !File.Exists(binary))
-            return;
-        await using RegistryFixture registry = await RegistryFixture.StartAsync(options => options.DocsCommand =
-            $"{binary} build --untrusted --root {{root}} --model {{model}} --out {{out}} --version-name {{version}}");
-        string token = await registry.TokenAsync(await registry.UserAsync("alice"));
-        await registry.PublishAsync(token, registry.Archive("greet", files: new Dictionary<string, string>
-        {
-            ["README.md"] = "# Greet\n\n<script>alert(1)</script> [x](javascript:alert(1))",
-            ["greet/extra.flet"] = "/// A point.\nexport record Point { x: Int, y: Int }\n",
-        }));
-        await registry.RunJobsAsync();
-        Assert.Equal("frog-docs", (await registry.Store.VersionAsync("greet", "1.0.0"))!.DocStatus);
         string index = await registry.Http.GetStringAsync("/docs/greet/1.0.0/");
-        Assert.Contains("_static/", index);
-        Assert.DoesNotContain("<script>alert(1)</script>", index);
-        Assert.Equal(HttpStatusCode.OK, (await registry.Http.GetAsync("/docs/greet/1.0.0/_static/app.js")).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await registry.Http.GetAsync("/docs/greet/1.0.0/llms-full.txt")).StatusCode);
-        // The text may stay (as text); what must not exist is a link or a script made of it.
-        string html = await registry.Http.GetStringAsync("/docs/greet/1.0.0/");
-        Assert.DoesNotMatch("(href|src)\\s*=\\s*[\"']?\\s*javascript:", html);
-        Assert.DoesNotContain("<script>alert", html);
-    }
-
-    [Fact]
-    public async Task AFailingFrogDocsIsRetriedThenMarkedFailed()
-    {
-        await using RegistryFixture registry = await RegistryFixture.StartAsync(options => options.DocsCommand = "/nonexistent/frog-docs {model}");
-        string token = await registry.TokenAsync(await registry.UserAsync("alice"));
-        await registry.PublishAsync(token, registry.Archive("greet"));
-        await registry.RunJobsAsync();
-        Job? retry = await registry.Store.ClaimJobAsync("test", TimeSpan.FromMinutes(5));
-        Assert.Null(retry); // the failed job waits before its next attempt
-        Assert.Equal("pending", (await registry.Store.VersionAsync("greet", "1.0.0"))!.DocStatus);
+        Assert.Contains("href=\"/docs/greet/1.0.0/api/greet#sym-greet.hello\"", index);
+        string module = await registry.Http.GetStringAsync("/docs/greet/1.0.0/api/greet");
+        Assert.Contains("fun hello(who: String): String", module);
+        Assert.Contains("id=\"sym-greet.hello\"", module);
     }
 
     [Fact]

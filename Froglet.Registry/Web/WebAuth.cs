@@ -147,16 +147,12 @@ public static class SecurityHeaders
     public const string PagePolicy =
         "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 
-    /// <summary>frog-docs' pages may load their own scripts from the site (never inline, never elsewhere).</summary>
-    public const string DocsPolicy =
-        "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; " +
-        "form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
-
     public static void Apply(HttpContext context)
     {
         IHeaderDictionary headers = context.Response.Headers;
         string path = context.Request.Path.Value ?? "";
-        headers.ContentSecurityPolicy = path.StartsWith("/docs/", StringComparison.Ordinal) ? DocsPolicy : PagePolicy;
+        // The docs are rendered by the registry from the documentation package (no third-party pages): no script either.
+        headers.ContentSecurityPolicy = PagePolicy;
         headers.XContentTypeOptions = "nosniff";
         headers.XFrameOptions = "DENY";
         headers["Referrer-Policy"] = "strict-origin-when-cross-origin";

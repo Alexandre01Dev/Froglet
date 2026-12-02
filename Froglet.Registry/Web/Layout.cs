@@ -92,6 +92,10 @@ public static class Layout
         form.stack { display: grid; gap: .5rem; max-width: 28rem; } form.stack label { display: grid; gap: .2rem; }
         .readme img { max-width: 100%; }
         .item { border-top: 1px solid var(--line); padding-top: .5rem; } .item .kind { color: var(--muted); font-size: .85rem; margin-right: .4rem; }
+        .docs { display: grid; grid-template-columns: 16rem minmax(0, 1fr); gap: 2rem; } @media (max-width: 52rem) { .docs { grid-template-columns: 1fr; } }
+        .docnav h2 { font-size: 1rem; margin: 1rem 0 .25rem; } .docnav ul { list-style: none; padding: 0; margin: 0; } .docnav input { width: 100%; }
+        .doc img { max-width: 100%; } a.broken { color: var(--bad); text-decoration: line-through; }
+        .params dt { font-weight: 600; } .params dd { margin: 0 0 .5rem 1rem; }
         .diff-add { color: var(--warn); } .diff-del { color: var(--muted); text-decoration: line-through; }
         """;
 }

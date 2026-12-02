@@ -32,18 +32,19 @@ internal sealed partial class Cli
     // ───────────────────────────── frog doc ─────────────────────────────
 
     /// <summary>
-    /// <c>frog doc [folder] [--json] [--output file]</c>: the documentation model of a library, read from its
-    /// sources by the parser (nothing compiled or run) — the model frog-docs renders and frogpkg builds at publish.
+    /// <c>frog doc [folder] [--json] [--output path]</c>: the documentation package of a library (FrogDocPackage) —
+    /// what <c>frog publish</c> puts in the archive under <c>docs/</c> and the registry shows — written to a folder
+    /// (<c>.frog/doc</c> by default) after the same checks the registry makes. <c>--json</c> prints its <c>api.json</c>
+    /// instead: the symbols in frog-docs' common model, read from the sources by the parser (nothing compiled or run).
     /// </summary>
     private int Doc()
     {
         string folder = _args.Positionals.FirstOrDefault() ?? Environment.CurrentDirectory;
         string? root = FrogProject.FindRoot(Path.GetFullPath(folder)) ??
             throw new FrogPackageException($"No froglet.fletproj in {DisplayPath(folder)} or above it.", "frog doc documents a library project.");
-        FrogDocModel model = FrogDocModel.FromDirectory(root);
         if (_args.Flag("json"))
         {
-            byte[] json = model.ToJson();
+            byte[] json = FrogDocModel.FromDirectory(root).ToJson();
             if (_args.Value("output") is { } output)
             {
                 File.WriteAllBytes(output, json);
@@ -56,20 +57,29 @@ internal sealed partial class Cli
             }
             return 0;
         }
-        _out.Line(_out.Bold($"{model.Name} {model.Version}") + (model.Description is null ? "" : "  " + _out.Dim(model.Description)));
-        foreach (FrogDocModule module in model.Modules)
+
+        byte[] archive = FrogArchive.Pack(root, FrogDocPackage.Build(root));
+        FrogDocPackage package = FrogDocPackage.FromArchive(archive)!;
+        string target = Path.GetFullPath(_args.Value("output") ?? Path.Combine(root, ".frog", "doc"));
+        if (Directory.Exists(target))
+            Directory.Delete(target, recursive: true);
+        foreach ((string path, byte[] bytes) in FrogArchive.ReadBinaryEntries(archive,
+                     path => path.StartsWith(FrogDocPackage.Folder, StringComparison.Ordinal), FrogDocPackage.MaxApiBytes, FrogDocPackage.MaxTotalBytes))
         {
-            _out.Line();
-            _out.Line("  " + _out.Green("module ") + Code(module.Name) + _out.Dim("  " + module.Path));
-            foreach (FrogDocItem item in module.Items.Where(item => item.Exported))
-            {
-                _out.Line("    " + item.Signature);
-                if (item.Doc is { } doc)
-                    _out.Line("      " + _out.Dim(doc.Split('\n')[0]));
-            }
+            string file = Path.Combine(target, path[FrogDocPackage.Folder.Length..].Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllBytes(file, bytes);
         }
-        _out.Line();
-        _out.Line(_out.Dim("  --json prints the model frog-docs renders (schema " + FrogDocModel.Schema + ")."));
+        Succeed($"Documentation package of {package.Name} {package.Version}",
+        [
+            "in " + DisplayPath(target),
+            $"{FrogFormat.Count(package.Pages.Count, "page", "pages")} · {FrogFormat.Count(package.Modules.Count, "module", "modules")} · " +
+            $"{FrogFormat.Count(package.Symbols.Count, "symbol", "symbols")} · {FrogFormat.Count(package.Examples.Count, "example", "examples")}",
+            .. package.Pages.Select(page => "  " + page.Path + _out.Dim("  " + page.Title)),
+            _out.Dim("frog publish puts the same under docs/ in the archive; the registry shows it on /docs/<name>/<version>/."),
+        ]);
+        if (package.Pages.Count == 0)
+            Warn("No page: add a README.md or docs/*.md.");
         return 0;
     }
 

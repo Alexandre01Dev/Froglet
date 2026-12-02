@@ -2,7 +2,7 @@
 # The package sample end to end on frogpkg, the hosted registry (DESIGN-FROGPKG.md):
 #   1. starts frogpkg on 127.0.0.1 (SQLite and blobs in a temporary folder), creates the account alice and a token,
 #   2. alice makes a signing key and registers it, then publishes text and json, signed,
-#   3. the package page, the docs (HTML, .md, llms.txt) and `frog doc --json`,
+#   3. the package page, the docs shown from the documentation package (pages, API, search, .md, llms.txt), `frog doc`,
 #   4. weather: install, list, run — the signature checked and the key pinned in frog.lock,
 #   5. alice yanks json 1.0.0: weather's lock still installs it, a new `frog add json` refuses it.
 # Nothing leaves the machine; the temporary folder is removed at the end (KEEP=1 keeps the server and the folder).
@@ -44,17 +44,19 @@ echo "== 2. a signing key, then publish (signed)"
 (cd "$WORK/libraries/text" && "$FROG" publish --plain)
 (cd "$WORK/libraries/json" && "$FROG" install --allow-new --plain && "$FROG" publish --plain)
 
-echo "== 3. the site, the docs, the model"
+echo "== 3. the site, the docs (from the documentation package frog publish put in the archive), the model"
 for _ in $(seq 1 100); do
     curl -fs "$BASE/docs/json/1.0.0/" >/dev/null 2>&1 && break; sleep 0.2
 done
 curl -fs "$BASE/packages/json" | grep -o 'signature valid' | head -1
 curl -fs "$BASE/packages/json" | grep -o 'new: 24 h cooldown' | head -1
-curl -fs "$BASE/docs/json/1.0.0/" | grep -o 'Module <code>json</code>' | head -1
-curl -fs "$BASE/docs/json/1.0.0/index.md" | head -3
-curl -fs "$BASE/docs/json/llms.txt" | head -1
+curl -fs "$BASE/docs/json/1.0.0/" | grep -o 'API of json' | head -1
+curl -fs "$BASE/docs/json/1.0.0/api/json" | grep -o 'fun quote(value: String): String' | head -1
+curl -fs "$BASE/docs/json/1.0.0/search?q=quote" | grep -o 'json.quote' | head -1
+curl -fs "$BASE/docs/json/1.0.0/api.md" | head -1
+curl -fs "$BASE/docs/json/1.0.0/llms.txt" | head -1
 curl -fs "$BASE/llms.txt" | head -1
-(cd "$WORK/libraries/json" && "$FROG" doc --json | head -12)
+(cd "$WORK/libraries/json" && "$FROG" doc --plain && "$FROG" doc --json | head -8)
 
 echo "== 4. install, list, run"
 (cd "$WORK/weather" && "$FROG" install --allow-new --plain && "$FROG" list --plain && "$FROG" run --plain)

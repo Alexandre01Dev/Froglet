@@ -59,13 +59,22 @@ public static class FrogArchive
     }
 
     /// <summary>Packs a package folder. The folder must contain <c>froglet.fletproj</c>.</summary>
-    public static byte[] Pack(string packageDirectory)
+    public static byte[] Pack(string packageDirectory) => Pack(packageDirectory, null);
+
+    /// <summary>
+    /// Packs a package folder with <paramref name="generated"/> files added (or replacing the folder's own at the same
+    /// path): the documentation package <c>frog publish</c> builds (<see cref="FrogDocPackage.Build"/>). Still
+    /// deterministic: every entry, generated or not, in ordinal order with the fixed timestamp.
+    /// </summary>
+    public static byte[] Pack(string packageDirectory, IReadOnlyDictionary<string, byte[]>? generated)
     {
         string root = Path.GetFullPath(packageDirectory);
         if (!File.Exists(Path.Combine(root, FletProjectManifest.DefaultFileName)))
             throw new FrogPackageException($"No {FletProjectManifest.DefaultFileName} in '{root}'.");
 
-        IReadOnlyList<string> files = ListFiles(root);
+        SortedSet<string> files = new(ListFiles(root), StringComparer.Ordinal);
+        foreach (string path in generated?.Keys ?? [])
+            files.Add(path);
         if (files.Count > MaxEntries)
             throw new FrogPackageException($"The package has too many files ({files.Count}, at most {MaxEntries}).");
 
@@ -77,6 +86,11 @@ public static class FrogArchive
                 ZipArchiveEntry entry = zip.CreateEntry(relative, CompressionLevel.Optimal);
                 entry.LastWriteTime = FixedTimestamp;
                 using Stream output = entry.Open();
+                if (generated is not null && generated.TryGetValue(relative, out byte[]? content))
+                {
+                    output.Write(content);
+                    continue;
+                }
                 using FileStream input = File.OpenRead(Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar)));
                 input.CopyTo(output);
             }
@@ -159,6 +173,35 @@ public static class FrogArchive
             texts[entry.FullName] = ReadText(entry, limit);
         }
         return texts;
+    }
+
+    /// <summary>As <see cref="ReadTextEntries"/>, for binary entries (images of a documentation package).</summary>
+    public static IReadOnlyDictionary<string, byte[]> ReadBinaryEntries(
+        byte[] archive, Func<string, bool> wanted, long perEntryLimit, long totalLimit)
+    {
+        using ZipArchive zip = Open(archive);
+        Dictionary<string, byte[]> entries = new(StringComparer.Ordinal);
+        long total = 0;
+        foreach (ZipArchiveEntry entry in Validate(zip))
+        {
+            if (!wanted(entry.FullName))
+                continue;
+            total += entry.Length;
+            if (entry.Length > perEntryLimit || total > totalLimit)
+                throw new FrogPackageException($"The archive's '{entry.FullName}' is too large to read.");
+            using MemoryStream buffer = new();
+            try
+            {
+                using Stream input = entry.Open();
+                CopyBounded(input, buffer, entry.Length);
+            }
+            catch (InvalidDataException exception)
+            {
+                throw new FrogPackageException("The package archive is corrupt.", exception);
+            }
+            entries[entry.FullName] = buffer.ToArray();
+        }
+        return entries;
     }
 
     /// <summary>The entry names of an archive, validated.</summary>

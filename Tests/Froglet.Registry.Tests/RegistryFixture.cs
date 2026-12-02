@@ -74,9 +74,12 @@ public sealed partial class RegistryFixture : IAsyncDisposable
 
     public FrogHttpRegistry Client() => new(Address);
 
-    /// <summary>A valid package archive, packed by frog's own packer from a folder written here.</summary>
+    /// <summary>
+    /// A valid package archive, packed by frog's own packer from a folder written here — with its documentation package
+    /// under docs/, as frog publish packs it, unless <paramref name="docs"/> is false (a frog that predates them).
+    /// </summary>
     public byte[] Archive(string name, string version = "1.0.0", string? source = null, string manifestExtra = "",
-        IReadOnlyDictionary<string, string>? files = null)
+        IReadOnlyDictionary<string, string>? files = null, bool docs = true)
     {
         string folder = Path.Combine(Root, "src-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
@@ -90,7 +93,7 @@ public sealed partial class RegistryFixture : IAsyncDisposable
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             File.WriteAllText(target, text);
         }
-        return FrogArchive.Pack(folder);
+        return docs ? FrogArchive.Pack(folder, FrogDocPackage.Build(folder)) : FrogArchive.Pack(folder);
     }
 
     /// <summary>A zip whose entries are written as given: names, contents — whatever a hostile publisher sends.</summary>
@@ -107,6 +110,15 @@ public sealed partial class RegistryFixture : IAsyncDisposable
             }
         }
         return stream.ToArray();
+    }
+
+    /// <summary>An archive with a hand-written docs/ (whatever a hostile publisher writes there), and valid sources.</summary>
+    public static byte[] ArchiveWithDocs(string name, IReadOnlyDictionary<string, string> docs, string version = "1.0.0")
+    {
+        List<(string, byte[])> entries = [("froglet.fletproj", Manifest(name, version)),
+            (name + ".flet", Encoding.UTF8.GetBytes("/// Hello.\nexport fun hello(): String { return \"hi\"; }\n"))];
+        entries.AddRange(docs.Select(pair => ("docs/" + pair.Key, Encoding.UTF8.GetBytes(pair.Value))));
+        return RawZip([.. entries]);
     }
 
     public static byte[] Manifest(string name, string version = "1.0.0") =>

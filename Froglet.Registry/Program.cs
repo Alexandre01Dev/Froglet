@@ -16,7 +16,6 @@ namespace Froglet.Registry
 
               frogpkg serve [--db D] [--db-read R] [--blobs B] [--host 127.0.0.1] [--port 8790] [--allow-remote]
                             [--public-url URL] [--archive-base URL] [--trusted-proxy IP] [--open-registration]
-                            [--docs-command "node frog-docs.mjs build --model {model} --out {out} --base {base}"]
                             [--theme DIR] [--backup-every MINUTES] [--no-worker] [--no-mirror]
               frogpkg admin user add <name> [--admin]      creates an account, prints a one-time password
               frogpkg admin token add <user> [--scopes publish,yank,keys] [--days 90] [--packages a,b]
@@ -201,7 +200,6 @@ namespace Froglet.Registry
                 if (Value("public-url") is { } url) options.PublicUrl = new Uri(url);
                 if (Value("archive-base") is { } archives) options.ArchiveBase = new Uri(archives.TrimEnd('/') + "/");
                 if (Value("trusted-proxy") is { } proxy) options.TrustedProxy = proxy;
-                if (Value("docs-command") is { } docs) options.DocsCommand = docs;
                 if (Value("theme") is { } theme) options.ThemeDirectory = theme;
                 if (Value("backup-every") is { } minutes) options.BackupEvery = TimeSpan.FromMinutes(double.Parse(minutes, CultureInfo.InvariantCulture));
                 options.AllowRemote = Flag("allow-remote");

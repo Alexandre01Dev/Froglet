@@ -3,6 +3,8 @@ using Markdig.Renderers;
 using Markdig.Renderers.Html;
 using Markdig.Syntax;
 using Markdig.Syntax.Inlines;
+using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Froglet.Registry.Security;
 
@@ -22,7 +24,7 @@ namespace Froglet.Registry.Security;
 /// </list>
 /// The page's Content-Security-Policy forbids inline script as a last net.
 /// </summary>
-public static class SafeMarkdown
+public static partial class SafeMarkdown
 {
     public const int MaxInputChars = 512 * 1024;
 
@@ -41,14 +43,23 @@ public static class SafeMarkdown
     };
 
     /// <summary>Renders untrusted Markdown to HTML safe to place in a page.</summary>
-    public static Html Render(string? markdown)
+    public static Html Render(string? markdown) => Render(markdown, null);
+
+    /// <summary>
+    /// Renders untrusted Markdown with the links of a documentation package resolved by <paramref name="links"/>:
+    /// <c>sym:</c> links (and <c>[`name`]</c>) to symbols, relative links to other pages, and images the package ships.
+    /// What the resolver does not recognise stays as it would without it (filtered, images as links).
+    /// </summary>
+    public static Html Render(string? markdown, MarkdownLinks? links)
     {
         if (string.IsNullOrEmpty(markdown))
             return Html.Empty;
         if (markdown.Length > MaxInputChars)
             markdown = markdown[..MaxInputChars];
+        if (links?.Symbol is not null)
+            markdown = SymbolShortcuts(markdown);
         MarkdownDocument document = Markdown.Parse(markdown, Pipeline);
-        Neutralize(document);
+        Neutralize(document, links);
 
         using StringWriter writer = new();
         HtmlRenderer renderer = new(writer);
@@ -56,25 +67,60 @@ public static class SafeMarkdown
         renderer.Render(document);
         writer.Flush();
         string html = writer.ToString();
-        return IsWithinAllowedTags(html) ? Html.Raw(html) : Html.Of($"<pre>{markdown}</pre>");
+        return IsWithinAllowedTags(html, links?.ImagePrefix) ? Html.Raw(html) : Html.Of($"<pre>{markdown}</pre>");
     }
 
-    private static void Neutralize(MarkdownObject root)
+    /// <summary><c>[`json.quote`]</c> → <c>[`json.quote`](sym:json.quote)</c>, outside fenced code blocks.</summary>
+    internal static string SymbolShortcuts(string markdown)
+    {
+        StringBuilder result = new(markdown.Length);
+        bool fenced = false;
+        foreach (string line in markdown.Split('\n'))
+        {
+            if (line.TrimStart().StartsWith("```", StringComparison.Ordinal) || line.TrimStart().StartsWith("~~~", StringComparison.Ordinal))
+                fenced = !fenced;
+            result.Append(fenced ? line : Shortcut().Replace(line, match => $"[`{match.Groups[1].Value}`](sym:{match.Groups[1].Value})")).Append('\n');
+        }
+        return result.ToString(0, Math.Max(0, result.Length - 1));
+    }
+
+    [GeneratedRegex(@"\[`([A-Za-z_][A-Za-z0-9_.~:]{0,200})`\](?![\(\[:])")]
+    private static partial Regex Shortcut();
+
+    private static void Neutralize(MarkdownObject root, MarkdownLinks? links)
     {
         foreach (MarkdownObject node in root.Descendants().ToArray())
         {
             switch (node)
             {
                 case LinkInline { IsImage: true } image:
-                    // An image becomes a link to it, with its alt text as the label.
+                    if (links?.Image?.Invoke(image.Url ?? "") is { } local)
+                    {
+                        // An image the package ships, served by the registry itself: shown.
+                        image.Url = local;
+                        break;
+                    }
+                    // Anything else becomes a link to it, with its alt text as the label.
                     image.IsImage = false;
-                    image.Url = Allowed(image.Url);
+                    image.Url = links?.Relative?.Invoke(image.Url ?? "") ?? Allowed(image.Url);
                     if (image.FirstChild is null)
                         image.AppendChild(new LiteralInline("image"));
                     SetRel(image);
                     break;
+                case LinkInline link when link.Url?.StartsWith("sym:", StringComparison.Ordinal) == true:
+                    if (links?.Symbol?.Invoke(link.Url[4..]) is { } target)
+                    {
+                        link.Url = target;
+                    }
+                    else
+                    {
+                        // A link to a symbol that does not exist: its text, marked.
+                        link.Url = "#";
+                        link.GetAttributes().AddClass("broken");
+                    }
+                    break;
                 case LinkInline link:
-                    link.Url = Allowed(link.Url);
+                    link.Url = links?.Relative?.Invoke(link.Url ?? "") ?? Allowed(link.Url);
                     SetRel(link);
                     break;
                 case AutolinkInline autolink:
@@ -121,7 +167,13 @@ public static class SafeMarkdown
     }
 
     /// <summary>Whether every tag in <paramref name="html"/> is one Markdig writes for the constructs allowed.</summary>
-    internal static bool IsWithinAllowedTags(string html)
+    internal static bool IsWithinAllowedTags(string html) => IsWithinAllowedTags(html, null);
+
+    /// <summary>
+    /// As above; with <paramref name="imagePrefix"/>, an <c>img</c> whose <c>src</c> starts with it (a path of the
+    /// registry, written by the resolver, never by the publisher) is allowed too.
+    /// </summary>
+    internal static bool IsWithinAllowedTags(string html, string? imagePrefix)
     {
         int index = 0;
         while ((index = html.IndexOf('<', index)) >= 0)
@@ -133,12 +185,22 @@ public static class SafeMarkdown
             while (end < html.Length && char.IsAsciiLetterOrDigit(html[end]))
                 end++;
             string tag = html[start..end];
-            if (!AllowedTags.Contains(tag))
-                return false;
             int close = html.IndexOf('>', end);
             if (close < 0)
                 return false;
             string attributes = html[end..close];
+            if (tag == "img" && imagePrefix is not null)
+            {
+                // Markdig writes <img src="…" alt="…" />: the src must be the registry's own, nothing else may appear.
+                if (!attributes.StartsWith(" src=\"" + imagePrefix, StringComparison.Ordinal) ||
+                    attributes.Contains(" on", StringComparison.OrdinalIgnoreCase) || attributes.Contains("style", StringComparison.OrdinalIgnoreCase) ||
+                    attributes.Contains("srcset", StringComparison.OrdinalIgnoreCase) || attributes.Contains("javascript:", StringComparison.OrdinalIgnoreCase))
+                    return false;
+                index = close + 1;
+                continue;
+            }
+            if (!AllowedTags.Contains(tag))
+                return false;
             // The one style Markdig writes: a table cell's alignment.
             foreach (string alignment in (string[])["text-align: left;", "text-align: right;", "text-align: center;"])
                 attributes = attributes.Replace(" style=\"" + alignment + "\"", "", StringComparison.Ordinal);
@@ -153,3 +215,12 @@ public static class SafeMarkdown
         return true;
     }
 }
+
+/// <summary>
+/// How a documentation package's links resolve: <see cref="Symbol"/> maps a symbol id or qualified name to its URL,
+/// <see cref="Relative"/> a relative link (another page) to its URL, <see cref="Image"/> a relative image the package
+/// ships to the registry's URL for it. Each returns null when it does not apply. <see cref="ImagePrefix"/> is the path
+/// every resolved image starts with (the version's docs folder), checked again on the output.
+/// </summary>
+public sealed record MarkdownLinks(
+    Func<string, string?>? Symbol, Func<string, string?>? Relative, Func<string, string?>? Image, string? ImagePrefix);
