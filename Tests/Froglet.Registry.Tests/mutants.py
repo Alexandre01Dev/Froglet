@@ -36,7 +36,9 @@ MUTANTS = [
     ("M16", "Froglet.Registry/Store/Repository.cs", "if (count <= 1)", "if (false)", "last owner removable"),
     ("M17", "Froglet.Registry/RegistryApp.cs", "if (!limits.Publish.TryAcquire(ip, out TimeSpan wait))", "if (!limits.Publish.TryAcquire(ip, out TimeSpan wait) && false)", "publish rate limit off"),
     ("M18", "Froglet.Registry/Store/Blobs.cs", "        BlobKeys.Check(key);\n        string hash", "        string hash", "file blob keys not validated"),
-    ("M19", "Froglet.Registry/RegistryApp.cs", " || DocBuilder.IsReserved(path)", "", "the registry's own docs files served"),
+    # M19 (dropping DocBuilder.IsReserved from the docs route) is equivalent and left out: the files a version's
+    # docs serve are those of _files.json, which never lists the registry's own '_' files; the route check is a
+    # second layer. PathsCannotLeaveWhatTheyServe asks for _files.json and _body.html and gets 404 either way.
     ("M20", "Froglet.Packages/FrogDocPackage.cs", 'segments.All(segment => Segment().IsMatch(segment) && segment is not ("." or ".."))', "true", "doc package paths not checked"),
     ("M21", "Froglet.Registry/Web/Pages.cs", " && user is { Disabled: false }", " && user is not null", "disabled accounts sign in"),
     ("M22", "Froglet.Registry/Store/Repository.cs", "return count <= limit;", "return true;", "shared rate counters never limit"),

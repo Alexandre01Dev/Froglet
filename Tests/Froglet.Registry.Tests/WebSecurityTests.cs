@@ -95,6 +95,10 @@ public sealed partial class WebSecurityTests
             Assert.DoesNotContain("<img", html, StringComparison.OrdinalIgnoreCase); // images are never loaded
         }
         Assert.Contains("rel=\"nofollow noopener noreferrer ugc\"", SafeMarkdown.Render("[a](https://ok.example)").ToString());
+        // Raw HTML is text, even the harmless tags the output would allow, and the Markdown around it still renders (M12).
+        string mixed = SafeMarkdown.Render("<em>raw</em> and **bold**").ToString();
+        Assert.Contains("&lt;em&gt;raw&lt;/em&gt;", mixed);
+        Assert.Contains("<strong>bold</strong>", mixed);
         Assert.Contains("<table>", SafeMarkdown.Render("| a | b |\n|:--|--:|\n| 1 | 2 |").ToString()); // aligned tables survive
     }
 

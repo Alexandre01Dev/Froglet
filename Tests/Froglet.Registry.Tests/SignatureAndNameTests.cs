@@ -32,6 +32,8 @@ public sealed class SignatureAndNameTests
         value[10] ^= 1;
         Assert.False(FrogSignatures.Verify(signature with { Value = Convert.ToBase64String(value) }, "json", "1.0.0", Integrity));
         Assert.False(FrogSignatures.Verify(signature with { Algorithm = "rsa" }, "json", "1.0.0", Integrity));
+        // A valid key and signature presented under another key id: the id frog pins must be the key's own (mutant M7).
+        Assert.False(FrogSignatures.Verify(signature with { KeyId = "ed25519:" + new string('0', 40) }, "json", "1.0.0", Integrity));
         Assert.False(FrogSignatures.Verify(signature with { Value = "!!" }, "json", "1.0.0", Integrity));
         Assert.False(FrogSignatures.Verify(null, "json", "1.0.0", Integrity));
         Assert.Equal(signature, FrogSignatures.FromHeader(FrogSignatures.ToHeader(signature)));
