@@ -333,6 +333,7 @@ logic_status logic_dom_attach(logic_runtime *runtime, FrogletDomHostFn host, voi
 logic_status logic_dom_dispatch(logic_runtime *runtime, int64_t listener, int64_t event);
 logic_status logic_dom_message(logic_runtime *runtime, int64_t listener, const char *channel, size_t channel_length,
                                const char *payload, size_t payload_length);
+logic_status logic_dom_forget(logic_runtime *runtime, int64_t listener);
 ```
 
 `FrogletDomCall`, `FrogletDomResult` and `FrogletDomHostFn` are in the header (guarded by `FROGLET_DOM_TYPES`, so that
@@ -346,11 +347,16 @@ a list of elements.
 
 Handles are the host's numbers: a page value is a `FROGLET_HANDLE` (kind 12, the type's tag in the auxiliary byte),
 not counted, never dereferenced by the library. The script's listeners and callbacks are kept in a table on the
-library's side (65,536 functions at most); the host is handed their 1-based index (`addEventListener`,
+library's side (65,536 functions at a time); the host is handed their 1-based index (`addEventListener`,
 `setTimeout`, `onMessage`) and calls `dom_dispatch(listener, event)` (the event's handle, 0 for a timer) or
-`dom_message(listener, channel, payload)`. A listener that fails returns `<LIB>_FAILED` with the error, which the host
-reports and goes on, as a browser reports a listener's exception. std.json's documents are freed when the call from
-the host returns (FLET3302 for a value kept longer).
+`dom_message(listener, channel, payload)`. Once nothing the host keeps names an index (a timer that ran or was
+cleared, a listener removed, its node let go), the host calls `dom_forget(listener)` between two calls: the function is
+released and the index may be handed again for another, so the table holds the live timers and listeners, not every
+function ever given (a script that sets a timer at each gesture reached the bound after some 8,000 pane moves, and kept
+every closure until then). A host that never forgets keeps them until `runtime_destroy`, as before. A listener
+that fails returns `<LIB>_FAILED` with the error, which the host reports and goes on, as a browser reports a
+listener's exception. std.json's documents are freed when the call from the host returns (FLET3302 for a value kept
+longer).
 
 LilyFrame's host (`native/lilyframe-host/src/froglet/dom.rs`) implements the function on its copy of the page,
 checks every call as the web build does, and turns the changes into the page's mutation records.
