@@ -138,12 +138,23 @@ public sealed class RegistryDb : IAsyncDisposable
             await _sqliteWriter.WaitAsync(cancellation).ConfigureAwait(false);
         try
         {
-            await using DbConnection connection = await OpenAsync(cancellation).ConfigureAwait(false);
-            await using DbTransaction transaction = await connection.BeginTransactionAsync(IsolationLevel.Serializable, cancellation)
-                .ConfigureAwait(false);
-            T result = await work(new Session(this, connection, transaction, cancellation)).ConfigureAwait(false);
-            await transaction.CommitAsync(cancellation).ConfigureAwait(false);
-            return result;
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    await using DbConnection connection = await OpenAsync(cancellation).ConfigureAwait(false);
+                    await using DbTransaction transaction = await connection.BeginTransactionAsync(IsolationLevel.Serializable, cancellation)
+                        .ConfigureAwait(false);
+                    T result = await work(new Session(this, connection, transaction, cancellation)).ConfigureAwait(false);
+                    await transaction.CommitAsync(cancellation).ConfigureAwait(false);
+                    return result;
+                }
+                catch (PostgresException exception) when (attempt < 5 && exception.SqlState is "40001" or "40P01")
+                {
+                    // Two nodes wrote the same rows at once; Postgres kept one. Run the unit again on the new state.
+                    await Task.Delay(Random.Shared.Next(5, 20 * attempt), cancellation).ConfigureAwait(false);
+                }
+            }
         }
         finally
         {

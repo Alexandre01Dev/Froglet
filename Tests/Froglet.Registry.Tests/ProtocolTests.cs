@@ -99,6 +99,20 @@ public sealed class ProtocolTests
     }
 
     [Fact]
+    public async Task TwoPublishersRacingForANewNameLeaveItToOneOfThem()
+    {
+        await using RegistryFixture registry = await RegistryFixture.StartAsync(options => options.PublishPerMinute = 100);
+        string[] tokens = [await registry.TokenAsync(await registry.UserAsync("alice")), await registry.TokenAsync(await registry.UserAsync("bob"))];
+        HttpResponseMessage[] responses = await Task.WhenAll(Enumerable.Range(0, 6).Select(index =>
+            registry.PublishAsync(tokens[index % 2], registry.Archive("fresh", $"1.0.{index}"))));
+        Assert.DoesNotContain(responses, response => (int)response.StatusCode >= 500);
+        List<string> owners = await registry.Store.OwnersAsync("fresh");
+        Assert.Single(owners);
+        List<VersionRecord> versions = await registry.Store.VersionsAsync("fresh");
+        Assert.All(versions, version => Assert.Equal(owners[0], version.Publisher));
+    }
+
+    [Fact]
     public async Task DiscoveryDescribesBothProtocols()
     {
         await using RegistryFixture registry = await RegistryFixture.StartAsync();

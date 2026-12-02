@@ -541,6 +541,8 @@ public static partial class RegistryApp
         {
             if (!FletPackageMetadata.IsValidName(name))
                 return await pages.NotFound(context, "No such package.");
+            if (!string.IsNullOrEmpty(path) && (!BlobKeys.IsValid(path) || DocBuilder.IsReserved(path)))
+                return await pages.NotFound(context, "No such page.");
             if (version == "latest")
             {
                 PackageSummary? package = await registry.Repository.PackageAsync(name, context.RequestAborted);

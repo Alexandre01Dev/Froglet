@@ -154,6 +154,33 @@ public sealed class SiteTests
     }
 
     [Fact]
+    public async Task TheRealFrogDocsRendersAPublishedVersionWhenItIsInstalled()
+    {
+        // FROG_DOCS_BIN=…/frog-docs (cargo build --release in ~/src/frog-docs); skipped without it.
+        if (Environment.GetEnvironmentVariable("FROG_DOCS_BIN") is not { Length: > 0 } binary || !File.Exists(binary))
+            return;
+        await using RegistryFixture registry = await RegistryFixture.StartAsync(options => options.DocsCommand =
+            $"{binary} build --untrusted --root {{root}} --model {{model}} --out {{out}} --version-name {{version}}");
+        string token = await registry.TokenAsync(await registry.UserAsync("alice"));
+        await registry.PublishAsync(token, registry.Archive("greet", files: new Dictionary<string, string>
+        {
+            ["README.md"] = "# Greet\n\n<script>alert(1)</script> [x](javascript:alert(1))",
+            ["greet/extra.flet"] = "/// A point.\nexport record Point { x: Int, y: Int }\n",
+        }));
+        await registry.RunJobsAsync();
+        Assert.Equal("frog-docs", (await registry.Store.VersionAsync("greet", "1.0.0"))!.DocStatus);
+        string index = await registry.Http.GetStringAsync("/docs/greet/1.0.0/");
+        Assert.Contains("_static/", index);
+        Assert.DoesNotContain("<script>alert(1)</script>", index);
+        Assert.Equal(HttpStatusCode.OK, (await registry.Http.GetAsync("/docs/greet/1.0.0/_static/app.js")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await registry.Http.GetAsync("/docs/greet/1.0.0/llms-full.txt")).StatusCode);
+        // The text may stay (as text); what must not exist is a link or a script made of it.
+        string html = await registry.Http.GetStringAsync("/docs/greet/1.0.0/");
+        Assert.DoesNotMatch("(href|src)\\s*=\\s*[\"']?\\s*javascript:", html);
+        Assert.DoesNotContain("<script>alert", html);
+    }
+
+    [Fact]
     public async Task AFailingFrogDocsIsRetriedThenMarkedFailed()
     {
         await using RegistryFixture registry = await RegistryFixture.StartAsync(options => options.DocsCommand = "/nonexistent/frog-docs {model}");

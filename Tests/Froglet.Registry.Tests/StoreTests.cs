@@ -208,6 +208,7 @@ public sealed class StoreTests
         Assert.Equal("auto", options.Region);
         Assert.Throws<ArgumentException>(() => S3Options.Parse("s3://bucket?endpoint=http://evil.example", name => environment.GetValueOrDefault(name)));
         Assert.NotNull(S3Options.Parse("s3://bucket?endpoint=http://127.0.0.1:9000", name => environment.GetValueOrDefault(name)));
+        Assert.NotNull(S3Options.Parse("s3://bucket?endpoint=http://minio:9000&allowHttp=true", name => environment.GetValueOrDefault(name)));
         Assert.Throws<ArgumentException>(() => S3Options.Parse("s3://bucket?endpoint=https://x.example", _ => null));
     }
 

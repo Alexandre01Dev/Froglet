@@ -33,6 +33,16 @@ public sealed record Job(long Id, string Kind, string Payload, int Attempts);
 
 public sealed record Dependent(string Package, string Version, string Range);
 
+/// <summary>What recording a published version did.</summary>
+public enum InsertResult
+{
+    Inserted,
+    /// <summary>The version exists already: versions are immutable.</summary>
+    VersionExists,
+    /// <summary>The package exists (another publish created it meanwhile) and the publisher does not own it.</summary>
+    NotOwner
+}
+
 /// <summary>Every query of the registry, over <see cref="RegistryDb"/>: the only place SQL is written.</summary>
 public sealed class Repository(RegistryDb db)
 {
@@ -262,20 +272,26 @@ public sealed class Repository(RegistryDb db)
     /// version, its dependencies, the audit line, and the docs job. Returns false when the version already exists
     /// (another node published it first: versions are immutable).
     /// </summary>
-    public Task<bool> InsertVersionAsync(string name, string kind, FrogPublishedVersion entry, long publisherId, bool isNew,
+    public Task<InsertResult> InsertVersionAsync(string name, string kind, FrogPublishedVersion entry, long publisherId,
         string? readme, string? ip, CancellationToken c = default) =>
         db.WriteAsync(async s =>
         {
             long now = RegistryDb.Now();
             object? exists = await s.ScalarAsync("SELECT 1 FROM versions WHERE package = @n AND version = @v", "@n", name, "@v", entry.Version);
             if (exists is not null)
-                return false;
-            if (isNew)
+                return InsertResult.VersionExists;
+            // Ownership is decided again inside the transaction: two first publishes of one new name may race, and the
+            // loser must not slip a version into the winner's package (nor fail on the unique name).
+            if (await s.ScalarAsync("SELECT 1 FROM packages WHERE name = @n", "@n", name) is null)
             {
                 await s.ExecuteAsync("INSERT INTO packages (name, kind, created_at, updated_at) VALUES (@n, @k, @t, @t)",
                     "@n", name, "@k", kind, "@t", now);
                 await s.ExecuteAsync("INSERT INTO package_owners (package, user_id, added_at) VALUES (@n, @u, @t)",
                     "@n", name, "@u", publisherId, "@t", now);
+            }
+            else if (await s.ScalarAsync("SELECT 1 FROM package_owners WHERE package = @n AND user_id = @u", "@n", name, "@u", publisherId) is null)
+            {
+                return InsertResult.NotOwner;
             }
             await s.ExecuteAsync(
                 "INSERT INTO versions (package, version, integrity, size, entry_json, published_at, publisher_id, readme) " +
@@ -291,7 +307,7 @@ public sealed class Repository(RegistryDb db)
             await AuditAsync(s, null, "publish", $"{name}@{entry.Version}", entry.Integrity, ip, publisherId);
             await EnqueueAsync(s, "docs", $"{name}@{entry.Version}", now);
             await EnqueueAsync(s, "mirror", name, now);
-            return true;
+            return InsertResult.Inserted;
         }, c);
 
     /// <summary>Recomputes a package's latest release, description and keywords after a publish or a yank.</summary>

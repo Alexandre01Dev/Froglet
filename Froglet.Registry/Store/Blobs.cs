@@ -145,8 +145,9 @@ public sealed record S3Options(Uri Endpoint, string Bucket, string Region, strin
         if (!query.TryGetValue("endpoint", out string? endpoint))
             throw new ArgumentException("An s3:// location needs ?endpoint=https://… (for R2: https://<account>.r2.cloudflarestorage.com).");
         Uri endpointUri = new(endpoint);
-        if (endpointUri.Scheme != "https" && !IPAddress.TryParse(endpointUri.Host, out _) && endpointUri.Host != "localhost")
-            throw new ArgumentException("An S3 endpoint must be https, except on a local address.");
+        bool privateNetwork = query.GetValueOrDefault("allowHttp") == "true";
+        if (endpointUri.Scheme != "https" && !IPAddress.TryParse(endpointUri.Host, out _) && endpointUri.Host != "localhost" && !privateNetwork)
+            throw new ArgumentException("An S3 endpoint must be https, except on an IP address, localhost, or with &allowHttp=true on a private network.");
         string accessKey = environment("FROGPKG_S3_ACCESS_KEY_ID") ??
             throw new ArgumentException("Set FROGPKG_S3_ACCESS_KEY_ID and FROGPKG_S3_SECRET_ACCESS_KEY for an s3:// store.");
         string secret = environment("FROGPKG_S3_SECRET_ACCESS_KEY") ??

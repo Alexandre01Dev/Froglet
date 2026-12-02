@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""Named mutants of frogpkg's security guards (CONSIGNES §5, class A).
+
+Each mutant removes or weakens one guard; the registry's tests must fail for every one ("killed"). A mutant that
+survives is a guard no test holds. Run from the repository root:
+
+    python3 -I Tests/Froglet.Registry.Tests/mutants.py            # all
+    python3 -I Tests/Froglet.Registry.Tests/mutants.py M3 M7      # some
+
+Each file is restored after its mutant, whatever happens. The report goes to stdout and mutants-report.txt.
+"""
+import pathlib
+import subprocess
+import sys
+import time
+
+ROOT = pathlib.Path.cwd()
+TESTS = "Tests/Froglet.Registry.Tests/Froglet.Registry.Tests.csproj"
+
+MUTANTS = [
+    ("M1", "Froglet.Registry/Web/WebAuth.cs", "return Secrets.FixedTimeEquals(formToken, session.Csrf);", "return true;", "CSRF token of a session not checked"),
+    ("M2", "Froglet.Registry/Web/WebAuth.cs", 'if (fetchSite is not null && fetchSite is not ("same-origin" or "none"))', "if (false)", "Sec-Fetch-Site ignored"),
+    ("M3", "Froglet.Registry/RegistryService.cs", "!pair.Token.IsActive(now) || ", "", "expired or revoked tokens accepted"),
+    ("M4", "Froglet.Registry/RegistryService.cs", "if (!caller.May(TokenScopes.Publish))", "if (false)", "publish scope not checked"),
+    ("M5", "Froglet.Registry/RegistryService.cs", "else if (keys.Count > 0)", "else if (false)", "unsigned publish accepted from a publisher with keys"),
+    ("M6", "Froglet.Registry/RegistryService.cs", "if (key is null || key.PublicKey != signature.PublicKey)", "if (false)", "signature by a key not the publisher's"),
+    ("M7", "Froglet.Packages/FrogSignatures.cs", "if (!string.Equals(signature.KeyId, Fingerprint(publicKey), StringComparison.Ordinal))", "if (false)", "key id not bound to the key"),
+    ("M8", "Froglet.Packages/FrogInstaller.cs", "if (changed.Count > 0 && !request.AllowSignerChange)", "if (false)", "signer change accepted silently"),
+    ("M9", "Froglet.Packages/FrogArchive.cs", ' || !IsPortableSegment(segment)', "", "unportable entry names accepted"),
+    ("M10", "Froglet.Packages/FrogArchive.cs", "_ = zip.Entries.Count;", "", "central directory read outside the guard"),
+    ("M11", "Froglet.Registry/Security/SafeMarkdown.cs", "                    link.Url = Allowed(link.Url);\n", "", "Markdown link URLs not filtered"),
+    ("M12", "Froglet.Registry/Security/SafeMarkdown.cs", "        .DisableHtml()\n", "", "raw HTML allowed in Markdown"),
+    ("M13", "Froglet.Registry/Security/Html.cs", 'public void AppendFormatted(string? text) => _text.Append(Encoder.Encode(text ?? ""));', 'public void AppendFormatted(string? text) => _text.Append(text ?? "");', "page holes not encoded"),
+    ("M14", "Froglet.Registry/RegistryService.cs", "if (builtIn && !user.IsAdmin)", "if (false)", "reserved names free"),
+    ("M15", "Froglet.Registry/RegistryService.cs", "if (!FrogNames.AreConfusable(name, other))", "if (true)", "typosquatting not checked"),
+    ("M16", "Froglet.Registry/Store/Repository.cs", "if (count <= 1)", "if (false)", "last owner removable"),
+    ("M17", "Froglet.Registry/RegistryApp.cs", "if (!limits.Publish.TryAcquire(ip, out TimeSpan wait))", "if (!limits.Publish.TryAcquire(ip, out TimeSpan wait) && false)", "publish rate limit off"),
+    ("M18", "Froglet.Registry/Store/Blobs.cs", "        BlobKeys.Check(key);\n        string hash", "        string hash", "file blob keys not validated"),
+    ("M19", "Froglet.Registry/RegistryApp.cs", " || DocBuilder.IsReserved(path)", "", "the registry's own docs files served"),
+    ("M20", "Froglet.Registry/Docs/DocBuilder.cs", "            start.Environment.Clear();\n", "", "frog-docs inherits the server's environment"),
+    ("M21", "Froglet.Registry/Web/Pages.cs", " && user is { Disabled: false }", " && user is not null", "disabled accounts sign in"),
+    ("M22", "Froglet.Registry/Store/Repository.cs", "return count <= limit;", "return true;", "shared rate counters never limit"),
+    ("M23", "Froglet.Registry/Web/WebAuth.cs", "found.ExpiresAt > RegistryDb.Now() &&", "", "expired sessions accepted"),
+    ("M24", "Froglet.Packages/FrogInstaller.cs", "!FrogSignatures.Verify(signature, package.Name, package.Version, package.Integrity, out string? reason)", "false && !FrogSignatures.Verify(signature, package.Name, package.Version, package.Integrity, out string? reason)", "frog install ignores invalid signatures"),
+    ("M25", "Froglet.Registry/Web/WebAuth.cs", "!remote.MapToIPv6().Equals(proxy.MapToIPv6())", "false", "X-Forwarded-For believed from anyone"),
+]
+
+
+def run(command):
+    return subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
+
+
+def main():
+    wanted = set(sys.argv[1:])
+    report = []
+    for name, path, old, new, what in MUTANTS:
+        if wanted and name not in wanted:
+            continue
+        file = ROOT / path
+        original = file.read_text(encoding="utf-8")
+        if original.count(old) != 1:
+            report.append(f"{name} NOT APPLIED ({original.count(old)} matches) {path}: {what}")
+            print(report[-1], flush=True)
+            continue
+        started = time.time()
+        try:
+            file.write_text(original.replace(old, new), encoding="utf-8")
+            build = run(["dotnet", "build", TESTS, "-nologo", "-v", "q", "-m:2"])
+            if build.returncode != 0:
+                verdict = "killed (does not compile)"
+            else:
+                test = run(["dotnet", "test", TESTS, "--no-build", "-nologo"])
+                verdict = "killed" if test.returncode != 0 else "SURVIVED"
+                if test.returncode != 0:
+                    failed = [line.strip() for line in test.stdout.splitlines() if line.strip().startswith("Failed ")]
+                    verdict += f" by {len(failed)} test(s): " + "; ".join(line.split(" [")[0].replace("Failed ", "").split(".")[-1] for line in failed[:3])
+        finally:
+            file.write_text(original, encoding="utf-8")
+        report.append(f"{name} {verdict} — {what} ({path}, {time.time() - started:.0f} s)")
+        print(report[-1], flush=True)
+    run(["dotnet", "build", TESTS, "-nologo", "-v", "q", "-m:2"])  # leave the tree built from the real sources
+    (ROOT / "Tests/Froglet.Registry.Tests/mutants-report.txt").write_text("\n".join(report) + "\n", encoding="utf-8")
+    survivors = [line for line in report if "SURVIVED" in line or "NOT APPLIED" in line]
+    print(f"\n{len(report) - len(survivors)}/{len(report)} killed")
+    return 1 if survivors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

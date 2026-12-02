@@ -189,11 +189,13 @@ public sealed class RegistryService(RegistryOptions options, Repository reposito
         // Content-addressed: two racing publishes of the same name and version never overwrite each other's bytes.
         await blobs.PutAsync(ArchiveKey(entry.Integrity), archive, "application/zip", BlobCache.Immutable, cancellation).ConfigureAwait(false);
         string? readme = ReadReadme(archive);
-        bool inserted = await repository.InsertVersionAsync(name, FrogletLibrary, entry, caller.User.Id, existing is null, readme, ip,
-            cancellation).ConfigureAwait(false);
-        if (!inserted)
+        InsertResult result = await repository.InsertVersionAsync(name, FrogletLibrary, entry, caller.User.Id, readme, ip, cancellation)
+            .ConfigureAwait(false);
+        if (result == InsertResult.VersionExists)
             throw new RegistryException(409, $"{name} {entry.Version} is already published: a published version never changes. " +
                 "Raise the version in froglet.fletproj (the 'version' line), then publish again.");
+        if (result == InsertResult.NotOwner)
+            throw new RegistryException(403, $"'{name}' was just created by someone else: only its owners publish new versions.");
         _indexCache.TryRemove(name, out _);
         return entry;
     }

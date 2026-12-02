@@ -264,6 +264,22 @@ public sealed partial class WebSecurityTests
     }
 
     [Fact]
+    public async Task ExpiredSessionsAndDisabledAccountsGetNothing()
+    {
+        await using RegistryFixture registry = await RegistryFixture.StartAsync();
+        await registry.UserAsync("alice");
+        await registry.UserAsync("eve");
+        RegistryFixture.Browser browser = registry.NewBrowser();
+        await browser.LoginAsync("alice");
+        Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync("/account")).Status);
+        await registry.Store.Db.WriteAsync(session => session.ExecuteAsync("UPDATE sessions SET expires_at = 1"));
+        Assert.Equal(HttpStatusCode.Redirect, (await browser.GetAsync("/account")).Status);
+
+        await registry.Store.Db.WriteAsync(session => session.ExecuteAsync("UPDATE users SET disabled = 1 WHERE name = 'eve'"));
+        Assert.Equal(HttpStatusCode.Unauthorized, await registry.NewBrowser().LoginAsync("eve"));
+    }
+
+    [Fact]
     public async Task WeakPasswordsAreRefused()
     {
         Assert.NotNull(Passwords.Weakness("short", "alice"));

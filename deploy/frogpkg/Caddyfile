@@ -1,0 +1,7 @@
+# In production: the domain instead of :8080, and Caddy gets the certificate itself.
+:8080 {
+	reverse_proxy node1:8790 node2:8790 {
+		lb_policy round_robin
+		health_uri /readyz
+	}
+}
