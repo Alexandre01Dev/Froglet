@@ -1448,7 +1448,17 @@ static inline FROGLET_ALWAYS_INLINE bool froglet_check_accepts(const FrogletFiel
         case FROGLET_CHECK_COLLECTION:
             if (value.kind != check->kind)
                 return false;
-            return froglet_collection_definition(value) == (const void *)check->record;
+            if (froglet_collection_definition(value) == (const void *)check->record)
+                return true;
+            /* Two lists laid out alike under two names (a literal's List<Item> and a field's List<record:..Item>) fit. */
+            if (value.kind == FROGLET_LIST) {
+                const FrogletListDef *have = froglet_as_list(value)->definition;
+                const FrogletListDef *want = (const FrogletListDef *)(const void *)check->record;
+                return have != NULL && have->element_kind == want->element_kind &&
+                    have->element_size == want->element_size && have->record == want->record &&
+                    have->holds_references == want->holds_references;
+            }
+            return false;
         case FROGLET_CHECK_ENUM: {
             if (value.kind != FROGLET_ENUM)
                 return false;

@@ -62,13 +62,13 @@ export fun start() {
     }
     show([Item(id: "a", name: "A", qty: 1, many: false), Item(id: "b", name: "B", qty: 2, many: true), Item(id: "c", name: "C", qty: 3, many: true)]);
     tags(["x", "y"]);
+    onMessage(fun(channel: String, payload: String) {
+        if (channel == "items") { show(json.decode<List<Item>>(payload)); }
+        if (channel == "tags") { tags(json.decode<List<String>>(payload)); }
+        if (channel == "json") {
+            const card = document.getElementById("card");
+            if (card != null) { bind(card, json.parse(payload)); }
+        }
+    });
 }
 
-onMessage(fun(channel: String, payload: String) {
-    if (channel == "items") { show(json.decode<List<Item>>(payload)); }
-    if (channel == "tags") { tags(json.decode<List<String>>(payload)); }
-    if (channel == "json") {
-        const card = document.getElementById("card");
-        if (card != null) { bind(card, json.parse(payload)); }
-    }
-});
