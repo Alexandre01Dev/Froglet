@@ -1,0 +1,4 @@
+// Compiles, but the web build cannot export a function taking a ref parameter (FLETJS008).
+export fun bump(ref value: Int) {
+    value = value + 1;
+}

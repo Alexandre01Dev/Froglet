@@ -108,6 +108,10 @@ internal sealed partial class Cli
             $"lib    {FrogTemplates.Summary(FrogTemplateKind.Lib)} (or --lib)",
             $"game   {FrogTemplates.Summary(FrogTemplateKind.Game)}",
             $"web    {FrogTemplates.Summary(FrogTemplateKind.Web)}",
+            "",
+            "frog new language <id> [--extension .ext] writes a language package instead:",
+            ".froglet/languages/<id>/ (manifest, declarative analyzer, corpus), served by",
+            "froglet-lsp in every editor as soon as the folder is opened.",
         ]),
         ["init"] = ("init [folder] [--template app|lib|game|web]",
         [

@@ -3,6 +3,7 @@ using Froglet.LanguageServer.Analysis;
 using Froglet.LanguageServer.Documents;
 using Froglet.LanguageServer.Handlers;
 using Froglet.LanguageServer.Language;
+using Froglet.LanguageServer.Registry;
 using Froglet.LanguageServer.Workspace;
 using Microsoft.Extensions.DependencyInjection;
 using OmniSharp.Extensions.JsonRpc;
@@ -37,23 +38,48 @@ if (options.ShowVersion)
 // repository must never be the one the runtime finds. Every path the server handles is absolute; the log file, the
 // one relative path it accepts, is resolved first. See Docs/froglet/security.md.
 string? logFile = options.LogFile is null ? null : Path.GetFullPath(options.LogFile);
+// The language folders given on the command line are relative to where the server was started, like the log file.
+string[] languageFolders = options.LanguageFolders.Select(Path.GetFullPath).ToArray();
 Directory.SetCurrentDirectory(AppContext.BaseDirectory);
 
 ServerLog.Configure(options.LogLevel, logFile, writeToStandardError: true);
 ServerLog.Information($"{FrogletServerInfo.Name} {FrogletServerInfo.Version} starting on stdio");
 
+// The languages and variants the server understands: Editors/Languages (shipped beside it as languages/), the
+// configured folders, then the packages of the workspace folders the client's initialize names. That message is read
+// here, before the protocol layer builds its handlers, because their document selectors and token legend are fixed
+// when they are built (InitializePeek).
+ServedLanguages.Registry = ServedLanguages.LoadInitial(
+    languageFolders, Environment.GetEnvironmentVariable(ServedLanguages.EnvironmentVariable));
+(Stream protocolInput, IReadOnlyList<string> initialRoots) =
+    await InitializePeek.ReadAsync(Console.OpenStandardInput());
+// Data, never code: a manifest names one of the server's own analyzers.
+ServedLanguages.Registry = ServedLanguages.WithWorkspace(ServedLanguages.Registry, initialRoots);
+foreach (LanguageRegistryProblem problem in ServedLanguages.Registry.Problems)
+    ServerLog.Warning($"language {problem.Path ?? "<unknown>"} refused: {problem.Message}");
+ServerLog.Information(
+    $"languages: {string.Join(", ", ServedLanguages.Registry.Entries.Select(entry => entry.Id))}" +
+    (MossDocumentAnalyzer.IsAvailable ? "" : " (MOSS analysis not in this build)"));
+
 DocumentStore documents = new();
 DocumentChangeBroker broker = new();
-FrogletAnalyzer analyzer = new();
+LanguageAnalyzers? languages = null;
+FrogletAnalyzer analyzer = new()
+{
+    // Each file is compiled for what its name says (name.web.flet for the web target, ...), from the registry.
+    OptionsFor = path => languages!.FrogletOptionsFor(path),
+    TargetSupport = new WebTargetSupport(),
+};
+languages = new LanguageAnalyzers(analyzer);
 AnalysisStatistics statistics = new();
-RequestContext requestContext = new(documents, analyzer);
+RequestContext requestContext = new(documents, analyzer, languages);
 WorkspaceIndex workspaceIndex = new(documents);
 IntrospectionEndpoints introspection = new(documents, statistics);
 
 try
 {
     LanguageServer server = await LanguageServer.From(builder => builder
-        .WithInput(Console.OpenStandardInput())
+        .WithInput(protocolInput)
         .WithOutput(Console.OpenStandardOutput())
         .WithServerInfo(new OmniSharp.Extensions.LanguageServer.Protocol.Models.ServerInfo
         {
@@ -65,6 +91,7 @@ try
             .AddSingleton(documents)
             .AddSingleton(broker)
             .AddSingleton(analyzer)
+            .AddSingleton(languages)
             .AddSingleton(requestContext)
             .AddSingleton(workspaceIndex)
             .AddSingleton(new Froglet.LanguageServer.Engine.NativeContractLocator())
@@ -92,6 +119,9 @@ try
         .OnRequest<ContractAccessParams, ContractAccessResult>(
             ContractAccessEndpoint.Method,
             request => Task.FromResult(ContractAccessEndpoint.Describe(request)))
+        .OnRequest<LanguagesParams, LanguagesResult>(
+            LanguagesEndpoint.Method,
+            _ => Task.FromResult(LanguagesEndpoint.Describe(ServedLanguages.Registry, SemanticTokensRequestHandler.Legend())))
         .OnInitialize((_, request, _) =>
         {
             ServerLog.Information(
@@ -127,7 +157,7 @@ try
                 roots.Add(rootUri.GetFileSystemPath());
 
             workspaceIndex.WorkspaceRoots = roots;
-
+            // The workspace's language packages were loaded from this same message before the server was built.
             return Task.CompletedTask;
         })
         .OnInitialized((_, _, response, _) =>
@@ -135,6 +165,8 @@ try
             // Tells clients they may ask which documents to open read-only (froglet/contractAccess).
             response.Capabilities.Experimental ??= new Dictionary<string, Newtonsoft.Json.Linq.JToken>();
             response.Capabilities.Experimental[ContractAccessEndpoint.Capability] = true;
+            // Tells clients they may ask for the language registry (froglet/languages).
+            response.Capabilities.Experimental[LanguagesEndpoint.Capability] = true;
 
             ServerLog.Information("initialized");
             return Task.CompletedTask;
@@ -148,7 +180,7 @@ try
     // Wired after construction on purpose: publishing needs the finished server, and the
     // sync handler that feeds it was built before the server existed. The broker is the seam.
     await using DiagnosticsPublisher publisher = new(server, documents);
-    await using AnalysisScheduler scheduler = new(analyzer, statistics, publisher.PublishAsync);
+    await using AnalysisScheduler scheduler = new(languages, statistics, publisher.PublishAsync);
 
     Task ScheduleCurrentSnapshotAsync(TextDocumentState document)
     {

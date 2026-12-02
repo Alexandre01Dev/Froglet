@@ -1,0 +1,7 @@
+// A plain module: analysed for the native target, with std.dom registered as frog registers it.
+include std.dom;
+
+fun count() {
+    const list = document.getElementById("list");
+    print(list.childElementCount);
+}

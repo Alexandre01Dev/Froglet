@@ -28,11 +28,42 @@ public sealed class RequestContext
 {
     private readonly DocumentStore _documents;
     private readonly FrogletAnalyzer _analyzer;
+    private readonly LanguageAnalyzers _languages;
 
-    public RequestContext(DocumentStore documents, FrogletAnalyzer analyzer)
+    public RequestContext(DocumentStore documents, FrogletAnalyzer analyzer, LanguageAnalyzers? languages = null)
     {
         _documents = documents;
         _analyzer = analyzer;
+        _languages = languages ?? new LanguageAnalyzers(analyzer);
+    }
+
+    /// <summary>The analyzers of every registered language.</summary>
+    public LanguageAnalyzers Languages => _languages;
+
+    /// <summary>
+    /// An open document of a language other than Froglet (MOSS, a language package), with its analyzer. False for a
+    /// Froglet document, a contract, or one the server does not hold.
+    /// </summary>
+    public bool TryResolveOther(
+        DocumentUri uri,
+        Position? position,
+        out TextDocumentState document,
+        out IDocumentLanguageAnalyzer analyzer,
+        out Froglet.LanguageServer.Registry.ResolvedLanguage language,
+        out int offset)
+    {
+        document = null!;
+        analyzer = null!;
+        language = null!;
+        offset = 0;
+
+        TextDocumentState? state = _documents.TryGet(uri.ToString());
+        if (state is null || !_languages.TryGetOther(state, out analyzer, out language))
+            return false;
+
+        document = state;
+        offset = position is null ? 0 : state.Coordinates.ToOffset(position.Line, position.Character);
+        return true;
     }
 
     public bool TryResolve(
@@ -47,7 +78,8 @@ public sealed class RequestContext
         offset = 0;
 
         TextDocumentState? state = _documents.TryGet(uri.ToString());
-        if (state is null)
+        // Froglet's features answer Froglet documents only: a MOSS file parsed as Froglet would get nonsense.
+        if (state is null || !_languages.IsFroglet(state))
             return false;
 
         document = state;
@@ -130,6 +162,24 @@ public sealed class CompletionRequestHandler(
         if (context.TryResolveContract(request.TextDocument.Uri, request.Position, out _, out _))
             return Task.FromResult(new CompletionList());
 
+        // Another registered language answers from its own analyzer.
+        if (context.TryResolveOther(request.TextDocument.Uri, request.Position, out TextDocumentState other,
+                out IDocumentLanguageAnalyzer analyzer, out Registry.ResolvedLanguage language, out int otherOffset))
+        {
+            return Task.FromResult(new CompletionList(analyzer.Complete(other, language, otherOffset)
+                .Select(entry => new CompletionItem
+                {
+                    Label = entry.Label,
+                    Kind = ToProtocolKind(entry.Kind),
+                    Detail = entry.Detail,
+                    InsertText = entry.InsertText,
+                    Documentation = entry.Documentation is null
+                        ? null
+                        : new StringOrMarkupContent(new MarkupContent { Kind = MarkupKind.Markdown, Value = entry.Documentation }),
+                })
+                .ToList()));
+        }
+
         if (!context.TryResolve(request.TextDocument.Uri, request.Position,
                 out TextDocumentState document, out SyntaxTree tree, out int offset))
         {
@@ -197,6 +247,23 @@ public sealed class HoverRequestHandler(RequestContext context, LanguageFeatures
         // A contract is not Froglet source; its own doc comments are already on screen.
         if (context.TryResolveContract(request.TextDocument.Uri, request.Position, out _, out _))
             return Task.FromResult<Hover?>(null);
+
+        if (context.TryResolveOther(request.TextDocument.Uri, request.Position, out TextDocumentState other,
+                out IDocumentLanguageAnalyzer analyzer, out Registry.ResolvedLanguage language, out int otherOffset))
+        {
+            LanguageHover? hover = analyzer.Hover(other, language, otherOffset);
+            return Task.FromResult<Hover?>(hover is null
+                ? null
+                : new Hover
+                {
+                    Contents = new MarkedStringsOrMarkupContent(new MarkupContent
+                    {
+                        Kind = MarkupKind.Markdown,
+                        Value = hover.Markdown,
+                    }),
+                    Range = RequestContext.ToRange(other, hover.Span),
+                });
+        }
 
         if (!context.TryResolve(request.TextDocument.Uri, request.Position,
                 out TextDocumentState document, out SyntaxTree tree, out int offset))

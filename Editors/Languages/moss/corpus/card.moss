@@ -1,0 +1,10 @@
+tokens {
+    color.text: #1d1d1f;
+    space.m: 12px;
+}
+
+style card {
+    color: color.text;
+    padding: space.m;
+    :hover { color: #000000; }
+}

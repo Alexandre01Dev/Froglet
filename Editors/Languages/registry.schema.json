@@ -1,0 +1,424 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://frogengine.dev/schemas/froglet-language-registry-1.json",
+  "title": "Froglet language registry entry",
+  "description": "One language or variant the Froglet language server and the editors understand (LILYFRAME_FLETX_MOSS_PLAN.md §4.1). Editors/Languages/<id>/language.json for the languages shipped with the server; <workspace>/.froglet/languages/<id>/language.json, .frog/packages/<package>/languages/<id>/language.json, --languages <folder> and FROGLET_LANGUAGES for the ones added without republishing an editor. A manifest is data: it names one of the analyzers compiled into the server, it never brings code.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "id",
+    "kind",
+    "displayName",
+    "match"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "schemaVersion": {
+      "description": "The version of this schema. A reader refuses a version it does not know rather than half-reading it.",
+      "const": 1
+    },
+    "id": {
+      "description": "The language identifier: the LSP languageId, the VS Code language id, the Neovim filetype.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+      "maxLength": 64
+    },
+    "kind": {
+      "description": "language: a language of its own. variant: a language derived from base, recognised by its own file names, with options for base's analyzer.",
+      "enum": [
+        "language",
+        "variant"
+      ]
+    },
+    "base": {
+      "description": "For a variant, the language (or variant) it derives from.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+    },
+    "displayName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "aliases": {
+      "description": "Other names editors show for the language.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 80
+      },
+      "maxItems": 8
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 400
+    },
+    "match": {
+      "description": "How a file is recognised: by extension, by exact file name, or by a file-name pattern (one *, no folders). A file matched by several entries gets the most specific one, and every matching variant of the same language adds its options.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "extensions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^\\.[A-Za-z0-9][A-Za-z0-9_-]*$",
+            "maxLength": 32
+          },
+          "maxItems": 16
+        },
+        "filenames": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(?!.*\\.\\.)(?!\\.$)[A-Za-z0-9._+-]+$",
+            "maxLength": 128
+          },
+          "maxItems": 16
+        },
+        "patterns": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(?!.*\\.\\.)[A-Za-z0-9._+-]*\\*[A-Za-z0-9._+-]*$",
+            "maxLength": 128
+          },
+          "maxItems": 16
+        }
+      }
+    },
+    "editorIdentity": {
+      "description": "own: editors give these files this entry's id (a file type of its own). base: editors keep treating them as the base language (same VS Code language, Neovim filetype, JetBrains file type, so the same grammar, snippets and commands); only the server applies the variant. Default: own for a language, base for a variant matched by patterns only.",
+      "enum": [
+        "own",
+        "base"
+      ]
+    },
+    "comments": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "line": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8
+        },
+        "block": {
+          "$ref": "#/$defs/pair"
+        }
+      }
+    },
+    "brackets": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/pair"
+      },
+      "maxItems": 8
+    },
+    "quotes": {
+      "description": "Quote characters that auto-close outside strings and comments.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 3
+      },
+      "maxItems": 4
+    },
+    "indentation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "increase",
+        "decrease"
+      ],
+      "properties": {
+        "increase": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "decrease": {
+          "type": "string",
+          "maxLength": 200
+        }
+      }
+    },
+    "grammar": {
+      "description": "The TextMate grammar editors colour with before (and besides) the server's semantic tokens. generated: written by Editors/Language/generate.mjs (generator names the routine). provided: a grammar file kept in this folder and copied into the editors. base: the base language's grammar under this entry's scope. none: semantic tokens only (a package added without republishing).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "generated",
+            "provided",
+            "base",
+            "none"
+          ]
+        },
+        "generator": {
+          "enum": [
+            "froglet",
+            "froglet-interface",
+            "froglet-project"
+          ]
+        },
+        "file": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]+\\.tmLanguage\\.json$"
+        },
+        "scopeName": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9.-]*$"
+        }
+      }
+    },
+    "embeddedLanguages": {
+      "description": "TextMate scopes whose content is another language (VS Code's embeddedLanguages).",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]*$"
+      },
+      "maxProperties": 8
+    },
+    "semanticTokenTypes": {
+      "description": "Token types the analyzer emits beyond the standard ones. Each is added to the server's legend; editors that do not know it colour it as its superType.",
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "superType",
+          "description"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9]*$"
+          },
+          "superType": {
+            "$ref": "#/$defs/standardTokenType"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 200
+          }
+        }
+      }
+    },
+    "snippets": {
+      "description": "metadata: Froglet's snippets from Editors/Language/froglet-language.json. none: no snippets.",
+      "enum": [
+        "metadata",
+        "none"
+      ]
+    },
+    "icon": {
+      "enum": [
+        "frog"
+      ]
+    },
+    "analyzer": {
+      "description": "The analyzer compiled into the server that handles these files (diagnostics, hover, completion, semantic tokens). A variant inherits its base's. none: editors know the file type, the server does not claim it.",
+      "enum": [
+        "froglet",
+        "moss",
+        "declarative",
+        "none"
+      ]
+    },
+    "options": {
+      "description": "Options handed to the analyzer. froglet: target (web | native: the host, std.platform and per-target modules the file is compiled with), formFactor (mobile | tablet | desktop), markup (a .fletx file; the syntax does not exist yet), contract (a .fleti contract, read, not compiled).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "target": {
+          "enum": [
+            "web",
+            "native"
+          ]
+        },
+        "formFactor": {
+          "enum": [
+            "mobile",
+            "tablet",
+            "desktop"
+          ]
+        },
+        "markup": {
+          "type": "boolean"
+        },
+        "contract": {
+          "type": "boolean"
+        }
+      }
+    },
+    "lexical": {
+      "description": "For the declarative analyzer: what the server colours, from words and delimiters alone.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "keywords": {
+          "$ref": "#/$defs/words"
+        },
+        "types": {
+          "$ref": "#/$defs/words"
+        },
+        "constants": {
+          "$ref": "#/$defs/words"
+        },
+        "lineComment": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8
+        },
+        "blockComment": {
+          "$ref": "#/$defs/pair"
+        },
+        "strings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 3
+          },
+          "maxItems": 4
+        },
+        "numbers": {
+          "type": "boolean"
+        },
+        "operators": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "caseSensitive": {
+          "type": "boolean"
+        }
+      }
+    },
+    "editors": {
+      "description": "Per-editor hints for the shipped languages, read by generate.mjs only.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "vscode": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "configuration": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]+\\.json$"
+            },
+            "grammarPath": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]+\\.tmLanguage\\.json$"
+            }
+          }
+        },
+        "jetbrains": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "fileType",
+            "language",
+            "implementationClass"
+          ],
+          "properties": {
+            "fileType": {
+              "type": "string"
+            },
+            "language": {
+              "type": "string"
+            },
+            "implementationClass": {
+              "type": "string",
+              "pattern": "^[a-z][A-Za-z0-9_.]*$"
+            }
+          }
+        },
+        "neovim": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "detect": {
+              "description": "generated: the shared ftdetect file maps the extensions to the filetype. provided: a hand-written ftdetect file in Editors/Neovim/ftdetect/<id>.lua does it (MOSS chooses between moss and css).",
+              "enum": [
+                "generated",
+                "provided"
+              ]
+            },
+            "syntax": {
+              "description": "provided: Editors/Neovim/syntax/<id>.vim is hand-written. base: generated, it loads the base language's syntax.",
+              "enum": [
+                "provided",
+                "base"
+              ]
+            },
+            "filetype": {
+              "description": "The filetype Neovim gives these files when it is not the id (froglet.fletproj is read as json).",
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*$"
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "pair": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 8
+      },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "words": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[^\\s]{1,64}$"
+      },
+      "maxItems": 512
+    },
+    "standardTokenType": {
+      "enum": [
+        "namespace",
+        "type",
+        "class",
+        "enum",
+        "interface",
+        "struct",
+        "typeParameter",
+        "parameter",
+        "variable",
+        "property",
+        "enumMember",
+        "event",
+        "function",
+        "method",
+        "macro",
+        "keyword",
+        "modifier",
+        "comment",
+        "string",
+        "number",
+        "regexp",
+        "operator",
+        "decorator"
+      ]
+    }
+  }
+}

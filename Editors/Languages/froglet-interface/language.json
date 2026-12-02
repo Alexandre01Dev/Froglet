@@ -1,0 +1,72 @@
+{
+  "$schema": "../registry.schema.json",
+  "schemaVersion": 1,
+  "id": "froglet-interface",
+  "kind": "variant",
+  "base": "froglet",
+  "displayName": "Froglet Interface",
+  "aliases": [
+    "Froglet Interface",
+    "froglet-interface"
+  ],
+  "description": "A .fleti contract: the native declarations a host offers, read by the compiler and the server, never compiled as Froglet.",
+  "match": {
+    "extensions": [
+      ".fleti"
+    ]
+  },
+  "editorIdentity": "own",
+  "comments": {
+    "line": "//",
+    "block": [
+      "/*",
+      "*/"
+    ]
+  },
+  "brackets": [
+    [
+      "{",
+      "}"
+    ],
+    [
+      "(",
+      ")"
+    ],
+    [
+      "[",
+      "]"
+    ]
+  ],
+  "quotes": [
+    "\""
+  ],
+  "indentation": {
+    "increase": "^.*[\\{\\[][^}\\]]*$",
+    "decrease": "^\\s*[}\\]]"
+  },
+  "grammar": {
+    "kind": "generated",
+    "generator": "froglet-interface",
+    "scopeName": "source.froglet.interface"
+  },
+  "icon": "frog",
+  "options": {
+    "contract": true
+  },
+  "editors": {
+    "vscode": {
+      "configuration": "language-configuration.json",
+      "grammarPath": "froglet-interface.tmLanguage.json"
+    },
+    "jetbrains": {
+      "fileType": "Froglet Interface",
+      "language": "Froglet",
+      "implementationClass": "com.frogengine.froglet.FrogletInterfaceFileType"
+    },
+    "neovim": {
+      "detect": "generated",
+      "syntax": "provided",
+      "filetype": "froglet"
+    }
+  }
+}

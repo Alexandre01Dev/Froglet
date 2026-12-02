@@ -1,0 +1,6 @@
+// Analysed for the native target: include keys reads keys.flet, which has no webOnly.
+include keys as keys;
+
+export fun main() {
+    print(keys.webOnly());
+}

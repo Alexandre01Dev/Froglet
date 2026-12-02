@@ -1,0 +1,3 @@
+// The web build reads this file instead of keys.flet: it has one more function.
+export fun shortcut(): String { return "web Ctrl+S"; }
+export fun webOnly(): String { return "web"; }

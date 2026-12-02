@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "toy",
+  "kind": "language",
+  "displayName": "Toy",
+  "description": "A test language package: no extension knows it, the server brings it (Editors/README.md, no-republish path).",
+  "match": {
+    "extensions": [".toy"],
+    "patterns": ["*.toy.txt"]
+  },
+  "analyzer": "declarative",
+  "semanticTokenTypes": [
+    { "id": "toyRune", "superType": "keyword", "description": "A rune of the toy language." }
+  ],
+  "lexical": {
+    "keywords": ["when", "then"],
+    "types": ["Rune"],
+    "lineComment": "#",
+    "strings": ["\""]
+  }
+}

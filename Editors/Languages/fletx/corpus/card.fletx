@@ -1,0 +1,2 @@
+// Reserved: the markup does not exist yet, so this is plain Froglet (FROG2101 says so).
+export fun title(): String { return "Card"; }

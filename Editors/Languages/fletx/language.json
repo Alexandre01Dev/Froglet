@@ -1,0 +1,68 @@
+{
+  "$schema": "../registry.schema.json",
+  "schemaVersion": 1,
+  "id": "fletx",
+  "kind": "variant",
+  "base": "froglet",
+  "displayName": "Froglet Components",
+  "aliases": [
+    "FletX",
+    "fletx"
+  ],
+  "description": "Reserved: .fletx components, Froglet with JSX-like markup (plan §2, step J5). The markup syntax does not exist yet: the server analyses a .fletx file as plain Froglet and says so once, in an information diagnostic (FROG2101).",
+  "match": {
+    "extensions": [
+      ".fletx"
+    ]
+  },
+  "editorIdentity": "own",
+  "comments": {
+    "line": "//",
+    "block": [
+      "/*",
+      "*/"
+    ]
+  },
+  "brackets": [
+    [
+      "{",
+      "}"
+    ],
+    [
+      "(",
+      ")"
+    ],
+    [
+      "[",
+      "]"
+    ]
+  ],
+  "quotes": [
+    "\""
+  ],
+  "indentation": {
+    "increase": "^.*[\\{\\[][^}\\]]*$",
+    "decrease": "^\\s*[}\\]]"
+  },
+  "grammar": {
+    "kind": "base",
+    "scopeName": "source.fletx"
+  },
+  "embeddedLanguages": {
+    "meta.embedded.block.html": "html"
+  },
+  "icon": "frog",
+  "options": {
+    "markup": true
+  },
+  "editors": {
+    "vscode": {
+      "configuration": "language-configuration.json",
+      "grammarPath": "fletx.tmLanguage.json"
+    },
+    "neovim": {
+      "detect": "generated",
+      "syntax": "base"
+    }
+  }
+}

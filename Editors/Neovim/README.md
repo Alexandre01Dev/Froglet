@@ -40,13 +40,21 @@ comme `style card { color:red }`, `tokens {}` et `breakpoints {}` peuvent être 
 également traiter `//` dans une valeur ou URL CSS comme un commentaire ; utilisez le type `css` pur pour du CSS.
 Les commentaires `//` typés sont reconnus en début de ligne ou après un espace ; les commentaires `/* ... */` et la
 coloration CSS dépendent du runtime Vim. Le choix de l'éditeur ne sélectionne pas le mode sémantique : LilyFrame choisit
-explicitement MOSS typé ou CSS web standard dans l'hôte/build. Aucun serveur sémantique MOSS, formateur d'éditeur,
-diagnostic ou fournisseur de module `.moss` vers Froglet n'est fourni.
+explicitement MOSS typé ou CSS web standard dans l'hôte/build. froglet-lsp s'attache aux tampons `moss` (diagnostics,
+survol, complétion et jetons du compilateur MOSS de LilyFrame) ; aucun formateur ni fournisseur de module `.moss` vers
+Froglet n'est fourni.
 
-Test sans greffon externe depuis la racine du dépôt :
+Les types de fichiers servis (`froglet`, `fletx`, `moss`) viennent du registre `Editors/Languages`, généré dans
+`ftdetect/froglet.lua` et `lua/froglet/registry.lua`. Un paquet de langage de l'espace de travail
+(`.froglet/languages/<id>/`) est adopté au démarrage du serveur : `lua/froglet/languages.lua` lit `froglet/languages`,
+ajoute ses noms de fichiers à `vim.filetype`, y attache le client et relie ses types de jetons (`@lsp.type.<id>`) à leur
+`superType`. `.fletx` se colore comme Froglet (`syntax/fletx.vim`) en attendant son balisage.
+
+Tests sans greffon externe depuis la racine du dépôt :
 
 ```bash
 nvim --headless --clean -l Editors/Neovim/test/moss.lua
+nvim --headless --clean -l Editors/Neovim/test/languages.lua
 ```
 
 ## 1. Construire le serveur

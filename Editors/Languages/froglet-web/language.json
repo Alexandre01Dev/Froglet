@@ -1,0 +1,19 @@
+{
+  "$schema": "../registry.schema.json",
+  "schemaVersion": 1,
+  "id": "froglet-web",
+  "kind": "variant",
+  "base": "froglet",
+  "displayName": "Froglet (web target)",
+  "description": "name.web.flet replaces name.flet in a web build (FROGLET_SPEC.md §15.3): analysed with the web host, std.platform answering web, the per-target modules of the web and the web build's own checks (FLETJS).",
+  "match": {
+    "patterns": [
+      "*.web.flet",
+      "*.web.fletx"
+    ]
+  },
+  "editorIdentity": "base",
+  "options": {
+    "target": "web"
+  }
+}

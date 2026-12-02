@@ -20,6 +20,20 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- What frog new language writes, compiled in so the registry can be asked whether it accepts it. -->
+    <Compile Include="..\..\Tools\FrogCli\LanguagePackageTemplate.cs" Link="Scaffold\LanguagePackageTemplate.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Where the repository is, for a build whose output is elsewhere (dotnet build \-\-artifacts-path): the
+         harness then finds the server in the artifacts' own layout (Harness/RepositoryLayout.cs). -->
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>FrogletRepositoryRoot</_Parameter1>
+      <_Parameter2>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..'))</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+  <ItemGroup>
     <Content Include="..\..\Examples\Froglet\**\*.flet"
              Link="Examples\%(RecursiveDir)%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" />

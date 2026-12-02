@@ -4,6 +4,20 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { generateDocumentationSite } from "./docs-site.mjs";
+import {
+  baseGrammar,
+  jetbrainsGeneratedLanguages,
+  jetbrainsPluginXmlBlock,
+  loadRegistry,
+  neovimBaseSyntax,
+  neovimFtdetect,
+  neovimRegistry,
+  vscodeClientRegistry,
+  vscodeGrammars,
+  vscodeLanguageConfiguration,
+  vscodeLanguages,
+  vscodeSemanticTokenTypes
+} from "./registry.mjs";
 
 const languageDirectory = path.dirname(fileURLToPath(import.meta.url));
 const editorsDirectory = path.dirname(languageDirectory);
@@ -88,6 +102,16 @@ for (const [fileName, source] of packagedInterfaceSources) {
   outputs.set(path.join(editorsDirectory, "JetBrains/src/main/resources/froglet-interfaces", fileName), source);
 }
 
+// The language registry (Editors/Languages, LILYFRAME_FLETX_MOSS_PLAN.md §4.1): which files are which language, in
+// every editor. froglet-language.json stays the source of Froglet's syntax; the registry owns the identity, and the two
+// must agree on what they both say.
+const languagesDirectory = path.join(editorsDirectory, "Languages");
+const registry = await loadRegistry(languagesDirectory);
+checkRegistryAgreesWithMetadata(registry, metadata);
+for (const [outputPath, source] of await registryOutputs(registry)) {
+  outputs.set(outputPath, source);
+}
+
 validateGeneratedOutputPaths(outputs.keys());
 
 let hasDrift = false;
@@ -99,15 +123,22 @@ for (const [outputPath, expected] of outputs) {
     // A missing generated file is reported as drift below or written during generation.
   }
 
-  const expectedBytes = Buffer.isBuffer(expected) ? expected : Buffer.from(expected, "utf8");
+  // A text output is compared without its line endings: a Windows checkout (core.autocrlf) holds CRLF, and rewriting
+  // keeps the file's own ending.
+  const isText = !Buffer.isBuffer(expected);
+  const expectedBytes = isText ? Buffer.from(expected, "utf8") : expected;
+  const same = isText
+    ? actual.toString("utf8").replace(/\r\n/gu, "\n") === expected.replace(/\r\n/gu, "\n")
+    : actual.equals(expectedBytes);
   if (checkOnly) {
-    if (!actual.equals(expectedBytes)) {
+    if (!same) {
       console.error(`Generated file is stale: ${path.relative(editorsDirectory, outputPath)}`);
       hasDrift = true;
     }
-  } else if (!actual.equals(expectedBytes)) {
+  } else if (!same) {
+    const keepsCrlf = isText && actual.includes("\r\n");
     await mkdir(path.dirname(outputPath), { recursive: true });
-    await writeFile(outputPath, expectedBytes);
+    await writeFile(outputPath, keepsCrlf ? Buffer.from(expected.replace(/\r?\n/gu, "\r\n"), "utf8") : expectedBytes);
     console.log(`Generated ${path.relative(editorsDirectory, outputPath)}`);
   }
 }
@@ -1718,4 +1749,110 @@ function regexAlternation(values) {
 
 function asJson(value) {
   return `${JSON.stringify(value, null, 2)}\n`;
+}
+
+/**
+ * froglet-language.json and Editors/Languages/froglet/language.json both name Froglet: the same id, extensions,
+ * comments and brackets, or the generation stops.
+ */
+function checkRegistryAgreesWithMetadata(registry, value) {
+  const froglet = registry.find(value.id);
+  assert.ok(froglet, `Editors/Languages has no '${value.id}' entry for froglet-language.json`);
+  assert.deepEqual(froglet.match.extensions, value.extensions,
+    "Editors/Languages/froglet/language.json and froglet-language.json disagree on the extensions");
+  assert.deepEqual(froglet.comments, value.comments,
+    "Editors/Languages/froglet/language.json and froglet-language.json disagree on the comments");
+  assert.deepEqual(froglet.brackets, value.brackets,
+    "Editors/Languages/froglet/language.json and froglet-language.json disagree on the brackets");
+}
+
+/** Every file the registry generates for the three editors, and the corpus checked against the registry. */
+async function registryOutputs(registry) {
+  const outputs = new Map();
+  const vscode = path.join(editorsDirectory, "VSCode");
+  const jetbrains = path.join(editorsDirectory, "JetBrains");
+  const neovim = path.join(editorsDirectory, "Neovim");
+
+  // VS Code: the contributions in package.json, the language configurations, the grammars, the client's own copy.
+  const packagePath = path.join(vscode, "package.json");
+  const packageJson = JSON.parse((await readFile(packagePath, "utf8")).replace(/\r\n/gu, "\n"));
+  const languages = vscodeLanguages(registry);
+  packageJson.contributes.languages = languages;
+  packageJson.contributes.grammars = vscodeGrammars(registry);
+  const tokenTypes = vscodeSemanticTokenTypes(registry);
+  if (tokenTypes.length > 0) packageJson.contributes.semanticTokenTypes = tokenTypes;
+  else delete packageJson.contributes.semanticTokenTypes;
+  packageJson.activationEvents = [
+    ...languages.map((language) => `onLanguage:${language.id}`),
+    ...packageJson.activationEvents.filter((event) => !event.startsWith("onLanguage:"))
+  ];
+  outputs.set(packagePath, asJson(packageJson));
+
+  for (const entry of registry.editorLanguages()) {
+    const configuration = entry.editors.vscode?.configuration;
+    // Froglet's own configuration comes from froglet-language.json (generateLanguageConfiguration), shared by its
+    // variants; any other is the entry's.
+    if (configuration && configuration !== "language-configuration.json") {
+      outputs.set(path.join(vscode, configuration), asJson(vscodeLanguageConfiguration(entry)));
+    }
+    const grammarPath = entry.editors.vscode?.grammarPath;
+    if (grammarPath && entry.grammar?.kind === "provided") {
+      outputs.set(path.join(vscode, "syntaxes", grammarPath),
+        await readFile(path.join(languagesDirectory, entry.id, entry.grammar.file), "utf8"));
+    } else if (grammarPath && entry.grammar?.kind === "base") {
+      outputs.set(path.join(vscode, "syntaxes", grammarPath), asJson(baseGrammar(registry, entry)));
+    }
+  }
+  outputs.set(path.join(vscode, "src/generated-registry.js"),
+    "// Generated by Editors/Language/generate.mjs from Editors/Languages. Do not edit manually.\n" +
+    `"use strict";\n\nmodule.exports = ${JSON.stringify(vscodeClientRegistry(registry), null, 2)};\n`);
+
+  // JetBrains: the file types (between markers in plugin.xml) and the files the LSP client hands the server.
+  outputs.set(path.join(jetbrains, "src/main/java/com/frogengine/froglet/generated/FrogletGeneratedLanguages.java"),
+    jetbrainsGeneratedLanguages(registry));
+  const pluginXmlPath = path.join(jetbrains, "src/main/resources/META-INF/plugin.xml");
+  const pluginXml = (await readFile(pluginXmlPath, "utf8")).replace(/\r\n/gu, "\n");
+  const begin = "<!-- generated:file-types:begin -->";
+  const end = "<!-- generated:file-types:end -->";
+  const beginAt = pluginXml.indexOf(begin);
+  const endAt = pluginXml.indexOf(end);
+  assert.ok(beginAt >= 0 && endAt > beginAt, `${pluginXmlPath} needs the markers ${begin} and ${end}`);
+  const indent = pluginXml.slice(pluginXml.lastIndexOf("\n", beginAt) + 1, beginAt);
+  outputs.set(pluginXmlPath,
+    `${pluginXml.slice(0, beginAt + begin.length)}\n${jetbrainsPluginXmlBlock(registry, indent)}\n${indent}${pluginXml.slice(endAt)}`);
+
+  // Neovim: filetype detection, the LSP filetypes and token types, the syntax of an entry that reads as its base.
+  outputs.set(path.join(neovim, "ftdetect/froglet.lua"), neovimFtdetect(registry, {
+    // FrogEngine's JSON documents, outside the registry (no language server reads them as a language).
+    patterns: [[".*%.frogproj", "json"], [".*%.frogscene", "json"], [".*%.frogview", "json"]]
+  }));
+  outputs.set(path.join(neovim, "lua/froglet/registry.lua"), neovimRegistry(registry));
+  for (const entry of registry.editorLanguages()) {
+    if (entry.editors.neovim?.syntax === "base") {
+      outputs.set(path.join(neovim, "syntax", `${entry.id}.vim`), neovimBaseSyntax(registry, entry));
+    }
+  }
+
+  await checkCorpus(registry);
+  return outputs;
+}
+
+/** Every corpus file (Editors/Languages/<id>/corpus/expect.json) resolves to the language and options it expects. */
+async function checkCorpus(registry) {
+  for (const entry of registry.entries) {
+    let expectations;
+    try {
+      expectations = JSON.parse(await readFile(path.join(languagesDirectory, entry.id, "corpus", "expect.json"), "utf8"));
+    } catch {
+      continue;
+    }
+    for (const [fileName, expected] of Object.entries(expectations.files)) {
+      const resolved = registry.resolve(fileName);
+      const where = `Editors/Languages/${entry.id}/corpus/${fileName}`;
+      assert.ok(resolved, `${where} resolves to no language`);
+      assert.equal(resolved.entry.id, expected.language, `${where}: language`);
+      assert.equal(registry.editorLanguageOf(resolved.entry), expected.editorLanguage, `${where}: editor language`);
+      assert.deepEqual(resolved.options, expected.options, `${where}: options`);
+    }
+  }
 }

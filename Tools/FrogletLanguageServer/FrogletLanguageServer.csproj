@@ -16,6 +16,30 @@
 
   <ItemGroup>
     <ProjectReference Include="../../Froglet/Froglet.csproj" />
+    <!-- The web target: webplatform for std.platform, and the web emitter whose FLETJS diagnostics name.web.flet gets. -->
+    <ProjectReference Include="../../Froglet.Js/Froglet.Js.csproj" />
+  </ItemGroup>
+
+  <!-- MOSS diagnostics, hover and completion come from LilyFrame's own MOSS compiler (src/LilyFrame.Style), referenced
+       from the LilyFrame tree as LilyFrame.FrogEngine does: LILYFRAME_ROOT or -p:LilyFrameRoot= picks a checkout,
+       otherwise the one beside the lf-wt worktrees or beside this repository. Without it the server builds without
+       MOSS (FROGLET_LSP_MOSS undefined; .moss files get their grammar and one information). -p:FrogletLspMoss=false
+       leaves it out on purpose. -->
+  <PropertyGroup>
+    <LilyFrameRoot Condition="'$(LilyFrameRoot)' == '' and '$(LILYFRAME_ROOT)' != ''">$(LILYFRAME_ROOT)</LilyFrameRoot>
+    <LilyFrameRoot Condition="'$(LilyFrameRoot)' == '' and Exists('$(MSBuildThisFileDirectory)..\..\..\..\LillyFrame\src')">$(MSBuildThisFileDirectory)..\..\..\..\LillyFrame</LilyFrameRoot>
+    <LilyFrameRoot Condition="'$(LilyFrameRoot)' == ''">$(MSBuildThisFileDirectory)..\..\..\LillyFrame</LilyFrameRoot>
+    <FrogletLspMoss Condition="'$(FrogletLspMoss)' == '' and Exists('$(LilyFrameRoot)\src\LilyFrame.Style\LilyFrame.Style.csproj')">true</FrogletLspMoss>
+    <DefineConstants Condition="'$(FrogletLspMoss)' == 'true'">$(DefineConstants);FROGLET_LSP_MOSS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(FrogletLspMoss)' == 'true'">
+    <ProjectReference Include="$(LilyFrameRoot)\src\LilyFrame.Style\LilyFrame.Style.csproj" />
+  </ItemGroup>
+
+  <!-- The language registry (LILYFRAME_FLETX_MOSS_PLAN.md §4.1), shipped beside the server as languages/<id>/. -->
+  <ItemGroup>
+    <Content Include="../../Editors/Languages/**/language.json" Link="languages/%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- A standalone Studio project has no generated interface directory yet.

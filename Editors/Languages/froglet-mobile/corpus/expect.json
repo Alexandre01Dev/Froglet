@@ -1,0 +1,13 @@
+{
+  "description": "Shared corpus (plan A16): what each file is (editor language, registry language, options) and the diagnostic codes the server gives it. Read by the LSP tests (LanguageCorpusTests), the Neovim test (test/languages.lua) and generate.mjs --check (every file must resolve as expected from the registry).",
+  "files": {
+    "layout.mobile.flet": {
+      "editorLanguage": "froglet",
+      "language": "froglet",
+      "options": {
+        "formFactor": "mobile"
+      },
+      "diagnostics": []
+    }
+  }
+}

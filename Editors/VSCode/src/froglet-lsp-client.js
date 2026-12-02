@@ -13,10 +13,15 @@ const vscode = require("vscode");
 
 const resolve = require("./froglet-lsp-resolve");
 const contracts = require("./froglet-contracts");
+const languages = require("./froglet-languages");
 const trust = require("./froglet-trust");
+
+/** workspaceState key: the languages the server reported beyond this extension's, for the next start's selector. */
+const EXTRA_LANGUAGES_KEY = "froglet.lsp.extraLanguages";
 
 let client = null;
 let loginShellPath = null;
+let restartedForLanguages = false;
 
 /**
  * The user's login shell PATH. On macOS above all, an application started from the Dock gets a minimal PATH: a
@@ -107,14 +112,28 @@ async function start(context, output) {
   const readOnlyContracts = contracts.clientOptions(() => client);
   const guardActiveContract = contracts.register(context, () => client);
 
+  // The languages the server serves: those this extension contributes (generated from Editors/Languages), and those
+  // the server reported last time for this workspace (its language packages), claimed by pattern. See
+  // src/froglet-languages.js.
+  const extras = context.workspaceState.get(EXTRA_LANGUAGES_KEY, []);
+  let tokenMap = null;
+
   const clientOptions = {
     documentSelector: [
-      { scheme: "file", language: "froglet" },
-      { scheme: "file", language: "froglet-interface" },
+      ...languages.staticSelector(),
+      ...languages.selectorFor(extras),
       ...readOnlyContracts.documentSelector,
     ],
     uriConverters: readOnlyContracts.uriConverters,
-    middleware: readOnlyContracts.middleware,
+    middleware: {
+      ...readOnlyContracts.middleware,
+      // A token type no theme knows (a package's own) is shown as the standard type it declares as its superType.
+      provideDocumentSemanticTokens: async (document, token, next) => {
+        const tokens = await next(document, token);
+        if (!tokens || !tokenMap) return tokens;
+        return new vscode.SemanticTokens(languages.remapTokenData(tokens.data, tokenMap), tokens.resultId);
+      },
+    },
     outputChannel: output,
     synchronize: {
       // Scenes and the manifest change outside the buffers: the server must know, so entity and asset completion
@@ -152,6 +171,28 @@ async function start(context, output) {
   guardActiveContract();
 
   context.subscriptions.push({ dispose: () => stop() });
+
+  // The languages the server knows beyond this extension's: claimed by pattern from now on (one restart, so the
+  // selector takes them), coloured through their token types' superTypes.
+  if (client.initializeResult?.capabilities?.experimental?.frogletLanguages) {
+    try {
+      const result = await client.sendRequest("froglet/languages", {});
+      tokenMap = languages.tokenTypeMap(result.tokenTypes, result);
+      const reported = languages.extraLanguages(result);
+      if (!languages.sameExtras(reported, extras)) {
+        await context.workspaceState.update(EXTRA_LANGUAGES_KEY, reported);
+        output.appendLine(`froglet-lsp: languages from the workspace: ${
+          reported.map((extra) => `${extra.id} (${extra.patterns.join(", ")})`).join("; ") || "none"}.`);
+        if (!restartedForLanguages) {
+          restartedForLanguages = true;
+          await stop();
+          return start(context, output);
+        }
+      }
+    } catch (error) {
+      output.appendLine(`froglet-lsp: froglet/languages failed: ${error.message}`);
+    }
+  }
   return client;
 }
 

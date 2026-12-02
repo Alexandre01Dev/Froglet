@@ -23,9 +23,12 @@
     "game development"
   ],
   "activationEvents": [
+    "onLanguage:fletx",
     "onLanguage:froglet",
     "onLanguage:froglet-interface",
     "onLanguage:froglet-project",
+    "onLanguage:moss",
+    "workspaceContains:.froglet/languages/*/language.json",
     "onCommand:froglet.runFile",
     "onDebugResolve:froglet",
     "onDebugDynamicConfigurations:froglet",
@@ -243,10 +246,19 @@
     },
     "languages": [
       {
-        "id": "moss",
-        "aliases": ["MOSS", "moss"],
-        "extensions": [".moss"],
-        "configuration": "./moss-language-configuration.json"
+        "id": "fletx",
+        "aliases": [
+          "FletX",
+          "fletx"
+        ],
+        "extensions": [
+          ".fletx"
+        ],
+        "icon": {
+          "light": "./icons/frog_normal.png",
+          "dark": "./icons/frog_normal.png"
+        },
+        "configuration": "./language-configuration.json"
       },
       {
         "id": "froglet",
@@ -291,13 +303,27 @@
           "light": "./icons/frog_normal.png",
           "dark": "./icons/frog_normal.png"
         }
+      },
+      {
+        "id": "moss",
+        "aliases": [
+          "MOSS",
+          "moss"
+        ],
+        "extensions": [
+          ".moss"
+        ],
+        "configuration": "./moss-language-configuration.json"
       }
     ],
     "grammars": [
       {
-        "language": "moss",
-        "scopeName": "source.moss",
-        "path": "./syntaxes/moss.tmLanguage.json"
+        "language": "fletx",
+        "scopeName": "source.fletx",
+        "path": "./syntaxes/fletx.tmLanguage.json",
+        "embeddedLanguages": {
+          "meta.embedded.block.html": "html"
+        }
       },
       {
         "language": "froglet",
@@ -313,6 +339,11 @@
         "language": "froglet-project",
         "scopeName": "source.froglet.project",
         "path": "./syntaxes/froglet-project.tmLanguage.json"
+      },
+      {
+        "language": "moss",
+        "scopeName": "source.moss",
+        "path": "./syntaxes/moss.tmLanguage.json"
       }
     ],
     "snippets": [
@@ -395,6 +426,18 @@
             }
           }
         ]
+      }
+    ],
+    "semanticTokenTypes": [
+      {
+        "id": "styleName",
+        "superType": "class",
+        "description": "A MOSS style: a named value, not a selector (D2)."
+      },
+      {
+        "id": "designToken",
+        "superType": "variable",
+        "description": "An entry of a MOSS tokens block, read as a dotted name."
       }
     ]
   },

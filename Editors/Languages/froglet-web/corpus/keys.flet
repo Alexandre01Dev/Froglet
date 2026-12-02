@@ -1,0 +1,1 @@
+export fun shortcut(): String { return "Ctrl+S"; }
