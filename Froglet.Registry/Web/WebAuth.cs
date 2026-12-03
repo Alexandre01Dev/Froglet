@@ -149,7 +149,22 @@ public static class SecurityHeaders
     /// </summary>
     public const string PagePolicy =
         "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; form-action 'self'; " +
-        "frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
+        "frame-src 'none'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
+
+    /// <summary>A page's policy, framing only the run origin (runnable examples' frames), if there is one.</summary>
+    public static string PagePolicyFor(string? runOrigin) =>
+        runOrigin is null ? PagePolicy : PagePolicy.Replace("frame-src 'none'", $"frame-src {runOrigin}", StringComparison.Ordinal);
+
+    /// <summary>
+    /// The policy of the run host (RunOrigins): its own origin, so the frames can start their worker and use the HTTP
+    /// cache; a sandbox still (no top navigation, popups, forms or dialogs); scripts, WebAssembly and requests to itself
+    /// only (and to the archives' CDN when there is one); framed by the registry's pages only.
+    /// </summary>
+    public static string RunHostPolicy(string ancestors, string? archiveOrigin) =>
+        "sandbox allow-scripts allow-same-origin; default-src 'none'; script-src 'self' 'wasm-unsafe-eval' blob:; " +
+        $"worker-src 'self' blob:; connect-src 'self'{(archiveOrigin is null ? "" : " " + archiveOrigin)}; " +
+        "style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; " +
+        $"frame-ancestors {ancestors}; base-uri 'none'; form-action 'none'; object-src 'none'";
 
     /// <summary>
     /// The policy of a runnable example's frame (/run/): a sandbox without <c>allow-same-origin</c>, so the frame has an
@@ -162,14 +177,18 @@ public static class SecurityHeaders
         "connect-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; " +
         "frame-ancestors 'self'; base-uri 'none'; form-action 'none'; object-src 'none'";
 
-    public static void Apply(HttpContext context)
+    public static void Apply(HttpContext context, RegistryOptions options)
     {
         IHeaderDictionary headers = context.Response.Headers;
         string path = context.Request.Path.Value ?? "";
-        bool runFrame = path.StartsWith("/run/", StringComparison.Ordinal);
-        headers.ContentSecurityPolicy = runFrame ? RunFramePolicy : PagePolicy;
+        bool runHost = RunOrigins.IsRunHost(context, options);
+        bool runFrame = runHost || path.StartsWith("/run/", StringComparison.Ordinal);
+        headers.ContentSecurityPolicy = runHost
+            ? RunHostPolicy(RunOrigins.Ancestors(context, options), options.ArchiveBase is { } cdn ? RunOrigins.Origin(cdn) : null)
+            : runFrame ? RunFramePolicy : PagePolicyFor(RunOrigins.For(context, options));
         headers.XContentTypeOptions = "nosniff";
-        headers.XFrameOptions = runFrame ? "SAMEORIGIN" : "DENY";
+        if (!runHost)
+            headers.XFrameOptions = runFrame ? "SAMEORIGIN" : "DENY";   // the run host is framed cross-origin: frame-ancestors says by whom
         if (runFrame)
         {
             // Fetched from the frame's opaque origin: public, anonymous (no credentials with '*').

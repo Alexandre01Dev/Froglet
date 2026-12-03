@@ -1,12 +1,14 @@
 // Runnable examples, the host side of froglet-embed/1 (Docs/froglet/embed-protocol.md). frogpkg's pages load this
 // module on the reader's first click on Run or Edit, never before (app.js); another site can import it and call
-// enhance(). Nothing here runs Froglet: the code runs in the page's runtime frame, a sandboxed frame with an opaque
-// origin, and comes back as run events that an output surface shows.
+// enhance(). Nothing here runs Froglet: the code runs in the page's runtime frame, served from the run origin
+// (another host than the page's: its cookies, storage and DOM are out of reach), and comes back as run events that an
+// output surface shows. A frame from the page's own origin is refused.
 //
 // What loads when:
 //   page view   nothing (the blocks are the server's highlighted code; this module is not even fetched)
 //   first Run   this module, the runtime frame, the .NET runtime and its worker, the package's archives (checked
-//               against their digests in the runtime); all in parallel, once per page; fingerprinted URLs
+//               against their digests in the runtime); all in parallel, once per page; fingerprinted URLs, cached
+//               by the browser from one page to the next
 //   first Edit  the same, plus the editor frame and Monaco; the language server is the runtime frame's
 //   next runs   nothing: the runtime is shared by every example on the page; a time limit or Stop replaces its
 //               worker, the frame stays
@@ -95,19 +97,34 @@ function frameUrl(base, page) {
     return new URL(page, base).href;
 }
 
+/** The frames' origin: another one than this page's, or nothing runs. */
+function framesOrigin(frames) {
+    const origin = new URL(frames).origin;
+    if (origin === location.origin || origin === "null")
+        throw new Error("Runnable examples need their frames on another origin than the page's (the registry's run origin).");
+    return origin;
+}
+
+/** A frame for the run origin: a real origin (its worker, its HTTP cache), still sandboxed (no navigation, popups, forms). */
+function sandboxedFrame(className) {
+    const frame = document.createElement("iframe");
+    frame.className = className;
+    frame.setAttribute("sandbox", "allow-scripts allow-same-origin");
+    frame.setAttribute("referrerpolicy", "no-referrer");
+    frame.setAttribute("allow", "");
+    return frame;
+}
+
 class RuntimeFrame {
-    constructor(base, pkg) {
+    constructor(frames, pkg) {
         this.pkg = pkg;
+        this.origin = framesOrigin(frames);
         this.listeners = new Map();   // runId → surface-bound handler
         this.lspWaiting = new Map();  // requestId → { resolve, reject }
         this.statusListeners = new Set();
         this.state = "starting";
         this.detail = null;
-        this.frame = document.createElement("iframe");
-        this.frame.className = "froglet-runtime-frame";
-        this.frame.setAttribute("sandbox", "allow-scripts");
-        this.frame.setAttribute("referrerpolicy", "no-referrer");
-        this.frame.setAttribute("allow", "");
+        this.frame = sandboxedFrame("froglet-runtime-frame");
         this.frame.setAttribute("aria-hidden", "true");
         this.frame.tabIndex = -1;
         this.frame.title = "Froglet runtime";
@@ -115,14 +132,14 @@ class RuntimeFrame {
         Object.assign(this.frame.style, {
             position: "fixed", width: "1px", height: "1px", right: "0", bottom: "0", border: "0", opacity: "0", pointerEvents: "none",
         });
-        this.frame.src = frameUrl(base, "runtime.html");
+        this.frame.src = frameUrl(frames, "runtime.html");
         this.ready = new Promise(resolve => { this.onReady = resolve; });
         window.addEventListener("message", event => this.receive(event));
         document.body.append(this.frame);
     }
 
     receive(event) {
-        if (event.source !== this.frame.contentWindow) return;
+        if (event.source !== this.frame.contentWindow || event.origin !== this.origin) return;
         const data = parseRuntimeToHost(event.data);
         if (!data) return;
         if (data.type === "ready") {
@@ -144,8 +161,7 @@ class RuntimeFrame {
     }
 
     post(type, fields) {
-        // The frame's origin is opaque: "*" is the only target that reaches it. What is sent is the reader's code.
-        this.frame.contentWindow?.postMessage(message(type, fields), "*");
+        this.frame.contentWindow?.postMessage(message(type, fields), this.origin);
     }
 
     async run(runId, source, onEvent) {
@@ -170,11 +186,11 @@ class RuntimeFrame {
     }
 }
 
-function runtimeFor(base, pkg) {
-    const key = `${base}\n${pkg.name}\n${pkg.version}`;
+function runtimeFor(frames, pkg) {
+    const key = `${frames}\n${pkg.name}\n${pkg.version}`;
     let runtime = runtimes.get(key);
     if (!runtime) {
-        runtime = new RuntimeFrame(base, pkg);
+        runtime = new RuntimeFrame(frames, pkg);
         runtimes.set(key, runtime);
     }
     return runtime;
@@ -186,14 +202,14 @@ const blocks = new WeakMap();
 let nextRun = 1;
 let openEditor = null;   // one editor at a time: the language server has one document
 
-function stateOf(block, base) {
+function stateOf(block, frames) {
     let state = blocks.get(block);
     if (state) return state;
     const pre = block.querySelector("pre");
     const original = pre?.querySelector("code")?.textContent ?? pre?.textContent ?? "";
     state = {
-        block, base, pre, original, source: original, runId: null, surface: null, editor: null, runTimer: null,
-        runtime: runtimeFor(base, { name: block.dataset.package, version: block.dataset.version }),
+        block, frames, pre, original, source: original, runId: null, surface: null, editor: null, runTimer: null,
+        runtime: runtimeFor(frames, { name: block.dataset.package, version: block.dataset.version }),
         runButton: block.querySelector("[data-run]"),
         editButton: block.querySelector("[data-edit]"),
         stopButton: null, resetButton: null,
@@ -302,17 +318,14 @@ function edit(state) {
     if (state.editor) return;
     if (openEditor && openEditor !== state) closeEditor(openEditor);
     openEditor = state;
-    const frame = document.createElement("iframe");
-    frame.className = "runnable-editor";
-    frame.setAttribute("sandbox", "allow-scripts");
-    frame.setAttribute("referrerpolicy", "no-referrer");
-    frame.setAttribute("allow", "");
+    const origin = framesOrigin(state.frames);
+    const frame = sandboxedFrame("runnable-editor");
     frame.title = `Edit the example of ${state.block.dataset.package} ${state.block.dataset.version}`;
     frame.style.height = `${Math.max(MIN_EDITOR_HEIGHT, (state.pre?.offsetHeight ?? 0) + 2)}px`;
-    frame.src = frameUrl(state.base, "editor.html");
-    const post = (type, fields) => frame.contentWindow?.postMessage(message(type, fields), "*");
+    frame.src = frameUrl(state.frames, "editor.html");
+    const post = (type, fields) => frame.contentWindow?.postMessage(message(type, fields), origin);
     function onMessage(event) {
-        if (event.source !== frame.contentWindow) return;
+        if (event.source !== frame.contentWindow || event.origin !== origin) return;
         const data = parseEditorToHost(event.data);
         if (!data) return;
         if (data.type === "ready") {
@@ -344,12 +357,13 @@ function edit(state) {
  * wires the buttons itself for other sites.
  * @param {Element} block an element with data-froglet-run
  * @param {"run"|"edit"} action
- * @param {{ base?: string }} [options] the folder serving runtime.html and editor.html (default: this module's)
+ * @param {{ frames?: string }} [options] the run origin's folder serving runtime.html and editor.html (default:
+ *        this module's folder, which must then be on another origin than the page)
  */
 export function activate(block, action, options = {}) {
     if (!block?.dataset?.package || !block.dataset.version) return;
-    const base = new URL(options.base ?? BASE, location.href).href;
-    const state = stateOf(block, base);
+    const frames = new URL(options.frames ?? BASE, location.href).href;
+    const state = stateOf(block, frames);
     if (action === "edit") {
         edit(state);
         // The language server needs the runtime: starting it now makes the first Run instant too.

@@ -21,7 +21,10 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
     {
         SessionInfo? session = await auth.CurrentAsync(context);
         string? csrf = session is null ? null : session.Csrf;
-        RunHost? run = registry.Run is { } host && body.ToString().Contains("data-froglet-run", StringComparison.Ordinal) ? host : null;
+        RunPage? run = registry.Run is { } host && RunOrigins.For(context, registry.Options) is { } frames &&
+                       body.ToString().Contains("data-froglet-run", StringComparison.Ordinal)
+            ? new RunPage(host, frames + host.Base)
+            : null;
         return Results.Content(Layout.Page(title, body, session, Themed, query, csrf, run).ToString(), "text/html; charset=utf-8",
             statusCode: status);
     }

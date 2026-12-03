@@ -60,6 +60,7 @@ public static partial class RegistryApp
         else
             logging(builder.Logging);
 
+        RunOrigins.Validate(options);
         RegistryDb db = RegistryDb.Open(options.Database, options.ReadReplica);
         blobs ??= options.OpenBlobs();
         Repository repository = new(db);
@@ -83,9 +84,15 @@ public static partial class RegistryApp
         {
             context.Response.OnStarting(() =>
             {
-                SecurityHeaders.Apply(context);
+                SecurityHeaders.Apply(context, options);
                 return Task.CompletedTask;
             });
+            // The run host (RunOrigins) answers only what the frames need: nothing of the site, the account or publishing.
+            if (RunOrigins.IsRunHost(context, options) && !RunOrigins.ServedOnRunHost(context.Request))
+            {
+                context.Response.StatusCode = StatusCodes.Status404NotFound;
+                return;
+            }
             try
             {
                 await next(context).ConfigureAwait(false);
@@ -546,12 +553,42 @@ public static partial class RegistryApp
                           new FileInfo(brotli).LinkTarget is null;
         string sent = compressed ? brotli : file;
         FileInfo info = new(sent);
+        // A text file shipped without its Brotli copy (Monaco's npm package) is compressed once, kept in memory.
+        byte[]? packed = !compressed && context.Request.Headers.AcceptEncoding.ToString().Contains("br", StringComparison.Ordinal)
+            ? Compressed(file, info, extension)
+            : null;
         // Validators, so an expired copy costs a 304 and not the file again.
         Microsoft.Net.Http.Headers.EntityTagHeaderValue tag = new(
-            "\"" + $"{info.Length:x}-{info.LastWriteTimeUtc.Ticks:x}{(compressed ? "-br" : "")}" + "\"");
-        if (compressed)
+            "\"" + $"{info.Length:x}-{info.LastWriteTimeUtc.Ticks:x}{(compressed || packed is not null ? "-br" : "")}" + "\"");
+        if (compressed || packed is not null)
             context.Response.Headers.ContentEncoding = "br";
-        return Results.File(sent, type, lastModified: info.LastWriteTimeUtc, entityTag: tag);
+        return packed is not null
+            ? Results.Bytes(packed, type, lastModified: info.LastWriteTimeUtc, entityTag: tag)
+            : Results.File(sent, type, lastModified: info.LastWriteTimeUtc, entityTag: tag);
+    }
+
+    private const long MaxCompressedBytes = 64L * 1024 * 1024;
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (long Length, long Ticks, byte[] Bytes)> CompressedFiles =
+        new(StringComparer.Ordinal);
+    private static long _compressedTotal;
+
+    /// <summary>The Brotli form of a text file (js, css, json, html, svg) from 1 kB to 16 MB, compressed on first use.</summary>
+    private static byte[]? Compressed(string file, FileInfo info, string extension)
+    {
+        if (extension is not (".js" or ".mjs" or ".css" or ".json" or ".html" or ".svg") || info.Length is < 1024 or > 16 * 1024 * 1024)
+            return null;
+        if (CompressedFiles.TryGetValue(file, out var cached) && cached.Length == info.Length && cached.Ticks == info.LastWriteTimeUtc.Ticks)
+            return cached.Bytes;
+        if (Interlocked.Read(ref _compressedTotal) > MaxCompressedBytes)
+            return null;
+        byte[] raw = File.ReadAllBytes(file);
+        using MemoryStream output = new();
+        using (System.IO.Compression.BrotliStream brotli = new(output, System.IO.Compression.CompressionLevel.SmallestSize))
+            brotli.Write(raw);
+        byte[] bytes = output.ToArray();
+        CompressedFiles[file] = (info.Length, info.LastWriteTimeUtc.Ticks, bytes);
+        Interlocked.Add(ref _compressedTotal, bytes.Length);
+        return bytes;
     }
 
     // ───────────────────────────── site ─────────────────────────────

@@ -42,6 +42,13 @@ public sealed class RegistryOptions
     /// </summary>
     public string? PlaygroundDirectory { get; set; }
 
+    /// <summary>
+    /// The origin runnable examples' frames are served from (<c>https://run.frogpkg.example</c>): another host than the
+    /// registry's (Web.RunOrigins). Null: <c>http://run.localhost:{port}</c> on a local registry (no public URL); on a
+    /// public one, examples stay static until it is set.
+    /// </summary>
+    public Uri? RunOrigin { get; set; }
+
     /// <summary>Monaco's <c>min</c> folder (the monaco-editor npm package), served under /run/monaco/; null: a plain editor.</summary>
     public string? MonacoDirectory { get; set; }
 

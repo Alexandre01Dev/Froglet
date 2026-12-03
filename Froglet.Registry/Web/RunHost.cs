@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Http;
 
 namespace Froglet.Registry.Web;
 
@@ -69,3 +71,61 @@ public sealed record RunHost(string Build, long Bytes)
         }
     }
 }
+
+/// <summary>
+/// The origin runnable examples' frames are served from: never the registry's own. A frame needs a real origin (a
+/// sandbox with an opaque origin can start no worker and gets no HTTP cache in Chrome), and a real origin other than
+/// the registry's keeps it from the registry's cookies, storage and pages. Configured with <c>--run-origin</c>
+/// (another host, ideally another site, like CodePen's cdpn.io); on a local registry with no public URL it is
+/// <c>http://run.localhost:{port}</c>, which browsers resolve to the loopback. The run host serves only what the frames
+/// need: <c>/run/</c>, the runnable API and the archives.
+/// </summary>
+public static partial class RunOrigins
+{
+    public const string LocalHost = "run.localhost";
+
+    /// <summary>The frames' origin as this request reached the registry, or null when none is configured.</summary>
+    public static string? For(HttpContext context, RegistryOptions options) =>
+        options.RunOrigin is { } origin ? Origin(origin)
+        : options.PublicUrl is null ? $"http://{LocalHost}:{Port(context)}"
+        : null;
+
+    /// <summary>Whether this request came to the run host.</summary>
+    public static bool IsRunHost(HttpContext context, RegistryOptions options) =>
+        options.RunOrigin is { } origin
+            ? string.Equals(context.Request.Host.Value, origin.Authority, StringComparison.OrdinalIgnoreCase)
+            : options.PublicUrl is null && string.Equals(context.Request.Host.Host, LocalHost, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The pages that may frame the run host: the registry's origin.</summary>
+    public static string Ancestors(HttpContext context, RegistryOptions options) =>
+        options.PublicUrl is { } url ? Origin(url) : $"http://127.0.0.1:{Port(context)} http://localhost:{Port(context)}";
+
+    [GeneratedRegex("^/(run/.*|api/v2/packages/[^/]+/[^/]+/runnable|v1/packages/[^/]+/[^/]+\\.zip)$")]
+    private static partial Regex RunHostPath();
+
+    /// <summary>What the run host answers: GET of the frames' files, the runnable API and archives. Nothing else.</summary>
+    public static bool ServedOnRunHost(HttpRequest request) =>
+        (HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method)) && RunHostPath().IsMatch(request.Path.Value ?? "");
+
+    /// <summary>Refuses a run origin that would put the frames next to the registry.</summary>
+    public static void Validate(RegistryOptions options)
+    {
+        if (options.RunOrigin is not { } origin)
+            return;
+        if (origin.Scheme is not ("http" or "https") || origin.AbsolutePath != "/" || origin.Query.Length > 0 || origin.UserInfo.Length > 0)
+            throw new InvalidOperationException($"--run-origin must be an origin like https://run.example.org, not {origin}.");
+        string registryHost = options.PublicUrl?.Host ?? options.Host;
+        if (string.Equals(origin.Host, registryHost, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                $"--run-origin {origin} has the registry's own host: the frames would share its cookies. Use another host.");
+        }
+    }
+
+    public static string Origin(Uri uri) => uri.GetLeftPart(UriPartial.Authority);
+
+    private static int Port(HttpContext context) => context.Request.Host.Port ?? (context.Request.IsHttps ? 443 : 80);
+}
+
+/// <summary>A page's runnable examples: the playground's build, and where its frames come from (the run origin's /run/b/{build}/).</summary>
+public sealed record RunPage(RunHost Host, string Frames);

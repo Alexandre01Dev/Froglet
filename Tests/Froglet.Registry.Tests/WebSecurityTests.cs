@@ -63,6 +63,11 @@ public sealed partial class WebSecurityTests
     /// <summary>Scripts from the site's own files only: never inline, never eval, never from elsewhere.</summary>
     internal static void AssertStrictPolicy(string csp)
     {
+        // A page may frame the run origin (runnable examples), and nothing else from elsewhere.
+        System.Text.RegularExpressions.Match frames = System.Text.RegularExpressions.Regex.Match(csp, "frame-src ([^;]*);");
+        Assert.True(frames.Success, csp);
+        Assert.Matches("^('none'|https?://run\\.[a-z0-9.-]+(:[0-9]+)?)$", frames.Groups[1].Value);
+        csp = csp.Replace(frames.Value, "", StringComparison.Ordinal);
         Assert.Contains("default-src 'none'", csp);
         Assert.Contains("script-src 'self';", csp);
         Assert.DoesNotContain("unsafe-inline", csp);

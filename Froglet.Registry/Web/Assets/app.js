@@ -51,10 +51,13 @@
   });
 
   // Runnable examples: the page names the playground in <meta name="froglet-run"> and nothing of it is fetched until
-  // the reader clicks Run, Edit or into the code. Then froglet-runnable.js is imported (once) and does the rest.
+  // the reader clicks Run, Edit or into the code. Then froglet-runnable.js is imported (once) and does the rest; its
+  // frames come from the run origin (data-frames), never from this page's origin.
   var run = document.querySelector('meta[name="froglet-run"]');
   var runBase = run ? run.getAttribute("content") || "" : "";
-  if (/^\/run\/b\/[0-9a-f]{16}\/$/.test(runBase)) {
+  var runFrames = run ? run.getAttribute("data-frames") || "" : "";
+  var framesOrigin = /^https?:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?(?=\/run\/b\/[0-9a-f]{16}\/$)/.exec(runFrames);
+  if (/^\/run\/b\/[0-9a-f]{16}\/$/.test(runBase) && framesOrigin && framesOrigin[0] !== location.origin) {
     var size = run.getAttribute("data-size");
     document.querySelectorAll("[data-froglet-run]").forEach(function (block) {
       var bar = block.querySelector(".run-bar");
@@ -75,7 +78,7 @@
         target.closest("pre") && !target.closest("button") && String(window.getSelection() || "") === "" ? "edit" : null;
       if (!action) return;
       module = module || import(runBase + "froglet-runnable.js");
-      module.then(function (runnable) { runnable.activate(block, action, { base: runBase }); },
+      module.then(function (runnable) { runnable.activate(block, action, { base: runBase, frames: runFrames }); },
         function () { block.querySelector(".run-bar").textContent = "The runner could not be loaded."; });
     });
   }

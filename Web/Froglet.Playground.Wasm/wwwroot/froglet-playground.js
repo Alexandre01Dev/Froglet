@@ -25,7 +25,10 @@ const EXIT_PLAYGROUND = 70;
 
 /** A worker for a module URL, same origin or not (a cross-origin worker needs a blob shim). */
 function spawnWorker(moduleUrl) {
-    if (new URL(moduleUrl).origin === globalThis.location?.origin)
+    // The document's origin, not its URL's: in a sandboxed frame with an opaque origin they differ ("null"), and only
+    // the blob shim can start a worker there.
+    const origin = globalThis.origin ?? globalThis.location?.origin;
+    if (new URL(moduleUrl).origin === origin)
         return new Worker(moduleUrl, { type: "module", name: "froglet" });
     const shim = URL.createObjectURL(new Blob(
         [`import ${JSON.stringify(String(moduleUrl))};`], { type: "text/javascript" }));
