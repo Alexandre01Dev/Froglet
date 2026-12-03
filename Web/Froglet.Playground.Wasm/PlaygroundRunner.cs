@@ -5,6 +5,7 @@ using System.Text.Json;
 using Froglet.Compilation;
 using Froglet.Diagnostics;
 using Froglet.Hosting;
+using Froglet.Packages;
 using Froglet.Runtime;
 using Froglet.StandardLibrary;
 using Froglet.Text;
@@ -46,6 +47,71 @@ internal static class PlaygroundRunner
     /// <summary>Default output cap, in UTF-16 code units (1 MiB of ASCII).</summary>
     public const int DefaultOutputLimit = 1 << 20;
 
+    /// <summary>
+    /// Where a runnable example's project lives in .NET's in-memory file system (<see cref="LoadPackages"/>), and
+    /// the entry file the example is written to before it compiles. Null: a plain one-file playground.
+    /// </summary>
+    internal const string WorkspaceRoot = "/frogpkg/example";
+
+    internal static string? WorkspaceEntry { get; private set; }
+
+    /// <summary>The path an example compiles from: the workspace's entry when packages are loaded.</summary>
+    private static string EntryPath(string source)
+    {
+        if (WorkspaceEntry is null)
+            return EntryFileName;
+        File.WriteAllText(WorkspaceEntry, source);
+        return WorkspaceEntry;
+    }
+
+    private static bool IsEntry(string? filePath) =>
+        string.Equals(filePath, EntryFileName, StringComparison.Ordinal) ||
+        (WorkspaceEntry is not null && string.Equals(filePath, WorkspaceEntry, StringComparison.Ordinal));
+
+    /// <summary>
+    /// Loads a runnable example's packages (FrogRunnableWorkspace): each archive checked against the integrity the
+    /// registry published, unpacked into the in-memory file system, so <c>import json</c> resolves as for an
+    /// installed package. JSON in: <c>[{ name, version, integrity, archive (base64) }]</c>; JSON out: <c>{ ok,
+    /// packages }</c> or <c>{ ok: false, error }</c>. A refusal leaves the playground without packages.
+    /// </summary>
+    public static string LoadPackages(string json)
+    {
+        WorkspaceEntry = null;
+        try
+        {
+            List<FrogRunnablePackage> packages = [];
+            using (JsonDocument document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 8 }))
+            {
+                foreach (JsonElement item in document.RootElement.EnumerateArray())
+                {
+                    packages.Add(new FrogRunnablePackage(
+                        item.GetProperty("name").GetString() ?? "",
+                        item.GetProperty("version").GetString() ?? "",
+                        item.GetProperty("integrity").GetString() ?? "",
+                        Convert.FromBase64String(item.GetProperty("archive").GetString() ?? "")));
+                }
+            }
+            WorkspaceEntry = FrogRunnableWorkspace.Prepare(WorkspaceRoot, packages);
+            return Write(writer =>
+            {
+                writer.WriteBoolean("ok", true);
+                writer.WriteString("entry", WorkspaceEntry);
+                writer.WriteStartArray("packages");
+                foreach (FrogRunnablePackage package in packages)
+                    writer.WriteStringValue(package.Name + "@" + package.Version);
+                writer.WriteEndArray();
+            });
+        }
+        catch (Exception exception) when (exception is FrogPackageException or JsonException or FormatException or KeyNotFoundException or InvalidOperationException)
+        {
+            return Write(writer =>
+            {
+                writer.WriteBoolean("ok", false);
+                writer.WriteString("error", exception.Message);
+            });
+        }
+    }
+
     private static readonly CapturedOutput Output = new();
     private static readonly StandardInputModule Input = new();
     private static FletHost? _host;
@@ -72,7 +138,7 @@ internal static class PlaygroundRunner
         long start = Stopwatch.GetTimestamp();
         try
         {
-            FletCompilationResult compilation = FletCompilation.Create(source, EntryFileName).Compile(Host);
+            FletCompilationResult compilation = FletCompilation.Create(source, EntryPath(source)).Compile(Host);
             double compileMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
             return Write(writer =>
             {
@@ -103,7 +169,7 @@ internal static class PlaygroundRunner
         long start = Stopwatch.GetTimestamp();
         try
         {
-            FletCompilationResult compilation = FletCompilation.Create(source, EntryFileName).Compile(Host);
+            FletCompilationResult compilation = FletCompilation.Create(source, EntryPath(source)).Compile(Host);
             double compileMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
             if (!compilation.IsSuccess)
             {
@@ -253,13 +319,13 @@ internal static class PlaygroundRunner
         writer.WriteString("message", message);
         writer.WriteString("severity", severity);
         writer.WriteString("phase", phase);
-        writer.WriteString("file", filePath);
+        writer.WriteString("file", IsEntry(filePath) ? EntryFileName : filePath);
         writer.WriteNumber("line", position.Line);
         writer.WriteNumber("column", position.Column);
 
         // The end is only meaningful in the entry file, whose text is at hand; a diagnostic
         // that names another file keeps its start and gets an empty range.
-        bool inEntry = string.Equals(filePath, EntryFileName, StringComparison.Ordinal) &&
+        bool inEntry = IsEntry(filePath) &&
                        span.Start >= 0 && span.End <= text.Length;
         TextPosition end = inEntry ? text.GetPosition(span.End) : position;
         writer.WriteNumber("endLine", end.Line);

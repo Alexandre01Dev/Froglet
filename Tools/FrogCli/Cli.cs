@@ -23,6 +23,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
 
     private readonly Terminal _out = terminal;
     private readonly CliArguments _args = arguments;
+    private int _checkedExamples;
 
     public async Task<int> RunAsync()
     {
@@ -613,6 +614,9 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             CheckCompiles(project);
             loader.Report(0.4, "Packing", project.Package.Name ?? "");
             preview = FrogPublisher.Pack(project);
+            loader.Report(0.5, "Running the examples", project.Package.Name ?? "");
+            int examples = CheckRunnableExamples(project, preview);
+            _checkedExamples = examples;
             if (_args.Flag("dry-run"))
             {
                 loader.Complete(success: true);
@@ -641,6 +645,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                 _out.Dim($"{FrogFormat.Count(preview.Files.Count, "file", "files")} · " +
                          $"{FrogFormat.Bytes(preview.Archive.LongLength)} · {published.Integrity[..19]}…"),
                 published.Signature is { } signature ? _out.Dim("signed by " + signature.KeyId) : _out.Dim("unsigned (frog key generate)"),
+                _checkedExamples > 0 ? _out.Dim($"{FrogFormat.Count(_checkedExamples, "runnable example", "runnable examples")} checked") : _out.Dim("no runnable example"),
                 _out.Dim("To use it: ") + Code($"frog add {preview.Name}"),
             ]);
         }

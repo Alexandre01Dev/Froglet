@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Froglet example</title>
+<link rel="stylesheet" href="runnable.css">
+</head>
+<body>
+<!-- A runnable example (frogpkg, docs pages): this page runs in a sandboxed frame with an opaque origin, so the
+     code it runs reaches neither the embedding site's cookies, storage or pages, nor any network but the
+     registry's public files. The embedding page sends the example's code with postMessage (froglet-runnable.js). -->
+<main class="example">
+  <div id="editor" class="editor" aria-label="Example code"></div>
+  <div class="toolbar">
+    <button id="run" type="button" class="primary">Run</button>
+    <button id="stop" type="button" disabled>Stop</button>
+    <button id="reset" type="button">Reset</button>
+    <span id="status" class="status" role="status"></span>
+  </div>
+  <pre id="console" class="console" aria-live="polite" aria-label="Output"></pre>
+</main>
+<script type="module" src="runnable-frame.js"></script>
+</body>
+</html>

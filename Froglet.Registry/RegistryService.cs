@@ -11,6 +11,12 @@ public sealed class RegistryException(int status, string message) : Exception(me
     public int Status { get; } = status;
 }
 
+/// <summary>One package a runnable example loads: its exact version, published integrity, and archive path.</summary>
+public sealed record RunnablePackage(string Name, string Version, string Integrity, string Url);
+
+/// <summary>Whether a version's examples can run in the browser, why not, and the packages they load.</summary>
+public sealed record RunnableClosure(bool Runnable, string? Reason, IReadOnlyList<RunnablePackage> Packages);
+
 /// <summary>Who a request acts as: an account, and the API token it presented (null for a browser session).</summary>
 public sealed record Caller(User User, ApiToken? Token)
 {
@@ -276,6 +282,55 @@ public sealed class RegistryService(RegistryOptions options, Repository reposito
             _indexCache.Clear();
         _indexCache[name] = (json, etag, now + 5_000);
         return (json, etag);
+    }
+
+    // ───────────────────────────── runnable examples ─────────────────────────────
+
+    private readonly ConcurrentDictionary<(string, string), (RunnableClosure Closure, long Expires)> _runnable = new();
+
+    /// <summary>
+    /// Whether examples of <paramref name="name"/> <paramref name="version"/> can run in a reader's browser, and with
+    /// which packages: the version's closure resolved as frog resolves it (exact root, newest versions its ranges
+    /// allow, no cooldown), each package with the integrity its index publishes. Only pure Froglet packages run
+    /// (<see cref="FrogRunnableWorkspace.WhyNotRunnable"/>). Kept a minute per node. The registry runs nothing: the
+    /// packages are checked and executed in the reader's browser, in an isolated frame.
+    /// </summary>
+    public async Task<RunnableClosure> RunnableAsync(string name, string version, CancellationToken cancellation = default)
+    {
+        long now = _time.GetUtcNow().ToUnixTimeMilliseconds();
+        if (_runnable.TryGetValue((name, version), out var cached) && cached.Expires > now)
+            return cached.Closure;
+        RunnableClosure closure;
+        try
+        {
+            FrogResolution resolution = await FrogResolver.ResolveAsync(
+                [new Froglet.ProjectSystem.FletProjectDependency(name, Froglet.ProjectSystem.FletVersionRange.Parse(version), 0)],
+                new IndexSource(this), new FrogResolveOptions { Cooldown = TimeSpan.Zero, Now = _time.GetUtcNow() }, cancellation)
+                .ConfigureAwait(false);
+            string? reason = resolution.Packages.Select(package => FrogRunnableWorkspace.WhyNotRunnable(package.Name, package.Published))
+                .FirstOrDefault(why => why is not null);
+            closure = reason is not null
+                ? new RunnableClosure(false, reason, [])
+                : resolution.Packages.Count > FrogRunnableWorkspace.MaxPackages
+                    ? new RunnableClosure(false, $"{name} {version} needs more than {FrogRunnableWorkspace.MaxPackages} packages.", [])
+                    : new RunnableClosure(true, null, resolution.Packages.Select(package => new RunnablePackage(
+                        package.Name, package.Version, package.Published.Integrity, $"/v1/packages/{package.Name}/{package.Version}.zip")).ToArray());
+        }
+        catch (FrogPackageException exception)
+        {
+            closure = new RunnableClosure(false, exception.Message, []);
+        }
+        if (_runnable.Count > 10_000)
+            _runnable.Clear();
+        _runnable[(name, version)] = (closure, now + 60_000);
+        return closure;
+    }
+
+    /// <summary>The registry's indexes as the resolver reads them.</summary>
+    private sealed class IndexSource(RegistryService registry) : IFrogIndexSource
+    {
+        public Task<FrogPackageIndex?> GetIndexAsync(string name, CancellationToken cancellationToken = default) =>
+            registry.IndexAsync(name, cancellationToken);
     }
 
     // ───────────────────────────── downloads ─────────────────────────────

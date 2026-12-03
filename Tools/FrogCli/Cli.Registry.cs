@@ -1,5 +1,10 @@
 using System.Text;
+using Froglet.Compilation;
+using Froglet.Hosting;
 using Froglet.Packages;
+using Froglet.ProjectSystem;
+using Froglet.Runtime;
+using Froglet.StandardLibrary.Http;
 
 namespace Froglet.Cli;
 
@@ -81,6 +86,95 @@ internal sealed partial class Cli
         if (package.Pages.Count == 0)
             Warn("No page: add a README.md or docs/*.md.");
         return 0;
+    }
+
+    // ───────────────────────────── runnable examples ─────────────────────────────
+
+    /// <summary>The instruction budget of one runnable example when frog publish checks it.</summary>
+    private const long ExampleInstructionBudget = 100_000_000;
+
+    /// <summary>
+    /// Runs every runnable example of the package's README and docs pages (<c>```froglet run</c>, FrogRunnableExamples)
+    /// against the package as it is about to be published, in the same kind of project the registry's pages run it in
+    /// (FrogRunnableWorkspace): each must compile and run, and print what its <c>```output</c> block says when it has
+    /// one. Returns how many were checked; a failure throws, so nothing is published. A package the browser cannot
+    /// run (capabilities, native code) has its examples shown without Run, and they are not run here either.
+    /// </summary>
+    private int CheckRunnableExamples(FrogProject project, FrogPublisher.FrogPackPreview preview)
+    {
+        IReadOnlyDictionary<string, string> pages = FrogArchive.ReadTextEntries(preview.Archive,
+            path => path.EndsWith(".md", StringComparison.OrdinalIgnoreCase) &&
+                    (path.StartsWith(FrogDocPackage.Folder, StringComparison.Ordinal) || !path.Contains('/')),
+            _ => FrogDocPackage.MaxPageBytes, FrogDocPackage.MaxTotalBytes);
+        List<FrogRunnableExample> examples = [.. pages.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+            .SelectMany(pair => FrogRunnableExamples.Extract(pair.Key, pair.Value))];
+        if (examples.Count == 0)
+            return 0;
+
+        List<FrogRunnablePackage> packages = [new(preview.Name, preview.Version, preview.Integrity, preview.Archive)];
+        FrogCache cache = new(FrogPaths.Cache);
+        foreach (FletLockedLibrary locked in project.ReadLock()?.Packages ?? [])
+        {
+            if (!cache.TryRead(locked.Integrity, out byte[] archive))
+            {
+                throw new FrogPackageException($"The runnable examples need {locked.Name} {locked.Version}, which is not in frog's cache.",
+                    "Run frog install, then publish again.");
+            }
+            packages.Add(new FrogRunnablePackage(locked.Name, locked.Version, locked.Integrity, archive));
+        }
+
+        string root = Path.Combine(Path.GetTempPath(), "frog-examples-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            foreach (FrogRunnablePackage package in packages)
+            {
+                if (FrogRunnableWorkspace.WhyNotRunnable(package.Name, FrogFolderRegistry.Describe(package.Archive, out _)) is { } reason)
+                {
+                    Warn($"{FrogFormat.Count(examples.Count, "runnable example", "runnable examples")} not checked, and shown without Run: {reason}");
+                    return 0;
+                }
+            }
+            string entry = FrogRunnableWorkspace.Prepare(root, packages);
+            foreach (FrogRunnableExample example in examples)
+            {
+                File.WriteAllText(entry, example.Code);
+                StringWriter output = new();
+                using HttpFletModule http = new(new FletEventLoop());
+                FletCompilationResult compilation = FletCompilation.Create(example.Code, entry).Compile(CreateHost(output, null, http));
+                string where = $"{example.Page}:{example.Line}";
+                if (!compilation.IsSuccess)
+                {
+                    throw new FrogPackageException($"The runnable example at {where} does not compile; nothing was published:\n" +
+                        string.Join("\n", compilation.Diagnostics.Take(6).Select(diagnostic => "  " + diagnostic)),
+                        "Fix the example (or its ```output block), or remove 'run' from its fence.");
+                }
+                using FletVirtualMachine machine = new(compilation.Module!, CreateHost(output, null, http));
+                FletExecutionResult result = machine.Execute(new FletExecutionOptions { InstructionBudget = ExampleInstructionBudget });
+                if (!result.IsSuccess)
+                {
+                    throw new FrogPackageException($"The runnable example at {where} fails when it runs; nothing was published:\n  {result.Error}",
+                        "Fix the example, or remove 'run' from its fence.");
+                }
+                if (example.ExpectedOutput is { } expected && !FrogRunnableExamples.SameOutput(output.ToString(), expected))
+                {
+                    throw new FrogPackageException($"The runnable example at {where} prints something else than its ```output block; " +
+                        $"nothing was published.\n  expected: {Shorten(expected)}\n  printed:  {Shorten(output.ToString())}",
+                        "Update the ```output block, or the example.");
+                }
+            }
+            return examples.Count;
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+
+        static string Shorten(string text)
+        {
+            string line = text.Replace("\r", "", StringComparison.Ordinal).Replace("\n", "⏎", StringComparison.Ordinal);
+            return line.Length > 160 ? line[..160] + "…" : line;
+        }
     }
 
     // ───────────────────────────── frog key ─────────────────────────────

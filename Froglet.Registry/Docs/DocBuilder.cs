@@ -66,7 +66,8 @@ public sealed class DocBuilder(RegistryService registry)
         byte[] archive = await registry.Blobs.GetAsync(RegistryService.ArchiveKey(record.Entry.Integrity), cancellation).ConfigureAwait(false) ??
             throw new InvalidOperationException($"The archive of {name} {version} is missing from the blob store.");
         FrogDocPackage package = PackageOf(archive);
-        DocSite site = new(package, $"/docs/{name}/{version}/");
+        RunnableClosure closure = await registry.RunnableAsync(name, version, cancellation).ConfigureAwait(false);
+        DocSite site = new(package, $"/docs/{name}/{version}/", new RunnableExample(name, version, closure.Runnable, closure.Reason));
 
         Dictionary<string, (byte[] Bytes, string Type)> files = new(StringComparer.Ordinal);
         // The AI mode, from the package as is.
@@ -137,14 +138,14 @@ public sealed class DocSite
     private readonly HashSet<string> _pages;
     private readonly MarkdownLinks _links;
 
-    public DocSite(FrogDocPackage package, string basePath)
+    public DocSite(FrogDocPackage package, string basePath, RunnableExample? runnable = null)
     {
         _package = package;
         _base = basePath;
         foreach (FrogDocSymbol symbol in package.Symbols.Values)
             _byName.TryAdd(symbol.QualifiedName, symbol);
         _pages = package.Pages.Select(page => page.Path).ToHashSet(StringComparer.Ordinal);
-        _links = new MarkdownLinks(SymbolUrl, null, null, _base);
+        _links = new MarkdownLinks(SymbolUrl, null, null, _base) { Runnable = runnable };
     }
 
     /// <summary>A symbol's URL by id or qualified name, or null when the package has no such symbol.</summary>

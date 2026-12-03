@@ -149,22 +149,39 @@ public static class SecurityHeaders
     /// </summary>
     public const string PagePolicy =
         "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; form-action 'self'; " +
-        "frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
+        "frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
+
+    /// <summary>
+    /// The policy of a runnable example's frame (/run/): a sandbox without <c>allow-same-origin</c>, so the frame has an
+    /// opaque origin — no cookie, no storage, no access to the registry's pages, every request it makes cross-origin
+    /// and anonymous. It may run the .NET runtime (wasm) and Monaco, which writes its own styles; it may fetch the
+    /// registry's public files and nothing else, and only the registry may frame it.
+    /// </summary>
+    public const string RunFramePolicy =
+        "sandbox allow-scripts; default-src 'none'; script-src 'self' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; " +
+        "connect-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; " +
+        "frame-ancestors 'self'; base-uri 'none'; form-action 'none'; object-src 'none'";
 
     public static void Apply(HttpContext context)
     {
         IHeaderDictionary headers = context.Response.Headers;
         string path = context.Request.Path.Value ?? "";
-        // The docs are rendered by the registry from the documentation package (no third-party pages): no script either.
-        headers.ContentSecurityPolicy = PagePolicy;
+        bool runFrame = path.StartsWith("/run/", StringComparison.Ordinal);
+        headers.ContentSecurityPolicy = runFrame ? RunFramePolicy : PagePolicy;
         headers.XContentTypeOptions = "nosniff";
-        headers.XFrameOptions = "DENY";
+        headers.XFrameOptions = runFrame ? "SAMEORIGIN" : "DENY";
+        if (runFrame)
+        {
+            // Fetched from the frame's opaque origin: public, anonymous (no credentials with '*').
+            headers.AccessControlAllowOrigin = "*";
+            headers["Cross-Origin-Resource-Policy"] = "cross-origin";
+        }
         headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
         headers["Cross-Origin-Opener-Policy"] = "same-origin";
         headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=(), usb=()";
         if (context.Request.IsHttps)
             headers.StrictTransportSecurity = "max-age=63072000; includeSubDomains";
-        if (!path.StartsWith("/v1/", StringComparison.Ordinal) && !path.StartsWith("/static/", StringComparison.Ordinal) &&
+        if (!runFrame && !path.StartsWith("/v1/", StringComparison.Ordinal) && !path.StartsWith("/static/", StringComparison.Ordinal) &&
             !path.StartsWith("/docs/", StringComparison.Ordinal) && !path.StartsWith("/api/", StringComparison.Ordinal))
             headers.CacheControl = "no-store";
     }

@@ -106,6 +106,7 @@ public static partial class RegistryApp
         });
 
         MapProtocol(app, registry);
+        MapRun(app, registry);
         MapSite(app, registry);
         MapDocs(app, registry);
         return app;
@@ -217,6 +218,7 @@ public static partial class RegistryApp
             }
             context.Response.Headers.ETag = index.ETag;
             context.Response.Headers.CacheControl = BlobKeys.CacheControl(BlobCache.Short);
+            context.Response.Headers.AccessControlAllowOrigin = "*"; // public data, read anonymously (runnable examples)
             if (context.Request.Headers.IfNoneMatch == index.ETag)
             {
                 context.Response.StatusCode = 304;
@@ -253,6 +255,7 @@ public static partial class RegistryApp
             }
             context.Response.ContentType = "application/zip";
             context.Response.Headers.CacheControl = BlobKeys.CacheControl(BlobCache.Immutable);
+            context.Response.Headers.AccessControlAllowOrigin = "*";
             context.Response.Headers.ETag = "\"" + record.Entry.Integrity[7..] + "\"";
             context.Response.ContentLength = archive.Length;
             await context.Response.Body.WriteAsync(archive, context.RequestAborted);
@@ -342,6 +345,25 @@ public static partial class RegistryApp
                     ["docs"] = v.DocStatus,
                     ["downloads"] = v.Downloads,
                 }).ToArray(),
+            }));
+        });
+
+        // What a runnable example of this version loads, checked against these integrities in the reader's browser.
+        app.MapGet("/api/v2/packages/{name}/{version}/runnable", async (HttpContext context, string name, string version) =>
+        {
+            context.Response.Headers.AccessControlAllowOrigin = "*";
+            if (!FletPackageMetadata.IsValidName(name) || !FletPackageMetadata.TryParseVersion(version, out _) ||
+                await registry.Repository.VersionAsync(name, version, context.RequestAborted) is null)
+            {
+                await ApiError(context, 404, $"{name} {version} does not exist in this registry.");
+                return;
+            }
+            RunnableClosure closure = await registry.RunnableAsync(name, version, context.RequestAborted);
+            await Json(context, 200, JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                runnable = closure.Runnable,
+                reason = closure.Reason,
+                packages = closure.Packages.Select(package => new { name = package.Name, version = package.Version, integrity = package.Integrity, url = package.Url }),
             }));
         });
 
@@ -461,6 +483,64 @@ public static partial class RegistryApp
           "v1": "GET /v1/packages/{name}, GET /v1/packages/{name}/{version}.zip, GET /v1/search?q=, PUT /v1/packages (Docs/PACKAGES.md)"
         }
         """;
+
+    // ───────────────────────────── runnable examples: /run/ ─────────────────────────────
+
+    [GeneratedRegex("^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}(/[A-Za-z0-9_][A-Za-z0-9._-]{0,127}){0,8}$")]
+    private static partial Regex RunPath();
+
+    private static readonly Dictionary<string, string> RunTypes = new(StringComparer.Ordinal)
+    {
+        [".html"] = "text/html; charset=utf-8", [".js"] = "text/javascript; charset=utf-8", [".mjs"] = "text/javascript; charset=utf-8",
+        [".json"] = "application/json; charset=utf-8", [".wasm"] = "application/wasm", [".dat"] = "application/octet-stream",
+        [".css"] = "text/css; charset=utf-8", [".ttf"] = "font/ttf", [".woff2"] = "font/woff2", [".svg"] = "image/svg+xml",
+    };
+
+    /// <summary>
+    /// The Froglet playground (the frame a runnable example runs in, the .NET runtime, the parent-side script) and
+    /// Monaco, served from the folders the operator named (--playground, --monaco): never from a CDN. Paths are checked
+    /// segment by segment and must stay inside their folder; links are not followed; a precompressed .br is sent
+    /// when the browser takes Brotli. Every answer carries the frame's sandbox policy (SecurityHeaders).
+    /// </summary>
+    private static void MapRun(WebApplication app, RegistryService registry)
+    {
+        app.MapGet("/run/{**path}", (HttpContext context, string? path) =>
+        {
+            string? root = registry.Options.PlaygroundDirectory;
+            if (path?.StartsWith("monaco/", StringComparison.Ordinal) == true)
+            {
+                root = registry.Options.MonacoDirectory;
+                path = path[7..];
+            }
+            return root is null || path is null ? Results.NotFound() : ServeStatic(context, root, path);
+        });
+    }
+
+    internal static IResult ServeStatic(HttpContext context, string root, string path)
+    {
+        if (!RunPath().IsMatch(path) || path.Split('/').Any(segment => segment is "." or ".."))
+            return Results.NotFound();
+        string extension = Path.GetExtension(path);
+        if (!RunTypes.TryGetValue(extension, out string? type))
+            return Results.NotFound();
+        string folder = Path.GetFullPath(root);
+        string file = Path.GetFullPath(Path.Combine(folder, path.Replace('/', Path.DirectorySeparatorChar)));
+        if (!file.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.Ordinal) || !File.Exists(file) ||
+            new FileInfo(file).LinkTarget is not null)
+            return Results.NotFound();
+        context.Response.Headers.CacheControl = path.StartsWith("_framework/", StringComparison.Ordinal)
+            ? "public, max-age=86400"
+            : "public, max-age=300";
+        string brotli = file + ".br";
+        if (context.Request.Headers.AcceptEncoding.ToString().Contains("br", StringComparison.Ordinal) && File.Exists(brotli) &&
+            new FileInfo(brotli).LinkTarget is null)
+        {
+            context.Response.Headers.ContentEncoding = "br";
+            context.Response.Headers.Vary = "Accept-Encoding";
+            return Results.File(brotli, type);
+        }
+        return Results.File(file, type);
+    }
 
     // ───────────────────────────── site ─────────────────────────────
 

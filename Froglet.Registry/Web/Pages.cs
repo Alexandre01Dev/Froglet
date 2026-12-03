@@ -21,7 +21,8 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
     {
         SessionInfo? session = await auth.CurrentAsync(context);
         string? csrf = session is null ? null : session.Csrf;
-        return Results.Content(Layout.Page(title, body, session, Themed, query, csrf).ToString(), "text/html; charset=utf-8",
+        bool runnable = registry.Options.PlaygroundDirectory is not null && body.ToString().Contains("data-froglet-run", StringComparison.Ordinal);
+        return Results.Content(Layout.Page(title, body, session, Themed, query, csrf, runnable).ToString(), "text/html; charset=utf-8",
             statusCode: status);
     }
 
@@ -112,6 +113,11 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
         bool isOwner = session is not null && owners.Contains(session.User.Name, StringComparer.Ordinal);
         FrogPublishedVersion entry = record.Entry;
         Html meta = await MetaCard(record, package, owners, c);
+        RunnableClosure closure = await registry.RunnableAsync(name, shown, c);
+        MarkdownLinks readmeLinks = new(null, null, null, null)
+        {
+            Runnable = new RunnableExample(name, shown, closure.Runnable, closure.Reason),
+        };
         string self = version is null ? SafeUrl.Path("packages", name) : SafeUrl.Path("packages", name, shown);
 
         Html content = tab switch
@@ -119,7 +125,7 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
             "versions" => Versions(name, versions, shown),
             "dependencies" => Dependencies(entry),
             "dependents" => Dependents(dependents),
-            _ => Html.Of($"{Changes(record, previous)}<article class=\"prose\">{(record.Readme is null ? Layout.Empty("No README", "This version ships no README. Its API reference is in the docs.") : SafeMarkdown.Render(record.Readme))}</article>"),
+            _ => Html.Of($"{Changes(record, previous)}<article class=\"prose\">{(record.Readme is null ? Layout.Empty("No README", "This version ships no README. Its API reference is in the docs.") : SafeMarkdown.Render(record.Readme, readmeLinks))}</article>"),
         };
         Html body = Html.Of($"""
             <div class="pkg-header">

@@ -126,6 +126,7 @@ export class FrogletPlayground {
         this.timeouts = 0;
         this._stopCurrent = null;
         this._tail = Promise.resolve();
+        this._packages = null;
         this._channel = this._spawn();
         /** Resolves to { info, bootMs } once the runtime has started. */
         this.ready = this._channel.ready;
@@ -150,6 +151,18 @@ export class FrogletPlayground {
             await channel.ready;
         } catch (error) {
             return { failed: hostFailure("FLETPG03", `The Froglet runtime could not start: ${error.message}`) };
+        }
+        // A runtime started after a stop or a time limit gets the packages again before its first request.
+        if (this._packages && channel.packages !== this._packages) {
+            let loaded;
+            try {
+                loaded = await channel.request("packages", { packages: this._packages });
+            } catch (error) {
+                return { failed: hostFailure("FLETPG06", `The packages could not be loaded: ${error.message}`) };
+            }
+            if (!loaded?.ok)
+                return { failed: hostFailure("FLETPG06", loaded?.error ?? "The packages could not be loaded.") };
+            channel.packages = this._packages;
         }
 
         if (this.isolation === "none" || !(timeoutMs > 0) || !Number.isFinite(timeoutMs)) {
@@ -242,6 +255,28 @@ export class FrogletPlayground {
     }
 
     /**
+     * Gives every later compile, run and LSP request a project holding these packages, so that the source
+     * may import them (frogpkg's runnable examples). Each archive is checked in the runtime against its
+     * integrity, as frog install checks it, and unpacked as an install does; a mismatch refuses them all.
+     * @param {{ name: string, version: string, integrity: string, archive: Uint8Array }[]} packages
+     * @returns {Promise<{ ok: boolean, packages?: string[], entry?: string, error?: string }>}
+     */
+    usePackages(packages) {
+        const encoded = packages.map(({ name, version, integrity, archive }) => ({
+            name: String(name), version: String(version), integrity: String(integrity), archive: toBase64(archive),
+        }));
+        return this._enqueue(async () => {
+            this._packages = encoded;
+            const { result, failed } = await this._call("info", {}, 0);
+            if (failed) {
+                this._packages = null;
+                return { ok: false, error: failed.diagnostics[0].message };
+            }
+            return { ok: true, info: result };
+        });
+    }
+
+    /**
      * Sends one LSP message (object or JSON text) to the language server; resolves to the
      * messages it answers with (a response, then notifications such as publishDiagnostics).
      */
@@ -268,6 +303,14 @@ export class FrogletPlayground {
     dispose() {
         this._channel.terminate();
     }
+}
+
+function toBase64(bytes) {
+    const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    let text = "";
+    for (let index = 0; index < view.length; index += 0x8000)
+        text += String.fromCharCode(...view.subarray(index, index + 0x8000));
+    return btoa(text);
 }
 
 /** Creates a playground and waits until its runtime has started. */

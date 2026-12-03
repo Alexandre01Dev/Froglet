@@ -2,12 +2,16 @@
 
 Write simple JSON objects from Froglet.
 
-```froglet
+```froglet run
 import json.{field, decoratedField};
 import json.format.{object};
 
 var report = object(field("city", "Lyon"), decoratedField("sky", "sunny"));
-print(report); // { "city": "Lyon", "sky": "[sunny]" }
+print(report);
+```
+
+```output
+{ "city": "Lyon", "sky": "[sunny]" }
 ```
 
 ## Install

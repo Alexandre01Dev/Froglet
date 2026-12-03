@@ -68,19 +68,50 @@ public static partial class SafeMarkdown
         renderer.Render(document);
         writer.Flush();
         string html = HighlightFroglet(writer.ToString());
-        return IsWithinAllowedTags(html, links?.ImagePrefix) ? Html.Raw(html) : Html.Of($"<pre>{markdown}</pre>");
+        if (!IsWithinAllowedTags(html, links?.ImagePrefix))
+            return Html.Of($"<pre>{markdown}</pre>");
+        // Checked: what follows only wraps the checked blocks in the registry's own markup.
+        return Html.Raw(Examples(html, links?.Runnable));
     }
 
-    [GeneratedRegex("<pre><code class=\"language-(?:froglet|flet)\">(.*?)</code></pre>", RegexOptions.Singleline)]
+    [GeneratedRegex("<pre><code class=\"language-(?:froglet|flet)( runnable)?\">(.*?)</code></pre>", RegexOptions.Singleline)]
     private static partial Regex FrogletBlock();
+
+    [GeneratedRegex("<pre><code class=\"language-froglet runnable\">(.*?)</code></pre>", RegexOptions.Singleline)]
+    private static partial Regex RunnableBlock();
+
+    [GeneratedRegex("<pre><code class=\"language-output\">(.*?)</code></pre>", RegexOptions.Singleline)]
+    private static partial Regex OutputBlock();
+
+    /// <summary>
+    /// A <c>froglet run</c> block becomes a runnable example: the code, then a Run bar the page's script reveals (hidden
+    /// without it), or the reason the package cannot run in a browser. An <c>output</c> block is the recorded output
+    /// (checked by frog publish), labelled. Without <paramref name="runnable"/> the block stays plain code.
+    /// </summary>
+    private static string Examples(string html, RunnableExample? runnable)
+    {
+        html = OutputBlock().Replace(html, match =>
+            "<div class=\"expected-output\"><div class=\"label\">Expected output</div><pre><code>" + match.Groups[1].Value + "</code></pre></div>");
+        return RunnableBlock().Replace(html, match =>
+        {
+            string code = "<pre><code class=\"language-froglet\">" + match.Groups[1].Value + "</code></pre>";
+            if (runnable is null)
+                return code;
+            if (!runnable.Runnable)
+                return Html.Of($"<div class=\"runnable\">{Html.Raw(code)}<p class=\"run-note\">Not runnable in the browser: {runnable.Reason ?? "unknown reason"}</p></div>").ToString();
+            return Html.Of($"""
+                <div class="runnable" data-froglet-run data-package="{runnable.Package}" data-version="{runnable.Version}">{Html.Raw(code)}<div class="run-bar" hidden><button type="button" class="btn btn-primary btn-sm" data-run>Run</button><span class="muted">Runs in your browser, isolated from this site.</span></div></div>
+                """).ToString();
+        });
+    }
 
     /// <summary>
     /// Fenced <c>froglet</c> blocks coloured by <see cref="Web.FrogletHighlighter"/>: their text (escaped by Markdig) is
     /// decoded, tokenised and encoded again piece by piece, so nothing but the highlighter's spans becomes markup.
     /// </summary>
     private static string HighlightFroglet(string html) => FrogletBlock().Replace(html, match =>
-        "<pre><code class=\"language-froglet\">" +
-        Web.FrogletHighlighter.Highlight(System.Net.WebUtility.HtmlDecode(match.Groups[1].Value)) + "</code></pre>");
+        "<pre><code class=\"language-froglet" + match.Groups[1].Value + "\">" +
+        Web.FrogletHighlighter.Highlight(System.Net.WebUtility.HtmlDecode(match.Groups[2].Value)) + "</code></pre>");
 
     /// <summary><c>[`json.quote`]</c> → <c>[`json.quote`](sym:json.quote)</c>, outside fenced code blocks.</summary>
     internal static string SymbolShortcuts(string markdown)
@@ -134,6 +165,12 @@ public static partial class SafeMarkdown
                 case LinkInline link:
                     link.Url = links?.Relative?.Invoke(link.Url ?? "") ?? Allowed(link.Url);
                     SetRel(link);
+                    break;
+                case FencedCodeBlock fenced when fenced.Info is "froglet" or "flet" &&
+                                                 (fenced.Arguments ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Contains("run"):
+                    // Marked here, in the tree; turned into a runnable example after the output is checked.
+                    fenced.Info = "froglet";
+                    fenced.GetAttributes().AddClass("runnable");
                     break;
                 case AutolinkInline autolink:
                     if (Allowed(autolink.Url) == "#")
@@ -235,4 +272,11 @@ public static partial class SafeMarkdown
 /// every resolved image starts with (the version's docs folder), checked again on the output.
 /// </summary>
 public sealed record MarkdownLinks(
-    Func<string, string?>? Symbol, Func<string, string?>? Relative, Func<string, string?>? Image, string? ImagePrefix);
+    Func<string, string?>? Symbol, Func<string, string?>? Relative, Func<string, string?>? Image, string? ImagePrefix)
+{
+    /// <summary>The package version a page's <c>froglet run</c> examples run against, and whether they can.</summary>
+    public RunnableExample? Runnable { get; init; }
+}
+
+/// <summary>A package version whose examples may run in the reader's browser, or the reason they cannot.</summary>
+public sealed record RunnableExample(string Package, string Version, bool Runnable, string? Reason);

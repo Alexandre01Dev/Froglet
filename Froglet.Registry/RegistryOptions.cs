@@ -36,6 +36,15 @@ public sealed class RegistryOptions
     /// <summary>frog-docs' theme folder, served under /static/theme/ (the theme is frog-docs', never copied here).</summary>
     public string? ThemeDirectory { get; set; }
 
+    /// <summary>
+    /// The published Froglet playground (<c>Web/Froglet.Playground.Wasm</c>'s publish/wwwroot), served under /run/ for
+    /// runnable examples; null: examples stay static, with no Run button.
+    /// </summary>
+    public string? PlaygroundDirectory { get; set; }
+
+    /// <summary>Monaco's <c>min</c> folder (the monaco-editor npm package), served under /run/monaco/; null: a plain editor.</summary>
+    public string? MonacoDirectory { get; set; }
+
     /// <summary>How often a SQLite store is copied to the blob store; null never.</summary>
     public TimeSpan? BackupEvery { get; set; }
 

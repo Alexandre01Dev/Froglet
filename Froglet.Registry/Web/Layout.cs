@@ -46,7 +46,8 @@ public static class Layout
     /// the content, a footer. The theme is <c>/static/theme/theme.css</c> (frog-docs' when configured); the only scripts
     /// are two files of the site, which enrich pages and are never needed.
     /// </summary>
-    public static Html Page(string title, Html body, SessionInfo? session, bool themed, string? query = null, string? csrf = null) =>
+    public static Html Page(string title, Html body, SessionInfo? session, bool themed, string? query = null, string? csrf = null,
+        bool runnable = false) =>
         Html.Of($"""
         <!doctype html>
         <html lang="en">
@@ -59,6 +60,7 @@ public static class Layout
         <link rel="alternate" type="text/plain" title="llms.txt" href="/llms.txt">
         <script src="{Assets.Url("/static/theme-init.js", "theme-init.js")}"></script>
         <script src="{Assets.Url("/static/app.js", "app.js")}" defer></script>
+        {(runnable ? Html.Raw("<script src=\"/run/froglet-runnable.js\" type=\"module\"></script>") : Html.Empty)}
         </head>
         <body>
         <a class="sr-only" href="#content">Skip to content</a>

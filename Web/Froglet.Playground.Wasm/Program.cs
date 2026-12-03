@@ -32,6 +32,10 @@ public static partial class Program
     public static string Run(string source, string? stdin, double maxInstructions, int maxOutputChars) =>
         PlaygroundRunner.Run(source, stdin, (long)maxInstructions, maxOutputChars);
 
+    /// <summary>Loads a runnable example's packages, checked against their integrity; see <see cref="PlaygroundRunner.LoadPackages"/>.</summary>
+    [JSExport]
+    public static string LoadPackages(string json) => PlaygroundRunner.LoadPackages(json);
+
     /// <summary>
     /// Handles one LSP JSON-RPC message and returns a JSON array of the messages to send back
     /// (the response, if any, then notifications such as <c>publishDiagnostics</c>).
