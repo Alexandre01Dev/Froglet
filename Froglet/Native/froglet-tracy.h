@@ -4,7 +4,7 @@
  * Only an instrumented build includes this file: `frog run --native --tracy` and `frog diagnose` emit
  * `#include "froglet-tracy.h"` as the first line of the program's unit and build the runtime's own unit with
  * `-include froglet-tracy.h`. A build without the switch never sees it: its unit has no zone, and what std.trace
- * emits for a profiler is under `#ifdef FROGLET_TRACY`, which only this file defines (Docs/TRACY.md, "What it costs").
+ * emits for a profiler is under `#ifdef FROGLET_TRACY`, which only this file defines (Docs/froglet/tracy.md, "What it costs").
  *
  * What it gives Tracy:
  *   - one zone per Froglet function, with the Froglet file, line and function name (FROGLET_ZONE_*, written by the

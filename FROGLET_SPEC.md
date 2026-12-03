@@ -2170,6 +2170,8 @@ trace.measure("physics", fun() {                 // a named phase around a block
 if (trace.report("the player asked")) {          // a report now; true when one is being written
     print("report written");
 }
+trace.plot("enemies", enemies.length);           // a number at this instant, under a name
+trace.frame();                                   // a frame ends here; trace.frame("physics") names a frame set
 ```
 
 `trace.measure(name, body)` takes the block as a function value, `fun() { … }`: Froglet's trailing blocks (§10) give a
@@ -2178,14 +2180,22 @@ call a List of children, not a block to run later. The phase ends on every way o
 `defer` (`FletTraceSynthesis`). Only the block's synchronous part is measured. `trace.measure` reached other than by a
 direct call (as a function value) fails with `FLET3307`.
 
+`trace.plot(name, value)` takes an Int or a Float. `trace.plot` and `trace.frame` are for a profiler: they are
+Tracy's plots and frame marks in an instrumented native program (`frog diagnose`, `frog run --native --tracy`:
+Docs/froglet/tracy.md), where `measure` is also a zone and `mark` a message.
+
 Where the calls go depends on the backend:
 - **Virtual machine and typed IL**: the `IFletTraceSink` the host installs on `StandardTraceModule` (its constructor or
-  its `Sink` property): `Mark(name, detail)`, `BeginMeasure(name)`, `EndMeasure()`, `Report(reason)`. Without a sink
+  its `Sink` property): `Mark(name, detail)`, `BeginMeasure(name)`, `EndMeasure()`, `Report(reason)`, and
+  `Plot(name, value)` and `Frame(name)`, which a sink may leave out (they do nothing by default). Without a sink
   every call does nothing and `report` answers false; a sink's exception never fails the program.
 - **Native library** (`frog build --lib`): the page host's operations 180 to 183 (c-abi.md, Pages); without a host, or
   with one that refuses them, nothing happens and `report` answers false. The 64 innermost nested measures are sent.
-- **Web build**: `performance.mark(name, { detail })`, and a mark plus `performance.measure` for a phase; `report`
-  answers false. Every call is guarded, so a page never throws because of tracing.
+  `plot` and `frame` have no host operation yet and do nothing there.
+- **Native program** (`frog run --native`): nothing, unless the build is instrumented for Tracy; `report` answers
+  false.
+- **Web build**: `performance.mark(name, { detail })`, and a mark plus `performance.measure` for a phase; a plot is a
+  mark whose detail is the value, a frame a mark named `frame` (or by its own name); `report` answers false. Every call is guarded, so a page never throws because of tracing.
 
 ## 14. C# Bindings and Extension API
 

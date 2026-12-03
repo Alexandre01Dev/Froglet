@@ -91,7 +91,8 @@ public sealed class TracyInstrumentationTests
         line == "#define FROGLET_TRACY_PROGRAM_FILE \"" + FileName + "\"" ||
         line.StartsWith("FROGLET_ZONE_DECLARE(", StringComparison.Ordinal) ||
         line.StartsWith("    FROGLET_ZONE_ENTER(", StringComparison.Ordinal) ||
-        line == "    FROGLET_ZONE_LEAVE();";
+        line == "    FROGLET_ZONE_LEAVE();" ||
+        line.StartsWith("#line ", StringComparison.Ordinal);
 
     // ───────────────────────────── the switch: off costs nothing ─────────────────────────────
 
@@ -109,6 +110,7 @@ public sealed class TracyInstrumentationTests
         string off = Emit(module, instrument: false).Source!;
         Assert.DoesNotContain("#include \"froglet-tracy.h\"", off);
         Assert.DoesNotContain("FROGLET_ZONE_", off);
+        Assert.DoesNotContain("#line ", off);
         Assert.DoesNotContain("#define FROGLET_TRACY ", off);
         Assert.DoesNotContain("#define FROGLET_TRACY_PROGRAM_FILE \"" + FileName, off);
         // Off is the default.
@@ -196,7 +198,14 @@ public sealed class TracyInstrumentationTests
             // Left at the function's one way out: right before its return.
             Assert.StartsWith("    return", lines[left + 1]);
             Assert.Equal("}", lines[left + 2]);
+            // After the function the generated C is itself again, at its own line (from 1) in the unit.
+            Assert.Equal($"#line {left + 5} \"froglet generated C\"", lines[left + 3]);
         }
+        // Each Froglet statement's C is mapped to its Froglet line: fib's two statements, lines 6 and 7.
+        int fibStart = Array.FindIndex(lines, line => line == $"    FROGLET_ZONE_ENTER({zones["fib"].Id});");
+        int fibEnd = Array.FindIndex(lines, fibStart, line => line == "    FROGLET_ZONE_LEAVE();");
+        Assert.Equal([$"#line 6 \"{FileName}\"", $"#line 7 \"{FileName}\""],
+            lines[fibStart..fibEnd].Where(line => line.StartsWith("#line ", StringComparison.Ordinal)).Distinct());
         Assert.Equal(zones.Count, lines.Count(line => line.StartsWith("    FROGLET_ZONE_ENTER(", StringComparison.Ordinal)));
         Assert.Equal(zones.Count, lines.Count(line => line == "    FROGLET_ZONE_LEAVE();"));
     }
@@ -418,6 +427,79 @@ public sealed class TracyInstrumentationTests
         Assert.True(allocations >= 5, $"{allocations} allocations");
         Assert.True(frees >= 1, $"{frees} frees");
         Assert.All(live.Values, size => Assert.True(size > 0));
+    }
+
+    /// <summary>
+    /// Names and details are bounded as LilyFrame's host bounds them — 120 bytes of name, 1000 of detail — and cut on
+    /// a code point, never inside one; a pair of surrogates is one code point of four bytes.
+    /// </summary>
+    [ForeignFact]
+    public void NamesAndDetailsAreCutOnACodePoint()
+    {
+        (string _, string[] events) = BuildAndRun("""
+            include std.trace as trace;
+
+            fun repeat(text: String, count: Int): String {
+                var all = "";
+                for (i in 0..count) { all = all + text; }
+                return all;
+            }
+
+            fun main(): Int {
+                trace.mark(repeat("é", 100));
+                trace.mark("d", repeat("€", 400));
+                trace.plot(repeat("a", 130), 1);
+                trace.mark(repeat("a", 118) + "😀😀");
+                trace.frame(repeat("f", 125));
+                return 0;
+            }
+            """);
+        string[] messages = events.Where(line => line.StartsWith("message 2 ", StringComparison.Ordinal))
+            .Select(line => line["message 2 ".Length..]).Where(line => !line.StartsWith("result", StringComparison.Ordinal)).ToArray();
+        Assert.Equal(new string('é', 60), messages[0]);
+        // 1000 bytes of detail: 333 euro signs of three bytes, the 334th would not fit.
+        Assert.Equal("d: " + new string('€', 333), messages[1]);
+        // 118 bytes, then one emoji of four bytes would make 122: it is left out whole.
+        Assert.Equal(new string('a', 118), messages[2]);
+        Assert.Contains("plot " + new string('a', 120) + " 1", events);
+        Assert.Contains("frame " + new string('f', 120), events);
+    }
+
+    /// <summary>
+    /// A plot's name is one address for the program's life however often it is plotted (Tracy tells plots apart by
+    /// address), and measures nested deeper than the 64 Tracy is given still end the right ones.
+    /// </summary>
+    [ForeignFact]
+    public void RepeatedPlotsAndDeepMeasuresStayConsistent()
+    {
+        (string output, string[] events) = BuildAndRun("""
+            include std.trace as trace;
+
+            fun nest(depth: Int) {
+                if (depth == 0) { return; }
+                trace.measure("level", fun() { nest(depth - 1); });
+            }
+
+            fun main(): Int {
+                for (i in 0..3) { trace.plot("speed", i); }
+                trace.measure("outer", fun() { nest(70); });
+                trace.measure("after", fun() { });
+                return 7;
+            }
+            """);
+        Assert.Equal("result 7\n", output);
+        Assert.Equal(3, events.Count(line => line.StartsWith("plot speed ", StringComparison.Ordinal)));
+        // "outer" and 63 levels are given to the profiler; the 7 deepest are not, and their ends are not either.
+        Assert.Equal(63, events.Count(line => line.StartsWith("zone+ level|trace.measure|", StringComparison.Ordinal)));
+        int depth = 0, deepest = 0;
+        foreach (string line in events)
+        {
+            depth += line.StartsWith("zone+", StringComparison.Ordinal) ? 1 : line == "zone-" ? -1 : 0;
+            deepest = Math.Max(deepest, depth);
+            Assert.True(depth >= 0);
+        }
+        Assert.Equal(0, depth);
+        Assert.Contains(events, line => line.StartsWith("zone+ after|trace.measure|", StringComparison.Ordinal));
     }
 
     /// <summary>The cycle collector is a zone of the runtime, with the roots it was given as a plot before it.</summary>

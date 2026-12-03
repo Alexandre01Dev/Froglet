@@ -14,7 +14,7 @@ internal sealed partial class Cli
 {
     // ───────────────────────────── Tracy: frog run --native --tracy, frog diagnose ─────────────────────────────
 
-    /// <summary>What an instrumented native build needs of Tracy (Docs/TRACY.md).</summary>
+    /// <summary>What an instrumented native build needs of Tracy (Docs/froglet/tracy.md).</summary>
     /// <param name="SourceDirectory">The checkout of Tracy at the pinned release.</param>
     /// <param name="ClientObject">Tracy's client, compiled once and linked into every instrumented program.</param>
     /// <param name="ClientKey">What the client was built from, for the program's cache key.</param>

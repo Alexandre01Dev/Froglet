@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 namespace Froglet.Packages;
 
 /// <summary>
-/// The Tracy profiler as frog uses it (Docs/TRACY.md): one pinned release of the official repository, the flags an
+/// The Tracy profiler as frog uses it (Docs/froglet/tracy.md): one pinned release of the official repository, the flags an
 /// instrumented native program is built with, and where its pieces are kept.
 /// </summary>
 /// <remarks>
@@ -173,10 +173,11 @@ public static class FrogDiagnosisReport
     }
 
     /// <summary>
-    /// <c>resume.md</c>, the file to read first: how the run ended, where the time went (the zones with the most
-    /// time of their own, from the export's <c>summary</c>), memory, frames, the last lines the program wrote, and
-    /// what each file of the folder is. <paramref name="traceJson"/> is the export's text, or null when the export
-    /// failed (<paramref name="exportProblem"/> then says why).
+    /// <c>resume.md</c>, the file to read first, with the sections and the line shapes of the engine's own
+    /// (BLACKBOX.md): how the run ended, frames, where the time goes (the zones with the most self time, from the
+    /// export's <c>summary</c>), memory, the last lines the program wrote, and what each file of the folder is.
+    /// <paramref name="traceJson"/> is the export's text, or null when the export failed
+    /// (<paramref name="exportProblem"/> then says why).
     /// </summary>
     public static string Summary(FrogDiagnosisRun run, string? traceJson, IReadOnlyList<FrogDiagnosisLine> lines,
         string? exportProblem = null)
@@ -188,8 +189,9 @@ public static class FrogDiagnosisReport
             "",
             "- Reason: " + reason + " — frog diagnose, an instrumented native build seen by Tracy " + FrogTracy.Version,
             "- Program: " + OneLine(run.Program, 160),
-            "- Ended: " + run.Ended.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) +
-                "; ran " + Seconds(run.Duration.TotalSeconds) + "; exit code " + run.ExitCode.ToString(CultureInfo.InvariantCulture)
+            "- End of the buffer: " + run.Ended.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture) +
+                "; window " + Seconds(run.Duration.TotalSeconds) + " (the whole run)",
+            "- Exit code: " + run.ExitCode.ToString(CultureInfo.InvariantCulture)
         ];
 
         JsonElement summary = default;
@@ -213,6 +215,9 @@ public static class FrogDiagnosisReport
             }
         }
 
+        if (problem is not null)
+            text.Add("- trace.json: not usable (" + OneLine(problem, 200) + "); the capture has everything");
+
         using (document)
         {
             if (summary.ValueKind == JsonValueKind.Object)
@@ -223,69 +228,80 @@ public static class FrogDiagnosisReport
                     (dropped is "" or "0" ? "" : " (the " + dropped + " shortest are not in trace.json; all are in the capture)") +
                     "; messages: " + Number(summary, "message_count").ToString("N0", CultureInfo.InvariantCulture) +
                     "; lock waits: " + Number(summary, "lock_wait_count").ToString("N0", CultureInfo.InvariantCulture));
+                bool anyFrame = false;
                 if (summary.TryGetProperty("frames", out JsonElement frames) && frames.ValueKind == JsonValueKind.Array)
                 {
                     foreach (JsonElement set in frames.EnumerateArray().Take(4))
                     {
-                        text.Add("- Frames (" + OneLine(Text(set, "name"), 40) + "): " +
+                        anyFrame = true;
+                        string name = Text(set, "name");
+                        text.Add("- Frames" + (name is "frame" or "" ? "" : " (" + OneLine(name, 40) + ")") + ": " +
                             Number(set, "count").ToString("N0", CultureInfo.InvariantCulture) + ", median " +
                             Milliseconds(Number(set, "median_us")) + ", p95 " + Milliseconds(Number(set, "p95_us")) +
                             ", max " + Milliseconds(Number(set, "max_us")));
                     }
                 }
-                if (summary.TryGetProperty("memory", out JsonElement memory) && memory.ValueKind == JsonValueKind.Object)
-                {
-                    text.Add("- Memory: " + Number(memory, "allocs").ToString("N0", CultureInfo.InvariantCulture) + " allocations (" +
-                        Bytes(Number(memory, "bytes_allocated")) + "), peak " + Bytes(Number(memory, "peak_bytes")) + ", " +
-                        Number(memory, "not_freed_count").ToString("N0", CultureInfo.InvariantCulture) + " not freed at the end (" +
-                        Bytes(Number(memory, "not_freed_bytes")) + "); call stacks " +
-                        (run.StackDepth == 0 ? "off" : run.StackDepth.ToString(CultureInfo.InvariantCulture) + " frames deep"));
-                }
+                if (!anyFrame)
+                    text.Add("- Frames: none (the program calls no trace.frame)");
+                double duration = Number(summary, "duration_us");
                 if (summary.TryGetProperty("zones", out JsonElement zones) && zones.ValueKind == JsonValueKind.Array &&
                     zones.GetArrayLength() > 0)
                 {
                     text.Add("");
-                    text.Add("## Where the time went (time of their own, the calls they make left out)");
-                    text.Add("");
-                    text.Add("| Zone | Where | Calls | Own | Total | Longest |");
-                    text.Add("|---|---|---:|---:|---:|---:|");
+                    text.Add("## Where the time goes (" + Seconds(duration / 1_000_000) + ", self time by zone)");
                     foreach (JsonElement zone in zones.EnumerateArray().Take(12))
                     {
                         double line = Number(zone, "line");
-                        text.Add("| " + Cell(Text(zone, "name"), 48) + " | " + Cell(Path.GetFileName(Text(zone, "file")), 40) +
-                            (line > 0 ? ":" + line.ToString("0", CultureInfo.InvariantCulture) : "") + " | " +
-                            Number(zone, "count").ToString("N0", CultureInfo.InvariantCulture) + " | " +
-                            Milliseconds(Number(zone, "self_us")) + " | " + Milliseconds(Number(zone, "total_us")) + " | " +
-                            Milliseconds(Number(zone, "max_us")) + " |");
+                        string file = Path.GetFileName(Text(zone, "file"));
+                        string category = Text(zone, "cat");
+                        double self = Number(zone, "self_us");
+                        text.Add("- " + (category.Length == 0 ? "zone" : OneLine(category, 20)) + ": " + OneLine(Text(zone, "name"), 60) +
+                            (file.Length == 0 ? "" : " (" + OneLine(file, 40) +
+                                (line > 0 ? ":" + line.ToString("0", CultureInfo.InvariantCulture) : "") + ")") + ": " +
+                            Milliseconds(self) +
+                            (duration > 0 ? " (" + (100 * self / duration).ToString("0.0", CultureInfo.InvariantCulture) + " %)" : "") +
+                            ", x" + Number(zone, "count").ToString("N0", CultureInfo.InvariantCulture) +
+                            ", total " + Milliseconds(Number(zone, "total_us")) + ", longest " + Milliseconds(Number(zone, "max_us")));
                     }
+                }
+                if (summary.TryGetProperty("memory", out JsonElement memory) && memory.ValueKind == JsonValueKind.Object)
+                {
+                    text.Add("");
+                    text.Add("## Memory");
+                    text.Add("- Allocations: " + Number(memory, "allocs").ToString("N0", CultureInfo.InvariantCulture) + " (" +
+                        Bytes(Number(memory, "bytes_allocated")) + "), " + Number(memory, "frees").ToString("N0", CultureInfo.InvariantCulture) +
+                        " frees; highest " + Bytes(Number(memory, "peak_bytes")) + "; " +
+                        Number(memory, "not_freed_count").ToString("N0", CultureInfo.InvariantCulture) + " not freed at the end (" +
+                        Bytes(Number(memory, "not_freed_bytes")) + ")");
+                    text.Add("- Call stacks: " +
+                        (run.StackDepth == 0 ? "off" : run.StackDepth.ToString(CultureInfo.InvariantCulture) + " frames deep") +
+                        " (in the capture, and in trace.json's stackFrames)");
                 }
             }
         }
-
-        if (problem is not null)
-            text.Add("- trace.json: not usable (" + OneLine(problem, 200) + "); the capture has everything");
 
         FrogDiagnosisLine[] last = lines.TakeLast(8).ToArray();
         if (last.Length > 0)
         {
             text.Add("");
             text.Add("## The last lines it wrote");
-            text.Add("");
             foreach (FrogDiagnosisLine line in last)
-                text.Add("    " + (line.Error ? "[stderr] " : "") + OneLine(line.Text, 160));
+                text.Add("- " + (line.Error ? "E " : "I ") + OneLine(line.Text, 160));
         }
 
         text.Add("");
-        text.Add("## Files");
-        text.Add("");
+        text.Add("## Next");
         text.Add("- `" + FrogTracy.CaptureFileName + "`: the whole run; open it in Tracy's viewer, release " + FrogTracy.Version +
             " (zones show the Froglet source, which the capture carries).");
         text.Add("- `" + FrogTracy.TraceFileName + "`: the same run as Chrome trace events, the black box's format, for Scalpel " +
-            "and https://ui.perfetto.dev (Docs/TRACY.md says what each event is).");
+            "and https://ui.perfetto.dev (Docs/froglet/tracy.md says what each event is).");
         text.Add("- `" + FrogTracy.LogsFileName + "`: " + lines.Count.ToString("N0", CultureInfo.InvariantCulture) +
             " lines the program wrote (standard output and error).");
         if (text.Count > MaxSummaryLines)
-            text.RemoveRange(MaxSummaryLines, text.Count - MaxSummaryLines);
+        {
+            text.RemoveRange(MaxSummaryLines - 1, text.Count - MaxSummaryLines + 1);
+            text.Add("- (summary cut at 60 lines)");
+        }
         return string.Join('\n', text) + "\n";
     }
 
@@ -339,8 +355,7 @@ public static class FrogDiagnosisReport
         : bytes >= 1024 ? (bytes / 1024).ToString("0.0", CultureInfo.InvariantCulture) + " KiB"
         : bytes.ToString("0", CultureInfo.InvariantCulture) + " B";
 
-    /// <summary>A table cell: one line, no pipe, cut.</summary>
-    private static string Cell(string text, int limit) => OneLine(text, limit).Replace('|', '/');
+
 
     /// <summary>One line: control characters as spaces, cut at <paramref name="limit"/> characters with an ellipsis.</summary>
     internal static string OneLine(string text, int limit)

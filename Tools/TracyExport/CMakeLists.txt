@@ -1,5 +1,5 @@
 # frog-tracy-export: a Tracy capture (.tracy) written as the black box's trace.json, for Scalpel and Perfetto
-# (Docs/TRACY.md). Built against Tracy's own server sources, at the release frog pins (TRACY_DIR: a checkout of
+# (Docs/froglet/tracy.md). Built against Tracy's own server sources, at the release frog pins (TRACY_DIR: a checkout of
 # https://github.com/wolfpld/tracy at v0.14.1, BSD 3-clause); frog diagnose builds it on first use.
 cmake_minimum_required(VERSION 3.16)
 

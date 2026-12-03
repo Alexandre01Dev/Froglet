@@ -542,7 +542,11 @@ internal sealed partial class CFunctionEmitter(
             builder.AppendLine("    FROGLET_ZONE_LEAVE();");
         builder.AppendLine(typed.ReturnType.IsVoid ? "    return;" : $"    return {ResultName};");
 
-        definition = builder.AppendLine("}").ToString();
+        builder.AppendLine("}");
+        // What follows the function is generated C again: the unit puts its own line number here.
+        if (Zone is not null)
+            builder.AppendLine(LineResetMarker);
+        definition = builder.ToString();
         return true;
     }
 
@@ -557,6 +561,9 @@ internal sealed partial class CFunctionEmitter(
     /// after its declarations, left at its epilogue — its one way out, a failure included. Null emits nothing.
     /// </summary>
     internal ZoneSite? Zone { get; init; }
+
+    /// <summary>The line an instrumented function ends with; the unit replaces it with a <c>#line</c> of the generated C.</summary>
+    internal const string LineResetMarker = "#line 0 \"froglet generated C\"";
 
     /// <summary>A C string literal of <paramref name="text"/> as UTF-8: every byte outside printable ASCII as an octal escape.</summary>
     internal static string CStringLiteral(string text)
@@ -644,6 +651,14 @@ internal sealed partial class CFunctionEmitter(
 
             if (_fused.Contains(index))
                 continue;
+            // An instrumented build: the C that follows is this Froglet statement's, so a debugger and a profiler's
+            // call stacks show the Froglet file and line instead of the generated C.
+            if (Zone is not null && module.DebugInfo.TryGetSequencePointAt(index, out FletSequencePoint point) &&
+                (uint)point.SourceIndex < (uint)module.Sources.Count)
+            {
+                _body.Append("#line ").Append(point.Line).Append(' ')
+                    .AppendLine(CStringLiteral(module.Sources[point.SourceIndex].FilePath));
+            }
             if (!TryEmitWithSumTypes(index, module.Instructions[index], state, out reason))
             {
                 if (reason is { Where: null })

@@ -27,8 +27,9 @@ public sealed class FrogTracyTests : IDisposable
         "stackFrames":{},
         "summary":{"duration_us":1234000.5,"zone_count":1200,"message_count":7,"lock_wait_count":2,
           "zones":[
-            {"name":"fib","file":"/work/pond.flet","line":5,"count":1000,"total_us":900000.0,"self_us":250000.0,"max_us":1500.25},
-            {"name":"a|b","file":"","line":0,"count":1,"total_us":12.75,"self_us":12.75,"max_us":12.75}],
+            {"cat":"froglet","name":"fib","file":"/work/pond.flet","line":5,"count":1000,"total_us":900000.0,"self_us":250000.0,"max_us":1500.25},
+            {"cat":"measure","name":"think","file":"/work/pond.flet","line":0,"count":2,"total_us":12.75,"self_us":12.75,"max_us":12.75},
+            {"name":"alien","file":"","line":0,"count":1,"total_us":1,"self_us":1,"max_us":1}],
           "memory":{"allocs":321,"frees":300,"bytes_allocated":3145728,"peak_bytes":2048,"not_freed_count":21,"not_freed_bytes":512},
           "frames":[{"name":"frame","count":40,"median_us":16000.0,"p95_us":17500.0,"max_us":120000.0}],
           "sources":["/work/pond.flet"]}}
@@ -121,40 +122,58 @@ public sealed class FrogTracyTests : IDisposable
     // ───────────────────────────── resume.md ─────────────────────────────
 
     [Fact]
-    public void Summary_SaysHowItEndedWhereTheTimeWentAndWhatTheFilesAre()
+    public void Summary_SaysHowItEndedWhereTheTimeGoesAndWhatTheFilesAre_InTheEnginesShape()
     {
         string summary = FrogDiagnosisReport.Summary(Run, Trace,
             [new FrogDiagnosisLine(When, false, "frame 0"), new FrogDiagnosisLine(When, true, "careful")]);
-        string[] lines = summary.Split('\n');
-        Assert.Equal("# Black box: pond — diagnosis", lines[0]);
-        Assert.Contains($"- Reason: diagnosis — frog diagnose, an instrumented native build seen by Tracy {FrogTracy.Version}", lines);
-        Assert.Contains("- Program: /work/pond.flet", lines);
-        Assert.Contains("- Ended: 2026-12-03 14:05:09; ran 1.23 s; exit code 0", lines);
-        Assert.Contains("- Zones: 1,200 (the 200 shortest are not in trace.json; all are in the capture); messages: 7; lock waits: 2", lines);
-        Assert.Contains("- Frames (frame): 40, median 16.0 ms, p95 17.5 ms, max 120 ms", lines);
-        Assert.Contains("- Memory: 321 allocations (3.0 MiB), peak 2.0 KiB, 21 not freed at the end (512 B); call stacks 16 frames deep", lines);
-        Assert.Contains("| fib | pond.flet:5 | 1,000 | 250 ms | 900 ms | 1.5 ms |", lines);
-        // A pipe in a name would break the table; a zone without a file has no line.
-        Assert.Contains("| a/b |  | 1 | 0.013 ms | 0.013 ms | 0.013 ms |", lines);
-        Assert.Contains("    frame 0", lines);
-        Assert.Contains("    [stderr] careful", lines);
-        Assert.Contains(lines, line => line.StartsWith("- `capture.tracy`: ", StringComparison.Ordinal));
-        Assert.Contains(lines, line => line.StartsWith("- `trace.json`: ", StringComparison.Ordinal));
-        Assert.Contains("- `logs.txt`: 2 lines the program wrote (standard output and error).", lines);
-        Assert.EndsWith("\n", summary);
+        Assert.Equal($"""
+            # Black box: pond — diagnosis
+
+            - Reason: diagnosis — frog diagnose, an instrumented native build seen by Tracy {FrogTracy.Version}
+            - Program: /work/pond.flet
+            - End of the buffer: 2026-12-03 14:05:09.250; window 1.23 s (the whole run)
+            - Exit code: 0
+            - Zones: 1,200 (the 200 shortest are not in trace.json; all are in the capture); messages: 7; lock waits: 2
+            - Frames: 40, median 16.0 ms, p95 17.5 ms, max 120 ms
+
+            ## Where the time goes (1.23 s, self time by zone)
+            - froglet: fib (pond.flet:5): 250 ms (20.3 %), x1,000, total 900 ms, longest 1.5 ms
+            - measure: think (pond.flet): 0.013 ms (0.0 %), x2, total 0.013 ms, longest 0.013 ms
+            - zone: alien: 0.001 ms (0.0 %), x1, total 0.001 ms, longest 0.001 ms
+
+            ## Memory
+            - Allocations: 321 (3.0 MiB), 300 frees; highest 2.0 KiB; 21 not freed at the end (512 B)
+            - Call stacks: 16 frames deep (in the capture, and in trace.json's stackFrames)
+
+            ## The last lines it wrote
+            - I frame 0
+            - E careful
+
+            ## Next
+            - `capture.tracy`: the whole run; open it in Tracy's viewer, release {FrogTracy.Version} (zones show the Froglet source, which the capture carries).
+            - `trace.json`: the same run as Chrome trace events, the black box's format, for Scalpel and https://ui.perfetto.dev (Docs/froglet/tracy.md says what each event is).
+            - `logs.txt`: 2 lines the program wrote (standard output and error).
+
+            """.ReplaceLineEndings("\n"), summary);
     }
 
     [Fact]
-    public void Summary_AFailedRunSaysItsExitCode_AndStacksOffSaysSo()
+    public void Summary_AFailedRunSaysItsExitCode_StacksOffAndNoFrameSaySo()
     {
         FrogDiagnosisRun failed = Run with { ExitCode = 2, StackDepth = 0 };
         Assert.Equal("diagnosis: exit code 2", FrogDiagnosisReport.Reason(2));
         Assert.Equal("diagnosis", FrogDiagnosisReport.Reason(0));
-        string summary = FrogDiagnosisReport.Summary(failed, Trace, []);
+        string summary = FrogDiagnosisReport.Summary(failed, Trace.Replace("\"name\":\"frame\"", "\"name\":\"physics\""), []);
         Assert.StartsWith("# Black box: pond — diagnosis: exit code 2\n", summary);
-        Assert.Contains("; exit code 2\n", summary);
-        Assert.Contains("call stacks off\n", summary);
+        Assert.Contains("\n- Exit code: 2\n", summary);
+        Assert.Contains("\n- Call stacks: off (", summary);
+        Assert.Contains("\n- Frames (physics): 40, ", summary);
         Assert.DoesNotContain("The last lines it wrote", summary);
+
+        string noFrame = FrogDiagnosisReport.Summary(Run, """{"summary":{"zone_count":1,"frames":[]}}""", []);
+        Assert.Contains("\n- Frames: none (the program calls no trace.frame)\n", noFrame);
+        Assert.DoesNotContain("## Memory", noFrame);
+        Assert.DoesNotContain("## Where the time goes", noFrame);
     }
 
     [Theory]
@@ -167,8 +186,9 @@ public sealed class FrogTracyTests : IDisposable
         string summary = FrogDiagnosisReport.Summary(Run, trace, [], problem);
         Assert.Contains("- trace.json: not usable (" + said, summary);
         Assert.Contains("the capture has everything", summary);
-        Assert.Contains("- Ended: 2026-12-03 14:05:09; ran 1.23 s; exit code 0", summary);
-        Assert.DoesNotContain("## Where the time went", summary);
+        Assert.Contains("\n- Exit code: 0\n- trace.json: not usable (", summary);
+        Assert.DoesNotContain("## Where the time goes", summary);
+        Assert.DoesNotContain("- Zones:", summary);
     }
 
     /// <summary>Numbers of the wrong type or missing read as 0, and nothing throws: the export is another program's output.</summary>
@@ -180,13 +200,15 @@ public sealed class FrogTracyTests : IDisposable
              "memory":{"allocs":[]},"frames":[{},{},{},{},{},{}]}}
             """, []);
         Assert.Contains("- Zones: 0; messages: 0; lock waits: 0", summary);
-        Assert.Contains("|  |  | 0 | 0.000 ms | 0.000 ms | 0.000 ms |", summary);
+        // No duration: no share of it; a count that is not finite is 0.
+        Assert.Contains("\n- zone: : 0.000 ms, x0, total 0.000 ms, longest 0.000 ms\n", summary);
+        Assert.Contains("\n- Allocations: 0 (0 B), 0 frees; highest 0 B; 0 not freed at the end (0 B)\n", summary);
         // Four frame sets at most.
-        Assert.Equal(4, summary.Split('\n').Count(line => line.StartsWith("- Frames (", StringComparison.Ordinal)));
+        Assert.Equal(4, summary.Split('\n').Count(line => line.StartsWith("- Frames: ", StringComparison.Ordinal)));
     }
 
     [Fact]
-    public void Summary_IsSixtyLinesAtMost_AndShowsTwelveZonesAndTheLastEightLines()
+    public void Summary_IsSixtyLinesAtMost_AndShowsTwelveZonesFourFrameSetsAndTheLastEightLines()
     {
         string zones = string.Join(",", Enumerable.Range(0, 50).Select(index =>
             "{\"name\":\"zone" + index + "\",\"file\":\"a.flet\",\"line\":" + (index + 1) + ",\"count\":1,\"total_us\":1,\"self_us\":1,\"max_us\":1}"));
@@ -195,11 +217,11 @@ public sealed class FrogTracyTests : IDisposable
         string summary = FrogDiagnosisReport.Summary(Run, trace, lines);
         string[] text = summary.TrimEnd('\n').Split('\n');
         Assert.True(text.Length <= FrogDiagnosisReport.MaxSummaryLines, text.Length.ToString());
-        Assert.Contains(text, line => line.StartsWith("| zone11 |", StringComparison.Ordinal));
-        Assert.DoesNotContain(text, line => line.StartsWith("| zone12 |", StringComparison.Ordinal));
-        Assert.Contains("    line 22", text);
-        Assert.DoesNotContain("    line 21", text);
-        Assert.Contains("    line 29", text);
+        Assert.Contains(text, line => line.StartsWith("- zone: zone11 (a.flet:12): ", StringComparison.Ordinal));
+        Assert.DoesNotContain(text, line => line.StartsWith("- zone: zone12 ", StringComparison.Ordinal));
+        Assert.Contains("- I line 22", text);
+        Assert.DoesNotContain("- I line 21", text);
+        Assert.Contains("- I line 29", text);
     }
 
     [Fact]
@@ -222,7 +244,7 @@ public sealed class FrogTracyTests : IDisposable
         Assert.Equal("frog-trace-report 1\n", File.ReadAllText(Path.Combine(folder, FrogTraceReports.MarkerFileName)));
         Assert.Equal("14:05:09.250 [I] [0] [stdout] hello\n", File.ReadAllText(Path.Combine(folder, FrogTracy.LogsFileName)));
         string summary = File.ReadAllText(Path.Combine(folder, FrogTraceReports.SummaryFileName));
-        Assert.Contains("| fib | pond.flet:5 |", summary);
+        Assert.Contains("- froglet: fib (pond.flet:5): ", summary);
         Assert.DoesNotContain("not usable", summary);
     }
 

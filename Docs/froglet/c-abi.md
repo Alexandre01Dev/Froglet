@@ -367,6 +367,9 @@ failure, whether it stops the call or is caught around the measure. Tracing neve
 when the host answers a non-zero `status` (one older than the black box), a call does nothing and `report` is
 false; nothing is sent for a measure nested deeper than 64, and an end only for a begin the host accepted. LilyFrame's
 host cuts names to 120 bytes and details to 1000, and ends the measures still open when a call into the logic returns.
+`trace.plot` and `trace.frame` have no operation yet: in a library they do nothing (a profiler's only, see
+[tracy.md](tracy.md)); when the black box takes them, they will be the next free operations, added by the session
+that owns the page ABI.
 
 LilyFrame's host (`native/lilyframe-host/src/froglet/dom.rs`) implements the function on its copy of the page,
 checks every call as the web build does, and turns the changes into the page's mutation records.

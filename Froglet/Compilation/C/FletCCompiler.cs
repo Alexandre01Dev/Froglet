@@ -624,7 +624,23 @@ public sealed class FletCCompiler
         if (program)
             source.Append(RenderGlobalAccess(library is not null));
 
-        return FletCCompilationResult.Success(source.ToString(), names[rootFunctionId], externs!);
+        return FletCCompilationResult.Success(
+            InstrumentFunctions ? RestoreGeneratedLines(source.ToString()) : source.ToString(), names[rootFunctionId], externs!);
+    }
+
+    /// <summary>
+    /// An instrumented unit maps each Froglet statement's C to its Froglet line (<c>#line</c>); after each function
+    /// the generated C is itself again, at its real line in the unit.
+    /// </summary>
+    private static string RestoreGeneratedLines(string source)
+    {
+        string[] lines = source.Split('\n');
+        for (int index = 0; index < lines.Length; index++)
+        {
+            if (lines[index].TrimEnd('\r') == CFunctionEmitter.LineResetMarker)
+                lines[index] = "#line " + (index + 2).ToString(System.Globalization.CultureInfo.InvariantCulture) + " \"froglet generated C\"";
+        }
+        return string.Join('\n', lines);
     }
 
     /// <summary>The program's globals: zero-initialised, which for a uniform value is null.</summary>

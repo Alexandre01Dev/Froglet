@@ -3,7 +3,7 @@
 //   frog-tracy-export <capture.tracy> <trace.json> [--reason text] [--max-zones n] [--max-memory n]
 //
 // The output is the format FrogEngine's black box writes (engine_trace.cpp): Chrome trace events, which Perfetto
-// opens and Scalpel reads, with the additions Docs/TRACY.md describes ("The trace.json of a diagnosis"): a zone's
+// opens and Scalpel reads, with the additions Docs/froglet/tracy.md describes ("The trace.json of a diagnosis"): a zone's
 // source location in its args, memory events with a call stack (the format's own stackFrames table), lock waits,
 // and a "summary" object. Nothing here needs a screen or a running program: the capture file is all it reads.
 //
@@ -72,6 +72,13 @@ std::string oneLine(const char* text, size_t limit) {
 bool endsWith(const char* text, const char* suffix) {
     size_t a = strlen(text), b = strlen(suffix);
     return a >= b && memcmp(text + a - b, suffix, b) == 0;
+}
+
+// What a zone is, from its source location: a Froglet function, a trace.measure, Froglet's runtime, anything else.
+const char* categoryOf(const char* function, const char* sourceFile) {
+    return strcmp(function, "trace.measure") == 0 ? "measure"
+        : endsWith(sourceFile, ".flet") ? "froglet"
+        : endsWith(sourceFile, "froglet-rt.c") ? "runtime" : "zone";
 }
 
 struct Options {
@@ -288,9 +295,7 @@ int main(int argc, char** argv) {
         const tracy::SourceLocation& location = worker.GetSourceLocation(row.srcloc);
         const char* sourceFile = worker.GetString(location.file);
         const char* function = worker.GetString(location.function);
-        const char* category = strcmp(function, "trace.measure") == 0 ? "measure"
-            : endsWith(sourceFile, ".flet") ? "froglet"
-            : endsWith(sourceFile, "froglet-rt.c") ? "runtime" : "zone";
+        const char* category = categoryOf(function, sourceFile);
         char head[160];
         snprintf(head, sizeof head, ",\n{\"ph\":\"X\",\"pid\":1,\"tid\":%" PRIu64 ",\"ts\":%.3f,\"dur\":%.3f,\"cat\":\"%s\",\"name\":",
                  row.thread, us(row.start), (row.end - row.start) / 1000.0, category);
@@ -434,7 +439,8 @@ int main(int argc, char** argv) {
         const tracy::SourceLocation& location = worker.GetSourceLocation(sites[i].srcloc);
         const char* name = worker.GetString(location.name.active ? location.name : location.function);
         if (i) s += ",";
-        s += "\n{\"name\":" + json(name) + ",\"file\":" + json(worker.GetString(location.file)) +
+        s += "\n{\"cat\":\"" + std::string(categoryOf(worker.GetString(location.function), worker.GetString(location.file))) +
+             "\",\"name\":" + json(name) + ",\"file\":" + json(worker.GetString(location.file)) +
              ",\"line\":" + std::to_string(location.line) + ",\"count\":" + std::to_string(sites[i].count);
         snprintf(number, sizeof number, ",\"total_us\":%.3f,\"self_us\":%.3f,\"max_us\":%.3f}",
                  sites[i].total / 1000.0, sites[i].self / 1000.0, sites[i].max / 1000.0);
