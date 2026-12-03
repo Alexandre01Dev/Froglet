@@ -905,6 +905,7 @@ public sealed class WebBuildTests
 
             export fun main(): Int {
                 trace.plot("speed", 2.5);
+                trace.plot("count", 3);
                 trace.frame();
                 trace.frame("physics");
                 return 1;
@@ -920,7 +921,7 @@ public sealed class WebBuildTests
             process.stdout.write(log.join("\n"));
             """);
         Assert.True(run.ExitCode == 0, run.Error);
-        Assert.Equal("mark speed |2.5\nmark frame\nmark physics\nmain 1\nmain 1", run.Output.ReplaceLineEndings("\n"));
+        Assert.Equal("mark speed |2.5\nmark count |3\nmark frame\nmark physics\nmain 1\nmain 1", run.Output.ReplaceLineEndings("\n"));
     }
 
     [Fact]

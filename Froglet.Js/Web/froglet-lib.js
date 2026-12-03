@@ -180,7 +180,7 @@ return{
 mark(n,d){const p=P();if(p)try{p.mark(n,{detail:d===undefined?"":d})}catch(x){}return null},
 measure(n,f){const b=$cv(f,0),p=P();let t=0;if(p)try{t=typeof p.now=="function"?p.now():0;p.mark(n)}catch(x){}
 try{b()}finally{if(p&&typeof p.measure=="function")try{p.measure(n,{start:t,end:typeof p.now=="function"?p.now():t})}catch(x){}}return null},
-plot(n,v){const p=P();if(p)try{p.mark(n,{detail:v})}catch(x){}return null},
+plot(n,v){const p=P();if(p)try{p.mark(n,{detail:v instanceof $F?v.f:typeof v=="bigint"?Number(v):v})}catch(x){}return null},
 frame(n){const p=P();if(p)try{p.mark(n===undefined||n===""?"frame":n)}catch(x){}return null},
 report(r){return false}}})();
 // A function value called with n arguments (CallValue): the VM's FLET2028 and FLET2029.
