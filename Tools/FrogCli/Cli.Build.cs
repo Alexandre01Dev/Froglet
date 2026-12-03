@@ -76,6 +76,9 @@ internal sealed partial class Cli
             return FailureExitCode;
         }
 
+        IReadOnlyList<Froglet.Compilation.Foreign.FletForeignFile> foreign = Froglet.Compilation.Foreign.FletForeignBindings
+            .Generate(compiled.Module!.Externs, platform ?? FletPlatforms.DefaultFor(FletBuildTarget.Native));
+
         // What is exported but left out — a class member that cannot cross, an exported struct — said before building.
         foreach (FletCFallbackReason warning in library.Warnings)
             Warn(Wrap(warning.ToString(), Math.Clamp(_out.Width - 12, 40, 100)).Replace("\n", "\n    "));
@@ -99,13 +102,16 @@ internal sealed partial class Cli
             // static one names them itself (the report lists them).
             IReadOnlyList<string> linker = host.NativeLibraries?.GetLinkerArguments(
                 library.NativeLibraries, Path.GetDirectoryName(entry)) ?? [];
-            build = await BuildLibrary(compiler, library, output, wantStatic, wantShared, linker);
+            build = await BuildLibrary(compiler, library, output, wantStatic, wantShared, linker, foreign);
             loader.Complete(success: build.Error is null);
         }
         if (build.Error is not null)
         {
             Fail("The C compiler rejected the library", Terminal.Truncate(build.Error.Trim(), 4000),
-                "That is a defect of frog build --lib, not of your module: please report it with the module.");
+                foreign.Any(file => file.Name == "froglet_foreign_jni.c") && build.Error.Contains("jni.h", StringComparison.Ordinal)
+                    ? "The Kotlin glue needs JNI: build for android with the NDK's clang, --cc " +
+                      "<ndk>/toolchains/llvm/prebuilt/<host>/bin/aarch64-linux-android30-clang."
+                    : "That is a defect of frog build --lib, not of your module: please report it with the module.");
             return FailureExitCode;
         }
 
@@ -209,8 +215,10 @@ internal sealed partial class Cli
     /// previous library intact. Every step is deterministic: no timestamp, no absolute path in the outputs.
     /// </summary>
     private static async Task<LibraryBuild> BuildLibrary(string compiler, FletCLibraryResult library, string output,
-        bool wantStatic, bool wantShared, IReadOnlyList<string> linker)
+        bool wantStatic, bool wantShared, IReadOnlyList<string> linker,
+        IReadOnlyList<Froglet.Compilation.Foreign.FletForeignFile>? foreign = null)
     {
+        foreign ??= [];
         string staging = output + "." + Guid.NewGuid().ToString("N")[..12] + ".tmp";
         string sources = Path.Combine(staging, "src");
         Directory.CreateDirectory(sources);
@@ -218,9 +226,20 @@ internal sealed partial class Cli
         {
             await File.WriteAllTextAsync(Path.Combine(staging, library.HeaderFileName), library.Header);
             await File.WriteAllTextAsync(Path.Combine(sources, library.HeaderFileName), library.Header);
-            await File.WriteAllTextAsync(Path.Combine(sources, library.SourceFileName), library.Source);
+            // The Kotlin or Swift glue Froglet generated (FROGLET_SPEC.md §15.4.15): its C files are part of the library's
+            // one translation unit; the Kotlin check and the Swift shims go to the application's own project.
+            string source = library.Source + string.Concat(foreign
+                .Where(file => file.Name.EndsWith(".c", StringComparison.Ordinal))
+                .Select(file => $"\n#include \"{file.Name}\"\n"));
+            await File.WriteAllTextAsync(Path.Combine(sources, library.SourceFileName), source);
             foreach ((string file, string text) in FletCLibraryResult.SupportFiles)
                 await File.WriteAllTextAsync(Path.Combine(sources, file), text);
+            foreach (Froglet.Compilation.Foreign.FletForeignFile file in foreign)
+            {
+                await File.WriteAllTextAsync(Path.Combine(sources, file.Name), file.Content);
+                Directory.CreateDirectory(Path.Combine(staging, "bindings"));
+                await File.WriteAllTextAsync(Path.Combine(staging, "bindings", file.Name), file.Content);
+            }
 
             string[] flags = LibraryCompilerFlags(sources);
             List<string> produced = [library.HeaderFileName];
@@ -262,7 +281,15 @@ internal sealed partial class Cli
             if (Directory.Exists(target))
                 Directory.Delete(target, recursive: true);
             Directory.Move(sources, target);
+            string bindings = Path.Combine(output, "bindings");
+            if (Directory.Exists(bindings))
+                Directory.Delete(bindings, recursive: true);
             List<string> files = [];
+            if (Directory.Exists(Path.Combine(staging, "bindings")))
+            {
+                Directory.Move(Path.Combine(staging, "bindings"), bindings);
+                files.AddRange(Directory.EnumerateFiles(bindings).Order(StringComparer.Ordinal));
+            }
             foreach (string file in produced)
             {
                 string destination = Path.Combine(output, file);

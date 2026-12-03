@@ -250,7 +250,8 @@ public sealed class FletCompilation
         passes.RecordUses(selection.Platform, graphResult.Graph!, host);
         BytecodeCompiler compiler = new(graphResult.Graph!, host, manifest?.Edition ?? FletEdition.Gradual)
         {
-            TypeProbes = passes.ArmProbes(selection)
+            TypeProbes = passes.ArmProbes(selection),
+            SelectedPlatform = selection.Platform
         };
         FletCompilationResult compiled = compiler.Compile();
         passes.RecordTypes(compiler.ProbedTypes);

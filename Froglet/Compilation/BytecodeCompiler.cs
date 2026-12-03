@@ -2969,6 +2969,12 @@ internal sealed partial class BytecodeCompiler
     /// </summary>
     internal IReadOnlySet<(string File, int Start)>? TypeProbes { get; init; }
 
+    /// <summary>
+    /// The platform whose program this compilation checks (FROGLET_SPEC.md §15.4.3): a Kotlin extern belongs to the
+    /// android program, a Swift one to the apple programs (FLET1859). Null outside a platform pass.
+    /// </summary>
+    internal string? SelectedPlatform { get; init; }
+
     /// <summary>The type inferred for each expression of <see cref="TypeProbes"/> this compilation met.</summary>
     internal Dictionary<(string File, int Start), string> ProbedTypes { get; } = [];
 

@@ -95,6 +95,37 @@ public sealed class FrogPlatformsCliTests : IDisposable
         Assert.Contains("FLET4214", ios.Output + ios.Error);
     }
 
+    /// <summary>
+    /// frog build --lib writes the Kotlin or Swift glue Froglet generated beside the library (FROGLET_SPEC.md
+    /// §15.4.15): for ios, the Swift shims and the header the application's bridging header imports.
+    /// </summary>
+    [Fact]
+    public async Task BuildLib_ForIos_WritesTheSwiftGlue()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        _folder.Write("app/froglet.fletproj", "include std\nname haptics\nversion 0.1.0\nplatforms mobile\n");
+        _folder.Write("app/haptics.flet", "export abstract fun vibrate(milliseconds: Int32): Bool\n");
+        _folder.Write("app/haptics.ios.flet",
+            "extern \"swift:FrogletHaptics\" fun swiftVibrate(milliseconds: Int32): Bool as \"vibrate\"\n" +
+            "export fun vibrate(milliseconds: Int32): Bool { return swiftVibrate(milliseconds) }\n");
+        _folder.Write("app/haptics.android.flet",
+            "extern \"kotlin:dev.example.Haptics\" fun kotlinVibrate(milliseconds: Int32): Bool as \"vibrate\"\n" +
+            "export fun vibrate(milliseconds: Int32): Bool { return kotlinVibrate(milliseconds) }\n");
+        FrogRun build = await Frog("app", "build", "--lib", "haptics.flet", "--target", "ios", "-o", "out");
+        Assert.True(build.ExitCode == 0, build.Output + build.Error);
+        string swift = File.ReadAllText(_folder.Full("app/out/bindings/FrogletBindings.swift"));
+        Assert.Contains("@_cdecl(\"fletsw_FrogletHaptics_vibrate\")", swift);
+        Assert.Contains("FrogletHaptics.vibrate(milliseconds: p_milliseconds)", swift);
+        Assert.True(File.Exists(_folder.Full("app/out/bindings/froglet_foreign.h")));
+        Assert.False(File.Exists(_folder.Full("app/out/bindings/froglet_foreign_jni.c")));
+
+        // Without the NDK, the android glue says what compiler it needs.
+        FrogRun android = await Frog("app", "build", "--lib", "haptics.flet", "--target", "android", "-o", "out-android");
+        if (android.ExitCode != 0)
+            Assert.Contains("NDK", android.Output + android.Error);
+    }
+
     private sealed record FrogRun(int ExitCode, string Output, string Error);
 
     private Task<FrogRun> Frog(string? folder, params string[] arguments) => Frog(folder, (IEnumerable<string>)arguments);

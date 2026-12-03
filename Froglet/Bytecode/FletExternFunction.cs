@@ -317,6 +317,21 @@ public sealed record FletExternFunction(
     TextSpan Span,
     string? FreeSymbol = null)
 {
+    /// <summary>
+    /// The language the extern binds besides C — <c>kotlin</c> or <c>swift</c> (FROGLET_SPEC.md §15.4.15) — whose glue
+    /// Froglet generates and <see cref="Symbol"/> names; null for a C library.
+    /// </summary>
+    public string? ForeignLanguage { get; init; }
+
+    /// <summary>The Kotlin class or the Swift type a foreign extern calls a static function of.</summary>
+    public string? ForeignOwner { get; init; }
+
+    /// <summary>The Kotlin method or Swift function a foreign extern calls: its <c>as</c> name, else its own.</summary>
+    public string? ForeignMethod { get; init; }
+
+        /// <summary>The parameters' names, which a Swift call writes as its argument labels.</summary>
+    public IReadOnlyList<string> ParameterNames { get; init; } = [];
+
     /// <summary>The C prototype, written as a reader of the library's header would recognise it.</summary>
     public string CPrototype =>
         $"{CReturnTypeName} {Symbol}({(Parameters.Count == 0 ? "void" : string.Join(", ", Parameters))})";

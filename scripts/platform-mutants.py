@@ -19,7 +19,7 @@ import sys
 import time
 
 TESTS = "Tests/Froglet.Tests/Froglet.Tests.csproj"
-FILTER = ("FullyQualifiedName~Froglet.Tests.Platform|FullyQualifiedName~Froglet.Tests.FrogSupplyChainTests.PackageCodeStartingPrograms|"
+FILTER = ("FullyQualifiedName~Froglet.Tests.Platform|FullyQualifiedName~Froglet.Tests.ForeignBindingsTests|FullyQualifiedName~Froglet.Tests.FrogSupplyChainTests.PackageCodeStartingPrograms|"
           "FullyQualifiedName~Froglet.Tests.FrogSupplyChainTests.APackageForPhonesOnly|"
           "FullyQualifiedName~Froglet.Tests.FrogSupplyChainTests.PackageCodeReachingTheCamera")
 
@@ -137,6 +137,26 @@ MUTANTS = [
      "output() hides a failure"),
     (F + "StandardLibrary/Process/StandardProcessModule.cs", 'Platforms: "windows, macos, linux, android");',
      'Platforms: "native");', "std.process exists on iOS"),
+    # The generated glue (FROGLET_SPEC.md 15.4.15): a trust boundary, run on a real JVM by ForeignBindingsTests.
+    (F + "Compilation/Foreign/FletForeignBindings.cs", "if (!(*env)->ExceptionCheck(env))\n                    return 0;",
+     "return 0;", "a Java exception is never seen"),
+    (F + "Compilation/Foreign/FletForeignBindings.cs", "if ((*env)->PushLocalFrame(env, 16) != 0) {",
+     "if (0) {", "no local frame per call (PushLocalFrame removed, PopLocalFrame left unbalanced)"),
+    (F + "Compilation/Foreign/FletForeignBindings.cs", "                if (attached)\n                    (*fletkt_vm)->DetachCurrentThread(fletkt_vm);\n            }",
+     "            }", "an attached thread is never detached"),
+    (F + "Compilation/Foreign/FletForeignBindings.cs", "if ((next & 0xC0u) != 0x80u) { free(units); return NULL; }",
+     "", "a broken UTF-8 sequence crosses"),
+    (F + "Compilation/Foreign/FletForeignBindings.cs", "if (j_result == NULL)\\n            fletforeign_set_error",
+     "if (0)\\n            fletforeign_set_error", "a null String result is not reported"),
+    (F + "Compilation/Foreign/FletForeignBindings.cs", "if (!fletkt_ready) {", "if (0) {", "a call before init reaches the JVM"),
+    (F + "Compilation/C/CFunctionEmitter.cs", 'afterCall.Insert(0, "fletforeign_raise(status);");', "",
+     "a foreign error never reaches the Froglet program"),
+    (F + "Compilation/C/FletCCompiler.cs", "Externs.Where(declaration => declaration.ForeignLanguage is null)",
+     "Externs.Where(declaration => true)", "a foreign class is linked as a library"),
+    (F + "Compilation/BytecodeCompiler.Externs.cs", "!Foreign.FletForeignLanguages.PlatformsOf(foreignLanguage).Contains(selected))",
+     "false)", "a Kotlin function in another program than android's"),
+    (F + "Compilation/Foreign/FletForeignLanguages.cs", "FletExternScalar.Void => asResult,\n            _ => false",
+     "FletExternScalar.Void => asResult,\n            _ => true", "any type crosses to Kotlin or Swift"),
     (FRAGMENTS, "if (isFolder ? !folders.Contains(name, StringComparer.Ordinal) : !files.Contains(name, StringComparer.Ordinal))",
      "if (false)", "no FLET4220"),
 ]
