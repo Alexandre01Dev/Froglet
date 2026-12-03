@@ -3229,7 +3229,7 @@ rest with a diagnostic at the source line:
 > (decided that day). Rationale, prior art and the code each part touches: `docs/PLATFORMS-DESIGN.md`. Conformance
 > cases: `Tests/Froglet.Conformance/platforms/`, run by `PlatformConformanceTests`. Not implemented yet: the language
 > server's hover, code lenses, fixes and completions (§15.4.11), `FletHostBuilder.AddModuleInterface`, `@platform` in
-> `.fleti` files and the generator's `Platforms` (§15.4.7), per-member platforms of a native module,
+> `.fleti` files, per-member platforms of a native module and of the generator's member attributes (§15.4.7),
 > `FletLoweringContext.Platforms` (§15.4.10), `frog add --partial` and the registry (`docs/PLATFORMS-DESIGN.md` §8), and
 > `std.permissions` on the mobile hosts and the web (lot P7).
 

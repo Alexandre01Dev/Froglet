@@ -70,11 +70,12 @@ MUTANTS = [
     (FILE, "if (ReferenceEquals(reference, variant) || reference.Signature == variant.Signature)",
      "if (true)", "no FLET4125"),
     (FILE, "childContext.Intersect(armSet)", "childContext", "a nested when is checked where no program reaches it"),
-    (FILE, "if (blanks.Any(blank => Contains(blank, when.Span)))", "if (false)",
-     "a when inside a removed region is blanked twice"),
-    (FILE, "blanks.AddRange(member.Annotations.Where(annotation => annotation.IsPlatform).Select(a => a.Span));\n"
-           "                    if (member.AbstractKeyword",
-     "if (member.AbstractKeyword", "the chosen variant keeps its @platform"),
+    # Equivalent mutants left out: skipping a when inside a removed region (its blanks merge into the region's), and
+    # keeping the chosen variant's @platform (lowering drops a built-in annotation).
+    (FILE, "return when.Arms.FirstOrDefault(arm => arm.Wildcard is not null);", "return null;",
+     "'_' covers nothing"),
+    (SELECTION, "diagnostic.Position.Column < firstColumn[(diagnostic.FilePath, diagnostic.Position.Line)]);", "true);",
+     "the consequences of an absent declaration stay"),
     (SELECTION, "return _brokenContracts.TryGetValue(candidate, out string? contract) ? contract : candidate;",
      "return candidate;", "a broken file cascades"),
     (SELECTION, "if (_missing.Contains(name))\n                continue;", "", "uses of a missing implementation stay"),

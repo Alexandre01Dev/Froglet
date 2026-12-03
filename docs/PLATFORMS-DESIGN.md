@@ -672,6 +672,14 @@ compiler and `frog`, in the `alexandre/froglet` repository (branch `feat/froglet
   (`BytecodeCompiler.TypeProbes`), and the arms are compared once all passes are done.
 - **Cascades.** A file that breaks its module's contract (FLET4120) is replaced by the contract in the programs of
   its platforms, so that each use of the module is not one more error.
+- **The entry and §15.3, kept as they were** (found by the language server's tests on the FrogWeb pattern): the
+  compilation platform's program starts from the file and the text given — a language server passes an unsaved
+  buffer, and `frog build --lib` resolves the entry for its platform itself (`FletPlatforms.ResolveSourceFile`) —;
+  only the other platforms' passes start from their own file of the entry's module. A per-platform file may export
+  more than the contract (a web file's web-only helpers), never less nor differently. Without a `platforms` line,
+  `name.web.flet` and `name.native.flet` are not reported as untargeted (FLET4110).
+- **The generator** takes `[FletModule(Platforms = "phone")]`; the per-member `Platforms` of the other attributes is
+  not done.
 - **The system files** are in `Froglet/ProjectSystem/SystemFiles/` (`FletSystemFiles`, `FletSystemFragments`) rather
   than in `Tools/FrogCli/NativeFiles/`, so that tests, the language server and hosts can use them without `frog`.
   `frog build --target <platform> --print-native-files` writes them under `.frog/build/<platform>/`.
@@ -683,7 +691,7 @@ compiler and `frog`, in the `alexandre/froglet` repository (branch `feat/froglet
 | Item | Spec | Lot |
 |---|---|---|
 | The language server's hover, code lenses, three fixes and completions; per-platform language variants (`froglet-ios`…) | §15.4.11 | P6 |
-| `FletHostBuilder.AddModuleInterface`, `@platform` in `.fleti` files, `Platforms` on the generator's attributes, per-member platforms of native modules | §15.4.7 | P2 |
+| `FletHostBuilder.AddModuleInterface`, `@platform` in `.fleti` files, `Platforms` on the generator's member attributes, per-member platforms of native modules | §15.4.7 | P2 |
 | `FletLoweringContext.Platforms`; a bytecode module recording its platform | §15.4.10 | P2 |
 | `frog add --partial`, the registry's index and badges | §8 | P8 |
 | `std.permissions` on Android, iOS, macOS, Windows, the Linux portals and the web; LilyFrame's approval screen | §15.4.8 | P7 |
