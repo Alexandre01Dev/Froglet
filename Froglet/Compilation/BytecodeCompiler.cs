@@ -21,6 +21,7 @@ internal sealed partial class BytecodeCompiler
     private readonly List<string> _globalNames = [];
     private readonly List<Dictionary<string, VariableSymbol>> _scopes = [];
     private readonly List<List<ExpressionSyntax>> _deferredScopes = [];
+    private bool _compilingImportedModuleVariables;
     private readonly Dictionary<SourceModule, ModuleState> _modules = [];
     private readonly List<FunctionBuilder> _functionBuilders = [];
     private readonly List<ClassBuilder> _classBuilders = [];
@@ -135,11 +136,20 @@ internal sealed partial class BytecodeCompiler
         {
             SetCurrentModule(_modules[sourceModule]);
             _scopes.Add(_currentModule.GlobalScope);
+            // A module's own variables (never exported) are set before the entry runs, each module after those it
+            // imports: their slots are hidden globals, as a block's are.
+            _deferredScopes.Add([]);
+            _compilingImportedModuleVariables = true;
             foreach (StatementSyntax statement in sourceModule.SyntaxTree.Root.Statements)
             {
                 if (UnwrapExport(statement) is ClassDeclarationSyntax classDeclaration)
                     CompileClassDeclaration(classDeclaration);
+                else if (statement is VariableDeclarationSyntax moduleVariable)
+                    CompileStatement(moduleVariable);
             }
+            _compilingImportedModuleVariables = false;
+            EmitDeferredScope(_deferredScopes[^1]);
+            _deferredScopes.RemoveAt(_deferredScopes.Count - 1);
             PopScope();
         }
 
@@ -602,7 +612,7 @@ internal sealed partial class BytecodeCompiler
             inferredTypeName,
             KnownLengthUnit: knownLengthUnit);
         currentScope.Add(name, symbol);
-        _globalNames.Add(isTopLevel ? name : $"$local:{slot}:{name}");
+        _globalNames.Add(isTopLevel && !_compilingImportedModuleVariables ? name : $"$local:{slot}:{name}");
         if (_loopContexts.Count > 0)
             ReserveFreshLoopCell(symbol, variable.Span, includeGlobal: true);
         Emit(OpCode.StoreGlobal, slot, variable.Span);
@@ -3858,6 +3868,8 @@ internal sealed partial class BytecodeCompiler
 
     private void CompileCallExpression(CallExpressionSyntax call, string? expectedType = null)
     {
+        if (TryCompileUiCall(call, expectedType))
+            return;
         if (TryCompileInferredCollectionConstruction(call))
             return;
         if (TryCompileFutureCall(call, expectedType))
@@ -5820,6 +5832,7 @@ internal sealed partial class BytecodeCompiler
             when TryGetQualifiedModuleMemberName(newtypeMember, out string? qualifiedNewtypeName) &&
                  TryResolveNewtype(qualifiedNewtypeName, out NewtypeBuilder? qualifiedNewtype) &&
                  qualifiedNewtype is not null => GetVisibleNewtypeName(qualifiedNewtype),
+        CallExpressionSyntax call when TryInferUiCallType(call, out string uiCallType) => uiCallType,
         CallExpressionSyntax call when TryGetInferredCollectionConstruction(call, out string inferredCollection) =>
             inferredCollection,
         CallExpressionSyntax call when TryGetResultConstructorVariant(call, out _) => InferResultConstructorType(call),

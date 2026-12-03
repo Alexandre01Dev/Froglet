@@ -12,7 +12,7 @@ internal sealed class CliArguments
     private static readonly HashSet<string> ValueOptions = new(StringComparer.Ordinal)
     {
         "registry", "token", "root", "port", "host", "max-instructions", "entry", "server-command", "template",
-        "output", "name", "cc", "cxx", "cargo", "target", "extension"
+        "output", "name", "cc", "cxx", "cargo", "target", "extension", "page"
     };
 
     /// <summary>Options that may appear several times, kept in command-line order: <c>--invoke e --arg v</c>.</summary>

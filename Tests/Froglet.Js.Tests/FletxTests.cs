@@ -1,0 +1,502 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Text;
+using Froglet.Compilation;
+using Froglet.Diagnostics;
+using Froglet.Js.Web;
+using Froglet.Lexing;
+using Froglet.Syntax;
+using Froglet.Text;
+using Xunit;
+
+namespace Froglet.Js.Tests;
+
+/// <summary>
+/// <c>.fletx</c> components (LILYFRAME_FLETX_MOSS_PLAN.md §2.1, §2.2): markup read by the lexer, checked, compiled to
+/// std.dom through std.ui, with its fixed parts in templates; run here as the web build on dom-run.mjs's small DOM.
+/// </summary>
+public sealed class FletxTests
+{
+    private static readonly string WEB = Path.Combine(AppContext.BaseDirectory, "Web");
+
+    // ───────────────────────────── what markup becomes ─────────────────────────────
+
+    [Fact]
+    public void Markup_BecomesATemplateAndCallsThatFillIt()
+    {
+        SourceText text = SourceText.From("""
+            include std.dom;
+            export fun Row(name: String, n: Int): Node {
+                return <li class="row" title={name}><b>{name}</b> has <i>{n}</i> items</li>;
+            }
+            """, "row.fletx");
+
+        IReadOnlyDictionary<string, string> templates = FletMarkupInfo.TemplatesOf(text);
+        string html = Assert.Single(templates).Value;
+        // The element with a hole is marked once; a hole that is its parent's only child fills the parent.
+        Assert.Equal("<li data-fx class=\"row\"><b data-fx></b> has <i data-fx></i> items</li>", html);
+        Assert.StartsWith("fx-", templates.Keys.Single());
+
+        SyntaxTree tree = SyntaxTree.Parse(text);
+        Assert.Empty(tree.Diagnostics);
+        // The file includes std.ui under the alias the calls use.
+        Assert.Contains(tree.Root.Statements.OfType<IncludeDeclarationSyntax>(),
+            include => include.ModuleQualifiedName == "std.ui" && include.Alias?.Text == "__ui");
+    }
+
+    [Fact]
+    public void Markup_IsOnlyReadInFletxFiles()
+    {
+        // In a .flet file '<' stays an operator: the same text does not parse as markup.
+        SyntaxTree plain = SyntaxTree.Parse("fun f(): Int { return <b>1</b>; }", "f.flet");
+        Assert.NotEmpty(plain.Diagnostics);
+        Assert.Empty(FletMarkupInfo.TemplatesOf(SourceText.From("const x = <b>1</b>;", "f.flet")));
+    }
+
+    [Fact]
+    public void Comparisons_AndTypeArguments_AreNotMarkup()
+    {
+        SyntaxTree tree = SyntaxTree.Parse("""
+            fun smaller(a: Int, b: Int): Bool { return a <b; }
+            fun first(items: List<Int>): Int { return items[0]; }
+            fun both(a: Int, b: Int, c: Int): Bool { return (a) <b && b <c; }
+            """, "ops.fletx");
+        Assert.Empty(tree.Diagnostics);
+        Assert.Empty(FletMarkupInfo.TemplatesOf(tree.Text));
+    }
+
+    [Fact]
+    public void Text_IsTrimmedAsJsxTrimsIt_AndEscapedInTheTemplate()
+    {
+        SourceText text = SourceText.From("""
+            include std.dom;
+            fun A(): Node {
+                return <p>
+                    one  two
+                    three &amp; four &lt;b&gt; &#65;&nbsp;
+                    <b>x</b> y
+                </p>;
+            }
+            """, "a.fletx");
+        string html = Assert.Single(FletMarkupInfo.TemplatesOf(text)).Value;
+        Assert.Equal("<p>one  two three &amp; four &lt;b&gt; A <b>x</b> y</p>", html);
+        Assert.Empty(SyntaxTree.Parse(text).Diagnostics);
+    }
+
+    [Fact]
+    public void TheSameMarkup_HasTheSameTemplate()
+    {
+        SourceText text = SourceText.From("""
+            include std.dom;
+            fun A(): Node { return <b class="x">hi</b>; }
+            fun B(): Node { return <b class="x">hi</b>; }
+            fun C(): Node { return <b class="y">hi</b>; }
+            """, "a.fletx");
+        Assert.Equal(2, FletMarkupInfo.TemplatesOf(text).Count);
+    }
+
+    // ───────────────────────────── what is refused when compiled ─────────────────────────────
+
+    [Theory]
+    [InlineData("<script>alert(1)</script>", "FLET1912")]
+    [InlineData("<div><style>p{}</style></div>", "FLET1912")]
+    [InlineData("<iframe src=\"x\"/>", "FLET1912")]
+    [InlineData("<div><object/></div>", "FLET1912")]
+    [InlineData("<svg><script/></svg>", "FLET1912")]
+    [InlineData("<blink>x</blink>", "FLET1913")]
+    [InlineData("<DIV>x</DIV>", "FLET1913")]
+    [InlineData("<div>x</span>", "FLET1914")]
+    [InlineData("<div>x", "FLET1914")]
+    [InlineData("<div", "FLET1914")]
+    [InlineData("<br>", "FLET1914")]
+    [InlineData("<div title=\"x>y</div>", "FLET1914")]
+    [InlineData("<div>a } b</div>", "FLET1915")]
+    [InlineData("<div>a < b</div>", "FLET1915")]
+    [InlineData("<div>&bogus;</div>", "FLET1915")]
+    [InlineData("<div>{if x}</div>", "FLET1916")]
+    [InlineData("<div>{for (x of xs) <b/>}</div>", "FLET1916")]
+    [InlineData("<div title={}>x</div>", "FLET1916")]
+    [InlineData("<div title=x>y</div>", "FLET1917")]
+    [InlineData("<div id=\"a\" id=\"b\">y</div>", "FLET1917")]
+    [InlineData("<div onEvent(name, f)>y</div>", "FLET1918")]
+    [InlineData("<div onClick=\"go()\">y</div>", "FLET1919")]
+    [InlineData("<div onclick=\"go()\">y</div>", "FLET1919")]
+    [InlineData("<div onclick={f}>y</div>", "FLET1919")]
+    [InlineData("<div onClick>y</div>", "FLET1919")]
+    [InlineData("<div className=\"a\">y</div>", "FLET1920")]
+    [InlineData("<div href=\"a\">y</div>", "FLET1920")]
+    [InlineData("<div bogus=\"a\">y</div>", "FLET1920")]
+    [InlineData("<a href=\"javascript:alert(1)\">y</a>", "FLET1921")]
+    [InlineData("<a href=\" Java\tScript:alert(1)\">y</a>", "FLET1921")]
+    [InlineData("<img src=\"data:text/html,<b>\"/>", "FLET1921")]
+    [InlineData("<form action=\"vbscript:x\">y</form>", "FLET1921")]
+    [InlineData("<>x</>", "FLET1910")]
+    public void Markup_ThatIsWrong_IsACompileError(string markup, string code)
+    {
+        SyntaxTree tree = SyntaxTree.Parse(
+            "include std.dom;\nfun f(e: Event) {}\nfun A(): Node {\n    return " + markup + ";\n}\n", "a.fletx");
+        Assert.Contains(tree.Diagnostics, diagnostic => diagnostic.Code == code);
+    }
+
+    [Theory]
+    [InlineData("<div>{true}</div>", "FLET1922")]
+    [InlineData("<div title={[1, 2]}>x</div>", "FLET1922")]
+    [InlineData("<div>{document}</div>", "FLET1922")]
+    public void AValueMarkupCannotShow_IsACompileError(string markup, string code)
+    {
+        FletWebCompilationResult result = FletWebCompiler.CompileSource(
+            "include std.dom;\nexport fun A(): Node {\n    return " + markup + ";\n}\n", "a.fletx");
+        Assert.False(result.IsSuccess);
+        Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Code == code);
+    }
+
+    [Fact]
+    public void AnUnknownComponent_IsReportedOnItsTag()
+    {
+        string source = "include std.dom;\nexport fun A(): Node {\n    return <div><Missing a=\"1\"/></div>;\n}\n";
+        FletWebCompilationResult result = FletWebCompiler.CompileSource(source, "a.fletx");
+        Assert.False(result.IsSuccess);
+        Diagnostic diagnostic = Assert.Single(result.Diagnostics, d => d.Message.Contains("Missing", StringComparison.Ordinal));
+        Assert.Equal(source.IndexOf("Missing", StringComparison.Ordinal), diagnostic.Span.Start);
+    }
+
+    [Fact]
+    public void AComponentCalledWithAWrongArgument_IsACompileError()
+    {
+        FletWebCompilationResult result = FletWebCompiler.CompileSource("""
+            include std.dom;
+            fun Item(name: String): Node { return <li>{name}</li>; }
+            export fun A(): Node { return <ul><Item name={3}/></ul>; }
+            """, "a.fletx");
+        Assert.False(result.IsSuccess);
+        FletWebCompilationResult unknown = FletWebCompiler.CompileSource("""
+            include std.dom;
+            fun Item(name: String): Node { return <li>{name}</li>; }
+            export fun A(): Node { return <ul><Item nam="x"/></ul>; }
+            """, "a.fletx");
+        Assert.False(unknown.IsSuccess);
+    }
+
+    /// <summary>Seeded random markup: the scanner ends, with diagnostics or without, and never throws.</summary>
+    [Fact]
+    public void RandomMarkup_NeverHangsOrThrows()
+    {
+        string[] pieces =
+        [
+            "<div", "<b", "<Item", "<svg", "<path", "<br", ">", "/>", "</div>", "</b>", "</Item>", "</svg>", "</", "<", "{", "}", "{if (",
+            "{for (x in xs)", " key(", ")", "(", "else", " class=", " title=", " onClick=", " onEvent(", "\"", "'", "a", "x.y", " ", "\n",
+            "&amp;", "&", ";", "=", "fun(e: Event) {", "return", "<>", "</>", "/*", "*/", "//", "${", "\\", "\0", "é", "1.5", ",", "[", "]"
+        ];
+        Random random = new(20261203);
+        for (int round = 0; round < 3000; round++)
+        {
+            StringBuilder source = new("fun A(): Node { return ");
+            int count = random.Next(1, 40);
+            for (int index = 0; index < count; index++)
+                source.Append(pieces[random.Next(pieces.Length)]);
+            source.Append("; }");
+            SourceText text = SourceText.From(source.ToString(), "fuzz.fletx");
+            Lexer lexer = new(text);
+            IReadOnlyList<SyntaxToken> tokens = lexer.LexAll();
+            Assert.Equal(SyntaxKind.EndOfFileToken, tokens[^1].Kind);
+            // Every token and diagnostic stays inside the file.
+            Assert.All(tokens, token => Assert.InRange(token.Position, 0, text.Length));
+            Assert.All(lexer.Diagnostics, diagnostic => Assert.InRange(diagnostic.Span.End, 0, text.Length));
+            SyntaxTree.Parse(text);
+        }
+    }
+
+    [Fact]
+    public void DeepMarkup_IsRefusedNotOverflowed()
+    {
+        string source = "fun A(): Node { return " + string.Concat(Enumerable.Repeat("<div>", 5000)) + "; }";
+        SyntaxTree tree = SyntaxTree.Parse(source, "deep.fletx");
+        Assert.Contains(tree.Diagnostics, diagnostic => diagnostic.Code == "FLET1911");
+    }
+
+    // ───────────────────────────── on a page ─────────────────────────────
+
+    [Fact]
+    public async Task AnApplication_NeedsNoHtmlFile_AndShowsItsRootComponent()
+    {
+        string output = await RunApplication(new()
+        {
+            ["app.fletx"] = """
+                include std.dom;
+
+                record Tree { pid: String, name: String, processes: Int, cpu: Float, selected: Bool }
+
+                fun pct(v: Float): String { return v.toFixed(1) + " %"; }
+
+                fun TreeItem(it: Tree, cpu: Bool, onOpen: fun(String)): Node {
+                    return <div class="item" data-pid={it.pid} aria-selected={it.selected} hidden={it.processes == 0}>
+                        <span class="name">{it.name}</span>
+                        <span class="procs"><b>{it.processes}</b> processes</span>
+                        {if (cpu) <span class="cpu">{pct(it.cpu)}</span>}
+                        <button class="go" type="button" onClick={fun(e: Event) { onOpen(it.pid); }}>Open</button>
+                    </div>;
+                }
+
+                fun Card(title: String, children: List<Node>): Node {
+                    return <section class="card"><h2>{title}</h2><div class="body">{children}</div></section>;
+                }
+
+                export fun App(): Node {
+                    const trees = [
+                        Tree(pid: "10", name: "<b>one</b>", processes: 3, cpu: 12.5, selected: true),
+                        Tree(pid: "20", name: "two", processes: 0, cpu: 0.0, selected: false)
+                    ];
+                    const open = fun(pid: String) { console.log("open " + pid); };
+                    return <main id="app">
+                        <Card title="Trees">
+                            before
+                            {for (it in trees) key(it.pid) <TreeItem it={it} cpu={it.selected} onOpen={open}/>}
+                            <p class="count">{len(trees)} trees, {if (len(trees) > 5) "many" else "few"}</p>
+                        </Card>
+                    </main>;
+                }
+                """
+        }, """[{"dump": true}, {"event": "click", "target": "[data-pid=\"20\"] .go"}, {"event": "click", "target": "[data-pid=\"10\"] .go"}]""");
+
+        // The root component is in the body, from templates; a string is text, never markup.
+        Assert.Contains("<main id=\"app\">", output);
+        Assert.Contains("\"<b>one</b>\"", output);
+        Assert.DoesNotContain("<b>one", output.Replace("\"<b>one</b>\"", ""));
+        Assert.Contains("data-pid=\"10\"", output);
+        Assert.Contains("data-key=\"10\"", output);
+        Assert.Contains("aria-selected=\"true\"", output);
+        Assert.Contains("\"12.5 %\"", output);
+        Assert.Contains("\"few\"", output);
+        Assert.Contains("\"before\"", output);
+        // The second item has no cpu and is hidden; only it carries hidden.
+        Assert.Single(Lines(output), line => line.Contains(" hidden=\"\"", StringComparison.Ordinal) && line.Contains("data-pid", StringComparison.Ordinal));
+        Assert.Single(Lines(output), line => line.Contains("class=\"cpu\"", StringComparison.Ordinal));
+        // Each button calls its own item's listener.
+        Assert.EndsWith("log: open 20\nlog: open 10\n", output);
+        // No placeholder is left in the page's tree (the templates themselves aside).
+        string body = output[output.IndexOf("<main", StringComparison.Ordinal)..];
+        Assert.DoesNotContain("<template", body[..body.IndexOf("log: open", StringComparison.Ordinal)]);
+    }
+
+    [Fact]
+    public async Task Components_InAnotherFile_AndStateInAModule_Work()
+    {
+        string output = await RunApplication(new()
+        {
+            ["app.fletx"] = """
+                include std.dom;
+                import parts.{Badge, countBadges};
+
+                export fun App(): Node {
+                    return <p><Badge label="a"/><Badge label="b"/> made {countBadges()}</p>;
+                }
+                """,
+            ["parts.fletx"] = """
+                include std.dom;
+
+                var made = 0;
+
+                export fun countBadges(): Int { return made; }
+
+                export fun Badge(label: String): Node {
+                    made += 1;
+                    return <span class="badge" data-n={made}>{label}</span>;
+                }
+                """
+        }, """[{"dump": true}]""");
+
+        Assert.Contains("data-n=\"1\"", output);
+        Assert.Contains("data-n=\"2\"", output);
+        Assert.Contains("\"2\"", output);
+    }
+
+    [Fact]
+    public async Task Events_Styles_Values_AndSvg_ReachThePage()
+    {
+        string output = await RunApplication(new()
+        {
+            ["app.fletx"] = """
+                include std.dom;
+
+                export fun App(): Node {
+                    const width = 40;
+                    const maybe: String? = null;
+                    const hint: String? = "typed";
+                    return <form>
+                        <input type="text" value={"x" + str(width)} placeholder={hint} title={maybe}/>
+                        <div class="bar" style={{"width": str(width) + "%"}} onEvent("my-event", fun(e: Event) { console.log("mine"); })>
+                            <svg viewBox="0 0 16 16" class="icon"><path d="M1 1h14" stroke-width={width / 20}/></svg>
+                        </div>
+                        {maybe}
+                    </form>;
+                }
+                """
+        }, """[{"dump": true}, {"event": "my-event", "target": ".bar"}]""");
+
+        Assert.Contains("placeholder=\"typed\"", output);
+        Assert.DoesNotContain("title=", output);
+        Assert.Contains("style=\"width: 40%;\"", output);
+        Assert.Contains("<svg viewBox=\"0 0 16 16\" class=\"icon\">", output.Replace(" data-fx=\"\"", ""));
+        Assert.Contains("stroke-width=\"2\"", output);
+        Assert.EndsWith("log: mine\n", output);
+    }
+
+    [Fact]
+    public async Task APageWithItsOwnHtml_GetsTheTemplatesItsComponentsClone()
+    {
+        string folder = Directory.CreateTempSubdirectory("froglet-fletx-").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(folder, "logic.fletx"), """
+                include std.dom;
+                fun Hello(name: String): Node { return <b class="hello">Hello {name}</b>; }
+                export fun start() { document.getElementById("slot").append(<Hello name="page"/>); }
+                """);
+            FletWebCompilationResult result = FletWebCompiler.CompileFile(Path.Combine(folder, "logic.fletx"));
+            Assert.True(result.IsSuccess, string.Join("\n", result.Diagnostics));
+            Assert.False(result.IsApplication);
+            string page = FletPage.WithTemplates(
+                "<!doctype html><body><div id=\"slot\"></div><script type=\"application/froglet\" src=\"logic.fletx\"></script></body>",
+                result.Templates);
+            // Written twice, the page holds the templates once.
+            Assert.Equal(page, FletPage.WithTemplates(page, result.Templates));
+            Assert.Contains("<template id=\"fx-", page);
+            Assert.True(page.IndexOf("<template", StringComparison.Ordinal) < page.IndexOf("<script", StringComparison.Ordinal));
+
+            string output = await RunPage(folder, page, result.JavaScript!, "[{\"dump\": true}]");
+            Assert.Contains("\"Hello\"", output.Replace("\"Hello page\"", "\"Hello\""));
+            Assert.Contains("<b class=\"hello\"", output);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task WithoutItsTemplate_AComponentFailsWithAClearError()
+    {
+        string folder = Directory.CreateTempSubdirectory("froglet-fletx-").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(folder, "logic.fletx"), """
+                include std.dom;
+                export fun start() { document.body.append(<b>x</b>); }
+                """);
+            FletWebCompilationResult result = FletWebCompiler.CompileFile(Path.Combine(folder, "logic.fletx"));
+            Assert.True(result.IsSuccess, string.Join("\n", result.Diagnostics));
+            string output = await RunPage(folder, "<!doctype html><body></body>", result.JavaScript!, "[]");
+            Assert.StartsWith("error: FLET3307:", output);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void ASiteWithNoPage_IsBuiltWithOne()
+    {
+        string site = Directory.CreateTempSubdirectory("froglet-fletx-site-").FullName;
+        string output = site + "-web";
+        try
+        {
+            File.WriteAllText(Path.Combine(site, "app.fletx"), """
+                include std.dom;
+                export fun App(): Node { return <main><h1>Hi</h1></main>; }
+                """);
+            File.WriteAllText(Path.Combine(site, "app.css"), "main { color: teal; }");
+            FletWebSiteResult built = FletWebSite.Build(site, output);
+            Assert.True(built.Success, string.Join("\n", built.Diagnostics));
+            Assert.Contains("app.html", built.Files);
+            Assert.Contains("app.js", built.Files);
+            Assert.Contains("app.css", built.Files);
+            Assert.DoesNotContain("app.fletx", built.Files);
+            string page = File.ReadAllText(Path.Combine(output, "app.html"));
+            Assert.StartsWith(FletPage.GeneratedMark, page);
+            Assert.Contains("<link rel=\"stylesheet\" href=\"app.css\">", page);
+            Assert.Contains("<template id=\"fx-", page);
+            Assert.Contains("data-froglet=\"app.js\"", page);
+            Assert.True(page.IndexOf("<template", StringComparison.Ordinal) < page.IndexOf("<script", StringComparison.Ordinal));
+        }
+        finally
+        {
+            Directory.Delete(site, recursive: true);
+            if (Directory.Exists(output))
+                Directory.Delete(output, recursive: true);
+        }
+    }
+
+    // ───────────────────────────── harness ─────────────────────────────
+
+    private static IEnumerable<string> Lines(string output) => output.ReplaceLineEndings("\n").Split('\n');
+
+    /// <summary>Builds the application whose entry is app.fletx, writes its page, runs the steps; what it printed.</summary>
+    private static async Task<string> RunApplication(Dictionary<string, string> files, string steps)
+    {
+        string folder = Directory.CreateTempSubdirectory("froglet-fletx-").FullName;
+        try
+        {
+            foreach ((string name, string text) in files)
+                File.WriteAllText(Path.Combine(folder, name), text);
+            FletWebCompilationResult result = FletWebCompiler.CompileFile(Path.Combine(folder, "app.fletx"));
+            Assert.True(result.IsSuccess, string.Join("\n", result.Diagnostics));
+            Assert.True(result.IsApplication);
+            Assert.True(result.UsesDom);
+            string page = FletPage.Generate("app", "app.fletx", [], result.Templates);
+            return await RunPage(folder, page, result.JavaScript!, steps);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    private static async Task<string> RunPage(string folder, string page, string javaScript, string steps)
+    {
+        string pagePath = Path.Combine(folder, "page.html");
+        string logicPath = Path.Combine(folder, "logic.mjs");
+        string stepsPath = Path.Combine(folder, "steps.json");
+        File.WriteAllText(pagePath, page);
+        File.WriteAllText(logicPath, javaScript);
+        File.WriteAllText(stepsPath, steps);
+        (string output, string error, int code) = await RunNode(
+            ["--no-warnings", Path.Combine(WEB, "dom", "dom-run.mjs"), pagePath, logicPath, stepsPath]);
+        Assert.True(code == 0, output + error);
+        return output.ReplaceLineEndings("\n");
+    }
+
+    private static async Task<(string Output, string Error, int ExitCode)> RunNode(IEnumerable<string> arguments)
+    {
+        ProcessStartInfo start = new("node")
+        {
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+            UseShellExecute = false
+        };
+        foreach (string argument in arguments)
+            start.ArgumentList.Add(argument);
+        start.Environment.Remove("NODE_OPTIONS");
+        Process process;
+        try
+        {
+            process = Process.Start(start) ?? throw new InvalidOperationException("Could not start Node.js.");
+        }
+        catch (Win32Exception exception)
+        {
+            throw new InvalidOperationException("The .fletx tests require Node.js (node on PATH).", exception);
+        }
+        using (process)
+        {
+            using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(30));
+            Task<string> stdout = process.StandardOutput.ReadToEndAsync(timeout.Token);
+            Task<string> stderr = process.StandardError.ReadToEndAsync(timeout.Token);
+            process.StandardInput.Close();
+            await process.WaitForExitAsync(timeout.Token);
+            return (await stdout, await stderr, process.ExitCode);
+        }
+    }
+}

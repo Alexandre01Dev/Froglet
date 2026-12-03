@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using Froglet.Compilation;
 using Froglet.Diagnostics;
 using Froglet.Hosting;
 
@@ -112,12 +113,33 @@ public static partial class FletWebSite
         Dictionary<string, string> pages = new(StringComparer.Ordinal);
         bool failed = false;
 
+        // An application has no page: a .fletx file exporting the root component gets the page <name>.html.
+        Dictionary<string, string> generatedPages = new(StringComparer.OrdinalIgnoreCase);
+        foreach (string file in Directory.EnumerateFiles(site, "*.fletx", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+        {
+            string relative = Path.GetRelativePath(site, file);
+            if (relative.StartsWith(".lily" + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
+                FletBuildTargets.IsTargetVariant(file))
+                continue;
+            string source = FletBuildTargets.ResolveSourceFile(file, FletBuildTarget.Web);
+            if (!FletPage.IsApplication(Froglet.Syntax.SyntaxTree.Parse(File.ReadAllText(source), source)))
+                continue;
+            string page = Path.ChangeExtension(file, ".html");
+            if (File.Exists(page) && !FletPage.IsGenerated(File.ReadAllText(page)))
+                continue; // The application has a page of its own, which names it.
+            string name = Path.GetFileNameWithoutExtension(file);
+            generatedPages[page] = FletPage.Generate(name, Path.GetFileName(file), StyleSheetsBeside(file),
+                new Dictionary<string, string>());
+        }
+
         foreach (string file in Directory.EnumerateFiles(site, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
         {
             string relative = Path.GetRelativePath(site, file);
             // A site's native build output and its Froglet sources do not ship.
             if (relative.StartsWith(".lily" + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
-                relative.EndsWith(".flet", StringComparison.OrdinalIgnoreCase))
+                relative.EndsWith(".flet", StringComparison.OrdinalIgnoreCase) ||
+                relative.EndsWith(".fletx", StringComparison.OrdinalIgnoreCase) ||
+                generatedPages.ContainsKey(file))
                 continue;
             string target = Path.Combine(output, relative);
             if (!relative.EndsWith(".html", StringComparison.OrdinalIgnoreCase) &&
@@ -130,10 +152,22 @@ public static partial class FletWebSite
             }
 
             string html = File.ReadAllText(file);
+            if (FletPage.IsGenerated(html))
+                continue; // A page a native build wrote for an application: this build writes its own below.
+            WritePage(file, html);
+        }
+        foreach ((string page, string html) in generatedPages.OrderBy(page => page.Key, StringComparer.Ordinal))
+            WritePage(page, html);
+
+        void WritePage(string file, string html)
+        {
+            string relative = Path.GetRelativePath(site, file);
+            string target = Path.Combine(output, relative);
             string directory = Path.GetDirectoryName(file)!;
             string toRoot = Path.GetRelativePath(directory, site).Replace('\\', '/');
             string runtimePath = (toRoot == "." ? "" : toRoot + "/") + PageRuntimeName;
             int scripts = 0;
+            SortedDictionary<string, string> pageTemplates = new(StringComparer.Ordinal);
             string rewritten = ScriptTag().Replace(html, match =>
             {
                 Dictionary<string, string> attributes = new(StringComparer.OrdinalIgnoreCase);
@@ -143,11 +177,12 @@ public static partial class FletWebSite
                     !type.Trim().Equals("application/froglet", StringComparison.OrdinalIgnoreCase))
                     return match.Value;
                 scripts++;
-                if (!attributes.TryGetValue("src", out string? source) || !source.EndsWith(".flet", StringComparison.Ordinal) ||
+                if (!attributes.TryGetValue("src", out string? source) ||
+                    !(source.EndsWith(".flet", StringComparison.Ordinal) || source.EndsWith(".fletx", StringComparison.Ordinal)) ||
                     source.Contains(':') || source.StartsWith('/'))
                 {
                     diagnostics.Add(SiteError(file, "FLETJS011",
-                        $"The page's Froglet script must name a .flet file beside the page (src=\"logic.flet\"), not '{source}'."));
+                        $"The page's Froglet script must name a .flet or .fletx file beside the page (src=\"logic.flet\"), not '{source}'."));
                     failed = true;
                     return match.Value;
                 }
@@ -165,6 +200,8 @@ public static partial class FletWebSite
                     }
                     logic[flet] = compiled;
                     diagnostics.AddRange(compiled.Diagnostics);
+                    foreach ((string id, string template) in compiled.Templates)
+                        pageTemplates[id] = template;
                     if (!compiled.IsSuccess)
                     {
                         failed = true;
@@ -186,6 +223,11 @@ public static partial class FletWebSite
                     File.WriteAllText(module, compiled.JavaScript, new UTF8Encoding(false));
                     written.Add(Path.GetRelativePath(output, module));
                 }
+                else
+                {
+                    foreach ((string id, string template) in compiled.Templates)
+                        pageTemplates[id] = template;
+                }
                 if (ChannelPart(attributes.GetValueOrDefault("data-channel")) is { } channel)
                     parts.Add(channel);
                 string logicPath = Path.ChangeExtension(source, ".js");
@@ -205,6 +247,8 @@ public static partial class FletWebSite
                 diagnostics.Add(SiteError(file, "FLETJS011", $"The page names {scripts} Froglet scripts; one page has one logic."));
                 failed = true;
             }
+            // The templates the page's components clone (FletPage), before the script that clones them.
+            rewritten = WithTemplatesBeforeRuntime(rewritten, pageTemplates);
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             File.WriteAllText(target, rewritten, new UTF8Encoding(false));
             written.Add(relative);
@@ -221,6 +265,25 @@ public static partial class FletWebSite
         }
         return new FletWebSiteResult(!failed, diagnostics, written, parts.Order(StringComparer.Ordinal).ToArray(), runtime,
             logic.Values.Where(result => result.IsSuccess).Select(result => result.JavaScript!).ToArray());
+    }
+
+    /// <summary>The templates put before the page runtime's script tag, which the build has just written.</summary>
+    private static string WithTemplatesBeforeRuntime(string html, IReadOnlyDictionary<string, string> templates)
+    {
+        if (templates.Count == 0)
+            return FletPage.WithTemplates(html, templates);
+        string stripped = FletPage.WithTemplates(html, new Dictionary<string, string>());
+        int at = stripped.IndexOf("<link rel=\"modulepreload\"", StringComparison.Ordinal);
+        string block = FletPage.TemplateBlock(templates);
+        return at < 0 ? FletPage.WithTemplates(stripped, templates) : stripped[..at] + block + "\n" + stripped[at..];
+    }
+
+    /// <summary>The style sheets an application's page links: the .css files beside its entry, by name.</summary>
+    public static IReadOnlyList<string> StyleSheetsBeside(string entry)
+    {
+        string directory = Path.GetDirectoryName(Path.GetFullPath(entry))!;
+        return Directory.EnumerateFiles(directory, "*.css").Select(Path.GetFileName).OfType<string>()
+            .Order(StringComparer.Ordinal).ToArray();
     }
 
     private static bool IsInside(string path, string directory) =>

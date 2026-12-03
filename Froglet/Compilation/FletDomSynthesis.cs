@@ -16,6 +16,14 @@ internal static class FletSourceSynthesis
         string? dom = FletDomSynthesis.Generate(tree);
         return decoders is null ? dom : dom is null ? decoders : decoders + "\n" + dom;
     }
+
+    /// <summary>What the entry module alone gets as well: an application's <c>start</c> (<see cref="FletPage"/>).</summary>
+    public static string? GenerateForEntry(SyntaxTree tree)
+    {
+        string? shared = Generate(tree);
+        string? start = FletPage.SynthesizeStart(tree);
+        return shared is null ? start : start is null ? shared : shared + "\n" + start;
+    }
 }
 
 /// <summary>

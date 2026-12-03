@@ -398,7 +398,7 @@ public static class FrogDiagnosticCatalog
             "// file: tools.flet\nexport fun helper(): Int {\n    return 2;\n}\n// file: main.flet\nimport tools.{helper};\nprint(helper());\n");
         yield return Compile("FLET1307", Families.Modules,
             "Only the entry file runs code at its top level; an imported module may only declare things (functions, " +
-            "classes, records, enums, events).",
+            "classes, records, enums, and variables of its own, which are set before the entry runs).",
             "Move the statements into the entry file, or into a function the entry file calls.",
             "// file: tools.flet\nprint(\"loading tools\");\nexport fun shown(): Int {\n    return 1;\n}\n// file: main.flet\nimport tools.{shown};\nprint(shown());\n",
             "// file: tools.flet\nexport fun shown(): Int {\n    return 1;\n}\n// file: main.flet\nimport tools.{shown};\nprint(\"loading tools\");\nprint(shown());\n");

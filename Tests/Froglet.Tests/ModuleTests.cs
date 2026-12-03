@@ -1023,8 +1023,8 @@ public sealed class ModuleTests
         using TemporaryModuleProject project = new();
         string entryPath = project.Write("main.flet", "import game.state.read;");
         project.Write("game/state.flet", """
-            var score = 10;
-            export fun read(): Int { return score; }
+            print("loading");
+            export fun read(): Int { return 1; }
             """);
 
         FletCompilationResult compilation = CompileFile(entryPath, CreateStandardHost());
@@ -1032,6 +1032,65 @@ public sealed class ModuleTests
         Diagnostic diagnostic = Assert.Single(compilation.Diagnostics);
         Assert.Equal("FLET1307", diagnostic.Code);
         Assert.Contains("top-level statements", diagnostic.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ImportedModules_KeepTheirOwnVariables()
+    {
+        // A module's variables are its own state: set before the entry runs, each module after those it imports,
+        // shared by every function of the module, and never visible under their names from another module.
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", """
+            import game.state.{bump, read, label};
+            import game.other.{peek};
+            var score = 100;
+            bump();
+            bump();
+            print(read());
+            print(score);
+            print(label());
+            print(peek());
+            """);
+        project.Write("game/state.flet", """
+            import game.other.{base};
+            var score = base() + 10;
+            const names: List<String> = ["a", "b"];
+            export fun bump() { score += 1; }
+            export fun read(): Int { return score; }
+            export fun label(): String { return names[1] + str(score); }
+            """);
+        project.Write("game/other.flet", """
+            var score = 5;
+            export fun base(): Int { return score; }
+            export fun peek(): Int { return score; }
+            """);
+        StringWriter output = new();
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(output), exposeGlobally: true)
+            .Build();
+
+        FletCompilationResult compilation = CompileFile(entryPath, host);
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        FletExecutionResult execution = new FletVirtualMachine(compilation.Module!, host).Execute();
+        Assert.True(execution.IsSuccess, execution.Error?.Message);
+        Assert.Equal(["17", "100", "b17", "5"], output.ToString().ReplaceLineEndings("\n").TrimEnd().Split('\n'));
+    }
+
+    [Fact]
+    public void ImportedModules_StillRunNoStatementOfTheirOwn()
+    {
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", "import game.state.read;");
+        project.Write("game/state.flet", """
+            var score = 10;
+            score = 3;
+            export fun read(): Int { return score; }
+            """);
+
+        FletCompilationResult compilation = CompileFile(entryPath, CreateStandardHost());
+
+        Assert.Contains(compilation.Diagnostics, diagnostic => diagnostic.Code == "FLET1307");
     }
 
     [Fact]

@@ -64,7 +64,14 @@ public static class FletWebCompiler
         FletCompilationResult compiled = compilation.Compile(host);
         if (!compiled.IsSuccess)
             return new FletWebCompilationResult(null, compiled.Diagnostics, [], filePath);
-        return new Emitter(compiled.Module!, host, compilation.SyntaxTree).Emit(compiled.Diagnostics);
+        FletWebCompilationResult emitted = new Emitter(compiled.Module!, host, compilation.SyntaxTree).Emit(compiled.Diagnostics);
+        return new FletWebCompilationResult(emitted.JavaScript, emitted.Diagnostics, emitted.Exports, emitted.SourcePath)
+        {
+            StringConstants = emitted.StringConstants,
+            UsesDom = emitted.UsesDom,
+            Templates = FletPage.TemplatesOf(compiled.Module!),
+            IsApplication = FletPage.IsApplication(compilation.SyntaxTree)
+        };
     }
 
     private sealed class Emitter(BytecodeModule module, FletHost host, SyntaxTree tree)
@@ -383,6 +390,12 @@ public sealed class FletWebCompilationResult
 
     /// <summary>Whether the module is a std.dom script (it exports __froglet), rather than a logic returning effects.</summary>
     public bool UsesDom { get; init; }
+
+    /// <summary>The templates the module's markup clones (its .fletx files'), which its page must hold: id to HTML.</summary>
+    public IReadOnlyDictionary<string, string> Templates { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>Whether the entry is an application: a .fletx file exporting the root component, whose page the build writes.</summary>
+    public bool IsApplication { get; init; }
 
     /// <summary>Whether JavaScript was emitted.</summary>
     public bool IsSuccess => JavaScript is not null;

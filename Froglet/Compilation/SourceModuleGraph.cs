@@ -281,11 +281,12 @@ internal sealed class SourceModuleGraphBuilder
                 not InterfaceDeclarationSyntax and
                 not RecordDeclarationSyntax and
                 not NewtypeDeclarationSyntax and
-                not EnumDeclarationSyntax)
+                not EnumDeclarationSyntax and
+                not VariableDeclarationSyntax { IsReference: false })
             {
                 string message = statement is EventDeclarationSyntax
                     ? "Event declarations are only allowed in the entry module."
-                    : "Imported modules cannot execute top-level statements yet.";
+                    : "Imported modules cannot execute top-level statements yet (their own variables excepted).";
                 Report("FLET1307", message, module, statement.Span);
             }
         }
@@ -341,7 +342,11 @@ internal sealed class SourceModuleGraphBuilder
             : import.PathSegments.Take(import.PathSegments.Count - 1).Select(segment => segment.Text).ToArray();
         string moduleName = string.Join('.', moduleSegments);
         SourceModule? target;
-        if (_host.GeneratedModuleProviders.TryGetValue(moduleName, out IFletGeneratedModuleProvider? generator))
+        if (IsBuiltInSourceModule(moduleName))
+        {
+            target = LoadBuiltInModule(moduleName, module, import.Span);
+        }
+        else if (_host.GeneratedModuleProviders.TryGetValue(moduleName, out IFletGeneratedModuleProvider? generator))
         {
             target = LoadGeneratedModule(generator, module, import.Span);
         }
@@ -443,7 +448,11 @@ internal sealed class SourceModuleGraphBuilder
         }
 
         SourceModule? target;
-        if (_host.GeneratedModuleProviders.TryGetValue(moduleName, out IFletGeneratedModuleProvider? generator))
+        if (IsBuiltInSourceModule(moduleName))
+        {
+            target = LoadBuiltInModule(moduleName, module, include.Span);
+        }
+        else if (_host.GeneratedModuleProviders.TryGetValue(moduleName, out IFletGeneratedModuleProvider? generator))
         {
             target = LoadGeneratedModule(generator, module, include.Span);
         }
@@ -531,7 +540,8 @@ internal sealed class SourceModuleGraphBuilder
             return;
         }
         string extension = Path.GetExtension(fullPath);
-        if (string.Equals(extension, ".flet", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(extension, ".flet", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(extension, ".fletx", StringComparison.OrdinalIgnoreCase))
         {
             SourceModule? target = LoadIncludedModule(fullPath, module, include, module.Package);
             if (target is not null)
@@ -655,6 +665,33 @@ internal sealed class SourceModuleGraphBuilder
             ValidateConstantExports(export.Members, source, visiting);
             visiting.Remove(export);
         }
+    }
+
+    /// <summary>std.ui is Froglet the compiler carries: a module wherever the host has std.dom.</summary>
+    private bool IsBuiltInSourceModule(string moduleName) =>
+        moduleName == StandardLibrary.Ui.StandardUiSource.ModuleName &&
+        _host.TryGetModuleInfo(StandardLibrary.Dom.DomApi.ModuleName, out _);
+
+    private SourceModule? LoadBuiltInModule(string moduleName, SourceModule requestingModule, TextSpan requestSpan)
+    {
+        string virtualPath = StandardLibrary.Ui.StandardUiSource.VirtualPath;
+        string key = CanonicalKey(virtualPath);
+        if (_modulesByPath.TryGetValue(key, out SourceModule? existing))
+            return existing;
+
+        SyntaxTree tree = ParseModuleTree(StandardLibrary.Ui.StandardUiSource.Source, virtualPath);
+        if (tree.Diagnostics.Count > 0)
+        {
+            _diagnostics.AddRange(tree.Diagnostics);
+            return null;
+        }
+
+        SourceModule module = CreateModule(tree, isEntry: false);
+        _generatedModules.Add(module);
+        _generatedModuleNames[module] = moduleName;
+        _modulesByPath.Add(key, module);
+        VisitModule(module, key);
+        return module;
     }
 
     private SourceModule? LoadGeneratedModule(
@@ -1324,7 +1361,7 @@ internal sealed class SourceModuleGraphBuilder
         owner = module.Package;
         string root = owner?.RootDirectory ?? _sourceRoot!;
         // A per-target file (name.web.flet) stands for the module when the host builds for that target (FROGLET_SPEC.md §15.3).
-        path = FletBuildTargets.ResolveSourceFile(Path.GetFullPath(Path.Combine(root, Path.Combine(segments)) + ".flet"), _host.BuildTarget);
+        path = ResolveModuleFile(Path.GetFullPath(Path.Combine(root, Path.Combine(segments))));
         FletInstalledPackageSet installed = _projectSettings.InstalledPackages;
         if (File.Exists(path) || !installed.TryGet(segments[0], out FletInstalledPackage? target) || target is null ||
             ReferenceEquals(target, owner))
@@ -1347,9 +1384,21 @@ internal sealed class SourceModuleGraphBuilder
         }
 
         owner = target;
-        path = FletBuildTargets.ResolveSourceFile(
-            Path.GetFullPath(Path.Combine(target.RootDirectory, Path.Combine(segments)) + ".flet"), _host.BuildTarget);
+        path = ResolveModuleFile(Path.GetFullPath(Path.Combine(target.RootDirectory, Path.Combine(segments))));
         return true;
+    }
+
+    /// <summary>
+    /// The file of the module at <paramref name="stem"/>: <c>stem.flet</c> (or its per-target file), else the
+    /// component file <c>stem.fletx</c> (or its per-target file) when only that one exists.
+    /// </summary>
+    private string ResolveModuleFile(string stem)
+    {
+        string plain = FletBuildTargets.ResolveSourceFile(stem + ".flet", _host.BuildTarget);
+        if (File.Exists(plain))
+            return plain;
+        string markup = FletBuildTargets.ResolveSourceFile(stem + ".fletx", _host.BuildTarget);
+        return File.Exists(markup) ? markup : plain;
     }
 
     /// <summary>A package module gets its own manifest's auto-includes; project modules the project's.</summary>
