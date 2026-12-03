@@ -112,6 +112,23 @@ public sealed class PlatformProcessTests : IDisposable
     }
 
     [Fact]
+    public void AUseByAnyAliasOnASystemWithoutTheModule_IsFLET4123()
+    {
+        File.WriteAllText(Path.Combine(_root, "froglet.fletproj"), "include std\nplatforms mobile\ncapability process\n");
+        string entry = Path.Combine(_root, "main.flet");
+        const string source = "include std.process as sys;\nsys.run(\"true\")\n";
+        File.WriteAllText(entry, source);
+        FletHost host = new FletHostBuilder()
+            .ForPlatform("android")
+            .AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true)
+            .AddModule(new StandardProcessModule())
+            .Build();
+        Diagnostic absent = Assert.Single(FletCompilation.Create(source, entry).Compile(host).Diagnostics);
+        Assert.Equal(("FLET4123", 2, 1), (absent.Code, absent.Position.Line, absent.Position.Column));
+        Assert.Equal(["ios"], absent.Platforms);
+    }
+
+    [Fact]
     public void TheModuleExistsOnTheSystemsThatStartPrograms()
     {
         FletModuleInfo info = new StandardProcessModule().Info;
