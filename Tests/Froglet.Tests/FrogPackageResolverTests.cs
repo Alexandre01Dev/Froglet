@@ -253,6 +253,26 @@ public sealed class FrogPackageResolverTests
         Assert.Contains("Published versions: 1.0.0", none);
     }
 
+    /// <summary>
+    /// The same when the clash shows up on a package already picked: packages are picked in name order, so b ^1 takes
+    /// b 1.0.0 first, then z asks for b ^2, whose only version is yanked.
+    /// </summary>
+    [Fact]
+    public async Task APickedPackageThatAnotherRangeRefuses_NamesItsYankedVersions()
+    {
+        MemoryRegistry registry = new MemoryRegistry()
+            .Add("z", "1.0.0", ("b", "^2.0.0"))
+            .Add("b", "1.0.0")
+            .Add("b", "2.0.0", yanked: true);
+        FrogConflict conflict = (await Assert.ThrowsAsync<FrogResolutionException>(() =>
+            FrogResolver.ResolveAsync(Roots(("b", "^1"), ("z", "^1")), registry))).Conflict!;
+        Assert.Contains(conflict.Requirements, requirement => requirement.RequiredBy == "z 1.0.0");
+        Assert.Equal("b", conflict.Package);
+        Assert.Equal(["2.0.0"], conflict.Yanked);
+        Assert.Contains("Published versions: 1.0.0", conflict.Explain());
+        Assert.Contains("still installs it): 2.0.0", conflict.Explain());
+    }
+
     [Fact]
     public async Task DependencyCyclesResolveToOneVersionEach()
     {
