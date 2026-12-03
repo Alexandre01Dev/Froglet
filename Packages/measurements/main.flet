@@ -1,0 +1,245 @@
+// How much room a realistic process history takes: raw, with Fory, with deltas, with LZ4.
+//
+// The history is what a process inspector records: every 5 seconds, one sample per running process (pid, name,
+// resident memory, CPU percentage, timestamp). Two ways of storing it are measured:
+//   - flat: a list of samples, in the order they are taken;
+//   - snapshots: a list of snapshots, each holding the samples of one instant.
+// Sizes are the bytes the paged list really wrote to its storage (block headers and checksums included).
+import paged_list.{PagedList, PagedListOptions, PageCodec, DeltaTransform};
+import block_storage.{MemoryStorage};
+import byte_buffer.{ByteWriter};
+
+record Sample { pid: Int32, name: String, memory: Int, cpu: Float, time: Int }
+record Snapshot { relative: Bool, time: Int, samples: List<Sample> }
+
+class Random {
+    var state: Int = 1;
+    init(seed: Int) {
+        this.state = seed;
+    }
+    fun next(bound: Int): Int {
+        this.state = (this.state * 1103515245 + 12345) % 2147483648;
+        return (this.state / 65536) % bound;
+    }
+}
+
+// The simulated machine: `count` processes whose memory drifts and whose CPU is mostly idle.
+class Machine {
+    var random: Random;
+    var pids: List<Int> = [];
+    var names: List<String> = [];
+    var memory: List<Int> = [];
+    var busy: List<Bool> = [];
+    var nextPid: Int = 400;
+    var time: Int = 1764763200000;          // milliseconds since the Unix epoch
+
+    init(count: Int, seed: Int) {
+        this.random = Random(seed);
+        for (i in 0..count) {
+            this.spawn();
+        }
+    }
+
+    fun spawn() {
+        List<String> known = ["svchost.exe", "chrome.exe", "explorer.exe", "Code.exe", "dotnet.exe", "frog.exe",
+            "RuntimeBroker.exe", "SearchHost.exe", "conhost.exe", "node.exe", "msedgewebview2.exe", "System",
+            "Registry", "smss.exe", "csrss.exe", "wininit.exe", "services.exe", "lsass.exe", "fontdrvhost.exe",
+            "dwm.exe", "audiodg.exe", "spoolsv.exe", "MsMpEng.exe", "sihost.exe", "taskhostw.exe", "ctfmon.exe",
+            "StartMenuExperienceHost.exe", "TextInputHost.exe", "SecurityHealthService.exe", "clang.exe",
+            "git.exe", "ssh-agent.exe", "WindowsTerminal.exe", "pwsh.exe", "OneDrive.exe", "Discord.exe",
+            "steam.exe", "rustc.exe", "cargo.exe", "scalpel.exe"];
+        this.nextPid = this.nextPid + 4 * (1 + this.random.next(40));
+        this.pids.add(this.nextPid);
+        this.names.add(known[this.random.next(known.length)]);
+        // From 2 MiB to about 1.5 GiB, most of them small.
+        Int size = 2097152 + this.random.next(8000) * 4096;
+        if (this.random.next(6) == 0) {
+            size = size + this.random.next(350000) * 4096;
+        }
+        this.memory.add(size);
+        this.busy.add(this.random.next(8) == 0);
+    }
+
+    // Five seconds pass. Returns the samples of that instant.
+    fun tick(): List<Sample> {
+        this.time = this.time + 5000 + this.random.next(7) - 3;
+        // Now and then a process exits and another starts.
+        if (this.random.next(40) == 0) {
+            Int gone = this.random.next(this.pids.length);
+            this.pids.removeAt(gone);
+            this.names.removeAt(gone);
+            this.memory.removeAt(gone);
+            this.busy.removeAt(gone);
+            this.spawn();
+        }
+        List<Sample> samples = [];
+        for (i in 0..this.pids.length) {
+            // Two thirds of the processes do not move between two samples; the others drift by a few pages.
+            if (this.random.next(3) == 0) {
+                this.memory[i] = this.memory[i] + (this.random.next(65) - 32) * 4096;
+                if (this.memory[i] < 1048576) {
+                    this.memory[i] = 1048576;
+                }
+            }
+            Float cpu = 0.0;
+            if (this.busy[i]) {
+                cpu = Float(this.random.next(900)) / 10.0;
+            } else if (this.random.next(10) == 0) {
+                cpu = Float(this.random.next(30)) / 10.0;
+            }
+            samples.add(Sample(pid: this.pids[i], name: this.names[i], memory: this.memory[i], cpu: cpu, time: this.time));
+        }
+        return samples;
+    }
+}
+
+// The size of a sample in a plain fixed-width layout: 4 bytes of pid, a length byte and the name, 8 bytes each
+// for memory, CPU and time. This is the "raw" reference: no format overhead, no saving.
+fun rawSize(sample: Sample): Int {
+    return 4 + 1 + sample.name.length + 8 + 8 + 8;
+}
+
+fun flatCodec(): PageCodec {
+    return PageCodec(
+        fun(items: List<Sample>): List<UInt8> { return fory.encode(items); },
+        fun(bytes: List<UInt8>): Result<List<Sample>, Error> { return fory.decode<List<Sample>>(bytes); });
+}
+
+fun snapshotCodec(): PageCodec {
+    return PageCodec(
+        fun(items: List<Snapshot>): List<UInt8> { return fory.encode(items); },
+        fun(bytes: List<UInt8>): Result<List<Snapshot>, Error> { return fory.decode<List<Snapshot>>(bytes); });
+}
+
+// Flat: each sample against the one before it in the list. Samples of one instant share their time, so the time
+// difference is almost always zero; memory is unrelated between neighbours, so it is left alone.
+fun flatDelta(): DeltaTransform {
+    return DeltaTransform(
+        fun(previous: Sample, current: Sample): Sample { return current with { time: current.time - previous.time }; },
+        fun(previous: Sample, stored: Sample): Sample { return stored with { time: previous.time + stored.time }; });
+}
+
+fun sameProcesses(left: List<Sample>, right: List<Sample>): Bool {
+    if (left.length != right.length) {
+        return false;
+    }
+    for (i in 0..left.length) {
+        if (left[i].pid != right[i].pid) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Snapshots: each process against itself one snapshot earlier. When the set of processes changed, the snapshot
+// is stored whole (relative: false).
+fun snapshotDelta(): DeltaTransform {
+    return DeltaTransform(
+        fun(previous: Snapshot, current: Snapshot): Snapshot {
+            if (!sameProcesses(previous.samples, current.samples)) {
+                return current;
+            }
+            List<Sample> differences = [];
+            for (i in 0..current.samples.length) {
+                Sample now = current.samples[i];
+                Sample before = previous.samples[i];
+                differences.add(now with { memory: now.memory - before.memory, time: 0 });
+            }
+            return Snapshot(relative: true, time: current.time - previous.time, samples: differences);
+        },
+        fun(previous: Snapshot, stored: Snapshot): Snapshot {
+            if (!stored.relative) {
+                return stored;
+            }
+            Int time = previous.time + stored.time;
+            List<Sample> samples = [];
+            for (i in 0..stored.samples.length) {
+                Sample difference = stored.samples[i];
+                Sample before = previous.samples[i];
+                samples.add(difference with { memory: before.memory + difference.memory, time: time });
+            }
+            return Snapshot(relative: false, time: time, samples: samples);
+        });
+}
+
+fun measure(label: String, snapshots: Bool, delta: Bool, compress: Bool, processes: Int, instants: Int, raw: Int): Int {
+    var storage = MemoryStorage();
+    var options = PagedListOptions();
+    options.compress = compress;
+    options.maxMemoryBytes = 4194304;
+    options.pageElements = if (snapshots) 16 else 1024;
+    if (delta) {
+        options.delta = if (snapshots) snapshotDelta() else flatDelta();
+    }
+    var list = PagedList(storage, if (snapshots) snapshotCodec() else flatCodec(), options);
+    var machine = Machine(processes, 2026);
+    Int samples = 0;
+    for (instant in 0..instants) {
+        List<Sample> taken = machine.tick();
+        samples = samples + taken.length;
+        if (snapshots) {
+            list.add(Snapshot(relative: false, time: taken[0].time, samples: taken));
+        } else {
+            for (sample in taken) {
+                list.add(sample);
+            }
+        }
+    }
+    list.sync();
+    // The history reads back exactly: compare a second run of the same machine with what the list returns.
+    var again = Machine(processes, 2026);
+    Int index = 0;
+    for (instant in 0..instants) {
+        List<Sample> expected = again.tick();
+        if (instant % 97 == 0 || instant == instants - 1) {
+            if (snapshots) {
+                Snapshot got = list.get(instant);
+                if (got.time != expected[0].time || got.samples.length != expected.length || got.samples[expected.length - 1] != expected[expected.length - 1] || got.samples[0] != expected[0]) {
+                    panic("${label}: snapshot ${instant} does not read back");
+                }
+            } else {
+                Sample got = list.get(index);
+                Sample other = list.get(index + expected.length - 1);
+                if (got != expected[0] || other != expected[expected.length - 1]) {
+                    panic("${label}: sample ${index} does not read back");
+                }
+            }
+        }
+        index = index + expected.length;
+    }
+    Int bytes = storage.totalBytes();
+    Int tenths = bytes * 10 / samples;
+    Int percent = bytes * 1000 / raw;
+    print("| ${label} | ${bytes} | ${tenths / 10}.${tenths % 10} | ${percent / 10}.${percent % 10} % |");
+    return bytes;
+}
+
+fun main(): Int {
+    Int processes = 150;
+    Int instants = 1440;                     // two hours at one sample every five seconds
+    var machine = Machine(processes, 2026);
+    Int raw = 0;
+    Int samples = 0;
+    for (instant in 0..instants) {
+        for (sample in machine.tick()) {
+            raw = raw + rawSize(sample);
+            samples = samples + 1;
+        }
+    }
+    print("${processes} processes, one sample each every 5 s for ${instants * 5 / 3600} h: ${samples} samples.");
+    print("");
+    print("| Layout and layers | Bytes | Bytes per sample | Of raw |");
+    print("|---|---:|---:|---:|");
+    Int rawTenths = raw * 10 / samples;
+    print("| raw fixed-width fields | ${raw} | ${rawTenths / 10}.${rawTenths % 10} | 100.0 % |");
+    measure("flat list, Fory", false, false, false, processes, instants, raw);
+    measure("flat list, Fory + delta", false, true, false, processes, instants, raw);
+    measure("flat list, Fory + LZ4", false, false, true, processes, instants, raw);
+    measure("flat list, Fory + delta + LZ4", false, true, true, processes, instants, raw);
+    measure("snapshots, Fory", true, false, false, processes, instants, raw);
+    measure("snapshots, Fory + delta", true, true, false, processes, instants, raw);
+    measure("snapshots, Fory + LZ4", true, false, true, processes, instants, raw);
+    measure("snapshots, Fory + delta + LZ4", true, true, true, processes, instants, raw);
+    return 0;
+}
+main();

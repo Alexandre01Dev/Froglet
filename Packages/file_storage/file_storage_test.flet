@@ -1,0 +1,113 @@
+// Tests of file_storage, on real files under the system's temporary folder. Run: frog test
+import block_storage.{Storage};
+import file_storage.{FileStorage};
+
+extern "c" fun getenv(name: String): String?
+extern "c" fun getpid(): Int32
+
+fun check(condition: Bool, message: String) {
+    if (!condition) {
+        throw Error("TestFailed", message);
+    }
+}
+
+fun folder(label: String): String {
+    String? base = getenv("TMPDIR");
+    if (base == null) {
+        base = "/tmp";
+    }
+    return "${base}/file-storage-test-${getpid()}/${label}";
+}
+
+fun bytes(first: Int, count: Int): List<UInt8> {
+    List<UInt8> result = [];
+    for (i in 0..count) {
+        result.add((first + i) % 256);
+    }
+    return result;
+}
+
+fun clean(storage: FileStorage) {
+    for (name in storage.names()) {
+        storage.remove(name);
+    }
+    storage.removeDirectory();
+}
+
+fun testWriteReadSizeAcrossTwoStorageObjects() {
+    var storage = FileStorage(folder("basic/deeper"));
+    check(storage.usable, "the folder and its parents are created");
+    check(storage.size("a.bin") == -1, "a missing file has size -1");
+    check(storage.write("a.bin", 0, bytes(0, 300)) == 300, "write");
+    check(storage.size("a.bin") == 300, "size");
+    // A second object on the same folder sees the same files: nothing is cached in the object.
+    Storage again = FileStorage(folder("basic/deeper"));
+    List<UInt8> into = [9];
+    check(again.read("a.bin", 250, 50, into) == 50, "read");
+    check(into.length == 51 && into[0] == 9 && into[1] == 250 && into[50] == 43, "content: ${into[0:3]}");
+    clean(storage);
+    check(!storage.usable && storage.write("a.bin", 0, bytes(0, 1)) == -3, "a removed folder refuses writes");
+}
+
+fun testReadsAreAllOrNothing() {
+    var storage = FileStorage(folder("reads"));
+    storage.write("a", 0, bytes(0, 4));
+    List<UInt8> into = [1, 2];
+    check(storage.read("missing", 0, 1, into) == -1, "missing file");
+    check(storage.read("a", 2, 3, into) == -2, "range past the end");
+    check(storage.read("a", -1, 1, into) == -2, "negative offset");
+    check(storage.read("a", 0, -1, into) == -2, "negative count");
+    check(storage.read("a", 0, 1000000000000, into) == -2, "a huge count is refused before anything is allocated");
+    check(into.length == 2, "a failed read appends nothing");
+    check(storage.read("a", 4, 0, into) == 0, "an empty read at the end");
+    clean(storage);
+}
+
+fun testOverwriteGrowTruncateRemove() {
+    var storage = FileStorage(folder("edit"));
+    storage.write("a", 0, bytes(0, 4));
+    check(storage.write("a", 2, bytes(50, 4)) == 4, "overlapping write");
+    check(storage.size("a") == 6, "grown to 6");
+    List<UInt8> into = [];
+    storage.read("a", 0, 6, into);
+    check(into[0] == 0 && into[1] == 1 && into[2] == 50 && into[5] == 53, "content: ${into}");
+    check(storage.write("a", 7, bytes(0, 1)) == -2, "a write beyond the end is refused");
+    check(storage.truncate("a", 7) == -2, "truncate cannot grow");
+    check(storage.truncate("a", 3) == 3 && storage.size("a") == 3, "truncate");
+    check(storage.truncate("missing", 0) == -1, "truncate a missing file");
+    check(storage.remove("a") == 0 && storage.size("a") == -1, "remove");
+    check(storage.remove("a") == -1, "remove twice");
+    clean(storage);
+}
+
+fun testNamesTimesAndRefusedNames() {
+    var storage = FileStorage(folder("names"));
+    storage.write("one.seg", 0, bytes(0, 1));
+    storage.write("two.seg", 0, bytes(0, 2));
+    List<String> names = storage.names();
+    check(names.length == 2 && names.contains("one.seg") && names.contains("two.seg"), "names: ${names}");
+    Int now = storage.now();
+    Int modified = storage.modified("one.seg");
+    check(now > 1700000000, "the clock is Unix time");
+    check(modified >= now - 60 && modified <= now + 60, "a fresh file is recent");
+    check(storage.modified("missing") == -1, "a missing file has no time");
+    check(storage.write("../escape", 0, bytes(0, 1)) == -5, "a name with a separator is refused");
+    check(storage.write("..", 0, bytes(0, 1)) == -5, "the parent folder is refused");
+    check(storage.size("../names/one.seg") == -1, "reading through a path is refused too");
+    check(storage.removeDirectory() != 0, "a folder with files is not removed");
+    clean(storage);
+}
+
+fun testLargeBlockRoundTrip() {
+    var storage = FileStorage(folder("large"));
+    List<UInt8> block = bytes(3, 200000);
+    check(storage.write("big", 0, block) == 200000, "write 200 kB");
+    List<UInt8> into = [];
+    check(storage.read("big", 0, 200000, into) == 200000, "read 200 kB");
+    for (i in 0..200000) {
+        if (into[i] != block[i]) {
+            check(false, "byte ${i} differs");
+        }
+    }
+    clean(storage);
+}

@@ -15,7 +15,15 @@
     <ProjectReference Include="../Froglet/Froglet.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Ed25519 for package signatures (FrogSignatures): .NET 10 has none on its own. Managed (works in the single-file
+         frog on every platform), MIT licence. No cryptography is written in this repository. -->
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.6.2" />
+  </ItemGroup>
+  <ItemGroup>
     <!-- The seeded random-input tests read registry JSON through the same internal reader frog uses. -->
     <InternalsVisibleTo Include="Froglet.Tests" />
+    <!-- frogpkg serves the same index JSON, byte for byte, through the same writer. -->
+    <InternalsVisibleTo Include="frogpkg" />
+    <InternalsVisibleTo Include="Froglet.Registry.Tests" />
   </ItemGroup>
 </Project>

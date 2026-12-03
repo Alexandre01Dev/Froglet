@@ -59,13 +59,22 @@ public static class FrogArchive
     }
 
     /// <summary>Packs a package folder. The folder must contain <c>froglet.fletproj</c>.</summary>
-    public static byte[] Pack(string packageDirectory)
+    public static byte[] Pack(string packageDirectory) => Pack(packageDirectory, null);
+
+    /// <summary>
+    /// Packs a package folder with <paramref name="generated"/> files added (or replacing the folder's own at the same
+    /// path): the documentation package <c>frog publish</c> builds (<see cref="FrogDocPackage.Build"/>). Still
+    /// deterministic: every entry, generated or not, in ordinal order with the fixed timestamp.
+    /// </summary>
+    public static byte[] Pack(string packageDirectory, IReadOnlyDictionary<string, byte[]>? generated)
     {
         string root = Path.GetFullPath(packageDirectory);
         if (!File.Exists(Path.Combine(root, FletProjectManifest.DefaultFileName)))
             throw new FrogPackageException($"No {FletProjectManifest.DefaultFileName} in '{root}'.");
 
-        IReadOnlyList<string> files = ListFiles(root);
+        SortedSet<string> files = new(ListFiles(root), StringComparer.Ordinal);
+        foreach (string path in generated?.Keys ?? [])
+            files.Add(path);
         if (files.Count > MaxEntries)
             throw new FrogPackageException($"The package has too many files ({files.Count}, at most {MaxEntries}).");
 
@@ -77,6 +86,11 @@ public static class FrogArchive
                 ZipArchiveEntry entry = zip.CreateEntry(relative, CompressionLevel.Optimal);
                 entry.LastWriteTime = FixedTimestamp;
                 using Stream output = entry.Open();
+                if (generated is not null && generated.TryGetValue(relative, out byte[]? content))
+                {
+                    output.Write(content);
+                    continue;
+                }
                 using FileStream input = File.OpenRead(Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar)));
                 input.CopyTo(output);
             }
@@ -137,6 +151,59 @@ public static class FrogArchive
         return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
     }
 
+    /// <summary>
+    /// Reads the text of every entry <paramref name="wanted"/> selects, in one pass over a validated archive: each
+    /// entry at most <paramref name="perEntryLimit"/> bytes, all together at most <paramref name="totalLimit"/>.
+    /// Past either bound the archive is refused, never read in part.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> ReadTextEntries(
+        byte[] archive, Func<string, bool> wanted, Func<string, long> perEntryLimit, long totalLimit)
+    {
+        using ZipArchive zip = Open(archive);
+        Dictionary<string, string> texts = new(StringComparer.Ordinal);
+        long total = 0;
+        foreach (ZipArchiveEntry entry in Validate(zip))
+        {
+            if (!wanted(entry.FullName))
+                continue;
+            long limit = perEntryLimit(entry.FullName);
+            total += entry.Length;
+            if (entry.Length > limit || total > totalLimit)
+                throw new FrogPackageException($"The archive's '{entry.FullName}' is too large to read.");
+            texts[entry.FullName] = ReadText(entry, limit);
+        }
+        return texts;
+    }
+
+    /// <summary>As <see cref="ReadTextEntries"/>, for binary entries (images of a documentation package).</summary>
+    public static IReadOnlyDictionary<string, byte[]> ReadBinaryEntries(
+        byte[] archive, Func<string, bool> wanted, long perEntryLimit, long totalLimit)
+    {
+        using ZipArchive zip = Open(archive);
+        Dictionary<string, byte[]> entries = new(StringComparer.Ordinal);
+        long total = 0;
+        foreach (ZipArchiveEntry entry in Validate(zip))
+        {
+            if (!wanted(entry.FullName))
+                continue;
+            total += entry.Length;
+            if (entry.Length > perEntryLimit || total > totalLimit)
+                throw new FrogPackageException($"The archive's '{entry.FullName}' is too large to read.");
+            using MemoryStream buffer = new();
+            try
+            {
+                using Stream input = entry.Open();
+                CopyBounded(input, buffer, entry.Length);
+            }
+            catch (InvalidDataException exception)
+            {
+                throw new FrogPackageException("The package archive is corrupt.", exception);
+            }
+            entries[entry.FullName] = buffer.ToArray();
+        }
+        return entries;
+    }
+
     /// <summary>The entry names of an archive, validated.</summary>
     public static IReadOnlyList<string> ListEntries(byte[] archive)
     {
@@ -190,12 +257,19 @@ public static class FrogArchive
     {
         if (archive.LongLength > MaxArchiveBytes)
             throw new FrogPackageException($"The archive is over {FrogFormat.Bytes(MaxArchiveBytes)}.");
+        ZipArchive? zip = null;
         try
         {
-            return new ZipArchive(new MemoryStream(archive, writable: false), ZipArchiveMode.Read);
+            zip = new ZipArchive(new MemoryStream(archive, writable: false), ZipArchiveMode.Read);
+            // The central directory is read lazily, on the first look at the entries: read it here, inside this guard,
+            // so a corrupt directory is a refusal with a message and never an InvalidDataException later (found by
+            // FuzzTests, seed 20261202).
+            _ = zip.Entries.Count;
+            return zip;
         }
         catch (InvalidDataException exception)
         {
+            zip?.Dispose();
             throw new FrogPackageException("The package archive is corrupt.", exception);
         }
     }
@@ -211,8 +285,8 @@ public static class FrogArchive
             if (name.EndsWith('/'))
                 continue;
             if (name.Length == 0 || name.Contains('\\') || name.Contains(':') || name.StartsWith('/') ||
-                name.Split('/').Any(segment => segment is "" or "." or ".."))
-                throw new FrogPackageException($"Unsafe path in the archive: '{name}'.");
+                name.Split('/').Any(segment => segment is "" or "." or ".." || !IsPortableSegment(segment)))
+                throw new FrogPackageException($"Unsafe path in the archive: '{Printable(name)}'.");
             if (!seen.Add(name))
                 throw new FrogPackageException($"Duplicate file in the archive: '{name}'.");
             total += entry.Length;
@@ -222,6 +296,28 @@ public static class FrogArchive
         }
         return files;
     }
+
+    private static readonly HashSet<string> WindowsDevices = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
+        "COM0", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "COM¹", "COM²", "COM³",
+        "LPT0", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9", "LPT¹", "LPT²", "LPT³",
+    };
+
+    /// <summary>
+    /// Whether a path segment names the same plain file on every system: no control character (NUL among them, which
+    /// .NET refuses with an exception of its own — found by FuzzTests, seed 20261202), none of <c>&lt;&gt;"|?*</c>,
+    /// no trailing dot or space (Windows drops them, so two entries could land on one file), and not a Windows device
+    /// name (<c>NUL</c>, <c>CON.flet</c>, <c>COM1</c>…), which Windows opens as a device instead of a file.
+    /// </summary>
+    internal static bool IsPortableSegment(string segment) =>
+        segment.Length is > 0 and <= 255 &&
+        !segment.Any(character => char.IsControl(character) || character is '<' or '>' or '"' or '|' or '?' or '*') &&
+        !segment.EndsWith('.') && !segment.EndsWith(' ') &&
+        !WindowsDevices.Contains(segment.Split('.')[0].TrimEnd(' '));
+
+    private static string Printable(string name) =>
+        new(name.Select(character => char.IsControl(character) ? '?' : character).Take(200).ToArray());
 
     private static void CopyBounded(Stream input, Stream output, long declared)
     {

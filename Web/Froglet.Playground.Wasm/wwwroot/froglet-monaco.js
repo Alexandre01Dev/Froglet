@@ -129,8 +129,10 @@ function snippetItems(monaco, meta, range) {
  * always about the text on screen.
  */
 export class FrogletLanguageClient {
-    constructor(monaco, playground, meta, { onDiagnostics, onStatus } = {}) {
+    constructor(monaco, playground, meta, { onDiagnostics, onStatus, documentUri } = {}) {
         this.monaco = monaco;
+        // A runnable example compiles inside its package workspace (usePackages): file:///frogpkg/example/main.flet.
+        this.documentUri = documentUri ?? DOCUMENT_URI;
         this.playground = playground;
         this.meta = meta;
         this.onDiagnostics = onDiagnostics ?? (() => {});
@@ -196,7 +198,7 @@ export class FrogletLanguageClient {
         this.serverInfo = init.serverInfo;
         this.version = model.getVersionId();
         await this.notify("textDocument/didOpen", {
-            textDocument: { uri: DOCUMENT_URI, languageId: LANGUAGE_ID, version: this.version, text: model.getValue() },
+            textDocument: { uri: this.documentUri, languageId: LANGUAGE_ID, version: this.version, text: model.getValue() },
         });
         this.registerProviders();
         this.disposables.push(model.onDidChangeContent(() => {
@@ -213,13 +215,13 @@ export class FrogletLanguageClient {
         this.dirty = false;
         this.version = this.model.getVersionId();
         await this.notify("textDocument/didChange", {
-            textDocument: { uri: DOCUMENT_URI, version: this.version },
+            textDocument: { uri: this.documentUri, version: this.version },
             contentChanges: [{ text: this.model.getValue() }],
         });
     }
 
     position(position) {
-        return { textDocument: { uri: DOCUMENT_URI }, position: { line: position.lineNumber - 1, character: position.column - 1 } };
+        return { textDocument: { uri: this.documentUri }, position: { line: position.lineNumber - 1, character: position.column - 1 } };
     }
 
     range(range) {
@@ -282,7 +284,7 @@ export class FrogletLanguageClient {
                     selectionRange: client.range(symbol.selectionRange),
                     children: (symbol.children ?? []).map(toSymbol),
                 });
-                return ((await client.request("textDocument/documentSymbol", { textDocument: { uri: DOCUMENT_URI } })) ?? []).map(toSymbol);
+                return ((await client.request("textDocument/documentSymbol", { textDocument: { uri: client.documentUri } })) ?? []).map(toSymbol);
             },
         }));
 
@@ -292,7 +294,7 @@ export class FrogletLanguageClient {
                 getLegend: () => legend,
                 async provideDocumentSemanticTokens() {
                     await client.flush();
-                    const result = await client.request("textDocument/semanticTokens/full", { textDocument: { uri: DOCUMENT_URI } });
+                    const result = await client.request("textDocument/semanticTokens/full", { textDocument: { uri: client.documentUri } });
                     return { data: new Uint32Array(result?.data ?? []) };
                 },
                 releaseDocumentSemanticTokens() {},

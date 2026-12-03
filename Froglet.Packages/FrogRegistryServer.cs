@@ -294,7 +294,11 @@ public sealed class FrogRegistryServer : IAsyncDisposable
             if (request.ContentLength64 > FrogArchive.MaxArchiveBytes)
                 return await WriteError(response, 413, "Archive too large.").ConfigureAwait(false);
             byte[] body = await ReadBody(request, cancellation).ConfigureAwait(false);
-            FrogPublishedVersion published = await _storage.PublishAsAsync(body, publisher, cancellation).ConfigureAwait(false);
+            // A signature is kept when it is valid (the folder registry checks it); a malformed header is refused.
+            string? signatureHeader = request.Headers[FrogSignatures.Header];
+            FrogSignature? signature = signatureHeader is null ? null : FrogSignatures.FromHeader(signatureHeader) ??
+                throw new FrogPackageException($"The {FrogSignatures.Header} header is malformed.");
+            FrogPublishedVersion published = await _storage.PublishAsAsync(body, publisher, cancellation, signature).ConfigureAwait(false);
             return await WriteJson(response, 201, FrogJson.Serialize(published)).ConfigureAwait(false);
         }
 

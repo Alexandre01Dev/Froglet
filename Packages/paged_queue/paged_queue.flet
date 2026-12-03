@@ -1,0 +1,197 @@
+/// A first-in, first-out queue whose backlog lives in storage: [`paged_queue.PagedQueue`] has the queue members
+/// of a `Deque` (`pushBack`, `popFront`, `front`, `length`) and keeps in memory only the pages at its two ends.
+///
+/// It is a [`paged_list.PagedList`] and a position: pushing appends to the list, popping reads at the position
+/// and moves it forward, and the storage of what was consumed is freed a log segment at a time. The position is
+/// saved by `sync` and `close`; after a crash the queue restarts from the last saved position, so elements
+/// popped since then are delivered again (at least once, never lost, never out of order).
+import block_storage.{Storage};
+import byte_buffer.{ByteWriter, ByteReader, adler32};
+import paged_list.{PagedList, PagedListOptions, PageCodec};
+
+/// A queue paged to storage. `options.name` names it in the storage; the other options are the list's.
+export class PagedQueue {
+    /// How many elements wait in the queue.
+    var length: Int = 0;
+    /// The list this object reads or stores its elements in.
+    var list: PagedList;
+    /// The storage the queue lives in.
+    var storage: Storage;
+    /// The name of the file holding the saved position: `<name>.head`.
+    var headName: String = "";
+    /// The index in `list` of the front element.
+    var head: Int = 0;
+    /// True once `close` was called: every operation then answers "closed".
+    var closed: Bool = false;
+
+    /// Opens the queue named `options.name` in `storage`; an existing one continues where it was saved.
+    init(storage: Storage, codec: PageCodec, options: PagedListOptions) {
+        this.storage = storage;
+        this.headName = options.name + ".head";
+        this.list = PagedList(storage, codec, options);
+        this.head = this.savedHead();
+        if (this.head < this.list.firstAvailable()) {
+            this.head = this.list.firstAvailable();
+        }
+        if (this.head > this.list.length) {
+            this.head = this.list.length;
+        }
+        this.length = this.list.length - this.head;
+    }
+
+    /// Internal: The saved position: 12 bytes, two 32-bit halves and their Adler-32. Anything else counts as "not saved",
+    /// which only means more elements are delivered again.
+    fun savedHead(): Int {
+        List<UInt8> bytes = [];
+        if (this.storage.size(this.headName) != 12 || this.storage.read(this.headName, 0, 12, bytes) != 12) {
+            return 0;
+        }
+        var reader = ByteReader(bytes);
+        Int low = reader.readU32();
+        Int high = reader.readU32();
+        Int sum = reader.readU32();
+        if (reader.failed || sum != adler32(bytes, 0, 8) || high >= 2147483648) {
+            return 0;
+        }
+        return high * 4294967296 + low;
+    }
+
+    /// Internal: writes the position file. Returns 0 or a negative storage code.
+    fun saveHead(): Int {
+        var writer = ByteWriter();
+        writer.u32(this.head % 4294967296);
+        writer.u32(this.head / 4294967296);
+        writer.u32(adler32(writer.bytes, 0, 8));
+        Int code = this.storage.write(this.headName, 0, writer.bytes);
+        if (code < 0) {
+            return code;
+        }
+        return 0;
+    }
+
+    /// 0, or the negative code that keeps the queue from working (`statusText`).
+    fun status(): Int {
+        return this.list.status;
+    }
+
+    /// What a negative code of this collection means.
+    fun statusText(code: Int): String {
+        if (code == -32) {
+            return "the queue is empty";
+        }
+        return this.list.statusText(code);
+    }
+
+    /// The `Error` this collection throws or returns for a negative code.
+    fun failure(code: Int): Error {
+        return Error("PagedQueueError", this.statusText(code) + " (" + str(code) + ")");
+    }
+
+    /// Adds an element at the back, like `Deque.pushBack`.
+    fun pushBack(value: Any) {
+        if (this.closed) {
+            throw this.failure(-16);
+        }
+        this.list.add(value);
+        this.length = this.length + 1;
+    }
+
+    /// Internal: Appends the front element to `into`. Returns 0, or a negative code; -32 when the queue is empty.
+    fun peek(into: List): Int {
+        if (this.closed) {
+            return -16;
+        }
+        if (this.length == 0) {
+            return -32;
+        }
+        return this.list.fetch(this.head, into);
+    }
+
+    /// The front element without removing it, like `Deque.front`. Throws on an empty queue or a failed read.
+    fun front(): Any {
+        List into = [];
+        Int code = this.peek(into);
+        if (code < 0) {
+            throw this.failure(code);
+        }
+        return into[0];
+    }
+
+    /// Removes and returns the front element, like `Deque.popFront`. Throws on an empty queue, or when the
+    /// element cannot be read: it then stays at the front, and `skipFront` moves past it.
+    fun popFront(): Any {
+        List into = [];
+        Int code = this.peek(into);
+        if (code < 0) {
+            throw this.failure(code);
+        }
+        this.advance();
+        return into[0];
+    }
+
+    /// `popFront`, as a Result: the element, or why there is none.
+    fun tryPopFront(): Result<Any, Error> {
+        List into = [];
+        Int code = this.peek(into);
+        if (code < 0) {
+            return Err(this.failure(code));
+        }
+        this.advance();
+        return Ok(into[0]);
+    }
+
+    /// Drops the front element without reading it: the way past an element whose page is damaged. Returns
+    /// false on an empty queue.
+    fun skipFront(): Bool {
+        if (this.closed || this.length == 0) {
+            return false;
+        }
+        this.advance();
+        return true;
+    }
+
+    /// Internal: moves the front forward by one and frees consumed storage now and then.
+    fun advance() {
+        this.head = this.head + 1;
+        this.length = this.length - 1;
+        // Free consumed storage now and then; the position is saved first, so a crash cannot leave a saved
+        // position that points into dropped elements.
+        if (this.head % 1024 == 0 && this.list.segmentCount() > 1) {
+            if (this.saveHead() == 0) {
+                this.list.dropBefore(this.head);
+            }
+        }
+    }
+
+    /// Writes waiting elements and saves the position. Returns the number of waiting elements, or a negative
+    /// code.
+    fun sync(): Int {
+        if (this.closed) {
+            return -16;
+        }
+        Int code = this.list.sync();
+        if (code < 0) {
+            return code;
+        }
+        Int saved = this.saveHead();
+        if (saved < 0) {
+            return saved;
+        }
+        this.list.dropBefore(this.head);
+        return this.length;
+    }
+
+    /// `sync`, then closes the queue. Returns 0, or the code of the failure. Closing twice is fine.
+    fun close(): Int {
+        if (this.closed) {
+            return 0;
+        }
+        Int code = this.sync();
+        this.closed = true;
+        Int closing = this.list.close();
+        if (code < 0) {
+            return code;
+        }
+        return closing;
+    }
+}

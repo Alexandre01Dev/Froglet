@@ -71,6 +71,10 @@
 
     <ItemGroup>
         <ProjectReference Include="../../Froglet/Froglet.csproj" />
+        <!-- Runnable examples of frogpkg: FrogRunnableWorkspace checks each package archive against its published
+             integrity and unpacks it as an install does (FrogArchive). Nothing of its signatures is reached, so the
+             trimmer drops BouncyCastle. -->
+        <ProjectReference Include="../../Froglet.Packages/Froglet.Packages.csproj" />
     </ItemGroup>
 
     <!-- Froglet.Syntax derives a node's children from its properties by reflection

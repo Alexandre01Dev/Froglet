@@ -1,0 +1,450 @@
+/// Bytes in and out of a `List<UInt8>`: fixed-width little-endian integers, variable-length integers in the
+/// Apache Fory XLang encodings, 64-bit floats, length-prefixed byte strings, and the Adler-32 checksum.
+///
+/// Everything here is plain Froglet arithmetic (the language has no bit operators), so it runs on every host,
+/// the browser playground included. A [`byte_buffer.ByteReader`] never reads past its end: a short or malformed
+/// input sets `failed`, every later read returns zero, and the caller checks `failed` once at the end.
+
+// A byte is given the type UInt8 before it is appended: the native C backend stores a List<UInt8> at that width
+// and accepts nothing wider, and the conversion checks the range on every backend.
+//
+// The variable-length forms follow the Apache Fory XLang serialization specification, version 1.7
+// (https://fory.apache.org/docs/specification/xlang_serialization_spec): varuint32 and varuint64 are little-endian
+// groups of seven bits with a continuation bit, the 64-bit form stops at nine bytes with a full last byte, and the
+// signed forms apply ZigZag first. Adler-32 is the checksum of RFC 1950, section 8.2.
+
+/// Appends bytes to a list it owns. Read the result from `bytes`.
+export class ByteWriter {
+    /// The bytes: what the writer produced, or what the reader reads.
+    var bytes: List<UInt8> = [];
+
+    /// How many bytes were written.
+    fun length(): Int {
+        return this.bytes.length;
+    }
+
+    /// One byte, 0 to 255.
+    fun u8(value: Int) {
+        UInt8 byte1 = value;
+        this.bytes.add(byte1);
+    }
+
+    /// An unsigned 16-bit integer, little-endian.
+    fun u16(value: Int) {
+        UInt8 byte2 = value % 256;
+        this.bytes.add(byte2);
+        UInt8 byte3 = value / 256;
+        this.bytes.add(byte3);
+    }
+
+    /// An unsigned 32-bit integer, little-endian.
+    fun u32(value: Int) {
+        Int rest = value;
+        UInt8 byte4 = rest % 256;
+        this.bytes.add(byte4);
+        rest = rest / 256;
+        UInt8 byte5 = rest % 256;
+        this.bytes.add(byte5);
+        rest = rest / 256;
+        UInt8 byte6 = rest % 256;
+        this.bytes.add(byte6);
+        UInt8 byte7 = rest / 256;
+        this.bytes.add(byte7);
+    }
+
+    /// A non-negative Int in one to nine bytes (Fory VAR_UINT64): small values take one byte.
+    fun varUInt(value: Int) {
+        Int rest = value;
+        Int written = 0;
+        while (rest >= 128 && written < 8) {
+            UInt8 byte8 = rest % 128 + 128;
+            this.bytes.add(byte8);
+            rest = rest / 128;
+            written = written + 1;
+        }
+        UInt8 byte9 = rest;
+        this.bytes.add(byte9);
+    }
+
+    /// Any Int in one to nine bytes (Fory VARINT64, ZigZag): values near zero, of either sign, take one byte.
+    fun varInt(value: Int) {
+        // ZigZag is 2m for m >= 0 and 2m + 1 for -(m + 1). Written without ever forming 2m, which would overflow.
+        Int sign = 0;
+        Int magnitude = value;
+        if (value < 0) {
+            sign = 1;
+            magnitude = -(value + 1);
+        }
+        Int first = (magnitude % 64) * 2 + sign;
+        Int rest = magnitude / 64;
+        if (rest == 0) {
+            UInt8 byte10 = first;
+            this.bytes.add(byte10);
+            return;
+        }
+        UInt8 byte11 = first + 128;
+        this.bytes.add(byte11);
+        Int written = 1;
+        while (rest >= 128 && written < 8) {
+            UInt8 byte12 = rest % 128 + 128;
+            this.bytes.add(byte12);
+            rest = rest / 128;
+            written = written + 1;
+        }
+        UInt8 byte13 = rest;
+        this.bytes.add(byte13);
+    }
+
+    /// A 64-bit float as its eight IEEE 754 bytes, little-endian (Fory FLOAT64).
+    fun f64(value: Float) {
+        List<Int> parts = floatParts(value);
+        this.u32(parts[0]);
+        this.u32(parts[1]);
+    }
+
+    /// Every byte of `source`, as is.
+    fun raw(source: List<UInt8>) {
+        List<UInt8> target = this.bytes;
+        for (byte in source) {
+            target.add(byte);
+        }
+    }
+
+    /// A byte string: its length as a `varUInt`, then its bytes (Fory BINARY).
+    fun block(source: List<UInt8>) {
+        this.varUInt(source.length);
+        this.raw(source);
+    }
+}
+
+/// Reads what a [`byte_buffer.ByteWriter`] wrote, from `at` to `end`, and never past `end`.
+///
+/// A read that does not fit sets `failed` and returns zero (or an empty list); so does a variable-length integer
+/// that is malformed. Reads after a failure return zero too, so a decoder checks `failed` once, at the end.
+export class ByteReader {
+    /// The bytes: what the writer produced, or what the reader reads.
+    var bytes: List<UInt8> = [];
+    /// The offset of the next byte to read.
+    var at: Int = 0;
+    /// One past the last byte the reader may read.
+    var end: Int = 0;
+    /// True once a read did not fit or was malformed. Sticky: check it once, at the end.
+    var failed: Bool = false;
+
+    /// Reads the whole of `bytes`.
+    init(bytes: List<UInt8>) {
+        this.bytes = bytes;
+        this.at = 0;
+        this.end = bytes.length;
+    }
+
+    /// Reads `bytes` from `start` (included) to `end` (excluded) only. Bounds outside the list fail the reader.
+    init slice(bytes: List<UInt8>, start: Int, end: Int) {
+        this.bytes = bytes;
+        this.at = start;
+        this.end = end;
+        if (start < 0 || end > bytes.length || start > end) {
+            this.at = 0;
+            this.end = 0;
+            this.failed = true;
+        }
+    }
+
+    /// How many bytes are left.
+    fun remaining(): Int {
+        return this.end - this.at;
+    }
+
+    /// True once every byte was read and nothing failed.
+    fun finished(): Bool {
+        return !this.failed && this.at == this.end;
+    }
+
+    /// One byte, 0 to 255: what `u8` wrote.
+    fun readU8(): Int {
+        if (this.failed || this.at >= this.end) {
+            this.failed = true;
+            return 0;
+        }
+        Int value = this.bytes[this.at];
+        this.at = this.at + 1;
+        return value;
+    }
+
+    /// An unsigned 16-bit integer, little-endian: what `u16` wrote.
+    fun readU16(): Int {
+        if (this.failed || this.end - this.at < 2) {
+            this.failed = true;
+            return 0;
+        }
+        Int value = this.bytes[this.at] + this.bytes[this.at + 1] * 256;
+        this.at = this.at + 2;
+        return value;
+    }
+
+    /// An unsigned 32-bit integer, little-endian: what `u32` wrote.
+    fun readU32(): Int {
+        if (this.failed || this.end - this.at < 4) {
+            this.failed = true;
+            return 0;
+        }
+        Int position = this.at;
+        List<UInt8> source = this.bytes;
+        Int value = source[position] + source[position + 1] * 256 + source[position + 2] * 65536 +
+            source[position + 3] * 16777216;
+        this.at = position + 4;
+        return value;
+    }
+
+    /// The Int a `varUInt` wrote. A value that does not fit a non-negative Int fails the reader.
+    fun readVarUInt(): Int {
+        Int value = 0;
+        Int scale = 1;
+        Int read = 0;
+        while (read < 8) {
+            Int byte = this.readU8();
+            if (this.failed) {
+                return 0;
+            }
+            if (byte < 128) {
+                return value + byte * scale;
+            }
+            value = value + (byte - 128) * scale;
+            scale = scale * 128;
+            read = read + 1;
+        }
+        // Ninth byte: eight full bits on top of 56. Only seven of them fit a non-negative Int.
+        Int last = this.readU8();
+        if (this.failed || last > 127) {
+            this.failed = true;
+            return 0;
+        }
+        return value + last * scale;
+    }
+
+    /// The Int a `varInt` wrote.
+    fun readVarInt(): Int {
+        Int first = this.readU8();
+        if (this.failed) {
+            return 0;
+        }
+        Int sign = first % 2;
+        Int magnitude = (first % 128) / 2;
+        if (first >= 128) {
+            Int scale = 64;
+            Int read = 1;
+            Bool open = true;
+            while (open && read < 8) {
+                Int byte = this.readU8();
+                if (this.failed) {
+                    return 0;
+                }
+                if (byte < 128) {
+                    magnitude = magnitude + byte * scale;
+                    open = false;
+                } else {
+                    magnitude = magnitude + (byte - 128) * scale;
+                    scale = scale * 128;
+                    read = read + 1;
+                }
+            }
+            if (open) {
+                // Ninth byte: bits 55 to 62 of the magnitude.
+                Int last = this.readU8();
+                if (this.failed) {
+                    return 0;
+                }
+                magnitude = magnitude + last * scale;
+            }
+        }
+        if (sign == 1) {
+            return -magnitude - 1;
+        }
+        return magnitude;
+    }
+
+    /// The Float an `f64` wrote.
+    fun readF64(): Float {
+        Int low = this.readU32();
+        Int high = this.readU32();
+        if (this.failed) {
+            return 0.0;
+        }
+        return floatFromParts(low, high);
+    }
+
+    /// The next `count` bytes as a new list. A count that is negative or larger than what is left fails the reader.
+    fun readRaw(count: Int): List<UInt8> {
+        List<UInt8> result = [];
+        if (this.failed || count < 0 || count > this.end - this.at) {
+            this.failed = true;
+            return result;
+        }
+        List<UInt8> source = this.bytes;
+        Int stop = this.at + count;
+        for (index in this.at..stop) {
+            result.add(source[index]);
+        }
+        this.at = stop;
+        return result;
+    }
+
+    /// The byte string a `block` wrote. Its length is checked against what is left before anything is copied.
+    fun readBlock(): List<UInt8> {
+        Int count = this.readVarUInt();
+        return this.readRaw(count);
+    }
+
+    /// Moves forward by `count` bytes without reading them.
+    fun skip(count: Int) {
+        if (this.failed || count < 0 || count > this.end - this.at) {
+            this.failed = true;
+            return;
+        }
+        this.at = this.at + count;
+    }
+}
+
+/// The Adler-32 checksum (RFC 1950) of `bytes` from `start` (included) to `end` (excluded), as an unsigned 32-bit Int.
+export fun adler32(bytes: List<UInt8>, start: Int, end: Int): Int {
+    Int a = 1;
+    Int b = 0;
+    Int index = start;
+    while (index < end) {
+        // 5552 is the largest run whose sums cannot overflow 32 bits, so 64-bit sums are safe well beyond it;
+        // reducing once per run instead of once per byte is what makes this affordable on the virtual machine.
+        Int stop = index + 5552;
+        if (stop > end) {
+            stop = end;
+        }
+        while (index < stop) {
+            a = a + bytes[index];
+            b = b + a;
+            index = index + 1;
+        }
+        a = a % 65521;
+        b = b % 65521;
+    }
+    return b * 65536 + a;
+}
+
+/// The two 32-bit halves, low then high, of a Float's IEEE 754 binary64 form.
+export fun floatParts(value: Float): List<Int> {
+    if (!(value >= 0.0) && !(value < 0.0)) {     // NaN: the only value that is on neither side of zero
+        return [0, 2146959360];                    // the quiet NaN 0x7FF8000000000000
+    }
+    Int signBit = 0;
+    Float magnitude = value;
+    if (value < 0.0 || (value == 0.0 && str(value) == "-0")) {
+        signBit = 2147483648;
+        magnitude = -value;
+    }
+    if (magnitude == 0.0) {
+        return [0, signBit];
+    }
+    if (magnitude * 0.5 == magnitude) {
+        return [0, signBit + 2146435072];          // infinity: exponent 0x7FF, mantissa 0
+    }
+    // Bring the magnitude into [1, 2): every step multiplies or divides by a power of two, which is exact.
+    Float twoPow64 = 18446744073709551616.0;
+    Float twoPowMinus64 = 1.0 / twoPow64;
+    Int exponent = 0;
+    while (magnitude >= twoPow64) {
+        magnitude = magnitude / twoPow64;
+        exponent = exponent + 64;
+    }
+    while (magnitude >= 2.0) {
+        magnitude = magnitude / 2.0;
+        exponent = exponent + 1;
+    }
+    while (magnitude < twoPowMinus64 && exponent > -1022) {
+        Int step = 64;
+        if (exponent - step < -1022) {
+            step = exponent + 1022;
+        }
+        Float factor = 1.0;
+        for (i in 0..step) {
+            factor = factor * 2.0;
+        }
+        magnitude = magnitude * factor;
+        exponent = exponent - step;
+    }
+    while (magnitude < 1.0 && exponent > -1022) {
+        magnitude = magnitude * 2.0;
+        exponent = exponent - 1;
+    }
+    Int biased = exponent + 1023;
+    Float fraction = magnitude - 1.0;
+    if (magnitude < 1.0) {
+        biased = 0;                                // subnormal: no implicit leading one
+        fraction = magnitude;
+    }
+    Int mantissa = Int(fraction * 4503599627370496.0);
+    Int low = mantissa % 4294967296;
+    Int high = mantissa / 4294967296;
+    return [low, signBit + biased * 1048576 + high];
+}
+
+/// The Float whose IEEE 754 binary64 form has these two 32-bit halves.
+export fun floatFromParts(low: Int, high: Int): Float {
+    Bool negative = high >= 2147483648;
+    Int rest = high;
+    if (negative) {
+        rest = high - 2147483648;
+    }
+    Int biased = rest / 1048576;
+    Int mantissa = (rest % 1048576) * 4294967296 + low;
+    Float result = 0.0;
+    if (biased == 2047) {
+        if (mantissa != 0) {
+            return notANumber();
+        }
+        result = infinity();
+    } else {
+        Int exponent = biased - 1023;
+        Float significand = Float(mantissa) / 4503599627370496.0;
+        if (biased == 0) {
+            exponent = -1022;
+        } else {
+            significand = significand + 1.0;
+        }
+        result = scaleByPowerOfTwo(significand, exponent);
+    }
+    if (negative) {
+        return -result;
+    }
+    return result;
+}
+
+fun scaleByPowerOfTwo(value: Float, exponent: Int): Float {
+    Float result = value;
+    Int left = exponent;
+    Float twoPow64 = 18446744073709551616.0;
+    while (left >= 64) {
+        result = result * twoPow64;
+        left = left - 64;
+    }
+    while (left > 0) {
+        result = result * 2.0;
+        left = left - 1;
+    }
+    while (left <= -64) {
+        result = result / twoPow64;
+        left = left + 64;
+    }
+    while (left < 0) {
+        result = result / 2.0;
+        left = left + 1;
+    }
+    return result;
+}
+
+fun infinity(): Float {
+    Float huge = scaleByPowerOfTwo(1.0, 1023);
+    return huge * 2.0;
+}
+
+fun notANumber(): Float {
+    Float huge = infinity();
+    return huge - huge;
+}
