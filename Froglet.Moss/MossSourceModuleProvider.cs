@@ -63,7 +63,8 @@ public sealed class MossSourceModuleProvider : IFletSourceModuleProvider
         string source = Generate(description, problems);
         return problems.Count > 0
             ? FletSourceModuleResult.Failure(problems)
-            : FletSourceModuleResult.SuccessSource(source, description.FullCss, isStyleModule: true);
+            : FletSourceModuleResult.SuccessSource(source, HasPageSection(request.Text) ? description.Css : description.FullCss,
+                isStyleModule: true);
     }
 
     /// <summary>The Froglet module a described MOSS file is; a name that cannot be a Froglet name is a problem.</summary>
@@ -146,13 +147,21 @@ public sealed class MossSourceModuleProvider : IFletSourceModuleProvider
             }
             foreach (MossCombinationDescription combination in style.Combinations)
             {
+                // (A `when` whose terms are all an ancestor's, `when in pane(focused)`, has no term of the style's own:
+                // its classes are always given, and the page's ancestor decides.)
+                if (combination.Terms.IsEmpty)
+                {
+                    Add(code, "true", combination.Classes);
+                    continue;
+                }
                 string condition = string.Join(" && ", combination.Terms.Select(term =>
                 {
                     MossVariantDescription? variant = style.FindVariant(term.Variant);
-                    return term.Option is null || variant is null || variant.Kind == MossVariantKind.Toggle
+                    string test = term.Option is null || variant is null || variant.Kind == MossVariantKind.Toggle
                         ? Name(term.Variant, type: false, "variant")
                         : "chosen" + Name(term.Variant, type: true, "variant") + " == " + enums[term.Variant] + "." +
                           Name(term.Option, type: false, "option");
+                    return term.Negated ? "!(" + test + ")" : test;
                 }));
                 Add(code, condition, combination.Classes);
             }
@@ -178,6 +187,13 @@ public sealed class MossSourceModuleProvider : IFletSourceModuleProvider
         }
         return code.ToString();
     }
+
+    /// <summary>
+    /// True when the file says its page's own rules (a <c>page { … }</c> section): its CSS is then the whole page's, and
+    /// LilyFrame's page base (every element <c>position: relative</c>, <c>box-sizing: content-box</c>) is left out.
+    /// </summary>
+    private static bool HasPageSection(string text) =>
+        System.Text.RegularExpressions.Regex.IsMatch(text, @"^\s*page\s*\{", System.Text.RegularExpressions.RegexOptions.Multiline);
 
     private static void Add(StringBuilder code, string condition, IEnumerable<string> classes)
     {
