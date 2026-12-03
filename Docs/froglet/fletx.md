@@ -45,9 +45,9 @@ export fun App(): Node {
 - **Values.** `{expression}` of type `String`, `Int`, `Float`, a node (`Node`, `Element`, `Text`,
   `DocumentFragment`), `List<Node>`, `List<Element>`, or one of these or `null` (which shows nothing). A string is
   always a text node: nothing in a value is ever read as markup. Any other type is an error (FLET1922), a `Bool`
-  included. The type must be known where the value is shown: a variable declared without a type keeps none when it
-  holds an `Int`, a `Float` or a `Bool` (`const n = 3;` then `{n}` is FLET1922: write `const n: Int = 3;`). A `state`
-  and a `derived` value keep the type of their first value.
+  included. The type must be known where the value is shown. A `const`, a `state` and a `derived` value keep the type of
+  their (first) value; a `var` declared without a type keeps none when it holds an `Int`, a `Float` or a `Bool`
+  (`var n = 3;` then `{n}` is FLET1922: write `var n: Int = 3;`).
 - **`{if (c) a}`, `{if (c) a else b}`** show one or the other; **`{for (x in xs) key(k) a}`** shows `a` for each
   item, `key(k)` optional. These are the only control forms; `{/* a comment */}` shows nothing.
 - **Text** is trimmed as JSX trims it: a line break and the blanks around it are layout, blanks inside a line are

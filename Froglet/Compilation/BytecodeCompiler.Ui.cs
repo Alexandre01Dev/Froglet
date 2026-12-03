@@ -17,6 +17,34 @@ internal sealed partial class BytecodeCompiler
     /// style itself, as <c>s.card()</c> is (LILYFRAME_FLETX_MOSS_PLAN.md §3.1). A style with variants read this way
     /// takes each variant's default.
     /// </summary>
+    /// <summary>
+    /// The Int, Float or Bool of a constant declared without a type (<c>const n = 3;</c>, kept as the symbol's
+    /// <c>MarkupType</c>), which an ordinary variable does not keep: markup shows a value by its type, and a constant
+    /// cannot change it. Read only while a value of markup is typed, so that nothing else in the language changes.
+    /// </summary>
+    private int _typingMarkup;
+
+    private static string? MarkupConstantTypeOf(bool isReadOnly, string? knownType, string valueType) =>
+        isReadOnly && knownType is null && valueType is FletTypeFacts.Int or FletTypeFacts.Float or FletTypeFacts.Bool
+            ? valueType
+            : null;
+
+    private string? MarkupConstantType(VariableSymbol? symbol) => _typingMarkup > 0 ? symbol?.MarkupType : null;
+
+    /// <summary>The type of a value markup shows.</summary>
+    private string InferMarkupValueType(ExpressionSyntax value)
+    {
+        _typingMarkup++;
+        try
+        {
+            return InferExpressionType(value);
+        }
+        finally
+        {
+            _typingMarkup--;
+        }
+    }
+
     /// <summary>The member accesses being compiled or typed as a call's callee: none of them is a style's value.</summary>
     private readonly HashSet<MemberAccessExpressionSyntax> _calledMembers = new(ReferenceEqualityComparer.Instance);
 
@@ -89,7 +117,7 @@ internal sealed partial class BytecodeCompiler
             _ => null
         };
         // std.ui's Style, under its own name or the name a module that does not import it knows it by.
-        if (letter is null && (bare == "Style" || bare.StartsWith("Style.in.", StringComparison.Ordinal)))
+        if (letter is null && (bare is "Style" or UiAlias + ".Style" || bare.StartsWith("Style.in.", StringComparison.Ordinal)))
             letter = "Y";
         if (letter is null)
             return null;
@@ -111,7 +139,7 @@ internal sealed partial class BytecodeCompiler
         if (call.Arguments.Count <= argumentIndex)
             return null;
         value = call.Arguments[argumentIndex];
-        valueType = InferExpressionType(value);
+        valueType = InferMarkupValueType(value);
         string? letters = UiTypeLetters(valueType, name);
         if (letters is null || Array.IndexOf(accepts.Split(' '), letters) < 0)
             return null;

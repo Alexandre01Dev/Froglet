@@ -600,7 +600,8 @@ internal sealed partial class BytecodeCompiler
                 VariableStorage.Local,
                 typeName,
                 inferredTypeName,
-                KnownLengthUnit: knownLengthUnit));
+                KnownLengthUnit: knownLengthUnit,
+                MarkupType: MarkupConstantTypeOf(isReadOnly, typeName ?? inferredTypeName, inferredExpressionType)));
             ReserveFreshLoopCell(currentScope[name], variable.Span);
             Emit(OpCode.StoreLocal, localSlot, variable.Span);
             return;
@@ -614,7 +615,8 @@ internal sealed partial class BytecodeCompiler
             VariableStorage.Global,
             typeName,
             inferredTypeName,
-            KnownLengthUnit: knownLengthUnit);
+            KnownLengthUnit: knownLengthUnit,
+            MarkupType: MarkupConstantTypeOf(isReadOnly, typeName ?? inferredTypeName, inferredExpressionType));
         currentScope.Add(name, symbol);
         _globalNames.Add(isTopLevel && !_compilingImportedModuleVariables ? name : $"$local:{slot}:{name}");
         if (_loopContexts.Count > 0)
@@ -6818,7 +6820,8 @@ internal sealed partial class BytecodeCompiler
         string? InferredTypeName,
         bool IsReference = false,
         LengthUnit? KnownLengthUnit = null,
-        FunctionBuilder? Owner = null);
+        FunctionBuilder? Owner = null,
+        string? MarkupType = null);
 
     private sealed record ConditionBinding(string Name, VariableSymbol Symbol);
 
