@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using Froglet.Compilation;
+using Froglet.Debugging;
 using Froglet.Diagnostics;
 using Froglet.Hosting;
 using Froglet.Packages;
@@ -156,8 +157,13 @@ internal static class PlaygroundRunner
         }
     }
 
-    /// <summary>Compiles then runs, under an instruction budget and an output cap.</summary>
-    public static string Run(string source, string? stdin, long instructionBudget, int outputLimit)
+    /// <summary>
+    /// Compiles then runs, under an instruction budget and an output cap. With <paramref name="traceValues"/>, the
+    /// answer also carries <c>values</c>: what each line of the entry file assigned or computed
+    /// (<see cref="FletValueTrace"/>), for a page to show at the end of its lines. The program runs slower then
+    /// (every instruction passes through the trace), never differently.
+    /// </summary>
+    public static string Run(string source, string? stdin, long instructionBudget, int outputLimit, bool traceValues = false)
     {
         if (instructionBudget <= 0)
             instructionBudget = DefaultInstructionBudget;
@@ -188,6 +194,7 @@ internal static class PlaygroundRunner
 
             long runStart = Stopwatch.GetTimestamp();
             using FletVirtualMachine machine = new(compilation.Module!, Host);
+            FletValueTrace? trace = traceValues ? FletValueTrace.Start(machine, EntrySourceIndex(compilation.Module!)) : null;
             FletExecutionResult execution = machine.Execute(new FletExecutionOptions
             {
                 InstructionBudget = instructionBudget,
@@ -215,6 +222,8 @@ internal static class PlaygroundRunner
                 writer.WriteNumber("instructions", execution.ExecutedInstructionCount);
                 WriteDiagnostics(writer, source, compilation.Diagnostics, execution.Error, truncation);
                 WriteTimings(writer, compileMs, runMs);
+                if (trace is not null)
+                    WriteValues(writer, trace);
             });
         }
         catch (Exception exception)
@@ -227,6 +236,42 @@ internal static class PlaygroundRunner
             Output.Reset(0);
             Input.Reset(null);
         }
+    }
+
+    /// <summary>The source the learner edits: the entry file, wherever the workspace put it.</summary>
+    private static int EntrySourceIndex(Froglet.Bytecode.BytecodeModule module)
+    {
+        for (int index = 0; index < module.Sources.Count; index++)
+        {
+            if (IsEntry(module.Sources[index].FilePath))
+                return index;
+        }
+        return 0;
+    }
+
+    /// <summary><c>values: [{ line, name, count, last, values, more }]</c> and <c>valuesTruncated</c>.</summary>
+    private static void WriteValues(Utf8JsonWriter writer, FletValueTrace trace)
+    {
+        writer.WriteStartArray("values");
+        foreach (FletTracedValue value in trace.Entries())
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("line", value.Line);
+            if (value.Name is null)
+                writer.WriteNull("name");
+            else
+                writer.WriteString("name", value.Name);
+            writer.WriteNumber("count", value.Count);
+            writer.WriteString("last", value.Last);
+            writer.WriteStartArray("values");
+            foreach (string item in value.Values)
+                writer.WriteStringValue(item);
+            writer.WriteEndArray();
+            writer.WriteBoolean("more", value.MoreValues);
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
+        writer.WriteBoolean("valuesTruncated", trace.Truncated);
     }
 
     /// <summary>

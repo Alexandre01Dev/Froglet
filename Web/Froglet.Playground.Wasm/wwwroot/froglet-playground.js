@@ -242,15 +242,17 @@ export class FrogletPlayground {
      * @param {number} [options.timeoutMs] Wall-clock limit (default 5000; worker isolation only).
      * @param {number} [options.maxInstructions] VM instruction budget (default 10 000 000).
      * @param {number} [options.maxOutputChars] Output cap (default 1 048 576).
+     * @param {boolean} [options.traceValues] Also answer with values: [{ line, name, count, last, values, more }],
+     *        what each line assigned or computed (slower: every instruction passes through the trace).
      * @returns {Promise<{ ok: boolean, exitCode: number, stdout: string, stdoutTruncated: boolean,
      *           diagnostics: object[], instructions: number, timings?: object, timedOut?: boolean,
      *           wallMs: number }>}
      */
-    run(source, { stdin = null, timeoutMs = DEFAULT_TIMEOUT_MS, maxInstructions = 0, maxOutputChars = 0 } = {}) {
+    run(source, { stdin = null, timeoutMs = DEFAULT_TIMEOUT_MS, maxInstructions = 0, maxOutputChars = 0, traceValues = false } = {}) {
         return this._enqueue(async () => {
             const started = performance.now();
             const { result, failed } = await this._call(
-                "run", { source, stdin, maxInstructions, maxOutputChars }, timeoutMs);
+                "run", { source, stdin, maxInstructions, maxOutputChars, traceValues: traceValues === true }, timeoutMs);
             const answer = result ?? failed;
             answer.wallMs = Math.round((performance.now() - started) * 1000) / 1000;
             return answer;

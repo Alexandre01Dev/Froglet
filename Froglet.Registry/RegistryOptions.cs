@@ -49,9 +49,6 @@ public sealed class RegistryOptions
     /// </summary>
     public Uri? RunOrigin { get; set; }
 
-    /// <summary>Monaco's <c>min</c> folder (the monaco-editor npm package), served under /run/monaco/; null: a plain editor.</summary>
-    public string? MonacoDirectory { get; set; }
-
     /// <summary>How often a SQLite store is copied to the blob store; null never.</summary>
     public TimeSpan? BackupEvery { get; set; }
 

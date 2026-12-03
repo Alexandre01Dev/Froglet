@@ -28,9 +28,10 @@ public static partial class Program
     /// <param name="maxInstructions">VM instruction budget; 0 or less means the default. A double
     /// because JS numbers are; budgets stay far below 2^53.</param>
     /// <param name="maxOutputChars">Output cap in UTF-16 code units; 0 or less means the default.</param>
+    /// <param name="traceValues">Also answer with the values each line assigned or computed.</param>
     [JSExport]
-    public static string Run(string source, string? stdin, double maxInstructions, int maxOutputChars) =>
-        PlaygroundRunner.Run(source, stdin, (long)maxInstructions, maxOutputChars);
+    public static string Run(string source, string? stdin, double maxInstructions, int maxOutputChars, bool traceValues) =>
+        PlaygroundRunner.Run(source, stdin, (long)maxInstructions, maxOutputChars, traceValues);
 
     /// <summary>Loads a runnable example's packages, checked against their integrity; see <see cref="PlaygroundRunner.LoadPackages"/>.</summary>
     [JSExport]

@@ -2,8 +2,8 @@
 // runnable example on it. Loading this page loads nothing but this script and the protocol: the .NET runtime, its
 // worker and the packages are fetched on "init", which the host sends at the first Run or Edit.
 //
-// The page has an opaque origin (the registry serves /run/ with "sandbox allow-scripts"): no cookie, no storage, no
-// access to the host page, and every request it makes is anonymous. It fetches only the registry's runnable API and
+// The page comes from the run origin, another host than the registry's (no cookie of the registry, no access to the
+// host page), sandboxed, and every request it makes is anonymous. It fetches only the registry's runnable API and
 // the archives that API names under /v1/packages/, and the runtime checks every archive against the integrity the
 // registry published before anything is unpacked.
 
@@ -85,12 +85,14 @@ async function run(request) {
         return;
     }
     const result = await playground.run(request.files["main.flet"], {
-        stdin: request.stdin, timeoutMs: TIMEOUT_MS, maxOutputChars: MAX_OUTPUT_CHARS,
+        stdin: request.stdin, timeoutMs: TIMEOUT_MS, maxOutputChars: MAX_OUTPUT_CHARS, traceValues: request.trace,
     });
     const replaced = current !== request.runId;
     if (!replaced) current = null;
     if (result.stdout) send("event", { runId: request.runId, kind: "stdout", text: result.stdout, truncated: result.stdoutTruncated === true });
     if (result.stderr) send("event", { runId: request.runId, kind: "stderr", text: result.stderr });
+    if (request.trace && Array.isArray(result.values))
+        send("event", { runId: request.runId, kind: "values", values: result.values.slice(0, LIMITS.maxTraceEntries), truncated: result.valuesTruncated === true || result.values.length > LIMITS.maxTraceEntries });
     send("event", { runId: request.runId, kind: "diagnostics", diagnostics: (result.diagnostics ?? []).slice(0, LIMITS.maxDiagnostics) });
     const reason = replaced && result.stopped ? "cancelled" : result.timedOut ? "timeout" : result.stopped ? "stopped" : result.exitCode === 70 ? "failed" : undefined;
     send("event", { runId: request.runId, kind: "exit", code: result.exitCode, wallMs: result.wallMs, reason });

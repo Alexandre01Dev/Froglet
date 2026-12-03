@@ -17,6 +17,10 @@ public sealed partial class UiTests
         Assert.Contains("<span class=\"tok-kw\">export</span> <span class=\"tok-kw\">fun</span> <span class=\"tok-fn\">area</span>", html);
         Assert.Contains("<span class=\"tok-type\">Float</span>", html);
         Assert.Contains("<span class=\"tok-num\">2.5</span>", html);
+        // Regression: a number with a unit (a UnitNumberToken) was coloured as punctuation; found by
+        // RunnableTests.TheEditorColoursCodeAsTheServerDoes.
+        Assert.Contains("<span class=\"tok-num\">1s</span>", FrogletHighlighter.Highlight("wait(1s, 12px)").ToString());
+        Assert.Contains("<span class=\"tok-num\">12px</span>", FrogletHighlighter.Highlight("wait(1s, 12px)").ToString());
         Assert.Contains("<span class=\"tok-com\">// area</span>", html);
         Assert.Contains("<span class=\"tok-com\">/* note */</span>", html);
         Assert.Contains("<span class=\"tok-str\">&quot;hi&quot;</span>", html);

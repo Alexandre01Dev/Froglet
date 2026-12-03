@@ -131,14 +131,22 @@ print(field("city", "Lyon"));
 - **Nothing loads on a page view.** The page shows the highlighted code and the expected output, and names the
   playground in `<meta name="froglet-run" content="/run/b/{build}/">`; the site's `app.js` reveals the Run bar
   ("Run · 1.4 MB": what the first run downloads). No request more than a page without examples.
-- **Run loads what running needs**, once per page and in parallel: `froglet-runnable.js`, the runtime frame, the .NET
-  runtime and its worker, the version's closure. The output appears under the block. Every example of the page shares
-  that runtime; Stop or a time limit replaces its worker.
-- **Edit loads the editor**: a frame with Monaco (or a text area) whose language server is the runtime's. One editor
-  at a time.
+- **Run loads what running needs**, once per page and in parallel: `froglet-runnable.js`, the code block
+  (`froglet-code.js` and its stylesheet, a few kB), the runtime frame, the .NET runtime and its worker, the version's
+  closure. The output appears under the block. Every example of the page shares that runtime; Stop or a time limit
+  replaces its worker.
+- **The values of a run.** After a run, each line shows at its end, greyed, what it assigned (`i = 9 ×10` in a loop:
+  the last value and the number of passes; a click lists the values) or, on a line that assigns nothing, what its
+  expression computed. The compiler and the VM provide them (a bounded trace, `FletValueTrace`), not the output. They
+  are text only, marked stale as soon as the code changes; `values=off` on a fence turns them off for that example.
+- **Edit is the block itself**: a click into the code (or Edit) turns the highlighted block into its editor, with the
+  same font, colours and tokens, so nothing moves and nothing flashes. No frame, no third-party code, nothing more to
+  download than Run: line numbers, Tab and Shift+Tab, indentation on Enter, closing brackets, undo and redo,
+  Ctrl+Enter to run, the compiler's errors underlined (their message on hover), completion from the runtime's
+  language server. One editor at a time.
 - **Cached once per build.** Pages load the playground from `/run/b/{build}/` (the build id changes with any of its
   files), served `immutable` for a year; archives are immutable by version.
-- **The frames** (`runtime.html`, `editor.html`) come from the **run origin**, another host than the registry's
+- **The runtime frame** (`runtime.html`) comes from the **run origin**, another host than the registry's
   (`--run-origin https://frogpkg-run.example`; on a local registry, `http://run.localhost:{port}`): a real origin, so
   their worker starts and their files stay in the HTTP cache, and not the registry's, so its cookies, storage and
   pages are out of reach. They stay sandboxed (no navigation, popups or forms); the run host serves only the frames'
@@ -155,10 +163,7 @@ print(field("city", "Lyon"));
 - **Pure Froglet only.** A package that declares a capability or ships native libraries shows its examples with the
   reason it cannot run there.
 - **Hosting.** `--playground <dir>` names the published playground (`dotnet publish Web/Froglet.Playground.Wasm -c
-  Release`, its `wwwroot`); `--monaco <dir>` names Monaco's `min` folder (the `monaco-editor` npm package, compressed
-  by the registry on first use), else the
-  frame uses a plain editor. Both are served by the registry itself: no CDN. Without `--playground`, examples stay
-  static.
+  Release`, its `wwwroot`), served by the registry itself: no CDN. Without `--playground`, examples stay static.
 
 ## Signatures
 

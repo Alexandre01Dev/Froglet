@@ -78,7 +78,8 @@
         target.closest("pre") && !target.closest("button") && String(window.getSelection() || "") === "" ? "edit" : null;
       if (!action) return;
       module = module || import(runBase + "froglet-runnable.js");
-      module.then(function (runnable) { runnable.activate(block, action, { base: runBase, frames: runFrames }); },
+      var point = { x: event.clientX, y: event.clientY };
+      module.then(function (runnable) { runnable.activate(block, action, { base: runBase, frames: runFrames, point: point }); },
         function () { block.querySelector(".run-bar").textContent = "The runner could not be loaded."; });
     });
   }

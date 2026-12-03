@@ -504,8 +504,8 @@ public static partial class RegistryApp
     };
 
     /// <summary>
-    /// The Froglet playground (the frame a runnable example runs in, the .NET runtime, the parent-side script) and
-    /// Monaco, served from the folders the operator named (--playground, --monaco): never from a CDN. Paths are checked
+    /// The Froglet playground (the frame a runnable example runs in, the .NET runtime, the parent-side script and the
+    /// code block's editor), served from the folder the operator named (--playground): never from a CDN. Paths are checked
     /// segment by segment and must stay inside their folder; links are not followed; a precompressed .br is sent
     /// when the browser takes Brotli. Every answer carries the frame's sandbox policy (SecurityHeaders).
     /// </summary>
@@ -514,11 +514,6 @@ public static partial class RegistryApp
         IResult Serve(HttpContext context, string? path, bool immutable)
         {
             string? root = registry.Options.PlaygroundDirectory;
-            if (path?.StartsWith("monaco/", StringComparison.Ordinal) == true)
-            {
-                root = registry.Options.MonacoDirectory;
-                path = path[7..];
-            }
             return root is null || path is null ? Results.NotFound() : ServeStatic(context, root, path, immutable);
         }
 
@@ -553,7 +548,7 @@ public static partial class RegistryApp
                           new FileInfo(brotli).LinkTarget is null;
         string sent = compressed ? brotli : file;
         FileInfo info = new(sent);
-        // A text file shipped without its Brotli copy (Monaco's npm package) is compressed once, kept in memory.
+        // A text file shipped without its Brotli copy is compressed once, kept in memory.
         byte[]? packed = !compressed && context.Request.Headers.AcceptEncoding.ToString().Contains("br", StringComparison.Ordinal)
             ? Compressed(file, info, extension)
             : null;

@@ -52,7 +52,7 @@ public sealed class RegistryService(RegistryOptions options, Repository reposito
         {
             if (!_runComputed)
             {
-                _run = Web.RunHost.Of(options.PlaygroundDirectory, options.MonacoDirectory);
+                _run = Web.RunHost.Of(options.PlaygroundDirectory);
                 _runComputed = true;
             }
             return _run;

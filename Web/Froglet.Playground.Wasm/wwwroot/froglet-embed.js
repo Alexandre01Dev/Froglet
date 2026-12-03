@@ -1,5 +1,5 @@
-// The embed protocol, froglet-embed/1: what a host page and the frames that run or edit Froglet code say to each
-// other with postMessage. Docs/froglet/embed-protocol.md is its specification; this module is its only parser, used
+// The embed protocol, froglet-embed/1: what a host page and the frame that runs Froglet code say to each other
+// with postMessage. Docs/froglet/embed-protocol.md is its specification; this module is its only parser, used
 // by both sides, so a message one side accepts is a message the other side could have sent.
 //
 // Every message is a plain object { protocol: "froglet-embed/1", type, ... }. A message that does not parse is
@@ -17,12 +17,17 @@ export const LIMITS = Object.freeze({
     maxMessageChars: 256 * 1024,
     maxDiagnostics: 200,
     maxTextChars: 64 * 1024,
+    maxTraceEntries: 400,
+    maxTraceValues: 50,
+    maxValueChars: 64,
+    maxLine: 1_000_000,
 });
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const NAME = /^[a-z][a-z0-9_-]{0,63}$/;
 const VERSION = /^[0-9A-Za-z.+-]{1,64}$/;
 const FILE = /^[A-Za-z0-9_-]{1,64}\.flet$/;
+const VARIABLE = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 
 function isObject(value) {
     return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -76,7 +81,7 @@ function common(data) {
 /**
  * A message the host page sends to the runtime frame, normalised; null when it does not parse.
  *   init  { package?: { name, version }, surfaces?: ["console"] }
- *   run   { runId, files: { "main.flet": source }, stdin? }
+ *   run   { runId, files: { "main.flet": source }, stdin?, trace?: boolean }
  *   stop  { runId? }
  *   lsp   { requestId, message }   (a JSON-RPC object for the language server)
  */
@@ -95,7 +100,7 @@ export function parseHostToRuntime(data) {
             if (!runId || !sources) return null;
             const stdin = data.stdin === undefined || data.stdin === null ? null : text(data.stdin, LIMITS.maxSourceChars);
             if (stdin === null && data.stdin != null) return null;
-            return { type: "run", runId, files: sources, stdin };
+            return { type: "run", runId, files: sources, stdin, trace: data.trace === true };
         }
         case "stop": {
             const runId = data.runId === undefined ? null : id(data.runId);
@@ -119,7 +124,7 @@ export function parseHostToRuntime(data) {
  * A message the runtime frame sends to its host, normalised; null when it does not parse.
  *   ready   { surfaces }                       once, when the frame's script has loaded (nothing else is loaded yet)
  *   status  { state: "loading" | "loaded" | "failed", message?, packages?, ms? }
- *   event   { runId, kind: "started" | "stdout" | "stderr" | "diagnostics" | "exit", ... }
+ *   event   { runId, kind: "started" | "stdout" | "stderr" | "values" | "diagnostics" | "exit", ... }
  *   lsp     { requestId, messages } | { requestId, error }
  */
 export function parseRuntimeToHost(data) {
@@ -148,6 +153,14 @@ export function parseRuntimeToHost(data) {
                     if (value === null) return null;
                     return { type: "event", runId, kind: data.kind, text: value, truncated: data.truncated === true };
                 }
+                case "values": {
+                    if (!Array.isArray(data.values)) return null;
+                    return {
+                        type: "event", runId, kind: "values",
+                        values: data.values.slice(0, LIMITS.maxTraceEntries).map(tracedValue).filter(Boolean),
+                        truncated: data.truncated === true || data.values.length > LIMITS.maxTraceEntries,
+                    };
+                }
                 case "diagnostics": {
                     if (!Array.isArray(data.diagnostics)) return null;
                     return { type: "event", runId, kind: "diagnostics", diagnostics: data.diagnostics.slice(0, LIMITS.maxDiagnostics).map(diagnostic).filter(Boolean) };
@@ -175,6 +188,22 @@ export function parseRuntimeToHost(data) {
     }
 }
 
+/**
+ * One line's value after a run, from the runtime's trace: { line, name (a variable, or null for the line's
+ * expression), count, last, values, more }. Shown as text only; a value that is not a short string is dropped.
+ */
+function tracedValue(value) {
+    if (!isObject(value)) return null;
+    if (!Number.isInteger(value.line) || value.line < 1 || value.line > LIMITS.maxLine) return null;
+    if (value.name !== null && (typeof value.name !== "string" || !VARIABLE.test(value.name))) return null;
+    if (!Number.isSafeInteger(value.count) || value.count < 1) return null;
+    if (typeof value.last !== "string" || value.last.length > LIMITS.maxValueChars) return null;
+    if (!Array.isArray(value.values) || value.values.length > LIMITS.maxTraceValues ||
+        !value.values.every(item => typeof item === "string" && item.length <= LIMITS.maxValueChars))
+        return null;
+    return { line: value.line, name: value.name, count: value.count, last: value.last, values: [...value.values], more: value.more === true };
+}
+
 function diagnostic(value) {
     if (!isObject(value)) return null;
     const number = key => (Number.isInteger(value[key]) && value[key] >= 0 && value[key] < 1e7 ? value[key] : 0);
@@ -184,58 +213,6 @@ function diagnostic(value) {
         severity: value.severity === "warning" ? "warning" : "error",
         line: number("line"), column: number("column"), endLine: number("endLine"), endColumn: number("endColumn"),
     };
-}
-
-/**
- * A message the host page sends to an editor frame, normalised; null when it does not parse.
- *   init     { source, theme?: "light" | "dark", language?: boolean }
- *   set      { source }
- *   markers  { diagnostics }
- *   lsp      { requestId, messages } | { requestId, error }   (the answer to the editor's lsp request)
- */
-export function parseHostToEditor(data) {
-    if (!common(data)) return null;
-    switch (data.type) {
-        case "init":
-        case "set": {
-            if (typeof data.source !== "string" || data.source.length > LIMITS.maxSourceChars) return null;
-            return { type: data.type, source: data.source, theme: data.theme === "dark" ? "dark" : "light", language: data.language === true };
-        }
-        case "markers":
-            if (!Array.isArray(data.diagnostics)) return null;
-            return { type: "markers", diagnostics: data.diagnostics.slice(0, LIMITS.maxDiagnostics).map(diagnostic).filter(Boolean) };
-        case "lsp":
-            return parseRuntimeToHost(data);
-        default:
-            return null;
-    }
-}
-
-/**
- * A message an editor frame sends to its host, normalised; null when it does not parse.
- *   ready   {}
- *   change  { source }
- *   run     {}                       (Ctrl+Enter)
- *   height  { height }
- *   lsp     { requestId, message }   (relayed by the host to the runtime frame)
- */
-export function parseEditorToHost(data) {
-    if (!common(data)) return null;
-    switch (data.type) {
-        case "ready":
-        case "run":
-            return { type: data.type };
-        case "change":
-            if (typeof data.source !== "string" || data.source.length > LIMITS.maxSourceChars) return null;
-            return { type: "change", source: data.source };
-        case "height":
-            if (!Number.isFinite(data.height)) return null;
-            return { type: "height", height: data.height };
-        case "lsp":
-            return parseHostToRuntime(data);
-        default:
-            return null;
-    }
 }
 
 /** A message to send: the protocol stamp and the fields. */

@@ -32,6 +32,13 @@ public static class FrogRunnableExamples
         return "console";
     }
 
+    /// <summary>
+    /// Whether a page shows, after a run, the values each line computed: yes unless the fence says <c>values=off</c>
+    /// (an example whose values would only distract, or that loops too much for a trace to be useful).
+    /// </summary>
+    public static bool ShowsValues(string arguments) =>
+        !arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries).Contains("values=off", StringComparer.Ordinal);
+
     public static IReadOnlyList<FrogRunnableExample> Extract(string page, string markdown)
     {
         List<FrogRunnableExample> examples = [];

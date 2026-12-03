@@ -282,7 +282,7 @@ pre:hover .copy-code, pre .copy-code:focus-visible { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; } }
 @media print { .site-header, .site-footer, .doc-nav, .toc, .copy-code { display: none; } }
 
-/* ───────── runnable examples (froglet-runnable.js, the playground's frame) ───────── */
+/* ───────── runnable examples (froglet-runnable.js; the editor's own styles are froglet-code.css) ───────── */
 .runnable { margin: 0 0 var(--space-4); }
 .runnable pre { margin-bottom: 0; }
 .runnable:has(.run-bar:not([hidden])) pre, .runnable:has(.run-note) pre { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
@@ -290,7 +290,8 @@ pre:hover .copy-code, pre .copy-code:focus-visible { opacity: 1; }
 .run-bar[hidden] { display: none; }
 .run-note { color: var(--fg-muted); }
 .runnable[data-froglet-run]:has(.run-bar:not([hidden])) pre { cursor: text; }
-.runnable-editor { display: block; width: 100%; border: var(--border-width) solid var(--border); border-bottom: 0; border-radius: var(--radius) var(--radius) 0 0; background: var(--code-bg); }
+/* The line numbers' room, kept from the start: when the block becomes its own editor (froglet-code.js), nothing moves. */
+.runnable[data-froglet-run] pre { padding-left: var(--fc-gutter, 3.25rem); }
 .run-output { margin: 0 0 var(--space-4); border: var(--border-width) solid var(--border); border-radius: var(--radius); background: var(--bg-inset); }
 .runnable:has(+ .run-output) { margin-bottom: var(--space-2); }
 .run-output-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-1) var(--space-3); border-bottom: var(--border-width) solid var(--border); font-size: var(--text-xs); color: var(--fg-subtle); }

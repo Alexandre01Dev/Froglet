@@ -219,6 +219,31 @@ exit = await exitOf("r6");
 check("the instruction budget ends a long loop (FLET5001)", exit?.code === 2 &&
     (eventsOf("r6").find(event => event.kind === "diagnostics")?.diagnostics ?? []).some(item => item.code === "FLET5001"), show(eventsOf("r6")));
 
+const budgetMs = exit?.wallMs ?? 0;
+
+// ── a trace of values: what each line assigned or computed, sent before the diagnostics ──
+deliver(say("run", { runId: "v1", files: { "main.flet": example }, trace: true }));
+exit = await exitOf("v1");
+let values = eventsOf("v1").find(event => event.kind === "values")?.values ?? [];
+check("a traced run sends values between the output and the diagnostics",
+    eventsOf("v1").map(event => event.kind).join(",") === "started,stdout,values,diagnostics,exit" && exit.code === 0, show(eventsOf("v1")));
+check("the line of a print shows what it printed", values.some(value => value.line === 3 && value.name === null &&
+    value.last === JSON.stringify("{ \"city\": \"Lyon\", \"sky\": \"[sunny]\" }")), show(values));
+check("only the example's lines are traced, not the package's", values.length === 1, show(values));
+check("an untraced run sends no values", !eventsOf("r1").some(event => event.kind === "values"));
+deliver(say("run", { runId: "v2", files: { "main.flet": "var total = 0;\nfor (i in 0..10) {\n    total = total + i;\n}\nprint(total);" }, trace: true }));
+exit = await exitOf("v2");
+values = eventsOf("v2").find(event => event.kind === "values")?.values ?? [];
+const loop = values.find(value => value.line === 2 && value.name === "i");
+check("a loop's line shows its last value and its passes", loop?.last === "9" && loop.count === 10 && loop.values.join() === "0,1,2,3,4,5,6,7,8,9", show(values));
+check("and the sum", values.find(value => value.line === 3 && value.name === "total")?.last === "45", show(values));
+deliver(say("run", { runId: "v3", files: { "main.flet": "var i = 0;\nwhile (i < 100000000) { i = i + 1; }" }, trace: true }));
+exit = await exitOf("v3");
+values = eventsOf("v3").find(event => event.kind === "values")?.values ?? [];
+check("traced, the instruction budget still ends the loop, not the clock", exit?.code === 2 && !exit.reason &&
+    values.find(value => value.name === "i" && value.line === 2)?.count > 1000, show({ exit, values }));
+console.log(`  budget loop (10 M instructions): ${Math.round(budgetMs)} ms untraced, ${Math.round(exit?.wallMs ?? 0)} ms traced`);
+
 deliver(say("lsp", { requestId: "l1", message: { jsonrpc: "2.0", id: 1, method: "initialize", params: { capabilities: {} } } }));
 const answer = await until(message => message.type === "lsp" && message.requestId === "l1");
 check("lsp answers through the frame", Array.isArray(answer?.messages) && answer.messages.some(item => item.id === 1 && item.result), show(answer));

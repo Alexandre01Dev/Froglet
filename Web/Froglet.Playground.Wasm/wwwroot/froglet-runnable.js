@@ -9,22 +9,25 @@
 //   first Run   this module, the runtime frame, the .NET runtime and its worker, the package's archives (checked
 //               against their digests in the runtime); all in parallel, once per page; fingerprinted URLs, cached
 //               by the browser from one page to the next
-//   first Edit  the same, plus the editor frame and Monaco; the language server is the runtime frame's
+//   first Edit  the same, plus froglet-code.js and its stylesheet (a few kB): the block itself becomes the editor,
+//               no frame, no third-party code; completion comes from the runtime frame's language server
 //   next runs   nothing: the runtime is shared by every example on the page; a time limit or Stop replaces its
 //               worker, the frame stays
 //
 // Blocks: an element with data-froglet-run, data-package and data-version (optional: data-surface, default
-// "console"; data-run-on-edit) holding a <pre><code> and a .run-bar with [data-run] and [data-edit] buttons.
+// "console"; data-run-on-edit; data-values="off" to show no values) holding a <pre><code> and a .run-bar with
+// [data-run] and [data-edit] buttons. After a run, each line shows the values it computed (the runtime's trace).
 // Elements are created and filled with textContent: nothing a frame sends becomes markup.
 
-import { PROTOCOL, message, parseEditorToHost, parseRuntimeToHost } from "./froglet-embed.js";
+import { PROTOCOL, message, parseRuntimeToHost } from "./froglet-embed.js";
+import { CodeBlock, loadStyles, positionOf } from "./froglet-code.js";
 
 export { PROTOCOL };
 
 const BASE = new URL(".", import.meta.url);
-const MIN_EDITOR_HEIGHT = 120;
-const MAX_EDITOR_HEIGHT = 900;
 const RUN_ON_EDIT_DEBOUNCE_MS = 400;
+const LSP_CHANGE_DEBOUNCE_MS = 300;
+const DOCUMENT_URI = "file:///frogpkg/example/main.flet";
 
 // ───────────────────────────── surfaces ─────────────────────────────
 
@@ -33,8 +36,8 @@ const surfaceFactories = new Map();
 /**
  * An output surface: where a run's events are shown. It owns one DOM region under its block.
  *   factory(block) → { element, start(runId), status(text), event(event), dispose() }
- * Events: { kind: "started" } · { kind: "stdout" | "stderr", text, truncated } · { kind: "diagnostics", diagnostics }
- * · { kind: "exit", code, wallMs, reason }. A later surface (a live preview in its own frame) registers the same way.
+ * Events: { kind: "started" } · { kind: "stdout" | "stderr", text, truncated } · { kind: "values", values, truncated }
+ * · { kind: "diagnostics", diagnostics } · { kind: "exit", code, wallMs, reason }. A later surface (a live preview in its own frame) registers the same way.
  */
 export function registerSurface(name, factory) {
     surfaceFactories.set(name, factory);
@@ -164,10 +167,10 @@ class RuntimeFrame {
         this.frame.contentWindow?.postMessage(message(type, fields), this.origin);
     }
 
-    async run(runId, source, onEvent) {
+    async run(runId, source, onEvent, { trace = false } = {}) {
         await this.ready;
         this.listeners.set(runId, onEvent);
-        this.post("run", { runId, files: { "main.flet": source } });
+        this.post("run", { runId, files: { "main.flet": source }, trace });
     }
 
     async stop(runId) {
@@ -175,14 +178,78 @@ class RuntimeFrame {
         this.post("stop", { runId });
     }
 
-    /** Relays one LSP request of an editor frame; resolves to the runtime's answer (messages or error). */
-    async lsp(requestId, payload) {
+    /** One JSON-RPC message for the language server; resolves to the messages it answers with. */
+    async lsp(payload) {
         await this.ready;
-        const key = `h${requestId}`;
-        return new Promise(resolve => {
+        const key = `h${this.nextLsp = (this.nextLsp ?? 0) + 1}`;
+        const answer = await new Promise(resolve => {
             this.lspWaiting.set(key, { resolve });
             this.post("lsp", { requestId: key, message: payload });
-        }).then(answer => ({ ...answer, requestId }));
+        });
+        if (answer.error) throw new Error(answer.error);
+        return answer.messages;
+    }
+
+    /** The language server's view of the open example: one document, opened once, changed as the reader types. */
+    language() {
+        if (this.session) return this.session;
+        const runtime = this;
+        let nextId = 1;
+        let version = 0;
+        let sent = null;           // the text the server has
+        let pending = null;        // the text it should have
+        let timer = null;
+        let opened = null;
+        let onDiagnostics = null;
+        const handle = messages => {
+            for (const item of messages ?? []) {
+                if (item.method === "textDocument/publishDiagnostics" && item.params?.uri === DOCUMENT_URI &&
+                    (item.params.version == null || item.params.version === version))
+                    onDiagnostics?.(Array.isArray(item.params.diagnostics) ? item.params.diagnostics : []);
+            }
+            return messages;
+        };
+        const request = async (method, params) => {
+            const id = nextId++;
+            const messages = handle(await runtime.lsp({ jsonrpc: "2.0", id, method, params }));
+            const response = (messages ?? []).find(item => item.id === id);
+            if (response?.error) throw new Error(String(response.error.message ?? "language server error"));
+            return response?.result ?? null;
+        };
+        const notify = async (method, params) => handle(await runtime.lsp({ jsonrpc: "2.0", method, params }));
+        const open = () => opened ??= (async () => {
+            await request("initialize", { processId: null, clientInfo: { name: "frogpkg" }, capabilities: { general: { positionEncodings: ["utf-16"] } }, rootUri: null });
+            await notify("initialized", {});
+            version = 1;
+            sent = pending ?? "";
+            await notify("textDocument/didOpen", { textDocument: { uri: DOCUMENT_URI, languageId: "froglet", version, text: sent } });
+        })();
+        const flush = async () => {
+            clearTimeout(timer);
+            await open();
+            if (pending === null || pending === sent) return;
+            sent = pending;
+            version++;
+            await notify("textDocument/didChange", { textDocument: { uri: DOCUMENT_URI, version }, contentChanges: [{ text: sent }] });
+        };
+        this.session = {
+            /** The text changed (or another example took the editor): the server learns it soon. */
+            change(text, diagnostics) {
+                pending = text;
+                if (diagnostics !== undefined) onDiagnostics = diagnostics;
+                clearTimeout(timer);
+                timer = setTimeout(() => flush().catch(() => {}), LSP_CHANGE_DEBOUNCE_MS);
+            },
+            async complete(text, offset) {
+                pending = text;
+                await flush();
+                const result = await request("textDocument/completion", {
+                    textDocument: { uri: DOCUMENT_URI }, position: positionOf(text, offset),
+                });
+                return Array.isArray(result) ? result : Array.isArray(result?.items) ? result.items : [];
+            },
+        };
+        return this.session;
     }
 }
 
@@ -202,36 +269,53 @@ const blocks = new WeakMap();
 let nextRun = 1;
 let openEditor = null;   // one editor at a time: the language server has one document
 
-function stateOf(block, frames) {
+async function stateOf(block, frames) {
     let state = blocks.get(block);
-    if (state) return state;
+    if (state) return state.ready;
     const pre = block.querySelector("pre");
     const original = pre?.querySelector("code")?.textContent ?? pre?.textContent ?? "";
     state = {
-        block, frames, pre, original, source: original, runId: null, surface: null, editor: null, runTimer: null,
+        block, frames, pre, original, runId: null, surface: null, code: null, runTimer: null,
         runtime: runtimeFor(frames, { name: block.dataset.package, version: block.dataset.version }),
         runButton: block.querySelector("[data-run]"),
         editButton: block.querySelector("[data-edit]"),
         stopButton: null, resetButton: null,
-        highlighted: pre ?? null,   // the server's highlighted block, put back by Reset
+        values: block.dataset.values !== "off",
     };
-    const bar = block.querySelector(".run-bar");
-    state.stopButton = button("Stop", "data-stop");
-    state.resetButton = button("Reset", "data-reset");
-    state.stopButton.hidden = true;
-    state.resetButton.hidden = true;
-    state.editButton?.after(state.stopButton, state.resetButton);
-    if (!state.editButton) bar?.append(state.stopButton, state.resetButton);
-    state.stopButton.addEventListener("click", () => stop(state));
-    state.resetButton.addEventListener("click", () => reset(state));
-    state.runtime.statusListeners.add(status => {
-        if (!state.surface) return;
-        if (status.state === "loading") state.surface.status("Loading Froglet…");
-        else if (status.state === "failed") state.surface.status(`Could not load: ${status.message ?? "unknown reason"}`);
-        else if (status.state === "loaded" && state.runId) state.surface.status(`Loaded in ${status.ms} ms · running…`);
-    });
     blocks.set(block, state);
-    return state;
+    state.ready = (async () => {
+        // The stylesheet first, so the block does not move when it becomes the code view.
+        await loadStyles(new URL("froglet-code.css", BASE).href);
+        if (pre) {
+            state.code = new CodeBlock(pre, {
+                source: original,
+                values: state.values,
+                label: `Example code of ${block.dataset.package} ${block.dataset.version}`,
+                onChange: source => changed(state, source),
+                onRun: () => run(state),
+                language: {
+                    complete: (source, offset) => state.runtime.language().complete(source, offset),
+                },
+            });
+        }
+        const bar = block.querySelector(".run-bar");
+        state.stopButton = button("Stop", "data-stop");
+        state.resetButton = button("Reset", "data-reset");
+        state.stopButton.hidden = true;
+        state.resetButton.hidden = true;
+        if (state.editButton) state.editButton.after(state.stopButton, state.resetButton);
+        else bar?.append(state.stopButton, state.resetButton);
+        state.stopButton.addEventListener("click", () => stop(state));
+        state.resetButton.addEventListener("click", () => reset(state));
+        state.runtime.statusListeners.add(status => {
+            if (!state.surface) return;
+            if (status.state === "loading") state.surface.status("Loading Froglet…");
+            else if (status.state === "failed") state.surface.status(`Could not load: ${status.message ?? "unknown reason"}`);
+            else if (status.state === "loaded" && state.runId) state.surface.status(`Loaded in ${status.ms} ms · running…`);
+        });
+        return state;
+    })();
+    return state.ready;
 }
 
 function button(text, attribute) {
@@ -251,6 +335,19 @@ function surfaceOf(state) {
     return state.surface;
 }
 
+function sourceOf(state) {
+    return state.code?.source ?? state.original;
+}
+
+function changed(state, source) {
+    state.resetButton.hidden = source === state.original;
+    if (openEditor === state) state.runtime.language().change(source);
+    if ("runOnEdit" in state.block.dataset) {
+        clearTimeout(state.runTimer);
+        state.runTimer = setTimeout(() => run(state), RUN_ON_EDIT_DEBOUNCE_MS);
+    }
+}
+
 function run(state) {
     const runId = `r${nextRun++}`;
     state.runId = runId;
@@ -263,15 +360,16 @@ function run(state) {
         other.textContent = "Run";
         other.removeAttribute("title");
     }
-    state.runtime.run(runId, state.source, event => {
+    state.runtime.run(runId, sourceOf(state), event => {
         if (state.runId !== runId && event.kind !== "exit") return;
         surface.event(event);
-        if (event.kind === "diagnostics") state.editor?.post("markers", { diagnostics: event.diagnostics });
+        if (event.kind === "values") state.code?.showValues(event.values);
+        if (event.kind === "diagnostics") state.code?.showDiagnostics(event.diagnostics);
         if (event.kind === "exit" && state.runId === runId) {
             state.runId = null;
             state.stopButton.hidden = true;
         }
-    });
+    }, { trace: state.values });
 }
 
 function stop(state) {
@@ -279,76 +377,38 @@ function stop(state) {
 }
 
 function reset(state) {
-    state.source = state.original;
-    if (state.editor) state.editor.post("set", { source: state.original });
-    else if (state.highlighted && state.pre && state.pre !== state.highlighted) {
-        state.pre.replaceWith(state.highlighted);
-        state.pre = state.highlighted;
-    }
+    state.code?.setSource(state.original);
+    if (openEditor === state) state.runtime.language().change(state.original);
     state.resetButton.hidden = true;
     state.surface?.dispose();
     state.surface = null;
 }
 
-function theme() {
-    const root = document.documentElement;
-    const chosen = root.getAttribute("data-theme");
-    if (chosen === "dark" || chosen === "light") return chosen;
-    return matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-}
-
-/** Closes an editor: its text stays, as plain code, where the frame was. */
+/** Closes an editor: its text stays, highlighted, with its values. */
 function closeEditor(state) {
-    const editor = state.editor;
-    if (!editor) return;
-    editor.dispose();
-    state.editor = null;
-    const pre = document.createElement("pre");
-    const code = document.createElement("code");
-    code.className = "language-froglet";
-    code.textContent = state.source;
-    pre.append(code);
-    editor.frame.replaceWith(pre);
-    state.pre = pre;
+    state.code?.view();
     if (state.editButton) state.editButton.hidden = false;
     if (openEditor === state) openEditor = null;
 }
 
-function edit(state) {
-    if (state.editor) return;
+function edit(state, point) {
+    if (!state.code) return;
     if (openEditor && openEditor !== state) closeEditor(openEditor);
     openEditor = state;
-    const origin = framesOrigin(state.frames);
-    const frame = sandboxedFrame("runnable-editor");
-    frame.title = `Edit the example of ${state.block.dataset.package} ${state.block.dataset.version}`;
-    frame.style.height = `${Math.max(MIN_EDITOR_HEIGHT, (state.pre?.offsetHeight ?? 0) + 2)}px`;
-    frame.src = frameUrl(state.frames, "editor.html");
-    const post = (type, fields) => frame.contentWindow?.postMessage(message(type, fields), origin);
-    function onMessage(event) {
-        if (event.source !== frame.contentWindow || event.origin !== origin) return;
-        const data = parseEditorToHost(event.data);
-        if (!data) return;
-        if (data.type === "ready") {
-            post("init", { source: state.source, theme: theme(), language: true });
-        } else if (data.type === "change") {
-            state.source = data.source;
-            state.resetButton.hidden = state.source === state.original;
-            if ("runOnEdit" in state.block.dataset) {
-                clearTimeout(state.runTimer);
-                state.runTimer = setTimeout(() => run(state), RUN_ON_EDIT_DEBOUNCE_MS);
-            }
-        } else if (data.type === "run") {
-            run(state);
-        } else if (data.type === "height") {
-            frame.style.height = `${Math.min(MAX_EDITOR_HEIGHT, Math.max(MIN_EDITOR_HEIGHT, Math.round(data.height)))}px`;
-        } else if (data.type === "lsp") {
-            state.runtime.lsp(data.requestId, data.message).then(answer =>
-                post("lsp", answer.error ? { requestId: answer.requestId, error: answer.error } : { requestId: answer.requestId, messages: answer.messages }));
-        }
-    }
-    window.addEventListener("message", onMessage);
-    state.editor = { frame, post, dispose: () => window.removeEventListener("message", onMessage) };
-    state.pre?.replaceWith(frame);
+    state.code.edit({ point });
+    // The language server learns the text of the example now in the editor; its errors are underlined as one types.
+    state.runtime.language().change(state.code.source, diagnostics => {
+        if (openEditor !== state) return;
+        state.code.showDiagnostics(diagnostics.map(item => ({
+            line: (item.range?.start?.line ?? -1) + 1,
+            column: (item.range?.start?.character ?? 0) + 1,
+            endLine: (item.range?.end?.line ?? -1) + 1,
+            endColumn: (item.range?.end?.character ?? 0) + 1,
+            severity: item.severity === 2 ? "warning" : item.severity === 1 ? "error" : "hint",
+            code: typeof item.code === "string" ? item.code.slice(0, 32) : "",
+            message: String(item.message ?? "").slice(0, 2000),
+        })).filter(item => item.severity !== "hint"));
+    });
     if (state.editButton) state.editButton.hidden = true;
 }
 
@@ -357,15 +417,16 @@ function edit(state) {
  * wires the buttons itself for other sites.
  * @param {Element} block an element with data-froglet-run
  * @param {"run"|"edit"} action
- * @param {{ frames?: string }} [options] the run origin's folder serving runtime.html and editor.html (default:
- *        this module's folder, which must then be on another origin than the page)
+ * @param {{ frames?: string, point?: { x: number, y: number } }} [options] frames: the run origin's folder serving
+ *        runtime.html (default: this module's folder, which must then be on another origin than the page); point:
+ *        where the reader clicked, for the caret
  */
-export function activate(block, action, options = {}) {
+export async function activate(block, action, options = {}) {
     if (!block?.dataset?.package || !block.dataset.version) return;
     const frames = new URL(options.frames ?? BASE, location.href).href;
-    const state = stateOf(block, frames);
+    const state = await stateOf(block, frames);
     if (action === "edit") {
-        edit(state);
+        edit(state, options.point);
         // The language server needs the runtime: starting it now makes the first Run instant too.
         state.runtime.ready.catch(() => {});
     } else if (action === "run") {
@@ -384,8 +445,9 @@ export function enhance(root = document, options = {}) {
         bar.hidden = false;
         block.querySelector("[data-run]")?.addEventListener("click", () => activate(block, "run", options));
         block.querySelector("[data-edit]")?.addEventListener("click", () => activate(block, "edit", options));
-        block.querySelector("pre")?.addEventListener("click", () => {
-            if (String(getSelection?.() ?? "").length === 0) activate(block, "edit", options);
+        block.querySelector("pre")?.addEventListener("click", event => {
+            if (String(getSelection?.() ?? "").length === 0 && !blocks.get(block)?.code?.editing)
+                activate(block, "edit", { ...options, point: { x: event.clientX, y: event.clientY } });
         });
     }
 }

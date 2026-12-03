@@ -121,7 +121,7 @@ public static class FrogletHighlighter
             return "tok-kw";
         if (kind is SyntaxKind.StringToken or SyntaxKind.InterpolatedStringToken)
             return "tok-str";
-        if (kind == SyntaxKind.NumberToken)
+        if (kind is SyntaxKind.NumberToken or SyntaxKind.UnitNumberToken)   // 1s, 12px: numbers too
             return "tok-num";
         if (kind == SyntaxKind.IdentifierToken)
         {

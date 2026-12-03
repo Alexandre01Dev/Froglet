@@ -26,12 +26,11 @@ cp -R "$HERE/libraries" "$HERE/weather" "$WORK/"
 
 "$FROGPKG" admin user add alice >/dev/null
 export FROG_TOKEN="$("$FROGPKG" admin token add alice --scopes publish,yank,keys --label sample)"
-# Runnable examples: the published playground (dotnet publish Web/Froglet.Playground.Wasm -c Release) and, if
-# MONACO_DIR names Monaco's min folder, Monaco; without them examples stay static.
+# Runnable examples: the published playground (dotnet publish Web/Froglet.Playground.Wasm -c Release); without it
+# examples stay static. The editor is the code block itself (froglet-code.js, in the playground): nothing else to serve.
 SERVE_EXTRA=()
 PLAYGROUND="${FROGPKG_PLAYGROUND:-$REPO/Web/Froglet.Playground.Wasm/bin/Release/net10.0/publish/wwwroot}"
 [[ -f "$PLAYGROUND/runtime.html" ]] && SERVE_EXTRA+=(--playground "$PLAYGROUND")
-[[ -n "${MONACO_DIR:-}" ]] && SERVE_EXTRA+=(--monaco "$MONACO_DIR")
 "$FROGPKG" serve --port "$PORT" "${SERVE_EXTRA[@]}" > "$WORK/frogpkg.log" 2>&1 &
 SERVER=$!
 cleanup() {

@@ -75,10 +75,10 @@ public static partial class SafeMarkdown
         return Html.Raw(Examples(html, links?.Runnable));
     }
 
-    [GeneratedRegex("<pre><code class=\"language-(?:froglet|flet)( runnable(?:-elsewhere)?)?\">(.*?)</code></pre>", RegexOptions.Singleline)]
+    [GeneratedRegex("<pre><code class=\"language-(?:froglet|flet)( runnable(?:-elsewhere)?(?: values-off)?)?\">(.*?)</code></pre>", RegexOptions.Singleline)]
     private static partial Regex FrogletBlock();
 
-    [GeneratedRegex("<pre><code class=\"language-froglet runnable(-elsewhere)?\">(.*?)</code></pre>", RegexOptions.Singleline)]
+    [GeneratedRegex("<pre><code class=\"language-froglet runnable(-elsewhere)?( values-off)?\">(.*?)</code></pre>", RegexOptions.Singleline)]
     private static partial Regex RunnableBlock();
 
     [GeneratedRegex("<pre><code class=\"language-output\">(.*?)</code></pre>", RegexOptions.Singleline)]
@@ -97,7 +97,9 @@ public static partial class SafeMarkdown
             "<div class=\"expected-output\"><div class=\"label\">Expected output</div><pre><code>" + match.Groups[1].Value + "</code></pre></div>");
         return RunnableBlock().Replace(html, match =>
         {
-            string code = "<pre><code class=\"language-froglet\">" + match.Groups[2].Value + "</code></pre>";
+            string code = "<pre><code class=\"language-froglet\">" + match.Groups[3].Value + "</code></pre>";
+            // The author may keep a run's values off this example (values=off on the fence).
+            string values = match.Groups[2].Success ? " data-values=\"off\"" : "";
             if (runnable is null)
                 return code;
             if (match.Groups[1].Success)
@@ -105,7 +107,7 @@ public static partial class SafeMarkdown
             if (!runnable.Runnable)
                 return Html.Of($"<div class=\"runnable\">{Html.Raw(code)}<p class=\"run-note\">Not runnable in the browser: {runnable.Reason ?? "unknown reason"}</p></div>").ToString();
             return Html.Of($"""
-                <div class="runnable" data-froglet-run data-package="{runnable.Package}" data-version="{runnable.Version}" data-surface="console">{Html.Raw(code)}<div class="run-bar" hidden><button type="button" class="btn btn-primary btn-sm" data-run>Run</button><button type="button" class="btn btn-sm" data-edit>Edit</button><span class="muted">Runs in your browser, isolated from this site. Nothing is downloaded until you run or edit.</span></div></div>
+                <div class="runnable" data-froglet-run data-package="{runnable.Package}" data-version="{runnable.Version}" data-surface="console"{Html.Raw(values)}>{Html.Raw(code)}<div class="run-bar" hidden><button type="button" class="btn btn-primary btn-sm" data-run>Run</button><button type="button" class="btn btn-sm" data-edit>Edit</button><span class="muted">Runs in your browser, isolated from this site. Nothing is downloaded until you run or edit.</span></div></div>
                 """).ToString();
         });
     }
@@ -177,6 +179,8 @@ public static partial class SafeMarkdown
                     // surface is a closed choice: only "console" exists, anything else is shown as not runnable here.
                     fenced.Info = "froglet";
                     fenced.GetAttributes().AddClass(FrogRunnableExamples.SurfaceOf(fenced.Arguments ?? "") == "console" ? "runnable" : "runnable-elsewhere");
+                    if (!FrogRunnableExamples.ShowsValues(fenced.Arguments ?? ""))
+                        fenced.GetAttributes().AddClass("values-off");
                     break;
                 case AutolinkInline autolink:
                     if (Allowed(autolink.Url) == "#")

@@ -60,6 +60,9 @@ public sealed class RunnableTests
         Assert.All(examples, example => Assert.Equal("console", example.Surface));
         Assert.Equal("preview", FrogRunnableExamples.Extract("x.md", "```froglet run surface=preview\nprint(1);\n```").Single().Surface);
         Assert.Equal("console", FrogRunnableExamples.SurfaceOf("run"));
+        Assert.True(FrogRunnableExamples.ShowsValues("run"));
+        Assert.False(FrogRunnableExamples.ShowsValues("run values=off"));
+        Assert.True(FrogRunnableExamples.ShowsValues("run values=offish"));
         Assert.True(FrogRunnableExamples.SameOutput("a  \r\nb\n\n", "a\nb"));
         Assert.False(FrogRunnableExamples.SameOutput("a\nb", "a\nc"));
     }
@@ -188,14 +191,17 @@ public sealed class RunnableTests
             });
             string token = await registry.TokenAsync(await registry.UserAsync("alice"));
             const string Readme = "# Greet\n\n```froglet run\nimport greet.{hello};\nprint(hello(\"you\"));\n```\n\n```output\nhi you\n```\n\n" +
-                                  "```froglet run surface=preview\nprint(2);\n```\n";
+                                  "```froglet run surface=preview\nprint(2);\n```\n\n```froglet run values=off\nprint(3);\n```\n";
             await registry.PublishAsync(token, registry.Archive("greet", files: new Dictionary<string, string> { ["README.md"] = Readme }));
             await registry.PublishAsync(token, registry.Archive("netty", source: "include http;\nexport fun f(): Int { return 1; }\n",
                 manifestExtra: "capabilities net\ninclude http", files: new Dictionary<string, string> { ["README.md"] = Readme }));
 
             string page = await registry.Http.GetStringAsync("/packages/greet");
             Assert.Contains("data-froglet-run data-package=\"greet\" data-version=\"1.0.0\" data-surface=\"console\"", page);
-            Assert.Single(System.Text.RegularExpressions.Regex.Matches(page, "data-froglet-run "));
+            Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(page, "data-froglet-run ").Count);
+            // values=off on a fence: that example shows no values after a run; the others do (no attribute).
+            Assert.Single(System.Text.RegularExpressions.Regex.Matches(page, "data-values=\"off\""));
+            Assert.Contains("data-surface=\"console\" data-values=\"off\"><pre><code class=\"language-froglet\"><span class=\"tok-fn\">print</span>", page);
             Assert.Contains("<div class=\"run-bar\" hidden>", page);                 // revealed by the script only
             Assert.Contains("data-run>Run</button>", page);
             Assert.Contains("data-edit>Edit</button>", page);
@@ -203,7 +209,7 @@ public sealed class RunnableTests
             Assert.Contains("<div class=\"label\">Expected output</div>", page);
             Assert.Contains("This example needs an output this site cannot show yet.", page);   // surface=preview
             // A page view costs no request more: the playground is named in a meta tag, nothing from /run/ is loaded.
-            RunHost run = RunHost.Of(playground, null)!;
+            RunHost run = RunHost.Of(playground)!;
             int port = registry.Address.Port;
             Assert.Contains($"<meta name=\"froglet-run\" content=\"/run/b/{run.Build}/\" data-frames=\"http://run.localhost:{port}/run/b/{run.Build}/\" data-size=\"{run.Size}\">", page);
             Assert.DoesNotMatch("(src|href)=\"/run/", page);
@@ -247,23 +253,19 @@ public sealed class RunnableTests
     public async Task TheRunFrameIsServedSandboxedFromItsFolderOnly()
     {
         string playground = Path.Combine(Path.GetTempPath(), "playground-" + Guid.NewGuid().ToString("N"));
-        string monaco = Path.Combine(Path.GetTempPath(), "monaco-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Path.Combine(playground, "_framework"));
-        Directory.CreateDirectory(Path.Combine(monaco, "vs"));
         File.WriteAllText(Path.Combine(playground, "runtime.html"), "<!doctype html><title>frame</title>");
         File.WriteAllText(Path.Combine(playground, "_framework", "dotnet.js"), "export const dotnet = {};");
         File.WriteAllBytes(Path.Combine(playground, "_framework", "dotnet.js.br"), [1, 2, 3]);
         File.WriteAllText(Path.Combine(playground, "secret.txt"), "not served");
-        File.WriteAllText(Path.Combine(monaco, "vs", "loader.js"), "/* monaco */");
         File.WriteAllText(Path.Combine(Path.GetTempPath(), "outside.js"), "outside");
         try
         {
             await using RegistryFixture registry = await RegistryFixture.StartAsync(options =>
             {
                 options.PlaygroundDirectory = playground;
-                options.MonacoDirectory = monaco;
             });
-            RunHost run = RunHost.Of(playground, monaco)!;
+            RunHost run = RunHost.Of(playground)!;
             HttpResponseMessage frame = await registry.Http.GetAsync($"/run/b/{run.Build}/runtime.html");
             Assert.Equal(HttpStatusCode.OK, frame.StatusCode);
             string csp = frame.Headers.GetValues("Content-Security-Policy").Single();
@@ -288,14 +290,13 @@ public sealed class RunnableTests
             Assert.Equal(HttpStatusCode.NotModified, (await registry.Http.SendAsync(again)).StatusCode);
             Assert.Equal(HttpStatusCode.NotFound, (await registry.Http.GetAsync("/run/b/0123456789abcdef/runtime.html")).StatusCode);
             Assert.Equal(HttpStatusCode.NotFound, (await registry.Http.GetAsync("/run/b/" + run.Build + "/secret.txt")).StatusCode);
-            Assert.Equal("/* monaco */", await registry.Http.GetStringAsync($"/run/b/{run.Build}/monaco/vs/loader.js"));
 
             using HttpRequestMessage brotli = new(HttpMethod.Get, "/run/_framework/dotnet.js");
             brotli.Headers.TryAddWithoutValidation("Accept-Encoding", "br");
             HttpResponseMessage compressed = await registry.Http.SendAsync(brotli);
             Assert.Equal("br", compressed.Content.Headers.ContentEncoding.Single());
             Assert.Equal("text/javascript", compressed.Content.Headers.ContentType!.MediaType);
-            Assert.Equal("/* monaco */", await registry.Http.GetStringAsync("/run/monaco/vs/loader.js"));
+            Assert.Equal(HttpStatusCode.NotFound, (await registry.Http.GetAsync("/run/monaco/vs/loader.js")).StatusCode);
 
             foreach (string path in new[] { "/run/secret.txt", "/run/../outside.js", "/run/%2e%2e/outside.js", "/run/..%2foutside.js",
                          "/run/_framework/..%2f..%2foutside.js", "/run/monaco/..%2fruntime.html", $"/run/b/{run.Build}/..%2fsecret.txt", $"/run/b/{run.Build}/%2e%2e/outside.js", "/run/monaco/%2e%2e/%2e%2e/outside.js", "/run/.hidden.js", "/run/a//b.js", "/run/" })
@@ -308,7 +309,6 @@ public sealed class RunnableTests
         finally
         {
             Directory.Delete(playground, recursive: true);
-            Directory.Delete(monaco, recursive: true);
             File.Delete(Path.Combine(Path.GetTempPath(), "outside.js"));
         }
     }
@@ -339,7 +339,7 @@ public sealed class RunnableTests
             string token = await registry.TokenAsync(await registry.UserAsync("alice"));
             await registry.PublishAsync(token, registry.Archive("greet"));
             int port = registry.Address.Port;
-            RunHost run = RunHost.Of(playground, null)!;
+            RunHost run = RunHost.Of(playground)!;
 
             HttpResponseMessage frame = await OnRunHost(registry, HttpMethod.Get, $"/run/b/{run.Build}/runtime.html");
             Assert.Equal(HttpStatusCode.OK, frame.StatusCode);
@@ -438,21 +438,15 @@ public sealed class RunnableTests
     public async Task TextFilesWithoutABrotliCopyAreCompressedOnce()
     {
         string playground = Path.Combine(Path.GetTempPath(), "playground-" + Guid.NewGuid().ToString("N"));
-        string monaco = Path.Combine(Path.GetTempPath(), "monaco-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(playground);
-        Directory.CreateDirectory(Path.Combine(monaco, "vs", "editor"));
-        string text = string.Concat(Enumerable.Repeat("define('vs/editor', function () { return 42; });\n", 400));
-        File.WriteAllText(Path.Combine(monaco, "vs", "editor", "editor.main.js"), text);
+        Directory.CreateDirectory(Path.Combine(playground, "lib"));
+        string text = string.Concat(Enumerable.Repeat("export const answer = () => 42;\n", 400));
+        File.WriteAllText(Path.Combine(playground, "lib", "big.js"), text);
         try
         {
-            await using RegistryFixture registry = await RegistryFixture.StartAsync(options =>
-            {
-                options.PlaygroundDirectory = playground;
-                options.MonacoDirectory = monaco;
-            });
+            await using RegistryFixture registry = await RegistryFixture.StartAsync(options => options.PlaygroundDirectory = playground);
             for (int round = 0; round < 2; round++)
             {
-                using HttpRequestMessage request = new(HttpMethod.Get, "/run/monaco/vs/editor/editor.main.js");
+                using HttpRequestMessage request = new(HttpMethod.Get, "/run/lib/big.js");
                 request.Headers.TryAddWithoutValidation("Accept-Encoding", "br");
                 HttpResponseMessage response = await registry.Http.SendAsync(request);
                 Assert.Equal("br", response.Content.Headers.ContentEncoding.Single());
@@ -463,12 +457,11 @@ public sealed class RunnableTests
                 Assert.EndsWith("-br\"", response.Headers.ETag!.Tag);
             }
             // Without Brotli in Accept-Encoding, the file as it is.
-            Assert.Equal(text, await registry.Http.GetStringAsync("/run/monaco/vs/editor/editor.main.js"));
+            Assert.Equal(text, await registry.Http.GetStringAsync("/run/lib/big.js"));
         }
         finally
         {
             Directory.Delete(playground, recursive: true);
-            Directory.Delete(monaco, recursive: true);
         }
     }
 
@@ -479,19 +472,28 @@ public sealed class RunnableTests
         string wwwroot = Path.Combine(RepositoryRoot(), "Web", "Froglet.Playground.Wasm", "wwwroot");
         string Read(string name) => File.ReadAllText(Path.Combine(wwwroot, name));
         string host = Read("froglet-runnable.js");
-        // Two frames (the runtime, the editor), both from the run origin, refused on the page's own; still sandboxed.
+        // One frame (the runtime), from the run origin, refused on the page's own; still sandboxed. No editor frame:
+        // the block is its own editor, and nothing of Monaco is left.
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(host, "setAttribute\\(\"sandbox\""));
         Assert.Contains("frame.setAttribute(\"sandbox\", \"allow-scripts allow-same-origin\");", host);
-        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(host, "sandboxedFrame\\(\"").Count);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(host, "sandboxedFrame\\(\""));
         Assert.Contains("if (origin === location.origin || origin === \"null\")", host);
-        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(host, "framesOrigin\\(").Count - 1);   // the definition, and its two uses
         Assert.Contains("if (event.source !== this.frame.contentWindow || event.origin !== this.origin) return;", host);
-        Assert.Contains("if (event.source !== frame.contentWindow || event.origin !== origin) return;", host);
         Assert.DoesNotContain("\"*\")", host);                                           // posts to the frames' origin only
         Assert.Contains("parseRuntimeToHost(event.data)", host);                          // and takes only what parses
-        Assert.Contains("parseEditorToHost(event.data)", host);
-        Assert.Contains("Math.min(MAX_EDITOR_HEIGHT", host);                               // a clamped height
         Assert.Contains("span.textContent = text;", host);                                 // output is text
+        Assert.DoesNotContain("editor.html", host);
+        Assert.False(File.Exists(Path.Combine(wwwroot, "editor.html")));
+        Assert.False(File.Exists(Path.Combine(wwwroot, "editor-frame.js")));
+
+        string code = Read("froglet-code.js");
+        // What a run or the language server sends (values, messages, completion labels) is text, cut to a length.
+        Assert.Contains("chip.textContent = valueLabel(entries);", code);
+        Assert.Contains("item.textContent = value;", code);
+        Assert.Contains("this.tip.textContent = this.marks.get(under);", code);
+        Assert.Contains("label.textContent = item.label.slice(0, MAX_LABEL_CHARS);", code);
+        Assert.Contains("detail.textContent = item.detail.slice(0, MAX_LABEL_CHARS);", code);
+        Assert.Contains("node.textContent = body;", code);
 
         string runtime = Read("runtime-frame.js");
         Assert.Contains("if (event.source !== window.parent) return;", runtime);
@@ -499,9 +501,6 @@ public sealed class RunnableTests
         Assert.Contains("credentials: \"omit\"", runtime);
         Assert.Contains("/^\\/v1\\/packages\\/", runtime);                          // archives from the registry's v1 only
         Assert.Contains("timeoutMs: TIMEOUT_MS, maxOutputChars: MAX_OUTPUT_CHARS", runtime);
-        string editor = Read("editor-frame.js");
-        Assert.Contains("if (event.source !== window.parent) return;", editor);
-        Assert.Contains("parseHostToEditor(event.data)", editor);
 
         // The page's own script imports the component on a click, and from the build's folder only.
         string app = File.ReadAllText(Path.Combine(RepositoryRoot(), "Froglet.Registry", "Web", "Assets", "app.js"));
@@ -510,19 +509,168 @@ public sealed class RunnableTests
         Assert.True(click > 0 && app.IndexOf("import(runBase", StringComparison.Ordinal) > click, "the component is imported only in the click handler");
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(app, "import\\("));
 
-        foreach (string name in new[] { "froglet-runnable.js", "runtime-frame.js", "editor-frame.js", "froglet-embed.js", "runtime.html", "editor.html" })
+        foreach (string name in new[] { "froglet-runnable.js", "froglet-code.js", "froglet-code.css", "runtime-frame.js", "froglet-embed.js", "runtime.html" })
         {
             string script = Read(name);
             Assert.DoesNotContain("innerHTML", script);
+            Assert.DoesNotContain("outerHTML", script);
             Assert.DoesNotContain("insertAdjacentHTML", script);
+            Assert.DoesNotContain("document.write", script);
             Assert.DoesNotContain("document.cookie", script);
             Assert.DoesNotContain("localStorage", script);
             Assert.DoesNotContain("eval(", script);
+            Assert.DoesNotContain("new Function", script);
             Assert.DoesNotContain("http://", script);
             Assert.DoesNotContain("https://", script);                          // no CDN
+            Assert.DoesNotContain("monaco", script, StringComparison.OrdinalIgnoreCase);
         }
         Assert.DoesNotContain("<script>", Read("runtime.html"));
-        Assert.DoesNotContain("<script>", Read("editor.html"));
+    }
+
+    /// <summary>The editor's keywords are the compiler's: a keyword the language gains is coloured in the editor too.</summary>
+    [Fact]
+    public void TheEditorsKeywordsAreTheCompilers()
+    {
+        string code = File.ReadAllText(Path.Combine(RepositoryRoot(), "Web", "Froglet.Playground.Wasm", "wwwroot", "froglet-code.js"));
+        int start = code.IndexOf("export const KEYWORDS = Object.freeze([", StringComparison.Ordinal);
+        int end = code.IndexOf("]);", start, StringComparison.Ordinal);
+        string[] editor = System.Text.RegularExpressions.Regex.Matches(code[start..end], "\"([a-z]+)\"").Select(match => match.Groups[1].Value).ToArray();
+        string[] compiler = Enum.GetValues<Froglet.Syntax.SyntaxKind>()
+            .Select(kind => kind.ToString())
+            .Where(name => name.EndsWith("Keyword", StringComparison.Ordinal))
+            .Select(name => name[..^"Keyword".Length].ToLowerInvariant())
+            .Where(text => Froglet.Syntax.SyntaxFacts.GetKeywordKind(text).ToString().EndsWith("Keyword", StringComparison.Ordinal))
+            .Distinct()
+            .ToArray();
+        Assert.Equal(compiler.Order(), editor.Order());
+        Assert.All(editor, word => Assert.NotEqual(Froglet.Syntax.SyntaxKind.IdentifierToken, Froglet.Syntax.SyntaxFacts.GetKeywordKind(word)));
+    }
+
+    /// <summary>
+    /// A block keeps its colours when it becomes its own editor: froglet-code.js's lexer gives every character the
+    /// class the server's FrogletHighlighter gave it, on the repository's examples and on 800 seeded random sources.
+    /// Needs node on the PATH (as the rest of the component's tests); without it, says so and checks nothing.
+    /// </summary>
+    [Fact]
+    public void TheEditorColoursCodeAsTheServerDoes()
+    {
+        string root = RepositoryRoot();
+        List<string> sources = Directory.EnumerateFiles(Path.Combine(root, "Examples"), "*.flet", SearchOption.AllDirectories)
+            .Order(StringComparer.Ordinal)
+            .Select(File.ReadAllText)
+            .Where(text => text.Length <= Web.FrogletHighlighter.MaxChars)
+            .Take(400)
+            .ToList();
+        string[] pieces =
+        [
+            "var", "const", "fun", "return", "if", "else", "for", "in", "true", "null", "class", "this", "import",
+            "foo", "Bar", "_x", "x1", "été", "名前", "Point", "print",
+            "12", "3.5", "12px", "1.5rem", "7min", "3mx", "9_", "4s", "2.turn", "10vh", "1e5", "007",
+            "\"a\"", "\"x${y}z\"", "\"${\"n\"}\"", "\"unterminated", "\"esc\\\"q\"", "\"${a /* c */ }\"", "\"${ {} }\"", "\"${",
+            "\"\\", "\"\\$", "\"${a // c", "\"${\"in${x}\"}\"",
+            "// c", "/* b */", "/* open", "/**/", "/", "*",
+            "(", ")", "{", "}", "[", "]", ".", "..", "?.", "??", "??=", "&&", "||", "&", "|", "#", "$", "@", ";", ",",
+            "=>", "==", "!=", "!", "+=", "<=", "<", ">", "%", "~", "`", "'", "\\",
+            " ", " ", "  ", "\t", "\n", "\n", "\r\n", "\r", "\f", "\u00a0", "\ud83d\udc38",
+        ];
+        Random random = new(20261203);
+        for (int index = 0; index < 800; index++)
+        {
+            int count = random.Next(0, 40);
+            System.Text.StringBuilder text = new();
+            for (int piece = 0; piece < count; piece++)
+                text.Append(pieces[random.Next(pieces.Length)]);
+            sources.Add(text.ToString());
+        }
+
+        string[]? editor = NodeClasses(root, sources);
+        if (editor is null)
+        {
+            Console.WriteLine("node is not on the PATH: the editor's colours were not compared with the server's.");
+            return;
+        }
+        Assert.Equal(sources.Count, editor.Length);
+        for (int index = 0; index < sources.Count; index++)
+        {
+            string source = sources[index];
+            string server = ServerClasses(Web.FrogletHighlighter.Highlight(source).ToString());
+            Assert.Equal(source.Length, server.Length);
+            for (int position = 0; position < source.Length; position++)
+            {
+                if (source[position] is '\r' or '\n')
+                    continue;   // a newline is a token on both sides, and invisible
+                if (server[position] != editor[index][position])
+                {
+                    int from = Math.Max(0, position - 20);
+                    Assert.Fail($"source {index}, character {position}: server '{server[position]}', editor '{editor[index][position]}' in " +
+                                System.Text.Json.JsonSerializer.Serialize(source[from..Math.Min(source.Length, position + 20)]));
+                }
+            }
+        }
+    }
+
+    /// <summary>One letter per UTF-16 unit of the highlighted HTML's text: the class of the span it is in.</summary>
+    private static string ServerClasses(string html)
+    {
+        System.Text.StringBuilder classes = new();
+        char current = '.';
+        int index = 0;
+        while (index < html.Length)
+        {
+            if (html.AsSpan(index).StartsWith("<span class=\""))
+            {
+                int quote = html.IndexOf('"', index + 13);
+                current = html[(index + 13)..quote] switch
+                {
+                    "tok-kw" => 'k', "tok-str" => 's', "tok-num" => 'n', "tok-com" => 'c', "tok-type" => 't', "tok-fn" => 'f',
+                    "tok-punct" => 'p', _ => '?',
+                };
+                index = html.IndexOf('>', quote) + 1;
+                continue;
+            }
+            if (html.AsSpan(index).StartsWith("</span>"))
+            {
+                current = '.';
+                index += 7;
+                continue;
+            }
+            int next = html.IndexOf('<', index);
+            if (next < 0)
+                next = html.Length;
+            classes.Append(current, System.Net.WebUtility.HtmlDecode(html[index..next]).Length);
+            index = next;
+        }
+        return classes.ToString();
+    }
+
+    private static string[]? NodeClasses(string root, List<string> sources)
+    {
+        System.Diagnostics.ProcessStartInfo start = new("node", Path.Combine(root, "Web", "Froglet.Playground.Wasm", "test", "highlight-classes.mjs"))
+        {
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        System.Diagnostics.Process process;
+        try
+        {
+            process = System.Diagnostics.Process.Start(start)!;
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return null;
+        }
+        using (process)
+        {
+            Task<string> output = process.StandardOutput.ReadToEndAsync();
+            Task<string> error = process.StandardError.ReadToEndAsync();
+            process.StandardInput.Write(System.Text.Json.JsonSerializer.Serialize(sources));
+            process.StandardInput.Close();
+            Assert.True(process.WaitForExit(60_000), "node did not finish");
+            Assert.True(process.ExitCode == 0, error.Result);
+            return System.Text.Json.JsonSerializer.Deserialize<string[]>(output.Result);
+        }
     }
 
     [Fact]
@@ -536,16 +684,18 @@ public sealed class RunnableTests
             File.WriteAllBytes(Path.Combine(playground, "_framework", "dotnet.native.abc.wasm"), new byte[3 * 1024 * 1024]);
             File.WriteAllBytes(Path.Combine(playground, "_framework", "dotnet.native.abc.wasm.br"), new byte[1024 * 1024]);
             File.WriteAllBytes(Path.Combine(playground, "_framework", "dotnet.js.map"), new byte[5 * 1024 * 1024]);
-            File.WriteAllBytes(Path.Combine(playground, "editor.css"), new byte[9 * 1024 * 1024]);    // only on Edit
-            RunHost first = RunHost.Of(playground, null)!;
-            Assert.Equal(1000 + 1024 * 1024, first.Bytes);                    // the Brotli copy, no source map, no editor
+            File.WriteAllBytes(Path.Combine(playground, "froglet-code.js"), new byte[2000]);                // the editor: counted
+            File.WriteAllBytes(Path.Combine(playground, "froglet-code.js.br"), new byte[500]);
+            File.WriteAllBytes(Path.Combine(playground, "index.html"), new byte[9 * 1024 * 1024]);          // the playground's own page: not
+            RunHost first = RunHost.Of(playground)!;
+            Assert.Equal(1000 + 500 + 1024 * 1024, first.Bytes);              // Brotli copies, no source map, no other page
             Assert.Equal("1.0 MB", first.Size);
             Assert.Matches("^[0-9a-f]{16}$", first.Build);
-            Assert.Equal(first, RunHost.Of(playground, null));
+            Assert.Equal(first, RunHost.Of(playground));
             File.WriteAllText(Path.Combine(playground, "runtime-frame.js"), "changed");
-            Assert.NotEqual(first.Build, RunHost.Of(playground, null)!.Build);
-            Assert.Null(RunHost.Of(null, null));
-            Assert.Null(RunHost.Of(Path.Combine(playground, "missing"), null));
+            Assert.NotEqual(first.Build, RunHost.Of(playground)!.Build);
+            Assert.Null(RunHost.Of(null));
+            Assert.Null(RunHost.Of(Path.Combine(playground, "missing")));
         }
         finally
         {

@@ -8,7 +8,7 @@ namespace Froglet.Registry.Web;
 
 /// <summary>
 /// The playground this registry serves for runnable examples, as pages refer to it: a build id that changes whenever
-/// one of its files (or Monaco's) changes, so everything under <c>/run/b/{build}/</c> can be cached as immutable, and
+/// one of its files changes, so everything under <c>/run/b/{build}/</c> can be cached as immutable, and
 /// the bytes a reader's first Run downloads (shown on the Run button). Computed once, when first asked.
 /// </summary>
 public sealed record RunHost(string Build, long Bytes)
@@ -16,21 +16,22 @@ public sealed record RunHost(string Build, long Bytes)
     /// <summary>The folder pages load the playground from.</summary>
     public string Base => $"/run/b/{Build}/";
 
-    /// <summary>What the first Run fetches besides the runtime's own files: the frame and its scripts.</summary>
+    /// <summary>
+    /// What the first Run (or Edit: the same files, the editor is the code block itself) fetches besides the runtime's
+    /// own files: the page's scripts, the code block's editor and its styles, the runtime frame and its scripts.
+    /// </summary>
     private static readonly string[] FirstRunFiles =
     [
-        "froglet-runnable.js", "froglet-embed.js", "runtime.html", "runtime-frame.js", "froglet-playground.js",
-        "froglet-worker.js", "froglet-runtime.js",
+        "froglet-runnable.js", "froglet-embed.js", "froglet-code.js", "froglet-code.css", "runtime.html", "runtime-frame.js",
+        "froglet-playground.js", "froglet-worker.js", "froglet-runtime.js",
     ];
 
-    public static RunHost? Of(string? playground, string? monaco)
+    public static RunHost? Of(string? playground)
     {
         if (playground is null || !Directory.Exists(playground))
             return null;
         using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         Add(hash, "playground", playground);
-        if (monaco is not null && Directory.Exists(monaco))
-            Add(hash, "monaco", monaco);
         string build = Convert.ToHexString(hash.GetHashAndReset())[..16].ToLowerInvariant();
 
         long bytes = FirstRunFiles.Sum(name => Sent(Path.Combine(playground, name)));

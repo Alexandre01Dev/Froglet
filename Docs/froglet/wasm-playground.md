@@ -49,10 +49,13 @@ rules as `frog install`, into .NET's in-memory file system, under a manifest tha
 refuses them all. A runtime started after a stop or a time limit gets them again. The language server sees them when
 the document is `file:///frogpkg/example/main.flet`. Only pure Froglet packages are accepted.
 
-`froglet-runnable.js` (the host page's side), `runtime.html` (the shared, invisible runtime frame) and `editor.html`
-(the editor frame, on Edit only) are the reusable component frogpkg uses; they speak `froglet-embed/1`
-(`Docs/froglet/embed-protocol.md`, parsed by `froglet-embed.js`). `test/runnable.mjs` checks the workspace under Node
-with real archives; `test/embed-protocol.mjs` checks the protocol, with seeded random messages.
+`froglet-runnable.js` (the host page's side), `froglet-code.js` (the code block that is its own editor and shows a
+run's values) and `runtime.html` (the shared, invisible runtime frame) are the reusable component frogpkg uses; they
+speak `froglet-embed/1` (`Docs/froglet/embed-protocol.md`, parsed by `froglet-embed.js`). `run(source, { traceValues:
+true })` also answers with `values`: what each line assigned or computed (`FletValueTrace`). `test/runnable.mjs`
+checks the workspace under Node with real archives; `test/embed-protocol.mjs` checks the protocol, with seeded random
+messages; `test/froglet-code.mjs` the code block's lexer and editing helpers; `test/runtime-frame.mjs` the runtime
+frame with a real runtime, traced runs included.
 
 ## Checking an answer (InTrain)
 

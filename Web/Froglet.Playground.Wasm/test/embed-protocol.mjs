@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// froglet-embed/1, the protocol between a host page and the frames that run or edit Froglet code
+// froglet-embed/1, the protocol between a host page and the frame that runs Froglet code
 // (Docs/froglet/embed-protocol.md): its parser, on the messages each side may send, on the ones it must drop, and on
 // seeded random input (every message a frame receives is untrusted). Needs nothing built.
 //
@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const wwwroot = join(dirname(fileURLToPath(import.meta.url)), "..", "wwwroot");
 const {
-    PROTOCOL, LIMITS, SURFACES, message, parseHostToRuntime, parseRuntimeToHost, parseHostToEditor, parseEditorToHost,
+    PROTOCOL, LIMITS, SURFACES, message, parseHostToRuntime, parseRuntimeToHost,
 } = await import(pathToFileURL(join(wwwroot, "froglet-embed.js")).href);
 
 let failures = 0;
@@ -34,7 +34,11 @@ check("init with a package", parsed?.type === "init" && parsed.package.name === 
 parsed = parseHostToRuntime(message("init", {}));
 check("init without a package runs plain Froglet on the console", parsed?.package === null && parsed.surfaces[0] === "console", show(parsed));
 parsed = parseHostToRuntime(message("run", { runId: "r1", files: { "main.flet": "print(1);" } }));
-check("run", parsed?.type === "run" && parsed.files["main.flet"] === "print(1);" && parsed.stdin === null, show(parsed));
+check("run", parsed?.type === "run" && parsed.files["main.flet"] === "print(1);" && parsed.stdin === null && parsed.trace === false, show(parsed));
+parsed = parseHostToRuntime(message("run", { runId: "r2", files: { "main.flet": "" }, trace: true }));
+check("run with a trace of values", parsed?.trace === true, show(parsed));
+parsed = parseHostToRuntime(message("run", { runId: "r2", files: { "main.flet": "" }, trace: "yes" }));
+check("a trace is asked with true only", parsed?.trace === false, show(parsed));
 parsed = parseHostToRuntime(message("stop", {}));
 check("stop without a run id stops whatever runs", parsed?.type === "stop" && parsed.runId === null, show(parsed));
 parsed = parseHostToRuntime(message("lsp", { requestId: "h1", message: { jsonrpc: "2.0", id: 1, method: "initialize" } }));
@@ -46,10 +50,12 @@ parsed = parseRuntimeToHost(message("event", { runId: "r1", kind: "exit", code: 
 check("exit event", parsed?.code === 124 && parsed.reason === "timeout", show(parsed));
 parsed = parseRuntimeToHost(message("status", { state: "loaded", packages: ["json 1.0.0"], ms: 812 }));
 check("status", parsed?.state === "loaded" && parsed.ms === 812 && parsed.packages[0] === "json 1.0.0", show(parsed));
-parsed = parseEditorToHost(message("change", { source: "x" }));
-check("editor change", parsed?.type === "change" && parsed.source === "x", show(parsed));
-parsed = parseHostToEditor(message("init", { source: "x", theme: "dark", language: true }));
-check("editor init", parsed?.theme === "dark" && parsed.language === true, show(parsed));
+const traced = { line: 2, name: "i", count: 10, last: "9", values: ["0", "1"], more: true };
+parsed = parseRuntimeToHost(message("event", { runId: "r1", kind: "values", values: [traced, { ...traced, name: null, line: 3 }], truncated: false }));
+check("values event", parsed?.kind === "values" && parsed.values.length === 2 && parsed.values[0].name === "i" &&
+    parsed.values[0].count === 10 && parsed.values[0].more === true && parsed.values[1].name === null && parsed.truncated === false, show(parsed));
+check("the editor frame's messages are gone", parseHostToRuntime(message("change", { source: "x" })) === null &&
+    parseRuntimeToHost(message("height", { height: 10 })) === null);
 
 // ── What is dropped ─────────────────────────────────────────────────────────
 
@@ -72,8 +78,7 @@ const dropped = [
     ["an event with an unknown kind", parseRuntimeToHost(message("event", { runId: "r1", kind: "html", html: "<b>" }))],
     ["an exit without an integer code", parseRuntimeToHost(message("event", { runId: "r1", kind: "exit", code: "0" }))],
     ["a status with an unknown state", parseRuntimeToHost(message("status", { state: "navigate", url: "https://example.com" }))],
-    ["an editor height that is not a number", parseEditorToHost(message("height", { height: "1e9px" }))],
-    ["an editor source over the limit", parseEditorToHost(message("change", { source: "x".repeat(LIMITS.maxSourceChars + 1) }))],
+    ["values that are not a list", parseRuntimeToHost(message("event", { runId: "r1", kind: "values", values: "x = 1" }))],
 ];
 for (const [name, result] of dropped)
     check(`dropped: ${name}`, result === null, show(result));
@@ -85,6 +90,29 @@ check("diagnostics are capped", parsed?.diagnostics.length === LIMITS.maxDiagnos
 parsed = parseRuntimeToHost(message("event", { runId: "r1", kind: "diagnostics", diagnostics: [{ code: "E", message: 7, line: -4, column: 1e12, severity: "<b>" }] }));
 check("diagnostics keep only checked fields", parsed?.diagnostics[0].line === 0 && parsed.diagnostics[0].column === 0 &&
     parsed.diagnostics[0].message === "" && parsed.diagnostics[0].severity === "error", show(parsed));
+// One traced value that does not fit is dropped; the others stay.
+const bad = [
+    ["a line that is not a positive integer", { ...traced, line: 0 }],
+    ["a line past the limit", { ...traced, line: LIMITS.maxLine + 1 }],
+    ["a name with markup", { ...traced, name: "<img src=x>" }],
+    ["a name that is not text", { ...traced, name: 7 }],
+    ["a count of zero", { ...traced, count: 0 }],
+    ["a count that is not an integer", { ...traced, count: 1.5 }],
+    ["a last value too long", { ...traced, last: "x".repeat(LIMITS.maxValueChars + 1) }],
+    ["a last value that is not text", { ...traced, last: { toString: "x" } }],
+    ["too many values", { ...traced, values: Array(LIMITS.maxTraceValues + 1).fill("1") }],
+    ["a value too long", { ...traced, values: ["x".repeat(LIMITS.maxValueChars + 1)] }],
+    ["a value that is not text", { ...traced, values: [1] }],
+];
+for (const [name, entry] of bad) {
+    parsed = parseRuntimeToHost(message("event", { runId: "r1", kind: "values", values: [traced, entry] }));
+    check(`traced value dropped: ${name}`, parsed?.values.length === 1 && parsed.values[0].line === traced.line, show(parsed));
+}
+parsed = parseRuntimeToHost(message("event", { runId: "r1", kind: "values", values: Array(LIMITS.maxTraceEntries + 5).fill(traced) }));
+check("values are capped, and say so", parsed?.values.length === LIMITS.maxTraceEntries && parsed.truncated === true, show(parsed?.values.length));
+parsed = parseRuntimeToHost(message("event", { runId: "r1", kind: "values", values: [{ ...traced, extra: "<b>", values: ["a"] }] }));
+check("a traced value keeps only its fields", parsed && Object.keys(parsed.values[0]).sort().join() === "count,last,line,more,name,values", show(parsed));
+
 check("message() cannot be told another protocol", message("run", { protocol: "x", type: "eval" }).protocol === PROTOCOL &&
     message("run", { type: "eval" }).type === "run");
 
@@ -101,8 +129,10 @@ const random = () => {
 };
 const pick = items => items[Math.floor(random() * items.length)];
 const KEYS = ["protocol", "type", "runId", "requestId", "files", "source", "package", "name", "version", "surfaces", "kind",
-    "text", "code", "diagnostics", "message", "messages", "jsonrpc", "height", "stdin", "state", "__proto__", "constructor", "main.flet"];
+    "text", "code", "diagnostics", "message", "messages", "jsonrpc", "height", "stdin", "state", "__proto__", "constructor", "main.flet",
+    "trace", "values", "line", "count", "last", "more", "truncated"];
 const TYPES = ["init", "run", "stop", "lsp", "ready", "status", "event", "change", "height", "set", "markers", "eval", ""];
+const KINDS = ["started", "stdout", "stderr", "values", "diagnostics", "exit", "html"];
 function value(depth) {
     switch (Math.floor(random() * (depth > 3 ? 6 : 9))) {
         case 0: return null;
@@ -117,12 +147,17 @@ function value(depth) {
             for (let index = Math.floor(random() * 6); index > 0; index--) object[pick(KEYS)] = value(depth + 1);
             if (random() < 0.7) object.protocol = PROTOCOL;
             if (random() < 0.8) object.type = pick(TYPES);
+            if (random() < 0.3) object.kind = pick(KINDS);
+            if (random() < 0.2) object.values = Array.from({ length: Math.floor(random() * 4) }, () => random() < 0.5 ? value(depth + 1) :
+                { line: pick([1, 2, 0, -1, 1.5, 1e7]), name: pick([null, "i", "<b>", 3, "_x9"]), count: pick([1, 10, 0, NaN, 2 ** 60]),
+                  last: pick(["1", "", "x".repeat(70), 5]), values: pick([[], ["0"], [1], "x", Array(60).fill("1")]), more: pick([true, "yes"]) });
             return object;
         }
     }
 }
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
-const parsers = { parseHostToRuntime, parseRuntimeToHost, parseHostToEditor, parseEditorToHost };
+const parsers = { parseHostToRuntime, parseRuntimeToHost };
+const VARIABLE = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 let accepted = 0;
 const ROUNDS = 30_000;
 for (let round = 0; round < ROUNDS; round++) {
@@ -150,6 +185,18 @@ for (let round = 0; round < ROUNDS; round++) {
             check(`${name}: source capped`, result.source.length <= LIMITS.maxSourceChars);
         if (result.surfaces)
             check(`${name}: known surfaces only`, result.surfaces.every(item => SURFACES.includes(item)), show(result));
+        if (result.values) {
+            check(`${name}: values capped`, result.values.length <= LIMITS.maxTraceEntries, show(result.values.length));
+            for (const entry of result.values) {
+                check(`${name}: a traced value is checked`, Number.isInteger(entry.line) && entry.line >= 1 && entry.line <= LIMITS.maxLine &&
+                    (entry.name === null || VARIABLE.test(entry.name)) && Number.isSafeInteger(entry.count) && entry.count >= 1 &&
+                    typeof entry.last === "string" && entry.last.length <= LIMITS.maxValueChars &&
+                    entry.values.length <= LIMITS.maxTraceValues && entry.values.every(item => typeof item === "string" && item.length <= LIMITS.maxValueChars) &&
+                    typeof entry.more === "boolean", show(entry));
+            }
+        }
+        if (result.trace !== undefined)
+            check(`${name}: trace is a boolean`, typeof result.trace === "boolean", show(result));
         if (result.package)
             check(`${name}: package names are plain`, /^[a-z][a-z0-9_-]*$/.test(result.package.name) && !result.package.version.includes("/"), show(result));
     }

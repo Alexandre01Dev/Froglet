@@ -84,10 +84,12 @@ A `froglet run` fence in a README or docs page is an example the reader can run 
 plugged in; `frog publish` runs each one first and refuses a wrong output, so the output shown is the code's. The
 playground is "smart" (the user's word): a page view loads nothing (the playground is named in a meta tag, the Run
 bars are revealed by `app.js`, the Run button says what the first run downloads); the first Run loads the runtime,
-its worker and the package's closure in parallel, digest-checked; the editor (Monaco and the language server) loads
-only on Edit; one runtime per page serves every example; everything is fetched from fingerprinted, immutable URLs
-(`/run/b/{build}/`). The frames come from a run origin, another host than the registry's (a real origin: their worker
-starts and the cache holds; the registry's cookies stay out of reach), still sandboxed; the host page and them speak
+its worker and the package's closure in parallel, digest-checked; the editor is the code block itself
+(`froglet-code.js`, a text area over the highlighted code, no frame and no third-party code; completion from the
+runtime's language server), and after a run each line shows the values it computed (the compiler's and the VM's
+bounded trace); one runtime per page serves every example; everything is fetched from fingerprinted, immutable URLs
+(`/run/b/{build}/`). The runtime frame comes from a run origin, another host than the registry's (a real origin: its
+worker starts and the cache holds; the registry's cookies stay out of reach), still sandboxed; the host page and it speak
 `froglet-embed/1`
 (`Docs/froglet/embed-protocol.md`). The registry never runs package code.
 

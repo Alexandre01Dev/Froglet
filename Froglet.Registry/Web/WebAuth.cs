@@ -164,18 +164,18 @@ public static class SecurityHeaders
     public static string RunHostPolicy(string ancestors, string? archiveOrigin) =>
         "sandbox allow-scripts allow-same-origin; default-src 'none'; script-src 'self' 'wasm-unsafe-eval' blob:; " +
         $"worker-src 'self' blob:; connect-src 'self'{(archiveOrigin is null ? "" : " " + archiveOrigin)}; " +
-        "style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; " +
+        "style-src 'none'; font-src 'none'; img-src 'none'; " +
         $"frame-ancestors {ancestors}; base-uri 'none'; form-action 'none'; object-src 'none'";
 
     /// <summary>
     /// The policy of a runnable example's frame (/run/): a sandbox without <c>allow-same-origin</c>, so the frame has an
     /// opaque origin — no cookie, no storage, no access to the registry's pages, every request it makes cross-origin
-    /// and anonymous. It may run the .NET runtime (wasm) and Monaco, which writes its own styles; it may fetch the
+    /// and anonymous. It may run the .NET runtime (wasm), and has no style of its own to load; it may fetch the
     /// registry's public files and nothing else, and only the registry may frame it.
     /// </summary>
     public const string RunFramePolicy =
         "sandbox allow-scripts; default-src 'none'; script-src 'self' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; " +
-        "connect-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; " +
+        "connect-src 'self'; style-src 'none'; font-src 'none'; img-src 'none'; " +
         "frame-ancestors 'self'; base-uri 'none'; form-action 'none'; object-src 'none'";
 
     public static void Apply(HttpContext context, RegistryOptions options)
