@@ -141,26 +141,28 @@ of them, and `trace.measure` names what a function boundary does not show.
 **Off: nothing.** Without the switch the C backend emits no zone and no profiler header, and the instrumented unit
 with its instrumentation lines removed is the uninstrumented unit, byte for byte
 (`TracyInstrumentationTests.On_TheSwitchOnlyAddsLines`): the C compiler is given the same code as if the switch did
-not exist. What `std.trace` emits for a profiler is under `#ifdef FROGLET_TRACY`, which only an instrumented build
+not exist. Checked on the machine code too: with the switch off, `froglet-rt.c` and a program compile (clang -O2) to
+the same instructions as with `main`'s runtime. What `std.trace` emits for a profiler is under `#ifdef FROGLET_TRACY`, which only an instrumented build
 defines; in a native program on its own, `trace.*` calls compile to functions that do nothing.
 
 **On**, measured with `scripts/tracy-overhead.sh` on `Examples/Froglet/tracy/overhead.flet` (2.69 million calls of
 `fib`, 100,000 lists of 8 records, a loop of 200 million iterations that calls nothing), clang -O2, x86-64 Linux, best
-of five runs:
+of five runs, on a machine other jobs were using (two runs of the script, 40 minutes apart, are given where they
+differ):
 
 | Build | Wall time | |
 |---|---:|---|
-| off (`frog run --native`) | 0.17 s | |
-| on, nothing connected, call stacks off | 0.61 s | |
-| on, nothing connected, call stacks 16 deep | 0.92 s | |
-| on, captured by `tracy-capture` (to the end of the send) | 0.82 s | a 7.2 MB capture |
+| off (`frog run --native`) | 0.16 to 0.17 s | |
+| on, nothing connected, call stacks off | 0.59 to 0.61 s | |
+| on, nothing connected, call stacks 16 deep | 0.88 to 0.92 s | |
+| on, captured by `tracy-capture` (to the end of the send) | 0.77 to 0.82 s | a 7.2 MB capture |
 
-- **About 0.41 s per run is Tracy itself starting** (it calibrates its timer): an empty program takes 0.001 s off
-  and 0.41 s on. It is paid once, whatever the program does.
-- **About 10 ns per zone** once that start is left out, memory events without call stacks included. A function
+- **About 0.4 s per run is Tracy itself starting** (it calibrates its timer): an empty program takes 0.001 s off
+  and 0.40 to 0.41 s on. It is paid once, whatever the program does.
+- **10 to 14 ns per zone** once that start is left out, memory events without call stacks included. A function
   that only calls, like `fib`, is the worst case: it does nothing else. A loop that calls nothing costs nothing.
-- **Call stacks** are the expensive part of memory events: 16 frames on each allocation and free added 0.31 s
-  here. `--stack-depth 0` turns them off.
+- **Call stacks** are the expensive part of memory events: 16 frames on each allocation and free added about
+  0.3 s here. `--stack-depth 0` turns them off.
 - **Memory**: the client buffers events until something reads them (a few tens of bytes per zone). Under
   `frog diagnose` the capture tool reads as the program runs.
 - **Size**: the instrumented binary carries Tracy's client and debug information: 2.1 MB against 35 KB here.
