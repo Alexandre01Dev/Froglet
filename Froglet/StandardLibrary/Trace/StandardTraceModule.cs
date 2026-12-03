@@ -26,6 +26,19 @@ public interface IFletTraceSink
 
     /// <summary>Asks for a black box report now, with the program's reason; answers whether one is being written.</summary>
     bool Report(string reason);
+
+    /// <summary>A number at this instant, under a name (the black box's counter, a profiler's plot). Does nothing by default.</summary>
+    void Plot(string name, double value)
+    {
+    }
+
+    /// <summary>
+    /// A frame ends here: the main frame when <paramref name="name"/> is empty, else a frame set of that name. Does
+    /// nothing by default (an engine marks its own frames).
+    /// </summary>
+    void Frame(string name)
+    {
+    }
 }
 
 /// <summary>The names and host operations of <c>std.trace</c>, shared by the module, the C backend and the web build.</summary>
@@ -61,7 +74,8 @@ public static class TraceApi
 
 /// <summary>
 /// <c>std.trace</c>: a program names instants (<c>trace.mark</c>) and phases (<c>trace.measure</c>) in the engine's
-/// black box, and asks for a report (<c>trace.report</c>), on every backend. The virtual machine sends them to the
+/// black box, records numbers (<c>trace.plot</c>) and frames (<c>trace.frame</c>), and asks for a report
+/// (<c>trace.report</c>), on every backend. An instrumented native program (<c>frog diagnose</c>) gives them to Tracy. The virtual machine sends them to the
 /// <see cref="IFletTraceSink"/> its host installs; a native library (<c>frog build --lib</c>) to the page host it is
 /// attached to (operations 180 to 183, c-abi.md); a web build to the browser's <c>performance</c> marks and measures.
 /// </summary>
@@ -112,6 +126,19 @@ public sealed class StandardTraceModule : IFletModule
                 "Asks the engine for a black box report now; answers whether one is being written (false without a black box).",
                 FletTypeFacts.Bool,
                 [new FletNativeParameterInfo("reason", FletTypeFacts.String, false, "Why, written in the report.")]));
+        module.NativeFunction("plot", 2, 2, Plot, realTimeSafe: false, mayAllocate: false,
+            new FletNativeFunctionInterface(
+                "Records a number at this instant under a name: a counter of the engine's black box, a plot in Tracy.",
+                FletTypeFacts.Void,
+                [
+                    new FletNativeParameterInfo("name", FletTypeFacts.String, false, "The plot's name (120 bytes are kept)."),
+                    new FletNativeParameterInfo("value", FletTypeFacts.Float, false, "The value now.")
+                ]));
+        module.NativeFunction("frame", 0, 1, Frame, realTimeSafe: false, mayAllocate: false,
+            new FletNativeFunctionInterface(
+                "Marks the end of a frame for a profiler: the main frame, or a frame set of its own when named.",
+                FletTypeFacts.Void,
+                [new FletNativeParameterInfo("name", FletTypeFacts.String, true, "A frame set's name; the main frame without one.")]));
         module.NativeFunction(TraceApi.BeginName, 1, 1, Begin, realTimeSafe: false, mayAllocate: false,
             new FletNativeFunctionInterface("trace.measure's start, written by the compiler.", FletTypeFacts.Void,
                 [new FletNativeParameterInfo("name", FletTypeFacts.String)]));
@@ -158,6 +185,27 @@ public sealed class StandardTraceModule : IFletModule
             Guard(() => written = sink.Report(reason));
         }
         return FletCallResult.Success(FletValue.FromBoolean(written));
+    }
+
+    private FletCallResult Plot(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        if (Sink is { } sink && arguments[1].Kind is (FletValueKind.Integer or FletValueKind.Float))
+        {
+            double value = arguments[1].AsFloat();
+            string name = Text(arguments[0]);
+            Guard(() => sink.Plot(name, value));
+        }
+        return FletCallResult.Success(FletValue.Null);
+    }
+
+    private FletCallResult Frame(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        if (Sink is { } sink)
+        {
+            string name = arguments.Length > 0 ? Text(arguments[0]) : "";
+            Guard(() => sink.Frame(name));
+        }
+        return FletCallResult.Success(FletValue.Null);
     }
 
     private static FletCallResult MeasureAsValue(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>

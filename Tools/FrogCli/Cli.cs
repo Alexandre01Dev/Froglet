@@ -60,6 +60,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             "ai" => Ai(),
             "debug" => Debug(),
             "trace" => Trace(),
+            "diagnose" => await Diagnose(),
             _ => throw new CliUsageException(SuggestCommand(command))
         };
     }
@@ -74,7 +75,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     private static readonly string[] Commands =
     [
         "new", "init", "run", "build", "check", "test", "explain", "add", "remove", "install", "update", "publish", "search", "list",
-        "registry", "mcp", "ai", "debug", "trace", "help"
+        "registry", "mcp", "ai", "debug", "trace", "diagnose", "help"
     ];
 
     public static bool IsCommand(string name) => Commands.Contains(name) || name is "fmt" or "format";

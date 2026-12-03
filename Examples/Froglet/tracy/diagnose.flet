@@ -1,0 +1,62 @@
+// A program to diagnose: frog diagnose Examples/Froglet/tracy/diagnose.flet
+//
+// Every function below becomes a zone in Tracy, named as here and placed on its line. std.trace adds what a
+// profiler cannot guess: named phases (trace.measure), messages (trace.mark), numbers over time (trace.plot)
+// and frames (trace.frame).
+include std.trace as trace;
+
+record Particle { x: Float, speed: Float }
+
+fun fib(n: Int): Int {
+    if (n < 2) { return n; }
+    return fib(n - 1) + fib(n - 2);
+}
+
+fun spawn(count: Int): List<Particle> {
+    List<Particle> particles = [];
+    for (i in 0..count) {
+        particles.add(Particle(x: 0.0, speed: 1.0 + i * 0.5));
+    }
+    return particles;
+}
+
+fun step(particles: List<Particle>, dt: Float): Float {
+    var farthest = 0.0;
+    for (i in 0..particles.length) {
+        var p = particles[i];
+        var moved = Particle(x: p.x + p.speed * dt, speed: p.speed);
+        particles[i] = moved;
+        if (moved.x > farthest) { farthest = moved.x; }
+    }
+    return farthest;
+}
+
+fun labels(count: Int): List<String> {
+    List<String> names = [];
+    for (i in 0..count) {
+        names.add("particle " + str(i));
+    }
+    return names;
+}
+
+fun main(): Int {
+    trace.mark("start", "40 frames of 200 particles");
+    var particles = spawn(200);
+    var total = 0;
+    for (frame in 0..40) {
+        trace.measure("simulate", fun() {
+            var farthest = step(particles, 0.016);
+            trace.plot("farthest", farthest);
+        });
+        trace.measure("think", fun() {
+            total = total + fib(12);
+        });
+        if (frame % 10 == 0) {
+            var names = labels(50);
+            print("frame", frame, "labels", names.length);
+        }
+        trace.frame();
+    }
+    trace.mark("done");
+    return total;
+}

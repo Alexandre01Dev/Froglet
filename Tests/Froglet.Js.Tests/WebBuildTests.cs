@@ -893,6 +893,36 @@ public sealed class WebBuildTests
         Assert.Equal("inner,loaded|42 rows,start,sum / inner,sum", run.Output);
     }
 
+    /// <summary>
+    /// trace.plot is a mark whose detail is the value, trace.frame a mark named "frame" or by its own name; neither
+    /// throws without a performance object.
+    /// </summary>
+    [Fact]
+    public async Task Trace_PlotsAndFramesAreMarks()
+    {
+        string js = Compile("""
+            include std.trace as trace;
+
+            export fun main(): Int {
+                trace.plot("speed", 2.5);
+                trace.frame();
+                trace.frame("physics");
+                return 1;
+            }
+            """);
+        NodeRun run = await RunModule(js, """
+            const log=[];
+            Object.defineProperty(globalThis,"performance",{configurable:true,value:{
+              mark(n,o){log.push("mark "+n+(o?" |"+o.detail:""))}}});
+            log.push("main "+m.main());
+            Object.defineProperty(globalThis,"performance",{configurable:true,value:undefined});
+            log.push("main "+m.main());
+            process.stdout.write(log.join("\n"));
+            """);
+        Assert.True(run.ExitCode == 0, run.Error);
+        Assert.Equal("mark speed |2.5\nmark frame\nmark physics\nmain 1\nmain 1", run.Output.ReplaceLineEndings("\n"));
+    }
+
     [Fact]
     public void Trace_IsLinkedOnlyWhenTheLogicTraces()
     {

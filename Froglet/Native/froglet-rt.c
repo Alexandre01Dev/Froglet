@@ -614,11 +614,18 @@ static void froglet_release_acyclic(void *context, void *cell, uint8_t type) {
     froglet_release_child(value);
 }
 
+/* A profiler's view of a collection (froglet-tracy.h, an instrumented build only); nothing otherwise. */
+#ifndef FROGLET_TRACE_COLLECTION_BEGIN
+#define FROGLET_TRACE_COLLECTION_BEGIN(roots) ((void)0)
+#define FROGLET_TRACE_COLLECTION_END() ((void)0)
+#endif
+
 FROGLET_RT_API void froglet_collect_cycles(void) {
     if (froglet_collecting || froglet_releasing || froglet_cycle_roots.count == 0)
         return;
     froglet_collecting = true;
     FROGLET_ON_COLLECTION();
+    FROGLET_TRACE_COLLECTION_BEGIN(froglet_cycle_roots.count);
 
     /* The buffer is taken whole: cells released while this runs are remembered in a fresh one. */
     FrogletNodes roots = froglet_cycle_roots;
@@ -673,6 +680,7 @@ FROGLET_RT_API void froglet_collect_cycles(void) {
     froglet_nodes_free(&white.garbage);
     froglet_nodes_free(&pass.stack);
     froglet_nodes_free(&roots);
+    FROGLET_TRACE_COLLECTION_END();
     froglet_collecting = false;
 }
 
