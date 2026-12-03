@@ -4,19 +4,19 @@ using System.Text;
 namespace Froglet.Gpu.Kernel;
 
 /// <summary>
-/// L'IR en GLSL 450 de calcul, pour frog-gpu (`fgpu_run_1d`).
+/// The IR as GLSL 450 compute, for frog-gpu (`fgpu_run_1d`).
 ///
-/// Liaisons : 0 = le tampon `FgMeta` (drapeau d'erreur, début de l'intervalle, longueurs des listes, scalaires),
-/// 1..n = les listes dans l'ordre des paramètres. Constantes poussées : (base, count) de `fgpu_run_1d`.
-/// Chaque accès à une liste est borné par le shader lui-même : un indice hors de la liste lève le bit 1 du drapeau et
-/// n'écrit rien (Metal n'a pas d'accès robuste). Une division entière par zéro lève le bit 2. Les entiers sont sur
+/// Bindings: 0 = the `FgMeta` buffer (error flag, range start, list lengths, scalars),
+/// 1..n = the lists in parameter order. Push constants: (base, count) of `fgpu_run_1d`.
+/// Every list access is bounds-checked by the shader itself: an index outside the list sets bit 1 of the flag and
+/// writes nothing (Metal has no robust access). An integer division by zero sets bit 2. Integers are
 /// 32 bits.
 /// </summary>
 internal static class GlslEmitter
 {
     public const uint ErrorIndex = 1, ErrorDivideByZero = 2;
 
-    /// <summary>La disposition du tampon FgMeta : un mot de 4 octets par entrée.</summary>
+    /// <summary>The layout of the FgMeta buffer: one 4-byte word per entry.</summary>
     internal sealed record MetaLayout(int Words, IReadOnlyDictionary<int, int> LengthWord,
         IReadOnlyDictionary<int, int> ScalarWord)
     {
@@ -39,7 +39,7 @@ internal static class GlslEmitter
         MetaLayout layout = Layout(ir);
         StringBuilder sb = new();
         sb.Append("#version 450\n");
-        sb.Append(CultureInfo.InvariantCulture, $"// frog.gpu : noyau '{ir.Name}' (généré, ne pas modifier)\n");
+        sb.Append(CultureInfo.InvariantCulture, $"// frog.gpu: kernel '{ir.Name}' (generated, do not edit)\n");
         sb.Append(CultureInfo.InvariantCulture, $"layout(local_size_x = {workgroup}) in;\n");
         sb.Append("layout(push_constant) uniform FgPush { uint base; uint count; } fg_p;\n");
         sb.Append("layout(std430, set = 0, binding = 0) buffer FgMeta {\n  uint fg_err;\n  int fg_start;\n");
@@ -165,7 +165,7 @@ internal static class GlslEmitter
                     break;
                 case KContinue:
                     Indent(depth);
-                    sb.Append(_loopDepth > 0 ? "continue;\n" : "return;\n"); // finir cette itération
+                    sb.Append(_loopDepth > 0 ? "continue;\n" : "return;\n"); // finish this iteration
                     break;
                 default:
                     throw new InvalidOperationException(statement.ToString());
@@ -262,7 +262,7 @@ internal static class GlslEmitter
         {
             long v = (long)value;
             if (v is < int.MinValue or > int.MaxValue)
-                return v < 0 ? "int(0x80000000)" : "int(0x7FFFFFFF)"; // saturé : le runtime refuse ces entrées sur le GPU
+                return v < 0 ? "int(0x80000000)" : "int(0x7FFFFFFF)"; // saturated: the runtime refuses these inputs on the GPU
             return v == int.MinValue ? "int(0x80000000)" : v.ToString(CultureInfo.InvariantCulture);
         }
     }

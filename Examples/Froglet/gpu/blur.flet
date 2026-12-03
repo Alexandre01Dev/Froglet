@@ -1,5 +1,5 @@
-// frog.gpu : flou d'une image en niveaux de gris, sur le GPU s'il existe, sinon sur tous les cœurs.
-// La fonction @gpu garde le sens d'un programme séquentiel : sans `use frog.gpu`, son corps tourne tel quel.
+// frog.gpu: blur of a grayscale image, on the GPU if there is one, otherwise on all CPU cores.
+// The @gpu function keeps the meaning of a sequential program: without `use frog.gpu`, its body runs as is.
 use frog.gpu;
 
 @gpu
@@ -28,7 +28,7 @@ List<Float32> blurred = [];
 for (i in 0..w * h) {
     var x = i % w;
     var y = i / w;
-    // Un damier et un dégradé : le flou se voit sur les bords des cases.
+    // A checkerboard and a gradient: the blur shows on the edges of the squares.
     var checker = ((x / 32) + (y / 32)) % 2;
     image.add(Float(checker) * 0.8 + Float(x) / Float(w) * 0.2);
     blurred.add(0.0);
@@ -38,6 +38,6 @@ Float sum = 0.0;
 for (i in 0..w * h) {
     sum += blurred[i];
 }
-print("palier", gpuLastTier());
-print("somme", sum);
+print("tier", gpuLastTier());
+print("sum", sum);
 print("pixels", blurred[0], blurred[w * 16 + 31], blurred[w * h - 1]);

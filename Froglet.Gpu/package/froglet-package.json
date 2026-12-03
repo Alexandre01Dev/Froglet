@@ -3,12 +3,12 @@
   "id": "frog.gpu",
   "version": "0.1.0",
   "froglet": { "minimumVersion": "0.1" },
-  "documentation": "Calcul sur le GPU s'il existe, sinon en parallèle sur les cœurs : l'annotation @gpu.",
+  "documentation": "Computation on the GPU if there is one, otherwise in parallel on the CPU cores: the @gpu annotation.",
   "features": [
     {
       "name": "frog.gpu",
       "permissions": ["declarative", "compiler"],
-      "documentation": "Active @gpu. La boucle `for` sur un intervalle du corps est la boucle parallèle.",
+      "documentation": "Enables @gpu. The `for` loop over a range in the body is the parallel loop.",
       "annotations": [
         {
           "name": "gpu",
@@ -20,7 +20,7 @@
           ],
           "handler": { "id": "frog.gpu.kernel", "version": "1.0" },
           "metadata": { "kind": "frog.gpu.kernel" },
-          "documentation": "La fonction tourne sur le GPU s'il existe, sinon sur les cœurs. mode : auto, gpu, cpu ou required."
+          "documentation": "The function runs on the GPU if there is one, otherwise on the CPU cores. mode: auto, gpu, cpu or required."
         }
       ]
     }

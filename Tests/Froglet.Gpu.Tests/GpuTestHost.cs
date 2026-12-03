@@ -8,9 +8,9 @@ using Froglet.StandardLibrary;
 namespace Froglet.Gpu.Tests;
 
 /// <summary>
-/// Compile et exécute un programme Froglet avec frog.gpu, sur la VM ou en IL typé, dans un palier imposé. La
-/// bibliothèque native est `FROG_GPU_LIBRARY`, sinon la construction Release de la VM (~/build/frog-gpu/release).
-/// Le GPU logiciel (lavapipe) est accepté : c'est le seul GPU de la VM.
+/// Compiles and runs a Froglet program with frog.gpu, on the VM or as typed IL, on a forced tier. The native
+/// library is `FROG_GPU_LIBRARY`, otherwise the VM's Release build (~/build/frog-gpu/release).
+/// The software GPU (lavapipe) is accepted: it is the only GPU of the VM.
 /// </summary>
 internal static class GpuTestHost
 {
@@ -25,7 +25,7 @@ internal static class GpuTestHost
         }
     }
 
-    /// <summary>Un GPU est exigé par l'environnement de test (FROG_GPU_REQUIRE=1) : son absence est un échec.</summary>
+    /// <summary>A GPU is required by the test environment (FROG_GPU_REQUIRE=1): its absence is a failure.</summary>
     public static bool RequireGpu => Environment.GetEnvironmentVariable("FROG_GPU_REQUIRE") == "1";
 
     public sealed record RunResult(string Output, GpuTier Tier, FletCompilationResult Compilation, string? Error);
@@ -61,7 +61,7 @@ internal static class GpuTestHost
             {
                 FletIlModuleCompilationResult compiled = new FletIlCompiler(result.Module!, host).CompileModule();
                 if (!compiled.IsSuccess)
-                    return new RunResult("", runtime.LastTier, result, "IL : " + compiled.FailureReason);
+                    return new RunResult("", runtime.LastTier, result, "IL: " + compiled.FailureReason);
                 try
                 {
                     compiled.Module!.Initialize();
@@ -75,11 +75,11 @@ internal static class GpuTestHost
             using FletVirtualMachine vm = new(result.Module!, host);
             var executed = vm.Execute(new FletExecutionOptions { InstructionBudget = 2_000_000_000 });
             return new RunResult(output.ToString(), runtime.LastTier, result,
-                executed.IsSuccess ? null : executed.Error?.ToString() ?? "échec");
+                executed.IsSuccess ? null : executed.Error?.ToString() ?? "failure");
         }
     }
 
-    /// <summary>Les nombres d'une sortie, ligne par ligne (« nom valeur valeur… »).</summary>
+    /// <summary>The numbers of an output, line by line ("name value value…").</summary>
     public static List<double> Numbers(string output) =>
         output.Split((char[])[' ', '\n', '\r', '\t', ',', '[', ']'], StringSplitOptions.RemoveEmptyEntries)
             .Select(t => double.TryParse(t, System.Globalization.NumberStyles.Float,
@@ -89,13 +89,13 @@ internal static class GpuTestHost
     public static void AssertClose(string expected, string actual, double tolerance = 1e-4)
     {
         List<double> a = Numbers(expected), b = Numbers(actual);
-        Assert.True(a.Count > 0, "aucun nombre dans la sortie de référence");
+        Assert.True(a.Count > 0, "no number in the reference output");
         Assert.Equal(a.Count, b.Count);
         for (int i = 0; i < a.Count; i++)
         {
             double scale = Math.Max(1.0, Math.Abs(a[i]));
             Assert.True(Math.Abs(a[i] - b[i]) <= tolerance * scale,
-                $"nombre {i} : {a[i]} contre {b[i]} (tolérance {tolerance})\nréférence :\n{expected}\nobtenu :\n{actual}");
+                $"number {i}: {a[i]} versus {b[i]} (tolerance {tolerance})\nexpected:\n{expected}\nactual:\n{actual}");
         }
     }
 }

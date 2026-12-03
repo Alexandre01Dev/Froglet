@@ -6,8 +6,8 @@ using Froglet.Runtime;
 namespace Froglet.Gpu;
 
 /// <summary>
-/// Le module natif `gpu` : la porte d'entrée des fonctions @gpu réécrites (`frogGpuRun`), les fonctions
-/// mathématiques qu'un noyau peut appeler (aussi pour la VM), `gpuAvailable()`, `gpuDevice()`, et le type `GpuArray`.
+/// The native `gpu` module: the entry point of rewritten @gpu functions (`frogGpuRun`), the math functions a kernel
+/// can call (for the VM too), `gpuAvailable()`, `gpuDevice()`, and the `GpuArray` type.
 /// </summary>
 internal sealed class GpuFletModule(GpuRuntime runtime, FrogGpuOptions options) : IFletModule
 {
@@ -19,8 +19,8 @@ internal sealed class GpuFletModule(GpuRuntime runtime, FrogGpuOptions options) 
     {
         module.NativeFunction(RunFunction, 2, int.MaxValue, Run, false, true,
             new FletNativeFunctionInterface(
-                "Point d'entrée d'une fonction @gpu réécrite : lance le noyau sur le GPU ou les cœurs. Faux : la VM " +
-                "exécute le corps d'origine (FROG_GPU_MODE=vm).",
+                "Entry point of a rewritten @gpu function: runs the kernel on the GPU or the CPU cores. False: the VM " +
+                "runs the original body (FROG_GPU_MODE=vm).",
                 FletTypeFacts.Bool,
                 [new FletNativeParameterInfo("options", FletTypeFacts.String),
                  new FletNativeParameterInfo("source", FletTypeFacts.String),
@@ -42,71 +42,71 @@ internal sealed class GpuFletModule(GpuRuntime runtime, FrogGpuOptions options) 
             };
             module.NativeFunction(name, 1, 1,
                 (ref FletCallContext _, ReadOnlySpan<FletValue> a) => Number(a[0], f), true, false,
-                new FletNativeFunctionInterface($"{name}(x), en Float ; dans un noyau @gpu, sur 32 bits.",
+                new FletNativeFunctionInterface($"{name}(x), as a Float; in a @gpu kernel, in 32 bits.",
                     FletTypeFacts.Float, [new FletNativeParameterInfo("x", FletTypeFacts.Number)]));
         }
         module.NativeFunction("abs", 1, 1, Abs, true, false,
-            new FletNativeFunctionInterface("Valeur absolue.", FletTypeFacts.Number,
+            new FletNativeFunctionInterface("Absolute value.", FletTypeFacts.Number,
                 [new FletNativeParameterInfo("x", FletTypeFacts.Number)]));
         module.NativeFunction("pow", 2, 2,
             (ref FletCallContext _, ReadOnlySpan<FletValue> a) =>
                 IsNumber(a[0]) && IsNumber(a[1])
                     ? FletCallResult.Success(FletValue.FromFloat(Math.Pow(a[0].AsFloat(), a[1].AsFloat())))
-                    : FletCallResult.Failure("FLET2001", "pow attend deux nombres."),
+                    : FletCallResult.Failure("FLET2001", "pow expects two numbers."),
             true, false,
-            new FletNativeFunctionInterface("x à la puissance y, en Float.", FletTypeFacts.Float,
+            new FletNativeFunctionInterface("x to the power of y, as a Float.", FletTypeFacts.Float,
                 [new FletNativeParameterInfo("x", FletTypeFacts.Number),
                  new FletNativeParameterInfo("y", FletTypeFacts.Number)]));
         module.NativeFunction("gpuAvailable", 0, 0,
             (ref FletCallContext _, ReadOnlySpan<FletValue> _) =>
                 FletCallResult.Success(FletValue.FromBoolean(runtime.GpuAvailable)),
             false, false,
-            new FletNativeFunctionInterface("Vrai si un GPU est utilisable par @gpu.", FletTypeFacts.Bool, []));
+            new FletNativeFunctionInterface("True if a GPU is usable by @gpu.", FletTypeFacts.Bool, []));
         module.NativeFunction("gpuDevice", 0, 0,
             (ref FletCallContext _, ReadOnlySpan<FletValue> _) =>
                 FletCallResult.Success(FletValue.FromString(runtime.Describe())),
             false, true,
-            new FletNativeFunctionInterface("Le GPU utilisé par @gpu, ou pourquoi il n'y en a pas.",
+            new FletNativeFunctionInterface("The GPU used by @gpu, or why there is none.",
                 FletTypeFacts.String, []));
         module.NativeFunction("gpuLastTier", 0, 0,
             (ref FletCallContext _, ReadOnlySpan<FletValue> _) =>
                 FletCallResult.Success(FletValue.FromString(runtime.LastTier.ToString().ToLowerInvariant())),
             false, true,
-            new FletNativeFunctionInterface("Où le dernier appel @gpu a tourné : vm, cpu ou gpu.",
+            new FletNativeFunctionInterface("Where the last @gpu call ran: vm, cpu or gpu.",
                 FletTypeFacts.String, []));
 
         module.NativeObjectType<GpuArray>("GpuArray",
-            "Des Float32 qui restent en mémoire du GPU d'un appel @gpu à l'autre.");
+            "Float32 values that stay in GPU memory from one @gpu call to the next.");
         module.NativeConstructor("GpuArray", 1, 1, CreateArray,
-            constructorInterface: new FletNativeFunctionInterface("Copie une liste de nombres en Float32.",
+            constructorInterface: new FletNativeFunctionInterface("Copies a list of numbers as Float32.",
                 "GpuArray", [new FletNativeParameterInfo("values", "List<Float32>")]));
         module.NativeProperty("GpuArray", "length",
             (ref FletCallContext c, ReadOnlySpan<FletValue> a) =>
                 FletCallResult.Success(FletValue.FromInteger(c.ResolveNativeObject<GpuArray>("GpuArray", a[0]).Length)),
-            memberInterface: new FletNativeMemberInterface("Le nombre d'éléments.", FletTypeFacts.Int));
+            memberInterface: new FletNativeMemberInterface("The number of elements.", FletTypeFacts.Int));
         module.NativeMethod("GpuArray", "get", 1, 1, Get,
-            memberInterface: new FletNativeMemberInterface("L'élément i (relu du GPU au besoin).", FletTypeFacts.Float,
+            memberInterface: new FletNativeMemberInterface("Element i (read back from the GPU if needed).", FletTypeFacts.Float,
                 [new FletNativeParameterInfo("index", FletTypeFacts.Int)]));
         module.NativeMethod("GpuArray", "set", 2, 2, Set,
-            memberInterface: new FletNativeMemberInterface("Écrit l'élément i.", "Void",
+            memberInterface: new FletNativeMemberInterface("Writes element i.", "Void",
                 [new FletNativeParameterInfo("index", FletTypeFacts.Int),
                  new FletNativeParameterInfo("value", FletTypeFacts.Number)]));
         module.NativeMethod("GpuArray", "toList", 0, 0, ToList,
-            memberInterface: new FletNativeMemberInterface("Une copie en List<Float32>.", "List<Float32>"));
+            memberInterface: new FletNativeMemberInterface("A copy as List<Float32>.", "List<Float32>"));
         module.NativeMethod("GpuArray", "release", 0, 0,
             (ref FletCallContext c, ReadOnlySpan<FletValue> a) =>
             {
                 c.ResolveNativeObject<GpuArray>("GpuArray", a[0]).Release();
                 return FletCallResult.Success(FletValue.Null);
             },
-            memberInterface: new FletNativeMemberInterface("Rend la mémoire du GPU (les données restent).", "Void"));
+            memberInterface: new FletNativeMemberInterface("Releases the GPU memory (the data stays).", "Void"));
     }
 
     private static bool IsNumber(FletValue v) => v.Kind is FletValueKind.Integer or FletValueKind.Float;
 
     private static FletCallResult Number(FletValue v, Func<double, double> f) => IsNumber(v)
         ? FletCallResult.Success(FletValue.FromFloat(f(v.AsFloat())))
-        : FletCallResult.Failure("FLET2001", "Un nombre est attendu.");
+        : FletCallResult.Failure("FLET2001", "A number is expected.");
 
     private static FletCallResult Abs(ref FletCallContext context, ReadOnlySpan<FletValue> a) => a[0].Kind switch
     {
@@ -114,20 +114,20 @@ internal sealed class GpuFletModule(GpuRuntime runtime, FrogGpuOptions options) 
             FletCallResult.Failure("FLET2003", "Integer arithmetic overflow."),
         FletValueKind.Integer => FletCallResult.Success(FletValue.FromInteger(Math.Abs(a[0].AsInteger()))),
         FletValueKind.Float => FletCallResult.Success(FletValue.FromFloat(Math.Abs(a[0].AsFloat()))),
-        _ => FletCallResult.Failure("FLET2001", "abs attend un nombre.")
+        _ => FletCallResult.Failure("FLET2001", "abs expects a number.")
     };
 
     private static FletCallResult CreateArray(ref FletCallContext context, ReadOnlySpan<FletValue> a)
     {
         if (a[0].Kind != FletValueKind.List)
-            return FletCallResult.Failure("FLET2001", "GpuArray(liste) attend une liste de nombres.");
+            return FletCallResult.Failure("FLET2001", "GpuArray(list) expects a list of numbers.");
         FletList list = a[0].AsList();
         float[] values = new float[list.Count];
         for (int i = 0; i < values.Length; i++)
         {
             FletValue v = list.GetUnchecked(i);
             if (!IsNumber(v))
-                return FletCallResult.Failure("FLET2001", $"GpuArray : l'élément {i} n'est pas un nombre.");
+                return FletCallResult.Failure("FLET2001", $"GpuArray: element {i} is not a number.");
             values[i] = (float)v.AsFloat();
         }
         return FletCallResult.Success(context.RegisterNativeObject("GpuArray", new GpuArray(values)));
@@ -150,7 +150,7 @@ internal sealed class GpuFletModule(GpuRuntime runtime, FrogGpuOptions options) 
         if ((ulong)index >= (ulong)array.Length)
             return FletCallResult.Failure("FLET2031", $"Index {index} is out of range for a GpuArray of length {array.Length}.");
         if (!IsNumber(a[2]))
-            return FletCallResult.Failure("FLET2001", "GpuArray.set attend un nombre.");
+            return FletCallResult.Failure("FLET2001", "GpuArray.set expects a number.");
         array.EnsureCpu(runtime);
         array.Cpu[index] = (float)a[2].AsFloat();
         array.MarkCpuWritten();
@@ -165,7 +165,7 @@ internal sealed class GpuFletModule(GpuRuntime runtime, FrogGpuOptions options) 
         for (int i = 0; i < items.Length; i++)
             items[i] = FletValue.FromFloat(array.Cpu[i]);
         if (context.Runtime is not { } objects)
-            return FletCallResult.Failure("FLET2001", "GpuArray.toList : ce backend ne prête pas son runtime.");
+            return FletCallResult.Failure("FLET2001", "GpuArray.toList: this backend does not expose its runtime.");
         return FletCallResult.Success(objects.AdoptList(items));
     }
 
@@ -191,12 +191,12 @@ internal sealed class GpuFletModule(GpuRuntime runtime, FrogGpuOptions options) 
         if (mode == GpuMode.Vm && !hasGpuArray)
         {
             runtime.MarkVm();
-            return FletCallResult.Success(FletValue.False); // la VM exécute le corps d'origine
+            return FletCallResult.Success(FletValue.False); // the VM runs the original body
         }
         if (mode == GpuMode.Vm)
             mode = GpuMode.Cpu;
         if (arguments.Length - 2 != ir.Parameters.Count)
-            return FletCallResult.Failure("FLET2001", $"@gpu '{ir.Name}' : {ir.Parameters.Count} arguments attendus.");
+            return FletCallResult.Failure("FLET2001", $"@gpu '{ir.Name}': {ir.Parameters.Count} arguments expected.");
 
         KernelFrame frame = new(ir.Parameters.Count);
         List<GpuArray?> resident = [];
@@ -207,7 +207,7 @@ internal sealed class GpuFletModule(GpuRuntime runtime, FrogGpuOptions options) 
             if (p.Type.IsGpuArray)
             {
                 if (value.Kind != FletValueKind.NativeObject)
-                    return FletCallResult.Failure("FLET2001", $"'{p.Name}' attend un GpuArray.");
+                    return FletCallResult.Failure("FLET2001", $"'{p.Name}' expects a GpuArray.");
                 GpuArray array = context.ResolveNativeObject<GpuArray>("GpuArray", value);
                 frame.Lists[p.Index] = array.Cpu;
                 resident.Add(array);
@@ -216,11 +216,11 @@ internal sealed class GpuFletModule(GpuRuntime runtime, FrogGpuOptions options) 
             if (p.Type.IsList)
             {
                 if (value.Kind != FletValueKind.List)
-                    return FletCallResult.Failure("FLET2001", $"'{p.Name}' attend une liste.");
+                    return FletCallResult.Failure("FLET2001", $"'{p.Name}' expects a list.");
                 FletList list = value.AsList();
                 if (ToArray(list, p.Type.Element) is not { } data)
                     return FletCallResult.Failure("FLET2001",
-                        $"'{p.Name}' : un élément n'est pas un {p.Type.Element} (@gpu '{ir.Name}').");
+                        $"'{p.Name}': an element is not a {p.Type.Element} (@gpu '{ir.Name}').");
                 frame.Lists[p.Index] = data;
                 resident.Add(null);
                 lists.Add((p, list));
@@ -353,7 +353,7 @@ internal sealed class GpuFletModule(GpuRuntime runtime, FrogGpuOptions options) 
     }
 }
 
-/// <summary>Les arguments de @gpu, passés par le gestionnaire sous la forme `mode=auto;minItems=65536;workgroup=64`.</summary>
+/// <summary>The @gpu arguments, passed by the handler in the form `mode=auto;minItems=65536;workgroup=64`.</summary>
 internal readonly record struct KernelOptions(GpuMode Mode, long MinItems, int Workgroup)
 {
     public static string Format(string mode, long minItems, long workgroup) =>

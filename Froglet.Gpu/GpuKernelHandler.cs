@@ -6,11 +6,11 @@ using Froglet.Syntax;
 namespace Froglet.Gpu;
 
 /// <summary>
-/// Le gestionnaire de `@gpu` : vérifie que la fonction tient dans le sous-ensemble GPU (diagnostics FLET1920 à 1931,
-/// à la construction refusée), puis réécrit son corps en
-/// <code>if (frogGpuRun("mode=…", "&lt;source&gt;", a, b, …)) { return; }   // puis le corps d'origine</code>
-/// Le corps d'origine reste : la VM l'exécute quand `FROG_GPU_MODE=vm` (la référence séquentielle des tests). Une
-/// fonction qui reçoit un `GpuArray` n'a pas de corps VM (un GpuArray ne s'indexe pas hors d'un noyau).
+/// The `@gpu` handler: checks that the function fits in the GPU subset (diagnostics FLET1920 to 1931, at the
+/// rejected construct), then rewrites its body as
+/// <code>if (frogGpuRun("mode=…", "&lt;source&gt;", a, b, …)) { return; }   // then the original body</code>
+/// The original body stays: the VM runs it when `FROG_GPU_MODE=vm` (the sequential reference of the tests). A
+/// function that receives a `GpuArray` has no VM body (a GpuArray cannot be indexed outside a kernel).
 /// </summary>
 internal sealed class GpuKernelHandler : IFletFunctionLoweringHandler
 {
@@ -24,7 +24,7 @@ internal sealed class GpuKernelHandler : IFletFunctionLoweringHandler
 
     public IReadOnlyList<StatementSyntax> GenerateMembers(FletLoweringHandlerContext context)
     {
-        context.ReportDiagnostic("FLET1713", "@gpu se place au-dessus d'une fonction.");
+        context.ReportDiagnostic("FLET1713", "@gpu goes above a function.");
         return [];
     }
 
@@ -38,18 +38,18 @@ internal sealed class GpuKernelHandler : IFletFunctionLoweringHandler
         if (mode is not ("auto" or "gpu" or "cpu" or "required"))
         {
             context.ReportDiagnostic("FLET1931",
-                $"@gpu(mode: \"{mode}\") : le mode est \"auto\", \"gpu\", \"cpu\" ou \"required\".", context.OriginSpan);
+                $"@gpu(mode: \"{mode}\"): the mode must be \"auto\", \"gpu\", \"cpu\" or \"required\".", context.OriginSpan);
             ok = false;
         }
         if (minItems < 0)
         {
-            context.ReportDiagnostic("FLET1931", "@gpu(minItems) n'est pas négatif.", context.OriginSpan);
+            context.ReportDiagnostic("FLET1931", "@gpu(minItems) cannot be negative.", context.OriginSpan);
             ok = false;
         }
         if (workgroup is < 1 or > 1024 || (workgroup & (workgroup - 1)) != 0)
         {
             context.ReportDiagnostic("FLET1931",
-                "@gpu(workgroup) est une puissance de deux entre 1 et 1024 (64 par défaut).", context.OriginSpan);
+                "@gpu(workgroup) must be a power of two between 1 and 1024 (64 by default).", context.OriginSpan);
             ok = false;
         }
 
@@ -59,8 +59,8 @@ internal sealed class GpuKernelHandler : IFletFunctionLoweringHandler
         if (ir is null || !ok)
             return null;
 
-        // Les nœuds produits sont ancrés à l'accolade ouvrante du corps (pas à l'annotation, qui précède `fun`) : le
-        // corps réécrit reste après la signature.
+        // The generated nodes are anchored at the body's opening brace (not at the annotation, which precedes `fun`):
+        // the rewritten body stays after the signature.
         FletSyntaxFactory f = new(function.Body!.OpenBraceToken.Span.Start);
         List<ExpressionSyntax> arguments =
         [

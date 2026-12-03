@@ -5,8 +5,8 @@ using Froglet.Gpu.Runtime;
 namespace Froglet.Gpu.Tests;
 
 /// <summary>
-/// Le sous-ensemble GPU est vérifié à la compilation : chaque construction refusée donne son code, à sa ligne, avec
-/// un message qui la nomme.
+/// The GPU subset is checked at compile time: every rejected construct gives its code, at its line, with a message
+/// that names it.
 /// </summary>
 [Collection("gpu")]
 public sealed class GpuDiagnosticsTests
@@ -24,16 +24,16 @@ public sealed class GpuDiagnosticsTests
             """;
         FletCompilationResult result = GpuTestHost.Compile(source, out GpuRuntime runtime);
         runtime.Dispose();
-        Assert.False(result.IsSuccess, "la compilation aurait dû échouer");
+        Assert.False(result.IsSuccess, "the compilation should have failed");
         return result.Diagnostics;
     }
 
-    /// <summary>Le corps commence ligne 5 : la ligne `line` du corps est la ligne 4 + line du fichier.</summary>
+    /// <summary>The body starts at line 5: body line `bodyLine` is file line 4 + bodyLine.</summary>
     private static void AssertAt(IReadOnlyList<Diagnostic> diagnostics, string code, int bodyLine, string mention)
     {
         Diagnostic? found = diagnostics.FirstOrDefault(d => d.Code == code);
         Assert.True(found is not null,
-            $"{code} attendu ; reçu : {string.Join(" | ", diagnostics.Select(d => d.ToString()))}");
+            $"{code} expected; got: {string.Join(" | ", diagnostics.Select(d => d.ToString()))}");
         Assert.Equal(4 + bodyLine, found!.Position.Line);
         Assert.Contains(mention, found.Message, StringComparison.OrdinalIgnoreCase);
     }
@@ -41,23 +41,23 @@ public sealed class GpuDiagnosticsTests
     [Fact]
     public void StringIsRefused() => AssertAt(Errors("""
         for (i in 0..xs.length) {
-            var s = "texte";
+            var s = "text";
         }
-        """), "FLET1923", 2, "chaîne");
+        """), "FLET1923", 2, "string");
 
     [Fact]
     public void AllocationIsRefused() => AssertAt(Errors("""
         for (i in 0..xs.length) {
             var l = [1, 2, 3];
         }
-        """), "FLET1924", 2, "alloue");
+        """), "FLET1924", 2, "allocate");
 
     [Fact]
     public void RecursionIsRefused() => AssertAt(Errors("""
         for (i in 0..xs.length) {
             k(xs);
         }
-        """), "FLET1925", 2, "récursion");
+        """), "FLET1925", 2, "recursion");
 
     [Fact]
     public void OtherFunctionCallIsRefused() => AssertAt(Errors("""
@@ -86,14 +86,14 @@ public sealed class GpuDiagnosticsTests
         for (i in 0..xs.length) {
             total += xs[i];
         }
-        """), "FLET1929", 3, "course");
+        """), "FLET1929", 3, "race");
 
     [Fact]
     public void ParameterWriteIsRefused() => AssertAt(Errors("""
         for (i in 0..xs.length) {
             n = 3;
         }
-        """, "xs: List<Float32>, n: Int"), "FLET1929", 2, "partagé");
+        """, "xs: List<Float32>, n: Int"), "FLET1929", 2, "shared");
 
     [Fact]
     public void DoubleListParameterIsRefused() =>
@@ -101,14 +101,14 @@ public sealed class GpuDiagnosticsTests
 
     [Fact]
     public void StringParameterIsRefused() =>
-        AssertAt(Errors("for (i in 0..1) { }", "name: String"), "FLET1923", 0, "chaîne");
+        AssertAt(Errors("for (i in 0..1) { }", "name: String"), "FLET1923", 0, "string");
 
     [Fact]
     public void ReturnValueIsRefused() => AssertAt(Errors("""
         for (i in 0..xs.length) {
             return 1;
         }
-        """), "FLET1922", 2, "valeur");
+        """), "FLET1922", 2, "value");
 
     [Fact]
     public void BreakOutOfParallelLoopIsRefused() => AssertAt(Errors("""
@@ -128,7 +128,7 @@ public sealed class GpuDiagnosticsTests
             xs[i] = 1.0;
         }
         var after = 2;
-        """), "FLET1920", 4, "Rien ne suit");
+        """), "FLET1920", 4, "Nothing follows");
 
     [Fact]
     public void TryIsRefused() => AssertAt(Errors("""
@@ -142,7 +142,7 @@ public sealed class GpuDiagnosticsTests
         for (i in 0..xs.length) {
             xs[i] = someGlobal;
         }
-        """), "FLET1930", 2, "globales");
+        """), "FLET1930", 2, "globals");
 
     [Fact]
     public void BadModeIsRefused() => AssertAt(Errors("for (i in 0..xs.length) { }", annotation: "@gpu(mode: \"fast\")"),
@@ -151,5 +151,5 @@ public sealed class GpuDiagnosticsTests
     [Fact]
     public void BadWorkgroupIsRefused() =>
         AssertAt(Errors("for (i in 0..xs.length) { }", annotation: "@gpu(workgroup: 48)"), "FLET1931", -1,
-            "puissance de deux");
+            "power of two");
 }

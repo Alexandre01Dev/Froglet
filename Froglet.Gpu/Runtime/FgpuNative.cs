@@ -3,9 +3,9 @@ using System.Runtime.InteropServices;
 namespace Froglet.Gpu.Runtime;
 
 /// <summary>
-/// L'ABI C de frog-gpu (`include/frog_gpu.h`, ABI 1). La bibliothèque est cherchée à l'exécution : la variable
-/// `FROG_GPU_LIBRARY` (un chemin), puis le nom `frog_gpu` par la recherche ordinaire de .NET. Absente, il n'y a
-/// simplement pas de GPU : le repli CPU sert.
+/// The C ABI of frog-gpu (`include/frog_gpu.h`, ABI 1). The library is looked up at run time: the
+/// `FROG_GPU_LIBRARY` variable (a path), then the name `frog_gpu` through the ordinary .NET search. When it is absent,
+/// there is simply no GPU: the CPU fallback is used.
 /// </summary>
 internal static unsafe class FgpuNative
 {
@@ -46,7 +46,7 @@ internal static unsafe class FgpuNative
         }
     }
 
-    /// <summary>Vrai si la bibliothèque est chargée et parle la bonne ABI.</summary>
+    /// <summary>True if the library is loaded and speaks the right ABI.</summary>
     public static bool IsLoaded => Loaded.Value;
 
     public static string LastError()

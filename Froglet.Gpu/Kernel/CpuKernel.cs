@@ -4,8 +4,8 @@ using System.Reflection;
 namespace Froglet.Gpu.Kernel;
 
 /// <summary>
-/// Les valeurs d'un appel, rangées par indice de paramètre : les listes en tableaux typés (float[], long[], int[],
-/// uint[]), les scalaires dans des tableaux par sorte. Le repli CPU et le chemin GPU lisent le même cadre.
+/// The values of a call, stored by parameter index: the lists as typed arrays (float[], long[], int[],
+/// uint[]), the scalars in one array per kind. The CPU fallback and the GPU path read the same frame.
 /// </summary>
 internal sealed class KernelFrame(int parameterCount)
 {
@@ -15,16 +15,16 @@ internal sealed class KernelFrame(int parameterCount)
     public readonly bool[] Bools = new bool[parameterCount];
 }
 
-/// <summary>Une erreur levée par un noyau sur le CPU, avec le code que la VM aurait levé.</summary>
+/// <summary>An error raised by a kernel on the CPU, with the code the VM would have raised.</summary>
 internal sealed class KernelRuntimeException(string code, string message) : Exception(message)
 {
     public string Code { get; } = code;
 }
 
 /// <summary>
-/// Le repli CPU : l'IR compilé en délégués .NET (arbres d'expressions, donc du code machine du JIT), lancé en
-/// parallèle par morceaux sur les cœurs. Les entiers `Int` y restent sur 64 bits avec débordement vérifié, comme sur la
-/// VM ; les flottants sont sur 32 bits, comme sur le GPU.
+/// The CPU fallback: the IR compiled into .NET delegates (expression trees, hence JIT machine code), run in
+/// parallel in chunks on the CPU cores. `Int` integers stay 64 bits there with checked overflow, as on the
+/// VM; floats are 32 bits, as on the GPU.
 /// </summary>
 internal sealed class CpuKernel
 {
@@ -37,14 +37,14 @@ internal sealed class CpuKernel
         _body = body;
     }
 
-    /// <summary>Calcule l'intervalle parallèle `[début, fin)` (prologue compris).</summary>
+    /// <summary>Computes the parallel range `[start, end)` (prologue included).</summary>
     public (long Start, long End) Range(KernelFrame frame)
     {
         long[] r = _range(frame);
         return (r[0], r[1]);
     }
 
-    /// <summary>Lance les itérations `start + k`, k de 0 à count - 1, en parallèle.</summary>
+    /// <summary>Runs the iterations `start + k`, k from 0 to count - 1, in parallel.</summary>
     public void Run(KernelFrame frame, long start, long count, int maxDegree = -1)
     {
         if (count <= 0)
@@ -79,7 +79,7 @@ internal sealed class CpuKernel
 
     public static CpuKernel Compile(KernelIr ir) => new Builder(ir).Build();
 
-    // ---- Aides appelées par le code généré ------------------------------------------------------------------------
+    // ---- Helpers called by the generated code ---------------------------------------------------------------------
 
     internal static int CheckIndex(long index, int length, string list)
     {
@@ -140,14 +140,14 @@ internal sealed class CpuKernel
 
         public CpuKernel Build()
         {
-            // Intervalle : prologue, puis [début, fin].
+            // Range: prologue, then [start, end].
             List<Expression> rangeBody = LoadArrays();
             rangeBody.AddRange(ir.Prologue.Select(Statement));
             rangeBody.Add(Expression.NewArrayInit(typeof(long), Expr(ir.Start), Expr(ir.End)));
             Func<KernelFrame, long[]> range = Expression.Lambda<Func<KernelFrame, long[]>>(
                 Expression.Block(_locals.Values.Concat(_arrays.Values), rangeBody), _frame).Compile();
 
-            // Corps : pour k de from à to, i = start + k, une itération.
+            // Body: for k from `from` to `to`, i = start + k, one iteration.
             _locals.Clear();
             _arrays.Clear();
             ParameterExpression start = Expression.Parameter(typeof(long), "start");
@@ -293,7 +293,7 @@ internal sealed class CpuKernel
         {
             Type target = ClrType(to);
             if (from.IsFloat && to.IsInteger)
-                return Expression.ConvertChecked(value, target); // NaN, l'infini et le dépassement lèvent
+                return Expression.ConvertChecked(value, target); // NaN, infinity and overflow throw
             return to.IsFloat ? Expression.Convert(value, target) : Expression.ConvertChecked(value, target);
         }
 

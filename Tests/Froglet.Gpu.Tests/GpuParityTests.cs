@@ -4,9 +4,9 @@ using Xunit.Abstractions;
 namespace Froglet.Gpu.Tests;
 
 /// <summary>
-/// Le même programme sur trois paliers : la VM exécute le corps d'origine (la référence séquentielle), le repli CPU
-/// en parallèle, le GPU (lavapipe sur la VM). Les sorties sont comparées nombre à nombre, avec une tolérance pour la
-/// virgule flottante (le GPU et le CPU calculent sur 32 bits, la VM sur 64).
+/// The same program on three tiers: the VM runs the original body (the sequential reference), the CPU fallback runs
+/// in parallel, the GPU (lavapipe on the VM). The outputs are compared number by number, with a tolerance for
+/// floating point (the GPU and the CPU compute in 32 bits, the VM in 64).
 /// </summary>
 [Collection("gpu")]
 public sealed class GpuParityTests(ITestOutputHelper log)
@@ -130,12 +130,12 @@ public sealed class GpuParityTests(ITestOutputHelper log)
     public void CpuMatchesVm(string name, string source)
     {
         GpuTestHost.RunResult vm = GpuTestHost.Run(source, GpuMode.Vm);
-        Assert.True(vm.Error is null, $"{name} VM : {vm.Error}");
+        Assert.True(vm.Error is null, $"{name} VM: {vm.Error}");
         Assert.Equal(GpuTier.Vm, vm.Tier);
         GpuTestHost.RunResult cpu = GpuTestHost.Run(source, GpuMode.Cpu);
-        Assert.True(cpu.Error is null, $"{name} CPU : {cpu.Error}");
+        Assert.True(cpu.Error is null, $"{name} CPU: {cpu.Error}");
         Assert.Equal(GpuTier.Cpu, cpu.Tier);
-        log.WriteLine($"{name} : VM {vm.Output.Trim()} | CPU {cpu.Output.Trim()}");
+        log.WriteLine($"{name}: VM {vm.Output.Trim()} | CPU {cpu.Output.Trim()}");
         GpuTestHost.AssertClose(vm.Output, cpu.Output, 1e-3);
     }
 
@@ -144,9 +144,9 @@ public sealed class GpuParityTests(ITestOutputHelper log)
     public void CpuMatchesVmOnTypedIl(string name, string source)
     {
         GpuTestHost.RunResult vm = GpuTestHost.Run(source, GpuMode.Vm, il: true);
-        Assert.True(vm.Error is null, $"{name} IL/VM : {vm.Error}");
+        Assert.True(vm.Error is null, $"{name} IL/VM: {vm.Error}");
         GpuTestHost.RunResult cpu = GpuTestHost.Run(source, GpuMode.Cpu, il: true);
-        Assert.True(cpu.Error is null, $"{name} IL/CPU : {cpu.Error}");
+        Assert.True(cpu.Error is null, $"{name} IL/CPU: {cpu.Error}");
         GpuTestHost.AssertClose(vm.Output, cpu.Output, 1e-3);
     }
 
@@ -155,16 +155,16 @@ public sealed class GpuParityTests(ITestOutputHelper log)
     public void GpuMatchesCpu(string name, string source)
     {
         GpuTestHost.RunResult cpu = GpuTestHost.Run(source, GpuMode.Cpu);
-        Assert.True(cpu.Error is null, $"{name} CPU : {cpu.Error}");
+        Assert.True(cpu.Error is null, $"{name} CPU: {cpu.Error}");
         GpuTestHost.RunResult gpu = GpuTestHost.Run(source, GpuMode.Gpu);
-        Assert.True(gpu.Error is null, $"{name} GPU : {gpu.Error}");
+        Assert.True(gpu.Error is null, $"{name} GPU: {gpu.Error}");
         if (gpu.Tier != GpuTier.Gpu)
         {
-            Assert.False(GpuTestHost.RequireGpu, $"{name} : pas de GPU alors que FROG_GPU_REQUIRE=1");
-            log.WriteLine($"{name} : pas de GPU sur cette machine, comparaison sautée");
+            Assert.False(GpuTestHost.RequireGpu, $"{name}: no GPU although FROG_GPU_REQUIRE=1");
+            log.WriteLine($"{name}: no GPU on this machine, comparison skipped");
             return;
         }
-        log.WriteLine($"{name} : CPU {cpu.Output.Trim()} | GPU {gpu.Output.Trim()}");
+        log.WriteLine($"{name}: CPU {cpu.Output.Trim()} | GPU {gpu.Output.Trim()}");
         GpuTestHost.AssertClose(cpu.Output, gpu.Output, 1e-4);
     }
 }

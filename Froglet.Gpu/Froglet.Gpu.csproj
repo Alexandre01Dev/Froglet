@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- frog.gpu : l'extension Froglet `use frog.gpu` / `@gpu`. Une fonction annotée tourne sur le GPU s'il existe
-       (frog-gpu, ABI C fgpu_, chargée à l'exécution), sinon en parallèle sur les cœurs. Jamais dans le cœur du
-       langage : un hôte l'active avec `FrogGpu.Register(builder)`. Voir Docs/froglet/gpu.md. -->
+  <!-- frog.gpu: the Froglet extension `use frog.gpu` / `@gpu`. An annotated function runs on the GPU if there is one
+       (frog-gpu, C ABI fgpu_, loaded at run time), otherwise in parallel on the CPU cores. Never in the language
+       core: a host enables it with `FrogGpu.Register(builder)`. See Docs/froglet/gpu.md. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>

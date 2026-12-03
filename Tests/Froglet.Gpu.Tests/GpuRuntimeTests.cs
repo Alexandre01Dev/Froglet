@@ -3,7 +3,7 @@ using Xunit.Abstractions;
 
 namespace Froglet.Gpu.Tests;
 
-/// <summary>Le choix du palier, le mode required, les erreurs des noyaux, GpuArray, la mémoire comptée.</summary>
+/// <summary>The choice of tier, the required mode, kernel errors, GpuArray, the accounted memory.</summary>
 [Collection("gpu")]
 public sealed class GpuRuntimeTests(ITestOutputHelper log)
 {
@@ -22,7 +22,7 @@ public sealed class GpuRuntimeTests(ITestOutputHelper log)
             xs.add(1.0);
         }
         shift(xs);
-        print("fin");
+        print("done");
         """;
 
     private const string DivZero = """
@@ -37,7 +37,7 @@ public sealed class GpuRuntimeTests(ITestOutputHelper log)
 
         List<Int> xs = [1, 2, 3, 4];
         div(xs, 0);
-        print("fin");
+        print("done");
         """;
 
     [Theory]
@@ -50,7 +50,7 @@ public sealed class GpuRuntimeTests(ITestOutputHelper log)
         GpuTestHost.RunResult run = GpuTestHost.Run(Oob, mode);
         Assert.NotNull(run.Error);
         Assert.Contains("FLET2031", run.Error);
-        Assert.DoesNotContain("fin", run.Output);
+        Assert.DoesNotContain("done", run.Output);
     }
 
     [Theory]
@@ -69,20 +69,20 @@ public sealed class GpuRuntimeTests(ITestOutputHelper log)
         string source = GpuParityTests.Saxpy.Replace("@gpu(minItems: 0)", "@gpu", StringComparison.Ordinal);
         GpuTestHost.RunResult run = GpuTestHost.Run(source, GpuMode.Auto);
         Assert.Null(run.Error);
-        Assert.Equal(GpuTier.Cpu, run.Tier); // 5 000 éléments < 65 536
+        Assert.Equal(GpuTier.Cpu, run.Tier); // 5,000 elements < 65,536
     }
 
     [Fact]
     public void RequiredFailsWithoutGpu()
     {
-        // Aucun GPU accepté : le logiciel est refusé, et la VM de test n'a que lavapipe.
+        // No GPU accepted: software is refused, and the test VM only has lavapipe.
         FrogGpuOptions options = new() { AllowSoftwareGpu = false };
         GpuTestHost.RunResult run = GpuTestHost.Run(GpuParityTests.Saxpy, GpuMode.Required, options: options);
         if (run.Tier == GpuTier.Gpu)
-            return; // un vrai GPU est là (Windows, macOS) : rien à vérifier ici
+            return; // a real GPU is present (Windows, macOS): nothing to check here
         Assert.NotNull(run.Error);
         Assert.Contains("FLET2030", run.Error);
-        // En mode gpu (et non required), le même programme passe sur le CPU.
+        // In gpu mode (not required), the same program falls back to the CPU.
         GpuTestHost.RunResult fallback = GpuTestHost.Run(GpuParityTests.Saxpy, GpuMode.Gpu,
             options: new FrogGpuOptions { AllowSoftwareGpu = false });
         Assert.Null(fallback.Error);
@@ -141,13 +141,13 @@ public sealed class GpuRuntimeTests(ITestOutputHelper log)
         Assert.True(gpu.Error is null, gpu.Error);
         if (gpu.Tier != GpuTier.Gpu)
         {
-            Assert.False(GpuTestHost.RequireGpu, "pas de GPU alors que FROG_GPU_REQUIRE=1");
+            Assert.False(GpuTestHost.RequireGpu, "no GPU although FROG_GPU_REQUIRE=1");
             return;
         }
-        log.WriteLine($"CPU {cpu.Output.Trim()} | GPU {gpu.Output.Trim()} | mémoire {allocated} / {released}");
+        log.WriteLine($"CPU {cpu.Output.Trim()} | GPU {gpu.Output.Trim()} | memory {allocated} / {released}");
         GpuTestHost.AssertClose(cpu.Output, gpu.Output, 1e-3);
-        Assert.True(allocated >= 2 * 2048 * 4, "les deux GpuArray sont comptés"); // rappel on_memory de frog-gpu
-        Assert.Equal(allocated, released); // tout est rendu à la fermeture du contexte
+        Assert.True(allocated >= 2 * 2048 * 4, "both GpuArrays are accounted"); // frog-gpu on_memory callback
+        Assert.Equal(allocated, released); // everything is released when the context closes
     }
 
     [Fact]

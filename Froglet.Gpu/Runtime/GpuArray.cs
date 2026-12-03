@@ -1,11 +1,11 @@
 namespace Froglet.Gpu.Runtime;
 
 /// <summary>
-/// Un tableau de Float32 qui reste en mémoire du GPU d'un appel @gpu à l'autre. Deux copies, chacune marquée à jour ou
-/// non : le GPU écrit la sienne, le CPU la sienne, et l'autre n'est recopiée qu'au besoin (un appel sur l'autre palier,
-/// `toList()`, `get`). Sans GPU, seule la copie du CPU existe.
+/// An array of Float32 that stays in GPU memory from one @gpu call to the next. Two copies, each marked up to date or
+/// not: the GPU writes its own, the CPU its own, and the other is copied over only when needed (a call on the other
+/// tier, `toList()`, `get`). Without a GPU, only the CPU copy exists.
 ///
-/// En Froglet : `GpuArray(liste)`, `a.length`, `a.get(i)`, `a.set(i, v)`, `a.toList()`, `a.release()`.
+/// In Froglet: `GpuArray(list)`, `a.length`, `a.get(i)`, `a.set(i, v)`, `a.toList()`, `a.release()`.
 /// </summary>
 public sealed class GpuArray
 {
@@ -71,7 +71,7 @@ public sealed class GpuArray
         }
     }
 
-    /// <summary>Rend la mémoire du GPU ; la copie du CPU est d'abord mise à jour.</summary>
+    /// <summary>Releases the GPU memory; the CPU copy is brought up to date first.</summary>
     internal void Release()
     {
         lock (_gate)

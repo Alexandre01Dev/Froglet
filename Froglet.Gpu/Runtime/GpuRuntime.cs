@@ -5,7 +5,7 @@ using Froglet.Gpu.Kernel;
 
 namespace Froglet.Gpu.Runtime;
 
-/// <summary>Où un appel @gpu a tourné : pour les tests, l'exemple et la boîte noire de l'hôte.</summary>
+/// <summary>Where a @gpu call ran: for the tests, the example and the host's black box.</summary>
 public enum GpuTier
 {
     Vm,
@@ -13,7 +13,7 @@ public enum GpuTier
     Gpu
 }
 
-/// <summary>Le mode d'un noyau : l'argument `mode` de @gpu, ou `FROG_GPU_MODE` qui passe avant.</summary>
+/// <summary>A kernel's mode: the `mode` argument of @gpu, or `FROG_GPU_MODE`, which takes precedence.</summary>
 public enum GpuMode
 {
     Auto,
@@ -23,26 +23,26 @@ public enum GpuMode
     Vm
 }
 
-/// <summary>Les réglages de l'hôte.</summary>
+/// <summary>The host's settings.</summary>
 public sealed class FrogGpuOptions
 {
-    /// <summary>Accepter un GPU logiciel (lavapipe, WARP) : pour les tests ; plus lent que le repli CPU.</summary>
+    /// <summary>Accept a software GPU (lavapipe, WARP): for the tests; slower than the CPU fallback.</summary>
     public bool AllowSoftwareGpu { get; set; }
 
-    /// <summary>Remplace le `mode` de chaque @gpu (sinon `FROG_GPU_MODE`, sinon l'annotation).</summary>
+    /// <summary>Overrides the `mode` of every @gpu (otherwise `FROG_GPU_MODE`, otherwise the annotation).</summary>
     public GpuMode? ForcedMode { get; set; }
 
-    /// <summary>La mémoire GPU allouée (+) et rendue (-) : un hôte y branche un compte frog-memory.</summary>
+    /// <summary>GPU memory allocated (+) and released (-): a host plugs a frog-memory account into it.</summary>
     public Action<long>? OnGpuMemory { get; set; }
 
-    /// <summary>Chaque appel @gpu : nom, palier, éléments, durée. Un hôte y branche sa boîte noire.</summary>
+    /// <summary>Every @gpu call: name, tier, elements, duration. A host plugs its black box into it.</summary>
     public Action<string, GpuTier, long, TimeSpan>? OnRun { get; set; }
 
-    /// <summary>Cœurs du repli CPU (0 : tous).</summary>
+    /// <summary>Cores used by the CPU fallback (0: all).</summary>
     public int CpuWorkers { get; set; }
 }
 
-/// <summary>Un noyau prêt : l'IR, le délégué CPU, le GLSL, et le pipeline GPU créé au premier besoin.</summary>
+/// <summary>A ready kernel: the IR, the CPU delegate, the GLSL, and the GPU pipeline created when first needed.</summary>
 internal sealed class CompiledKernel
 {
     public required KernelIr Ir { get; init; }
@@ -53,14 +53,14 @@ internal sealed class CompiledKernel
     public required bool PrologueReadsElements { get; init; }
     public ulong Pipeline;
     public bool PipelineFailed;
-    // Temps mesurés par élément (transferts compris), pour choisir le palier en mode auto. NaN : pas encore mesuré.
+    // Measured time per element (transfers included), to choose the tier in auto mode. NaN: not measured yet.
     public double CpuNsPerItem = double.NaN;
     public double GpuNsPerItem = double.NaN;
 }
 
 /// <summary>
-/// L'environnement d'exécution de @gpu, un par processus : un contexte frog-gpu ouvert au premier besoin, les
-/// noyaux compilés en cache (par source), et le choix du palier à chaque appel.
+/// The @gpu runtime, one per process: a frog-gpu context opened when first needed, the compiled kernels cached (by
+/// source), and the choice of tier on every call.
 /// </summary>
 public sealed unsafe class GpuRuntime : IDisposable
 {
@@ -80,30 +80,30 @@ public sealed unsafe class GpuRuntime : IDisposable
         _self = GCHandle.Alloc(this, GCHandleType.Weak);
     }
 
-    /// <summary>Le dernier palier utilisé, pour les tests.</summary>
+    /// <summary>The last tier used, for the tests.</summary>
     public GpuTier LastTier { get; private set; }
 
-    /// <summary>Le dernier appel a laissé la VM exécuter le corps d'origine (FROG_GPU_MODE=vm).</summary>
+    /// <summary>The last call let the VM run the original body (FROG_GPU_MODE=vm).</summary>
     internal void MarkVm()
     {
         LastTier = GpuTier.Vm;
-        LastCpuReason = "mode vm";
+        LastCpuReason = "vm mode";
     }
 
-    /// <summary>Pourquoi le dernier appel n'a pas pris le GPU, s'il ne l'a pas pris.</summary>
+    /// <summary>Why the last call did not use the GPU, if it did not.</summary>
     public string? LastCpuReason { get; private set; }
 
-    /// <summary>Le nom de l'appareil, ou la raison de son absence.</summary>
+    /// <summary>The device name, or the reason there is none.</summary>
     public string Describe()
     {
         lock (_gate)
         {
             EnsureContext();
-            return _context != 0 ? _deviceName + (_software ? " (logiciel)" : "") : "pas de GPU : " + _noGpuReason;
+            return _context != 0 ? _deviceName + (_software ? " (software)" : "") : "no GPU: " + _noGpuReason;
         }
     }
 
-    /// <summary>Vrai si un GPU est utilisable (le contexte est ouvert au premier appel).</summary>
+    /// <summary>True if a GPU is usable (the context is opened on the first call).</summary>
     public bool GpuAvailable
     {
         get
@@ -123,7 +123,7 @@ public sealed unsafe class GpuRuntime : IDisposable
         _contextTried = true;
         if (!FgpuNative.IsLoaded)
         {
-            _noGpuReason = "bibliothèque frog_gpu introuvable (FROG_GPU_LIBRARY)";
+            _noGpuReason = "frog_gpu library not found (FROG_GPU_LIBRARY)";
             return;
         }
         FgpuNative.ContextDesc desc = default;
@@ -177,7 +177,7 @@ public sealed unsafe class GpuRuntime : IDisposable
         }
     }
 
-    /// <summary>Le prologue ou les bornes de l'intervalle lisent-ils des éléments de liste ?</summary>
+    /// <summary>Do the prologue or the range bounds read list elements?</summary>
     private static bool ReadsElements(KernelIr ir)
     {
         bool reads = false;
@@ -240,14 +240,14 @@ public sealed unsafe class GpuRuntime : IDisposable
     }
 
     /// <summary>
-    /// Lance un noyau sur des arguments déjà convertis. Choisit le palier, exécute, et laisse les résultats dans le
-    /// cadre (le module recopie ensuite les listes écrites vers Froglet).
+    /// Runs a kernel on already converted arguments. Chooses the tier, runs, and leaves the results in the frame (the
+    /// module then copies the written lists back to Froglet).
     /// </summary>
     internal GpuTier Run(CompiledKernel kernel, KernelFrame frame, IReadOnlyList<GpuArray?> resident, GpuMode mode,
         long minItems)
     {
         Stopwatch watch = Stopwatch.StartNew();
-        // L'intervalle se calcule sur le CPU (prologue compris) ; un GpuArray lu dans le prologue doit y être à jour.
+        // The range is computed on the CPU (prologue included); a GpuArray read in the prologue must be up to date there.
         if (kernel.PrologueReadsElements)
             foreach (GpuArray? array in resident)
                 array?.EnsureCpu(this);
@@ -301,13 +301,13 @@ public sealed unsafe class GpuRuntime : IDisposable
         reason = null;
         if (mode == GpuMode.Cpu)
         {
-            reason = "mode cpu";
+            reason = "cpu mode";
             return GpuTier.Cpu;
         }
         bool residentOnGpu = resident.Any(a => a is { GpuValid: true });
         if (mode == GpuMode.Auto && count < minItems && !residentOnGpu)
         {
-            reason = $"{count} éléments < minItems ({minItems}) : la copie vers le GPU coûterait plus";
+            reason = $"{count} elements < minItems ({minItems}): copying to the GPU would cost more";
             return GpuTier.Cpu;
         }
         string? why = GpuBlocker(kernel, frame, start, count);
@@ -317,49 +317,49 @@ public sealed unsafe class GpuRuntime : IDisposable
             {
                 EnsureContext();
                 if (_context == 0)
-                    why = "pas de GPU : " + _noGpuReason;
+                    why = "no GPU: " + _noGpuReason;
             }
         }
         if (why is not null)
         {
             if (mode == GpuMode.Required)
-                throw new KernelRuntimeException("FLET2030", $"@gpu(mode: \"required\") : {why}.");
+                throw new KernelRuntimeException("FLET2030", $"@gpu(mode: \"required\"): {why}.");
             reason = why;
             return GpuTier.Cpu;
         }
         if (mode == GpuMode.Auto && !residentOnGpu && !double.IsNaN(kernel.CpuNsPerItem) &&
             !double.IsNaN(kernel.GpuNsPerItem) && kernel.CpuNsPerItem < kernel.GpuNsPerItem)
         {
-            reason = $"le CPU a été plus rapide ({kernel.CpuNsPerItem:F1} ns contre {kernel.GpuNsPerItem:F1} ns par élément)";
+            reason = $"the CPU was faster ({kernel.CpuNsPerItem:F1} ns versus {kernel.GpuNsPerItem:F1} ns per element)";
             return GpuTier.Cpu;
         }
         if (mode == GpuMode.Auto && !residentOnGpu && double.IsNaN(kernel.CpuNsPerItem) &&
             !double.IsNaN(kernel.GpuNsPerItem))
         {
-            reason = "mesure du CPU, pour comparer";
+            reason = "measuring the CPU, for comparison";
             return GpuTier.Cpu;
         }
         return GpuTier.Gpu;
     }
 
-    /// <summary>Ce qui empêche le GPU pour ces données : entiers au-delà de 32 bits, trop d'éléments.</summary>
+    /// <summary>What prevents the GPU for this data: integers beyond 32 bits, too many elements.</summary>
     private static string? GpuBlocker(CompiledKernel kernel, KernelFrame frame, long start, long count)
     {
         if (!kernel.GpuCompatible)
-            return "une constante entière dépasse 32 bits, ou plus de 15 listes";
+            return "an integer constant exceeds 32 bits, or more than 15 lists";
         if (count > uint.MaxValue || start is < int.MinValue or > int.MaxValue || start + count > (long)int.MaxValue + 1)
-            return "l'intervalle dépasse les indices 32 bits du GPU";
+            return "the range exceeds the GPU's 32-bit indices";
         foreach (KParam p in kernel.Ir.Parameters)
         {
             if (p.Type.IsList)
             {
                 if (frame.Lists[p.Index] is long[] longs && longs.Any(v => v is < int.MinValue or > int.MaxValue))
-                    return $"la liste '{p.Name}' contient un Int au-delà de 32 bits";
+                    return $"the list '{p.Name}' contains an Int beyond 32 bits";
                 if (frame.Lists[p.Index]!.Length > int.MaxValue / 4)
-                    return $"la liste '{p.Name}' est trop grande";
+                    return $"the list '{p.Name}' is too large";
             }
             else if (p.Type.Scalar == KScalar.Int && frame.Ints[p.Index] is < int.MinValue or > int.MaxValue)
-                return $"le paramètre '{p.Name}' dépasse 32 bits";
+                return $"the parameter '{p.Name}' exceeds 32 bits";
         }
         return null;
     }
@@ -368,13 +368,13 @@ public sealed unsafe class GpuRuntime : IDisposable
     {
         if (status == FgpuNative.Ok)
             return;
-        string message = $"{what} : {FgpuNative.LastError()}";
+        string message = $"{what}: {FgpuNative.LastError()}";
         if (status == FgpuNative.EDeviceLost)
         {
-            // L'appareil est perdu : on rend le contexte, et la suite passe au CPU.
+            // The device is lost: release the context, and what follows moves to the CPU.
             FgpuNative.fgpu_context_destroy(_context);
             _context = 0;
-            _noGpuReason = "appareil perdu";
+            _noGpuReason = "device lost";
             foreach (CompiledKernel k in _kernels.Values)
                 k.Pipeline = 0;
         }
@@ -384,7 +384,7 @@ public sealed unsafe class GpuRuntime : IDisposable
     internal ulong CreateBuffer(ulong bytes)
     {
         ulong buffer = 0;
-        Check(FgpuNative.fgpu_buffer_create(_context, Math.Max(bytes, 4), &buffer), "tampon");
+        Check(FgpuNative.fgpu_buffer_create(_context, Math.Max(bytes, 4), &buffer), "buffer");
         return buffer;
     }
 
@@ -401,7 +401,7 @@ public sealed unsafe class GpuRuntime : IDisposable
         {
             ulong bytes = (ulong)Buffer.ByteLength(data);
             if (bytes > 0)
-                Check(FgpuNative.fgpu_buffer_write(_context, buffer, 0, (void*)pin.AddrOfPinnedObject(), bytes), "envoi");
+                Check(FgpuNative.fgpu_buffer_write(_context, buffer, 0, (void*)pin.AddrOfPinnedObject(), bytes), "upload");
         }
         finally
         {
@@ -416,7 +416,7 @@ public sealed unsafe class GpuRuntime : IDisposable
         {
             ulong bytes = (ulong)Buffer.ByteLength(data);
             if (bytes > 0)
-                Check(FgpuNative.fgpu_buffer_read(_context, buffer, 0, (void*)pin.AddrOfPinnedObject(), bytes), "relecture");
+                Check(FgpuNative.fgpu_buffer_read(_context, buffer, 0, (void*)pin.AddrOfPinnedObject(), bytes), "readback");
         }
         finally
         {
@@ -430,9 +430,9 @@ public sealed unsafe class GpuRuntime : IDisposable
         lock (_gate)
         {
             if (_context == 0)
-                throw new GpuUnavailableException("pas de GPU");
+                throw new GpuUnavailableException("no GPU");
             if (kernel.PipelineFailed)
-                throw new GpuUnavailableException("le noyau n'a pas compilé pour le GPU");
+                throw new GpuUnavailableException("the kernel did not compile for the GPU");
             if (kernel.Pipeline == 0)
             {
                 byte[] glsl = Encoding.UTF8.GetBytes(kernel.Glsl);
@@ -453,13 +453,13 @@ public sealed unsafe class GpuRuntime : IDisposable
                     if (status != FgpuNative.Ok)
                     {
                         kernel.PipelineFailed = true;
-                        throw new GpuUnavailableException("le noyau n'a pas compilé pour le GPU : " + FgpuNative.LastError());
+                        throw new GpuUnavailableException("the kernel did not compile for the GPU: " + FgpuNative.LastError());
                     }
                     kernel.Pipeline = pipeline;
                 }
             }
 
-            // FgMeta : erreur, début, longueurs, scalaires.
+            // FgMeta: error, start, lengths, scalars.
             uint[] meta = new uint[kernel.Layout.Words];
             meta[GlslEmitter.MetaLayout.StartWord] = unchecked((uint)(int)start);
             List<ulong> owned = [];
@@ -501,13 +501,13 @@ public sealed unsafe class GpuRuntime : IDisposable
                 ulong[] binds = bindings.ToArray();
                 fixed (ulong* b = binds)
                     Check(FgpuNative.fgpu_run_1d(_context, kernel.Pipeline, b, (uint)binds.Length, null, 0, 0,
-                        (ulong)count), "calcul");
+                        (ulong)count), "dispatch");
                 uint[] err = new uint[1];
                 GCHandle pin = GCHandle.Alloc(err, GCHandleType.Pinned);
                 try
                 {
                     Check(FgpuNative.fgpu_buffer_read(_context, metaBuffer, 0, (void*)pin.AddrOfPinnedObject(), 4),
-                        "relecture");
+                        "readback");
                 }
                 finally
                 {
@@ -519,7 +519,7 @@ public sealed unsafe class GpuRuntime : IDisposable
                 if ((err[0] & GlslEmitter.ErrorDivideByZero) != 0)
                     throw new KernelRuntimeException("FLET2002", "Division by zero.");
 
-                // Relecture des listes écrites ; un GpuArray reste sur le GPU.
+                // Read back the written lists; a GpuArray stays on the GPU.
                 int bindingIndex = 1;
                 listPosition = 0;
                 foreach (KParam p in kernel.Ir.Lists)
@@ -563,12 +563,12 @@ public sealed unsafe class GpuRuntime : IDisposable
                 FgpuNative.fgpu_context_destroy(_context);
             _context = 0;
             _contextTried = true;
-            _noGpuReason = "environnement fermé";
+            _noGpuReason = "runtime disposed";
         }
         if (_self.IsAllocated)
             _self.Free();
     }
 }
 
-/// <summary>Le GPU a refusé ou manque : en mode auto, le calcul passe au CPU.</summary>
+/// <summary>The GPU refused or is missing: in auto mode, the computation moves to the CPU.</summary>
 internal sealed class GpuUnavailableException(string message) : Exception(message);

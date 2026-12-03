@@ -1,14 +1,14 @@
-# frog.gpu : `@gpu` au-dessus d'une fonction
+# frog.gpu: `@gpu` above a function
 
-`use frog.gpu`, puis `@gpu` au-dessus d'une fonction : son calcul tourne sur le GPU s'il existe, sinon en parallèle
-sur tous les cœurs. La bibliothèque native est frog-gpu (`~/src/frog-gpu`, ABI C `fgpu_`), chargée à l'exécution.
+`use frog.gpu`, then `@gpu` above a function: its computation runs on the GPU if there is one, otherwise in parallel
+on all CPU cores. The native library is frog-gpu (`~/src/frog-gpu`, C ABI `fgpu_`), loaded at run time.
 
 ```flet
 use frog.gpu;
 
 @gpu
 fun boxBlur(src: List<Float32>, dst: List<Float32>, w: Int, h: Int, radius: Int) {
-    for (p in 0..w * h) {                 // la boucle parallèle : une itération par pixel
+    for (p in 0..w * h) {                 // the parallel loop: one iteration per pixel
         var x = p % w;
         var y = p / w;
         Float32 sum = 0.0;
@@ -23,125 +23,125 @@ fun boxBlur(src: List<Float32>, dst: List<Float32>, w: Int, h: Int, radius: Int)
     }
 }
 
-boxBlur(image, blurred, 512, 512, 2);      // un appel ordinaire
+boxBlur(image, blurred, 512, 512, 2);      // an ordinary call
 ```
 
-Exemple complet : `Examples/Froglet/gpu/blur.flet`.
+Complete example: `Examples/Froglet/gpu/blur.flet`.
 
-## La forme
+## The shape
 
-- Le corps d'une fonction `@gpu` est fait de déclarations locales, puis d'**une** boucle `for (i in a..b)`. Cette boucle
-  est la boucle parallèle : chaque indice est une itération, et les itérations tournent en même temps. Rien ne suit la
-  boucle.
-- La fonction garde le sens d'un programme séquentiel :
-  - on l'appelle comme toute fonction ;
-  - les résultats sont les mêmes sur la VM, sur les cœurs et sur le GPU, à l'arrondi des flottants près ;
-  - sans `use frog.gpu`, le corps tourne tel quel.
-- Chaque itération écrit ses propres éléments. Une variable déclarée hors de la boucle ne s'écrit pas dedans
-  (FLET1929). Deux itérations qui écrivent le même élément d'une liste ne sont pas détectées : le résultat est alors
-  celui de l'une d'elles.
+- The body of a `@gpu` function is made of local declarations, then **one** `for (i in a..b)` loop. This loop is the
+  parallel loop: every index is one iteration, and the iterations run at the same time. Nothing follows the loop.
+- The function keeps the meaning of a sequential program:
+  - it is called like any function;
+  - the results are the same on the VM, on the CPU cores and on the GPU, up to floating-point rounding;
+  - without `use frog.gpu`, the body runs as is.
+- Every iteration writes its own elements. A variable declared outside the loop cannot be written inside it
+  (FLET1929). Two iterations that write the same element of a list are not detected: the result is then that of one
+  of them.
 
-## Les options
+## The options
 
 `@gpu(mode: "auto", minItems: 65536, workgroup: 64)`
 
-| Option | Sens |
+| Option | Meaning |
 |---|---|
-| `mode: "auto"` | GPU au-delà de `minItems` éléments : une copie vers le GPU coûte, et en deçà le CPU gagne. Ensuite, les temps par élément mesurés sur les deux paliers, transferts compris, décident. |
-| `mode: "gpu"` | Le GPU s'il existe, sinon le CPU. |
-| `mode: "cpu"` | Toujours le repli CPU. |
-| `mode: "required"` | Le GPU, sinon l'appel échoue (FLET2030). |
-| `minItems` | Le seuil du mode auto. |
-| `workgroup` | Les invocations par groupe GPU, une puissance de deux de 1 à 1 024. |
+| `mode: "auto"` | GPU above `minItems` elements: a copy to the GPU has a cost, and below that the CPU wins. After that, the per-element times measured on both tiers, transfers included, decide. |
+| `mode: "gpu"` | The GPU if there is one, otherwise the CPU. |
+| `mode: "cpu"` | Always the CPU fallback. |
+| `mode: "required"` | The GPU, otherwise the call fails (FLET2030). |
+| `minItems` | The threshold of auto mode. |
+| `workgroup` | The invocations per GPU workgroup, a power of two from 1 to 1,024. |
 
-La variable `FROG_GPU_MODE` (`auto`, `gpu`, `cpu`, `required`, `vm`) passe avant l'annotation. `vm` fait exécuter le
-corps d'origine par la VM : c'est la référence séquentielle des tests.
+The `FROG_GPU_MODE` variable (`auto`, `gpu`, `cpu`, `required`, `vm`) takes precedence over the annotation. `vm` makes
+the VM run the original body: it is the sequential reference of the tests.
 
-## Le sous-ensemble GPU
+## The GPU subset
 
-Il est vérifié à la compilation. Chaque refus pointe la ligne et nomme la construction refusée.
+It is checked at compile time. Every rejection points at the line and names the rejected construct.
 
-- **Permis** :
-  - des paramètres `Int`, `Int32`, `UInt32`, `Float32` et `Float` ;
-  - des paramètres `Bool` ;
-  - des paramètres `List<Int | Int32 | UInt32 | Float32>` et `GpuArray` ;
-  - des locales numériques ou booléennes ;
-  - `if`, `while`, `for` sur un intervalle (pas constant), `break` et `continue` dans une boucle intérieure ;
-  - `continue` au niveau de la boucle parallèle, qui finit l'itération ;
-  - l'arithmétique, les comparaisons, `&&`, `||` et `!` ;
-  - `sqrt sin cos tan exp log pow abs floor ceil min max clamp`, et les conversions `Int(…)` et `Float(…)`.
-- **Refusés** :
+- **Allowed**:
+  - `Int`, `Int32`, `UInt32`, `Float32` and `Float` parameters;
+  - `Bool` parameters;
+  - `List<Int | Int32 | UInt32 | Float32>` and `GpuArray` parameters;
+  - numeric or boolean locals;
+  - `if`, `while`, `for` over a range (constant step), `break` and `continue` in an inner loop;
+  - `continue` at the level of the parallel loop, which finishes the iteration;
+  - arithmetic, comparisons, `&&`, `||` and `!`;
+  - `sqrt sin cos tan exp log pow abs floor ceil min max clamp`, and the conversions `Int(…)` and `Float(…)`.
+- **Rejected**:
 
-  | Code | Refus |
+  | Code | Rejection |
   |---|---|
-  | 1920 | forme, `break` ou `return` au niveau parallèle |
-  | 1921 | type de paramètre, dont `List<Float>` : écrire `List<Float32>` |
-  | 1922 | valeur rendue |
-  | 1923 | chaîne |
-  | 1924 | allocation (liste, map, objet) |
-  | 1925 | appel d'une autre fonction, récursion |
+  | 1920 | shape, `break` or `return` at the parallel level |
+  | 1921 | parameter type, including `List<Float>`: write `List<Float32>` |
+  | 1922 | returned value |
+  | 1923 | string |
+  | 1924 | allocation (list, map, object) |
+  | 1925 | call to another function, recursion |
   | 1926 | closure |
-  | 1927 | `try`, `throw`, `defer`, acteurs, workers |
-  | 1928 | entrée-sortie (`print`…) |
-  | 1929 | écriture d'une variable partagée |
-  | 1930 | nom, type ou opérateur inconnu, lecture d'une globale |
-  | 1931 | argument de `@gpu` invalide |
+  | 1927 | `try`, `throw`, `defer`, actors, workers |
+  | 1928 | input/output (`print`…) |
+  | 1929 | write to a shared variable |
+  | 1930 | unknown name, type or operator, read of a global |
+  | 1931 | invalid `@gpu` argument |
 
-- **Les nombres** :
-  - **CPU** : un `Int` y garde 64 bits et un débordement vérifié, comme sur la VM. Les flottants y sont calculés sur
-    32 bits, comme sur le GPU.
-  - **GPU** : les entiers y sont sur 32 bits. Une entrée hors de ces bornes fait passer l'appel au CPU (une liste,
-    un paramètre ou l'intervalle).
+- **Numbers**:
+  - **CPU**: an `Int` keeps 64 bits and checked overflow there, as on the VM. Floats are computed in 32 bits there,
+    as on the GPU.
+  - **GPU**: integers are 32 bits there. An input outside these bounds moves the call to the CPU (a list, a
+    parameter or the range).
 
-## Les erreurs à l'exécution
+## Run-time errors
 
-Mêmes codes que sur la VM, sur les deux paliers.
+The same codes as on the VM, on both tiers.
 
-- **FLET2031** : un indice hors d'une liste. Le GLSL émis borne lui-même chaque accès, Metal compris.
-- **FLET2002** : une division entière par zéro.
-- **FLET2003** : un débordement d'entier. Sur le CPU seulement : le GPU calcule modulo 2^32.
-- **FLET2030** : `mode: "required"` sans GPU.
+- **FLET2031**: an index outside a list. The emitted GLSL bounds-checks every access itself, Metal included.
+- **FLET2002**: an integer division by zero.
+- **FLET2003**: an integer overflow. On the CPU only: the GPU computes modulo 2^32.
+- **FLET2030**: `mode: "required"` without a GPU.
 
-## GpuArray : des données qui restent sur le GPU
+## GpuArray: data that stays on the GPU
 
 ```flet
 var pos = GpuArray(positions);      // List<Float32> → GpuArray
 for (t in 0..1000) {
     step(pos, vel, 0.01);           // @gpu fun step(pos: GpuArray, vel: GpuArray, dt: Float32)
 }
-print(pos.get(0), pos.length);      // relu du GPU au besoin
+print(pos.get(0), pos.length);      // read back from the GPU if needed
 var back = pos.toList();
-pos.release();                      // rend la mémoire du GPU
+pos.release();                      // releases the GPU memory
 ```
 
-- Un GpuArray a deux copies, et seule celle qu'on a écrite en dernier est à jour.
-- L'autre copie n'est recopiée qu'au besoin : un appel sur l'autre palier, ou `get`, `toList`, `set`.
-- Une fonction qui reçoit un GpuArray n'a pas de corps pour la VM : un GpuArray ne s'indexe que dans un noyau.
+- A GpuArray has two copies, and only the one written last is up to date.
+- The other copy is copied over only when needed: a call on the other tier, or `get`, `toList`, `set`.
+- A function that receives a GpuArray has no body for the VM: a GpuArray can be indexed only inside a kernel.
 
-## Pour un hôte
+## For a host
 
 ```csharp
 GpuRuntime gpu = FrogGpu.Register(builder, new FrogGpuOptions
 {
-    OnGpuMemory = delta => FrogMemory.AccountAdd(gpuAccount, delta),           // un compte frog-memory
-    OnRun = (name, tier, items, time) => blackBox.Record(name, tier, time),   // la boîte noire
+    OnGpuMemory = delta => FrogMemory.AccountAdd(gpuAccount, delta),           // a frog-memory account
+    OnRun = (name, tier, items, time) => blackBox.Record(name, tier, time),   // the black box
 });
 ```
 
-- **La bibliothèque native** : `FROG_GPU_LIBRARY` donne le chemin de `frog_gpu`. Sinon, c'est la recherche
-  ordinaire de .NET.
-- **Le GPU logiciel** : lavapipe et WARP sont refusés par défaut, parce qu'ils sont plus lents que le repli CPU.
-  `AllowSoftwareGpu` les accepte, pour les tests.
-- **Le découpage** : frog-gpu coupe chaque calcul en soumissions d'environ 100 ms. Windows réinitialise un GPU
-  bloqué environ 2 s.
+- **The native library**: `FROG_GPU_LIBRARY` gives the path of `frog_gpu`. Otherwise, the ordinary .NET search
+  applies.
+- **The software GPU**: lavapipe and WARP are refused by default, because they are slower than the CPU fallback.
+  `AllowSoftwareGpu` accepts them, for the tests.
+- **Chunking**: frog-gpu splits every computation into submissions of about 100 ms. Windows resets a GPU that is
+  stuck for about 2 s.
 
-## Comment c'est fait
+## How it is built
 
-- **Le gestionnaire.** Le paquet déclare `@gpu` avec un gestionnaire. Le cœur sait maintenant donner une fonction à un
-  gestionnaire (`IFletFunctionLoweringHandler`). Celui de `frog.gpu` fait deux choses :
-  - il traduit la fonction en un IR typé, ou rend les diagnostics ;
-  - il réécrit le corps en `if (frogGpuRun("<options>", "<source>", args…)) { return }`, suivi du corps d'origine.
-- **Le module natif `gpu`.** Il relit la source du noyau une fois, et en tire deux choses du même IR :
-  - un délégué .NET, lancé par `Parallel.For` : c'est le repli CPU ;
-  - du GLSL 450, que frog-gpu compile en SPIR-V, et en MSL ou HLSL hors de Vulkan.
-- **Les tests.** `Tests/Froglet.Gpu.Tests` compare la VM, l'IL typé, le CPU et le GPU (lavapipe sur la VM Linux).
+- **The handler.** The package declares `@gpu` with a handler. The core can now hand a function to a handler
+  (`IFletFunctionLoweringHandler`). The `frog.gpu` handler does two things:
+  - it translates the function into a typed IR, or returns the diagnostics;
+  - it rewrites the body as `if (frogGpuRun("<options>", "<source>", args…)) { return }`, followed by the original
+    body.
+- **The native `gpu` module.** It re-parses the kernel source once, and draws two things from the same IR:
+  - a .NET delegate, run by `Parallel.For`: it is the CPU fallback;
+  - GLSL 450, which frog-gpu compiles to SPIR-V, and to MSL or HLSL outside Vulkan.
+- **The tests.** `Tests/Froglet.Gpu.Tests` compares the VM, typed IL, the CPU and the GPU (lavapipe on the Linux VM).

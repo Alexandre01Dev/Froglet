@@ -3,20 +3,21 @@ using Froglet.Text;
 
 namespace Froglet.Gpu.Kernel;
 
-/// <summary>Un refus du sous-ensemble GPU : le code, le message, et l'endroit exact de la construction refusée.</summary>
+/// <summary>A rejection by the GPU subset: the code, the message, and the exact location of the rejected construct.</summary>
 internal sealed record KernelDiagnostic(string Code, string Message, TextSpan Span);
 
 /// <summary>
-/// Traduit une fonction annotée `@gpu` en <see cref="KernelIr"/>, ou dit précisément ce qui sort du sous-ensemble GPU.
+/// Translates a function annotated `@gpu` into a <see cref="KernelIr"/>, or says precisely what falls outside the GPU
+/// subset.
 ///
-/// La forme : des déclarations locales (le prologue), puis une boucle `for (i in a..b)` : la boucle parallèle, une
-/// itération par indice. Rien après elle.
+/// The shape: local declarations (the prologue), then a `for (i in a..b)` loop: the parallel loop, one iteration per
+/// index. Nothing after it.
 ///
-/// Codes (FLET1920 à FLET1931) :
-/// 1920 forme de la fonction ; 1921 type de paramètre ; 1922 valeur rendue ; 1923 chaîne ; 1924 allocation ;
-/// 1925 appel d'une autre fonction ou récursion ; 1926 closure ; 1927 instruction hors du sous-ensemble ;
-/// 1928 entrée-sortie ; 1929 écriture d'une variable déclarée hors de la boucle parallèle (une course) ;
-/// 1930 nom, type ou opérateur refusé ; 1931 argument de @gpu invalide.
+/// Codes (FLET1920 to FLET1931):
+/// 1920 function shape; 1921 parameter type; 1922 returned value; 1923 string; 1924 allocation;
+/// 1925 call to another function, or recursion; 1926 closure; 1927 statement outside the subset;
+/// 1928 input/output; 1929 write to a variable declared outside the parallel loop (a race);
+/// 1930 rejected name, type or operator; 1931 invalid @gpu argument.
 /// </summary>
 internal sealed class KernelTranslator
 {
@@ -25,14 +26,14 @@ internal sealed class KernelTranslator
     private readonly List<KLocal> _locals = [];
     private readonly List<Dictionary<string, KLocal>> _scopes = [];
     private readonly string _functionName;
-    private int _loopDepth; // boucles séquentielles ouvertes dans l'itération (break/continue permis)
-    private int _parallelScopeDepth = -1; // les locales des portées < ce rang sont « hors de la boucle parallèle »
+    private int _loopDepth; // sequential loops open inside the iteration (break/continue allowed)
+    private int _parallelScopeDepth = -1; // locals of scopes below this depth are "outside the parallel loop"
 
     private KernelTranslator(string functionName) => _functionName = functionName;
 
     public IReadOnlyList<KernelDiagnostic> Diagnostics => _diagnostics;
 
-    /// <summary>Traduit la fonction ; renvoie null et des diagnostics si elle sort du sous-ensemble.</summary>
+    /// <summary>Translates the function; returns null and diagnostics if it falls outside the subset.</summary>
     public static KernelIr? Translate(FunctionDeclarationSyntax function, out IReadOnlyList<KernelDiagnostic> diagnostics)
     {
         KernelTranslator t = new(function.Identifier.Text);
@@ -41,16 +42,16 @@ internal sealed class KernelTranslator
         return t._diagnostics.Count == 0 ? ir : null;
     }
 
-    /// <summary>Relit la source d'un noyau (le texte de la fonction, tel que le gestionnaire l'a passé).</summary>
+    /// <summary>Re-parses a kernel's source (the function text, as the handler passed it).</summary>
     public static KernelIr Parse(string functionSource)
     {
         SyntaxTree tree = SyntaxTree.Parse(functionSource, "<frog.gpu>");
         FunctionDeclarationSyntax? function = tree.Root.Statements.OfType<FunctionDeclarationSyntax>().FirstOrDefault();
         if (function is null || tree.Diagnostics.Count > 0)
-            throw new InvalidOperationException("frog.gpu : la source du noyau ne se relit pas.");
+            throw new InvalidOperationException("frog.gpu: the kernel source cannot be re-parsed.");
         KernelIr? ir = Translate(function, out IReadOnlyList<KernelDiagnostic> diagnostics);
         if (ir is null)
-            throw new InvalidOperationException($"frog.gpu : {diagnostics[0].Code} {diagnostics[0].Message}");
+            throw new InvalidOperationException($"frog.gpu: {diagnostics[0].Code} {diagnostics[0].Message}");
         return ir;
     }
 
@@ -60,13 +61,13 @@ internal sealed class KernelTranslator
     private KernelIr? TranslateFunction(FunctionDeclarationSyntax function)
     {
         if (function.TypeParameters is not null)
-            Report("FLET1920", "Une fonction @gpu ne peut pas être générique.", function.Identifier.Span);
+            Report("FLET1920", "A @gpu function cannot be generic.", function.Identifier.Span);
         if (function.IsAsync)
-            Report("FLET1927", "Une fonction @gpu ne peut pas être async.", function.Identifier.Span);
+            Report("FLET1927", "A @gpu function cannot be async.", function.Identifier.Span);
         if (function.ReturnType is { } returnType && returnType.Name is not ("Unit" or "Void"))
             Report("FLET1922",
-                $"Une fonction @gpu ne rend pas de valeur (type '{returnType.Name}') : elle écrit ses résultats dans " +
-                "ses listes.", returnType.Span);
+                $"A @gpu function does not return a value (type '{returnType.Name}'): it writes its results into " +
+                "its lists.", returnType.Span);
 
         foreach (ParameterSyntax parameter in function.Parameters)
         {
@@ -77,7 +78,7 @@ internal sealed class KernelTranslator
 
         if (function.Body is null)
         {
-            Report("FLET1920", "Une fonction @gpu a un corps.", function.Identifier.Span);
+            Report("FLET1920", "A @gpu function must have a body.", function.Identifier.Span);
             return null;
         }
 
@@ -89,8 +90,8 @@ internal sealed class KernelTranslator
             if (parallel is not null)
             {
                 Report("FLET1920",
-                    "Rien ne suit la boucle parallèle d'une fonction @gpu : chaque itération est indépendante, et la " +
-                    "fin du calcul n'est pas ordonnée.", statement.Span);
+                    "Nothing follows the parallel loop of a @gpu function: every iteration is independent, and the " +
+                    "end of the computation is not ordered.", statement.Span);
                 continue;
             }
             switch (statement)
@@ -104,8 +105,8 @@ internal sealed class KernelTranslator
                     break;
                 default:
                     Report("FLET1920",
-                        "Le corps d'une fonction @gpu est fait de déclarations locales puis d'une boucle " +
-                        "`for (i in a..b)`, la boucle parallèle ; cette instruction n'y a pas sa place.",
+                        "The body of a @gpu function is made of local declarations followed by a " +
+                        "`for (i in a..b)` loop, the parallel loop; this statement does not belong there.",
                         statement.Span);
                     break;
             }
@@ -113,14 +114,14 @@ internal sealed class KernelTranslator
         if (parallel is null)
         {
             Report("FLET1920",
-                "Une fonction @gpu contient une boucle `for (i in a..b)` : c'est elle qui tourne en parallèle.",
+                "A @gpu function must contain a `for (i in a..b)` loop: it is the loop that runs in parallel.",
                 function.Identifier.Span);
             return null;
         }
 
         RangeExpressionSyntax range = (RangeExpressionSyntax)parallel.Collection;
         if (range.Step is not null)
-            Report("FLET1920", "La boucle parallèle n'a pas de pas (`step`) : chaque indice de a..b est une itération.",
+            Report("FLET1920", "The parallel loop has no `step`: every index of a..b is one iteration.",
                 range.Step.Span);
         KExpr start = Coerce(TranslateExpression(range.Start), KType.Int, range.Start.Span);
         KExpr end = Coerce(TranslateExpression(range.End), KType.Int, range.End.Span);
@@ -137,18 +138,18 @@ internal sealed class KernelTranslator
     {
         if (parameter.IsReference)
         {
-            Report("FLET1921", "Un paramètre `ref` n'existe pas sur le GPU.", parameter.Span);
+            Report("FLET1921", "A `ref` parameter does not exist on the GPU.", parameter.Span);
             return null;
         }
         if (parameter.Type is not { } type)
         {
-            Report("FLET1921", $"Le paramètre '{parameter.Identifier.Text}' d'une fonction @gpu a un type écrit.",
+            Report("FLET1921", $"Parameter '{parameter.Identifier.Text}' of a @gpu function must have an explicit type.",
                 parameter.Span);
             return null;
         }
         if (type.IsNullable)
         {
-            Report("FLET1921", "Un paramètre d'une fonction @gpu n'est pas nullable.", type.Span);
+            Report("FLET1921", "A parameter of a @gpu function cannot be nullable.", type.Span);
             return null;
         }
         if (type.BaseName == "GpuArray" && type.TypeArguments.Count == 0)
@@ -159,28 +160,28 @@ internal sealed class KernelTranslator
             if (element.BaseName is "Float" or "Float64" or "Number")
             {
                 Report("FLET1921",
-                    $"`List<{element.Name}>` n'entre pas dans un noyau : le GPU calcule sur 32 bits. Écrivez " +
+                    $"`List<{element.Name}>` cannot enter a kernel: the GPU computes in 32 bits. Write " +
                     "`List<Float32>`.", element.Span);
                 return null;
             }
             if (ScalarOf(element.BaseName) is { } scalar && scalar != KScalar.Bool && element.TypeArguments.Count == 0)
                 return new KType(scalar, IsList: true);
             Report("FLET1921",
-                $"`List<{element.Name}>` n'entre pas dans un noyau : seules les listes de Int, Int32, UInt32 et " +
-                "Float32 y entrent.", element.Span);
+                $"`List<{element.Name}>` cannot enter a kernel: only lists of Int, Int32, UInt32 and " +
+                "Float32 can.", element.Span);
             return null;
         }
         if (type.TypeArguments.Count == 0 && ScalarOf(type.BaseName) is { } s)
             return new KType(s);
         string what = type.BaseName switch
         {
-            "String" => "une chaîne",
-            "Map" or "Set" or "Deque" => "une collection autre qu'une liste de nombres",
-            _ => $"le type '{type.Name}'"
+            "String" => "a string",
+            "Map" or "Set" or "Deque" => "a collection other than a list of numbers",
+            _ => $"the type '{type.Name}'"
         };
         Report(type.BaseName == "String" ? "FLET1923" : "FLET1921",
-            $"Le paramètre '{parameter.Identifier.Text}' est {what}, qui n'existe pas sur le GPU. Permis : Int, " +
-            "Int32, UInt32, Float32, Float, Bool, List de Int, Int32, UInt32 ou Float32, et GpuArray.", type.Span);
+            $"Parameter '{parameter.Identifier.Text}' is {what}, which does not exist on the GPU. Allowed: Int, " +
+            "Int32, UInt32, Float32, Float, Bool, List of Int, Int32, UInt32 or Float32, and GpuArray.", type.Span);
         return null;
     }
 
@@ -194,12 +195,12 @@ internal sealed class KernelTranslator
         _ => null
     };
 
-    // ---- Portées -------------------------------------------------------------------------------------------------
+    // ---- Scopes --------------------------------------------------------------------------------------------------
 
     private KLocal Declare(string name, KType type, TextSpan span)
     {
         if (_scopes[^1].ContainsKey(name))
-            Report("FLET1930", $"'{name}' est déjà déclaré dans ce bloc.", span);
+            Report("FLET1930", $"'{name}' is already declared in this block.", span);
         KLocal local = new(name, type, _locals.Count);
         _locals.Add(local);
         _scopes[^1][name] = local;
@@ -214,7 +215,7 @@ internal sealed class KernelTranslator
         return null;
     }
 
-    // ---- Instructions --------------------------------------------------------------------------------------------
+    // ---- Statements ----------------------------------------------------------------------------------------------
 
     private List<KStmt> TranslateBlock(IEnumerable<StatementSyntax> statements)
     {
@@ -231,12 +232,12 @@ internal sealed class KernelTranslator
     {
         if (declaration.IsReference || declaration.IsStatic)
         {
-            Report("FLET1927", "Une déclaration `ref` ou `static` n'existe pas dans un noyau.", declaration.Span);
+            Report("FLET1927", "A `ref` or `static` declaration does not exist in a kernel.", declaration.Span);
             return null;
         }
         if (declaration.Initializer is null)
         {
-            Report("FLET1930", $"'{declaration.Identifier.Text}' est initialisée à sa déclaration dans un noyau.",
+            Report("FLET1930", $"'{declaration.Identifier.Text}' must be initialized where it is declared in a kernel.",
                 declaration.Span);
             return null;
         }
@@ -247,7 +248,7 @@ internal sealed class KernelTranslator
             if (written.TypeArguments.Count > 0 || ScalarOf(written.BaseName) is not { } scalar)
             {
                 Report("FLET1924",
-                    $"Une locale de type '{written.Name}' n'existe pas dans un noyau : seuls les nombres et Bool.",
+                    $"A local of type '{written.Name}' does not exist in a kernel: only numbers and Bool.",
                     written.Span);
                 return null;
             }
@@ -256,7 +257,7 @@ internal sealed class KernelTranslator
         }
         if (type.IsList)
         {
-            Report("FLET1924", "Une locale ne peut pas tenir une liste dans un noyau : utilisez le paramètre.",
+            Report("FLET1924", "A local cannot hold a list in a kernel: use the parameter.",
                 declaration.Span);
             return null;
         }
@@ -304,7 +305,7 @@ internal sealed class KernelTranslator
             {
                 if (loop.AwaitKeyword is not null)
                 {
-                    Report("FLET1927", "`for await` n'existe pas dans un noyau.", loop.Span);
+                    Report("FLET1927", "`for await` does not exist in a kernel.", loop.Span);
                     return null;
                 }
                 KExpr start = Coerce(TranslateExpression(range.Start), KType.Int, range.Start.Span);
@@ -313,9 +314,9 @@ internal sealed class KernelTranslator
                     ? null
                     : Coerce(TranslateExpression(range.Step), KType.Int, range.Step.Span);
                 if (step is not null && step is not KConst)
-                    Report("FLET1930", "Le pas d'une boucle d'un noyau est une constante entière.", range.Step!.Span);
+                    Report("FLET1930", "The step of a loop in a kernel must be an integer constant.", range.Step!.Span);
                 if (step is KConst { Value: 0 })
-                    Report("FLET1930", "Le pas d'une boucle ne vaut pas 0.", range.Step!.Span);
+                    Report("FLET1930", "The step of a loop cannot be 0.", range.Step!.Span);
                 _scopes.Add([]);
                 KLocal variable = Declare(loop.Identifier.Text, KType.Int, loop.Identifier.Span);
                 _loopDepth++;
@@ -326,34 +327,34 @@ internal sealed class KernelTranslator
             }
             case ForStatementSyntax loop:
                 Report("FLET1927",
-                    "Dans un noyau, une boucle `for` parcourt un intervalle `a..b` ; pour une liste, " +
-                    "`for (k in 0..liste.length)`.", loop.Collection.Span);
+                    "In a kernel, a `for` loop iterates over a range `a..b`; for a list, " +
+                    "`for (k in 0..list.length)`.", loop.Collection.Span);
                 return null;
             case BreakStatementSyntax brk:
                 if (_loopDepth == 0)
                 {
                     Report("FLET1920",
-                        "`break` ne peut pas arrêter la boucle parallèle : ses itérations tournent en même temps.",
+                        "`break` cannot stop the parallel loop: its iterations run at the same time.",
                         brk.Span);
                     return null;
                 }
                 return new KBreak();
             case ContinueStatementSyntax cont:
-                return new KContinue(); // au niveau parallèle : finir cette itération
+                return new KContinue(); // at the parallel level: finish this iteration
             case ReturnStatementSyntax ret:
                 Report(ret.Expression is null ? "FLET1920" : "FLET1922",
                     ret.Expression is null
-                        ? "`return` arrêterait toutes les itérations suivantes, ce qui n'a pas de sens en parallèle : " +
-                          "utilisez `continue` pour finir une itération."
-                        : "Une fonction @gpu ne rend pas de valeur.",
+                        ? "`return` would stop all the following iterations, which has no meaning in parallel: " +
+                          "use `continue` to finish an iteration."
+                        : "A @gpu function does not return a value.",
                     ret.Span);
                 return null;
             case FunctionDeclarationSyntax nested:
-                Report("FLET1926", "Une fonction locale (une closure) n'existe pas dans un noyau.", nested.Span);
+                Report("FLET1926", "A local function (a closure) does not exist in a kernel.", nested.Span);
                 return null;
             default:
                 Report("FLET1927",
-                    $"L'instruction « {Describe(statement.Kind)} » n'existe pas dans un noyau GPU.", statement.Span);
+                    $"The statement '{Describe(statement.Kind)}' does not exist in a GPU kernel.", statement.Span);
                 return null;
         }
     }
@@ -375,18 +376,18 @@ internal sealed class KernelTranslator
         {
             if (_params.Any(p => p.Name == name))
                 Report("FLET1929",
-                    $"Le paramètre '{name}' est partagé par toutes les itérations : l'écrire serait une course.",
+                    $"Parameter '{name}' is shared by all iterations: writing it would be a race.",
                     assignment.IdentifierToken.Span);
             else
-                Report("FLET1930", $"'{name}' n'est pas déclaré.", assignment.IdentifierToken.Span);
+                Report("FLET1930", $"'{name}' is not declared.", assignment.IdentifierToken.Span);
             return null;
         }
         if (found.Depth < _parallelScopeDepth)
         {
             Report("FLET1929",
-                $"'{name}' est déclarée hors de la boucle parallèle : toutes les itérations l'écriraient en même " +
-                "temps (une course). Déclarez-la dans la boucle, ou écrivez le résultat dans une liste à l'indice " +
-                "de l'itération.", assignment.IdentifierToken.Span);
+                $"'{name}' is declared outside the parallel loop: all iterations would write it at the same " +
+                "time (a race). Declare it inside the loop, or write the result into a list at the iteration's " +
+                "index.", assignment.IdentifierToken.Span);
             return null;
         }
         KExpr value = TranslateExpression(assignment.Expression);
@@ -403,7 +404,7 @@ internal sealed class KernelTranslator
         SyntaxKind.StarEqualsToken => Arithmetic(KBinaryOp.Mul, current, value, span),
         SyntaxKind.SlashEqualsToken => Arithmetic(KBinaryOp.Div, current, value, span),
         SyntaxKind.PercentEqualsToken => Arithmetic(KBinaryOp.Rem, current, value, span),
-        _ => Refuse($"L'affectation « {op.Text} » n'existe pas dans un noyau.", span)
+        _ => Refuse($"The assignment '{op.Text}' does not exist in a kernel.", span)
     };
 
     private KStmt? TranslateStore(IndexAssignmentExpressionSyntax store)
@@ -423,7 +424,7 @@ internal sealed class KernelTranslator
             _params.FirstOrDefault(p => p.Name == name.IdentifierToken.Text) is { Type.IsList: true } list &&
             Lookup(name.IdentifierToken.Text) is null)
             return list;
-        Report("FLET1930", "Dans un noyau, on indexe directement une liste reçue en paramètre.", receiver.Span);
+        Report("FLET1930", "In a kernel, only a list received as a parameter can be indexed, directly.", receiver.Span);
         return null;
     }
 
@@ -447,12 +448,12 @@ internal sealed class KernelTranslator
                     long integer => new KConst(KType.Int, integer),
                     double real => new KConst(KType.Float32, real),
                     bool flag => new KConst(KType.Bool, flag ? 1 : 0),
-                    string => Refuse("Une chaîne n'existe pas sur le GPU.", literal.Span, "FLET1923"),
-                    null => Refuse("`null` n'existe pas dans un noyau.", literal.Span),
-                    _ => Refuse($"Le littéral « {literal.LiteralToken.Text} » n'existe pas dans un noyau.", literal.Span)
+                    string => Refuse("A string does not exist on the GPU.", literal.Span, "FLET1923"),
+                    null => Refuse("`null` does not exist in a kernel.", literal.Span),
+                    _ => Refuse($"The literal '{literal.LiteralToken.Text}' does not exist in a kernel.", literal.Span)
                 };
             case InterpolatedStringExpressionSyntax interpolated:
-                return Refuse("Une chaîne n'existe pas sur le GPU.", interpolated.Span, "FLET1923");
+                return Refuse("A string does not exist on the GPU.", interpolated.Span, "FLET1923");
             case NameExpressionSyntax name:
             {
                 string text = name.IdentifierToken.Text;
@@ -461,12 +462,12 @@ internal sealed class KernelTranslator
                 if (_params.FirstOrDefault(p => p.Name == text) is { } parameter)
                 {
                     if (parameter.Type.IsList)
-                        return Refuse($"La liste '{text}' s'utilise indexée (`{text}[i]`) ou par `{text}.length`.",
+                        return Refuse($"The list '{text}' is used indexed (`{text}[i]`) or through `{text}.length`.",
                             name.Span);
                     return new KParamRef(parameter.Type, parameter);
                 }
                 return Refuse(
-                    $"'{text}' n'est ni un paramètre ni une locale de la fonction : un noyau ne lit pas les globales.",
+                    $"'{text}' is neither a parameter nor a local of the function: a kernel does not read globals.",
                     name.Span);
             }
             case IndexExpressionSyntax index:
@@ -482,7 +483,7 @@ internal sealed class KernelTranslator
                 if (memberName is "length" or "count" && ListParam(member.Receiver) is { } list)
                     return new KLength(list);
                 if (memberName is not ("length" or "count"))
-                    Report("FLET1930", $"Le membre '{memberName}' n'existe pas dans un noyau (seul `liste.length`).",
+                    Report("FLET1930", $"The member '{memberName}' does not exist in a kernel (only `list.length`).",
                         member.NameToken.Span);
                 return new KConst(KType.Int, 0);
             }
@@ -501,7 +502,7 @@ internal sealed class KernelTranslator
                     case SyntaxKind.BangToken:
                         return new KUnary(KType.Bool, KUnaryOp.Not, Coerce(operand, KType.Bool, unary.Operand.Span));
                     default:
-                        return Refuse($"L'opérateur « {unary.OperatorToken.Text} » ne s'applique pas à {operand.Type}.",
+                        return Refuse($"The operator '{unary.OperatorToken.Text}' does not apply to {operand.Type}.",
                             unary.Span);
                 }
             }
@@ -510,18 +511,18 @@ internal sealed class KernelTranslator
             case CallExpressionSyntax call:
                 return TranslateCall(call);
             case AnonymousFunctionExpressionSyntax lambda:
-                return Refuse("Une fonction anonyme (une closure) n'existe pas dans un noyau.", lambda.Span, "FLET1926");
+                return Refuse("An anonymous function (a closure) does not exist in a kernel.", lambda.Span, "FLET1926");
             case ListExpressionSyntax or MapExpressionSyntax or GenericConstructionExpressionSyntax:
-                return Refuse("Un noyau n'alloue rien : pas de liste, de map ni d'objet créés pendant le calcul.",
+                return Refuse("A kernel does not allocate: no list, map or object is created during the computation.",
                     expression.Span, "FLET1924");
             case RangeExpressionSyntax:
-                return Refuse("Un intervalle `a..b` n'existe que dans l'en-tête d'une boucle `for`.", expression.Span,
+                return Refuse("A range `a..b` exists only in the header of a `for` loop.", expression.Span,
                     "FLET1924");
             case AssignmentExpressionSyntax or IndexAssignmentExpressionSyntax or MemberAssignmentExpressionSyntax:
-                return Refuse("Une affectation est une instruction, pas une expression, dans un noyau.",
+                return Refuse("In a kernel, an assignment is a statement, not an expression.",
                     expression.Span);
             default:
-                return Refuse($"La construction « {expression.Kind} » n'existe pas dans un noyau GPU.", expression.Span);
+                return Refuse($"The construct '{expression.Kind}' does not exist in a GPU kernel.", expression.Span);
         }
     }
 
@@ -549,12 +550,12 @@ internal sealed class KernelTranslator
                     binary.OperatorToken.Kind == SyntaxKind.AmpersandAmpersandToken ? KBinaryOp.And : KBinaryOp.Or,
                     Coerce(left, KType.Bool, binary.Left.Span), Coerce(right, KType.Bool, binary.Right.Span));
             default:
-                return Refuse($"L'opérateur « {binary.OperatorToken.Text} » n'existe pas dans un noyau.",
+                return Refuse($"The operator '{binary.OperatorToken.Text}' does not exist in a kernel.",
                     binary.OperatorToken.Span);
         }
     }
 
-    /// <summary>Le type commun de deux nombres : flottant s'il y en a un, sinon Int (Int32 et UInt32 seuls restent).</summary>
+    /// <summary>The common type of two numbers: float if either is one, otherwise Int (Int32 and UInt32 stay only when both match).</summary>
     private static KType? Promote(KType a, KType b)
     {
         if (!a.IsNumeric || !b.IsNumeric)
@@ -569,7 +570,7 @@ internal sealed class KernelTranslator
     private KExpr Arithmetic(KBinaryOp op, KExpr left, KExpr right, TextSpan span)
     {
         if (Promote(left.Type, right.Type) is not { } type)
-            return Refuse($"« {op} » ne s'applique pas à {left.Type} et {right.Type} dans un noyau.", span);
+            return Refuse($"'{op}' does not apply to {left.Type} and {right.Type} in a kernel.", span);
         return new KBinary(type, op, Coerce(left, type, span), Coerce(right, type, span));
     }
 
@@ -578,21 +579,21 @@ internal sealed class KernelTranslator
         if (left.Type == KType.Bool && right.Type == KType.Bool && op is KBinaryOp.Eq or KBinaryOp.Ne)
             return new KBinary(KType.Bool, op, left, right);
         if (Promote(left.Type, right.Type) is not { } type)
-            return Refuse($"On ne compare pas {left.Type} et {right.Type} dans un noyau.", span);
+            return Refuse($"{left.Type} and {right.Type} cannot be compared in a kernel.", span);
         return new KBinary(KType.Bool, op, Coerce(left, type, span), Coerce(right, type, span));
     }
 
-    /// <summary>Conversion implicite permise par Froglet : entier → entier, entier → flottant. Jamais flottant → entier.</summary>
+    /// <summary>Implicit conversion allowed by Froglet: integer → integer, integer → float. Never float → integer.</summary>
     private KExpr Coerce(KExpr value, KType target, TextSpan span)
     {
         if (value.Type == target)
             return value;
         if (target == KType.Bool || value.Type == KType.Bool)
-            return Refuse($"Une valeur {value.Type} n'est pas un {target} : écrivez la comparaison.", span);
+            return Refuse($"A {value.Type} value is not a {target}: write the comparison.", span);
         if (value.Type.IsList)
-            return Refuse("Une liste n'est pas un nombre.", span);
+            return Refuse("A list is not a number.", span);
         if (value.Type.IsFloat && target.IsInteger)
-            return Refuse($"Un flottant ne devient pas un {target} implicitement : écrivez `{target.Scalar}(…)`.", span);
+            return Refuse($"A float does not implicitly become a {target}: write `{target.Scalar}(…)`.", span);
         if (value is KConst c)
             return new KConst(target, target.IsInteger ? Math.Truncate(c.Value) : c.Value);
         return new KConvert(target, value);
@@ -614,13 +615,13 @@ internal sealed class KernelTranslator
             return new KConst(KType.Int, 0);
         }
         if (call.Arguments.Any(argument => argument is NamedArgumentSyntax))
-            return Refuse("Les fonctions intégrées d'un noyau prennent des arguments positionnels.", call.Span);
+            return Refuse("The built-in functions of a kernel take positional arguments.", call.Span);
         List<KExpr> arguments = call.Arguments.Select(TranslateExpression).ToList();
         int expected = KBuiltins.Unary.Contains(name) || KBuiltins.IsConversion(name) ? 1 : name == "clamp" ? 3 : 2;
         if (arguments.Count != expected)
-            return Refuse($"`{name}` prend {expected} argument(s).", call.Span);
+            return Refuse($"`{name}` takes {expected} argument(s).", call.Span);
         if (arguments.Any(a => !a.Type.IsNumeric))
-            return Refuse($"`{name}` prend des nombres.", call.Span);
+            return Refuse($"`{name}` takes numbers.", call.Span);
 
         if (KBuiltins.IsConversion(name))
         {
@@ -646,19 +647,19 @@ internal sealed class KernelTranslator
             _ => null
         };
         if (name == _functionName)
-            Report("FLET1925", $"`{name}` s'appelle elle-même : la récursion n'existe pas sur le GPU.", call.Span);
+            Report("FLET1925", $"`{name}` calls itself: recursion does not exist on the GPU.", call.Span);
         else if (name is "print" or "println" or "readLine" or "log" or "trace" or "sleep" or "now")
             Report("FLET1928",
-                $"`{name}` fait une entrée-sortie, qui n'existe pas dans un noyau GPU : écrivez le résultat dans une " +
-                "liste, et affichez-le après l'appel.", call.Span);
+                $"`{name}` performs input/output, which does not exist in a GPU kernel: write the result into a " +
+                "list, and print it after the call.", call.Span);
         else if (name is "spawn" or "send" or "ask" or "join" or "joinBlocking" or "await")
-            Report("FLET1927", $"`{name}` (acteurs, workers, futures) n'existe pas dans un noyau.", call.Span);
+            Report("FLET1927", $"`{name}` (actors, workers, futures) does not exist in a kernel.", call.Span);
         else if (name is not null && char.IsUpper(name[0]))
-            Report("FLET1924", $"`{name}(…)` construit un objet : un noyau n'alloue rien.", call.Span);
+            Report("FLET1924", $"`{name}(…)` constructs an object: a kernel does not allocate.", call.Span);
         else
             Report("FLET1925",
-                $"Un noyau n'appelle que les fonctions mathématiques intégrées (sqrt, sin, cos, tan, exp, log, pow, " +
-                $"abs, floor, ceil, min, max, clamp) et les conversions ; `{name ?? "cet appel"}` n'en est pas une.",
+                $"A kernel calls only the built-in math functions (sqrt, sin, cos, tan, exp, log, pow, " +
+                $"abs, floor, ceil, min, max, clamp) and the conversions; `{name ?? "this call"}` is neither.",
                 call.Span);
     }
 }
