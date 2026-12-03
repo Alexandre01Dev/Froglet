@@ -1,0 +1,139 @@
+# Froglet across platforms
+
+One Froglet code base builds for Windows, macOS, Linux, Android, iOS and the web. Code that differs from one system to
+another is written next to the code that does not, and **every compilation checks the program of every platform the
+project targets**: a missing Linux implementation is an error on a Windows machine, before anyone builds for Linux.
+The contract is FROGLET_SPEC.md §15.4; the reasons and the plan are in `docs/PLATFORMS-DESIGN.md`.
+
+The examples below run natively (`frog run`), on the `native` surface a browser does not run; their outputs are a
+Linux machine's.
+
+## The platforms and their families
+
+| Name | Stands for |
+|---|---|
+| `windows`, `macos`, `linux`, `android`, `ios`, `web` | itself |
+| `desktop` | windows, macos, linux |
+| `mobile` | android, ios (their tablets included) |
+| `apple` | macos, ios |
+| `unix` | linux, macos, android, ios (android is not linux) |
+| `native` | every platform but web |
+
+A project lists what it ships on in `froglet.fletproj`: `platforms desktop mobile`. Without that line it targets the
+platform it is compiled for, and code for the others is reported as untargeted (FLET4110) and not checked.
+
+**The most precise wins.** Where several declarations or files cover a platform, the one whose name stands for the
+fewest platforms, as a strict part of the others', is chosen: `ios` before `apple`, `apple` before `unix`, `unix`
+before `native`. Two names that cover a platform and neither of which is part of the other — `apple` and `mobile` on
+iOS, `desktop` and `unix` on Linux — are ambiguous (FLET4128): add a declaration for the platform itself.
+
+## Choosing per platform
+
+Three ways, from the largest to the smallest:
+
+- **A file per platform or family**: `camera.flet` beside `camera.ios.flet`, `camera.apple.flet` or
+  `camera.unix.flet`. The most precise file stands for the module; `camera.flet` is its contract, which the others
+  export too.
+- **A declaration per platform**: `@platform(...)` before a function, an extern, a variable or a type; an
+  `abstract fun` declares the contract its variants implement, and a missing variant is FLET4122.
+- **An arm per platform**, inside any code: `when platform { … }`, whose arms never overlap.
+
+```froglet run surface=native
+fun greeting(): String { return "hello" }
+
+@platform(unix)
+fun greeting(): String { return "hello from unix" }
+
+@platform(apple)
+fun greeting(): String { return "hello from an Apple system" }
+
+print(greeting())
+```
+
+```output
+hello from unix
+```
+
+```froglet run surface=native
+var kernel = when platform {
+    apple => "XNU"
+    linux, android => "Linux"
+    windows => "NT"
+    web => "a browser's"
+}
+print(kernel)
+```
+
+```output
+Linux
+```
+
+## Calling the system natively
+
+As Kotlin's cinterop, Froglet calls each system's C API through `extern`, and `@platform` says which declaration
+belongs to which system: one Froglet function, bound to Win32 on `windows`, to Apple's Mach on `apple`, to the C library
+on the other `unix` systems.
+
+```flet
+export abstract fun ticks(): Int
+
+@platform(windows)
+extern "kernel32" fun GetTickCount64(): UInt64
+@platform(apple)
+extern "c" fun mach_absolute_time(): UInt64
+@platform(unix)
+extern "c" fun clock(): Int64
+
+@platform(windows)
+export fun ticks(): Int { return Int(GetTickCount64()) }
+@platform(apple)
+export fun ticks(): Int { return Int(mach_absolute_time()) }
+@platform(unix)
+export fun ticks(): Int { return Int(clock()) }
+```
+
+The project lists the libraries (`native kernel32`, `native c`); `c` is the system's C library (libSystem on Apple
+systems). A library is loaded when one of its functions is first called, so the Windows declarations cost nothing on
+Linux.
+
+**The system's commands** go through `std.process`, which starts a program without a shell — each argument reaches it
+as one argument — and bounds its time and output (FLET3005 past them). It stands for the `process` capability: the
+project requests it with `capability process`, and `include std.process` without that line is FLET4202; a package
+declares it in its `capabilities` line and the project grants it. It exists on Windows, macOS, Linux and Android: iOS
+and the web start no other program.
+
+```flet
+include std.process as process;
+
+export fun systemName(): String {
+    return when platform {
+        windows => process.output("cmd", ["/c", "ver"]).trim()
+        macos => process.output("sw_vers", ["-productName"]).trim()
+        linux, android => process.output("uname", ["-s"]).trim()
+        ios => "iOS"
+    }
+}
+```
+
+`Examples/FrogletPlatforms/` is the complete project, with runnable examples in its README.
+
+## What the application asks of the system
+
+A `capability` line requests what the system must allow: `capability camera "Photograph the pages you keep."`. The
+compiler deduces what is needed from what the code uses: a module that reaches the camera, the position or the
+system's programs needs its line (FLET4202, with the line to write), and a line nothing uses is a warning (FLET4203).
+`frog build --target ios --print-native-files` writes what each system reads from them — `Info.plist`, entitlements,
+`AndroidManifest.xml`, a Windows manifest, a Flatpak manifest — under `.frog/build/<platform>/`.
+
+## Planned
+
+Decided on 2026-12-03 and described in FROGLET_SPEC.md §15.4.14 and `docs/PLATFORMS-DESIGN.md` §11-13, not built yet:
+
+- **Device components** come with Froglet — `Camera`, `Location`, `Notifications`, `FilePicker`, `Share`,
+  `Biometrics` — and are used by their name, in code or in a `.fletx` page (`<Camera facing="back" onPhoto={save}/>`),
+  with nothing to install. Their per-system implementations are internal.
+- **Platform packs** bring a platform: `frog add lily-mp-ios` adds `ios` to `platforms` with every iOS
+  implementation, the generator of its files and what LilyFrame's iOS host needs. `lily-mp-mobile` holds the
+  contracts common to iOS and Android, which `lily-mp-ios` and `lily-mp-android` implement.
+- **Federated packages**, an option for third-party libraries: an interface package declares the contract, and
+  implementation packages implement it for some platforms or families, a default chosen per platform.

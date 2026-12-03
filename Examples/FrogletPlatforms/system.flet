@@ -1,0 +1,49 @@
+include std.process as process;
+
+// ---- Native APIs: one Froglet function, bound to each system's own C API ------------------------------------------
+
+/// A counter that only grows, read from the system's own API. Its unit differs per system: milliseconds since boot
+/// on Windows, Mach ticks on Apple systems, processor clock ticks elsewhere.
+export abstract fun ticks(): Int
+
+@platform(windows)
+extern "kernel32" fun GetTickCount64(): UInt64
+
+@platform(apple)
+extern "c" fun mach_absolute_time(): UInt64
+
+@platform(unix)
+extern "c" fun clock(): Int64
+
+@platform(windows)
+export fun ticks(): Int { return Int(GetTickCount64()) }
+
+// apple is more precise than unix: on macOS and iOS this variant wins (FROGLET_SPEC.md §15.4.5).
+@platform(apple)
+export fun ticks(): Int { return Int(mach_absolute_time()) }
+
+@platform(unix)
+export fun ticks(): Int { return Int(clock()) }
+
+// ---- Native commands: one command per system, through the process capability -------------------------------------
+
+/// The name of the system the program runs on, as the system's own command says it.
+export fun systemName(): String {
+    return when platform {
+        windows => process.output("cmd", ["/c", "ver"]).trim()
+        macos => process.output("sw_vers", ["-productName"]).trim()
+        linux, android => process.output("uname", ["-s"]).trim()
+        ios => "iOS"
+    }
+}
+
+// ---- Families: by device and by kernel ----------------------------------------------------------------------------
+
+/// The kernel family of the system, decided when compiling.
+export fun kernel(): String {
+    return when platform {
+        apple => "XNU"
+        linux, android => "Linux"
+        windows => "NT"
+    }
+}
