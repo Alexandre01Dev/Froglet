@@ -131,14 +131,23 @@ internal sealed partial class Cli
     private string? WritePage(string entry, FletCompilationResult compiled)
     {
         IReadOnlyDictionary<string, string> templates = FletPage.TemplatesOf(compiled.Module!);
+        IReadOnlyDictionary<string, string> sheets = FletPage.StyleSheetsOf(compiled);
         bool application = FletPage.IsApplication(Froglet.Syntax.SyntaxTree.Parse(File.ReadAllText(entry, Encoding.UTF8), entry));
         string? page = _args.Value("page") is { } given ? Path.GetFullPath(given)
             : application ? Path.ChangeExtension(entry, ".html")
             : null;
+        // The style modules' CSS (a .moss file's), beside the page, or beside the entry when there is no page.
+        string sheetFolder = Path.GetDirectoryName(page ?? entry)!;
+        foreach ((string sheet, string css) in sheets)
+        {
+            string sheetPath = Path.Combine(sheetFolder, sheet);
+            if (!File.Exists(sheetPath) || File.ReadAllText(sheetPath, Encoding.UTF8) != css)
+                File.WriteAllText(sheetPath, css, new UTF8Encoding(false));
+        }
         if (page is null)
         {
             return templates.Count == 0
-                ? null
+                ? sheets.Count == 0 ? null : $"{FrogFormat.Count(sheets.Count, "style sheet", "style sheets")} written beside the entry"
                 : $"{FrogFormat.Count(templates.Count, "template", "templates")} not written: name the page that holds them with --page page.html";
         }
         string? existing = File.Exists(page) ? File.ReadAllText(page, Encoding.UTF8) : null;

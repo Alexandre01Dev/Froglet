@@ -38,4 +38,16 @@
     <!-- frog build with the web target (Cli.BuildWeb.cs): the JavaScript backend and the page runtime. -->
     <ProjectReference Include="../../Froglet.Js/Froglet.Js.csproj" />
   </ItemGroup>
+  <!-- MOSS files as typed Froglet modules (include "app.moss" as s;), with LilyFrame's MOSS compiler when its tree is
+       there: LILYFRAME_ROOT or -p:LilyFrameRoot= picks a checkout, -p:FrogletMoss=false leaves it out. Without it a
+       .moss include reports FLET1280 (no provider). -->
+  <PropertyGroup>
+    <LilyFrameRoot Condition="'$(LilyFrameRoot)' == '' and '$(LILYFRAME_ROOT)' != ''">$(LILYFRAME_ROOT)</LilyFrameRoot>
+    <LilyFrameRoot Condition="'$(LilyFrameRoot)' == '' and Exists('$(MSBuildThisFileDirectory)..\..\..\LillyFrame\src')">$(MSBuildThisFileDirectory)..\..\..\LillyFrame</LilyFrameRoot>
+    <FrogletMoss Condition="'$(FrogletMoss)' == '' and '$(LilyFrameRoot)' != '' and Exists('$(LilyFrameRoot)\src\LilyFrame.Style\LilyFrame.Style.csproj')">true</FrogletMoss>
+    <DefineConstants Condition="'$(FrogletMoss)' == 'true'">$(DefineConstants);FROGLET_MOSS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(FrogletMoss)' == 'true'">
+    <ProjectReference Include="../../Froglet.Moss/Froglet.Moss.csproj" />
+  </ItemGroup>
 </Project>

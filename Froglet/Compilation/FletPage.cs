@@ -41,6 +41,22 @@ public static class FletPage
         return templates;
     }
 
+    /// <summary>
+    /// The style sheets the compilation's style modules are (a .moss file's CSS): the file to write beside the
+    /// page, <c>&lt;name&gt;.css</c> for <c>&lt;name&gt;.moss</c>, to its text; ordered by name.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> StyleSheetsOf(FletCompilationResult compilation)
+    {
+        ArgumentNullException.ThrowIfNull(compilation);
+        SortedDictionary<string, string> sheets = new(StringComparer.Ordinal);
+        foreach (Hosting.FletProviderModuleInfo module in compilation.ProviderModules)
+        {
+            if (module.StyleSheet is { } css)
+                sheets[Path.GetFileNameWithoutExtension(module.FilePath) + ".css"] = css;
+        }
+        return sheets;
+    }
+
     /// <summary>The templates as the page holds them: one line each, between two marks the next build finds.</summary>
     public static string TemplateBlock(IReadOnlyDictionary<string, string> templates)
     {

@@ -12,6 +12,26 @@ internal sealed partial class BytecodeCompiler
 {
     private const string UiAlias = "__ui";
 
+    /// <summary>
+    /// <c>s.card</c>, <c>s</c> a style module (a .moss file) and <c>card</c> a style that needs no argument: the
+    /// style itself, as <c>s.card()</c> is (LILYFRAME_FLETX_MOSS_PLAN.md §3.1). A style with variants read this way
+    /// takes each variant's default.
+    /// </summary>
+    private bool IsStyleRead(MemberAccessExpressionSyntax memberAccess, FunctionBuilder function) =>
+        memberAccess.Receiver is NameExpressionSyntax receiver &&
+        _currentModule.Source.StyleAliases.Contains(receiver.IdentifierToken.Text) &&
+        function.Parameters.All(parameter => parameter.HasDefault);
+
+    private static CallExpressionSyntax StyleReadCall(MemberAccessExpressionSyntax memberAccess)
+    {
+        int at = memberAccess.NameToken.Position;
+        return new CallExpressionSyntax(
+            memberAccess,
+            new SyntaxToken(SyntaxKind.OpenParenthesisToken, at, string.Empty),
+            [],
+            new SyntaxToken(SyntaxKind.CloseParenthesisToken, at, string.Empty));
+    }
+
     /// <summary>Each dispatched function: the argument whose type picks it, and the types it takes.</summary>
     private static readonly Dictionary<string, (int Argument, string Accepts, string What)> UiDispatch = new(StringComparer.Ordinal)
     {

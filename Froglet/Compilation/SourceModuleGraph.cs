@@ -76,6 +76,9 @@ internal sealed class SourceModule
 
     /// <summary>Constant modules included by string path, by alias.</summary>
     public Dictionary<string, ConstantModuleBinding> ConstantModules { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The aliases of style modules (a .moss file): <c>alias.name</c> reads a style that needs no argument.</summary>
+    public HashSet<string> StyleAliases { get; } = new(StringComparer.Ordinal);
 }
 
 /// <summary>A constant module bound to an alias by <c>include "file.ext" as alias</c>.</summary>
@@ -144,6 +147,7 @@ internal sealed class SourceModuleGraphBuilder
     private readonly List<SourceText> _sources = [];
     private readonly Dictionary<string, FletFeatureManifest> _activeFeatures = new(StringComparer.Ordinal);
     private readonly Dictionary<string, FletConstantModule?> _constantModulesByPath = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (SourceModule Module, bool IsStyle)> _providerSourceModules = new(StringComparer.Ordinal);
     private readonly List<FletProviderModuleInfo> _providerModules = [];
     private readonly HashSet<string> _validatedPackages = new(StringComparer.Ordinal);
     private readonly HashSet<SourceModule> _generatedModules = new(ReferenceEqualityComparer.Instance);
@@ -575,6 +579,20 @@ internal sealed class SourceModuleGraphBuilder
         }
 
         FletConstantModule? constantModule = LoadConstantModule(provider, fullPath, module, include);
+        if (_providerSourceModules.TryGetValue(CanonicalKey(fullPath), out (SourceModule Module, bool IsStyle) sourced))
+        {
+            // The file is a module of functions and types (a style sheet): the alias's members are its exports, and
+            // its enums are also known under their own names (ItemSize.small beside s.item(size: …)).
+            AddSourceModuleExports(module, include, alias, sourced.Module, importedNames);
+            foreach ((string name, StatementSyntax declaration) in sourced.Module.Exports.OrderBy(export => export.Key, StringComparer.Ordinal))
+            {
+                if (declaration is EnumDeclarationSyntax)
+                    AddIncludedImport(module, include.Span, null, name, sourced.Module, name, null, null, importedNames);
+            }
+            if (sourced.IsStyle)
+                module.StyleAliases.Add(alias);
+            return;
+        }
         if (constantModule is null)
             return;
 
@@ -631,8 +649,29 @@ internal sealed class SourceModuleGraphBuilder
         if (_diagnostics.Count > before)
             module = null;
 
-        _providerModules.Add(new FletProviderModuleInfo(include.ModuleQualifiedName, fullPath, false, null));
+        _providerModules.Add(new FletProviderModuleInfo(include.ModuleQualifiedName, fullPath, false, null)
+        {
+            StyleSheet = result.StyleSheet
+        });
         _constantModulesByPath[key] = module;
+        if (result.Source is { } generated && _diagnostics.Count == before)
+        {
+            // Compiled as a module of its own, under a name no file has.
+            string virtualPath = "<" + Path.GetFileName(fullPath) + ">";
+            SyntaxTree tree = ParseModuleTree(generated, virtualPath);
+            if (tree.Diagnostics.Count > 0)
+            {
+                _diagnostics.AddRange(tree.Diagnostics);
+                return null;
+            }
+            SourceModule sourceModule = CreateModule(tree, isEntry: false);
+            _generatedModules.Add(sourceModule);
+            _generatedModuleNames[sourceModule] = include.ModuleQualifiedName;
+            string moduleKey = CanonicalKey(virtualPath + "#" + key);
+            _modulesByPath[moduleKey] = sourceModule;
+            VisitModule(sourceModule, moduleKey);
+            _providerSourceModules[key] = (sourceModule, result.IsStyleModule);
+        }
         return module;
     }
 

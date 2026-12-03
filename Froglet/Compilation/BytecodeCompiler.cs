@@ -4226,6 +4226,11 @@ internal sealed partial class BytecodeCompiler
         if (TryGetQualifiedModuleMemberName(memberAccess, out string? qualifiedName) &&
             TryResolveFunction(qualifiedName, out FunctionBuilder? function) && function is not null)
         {
+            if (IsStyleRead(memberAccess, function))
+            {
+                CompileCallExpression(StyleReadCall(memberAccess));
+                return;
+            }
             if (!TrySelectFunctionValue(memberAccess, qualifiedName, function, out FunctionBuilder? chosen))
                 return;
             RejectGenericFunctionValue(chosen!, memberAccess.Span);
@@ -5885,7 +5890,11 @@ internal sealed partial class BytecodeCompiler
             return memberAccess.NameToken.Text == "done" ? FletTypeFacts.Bool : FletTypeFacts.Any;
         if (TryGetQualifiedModuleMemberName(memberAccess, out string? qualifiedName) &&
             TryResolveFunction(qualifiedName, out FunctionBuilder? function) && function is not null)
-            return InferFunctionValueType(memberAccess, function);
+        {
+            return IsStyleRead(memberAccess, function)
+                ? InferExpressionType(StyleReadCall(memberAccess))
+                : InferFunctionValueType(memberAccess, function);
+        }
         string explicitOptionalType = InferExpressionType(memberAccess.Receiver);
         if (FletTypeFacts.TryGetOptionalValueType(explicitOptionalType, out string optionalValueType))
         {

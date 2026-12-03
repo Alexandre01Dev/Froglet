@@ -115,6 +115,7 @@ public static partial class FletWebSite
 
         // An application has no page: a .fletx file exporting the root component gets the page <name>.html.
         Dictionary<string, string> generatedPages = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, string> generatedLogic = new(StringComparer.OrdinalIgnoreCase);
         foreach (string file in Directory.EnumerateFiles(site, "*.fletx", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
         {
             string relative = Path.GetRelativePath(site, file);
@@ -130,6 +131,7 @@ public static partial class FletWebSite
             string name = Path.GetFileNameWithoutExtension(file);
             generatedPages[page] = FletPage.Generate(name, Path.GetFileName(file), StyleSheetsBeside(file),
                 new Dictionary<string, string>());
+            generatedLogic[page] = Path.GetFullPath(file);
         }
 
         foreach (string file in Directory.EnumerateFiles(site, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
@@ -222,6 +224,15 @@ public static partial class FletWebSite
                     Directory.CreateDirectory(Path.GetDirectoryName(module)!);
                     File.WriteAllText(module, compiled.JavaScript, new UTF8Encoding(false));
                     written.Add(Path.GetRelativePath(output, module));
+                    // The style modules' CSS (a .moss file's), beside the logic.
+                    foreach ((string sheet, string css) in compiled.StyleSheets)
+                    {
+                        string sheetPath = Path.Combine(Path.GetDirectoryName(module)!, sheet);
+                        File.WriteAllText(sheetPath, css, new UTF8Encoding(false));
+                        string sheetRelative = Path.GetRelativePath(output, sheetPath);
+                        if (!written.Contains(sheetRelative))
+                            written.Add(sheetRelative);
+                    }
                 }
                 else
                 {
@@ -249,6 +260,22 @@ public static partial class FletWebSite
             }
             // The templates the page's components clone (FletPage), before the script that clones them.
             rewritten = WithTemplatesBeforeRuntime(rewritten, pageTemplates);
+            // A page the build wrote links the style sheets its logic's style modules gave.
+            if (FletPage.IsGenerated(html))
+            {
+                foreach (FletWebCompilationResult compiled in logic.Values.Where(result => result.IsSuccess))
+                {
+                    foreach (string sheet in compiled.StyleSheets.Keys)
+                    {
+                        string link = "<link rel=\"stylesheet\" href=\"" + sheet + "\">";
+                        if (generatedLogic.TryGetValue(file, out string? entry) && logic.TryGetValue(entry, out FletWebCompilationResult? own) &&
+                            ReferenceEquals(own, compiled) && !rewritten.Contains(link, StringComparison.Ordinal))
+                        {
+                            rewritten = rewritten.Replace("</head>", link + "\n</head>", StringComparison.Ordinal);
+                        }
+                    }
+                }
+            }
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             File.WriteAllText(target, rewritten, new UTF8Encoding(false));
             written.Add(relative);

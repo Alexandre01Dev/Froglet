@@ -684,6 +684,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             .AddModule(new Froglet.StandardLibrary.Dom.StandardDomModule())
             .AddModule(new Froglet.StandardLibrary.Dom.StandardJsonModule())
             .AddForyModules()
+            .AddSourceModuleProviders(SourceModuleProviders())
             .AllowNativeLibraries(options =>
             {
                 foreach (FletNativeLibrary library in packageLibraries ?? [])
@@ -693,6 +694,30 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                 }
             })
             .Build();
+}
+
+internal sealed partial class Cli
+{
+    /// <summary>
+    /// The providers of the files a module includes by path: MOSS (<c>include "app.moss" as s;</c>) when frog was
+    /// built with LilyFrame's MOSS compiler (Froglet.Moss; FROGLET_MOSS), none otherwise.
+    /// </summary>
+    internal static IReadOnlyList<IFletSourceModuleProvider> SourceModuleProviders() =>
+#if FROGLET_MOSS
+        [new Froglet.Moss.MossSourceModuleProvider()];
+#else
+        [];
+#endif
+}
+
+internal static class CliHostExtensions
+{
+    public static FletHostBuilder AddSourceModuleProviders(this FletHostBuilder builder, IEnumerable<IFletSourceModuleProvider> providers)
+    {
+        foreach (IFletSourceModuleProvider provider in providers)
+            builder.AddSourceModuleProvider(provider);
+        return builder;
+    }
 }
 
 /// <summary>Disposes HTTP registries at the end of a command.</summary>

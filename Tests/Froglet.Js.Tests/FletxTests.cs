@@ -427,6 +427,185 @@ public sealed class FletxTests
         }
     }
 
+    // ───────────────────────────── state, derived, effect, store (§2.3) ─────────────────────────────
+
+    [Fact]
+    public async Task AState_RewritesOnlyWhatReadsIt_OncePerFlush()
+    {
+        string output = await RunApplication(new()
+        {
+            ["app.fletx"] = """
+                include std.dom;
+
+                var rendered = 0;
+
+                export fun App(): Node {
+                    state count = 0;
+                    derived double = count * 2;
+                    effect { console.log("count is " + str(count)); }
+                    rendered += 1;
+                    return <button id="b" data-rendered={rendered} onClick={fun(e: Event) { count += 1; }}>
+                        Clicks: {count} (double: {double}, "${count}")
+                    </button>;
+                }
+                """
+        }, """[{"dump": true}, {"event": "click", "target": "#b"}, {"event": "click", "target": "#b"}, {"dump": true}, {"advance": 0}, {"dump": true}]""");
+
+        string[] dumps = output.Split("dump:\n");
+        Assert.Equal(4, dumps.Length);
+        // The effect ran when it was made, and once for the two writes of one turn.
+        Assert.Equal("log: count is 0\n", dumps[0]);
+        Assert.Contains("\"0\"", dumps[1]);
+        // Before the flush the page still shows the old value; after it, the new one.
+        Assert.Contains("\"0\"", dumps[2]);
+        Assert.DoesNotContain("\"2\"", dumps[2]);
+        Assert.Contains("log: count is 2", dumps[2]);
+        Assert.DoesNotContain("count is 1", output);
+        Assert.Contains("\"2\"", dumps[3]);
+        Assert.Contains("\"4\"", dumps[3]);
+        Assert.Contains("\"\\\"2\\\")\"", dumps[3].Replace(" ", ""));
+        // The component ran once: the button is the same element.
+        Assert.Contains("data-rendered=\"1\"", dumps[3]);
+        Assert.DoesNotContain("data-rendered=\"2\"", output);
+    }
+
+    [Fact]
+    public async Task AStore_IsSharedAcrossFiles_AndAKeyedFor_KeepsTheNodesOfUnchangedItems()
+    {
+        string output = await RunApplication(new()
+        {
+            ["board.fletx"] = """
+                include std.dom;
+
+                export record Row { id: String, label: String }
+
+                store {
+                    rows: List<Row> = []
+                    selected: String = ""
+                }
+                """,
+            ["app.fletx"] = """
+                include std.dom;
+                include board as board;
+
+                var made = 0;
+
+                fun parse(text: String): List<board.Row> {
+                    var rows: List<board.Row> = [];
+                    var rest = text;
+                    while (rest.length > 0) {
+                        const comma = rest.indexOf(",");
+                        var id = rest;
+                        if (comma >= 0) {
+                            id = rest.substring(0, comma);
+                            rest = rest.substring(comma + 1, rest.length - comma - 1);
+                        } else {
+                            rest = "";
+                        }
+                        rows.add(board.Row(id: id, label: id.toUpper()));
+                    }
+                    return rows;
+                }
+
+                fun RowView(row: board.Row): Node {
+                    made += 1;
+                    return <li data-made={made} class={if (board.selected() == row.id) "on" else "off"}>{row.label}</li>;
+                }
+
+                export fun App(): Node {
+                    return <div>
+                        <ul id="list">{for (row in board.rows()) key(row.id) <RowView row={row}/>}</ul>
+                        <p id="sel">Selected: {board.selected()}</p>
+                    </div>;
+                }
+
+                export fun start() {
+                    document.body.append(App());
+                    onMessage(fun(channel: String, payload: String) {
+                        if (channel == "rows") { board.setRows(parse(payload)); }
+                        if (channel == "select") { board.setSelected(payload); }
+                    });
+                }
+                """
+        }, """[{"message": ["rows", "a,b,c"]}, {"advance": 0}, {"dump": true}, {"message": ["rows", "c,a,d"]}, {"advance": 0}, {"dump": true}, {"message": ["select", "a"]}, {"advance": 0}, {"dump": true}]""");
+
+        string[] dumps = output.Split("dump:\n");
+        Assert.Equal(4, dumps.Length);
+        Assert.Equal(["1", "2", "3"], MadeOrder(dumps[1]));
+        // c and a keep their nodes and change places, b is gone, d is new.
+        Assert.Equal(["3", "1", "4"], MadeOrder(dumps[2]));
+        Assert.DoesNotContain("\"B\"", dumps[2]);
+        // Selecting rewrites two attributes and one text: no item is rendered again.
+        Assert.Equal(["3", "1", "4"], MadeOrder(dumps[3]));
+        Assert.Single(Lines(dumps[3]), line => line.Contains("class=\"on\"", StringComparison.Ordinal));
+        Assert.Contains("data-made=\"1\" class=\"on\"", dumps[3].Replace(" data-key=\"a\"", "").Replace(" data-fx=\"\"", ""));
+        Assert.Contains("\"a\"", dumps[3]);
+    }
+
+    private static string[] MadeOrder(string dump) =>
+        Lines(dump).Where(line => line.Contains("data-made=\"", StringComparison.Ordinal))
+            .Select(line => line[(line.IndexOf("data-made=\"", StringComparison.Ordinal) + 11)..])
+            .Select(rest => rest[..rest.IndexOf('"')]).ToArray();
+
+    [Fact]
+    public async Task WhatAnIfShows_ComesAndGoesWithItsState_AndItsOwnEffectsEndWithIt()
+    {
+        string output = await RunApplication(new()
+        {
+            ["app.fletx"] = """
+                include std.dom;
+
+                fun Child(): Node {
+                    state n = 0;
+                    effect { console.log("child sees " + str(n)); }
+                    return <b id="c" onClick={fun(e: Event) { n += 1; }}>{n}</b>;
+                }
+
+                export fun App(): Node {
+                    state shown = true;
+                    return <div>
+                        <button id="t" onClick={fun(e: Event) { shown = !shown; }}>toggle</button>
+                        {if (shown) <Child/>}
+                    </div>;
+                }
+                """
+        }, """[{"event": "click", "target": "#c"}, {"advance": 0}, {"event": "click", "target": "#t"}, {"advance": 0}, {"dump": true}, {"event": "click", "target": "#t"}, {"advance": 0}, {"dump": true}]""");
+
+        string[] dumps = output.Split("dump:\n");
+        Assert.Equal(3, dumps.Length);
+        Assert.Equal("log: child sees 0\nlog: child sees 1\n", dumps[0]);
+        Assert.DoesNotContain("<b ", dumps[1]);
+        // Shown again, the child is a new one, with its own state.
+        Assert.Contains("log: child sees 0", dumps[1]);
+        Assert.Contains("<b ", dumps[2]);
+        Assert.Contains("\"0\"", dumps[2]);
+    }
+
+    [Theory]
+    [InlineData("state n = 0;\n    const n = 1;", "FLET1931")]
+    [InlineData("state n = 0;\n    const f = fun(n: Int): Int { return n; };", "FLET1931")]
+    [InlineData("state n = 0;\n    derived d = n + 1;\n    d = 3;", "FLET1932")]
+    [InlineData("state n = 0;\n    const f = fun(e: Event) => n = 1;", "FLET1933")]
+    [InlineData("state n: Int;", "FLET1934")]
+    [InlineData("effect { console.log(\"x\");", "FLET1934")]
+    public void AStateMisused_IsACompileError(string body, string code)
+    {
+        SyntaxTree tree = SyntaxTree.Parse(
+            "include std.dom;\nexport fun App(): Node {\n    " + body + "\n    return <b>x</b>;\n}\n", "a.fletx");
+        Assert.Contains(tree.Diagnostics, diagnostic => diagnostic.Code == code);
+    }
+
+    [Fact]
+    public void StateWords_AreOrdinaryNames_OutsideAFletxFile_AndWhereTheyAreNotAStatement()
+    {
+        SyntaxTree plain = SyntaxTree.Parse("var state = 1;\nvar effect = state + 1;\nvar store = effect;", "a.flet");
+        Assert.Empty(plain.Diagnostics);
+        SyntaxTree markup = SyntaxTree.Parse(
+            "fun f(state: Int, derived: Int, store: Int, effect: Int): Int {\n    var x = state + derived;\n    x = store;\n    return x + effect;\n}\n",
+            "a.fletx");
+        Assert.Empty(markup.Diagnostics);
+    }
+
     // ───────────────────────────── harness ─────────────────────────────
 
     private static IEnumerable<string> Lines(string output) => output.ReplaceLineEndings("\n").Split('\n');

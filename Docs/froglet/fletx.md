@@ -1,0 +1,183 @@
+# `.fletx`: components, state and styles in Froglet
+
+A `.fletx` file is a Froglet file in which an expression may be markup, as `.tsx` is to TypeScript. It compiles to
+`std.dom` calls: the same file builds for a browser (`frog build --target web`) and for LilyFrame's native host
+(`frog build --lib`). A page can still be plain HTML and CSS with a Froglet script beside it ([dom.md](dom.md)); the two
+ways mix, and there is one runtime.
+
+```froglet
+include std.dom;
+include "styles/app.moss" as s;
+
+record Tree { pid: String, name: String, processes: Int, selected: Bool }
+
+fun TreeItem(it: Tree, onOpen: fun(String)): Node {
+    return <div class={s.item(selected: it.selected)} data-pid={it.pid}>
+        <span class="name">{it.name}</span>
+        <span class="procs"><b>{it.processes}</b> processes</span>
+        <button class="go" onClick={fun(e: Event) { onOpen(it.pid); }}>Open</button>
+    </div>;
+}
+
+export fun App(): Node {
+    state trees: List<Tree> = [];
+    return <main class={s.page}>
+        <h1>Trees</h1>
+        <div class="list">{for (it in trees) key(it.pid) <TreeItem it={it} onOpen={fun(pid: String) { send("open", pid); }}/>}</div>
+    </main>;
+}
+```
+
+`frog build` of this file writes the page too: an application needs no HTML file and no CSS file.
+
+## Markup
+
+- **Where.** Only in `.fletx` files. A `<` followed by a letter starts a tag where an expression may start (after
+  `return`, `=`, `(`, `,`, `=>`, a keyword); after a value it compares or opens type arguments, as everywhere
+  (`a < b`, `List<Node>`). Write a comparison with spaces around `<`.
+- **Elements.** HTML's own, lower-case, and SVG's inside `<svg>`. An element is closed: `<br/>`, `<div></div>`.
+  A name the standard does not have is an error (FLET1913). `script`, `style`, `iframe`, `frame`, `object`, `embed`,
+  `base`, `meta`, `link`, `template` and the document's own parts are refused (FLET1912).
+- **Components.** A tag whose name starts with an upper-case letter (or holds a dot: `<ui.Button/>`) is a call:
+  `<TreeItem it={x} onOpen={f}/>` is `TreeItem(it: x, onOpen: f)`. A component is a function that returns a `Node`
+  (or an `Element`); an attribute without a value is `true`; content between its tags is passed as
+  `children: List<Node>`. Arguments are checked as any call's are.
+- **Values.** `{expression}` of type `String`, `Int`, `Float`, a node (`Node`, `Element`, `Text`,
+  `DocumentFragment`), `List<Node>`, `List<Element>`, or one of these or `null` (which shows nothing). A string is
+  always a text node: nothing in a value is ever read as markup. Any other type is an error (FLET1922), a `Bool`
+  included.
+- **`{if (c) a}`, `{if (c) a else b}`** show one or the other; **`{for (x in xs) key(k) a}`** shows `a` for each
+  item, `key(k)` optional. These are the only control forms; `{/* a comment */}` shows nothing.
+- **Text** is trimmed as JSX trims it: a line break and the blanks around it are layout, blanks inside a line are
+  text. `&amp; &lt; &gt; &quot; &apos; &nbsp; &#N; &#xN;` are read; `{` `}` `<` in text are written `{"{"}`.
+- **Attributes.** The element's own, the global ones, `data-*` and `aria-*`, lower-case (`class`, not `className`:
+  FLET1920). A value is a string or `{expression}`: a `String`, an `Int`, a `Float`, a `Bool`, a `Style`
+  ([below](#styles-moss)) or a `String?` (`null` removes the attribute). A `Bool` puts the attribute or takes it
+  away (`hidden={x}`); on `aria-*` and `data-*` it writes `true` or `false`. `style={…}` takes a
+  `Map<String, String>` of CSS properties; `value={…}` sets the control's value.
+- **Events.** `onClick={listener}` is `addEventListener("click", listener)`: the name after `on`, in lower case
+  (`onPointerMove`, `onKeyDown`). An event whose name is not written so is `onEvent("my-event", listener)`. There
+  are no modifiers: call `e.preventDefault()` in the listener. An event takes a function, never a string (FLET1919).
+- **Addresses.** A literal `javascript:`, `vbscript:` or `data:text/html` address is refused (FLET1921). What a
+  script puts there at run time is checked by the host as before (FLET3305, FLET3306): compiling does not replace
+  those checks.
+
+| Code | What |
+|---|---|
+| FLET1910 | a fragment (`<>…</>`): give the markup one root element |
+| FLET1911 | markup nested more than 128 elements deep |
+| FLET1912 | an element markup refuses (`script`, `style`, `iframe`…) |
+| FLET1913 | an element HTML (or SVG, inside `<svg>`) does not have, or an HTML name not in lower case |
+| FLET1914 | a tag, an attribute's value or a hole left open; a closing tag that names another element |
+| FLET1915 | a `<`, a `}` or an unknown `&name;` in text |
+| FLET1916 | a hole that cannot be read: `{if x}`, an empty attribute value |
+| FLET1917 | a tag that cannot be read: an attribute twice, a value that is neither a string nor `{…}` |
+| FLET1918 | `onEvent` without the event's name as a string, then its listener |
+| FLET1919 | an event given a string, or written `onclick` |
+| FLET1920 | an attribute the element does not have; `className` |
+| FLET1921 | a literal script address |
+| FLET1922 | a value markup cannot show, or whose type is not known where it is used |
+
+## What it compiles to
+
+The lexer reads the markup, checks it, and hands the parser ordinary Froglet: calls to `std.ui`, a module written
+in Froglet over `std.dom` that the compiler carries (`Froglet/StandardLibrary/Ui/StandardUiSource.cs`).
+
+- **The fixed part of each root element is a `<template>`**, named after its content (`fx-` and twelve hex digits),
+  so the same markup is one template. At run time: one clone, then only the holes are filled.
+- An element that has a hole carries `data-fx`; a hole among other children is a `<template data-fx>` placeholder.
+  `std.ui` finds them with one `querySelectorAll("[data-fx]")`, in document order.
+- `fx_c`, `fx_a` and the other calls whose function depends on the value's type are picked by the compiler
+  (`fx_cS` for a String, `fx_cN` for a node, `fx_cOS` for a `String?`): Froglet's overloads are disjoint and the C
+  backend takes no generic function.
+
+**The page.** A page that names a `.fletx` script holds its templates: `frog build --target web <site>` puts them
+in each page, and `frog build --lib logic.fletx --page page.html` puts them in a page for the native host, between
+`<!--fletx-templates-->` marks the next build finds. A template missing at run time fails with FLET3307.
+
+**An application without a page.** A `.fletx` file that exports `fun App(): Node` is an application: unless it
+declares `start` itself, it gets `export fun start() { document.body.append(App()); }`, and the build writes its
+page: `<name>.html` beside the built script on the web, beside the entry natively (or where `--page` says). The page
+links the `.css` files beside it and the style sheets of the `.moss` files the application includes.
+
+## State: `state`, `derived`, `effect`, `store`
+
+A component's function runs once. What changes afterwards is state, and only what read it is rewritten: there is no
+virtual tree, no `setCount`, no list of dependencies.
+
+```froglet
+export fun Counter(): Node {
+    state count = 0;
+    derived double = count * 2;                       // computed again when read after count changed
+    effect { console.log("clicks: " + str(count)); }  // run again when what it reads changes
+    return <button onClick={fun(e: Event) { count += 1; }}>Clicks: {count} (double: {double})</button>;
+}
+```
+
+The button is made once; each click rewrites the two texts that read `count`.
+
+- **`state name = value`** (or `state name: Type = value`) declares a variable whose reads and writes are known.
+  Reading it while a hole, an `effect` or a `derived` is being computed makes that one depend on it; assigning it
+  queues what read it. Dependencies are found at run time, so they follow the state through functions, files and
+  stores.
+- **`derived name = expression`** is computed when it is read after one of the states it read changed, and kept
+  until then. It is never assigned (FLET1932).
+- **`effect { … }`** runs now, and again after a state it read changed. Effects made while a component's markup is
+  shown end when that markup is replaced.
+- **Writes are applied together.** An assignment queues the effects; they run once at the next flush: a timer of
+  0 ms set by the first write, or `flush()` (from `std.ui`) to see the page changed at once. Several writes in one
+  listener rewrite the page once.
+- **A hole follows the states its expression may read**: one it reads, a function that reads one (found across the
+  program, by name), a function held in a variable. Other holes are filled once and cost nothing afterwards.
+- **A component runs with no observer**: what its body reads outside its markup makes nothing depend on it.
+- **`{for (x in xs) key(k) …}` over a state keeps each item's nodes by its key**: a new item is rendered, an item
+  whose value changed (its `str`) is rendered again, a gone one is removed, the others keep their nodes and only
+  those out of order are moved. Without `key` the key is the position.
+- **`store { name: Type = value … }`** at the top of a file declares shared state: the file is the store. Each field
+  is read with `name()`, written with `setName(value)`, and said changed with `touchName()` after it was changed in
+  place (a list added to). Another file reaches it as a module: `include board as board;` then `board.rows()`.
+
+Rules: a state's name cannot be taken by another variable or parameter where it is visible (FLET1931); a state is
+assigned in a statement of its own, not inside an expression (FLET1933: a listener written with `=>` takes a block);
+`state` and `derived` are given their value where they are declared, an `effect` and a `store` are closed
+(FLET1934). `state`, `derived`, `effect` and `store` are words only at the start of a statement of a `.fletx` file:
+they stay ordinary names everywhere else.
+
+Costs: a state is one Int and its variable; a dependency is one entry in two lists; an effect that read no state is
+ended as soon as it has run. If an effect fails, the page logs it as any listener's failure and the next flush
+starts clean.
+
+## Styles: MOSS
+
+`include "styles/app.moss" as s;` gives the file's styles as typed values (`frog` built with LilyFrame's MOSS
+compiler; without it the include reports FLET1280).
+
+- `s.card` is a `Style` (std.ui's type, not a string): `class={s.card}`, `element.className = className(s.card)`,
+  `addStyle(element, s.card)`, `removeStyle(element, s.card)`.
+- A style with variants takes them by name: `s.item(selected: it.selected, size: ItemSize.small)`. A yes/no variant
+  is a `Bool`, off when left out; a choice is an enum named after the style and the variant (`ItemSize`), and takes
+  its default when left out. A name or a value that does not exist does not compile.
+- `s.tokens.colorText` reads a token's CSS text.
+- The build writes the CSS (`app.css` for `app.moss`) beside the page, in three cascade layers (base, variants,
+  combinations): a variant always wins over the base and a combination over a variant.
+
+MOSS itself is LilyFrame's `docs/moss.md`.
+
+## Modules
+
+`import parts.{Badge}` finds `parts.flet`, else `parts.fletx`; `name.web.fletx` and `name.native.fletx` replace
+`name.fletx` for their target. An imported module may declare variables of its own (`var made = 0;`): they are set
+before the entry runs, each module after those it imports, and are never exported. It still runs no statement of
+its own (FLET1307).
+
+## Limits
+
+- No fragment yet (FLET1910).
+- The `data-fx` marks stay on the elements; a hole that follows a state and has siblings keeps its
+  `<template data-fx>` placeholder as its place.
+- Natively each hole is one host call. The plan's single "clone this template and fill these holes" host call is not
+  made: it needs a change of the host's ABI.
+- `style={…}` property names are not checked against a registry.
+- A state is not visible inside another function declared in the same block before it; a `for` statement's variable
+  may take a state's name without a diagnostic.
+- The editors do not know `.fletx` yet: the lexer gives tools every tag and template (`Lexer.Markup`).
