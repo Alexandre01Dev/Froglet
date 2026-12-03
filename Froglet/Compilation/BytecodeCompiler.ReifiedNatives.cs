@@ -90,6 +90,8 @@ internal sealed partial class BytecodeCompiler
     /// </summary>
     private bool TryCompileDomHelperCall(CallExpressionSyntax call, NativeFunctionDescriptor function, string? expectedType)
     {
+        if (TryCompileTraceMeasureCall(call, function, expectedType))
+            return true;
         string entry;
         if (function.QualifiedName == StandardLibrary.Dom.DomApi.ModuleName + ".bind")
         {
@@ -137,6 +139,29 @@ internal sealed partial class BytecodeCompiler
             return true;
         }
         return false;
+    }
+
+    /// <summary>
+    /// std.trace's <c>measure(name, body)</c>: a call to the function FletTraceSynthesis wrote into the module, which
+    /// ends the measure on every way out of the body. The web build keeps the native (a JavaScript try/finally).
+    /// </summary>
+    private bool TryCompileTraceMeasureCall(CallExpressionSyntax call, NativeFunctionDescriptor function, string? expectedType)
+    {
+        if (function.QualifiedName != StandardLibrary.Trace.TraceApi.ModuleName + ".measure" ||
+            _host.BuildTarget == FletBuildTarget.Web)
+        {
+            return false;
+        }
+        if (call.Arguments.Count != 2 || call.Arguments.Any(argument => argument is NamedArgumentSyntax))
+        {
+            Report("FLET1205", "measure takes a name and a block: trace.measure(\"phase\", fun() { ... }).", call.Span);
+            Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), call.Span);
+            return true;
+        }
+        if (!TryResolveFunction(FletTraceSynthesis.MeasureName, out FunctionBuilder? measure) || measure is null)
+            return false;
+        CompileRedirectedCall(call, measure, FletTraceSynthesis.MeasureName, expectedType);
+        return true;
     }
 
     private void CompileRedirectedCall(CallExpressionSyntax call, FunctionBuilder function, string name, string? expectedType)
