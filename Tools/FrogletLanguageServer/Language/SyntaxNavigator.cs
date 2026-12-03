@@ -16,7 +16,7 @@ public static class SyntaxNavigator
     /// </summary>
     /// <remarks>
     /// The span test is inclusive of the end, deliberately: with the caret just after
-    /// <c>joueur.</c> the offset equals the end of the member access, and an exclusive test
+    /// <c>player.</c> the offset equals the end of the member access, and an exclusive test
     /// would find nothing exactly where completion is wanted.
     /// </remarks>
     public static IReadOnlyList<SyntaxNode> PathTo(SyntaxNode root, int offset)
@@ -77,7 +77,7 @@ public static class SyntaxNavigator
     {
         foreach (SyntaxNode node in root.DescendantsAndSelf())
         {
-            // Both uses and declarations: hovering the name in `fun accueillir(...)` must
+            // Both uses and declarations: hovering the name in `fun welcome(...)` must
             // describe the function, not nothing. Point at a name, get an answer.
             SyntaxToken? token = node switch
             {

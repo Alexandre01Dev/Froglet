@@ -1,162 +1,162 @@
-# Parité — ce que les greffons savent faire, ce que le serveur couvre
+# Parity — what the plugins can do, what the server covers
 
-**Ce document est le préalable obligatoire à toute suppression de code.** La règle du chantier :
-dresser d'abord la liste de ce que chaque greffon sait faire aujourd'hui, vérifier que le
-serveur couvre chaque point, et **seulement ensuite** retirer l'indexation maison. Une
-fonctionnalité perdue au passage est une régression, pas une simplification.
+**This document is the mandatory prerequisite to any code deletion.** The rule of this work:
+first draw up the list of what each plugin can do today, check that the
+server covers every point, and **only then** remove the home-grown indexing. A
+feature lost along the way is a regression, not a simplification.
 
-Relevé le 2026-07-29 sur `Editors/VSCode` (version 0.9.0), `Editors/JetBrains` (0.9.0) et le
-serveur `froglet-lsp` 0.1.0.
+Surveyed on 2026-07-29 on `Editors/VSCode` (version 0.9.0), `Editors/JetBrains` (0.9.0) and the
+`froglet-lsp` 0.1.0 server.
 
-> **État : parité atteinte, suppression faite.** Les trois points qui bloquaient — définition,
-> références et renommage **inter-fichiers** — sont résolus côté serveur par
-> `Tools/FrogletLanguageServer/Workspace/WorkspaceIndex.cs`. Les deux greffons ont été migrés
-> et leur indexation maison supprimée. Le détail est plus bas.
+> **State: parity reached, deletion done.** The three points that were blocking — **cross-file**
+> definition, references and renaming — are resolved on the server side by
+> `Tools/FrogletLanguageServer/Workspace/WorkspaceIndex.cs`. Both plugins have been migrated
+> and their home-grown indexing deleted. The details are below.
 
 ---
 
-## VS Code — inventaire de l'existant
+## VS Code — inventory of what exists
 
-L'extension pèse ~500 Ko de JavaScript : `froglet-modules.js` (153 Ko), `extension.js` (80 Ko),
-`generated-language.js` (67 Ko), `froglet-symbols.js` (29 Ko), `froglet-type-diagnostics.js`
-(31 Ko), `froglet-interfaces.js` (23 Ko), `froglet-collections.js` (24 Ko)… Tout cela **décrit
-le langage Froglet une deuxième fois**.
+The extension weighs ~500 KB of JavaScript: `froglet-modules.js` (153 KB), `extension.js` (80 KB),
+`generated-language.js` (67 KB), `froglet-symbols.js` (29 KB), `froglet-type-diagnostics.js`
+(31 KB), `froglet-interfaces.js` (23 KB), `froglet-collections.js` (24 KB)… All of this **describes
+the Froglet language a second time**.
 
-### Fournisseurs enregistrés
+### Registered providers
 
-| Fournisseur | Serveur | État |
+| Provider | Server | State |
 |---|---|---|
-| Diagnostics (`createDiagnosticCollection` ×2, vérificateur de types maison) | `publishDiagnostics` | ✅ **couvert** — et par le vrai compilateur |
-| Complétion (×2) | `textDocument/completion` | ✅ **couvert** |
-| Survol | `textDocument/hover` | ✅ **couvert** |
-| Définition (×2) | `textDocument/definition` | ✅ **couvert**, y compris inter-fichiers |
-| Aide à la signature | `textDocument/signatureHelp` | ✅ **couvert** |
-| Références | `textDocument/references` | ✅ **couvert**, tout le projet |
-| Renommage | `textDocument/rename` | ✅ **couvert**, édition multi-fichiers |
-| Formatage | *(rien)* | ❌ **non couvert — délibérément** → **conservé dans le greffon** |
-| Actions de code | *(rien)* | ❌ **non couvert** → **conservé dans le greffon** |
+| Diagnostics (`createDiagnosticCollection` ×2, home-grown type checker) | `publishDiagnostics` | ✅ **covered** — and by the real compiler |
+| Completion (×2) | `textDocument/completion` | ✅ **covered** |
+| Hover | `textDocument/hover` | ✅ **covered** |
+| Definition (×2) | `textDocument/definition` | ✅ **covered**, including cross-file |
+| Signature help | `textDocument/signatureHelp` | ✅ **covered** |
+| References | `textDocument/references` | ✅ **covered**, the whole project |
+| Rename | `textDocument/rename` | ✅ **covered**, multi-file edit |
+| Formatting | *(nothing)* | ❌ **not covered — deliberately** → **kept in the plugin** |
+| Code actions | *(nothing)* | ❌ **not covered** → **kept in the plugin** |
 
-### Ce que le serveur ajoute et qu'aucun greffon n'avait
+### What the server adds that no plugin had
 
-| Fonction | Greffons |
+| Feature | Plugins |
 |---|---|
-| Symboles du document (plan) | ❌ aucun |
-| Coloration sémantique | ❌ aucun |
-| Complétion des **entités de scène** | ❌ aucun |
-| Complétion des **composants** et de leurs propriétés | ❌ aucun |
-| Complétion des **chemins d'assets** | ❌ aucun |
-| Diagnostic d'**asset manquant** (`FROG2001`) | ❌ aucun |
+| Document symbols (outline) | ❌ none |
+| Semantic highlighting | ❌ none |
+| Completion of **scene entities** | ❌ none |
+| Completion of **components** and their properties | ❌ none |
+| Completion of **asset paths** | ❌ none |
+| **Missing asset** diagnostic (`FROG2001`) | ❌ none |
 
-### Ce qui n'est pas du langage et **doit rester dans le greffon**
+### What is not language and **must stay in the plugin**
 
-Ces points ne sont pas du ressort d'un serveur de langage et ne doivent **pas** être supprimés :
+These points are not the business of a language server and must **not** be deleted:
 
-- la commande **`froglet.runFile`** et tous les réglages `froglet.runner.*` (mode VM/IL,
-  fonction, événement, arguments, budgets d'instructions, taille de fenêtre…) ;
-- les **grammaires TextMate** (`froglet`, `froglet-interface`, `froglet-project`) : elles
-  colorent le fichier **avant** que le serveur ne réponde, et LSP n'a pas d'équivalent au
-  chargement ;
-- les **extraits** (snippets) et les **icônes**.
-
----
-
-## Ce qui débloquait la suppression, et comment
-
-Le relevé initial listait trois blocages. Deux ont été levés, le troisième est resté au greffon
-en connaissance de cause.
-
-**1 et 2 — définition, références et renommage inter-fichiers.** Résolus par
-`Workspace/WorkspaceIndex.cs` : tous les `.flet` du projet sont analysés et interrogés, **les
-tampons ouverts primant sur le disque**. Renommer un symbole utilisé dans un fichier modifié et
-non sauvegardé le trouve quand même — un renommage qui lirait le disque laisserait cette
-occurrence derrière lui et casserait le projet. `obj/`, `bin/` et `node_modules/` sont exclus :
-« aller à la définition » n'a rien à faire dans une sortie de compilation.
-
-Le fichier ouvert est interrogé **en premier** et gagne : un local qui masque un nom exporté est
-l'intention de l'utilisateur, et sauter dans un autre fichier serait une réponse fausse avec
-assurance.
-
-Sept tests (`CrossFileTests.cs`) verrouillent l'ensemble, dont celui du tampon non sauvegardé et
-celui de la sortie de compilation ignorée.
-
-**3 — formatage.** Toujours non couvert par le serveur, **délibérément** : `FROGLET_SPEC.md` ne
-définit aucun style canonique. Le formateur des deux greffons est donc **conservé**. C'est une
-décision produit, elle appartient au propriétaire du dépôt, et rien n'a été retiré à sa place.
+- the **`froglet.runFile`** command and all the `froglet.runner.*` settings (VM/IL mode,
+  function, event, arguments, instruction budgets, window size…);
+- the **TextMate grammars** (`froglet`, `froglet-interface`, `froglet-project`): they
+  color the file **before** the server answers, and LSP has no equivalent at
+  load time;
+- the **snippets** and the **icons**.
 
 ---
 
-## Ce qui a été supprimé
+## What unblocked the deletion, and how
+
+The initial survey listed three blockers. Two were lifted; the third was left to the plugin
+knowingly.
+
+**1 and 2 — cross-file definition, references and renaming.** Resolved by
+`Workspace/WorkspaceIndex.cs`: every `.flet` of the project is analyzed and queried, **open
+buffers taking precedence over the disk**. Renaming a symbol used in a modified,
+unsaved file still finds it — a rename that read the disk would leave that
+occurrence behind and break the project. `obj/`, `bin/` and `node_modules/` are excluded:
+"go to definition" has no business in a build output.
+
+The open file is queried **first** and wins: a local that shadows an exported name is
+the user's intention, and jumping into another file would be a confidently wrong
+answer.
+
+Seven tests (`CrossFileTests.cs`) lock the whole thing down, including the one for the unsaved buffer and
+the one for the ignored build output.
+
+**3 — formatting.** Still not covered by the server, **deliberately**: `FROGLET_SPEC.md`
+defines no canonical style. The formatter of both plugins is therefore **kept**. It is a
+product decision, it belongs to the repository owner, and nothing was removed on the owner's behalf.
+
+---
+
+## What was deleted
 
 ### VS Code
 
-| | Avant | Après |
+| | Before | After |
 |---|---|---|
-| `src/extension.js` | 1817 lignes | **762 lignes** |
+| `src/extension.js` | 1817 lines | **762 lines** |
 | Modules | 14 | **11** |
 
-Supprimés : `froglet-type-diagnostics.js` (le vérificateur de types maison),
-`froglet-language-service.js`, `froglet-collections.js`, plus 24 fonctions devenues mortes dans
-`extension.js` et 51 tests qui les couvraient.
+Deleted: `froglet-type-diagnostics.js` (the home-grown type checker),
+`froglet-language-service.js`, `froglet-collections.js`, plus 24 functions in `extension.js` that had
+become dead and the 51 tests that covered them.
 
-Fournisseurs retirés : complétion, survol, signature, définition, références, renommage,
-diagnostics de module. **Conservés** : commande d'exécution et réglages `froglet.runner.*`,
-grammaires TextMate, extraits, icônes, formatage, actions de code, et tout le langage
-`froglet-project` (`.fletproj`), hors du sélecteur de documents du serveur.
+Providers removed: completion, hover, signature, definition, references, rename,
+module diagnostics. **Kept**: the run command and the `froglet.runner.*` settings,
+TextMate grammars, snippets, icons, formatting, code actions, and the whole
+`froglet-project` language (`.fletproj`), outside the server's document selector.
 
 ### JetBrains
 
-| | Avant | Après |
+| | Before | After |
 |---|---|---|
-| Classes Java | 85 | **67** |
+| Java classes | 85 | **67** |
 | Tests | 22 | **14** |
 
-Supprimées : 18 classes (345 Ko) — les 7 annotateurs, le contributeur de complétion, l'info de
-paramètres, le fournisseur de documentation, le contributeur de références, le fournisseur
-d'usages, et les analyseurs qu'eux seuls utilisaient. Douze déclarations retirées de
+Deleted: 18 classes (345 KB) — the 7 annotators, the completion contributor, the parameter
+info, the documentation provider, the reference contributor, the usages
+provider, and the analyzers that only they used. Twelve declarations removed from
 `plugin.xml`.
 
-**Conservés** : types de fichiers et `parserDefinition` (le PSI en dépend), coloration de repli,
-commenter, brace matcher, formateur et style de code, tout le langage `FrogletProject`, le
-`gotoDeclarationHandler` vers les liaisons C# (propre au moteur, pas au langage), les intentions,
-les actions de génération et l'action d'exécution.
+**Kept**: file types and `parserDefinition` (the PSI depends on them), fallback highlighting,
+commenter, brace matcher, formatter and code style, the whole `FrogletProject` language, the
+`gotoDeclarationHandler` to the C# bindings (specific to the engine, not to the language), the intentions,
+the generate actions and the run action.
 
 ---
 
-## JetBrains — décision d'API et migration
+## JetBrains — API decision and migration
 
-### La décision : **l'API LSP native de la plateforme**, pas LSP4IJ
+### The decision: **the platform's native LSP API**, not LSP4IJ
 
-Le prompt demandait d'évaluer **LSP4IJ** en premier, parce que la plateforme JetBrains ne
-publie son API LSP que dans les IDE **payants**. Le fait décisif est dans
-`Editors/JetBrains/build.gradle.kts` :
+The prompt asked to evaluate **LSP4IJ** first, because the JetBrains platform only
+publishes its LSP API in the **paid** IDEs. The decisive fact is in
+`Editors/JetBrains/build.gradle.kts`:
 
 ```kotlin
 rider("2025.3")
 ```
 
-Le greffon cible **Rider**, un IDE **commercial**. L'API `com.intellij.platform.lsp` y est donc
-**disponible**, et LSP4IJ — qui existe précisément pour contourner son absence dans les
-éditions Community — n'apporterait qu'une dépendance tierce supplémentaire.
+The plugin targets **Rider**, a **commercial** IDE. The `com.intellij.platform.lsp` API is therefore
+**available** there, and LSP4IJ — which exists precisely to work around its absence in the
+Community editions — would only bring an extra third-party dependency.
 
-**Décision** : utiliser `com.intellij.platform.lsp` (`LspServerSupportProvider`).
+**Decision**: use `com.intellij.platform.lsp` (`LspServerSupportProvider`).
 
-**Condition qui la renverserait**, à surveiller : si le greffon doit un jour viser IntelliJ IDEA
-Community, PyCharm Community ou Android Studio, l'API native n'y est pas et **LSP4IJ redevient
-le bon choix**. C'est la seule question à reposer, et elle se pose au moment où `sinceBuild` ou
-la cible d'IDE change — pas avant.
+**Condition that would reverse it**, to watch: if the plugin must one day target IntelliJ IDEA
+Community, PyCharm Community or Android Studio, the native API is not there and **LSP4IJ becomes
+the right choice again**. It is the only question to ask again, and it arises when `sinceBuild` or
+the IDE target changes — not before.
 
-### État : migré
+### State: migrated
 
-`FrogletLspServerSupportProvider` déclare le serveur ; `FrogletLspServerLocator` le localise avec
-**exactement la même règle** que les deux autres greffons. C'est la troisième implémentation
-d'une même politique : les trois éditeurs n'ont aucun langage commun, donc la règle ne peut pas
-être partagée en code — seul le comportement peut l'être, et une divergence signifierait le même
-problème rapporté trois fois sous trois formes.
+`FrogletLspServerSupportProvider` declares the server; `FrogletLspServerLocator` locates it with
+**exactly the same rule** as the other two plugins. It is the third implementation
+of one and the same policy: the three editors share no language, so the rule cannot
+be shared in code — only the behavior can, and a divergence would mean the same
+problem reported three times in three forms.
 
-Preuve : `./gradlew test` → **86 tests, 0 échec** ; `./gradlew buildPlugin` produit
-`froglet-jetbrains-0.9.0.zip`. Le SDK Rider 2025.3 est bien téléchargé et la compilation passe.
+Proof: `./gradlew test` → **86 tests, 0 failures**; `./gradlew buildPlugin` produces
+`froglet-jetbrains-0.9.0.zip`. The Rider 2025.3 SDK is indeed downloaded and the compilation passes.
 
-**Non prouvé** : aucune capture dans un Rider lancé. Cet environnement n'a pas d'affichage.
+**Not proven**: no capture in a running Rider. This environment has no display.
 
 ---
 

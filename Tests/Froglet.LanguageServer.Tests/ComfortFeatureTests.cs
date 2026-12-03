@@ -11,17 +11,17 @@ public sealed class ComfortFeatureTests : IDisposable
     private readonly string _workspace = Directory.CreateTempSubdirectory("froglet-lsp-comfort-").FullName;
 
     private const string Sample = """
-        class Grenouille {
-            var nom
+        class Frog {
+            var name
         }
 
-        fun sauter(hauteur, force) {
-            var résultat = hauteur
+        fun jump(height, force) {
+            var résultat = height
             résultat = résultat + force
             return résultat
         }
 
-        var total = sauter(1, 2)
+        var total = jump(1, 2)
         """;
 
     public void Dispose()
@@ -41,7 +41,7 @@ public sealed class ComfortFeatureTests : IDisposable
         LspTestClient client = LspTestClient.Start();
         await client.InitializeAsync(_workspace);
 
-        string uri = DocumentUri.FromPath(Path.Combine(_workspace, "confort.flet"));
+        string uri = DocumentUri.FromPath(Path.Combine(_workspace, "comfort.flet"));
         await client.NotifyAsync("textDocument/didOpen", new JsonObject
         {
             ["textDocument"] = new JsonObject
@@ -118,9 +118,9 @@ public sealed class ComfortFeatureTests : IDisposable
         Assert.NotEmpty(data);
         Assert.True(data.Length % 5 == 0, "the encoded data must come in groups of five");
 
-        // Decode, and find the token covering `hauteur` in the parameter list.
-        (int Line, int Character) expected = After(Sample, "fun sauter(hauteur");
-        int startCharacter = expected.Character - "hauteur".Length;
+        // Decode, and find the token covering `height` in the parameter list.
+        (int Line, int Character) expected = After(Sample, "fun jump(height");
+        int startCharacter = expected.Character - "height".Length;
 
         int line = 0;
         int character = 0;
@@ -132,7 +132,7 @@ public sealed class ComfortFeatureTests : IDisposable
             line += data[index];
             character = data[index] == 0 ? character + data[index + 1] : data[index + 1];
 
-            if (line == expected.Line && character == startCharacter && data[index + 2] == "hauteur".Length)
+            if (line == expected.Line && character == startCharacter && data[index + 2] == "height".Length)
             {
                 typeAtParameter = data[index + 3];
                 modifiersAtParameter = data[index + 4];
@@ -148,7 +148,7 @@ public sealed class ComfortFeatureTests : IDisposable
     [Fact]
     public async Task Semantic_tokens_survive_a_file_that_does_not_compile()
     {
-        (LspTestClient client, string uri) = await OpenAsync("fun casse(x) {\n    var y = x\n");
+        (LspTestClient client, string uri) = await OpenAsync("fun broken(x) {\n    var y = x\n");
         await using LspTestClient _ = client;
 
         JsonElement result = await client.RequestAsync("textDocument/semanticTokens/full", new JsonObject
@@ -179,7 +179,7 @@ public sealed class ComfortFeatureTests : IDisposable
         // Four mentions: the declaration, both sides of the reassignment, and the return.
         Assert.Equal(4, references.GetArrayLength());
 
-        // And nothing that merely sits nearby: `hauteur` is on the very same line.
+        // And nothing that merely sits nearby: `height` is on the very same line.
         Assert.All(
             references.EnumerateArray(),
             reference => Assert.Equal(uri, reference.GetProperty("uri").GetString()));
@@ -210,7 +210,7 @@ public sealed class ComfortFeatureTests : IDisposable
     }
 
     [Fact]
-    public async Task Rename_into_a_keyword_is_refused_with_a_reason_in_french()
+    public async Task Rename_into_a_keyword_is_refused_with_a_reason()
     {
         (LspTestClient client, string uri) = await OpenAsync(Sample);
         await using LspTestClient _ = client;
@@ -228,7 +228,7 @@ public sealed class ComfortFeatureTests : IDisposable
             }));
 
         // Refusing beats renaming into a keyword and leaving a file that no longer parses.
-        Assert.Contains("mot-clé", failure.Message);
+        Assert.Contains("keyword", failure.Message);
     }
 
     [Fact]
@@ -238,10 +238,10 @@ public sealed class ComfortFeatureTests : IDisposable
         await using LspTestClient _ = client;
 
         JsonElement help = await client.RequestAsync(
-            "textDocument/signatureHelp", PositionParams(uri, After(Sample, "var total = sauter(1, ")));
+            "textDocument/signatureHelp", PositionParams(uri, After(Sample, "var total = jump(1, ")));
 
         JsonElement signature = help.GetProperty("signatures")[0];
-        Assert.Equal("sauter(hauteur, force)", signature.GetProperty("label").GetString());
+        Assert.Equal("jump(height, force)", signature.GetProperty("label").GetString());
         // The caret sits after the first comma, so the second parameter is the active one.
         Assert.Equal(1, help.GetProperty("activeParameter").GetInt32());
     }
@@ -266,7 +266,7 @@ public sealed class ComfortFeatureTests : IDisposable
         await using LspTestClient _ = client;
 
         JsonElement help = await client.RequestAsync(
-            "textDocument/signatureHelp", PositionParams(uri, After(Sample, "class Grenouill")));
+            "textDocument/signatureHelp", PositionParams(uri, After(Sample, "class Fro")));
 
         Assert.True(help.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined);
     }

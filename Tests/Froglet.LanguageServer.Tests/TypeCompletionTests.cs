@@ -25,13 +25,13 @@ public sealed class TypeCompletionTests : IDisposable
             y: Float
         }
 
-        enum Couleur {
-            Rouge
-            Vert
+        enum Color {
+            Red
+            Green
         }
 
-        class Grenouille {
-            var nom
+        class Frog {
+            var name
         }
 
         """;
@@ -115,22 +115,22 @@ public sealed class TypeCompletionTests : IDisposable
         Assert.Contains("Number", labels);
         Assert.Contains("String", labels);
         Assert.Contains("Point", labels);
-        Assert.Contains("Couleur", labels);
-        Assert.Contains("Grenouille", labels);
+        Assert.Contains("Color", labels);
+        Assert.Contains("Frog", labels);
 
         // No statements, no values.
         Assert.DoesNotContain("while", labels);
         Assert.DoesNotContain("return", labels);
         Assert.DoesNotContain("print", labels);
-        Assert.DoesNotContain("locale", labels);
+        Assert.DoesNotContain("local", labels);
     }
 
     [Fact]
     public async Task A_parameter_annotation_offers_types_with_type_icons()
     {
         JsonElement[] items = await CompleteAsync(Declarations + """
-            fun sauter(ref hauteur: Fl|) {
-                var locale = hauteur
+            fun jump(ref height: Fl|) {
+                var local = height
             }
             """);
 
@@ -140,8 +140,8 @@ public sealed class TypeCompletionTests : IDisposable
 
         Assert.Equal(StructKind, KindOf(items, "Float"));
         Assert.Equal(StructKind, KindOf(items, "Point"));
-        Assert.Equal(EnumKind, KindOf(items, "Couleur"));
-        Assert.Equal(ClassKind, KindOf(items, "Grenouille"));
+        Assert.Equal(EnumKind, KindOf(items, "Color"));
+        Assert.Equal(ClassKind, KindOf(items, "Frog"));
         Assert.Equal(EnumKind, KindOf(items, "Result"));
         Assert.Equal(InterfaceKind, KindOf(items, "Disposable"));
 
@@ -154,8 +154,8 @@ public sealed class TypeCompletionTests : IDisposable
     {
         JsonElement[] items = await CompleteAsync(Declarations + """
             fun f() {
-                var locale = 1
-                var vitesse: |
+                var local = 1
+                var speed: |
             }
             """);
 
@@ -167,7 +167,7 @@ public sealed class TypeCompletionTests : IDisposable
     {
         JsonElement[] items = await CompleteAsync(Declarations + """
             fun délai(): Du| {
-                var locale = 1
+                var local = 1
                 return 1s
             }
             """);
@@ -181,15 +181,15 @@ public sealed class TypeCompletionTests : IDisposable
     {
         JsonElement[] field = await CompleteAsync(Declarations + """
             class Têtard {
-                var taille: Le|
+                var size: Le|
             }
             """);
         AssertTypesOnly(field);
         Assert.Contains("Length", Labels(field));
 
         JsonElement[] recordField = await CompleteAsync(Declarations + """
-            record Mare {
-                profondeur: In|
+            record Pond {
+                depth: In|
             }
             """);
         AssertTypesOnly(recordField);
@@ -199,7 +199,7 @@ public sealed class TypeCompletionTests : IDisposable
     [Fact]
     public async Task A_type_annotation_offers_nullable_forms_after_the_bare_ones()
     {
-        JsonElement[] items = await CompleteAsync(Declarations + "var nom: Str|\n");
+        JsonElement[] items = await CompleteAsync(Declarations + "var name: Str|\n");
 
         string[] labels = Labels(items);
         Assert.Contains("String?", labels);
@@ -223,21 +223,21 @@ public sealed class TypeCompletionTests : IDisposable
     {
         AssertTypesOnly(await CompleteAsync(Declarations + """
             fun f() {
-                var locale = 1
+                var local = 1
                 var scores: List<|>
             }
             """));
 
         AssertTypesOnly(await CompleteAsync(Declarations + """
             fun f() {
-                var locale = 1
+                var local = 1
                 var table: Map<String, |>
             }
             """));
 
         AssertTypesOnly(await CompleteAsync(Declarations + """
             fun f(): Result<Int, Str|> {
-                var locale = 1
+                var local = 1
             }
             """));
     }
@@ -248,7 +248,7 @@ public sealed class TypeCompletionTests : IDisposable
         // Mid-line, `Map<String, Fl` is still a comparison to the parser: the declaration is not complete yet.
         AssertTypesOnly(await CompleteAsync(Declarations + """
             fun f() {
-                var locale = 1
+                var local = 1
                 Map<String, Fl|
             }
             """));
@@ -259,7 +259,7 @@ public sealed class TypeCompletionTests : IDisposable
     {
         JsonElement[] items = await CompleteAsync(Declarations + """
             fun f() {
-                var locale = 1
+                var local = 1
                 Fl|
             }
             """);
@@ -272,7 +272,7 @@ public sealed class TypeCompletionTests : IDisposable
         // …and every other statement with a keyword or a name.
         Assert.Contains("while", labels);
         Assert.Contains("var", labels);
-        Assert.Contains("locale", labels);
+        Assert.Contains("local", labels);
         Assert.Contains("print", labels);
         // Nullable forms stay in annotations, where they are a choice; here they would double the list.
         Assert.DoesNotContain("Float?", labels);
@@ -296,13 +296,13 @@ public sealed class TypeCompletionTests : IDisposable
     {
         JsonElement[] items = await CompleteAsync(Declarations + """
             fun f() {
-                var locale = 1
-                var copie = |
+                var local = 1
+                var copy = |
             }
             """);
 
         string[] labels = Labels(items);
-        Assert.Contains("locale", labels);
+        Assert.Contains("local", labels);
         Assert.Contains("print", labels);
         // A conversion function may one day share the name; the built-in *type* entry is what must be absent.
         Assert.DoesNotContain(items, item =>
@@ -312,17 +312,17 @@ public sealed class TypeCompletionTests : IDisposable
     [Fact]
     public async Task A_named_argument_is_not_a_type_annotation()
     {
-        // Same colon as `taille: Int`, but a value follows it.
+        // Same colon as `size: Int`, but a value follows it.
         JsonElement[] items = await CompleteAsync(Declarations + """
-            fun grandir(taille) {
-                return taille
+            fun grow(size) {
+                return size
             }
-            var locale = 1
-            grandir(taille: |)
+            var local = 1
+            grow(size: |)
             """);
 
         string[] labels = Labels(items);
-        Assert.Contains("locale", labels);
+        Assert.Contains("local", labels);
         Assert.Contains("true", labels);
     }
 

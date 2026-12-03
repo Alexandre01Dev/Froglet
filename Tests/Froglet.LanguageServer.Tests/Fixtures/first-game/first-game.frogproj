@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "name": "First game",
+  "assetRoots": [
+    "."
+  ],
+  "scenes": [
+    "Scenes/level.frogscene"
+  ],
+  "startupScene": "Scenes/level.frogscene",
+  "sceneViews": [],
+  "scriptRoots": [
+    "Scripts"
+  ],
+  "pluginAssemblies": []
+}

@@ -1,0 +1,19 @@
+// First game: a square that follows the keyboard's arrows.
+// The scene (ground, target) comes from the editor; the player is created here.
+
+const Float speed = 240.0;
+
+Sprite player = createSprite(windowWidth() / 2, windowHeight() / 2);
+player.setSize(48, 48);
+player.setColor(0.36, 0.80, 0.52);
+print("First game: arrows move the square.");
+
+on game.update(dt: Float) {
+    ref var x = player.x;
+    ref var y = player.y;
+
+    if (keyDown("LEFT"))  { x = x - speed * dt; }
+    if (keyDown("RIGHT")) { x = x + speed * dt; }
+    if (keyDown("UP"))    { y = y - speed * dt; }
+    if (keyDown("DOWN"))  { y = y + speed * dt; }
+}
