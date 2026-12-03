@@ -60,6 +60,49 @@ public interface IFletLoweringHandler
 }
 
 /// <summary>
+/// The context a handler receives when its annotation targets a function: the function as written (already lowered
+/// to standard nodes), its exact source text, and a diagnostic sink that points at any span inside it. The handler
+/// returns a replacement body built from standard nodes; the signature, the name and the modifiers stay as written.
+/// </summary>
+public sealed class FletFunctionLoweringContext(
+    string featureName,
+    FunctionDeclarationSyntax function,
+    string functionSource,
+    TextSpan originSpan,
+    IReadOnlyDictionary<string, object?> annotationArguments,
+    FletSyntaxFactory factory,
+    Action<string, string, TextSpan> reportDiagnostic)
+{
+    public string FeatureName { get; } = featureName;
+
+    /// <summary>The annotated function.</summary>
+    public FunctionDeclarationSyntax Function { get; } = function;
+
+    /// <summary>The function's source text, from its first modifier or <c>fun</c> to its closing brace.</summary>
+    public string FunctionSource { get; } = functionSource;
+
+    /// <summary>The annotation's span.</summary>
+    public TextSpan OriginSpan { get; } = originSpan;
+
+    public IReadOnlyDictionary<string, object?> AnnotationArguments { get; } = annotationArguments;
+
+    public FletSyntaxFactory Factory { get; } = factory;
+
+    /// <summary>Reports a diagnostic at a span of the source file (a construct inside the function, typically).</summary>
+    public Action<string, string, TextSpan> ReportDiagnostic { get; } = reportDiagnostic;
+}
+
+/// <summary>
+/// A lowering handler that an annotation may also place on a function. It rewrites the function's body; a handler
+/// that only implements <see cref="IFletLoweringHandler"/> still requires a class or struct target (FLET1713).
+/// </summary>
+public interface IFletFunctionLoweringHandler : IFletLoweringHandler
+{
+    /// <summary>Returns the function's new body, or null to keep it unchanged.</summary>
+    BlockStatementSyntax? RewriteFunction(FletFunctionLoweringContext context);
+}
+
+/// <summary>
 /// First-party handler generating a lazily initialized static accessor for singleton-style
 /// declarations. The result is ordinary Froglet: a private nullable static field plus a static
 /// `Instance()` method that constructs the type once and returns the same instance afterwards.

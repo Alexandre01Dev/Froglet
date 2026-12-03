@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "id": "frog.gpu",
+  "version": "0.1.0",
+  "froglet": { "minimumVersion": "0.1" },
+  "documentation": "Calcul sur le GPU s'il existe, sinon en parallèle sur les cœurs : l'annotation @gpu.",
+  "features": [
+    {
+      "name": "frog.gpu",
+      "permissions": ["declarative", "compiler"],
+      "documentation": "Active @gpu. La boucle `for` sur un intervalle du corps est la boucle parallèle.",
+      "annotations": [
+        {
+          "name": "gpu",
+          "targets": ["function"],
+          "parameters": [
+            { "name": "mode", "type": "String", "default": "auto" },
+            { "name": "minItems", "type": "Int", "default": 65536 },
+            { "name": "workgroup", "type": "Int", "default": 64 }
+          ],
+          "handler": { "id": "frog.gpu.kernel", "version": "1.0" },
+          "metadata": { "kind": "frog.gpu.kernel" },
+          "documentation": "La fonction tourne sur le GPU s'il existe, sinon sur les cœurs. mode : auto, gpu, cpu ou required."
+        }
+      ]
+    }
+  ]
+}

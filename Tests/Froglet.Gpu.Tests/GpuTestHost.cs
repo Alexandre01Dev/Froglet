@@ -1,0 +1,101 @@
+using Froglet.Compilation;
+using Froglet.Compilation.Il;
+using Froglet.Gpu.Runtime;
+using Froglet.Hosting;
+using Froglet.Runtime;
+using Froglet.StandardLibrary;
+
+namespace Froglet.Gpu.Tests;
+
+/// <summary>
+/// Compile et exécute un programme Froglet avec frog.gpu, sur la VM ou en IL typé, dans un palier imposé. La
+/// bibliothèque native est `FROG_GPU_LIBRARY`, sinon la construction Release de la VM (~/build/frog-gpu/release).
+/// Le GPU logiciel (lavapipe) est accepté : c'est le seul GPU de la VM.
+/// </summary>
+internal static class GpuTestHost
+{
+    static GpuTestHost()
+    {
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("FROG_GPU_LIBRARY")))
+        {
+            string candidate = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                "build", "frog-gpu", "release", OperatingSystem.IsWindows() ? "frog_gpu.dll" : "libfrog_gpu.so");
+            if (File.Exists(candidate))
+                Environment.SetEnvironmentVariable("FROG_GPU_LIBRARY", candidate);
+        }
+    }
+
+    /// <summary>Un GPU est exigé par l'environnement de test (FROG_GPU_REQUIRE=1) : son absence est un échec.</summary>
+    public static bool RequireGpu => Environment.GetEnvironmentVariable("FROG_GPU_REQUIRE") == "1";
+
+    public sealed record RunResult(string Output, GpuTier Tier, FletCompilationResult Compilation, string? Error);
+
+    public static FletCompilationResult Compile(string source, out GpuRuntime runtime, FrogGpuOptions? options = null)
+    {
+        FletHost host = Host(new StringWriter(), options ?? new FrogGpuOptions { AllowSoftwareGpu = true }, out runtime);
+        return FletCompilation.Create(source, "gpu-test.flet").Compile(host);
+    }
+
+    private static FletHost Host(StringWriter output, FrogGpuOptions options, out GpuRuntime runtime)
+    {
+        FletHostBuilder builder = new FletHostBuilder()
+            .AddModule(new StandardFletModule(output), exposeGlobally: true)
+            .AddStandardLoweringHandlers();
+        runtime = FrogGpu.Register(builder, options);
+        return builder.Build();
+    }
+
+    public static RunResult Run(string source, GpuMode mode, bool il = false, FrogGpuOptions? options = null)
+    {
+        options ??= new FrogGpuOptions { AllowSoftwareGpu = true };
+        options.ForcedMode = mode;
+        StringWriter output = new();
+        FletHost host = Host(output, options, out GpuRuntime runtime);
+        using (runtime)
+        {
+            FletCompilationResult result = FletCompilation.Create(source, "gpu-test.flet").Compile(host);
+            if (!result.IsSuccess)
+                return new RunResult("", runtime.LastTier, result,
+                    string.Join("\n", result.Diagnostics.Select(d => $"{d.Code} {d.Message}")));
+            if (il)
+            {
+                FletIlModuleCompilationResult compiled = new FletIlCompiler(result.Module!, host).CompileModule();
+                if (!compiled.IsSuccess)
+                    return new RunResult("", runtime.LastTier, result, "IL : " + compiled.FailureReason);
+                try
+                {
+                    compiled.Module!.Initialize();
+                }
+                catch (Exception e)
+                {
+                    return new RunResult(output.ToString(), runtime.LastTier, result, e.Message);
+                }
+                return new RunResult(output.ToString(), runtime.LastTier, result, null);
+            }
+            using FletVirtualMachine vm = new(result.Module!, host);
+            var executed = vm.Execute(new FletExecutionOptions { InstructionBudget = 2_000_000_000 });
+            return new RunResult(output.ToString(), runtime.LastTier, result,
+                executed.IsSuccess ? null : executed.Error?.ToString() ?? "échec");
+        }
+    }
+
+    /// <summary>Les nombres d'une sortie, ligne par ligne (« nom valeur valeur… »).</summary>
+    public static List<double> Numbers(string output) =>
+        output.Split((char[])[' ', '\n', '\r', '\t', ',', '[', ']'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(t => double.TryParse(t, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out double v) ? v : double.NaN)
+            .Where(v => !double.IsNaN(v)).ToList();
+
+    public static void AssertClose(string expected, string actual, double tolerance = 1e-4)
+    {
+        List<double> a = Numbers(expected), b = Numbers(actual);
+        Assert.True(a.Count > 0, "aucun nombre dans la sortie de référence");
+        Assert.Equal(a.Count, b.Count);
+        for (int i = 0; i < a.Count; i++)
+        {
+            double scale = Math.Max(1.0, Math.Abs(a[i]));
+            Assert.True(Math.Abs(a[i] - b[i]) <= tolerance * scale,
+                $"nombre {i} : {a[i]} contre {b[i]} (tolérance {tolerance})\nréférence :\n{expected}\nobtenu :\n{actual}");
+        }
+    }
+}
