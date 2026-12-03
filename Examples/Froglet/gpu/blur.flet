@@ -1,0 +1,43 @@
+// frog.gpu : flou d'une image en niveaux de gris, sur le GPU s'il existe, sinon sur tous les cœurs.
+// La fonction @gpu garde le sens d'un programme séquentiel : sans `use frog.gpu`, son corps tourne tel quel.
+use frog.gpu;
+
+@gpu
+fun boxBlur(src: List<Float32>, dst: List<Float32>, w: Int, h: Int, radius: Int) {
+    for (p in 0..w * h) {
+        var x = p % w;
+        var y = p / w;
+        Float32 sum = 0.0;
+        var count = 0;
+        for (dy in -radius..radius + 1) {
+            for (dx in -radius..radius + 1) {
+                var sx = clamp(x + dx, 0, w - 1);
+                var sy = clamp(y + dy, 0, h - 1);
+                sum += src[sy * w + sx];
+                count += 1;
+            }
+        }
+        dst[p] = sum / Float(count);
+    }
+}
+
+var w = 512;
+var h = 512;
+List<Float32> image = [];
+List<Float32> blurred = [];
+for (i in 0..w * h) {
+    var x = i % w;
+    var y = i / w;
+    // Un damier et un dégradé : le flou se voit sur les bords des cases.
+    var checker = ((x / 32) + (y / 32)) % 2;
+    image.add(Float(checker) * 0.8 + Float(x) / Float(w) * 0.2);
+    blurred.add(0.0);
+}
+boxBlur(image, blurred, w, h, 2);
+Float sum = 0.0;
+for (i in 0..w * h) {
+    sum += blurred[i];
+}
+print("palier", gpuLastTier());
+print("somme", sum);
+print("pixels", blurred[0], blurred[w * 16 + 31], blurred[w * h - 1]);
