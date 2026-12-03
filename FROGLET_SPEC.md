@@ -37,10 +37,11 @@ All Froglet code, public APIs, diagnostics, comments, and documentation are writ
 
 ## 2. Architecture
 
-The compiler and virtual machine live in a project that is independent from FrogEngine:
+The compiler and virtual machine live in their own repository, independent from FrogEngine. The engine's
+bindings live in the engine's repository and consume Froglet as a package:
 
 ```text
-FrogEngine.sln
+Froglet.sln                                  (the froglet repository)
 |-- Froglet/
 |   |-- Froglet.csproj
 |   |-- Text/
@@ -53,9 +54,12 @@ FrogEngine.sln
 |   |-- Runtime/
 |   |-- Hosting/
 |   `-- StandardLibrary/
+|-- Tools/FrogCli/
+`-- Tools/FrogletLanguageServer/
+
+FrogEngine.sln                               (the FrogEngine-Csharp repository)
 |-- Core/
 |   `-- Scripting/FrogletBindings/
-|-- Tools/FrogletCli/
 `-- Tools/FrogEditor/
 ```
 
@@ -2922,7 +2926,7 @@ name        json                      # lowercase identifier, not a keyword; als
 version     1.2.0                     # full SemVer
 froglet     0.1                       # minimum language version
 description Write JSON                # also license, author (repeatable), repository, keywords, registry
-dependency  texte ^0.3.1              # the range is the rest of the line
+dependency  text ^0.3.1               # the range is the rest of the line
 dependency  colors git+https://codeberg.org/frogs/colors@v1.2.0   # from Git: a tag or a commit, never a range
 native      sqlite3 linux-x64 native/linux-x64/libsqlite3.so      # a file the package ships
 native      sqlite3 osx-arm64 https://example.org/libsqlite3.dylib sha256:5d41402a…   # downloaded, checked by hash

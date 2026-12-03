@@ -68,7 +68,7 @@ public sealed class DiagnosticsTests : IDisposable
         await using LspTestClient client = LspTestClient.Start();
         await client.InitializeAsync(_workspace);
 
-        string uri = DocumentUri.FromPath(PathFor("faute.flet"));
+        string uri = DocumentUri.FromPath(PathFor("mistake.flet"));
         await client.NotifyAsync("textDocument/didOpen", OpenParams(uri, "fun f( {\n"));
 
         JsonElement parameters = await WaitForDiagnosticsAsync(
@@ -94,7 +94,7 @@ public sealed class DiagnosticsTests : IDisposable
         await using LspTestClient client = LspTestClient.Start();
         await client.InitializeAsync(_workspace);
 
-        string uri = DocumentUri.FromPath(PathFor("semantique.flet"));
+        string uri = DocumentUri.FromPath(PathFor("semantic.flet"));
         await client.NotifyAsync("textDocument/didOpen", OpenParams(uri, "var x = 1\nprint(y)\n"));
 
         JsonElement parameters = await WaitForDiagnosticsAsync(
@@ -114,9 +114,9 @@ public sealed class DiagnosticsTests : IDisposable
         await client.InitializeAsync(_workspace);
 
         // If any part of the chain counted UTF-8 bytes, the squiggle would land several
-        // columns to the left of `inconnu` — five bytes of drift for « héros 🐸 ».
-        const string source = "print(\"« héros 🐸 »\", inconnu)\n";
-        int expected = source.IndexOf("inconnu", StringComparison.Ordinal);
+        // columns to the left of `unknown` — five bytes of drift for « héros 🐸 ».
+        const string source = "print(\"« héros 🐸 »\", unknown)\n";
+        int expected = source.IndexOf("unknown", StringComparison.Ordinal);
 
         string uri = DocumentUri.FromPath(PathFor("accents.flet"));
         await client.NotifyAsync("textDocument/didOpen", OpenParams(uri, source));
@@ -125,7 +125,7 @@ public sealed class DiagnosticsTests : IDisposable
             client, uri, diagnostics => diagnostics.GetArrayLength() > 0);
         JsonElement first = parameters.GetProperty("diagnostics")[0];
 
-        Assert.Equal("Undefined name 'inconnu'.", first.GetProperty("message").GetString());
+        Assert.Equal("Undefined name 'unknown'.", first.GetProperty("message").GetString());
         Assert.Equal(expected, first.GetProperty("range").GetProperty("start").GetProperty("character").GetInt32());
     }
 
@@ -135,7 +135,7 @@ public sealed class DiagnosticsTests : IDisposable
         await using LspTestClient client = LspTestClient.Start();
         await client.InitializeAsync(_workspace);
 
-        string uri = DocumentUri.FromPath(PathFor("corrige.flet"));
+        string uri = DocumentUri.FromPath(PathFor("fixed.flet"));
         await client.NotifyAsync("textDocument/didOpen", OpenParams(uri, "print(y)\n"));
         await WaitForDiagnosticsAsync(client, uri, diagnostics => diagnostics.GetArrayLength() > 0);
 
@@ -151,21 +151,21 @@ public sealed class DiagnosticsTests : IDisposable
     [Fact]
     public async Task Diagnostics_follow_the_buffer_not_the_file_on_disk()
     {
-        string path = PathFor("disque.flet");
-        await File.WriteAllTextAsync(path, "print(\"parfaitement valide\")\n");
+        string path = PathFor("disk.flet");
+        await File.WriteAllTextAsync(path, "print(\"perfectly valid\")\n");
 
         await using LspTestClient client = LspTestClient.Start();
         await client.InitializeAsync(_workspace);
 
         string uri = DocumentUri.FromPath(path);
         // The file on disk compiles; the buffer does not. The user must see the buffer's error.
-        await client.NotifyAsync("textDocument/didOpen", OpenParams(uri, "print(pas_defini)\n"));
+        await client.NotifyAsync("textDocument/didOpen", OpenParams(uri, "print(not_defined)\n"));
 
         JsonElement parameters = await WaitForDiagnosticsAsync(
             client, uri, diagnostics => diagnostics.GetArrayLength() > 0);
 
         Assert.Equal(
-            "Undefined name 'pas_defini'.",
+            "Undefined name 'not_defined'.",
             parameters.GetProperty("diagnostics")[0].GetProperty("message").GetString());
     }
 
@@ -175,8 +175,8 @@ public sealed class DiagnosticsTests : IDisposable
         await using LspTestClient client = LspTestClient.Start();
         await client.InitializeAsync(_workspace);
 
-        string uri = DocumentUri.FromPath(PathFor("propre.flet"));
-        await client.NotifyAsync("textDocument/didOpen", OpenParams(uri, "print(\"bonjour\")\n"));
+        string uri = DocumentUri.FromPath(PathFor("clean.flet"));
+        await client.NotifyAsync("textDocument/didOpen", OpenParams(uri, "print(\"hello\")\n"));
 
         JsonElement parameters = await WaitForDiagnosticsAsync(client, uri);
 
@@ -189,7 +189,7 @@ public sealed class DiagnosticsTests : IDisposable
         await using LspTestClient client = LspTestClient.Start();
         await client.InitializeAsync(_workspace);
 
-        string uri = DocumentUri.FromPath(PathFor("ferme.flet"));
+        string uri = DocumentUri.FromPath(PathFor("closed.flet"));
         await client.NotifyAsync("textDocument/didOpen", OpenParams(uri, "print(z)\n"));
         await WaitForDiagnosticsAsync(client, uri, diagnostics => diagnostics.GetArrayLength() > 0);
 
@@ -210,7 +210,7 @@ public sealed class DiagnosticsTests : IDisposable
         await using LspTestClient client = LspTestClient.Start();
         await client.InitializeAsync(_workspace);
 
-        string uri = DocumentUri.FromPath(PathFor("frappe.flet"));
+        string uri = DocumentUri.FromPath(PathFor("typing.flet"));
         const string target = "print(\"héros 🐸\")";
 
         await client.NotifyAsync("textDocument/didOpen", OpenParams(uri, string.Empty));
@@ -243,7 +243,7 @@ public sealed class DiagnosticsTests : IDisposable
         string source = await File.ReadAllTextAsync(
             Path.Combine(RepositoryLayout.Root, "Examples", "Froglet", "hello.flet"));
 
-        string uri = DocumentUri.FromPath(PathFor("representatif.flet"));
+        string uri = DocumentUri.FromPath(PathFor("representative.flet"));
         await client.NotifyAsync("textDocument/didOpen", OpenParams(uri, source));
         await WaitForDiagnosticsAsync(client, uri);
 
@@ -274,7 +274,7 @@ public sealed class DiagnosticsTests : IDisposable
         string source = await File.ReadAllTextAsync(
             Path.Combine(RepositoryLayout.Root, "Examples", "Froglet", "hello.flet"));
 
-        string uri = DocumentUri.FromPath(PathFor("premier.flet"));
+        string uri = DocumentUri.FromPath(PathFor("first.flet"));
         await client.NotifyAsync("textDocument/didOpen", OpenParams(uri, source));
         await WaitForDiagnosticsAsync(client, uri);
 
@@ -296,7 +296,7 @@ public sealed class DiagnosticsTests : IDisposable
         string source = await File.ReadAllTextAsync(
             Path.Combine(RepositoryLayout.Root, "Examples", "Froglet", "hello.flet"));
 
-        string uri = DocumentUri.FromPath(PathFor("representatif.flet"));
+        string uri = DocumentUri.FromPath(PathFor("representative.flet"));
         List<double> timings = [];
 
         await client.NotifyAsync("textDocument/didOpen", OpenParams(uri, source));
@@ -336,7 +336,7 @@ public sealed class DiagnosticsTests : IDisposable
             await client.InitializeAsync(_workspace);
             double spawnToInitializedMilliseconds = wallClock.Elapsed.TotalMilliseconds;
 
-            string uri = DocumentUri.FromPath(PathFor($"premier-{iteration}.flet"));
+            string uri = DocumentUri.FromPath(PathFor($"first-{iteration}.flet"));
             await client.NotifyAsync("textDocument/didOpen", OpenParams(uri, source));
             await WaitForDiagnosticsAsync(client, uri);
             double spawnToFirstDiagnosticMilliseconds = wallClock.Elapsed.TotalMilliseconds;

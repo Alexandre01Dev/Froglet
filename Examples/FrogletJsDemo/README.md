@@ -36,7 +36,7 @@ coordinate other changes to a shared directory. Explicit paths are not a sandbox
 through symbolic links. Python's server can also follow symlinks, so keep the output directory and its path
 components trustworthy while serving it; do not treat loopback binding as filesystem confinement.
 
-Click **Exécuter le script Froglet**. The browser-side `adapter.js` is hand-written JavaScript: it imports the
+Click **Run the Froglet script**. The browser-side `adapter.js` is hand-written JavaScript: it imports the
 emitted module, calls its synchronous `run(write)` export, and appends each text chunk to the output element with
 `textContent`. Froglet itself has no DOM binding here. The HTML, styling, button, and adapter are fixed, trusted
 example files; Froglet output is treated as text, never markup.
@@ -44,7 +44,7 @@ example files; Froglet output is treated as text, never markup.
 Expected output:
 
 ```text
-Bonjour depuis Froglet !
+Hello from Froglet!
 19 + 23 = 42
 ```
 

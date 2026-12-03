@@ -56,7 +56,7 @@ public sealed class DocumentSyncTests
         await using LspTestClient client = LspTestClient.Start();
         await client.InitializeAsync(RepositoryLayout.Root);
 
-        string uri = DocumentUri.FromPath(Path.Combine(RepositoryLayout.Root, "jamais-ecrit.flet"));
+        string uri = DocumentUri.FromPath(Path.Combine(RepositoryLayout.Root, "never-written.flet"));
         await client.NotifyAsync("textDocument/didOpen", new JsonObject
         {
             ["textDocument"] = TextDocumentItem(uri, HeroSource),
@@ -77,10 +77,10 @@ public sealed class DocumentSyncTests
         await using LspTestClient client = LspTestClient.Start();
         await client.InitializeAsync(RepositoryLayout.Root);
 
-        string uri = DocumentUri.FromPath(Path.Combine(RepositoryLayout.Root, "modifie.flet"));
+        string uri = DocumentUri.FromPath(Path.Combine(RepositoryLayout.Root, "changed.flet"));
         await client.NotifyAsync("textDocument/didOpen", new JsonObject
         {
-            ["textDocument"] = TextDocumentItem(uri, "premier"),
+            ["textDocument"] = TextDocumentItem(uri, "first"),
         });
 
         await client.NotifyAsync("textDocument/didChange", new JsonObject
@@ -104,23 +104,23 @@ public sealed class DocumentSyncTests
         string uri = DocumentUri.FromPath(Path.Combine(RepositoryLayout.Root, "versions.flet"));
         await client.NotifyAsync("textDocument/didOpen", new JsonObject
         {
-            ["textDocument"] = TextDocumentItem(uri, "version cinq", version: 5),
+            ["textDocument"] = TextDocumentItem(uri, "version five", version: 5),
         });
         await client.NotifyAsync("textDocument/didChange", new JsonObject
         {
             ["textDocument"] = new JsonObject { ["uri"] = uri, ["version"] = 7 },
-            ["contentChanges"] = new JsonArray { new JsonObject { ["text"] = "version sept" } },
+            ["contentChanges"] = new JsonArray { new JsonObject { ["text"] = "version seven" } },
         });
         await client.NotifyAsync("textDocument/didChange", new JsonObject
         {
             ["textDocument"] = new JsonObject { ["uri"] = uri, ["version"] = 6 },
-            ["contentChanges"] = new JsonArray { new JsonObject { ["text"] = "ancienne version six" } },
+            ["contentChanges"] = new JsonArray { new JsonObject { ["text"] = "old version six" } },
         });
 
         JsonElement state = await IntrospectAsync(client, uri);
 
         Assert.Equal(7, state.GetProperty("version").GetInt32());
-        Assert.Equal("version sept", state.GetProperty("content").GetString());
+        Assert.Equal("version seven", state.GetProperty("content").GetString());
     }
 
     [Fact]
@@ -129,10 +129,10 @@ public sealed class DocumentSyncTests
         await using LspTestClient client = LspTestClient.Start();
         await client.InitializeAsync(RepositoryLayout.Root);
 
-        string uri = DocumentUri.FromPath(Path.Combine(RepositoryLayout.Root, "ferme.flet"));
+        string uri = DocumentUri.FromPath(Path.Combine(RepositoryLayout.Root, "closed.flet"));
         await client.NotifyAsync("textDocument/didOpen", new JsonObject
         {
-            ["textDocument"] = TextDocumentItem(uri, "quelque chose"),
+            ["textDocument"] = TextDocumentItem(uri, "something"),
         });
         Assert.True((await IntrospectAsync(client, uri)).GetProperty("open").GetBoolean());
 
@@ -153,7 +153,7 @@ public sealed class DocumentSyncTests
         string uri = DocumentUri.FromPath(Path.Combine(RepositoryLayout.Root, "reopen-same-version.flet"));
         await client.NotifyAsync("textDocument/didOpen", new JsonObject
         {
-            ["textDocument"] = TextDocumentItem(uri, "print(ancien_nom)", version: 1),
+            ["textDocument"] = TextDocumentItem(uri, "print(old_name)", version: 1),
         });
         await client.WaitForNotificationAsync(
             "textDocument/publishDiagnostics",
@@ -171,7 +171,7 @@ public sealed class DocumentSyncTests
 
         await client.NotifyAsync("textDocument/didOpen", new JsonObject
         {
-            ["textDocument"] = TextDocumentItem(uri, "print(nouveau_nom)", version: 1),
+            ["textDocument"] = TextDocumentItem(uri, "print(new_name)", version: 1),
         });
         JsonElement reopened = await client.WaitForNotificationAsync(
             "textDocument/publishDiagnostics",
@@ -180,7 +180,7 @@ public sealed class DocumentSyncTests
 
         Assert.Equal(1, reopened.GetProperty("version").GetInt32());
         Assert.Equal(
-            "Undefined name 'nouveau_nom'.",
+            "Undefined name 'new_name'.",
             reopened.GetProperty("diagnostics")[0].GetProperty("message").GetString());
     }
 
@@ -190,15 +190,15 @@ public sealed class DocumentSyncTests
         await using LspTestClient client = LspTestClient.Start();
         await client.InitializeAsync(RepositoryLayout.Root);
 
-        string uri = DocumentUri.FromPath(Path.Combine(RepositoryLayout.Root, "sauve.flet"));
+        string uri = DocumentUri.FromPath(Path.Combine(RepositoryLayout.Root, "saved.flet"));
         await client.NotifyAsync("textDocument/didOpen", new JsonObject
         {
-            ["textDocument"] = TextDocumentItem(uri, "avant"),
+            ["textDocument"] = TextDocumentItem(uri, "before"),
         });
         await client.NotifyAsync("textDocument/didChange", new JsonObject
         {
             ["textDocument"] = new JsonObject { ["uri"] = uri, ["version"] = 2 },
-            ["contentChanges"] = new JsonArray { new JsonObject { ["text"] = "apres, non sauvegarde" } },
+            ["contentChanges"] = new JsonArray { new JsonObject { ["text"] = "after, not saved" } },
         });
 
         await client.NotifyAsync("textDocument/didSave", new JsonObject
@@ -207,14 +207,14 @@ public sealed class DocumentSyncTests
         });
 
         JsonElement state = await IntrospectAsync(client, uri);
-        Assert.Equal("apres, non sauvegarde", state.GetProperty("content").GetString());
+        Assert.Equal("after, not saved", state.GetProperty("content").GetString());
     }
 
     [Fact]
     public async Task An_unsaved_buffer_wins_over_the_file_on_disk()
     {
         string path = Path.Combine(TempPaths.Root, $"froglet-{Guid.NewGuid():N}.flet");
-        await File.WriteAllTextAsync(path, "ce que le disque contient");
+        await File.WriteAllTextAsync(path, "what the disk holds");
 
         try
         {
@@ -224,12 +224,12 @@ public sealed class DocumentSyncTests
             string uri = DocumentUri.FromPath(path);
             await client.NotifyAsync("textDocument/didOpen", new JsonObject
             {
-                ["textDocument"] = TextDocumentItem(uri, "ce que l'utilisateur voit"),
+                ["textDocument"] = TextDocumentItem(uri, "what the user sees"),
             });
 
             JsonElement state = await IntrospectAsync(client, uri);
 
-            Assert.Equal("ce que l'utilisateur voit", state.GetProperty("content").GetString());
+            Assert.Equal("what the user sees", state.GetProperty("content").GetString());
         }
         finally
         {
@@ -243,7 +243,7 @@ public sealed class DocumentSyncTests
         await using LspTestClient client = LspTestClient.Start();
         await client.InitializeAsync(RepositoryLayout.Root);
 
-        string uri = DocumentUri.FromPath(Path.Combine(RepositoryLayout.Root, "heros.flet"));
+        string uri = DocumentUri.FromPath(Path.Combine(RepositoryLayout.Root, "hero.flet"));
         await client.NotifyAsync("textDocument/didOpen", new JsonObject
         {
             ["textDocument"] = TextDocumentItem(uri, HeroSource),
@@ -267,7 +267,7 @@ public sealed class DocumentSyncTests
         // If line offsets were counted in UTF-8 bytes anywhere, the accents and the frog on
         // line 0 would push everything on line 1 out of place.
         const string source = "// « héros 🐸 »\nlet réponse = 42\n";
-        string uri = DocumentUri.FromPath(Path.Combine(RepositoryLayout.Root, "deux-lignes.flet"));
+        string uri = DocumentUri.FromPath(Path.Combine(RepositoryLayout.Root, "two-lines.flet"));
         await client.NotifyAsync("textDocument/didOpen", new JsonObject
         {
             ["textDocument"] = TextDocumentItem(uri, source),
@@ -286,7 +286,7 @@ public sealed class DocumentSyncTests
         await client.InitializeAsync(RepositoryLayout.Root);
 
         JsonElement state = await IntrospectAsync(
-            client, DocumentUri.FromPath(Path.Combine(RepositoryLayout.Root, "inconnu.flet")));
+            client, DocumentUri.FromPath(Path.Combine(RepositoryLayout.Root, "unknown.flet")));
 
         Assert.False(state.GetProperty("open").GetBoolean());
     }

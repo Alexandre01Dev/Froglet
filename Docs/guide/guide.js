@@ -13,36 +13,25 @@
       .map((link) => [link.getAttribute("href").slice(1), link])
   );
 
-  // The language guide is still French; the pages written since (Debugging) are English. Each page's <html lang>
-  // picks the strings this script shows.
-  const english = document.documentElement.lang.startsWith("en");
-  const strings = english
-    ? {
-      noMatch: "No section matches. Clear the search with Esc.",
-      matches: (count) => `${count} matching section${count > 1 ? "s" : ""}.`,
-      copy: "Copy", copyLabel: "Copy the code sample", copyTitle: "Copy the code",
-      copied: "Copied", failed: "Failed",
-      copiedStatus: "Code copied to the clipboard.",
-      failedStatus: "This browser cannot copy; select the code by hand."
-    }
-    : {
-      noMatch: "Aucun chapitre ne correspond. Effacez la recherche avec Échap.",
-      matches: (count) => `${count} section${count > 1 ? "s" : ""} correspondante${count > 1 ? "s" : ""}.`,
-      copy: "Copier", copyLabel: "Copier l’extrait de code", copyTitle: "Copier le code",
-      copied: "Copié", failed: "Échec",
-      copiedStatus: "Extrait copié dans le presse-papiers.",
-      failedStatus: "Copie impossible dans ce navigateur ; sélectionnez le code manuellement."
-    };
+  // Every page of the guide (the language guide and Debugging) is in English.
+  const strings = {
+    noMatch: "No section matches. Clear the search with Esc.",
+    matches: (count) => `${count} matching section${count > 1 ? "s" : ""}.`,
+    copy: "Copy", copyLabel: "Copy the code sample", copyTitle: "Copy the code",
+    copied: "Copied", failed: "Failed",
+    copiedStatus: "Code copied to the clipboard.",
+    failedStatus: "This browser cannot copy; select the code by hand."
+  };
 
   searchForm.addEventListener("submit", (event) => event.preventDefault());
 
   function filterGuide() {
-    const query = searchInput.value.trim().toLocaleLowerCase("fr");
+    const query = searchInput.value.trim().toLocaleLowerCase("en");
     let matches = 0;
     const matchingBlocks = new Set();
 
     for (const block of searchableBlocks) {
-      const match = !query || block.textContent.toLocaleLowerCase("fr").includes(query);
+      const match = !query || block.textContent.toLocaleLowerCase("en").includes(query);
       block.hidden = !match;
       if (match) {
         matches++;

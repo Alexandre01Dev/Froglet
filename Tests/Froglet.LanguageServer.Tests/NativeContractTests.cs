@@ -34,8 +34,8 @@ public sealed class NativeContractTests : IDisposable
     {
         Path.Combine("Froglet", "Interfaces", "std.fleti"),
         Path.Combine("Froglet", "Interfaces", "http.fleti"),
-        Path.Combine("Core", "Scripting", "FrogletBindings", "Interfaces", "core.fleti"),
-        Path.Combine("Studio", "FrogStudio.Kernel", "Scripting", "Interfaces", "studio.fleti"),
+        Path.Combine("EngineContracts", "core.fleti"),
+        Path.Combine("EngineContracts", "studio.fleti"),
     };
 
     [Theory]

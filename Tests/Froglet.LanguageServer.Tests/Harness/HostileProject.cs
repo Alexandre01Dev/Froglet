@@ -16,7 +16,7 @@ namespace Froglet.LanguageServer.Tests.Harness;
 /// careless tool might honour (<c>host</c>, <c>assembly</c>, <c>analyzer</c>, <c>generator</c>, <c>module</c>, <c>plugin</c>);</item>
 /// <item><c>studio/</c>: a Studio project whose <c>.frogproj</c> names the same assembly and a script to run;</item>
 /// <item>canary executables (<c>frog</c>, <c>froglet</c>, <c>froglet-lsp</c>, <c>dotnet</c>, <c>clang</c>, <c>cc</c>, <c>sh</c>, a
-/// planted <c>Tools/FrogletLanguageServer/bin/…/FrogletLanguageServer.dll</c> beside a <c>FrogEngine.sln</c>, and
+/// planted <c>Tools/FrogletLanguageServer/bin/…/FrogletLanguageServer.dll</c> beside a <c>Froglet.sln</c>, and
 /// <c>.vscode/settings.json</c> pointing the editor's executable settings at them): each one, if anything ever ran it,
 /// writes a marker file named after itself.</item>
 /// </list>
@@ -198,7 +198,7 @@ internal sealed class HostileProject : IDisposable
         foreach (string name in new[] { "frog", "froglet", "froglet-lsp", "dotnet", "clang", "cc", "sh", "git" })
             WriteCanary(name);
         WriteCanary("project/frog");
-        Write("FrogEngine.sln", "Microsoft Visual Studio Solution File, Format Version 12.00\n");
+        Write("Froglet.sln", "Microsoft Visual Studio Solution File, Format Version 12.00\n");
         foreach (string configuration in new[] { "Debug", "Release" })
         {
             Write($"Tools/FrogletLanguageServer/bin/{configuration}/net10.0/FrogletLanguageServer.dll", "not a server");

@@ -56,7 +56,7 @@ public sealed class ProjectDiagnosticTests : IDisposable
     [Fact]
     public async Task Diagnostics_come_back_under_the_exact_uri_the_client_sent()
     {
-        const string script = "var absent = inconnu\n";
+        const string script = "var absent = unknown\n";
         string path = await CreateProjectAsync(script);
 
         await using LspTestClient client = LspTestClient.Start();
@@ -79,7 +79,7 @@ public sealed class ProjectDiagnosticTests : IDisposable
     [Fact]
     public async Task A_manifest_problem_is_shown_on_the_file_the_user_has_open()
     {
-        const string script = "var absent = inconnu\n";
+        const string script = "var absent = unknown\n";
         string path = await CreateProjectAsync(script);
 
         await using LspTestClient client = LspTestClient.Start();
@@ -106,12 +106,12 @@ public sealed class ProjectDiagnosticTests : IDisposable
         // underlined whatever happened to sit at that offset — the word "var" in the middle of
         // line 7 of an unrelated function.
         const string script = """
-            fun accueillir(héros) {
+            fun welcome(héros) {
                 var message = héros
                 return message
             }
 
-            var principal = accueillir("🐸")
+            var greeting = welcome("🐸")
             """;
 
         string path = await CreateProjectAsync(script);
@@ -135,10 +135,10 @@ public sealed class ProjectDiagnosticTests : IDisposable
     [Fact]
     public async Task A_manifest_problem_is_anchored_to_each_open_document_and_never_the_manifest_URI()
     {
-        const string firstScript = "fun accueillir(héros) {\n    return héros\n}\n";
-        const string secondScript = "print(\"voisin\")\n";
+        const string firstScript = "fun welcome(héros) {\n    return héros\n}\n";
+        const string secondScript = "print(\"neighbour\")\n";
         string firstPath = await CreateProjectAsync(firstScript);
-        string secondPath = Path.Combine(Path.GetDirectoryName(firstPath)!, "voisin.flet");
+        string secondPath = Path.Combine(Path.GetDirectoryName(firstPath)!, "neighbour.flet");
         await File.WriteAllTextAsync(secondPath, secondScript);
 
         await using LspTestClient client = LspTestClient.Start();
@@ -211,7 +211,7 @@ public sealed class ProjectDiagnosticTests : IDisposable
         // The manifest cannot be satisfied, but the file itself is fine and everything that
         // reads the tree must keep working.
         const string script = """
-            fun accueillir(héros) {
+            fun welcome(héros) {
                 var message = héros
                 return message
             }
@@ -231,7 +231,7 @@ public sealed class ProjectDiagnosticTests : IDisposable
         });
 
         Assert.Contains(
-            "accueillir",
+            "welcome",
             symbols.EnumerateArray().Select(symbol => symbol.GetProperty("name").GetString()));
     }
 }

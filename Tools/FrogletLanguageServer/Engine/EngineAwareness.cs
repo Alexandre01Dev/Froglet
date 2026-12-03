@@ -137,7 +137,7 @@ public sealed class EngineAwareness
                     $"entity in scene '{entity.SceneName}'",
                     entity.ComponentTypes.Count == 0
                         ? null
-                        : $"Composants : {string.Join(", ", entity.ComponentTypes)}"))
+                        : $"Components: {string.Join(", ", entity.ComponentTypes)}"))
                 .ToArray(),
 
             EngineValueKind.ComponentType => project.ComponentTypes
@@ -201,7 +201,7 @@ public sealed class EngineAwareness
 
                 problems.Add((
                     literal.Span,
-                    $"L'asset « {path} » est introuvable dans le projet « {project.Name} »."));
+                    $"The asset '{path}' cannot be found in the project '{project.Name}'."));
             }
         }
 
