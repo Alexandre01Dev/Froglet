@@ -273,9 +273,13 @@ internal sealed partial class BytecodeCompiler
                         return true;
                     if (function is "fx_root" or "fx_nil")
                         continue;
-                    // A for among a component's children: its items are listed now.
+                    // A for among a component's children: its items are listed now (the functions that render
+                    // them, written inside, are not looked into: each is a function, skipped above).
                     if (function == "fx_list" && call.Arguments is [AnonymousFunctionExpressionSyntax { Body: { } listed }])
-                        pending.Push(listed);
+                    {
+                        foreach (StatementSyntax statement in listed.Statements)
+                            pending.Push(statement);
+                    }
                 }
                 else if (call.Target is NameExpressionSyntax bare)
                 {

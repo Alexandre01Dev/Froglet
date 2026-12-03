@@ -555,22 +555,31 @@ public static class StandardUiSource
         }
 
         // ---- A for: each item's nodes kept by its key while the item is unchanged (the list reconciled, §2.3). ----
+        // The markup lists its items into two maps, in order: key to what the item is (str of the item: a change
+        // renders it again), and key to the function that renders it.
 
-        export record FxItems { keys: List<String>, marks: List<String>, renders: List<fun(): Node> }
-
-        export fun fx_items(): FxItems {
-            var keys: List<String> = [];
-            var marks: List<String> = [];
-            var renders: List<fun(): Node> = [];
-            return FxItems(keys: keys, marks: marks, renders: renders);
+        export fun fx_items(): Map<String, fun(): Node> {
+            var renders: Map<String, fun(): Node> = {};
+            return renders;
         }
 
-        /// One item: its key, what it is (str of the item: a change renders it again), and how to render it.
-        export fun fx_item(items: FxItems, key: String, mark: String, render: fun(): Node): FxItems {
-            items.keys.add(key);
-            items.marks.add(mark);
-            items.renders.add(render);
-            return items;
+        export fun fx_item(renders: Map<String, fun(): Node>, marks: Map<String, String>, key: String, mark: String,
+            render: fun(): Node): Map<String, fun(): Node> {
+            if (renders.containsKey(key)) {
+                throw Error("FLET3305", "Two items of a for have the key '" + key + "'.");
+            }
+            renders[key] = render;
+            marks[key] = mark;
+            return renders;
+        }
+
+        fun fx_render(renders: Map<String, fun(): Node>, key: String): Node {
+            const found = renders.get(key);
+            if (found == null) {
+                throw Error("FLET3305", "A for lost the item '" + key + "'.");
+            }
+            const render: fun(): Node = found;
+            return render();
         }
 
         /// The longest run of kept items already in order: the others are the ones moved.
@@ -607,74 +616,76 @@ public static class StandardUiSource
             return stay;
         }
 
-        /// Shows the items once: no state is read to make them.
-        export fun fx_each(h: List<Element>, i: Int, sole: Bool, make: fun(): FxItems): List<Element> {
-            const items = make();
+        /// Shows the items once: no state is read to list them.
+        export fun fx_each(h: List<Element>, i: Int, sole: Bool,
+            make: fun(Map<String, String>): Map<String, fun(): Node>): List<Element> {
+            var marks: Map<String, String> = {};
+            const renders = make(marks);
             const at = h[i];
-            var index = 0;
-            while (index < items.keys.length) {
-                const render: fun(): Node = items.renders[index];
-                const node = render();
+            for (key in renders) {
+                const node = fx_render(renders, key);
                 if (sole) { at.appendChild(node); } else { at.before(node); }
-                index += 1;
             }
             if (!sole) { at.remove(); }
             return h;
         }
 
-        /// Shows the items and follows the states read to make them: by key, a new item is rendered, a changed
+        /// The items' nodes, rendered once: a for among a component's children.
+        export fun fx_list(make: fun(Map<String, String>): Map<String, fun(): Node>): List<Node> {
+            var marks: Map<String, String> = {};
+            const renders = make(marks);
+            var nodes: List<Node> = [];
+            for (key in renders) { nodes.add(fx_render(renders, key)); }
+            return nodes;
+        }
+
+        /// Shows the items and follows the states read to list them: by key, a new item is rendered, a changed
         /// one rendered again, a gone one removed, the others keep their nodes and only those out of order move.
-        export fun fx_eachR(h: List<Element>, i: Int, sole: Bool, make: fun(): FxItems): List<Element> {
+        export fun fx_eachR(h: List<Element>, i: Int, sole: Bool,
+            make: fun(Map<String, String>): Map<String, fun(): Node>): List<Element> {
             const at = h[i];
             var keys: List<String> = [];
             var nodes: Map<String, Node> = {};
             var marks: Map<String, String> = {};
             var owners: Map<String, Int> = {};
             sg_effect(fun(): Void {
-                const items = make();
+                var given: Map<String, String> = {};
+                const renders = make(given);
+                var order: List<String> = [];
+                for (key in renders) { order.add(key); }
                 var oldAt: Map<String, Int> = {};
                 var position = 0;
                 for (key in keys) {
                     oldAt[key] = position;
                     position += 1;
                 }
-                var seen: Map<String, Bool> = {};
                 var places: List<Int> = [];
-                position = 0;
-                while (position < items.keys.length) {
-                    const key = items.keys[position];
-                    if (seen.containsKey(key)) {
-                        throw Error("FLET3305", "Two items of a for have the key '" + key + "'.");
-                    }
-                    seen[key] = true;
-                    const mark = items.marks[position];
+                for (key in order) {
+                    const mark = given.get(key) ?? "";
                     const before = nodes.get(key);
-                    if (before != null && marks.get(key) == mark) {
+                    if (before != null && (marks.get(key) ?? "") == mark) {
                         places.add(oldAt.get(key) ?? -1);
                     } else {
-                        // Rendered outside this effect's reads, and owned apart: an item's own effects end with it.
+                        // Rendered with no observer, and owned apart: an item's own effects end with the item.
                         if (owners.containsKey(key)) { sg_dispose(owners.get(key) ?? 0); }
-                        const render: fun(): Node = items.renders[position];
                         var made: List<Node> = [];
                         const owner = sg_effect(fun(): Void {
                             const reading = sg_off();
-                            made.add(render());
+                            made.add(fx_render(renders, key));
                             sg_now = reading;
                         });
                         owners[key] = owner;
-                        const fresh = made[0];
                         if (before != null) {
                             const old: Node = before;
                             old.remove();
                         }
-                        nodes[key] = fresh;
+                        nodes[key] = made[0];
                         marks[key] = mark;
                         places.add(-1);
                     }
-                    position += 1;
                 }
                 for (key in keys) {
-                    if (!seen.containsKey(key)) {
+                    if (!given.containsKey(key)) {
                         const gone = nodes.get(key);
                         if (gone != null) {
                             const old: Node = gone;
@@ -688,31 +699,28 @@ public static class StandardUiSource
                 }
                 // From the last to the first, each node not staying is put before the one after it.
                 const stay = fx_stay(places);
-                var index = items.keys.length - 1;
+                var index = order.length - 1;
                 var after: Node? = null;
                 while (index >= 0) {
-                    const moving = nodes.get(items.keys[index]);
+                    const moving = nodes.get(order[index]);
                     if (moving != null) {
                         const node: Node = moving;
-                        if (!stay[index]) {
-                            if (after == null) {
-                                if (sole) { at.appendChild(node); } else { at.before(node); }
-                            } else {
-                                fx_before(at, sole, node, after);
-                            }
-                        }
+                        if (!stay[index]) { fx_place(at, sole, node, after); }
                         after = node;
                     }
                     index -= 1;
                 }
-                keys = items.keys;
+                keys = order;
             });
             return h;
         }
 
-        fun fx_before(at: Element, sole: Bool, node: Node, after: Node?) {
+        /// Puts a node before another of the same for, or last: at the parent's end (sole), else before the placeholder.
+        fun fx_place(at: Element, sole: Bool, node: Node, after: Node?) {
             if (sole) {
                 at.insertBefore(node, after);
+            } else if (after == null) {
+                at.before(node);
             } else {
                 const parent = at.parentElement;
                 if (parent != null) {
@@ -720,19 +728,6 @@ public static class StandardUiSource
                     p.insertBefore(node, after);
                 }
             }
-        }
-
-        /// The items' nodes, rendered once: a for among a component's children.
-        export fun fx_list(make: fun(): FxItems): List<Node> {
-            const items = make();
-            var nodes: List<Node> = [];
-            var index = 0;
-            while (index < items.keys.length) {
-                const render: fun(): Node = items.renders[index];
-                nodes.add(render());
-                index += 1;
-            }
-            return nodes;
         }
 
         /// What a for's item shows, as a node.

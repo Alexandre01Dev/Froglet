@@ -832,13 +832,15 @@ public sealed partial class Lexer
             // A function that lists the items: the for statement gives the item its type, and each item is its
             // key, what it is (str: a change renders it again) and the function that renders it (std.ui's fx_each).
             string list = "__fx_o" + holeStart.ToString(CultureInfo.InvariantCulture);
-            Glue(output, holeStart, "fun(): " + UiAlias + ".FxItems {\nvar " + list + " = " + UiAlias + ".fx_items();\nfor (");
+            string marks = "__fx_m" + holeStart.ToString(CultureInfo.InvariantCulture);
+            Glue(output, holeStart, "fun(" + marks + ": Map<String, String>): Map<String, fun(): Node> {\nvar " + list + " = " +
+                UiAlias + ".fx_items();\nfor (");
             output.Add(variable);
             Glue(output, holeStart, " in ");
             output.AddRange(items);
-            Glue(output, holeStart, ") {\n" + UiAlias + ".fx_item(" + list + ", str(");
+            Glue(output, holeStart, ") {\n" + UiAlias + ".fx_item(" + list + ", " + marks + ", str(");
             if (key is null)
-                Glue(output, holeStart, list + ".keys.length");
+                Glue(output, holeStart, list + ".length");
             else
                 output.AddRange(key);
             Glue(output, holeStart, "), str(");
