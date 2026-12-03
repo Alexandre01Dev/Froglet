@@ -6,7 +6,7 @@
 // Runtime availability and implemented behavior must be checked against code, tests, and
 // `FROGLET_DELIVERED_FEATURES.md`.
 //
-// Explanatory prose lives in the hand-written French guide and the source documents. It cannot be
+// Explanatory prose lives in the hand-written guide and the source documents. It cannot be
 // safely inferred from a symbol table.
 //
 // The output is a single self-contained file: no CDN, no fonts, no scripts from anywhere. It
@@ -44,17 +44,17 @@ function badge(label, tone) {
 function safetyBadges(symbol) {
   const badges = [];
   if (symbol.realTimeSafe === true || symbol.realTime === true) {
-    badges.push(badge("temps réel", "safe"));
+    badges.push(badge("real-time", "safe"));
   } else if (symbol.realTimeSafe === false || symbol.realTime === false) {
-    badges.push(badge("hors temps réel", "warn"));
+    badges.push(badge("not real-time", "warn"));
   }
   if (symbol.mayAllocate === false) {
-    badges.push(badge("sans allocation", "safe"));
+    badges.push(badge("no allocation", "safe"));
   } else if (symbol.mayAllocate === true) {
-    badges.push(badge("peut allouer", "muted"));
+    badges.push(badge("may allocate", "muted"));
   }
   if (symbol.isVariadic) {
-    badges.push(badge("variadique", "muted"));
+    badges.push(badge("variadic", "muted"));
   }
   return badges.join("");
 }
@@ -66,14 +66,14 @@ function parameterTable(parameters) {
 
   const rows = parameters.map((parameter) => `
           <tr>
-            <td><code>${escapeHtml(parameter.name)}</code>${parameter.optional ? ' <span class="optional">optionnel</span>' : ""}</td>
+            <td><code>${escapeHtml(parameter.name)}</code>${parameter.optional ? ' <span class="optional">optional</span>' : ""}</td>
             <td><code class="type">${escapeHtml(parameter.type)}</code></td>
             <td>${escapeHtml(parameter.description ?? "")}</td>
           </tr>`).join("");
 
   return `
         <table class="params">
-          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <thead><tr><th>Parameter</th><th>Type</th><th>Role</th></tr></thead>
           <tbody>${rows}
           </tbody>
         </table>`;
@@ -98,10 +98,10 @@ function symbolCard(symbol, { anchorPrefix, signature, subtitle }) {
 
 function keywordSection(metadata) {
   const labels = {
-    declaration: "Déclaration",
-    control: "Contrôle de flux",
-    context: "Contexte",
-    literals: "Littéraux",
+    declaration: "Declaration",
+    control: "Control flow",
+    context: "Context",
+    literals: "Literals",
   };
 
   const groups = Object.entries(metadata.keywords)
@@ -119,16 +119,16 @@ function keywordSection(metadata) {
     .join("");
 
   return `
-    <section id="mots-cles">
-      <h2>Mots-clés</h2>
-      <p class="lead">Les mots réservés répertoriés dans les métadonnées de langage consommées par les éditeurs.</p>
+    <section id="keywords">
+      <h2>Keywords</h2>
+      <p class="lead">The reserved words listed in the language metadata consumed by the editors.</p>
       ${groups}
       ${future ? `
         <div class="group">
-          <h3>Réservés pour plus tard</h3>
-          <p class="note">Ces mots sont réservés par la spécification mais <strong>ne sont pas
-          encore implémentés</strong>. Les utiliser comme identifiants est possible aujourd'hui
-          et cassera demain.</p>
+          <h3>Reserved for later</h3>
+          <p class="note">These words are reserved by the specification but <strong>are not
+          implemented yet</strong>. Using them as identifiers works today
+          and will break tomorrow.</p>
           <div class="chips">${future}</div>
         </div>` : ""}
     </section>`;
@@ -136,10 +136,10 @@ function keywordSection(metadata) {
 
 function operatorSection(metadata) {
   const labels = {
-    assignment: "Affectation",
-    unary: "Unaires",
-    binary: "Binaires",
-    range: "Intervalles",
+    assignment: "Assignment",
+    unary: "Unary",
+    binary: "Binary",
+    range: "Ranges",
   };
 
   const groups = Object.entries(metadata.operators)
@@ -153,11 +153,11 @@ function operatorSection(metadata) {
         </div>`).join("");
 
   return `
-    <section id="operateurs">
-      <h2>Opérateurs et ponctuation</h2>
+    <section id="operators">
+      <h2>Operators and punctuation</h2>
       ${groups}
       <div class="group">
-        <h3>Ponctuation</h3>
+        <h3>Punctuation</h3>
         <div class="chips">${[...metadata.punctuation].sort(byName)
           .map((symbol) => `<code class="chip" data-search="${escapeHtml(String(symbol).toLowerCase())}">${escapeHtml(symbol)}</code>`)
           .join("")}</div>
@@ -172,7 +172,7 @@ function typeSection(metadata) {
                  data-search="${escapeHtml(`${type.name} ${type.documentation ?? ""}`.toLowerCase())}">
           <header>
             <h3><a class="anchor" href="#type-${slug(type.name)}">${escapeHtml(type.name)}</a></h3>
-            <div class="badges">${badge(type.kind === "native" ? "natif" : "intégré", "muted")}</div>
+            <div class="badges">${badge(type.kind === "native" ? "native" : "built-in", "muted")}</div>
           </header>
           ${type.documentation ? `<p class="doc">${escapeHtml(type.documentation)}</p>` : ""}
         </article>`).join("");
@@ -180,8 +180,8 @@ function typeSection(metadata) {
   return `
     <section id="types">
       <h2>Types</h2>
-      <p class="lead">Froglet est à typage graduel : les annotations sont facultatives et
-      vérifiées statiquement dès qu'il y a assez d'information.</p>
+      <p class="lead">Froglet is gradually typed: annotations are optional, and
+      checked statically as soon as there is enough information.</p>
       <div class="grid">${cards}</div>
     </section>`;
 }
@@ -209,11 +209,11 @@ function nativeApiSection(metadata) {
       </div>`).join("");
 
   return `
-    <section id="api-native">
-      <h2>API native</h2>
-      <p class="lead">Les déclarations d'API native présentes dans les métadonnées et interfaces
-      <code>.fleti</code> sélectionnées. Elles décrivent des contrats source-visibles ; leur présence
-      ne prouve ni disponibilité dans chaque hôte ni conformité de toute la sémantique du compilateur.</p>
+    <section id="native-api">
+      <h2>Native API</h2>
+      <p class="lead">The native API declarations present in the metadata and the selected
+      <code>.fleti</code> interfaces. They describe source-visible contracts; their presence
+      proves neither availability in every host nor conformance of all of the compiler's semantics.</p>
       ${modules}
     </section>`;
 }
@@ -230,19 +230,19 @@ function typeMemberSection(metadata) {
   const types = [...byType.entries()].sort(([left], [right]) => byName(left, right))
     .map(([type, members]) => `
       <div class="module">
-        <h3 id="membres-${slug(type)}"><code>${escapeHtml(type)}</code>
+        <h3 id="members-${slug(type)}"><code>${escapeHtml(type)}</code>
           <span class="count">${members.length}</span></h3>
         ${[...members].sort((left, right) => byName(left.name, right.name))
           .map((member) => symbolCard(member, {
             anchorPrefix: `m-${slug(type)}`,
             signature: member.signature,
-            subtitle: member.kind === "property" ? "propriété" : "méthode",
+            subtitle: member.kind === "property" ? "property" : "method",
           })).join("")}
       </div>`).join("");
 
   return `
-    <section id="membres">
-      <h2>Membres de types</h2>
+    <section id="members">
+      <h2>Type members</h2>
       ${types}
     </section>`;
 }
@@ -256,9 +256,9 @@ function eventSection(metadata) {
     })).join("");
 
   return `
-    <section id="evenements">
-      <h2>Événements</h2>
-      <p class="lead">Déclarés avec <code>on</code>. L'hôte les émet ; le script y réagit.</p>
+    <section id="events">
+      <h2>Events</h2>
+      <p class="lead">Declared with <code>on</code>. The host emits them; the script reacts to them.</p>
       ${cards}
     </section>`;
 }
@@ -284,9 +284,9 @@ function snippetSection(metadata) {
     }).join("");
 
   return `
-    <section id="extraits">
-      <h2>Extraits</h2>
-      <p class="lead">Les constructions du langage, telles que les éditeurs les proposent.</p>
+    <section id="snippets">
+      <h2>Snippets</h2>
+      <p class="lead">The constructs of the language, as the editors offer them.</p>
       <div class="grid">${cards}</div>
     </section>`;
 }
@@ -303,10 +303,10 @@ function diagnosticSection(metadata) {
   return `
     <section id="diagnostics">
       <h2>Diagnostics</h2>
-      <p class="lead">Codes répertoriés dans les métadonnées consommées par les éditeurs — liste
-      partielle, et non inventaire exhaustif du compilateur. L'inventaire livré et les tests font foi.</p>
+      <p class="lead">Codes listed in the metadata consumed by the editors — a partial
+      list, not an exhaustive inventory of the compiler. The delivered inventory and the tests are authoritative.</p>
       <table class="diagnostics">
-        <thead><tr><th>Code</th><th>Signification</th></tr></thead>
+        <thead><tr><th>Code</th><th>Meaning</th></tr></thead>
         <tbody>${rows}
         </tbody>
       </table>
@@ -315,12 +315,12 @@ function diagnosticSection(metadata) {
 
 function overviewSection(metadata, counts) {
   const cards = [
-    ["Mots-clés indexés", counts.keywords, "#mots-cles"],
-    ["Types indexés ici", counts.types, "#types"],
-    ["Fonctions natives indexées", counts.natives, "#api-native"],
-    ["Membres de types indexés", counts.members, "#membres"],
-    ["Événements indexés", counts.events, "#evenements"],
-    ["Diagnostics listés ici", counts.diagnostics, "#diagnostics"],
+    ["Indexed keywords", counts.keywords, "#keywords"],
+    ["Types indexed here", counts.types, "#types"],
+    ["Indexed native functions", counts.natives, "#native-api"],
+    ["Indexed type members", counts.members, "#members"],
+    ["Indexed events", counts.events, "#events"],
+    ["Diagnostics listed here", counts.diagnostics, "#diagnostics"],
   ].map(([label, value, href]) => `
         <a class="stat" href="${href}">
           <span class="stat-value">${value}</span>
@@ -328,30 +328,30 @@ function overviewSection(metadata, counts) {
         </a>`).join("");
 
   return `
-    <section id="apercu">
-      <h2>Aperçu</h2>
+    <section id="overview">
+      <h2>Overview</h2>
       <div class="stats">${cards}</div>
       <div class="callout">
-        <h3>Un index de métadonnées, pas un oracle du compilateur</h3>
-        <p>Cette page est générée depuis <code>Editors/Language/froglet-language.json</code> et les
-        interfaces <code>.fleti</code> sélectionnées. <code>node Editors/Language/generate.mjs --check</code>
-        vérifie seulement que les fichiers générés correspondent à ces entrées ; il ne teste pas la
-        conformité sémantique du compilateur ni l'exhaustivité de l'inventaire.</p>
-        <p class="note">Les ${counts.types} types et ${counts.diagnostics} diagnostics affichés sont les entrées de ces métadonnées,
-        pas le total livré : des types d'unités et les diagnostics <code>FLET27xx</code> et
-        <code>FLET1801</code> n'y figurent pas. Version d'index :
-        <code>${escapeHtml(metadata.languageVersion)}</code> · schéma
+        <h3>A metadata index, not a compiler oracle</h3>
+        <p>This page is generated from <code>Editors/Language/froglet-language.json</code> and the
+        selected <code>.fleti</code> interfaces. <code>node Editors/Language/generate.mjs --check</code>
+        only checks that the generated files match these inputs; it tests neither the
+        semantic conformance of the compiler nor the completeness of the inventory.</p>
+        <p class="note">The ${counts.types} types and ${counts.diagnostics} diagnostics shown are the entries of this metadata,
+        not the delivered total: some unit types and the <code>FLET27xx</code> and
+        <code>FLET1801</code> diagnostics are not in it. Index version:
+        <code>${escapeHtml(metadata.languageVersion)}</code> · schema
         <code>${escapeHtml(String(metadata.schemaVersion))}</code></p>
       </div>
       <div class="callout callout-prose">
-        <h3>Guide et état des fonctionnalités</h3>
-        <p>Les explications de syntaxe et les exemples sont dans le guide en français. Pour savoir si
-        une capacité est réellement livrée, consultez d'abord l'inventaire positif et les tests ; la
-        spécification peut décrire du travail futur.</p>
+        <h3>Guide and feature status</h3>
+        <p>Syntax explanations and examples are in the guide. To know whether
+        a capability is actually delivered, check the positive inventory and the tests first; the
+        specification may describe future work.</p>
         <ul>
-          <li><a href="guide/index.html">Guide Froglet — explications, exemples et état actuel</a></li>
-          <li><a href="../FROGLET_DELIVERED_FEATURES.md"><code>FROGLET_DELIVERED_FEATURES.md</code> — état livré</a></li>
-          <li><a href="../FROGLET_SPEC.md"><code>FROGLET_SPEC.md</code> — conception, parfois prospective</a></li>
+          <li><a href="guide/index.html">Froglet guide — explanations, examples and current status</a></li>
+          <li><a href="../FROGLET_DELIVERED_FEATURES.md"><code>FROGLET_DELIVERED_FEATURES.md</code> — delivered status</a></li>
+          <li><a href="../FROGLET_SPEC.md"><code>FROGLET_SPEC.md</code> — design, sometimes forward-looking</a></li>
         </ul>
       </div>
     </section>`;
@@ -391,24 +391,24 @@ export function generateDocumentationSite(metadata) {
   const icon = `data:image/svg+xml,${encodeURIComponent(FROG_SVG)}`;
 
   const navigation = [
-    ["#apercu", "Aperçu"],
-    ["#mots-cles", "Mots-clés"],
-    ["#operateurs", "Opérateurs"],
+    ["#overview", "Overview"],
+    ["#keywords", "Keywords"],
+    ["#operators", "Operators"],
     ["#types", "Types"],
-    ["#api-native", "API native"],
-    ["#membres", "Membres de types"],
-    ["#evenements", "Événements"],
-    ["#extraits", "Extraits"],
+    ["#native-api", "Native API"],
+    ["#members", "Type members"],
+    ["#events", "Events"],
+    ["#snippets", "Snippets"],
     ["#diagnostics", "Diagnostics"],
   ].map(([href, label]) => `<a href="${href}">${escapeHtml(label)}</a>`).join("");
 
   return `<!doctype html>
-<html lang="fr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Froglet — référence du langage</title>
-<meta name="description" content="Référence générée du langage Froglet : mots-clés, types, API native, événements et diagnostics.">
+<title>Froglet — language reference</title>
+<meta name="description" content="Generated reference of the Froglet language: keywords, types, native API, events and diagnostics.">
 <link rel="icon" href="${icon}">
 <style>
 :root {
@@ -530,17 +530,17 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
 <div class="layout">
   <aside>
     <div class="brand">${FROG_SVG} Froglet</div>
-    <p class="brand-sub">Référence générée · <a href="guide/index.html">Guide explicatif</a></p>
+    <p class="brand-sub">Generated reference · <a href="guide/index.html">Explanatory guide</a></p>
     <nav id="nav">${navigation}</nav>
   </aside>
   <main>
     <div class="topbar">
-      <input id="search" type="search" placeholder="Rechercher — appuyez sur /" aria-label="Rechercher dans la référence" autocomplete="off">
-      <button id="theme" type="button" aria-label="Changer de thème">Thème</button>
+      <input id="search" type="search" placeholder="Search — press /" aria-label="Search the reference" autocomplete="off">
+      <button id="theme" type="button" aria-label="Change theme">Theme</button>
     </div>
-    <h1>Référence du langage Froglet</h1>
-    <p class="lead">Le langage de script de FrogEngine. Cette page indexe des métadonnées de langage et des contrats natifs ; elle n'est ni exhaustive ni une preuve de conformité sémantique.</p>
-    <p id="empty" hidden>Aucun résultat.</p>
+    <h1>Froglet language reference</h1>
+    <p class="lead">The scripting language of FrogEngine. This page indexes language metadata and native contracts; it is neither exhaustive nor a proof of semantic conformance.</p>
+    <p id="empty" hidden>No results.</p>
 ${overviewSection(metadata, counts)}
 ${keywordSection(metadata)}
 ${operatorSection(metadata)}
@@ -551,8 +551,8 @@ ${eventSection(metadata)}
 ${snippetSection(metadata)}
 ${diagnosticSection(metadata)}
     <footer>
-      Généré par <code>node Editors/Language/generate.mjs</code> —
-      ne pas modifier à la main. Version du langage
+      Generated by <code>node Editors/Language/generate.mjs</code> —
+      do not edit by hand. Language version
       <code>${escapeHtml(metadata.languageVersion)}</code>.
     </footer>
   </main>

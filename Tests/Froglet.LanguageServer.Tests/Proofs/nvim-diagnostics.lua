@@ -26,7 +26,7 @@ local client_id = vim.lsp.start({
 }, { bufnr = bufnr })
 
 if not client_id then
-  out("ECHEC: le client LSP n'a pas demarre")
+  out("FAILED: the LSP client did not start")
   vim.cmd("cquit 1")
   return
 end
@@ -46,20 +46,20 @@ local analysed = vim.wait(30000, function()
   return response ~= nil and response.result ~= nil and response.result.runs > 0
 end, 100)
 
-out("serveur    : " .. (client and client.server_info and client.server_info.name or "?")
+out("server     : " .. (client and client.server_info and client.server_info.name or "?")
   .. " " .. (client and client.server_info and client.server_info.version or "?"))
-out("fichier    : " .. target)
-out("attache    : " .. tostring(client ~= nil))
+out("file       : " .. target)
+out("attached   : " .. tostring(client ~= nil))
 
 if not analysed then
-  out("ECHEC: le serveur n'a analyse le fichier en 30 s")
+  out("FAILED: the server did not analyse the file within 30 s")
   vim.cmd("cquit 1")
   return
 end
 
 local timing = client:request_sync("froglet/introspect/analysis", { uri = uri }, 5000, bufnr)
 out(string.format(
-  "analyse    : %d passe(s), derniere %.1f ms, max %.1f ms",
+  "analysis   : %d run(s), last %.1f ms, max %.1f ms",
   timing.result.runs, timing.result.lastMilliseconds, timing.result.maxMilliseconds))
 
 -- Diagnostics are pushed, so they can land just after the analysis is recorded.
@@ -76,12 +76,12 @@ for _, diagnostic in ipairs(diagnostics) do
   local covered = string.sub(line, diagnostic.col + 1, diagnostic.end_col)
 
   out(string.format(
-    "  ligne %d colonne %d (octets)  [%s] %s",
+    "  line %d column %d (bytes)  [%s] %s",
     diagnostic.lnum + 1,
     diagnostic.col + 1,
     tostring(diagnostic.code),
     diagnostic.message))
-  out(string.format("      souligne : %q", covered))
+  out(string.format("      underlined : %q", covered))
 end
 
 vim.cmd("qall!")

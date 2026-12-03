@@ -1,0 +1,46 @@
+# The large profile on one machine, to try it: Postgres, MinIO as the bucket, two frogpkg nodes, Caddy in front.
+# Not a production file: passwords below are placeholders, MinIO stands for R2 or S3, and Caddy serves HTTP locally.
+# Build first: dotnet publish Froglet.Registry -c Release -o deploy/frogpkg/out
+# Create the bucket once: docker compose run --rm --entrypoint sh minio -c 'mkdir -p /data/frogpkg'
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: frogpkg
+      POSTGRES_PASSWORD: change-me
+      POSTGRES_DB: frogpkg
+    volumes: [pgdata:/var/lib/postgresql/data]
+  minio:
+    image: minio/minio:latest
+    command: server /data
+    environment:
+      MINIO_ROOT_USER: frogpkg
+      MINIO_ROOT_PASSWORD: change-me-too
+    volumes: [blobs:/data]
+  node1: &node
+    image: mcr.microsoft.com/dotnet/aspnet:10.0
+    working_dir: /app
+    volumes: [./out:/app:ro]
+    command: ["dotnet", "frogpkg.dll", "serve"]
+    environment: &env
+      FROGPKG_DB: postgres://frogpkg:change-me@postgres/frogpkg
+      FROGPKG_BLOBS: s3://frogpkg?endpoint=http://minio:9000&region=us-east-1&allowHttp=true
+      FROGPKG_S3_ACCESS_KEY_ID: frogpkg
+      FROGPKG_S3_SECRET_ACCESS_KEY: change-me-too
+      FROGPKG_HOST: 0.0.0.0
+      FROGPKG_ALLOW_REMOTE: "1"
+      FROGPKG_PUBLIC_URL: http://localhost:8080/
+    depends_on: [postgres, minio]
+  node2:
+    <<: *node
+    environment:
+      <<: *env
+      FROGPKG_NO_WORKER: "1"
+  caddy:
+    image: caddy:2
+    ports: ["127.0.0.1:8080:8080"]
+    volumes: [./Caddyfile:/etc/caddy/Caddyfile:ro]
+    depends_on: [node1, node2]
+volumes:
+  pgdata:
+  blobs:

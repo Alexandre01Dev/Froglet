@@ -1,0 +1,3 @@
+# The Studio registers these two modules for a game in Play mode.
+include std
+include core

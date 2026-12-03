@@ -1,0 +1,717 @@
+using Froglet.Hosting;
+using Froglet.Runtime;
+
+namespace Core.Scripting.FrogletBindings;
+
+public sealed class CoreFletModule : IFletModule
+{
+    private const string SpriteTypeName = "Sprite";
+    private readonly IFrogletGameApi _api;
+
+    public CoreFletModule(IFrogletGameApi api)
+    {
+        _api = api ?? throw new ArgumentNullException(nameof(api));
+    }
+
+    public FletModuleInfo Info { get; } = new(
+        "core",
+        new Version(0, 1, 0),
+        FletApiVersion.V1,
+        "core.fleti");
+
+    public void Register(FletModuleBuilder module)
+    {
+        module.NativeEvent(
+            CoreFletEventNames.GameStart,
+            new FletNativeEventInterface(
+                "Runs once after the Core game runtime is initialized.",
+                [],
+                isRealTime: false,
+                mayAllocate: true));
+        module.NativeEvent(
+            CoreFletEventNames.GameUpdate,
+            new FletNativeEventInterface(
+                "Runs once per rendered frame.",
+                [new FletNativeParameterInfo("dt", FletTypeFacts.Float, Description: "Frame delta in seconds.")],
+                isRealTime: true,
+                mayAllocate: false));
+        module.NativeEvent(
+            CoreFletEventNames.GameFixedUpdate,
+            new FletNativeEventInterface(
+                "Runs at the fixed simulation interval.",
+                [new FletNativeParameterInfo("step", FletTypeFacts.Float, Description: "Fixed step in seconds.")],
+                isRealTime: true,
+                mayAllocate: false));
+
+        module.NativeFunction(
+            "windowWidth",
+            0,
+            0,
+            WindowWidth,
+            true,
+            false,
+            Function("Gets the current window width in pixels.", FletTypeFacts.Int));
+        module.NativeFunction(
+            "windowHeight",
+            0,
+            0,
+            WindowHeight,
+            true,
+            false,
+            Function("Gets the current window height in pixels.", FletTypeFacts.Int));
+        module.NativeFunction(
+            "setBackground",
+            3,
+            4,
+            SetBackground,
+            true,
+            false,
+            Function(
+                "Sets the window clear color using normalized color channels.",
+                FletTypeFacts.Void,
+                Parameter("red", FletTypeFacts.Number, "Red channel from 0 to 1."),
+                Parameter("green", FletTypeFacts.Number, "Green channel from 0 to 1."),
+                Parameter("blue", FletTypeFacts.Number, "Blue channel from 0 to 1."),
+                Parameter("alpha", FletTypeFacts.Number, "Alpha channel from 0 to 1.", true)));
+        module.NativeFunction(
+            "keyDown",
+            1,
+            1,
+            KeyDown,
+            true,
+            false,
+            Function(
+                "Returns whether a keyboard key is currently held down.",
+                FletTypeFacts.Bool,
+                Parameter("key", FletTypeFacts.String, "Engine key name such as LEFT or SPACE.")));
+        module.NativeFunction(
+            "keyPressed",
+            1,
+            1,
+            KeyPressed,
+            true,
+            false,
+            Function(
+                "Returns whether a keyboard key was pressed during the current frame.",
+                FletTypeFacts.Bool,
+                Parameter("key", FletTypeFacts.String, "Engine key name such as LEFT or SPACE.")));
+        module.NativeFunction(
+            "setCursorCaptured",
+            1,
+            1,
+            SetCursorCaptured,
+            true,
+            false,
+            Function(
+                "Grabs and hides the pointer for mouse-look, or releases it.",
+                FletTypeFacts.Void,
+                Parameter("captured", FletTypeFacts.Bool, "True to grab the pointer, false to release it.")));
+        module.NativeFunction(
+            "cursorCaptured",
+            0,
+            0,
+            CursorCaptured,
+            true,
+            false,
+            Function("Returns whether the pointer is currently grabbed.", FletTypeFacts.Bool));
+        module.NativeFunction(
+            "setCameraPosition",
+            3,
+            3,
+            SetCameraPosition,
+            true,
+            false,
+            Function(
+                "Teleports the game's active camera.",
+                FletTypeFacts.Void,
+                Parameter("x", FletTypeFacts.Number, "World X."),
+                Parameter("y", FletTypeFacts.Number, "World Y."),
+                Parameter("z", FletTypeFacts.Number, "World Z.")));
+        module.NativeFunction(
+            "setCameraLook",
+            2,
+            2,
+            SetCameraLook,
+            true,
+            false,
+            Function(
+                "Sets the camera's look absolutely; the horizon never rolls.",
+                FletTypeFacts.Void,
+                Parameter("pitch", FletTypeFacts.Number, "Degrees, up positive."),
+                Parameter("yaw", FletTypeFacts.Number, "Degrees, right positive.")));
+        module.NativeFunction(
+            "turnCamera",
+            2,
+            2,
+            TurnCamera,
+            true,
+            false,
+            Function(
+                "Turns the camera by a delta — mouse deltas feed straight in.",
+                FletTypeFacts.Void,
+                Parameter("pitch", FletTypeFacts.Number, "Degrees, up positive."),
+                Parameter("yaw", FletTypeFacts.Number, "Degrees, right positive.")));
+        module.NativeFunction(
+            "moveCamera",
+            3,
+            3,
+            MoveCamera,
+            true,
+            false,
+            Function(
+                "Walks the camera relative to its look: forward on the horizon, right level, up worldwise.",
+                FletTypeFacts.Void,
+                Parameter("forward", FletTypeFacts.Number, "World units along the level look."),
+                Parameter("right", FletTypeFacts.Number, "World units to the right."),
+                Parameter("up", FletTypeFacts.Number, "World units upward.")));
+        module.NativeFunction(
+            "groundHeight",
+            2,
+            2,
+            GroundHeight,
+            true,
+            false,
+            Function(
+                "The ground level under a world point — what a first-person walk stands on. 0 when nothing solid lies there.",
+                FletTypeFacts.Float,
+                Parameter("x", FletTypeFacts.Number, "World X."),
+                Parameter("z", FletTypeFacts.Number, "World Z.")));
+        module.NativeFunction(
+            "cameraX",
+            0,
+            0,
+            CameraX,
+            true,
+            false,
+            Function("Gets the active camera's world X.", FletTypeFacts.Float));
+        module.NativeFunction(
+            "cameraY",
+            0,
+            0,
+            CameraY,
+            true,
+            false,
+            Function("Gets the active camera's world Y.", FletTypeFacts.Float));
+        module.NativeFunction(
+            "cameraZ",
+            0,
+            0,
+            CameraZ,
+            true,
+            false,
+            Function("Gets the active camera's world Z.", FletTypeFacts.Float));
+        module.NativeFunction(
+            "mouseX",
+            0,
+            0,
+            MouseX,
+            true,
+            false,
+            Function("Gets the current mouse X coordinate.", FletTypeFacts.Float));
+        module.NativeFunction(
+            "mouseY",
+            0,
+            0,
+            MouseY,
+            true,
+            false,
+            Function("Gets the current mouse Y coordinate.", FletTypeFacts.Float));
+        module.NativeFunction(
+            "createSprite",
+            2,
+            4,
+            CreateSprite,
+            false,
+            true,
+            Function(
+                "Creates a sprite at the requested position and returns its engine object.",
+                SpriteTypeName,
+                Parameter("x", FletTypeFacts.Number, "Initial X coordinate."),
+                Parameter("y", FletTypeFacts.Number, "Initial Y coordinate."),
+                Parameter("texture", FletTypeFacts.Any, "Texture path or null for an untextured sprite.", true),
+                Parameter("layer", FletTypeFacts.Int, "Render layer index.", true)));
+        module.NativeFunction(
+            "destroySprite",
+            1,
+            1,
+            DestroySprite,
+            false,
+            false,
+            Function(
+                "Destroys a sprite and releases its engine-side state.",
+                FletTypeFacts.Void,
+                Parameter("sprite", FletTypeFacts.Any, "Sprite object or legacy integer handle to destroy.")));
+        module.NativeFunction(
+            "setPosition",
+            3,
+            3,
+            SetPosition,
+            true,
+            false,
+            Function(
+                "Sets a sprite position.",
+                FletTypeFacts.Void,
+                Parameter("sprite", FletTypeFacts.Any, "Sprite object or legacy integer handle to move."),
+                Parameter("x", FletTypeFacts.Number, "New X coordinate."),
+                Parameter("y", FletTypeFacts.Number, "New Y coordinate.")));
+        module.NativeFunction(
+            "spriteX",
+            1,
+            1,
+            SpriteX,
+            true,
+            false,
+            Function(
+                "Gets a sprite X coordinate.",
+                FletTypeFacts.Float,
+                Parameter("sprite", FletTypeFacts.Any, "Sprite object or legacy integer handle to inspect.")));
+        module.NativeFunction(
+            "spriteY",
+            1,
+            1,
+            SpriteY,
+            true,
+            false,
+            Function(
+                "Gets a sprite Y coordinate.",
+                FletTypeFacts.Float,
+                Parameter("sprite", FletTypeFacts.Any, "Sprite object or legacy integer handle to inspect.")));
+        module.NativeFunction(
+            "setSize",
+            3,
+            3,
+            SetSize,
+            true,
+            false,
+            Function(
+                "Sets a sprite size in pixels.",
+                FletTypeFacts.Void,
+                Parameter("sprite", FletTypeFacts.Any, "Sprite object or legacy integer handle to resize."),
+                Parameter("width", FletTypeFacts.Number, "New width."),
+                Parameter("height", FletTypeFacts.Number, "New height.")));
+        module.NativeFunction(
+            "setColor",
+            4,
+            5,
+            SetColor,
+            true,
+            false,
+            Function(
+                "Sets a sprite tint using normalized color channels.",
+                FletTypeFacts.Void,
+                Parameter("sprite", FletTypeFacts.Any, "Sprite object or legacy integer handle to tint."),
+                Parameter("red", FletTypeFacts.Number, "Red channel from 0 to 1."),
+                Parameter("green", FletTypeFacts.Number, "Green channel from 0 to 1."),
+                Parameter("blue", FletTypeFacts.Number, "Blue channel from 0 to 1."),
+                Parameter("alpha", FletTypeFacts.Number, "Alpha channel from 0 to 1.", true)));
+        module.NativeFunction(
+            "setRotation",
+            2,
+            2,
+            SetRotation,
+            true,
+            false,
+            Function(
+                "Sets a sprite rotation in degrees.",
+                FletTypeFacts.Void,
+                Parameter("sprite", FletTypeFacts.Any, "Sprite object or legacy integer handle to rotate."),
+                Parameter("degrees", FletTypeFacts.Number, "Clockwise rotation in degrees.")));
+        module.NativeFunction(
+            "setVisible",
+            2,
+            2,
+            SetVisible,
+            false,
+            false,
+            Function(
+                "Shows or hides a sprite.",
+                FletTypeFacts.Void,
+                Parameter("sprite", FletTypeFacts.Any, "Sprite object or legacy integer handle to update."),
+                Parameter("visible", FletTypeFacts.Bool, "True to show the sprite.")));
+
+        module.NativeProperty(SpriteTypeName, "x", SpriteX, true, false,
+            Member("Gets or sets this sprite X coordinate.", FletTypeFacts.Float),
+            SetSpriteX);
+        module.NativeProperty(SpriteTypeName, "y", SpriteY, true, false,
+            Member("Gets or sets this sprite Y coordinate.", FletTypeFacts.Float),
+            SetSpriteY);
+        module.NativeMethod(SpriteTypeName, "destroy", 0, 0, DestroySprite, false, false,
+            Member("Destroys this sprite.", FletTypeFacts.Void));
+        module.NativeMethod(SpriteTypeName, "setPosition", 2, 2, SetPosition, true, false,
+            Member(
+                "Sets this sprite position.",
+                FletTypeFacts.Void,
+                Parameter("x", FletTypeFacts.Number, "New X coordinate."),
+                Parameter("y", FletTypeFacts.Number, "New Y coordinate.")));
+        module.NativeMethod(SpriteTypeName, "move", 2, 2, Move, true, false,
+            Member(
+                "Moves this sprite by a delta.",
+                FletTypeFacts.Void,
+                Parameter("deltaX", FletTypeFacts.Number, "Horizontal movement."),
+                Parameter("deltaY", FletTypeFacts.Number, "Vertical movement.")));
+        module.NativeMethod(SpriteTypeName, "setSize", 2, 2, SetSize, true, false,
+            Member(
+                "Sets this sprite size in pixels.",
+                FletTypeFacts.Void,
+                Parameter("width", FletTypeFacts.Number, "New width."),
+                Parameter("height", FletTypeFacts.Number, "New height.")));
+        module.NativeMethod(SpriteTypeName, "setColor", 3, 4, SetColor, true, false,
+            Member(
+                "Sets this sprite tint using normalized channels.",
+                FletTypeFacts.Void,
+                Parameter("red", FletTypeFacts.Number, "Red channel from 0 to 1."),
+                Parameter("green", FletTypeFacts.Number, "Green channel from 0 to 1."),
+                Parameter("blue", FletTypeFacts.Number, "Blue channel from 0 to 1."),
+                Parameter("alpha", FletTypeFacts.Number, "Alpha channel from 0 to 1.", true)));
+        module.NativeMethod(SpriteTypeName, "setRotation", 1, 1, SetRotation, true, false,
+            Member(
+                "Sets this sprite clockwise rotation.",
+                FletTypeFacts.Void,
+                Parameter("degrees", FletTypeFacts.Number, "Clockwise rotation in degrees.")));
+        module.NativeMethod(SpriteTypeName, "setVisible", 1, 1, SetVisible, false, false,
+            Member(
+                "Shows or hides this sprite.",
+                FletTypeFacts.Void,
+                Parameter("visible", FletTypeFacts.Bool, "True to show the sprite.")));
+    }
+
+    private static FletNativeFunctionInterface Function(
+        string summary,
+        string returnTypeName,
+        params FletNativeParameterInfo[] parameters) =>
+        new(summary, returnTypeName, parameters);
+
+    private static FletNativeMemberInterface Member(
+        string summary,
+        string returnTypeName,
+        params FletNativeParameterInfo[] parameters) =>
+        new(summary, returnTypeName, parameters);
+
+    private static FletNativeParameterInfo Parameter(
+        string name,
+        string typeName,
+        string description,
+        bool isOptional = false) =>
+        new(name, typeName, isOptional, description);
+
+    private FletCallResult WindowWidth(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromInteger(_api.WindowWidth));
+
+    private FletCallResult WindowHeight(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromInteger(_api.WindowHeight));
+
+    private FletCallResult SetBackground(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        if (!TryFloat(arguments[0], out float red) ||
+            !TryFloat(arguments[1], out float green) ||
+            !TryFloat(arguments[2], out float blue) ||
+            arguments.Length == 4 && !TryFloat(arguments[3], out _))
+        {
+            return InvalidArguments("setBackground expects three or four finite numbers.");
+        }
+
+        float alpha = arguments.Length == 4 ? (float)arguments[3].AsFloat() : 1f;
+        _api.SetBackground(red, green, blue, alpha);
+        return FletCallResult.Success(FletValue.Null);
+    }
+
+    private FletCallResult KeyDown(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        if (arguments[0].Kind != FletValueKind.String)
+            return InvalidArguments("keyDown expects a key name string.");
+
+        return FletCallResult.Success(FletValue.FromBoolean(_api.IsKeyDown(arguments[0].AsString())));
+    }
+
+    private FletCallResult KeyPressed(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        if (arguments[0].Kind != FletValueKind.String)
+            return InvalidArguments("keyPressed expects a key name string.");
+
+        return FletCallResult.Success(FletValue.FromBoolean(_api.IsKeyPressed(arguments[0].AsString())));
+    }
+
+    private FletCallResult SetCursorCaptured(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        if (arguments[0].Kind != FletValueKind.Bool)
+            return InvalidArguments("setCursorCaptured expects a boolean.");
+
+        _api.SetCursorCaptured(arguments[0].AsBoolean());
+        return FletCallResult.Success(FletValue.Null);
+    }
+
+    private FletCallResult CursorCaptured(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromBoolean(_api.IsCursorCaptured));
+
+    private FletCallResult SetCameraPosition(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        if (!TryFloat(arguments[0], out float x) || !TryFloat(arguments[1], out float y) ||
+            !TryFloat(arguments[2], out float z))
+            return InvalidArguments("setCameraPosition expects three finite numbers.");
+
+        _api.SetCameraPosition(x, y, z);
+        return FletCallResult.Success(FletValue.Null);
+    }
+
+    private FletCallResult SetCameraLook(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        if (!TryFloat(arguments[0], out float pitch) || !TryFloat(arguments[1], out float yaw))
+            return InvalidArguments("setCameraLook expects two finite numbers.");
+
+        _api.SetCameraLook(pitch, yaw);
+        return FletCallResult.Success(FletValue.Null);
+    }
+
+    private FletCallResult TurnCamera(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        if (!TryFloat(arguments[0], out float pitch) || !TryFloat(arguments[1], out float yaw))
+            return InvalidArguments("turnCamera expects two finite numbers.");
+
+        _api.TurnCamera(pitch, yaw);
+        return FletCallResult.Success(FletValue.Null);
+    }
+
+    private FletCallResult MoveCamera(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        if (!TryFloat(arguments[0], out float forward) || !TryFloat(arguments[1], out float right) ||
+            !TryFloat(arguments[2], out float up))
+            return InvalidArguments("moveCamera expects three finite numbers.");
+
+        _api.MoveCamera(forward, right, up);
+        return FletCallResult.Success(FletValue.Null);
+    }
+
+    private FletCallResult GroundHeight(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        if (!TryFloat(arguments[0], out float x) || !TryFloat(arguments[1], out float z))
+            return InvalidArguments("groundHeight expects two finite numbers.");
+
+        return FletCallResult.Success(FletValue.FromFloat(_api.GroundHeight(x, z)));
+    }
+
+    private FletCallResult CameraX(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromFloat(_api.CameraX));
+
+    private FletCallResult CameraY(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromFloat(_api.CameraY));
+
+    private FletCallResult CameraZ(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromFloat(_api.CameraZ));
+
+    private FletCallResult MouseX(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromFloat(_api.MouseX));
+
+    private FletCallResult MouseY(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromFloat(_api.MouseY));
+
+    private FletCallResult CreateSprite(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        if (!TryFloat(arguments[0], out float x) || !TryFloat(arguments[1], out float y))
+            return InvalidArguments("createSprite expects numeric x and y coordinates.");
+
+        string? texturePath = null;
+        if (arguments.Length >= 3 && arguments[2].Kind != FletValueKind.Null)
+        {
+            if (arguments[2].Kind != FletValueKind.String)
+                return InvalidArguments("createSprite texture must be a string or null.");
+            texturePath = arguments[2].AsString();
+        }
+
+        int layer = 0;
+        if (arguments.Length == 4 && !TryInt32(arguments[3], out layer))
+            return InvalidArguments("createSprite layer must be an integer.");
+
+        long handle = _api.CreateSprite(x, y, texturePath, layer);
+        return FletCallResult.Success(FletValue.FromNativeObject(SpriteTypeName, handle));
+    }
+
+    private FletCallResult DestroySprite(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        if (!TryHandle(arguments[0], out long handle))
+            return InvalidArguments("destroySprite expects a sprite handle.");
+
+        return _api.DestroySprite(handle)
+            ? FletCallResult.Success(FletValue.Null)
+            : InvalidHandle(handle);
+    }
+
+    private FletCallResult SetPosition(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        if (!TryHandle(arguments[0], out long handle) ||
+            !TryFloat(arguments[1], out float x) ||
+            !TryFloat(arguments[2], out float y))
+        {
+            return InvalidArguments("setPosition expects a sprite handle and two finite numbers.");
+        }
+
+        return _api.SetSpritePosition(handle, x, y)
+            ? FletCallResult.Success(FletValue.Null)
+            : InvalidHandle(handle);
+    }
+
+    private FletCallResult Move(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        if (!TryHandle(arguments[0], out long handle) ||
+            !TryFloat(arguments[1], out float deltaX) ||
+            !TryFloat(arguments[2], out float deltaY))
+        {
+            return InvalidArguments("move expects a sprite and two finite numbers.");
+        }
+        if (!_api.TryGetSpritePosition(handle, out float x, out float y))
+            return InvalidHandle(handle);
+
+        return _api.SetSpritePosition(handle, x + deltaX, y + deltaY)
+            ? FletCallResult.Success(FletValue.Null)
+            : InvalidHandle(handle);
+    }
+
+    private FletCallResult SpriteX(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        if (!TryHandle(arguments[0], out long handle))
+            return InvalidArguments("spriteX expects a sprite handle.");
+        if (!_api.TryGetSpritePosition(handle, out float x, out _))
+            return InvalidHandle(handle);
+        return FletCallResult.Success(FletValue.FromFloat(x));
+    }
+
+    private FletCallResult SpriteY(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        if (!TryHandle(arguments[0], out long handle))
+            return InvalidArguments("spriteY expects a sprite handle.");
+        if (!_api.TryGetSpritePosition(handle, out _, out float y))
+            return InvalidHandle(handle);
+        return FletCallResult.Success(FletValue.FromFloat(y));
+    }
+
+    private FletCallResult SetSpriteX(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        if (!TryHandle(arguments[0], out long handle) || !TryFloat(arguments[1], out float x))
+            return InvalidArguments("Sprite.x expects a finite number.");
+        if (!_api.TryGetSpritePosition(handle, out _, out float y))
+            return InvalidHandle(handle);
+        return _api.SetSpritePosition(handle, x, y)
+            ? FletCallResult.Success(FletValue.FromFloat(x))
+            : InvalidHandle(handle);
+    }
+
+    private FletCallResult SetSpriteY(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        if (!TryHandle(arguments[0], out long handle) || !TryFloat(arguments[1], out float y))
+            return InvalidArguments("Sprite.y expects a finite number.");
+        if (!_api.TryGetSpritePosition(handle, out float x, out _))
+            return InvalidHandle(handle);
+        return _api.SetSpritePosition(handle, x, y)
+            ? FletCallResult.Success(FletValue.FromFloat(y))
+            : InvalidHandle(handle);
+    }
+
+    private FletCallResult SetSize(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        if (!TryHandle(arguments[0], out long handle) ||
+            !TryFloat(arguments[1], out float width) ||
+            !TryFloat(arguments[2], out float height))
+        {
+            return InvalidArguments("setSize expects a sprite handle, width, and height.");
+        }
+
+        return _api.SetSpriteSize(handle, width, height)
+            ? FletCallResult.Success(FletValue.Null)
+            : InvalidHandle(handle);
+    }
+
+    private FletCallResult SetColor(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        if (!TryHandle(arguments[0], out long handle) ||
+            !TryFloat(arguments[1], out float red) ||
+            !TryFloat(arguments[2], out float green) ||
+            !TryFloat(arguments[3], out float blue) ||
+            arguments.Length == 5 && !TryFloat(arguments[4], out _))
+        {
+            return InvalidArguments("setColor expects a sprite handle and three or four finite numbers.");
+        }
+
+        float alpha = arguments.Length == 5 ? (float)arguments[4].AsFloat() : 1f;
+        return _api.SetSpriteColor(handle, red, green, blue, alpha)
+            ? FletCallResult.Success(FletValue.Null)
+            : InvalidHandle(handle);
+    }
+
+    private FletCallResult SetRotation(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        if (!TryHandle(arguments[0], out long handle) || !TryFloat(arguments[1], out float degrees))
+            return InvalidArguments("setRotation expects a sprite handle and a finite number.");
+
+        return _api.SetSpriteRotation(handle, degrees)
+            ? FletCallResult.Success(FletValue.Null)
+            : InvalidHandle(handle);
+    }
+
+    private FletCallResult SetVisible(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        if (!TryHandle(arguments[0], out long handle) || arguments[1].Kind != FletValueKind.Bool)
+            return InvalidArguments("setVisible expects a sprite handle and a Boolean.");
+
+        return _api.SetSpriteVisible(handle, arguments[1].AsBoolean())
+            ? FletCallResult.Success(FletValue.Null)
+            : InvalidHandle(handle);
+    }
+
+    private static bool TryFloat(FletValue value, out float result)
+    {
+        if (value.Kind is not FletValueKind.Integer and not FletValueKind.Float)
+        {
+            result = 0;
+            return false;
+        }
+
+        double number = value.AsFloat();
+        if (!double.IsFinite(number) || number < -float.MaxValue || number > float.MaxValue)
+        {
+            result = 0;
+            return false;
+        }
+
+        result = (float)number;
+        return true;
+    }
+
+    private static bool TryInt32(FletValue value, out int result)
+    {
+        if (value.Kind != FletValueKind.Integer ||
+            value.AsInteger() < int.MinValue ||
+            value.AsInteger() > int.MaxValue)
+        {
+            result = 0;
+            return false;
+        }
+
+        result = (int)value.AsInteger();
+        return true;
+    }
+
+    private static bool TryHandle(FletValue value, out long handle)
+    {
+        if (value.Kind == FletValueKind.NativeObject &&
+            string.Equals(value.NativeTypeName, SpriteTypeName, StringComparison.Ordinal) &&
+            value.AsNativeHandle() > 0)
+        {
+            handle = value.AsNativeHandle();
+            return true;
+        }
+
+        if (value.Kind != FletValueKind.Integer || value.AsInteger() <= 0)
+        {
+            handle = 0;
+            return false;
+        }
+
+        handle = value.AsInteger();
+        return true;
+    }
+
+    private static FletCallResult InvalidArguments(string message) =>
+        FletCallResult.Failure("FLET3002", message);
+
+    private static FletCallResult InvalidHandle(long handle) =>
+        FletCallResult.Failure("FLET3003", $"Unknown sprite handle '{handle}'.");
+}

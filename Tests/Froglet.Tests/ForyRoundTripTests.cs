@@ -26,7 +26,7 @@ public sealed class ForyRoundTripTests
             UInt64 u64 = 9223372036854775807;
             Float32 f32 = 1.5;
             Float f64 = -0.1;
-            String text = "grenouille 🐸 é";
+            String text = "frog 🐸 é";
             String empty = "";
             print(fory.decode<Bool>(fory.encode(flag)));
             print(fory.decode<Int8>(fory.encode(i8)), fory.decode<Int16>(fory.encode(i16)));
@@ -46,7 +46,7 @@ public sealed class ForyRoundTripTests
             "Ok(255) Ok(65535)",
             "Ok(4294967295) Ok(9223372036854775807)",
             "Ok(1.5) Ok(-0.1)",
-            "Ok(grenouille 🐸 é) Ok()"
+            "Ok(frog 🐸 é) Ok()"
         ], lines);
     }
 

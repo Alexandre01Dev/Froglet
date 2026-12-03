@@ -72,7 +72,7 @@ public static class FrogTestRunner
         Path.GetFileName(path).Length > FileSuffix.Length;
 
     /// <summary>
-    /// <c>test</c>, <c>testSaluer</c>, <c>test_saluer</c>, <c>test2</c> are test names; <c>testament</c> is not.
+    /// <c>test</c>, <c>testGreet</c>, <c>test_greet</c>, <c>test2</c> are test names; <c>testament</c> is not.
     /// </summary>
     public static bool IsTestFunctionName(string name)
     {

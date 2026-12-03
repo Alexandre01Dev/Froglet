@@ -1,0 +1,5 @@
+// A weather report as JSON.
+import json.{field, decoratedField};
+import json.format.{object};
+
+print(object(field("city", "Lyon"), decoratedField("sky", "sunny")));

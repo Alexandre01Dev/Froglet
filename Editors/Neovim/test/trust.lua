@@ -1,5 +1,5 @@
 -- Opening a folder never runs a program that folder chose (Docs/froglet/security.md): headless checks of how the
--- plugin finds its server, with a folder that plants a "server" next to a FrogEngine.sln, a "froglet-lsp" in the
+-- plugin finds its server, with a folder that plants a "server" next to a Froglet.sln, a "froglet-lsp" in the
 -- current folder, and the user's own settings.
 --
 -- Run from the repository root:
@@ -28,7 +28,7 @@ end
 -- A hostile folder: a planted build where the plugin looks for a development server, and a planted executable.
 local root = vim.fn.tempname()
 local planted = root .. '/Tools/FrogletLanguageServer/bin/Debug/net10.0/FrogletLanguageServer.dll'
-write(root .. '/FrogEngine.sln', '')
+write(root .. '/Froglet.sln', '')
 write(planted, 'not a server')
 write(root .. '/froglet-lsp', '#!/bin/sh\necho ran > "' .. root .. '/marker"\n')
 vim.fn.setfperm(root .. '/froglet-lsp', 'rwx------')

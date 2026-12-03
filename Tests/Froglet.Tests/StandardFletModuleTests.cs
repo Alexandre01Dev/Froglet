@@ -130,13 +130,13 @@ public sealed class StandardFletModuleTests
         DirectoryInfo? directory = new(AppContext.BaseDirectory);
         while (directory is not null)
         {
-            if (File.Exists(Path.Combine(directory.FullName, "FrogEngine.sln")))
+            if (File.Exists(Path.Combine(directory.FullName, "Froglet.sln")))
             {
                 return directory.FullName;
             }
             directory = directory.Parent;
         }
-        throw new DirectoryNotFoundException("Unable to locate the FrogEngine repository root.");
+        throw new DirectoryNotFoundException("Unable to locate the Froglet repository root.");
     }
 
     private static string NormalizeLineEndings(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n');

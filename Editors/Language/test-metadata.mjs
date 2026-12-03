@@ -24,13 +24,13 @@ const standardFunctions = await readFile(
   "utf8"
 );
 const eventNames = await readFile(
-  path.join(repositoryRoot, "Core/Scripting/FrogletBindings/CoreFletEventNames.cs"),
+  path.join(repositoryRoot, "EngineContracts/CoreFletEventNames.cs.txt"),
   "utf8"
 );
 const typeFacts = (await Promise.all(["FletTypeFacts.cs", "FletTypeFacts.Collections.cs"].map((fileName) =>
   readFile(path.join(repositoryRoot, "Froglet/Runtime", fileName), "utf8")))).join("\n");
 const coreModule = await readFile(
-  path.join(repositoryRoot, "Core/Scripting/FrogletBindings/CoreFletModule.cs"),
+  path.join(repositoryRoot, "EngineContracts/CoreFletModule.cs.txt"),
   "utf8"
 );
 const httpModule = await readFile(
@@ -95,7 +95,7 @@ const interfaceGrammar = JSON.parse(await readFile(
 ));
 const standardInterface = await readFile(path.join(repositoryRoot, "Froglet/Interfaces/std.fleti"), "utf8");
 const coreInterface = await readFile(
-  path.join(repositoryRoot, "Core/Scripting/FrogletBindings/Interfaces/core.fleti"),
+  path.join(repositoryRoot, "EngineContracts/core.fleti"),
   "utf8"
 );
 
