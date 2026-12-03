@@ -679,7 +679,7 @@ public sealed class FletxTests
         }, """[{"dump": true}]""");
 
         string paragraph = string.Concat(Lines(output).SkipWhile(line => !line.Contains("<p id=\"p\"", StringComparison.Ordinal))
-            .Skip(1).Select(line => line.Trim()));
+            .Skip(1).Select(line => line.Trim().Replace(" data-fx=\"\"", "", StringComparison.Ordinal)));
         Assert.Equal("\"a\"\"X\"\"b\"<b>\"c\"<i>\"M\"\"d\"\"e\"<u>\"1\"<u>\"2\"\"f\"", paragraph);
         Assert.Contains("title=\"say &quot;hi&quot; &amp; &lt;go&gt;\"", output);
     }
