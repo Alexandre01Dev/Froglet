@@ -213,4 +213,8 @@ public sealed class FrogGitSources : IFrogRegistry
 
     public Task<FrogPublishedVersion> PublishAsync(byte[] archive, string? token, CancellationToken cancellationToken = default) =>
         _inner.PublishAsync(archive, token, cancellationToken);
+
+    public Task<FrogPublishedVersion> PublishAsync(byte[] archive, string? token, FrogSignature? signature,
+        CancellationToken cancellationToken = default) =>
+        _inner.PublishAsync(archive, token, signature, cancellationToken);
 }

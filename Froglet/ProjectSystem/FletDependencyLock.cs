@@ -60,6 +60,13 @@ public sealed record FletLockedLibrary(
 
     /// <summary>The full commit hash <see cref="Source"/> resolved to; installs check that commit out.</summary>
     public string? Commit { get; init; }
+
+    /// <summary>
+    /// The key id (<c>ed25519:</c> + 40 hex digits) that signed this version in the registry, or null for an unsigned
+    /// package. Pinned: frog refuses a later version signed by another key, or unsigned, unless told the signer
+    /// changed (<c>--allow-signer-change</c>). Written only when present, so unsigned locks keep their bytes.
+    /// </summary>
+    public string? Signer { get; init; }
 }
 
 /// <summary>One downloaded native file recorded in <c>frog.lock</c>.</summary>
@@ -167,6 +174,8 @@ public sealed class FletDependencyLock
                     writer.WriteString("source", package.Source);
                     writer.WriteString("commit", package.Commit);
                 }
+                if (package.Signer is not null)
+                    writer.WriteString("signer", package.Signer);
                 writer.WriteEndObject();
             }
             writer.WriteEndObject();
@@ -252,7 +261,8 @@ public sealed class FletDependencyLock
                     NativeFiles = ReadNativeFiles(entry, name),
                     CargoAllowed = ReadCargoAllowed(entry, name),
                     Source = ReadGitSource(entry, name, out string? commit),
-                    Commit = commit
+                    Commit = commit,
+                    Signer = ReadSigner(entry, name)
                 });
             }
 
@@ -274,6 +284,17 @@ public sealed class FletDependencyLock
             error = exception.Message;
             return null;
         }
+    }
+
+    private static string? ReadSigner(JsonElement entry, string name)
+    {
+        if (!entry.TryGetProperty("signer", out JsonElement signer))
+            return null;
+        string? text = signer.ValueKind == JsonValueKind.String ? signer.GetString() : null;
+        Expect(text is { Length: 48 } && text.StartsWith("ed25519:", StringComparison.Ordinal) &&
+               text[8..].All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f'),
+            $"invalid signer for '{name}'");
+        return text;
     }
 
     private static string? ReadGitSource(JsonElement entry, string name, out string? commit)

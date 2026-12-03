@@ -16,6 +16,39 @@ namespace Froglet.Bytecode;
 /// <param name="Column">One-based column of the statement's first character.</param>
 public readonly record struct FletSequencePoint(int Instruction, int SourceIndex, int Line, int Column);
 
+/// <summary>What the value at a <see cref="FletValuePoint"/> is.</summary>
+public enum FletValuePointKind : byte
+{
+    /// <summary>The value a named variable is about to receive (a declaration, an assignment, a loop variable).</summary>
+    Assignment,
+    /// <summary>The single argument of the call an expression statement ends with, about to be passed.</summary>
+    Argument,
+    /// <summary>The value of an expression statement, about to be discarded.</summary>
+    Result
+}
+
+/// <summary>
+/// An instruction before which the top of the virtual machine's stack holds a value worth showing next to its line:
+/// what a variable receives, or what a statement's expression computed. A playground's trace of values reads it
+/// (<see cref="Froglet.Debugging.FletValueTrace"/>); nothing else does, and recording it changes no instruction.
+/// </summary>
+/// <param name="Instruction">The instruction before which the value is on top of the stack.</param>
+/// <param name="SourceIndex">Index into <see cref="BytecodeModule.Sources"/> of the statement.</param>
+/// <param name="Line">One-based line of the statement.</param>
+/// <param name="Name">The variable's name for <see cref="FletValuePointKind.Assignment"/>; null otherwise.</param>
+/// <param name="Kind">What the value is.</param>
+/// <param name="ResultInstruction">
+/// For <see cref="FletValuePointKind.Argument"/>, the <see cref="FletValuePointKind.Result"/> point of the same
+/// statement: the argument stands for the statement when its call returns nothing (null). -1 otherwise.
+/// </param>
+public readonly record struct FletValuePoint(
+    int Instruction,
+    int SourceIndex,
+    int Line,
+    string? Name,
+    FletValuePointKind Kind,
+    int ResultInstruction = -1);
+
 /// <summary>A named local variable or parameter and the instructions over which it holds a value.</summary>
 /// <param name="Name">The name the source declared.</param>
 /// <param name="Slot">The frame slot, or the global slot when <paramref name="IsGlobalSlot"/> is true.</param>
@@ -61,6 +94,7 @@ public sealed class FletDebugInfo
     private readonly int[] _sequencePointByInstruction;
     private readonly string?[] _globalTypeNames;
     private readonly int[] _globalDeclarations;
+    private readonly FletValuePoint[] _valuePoints;
 
     internal FletDebugInfo(
         FletSequencePoint[] sequencePoints,
@@ -69,8 +103,11 @@ public sealed class FletDebugInfo
         IReadOnlyList<string?>[] upvalueNames,
         int instructionCount,
         string?[]? globalTypeNames = null,
-        int[]? globalDeclarations = null)
+        int[]? globalDeclarations = null,
+        FletValuePoint[]? valuePoints = null)
     {
+        _valuePoints = valuePoints ?? [];
+        Array.Sort(_valuePoints, static (left, right) => left.Instruction.CompareTo(right.Instruction));
         _globalTypeNames = globalTypeNames ?? [];
         _globalDeclarations = globalDeclarations ?? [];
         Array.Sort(sequencePoints, static (left, right) => left.Instruction.CompareTo(right.Instruction));
@@ -98,6 +135,12 @@ public sealed class FletDebugInfo
 
     /// <summary>Every statement start, ordered by instruction.</summary>
     public IReadOnlyList<FletSequencePoint> SequencePoints => _sequencePoints;
+
+    /// <summary>
+    /// The instructions before which a value worth showing is on top of the stack, ordered by instruction: what
+    /// variables receive and what expression statements compute. Only a trace of values reads them.
+    /// </summary>
+    public IReadOnlyList<FletValuePoint> ValuePoints => _valuePoints;
 
     /// <summary>The statement that starts exactly at <paramref name="instruction"/>, if one does.</summary>
     public bool TryGetSequencePointAt(int instruction, out FletSequencePoint point)

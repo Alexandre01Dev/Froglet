@@ -1,0 +1,257 @@
+// Tests of paged_map. Run: frog test (after frog install)
+include fory;
+import paged_map.{PagedMap};
+import paged_list.{PagedList, PagedListOptions, PageCodec};
+import paged_list.codecs.{intCodec, bytesCodec};
+import block_storage.{MemoryStorage};
+
+fun check(condition: Bool, message: String) {
+    if (!condition) {
+        throw Error("TestFailed", message);
+    }
+}
+
+fun options(): PagedListOptions {
+    var result = PagedListOptions();
+    result.pageElements = 16;
+    result.maxMemoryBytes = 6000;
+    result.name = "scores";
+    return result;
+}
+
+fun stringCodec(): PageCodec {
+    return PageCodec(
+        fun(items: List<String>): List<UInt8> { return fory.encode(items); },
+        fun(bytes: List<UInt8>): Result<List<String>, Error> { return fory.decode<List<String>>(bytes); });
+}
+
+fun intMap(storage: MemoryStorage): PagedMap {
+    return PagedMap(storage, intCodec(), intCodec(), options());
+}
+
+fun testTheMembersOfAMapBehaveLikeAMap() {
+    var paged = intMap(MemoryStorage());
+    Map<Int, Int> plain = {};
+    Int state = 7;
+    for (round in 0..3000) {
+        state = (state * 1103515245 + 12345) % 2147483648;
+        Int key = (state / 65536) % 200;
+        Int action = (state / 16) % 4;
+        if (action == 0) {
+            check(paged.remove(key) == plain.containsKey(key), "remove ${key} answers whether it was there");
+            plain.remove(key);
+        } else {
+            paged.set(key, round);
+            plain.set(key, round);
+        }
+        check(paged.length == plain.length, "length after round ${round}");
+    }
+    for (key in 0..200) {
+        check(paged.containsKey(key) == plain.containsKey(key), "containsKey ${key}");
+        check(paged.get(key) == plain.get(key), "get ${key}: ${paged.get(key)}");
+    }
+    List keys = paged.keys();
+    Int position = 0;
+    for (key in plain) {
+        check(keys[position] == key, "keys come in insertion order, like a Map's");
+        position = position + 1;
+    }
+    check(position == keys.length, "the same number of keys");
+}
+
+fun testValuesLiveInStorageUnderTheMemoryCeiling() {
+    var storage = MemoryStorage();
+    var paged = intMap(storage);
+    for (key in 0..20000) {
+        paged.set(key, key * 11);
+        check(paged.memoryBytes() <= 6000, "memory under the ceiling at ${key}: ${paged.memoryBytes()}");
+    }
+    check(storage.totalBytes() > 40000, "values are in storage: ${storage.totalBytes()}");
+    for (key in [0, 19999, 7, 12345, 3, 15000]) {
+        check(paged.get(key) == key * 11, "value of ${key}");
+        check(paged.memoryBytes() <= 6000, "memory under the ceiling while reading");
+    }
+}
+
+fun testReopeningFindsKeysValuesReplacementsAndRemovals() {
+    var storage = MemoryStorage();
+    var first = intMap(storage);
+    for (key in 0..500) {
+        first.set(key, key);
+    }
+    for (key in 0..500) {
+        if (key % 3 == 0) {
+            first.set(key, key + 1000);
+        }
+        if (key % 5 == 0) {
+            first.remove(key);
+        }
+    }
+    check(first.close() == 0 && first.close() == 0, "close, twice");
+    var second = intMap(storage);
+    check(second.status == 0 && second.length == 400, "400 keys after reopening: ${second.length}");
+    for (key in 0..500) {
+        if (key % 5 == 0) {
+            check(!second.containsKey(key) && second.get(key) == null, "removed ${key}");
+        } else if (key % 3 == 0) {
+            check(second.get(key) == key + 1000, "replaced ${key}");
+        } else {
+            check(second.get(key) == key, "kept ${key}");
+        }
+    }
+    second.set(5, 55);
+    check(second.get(5) == 55 && second.length == 401, "a removed key can be set again");
+}
+
+fun testStringKeysAndByteValuesThroughOtherCodecs() {
+    var storage = MemoryStorage();
+    var first = PagedMap(storage, stringCodec(), bytesCodec(), options());
+    for (i in 0..100) {
+        List<UInt8> value = [i, i + 1];
+        first.set("key-${i}", value);
+    }
+    first.remove("key-50");
+    first.close();
+    var second = PagedMap(storage, stringCodec(), bytesCodec(), options());
+    check(second.length == 99 && !second.containsKey("key-50"), "99 keys");
+    List<UInt8> value = second.at("key-99");
+    check(value.length == 2 && value[0] == 99 && value[1] == 100, "value of key-99");
+    match (second.tryGet("key-50")) {
+        Ok(found) => check(false, "a removed key has no value"),
+        Err(error) => check(error.code == "PagedMapError" && error.message.contains("no such key"), error.message)
+    }
+    match (second.tryGet("key-3")) {
+        Ok(found) => check(true, "found"),
+        Err(error) => check(false, error.message)
+    }
+}
+
+fun testACrashKeepsWhatWasSyncedAndNoHalfWrittenEntry() {
+    var storage = MemoryStorage();
+    var first = intMap(storage);
+    for (key in 0..100) {
+        first.set(key, key * 2);
+    }
+    check(first.sync() == 100, "sync answers the number of keys");
+    for (key in 100..110) {
+        first.set(key, key * 2);
+    }
+    // No close: a crash. The synced hundred are there; the ten after it are not, and nothing is half there.
+    var second = intMap(storage);
+    check(second.length >= 100 && second.length <= 110, "between 100 and 110 keys: ${second.length}");
+    for (key in second.keys()) {
+        check(second.get(key) == key * 2, "every key that is there has its own value: ${key}");
+    }
+    // The operations list got further than the values list: those operations are ignored, whole.
+    var third = MemoryStorage();
+    var writer = intMap(third);
+    for (key in 0..40) {
+        writer.set(key, key);
+    }
+    writer.sync();
+    var keyOptions = PagedListOptions();
+    keyOptions.name = "scores.keys";
+    var operationOptions = PagedListOptions();
+    operationOptions.name = "scores.operations";
+    var keys = PagedList(third, intCodec(), keyOptions);
+    var operations = PagedList(third, intCodec(), operationOptions);
+    keys.add(999);
+    operations.add(40);                          // points at a value that was never written
+    keys.add(7);
+    keys.sync();
+    operations.sync();
+    var reopened = intMap(third);
+    check(reopened.status == 0 && reopened.length == 40 && !reopened.containsKey(999), "an entry without its value is left out");
+    check(reopened.get(7) == 7, "a key without its entry changes nothing");
+}
+
+fun testADamagedValuePageIsAnErrorNotAValue() {
+    var storage = MemoryStorage();
+    var first = intMap(storage);
+    for (key in 0..200) {
+        first.set(key, key);
+    }
+    first.close();
+    List<UInt8> file = storage.files["scores.values.000001.seg"];
+    file[30] = (file[30] + 1) % 256;
+    var second = intMap(storage);
+    check(second.length == 200, "the keys do not depend on the values");
+    match (second.tryGet(3)) {
+        Ok(value) => check(false, "a damaged page must not give a value"),
+        Err(error) => check(error.message.contains("checksum"), error.message)
+    }
+    Bool thrown = false;
+    try {
+        second.get(3);
+    } catch (error: Error) {
+        thrown = true;
+    }
+    check(thrown, "get throws on a damaged page");
+    check(second.get(150) == 150 && second.at(150) == 150, "other pages read");
+    thrown = false;
+    try {
+        second.at(100000);
+    } catch (error: Error) {
+        thrown = error.message.contains("no such key");
+    }
+    check(thrown, "at throws on a missing key");
+}
+
+fun testADamagedKeyListFailsTheOpen() {
+    var storage = MemoryStorage();
+    var first = intMap(storage);
+    for (key in 0..200) {
+        first.set(key, key);
+    }
+    first.close();
+    List<UInt8> file = storage.files["scores.keys.000001.seg"];
+    file[30] = (file[30] + 1) % 256;
+    var second = intMap(storage);
+    check(second.status < 0, "the map says it could not rebuild its keys: ${second.status}");
+    match (second.tryGet(3)) {
+        Ok(value) => check(false, "a map that could not open gives nothing"),
+        Err(error) => check(error.code == "PagedMapError", "error code")
+    }
+    Bool thrown = false;
+    try {
+        second.set(1, 1);
+    } catch (error: Error) {
+        thrown = true;
+    }
+    check(thrown && second.sync() < 0, "and refuses writes");
+}
+
+fun testCopyIntoLeavesTheGarbageBehind() {
+    var storage = MemoryStorage();
+    var first = intMap(storage);
+    for (round in 0..40) {
+        for (key in 0..50) {
+            first.set(key, round * 100 + key);
+        }
+    }
+    first.sync();
+    var fresh = MemoryStorage();
+    var second = intMap(fresh);
+    first.copyInto(second);
+    second.sync();
+    check(second.length == 50 && second.get(49) == 3949, "the copy holds the current values");
+    check(second.storedBytes() * 5 < first.storedBytes(), "and far fewer bytes: ${second.storedBytes()} against ${first.storedBytes()}");
+}
+
+fun testAClosedMapRefusesWork() {
+    var paged = intMap(MemoryStorage());
+    paged.set(1, 2);
+    paged.close();
+    Bool thrown = false;
+    try {
+        paged.set(3, 4);
+    } catch (error: Error) {
+        thrown = error.message.contains("closed");
+    }
+    check(thrown, "set after close throws");
+    match (paged.tryGet(1)) {
+        Ok(value) => check(false, "tryGet after close must fail"),
+        Err(error) => check(error.message.contains("closed"), error.message)
+    }
+    check(paged.sync() == -16, "sync after close");
+}

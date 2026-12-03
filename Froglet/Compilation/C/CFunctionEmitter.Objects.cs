@@ -48,8 +48,6 @@ internal sealed partial class CFunctionEmitter
 
     private readonly Dictionary<int, FieldReference> _fieldReferences = [];
 
-    private CObjectModel? Objects => objects;
-
     /// <summary>Declarations of the frame cells this function uses, emitted at the top of its body.</summary>
     private readonly List<string> _frameStorage = [];
 
@@ -320,21 +318,6 @@ internal sealed partial class CFunctionEmitter
 
     /// <summary>Whether the module declares a class extending Error, so an Error value may be an instance.</summary>
     private bool HasErrorClasses => objects is not null && module.Classes.Any(CObjectModel.IsErrorClass);
-
-    private bool HasObjectHooks => module.Classes.Any(definition =>
-        definition.FindMethod("equals") is not null || definition.FindMethod("hashCode") is not null);
-
-    /// <summary>Whether the map a CreateMap builds is typed, by itself or by the check after it, with keys of any kind.</summary>
-    private bool CreatesMapWithDynamicKeys(int index, FlowState state)
-    {
-        _ = state;
-        string? typeName = TryGetPushedType(index, out IlValueType pushed, out _) ? pushed.DynamicTypeName : null;
-        if (index + 1 < typed.EndPoint && module.Instructions[index + 1] is { OpCode: OpCode.CheckType } check &&
-            module.Constants[check.Operand].Kind == FletValueKind.String &&
-            CValueModel.TryGetMapLayout(module, module.Constants[check.Operand].AsString()) is not null)
-            typeName = module.Constants[check.Operand].AsString();
-        return CValueModel.TryGetMapLayout(module, typeName) is { AnyKeys: true };
-    }
 
     /// <summary>
     /// A counted parameter this function never writes — no store, no ref taken — is used on the caller's

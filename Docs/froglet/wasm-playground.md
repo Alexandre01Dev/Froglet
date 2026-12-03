@@ -35,6 +35,28 @@ froglet.stop();                                            // stops the run in p
   one starts at once.
 - `readLine()` (global, returns `String?`) reads `stdin`. It is a playground host function, not `std`.
 
+## Packages: runnable examples (frogpkg)
+
+```js
+const froglet = await loadFroglet();
+await froglet.usePackages([{ name: "json", version: "1.0.0", integrity: "sha256:…", archive: bytes }, …]);
+await froglet.run('import json.{field};\nprint(field("a", "b"));');
+```
+
+`usePackages` gives every later compile, run and LSP request a project holding these packages
+(`Froglet.Packages/FrogRunnableWorkspace.cs`): each archive is checked against its integrity and unpacked by the same
+rules as `frog install`, into .NET's in-memory file system, under a manifest that depends on all of them; a mismatch
+refuses them all. A runtime started after a stop or a time limit gets them again. The language server sees them when
+the document is `file:///frogpkg/example/main.flet`. Only pure Froglet packages are accepted.
+
+`froglet-runnable.js` (the host page's side), `froglet-code.js` (the code block that is its own editor and shows a
+run's values) and `runtime.html` (the shared, invisible runtime frame) are the reusable component frogpkg uses; they
+speak `froglet-embed/1` (`Docs/froglet/embed-protocol.md`, parsed by `froglet-embed.js`). `run(source, { traceValues:
+true })` also answers with `values`: what each line assigned or computed (`FletValueTrace`). `test/runnable.mjs`
+checks the workspace under Node with real archives; `test/embed-protocol.mjs` checks the protocol, with seeded random
+messages; `test/froglet-code.mjs` the code block's lexer and editing helpers; `test/runtime-frame.mjs` the runtime
+frame with a real runtime, traced runs included.
+
 ## Checking an answer (InTrain)
 
 Append hidden test code to the learner's code, run, compare `stdout` (see `embed.html`). InTrain's check

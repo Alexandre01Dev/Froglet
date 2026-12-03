@@ -12,7 +12,7 @@ internal sealed class CliArguments
     private static readonly HashSet<string> ValueOptions = new(StringComparer.Ordinal)
     {
         "registry", "token", "root", "port", "host", "max-instructions", "entry", "server-command", "template",
-        "output", "name", "cc", "cxx", "cargo", "target", "extension", "stack-depth", "seconds"
+        "output", "name", "cc", "cxx", "cargo", "target", "extension", "stack-depth", "seconds", "key", "label"
     };
 
     /// <summary>Options that may appear several times, kept in command-line order: <c>--invoke e --arg v</c>.</summary>
@@ -21,7 +21,8 @@ internal sealed class CliArguments
     private static readonly HashSet<string> FlagOptions = new(StringComparer.Ordinal)
     {
         "plain", "no-color", "help", "version", "frozen", "dry-run", "lib", "showcase-frames", "vm", "il", "native", "ccmel", "force", "json",
-        "allow-new", "allow-native", "static", "shared", "from-source", "prebuilt", "allow-network-build", "list", "tracy", "tracy-wait"
+        "allow-new", "allow-native", "static", "shared", "from-source", "prebuilt", "allow-network-build", "list", "tracy", "tracy-wait",
+        "no-sign", "undo", "allow-signer-change"
     };
 
     private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal);

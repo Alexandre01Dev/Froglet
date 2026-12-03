@@ -64,20 +64,64 @@ public sealed class FrogHttpRegistry : IFrogRegistry, IDisposable
         return FrogJson.ReadHits(await Read(response, cancellationToken));
     }
 
-    public async Task<FrogPublishedVersion> PublishAsync(byte[] archive, string? token, CancellationToken cancellationToken = default)
+    public Task<FrogPublishedVersion> PublishAsync(byte[] archive, string? token, CancellationToken cancellationToken = default) =>
+        PublishAsync(archive, token, null, cancellationToken);
+
+    /// <summary>
+    /// Publishes, with the signature in the <see cref="FrogSignatures.Header"/> header. A registry that predates
+    /// signatures ignores the header; frogpkg checks it and keeps it in the index (protocol v1, unchanged otherwise).
+    /// </summary>
+    public async Task<FrogPublishedVersion> PublishAsync(byte[] archive, string? token, FrogSignature? signature,
+        CancellationToken cancellationToken = default)
     {
         ByteArrayContent content = new(archive);
         content.Headers.ContentType = new MediaTypeHeaderValue("application/zip");
-        using HttpResponseMessage response = await Send(HttpMethod.Put, "v1/packages", content, token, cancellationToken);
-        return FrogJson.ReadVersion(await Read(response, cancellationToken));
+        using HttpResponseMessage response = await Send(HttpMethod.Put, "v1/packages", content, token, cancellationToken,
+            signature is null ? null : FrogSignatures.ToHeader(signature));
+        FrogPublishedVersion published = FrogJson.ReadVersion(await Read(response, cancellationToken));
+        if (signature is not null && published.Signature is null)
+        {
+            throw new FrogPackageException($"{Location} published {published.Version} but did not keep its signature.",
+                "This registry predates signatures: the version is published unsigned.");
+        }
+        return published;
+    }
+
+    /// <summary>Yanks (or, with <paramref name="undo"/>, restores) a version: protocol v2, needs a token with the yank scope.</summary>
+    public async Task YankAsync(string name, string version, bool undo, string? token, CancellationToken cancellationToken = default)
+    {
+        if (!FletPackageMetadata.IsValidName(name) || !FletPackageMetadata.TryParseVersion(version, out _))
+            throw new FrogPackageException($"Invalid package '{name}@{version}'.");
+        using HttpResponseMessage response = await Send(HttpMethod.Post,
+            $"api/v2/packages/{name}/{Uri.EscapeDataString(version)}/{(undo ? "unyank" : "yank")}",
+            new ByteArrayContent([]), token, cancellationToken);
+        if (response.StatusCode == HttpStatusCode.NotFound && response.Content.Headers.ContentType?.MediaType != "application/json")
+            throw new FrogPackageException($"{Location} does not support yanking (protocol v2).");
+        await Read(response, cancellationToken);
+    }
+
+    /// <summary>Registers a signing public key for the token's publisher: protocol v2, needs the keys scope.</summary>
+    public async Task RegisterKeyAsync(string publicKeyBase64, string? label, string? token, CancellationToken cancellationToken = default)
+    {
+        string body = System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, string?>
+        {
+            ["publicKey"] = publicKeyBase64,
+            ["label"] = label
+        }, FrogJsonContext.Default.DictionaryStringString);
+        StringContent content = new(body, System.Text.Encoding.UTF8, "application/json");
+        using HttpResponseMessage response = await Send(HttpMethod.Post, "api/v2/me/keys", content, token, cancellationToken);
+        await Read(response, cancellationToken);
     }
 
     private async Task<HttpResponseMessage> Send(
-        HttpMethod method, string relative, HttpContent? content, string? token, CancellationToken cancellationToken)
+        HttpMethod method, string relative, HttpContent? content, string? token, CancellationToken cancellationToken,
+        string? signatureHeader = null)
     {
         using HttpRequestMessage request = new(method, new Uri(_base, relative)) { Content = content };
         if (token is not null)
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        if (signatureHeader is not null)
+            request.Headers.TryAddWithoutValidation(FrogSignatures.Header, signatureHeader);
         try
         {
             return await _client.SendAsync(request, cancellationToken).ConfigureAwait(false);

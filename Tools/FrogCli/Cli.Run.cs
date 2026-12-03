@@ -242,6 +242,7 @@ internal sealed partial class Cli
                 AllowedCapabilities = AllowedCapabilities(),
                 Native = NativeOptions(loader),
                 Git = GitFetcher,
+                AllowSignerChange = _args.Flag("allow-signer-change"),
                 ConfirmCapabilities = CanAsk
                     ? requests =>
                     {

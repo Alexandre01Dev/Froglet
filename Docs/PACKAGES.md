@@ -448,7 +448,10 @@ download crates waits for `--allow-network-build` (or your yes), then builds `--
   * `natives` — every downloaded native file the package declares, **for every platform**, as
     `{ "library", "platform", "sha256", "url" }`, so the lock is the same on every machine;
   * `cargoAllowed: true` — the project allowed the package's Rust crate to be built with cargo;
-  * `source` and `commit` — a package taken from Git: its `git+…@tag` and the full commit the tag resolved to.
+  * `source` and `commit` — a package taken from Git: its `git+…@tag` and the full commit the tag resolved to;
+  * `signer` — the key id (`ed25519:` and 40 hex digits) that signed this version in the registry. Pinned: a later
+    version signed by another key, or no longer signed, is refused until `--allow-signer-change`
+    ([Signatures](#signatures)).
 
 The bytes are a pure function of the content: keys in ordinal order, two-space indentation, LF, final
 newline. The same resolution writes the same file on every machine, regardless of manifest order or registry
@@ -530,14 +533,17 @@ natives".
 | `frog update [package[@version]…] [--allow-capability C]… [--allow-new]` | Re-resolves everything, or only the named packages, to the newest versions the ranges allow and the cooldown lets through; `json@1.4.0` takes that exact version. Refuses a version that declares a capability not granted before, unless allowed; reports packages that changed hands or add `extern` functions. |
 | `frog list` | The dependency tree from the lock, with each package's granted capabilities (`json 1.2.0 [net]`), flagging packages that are not unpacked. |
 | `frog search <text>` | Searches names, keywords and descriptions (case- and accent-insensitive). |
-| `frog publish [--dry-run] [--token <token>]` | Checks that `<name>.flet` compiles, packs the project, publishes. Warns about a missing `froglet`, `description`, `license` or declared native file. |
+| `frog publish [--dry-run] [--token <token>] [--no-sign] [--key <file>]` | Checks that `<name>.flet` compiles and that every runnable example of the README and docs pages (```` ```froglet run ````) runs and prints its ```` ```output ```` block, packs the project, publishes — signed with your key when you have one (`frog key generate`). Warns about a missing `froglet`, `description`, `license` or declared native file. |
+| `frog yank <package>@<version> [--undo]` | On frogpkg: ranges stop picking the version (projects whose lock holds it still install it); `--undo` restores it. Needs a token with the `yank` scope. |
+| `frog key generate \| show \| register [--label text]` | Your Ed25519 signing key (`~/.frog/keys/default.ed25519`, or `FROG_SIGNING_KEY`); `register` sends its public half to the registry (token scope `keys`). |
+| `frog doc [folder] [--json] [--output path]` | The documentation package of a library — what `frog publish` puts in the archive under `docs/` (`frogdoc.json`, the pages, `api.json`, examples) and frogpkg shows — written to `.frog/doc` after the registry's checks; `--json` prints its `api.json` (frog-docs' model, from the sources by the parser: nothing compiled or run). See [FROGPKG.md](FROGPKG.md#documentation-packages). |
 | `frog run [file.flet] [--vm\|--il\|--native] [--entry F] [--port N] [--invoke E [--arg V]…] [--max-instructions N]` | Runs a file — inside a project or not — or, without a file, the project's `startup` line, else its `main.flet`. In a project, installs dependencies first if needed. See [Running programs](#running-programs). |
 | `frog registry serve [--root D] [--port 4873] [--host H] [--token T]` | Serves a folder registry over HTTP. |
 | `frog registry token add <owner> \| list \| remove <owner> [--root D]` | Publish tokens of a served registry: shown once, stored as SHA-256 in `<root>/tokens.json`. |
 | `frog help [command]`, `frog --version` | Help. |
 
 Global options: `--registry <url|folder>`, `--token <token>` (or `FROG_TOKEN`), `--plain` / `--no-color`,
-`--allow-capability <net|fs|process|env|ffi>` (repeatable, or comma-separated), `--allow-new`.
+`--allow-capability <net|fs|process|env|ffi>` (repeatable, or comma-separated), `--allow-new`, `--allow-signer-change`.
 Exit codes: `0` success, `1` failure (a compile error, a failing test, an unknown code), `2` runtime error in
 `frog run`, `64` wrong usage.
 
@@ -608,15 +614,16 @@ Two interchangeable kinds implement `IFrogRegistry`:
 <root>/packages/<name>/<version>.zip      the archives
 ```
 
-**HTTP** (`FrogHttpRegistry`, served by `frog registry serve` / `FrogRegistryServer`), protocol v1 relative
-to the base URL:
+**HTTP** (`FrogHttpRegistry`, served by `frog registry serve` / `FrogRegistryServer`, and by **frogpkg**, the hosted
+registry with its site and docs: [FROGPKG.md](FROGPKG.md)), protocol v1 relative to the base URL — frogpkg adds v2
+under `/api/v2` (yank, keys, publishers) without changing v1:
 
 | Request | Response |
 |---------|----------|
 | `GET  v1/packages/{name}` | the package index (JSON), 404 if unknown |
 | `GET  v1/packages/{name}/{version}.zip` | the archive |
 | `GET  v1/search?q={text}` | an array of `{name, version, description, keywords, versionCount}` |
-| `PUT  v1/packages` | publish; body = archive; `Authorization: Bearer <token>` when the server has one; 201, 400 (invalid archive or manifest), 401 (token), 403 (name owned by someone else, or confusable with someone else's), 409 (already published), 413, 429 (too many attempts; `Retry-After`) |
+| `PUT  v1/packages` | publish; body = archive; `Authorization: Bearer <token>` when the server has one; optional `Frog-Signature: keyid=…, pub=…, sig=…`; 201, 400 (invalid archive or manifest), 401 (token), 403 (name owned by someone else, or confusable with someone else's; a missing or wrong signature on frogpkg), 409 (already published), 413, 429 (too many attempts; `Retry-After`) |
 | `GET  /` | a plain-text page listing the packages |
 
 Errors are `{"error": "…"}` with a message shown to the user as is. The index carries the dependency
@@ -640,7 +647,8 @@ A package index entry:
   "yanked": false,
   "capabilities": ["net"],
   "publisher": "alice",
-  "upstream": [{ "url": "https://sqlite.org/2024/sqlite-amalgamation-3460000.zip", "version": "3.46.0" }]
+  "upstream": [{ "url": "https://sqlite.org/2024/sqlite-amalgamation-3460000.zip", "version": "3.46.0" }],
+  "signature": { "algorithm": "ed25519", "keyId": "ed25519:8e49…", "publicKey": "…", "value": "…" }
 }
 ```
 
@@ -661,10 +669,11 @@ archive is a zip of the project folder with `froglet.fletproj` at its root, pack
 entries, fixed timestamps), without `.frog/`, `.git/`, `bin/`, `obj/`, `frog.lock`, dot-files or nested
 `.zip` files. The package must expose its namespace (`<name>.flet` or a `<name>/` folder).
 
-**Trust.** Integrity hashes detect any change relative to a lock or a registry index; they are not publisher
-signatures. Extraction rejects absolute or escaping paths, duplicates, entries that lie about their size and
-oversized archives (50 MiB packed, 200 MiB unpacked, 10 000 entries), and writes plain files without execute
-permission. Packages carry Froglet source and declared native files only; nothing is executed at install time. The
+**Trust.** Integrity hashes detect any change relative to a lock or a registry index; publisher signatures
+([Signatures](#signatures)) say who made the bytes. Extraction rejects absolute or escaping paths, duplicates,
+unportable names (control characters, `<>:"|?*`, trailing dots or spaces, Windows device names such as `CON` or
+`NUL`), a corrupt central directory, entries that lie about their size and oversized archives (50 MiB packed,
+200 MiB unpacked, 10 000 entries), and writes plain files without execute permission. Packages carry Froglet source and declared native files only; nothing is executed at install time. The
 rest of the defences — capabilities, the cooldown, owners and tokens — are the next chapter.
 
 ## Supply-chain defences
@@ -812,6 +821,20 @@ them: `Froglet.Packages` references no `Process`, `ProcessStartInfo`, `NativeLib
   address: limit there too.
 * **License and upstream** — the publishing rules above, enforced on the archive received.
 
+### Signatures
+
+A publisher's Ed25519 key signs `frogpkg-sig-v1\n<name>\n<version>\n<sha256>\n`: the name, the version and the exact
+archive bytes, so a signature cannot be moved to another package or version. `frog key generate` makes the key
+(readable by its owner only, never overwritten), `frog key register` gives its public half to frogpkg, and from then
+on `frog publish` signs and frogpkg refuses that publisher's unsigned publishes — a stolen token alone publishes
+nothing. A folder registry and `frog registry serve` keep a valid signature too.
+
+`frog install` checks the signature of every package that is new or changed against the lock, and pins its key id
+in `frog.lock` (`signer`). A version signed by another key than the pinned one, or no longer signed, is refused
+(`A package's signing key changed`) until the command is run again with `--allow-signer-change`; an invalid
+signature is refused whatever the flags. The key ids are on the publisher's page of the registry. The cryptography
+is BouncyCastle's Ed25519 (RFC 8032).
+
 ### Decisions (2026-11-21)
 
 * *Where the grant lives:* `frog.lock`, not `froglet.fletproj`. The lock is written by frog, committed, reviewed in
@@ -849,6 +872,8 @@ prefixed with `error:` on standard error; progress lines go to standard error to
 | Manifest lines, ranges, lockfile, installed-package view | `Froglet/ProjectSystem/` (`FletPackageMetadata*`, `FletVersionRange`, `FletDependencyLock`, `FletInstalledPackages`) |
 | Import resolution through packages | `Froglet/Compilation/SourceModuleGraph.cs` (`TryLocateModule`) |
 | Resolver, registries, server, archive, installer, publisher | `Froglet.Packages/` |
+| Signatures, the documentation model | `Froglet.Packages/FrogSignatures.cs`, `FrogDocModel.cs`; `frog doc`, `frog key`, `frog yank` in `Tools/FrogCli/Cli.Registry.cs` |
+| frogpkg, the hosted registry and its site | `Froglet.Registry/` ([FROGPKG.md](FROGPKG.md)); tests `Tests/Froglet.Registry.Tests/` |
 | Capabilities: names, manifest line, lock grant, compiler check | `Froglet/ProjectSystem/FletCapabilities.cs`, `FletPackageMetadataBuilder.cs`, `FletDependencyLock.cs`, `FletInstalledPackages.cs`; `Froglet/Compilation/SourceModuleGraph.cs` (`CheckCapabilities`) |
 | Cooldown, escalation, publish rules, tokens, rate limit, extern scan | `FrogResolver.cs` (`FrogCooldown`), `FrogInstaller.cs` (`GrantCapabilities`), `FrogPublishRules.cs` (`FrogNames`), `FrogRegistryTokens.cs` (`FrogRateLimiter`), `FrogSourceScan.cs` |
 | Templates, test runner, diagnostic explanations | `Froglet.Packages/FrogTemplates.cs`, `FrogTestRunner.cs`, `FrogDiagnosticCatalog.cs` |
@@ -857,4 +882,4 @@ prefixed with `error:` on standard error; progress lines go to standard error to
 | Native libraries: manifest forms, downloads, builds, the index `frog run` reads | `Froglet/ProjectSystem/FletNativeDeclarations.cs`, `FletPackageMetadataBuilder.Natives.cs`; `Froglet.Packages/FrogNativeInstaller.cs`, `FrogNativeFetcher.cs`, `FrogNativeBuild.cs`; the processes in `Froglet.Packages.Native/` (`FrogNativeBuilder.cs`, `FrogNativeTools.cs`); `Tools/FrogCli/Cli.Natives.cs` |
 | Git sources | `Froglet/ProjectSystem/FletGitSource.cs`; `Froglet.Packages/FrogGitSources.cs`; `Froglet.Packages.Native/FrogGitFetcher.cs` |
 | Foreign-library tests | `Tests/Froglet.Tests/FrogForeignLibraryTests.cs` (HTTPS downloads on a loopback server, C, C++, cargo, refusals, three tiers), `FrogGitSourceTests.cs` (local bare repositories), `ForeignLibraryHarness.cs`; the real `frog`: `Tests/Froglet.Mcp.Tests/FrogForeignLibraryCliTests.cs`. `FROG_TEST_NETWORK=1` enables the one test that reaches crates.io |
-| Sample | `Examples/FrogPackages/`, `Examples/FrogForeignLibraries/` |
+| Sample | `Examples/FrogPackages/` (`run-sample.sh` on `frog registry serve`, `run-frogpkg.sh` on frogpkg), `Examples/FrogForeignLibraries/` |

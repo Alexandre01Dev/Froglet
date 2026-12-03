@@ -23,6 +23,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
 
     private readonly Terminal _out = terminal;
     private readonly CliArguments _args = arguments;
+    private int _checkedExamples;
 
     public async Task<int> RunAsync()
     {
@@ -61,6 +62,9 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             "debug" => Debug(),
             "trace" => Trace(),
             "diagnose" => await Diagnose(),
+            "doc" => Doc(),
+            "key" => await Key(),
+            "yank" => await Yank(),
             _ => throw new CliUsageException(SuggestCommand(command))
         };
     }
@@ -75,7 +79,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     private static readonly string[] Commands =
     [
         "new", "init", "run", "build", "check", "test", "explain", "add", "remove", "install", "update", "publish", "search", "list",
-        "registry", "mcp", "ai", "debug", "trace", "diagnose", "help"
+        "registry", "mcp", "ai", "debug", "trace", "diagnose", "doc", "key", "yank", "help"
     ];
 
     public static bool IsCommand(string name) => Commands.Contains(name) || name is "fmt" or "format";
@@ -221,6 +225,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                 Exact = exact,
                 Native = NativeOptions(loader),
                 Git = GitFetcher,
+                AllowSignerChange = _args.Flag("allow-signer-change"),
                 ConfirmCapabilities = CanAsk
                     ? requests =>
                     {
@@ -611,6 +616,9 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             CheckCompiles(project);
             loader.Report(0.4, "Packing", project.Package.Name ?? "");
             preview = FrogPublisher.Pack(project);
+            loader.Report(0.5, "Running the examples", project.Package.Name ?? "");
+            int examples = CheckRunnableExamples(project, preview);
+            _checkedExamples = examples;
             if (_args.Flag("dry-run"))
             {
                 loader.Complete(success: true);
@@ -618,6 +626,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                 [
                     _out.Dim($"{FrogFormat.Count(preview.Files.Count, "file", "files")} · " +
                              $"{FrogFormat.Bytes(preview.Archive.LongLength)} · {preview.Integrity[..19]}…"),
+                    _out.Dim(examples > 0 ? $"{FrogFormat.Count(examples, "runnable example", "runnable examples")} checked" : "no runnable example"),
                     .. preview.Files.Select(file => "  " + file)
                 ];
                 Succeed($"Ready to publish {preview.Name} {preview.Version} (dry run)", lines);
@@ -628,13 +637,18 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
 
             using RegistryScope scope = new(OpenRegistry(project));
             loader.Report(0.6, "Uploading", DisplayRegistry(scope.Registry));
-            FrogPublishedVersion published = await FrogPublisher.PublishAsync(preview, scope.Registry, Token());
+            byte[]? signingKey = SigningKey();
+            FrogPublishedVersion published = signingKey is null
+                ? await FrogPublisher.PublishAsync(preview, scope.Registry, Token())
+                : await FrogPublisher.PublishSignedAsync(preview, scope.Registry, Token(), signingKey);
             loader.Complete(success: true);
             Succeed($"Published {preview.Name} {published.Version}",
             [
                 "to " + DisplayRegistry(scope.Registry),
                 _out.Dim($"{FrogFormat.Count(preview.Files.Count, "file", "files")} · " +
                          $"{FrogFormat.Bytes(preview.Archive.LongLength)} · {published.Integrity[..19]}…"),
+                published.Signature is { } signature ? _out.Dim("signed by " + signature.KeyId) : _out.Dim("unsigned (frog key generate)"),
+                _checkedExamples > 0 ? _out.Dim($"{FrogFormat.Count(_checkedExamples, "runnable example", "runnable examples")} checked") : _out.Dim("no runnable example"),
                 _out.Dim("To use it: ") + Code($"frog add {preview.Name}"),
             ]);
         }

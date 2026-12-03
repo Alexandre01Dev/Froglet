@@ -71,6 +71,9 @@ internal sealed partial class Cli
             ("publish [--dry-run]", "publish this project as a library"),
             ("registry serve", "host an HTTP registry on this machine"),
             ("registry token add <owner>", "create a publish token for that registry"),
+            ("yank <package>@<version>", "stop ranges from picking a version (--undo)"),
+            ("key generate | register", "your Ed25519 signing key for publishing"),
+            ("doc [--json]", "the documentation package of this library"),
         ]);
         Section("AI agents", AiHelpRows);
         Section("Options",
@@ -79,6 +82,7 @@ internal sealed partial class Cli
             ("--token <token>", "publish token (or FROG_TOKEN)"),
             ("--allow-capability <c>", "let packages gain capability c (net, fs, process, env, ffi)"),
             ("--allow-new", "accept versions published less than a day ago"),
+            ("--allow-signer-change", "accept a package whose signing key changed"),
             ("--plain, --no-color", "plain text output, no animation"),
             ("-h, --help", "detailed help: frog help <command>"),
         ]);
@@ -258,7 +262,7 @@ internal sealed partial class Cli
         ["list"] = ("list", ["Shows the dependency tree pinned by frog.lock, with the capabilities granted",
             "to each package in brackets: json 1.2.0 [net]."]),
         ["search"] = ("search <text>", ["Searches the registry's package names, keywords and descriptions."]),
-        ["publish"] = ("publish [--dry-run] [--token <token>]",
+        ["publish"] = ("publish [--dry-run] [--token <token>] [--no-sign] [--key file]",
         [
             "Checks that <name>.flet compiles as its users will compile it — held to the",
             "manifest's 'capabilities' line — packs the project and sends it to the registry.",
@@ -326,6 +330,31 @@ internal sealed partial class Cli
             "    folder: build/web). name.web.flet replaces name.flet in a web build, and",
             "    name.native.flet in --lib; std.platform tells the code which target it is.",
             "    Docs/froglet/web.md is the contract.",
+        ]),
+        ["doc"] = ("doc [folder] [--json] [--output path]",
+        [
+            "The documentation package of a library, as frog publish puts it in the archive",
+            "under docs/ and the registry shows it: docs/frogdoc.json (the pages in order), the",
+            "pages (README.md as index.md, docs/**/*.md; link a symbol with [`json.quote`]),",
+            "api.json (the symbols, read by the parser: nothing compiled or run), docs/examples/.",
+            "Written to .frog/doc (or --output) after the registry's own checks.",
+            $"--json prints api.json alone (frog-docs' model, {FrogDocModel.Schema}).",
+        ]),
+        ["key"] = ("key generate | show | register [--label text] [--key file]",
+        [
+            "Your Ed25519 signing key, in ~/.frog/keys/default.ed25519 (or FROG_SIGNING_KEY, --key).",
+            "generate  creates it (never overwrites one) and prints the public key",
+            "show      prints the public key and its id",
+            "register  registers the public key with the registry (--registry, --token with scope keys)",
+            "",
+            "frog publish signs with it when it exists (--no-sign not to). Once a key is",
+            "registered, frogpkg refuses your unsigned publishes, and frog.lock pins the key:",
+            "a later version signed by another key needs --allow-signer-change.",
+        ]),
+        ["yank"] = ("yank <package>@<version> [--undo] [--token <token>]",
+        [
+            "Ranges no longer pick the version; projects whose frog.lock holds it still install it.",
+            "--undo restores it. Needs a token with the 'yank' scope, from an owner.",
         ]),
         ["registry"] = ("registry serve [--root <folder>] [--port 4873] [--host localhost] [--token <token>]",
         [

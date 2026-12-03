@@ -10,6 +10,7 @@ internal sealed partial class BytecodeCompiler
 {
     private readonly List<FletSequencePoint> _sequencePoints = [];
     private readonly List<PendingDebugLocal> _debugLocals = [];
+    private readonly List<FletValuePoint> _expressionValuePoints = [];
 
     /// <summary>Statements a user can stop on. Declarations run no code of their own at that point.</summary>
     private static bool IsSequencePointStatement(StatementSyntax statement) => statement is
@@ -43,6 +44,27 @@ internal sealed partial class BytecodeCompiler
             _sequencePoints[^1] = point;
         else
             _sequencePoints.Add(point);
+    }
+
+    /// <summary>
+    /// Records where an expression statement's value can be read: on top of the stack before the Pop about to be
+    /// emitted, and, when the statement is a call with one argument, before that call (what <c>print(x)</c> is
+    /// about is <c>x</c>, since print returns nothing).
+    /// </summary>
+    private void MarkExpressionValuePoints(ExpressionStatementSyntax statement)
+    {
+        SourceText text = _currentModule.Source.SyntaxTree.Text;
+        int line = text.GetPosition(Math.Clamp(statement.Span.Start, 0, text.Length)).Line;
+        int sourceIndex = _currentModule.Source.SourceIndex;
+        int result = _instructions.Count;
+        _expressionValuePoints.Add(new FletValuePoint(result, sourceIndex, line, null, FletValuePointKind.Result));
+        if (statement.Expression is CallExpressionSyntax { Arguments.Count: 1 } && result > 0 &&
+            _instructions[result - 1].OpCode is OpCode.CallFlet or OpCode.CallNative or OpCode.CallExtern or
+                OpCode.CallObjectMethod or OpCode.CallNativeMethod)
+        {
+            _expressionValuePoints.Add(new FletValuePoint(
+                result - 1, sourceIndex, line, null, FletValuePointKind.Argument, result));
+        }
     }
 
     /// <summary>Closes the innermost scope, remembering where its named variables stop being visible.</summary>
@@ -159,7 +181,100 @@ internal sealed partial class BytecodeCompiler
             upvalueNames,
             _instructions.Count,
             globalTypeNames,
-            globalDeclarations);
+            globalDeclarations,
+            BuildValuePoints(functions, moduleLocals, functionLocals, upvalueNames));
+    }
+
+    /// <summary>
+    /// Every store into a variable the source named (a local, a module variable, a captured one), with the line of
+    /// the statement that makes it, then the points expression statements recorded. A name the compiler made up
+    /// ("$for:…") is left out.
+    /// </summary>
+    private FletValuePoint[] BuildValuePoints(
+        IReadOnlyList<FletFunction> functions,
+        List<FletLocalVariableInfo> moduleLocals,
+        List<FletLocalVariableInfo>[] functionLocals,
+        IReadOnlyList<string?>[] upvalueNames)
+    {
+        FletSequencePoint[] statements = [.. _sequencePoints.OrderBy(point => point.Instruction)];
+        int[] entries = functions.Select(function => function.EntryPoint).ToArray();
+        List<FletValuePoint> points = [];
+        for (int index = 0; index < _instructions.Count; index++)
+        {
+            Instruction instruction = _instructions[index];
+            string? name = instruction.OpCode switch
+            {
+                OpCode.StoreLocal => LocalName(index, instruction.Operand, isGlobalSlot: false),
+                OpCode.StoreGlobal => LocalName(index, instruction.Operand, isGlobalSlot: true) ??
+                    ((uint)instruction.Operand < (uint)_globalNames.Count ? _globalNames[instruction.Operand] : null),
+                OpCode.StoreUpvalue => UpvalueName(index, instruction.Operand),
+                _ => null
+            };
+            if (name is null || name.Length == 0 || name.StartsWith('$') || name.Contains('.') ||
+                !TryEnclosingStatement(statements, index, out FletSequencePoint statement))
+                continue;
+            points.Add(new FletValuePoint(index, statement.SourceIndex, statement.Line, name, FletValuePointKind.Assignment));
+        }
+        points.AddRange(_expressionValuePoints);
+        return [.. points];
+
+        // A store before the instruction at which the variable starts to hold its value is its first one.
+        string? LocalName(int instruction, int slot, bool isGlobalSlot)
+        {
+            FletLocalVariableInfo? best = null;
+            int bestEntry = int.MinValue;
+            Consider(moduleLocals, 0);
+            for (int function = 0; function < functionLocals.Length; function++)
+                Consider(functionLocals[function], entries[function]);
+            return best?.Name;
+
+            void Consider(List<FletLocalVariableInfo> locals, int entry)
+            {
+                if (entry > instruction || entry < bestEntry)
+                    return;
+                foreach (FletLocalVariableInfo local in locals)
+                {
+                    if (local.Slot == slot && local.IsGlobalSlot == isGlobalSlot &&
+                        instruction + 1 >= local.StartInstruction && instruction < local.EndInstruction)
+                    {
+                        best = local;
+                        bestEntry = entry;
+                        return;
+                    }
+                }
+            }
+        }
+
+        string? UpvalueName(int instruction, int index)
+        {
+            int function = -1;
+            for (int candidate = 0; candidate < entries.Length; candidate++)
+            {
+                if (entries[candidate] <= instruction && (function < 0 || entries[candidate] > entries[function]))
+                    function = candidate;
+            }
+            return function >= 0 && (uint)index < (uint)upvalueNames[function].Count ? upvalueNames[function][index] : null;
+        }
+    }
+
+    private static bool TryEnclosingStatement(FletSequencePoint[] statements, int instruction, out FletSequencePoint point)
+    {
+        int low = 0, high = statements.Length - 1, found = -1;
+        while (low <= high)
+        {
+            int middle = low + ((high - low) >> 1);
+            if (statements[middle].Instruction <= instruction)
+            {
+                found = middle;
+                low = middle + 1;
+            }
+            else
+            {
+                high = middle - 1;
+            }
+        }
+        point = found >= 0 ? statements[found] : default;
+        return found >= 0;
     }
 
     // Slots are never reused within a function, so the first store to a slot is its declaration (or, for a loop

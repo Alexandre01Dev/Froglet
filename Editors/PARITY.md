@@ -12,6 +12,12 @@ Surveyed on 2026-07-29 on `Editors/VSCode` (version 0.9.0), `Editors/JetBrains` 
 > definition, references and renaming — are resolved on the server side by
 > `Tools/FrogletLanguageServer/Workspace/WorkspaceIndex.cs`. Both plugins have been migrated
 > and their home-grown indexing deleted. The details are below.
+>
+> Correction of 2026-12-03 (audit F05): in VS Code, the deletion had removed only the providers. The
+> 33 functions of `froglet-modules.js` that served them (definition, references, renaming, import
+> completion, class members and context) were still there, reached only by the tests; they are removed
+> with their test cases. The rest of the file still serves the code actions (auto-import) and the
+> project diagnostics.
 
 ---
 

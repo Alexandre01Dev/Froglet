@@ -48,7 +48,8 @@ public sealed record FrogPublishedVersion(
     bool Yanked = false,
     IReadOnlyList<string>? Capabilities = null,
     string? Publisher = null,
-    IReadOnlyList<FrogUpstream>? Upstream = null)
+    IReadOnlyList<FrogUpstream>? Upstream = null,
+    FrogSignature? Signature = null)
 {
     /// <summary>The declared capabilities, never null, in documented order.</summary>
     [JsonIgnore]
@@ -81,6 +82,7 @@ public sealed record FrogSearchHit(
 [JsonSerializable(typeof(FrogSearchHit[]))]
 [JsonSerializable(typeof(FrogPublishedVersion))]
 [JsonSerializable(typeof(FrogRegistryError))]
+[JsonSerializable(typeof(FrogSignature))]
 [JsonSerializable(typeof(Dictionary<string, string>))]
 internal sealed partial class FrogJsonContext : JsonSerializerContext;
 
@@ -139,6 +141,9 @@ internal static class FrogJson
                 throw new FrogPackageException($"{what}: {version.Version} has invalid dependencies.");
             if (version.Capabilities?.Any(capability => !FletCapabilities.IsKnown(capability)) == true)
                 throw new FrogPackageException($"{what}: {version.Version} declares an unknown capability.");
+            if (version.Signature is { } signature &&
+                (signature.Algorithm is null || signature.KeyId is null || signature.PublicKey is null || signature.Value is null))
+                throw new FrogPackageException($"{what}: {version.Version} has an incomplete signature.");
         }
     }
 
