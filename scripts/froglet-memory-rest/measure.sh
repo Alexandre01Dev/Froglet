@@ -17,7 +17,7 @@ for lib in small page; do
         dir="$out/$lib-$malloc"
         rm -rf "$dir"
         "$out/frog/frog" build --lib "$here/$lib.flet" --static --cc "$cc" --malloc $malloc -o "$dir" > /dev/null 2>&1
-        $cc -O2 -std=c11 -I"$dir" "-DLIBHEADER=<$lib.h>" -DRT=${lib}_runtime -DCREATE=${lib}_runtime_create \
+        $cc -O2 -std=c11 -I"$dir" "-D$(echo $lib | tr a-z A-Z)_STATIC" "-DLIBHEADER=<$lib.h>" -DRT=${lib}_runtime -DCREATE=${lib}_runtime_create \
             -DDESTROY=${lib}_runtime_destroy -DCALL=$call -DWORK=$work -DTRIM=${lib}_memory_trim \
             "$here/host.c" "$dir/lib$lib.a" -o "$dir/host" -lm -lpthread
         i=0; : > "$dir/runs.txt"

@@ -35,7 +35,8 @@ foreach ($lib in @("small", "page")) {
         $archive = Get-ChildItem $dir -File | Where-Object { $_.Extension -in @(".a", ".lib") } | Select-Object -First 1
         if ($null -eq $archive) { throw "no static library in $dir" }
         $exe = Join-Path $dir "host.exe"
-        & $Cc -O2 -std=c11 "-I$dir" "-DLIBHEADER=<$lib.h>" "-DRT=${lib}_runtime" "-DCREATE=${lib}_runtime_create" `
+        # <LIB>_STATIC: without it the header declares the exports dllimport, and a static archive does not link.
+        & $Cc -O2 -std=c11 "-I$dir" "-D$($lib.ToUpper())_STATIC" "-DLIBHEADER=<$lib.h>" "-DRT=${lib}_runtime" "-DCREATE=${lib}_runtime_create" `
             "-DDESTROY=${lib}_runtime_destroy" "-DCALL=$call" "-DWORK=$work" "-DTRIM=${lib}_memory_trim" `
             (Join-Path $here "host.c") $archive.FullName -o $exe @system
         if ($LASTEXITCODE -ne 0) { throw "the host did not build for $lib / $malloc" }
