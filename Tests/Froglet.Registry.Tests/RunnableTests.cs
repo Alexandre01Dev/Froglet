@@ -708,7 +708,7 @@ public sealed class RunnableTests
     internal static string RepositoryRoot()
     {
         DirectoryInfo? directory = new(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "FrogEngine.sln")))
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Froglet.sln")))
             directory = directory.Parent;
         return directory?.FullName ?? throw new InvalidOperationException("The repository root was not found.");
     }
