@@ -199,3 +199,5 @@ The target is another axis, chosen when built: `name.web.fletx` and `name.native
 - A state is not visible inside another function declared in the same block before it; a `for` statement's variable
   may take a state's name without a diagnostic.
 - The editors do not know `.fletx` yet: the lexer gives tools every tag and template (`Lexer.Markup`).
+- `frog check` takes `.flet` files only: its host has no `std.dom`. `frog build --target web` (or `--lib`) reports a
+  `.fletx` file's errors.
