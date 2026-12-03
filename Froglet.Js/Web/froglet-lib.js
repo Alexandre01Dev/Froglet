@@ -169,6 +169,17 @@ const $th=v=>v!==null&&typeof v=="object"&&v.e===1?$E(v.c,v.m):$E("FLET2005","On
 const $as=(c,m)=>c===true?null:$E("FLET2011",m===undefined?"Assertion failed":m);
 //# pf
 const $pf=()=>typeof matchMedia=="function"&&matchMedia("(hover: none) and (pointer: coarse)").matches?Math.min(screen.width,screen.height)>=600?"tablet":"mobile":"desktop";
+// std.trace: marks and measures in the browser's performance timeline (performance.mark, performance.measure). Tracing
+// never throws: without performance, or with one that refuses, a call does nothing. A page has no black box: report
+// answers false. A measure's end is in a finally, so it is reached however the block leaves.
+//# tr cv
+const $tr=(()=>{
+const P=()=>{try{const p=globalThis.performance;return p&&typeof p.mark=="function"?p:null}catch(x){return null}};
+return{
+mark(n,d){const p=P();if(p)try{p.mark(n,{detail:d===undefined?"":d})}catch(x){}return null},
+measure(n,f){const b=$cv(f,0),p=P();let t=0;if(p)try{t=typeof p.now=="function"?p.now():0;p.mark(n)}catch(x){}
+try{b()}finally{if(p&&typeof p.measure=="function")try{p.measure(n,{start:t,end:typeof p.now=="function"?p.now():t})}catch(x){}}return null},
+report(r){return false}}})();
 // A function value called with n arguments (CallValue): the VM's FLET2028 and FLET2029.
 //# cv E
 const $cv=(f,n)=>typeof f!="function"?$E("FLET2028","The called value is not a function belonging to this runtime."):f.length!==n?$E("FLET2029",`Function expects ${f.length} argument(s), but received ${n}.`):f;

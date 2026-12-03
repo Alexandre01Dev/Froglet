@@ -787,6 +787,120 @@ public sealed class WebBuildTests
 
     // ───────────────────────────── harness ─────────────────────────────
 
+    // ───────────────────────────── std.trace: the performance timeline ─────────────────────────────
+
+    private const string TraceLogic = """
+        include std.trace as trace;
+
+        export fun main(): String {
+            trace.mark("start");
+            trace.mark("loaded", "42 rows");
+            var total = 0;
+            trace.measure("sum", fun() {
+                for (i in 0..4) { total += i; }
+                trace.measure("inner", fun() {
+                    if (total > 0) { return; }
+                    total = -1;
+                });
+            });
+            return str(total) + " " + str(trace.report("why"));
+        }
+
+        export fun fails(index: Int): Int {
+            var found = 0;
+            trace.measure("fails", fun() {
+                var items: List<Int> = [1];
+                found = items[index];
+            });
+            return found;
+        }
+        """;
+
+    /// <summary>
+    /// trace.mark is <c>performance.mark(name, { detail })</c>, trace.measure a mark and a <c>performance.measure</c>
+    /// from its start to its end, reached on every way out of the block (an early return, a failure), nested in order;
+    /// trace.report answers false (a page has no black box). Recorded through a stand-in performance whose clock ticks
+    /// once per read, so the order and the bounds are exact.
+    /// </summary>
+    [Fact]
+    public async Task Trace_MarksAndMeasuresInThePerformanceTimeline()
+    {
+        string js = Compile(TraceLogic);
+        Assert.Contains("const $tr=", js);
+        NodeRun run = await RunModule(js, """
+            const log=[];let clock=0;
+            Object.defineProperty(globalThis,"performance",{configurable:true,value:{
+              now(){return ++clock},
+              mark(n,o){log.push("mark "+n+(o?" |"+o.detail:""))},
+              measure(n,o){log.push("measure "+n+" "+o.start+"-"+o.end)}}});
+            log.push("main "+m.main());
+            try{m.fails(5)}catch(e){log.push("error "+e.code)}
+            log.push("fails "+m.fails(0));
+            process.stdout.write(log.join("\n"));
+            """);
+        Assert.True(run.ExitCode == 0, run.Error);
+        Assert.Equal("""
+            mark start |
+            mark loaded |42 rows
+            mark sum
+            mark inner
+            measure inner 2-3
+            measure sum 1-4
+            main 6 false
+            mark fails
+            measure fails 5-6
+            error FLET2501
+            mark fails
+            measure fails 7-8
+            fails 1
+            """.ReplaceLineEndings("\n"), run.Output.ReplaceLineEndings("\n"));
+    }
+
+    /// <summary>A page never throws because of tracing: without performance, or with one whose calls all throw.</summary>
+    [Fact]
+    public async Task Trace_NeverThrowsWhateverThePerformanceObject()
+    {
+        string js = Compile(TraceLogic);
+        NodeRun run = await RunModule(js, """
+            const out=[];
+            const each=()=>{try{out.push(m.main())}catch(e){out.push("threw "+e)}};
+            Object.defineProperty(globalThis,"performance",{configurable:true,value:undefined});
+            each();
+            Object.defineProperty(globalThis,"performance",{configurable:true,value:{
+              now(){throw new Error("now")},mark(){throw new Error("mark")},measure(){throw new Error("measure")}}});
+            each();
+            Object.defineProperty(globalThis,"performance",{configurable:true,get(){throw new Error("getter")}});
+            each();
+            Object.defineProperty(globalThis,"performance",{configurable:true,value:{mark:1}});
+            each();
+            process.stdout.write(out.join("\n"));
+            """);
+        Assert.True(run.ExitCode == 0, run.Error);
+        Assert.Equal("6 false\n6 false\n6 false\n6 false", run.Output.ReplaceLineEndings("\n"));
+    }
+
+    /// <summary>Node's own performance timeline takes the marks and the measures, with the mark's detail.</summary>
+    [Fact]
+    public async Task Trace_ReachesTheRealPerformanceTimeline()
+    {
+        NodeRun run = await RunModule(Compile(TraceLogic), """
+            m.main();
+            const marks=performance.getEntriesByType("mark").map(e=>e.name+(e.detail?"|"+e.detail:"")).sort();
+            const measures=performance.getEntriesByType("measure").map(e=>e.name).sort();
+            process.stdout.write(marks.join(",")+" / "+measures.join(","));
+            """);
+        Assert.True(run.ExitCode == 0, run.Error);
+        Assert.Equal("inner,loaded|42 rows,start,sum / inner,sum", run.Output);
+    }
+
+    [Fact]
+    public void Trace_IsLinkedOnlyWhenTheLogicTraces()
+    {
+        Assert.DoesNotContain("$tr", Compile(File.ReadAllText(Path.Combine(WEB, "counter", "logic.flet"))));
+        // The web build keeps measure's native: no compiler-written function, no defer (which it refuses).
+        Assert.DoesNotContain("__trace_measure", Compile(TraceLogic));
+    }
+
     private static string Compile(string source)
     {
         FletWebCompilationResult result = FletWebCompiler.CompileSource(source);
