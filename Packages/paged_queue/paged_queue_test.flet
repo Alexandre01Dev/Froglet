@@ -1,0 +1,174 @@
+// Tests of paged_queue. Run: frog test (after frog install)
+import paged_queue.{PagedQueue};
+import paged_list.{PagedList, PagedListOptions};
+import append_log.{AppendLog};
+import paged_list.codecs.{intCodec};
+import block_storage.{MemoryStorage};
+
+fun check(condition: Bool, message: String) {
+    if (!condition) {
+        throw Error("TestFailed", message);
+    }
+}
+
+fun options(pageElements: Int, segmentBytes: Int): PagedListOptions {
+    var result = PagedListOptions();
+    result.pageElements = pageElements;
+    result.maxMemoryBytes = 6000;
+    result.segmentBytes = segmentBytes;
+    result.name = "jobs";
+    return result;
+}
+
+fun testFirstInFirstOut() {
+    var queue = PagedQueue(MemoryStorage(), intCodec(), options(8, 500));
+    check(queue.length == 0 && queue.status() == 0, "a new queue is empty");
+    for (i in 0..100) {
+        queue.pushBack(i * 3);
+    }
+    check(queue.length == 100 && queue.front() == 0, "front does not remove");
+    for (i in 0..100) {
+        check(queue.popFront() == i * 3, "pop ${i}");
+        check(queue.length == 99 - i, "length after pop ${i}");
+    }
+    match (queue.tryPopFront()) {
+        Ok(value) => check(false, "an empty queue has nothing to pop"),
+        Err(error) => check(error.code == "PagedQueueError" && error.message.contains("empty"), error.message)
+    }
+    Bool thrown = false;
+    try {
+        queue.popFront();
+    } catch (error: Error) {
+        thrown = true;
+    }
+    check(thrown && !queue.skipFront(), "popFront throws and skipFront refuses on an empty queue");
+    thrown = false;
+    try {
+        queue.front();
+    } catch (error: Error) {
+        thrown = true;
+    }
+    check(thrown, "front throws on an empty queue");
+}
+
+fun testInterleavedPushesAndPops() {
+    var queue = PagedQueue(MemoryStorage(), intCodec(), options(8, 500));
+    Int pushed = 0;
+    Int popped = 0;
+    Int state = 99;
+    for (round in 0..3000) {
+        state = (state * 1103515245 + 12345) % 2147483648;
+        if (state % 3 != 0) {
+            queue.pushBack(pushed);
+            pushed = pushed + 1;
+        } else if (queue.length > 0) {
+            check(queue.popFront() == popped, "round ${round}: popped ${popped}");
+            popped = popped + 1;
+        }
+        check(queue.length == pushed - popped, "length");
+    }
+    check(pushed > 1500 && popped > 500, "a real backlog built up");
+}
+
+fun testALongBacklogTakesStorageNotMemoryAndConsumedStorageIsFreed() {
+    var storage = MemoryStorage();
+    var queue = PagedQueue(storage, intCodec(), options(32, 1000));
+    PagedList list = queue.list;
+    for (i in 0..20000) {
+        queue.pushBack(i);
+        check(list.memoryBytes() <= 6000, "memory under the ceiling while pushing: ${list.memoryBytes()} at ${i}, ${list.loadedPages()} pages, tail ${list.tail.length}, failures ${list.writeFailures}");
+    }
+    Int backlog = storage.totalBytes();
+    check(backlog > 20000, "the backlog is in storage: ${backlog}");
+    for (i in 0..19000) {
+        check(queue.popFront() == i, "pop ${i}");
+        check(list.memoryBytes() <= 6000, "memory under the ceiling while popping");
+    }
+    check(storage.totalBytes() < backlog / 4, "consumed segments were freed: ${storage.totalBytes()} of ${backlog}");
+    check(queue.length == 1000 && queue.front() == 19000, "the rest waits");
+}
+
+fun testTheQueueContinuesAfterCloseAndRedeliversAfterACrash() {
+    var storage = MemoryStorage();
+    var first = PagedQueue(storage, intCodec(), options(8, 500));
+    for (i in 0..200) {
+        first.pushBack(i);
+    }
+    for (i in 0..50) {
+        first.popFront();
+    }
+    check(first.close() == 0 && first.close() == 0, "close, twice");
+    Bool thrown = false;
+    try {
+        first.pushBack(1);
+    } catch (error: Error) {
+        thrown = true;
+    }
+    check(thrown && first.sync() == -16, "a closed queue refuses work");
+    var second = PagedQueue(storage, intCodec(), options(8, 500));
+    check(second.length == 150 && second.front() == 50, "continues at 50: ${second.length}");
+    for (i in 50..80) {
+        check(second.popFront() == i, "pop ${i}");
+    }
+    check(second.sync() == 120, "sync saves the position");
+    for (i in 80..100) {
+        second.popFront();
+    }
+    second.pushBack(200);
+    // Crash: no close. The pops after the sync are delivered again; the unsynced push is gone.
+    var third = PagedQueue(storage, intCodec(), options(8, 500));
+    check(third.front() == 80, "restarts from the saved position: ${third.front()}");
+    check(third.length == 120, "nothing lost, the unsynced element aside: ${third.length}");
+}
+
+fun testADamagedPositionFileOnlyRedelivers() {
+    var storage = MemoryStorage();
+    var first = PagedQueue(storage, intCodec(), options(8, 100000));
+    for (i in 0..40) {
+        first.pushBack(i);
+    }
+    for (i in 0..10) {
+        first.popFront();
+    }
+    first.close();
+    List<UInt8> head = storage.files["jobs.head"];
+    check(head.length == 12, "the position is twelve bytes");
+    for (at in 0..12) {
+        Int saved = head[at];
+        head[at] = (saved + 1) % 256;
+        var damaged = PagedQueue(storage, intCodec(), options(8, 100000));
+        check(damaged.front() == 0 && damaged.length == 40, "byte ${at}: starts again from the oldest element");
+        head[at] = saved;
+    }
+    storage.truncate("jobs.head", 11);
+    var cut = PagedQueue(storage, intCodec(), options(8, 100000));
+    check(cut.front() == 0, "a short position file is ignored");
+}
+
+fun testADamagedElementStaysAtTheFrontUntilSkipped() {
+    var storage = MemoryStorage();
+    var queue = PagedQueue(storage, intCodec(), options(4, 100000));
+    for (i in 0..40) {
+        queue.pushBack(i);
+    }
+    queue.sync();
+    List<UInt8> file = storage.files["jobs.000001.seg"];
+    PagedList list = queue.list;
+    AppendLog log = list.log;
+    Int at = log.blockOffset[1] + log.blockSize[1] - 5;
+    file[at] = (file[at] + 1) % 256;
+    // The first page was loaded when it was written; forget it, as a fresh process would have.
+    var reopened = PagedQueue(storage, intCodec(), options(4, 100000));
+    for (i in 0..4) {
+        check(reopened.popFront() == i, "the sound page pops");
+    }
+    match (reopened.tryPopFront()) {
+        Ok(value) => check(false, "a damaged element must not pop as a value"),
+        Err(error) => check(error.message.contains("checksum"), error.message)
+    }
+    check(reopened.length == 36, "it stays at the front");
+    for (i in 0..4) {
+        check(reopened.skipFront(), "skip a damaged element");
+    }
+    check(reopened.popFront() == 8, "the queue continues after the damaged page");
+}

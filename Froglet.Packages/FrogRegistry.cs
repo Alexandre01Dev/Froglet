@@ -25,6 +25,17 @@ public interface IFrogRegistry : IFrogIndexSource
 
     /// <summary>Publishes an archive; the registry derives name, version and dependencies from its manifest.</summary>
     Task<FrogPublishedVersion> PublishAsync(byte[] archive, string? token, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Publishes an archive with the publisher's signature (<see cref="FrogSignatures"/>). A registry that keeps no
+    /// signatures refuses rather than publishing unsigned what was meant to be signed.
+    /// </summary>
+    Task<FrogPublishedVersion> PublishAsync(byte[] archive, string? token, FrogSignature? signature,
+        CancellationToken cancellationToken = default) =>
+        signature is null
+            ? PublishAsync(archive, token, cancellationToken)
+            : throw new FrogPackageException($"The registry {Location} does not keep signatures.",
+                "Publish without a signing key (--no-sign), or to a registry that keeps them.");
 }
 
 public static class FrogRegistries
@@ -163,6 +174,11 @@ public sealed class FrogFolderRegistry : IFrogRegistry
     public Task<FrogPublishedVersion> PublishAsync(byte[] archive, string? token, CancellationToken cancellationToken = default) =>
         PublishAsAsync(archive, publisher: null, cancellationToken);
 
+    /// <summary>Publishes from this machine with a signature, which is checked before anything is written.</summary>
+    public Task<FrogPublishedVersion> PublishAsync(byte[] archive, string? token, FrogSignature? signature,
+        CancellationToken cancellationToken = default) =>
+        PublishAsAsync(archive, publisher: null, cancellationToken, signature);
+
     /// <summary>
     /// Publishes <paramref name="archive"/> on behalf of <paramref name="publisher"/> — the owner of the token the
     /// server checked, or null for an anonymous publish (a folder, or a server without tokens). A new name is
@@ -171,9 +187,15 @@ public sealed class FrogFolderRegistry : IFrogRegistry
     /// owner: on an open registry anyone may publish any version anyway, so neither rule can mean more there.
     /// </summary>
     public async Task<FrogPublishedVersion> PublishAsAsync(byte[] archive, string? publisher,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, FrogSignature? signature = null)
     {
         FrogPublishedVersion published = Describe(archive, out string name) with { Publisher = publisher, PublishedAt = Clock() };
+        if (signature is not null)
+        {
+            if (!FrogSignatures.Verify(signature, name, published.Version, published.Integrity, out string? reason))
+                throw new FrogPublishForbiddenException($"The signature of {name} {published.Version} is invalid: {reason}.");
+            published = published with { Signature = signature };
+        }
         await WriteGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {

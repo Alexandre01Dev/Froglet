@@ -531,6 +531,7 @@ internal sealed partial class BytecodeCompiler
         }
 
         CompileExpression(statement.Expression);
+        MarkExpressionValuePoints(statement);
         Emit(OpCode.Pop, statement.Span);
     }
 

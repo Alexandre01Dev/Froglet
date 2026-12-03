@@ -1,0 +1,621 @@
+// Tests of paged_list. Run: frog test (after frog install)
+include fory;
+import paged_list.{PagedList, PagedListOptions, PageCodec, DeltaTransform, RangeLoad};
+import paged_list.codecs.{intCodec, floatCodec, bytesCodec, intDelta};
+import paged_list.future.{loadRange, loadRangeThen};
+import block_storage.{Storage, MemoryStorage};
+import append_log.{AppendLog};
+
+record Sample { pid: Int32, name: String, memory: Int, cpu: Float, time: Int }
+
+fun check(condition: Bool, message: String) {
+    if (!condition) {
+        throw Error("TestFailed", message);
+    }
+}
+
+// The element every test stores at an index: any reader can tell a right value from a wrong one.
+fun valueAt(index: Int): Int {
+    return index * 7 - (index % 13) * 1000;
+}
+
+fun sampleAt(index: Int): Sample {
+    return Sample(pid: 100 + index % 7, name: "process-${index % 5}", memory: 50000000 + index * 4096,
+        cpu: Float(index % 100) / 4.0, time: 1700000000 + index * 5);
+}
+
+fun sampleCodec(): PageCodec {
+    return PageCodec(
+        fun(items: List<Sample>): List<UInt8> { return fory.encode(items); },
+        fun(bytes: List<UInt8>): Result<List<Sample>, Error> { return fory.decode<List<Sample>>(bytes); });
+}
+
+// Time and memory as differences from the previous sample; the rest as it is.
+fun sampleDelta(): DeltaTransform {
+    return DeltaTransform(
+        fun(previous: Sample, current: Sample): Sample {
+            return current with { memory: current.memory - previous.memory, time: current.time - previous.time };
+        },
+        fun(previous: Sample, stored: Sample): Sample {
+            return stored with { memory: previous.memory + stored.memory, time: previous.time + stored.time };
+        });
+}
+
+fun options(pageElements: Int, maxMemoryBytes: Int): PagedListOptions {
+    var result = PagedListOptions();
+    result.pageElements = pageElements;
+    result.maxMemoryBytes = maxMemoryBytes;
+    return result;
+}
+
+fun intList(storage: Storage, pageElements: Int, maxMemoryBytes: Int): PagedList {
+    return PagedList(storage, intCodec(), options(pageElements, maxMemoryBytes));
+}
+
+fun fill(list: PagedList, from: Int, to: Int) {
+    for (index in from..to) {
+        list.add(valueAt(index));
+    }
+}
+
+// Every index reads as the value stored there or as an error. Returns how many read.
+fun verifyNoFalseValues(list: PagedList, label: String): Int {
+    Int good = 0;
+    for (index in 0..list.length) {
+        match (list.tryGet(index)) {
+            Ok(value) => {
+                check(value == valueAt(index), "${label}: index ${index} read ${value}");
+                good = good + 1;
+            },
+            Err(error) => check(error.code == "PagedListError", "${label}: error code ${error.code}")
+        }
+    }
+    return good;
+}
+
+fun testTheMembersOfAListBehaveLikeAList() {
+    var paged = intList(MemoryStorage(), 8, 100000);
+    List<Int> plain = [];
+    check(paged.length == 0, "empty");
+    for (index in 0..100) {
+        paged.add(valueAt(index));
+        plain.add(valueAt(index));
+        check(paged.length == plain.length, "length follows add");
+    }
+    for (index in 0..100) {
+        check(paged.get(index) == plain[index], "get ${index}");
+        check(paged.get(index - 100) == plain[index - 100], "negative index ${index - 100}");
+    }
+    check(paged.last() == plain.last, "last");
+    List<List<Int>> cases = [[0, 100], [3, 9], [7, 8], [8, 16], [95, 100], [95, 400], [-5, 100], [-5, -1],
+        [50, 40], [0, 0], [100, 100], [-400, 3], [99, 100], [15, 17]];
+    for (bounds in cases) {
+        List got = paged.slice(bounds[0], bounds[1]);
+        List<Int> expected = plain[bounds[0]:bounds[1]];
+        check(got.length == expected.length, "slice ${bounds}: ${got.length} elements, expected ${expected.length}");
+        for (i in 0..got.length) {
+            check(got[i] == expected[i], "slice ${bounds} element ${i}");
+        }
+    }
+    check(paged.toList().length == 100, "toList");
+}
+
+fun testIterationVisitsEveryElementInOrder() {
+    var paged = intList(MemoryStorage(), 8, 2000);
+    fill(paged, 0, 203);
+    List seen = [];
+    paged.each(fun(value) { seen.add(value); });
+    check(seen.length == 203, "each visited ${seen.length}");
+    for (index in 0..203) {
+        check(seen[index] == valueAt(index), "each: element ${index}");
+    }
+    List part = [];
+    paged.eachInRange(190, 500, fun(value) { part.add(value); });
+    check(part.length == 13 && part[0] == valueAt(190) && part[12] == valueAt(202), "eachInRange");
+    List none = [];
+    paged.eachInRange(40, 40, fun(value) { none.add(value); });
+    check(none.length == 0, "an empty range visits nothing");
+}
+
+fun testIndexErrors() {
+    var paged = intList(MemoryStorage(), 8, 100000);
+    fill(paged, 0, 20);
+    for (index in [20, 21, -21, 1000000]) {
+        match (paged.tryGet(index)) {
+            Ok(value) => check(false, "index ${index} must fail"),
+            Err(error) => check(error.message.contains("out of range"), error.message)
+        }
+        Bool thrown = false;
+        try {
+            paged.get(index);
+        } catch (error: Error) {
+            thrown = error.code == "PagedListError";
+        }
+        check(thrown, "get(${index}) throws");
+    }
+    var empty = intList(MemoryStorage(), 8, 100000);
+    Bool thrown = false;
+    try {
+        empty.last();
+    } catch (error: Error) {
+        thrown = true;
+    }
+    check(thrown, "last of an empty list throws");
+}
+
+// Going back to the start and returning gives identical values, records and deltas included.
+fun testRoundTripOfRecordsBackToTheStartAndBack() {
+    var storage = MemoryStorage();
+    var settings = options(50, 20000);
+    settings.delta = sampleDelta();
+    var list = PagedList(storage, sampleCodec(), settings);
+    for (index in 0..1200) {
+        list.add(sampleAt(index));
+    }
+    check(list.pageEvictions > 0, "the ceiling made the list evict: ${list.pageEvictions}");
+    for (step in 0..1200) {
+        Int index = 1199 - step;
+        Sample sample = list.get(index);
+        check(sample == sampleAt(index), "backward ${index}: ${sample}");
+    }
+    for (index in 0..1200) {
+        Sample sample = list.get(index);
+        check(sample == sampleAt(index), "forward ${index}: ${sample}");
+    }
+    check(list.pageLoads > 20, "pages came back from storage: ${list.pageLoads}");
+    Sample last = list.last();
+    check(last.time == 1700000000 + 1199 * 5 && last.name == "process-4", "last sample");
+}
+
+fun testDeltaShrinksATimeSeriesAndRestoresIt() {
+    var plainStorage = MemoryStorage();
+    var deltaStorage = MemoryStorage();
+    var plainOptions = options(256, 1000000);
+    plainOptions.compress = false;
+    var deltaOptions = options(256, 1000000);
+    deltaOptions.compress = false;
+    deltaOptions.delta = intDelta();
+    var plain = PagedList(plainStorage, intCodec(), plainOptions);
+    var delta = PagedList(deltaStorage, intCodec(), deltaOptions);
+    for (index in 0..5000) {
+        Int time = 1700000000000 + index * 5000 + index % 3;
+        plain.add(time);
+        delta.add(time);
+    }
+    plain.sync();
+    delta.sync();
+    check(plainStorage.totalBytes() > 30000, "six bytes per timestamp: ${plainStorage.totalBytes()}");
+    check(deltaStorage.totalBytes() < 12000, "two bytes per difference: ${deltaStorage.totalBytes()}");
+    for (index in [0, 1, 255, 256, 257, 4999]) {
+        check(delta.get(index) == 1700000000000 + index * 5000 + index % 3, "restored ${index}");
+    }
+    var reopened = PagedList(deltaStorage, intCodec(), deltaOptions);
+    check(reopened.length == 5000 && reopened.get(4321) == 1700000000000 + 4321 * 5000 + 4321 % 3, "after reopening");
+}
+
+// A long session: hours of appends with the user scrolling back now and then. The list's own count of its
+// memory never passes the ceiling, and the number of loaded pages stays small.
+fun testTheMemoryCeilingHoldsThroughALongSession() {
+    var storage = MemoryStorage();
+    Int ceiling = 12000;
+    var list = intList(storage, 64, ceiling);
+    Int highest = 0;
+    Int mostPages = 0;
+    Int state = 12345;
+    for (index in 0..40000) {
+        list.add(valueAt(index));
+        if (index % 97 == 0) {
+            // Scroll back: read a window somewhere in the past, element by element and as a slice.
+            state = (state * 1103515245 + 12345) % 2147483648;
+            Int at = state % (index + 1);
+            check(list.get(at) == valueAt(at), "scroll back to ${at}");
+            List window = list.slice(at, at + 150);
+            check(window[0] == valueAt(at), "window at ${at}");
+        }
+        Int memory = list.memoryBytes();
+        if (memory > highest) {
+            highest = memory;
+        }
+        if (list.loadedPages() > mostPages) {
+            mostPages = list.loadedPages();
+        }
+        check(memory <= ceiling, "memory ${memory} above the ceiling at element ${index}");
+    }
+    check(highest > ceiling / 2, "the ceiling was really approached: ${highest}");
+    check(mostPages <= 12, "at most a dozen pages loaded: ${mostPages}");
+    check(list.pageEvictions > 500 && list.pageLoads > 300, "pages moved in and out: ${list.pageEvictions}, ${list.pageLoads}");
+    check(storage.totalBytes() > 50000, "the history is in storage: ${storage.totalBytes()}");
+    check(verifyNoFalseValues(list, "after the session") == 40000, "and every element is still exact");
+    check(list.memoryBytes() <= ceiling, "the ceiling holds after reading everything");
+}
+
+fun testNewestElementsAreInMemoryAndOldOnesAreLoadedOnDemand() {
+    var storage = MemoryStorage();
+    var list = intList(storage, 32, 6000);
+    fill(list, 0, 5000);
+    Int reads = storage.reads;
+    for (index in 4940..5000) {
+        check(list.get(index) == valueAt(index), "recent ${index}");
+    }
+    check(storage.reads == reads, "reading the newest elements does not touch the storage");
+    check(list.get(10) == valueAt(10), "an old element");
+    check(storage.reads > reads, "reading an old element does");
+    Int afterOld = storage.reads;
+    check(list.get(11) == valueAt(11) && list.get(31) == valueAt(31), "its neighbours");
+    check(storage.reads == afterOld, "are in the page just loaded");
+}
+
+fun testReopeningContinuesTheList() {
+    var storage = MemoryStorage();
+    var first = intList(storage, 16, 4000);
+    fill(first, 0, 100);                       // six full pages and four elements waiting
+    check(first.close() == 0, "close writes the short last page");
+    var second = intList(storage, 16, 4000);
+    check(second.status == 0 && second.length == 100, "reopened with ${second.length}");
+    check(verifyNoFalseValues(second, "reopened") == 100, "all there");
+    fill(second, 100, 250);
+    check(second.sync() == 250, "sync answers what is stored");
+    // No close: a crash after the sync loses nothing that was synced.
+    var third = intList(storage, 16, 4000);
+    check(third.length == 250 && verifyNoFalseValues(third, "after a crash") == 250, "everything synced survives");
+    // A different page size on reopen is fine: pages carry their own sizes.
+    var fourth = intList(storage, 5, 4000);
+    fill(fourth, 250, 300);
+    fourth.close();
+    var fifth = intList(storage, 64, 4000);
+    check(fifth.length == 300 && verifyNoFalseValues(fifth, "mixed page sizes") == 300, "mixed page sizes");
+}
+
+fun testUnsyncedElementsAreLostInACrashButNothingElse() {
+    var storage = MemoryStorage();
+    var first = intList(storage, 16, 4000);
+    fill(first, 0, 40);                        // two pages written, eight elements only in memory
+    var second = intList(storage, 16, 4000);
+    check(second.length == 32, "the full pages survive: ${second.length}");
+    check(verifyNoFalseValues(second, "after a crash") == 32, "exactly");
+}
+
+// A crash can cut the file anywhere: the list reopens with a prefix, every element of it exact.
+fun testTruncatedFilesGiveAPrefixNeverAWrongValue() {
+    var storage = MemoryStorage();
+    var list = intList(storage, 10, 4000);
+    fill(list, 0, 200);
+    list.close();
+    String fileName = "list.000001.seg";
+    List<UInt8> whole = storage.files[fileName][:];
+    Int previous = 0;
+    for (cut in 0..whole.length) {
+        var damaged = MemoryStorage();
+        damaged.write(fileName, 0, whole[0:cut]);
+        var reopened = intList(damaged, 10, 4000);
+        check(reopened.status == 0, "cut at ${cut}: status ${reopened.status}");
+        check(reopened.length >= previous && reopened.length % 10 == 0, "cut at ${cut}: length ${reopened.length}");
+        previous = reopened.length;
+        if (cut % 7 == 0) {
+            check(verifyNoFalseValues(reopened, "cut at ${cut}") == reopened.length, "cut at ${cut}: all exact");
+            reopened.add(valueAt(reopened.length));
+            check(reopened.get(-1) == valueAt(reopened.length - 1), "cut at ${cut}: usable again");
+        }
+    }
+    check(previous == 190, "one byte short of the end loses only the last page: ${previous}");
+}
+
+// One damaged byte anywhere: every index reads its own value or an error.
+fun testCorruptFilesGiveErrorsNeverAWrongValue() {
+    var storage = MemoryStorage();
+    var list = intList(storage, 10, 4000);
+    fill(list, 0, 120);
+    list.close();
+    String fileName = "list.000001.seg";
+    List<UInt8> whole = storage.files[fileName][:];
+    Int noticed = 0;
+    for (at in 0..whole.length) {
+        List<UInt8> bytes = whole[:];
+        bytes[at] = (bytes[at] + 1 + at % 254) % 256;
+        var damaged = MemoryStorage();
+        damaged.write(fileName, 0, bytes);
+        var reopened = intList(damaged, 10, 4000);
+        if (reopened.status < 0) {
+            noticed = noticed + 1;
+        } else if (verifyNoFalseValues(reopened, "byte ${at}") < 120) {
+            noticed = noticed + 1;
+        }
+    }
+    check(noticed == whole.length, "every damaged byte was noticed: ${noticed} of ${whole.length}");
+}
+
+fun testDamageWhileOpenFailsTheReadsOfThatPageOnly() {
+    var storage = MemoryStorage();
+    var list = intList(storage, 10, 500);
+    fill(list, 0, 400);
+    list.sync();
+    List<UInt8> file = storage.files["list.000001.seg"];
+    AppendLog log = list.log;
+    Int at = log.blockOffset[3] + log.blockSize[3] - 6;
+    file[at] = (file[at] + 1) % 256;
+    log.forgetCachedBlock();
+    match (list.tryGet(35)) {
+        Ok(value) => check(false, "a damaged page must not give a value"),
+        Err(error) => check(error.message.contains("checksum"), error.message)
+    }
+    match (list.trySlice(25, 45)) {
+        Ok(items) => check(false, "a slice through a damaged page must fail as a whole"),
+        Err(error) => check(error.code == "PagedListError", "slice error")
+    }
+    check(list.get(29) == valueAt(29) && list.get(40) == valueAt(40), "the pages around it read");
+    Bool thrown = false;
+    try {
+        list.each(fun(value) { });
+    } catch (error: Error) {
+        thrown = true;
+    }
+    check(thrown, "iteration stops with an error at the damaged page");
+}
+
+fun testClosingStopsEverythingIncludingRangeLoadsInProgress() {
+    var storage = MemoryStorage();
+    var list = intList(storage, 10, 500);
+    fill(list, 0, 300);
+    var range = list.beginRange(0, 300);
+    check(!range.step() && !range.step(), "two pages read, more to come");
+    check(list.close() == 0, "close in the middle of a range load");
+    check(range.step() && range.done && range.code == -16 && range.items.length == 0, "the load ends closed, with nothing");
+    match (range.result()) {
+        Ok(items) => check(false, "a load cut by close has no result"),
+        Err(error) => check(error.message.contains("closed"), error.message)
+    }
+    check(range.step(), "stepping a finished load stays finished");
+    match (list.tryGet(0)) {
+        Ok(value) => check(false, "get after close must fail"),
+        Err(error) => check(error.message.contains("closed"), error.message)
+    }
+    Bool thrown = false;
+    try {
+        list.add(1);
+    } catch (error: Error) {
+        thrown = error.message.contains("closed");
+    }
+    check(thrown, "add after close throws");
+    check(list.sync() == -16 && list.close() == 0, "sync after close, and closing twice");
+    check(list.loadedPages() == 0, "a closed list holds no pages");
+    var reopened = intList(storage, 10, 500);
+    check(reopened.length == 300 && verifyNoFalseValues(reopened, "after close") == 300, "everything was written");
+}
+
+// The same through the scheduler: a close that lands between two turns of a pending load.
+fun testAFutureRangeLoadSeesACloseBetweenItsTurns() {
+    var storage = MemoryStorage();
+    var list = intList(storage, 10, 500);
+    fill(list, 0, 300);
+    Int reads = storage.reads;
+    loadRangeThen(list, 0, 300, fun(result: Result<List, Error>) {
+        match (result) {
+            Ok(items) => check(false, "the load must have been cut by the close"),
+            Err(error) => check(error.message.contains("closed"), error.message)
+        }
+    });
+    check(storage.reads == reads, "starting a load does not touch the storage");
+    list.close();
+}
+
+fun testFutureRangeLoads() {
+    var storage = MemoryStorage();
+    var list = intList(storage, 10, 500);
+    fill(list, 0, 300);
+    Int reads = storage.reads;
+    var pending = loadRange(list, 20, 75);
+    check(storage.reads == reads, "nothing is read before the scheduler runs");
+    pending.then(fun(result: Result<List, Error>) {
+        match (result) {
+            Ok(items) => {
+                check(items.length == 55, "55 elements: ${items.length}");
+                for (i in 0..55) {
+                    check(items[i] == valueAt(20 + i), "future element ${i}");
+                }
+            },
+            Err(error) => check(false, error.message)
+        }
+    });
+    loadRangeThen(list, 290, 1000, fun(result: Result<List, Error>) {
+        match (result) {
+            Ok(items) => check(items.length == 10 && items[9] == valueAt(299), "callback range, clamped"),
+            Err(error) => check(false, error.message)
+        }
+    });
+    loadRangeThen(list, 5, 5, fun(result: Result<List, Error>) {
+        match (result) {
+            Ok(items) => check(items.length == 0, "an empty range"),
+            Err(error) => check(false, error.message)
+        }
+    });
+}
+
+fun testRangeLoadReadsOnePagePerStep() {
+    var storage = MemoryStorage();
+    var list = intList(storage, 10, 300);
+    fill(list, 0, 205);
+    var range = list.beginRange(15, 203);
+    Int steps = 0;
+    Int reads = storage.reads;
+    while (!range.step()) {
+        steps = steps + 1;
+        check(storage.reads - reads <= steps + 1, "at most one page read per step");
+    }
+    check(steps >= 18 && steps <= 20, "about one step per page: ${steps}");
+    check(range.code == 0 && range.items.length == 188 && range.items[0] == valueAt(15) && range.items[187] == valueAt(202), "the range");
+    var tailOnly = list.beginRange(201, 205);
+    check(tailOnly.step() && tailOnly.items.length == 4, "the page being filled needs one step");
+}
+
+fun testTheStorageCeilingDropsTheOldestElements() {
+    var storage = MemoryStorage();
+    var settings = options(20, 3000);
+    settings.maxStoredBytes = 3000;
+    settings.segmentBytes = 800;
+    var list = PagedList(storage, intCodec(), settings);
+    for (index in 0..4000) {
+        list.add(valueAt(index));
+        check(storage.totalBytes() <= 3000 + 800, "storage within its ceiling: ${storage.totalBytes()}");
+    }
+    Int first = list.firstAvailable();
+    check(first > 1000 && first < 4000 && first % 20 == 0, "the oldest elements were dropped: ${first}");
+    check(list.length == 4000, "indexes do not move");
+    match (list.tryGet(0)) {
+        Ok(value) => check(false, "a dropped element must not read"),
+        Err(error) => check(error.message.contains("dropped"), error.message)
+    }
+    match (list.tryGet(first - 1)) {
+        Ok(value) => check(false, "the last dropped element must not read"),
+        Err(error) => check(error.message.contains("dropped"), error.message)
+    }
+    check(list.get(first) == valueAt(first), "the first available element reads");
+    check(verifyNoFalseValues(list, "after drops") == 4000 - first, "everything kept is exact");
+    list.close();
+    var reopened = PagedList(storage, intCodec(), settings);
+    check(reopened.length == 4000 && reopened.firstAvailable() == first, "the same after reopening: ${reopened.firstAvailable()}");
+    check(verifyNoFalseValues(reopened, "reopened after drops") == 4000 - first, "and exact");
+    reopened.add(valueAt(4000));
+    check(reopened.get(4000) == valueAt(4000), "appends continue at the same indexes");
+}
+
+// A storage whose writes can be switched off.
+class FlakyStorage : Storage {
+    var inner: MemoryStorage;
+    var failWrites: Bool = false;
+    init(inner: MemoryStorage) {
+        this.inner = inner;
+    }
+    fun names(): List<String> { return this.inner.names(); }
+    fun size(name: String): Int { return this.inner.size(name); }
+    fun read(name: String, at: Int, count: Int, into: List<UInt8>): Int { return this.inner.read(name, at, count, into); }
+    fun write(name: String, at: Int, bytes: List<UInt8>): Int {
+        if (this.failWrites) {
+            return -3;
+        }
+        return this.inner.write(name, at, bytes);
+    }
+    fun truncate(name: String, size: Int): Int { return this.inner.truncate(name, size); }
+    fun remove(name: String): Int { return this.inner.remove(name); }
+    fun modified(name: String): Int { return this.inner.modified(name); }
+    fun now(): Int { return this.inner.now(); }
+}
+
+fun testAStorageThatRefusesWritesLosesNothing() {
+    var memory = MemoryStorage();
+    var storage = FlakyStorage(memory);
+    var list = intList(storage, 10, 600);
+    fill(list, 0, 100);
+    storage.failWrites = true;
+    fill(list, 100, 400);
+    check(list.writeFailures > 0, "the failures are counted: ${list.writeFailures}");
+    check(verifyNoFalseValues(list, "while writes fail") == 400, "every element still reads, from memory");
+    check(list.sync() < 0, "sync reports the refusal");
+    storage.failWrites = false;
+    fill(list, 400, 420);
+    check(list.sync() == 420, "once the storage accepts, everything is written");
+    check(list.memoryBytes() <= 600, "and the ceiling holds again: ${list.memoryBytes()}");
+    list.close();
+    var reopened = intList(memory, 10, 600);
+    check(reopened.length == 420 && verifyNoFalseValues(reopened, "after failed writes") == 420, "nothing lost");
+}
+
+fun testACodecThatFailsIsAnErrorNotAValue() {
+    var storage = MemoryStorage();
+    var good = intList(storage, 10, 300);
+    fill(good, 0, 100);
+    good.close();
+    var encode = intCodec().encode;
+    List<Any> decoders = [
+        fun(bytes: List<UInt8>): List { throw Error("Boom", "decoder failed"); },
+        fun(bytes: List<UInt8>): List { List short = [1, 2, 3]; return short; },
+        fun(bytes: List<UInt8>): Int { return 5; },
+        fun(bytes: List<UInt8>): Result<List, Error> { return Err(Error("Bad", "refused")); },
+        fun(bytes: List<UInt8>): Result<Int, Error> { return Ok(5); }
+    ];
+    for (decode in decoders) {
+        var list = PagedList(storage, PageCodec(encode, decode), options(10, 300));
+        check(list.length == 100, "the index does not need the codec");
+        match (list.tryGet(5)) {
+            Ok(value) => check(false, "a failing codec must not give a value"),
+            Err(error) => check(error.message.contains("codec"), error.message)
+        }
+        check(list.loadedPages() == 0, "nothing was loaded");
+    }
+    // A decoder that returns its page inside an Ok works like one that returns it directly.
+    var inner = intCodec().decode;
+    var wrapped = PagedList(storage, PageCodec(encode, fun(bytes: List<UInt8>): Result<List, Error> { return Ok(inner(bytes)); }), options(10, 300));
+    check(wrapped.get(57) == valueAt(57), "a Result-returning decoder");
+}
+
+fun testOtherCodecs() {
+    var floats = PagedList(MemoryStorage(), floatCodec(), options(7, 400));
+    for (index in 0..100) {
+        floats.add(Float(index) * 0.37 - 5.0);
+    }
+    for (index in 0..100) {
+        check(floats.get(index) == Float(index) * 0.37 - 5.0, "float ${index}");
+    }
+    var blobs = PagedList(MemoryStorage(), bytesCodec(), options(7, 400));
+    for (index in 0..60) {
+        List<UInt8> blob = [];
+        for (i in 0..index % 9) {
+            blob.add((index + i) % 256);
+        }
+        blobs.add(blob);
+    }
+    for (index in 0..60) {
+        List<UInt8> blob = blobs.get(index);
+        check(blob.length == index % 9, "blob ${index} length");
+        if (blob.length > 0) {
+            check(blob[0] == index % 256, "blob ${index} content");
+        }
+    }
+}
+
+fun testOptionsOutOfRangeAndStatusTexts() {
+    var list = PagedList(MemoryStorage(), intCodec(), options(0, 1000));
+    check(list.status == -18, "a page of zero elements is refused: ${list.status}");
+    Bool thrown = false;
+    try {
+        list.add(1);
+    } catch (error: Error) {
+        thrown = true;
+    }
+    check(thrown, "a list that could not open refuses adds");
+    check(list.sync() == -18 && list.close() == 0, "and syncs");
+    var huge = PagedList(MemoryStorage(), intCodec(), options(1048576, 1000));
+    check(huge.status == -18, "a page above the largest count is refused");
+    var fine = PagedList(MemoryStorage(), intCodec(), options(1048575, 1000));
+    check(fine.status == 0, "the largest page size is accepted");
+    check(fine.statusText(-30).contains("codec") && fine.statusText(-31).contains("range") && fine.statusText(-17).contains("dropped"), "texts");
+}
+
+fun testAListFromANewerFormatIsRefused() {
+    var storage = MemoryStorage();
+    List<UInt8> newer = [70, 76, 79, 71, 9, 0, 0, 0];
+    storage.write("list.000001.seg", 0, newer);
+    var list = intList(storage, 10, 1000);
+    check(list.status == -19, "status says the format is newer: ${list.status}");
+    match (list.tryGet(0)) {
+        Ok(value) => check(false, "must fail"),
+        Err(error) => check(error.message.contains("newer"), error.message)
+    }
+}
+
+fun testTwoListsShareAStorageByName() {
+    var storage = MemoryStorage();
+    var first = options(10, 1000);
+    first.name = "cpu";
+    var second = options(10, 1000);
+    second.name = "memory";
+    var cpu = PagedList(storage, intCodec(), first);
+    var memory = PagedList(storage, intCodec(), second);
+    for (index in 0..55) {
+        cpu.add(index);
+        memory.add(index * 1000);
+    }
+    cpu.close();
+    memory.close();
+    var again = PagedList(storage, intCodec(), second);
+    check(again.length == 55 && again.get(54) == 54000, "each list finds its own files");
+}

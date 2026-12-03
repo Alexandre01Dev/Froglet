@@ -1,0 +1,289 @@
+// Tests of lz4_block. Run: frog test
+import lz4_block.{compress, decompress, tryDecompress, errorText};
+
+fun check(condition: Bool, message: String) {
+    if (!condition) {
+        throw Error("TestFailed", message);
+    }
+}
+
+fun sameBytes(left: List<UInt8>, right: List<UInt8>): Bool {
+    if (left.length != right.length) {
+        return false;
+    }
+    for (i in 0..left.length) {
+        if (left[i] != right[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// A small deterministic generator (a linear congruential one), so the tests need no host randomness.
+class Random {
+    var state: Int = 1;
+    init(seed: Int) {
+        this.state = seed;
+    }
+    fun next(bound: Int): Int {
+        this.state = (this.state * 1103515245 + 12345) % 2147483648;
+        return (this.state / 65536) % bound;
+    }
+}
+
+fun unpack(block: List<UInt8>, rawLength: Int): List<UInt8> {
+    List<UInt8> output = [];
+    Int code = decompress(block, 0, block.length, rawLength, output);
+    check(code == 0, "decompress failed: ${errorText(code)}");
+    return output;
+}
+
+fun roundTrip(source: List<UInt8>, label: String): Int {
+    List<UInt8> block = compress(source);
+    check(sameBytes(unpack(block, source.length), source), "round trip of ${label}");
+    return block.length;
+}
+
+fun repeated(pattern: List<UInt8>, times: Int): List<UInt8> {
+    List<UInt8> result = [];
+    for (i in 0..times) {
+        for (byte in pattern) {
+            result.add(byte);
+        }
+    }
+    return result;
+}
+
+fun testEmptyInputIsOneZeroByte() {
+    List<UInt8> empty = [];
+    List<UInt8> block = compress(empty);
+    check(block.length == 1 && block[0] == 0, "an empty block is the single byte 0");
+    check(unpack(block, 0).length == 0, "and decodes to nothing");
+}
+
+fun testShortInputsAreLiterals() {
+    for (size in 1..40) {
+        List<UInt8> source = [];
+        for (i in 0..size) {
+            source.add((i * 7) % 256);
+        }
+        roundTrip(source, "${size} distinct bytes");
+    }
+}
+
+fun testRunsCompress() {
+    List<UInt8> zero = [0];
+    List<UInt8> zeros = repeated(zero, 10000);
+    Int size = roundTrip(zeros, "10000 zeros");
+    check(size < 60, "10000 zeros take ${size} bytes");
+    List<UInt8> pattern = [1, 2, 3, 4, 5, 6, 7];
+    Int patterned = roundTrip(repeated(pattern, 500), "a 7-byte pattern");
+    check(patterned < 60, "a repeated pattern takes ${patterned} bytes");
+}
+
+fun testEveryLengthAroundTheLengthByteBoundaries() {
+    // Literal runs and matches of 14 to 20 and 269 to 275 bytes cross the 15 and 15 + 255 thresholds.
+    List<Int> lengths = [14, 15, 16, 17, 18, 19, 20, 269, 270, 271, 272, 273, 274, 275, 524, 525, 526, 530];
+    var random = Random(7);
+    for (literals in lengths) {
+        for (matched in lengths) {
+            List<UInt8> source = [];
+            for (i in 0..literals) {
+                source.add(random.next(256));
+            }
+            // A match of exactly `matched` bytes: a copy of the start, then bytes that break the match.
+            for (i in 0..matched) {
+                source.add(source[i % literals]);
+            }
+            for (i in 0..16) {
+                source.add(random.next(256));
+            }
+            roundTrip(source, "${literals} literals then a match of ${matched}");
+        }
+    }
+}
+
+fun testRandomAndMixedData() {
+    var random = Random(42);
+    for (round in 0..30) {
+        List<UInt8> source = [];
+        Int size = random.next(3000);
+        Int alphabet = 1 + random.next(255);
+        for (i in 0..size) {
+            if (random.next(4) == 0 && source.length > 8) {
+                // Copy a stretch from earlier: gives real matches at random offsets.
+                Int from = random.next(source.length - 4);
+                Int count = 4 + random.next(40);
+                for (k in 0..count) {
+                    source.add(source[(from + k) % source.length]);
+                }
+            } else {
+                source.add(random.next(alphabet));
+            }
+        }
+        roundTrip(source, "random round ${round}");
+    }
+}
+
+fun testIncompressibleDataGrowsLittle() {
+    var random = Random(3);
+    List<UInt8> source = [];
+    for (i in 0..5000) {
+        source.add(random.next(256));
+    }
+    Int size = roundTrip(source, "5000 random bytes");
+    check(size <= 5000 + 5000 / 255 + 16, "incompressible input grew to ${size}");
+}
+
+fun testLongOffsetsAndFarMatches() {
+    var random = Random(11);
+    List<UInt8> source = [];
+    for (i in 0..300) {
+        source.add(random.next(256));
+    }
+    for (i in 0..70000) {
+        source.add((i * 31 + i / 256) % 256);
+    }
+    for (i in 0..300) {
+        source.add(source[i]);        // 70 000 bytes back: beyond the 65 535 offsets a block can express
+    }
+    roundTrip(source, "a repeat beyond the offset limit");
+}
+
+// The decoder reads blocks written by others. This one is hand-assembled from the format description:
+// token 0x1F (1 literal, match 15 + extension), literal 'a', offset 1, extension 2: 'a' then a match of 21.
+fun testDecodesAHandWrittenBlock() {
+    List<UInt8> block = [31, 97, 1, 0, 2, 80, 98, 98, 98, 98, 98];
+    List<UInt8> output = unpack(block, 27);
+    for (i in 0..22) {
+        check(output[i] == 97, "byte ${i} is 'a'");
+    }
+    for (i in 22..27) {
+        check(output[i] == 98, "byte ${i} is 'b'");
+    }
+}
+
+fun expectError(block: List<UInt8>, rawLength: Int, code: Int, label: String) {
+    List<UInt8> output = [];
+    Int actual = decompress(block, 0, block.length, rawLength, output);
+    check(actual == code, "${label}: expected ${code}, got ${actual}");
+    check(output.length <= rawLength, "${label}: the output never exceeds the declared length");
+}
+
+fun testMalformedBlocksAreRefused() {
+    List<UInt8> empty = [];
+    expectError(empty, 0, -1, "no token at all");
+    List<UInt8> shortLiterals = [48, 1, 2];
+    expectError(shortLiterals, 3, -2, "three literals announced, two present");
+    List<UInt8> tooMany = [48, 1, 2, 3];
+    expectError(tooMany, 2, -3, "literals beyond the declared length");
+    List<UInt8> tooFew = [48, 1, 2, 3];
+    expectError(tooFew, 4, -5, "output shorter than declared");
+    List<UInt8> zeroOffset = [16, 97, 0, 0, 0];
+    expectError(zeroOffset, 20, -4, "offset zero");
+    List<UInt8> farOffset = [16, 97, 2, 0, 0];
+    expectError(farOffset, 20, -4, "offset before the start of the output");
+    List<UInt8> cutOffset = [16, 97, 1];
+    expectError(cutOffset, 20, -1, "one byte of offset");
+    List<UInt8> cutLength = [240];
+    expectError(cutLength, 1000, -1, "literal length bytes cut");
+    List<UInt8> lyingLength = [240, 255, 255];
+    expectError(lyingLength, 1000, -2, "literal length bytes that already exceed the block");
+    List<UInt8> hugeLiteral = [240, 255, 255, 255, 255, 255, 255, 1];
+    expectError(hugeLiteral, 100000, -2, "a literal length larger than the block");
+    List<UInt8> matchOverflow = [31, 97, 1, 0, 255, 255, 255, 0, 0];
+    expectError(matchOverflow, 30, -3, "a match longer than the declared length");
+    List<UInt8> cutMatchLength = [31, 97, 1, 0, 255];
+    expectError(cutMatchLength, 100000, -1, "match length bytes cut");
+    List<UInt8> matchTooLong = [16, 97, 1, 0, 0];
+    expectError(matchTooLong, 4, -3, "a 4-byte match with 3 bytes of room");
+    List<UInt8> endsOnMatch = [16, 97, 1, 0];
+    expectError(endsOnMatch, 5, -1, "a block that ends on a match");
+}
+
+fun testBoundsOutsideTheInputAreRefused() {
+    List<UInt8> block = [0];
+    List<UInt8> output = [];
+    check(decompress(block, 0, 2, 0, output) == -6, "end past the input");
+    check(decompress(block, -1, 1, 0, output) == -6, "negative start");
+    check(decompress(block, 1, 0, 0, output) == -6, "start after end");
+    check(decompress(block, 0, 1, -1, output) == -6, "negative length");
+    check(decompress(block, 1, 1, 0, output) == -1, "an empty range has no token");
+}
+
+fun testDecodesInsideALargerBuffer() {
+    List<UInt8> pattern = [9, 8, 7, 6, 5];
+    List<UInt8> source = repeated(pattern, 50);
+    List<UInt8> block = compress(source);
+    List<UInt8> framed = [1, 2, 3];
+    for (byte in block) {
+        framed.add(byte);
+    }
+    framed.add(200);
+    List<UInt8> output = [77];
+    Int code = decompress(framed, 3, 3 + block.length, source.length, output);
+    check(code == 0 && output.length == source.length + 1 && output[0] == 77, "appends after what is there");
+    check(sameBytes(output[1:], source), "content decoded from the middle of a buffer");
+}
+
+// Every truncation and every single-byte change of a valid block either fails or decodes to exactly the declared
+// length: the decoder never crashes and never produces more than it was told to.
+fun testTruncationsAndCorruptionsNeverOverrun() {
+    var random = Random(5);
+    List<UInt8> source = [];
+    for (i in 0..600) {
+        source.add(random.next(6));
+    }
+    List<UInt8> block = compress(source);
+    for (cut in 0..block.length) {
+        List<UInt8> output = [];
+        Int code = decompress(block, 0, cut, source.length, output);
+        check(code != 0, "a block cut at ${cut} of ${block.length} must fail");
+        check(output.length <= source.length, "cut at ${cut}: output within bounds");
+    }
+    for (round in 0..400) {
+        List<UInt8> damaged = block[:];
+        Int at = random.next(damaged.length);
+        damaged[at] = (damaged[at] + 1 + random.next(255)) % 256;
+        List<UInt8> output = [];
+        Int code = decompress(damaged, 0, damaged.length, source.length, output);
+        check(output.length <= source.length, "corruption at ${at}: output within bounds");
+        check(code != 0 || output.length == source.length, "corruption at ${at}: success means the full length");
+    }
+}
+
+fun testTryDecompress() {
+    List<UInt8> pattern = [1, 2, 3];
+    List<UInt8> source = repeated(pattern, 30);
+    List<UInt8> block = compress(source);
+    match (tryDecompress(block, source.length)) {
+        Ok(bytes) => check(sameBytes(bytes, source), "tryDecompress content"),
+        Err(error) => check(false, "tryDecompress failed: ${error.message}")
+    }
+    match (tryDecompress(block, source.length + 1)) {
+        Ok(bytes) => check(false, "a wrong length must fail"),
+        Err(error) => check(error.code == "Lz4Error" && error.message == errorText(-5), "error: ${error.message}")
+    }
+    check(errorText(0) == "no error" && errorText(-99) == "unknown LZ4 error", "error texts");
+}
+
+// Added after the mutation pass: which error a malformed block gets, at the edges.
+fun testMalformedBlocksGetTheRightCodeAtTheEdges() {
+    List<UInt8> zeroOffsetAtEnd = [16, 97, 0, 0];
+    expectError(zeroOffsetAtEnd, 20, -4, "offset zero in the last two bytes");
+    List<UInt8> matchRunsOut = [31, 97, 1, 0, 255, 255, 255];
+    expectError(matchRunsOut, 30, -3, "a match length already too long when the bytes run out");
+    List<UInt8> matchCutAtTheLimit = [31, 97, 1, 0, 255];
+    expectError(matchCutAtTheLimit, 270, -1, "match length bytes cut when the length is still possible");
+    // Far inside a buffer, the block's own length is what bounds a literal length.
+    List<UInt8> buffer = [];
+    for (i in 0..1000) {
+        buffer.add(7);
+    }
+    buffer.add(240);
+    buffer.add(255);
+    buffer.add(255);
+    buffer.add(255);
+    List<UInt8> output = [];
+    check(decompress(buffer, 1000, 1004, 100000, output) == -2, "a literal length larger than its block, far inside a buffer");
+}
