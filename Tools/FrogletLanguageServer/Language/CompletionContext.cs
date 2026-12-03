@@ -26,7 +26,7 @@ public enum CompletionPosition
 /// <remarks>
 /// <para>
 /// Two sources again, each where it is reliable. The <b>tree</b> says whether a colon introduces a type, since the
-/// same colon also separates a named argument from its value (<c>f(taille: 3)</c>) and a map key from its value,
+/// same colon also separates a named argument from its value (<c>f(size: 3)</c>) and a map key from its value,
 /// and only the parser knows which. The <b>tokens</b> say what precedes the caret, which the tree cannot when the
 /// user is halfway through a line the parser read as something else: <c>List&lt;Fl</c> at the start of a statement
 /// parses as a comparison, not as a type.
@@ -179,7 +179,7 @@ public static class CompletionContext
         if (previous < 0)
             return true;
 
-        // A member's modifiers come before its type as well: `private Float vitesse`.
+        // A member's modifiers come before its type as well: `private Float speed`.
         return tokens[previous].Kind is
             SyntaxKind.NewLineToken or SyntaxKind.OpenBraceToken or SyntaxKind.CloseBraceToken or
             SyntaxKind.SemicolonToken or SyntaxKind.PrivateKeyword or SyntaxKind.ReadonlyKeyword or

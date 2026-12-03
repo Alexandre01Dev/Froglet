@@ -56,7 +56,7 @@ public sealed class EngineAwarenessTests : IDisposable
 
         // Inside Scripts/, so the project is discovered by walking upward exactly as a real
         // script's would be.
-        string path = Path.Combine(_projectDirectory, "Scripts", "essai.flet");
+        string path = Path.Combine(_projectDirectory, "Scripts", "probe.flet");
         string uri = DocumentUri.FromPath(path);
 
         await client.NotifyAsync("textDocument/didOpen", new JsonObject
@@ -169,12 +169,12 @@ public sealed class EngineAwarenessTests : IDisposable
     {
         string assets = Path.Combine(_projectDirectory, "Assets");
         Directory.CreateDirectory(assets);
-        await File.WriteAllTextAsync(Path.Combine(assets, "grenouille.png"), "pas vraiment une image");
+        await File.WriteAllTextAsync(Path.Combine(assets, "frog.png"), "not really an image");
 
         string[] labels = await CompleteAsync("var s = createSprite(0, 0, \"\")\n",
             "var s = createSprite(0, 0, \"");
 
-        Assert.Contains("Assets/grenouille.png", labels);
+        Assert.Contains("Assets/frog.png", labels);
     }
 
     [Fact]
@@ -206,7 +206,7 @@ public sealed class EngineAwarenessTests : IDisposable
 
         string message = diagnostic.GetProperty("message").GetString()!;
         Assert.Contains("Assets/absent.png", message);
-        Assert.Contains("introuvable", message);
+        Assert.Contains("cannot be found", message);
     }
 
     [Fact]
@@ -214,11 +214,11 @@ public sealed class EngineAwarenessTests : IDisposable
     {
         string assets = Path.Combine(_projectDirectory, "Assets");
         Directory.CreateDirectory(assets);
-        string asset = Path.Combine(assets, "heros.png");
-        await File.WriteAllTextAsync(asset, "pas vraiment une image");
+        string asset = Path.Combine(assets, "hero.png");
+        await File.WriteAllTextAsync(asset, "not really an image");
 
         (LspTestClient client, string uri) = await OpenScriptAsync(
-            "var s = createSprite(0, 0, \"Assets/heros.png\")\n");
+            "var s = createSprite(0, 0, \"Assets/hero.png\")\n");
         await using LspTestClient _ = client;
 
         // The asset exists: no complaint about it. (Other diagnostics may be present — see
@@ -238,7 +238,7 @@ public sealed class EngineAwarenessTests : IDisposable
             ["textDocument"] = new JsonObject { ["uri"] = uri, ["version"] = 2 },
             ["contentChanges"] = new JsonArray
             {
-                new JsonObject { ["text"] = "var s = createSprite(0, 0, \"Assets/heros.png\")\n// touché\n" },
+                new JsonObject { ["text"] = "var s = createSprite(0, 0, \"Assets/hero.png\")\n// touched\n" },
             },
         });
 
@@ -250,13 +250,13 @@ public sealed class EngineAwarenessTests : IDisposable
 
         JsonElement missing = broken.GetProperty("diagnostics").EnumerateArray()
             .Single(candidate => candidate.GetProperty("code").GetString() == "FROG2001");
-        Assert.Contains("Assets/heros.png", missing.GetProperty("message").GetString()!);
+        Assert.Contains("Assets/hero.png", missing.GetProperty("message").GetString()!);
     }
 
     [Fact]
     public async Task A_file_outside_any_studio_project_gets_no_engine_completion_and_no_crash()
     {
-        string loose = Path.Combine(_workspace, "seul.flet");
+        string loose = Path.Combine(_workspace, "loose.flet");
 
         await using LspTestClient client = LspTestClient.Start();
         await client.InitializeAsync(_workspace);

@@ -87,8 +87,8 @@ unexpected modifier), `FLET1287` (closure capture), `FLET1289` (`ref` into a rea
    bindings). An `is` binding that reuses the alias's own name is not seen as shadowing it.
 10. **Nothing existing was rejected.** All 2150 Froglet tests of `lilyframe/main` at `4abfb94d`, the examples
     (`ExampleFileTests`) and the guide snippets compile unchanged; no case-by-case exception was needed.
-11. **Guide.** The guide is otherwise French; the new paragraph and its executable snippet (`ref-safety`) are in
-    English, per the project's English-only rule. Translating the rest of the guide is separate work.
+11. **Guide.** The new paragraph and its executable snippet (`ref-safety`) were written in English, per the
+    project's English-only rule; the rest of the guide, in French at the time, has since been translated.
 12. **A17 catalogue.** The generated diagnostic catalogue lives on `lf/A17-ai-diagnostics`, not merged into
     `lilyframe/main`, so no catalogue entry was written. The four codes are in `Editors/Language/froglet-language.json`,
     which generates the reference site (`Docs/index.html`) and the editor metadata; A17 needs one entry per code when it

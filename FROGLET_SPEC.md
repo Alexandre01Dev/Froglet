@@ -2922,7 +2922,7 @@ name        json                      # lowercase identifier, not a keyword; als
 version     1.2.0                     # full SemVer
 froglet     0.1                       # minimum language version
 description Write JSON                # also license, author (repeatable), repository, keywords, registry
-dependency  texte ^0.3.1              # the range is the rest of the line
+dependency  text ^0.3.1               # the range is the rest of the line
 dependency  colors git+https://codeberg.org/frogs/colors@v1.2.0   # from Git: a tag or a commit, never a range
 native      sqlite3 linux-x64 native/linux-x64/libsqlite3.so      # a file the package ships
 native      sqlite3 osx-arm64 https://example.org/libsqlite3.dylib sha256:5d41402a…   # downloaded, checked by hash

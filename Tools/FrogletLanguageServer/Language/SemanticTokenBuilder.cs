@@ -40,7 +40,7 @@ public readonly record struct SemanticToken(TextSpan Span, FrogletTokenType Type
 /// come from the <b>lexer</b> — the compiler's own answer to "what is this word", which a
 /// regular expression can only approximate. Identifiers are classified from the
 /// <b>declaration index</b>, which is knowledge no highlighter can have: whether
-/// <c>hauteur</c> is a parameter, a field or a class is not visible in its spelling.
+/// <c>height</c> is a parameter, a field or a class is not visible in its spelling.
 /// </para>
 /// <para>
 /// Comments and whitespace never reach the parser's token stream, so they are left to the
