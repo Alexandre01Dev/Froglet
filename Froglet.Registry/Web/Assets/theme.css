@@ -203,6 +203,13 @@ a.card:hover { text-decoration: none; border-color: var(--border-strong); box-sh
 .tabs a:hover { color: var(--fg); text-decoration: none; }
 .tabs a[aria-current="page"] { color: var(--fg); border-bottom-color: var(--accent); }
 .tabs .count { color: var(--fg-subtle); font-weight: normal; }
+.notice-yanked { display: flex; gap: var(--space-2); align-items: flex-start; margin: var(--space-2) 0 0; padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--border); border-radius: var(--radius); background: var(--danger-soft); color: var(--danger-fg); font-size: var(--text-sm); }
+/* Narrow screens: every tab stays in sight (they wrap, tighter, without their icons) rather than scroll out of view. */
+@media (max-width: 760px) {
+  .tabs { flex-wrap: wrap; overflow-x: visible; row-gap: 0; }
+  .tabs a { padding: var(--space-2); }
+  .tabs a .icon { display: none; }
+}
 .pkg-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--space-6); align-items: start; }
 @media (max-width: 900px) { .pkg-layout { grid-template-columns: 1fr; } }
 .meta-card { position: sticky; top: 80px; display: grid; gap: var(--space-4); }

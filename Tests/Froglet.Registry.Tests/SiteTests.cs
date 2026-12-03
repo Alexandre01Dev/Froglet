@@ -102,6 +102,8 @@ public sealed class SiteTests
         string page = await registry.Http.GetStringAsync("/packages/greet/1.0.0");
         Assert.Contains(">yanked<", page);
         Assert.Contains(">verified<", page);
+        // The page still offers the install command: it says what yanked means for it.
+        Assert.Contains("1.0.0 is yanked: <code>frog add</code> and version ranges no longer pick it", page);
         Assert.Contains("verified publisher", await registry.Http.GetStringAsync("/users/alice"));
     }
 

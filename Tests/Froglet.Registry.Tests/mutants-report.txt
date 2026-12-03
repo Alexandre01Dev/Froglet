@@ -67,4 +67,8 @@ M68 killed by 8 test(s): TheTraceIsBounded_InEntries_ValuesAndCharacters; LongVa
 M69 killed by froglet-code.mjs — the definition link goes wherever the worker says (Web/Froglet.Playground.Wasm/wwwroot/froglet-code.js, 0 s)
 M70 killed by 1 test(s): TheComponentsScriptsKeepTheFramesIsolated — hover text put in the page as markup (Web/Froglet.Playground.Wasm/wwwroot/froglet-code.js, 10 s)
 M71 killed by 1 test(s): TheComponentsScriptsKeepTheFramesIsolated — the documentation link keeps the opener (Web/Froglet.Playground.Wasm/wwwroot/froglet-code.js, 9 s)
+M72 killed by 1 test(s): TheCodeTabShowsTheVersionsFilesFromItsArchive — the Code tab shows any path asked for (Froglet.Registry/Web/Pages.cs, 9 s)
+M73 killed by 1 test(s): TheCodeTabShowsTheVersionsFilesFromItsArchive — the Code tab puts a file's text in the page as markup (Froglet.Registry/Web/Pages.cs, 6 s)
+M74 killed by runnable.mjs — after json. the standard library's generic members drown the package's names (Web/Froglet.Playground.Wasm/Lsp/WebLanguageServer.cs, 21 s)
+M75 killed by runnable.mjs — no completion of a package's names after m. (Web/Froglet.Playground.Wasm/Lsp/PackageSymbols.cs, 13 s)
 M25 killed by 1 test(s): ForwardedAddressesAreBelievedOnlyFromTheConfiguredProxy — X-Forwarded-For believed from anyone (Froglet.Registry/Web/WebAuth.cs, 5 s)

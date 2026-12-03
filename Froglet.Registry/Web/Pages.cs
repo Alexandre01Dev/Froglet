@@ -143,6 +143,7 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
             </div>
             <p class="pkg-lead">{entry.Description ?? ""}</p>
             {Layout.Install("frog add " + name + (version is null ? "" : "@" + shown))}
+            {(record.Yanked ? Html.Of($"<p class=\"notice notice-yanked\">{Icons.Alert}<span>{shown} is yanked: <code>frog add</code> and version ranges no longer pick it; projects whose lock holds it still install it.</span></p>") : Html.Empty)}
             <nav class="tabs" aria-label="Package">
               {TabLink(self, "readme", tab, Icons.Book, "Readme", null)}
               {TabLink(self, "code", tab, Icons.Package, "Code", files.Count)}
