@@ -19,7 +19,7 @@ import sys
 import time
 
 TESTS = "Tests/Froglet.Tests/Froglet.Tests.csproj"
-FILTER = ("FullyQualifiedName~Froglet.Tests.Platform|"
+FILTER = ("FullyQualifiedName~Froglet.Tests.Platform|FullyQualifiedName~Froglet.Tests.FrogSupplyChainTests.PackageCodeStartingPrograms|"
           "FullyQualifiedName~Froglet.Tests.FrogSupplyChainTests.APackageForPhonesOnly|"
           "FullyQualifiedName~Froglet.Tests.FrogSupplyChainTests.PackageCodeReachingTheCamera")
 
@@ -38,8 +38,19 @@ DEVICE = F + "ProjectSystem/FletDeviceCapabilities.cs"
 
 # (file, text, replacement, what it breaks). Each text occurs exactly once in its file.
 MUTANTS = [
-    (PLATFORMS, '["pc"] = (FamilyLevel, new FletPlatformSet(0b000111))',
-     '["pc"] = (FamilyLevel, new FletPlatformSet(0b000011))', "pc forgets linux"),
+    (PLATFORMS, '[Desktop] = (FamilyLevel, new FletPlatformSet(0b000111))',
+     '[Desktop] = (FamilyLevel, new FletPlatformSet(0b000011))', "desktop forgets linux"),
+    (PLATFORMS, '[Unix] = (FamilyLevel, new FletPlatformSet(0b011110))',
+     '[Unix] = (FamilyLevel, new FletPlatformSet(0b001110))', "unix forgets ios"),
+    (PLATFORMS, '[Apple] = (FamilyLevel, new FletPlatformSet(0b010010))',
+     '[Apple] = (FamilyLevel, new FletPlatformSet(0b010110))', "apple takes linux"),
+    (PLATFORMS, "public static bool IsMorePrecise(FletPlatformSet a, FletPlatformSet b) => b.ContainsAll(a) && a != b;",
+     "public static bool IsMorePrecise(FletPlatformSet a, FletPlatformSet b) => b.ContainsAll(a);",
+     "a set is more precise than itself"),
+    (PLATFORMS, "return all.Where(candidate => !all.Any(other => IsMorePrecise(coverSet(other), coverSet(candidate)))).ToList();",
+     "return all;", "every candidate is the most precise"),
+    (PLATFORMS, "if (best.IsEmpty || set.Count < best.Count || (set.Count == best.Count && set.Mask < best.Mask))",
+     "if (best.IsEmpty || set.Count > best.Count)", "an annotation covers through its least precise name"),
     (PLATFORMS, "best = Math.Max(best, Level(name));", "best = Math.Min(best, Level(name));",
      "the cover level is the lowest"),
     (PLATFORMS, 'string.Equals(platform, "web", StringComparison.Ordinal) ? FletBuildTarget.Web',
@@ -58,7 +69,9 @@ MUTANTS = [
     (DEVICE, 'new("photos-add", "the photo library, to add pictures only", [], null, IosOnly, true, false),',
      'new("photos-add", "the photo library, to add pictures only", [], null, Apple, true, false),',
      "photos-add needs a reason on macOS"),
-    (FILE, "if (level > bestLevel)", "if (level >= bestLevel)", "the later variant wins a tie"),
+    (FILE, "if (SetOf(other, platform) == chosenSet)\n                    rival ??= other;\n                else\n                    ambiguous ??= other;",
+     "if (SetOf(other, platform) != chosenSet)\n                    rival ??= other;\n                else\n                    ambiguous ??= other;",
+     "FLET4124 and FLET4128 swapped"),
     (FILE, "return group.Base is { } baseMember && (!baseMember.IsAbstract || baseMember.HasBody) ? baseMember : null;",
      "return group.Base;", "an abstract base is chosen"),
     (FILE, "if (opener + 1 < firstBreak && closer > lastBreak)", "if (opener < firstBreak && closer >= lastBreak)",
@@ -84,7 +97,8 @@ MUTANTS = [
     (SELECTION, "if (wanted.Signature != signature)", "if (false)", "no FLET4120 for a signature"),
     (SELECTION, "if (available.Contains(Platform))\n            return true;", "return true;",
      "native modules exist everywhere"),
-    (SELECTION, "foreach (string name in CoveringNames(Platform))", "foreach (string name in CoveringNames(Platform).Reverse())",
+    (SELECTION, "CoveringNames(Platform).Where(name => File.Exists(stem + \".\" + name + \".flet\")),\n            name => FletPlatforms.Expand(name));",
+     "CoveringNames(Platform).Reverse().Where(name => File.Exists(stem + \".\" + name + \".flet\")),\n            name => FletPlatformSet.All);",
      "the most general file wins"),
     (COMPILATION, "if (platforms.Targeted is { } listed && !listed.Contains(compilationPlatform))",
      "if (platforms.Targeted is { } listed && listed.IsEmpty && !listed.Contains(compilationPlatform))", "no FLET4103"),
@@ -93,7 +107,7 @@ MUTANTS = [
     (PASSES, "if (type == first)\n                        continue;", "continue;", "no FLET1299 across arms"),
     (PASSES, ".Where(use => !requested.Contains(use.Capability))", ".Where(use => false)", "no FLET4202"),
     (PASSES, "if (literal is not null && requested.Contains(literal))", "if (true)", "no FLET4205"),
-    (GRAPH, "if (_platforms is not null && !_platforms.IsAvailable(nativeInfo!))", "if (false)",
+    (GRAPH, "if (_platforms is not null && !_platforms.IsAvailable(nativeInfo!, alias))", "if (false)",
      "an absent native module is included"),
     (GRAPH, "if (_platforms is not null && target.Manifest.Platforms.Targeted is { } works && !works.Contains(_platforms.Platform))",
      "if (false && target.Manifest.Platforms.Targeted is { } works)", "a package's platforms line is ignored"),
@@ -107,6 +121,22 @@ MUTANTS = [
     (FRAGMENTS, "if (depth > MaxPlistDepth)\n            throw", "if (depth > MaxPlistDepth * 100)\n            throw",
      "plist depth unbounded"),
     (FRAGMENTS, "if (content.Length > MaxFragmentCharacters)", "if (false)", "fragment size unbounded"),
+    (SELECTION, "if (best.Count > 1)\n                ambiguous =", "if (false)\n                ambiguous =",
+     "two files equally covering a platform are not ambiguous"),
+    (SELECTION, "alias ?? info.Name", "info.Name", "an absent module's alias is unknown"),
+    (F + "Hosting/FletHostBuilder.cs", "(names.Length == 0 || names.Any(name => !FletPlatforms.IsName(name)))", "false",
+     "a module's platforms are not checked"),
+    (DEVICE, 'new("process", "the system\'s programs, started by std.process", [], null, FletPlatformSet.Empty, true, false)',
+     'new("processes", "the system\'s programs, started by std.process", [], null, FletPlatformSet.Empty, true, false)',
+     "process is no capability"),
+    (F + "StandardLibrary/Process/StandardProcessModule.cs", "bool exited = process.WaitForExit(_options.Timeout);",
+     "bool exited = process.WaitForExit(TimeSpan.FromSeconds(30));", "a program's time is unbounded"),
+    (F + "StandardLibrary/Process/StandardProcessModule.cs", "if (_text.Length + read > _limit)", "if (false)",
+     "a program's output is unbounded"),
+    (F + "StandardLibrary/Process/StandardProcessModule.cs", "if (outcome.ExitCode != 0)\n        {", "if (false)\n        {",
+     "output() hides a failure"),
+    (F + "StandardLibrary/Process/StandardProcessModule.cs", 'Platforms: "windows, macos, linux, android");',
+     'Platforms: "native");', "std.process exists on iOS"),
     (FRAGMENTS, "if (isFolder ? !folders.Contains(name, StringComparer.Ordinal) : !files.Contains(name, StringComparer.Ordinal))",
      "if (false)", "no FLET4220"),
 ]
