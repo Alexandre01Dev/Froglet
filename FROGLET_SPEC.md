@@ -3374,8 +3374,8 @@ is the group's **base**, those with it its **variants**. When a function's name 
 
 **`abstract fun` at module scope** declares a function without a body: the contract of its group, which the variants
 implement. An abstract function at module scope has no body (`FLET4127` otherwise), and only a base can be abstract
-(`FLET4127`). Externs have no body either: they take `@platform` like functions, so the C symbols of one platform are declared
-beside the code that calls them:
+(`FLET4127`). Externs have no body either: they take `@platform` like functions, so the C symbols of one platform
+are declared beside the code that calls them:
 
 ```flet
 export abstract fun processId(): Int
