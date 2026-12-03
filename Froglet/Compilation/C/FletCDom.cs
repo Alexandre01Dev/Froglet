@@ -3,6 +3,7 @@ using System.Text;
 using Froglet.Compilation.Il;
 using Froglet.StandardLibrary.Dom;
 using Froglet.StandardLibrary.Platform;
+using Froglet.StandardLibrary.Trace;
 
 namespace Froglet.Compilation.C;
 
@@ -78,6 +79,21 @@ internal static class FletCDom
                 new CNativeFunctions.Native(parameters, Il(member.Return), member.CFunction, TakesStatus: true,
                     Definition: Runtime + JsonRuntime));
         }
+        // std.trace's natives (StandardTraceModule.cs): operations 180 to 183 of the attached page host. measure itself
+        // is a function the compiler writes (FletTraceSynthesis), whose defer reaches the end on every way out.
+        IlValueType text = Il("String");
+        (string Name, IlValueType[] Parameters, IlValueType Result, string Function)[] trace =
+        [
+            ("mark", [text], Il("Void"), "froglet_trace_mark_1"),
+            ("mark", [text, text], Il("Void"), "froglet_trace_mark"),
+            ("report", [text], Il("Bool"), "froglet_trace_report"),
+            (TraceApi.BeginName, [text], Il("Void"), "froglet_trace_begin"),
+            (TraceApi.EndName, [], Il("Void"), "froglet_trace_end")
+        ];
+        foreach ((string name, IlValueType[] parameters, IlValueType result, string function) in trace)
+            CNativeFunctions.Register(TraceApi.ModuleName + "." + name, parameters.Length,
+                new CNativeFunctions.Native(parameters, result, function, TakesStatus: false,
+                    Definition: Runtime + TraceRuntime));
         // std.platform's natives (StandardPlatformModule.cs): what the attached page's root says, else the build's.
         foreach (string function in (string[])["name", "form"])
             CNativeFunctions.Register(StandardPlatformModule.NativeHostModule + "." + function, 0,
@@ -318,6 +334,9 @@ internal static class FletCDom
         /* The slots holding a function: the others were let go by the host (dom_forget) and are taken again. */
         FROGLET_MAYBE_UNUSED static int64_t froglet_dom_listener_live;
         FROGLET_MAYBE_UNUSED static char froglet_dom_message[256];
+        /* std.trace: how many measures are open, and which of the 64 innermost reached the host (bit d: depth d). */
+        FROGLET_MAYBE_UNUSED static int64_t froglet_trace_depth;
+        FROGLET_MAYBE_UNUSED static uint64_t froglet_trace_sent;
         #define FROGLET_DOM_MAX_LISTENERS 65536
         FROGLET_MAYBE_UNUSED static const FrogletListDef froglet_dom_value_list =
             { "List<Element>", FROGLET_NULL, (uint16_t)sizeof(FrogletValue), NULL, true, false };
@@ -514,6 +533,8 @@ internal static class FletCDom
             free(froglet_dom_listeners);
             froglet_dom_listeners = NULL;
             froglet_dom_listener_count = froglet_dom_listener_capacity = froglet_dom_listener_live = 0;
+            froglet_trace_depth = 0;
+            froglet_trace_sent = 0;
             froglet_dom_host = NULL;
             froglet_dom_context = NULL;
         }
@@ -595,6 +616,87 @@ internal static class FletCDom
 
         FROGLET_MAYBE_UNUSED static FrogletValue froglet_platform_form(FrogletStatus *status) {
             return froglet_platform_text("data-form-factor", "desktop", status);
+        }
+        #endif
+
+        """;
+
+    /// <summary>
+    /// std.trace natively: <c>mark</c> is operation 180 (<c>text</c> the name, <c>text2</c> the detail), a measure's
+    /// begin 181 (<c>text</c> the name) and its end 182, <c>report</c> 183 (<c>text</c> the reason, the answer's
+    /// <c>value</c> the Bool). Tracing never fails a script: without a host, with a host that refuses the operation (one
+    /// older than the black box), or without memory for the text, a call does nothing and <c>report</c> answers false.
+    /// Of nested measures, the 64 innermost are sent, as many as LilyFrame's host keeps open; an end is sent only for a
+    /// begin that reached the host, so a begin that did not never ends the measure around it.
+    /// </summary>
+    internal static readonly string TraceRuntime = """
+        #ifndef FROGLET_TRACE_RT
+        #define FROGLET_TRACE_RT 1
+        FROGLET_MAYBE_UNUSED static bool froglet_trace_send(uint32_t op, FrogletValue text, FrogletValue text2, int64_t *answer) {
+            if (froglet_dom_host == NULL)
+                return false;
+            FrogletDomCall call;
+            memset(&call, 0, sizeof call);
+            call.op = op;
+            call.number = -1;
+            char *owned[2] = { NULL, NULL };
+            size_t length = 0;
+            if (text.kind == FROGLET_STRING) {
+                owned[0] = froglet_lib_text_to_utf8(text, &length);
+                if (owned[0] == NULL)
+                    return false;
+                call.text = owned[0];
+                call.text_length = length;
+            }
+            if (text2.kind == FROGLET_STRING) {
+                owned[1] = froglet_lib_text_to_utf8(text2, &length);
+                if (owned[1] == NULL) {
+                    free(owned[0]);
+                    return false;
+                }
+                call.text2 = owned[1];
+                call.text2_length = length;
+            }
+            FrogletDomResult result;
+            memset(&result, 0, sizeof result);
+            froglet_dom_host(froglet_dom_context, &call, &result);
+            free(owned[0]);
+            free(owned[1]);
+            if (answer != NULL)
+                *answer = result.value;
+            return result.status == 0;
+        }
+        FROGLET_MAYBE_UNUSED static void froglet_trace_mark(FrogletValue name, FrogletValue detail) {
+            (void)froglet_trace_send(180u, name, detail, NULL);
+        }
+        FROGLET_MAYBE_UNUSED static void froglet_trace_mark_1(FrogletValue name) {
+            (void)froglet_trace_send(180u, name, froglet_null(), NULL);
+        }
+        FROGLET_MAYBE_UNUSED static void froglet_trace_begin(FrogletValue name) {
+            int64_t depth = froglet_trace_depth++;
+            if (depth >= 64)
+                return;
+            uint64_t bit = (uint64_t)1 << depth;
+            if (froglet_trace_send(181u, name, froglet_null(), NULL))
+                froglet_trace_sent |= bit;
+            else
+                froglet_trace_sent &= ~bit;
+        }
+        FROGLET_MAYBE_UNUSED static void froglet_trace_end(void) {
+            if (froglet_trace_depth <= 0)
+                return;
+            int64_t depth = --froglet_trace_depth;
+            if (depth >= 64)
+                return;
+            uint64_t bit = (uint64_t)1 << depth;
+            if ((froglet_trace_sent & bit) == 0)
+                return;
+            froglet_trace_sent &= ~bit;
+            (void)froglet_trace_send(182u, froglet_null(), froglet_null(), NULL);
+        }
+        FROGLET_MAYBE_UNUSED static bool froglet_trace_report(FrogletValue reason) {
+            int64_t answer = 0;
+            return froglet_trace_send(183u, reason, froglet_null(), &answer) && answer != 0;
         }
         #endif
 
