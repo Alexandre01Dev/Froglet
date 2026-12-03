@@ -1,0 +1,171 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": 1,
+      "guid": "6f1e2b3c-4d5e-6f70-8192-a3b4c5d6e7f8",
+      "name": "Ground",
+      "components": [
+        {
+          "$type": "Core.Components.TransformComponent",
+          "properties": {
+            "X": 0,
+            "Y": -120,
+            "Z": 0,
+            "RotationX": 0,
+            "RotationY": 0,
+            "RotationZ": 0,
+            "ScaleX": 1,
+            "ScaleY": 1,
+            "ScaleZ": 1,
+            "Position": [
+              0,
+              -120,
+              0
+            ],
+            "Rotation": [
+              0,
+              0,
+              0
+            ],
+            "Scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "$type": "Core.Components.SpriteComponent",
+          "properties": {
+            "Layer": 0,
+            "Mode": "Custom",
+            "TargetSize": [
+              1,
+              1
+            ],
+            "CustomSize": [
+              460,
+              36
+            ],
+            "PixelsPerUnit": 100,
+            "RebuildOnTransformChange": false,
+            "FlipX": false,
+            "FlipY": false,
+            "Color": [
+              0.24,
+              0.27,
+              0.34,
+              1
+            ],
+            "BackgroundColor": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "UVOffset": [
+              0,
+              0
+            ],
+            "UVScale": [
+              1,
+              1
+            ],
+            "Pivot": [
+              0.5,
+              0.5
+            ],
+            "Shape": "Rectangle",
+            "ShapeOutline": false,
+            "ShapeSegments": 32,
+            "StarInnerRatio": 0.5
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "guid": "0a9b8c7d-6e5f-4031-b2a3-948576cd0e1f",
+      "name": "Target",
+      "components": [
+        {
+          "$type": "Core.Components.TransformComponent",
+          "properties": {
+            "X": 150,
+            "Y": 60,
+            "Z": 0,
+            "RotationX": 0,
+            "RotationY": 0,
+            "RotationZ": 0,
+            "ScaleX": 1,
+            "ScaleY": 1,
+            "ScaleZ": 1,
+            "Position": [
+              150,
+              60,
+              0
+            ],
+            "Rotation": [
+              0,
+              0,
+              0
+            ],
+            "Scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "$type": "Core.Components.SpriteComponent",
+          "properties": {
+            "Layer": 1,
+            "Mode": "Custom",
+            "TargetSize": [
+              1,
+              1
+            ],
+            "CustomSize": [
+              90,
+              90
+            ],
+            "PixelsPerUnit": 100,
+            "RebuildOnTransformChange": false,
+            "FlipX": false,
+            "FlipY": false,
+            "Color": [
+              0.9,
+              0.55,
+              0.2,
+              1
+            ],
+            "BackgroundColor": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "UVOffset": [
+              0,
+              0
+            ],
+            "UVScale": [
+              1,
+              1
+            ],
+            "Pivot": [
+              0.5,
+              0.5
+            ],
+            "Shape": "Circle",
+            "ShapeOutline": true,
+            "ShapeSegments": 32,
+            "StarInnerRatio": 0.5
+          }
+        }
+      ]
+    }
+  ]
+}

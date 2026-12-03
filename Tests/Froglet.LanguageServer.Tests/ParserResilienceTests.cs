@@ -34,29 +34,29 @@ public sealed class ParserResilienceTests
     {
         { "member access with nothing after the dot", "x." },
         { "member access inside a condition", "if (x." },
-        { "chained member access, unfinished", "joueur.position." },
+        { "chained member access, unfinished", "player.position." },
         { "call with no arguments and no closing", "print(" },
         { "call with a trailing comma", "print(a," },
-        { "unclosed string", "print(\"bonjour" },
+        { "unclosed string", "print(\"hello" },
         { "unclosed string with accents", "print(\"héros 🐸" },
         { "unclosed block", "fun f() {" },
         { "unclosed block with a statement", "fun f() {\n  var x = 1" },
         { "parameter list interrupted", "fun f(" },
         { "parameter list with a brace instead", "fun f( {" },
-        { "class with no body", "class Grenouille" },
-        { "class body left open", "class Grenouille {" },
+        { "class with no body", "class Frog" },
+        { "class body left open", "class Frog {" },
         { "binary operator with no right operand", "var x = 1 +" },
         { "assignment with no value", "var x =" },
         { "declaration with no name", "var" },
         { "if with no condition", "if (" },
         { "if with an empty condition", "if ()" },
-        { "while with no body", "while (vrai)" },
+        { "while with no body", "while (running)" },
         { "for with nothing in it", "for (" },
-        { "index with no closing bracket", "liste[0" },
-        { "empty index", "liste[]" },
+        { "index with no closing bracket", "items[0" },
+        { "empty index", "items[]" },
         { "list literal left open", "var l = [1, 2," },
         { "import with nothing after it", "import" },
-        { "import with a trailing dot", "import moteur." },
+        { "import with a trailing dot", "import engine." },
         { "stray closing brace", "}" },
         { "stray closing parenthesis", ")" },
         { "only an operator", "+" },
@@ -140,7 +140,7 @@ public sealed class ParserResilienceTests
         // This is the single most important shape in the whole increment: it is what
         // completion attaches to. Without it, "x." offers nothing at the exact moment the
         // user asked for everything.
-        SyntaxTree tree = ParseWithinBudget("joueur.", "member access");
+        SyntaxTree tree = ParseWithinBudget("player.", "member access");
 
         MemberAccessExpressionSyntax? access = FindFirst<MemberAccessExpressionSyntax>(tree.Root);
 
@@ -154,7 +154,7 @@ public sealed class ParserResilienceTests
     [Fact]
     public void A_dot_inside_an_unfinished_condition_still_yields_a_member_access()
     {
-        SyntaxTree tree = ParseWithinBudget("if (joueur.", "member access in a condition");
+        SyntaxTree tree = ParseWithinBudget("if (player.", "member access in a condition");
 
         MemberAccessExpressionSyntax? access = FindFirst<MemberAccessExpressionSyntax>(tree.Root);
 

@@ -25,8 +25,8 @@ const repositoryDirectory = path.dirname(editorsDirectory);
 const metadataPath = path.join(languageDirectory, "froglet-language.json");
 const checkOnly = process.argv.includes("--check");
 const metadata = JSON.parse(await readFile(metadataPath, "utf8"));
-const frogIconIco = await readFile(path.join(repositoryDirectory, "Core/Assets/Icons/frog_normal.ico"));
-const frogIconPng = await readFile(path.join(repositoryDirectory, "Core/Assets/Icons/frog_normal.png"));
+const frogIconIco = await readFile(path.join(repositoryDirectory, "Editors/Language/icons/frog_normal.ico"));
+const frogIconPng = await readFile(path.join(repositoryDirectory, "Editors/Language/icons/frog_normal.png"));
 
 // The collections whose members the metadata writes over their element type T, where the .fleti says Any.
 const elementCollectionTypes =
@@ -271,7 +271,7 @@ function validateMetadata(value) {
     entry.sourcePath === "Froglet/Interfaces/std.fleti"));
   assert.ok(value.interfaces.modules.some((entry) =>
     entry.name === "core" && entry.fileName === "core.fleti" &&
-    entry.sourcePath === "Core/Scripting/FrogletBindings/Interfaces/core.fleti"));
+    entry.sourcePath === "EngineContracts/core.fleti"));
   assert.ok(value.interfaces.modules.some((entry) =>
     entry.name === "http" && entry.fileName === "http.fleti" &&
     entry.sourcePath === "Froglet/Interfaces/http.fleti"));

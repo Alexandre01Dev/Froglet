@@ -132,7 +132,7 @@ extension supports VS Code's Restricted Mode in a limited way:
 
 - **Restricted Mode.** The folder's own values of `froglet.lsp.path` and `froglet.debug.adapterPath` are ignored
   (they are `restrictedConfigurations`), a language server or CLI built inside the folder (`Tools/…/bin/…` beside a
-  `FrogEngine.sln`) is not used, and Run and Debug are refused. The language server you installed (your user settings,
+  `Froglet.sln`) is not used, and Run and Debug are refused. The language server you installed (your user settings,
   `FROGLET_LSP`, or the PATH) still runs: it only reads files. The *Froglet Language Server* output says what was
   skipped.
 - **Trusted folder.** A program the folder chose — a workspace value of one of those settings, or a build inside the

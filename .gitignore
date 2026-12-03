@@ -1,0 +1,21 @@
+# .NET build outputs
+bin/
+obj/
+publish/
+artifacts/
+dist/
+*.nupkg
+TestResults/
+
+# IDEs
+.idea/
+.vs/
+*.DotSettings.user
+*.user
+
+# Node (editor extensions)
+node_modules/
+
+# OS files
+.DS_Store
+Thumbs.db

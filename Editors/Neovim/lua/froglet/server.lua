@@ -19,7 +19,7 @@ M.minimum_version = "0.1.0"
 --- 4. A build inside the repository, found by walking up from the file. Development only, last so
 ---    that it can never silently shadow an installed server, and only when the user's own config
 ---    sets `vim.g.froglet_lsp_allow_repository_build = true`: a cloned folder can plant
----    `Tools/FrogletLanguageServer/bin/…/FrogletLanguageServer.dll` beside a `FrogEngine.sln`, and
+---    `Tools/FrogletLanguageServer/bin/…/FrogletLanguageServer.dll` beside a `Froglet.sln`, and
 ---    opening a file there must not run it (Docs/froglet/security.md).
 ---
 --- @param start_path string A path inside the project, used for step 4.
@@ -103,7 +103,7 @@ function M.find_repository_build(start_path)
   local directory = vim.fn.fnamemodify(start_path, ":p:h")
 
   while directory and directory ~= "/" and directory ~= "" do
-    if vim.fn.filereadable(directory .. "/FrogEngine.sln") == 1 then
+    if vim.fn.filereadable(directory .. "/Froglet.sln") == 1 then
       for _, configuration in ipairs({ "Debug", "Release" }) do
         local candidate = table.concat({
           directory,

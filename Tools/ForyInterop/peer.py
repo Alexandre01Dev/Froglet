@@ -83,7 +83,7 @@ def numbered_fory():
 CASES = {
     "int": ("named", 300),
     "negative": ("named", -9_000_000_000),
-    "string": ("named", "grenouille \N{FROG FACE} é"),
+    "string": ("named", "frog \N{FROG FACE} é"),
     "float": ("named", 1.5),
     "bool": ("named", True),
     "list_of_strings": ("named", ["a", "bc", ""]),

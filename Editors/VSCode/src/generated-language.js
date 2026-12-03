@@ -252,7 +252,7 @@ module.exports = {
       {
         "name": "core",
         "fileName": "core.fleti",
-        "sourcePath": "Core/Scripting/FrogletBindings/Interfaces/core.fleti"
+        "sourcePath": "EngineContracts/core.fleti"
       },
       {
         "name": "http",

@@ -36,10 +36,10 @@ public static class RepositoryLayout
         DirectoryInfo? directory = new(AppContext.BaseDirectory);
         while (directory is not null)
         {
-            if (File.Exists(Path.Combine(directory.FullName, "FrogEngine.sln")))
+            if (File.Exists(Path.Combine(directory.FullName, "Froglet.sln")))
                 return directory.FullName;
             directory = directory.Parent;
         }
-        throw new DirectoryNotFoundException($"No FrogEngine.sln found above '{AppContext.BaseDirectory}'.");
+        throw new DirectoryNotFoundException($"No Froglet.sln found above '{AppContext.BaseDirectory}'.");
     }
 }
