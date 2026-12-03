@@ -85,6 +85,21 @@ public sealed class FletCCompiler
     /// <c>froglet-tracy.h</c>. Off by default, and then the unit has no zone and no include: the switch adds lines,
     /// it changes none (TracyInstrumentationTests), so a build without it compiles the same C as if it did not exist.
     /// </summary>
+    /// <example>
+    /// <c>fun fib(n: Int): Int { … }</c> declared on line 10 of <c>game.flet</c> is emitted as:
+    /// <code>
+    /// FROGLET_ZONE_DECLARE(flet_fib_0, "fib", "game.flet", 10)
+    /// static int64_t flet_fib_0(int64_t v0, FrogletStatus *status)
+    /// {
+    ///     FROGLET_ZONE_ENTER(flet_fib_0);
+    /// #line 11 "game.flet"
+    ///     …
+    /// flet_done:;
+    ///     FROGLET_ZONE_LEAVE();
+    ///     return result;
+    /// }
+    /// </code>
+    /// </example>
     public bool InstrumentFunctions { get; init; }
 
     /// <summary>The header an instrumented unit includes (<see cref="InstrumentFunctions"/>): Tracy's side of the program.</summary>

@@ -28,6 +28,7 @@ public interface IFletTraceSink
     bool Report(string reason);
 
     /// <summary>A number at this instant, under a name (the black box's counter, a profiler's plot). Does nothing by default.</summary>
+    /// <example><c>trace.plot("farthest", 64.32);</c> calls <c>Plot("farthest", 64.32)</c>; an Int is given as a Float.</example>
     void Plot(string name, double value)
     {
     }
@@ -36,6 +37,7 @@ public interface IFletTraceSink
     /// A frame ends here: the main frame when <paramref name="name"/> is empty, else a frame set of that name. Does
     /// nothing by default (an engine marks its own frames).
     /// </summary>
+    /// <example><c>trace.frame();</c> calls <c>Frame("")</c>; <c>trace.frame("physics");</c> calls <c>Frame("physics")</c>.</example>
     void Frame(string name)
     {
     }
@@ -84,6 +86,23 @@ public static class TraceApi
 /// out of it — a <c>return</c>, a failure: the compiler writes it as a function with a <c>defer</c>
 /// (FletTraceSynthesis), so the virtual machine, the IL and C backends all keep that guarantee.
 /// </remarks>
+/// <example>
+/// A game loop that names its phases, plots a number and marks its frames (the whole program is
+/// <c>Examples/Froglet/tracy/diagnose.flet</c>; <c>frog diagnose</c> captures it, <c>read_trace.py</c> next to it
+/// reads the capture back):
+/// <code>
+/// include std.trace as trace;
+///
+/// trace.mark("start", "40 frames");            // a message: "start: 40 frames"
+/// for (frame in 0..40) {
+///     trace.measure("simulate", fun() {        // a named zone around the block
+///         trace.plot("farthest", step(particles, 0.016));   // a number over time
+///     });
+///     trace.frame();                           // the frame ends here
+/// }
+/// trace.frame("physics");                      // a frame set of its own, by name
+/// </code>
+/// </example>
 public sealed class StandardTraceModule : IFletModule
 {
     private IFletTraceSink? _sink;

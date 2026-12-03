@@ -139,4 +139,9 @@ PY
 grep -q '^# Black box: diagnose — diagnosis$' "$out/resume.md" || { echo "FAIL: resume.md has no title" >&2; exit 1; }
 grep -q '^- froglet: fib (diagnose.flet:' "$out/resume.md" || { echo "FAIL: resume.md does not list fib" >&2; exit 1; }
 grep -q '\[stdout\] frame 0 labels 50' "$out/logs.txt" || { echo "FAIL: logs.txt has no printed line" >&2; exit 1; }
+
+# The example's reader reads the capture back (Examples/Froglet/tracy/read_trace.py).
+read_back=$(python3 -I "$root/Examples/Froglet/tracy/read_trace.py" "$out/trace.json")
+echo "$read_back" | grep -q '^  fib  *.*diagnose.flet:10  *18600 calls' || { echo "FAIL: read_trace.py does not show fib" >&2; exit 1; }
+echo "$read_back" | grep -q '^  farthest  *40 points' || { echo "FAIL: read_trace.py does not show the plot" >&2; exit 1; }
 echo "OK: $out"

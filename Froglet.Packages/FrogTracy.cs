@@ -15,6 +15,14 @@ namespace Froglet.Packages;
 /// The viewer that opens a capture, and the one that connects live, must be the same release: Tracy's protocol and
 /// file format change between releases.
 /// </remarks>
+/// <example>
+/// From a shell, on the example of <c>Examples/Froglet/tracy</c>:
+/// <code>
+/// frog diagnose Examples/Froglet/tracy/diagnose.flet --output report   # capture.tracy, trace.json, resume.md, logs.txt
+/// python3 Examples/Froglet/tracy/read_trace.py report/trace.json       # the capture read back as text
+/// frog run --native --tracy --tracy-wait game.flet                     # live: waits for Tracy's viewer to connect
+/// </code>
+/// </example>
 public static partial class FrogTracy
 {
     /// <summary>The release every piece is built from.</summary>
