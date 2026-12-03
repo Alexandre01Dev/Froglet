@@ -41,6 +41,23 @@ public sealed class RegistryService(RegistryOptions options, Repository reposito
     private readonly ConcurrentDictionary<string, (byte[] Json, string ETag, long Expires)> _indexCache = new(StringComparer.Ordinal);
 
     public RegistryOptions Options => options;
+
+    private Web.RunHost? _run;
+    private bool _runComputed;
+
+    /// <summary>The playground pages load runnable examples from, or null when none is served (--playground).</summary>
+    public Web.RunHost? Run
+    {
+        get
+        {
+            if (!_runComputed)
+            {
+                _run = Web.RunHost.Of(options.PlaygroundDirectory, options.MonacoDirectory);
+                _runComputed = true;
+            }
+            return _run;
+        }
+    }
     public Repository Repository => repository;
     public IBlobStore Blobs => blobs;
 

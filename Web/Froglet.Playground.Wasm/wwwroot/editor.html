@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Froglet example editor</title>
+<link rel="stylesheet" href="editor.css">
+</head>
+<body>
+<!-- The editor frame of froglet-embed/1: opened when a reader edits a runnable example, never before. Monaco when the
+     registry serves it, a plain text area otherwise. Its language server is the page's runtime frame, reached
+     through the host page; this frame runs no Froglet itself. Sandboxed with an opaque origin, like the runtime. -->
+<div id="editor" class="editor"></div>
+<script type="module" src="editor-frame.js"></script>
+</body>
+</html>

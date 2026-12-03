@@ -1,0 +1,9 @@
+:root { color-scheme: light dark; --bg: #ffffff; --fg: #1b1f24; --border: #d7dce2; }
+:root[data-theme="dark"] { --bg: #0f1419; --fg: #e6e9ed; --border: #2b333d; }
+html, body { margin: 0; padding: 0; background: var(--bg); color: var(--fg); }
+.editor { min-height: 120px; }
+.editor textarea {
+  box-sizing: border-box; display: block; width: 100%; min-height: 120px; margin: 0; padding: 12px 14px; border: 0;
+  background: var(--bg); color: var(--fg); resize: vertical; outline: none;
+  font: 13px/20px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; tab-size: 4;
+}

@@ -1,7 +1,11 @@
 namespace Froglet.Packages;
 
-/// <summary>A runnable example of a page: its code, the output it must print (or null), its first line in the page.</summary>
-public sealed record FrogRunnableExample(string Page, int Line, string Code, string? ExpectedOutput);
+/// <summary>
+/// A runnable example of a page: its code, the output it must print (or null), its first line in the page, and the
+/// output surface it is shown on (<c>console</c>, the only one today; a later one, such as a live preview, is named
+/// with <c>surface=…</c> on the fence).
+/// </summary>
+public sealed record FrogRunnableExample(string Page, int Line, string Code, string? ExpectedOutput, string Surface = "console");
 
 /// <summary>
 /// The runnable examples of a package's Markdown (README and docs pages): a fenced block whose info string is
@@ -13,6 +17,20 @@ public sealed record FrogRunnableExample(string Page, int Line, string Code, str
 public static class FrogRunnableExamples
 {
     public const int MaxExamples = 200;
+
+    /// <summary>The surfaces frogpkg and frog publish know. An example on another one is kept, shown as not runnable.</summary>
+    public static readonly IReadOnlyList<string> Surfaces = ["console"];
+
+    /// <summary>The surface a fence's words name: <c>surface=name</c>, <c>console</c> when none does.</summary>
+    public static string SurfaceOf(string arguments)
+    {
+        foreach (string word in arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (word.StartsWith("surface=", StringComparison.Ordinal))
+                return word[8..];
+        }
+        return "console";
+    }
 
     public static IReadOnlyList<FrogRunnableExample> Extract(string page, string markdown)
     {
@@ -40,7 +58,7 @@ public static class FrogRunnableExamples
             {
                 (expected, index) = Body(lines, look + 1, outputFence);
             }
-            examples.Add(new FrogRunnableExample(page, start + 1, body, expected));
+            examples.Add(new FrogRunnableExample(page, start + 1, body, expected, SurfaceOf(string.Join(' ', words.Skip(1)))));
         }
         return examples;
     }

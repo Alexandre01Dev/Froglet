@@ -16,6 +16,8 @@ import time
 
 ROOT = pathlib.Path.cwd()
 TESTS = "Tests/Froglet.Registry.Tests/Froglet.Registry.Tests.csproj"
+# The component's protocol is tested in Node too: a mutant of a script is first tried against these (no build).
+NODE_TESTS = ["Web/Froglet.Playground.Wasm/test/embed-protocol.mjs"]
 
 MUTANTS = [
     ("M1", "Froglet.Registry/Web/WebAuth.cs", "return Secrets.FixedTimeEquals(formToken, session.Csrf);", "return true;", "CSRF token of a session not checked"),
@@ -54,8 +56,16 @@ MUTANTS = [
     ("M33", "Froglet.Packages/FrogRunnableWorkspace.cs", "if (version.DeclaredCapabilities.Count > 0)", "if (false)", "packages with capabilities run in the browser"),
     ("M34", "Froglet.Packages/FrogRunnableWorkspace.cs", "if (!verified.TryGetValue(dependency, out var resolved) ||", "if (verified.TryGetValue(dependency, out var resolved) && false &&", "a runnable example's closure not checked"),
     ("M35", "Froglet.Registry/Web/WebAuth.cs", '"sandbox allow-scripts; default-src', '"default-src', "the run frame not sandboxed"),
-    ("M36", "Web/Froglet.Playground.Wasm/wwwroot/froglet-runnable.js", 'frame.setAttribute("sandbox", "allow-scripts");', 'frame.setAttribute("sandbox", "allow-scripts allow-same-origin");', "the run frame shares the registry's origin"),
-    ("M37", "Web/Froglet.Playground.Wasm/wwwroot/froglet-runnable.js", "if (event.source !== frame.contentWindow) return;", "", "the page listens to any frame's messages"),
+    ("M36", "Web/Froglet.Playground.Wasm/wwwroot/froglet-runnable.js", 'this.frame.setAttribute("sandbox", "allow-scripts");', 'this.frame.setAttribute("sandbox", "allow-scripts allow-same-origin");', "the runtime frame shares the registry's origin"),
+    ("M37", "Web/Froglet.Playground.Wasm/wwwroot/froglet-runnable.js", "if (event.source !== this.frame.contentWindow) return;", "", "the page listens to any frame's run events"),
+    ("M39", "Web/Froglet.Playground.Wasm/wwwroot/froglet-runnable.js", 'frame.className = "runnable-editor";\n    frame.setAttribute("sandbox", "allow-scripts");', 'frame.className = "runnable-editor";\n    frame.setAttribute("sandbox", "allow-scripts allow-same-origin");', "the editor frame shares the registry's origin"),
+    ("M40", "Web/Froglet.Playground.Wasm/wwwroot/froglet-runnable.js", "if (event.source !== frame.contentWindow) return;", "", "the page takes editor messages from any frame"),
+    ("M41", "Web/Froglet.Playground.Wasm/wwwroot/runtime-frame.js", "if (event.source !== window.parent) return;", "", "the runtime frame obeys any window"),
+    ("M42", "Web/Froglet.Playground.Wasm/wwwroot/froglet-embed.js", 'if (!FILE.test(name) || name !== "main.flet" || ', "if (", "the protocol takes any file name"),
+    ("M43", "Web/Froglet.Playground.Wasm/wwwroot/froglet-embed.js", "return isObject(data) && data.protocol === PROTOCOL && typeof data.type === \"string\";", "return isObject(data) && typeof data.type === \"string\";", "messages of another protocol accepted"),
+    ("M44", "Froglet.Registry/Web/Assets/app.js", "if (/^\\/run\\/b\\/[0-9a-f]{16}\\/$/.test(runBase)) {", "if (runBase) {", "the component imported from wherever the page says"),
+    ("M45", "Froglet.Registry/RegistryApp.cs", "registry.Run is { } run && build == run.Build ? ", "registry.Run is { } run ? ", "any build id served as immutable"),
+    ("M46", "Froglet.Registry/Web/Layout.cs", '{run.Base}\\" data-size', '{run.Base}\\"><script type=\\"module\\" src=\\"{run.Base}froglet-runnable.js\\"></script><meta data-size', "a page view loads the component"),
     ("M38", "Froglet.Registry/RegistryService.cs", "string? reason = resolution.Packages.Select(", "string? reason = null; _ = resolution.Packages.Select(", "the runnable API ignores why a package cannot run"),
     ("M25", "Froglet.Registry/Web/WebAuth.cs", "!remote.MapToIPv6().Equals(proxy.MapToIPv6())", "false", "X-Forwarded-For believed from anyone"),
 ]
@@ -80,8 +90,11 @@ def main():
         started = time.time()
         try:
             file.write_text(original.replace(old, new), encoding="utf-8")
-            build = run(["dotnet", "build", TESTS, "-nologo", "-v", "q", "-m:2"])
-            if build.returncode != 0:
+            node = [test for test in NODE_TESTS if path.endswith(".js") and run(["node", test]).returncode != 0]
+            build = None if node else run(["dotnet", "build", TESTS, "-nologo", "-v", "q", "-m:2"])
+            if node:
+                verdict = "killed by " + ", ".join(pathlib.Path(test).name for test in node)
+            elif build.returncode != 0:
                 verdict = "killed (does not compile)"
             else:
                 test = run(["dotnet", "test", TESTS, "--no-build", "-nologo"])

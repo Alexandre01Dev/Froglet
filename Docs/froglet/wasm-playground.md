@@ -49,9 +49,10 @@ rules as `frog install`, into .NET's in-memory file system, under a manifest tha
 refuses them all. A runtime started after a stop or a time limit gets them again. The language server sees them when
 the document is `file:///frogpkg/example/main.flet`. Only pure Froglet packages are accepted.
 
-`froglet-runnable.js` (for the page) and `runnable.html` / `runnable-frame.js` (the sandboxed frame) are the reusable
-component frogpkg uses: any page with `data-froglet-run` blocks can load them from wherever the playground is served
-(see `Docs/FROGPKG.md`, *Runnable examples*). `test/runnable.mjs` checks the workspace under Node with real archives.
+`froglet-runnable.js` (the host page's side), `runtime.html` (the shared, invisible runtime frame) and `editor.html`
+(the editor frame, on Edit only) are the reusable component frogpkg uses; they speak `froglet-embed/1`
+(`Docs/froglet/embed-protocol.md`, parsed by `froglet-embed.js`). `test/runnable.mjs` checks the workspace under Node
+with real archives; `test/embed-protocol.mjs` checks the protocol, with seeded random messages.
 
 ## Checking an answer (InTrain)
 

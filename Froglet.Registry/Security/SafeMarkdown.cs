@@ -1,3 +1,4 @@
+using Froglet.Packages;
 using Markdig;
 using Markdig.Renderers;
 using Markdig.Renderers.Html;
@@ -74,10 +75,10 @@ public static partial class SafeMarkdown
         return Html.Raw(Examples(html, links?.Runnable));
     }
 
-    [GeneratedRegex("<pre><code class=\"language-(?:froglet|flet)( runnable)?\">(.*?)</code></pre>", RegexOptions.Singleline)]
+    [GeneratedRegex("<pre><code class=\"language-(?:froglet|flet)( runnable(?:-elsewhere)?)?\">(.*?)</code></pre>", RegexOptions.Singleline)]
     private static partial Regex FrogletBlock();
 
-    [GeneratedRegex("<pre><code class=\"language-froglet runnable\">(.*?)</code></pre>", RegexOptions.Singleline)]
+    [GeneratedRegex("<pre><code class=\"language-froglet runnable(-elsewhere)?\">(.*?)</code></pre>", RegexOptions.Singleline)]
     private static partial Regex RunnableBlock();
 
     [GeneratedRegex("<pre><code class=\"language-output\">(.*?)</code></pre>", RegexOptions.Singleline)]
@@ -85,8 +86,10 @@ public static partial class SafeMarkdown
 
     /// <summary>
     /// A <c>froglet run</c> block becomes a runnable example: the code, then a Run bar the page's script reveals (hidden
-    /// without it), or the reason the package cannot run in a browser. An <c>output</c> block is the recorded output
-    /// (checked by frog publish), labelled. Without <paramref name="runnable"/> the block stays plain code.
+    /// without it: Run, and Edit, which opens the editor), or the reason the package cannot run in a browser. An example
+    /// asking for an output surface this site does not have (<c>surface=…</c> other than <c>console</c>) says so. An
+    /// <c>output</c> block is the recorded output (checked by frog publish), labelled. Without
+    /// <paramref name="runnable"/> the block stays plain code.
     /// </summary>
     private static string Examples(string html, RunnableExample? runnable)
     {
@@ -94,13 +97,15 @@ public static partial class SafeMarkdown
             "<div class=\"expected-output\"><div class=\"label\">Expected output</div><pre><code>" + match.Groups[1].Value + "</code></pre></div>");
         return RunnableBlock().Replace(html, match =>
         {
-            string code = "<pre><code class=\"language-froglet\">" + match.Groups[1].Value + "</code></pre>";
+            string code = "<pre><code class=\"language-froglet\">" + match.Groups[2].Value + "</code></pre>";
             if (runnable is null)
                 return code;
+            if (match.Groups[1].Success)
+                return Html.Of($"<div class=\"runnable\">{Html.Raw(code)}<p class=\"run-note\">This example needs an output this site cannot show yet.</p></div>").ToString();
             if (!runnable.Runnable)
                 return Html.Of($"<div class=\"runnable\">{Html.Raw(code)}<p class=\"run-note\">Not runnable in the browser: {runnable.Reason ?? "unknown reason"}</p></div>").ToString();
             return Html.Of($"""
-                <div class="runnable" data-froglet-run data-package="{runnable.Package}" data-version="{runnable.Version}">{Html.Raw(code)}<div class="run-bar" hidden><button type="button" class="btn btn-primary btn-sm" data-run>Run</button><span class="muted">Runs in your browser, isolated from this site.</span></div></div>
+                <div class="runnable" data-froglet-run data-package="{runnable.Package}" data-version="{runnable.Version}" data-surface="console">{Html.Raw(code)}<div class="run-bar" hidden><button type="button" class="btn btn-primary btn-sm" data-run>Run</button><button type="button" class="btn btn-sm" data-edit>Edit</button><span class="muted">Runs in your browser, isolated from this site. Nothing is downloaded until you run or edit.</span></div></div>
                 """).ToString();
         });
     }
@@ -168,9 +173,10 @@ public static partial class SafeMarkdown
                     break;
                 case FencedCodeBlock fenced when fenced.Info is "froglet" or "flet" &&
                                                  (fenced.Arguments ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Contains("run"):
-                    // Marked here, in the tree; turned into a runnable example after the output is checked.
+                    // Marked here, in the tree; turned into a runnable example after the output is checked. The
+                    // surface is a closed choice: only "console" exists, anything else is shown as not runnable here.
                     fenced.Info = "froglet";
-                    fenced.GetAttributes().AddClass("runnable");
+                    fenced.GetAttributes().AddClass(FrogRunnableExamples.SurfaceOf(fenced.Arguments ?? "") == "console" ? "runnable" : "runnable-elsewhere");
                     break;
                 case AutolinkInline autolink:
                     if (Allowed(autolink.Url) == "#")

@@ -30,7 +30,7 @@ export FROG_TOKEN="$("$FROGPKG" admin token add alice --scopes publish,yank,keys
 # MONACO_DIR names Monaco's min folder, Monaco; without them examples stay static.
 SERVE_EXTRA=()
 PLAYGROUND="$REPO/Web/Froglet.Playground.Wasm/bin/Release/net10.0/publish/wwwroot"
-[[ -f "$PLAYGROUND/runnable.html" ]] && SERVE_EXTRA+=(--playground "$PLAYGROUND")
+[[ -f "$PLAYGROUND/runtime.html" ]] && SERVE_EXTRA+=(--playground "$PLAYGROUND")
 [[ -n "${MONACO_DIR:-}" ]] && SERVE_EXTRA+=(--monaco "$MONACO_DIR")
 "$FROGPKG" serve --port "$PORT" "${SERVE_EXTRA[@]}" > "$WORK/frogpkg.log" 2>&1 &
 SERVER=$!

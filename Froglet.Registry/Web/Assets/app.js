@@ -50,6 +50,36 @@
     pre.appendChild(button);
   });
 
+  // Runnable examples: the page names the playground in <meta name="froglet-run"> and nothing of it is fetched until
+  // the reader clicks Run, Edit or into the code. Then froglet-runnable.js is imported (once) and does the rest.
+  var run = document.querySelector('meta[name="froglet-run"]');
+  var runBase = run ? run.getAttribute("content") || "" : "";
+  if (/^\/run\/b\/[0-9a-f]{16}\/$/.test(runBase)) {
+    var size = run.getAttribute("data-size");
+    document.querySelectorAll("[data-froglet-run]").forEach(function (block) {
+      var bar = block.querySelector(".run-bar");
+      if (!bar) return;
+      bar.hidden = false;
+      var button = bar.querySelector("[data-run]");
+      if (button && size) {
+        button.textContent = "Run \u00b7 " + size;
+        button.title = "The first run downloads Froglet (" + size + "), once for every page.";
+      }
+    });
+    var module = null;
+    document.addEventListener("click", function (event) {
+      var target = event.target instanceof Element ? event.target : null;
+      var block = target ? target.closest("[data-froglet-run]") : null;
+      if (!block || !block.querySelector(".run-bar:not([hidden])")) return;
+      var action = target.closest("[data-run]") ? "run" : target.closest("[data-edit]") ? "edit" :
+        target.closest("pre") && !target.closest("button") && String(window.getSelection() || "") === "" ? "edit" : null;
+      if (!action) return;
+      module = module || import(runBase + "froglet-runnable.js");
+      module.then(function (runnable) { runnable.activate(block, action, { base: runBase }); },
+        function () { block.querySelector(".run-bar").textContent = "The runner could not be loaded."; });
+    });
+  }
+
   // "/" or Ctrl+K (Cmd+K) goes to the search field, unless one is typing already.
   document.addEventListener("keydown", function (event) {
     var typing = event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]");

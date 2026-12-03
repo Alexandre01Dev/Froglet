@@ -504,7 +504,7 @@ public static partial class RegistryApp
     /// </summary>
     private static void MapRun(WebApplication app, RegistryService registry)
     {
-        app.MapGet("/run/{**path}", (HttpContext context, string? path) =>
+        IResult Serve(HttpContext context, string? path, bool immutable)
         {
             string? root = registry.Options.PlaygroundDirectory;
             if (path?.StartsWith("monaco/", StringComparison.Ordinal) == true)
@@ -512,11 +512,18 @@ public static partial class RegistryApp
                 root = registry.Options.MonacoDirectory;
                 path = path[7..];
             }
-            return root is null || path is null ? Results.NotFound() : ServeStatic(context, root, path);
-        });
+            return root is null || path is null ? Results.NotFound() : ServeStatic(context, root, path, immutable);
+        }
+
+        // What pages load: under the build's id, so a year of caching is safe (a new build is a new folder).
+        app.MapGet("/run/b/{build}/{**path}", (HttpContext context, string build, string? path) =>
+            registry.Run is { } run && build == run.Build ? Serve(context, path, immutable: true) : Results.NotFound());
+        // The same files at a stable address, for embedding sites: revalidated after five minutes.
+        app.MapGet("/run/{**path}", (HttpContext context, string? path) =>
+            path?.StartsWith("b/", StringComparison.Ordinal) == true ? Results.NotFound() : Serve(context, path, immutable: false));
     }
 
-    internal static IResult ServeStatic(HttpContext context, string root, string path)
+    internal static IResult ServeStatic(HttpContext context, string root, string path, bool immutable = false)
     {
         if (!RunPath().IsMatch(path) || path.Split('/').Any(segment => segment is "." or ".."))
             return Results.NotFound();
@@ -528,18 +535,23 @@ public static partial class RegistryApp
         if (!file.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.Ordinal) || !File.Exists(file) ||
             new FileInfo(file).LinkTarget is not null)
             return Results.NotFound();
-        context.Response.Headers.CacheControl = path.StartsWith("_framework/", StringComparison.Ordinal)
-            ? "public, max-age=86400"
-            : "public, max-age=300";
+        context.Response.Headers.CacheControl = immutable
+            ? "public, max-age=31536000, immutable"
+            : path.StartsWith("_framework/", StringComparison.Ordinal) && path != "_framework/dotnet.js"
+                ? "public, max-age=86400"
+                : "public, max-age=300";
+        context.Response.Headers.Vary = "Accept-Encoding";
         string brotli = file + ".br";
-        if (context.Request.Headers.AcceptEncoding.ToString().Contains("br", StringComparison.Ordinal) && File.Exists(brotli) &&
-            new FileInfo(brotli).LinkTarget is null)
-        {
+        bool compressed = context.Request.Headers.AcceptEncoding.ToString().Contains("br", StringComparison.Ordinal) && File.Exists(brotli) &&
+                          new FileInfo(brotli).LinkTarget is null;
+        string sent = compressed ? brotli : file;
+        FileInfo info = new(sent);
+        // Validators, so an expired copy costs a 304 and not the file again.
+        Microsoft.Net.Http.Headers.EntityTagHeaderValue tag = new(
+            "\"" + $"{info.Length:x}-{info.LastWriteTimeUtc.Ticks:x}{(compressed ? "-br" : "")}" + "\"");
+        if (compressed)
             context.Response.Headers.ContentEncoding = "br";
-            context.Response.Headers.Vary = "Accept-Encoding";
-            return Results.File(brotli, type);
-        }
-        return Results.File(file, type);
+        return Results.File(sent, type, lastModified: info.LastWriteTimeUtc, entityTag: tag);
     }
 
     // ───────────────────────────── site ─────────────────────────────

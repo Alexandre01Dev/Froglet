@@ -44,10 +44,12 @@ public static class Layout
     /// <summary>
     /// A whole page: a sticky header (the mark, a search reached with "/" or Ctrl+K, the account, the theme toggle),
     /// the content, a footer. The theme is <c>/static/theme/theme.css</c> (frog-docs' when configured); the only scripts
-    /// are two files of the site, which enrich pages and are never needed.
+    /// are two files of the site, which enrich pages and are never needed. A page with runnable examples names the
+    /// playground in a meta tag (<paramref name="run"/>): app.js loads it on the reader's first Run or Edit, so a page
+    /// view costs no request more.
     /// </summary>
     public static Html Page(string title, Html body, SessionInfo? session, bool themed, string? query = null, string? csrf = null,
-        bool runnable = false) =>
+        RunHost? run = null) =>
         Html.Of($"""
         <!doctype html>
         <html lang="en">
@@ -60,7 +62,7 @@ public static class Layout
         <link rel="alternate" type="text/plain" title="llms.txt" href="/llms.txt">
         <script src="{Assets.Url("/static/theme-init.js", "theme-init.js")}"></script>
         <script src="{Assets.Url("/static/app.js", "app.js")}" defer></script>
-        {(runnable ? Html.Raw("<script src=\"/run/froglet-runnable.js\" type=\"module\"></script>") : Html.Empty)}
+        {(run is null ? Html.Empty : Html.Of($"<meta name=\"froglet-run\" content=\"{run.Base}\" data-size=\"{run.Size}\">"))}
         </head>
         <body>
         <a class="sr-only" href="#content">Skip to content</a>

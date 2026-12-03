@@ -108,6 +108,12 @@ internal sealed partial class Cli
             _ => FrogDocPackage.MaxPageBytes, FrogDocPackage.MaxTotalBytes);
         List<FrogRunnableExample> examples = [.. pages.OrderBy(pair => pair.Key, StringComparer.Ordinal)
             .SelectMany(pair => FrogRunnableExamples.Extract(pair.Key, pair.Value))];
+        foreach (FrogRunnableExample elsewhere in examples.Where(example => !FrogRunnableExamples.Surfaces.Contains(example.Surface)))
+        {
+            Warn($"The runnable example at {elsewhere.Page}:{elsewhere.Line} asks for the surface '{elsewhere.Surface}', which does not exist " +
+                 "yet: it is not checked, and is shown without Run.");
+        }
+        examples.RemoveAll(example => !FrogRunnableExamples.Surfaces.Contains(example.Surface));
         if (examples.Count == 0)
             return 0;
 

@@ -128,11 +128,21 @@ print(field("city", "Lyon"));
   in the same kind of project the browser uses, and refuses one that does not compile, fails, or prints something
   else than its `output` block — like cargo's doc tests. The output a page shows next to Run is the output the code
   gives. The registry never runs package code.
-- **Nothing loads on a page view.** The page shows the code and the expected output; the Run bar is hidden until
-  `froglet-runnable.js` (served by the registry under `/run/`) reveals it. A click replaces the block with a frame.
-- **The frame** (`/run/runnable.html`) is sandboxed without `allow-same-origin`: an opaque origin, with no cookie, no
-  storage, no access to the registry's pages, and every request anonymous; its policy lets it run WebAssembly and fetch
-  the registry's public files only. It gets the version's closure from `GET /api/v2/packages/{name}/{version}/runnable`
+- **Nothing loads on a page view.** The page shows the highlighted code and the expected output, and names the
+  playground in `<meta name="froglet-run" content="/run/b/{build}/">`; the site's `app.js` reveals the Run bar
+  ("Run · 1.4 MB": what the first run downloads). No request more than a page without examples.
+- **Run loads what running needs**, once per page and in parallel: `froglet-runnable.js`, the runtime frame, the .NET
+  runtime and its worker, the version's closure. The output appears under the block. Every example of the page shares
+  that runtime; Stop or a time limit replaces its worker.
+- **Edit loads the editor**: a frame with Monaco (or a text area) whose language server is the runtime's. One editor
+  at a time.
+- **Cached once per build.** Pages load the playground from `/run/b/{build}/` (the build id changes with any of its
+  files), served `immutable` for a year; archives are immutable by version.
+- **The frames** (`runtime.html`, `editor.html`) are sandboxed without `allow-same-origin`: an opaque origin, with no
+  cookie, no storage, no access to the registry's pages, and every request anonymous; their policy lets them run
+  WebAssembly and fetch the registry's public files only. The page and the frames speak `froglet-embed/1`
+  (`Docs/froglet/embed-protocol.md`). The runtime frame gets the version's closure from
+  `GET /api/v2/packages/{name}/{version}/runnable`
   (the packages resolved as frog resolves them, with the integrities their index publishes), downloads the archives,
   and hands them to the Froglet playground's runtime, which checks each against its integrity and unpacks it as an
   install does into .NET's in-memory file system (`FrogRunnableWorkspace`). `import json` then resolves as for an

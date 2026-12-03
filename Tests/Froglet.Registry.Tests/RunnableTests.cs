@@ -57,6 +57,9 @@ public sealed class RunnableTests
         Assert.Equal(("print(2);", "2"), (examples[1].Code, examples[1].ExpectedOutput));
         Assert.Equal(("print(3);", (string?)null), (examples[2].Code, examples[2].ExpectedOutput));
         Assert.Single(FrogRunnableExamples.Extract("x.md", "```froglet run\nprint(1);")); // an unclosed fence runs to the end
+        Assert.All(examples, example => Assert.Equal("console", example.Surface));
+        Assert.Equal("preview", FrogRunnableExamples.Extract("x.md", "```froglet run surface=preview\nprint(1);\n```").Single().Surface);
+        Assert.Equal("console", FrogRunnableExamples.SurfaceOf("run"));
         Assert.True(FrogRunnableExamples.SameOutput("a  \r\nb\n\n", "a\nb"));
         Assert.False(FrogRunnableExamples.SameOutput("a\nb", "a\nc"));
     }
@@ -184,22 +187,32 @@ public sealed class RunnableTests
                 options.PlaygroundDirectory = playground;
             });
             string token = await registry.TokenAsync(await registry.UserAsync("alice"));
-            const string Readme = "# Greet\n\n```froglet run\nimport greet.{hello};\nprint(hello(\"you\"));\n```\n\n```output\nhi you\n```\n";
+            const string Readme = "# Greet\n\n```froglet run\nimport greet.{hello};\nprint(hello(\"you\"));\n```\n\n```output\nhi you\n```\n\n" +
+                                  "```froglet run surface=preview\nprint(2);\n```\n";
             await registry.PublishAsync(token, registry.Archive("greet", files: new Dictionary<string, string> { ["README.md"] = Readme }));
             await registry.PublishAsync(token, registry.Archive("netty", source: "include http;\nexport fun f(): Int { return 1; }\n",
                 manifestExtra: "capabilities net\ninclude http", files: new Dictionary<string, string> { ["README.md"] = Readme }));
 
             string page = await registry.Http.GetStringAsync("/packages/greet");
-            Assert.Contains("data-froglet-run data-package=\"greet\" data-version=\"1.0.0\"", page);
+            Assert.Contains("data-froglet-run data-package=\"greet\" data-version=\"1.0.0\" data-surface=\"console\"", page);
+            Assert.Single(System.Text.RegularExpressions.Regex.Matches(page, "data-froglet-run "));
             Assert.Contains("<div class=\"run-bar\" hidden>", page);                 // revealed by the script only
+            Assert.Contains("data-run>Run</button>", page);
+            Assert.Contains("data-edit>Edit</button>", page);
             Assert.Contains("<span class=\"tok-kw\">import</span>", page);            // still coloured
             Assert.Contains("<div class=\"label\">Expected output</div>", page);
-            Assert.Contains("<script src=\"/run/froglet-runnable.js\" type=\"module\"></script>", page);
+            Assert.Contains("This example needs an output this site cannot show yet.", page);   // surface=preview
+            // A page view costs no request more: the playground is named in a meta tag, nothing from /run/ is loaded.
+            RunHost run = RunHost.Of(playground, null)!;
+            Assert.Contains($"<meta name=\"froglet-run\" content=\"/run/b/{run.Build}/\" data-size=\"{run.Size}\">", page);
+            Assert.DoesNotMatch("(src|href)=\"/run/", page);
+            Assert.DoesNotContain("modulepreload", page);
+            Assert.DoesNotContain("prefetch", page);
 
             string refused = await registry.Http.GetStringAsync("/packages/netty");
             Assert.DoesNotContain("data-froglet-run", refused);
             Assert.Contains("Not runnable in the browser", refused);
-            Assert.DoesNotContain("/run/froglet-runnable.js", refused);
+            Assert.DoesNotContain("name=\"froglet-run\"", refused);
 
             await registry.RunJobsAsync();
             Assert.Contains("data-froglet-run", await registry.Http.GetStringAsync("/docs/greet/1.0.0/"));
@@ -224,8 +237,9 @@ public sealed class RunnableTests
             ["README.md"] = "```froglet run\nprint(1);\n```\n",
         }));
         string page = await registry.Http.GetStringAsync("/packages/greet");
-        Assert.DoesNotContain("/run/froglet-runnable.js", page);
-        Assert.Equal(HttpStatusCode.NotFound, (await registry.Http.GetAsync("/run/runnable.html")).StatusCode);
+        Assert.DoesNotContain("name=\"froglet-run\"", page);
+        Assert.DoesNotContain("/run/", page);
+        Assert.Equal(HttpStatusCode.NotFound, (await registry.Http.GetAsync("/run/runtime.html")).StatusCode);
     }
 
     [Fact]
@@ -235,7 +249,7 @@ public sealed class RunnableTests
         string monaco = Path.Combine(Path.GetTempPath(), "monaco-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Path.Combine(playground, "_framework"));
         Directory.CreateDirectory(Path.Combine(monaco, "vs"));
-        File.WriteAllText(Path.Combine(playground, "runnable.html"), "<!doctype html><title>frame</title>");
+        File.WriteAllText(Path.Combine(playground, "runtime.html"), "<!doctype html><title>frame</title>");
         File.WriteAllText(Path.Combine(playground, "_framework", "dotnet.js"), "export const dotnet = {};");
         File.WriteAllBytes(Path.Combine(playground, "_framework", "dotnet.js.br"), [1, 2, 3]);
         File.WriteAllText(Path.Combine(playground, "secret.txt"), "not served");
@@ -248,7 +262,8 @@ public sealed class RunnableTests
                 options.PlaygroundDirectory = playground;
                 options.MonacoDirectory = monaco;
             });
-            HttpResponseMessage frame = await registry.Http.GetAsync("/run/runnable.html");
+            RunHost run = RunHost.Of(playground, monaco)!;
+            HttpResponseMessage frame = await registry.Http.GetAsync($"/run/b/{run.Build}/runtime.html");
             Assert.Equal(HttpStatusCode.OK, frame.StatusCode);
             string csp = frame.Headers.GetValues("Content-Security-Policy").Single();
             Assert.StartsWith("sandbox allow-scripts;", csp);
@@ -262,6 +277,17 @@ public sealed class RunnableTests
             Assert.Equal("SAMEORIGIN", frame.Headers.GetValues("X-Frame-Options").Single());
             Assert.Equal("*", frame.Headers.GetValues("Access-Control-Allow-Origin").Single());
             Assert.False(frame.Headers.Contains("Set-Cookie"));
+            // Under the build's id, a year of caching; at the stable address, five minutes; both revalidate cheaply.
+            Assert.Equal("public, max-age=31536000, immutable", frame.Headers.CacheControl!.ToString());
+            HttpResponseMessage stable = await registry.Http.GetAsync("/run/runtime.html");
+            Assert.Equal("public, max-age=300", stable.Headers.CacheControl!.ToString());
+            Assert.StartsWith("sandbox allow-scripts;", stable.Headers.GetValues("Content-Security-Policy").Single());
+            using HttpRequestMessage again = new(HttpMethod.Get, "/run/runtime.html");
+            again.Headers.IfNoneMatch.Add(stable.Headers.ETag!);
+            Assert.Equal(HttpStatusCode.NotModified, (await registry.Http.SendAsync(again)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await registry.Http.GetAsync("/run/b/0123456789abcdef/runtime.html")).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await registry.Http.GetAsync("/run/b/" + run.Build + "/secret.txt")).StatusCode);
+            Assert.Equal("/* monaco */", await registry.Http.GetStringAsync($"/run/b/{run.Build}/monaco/vs/loader.js"));
 
             using HttpRequestMessage brotli = new(HttpMethod.Get, "/run/_framework/dotnet.js");
             brotli.Headers.TryAddWithoutValidation("Accept-Encoding", "br");
@@ -271,7 +297,7 @@ public sealed class RunnableTests
             Assert.Equal("/* monaco */", await registry.Http.GetStringAsync("/run/monaco/vs/loader.js"));
 
             foreach (string path in new[] { "/run/secret.txt", "/run/../outside.js", "/run/%2e%2e/outside.js", "/run/..%2foutside.js",
-                         "/run/_framework/..%2f..%2foutside.js", "/run/monaco/..%2frunnable.html", "/run/monaco/%2e%2e/%2e%2e/outside.js", "/run/.hidden.js", "/run/a//b.js", "/run/" })
+                         "/run/_framework/..%2f..%2foutside.js", "/run/monaco/..%2fruntime.html", $"/run/b/{run.Build}/..%2fsecret.txt", $"/run/b/{run.Build}/%2e%2e/outside.js", "/run/monaco/%2e%2e/%2e%2e/outside.js", "/run/.hidden.js", "/run/a//b.js", "/run/" })
             {
                 HttpResponseMessage response = await registry.Http.GetAsync(path);
                 Assert.True(response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.BadRequest, $"{path}: {response.StatusCode}");
@@ -288,31 +314,80 @@ public sealed class RunnableTests
 
     /// <summary>The scripts of the component, read as text: what they may and may not do.</summary>
     [Fact]
-    public void TheComponentsScriptsKeepTheFrameIsolated()
+    public void TheComponentsScriptsKeepTheFramesIsolated()
     {
         string wwwroot = Path.Combine(RepositoryRoot(), "Web", "Froglet.Playground.Wasm", "wwwroot");
-        string parent = File.ReadAllText(Path.Combine(wwwroot, "froglet-runnable.js"));
-        Assert.Contains("frame.setAttribute(\"sandbox\", \"allow-scripts\")", parent);
-        Assert.DoesNotContain("\"allow-scripts allow-same-origin", parent);
-        Assert.Single(System.Text.RegularExpressions.Regex.Matches(parent, "setAttribute\\(\"sandbox\""));
-        Assert.Contains("event.source !== frame.contentWindow", parent);        // only its own frame is listened to
-        Assert.Contains("Math.min(MAX_HEIGHT", parent);                         // and only a clamped height is taken
-        string frame = File.ReadAllText(Path.Combine(wwwroot, "runnable-frame.js"));
-        Assert.Contains("event.source !== window.parent", frame);
-        Assert.Contains("credentials: \"omit\"", frame);
-        Assert.Contains("item.url.startsWith(\"/v1/packages/\")", frame);
-        Assert.Contains("MAX_OUTPUT_CHARS", frame);
-        Assert.Contains("timeoutMs: TIMEOUT_MS", frame);
-        foreach (string script in new[] { parent, frame, File.ReadAllText(Path.Combine(wwwroot, "runnable.html")) })
+        string Read(string name) => File.ReadAllText(Path.Combine(wwwroot, name));
+        string host = Read("froglet-runnable.js");
+        // Two frames (the runtime, the editor), both sandboxed without allow-same-origin.
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(host, "setAttribute\\(\"sandbox\", \"allow-scripts\"\\)").Count);
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(host, "setAttribute\\(\"sandbox\"").Count);
+        Assert.DoesNotContain("\"allow-scripts allow-same-origin", host);
+        Assert.Contains("if (event.source !== this.frame.contentWindow) return;", host);   // only its own frames are listened to
+        Assert.Contains("if (event.source !== frame.contentWindow) return;", host);
+        Assert.Contains("parseRuntimeToHost(event.data)", host);                          // and only what parses
+        Assert.Contains("parseEditorToHost(event.data)", host);
+        Assert.Contains("Math.min(MAX_EDITOR_HEIGHT", host);                               // a clamped height
+        Assert.Contains("span.textContent = text;", host);                                 // output is text
+
+        string runtime = Read("runtime-frame.js");
+        Assert.Contains("if (event.source !== window.parent) return;", runtime);
+        Assert.Contains("parseHostToRuntime(event.data)", runtime);
+        Assert.Contains("credentials: \"omit\"", runtime);
+        Assert.Contains("/^\\/v1\\/packages\\/", runtime);                          // archives from the registry's v1 only
+        Assert.Contains("timeoutMs: TIMEOUT_MS, maxOutputChars: MAX_OUTPUT_CHARS", runtime);
+        string editor = Read("editor-frame.js");
+        Assert.Contains("if (event.source !== window.parent) return;", editor);
+        Assert.Contains("parseHostToEditor(event.data)", editor);
+
+        // The page's own script imports the component on a click, and from the build's folder only.
+        string app = File.ReadAllText(Path.Combine(RepositoryRoot(), "Froglet.Registry", "Web", "Assets", "app.js"));
+        Assert.Contains("/^\\/run\\/b\\/[0-9a-f]{16}\\/$/.test(runBase)", app);
+        int click = app.IndexOf("document.addEventListener(\"click\", function (event) {\n      var target = event.target instanceof Element ? event.target : null;\n      var block", StringComparison.Ordinal);
+        Assert.True(click > 0 && app.IndexOf("import(runBase", StringComparison.Ordinal) > click, "the component is imported only in the click handler");
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(app, "import\\("));
+
+        foreach (string name in new[] { "froglet-runnable.js", "runtime-frame.js", "editor-frame.js", "froglet-embed.js", "runtime.html", "editor.html" })
         {
+            string script = Read(name);
             Assert.DoesNotContain("innerHTML", script);
+            Assert.DoesNotContain("insertAdjacentHTML", script);
             Assert.DoesNotContain("document.cookie", script);
             Assert.DoesNotContain("localStorage", script);
             Assert.DoesNotContain("eval(", script);
             Assert.DoesNotContain("http://", script);
             Assert.DoesNotContain("https://", script);                          // no CDN
         }
-        Assert.DoesNotContain("<script>", File.ReadAllText(Path.Combine(wwwroot, "runnable.html")));
+        Assert.DoesNotContain("<script>", Read("runtime.html"));
+        Assert.DoesNotContain("<script>", Read("editor.html"));
+    }
+
+    [Fact]
+    public void TheBuildIdChangesWithThePlaygroundAndTheSizeCountsTheFirstRun()
+    {
+        string playground = Path.Combine(Path.GetTempPath(), "playground-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(playground, "_framework"));
+        try
+        {
+            File.WriteAllBytes(Path.Combine(playground, "runtime-frame.js"), new byte[1000]);
+            File.WriteAllBytes(Path.Combine(playground, "_framework", "dotnet.native.abc.wasm"), new byte[3 * 1024 * 1024]);
+            File.WriteAllBytes(Path.Combine(playground, "_framework", "dotnet.native.abc.wasm.br"), new byte[1024 * 1024]);
+            File.WriteAllBytes(Path.Combine(playground, "_framework", "dotnet.js.map"), new byte[5 * 1024 * 1024]);
+            File.WriteAllBytes(Path.Combine(playground, "editor.css"), new byte[9 * 1024 * 1024]);    // only on Edit
+            RunHost first = RunHost.Of(playground, null)!;
+            Assert.Equal(1000 + 1024 * 1024, first.Bytes);                    // the Brotli copy, no source map, no editor
+            Assert.Equal("1.0 MB", first.Size);
+            Assert.Matches("^[0-9a-f]{16}$", first.Build);
+            Assert.Equal(first, RunHost.Of(playground, null));
+            File.WriteAllText(Path.Combine(playground, "runtime-frame.js"), "changed");
+            Assert.NotEqual(first.Build, RunHost.Of(playground, null)!.Build);
+            Assert.Null(RunHost.Of(null, null));
+            Assert.Null(RunHost.Of(Path.Combine(playground, "missing"), null));
+        }
+        finally
+        {
+            Directory.Delete(playground, recursive: true);
+        }
     }
 
     internal static string RepositoryRoot()

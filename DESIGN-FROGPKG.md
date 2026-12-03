@@ -78,6 +78,37 @@ Tools/FrogCli/      frog doc [--json] · frog key · frog yank · signed publish
 Tests/Froglet.Registry.Tests/   protocol, pages, security, seeded fuzzing, end to end, mutants.py
 ```
 
+## 4b. Runnable examples (2026-12-03)
+
+A `froglet run` fence in a README or docs page is an example the reader can run in the browser with the package
+plugged in; `frog publish` runs each one first and refuses a wrong output, so the output shown is the code's. The
+playground is "smart" (the user's word): a page view loads nothing (the playground is named in a meta tag, the Run
+bars are revealed by `app.js`, the Run button says what the first run downloads); the first Run loads the runtime,
+its worker and the package's closure in parallel, digest-checked; the editor (Monaco and the language server) loads
+only on Edit; one runtime per page serves every example; everything is fetched from fingerprinted, immutable URLs
+(`/run/b/{build}/`). The frames are sandboxed with an opaque origin; the host page and them speak `froglet-embed/1`
+(`Docs/froglet/embed-protocol.md`). The registry never runs package code.
+
+### Later: live preview and third-party embed (not built; the user's direction of 2026-12-03)
+
+What is ready:
+- **Pluggable outputs.** Run events (`started`, `stdout`, `stderr`, `diagnostics`, `exit`) go to a surface behind
+  `registerSurface(name, factory)`; the console is one. An example names its surface on its fence
+  (`surface=…`); an unknown one is shown as not runnable, so pages written for a preview already parse.
+- **Run-on-edit.** A new `run` cancels the one in progress (`reason: "cancelled"`); the host debounces edits
+  (`data-run-on-edit`, 400 ms).
+- **The embed is a contract.** `froglet-embed/1`: versioned messages, one parser shared by both sides and tested on
+  seeded random input, a stable `/run/` address beside the immutable one, a module (`enhance()`) for other sites.
+
+What is missing:
+- **A preview surface.** Most likely a third sandboxed frame the browser draws (LilyFrame's web target renders pages
+  as real DOM, lilyframe `docs/spec.md` §1.2), with the Froglet logic in WASM; or a canvas from `Web/FrogStudioWeb`
+  (the engine on browser-wasm, WebGL2). It needs run events beyond text (a page tree, frames), so a
+  `froglet-embed/2` or new event kinds; FrogLight (Rust) has no WASM target.
+- **More than one file** in `run` (the shape `files: {}` is there; the runtime takes `main.flet` only).
+- **Third-party sites.** `frame-ancestors` stays the registry's own origin. Opening it, public hosting of the
+  playground and a licence for embedding are the user's decisions; then a site needs only the module and the frames.
+
 ## 5. Security (class A): what is tested before the merge
 
 Extraction (zip slip, bombs, sizes, duplicates, links), package JSON (seeded fuzzing), XSS (README, docs, manifest
