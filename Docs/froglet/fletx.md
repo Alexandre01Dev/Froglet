@@ -11,7 +11,7 @@ include "styles/app.moss" as s;
 
 record Tree { pid: String, name: String, processes: Int, selected: Bool }
 
-fun TreeItem(it: Tree, onOpen: fun(String)): Node {
+fun TreeItem(it: Tree, onOpen: fun(String): Void): Node {
     return <div class={s.item(selected: it.selected)} data-pid={it.pid}>
         <span class="name">{it.name}</span>
         <span class="procs"><b>{it.processes}</b> processes</span>
@@ -23,7 +23,7 @@ export fun App(): Node {
     state trees: List<Tree> = [];
     return <main class={s.page}>
         <h1>Trees</h1>
-        <div class="list">{for (it in trees) key(it.pid) <TreeItem it={it} onOpen={fun(pid: String) { send("open", pid); }}/>}</div>
+        <div class="list">{for (it in trees) key(it.pid) <TreeItem it={it} onOpen={fun(pid: String): Void { send("open", pid); }}/>}</div>
     </main>;
 }
 ```
@@ -55,6 +55,9 @@ export fun App(): Node {
   ([below](#styles-moss)) or a `String?` (`null` removes the attribute). A `Bool` puts the attribute or takes it
   away (`hidden={x}`); on `aria-*` and `data-*` it writes `true` or `false`. `style={…}` takes a
   `Map<String, String>` of CSS properties; `value={…}` sets the control's value.
+- **Functions as arguments.** A component's parameter that takes a function says its whole type
+  (`onOpen: fun(String): Void`), and the function given says the same (`fun(pid: String): Void { … }`): Froglet
+  compares function signatures exactly.
 - **Events.** `onClick={listener}` is `addEventListener("click", listener)`: the name after `on`, in lower case
   (`onPointerMove`, `onKeyDown`). An event whose name is not written so is `onEvent("my-event", listener)`. There
   are no modifiers: call `e.preventDefault()` in the listener. An event takes a function, never a string (FLET1919).

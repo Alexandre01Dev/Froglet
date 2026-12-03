@@ -162,7 +162,8 @@ public static class StandardUiSource
             return fx_aS(h, i, name, s);
         }
 
-        export fun fx_on(h: List<Element>, i: Int, type: String, listener: fun(Event)): List<Element> {
+        /// (The listener is whatever function the markup gives: addEventListener checks it.)
+        export fun fx_on(h: List<Element>, i: Int, type: String, listener: Any): List<Element> {
             h[i].addEventListener(type, listener);
             return h;
         }
@@ -259,7 +260,7 @@ public static class StandardUiSource
         var sg_owner = 0;
         var sg_subs: Map<Int, List<Int>> = {};
         var sg_reads: Map<Int, List<Int>> = {};
-        var sg_code: Map<Int, fun()> = {};
+        var sg_code: Map<Int, fun(): Void> = {};
         var sg_stale: Map<Int, Int> = {};
         var sg_owned: Map<Int, List<Int>> = {};
         var sg_queue: List<Int> = [];
@@ -373,7 +374,7 @@ public static class StandardUiSource
             sg_clear(id);
             const found = sg_code.get(id);
             if (found == null) { return; }
-            const code: fun() = found;
+            const code: fun(): Void = found;
             const before = sg_now;
             const owner = sg_owner;
             sg_now = id;
@@ -384,7 +385,7 @@ public static class StandardUiSource
         }
 
         /// Runs `code` now, and again whenever a state it read changes. An effect that read none is ended at once.
-        export fun sg_effect(code: fun()): Int {
+        export fun sg_effect(code: fun(): Void): Int {
             const id = sg_new();
             var reads: List<Int> = [];
             sg_reads[id] = reads;
@@ -396,7 +397,7 @@ public static class StandardUiSource
         }
 
         /// A derived value: `code` computes it again, the first time it is read after a state it read changed.
-        export fun sg_derive(id: Int, code: fun()) {
+        export fun sg_derive(id: Int, code: fun(): Void) {
             var reads: List<Int> = [];
             sg_reads[id] = reads;
             sg_code[id] = code;
@@ -462,27 +463,27 @@ public static class StandardUiSource
         }
         export fun fx_rS(h: List<Element>, i: Int, sole: Bool, f: fun(): String): List<Element> {
             const text = fx_textAt(h, i, sole);
-            sg_effect(fun() { text.data = f(); });
+            sg_effect(fun(): Void { text.data = f(); });
             return h;
         }
         export fun fx_rI(h: List<Element>, i: Int, sole: Bool, f: fun(): Int): List<Element> {
             const text = fx_textAt(h, i, sole);
-            sg_effect(fun() { text.data = str(f()); });
+            sg_effect(fun(): Void { text.data = str(f()); });
             return h;
         }
         export fun fx_rF(h: List<Element>, i: Int, sole: Bool, f: fun(): Float): List<Element> {
             const text = fx_textAt(h, i, sole);
-            sg_effect(fun() { text.data = str(f()); });
+            sg_effect(fun(): Void { text.data = str(f()); });
             return h;
         }
         export fun fx_rOS(h: List<Element>, i: Int, sole: Bool, f: fun(): String?): List<Element> {
             const text = fx_textAt(h, i, sole);
-            sg_effect(fun() { text.data = f() ?? ""; });
+            sg_effect(fun(): Void { text.data = f() ?? ""; });
             return h;
         }
         export fun fx_rOI(h: List<Element>, i: Int, sole: Bool, f: fun(): Int?): List<Element> {
             const text = fx_textAt(h, i, sole);
-            sg_effect(fun() {
+            sg_effect(fun(): Void {
                 const v = f();
                 if (v == null) { text.data = ""; } else { text.data = str(v); }
             });
@@ -490,7 +491,7 @@ public static class StandardUiSource
         }
         export fun fx_rOF(h: List<Element>, i: Int, sole: Bool, f: fun(): Float?): List<Element> {
             const text = fx_textAt(h, i, sole);
-            sg_effect(fun() {
+            sg_effect(fun(): Void {
                 const v = f();
                 if (v == null) { text.data = ""; } else { text.data = str(v); }
             });
@@ -501,7 +502,7 @@ public static class StandardUiSource
         /// the placeholder, which stays as the place.
         fun fx_region(at: Element, sole: Bool, make: fun(): List<Node>) {
             var shown: List<Node> = [];
-            sg_effect(fun() {
+            sg_effect(fun(): Void {
                 const next = make();
                 for (node in shown) { node.remove(); }
                 shown.clear();
@@ -529,27 +530,27 @@ public static class StandardUiSource
         }
 
         export fun fx_bS(h: List<Element>, i: Int, name: String, f: fun(): String): List<Element> {
-            sg_effect(fun() { fx_aS(h, i, name, f()); });
+            sg_effect(fun(): Void { fx_aS(h, i, name, f()); });
             return h;
         }
         export fun fx_bI(h: List<Element>, i: Int, name: String, f: fun(): Int): List<Element> {
-            sg_effect(fun() { fx_aI(h, i, name, f()); });
+            sg_effect(fun(): Void { fx_aI(h, i, name, f()); });
             return h;
         }
         export fun fx_bF(h: List<Element>, i: Int, name: String, f: fun(): Float): List<Element> {
-            sg_effect(fun() { fx_aF(h, i, name, f()); });
+            sg_effect(fun(): Void { fx_aF(h, i, name, f()); });
             return h;
         }
         export fun fx_bB(h: List<Element>, i: Int, name: String, f: fun(): Bool): List<Element> {
-            sg_effect(fun() { fx_aB(h, i, name, f()); });
+            sg_effect(fun(): Void { fx_aB(h, i, name, f()); });
             return h;
         }
         export fun fx_bY(h: List<Element>, i: Int, name: String, f: fun(): Style): List<Element> {
-            sg_effect(fun() { fx_aY(h, i, name, f()); });
+            sg_effect(fun(): Void { fx_aY(h, i, name, f()); });
             return h;
         }
         export fun fx_bOS(h: List<Element>, i: Int, name: String, f: fun(): String?): List<Element> {
-            sg_effect(fun() { fx_aOS(h, i, name, f()); });
+            sg_effect(fun(): Void { fx_aOS(h, i, name, f()); });
             return h;
         }
 
@@ -629,7 +630,7 @@ public static class StandardUiSource
             var nodes: Map<String, Node> = {};
             var marks: Map<String, String> = {};
             var owners: Map<String, Int> = {};
-            sg_effect(fun() {
+            sg_effect(fun(): Void {
                 const items = make();
                 var oldAt: Map<String, Int> = {};
                 var position = 0;
@@ -655,7 +656,7 @@ public static class StandardUiSource
                         if (owners.containsKey(key)) { sg_dispose(owners.get(key) ?? 0); }
                         const render: fun(): Node = items.renders[position];
                         var made: List<Node> = [];
-                        const owner = sg_effect(fun() {
+                        const owner = sg_effect(fun(): Void {
                             const reading = sg_off();
                             made.add(render());
                             sg_now = reading;

@@ -261,7 +261,7 @@ public sealed class FletxTests
 
                 fun pct(v: Float): String { return v.toFixed(1) + " %"; }
 
-                fun TreeItem(it: Tree, cpu: Bool, onOpen: fun(String)): Node {
+                fun TreeItem(it: Tree, cpu: Bool, onOpen: fun(String): Void): Node {
                     return <div class="item" data-pid={it.pid} aria-selected={it.selected} hidden={it.processes == 0}>
                         <span class="name">{it.name}</span>
                         <span class="procs"><b>{it.processes}</b> processes</span>
@@ -279,7 +279,7 @@ public sealed class FletxTests
                         Tree(pid: "10", name: "<b>one</b>", processes: 3, cpu: 12.5, selected: true),
                         Tree(pid: "20", name: "two", processes: 0, cpu: 0.0, selected: false)
                     ];
-                    const open = fun(pid: String) { console.log("open " + pid); };
+                    const open = fun(pid: String): Void { console.log("open " + pid); };
                     return <main id="app">
                         <Card title="Trees">
                             before

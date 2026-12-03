@@ -1089,7 +1089,7 @@ public sealed partial class Lexer
         if (marker == FletStateMarker.Derived)
         {
             // Computed again by this function, which assigns the variable itself (the name left as it is).
-            Glue(output, start, ";" + UiAlias + ".sg_derive(" + id + ", fun() {");
+            Glue(output, start, ";" + UiAlias + ".sg_derive(" + id + ", fun(): Void {");
             output.Add(new SyntaxToken(SyntaxKind.IdentifierToken, nameStart, name, FletStateMarker.Raw));
             Glue(output, start, "=");
             output.AddRange(declaration.Skip(equals + 1));
@@ -1110,7 +1110,7 @@ public sealed partial class Lexer
             ReportMarkup("FLET1934", "This effect is not closed: expected '}'.", start, 6);
             return false;
         }
-        Glue(output, start, UiAlias + ".sg_effect(fun()");
+        Glue(output, start, UiAlias + ".sg_effect(fun(): Void");
         output.Add(open);
         output.AddRange(body);
         Glue(output, Math.Max(start, lexer._position - 1), "})");
