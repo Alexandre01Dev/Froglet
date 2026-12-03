@@ -2098,6 +2098,7 @@ public sealed class CLibraryTests(ITestOutputHelper output)
                 config.quota_bytes = 2u * 1024u * 1024u;
                 config.pressure_percent = 50u;
                 config.gc_idle_only = 1u;
+                config.trim_threshold_bytes = 4096u;
                 if (world_runtime_create_with(&rt, &config) != WORLD_OK) return 1;
                 world_memory_on_pressure(rt, on_pressure, NULL);
                 int64_t answer = 0;
@@ -2105,10 +2106,14 @@ public sealed class CLibraryTests(ITestOutputHelper output)
                 FrogletMemoryStats stats;
                 stats.size = sizeof stats;
                 world_memory_stats(rt, &stats);
-                printf("quota %llu collections %llu\n", (unsigned long long)stats.quota_bytes, (unsigned long long)stats.collections);
+                printf("quota %llu collections %llu trims %llu\n", (unsigned long long)stats.quota_bytes,
+                    (unsigned long long)stats.collections, (unsigned long long)stats.trims);
                 uint64_t waiting = world_memory_collect(rt, 0);
                 world_memory_stats(rt, &stats);
-                printf("waiting %llu freed %d\n", (unsigned long long)waiting, stats.cycle_cells_freed >= 2000);
+                /* The collection freed far more than the 4 KiB threshold: the safe point that ends memory_collect gives it
+                 * back at once (the host calls it because the world is idle: no later call would). */
+                printf("waiting %llu freed %d trims %llu\n", (unsigned long long)waiting, stats.cycle_cells_freed >= 2000,
+                    (unsigned long long)stats.trims);
                 world_hold(rt, 20000, &answer);
                 printf("trim %d\n", world_memory_trim(rt, 0) != UINT64_MAX);
                 printf("pressured %d events %d\n", pressured, 1);
@@ -2121,7 +2126,7 @@ public sealed class CLibraryTests(ITestOutputHelper output)
                 return 0;
             }
             """);
-        Assert.Equal("quota 2097152 collections 0\nwaiting 0 freed 1\ntrim 1\npressured 1 events 1\nold size 16\nbad runtime 3\nlive 0",
+        Assert.Equal("quota 2097152 collections 0 trims 0\nwaiting 0 freed 1 trims 1\ntrim 1\npressured 1 events 1\nold size 16\nbad runtime 3\nlive 0",
             output.ReplaceLineEndings("\n"));
     }
 

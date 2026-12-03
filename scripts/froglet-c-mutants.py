@@ -117,8 +117,10 @@ def load_programs(kept):
 
 
 def strip_volatile(text):
-    """Timings and addresses are not part of the answer."""
-    return re.sub(r"collector=\d+", "collector=?", text)
+    """Timings and addresses are not part of the answer; the pages mimalloc holds (heap_committed) vary by a few
+    hundred bytes from run to run, so only their order of magnitude is."""
+    text = re.sub(r"collector=\d+", "collector=?", text)
+    return re.sub(r"heap_committed=(\d+)", lambda match: f"heap_committed=~{len(match.group(1).lstrip('0'))}", text)
 
 
 SOURCES = ("unit.c", "froglet-rt.c", "main.c")
