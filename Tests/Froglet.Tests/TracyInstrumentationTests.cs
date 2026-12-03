@@ -217,6 +217,7 @@ public sealed class TracyInstrumentationTests
     [InlineData("what??/", "\"what\\077\\077/\"")]
     [InlineData("line\nbreak\t", "\"line\\012break\\011\"")]
     [InlineData("", "\"\"")]
+    [InlineData("a\u007Fb~", "\"a\\177b~\"")]
     public void CStringLiteral_EscapesWhatCWouldRead(string text, string literal) =>
         Assert.Equal(literal, CFunctionEmitter.CStringLiteral(text));
 
@@ -249,9 +250,9 @@ public sealed class TracyInstrumentationTests
         static inline void ___tracy_emit_memory_alloc_callstack(const void *pointer, size_t size, int32_t depth) {
             fprintf(stderr, "T alloc %p %zu %d\n", pointer, size, depth);
         }
-        static inline void ___tracy_emit_memory_alloc(const void *pointer, size_t size) { fprintf(stderr, "T alloc %p %zu 0\n", pointer, size); }
+        static inline void ___tracy_emit_memory_alloc(const void *pointer, size_t size) { fprintf(stderr, "T alloc %p %zu -\n", pointer, size); }
         static inline void ___tracy_emit_memory_free_callstack(const void *pointer, int32_t depth) { fprintf(stderr, "T free %p %d\n", pointer, depth); }
-        static inline void ___tracy_emit_memory_free(const void *pointer) { fprintf(stderr, "T free %p 0\n", pointer); }
+        static inline void ___tracy_emit_memory_free(const void *pointer) { fprintf(stderr, "T free %p -\n", pointer); }
         static inline void ___tracy_emit_logString(int8_t severity, int32_t color, int32_t depth, size_t size, const char *text) {
             (void)color; (void)depth;
             fprintf(stderr, "T message %d %.*s\n", (int)severity, (int)size, text);
@@ -403,6 +404,8 @@ public sealed class TracyInstrumentationTests
     public void TheProfilerSeesEveryAllocationAndFreeInAnOrderItAccepts(int stackDepth)
     {
         (string _, string[] events) = BuildAndRun(Program, stackDepth);
+        // Without call stacks the profiler is not asked for one of depth 0: it is told the plain event ("-").
+        string depth = stackDepth > 0 ? stackDepth.ToString(CultureInfo.InvariantCulture) : "-";
         Dictionary<string, long> live = [];
         int allocations = 0, frees = 0;
         foreach (string line in events)
@@ -411,13 +414,13 @@ public sealed class TracyInstrumentationTests
             if (parts[0] == "alloc")
             {
                 Assert.True(live.TryAdd(parts[1], long.Parse(parts[2], CultureInfo.InvariantCulture)), "allocated twice: " + line);
-                Assert.Equal(stackDepth.ToString(CultureInfo.InvariantCulture), parts[3]);
+                Assert.Equal(depth, parts[3]);
                 allocations++;
             }
             else if (parts[0] == "free")
             {
                 Assert.True(live.Remove(parts[1]), "freed but never allocated: " + line);
-                Assert.Equal(stackDepth.ToString(CultureInfo.InvariantCulture), parts[2]);
+                Assert.Equal(depth, parts[2]);
                 frees++;
             }
         }
@@ -498,6 +501,71 @@ public sealed class TracyInstrumentationTests
         }
         Assert.Equal(0, depth);
         Assert.Contains(events, line => line.StartsWith("zone+ after|trace.measure|", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// The header alone, called as the runtime and std.trace call it: a block that grows is freed then allocated, a
+    /// zeroed block has its whole size, an end without a begin ends nothing, and a last line without its line break
+    /// is still a message.
+    /// </summary>
+    [ForeignFact]
+    public void TheHeaderAlone_ReallocCallocAStrayEndAndAnUnfinishedLine()
+    {
+        string compiler = CBackendTests.FindCCompiler()!;
+        string work = Directory.CreateTempSubdirectory("froglet-tracy").FullName;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(work, "tracy"));
+            File.WriteAllText(Path.Combine(work, "tracy", "TracyC.h"), StubHeader);
+            File.WriteAllText(Path.Combine(work, "froglet-tracy.h"), FletCCompiler.TracyHeaderSource);
+            File.WriteAllText(Path.Combine(work, "program.c"), """
+                #include "froglet-tracy.h"
+                int main(void) {
+                    froglet_tracy_program_start();
+                    froglet_tracy_measure_end();
+                    froglet_tracy_measure_begin("only", "p.flet");
+                    froglet_tracy_measure_end();
+                    froglet_tracy_measure_end();
+                    char *block = malloc(8);
+                    block = realloc(block, 4u << 20);
+                    block[0] = 1;
+                    block = realloc(block, 16);
+                    free(block);
+                    int *zeroed = calloc(3, 5);
+                    free(zeroed);
+                    printf("first\nno line break");
+                    froglet_tracy_program_end();
+                    return 0;
+                }
+                """);
+            string binary = Path.Combine(work, "program");
+            (int exitCode, string _, string error) build = Execute(compiler,
+                ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g", "-fsanitize=address,undefined",
+                    "-DTRACY_ENABLE", "-DFROGLET_TRACY_STACK_DEPTH=2", "-I", work,
+                    Path.Combine(work, "program.c"), "-o", binary],
+                work);
+            Assert.True(build.exitCode == 0, build.error);
+            (int exitCode, string output, string error) run = Execute(binary, [], work);
+            Assert.True(run.exitCode == 0, run.error);
+            Assert.Equal("first\nno line break", run.output);
+            string[] events = run.error.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line[2..]).ToArray();
+
+            Assert.Equal(["zone+ only|trace.measure|p.flet:0", "zone-"], events.Where(line => line.StartsWith("zone", StringComparison.Ordinal)));
+            Assert.Equal(["message 2 first", "message 2 no line break"], events.Where(line => line.StartsWith("message ", StringComparison.Ordinal)));
+
+            string[][] memory = events.Where(line => line.StartsWith("alloc ", StringComparison.Ordinal) || line.StartsWith("free ", StringComparison.Ordinal))
+                .Select(line => line.Split(' ')).ToArray();
+            Assert.Equal(["alloc", "free", "alloc", "free", "alloc", "free", "alloc", "free"], memory.Select(parts => parts[0]));
+            Assert.Equal(["8", "4194304", "16", "15"], memory.Where(parts => parts[0] == "alloc").Select(parts => parts[2]));
+            // Each free is of the block allocated just before it.
+            for (int index = 0; index < memory.Length; index += 2)
+                Assert.Equal(memory[index][1], memory[index + 1][1]);
+        }
+        finally
+        {
+            try { Directory.Delete(work, recursive: true); }
+            catch (IOException) { }
+        }
     }
 
     /// <summary>The cycle collector is a zone of the runtime, with the roots it was given as a plot before it.</summary>
