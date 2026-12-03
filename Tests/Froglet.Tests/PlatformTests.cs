@@ -195,6 +195,17 @@ public sealed class PlatformTests
     }
 
     [Fact]
+    public void Manifest_AReasonIsBounded()
+    {
+        string reason = new('x', FletProjectPlatformsReader.MaxReasonLength);
+        Assert.True(Manifest($"platforms ios\ncapability camera \"{reason}\"\n").IsSuccess);
+        Diagnostic tooLong = Assert.Single(Manifest($"platforms ios\ncapability camera \"{reason}x\"\n").Diagnostics);
+        Assert.Equal(("FLET4206", 2, 19), (tooLong.Code, tooLong.Position.Line, tooLong.Position.Column));
+        Diagnostic huge = Assert.Single(Manifest($"platforms ios\ncapability camera \"{new string('y', 65536)}\"\n").Diagnostics);
+        Assert.Equal("FLET4206", huge.Code);
+    }
+
+    [Fact]
     public void Manifest_UnknownKey_NamesThePlatformsThatHaveIt()
     {
         Diagnostic diagnostic = Assert.Single(Manifest("platforms android\nandroid team ABCDE12345\n").Diagnostics);

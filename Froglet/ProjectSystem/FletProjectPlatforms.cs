@@ -113,6 +113,9 @@ internal sealed class FletProjectPlatformsReader
     private readonly List<List<FletManifestWord>> _capabilityLines = [];
     private readonly List<List<FletManifestWord>> _settingLines = [];
 
+    /// <summary>The longest reason a capability line may give: the system shows it in one dialog.</summary>
+    public const int MaxReasonLength = 1000;
+
     public FletProjectPlatformsReader(SourceText source)
     {
         _source = source;
@@ -350,6 +353,16 @@ internal sealed class FletProjectPlatformsReader
                             index != 0
                                 ? $"The reason comes right after the name: capability {name.Text} \"<why>\" [options]."
                                 : "A reason says why the application uses the capability; it cannot be empty.",
+                            _source,
+                            word.Span);
+                        malformed = true;
+                        break;
+                    }
+                    if (word.Text.Length > MaxReasonLength)
+                    {
+                        diagnostics.Report(
+                            "FLET4206",
+                            $"A reason is at most {MaxReasonLength} characters: the system shows it in one dialog.",
                             _source,
                             word.Span);
                         malformed = true;

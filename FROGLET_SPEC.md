@@ -3510,7 +3510,8 @@ capability local-network "Find printers on your network." _ipp._tcp
 
 A line is `capability <name>` followed by words, a word in double quotes when it holds a space;
 `capability <name> off` withdraws an earlier line, as LilyFrame reads it. For a device capability, the first quoted
-word is the **reason**, which the system shows when it asks the user; the other words are the options of the table.
+word is the **reason**, which the system shows when it asks the user (at most 1 000 characters); the other words are
+the options of the table.
 
 | Name | What the application reaches | Options |
 |---|---|---|
