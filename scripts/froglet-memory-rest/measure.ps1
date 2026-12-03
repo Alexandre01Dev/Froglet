@@ -1,5 +1,5 @@
 # Measures a Froglet --lib at rest, with malloc (the default) and with mimalloc (--malloc mimalloc), on this machine.
-# Answers QUESTIONS.md Q2: mimalloc becomes the Windows default only if its private bytes at rest are lower by at
+# Answers QUESTIONS-froglet-memory.md Q2: mimalloc becomes the Windows default only if its private bytes at rest are lower by at
 # least 1 MB. Needs dotnet and a C compiler (MinGW gcc by default). From the repository root:
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\froglet-memory-rest\measure.ps1

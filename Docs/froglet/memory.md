@@ -77,7 +77,7 @@ memory.underPressure();    // true once after each crossing of the pressure mark
 ```
 
 `std.memory` is the first part of the `Memory` namespace FROGLET_SPEC.md §2.7 plans; its final shape is a question
-for the user (QUESTIONS.md of the memory work).
+for the user (QUESTIONS-froglet-memory.md).
 
 ### What the counters do not see
 
@@ -262,7 +262,7 @@ native column's ratio; the IL column is the control for machine drift), 2026-12-
 
 The kernels under 0.3 ms (`structs`, `nested`, `step`, `control`) move by 20–40 % from one run to the next, a few
 microseconds: their ratios are noise. So: the counters cost nothing measurable; mimalloc buys no speed on Linux and costs memory on growing collections
-(Windows, whose default heap is another matter, is still to be measured: `VERIF-WINDOWS.md`); the cell pool still pays
+(Windows, measured with `VERIF-WINDOWS-froglet-memory.md` step 0, keeps `malloc` too); the cell pool still pays
 for itself in front of either allocator and is kept; fuel is for simulation and untrusted runs, not for shipping builds.
 `MIMALLOC_PURGE_DELAY=0` brings `list` back to 6.9 MB but is four times slower there, so it is not set; mimalloc's
 `arena_eager_commit` is turned off by the runtime (it alone took `list` from 2.6 to 6.3 MB at a small scale).

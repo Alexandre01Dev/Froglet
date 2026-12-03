@@ -34,7 +34,6 @@ internal sealed partial class CObjectModel
     private readonly HashSet<int> _returnsOther = [];
     private readonly Dictionary<int, HashSet<int>> _frameSites = [];
     private readonly Dictionary<int, HashSet<int>> _frameCells = [];
-    private FletLoweredModule? _lowered;
 
     /// <summary>Whether the object or closure a site in a function makes lives in the frame.</summary>
     internal bool IsFrameSite(int functionId, int instruction) =>
@@ -46,7 +45,6 @@ internal sealed partial class CObjectModel
 
     private void ComputeEscapes(FletLoweredModule lowered)
     {
-        _lowered = lowered;
         foreach ((int functionId, TypedFunction typed) in _functions)
         {
             _parameterEscapes[functionId] = new bool[typed.ParameterTypes.Length];

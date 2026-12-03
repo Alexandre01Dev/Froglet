@@ -11,8 +11,8 @@ namespace Froglet.StandardLibrary.Memory;
 /// <remarks>
 /// <para>
 /// It is the first, deliberately small part of the <c>Memory</c> namespace FROGLET_SPEC.md §2.7 plans (whose
-/// <c>Memory.collect()</c> returns a Result and whose <c>Memory.stats()</c> reads nullable metrics): QUESTIONS.md of
-/// the memory work asks the user which shape to settle on. Until then the numbers are plain Ints, and a backend that
+/// <c>Memory.collect()</c> returns a Result and whose <c>Memory.stats()</c> reads nullable metrics): QUESTIONS-froglet-memory.md
+/// asks the user which shape to settle on. Until then the numbers are plain Ints, and a backend that
 /// cannot measure one says -1, never a plausible zero.
 /// </para>
 /// <para>
