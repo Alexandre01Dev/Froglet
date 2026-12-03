@@ -1,0 +1,242 @@
+// Tests of byte_buffer. Run: frog test
+include fory;
+import byte_buffer.{ByteWriter, ByteReader, adler32, floatParts, floatFromParts};
+
+fun check(condition: Bool, message: String) {
+    if (!condition) {
+        throw Error("TestFailed", message);
+    }
+}
+
+fun sameBytes(left: List<UInt8>, right: List<UInt8>): Bool {
+    if (left.length != right.length) {
+        return false;
+    }
+    for (i in 0..left.length) {
+        if (left[i] != right[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+fun edgeInts(): List<Int> {
+    return [0, 1, -1, 63, 64, -64, -65, 127, 128, 255, 256, 16383, 16384, 65535, 65536, 2097151, 2097152,
+        4294967295, 4294967296, -4294967296, 72057594037927935, 72057594037927936, 4611686018427387903,
+        4611686018427387904, -4611686018427387904, -4611686018427387905, 9223372036854775807,
+        -9223372036854775807, -9223372036854775807 - 1];
+}
+
+fun testFixedWidthRoundTrip() {
+    var writer = ByteWriter();
+    writer.u8(0);
+    writer.u8(255);
+    writer.u16(0);
+    writer.u16(65535);
+    writer.u16(513);
+    writer.u32(0);
+    writer.u32(4294967295);
+    writer.u32(67305985);
+    List<UInt8> expected = [0, 255, 0, 0, 255, 255, 1, 2, 0, 0, 0, 0, 255, 255, 255, 255, 1, 2, 3, 4];
+    check(sameBytes(writer.bytes, expected), "fixed-width bytes: ${writer.bytes}");
+    var reader = ByteReader(writer.bytes);
+    check(reader.u8() == 0 && reader.u8() == 255, "u8");
+    check(reader.u16() == 0 && reader.u16() == 65535 && reader.u16() == 513, "u16");
+    check(reader.u32() == 0 && reader.u32() == 4294967295 && reader.u32() == 67305985, "u32");
+    check(reader.finished(), "all bytes read");
+}
+
+fun testVarIntRoundTripsEveryEdge() {
+    for (value in edgeInts()) {
+        var writer = ByteWriter();
+        writer.varInt(value);
+        check(writer.length() >= 1 && writer.length() <= 9, "varInt length of ${value}");
+        var reader = ByteReader(writer.bytes);
+        var back = reader.varInt();
+        check(back == value && reader.finished(), "varInt ${value} came back as ${back}");
+    }
+}
+
+fun testVarUIntRoundTripsEveryEdge() {
+    for (value in edgeInts()) {
+        if (value >= 0) {
+            var writer = ByteWriter();
+            writer.varUInt(value);
+            var reader = ByteReader(writer.bytes);
+            var back = reader.varUInt();
+            check(back == value && reader.finished(), "varUInt ${value} came back as ${back}");
+        }
+    }
+}
+
+fun testVarIntSizes() {
+    var writer = ByteWriter();
+    writer.varInt(63);
+    writer.varInt(-64);
+    check(writer.length() == 2, "one byte each for -64..63");
+    writer.varInt(64);
+    check(writer.length() == 4, "two bytes for 64");
+    writer.varUInt(127);
+    check(writer.length() == 5, "one byte for 127");
+    writer.varUInt(128);
+    check(writer.length() == 7, "two bytes for 128");
+    List<UInt8> expected = [126, 127, 128, 1, 127, 128, 1];
+    check(sameBytes(writer.bytes, expected), "varint bytes: ${writer.bytes}");
+}
+
+// The host's Fory module writes an Int as a two-byte prefix (header, type) and a VARINT64: the same bytes.
+fun testVarIntMatchesForyVarint64() {
+    for (value in edgeInts()) {
+        var writer = ByteWriter();
+        writer.varInt(value);
+        List<UInt8> message = fory.encode(value);
+        List<UInt8> payload = message[message.length - writer.length():];
+        check(sameBytes(writer.bytes, payload), "varInt ${value}: ${writer.bytes} but Fory wrote ${message}");
+    }
+}
+
+fun testFloatMatchesForyFloat64() {
+    List<Float> values = [0.0, -0.0, 1.0, -1.0, 1.5, 0.1, -2.75, 3.141592653589793, 123456789.125,
+        123456789012345678901234567890.0, 0.000000000000000000000000000001234];
+    // The extremes, built by exact halvings and doublings: the largest finite value, the smallest normal one, the
+    // largest and the smallest subnormal ones.
+    var tiny = 1.0;
+    for (i in 0..1022) {
+        tiny = tiny / 2.0;
+    }
+    values.add(tiny);
+    values.add(tiny * 0.9999999999999999);
+    var smallest = tiny;
+    for (i in 0..52) {
+        smallest = smallest / 2.0;
+    }
+    values.add(smallest);
+    values.add(smallest * 3.0);
+    var large = 1.9999999999999998;
+    for (i in 0..1023) {
+        large = large * 2.0;
+    }
+    values.add(large);
+    values.add(-large);
+    for (value in values) {
+        var writer = ByteWriter();
+        writer.f64(value);
+        List<UInt8> message = fory.encode(value);
+        List<UInt8> payload = message[message.length - 8:];
+        check(sameBytes(writer.bytes, payload), "f64 ${value}: ${writer.bytes} but Fory wrote ${payload}");
+        var reader = ByteReader(writer.bytes);
+        var back = reader.f64();
+        check(back == value && str(back) == str(value), "f64 ${value} came back as ${back}");
+    }
+}
+
+fun testFloatSpecialValues() {
+    var huge = 1.0;
+    for (i in 0..1023) {
+        huge = huge * 2.0;
+    }
+    var infinite = huge * 2.0;
+    var nan = infinite - infinite;
+    var writer = ByteWriter();
+    writer.f64(infinite);
+    writer.f64(-infinite);
+    writer.f64(nan);
+    var reader = ByteReader(writer.bytes);
+    check(reader.f64() == infinite, "infinity");
+    check(reader.f64() == -infinite, "negative infinity");
+    var back = reader.f64();
+    check(!(back >= 0.0) && !(back < 0.0), "NaN");
+    check(floatParts(nan)[1] == 2146959360 && floatParts(nan)[0] == 0, "NaN bits");
+    check(floatParts(infinite)[1] == 2146435072, "infinity bits");
+    check(floatFromParts(0, 1072693248) == 1.0, "1.0 from its bits");
+}
+
+fun testBlocksAndRaw() {
+    var writer = ByteWriter();
+    List<UInt8> first = [1, 2, 3];
+    List<UInt8> empty = [];
+    writer.block(first);
+    writer.block(empty);
+    writer.raw(first);
+    var reader = ByteReader(writer.bytes);
+    check(sameBytes(reader.block(), first), "block");
+    check(reader.block().length == 0, "empty block");
+    check(sameBytes(reader.raw(3), first), "raw");
+    check(reader.finished(), "finished");
+}
+
+fun testReaderFailsClosedOnShortInput() {
+    List<UInt8> three = [1, 2, 3];
+    var reader = ByteReader(three);
+    check(reader.u32() == 0 && reader.failed, "u32 on three bytes fails");
+    check(reader.u8() == 0, "reads after a failure return zero");
+    check(!reader.finished(), "a failed reader is not finished");
+
+    var second = ByteReader(three);
+    check(reader.raw(1).length == 0, "raw after failure is empty");
+    check(second.raw(4).length == 0 && second.failed, "raw past the end fails");
+    var third = ByteReader(three);
+    check(third.raw(-1).length == 0 && third.failed, "negative raw count fails");
+    var fourth = ByteReader(three);
+    fourth.skip(4);
+    check(fourth.failed, "skip past the end fails");
+    var fifth = ByteReader(three);
+    fifth.skip(3);
+    check(fifth.finished(), "skip to the end is fine");
+    check(fifth.u8() == 0 && fifth.failed, "u8 at the end fails");
+    List<UInt8> one = [7];
+    var sixth = ByteReader(one);
+    check(sixth.u16() == 0 && sixth.failed, "u16 on one byte fails");
+}
+
+fun testReaderRefusesALengthLargerThanTheInput() {
+    // A block that claims 200 bytes and holds two.
+    List<UInt8> lying = [200, 1, 9, 9];
+    var reader = ByteReader(lying);
+    check(reader.block().length == 0 && reader.failed, "a lying length fails before copying");
+}
+
+fun testVarIntsFailOnTruncationAndOverflow() {
+    List<UInt8> open = [255, 255];
+    var reader = ByteReader(open);
+    check(reader.varUInt() == 0 && reader.failed, "varUInt cut after a continuation byte");
+    var signed = ByteReader(open);
+    check(signed.varInt() == 0 && signed.failed, "varInt cut after a continuation byte");
+    List<UInt8> tooLarge = [255, 255, 255, 255, 255, 255, 255, 255, 128];
+    var large = ByteReader(tooLarge);
+    check(large.varUInt() == 0 && large.failed, "a ninth byte above 127 does not fit an Int");
+    List<UInt8> maximum = [255, 255, 255, 255, 255, 255, 255, 255, 127];
+    var most = ByteReader(maximum);
+    check(most.varUInt() == 9223372036854775807 && most.finished(), "the largest Int");
+}
+
+fun testSliceReaderStaysInsideItsBounds() {
+    List<UInt8> data = [1, 2, 3, 4, 5, 6];
+    var reader = ByteReader.slice(data, 2, 4);
+    check(reader.remaining() == 2, "two bytes in the slice");
+    check(reader.u8() == 3 && reader.u8() == 4, "slice content");
+    check(reader.u8() == 0 && reader.failed, "the slice ends before the list does");
+    check(ByteReader.slice(data, 4, 7).failed, "end past the list");
+    check(ByteReader.slice(data, -1, 2).failed, "negative start");
+    check(ByteReader.slice(data, 3, 2).failed, "start after end");
+    check(ByteReader.slice(data, 6, 6).finished(), "an empty slice at the end");
+}
+
+fun testAdler32KnownValues() {
+    List<UInt8> empty = [];
+    check(adler32(empty, 0, 0) == 1, "empty input");
+    // "Wikipedia" is 0x11E60398, the worked example of the Adler-32 article.
+    List<UInt8> text = [87, 105, 107, 105, 112, 101, 100, 105, 97];
+    check(adler32(text, 0, text.length) == 300286872, "Wikipedia: ${adler32(text, 0, text.length)}");
+    check(adler32(text, 1, 3) == adler32(text[1:3], 0, 2), "a range is the checksum of that range");
+    List<UInt8> long = [];
+    for (i in 0..20000) {
+        long.add(255);
+    }
+    // 20000 bytes of 0xFF: a = (1 + 20000 * 255) mod 65521, b = (20000 + 255 * 20000 * 20001 / 2) mod 65521.
+    var a = (1 + 20000 * 255) % 65521;
+    var b = (20000 + 255 * (20000 * 20001 / 2)) % 65521;
+    check(adler32(long, 0, long.length) == b * 65536 + a, "sums are reduced across runs");
+    long[7] = 254;
+    check(adler32(long, 0, long.length) != b * 65536 + a, "one changed byte changes the checksum");
+}

@@ -1,0 +1,222 @@
+/// LZ4 block compression for `List<UInt8>`: [`lz4_block.compress`] and a decoder that checks every length it
+/// reads, so a damaged or hostile block gives an error code and never a wrong or oversized output.
+///
+/// The format is the LZ4 block format, so blocks written here are read by any LZ4 library and the reverse (a raw
+/// block: no frame header, the caller keeps the uncompressed length). Plain Froglet: runs on every host.
+
+// Written from the format description, "LZ4 Block Format Description" by Yann Collet
+// (https://github.com/lz4/lz4/blob/dev/doc/lz4_Block_format.md, BSD 2-Clause). No code was taken from the reference
+// implementation. A block is a series of sequences: a token (literal length in its high four bits, match length
+// minus four in its low four bits, 15 meaning "more length bytes follow, each added, until one is not 255"), the
+// literals, a two-byte little-endian match offset, and the extra match length bytes. The last sequence stops after
+// its literals. The compressor follows the end-of-block rules the specification gives to compressors: the last five
+// bytes are literals and the last match starts at least twelve bytes before the end.
+
+/// The error codes of [`lz4_block.decompress`]. Zero is success.
+export fun errorText(code: Int): String {
+    if (code == 0) {
+        return "no error";
+    }
+    if (code == -1) {
+        return "the block ends in the middle of a sequence";
+    }
+    if (code == -2) {
+        return "a literal run is longer than the block";
+    }
+    if (code == -3) {
+        return "the output would be longer than the declared length";
+    }
+    if (code == -4) {
+        return "a match offset is zero or reaches before the start of the output";
+    }
+    if (code == -5) {
+        return "the output is shorter than the declared length";
+    }
+    if (code == -6) {
+        return "the block bounds are outside the input";
+    }
+    return "unknown LZ4 error";
+}
+
+/// Compresses `source` into one LZ4 block. Incompressible input grows by at most one byte per 255, plus 16.
+export fun compress(source: List<UInt8>): List<UInt8> {
+    List<UInt8> output = [];
+    Int length = source.length;
+    Int anchor = 0;
+    if (length >= 13) {
+        List<Int> table = [];
+        for (slot in 0..4096) {
+            table.add(-1);
+        }
+        Int matchStartLimit = length - 12;
+        Int matchEndLimit = length - 5;
+        Int index = 0;
+        while (index < matchStartLimit) {
+            Int b0 = source[index];
+            Int b1 = source[index + 1];
+            Int b2 = source[index + 2];
+            Int b3 = source[index + 3];
+            Int hash = ((b0 + b1 * 256 + b2 * 65536 + b3 * 16777216) * 506832829) % 4294967296 / 1048576;
+            Int candidate = table[hash];
+            table[hash] = index;
+            if (candidate >= 0 && index - candidate <= 65535 && source[candidate] == b0 &&
+                source[candidate + 1] == b1 && source[candidate + 2] == b2 && source[candidate + 3] == b3) {
+                Int matchLength = 4;
+                while (index + matchLength < matchEndLimit &&
+                    source[candidate + matchLength] == source[index + matchLength]) {
+                    matchLength = matchLength + 1;
+                }
+                writeSequence(output, source, anchor, index, index - candidate, matchLength);
+                index = index + matchLength;
+                anchor = index;
+            } else {
+                // Step faster through data that has not matched for a while: incompressible input costs less.
+                index = index + 1 + (index - anchor) / 64;
+            }
+        }
+    }
+    writeSequence(output, source, anchor, length, 0, 0);
+    return output;
+}
+
+// One sequence: the literals source[literalStart..literalEnd], then a match, or nothing after the literals when
+// matchLength is zero (the last sequence of a block).
+fun writeSequence(output: List<UInt8>, source: List<UInt8>, literalStart: Int, literalEnd: Int, offset: Int, matchLength: Int) {
+    Int literalLength = literalEnd - literalStart;
+    Int literalNibble = literalLength;
+    if (literalNibble > 15) {
+        literalNibble = 15;
+    }
+    Int matchNibble = 0;
+    if (matchLength > 0) {
+        matchNibble = matchLength - 4;
+        if (matchNibble > 15) {
+            matchNibble = 15;
+        }
+    }
+    output.add(literalNibble * 16 + matchNibble);
+    if (literalLength >= 15) {
+        writeLength(output, literalLength - 15);
+    }
+    for (index in literalStart..literalEnd) {
+        output.add(source[index]);
+    }
+    if (matchLength > 0) {
+        output.add(offset % 256);
+        output.add(offset / 256);
+        if (matchLength - 4 >= 15) {
+            writeLength(output, matchLength - 19);
+        }
+    }
+}
+
+fun writeLength(output: List<UInt8>, extra: Int) {
+    Int rest = extra;
+    while (rest >= 255) {
+        output.add(255);
+        rest = rest - 255;
+    }
+    output.add(rest);
+}
+
+/// Decodes the LZ4 block in `source[start..end]`, appending exactly `rawLength` bytes to `output`.
+///
+/// Returns 0, or a negative code ([`lz4_block.errorText`]) when the block is malformed, truncated, or does not
+/// decode to exactly `rawLength` bytes. On an error `output` may hold a partial result: discard it. The decoder
+/// never appends more than `rawLength` bytes, whatever the block claims.
+export fun decompress(source: List<UInt8>, start: Int, end: Int, rawLength: Int, output: List<UInt8>): Int {
+    if (start < 0 || end > source.length || start > end || rawLength < 0) {
+        return -6;
+    }
+    Int base = output.length;
+    Int produced = 0;
+    Int position = start;
+    while (true) {
+        if (position >= end) {
+            return -1;
+        }
+        Int token = source[position];
+        position = position + 1;
+        Int literalLength = token / 16;
+        if (literalLength == 15) {
+            Bool more = true;
+            while (more) {
+                if (position >= end) {
+                    return -1;
+                }
+                Int extra = source[position];
+                position = position + 1;
+                literalLength = literalLength + extra;
+                more = extra == 255;
+                if (literalLength > end - start) {
+                    return -2;
+                }
+            }
+        }
+        if (literalLength > end - position) {
+            return -2;
+        }
+        if (literalLength > rawLength - produced) {
+            return -3;
+        }
+        Int literalEnd = position + literalLength;
+        while (position < literalEnd) {
+            output.add(source[position]);
+            position = position + 1;
+        }
+        produced = produced + literalLength;
+        if (position == end) {
+            if (produced != rawLength) {
+                return -5;
+            }
+            return 0;
+        }
+        if (end - position < 2) {
+            return -1;
+        }
+        Int offset = source[position] + source[position + 1] * 256;
+        position = position + 2;
+        if (offset == 0 || offset > produced) {
+            return -4;
+        }
+        Int matchLength = token % 16;
+        if (matchLength == 15) {
+            Bool longer = true;
+            while (longer) {
+                if (position >= end) {
+                    return -1;
+                }
+                Int extra = source[position];
+                position = position + 1;
+                matchLength = matchLength + extra;
+                longer = extra == 255;
+                if (matchLength > rawLength) {
+                    return -3;
+                }
+            }
+        }
+        matchLength = matchLength + 4;
+        if (matchLength > rawLength - produced) {
+            return -3;
+        }
+        // Byte by byte, because a match may overlap what it writes (offset 1 repeats the last byte).
+        Int from = base + produced - offset;
+        Int stop = from + matchLength;
+        while (from < stop) {
+            output.add(output[from]);
+            from = from + 1;
+        }
+        produced = produced + matchLength;
+    }
+    return -1;
+}
+
+/// [`lz4_block.decompress`] of a whole list, as a `Result`: the bytes, or an Error with code `Lz4Error`.
+export fun tryDecompress(source: List<UInt8>, rawLength: Int): Result<List<UInt8>, Error> {
+    List<UInt8> output = [];
+    Int code = decompress(source, 0, source.length, rawLength, output);
+    if (code != 0) {
+        return Err(Error("Lz4Error", errorText(code)));
+    }
+    return Ok(output);
+}
