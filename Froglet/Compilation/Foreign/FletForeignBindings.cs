@@ -68,7 +68,10 @@ public static class FletForeignBindings
         {
             files.Add(new FletForeignFile("FrogletBindings.swift", Swift(functions)));
         }
-        return files;
+        // The templates are raw literals, which take the line endings of the checkout Froglet was built from (CRLF
+        // under core.autocrlf on Windows), joined to "\n" written here: the same glue on every machine is LF only.
+        return files.Select(file => file with { Content = file.Content.Replace("\r\n", "\n", StringComparison.Ordinal) })
+            .ToArray();
     }
 
     // ---- Shared ------------------------------------------------------------------------------------------------
