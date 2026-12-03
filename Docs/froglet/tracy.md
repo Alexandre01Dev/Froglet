@@ -344,6 +344,8 @@ native converter. On the sample's capture the output is the native converter's, 
   library are not built yet; `trace.plot` and `trace.frame` do nothing in a library until the page host has
   operations for them (c-abi.md).
 - **Windows and macOS** are written for (link flags, no tee of standard output there) but were only run on Linux.
+- **A `trace.measure` zone has its file but no line** (line 0): a click on it in the viewer opens the file's top.
+  The functions' zones have their lines.
 - **Printed lines as messages** need glibc (`fopencookie`); elsewhere they are in `logs.txt` only.
 
 ## Checking it
