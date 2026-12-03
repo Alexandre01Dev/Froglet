@@ -217,10 +217,11 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
             Html code = chosen.EndsWith(".flet", StringComparison.Ordinal) || chosen.EndsWith(".fleti", StringComparison.Ordinal)
                 ? Html.Of($"<code class=\"language-froglet\">{FrogletHighlighter.Highlight(content)}</code>")
                 : Html.Of($"<code>{content}</code>");
+            // Digits and newlines only: written as they are (the encoder would turn each newline into &#xA;).
             string numbers = string.Join('\n', Enumerable.Range(1, Math.Max(1, lines)));
             shown = Html.Of($"""
                 <div class="code-head"><span class="mono">{chosen}</span><span class="muted">{lines} lines · {Layout.Bytes(size)}</span></div>
-                <div class="code-file"><pre class="code-gutter" aria-hidden="true">{numbers}</pre><pre class="code-text">{code}</pre></div>
+                <div class="code-file"><pre class="code-gutter" aria-hidden="true">{Html.Raw(numbers)}</pre><pre class="code-text">{code}</pre></div>
                 {(cut ? Html.Of($"<p class=\"muted\">Cut after {Layout.Bytes(MaxShownFileBytes)}: the whole file is in the archive.</p>") : Html.Empty)}
                 """);
         }
