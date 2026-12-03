@@ -1,194 +1,191 @@
-# Froglet multiplateforme : composants par plateforme et paramètres système
+# Froglet across platforms: per-platform components and system settings
 
-*Branche `feat/froglet-platforms`, VM `agents`, 03/12/2026. La spec est `FROGLET_SPEC.md` §15.4. Ce document en
-donne les raisons, l'état de l'art, l'ancrage dans le code, la table des capacités et le plan des lots. Rien n'est
-implémenté : la syntaxe attend les réponses de `docs/platforms/QUESTIONS.md`.*
+*Branch `feat/froglet-platforms`, VM `agents`, 2026-12-03. The specification is `FROGLET_SPEC.md` §15.4. This
+document gives its reasons, the prior art, where it lands in the code, the capability table and the plan of lots.
+Nothing is implemented: the syntax waits for the answers in `docs/platforms/QUESTIONS.md`.*
 
-## 0. En bref
+## 0. In short
 
-La demande (02/12) : déclarer un composant par catégorie de plateforme, et que le compilateur n'exige une
-implémentation que pour les plateformes que le projet vise ; puis régler les paramètres système (permissions, iOS,
-Android, Windows) depuis un seul endroit.
+The request (2026-12-02): declare a component per platform category, have the compiler require an implementation
+only for the platforms the project targets, then set the system settings (permissions, iOS, Android, Windows) from
+one place.
 
-**Ce qu'on fait, en partant de l'existant :**
+**What we do, starting from what exists:**
 
-1. **Les noms.** `windows macos linux android ios web`, les familles `pc` et `phone`, la cible `native`. Ce sont les
-   valeurs que `std.platform.name()` et `data-platform` donnent déjà.
-2. **Le manifeste.** Une ligne `platforms pc phone`. Sans cette ligne, rien ne change pour les projets existants.
-3. **Les fichiers.** `nom.ios.flet`, `nom.phone.flet`, etc. Ils généralisent `nom.web.flet` et `nom.native.flet`,
-   qui existent déjà (§15.3). Le fichier le plus précis gagne, et le contrat est vérifié.
-4. **Les déclarations.** `abstract fun` dans un module donne le contrat. Les variantes se marquent avec
-   `@platform(phone)`, et la plus précise gagne. `abstract` est déjà un mot-clé, et c'est le mot de l'utilisateur
-   (« un système automatique d'abstract »). `@Nom(...)` est déjà dans la grammaire de base.
-5. **`when platform { ios => … pc, web => … }`**, vérifié exhaustif contre le manifeste.
-6. **Une compilation vérifie toutes les plateformes visées**, puis génère le code d'une seule. Une implémentation
-   Linux manquante se voit donc depuis Windows.
-7. **Les capacités.** On reprend la ligne `capability <nom> …` que les hôtes LilyFrame lisent déjà (`grants.rs`).
-   On y ajoute les capacités de l'appareil, avec leur raison : `capability camera "…"`. À l'exécution,
-   `std.permissions` les demande.
-8. **Les paramètres.** Des lignes `app <clé>` (l'identité) et `<plateforme> <clé> <valeur>`. C'est la forme que
-   FrogWeb utilise déjà pour `web route …`. Les fragments vont dans `platforms/<plateforme>/`. Info.plist,
-   AndroidManifest et les autres fichiers sont toujours générés, jamais écrits à la main.
+1. **Names.** `windows macos linux android ios web`, the families `pc` and `phone`, the target `native`. These are
+   the values `std.platform.name()` and `data-platform` already give.
+2. **The manifest.** One line, `platforms pc phone`. Without that line nothing changes for existing projects.
+3. **Files.** `name.ios.flet`, `name.phone.flet` and so on. They generalize `name.web.flet` and `name.native.flet`,
+   which already exist (§15.3). The most specific file wins, and the contract is checked.
+4. **Declarations.** `abstract fun` in a module gives the contract. Variants carry `@platform(phone)`, and the most
+   specific one wins. `abstract` is already a keyword, and it is the user's own word ("an automatic abstract
+   system"). `@Name(...)` is already in the base grammar.
+5. **`when platform { ios => … pc, web => … }`**, checked as exhaustive against the manifest.
+6. **One compilation checks every targeted platform**, then generates code for one of them. A missing Linux
+   implementation is therefore seen from Windows.
+7. **Capabilities.** We take the `capability <name> …` line that LilyFrame hosts already read (`grants.rs`) and add
+   the device capabilities with their reason: `capability camera "…"`. At run time, `std.permissions` asks for them.
+8. **Settings.** `app <key>` lines (identity) and `<platform> <key> <value>` lines. This is the form FrogWeb already
+   uses for `web route …`. Fragments go in `platforms/<platform>/`. Info.plist, AndroidManifest and the other files
+   are always generated, never written by hand.
 
-**Ce qui diffère de la proposition de départ, et pourquoi :**
+**What differs from the starting proposal, and why:**
 
-| Proposition | Ici | Pourquoi |
+| Proposal | Here | Why |
 |---|---|---|
-| familles `desktop` / `mobile` | `pc` / `phone` | `mobile`, `tablet` et `desktop` désignent déjà le **format**, choisi à l'exécution. On les trouve dans `std.platform.form()`, dans `data-form-factor`, dans les fichiers `.mobile.fletx` du plan `.fletx` validé le 01/12, dans les blocs MOSS prévus et dans les variantes `froglet-mobile` du registre de langages. Un même mot aurait eu deux sens : sur iPad, `@platform(mobile)` serait vrai et `isMobile()` faux. `pc` et `phone` sont les mots de l'utilisateur. |
-| `expect` / `actual` | `abstract fun` + `@platform(...)` | Aucun mot-clé nouveau : `abstract` existe déjà pour les méthodes, `@Nom(...)` existe déjà, et les extensions savent attacher une annotation à une déclaration (`FletExtensionLowerer`). |
-| `platform android` en tête de fichier | `nom.android.flet` | Les fichiers par cible existent déjà et sont implémentés (`FletBuildTarget.ResolveSourceFile`). Les généraliser coûte quelques dizaines de lignes. |
-| `web` plus tard | `web` dès maintenant | C'est déjà une cible, une valeur de `name()` et un suffixe de fichier. L'exclure aurait demandé du travail en plus. |
-| `capability camera "raison"` | gardé tel quel | La ligne `capability` existe déjà côté LilyFrame, sous la même forme (mots, guillemets, `off`). Le mot `capabilities` (pluriel) reste le bac à sable des paquets. |
-| sections `[ios]` | lignes `ios <clé> <valeur>` | Le manifeste se lit ligne par ligne et le premier mot décide de la ligne. Pour le web, FrogWeb a déjà `web target …` et `web route …`. |
-| `when platform` : la plus précise gagne | les bras sont disjoints | Pour les déclarations, la règle « la plus précise gagne » vient de leur nombre. Dans un `when`, des bras qui se recouvrent se liraient de haut en bas comme un `match`, et le lecteur se tromperait. Disjoints, l'ordre ne compte plus. |
-| deux compilateurs jumeaux | un seul compilateur Froglet (C#) | `native/lilyframe-compiler` est le compilateur HTML/CSS de LilyFrame, pas un compilateur Froglet. J'ai cherché sur les 332 branches de LilyFrame et dans tous les dépôts de la VM : le Rust ne fait que **lire** `froglet.fletproj` (`project.rs`, `grants.rs`) et charger les bibliothèques que `frog build --lib` produit. |
+| families `desktop` / `mobile` | `pc` / `phone` | `mobile`, `tablet` and `desktop` already name the **form factor**, chosen at run time. They are in `std.platform.form()`, in `data-form-factor`, in the `.mobile.fletx` files of the `.fletx` plan validated on 2026-12-01, in the planned MOSS blocks and in the `froglet-mobile` variants of the language registry. One word would have had two meanings: on an iPad, `@platform(mobile)` would be true and `isMobile()` false. `pc` and `phone` are the user's own words. |
+| `expect` / `actual` | `abstract fun` + `@platform(...)` | No new keyword: `abstract` already exists for methods, `@Name(...)` already exists, and extensions already attach an annotation to a declaration (`FletExtensionLowerer`). |
+| a `platform android` file header | `name.android.flet` | Per-target files already exist and are implemented (`FletBuildTarget.ResolveSourceFile`). Generalizing them costs a few dozen lines. |
+| `web` later | `web` now | It is already a target, a value of `name()` and a file suffix. Leaving it out would have cost extra work. |
+| `capability camera "reason"` | kept as is | LilyFrame already has the `capability` line, in the same form (words, double quotes, `off`). The word `capabilities` (plural) stays the package sandbox. |
+| `[ios]` sections | `ios <key> <value>` lines | The manifest is read line by line and the first word decides the line. For the web, FrogWeb already has `web target …` and `web route …`. |
+| `when platform`: the most specific wins | arms are disjoint | For declarations, "the most specific wins" comes from their number. In a `when`, overlapping arms would be read top-down like a `match`, and the reader would be misled. With disjoint arms the order no longer matters. |
+| two twin compilers | one Froglet compiler (C#) | `native/lilyframe-compiler` is LilyFrame's HTML/CSS compiler, not a Froglet compiler. I searched the 332 branches of LilyFrame and every repository on the VM: the Rust code only **reads** `froglet.fletproj` (`project.rs`, `grants.rs`) and loads the libraries `frog build --lib` produces. |
 
-## 1. Ce qui existe déjà (lu le 03/12)
+## 1. What already exists (read on 2026-12-03)
 
-**Langage et compilateur (C#, `master` 0fd32691) :**
+**Language and compiler (C#, `master` 0fd32691):**
 
-- **`FletBuildTarget`** (`Froglet/Hosting/FletBuildTarget.cs`, 52 lignes) :
-  - les cibles `Native` et `Web` ;
-  - `ResolveSourceFile` (:38-52) remplace `nom.flet` par `nom.<cible>.flet` quand ce fichier existe ;
-  - l'appelant est `SourceModuleGraph.TryLocateModule` (`Compilation/SourceModuleGraph.cs:1326`) ;
-  - le choix de la cible se fait par `FletHostBuilder.ForTarget` (:115).
-- **`std.platform`** (`StandardLibrary/Platform/StandardPlatformModule.cs`) :
-  - le module est du source Froglet généré par cible (`TextFor` :60-96, clé `std.platform:2:<cible>`) ;
-  - `NativeSystem()` (:48-53) lit l'OS avec `OperatingSystem.Is…` ;
-  - en C, `FletCDom.cs:525-560` définit `FROGLET_PLATFORM_SYSTEM` à partir de `__ANDROID__`, `_WIN32`,
-    `TARGET_OS_IPHONE` et `__linux__` ;
-  - sur le web, le module s'appelle `webplatform` (`FletWebCompiler.cs:392`).
-- **Annotations `@Nom(args)`** :
-  - le parseur générique est dans `Parsing/Parser.Extensions.cs:333-383` (`ParseAnnotationStatement`) ; seuls
-    `allow` et `symbol` y prennent un argument positionnel (:349-358) ;
-  - elles s'attachent à la déclaration suivante dans `Extensions/FletExtensionLowerer.cs:140-175` ; une annotation
-    orpheline donne FLET1713 ;
-  - `IsBuiltInAnnotation` (:434) ne connaît que `allow` et `symbol` ;
-  - les noms réservés sont dans `FletPackageLimits.cs:139,146` (FLET1744) ;
-  - les deux annotations intégrées ont chacune leur processeur : `FletAllowAnnotationProcessor.cs` et
+- **`FletBuildTarget`** (`Froglet/Hosting/FletBuildTarget.cs`, 52 lines):
+  - the targets `Native` and `Web`;
+  - `ResolveSourceFile` (:38-52) replaces `name.flet` with `name.<target>.flet` when that file exists;
+  - its caller is `SourceModuleGraph.TryLocateModule` (`Compilation/SourceModuleGraph.cs:1326`);
+  - the target is chosen by `FletHostBuilder.ForTarget` (:115).
+- **`std.platform`** (`StandardLibrary/Platform/StandardPlatformModule.cs`):
+  - the module is Froglet source generated per target (`TextFor` :60-96, key `std.platform:2:<target>`);
+  - `NativeSystem()` (:48-53) reads the OS with `OperatingSystem.Is…`;
+  - in C, `FletCDom.cs:525-560` defines `FROGLET_PLATFORM_SYSTEM` from `__ANDROID__`, `_WIN32`, `TARGET_OS_IPHONE`
+    and `__linux__`;
+  - on the web, the module is called `webplatform` (`FletWebCompiler.cs:392`).
+- **`@Name(args)` annotations**:
+  - the generic parser is in `Parsing/Parser.Extensions.cs:333-383` (`ParseAnnotationStatement`); only `allow` and
+    `symbol` take a positional argument there (:349-358);
+  - they attach to the next declaration in `Extensions/FletExtensionLowerer.cs:140-175`; an orphan annotation is
+    FLET1713;
+  - `IsBuiltInAnnotation` (:434) knows only `allow` and `symbol`;
+  - reserved names are in `FletPackageLimits.cs:139,146` (FLET1744);
+  - each of the two built-in annotations has its own processor: `FletAllowAnnotationProcessor.cs` and
     `C/FletCLibraryExports.cs:125`.
-- **`abstract`** : c'est un mot-clé du lexer (`SyntaxFacts.cs:35`), accepté aujourd'hui devant `class`/`struct`
-  (`Parser.cs:95`) et sur les méthodes (`Parser.cs:795-802`). Pas encore au niveau d'un module.
-- **Manifeste** (`ProjectSystem/FletProjectManifestLoader.cs`, 567 lignes) :
-  - lecture ligne par ligne, et le premier mot décide ;
-  - les mots intégrés sont dans `BuiltInKeywords` (:139-140), un mot inconnu donne FLET1501 ;
-  - les hôtes réclament leurs mots par `IFletManifestDirectiveProvider` (c'est ce que fait FrogWeb pour `web`).
-- **Capacités des paquets** (`FletCapabilities.cs`) :
-  - `net fs process env ffi`, vérifiées à la compilation (FLET1736 et FLET1737) ;
-  - côté module, le champ est `FletModuleInfo.Capability`.
-- **`frog build`** (`Tools/FrogCli/Cli.Build.cs:17-43`, `CliArguments.cs:14-24`) :
-  - `--lib [--static|--shared] [--cc]`, ou `--target web` ;
-  - `--target` n'accepte que `native` et `web` ;
-  - pas d'empaquetage Android ni iOS ; la compilation croisée ne passe que par `--cc`.
-- **Serveur de langage** :
-  - `FrogletAnalyzer.cs:57-65,233` choisit la cible par le nom du fichier ;
-  - les variantes `froglet-web`, `froglet-native`, `froglet-mobile`, `froglet-tablet` et `froglet-desktop` sont
-    dans `Editors/Languages/*/language.json`. Les trois dernières désignent le format, et seul l'éditeur les
-    utilise.
-- **Corpus** : `Tests/Froglet.Corpus` (98 programmes, VM contre IL, `corpus.json` au format 1), plus les cas
-  `Tests/Froglet.Js.Tests/Web/dom/<cas>/`, recopiés dans LilyFrame (`expected.txt` ligne à ligne).
+- **`abstract`** is a lexer keyword (`SyntaxFacts.cs:35`), accepted today before `class`/`struct` (`Parser.cs:95`)
+  and on methods (`Parser.cs:795-802`). Not yet at module scope.
+- **The manifest** (`ProjectSystem/FletProjectManifestLoader.cs`, 567 lines):
+  - read line by line, and the first word decides;
+  - the built-in words are in `BuiltInKeywords` (:139-140), and an unknown word is FLET1501;
+  - hosts claim their words through `IFletManifestDirectiveProvider` (FrogWeb does so for `web`).
+- **Package capabilities** (`FletCapabilities.cs`):
+  - `net fs process env ffi`, checked when compiling (FLET1736 and FLET1737);
+  - on the module side, the field is `FletModuleInfo.Capability`.
+- **`frog build`** (`Tools/FrogCli/Cli.Build.cs:17-43`, `CliArguments.cs:14-24`):
+  - `--lib [--static|--shared] [--cc]`, or `--target web`;
+  - `--target` accepts only `native` and `web`;
+  - no Android or iOS packaging; cross-compiling goes only through `--cc`.
+- **The language server**:
+  - `FrogletAnalyzer.cs:57-65,233` picks the target from the file name;
+  - the variants `froglet-web`, `froglet-native`, `froglet-mobile`, `froglet-tablet` and `froglet-desktop` are in
+    `Editors/Languages/*/language.json`. The last three name the form factor, and only the editor uses them.
+- **Corpora**: `Tests/Froglet.Corpus` (98 programs, VM against IL, `corpus.json` format 1), plus the cases
+  `Tests/Froglet.Js.Tests/Web/dom/<case>/`, copied into LilyFrame (`expected.txt` line by line).
 
-**LilyFrame (Rust, `origin/main` 4106db52) :**
+**LilyFrame (Rust, `origin/main` 4106db52):**
 
-- **`lilyframe-host/src/project.rs`** :
-  - il lit `froglet.fletproj`, mais seulement `dependency` et `native <lib> <rid> <chemin>` ;
-  - `platform()` y renvoie un RID `win`, `osx` ou `linux`.
-- **`lilyframe-host/src/grants.rs`** :
-  - il lit les lignes `capability <nom> [mots…]` (`fs`, `fs-read`, `pty`, `node`, `clipboard-*`, `trusted-bytecode`,
-    `open-external`, `plugin`, `froglet-native`, plus `net` et `storage` pour le pont JS) ;
-  - les noms inconnus sont **ignorés** ;
-  - une ligne est une demande, accordée seulement après l'approbation de l'utilisateur au premier lancement
-    (`approvals.rs`, `froglight/src/main.rs:553-565`).
-- **`lilyframe-host/src/froglet.rs:97-113`** : `PLATFORM` vient de `cfg!(target_os)`, et `FORM_FACTOR` vaut
+- **`lilyframe-host/src/project.rs`**:
+  - it reads `froglet.fletproj`, but only `dependency` and `native <lib> <rid> <path>`;
+  - its `platform()` returns a RID `win`, `osx` or `linux`.
+- **`lilyframe-host/src/grants.rs`**:
+  - it reads `capability <name> [words…]` lines (`fs`, `fs-read`, `pty`, `node`, `clipboard-*`, `trusted-bytecode`,
+    `open-external`, `plugin`, `froglet-native`, plus `net` and `storage` for the JS bridge);
+  - unknown names are **ignored**;
+  - a line is a request, granted only after the user approves it at first start (`approvals.rs`,
+    `froglight/src/main.rs:553-565`).
+- **`lilyframe-host/src/froglet.rs:97-113`**: `PLATFORM` comes from `cfg!(target_os)`, and `FORM_FACTOR` is
   `"desktop"`.
-- **`lilyframe-compiler/src/device.rs:35-37`** : `PLATFORMS = android ios windows macos linux web` et
-  `FORM_FACTORS = mobile tablet desktop`. Ce sont exactement les noms de la spec.
-- **MOSS** (`src/LilyFrame.Style/Moss/Semantics/MossPlatforms.cs:15`) :
-  - les blocs existants sont `@windows @macos @linux @windows10 @windows11 @web @native` ;
-  - le plan `.fletx` §3.3 ajoute `@mobile @tablet @desktop @android @ios`, qui sont des formats et des OS.
+- **`lilyframe-compiler/src/device.rs:35-37`**: `PLATFORMS = android ios windows macos linux web` and
+  `FORM_FACTORS = mobile tablet desktop`. These are exactly the spec's names.
+- **MOSS** (`src/LilyFrame.Style/Moss/Semantics/MossPlatforms.cs:15`):
+  - the existing blocks are `@windows @macos @linux @windows10 @windows11 @web @native`;
+  - the `.fletx` plan §3.3 adds `@mobile @tablet @desktop @android @ios`, which are form factors and OSes.
 
-**Mobile et empaquetage** (aucune notion de permission nulle part) :
+**Mobile and packaging** (no notion of permission anywhere):
 
-| Où | Quoi | Écrit comment |
+| Where | What | Written how |
 |---|---|---|
-| `Mobile/Android/FrogEngine.Android.Sample` (C#, net10.0-android) | `AndroidManifest.xml` | à la main : GLES3, aucune permission |
-| `Mobile/iOS/FrogEngine.iOS.Sample` (brouillon jamais construit) | `Info.plist` | à la main : appareils, orientations ; ni raison d'usage ni entitlements |
-| lilyframe `native/froglight/android/` | `AndroidManifest.xml` | à la main ; `build_apk.sh` (aapt2, min SDK 30, cible 36, apksigner) |
-| `Tools/FrogEditor/app.manifest`, `Tools/LilyFrameDesktop/app.manifest`, `froglight.manifest` | manifestes Windows | à la main ; **aucun ne déclare Common Controls 6** |
-| `build/package-macos.sh:57`, `unbound-electron/lib/app-bundle.cjs` | `Info.plist` | heredoc ou JS |
-| `build/package-linux.sh` | — | pas de fichier `.desktop` |
-| `build/package-windows.ps1` | — | Inno Setup ; ni MSIX ni Flatpak |
+| `Mobile/Android/FrogEngine.Android.Sample` (C#, net10.0-android) | `AndroidManifest.xml` | by hand: GLES3, no permission |
+| `Mobile/iOS/FrogEngine.iOS.Sample` (a draft, never built) | `Info.plist` | by hand: devices, orientations; no usage description, no entitlements |
+| lilyframe `native/froglight/android/` | `AndroidManifest.xml` | by hand; `build_apk.sh` (aapt2, min SDK 30, target 36, apksigner) |
+| `Tools/FrogEditor/app.manifest`, `Tools/LilyFrameDesktop/app.manifest`, `froglight.manifest` | Windows manifests | by hand; **none declares Common Controls 6** |
+| `build/package-macos.sh:57`, `unbound-electron/lib/app-bundle.cjs` | `Info.plist` | heredoc or JS |
+| `build/package-linux.sh` | — | no `.desktop` file |
+| `build/package-windows.ps1` | — | Inno Setup; no MSIX, no Flatpak |
 
-Les identités des applis sont écrites en dur à chaque endroit. C'est le problème que la « génération continue »
-résout (§2, Expo).
+The applications' identities are hard-coded in each place. That is the problem "continuous native generation"
+solves (§2, Expo).
 
-## 2. État de l'art
+## 2. Prior art
 
-Toutes les sources ont été ouvertes le 03/12/2026. **[NV]** veut dire non vérifié sur une page officielle.
+Every source was opened on 2026-12-03. **[NV]** means not verified on an official page.
 
 ### Kotlin Multiplatform
 
-- **Le mécanisme.**
-  - `expect` déclare sans corps dans `commonMain`, et chaque ensemble de sources de plateforme donne un `actual`.
-  - Le modèle de hiérarchie par défaut crée `native`, puis `apple`, puis `ios`… selon les cibles déclarées. Chaque
-    ensemble ne voit que l'API commune à ses cibles.
-  - Les classes `expect`/`actual` sont **en bêta**. La doc conseille des interfaces avec des fonctions `expect`, ou
-    de l'injection de dépendances.
-- **Les défauts.**
-  - Un `actual` manquant ne se voit qu'en compilant la cible concernée.
-  - L'IDE et le compilateur peuvent résoudre un appel différemment. Kotlin 2.5 ajoute une compilation séparée
-    [NV : billet JetBrains en 403].
-- **On prend** les fonctions contrat, la complétude vérifiée par cible et la hiérarchie.
-- **On refuse** les classes variantes, et la vérification limitée à la cible en cours de compilation.
-- Sources :
+- **Mechanism.**
+  - `expect` declares without a body in `commonMain`, and each platform source set gives an `actual`.
+  - The default hierarchy template creates `native`, then `apple`, then `ios`… according to the declared targets.
+    Each source set sees only the API common to its targets.
+  - `expect`/`actual` classes are **in beta**. The docs advise interfaces with `expect` functions, or dependency
+    injection.
+- **Pain points.**
+  - A missing `actual` is only seen when compiling the target concerned.
+  - The IDE and the compiler can resolve one call differently. Kotlin 2.5 adds a separate compilation [NV: the
+    JetBrains post returned 403].
+- **We take** contract functions, completeness checked per target, and the hierarchy.
+- **We refuse** varying classes, and checking limited to the target being compiled.
+- Sources:
   - https://kotlinlang.org/docs/multiplatform/multiplatform-expect-actual.html
   - https://kotlinlang.org/docs/multiplatform/multiplatform-hierarchy.html
   - https://kotlinlang.org/docs/multiplatform/multiplatform-discover-project.html
 
 ### Swift
 
-- **Le mécanisme.**
-  - `#if os(iOS)`, `canImport(UIKit)` et `targetEnvironment(simulator)`. Les branches inactives sont analysées
-    syntaxiquement, mais leurs types ne sont pas vérifiés.
-  - `@available(iOS 17, macOS 14, *)` et `if #available` : appeler une API indisponible pour la cible de déploiement
-    est une erreur de compilation.
-- **On prend** la disponibilité comme fait vérifié par le compilateur. C'est l'idée la plus forte de l'état de
-  l'art, et notre FLET4123 en vient.
-- **On refuse** le `#if` textuel, dont les branches mortes pourrissent sans que personne le voie.
-- Sources :
+- **Mechanism.**
+  - `#if os(iOS)`, `canImport(UIKit)` and `targetEnvironment(simulator)`. Inactive branches are parsed, but their
+    types are not checked.
+  - `@available(iOS 17, macOS 14, *)` and `if #available`: calling an API unavailable for the deployment target is a
+    compile error.
+- **We take** availability as a fact the compiler checks. It is the strongest idea in the prior art, and our
+  FLET4123 comes from it.
+- **We refuse** textual `#if`, whose dead branches rot unseen.
+- Sources:
   - https://docs.swift.org/swift-book/documentation/the-swift-programming-language/statements/
-  - le source : https://github.com/swiftlang/swift-book/blob/main/TSPL.docc/ReferenceManual/Statements.md
-  - et `Attributes.md`, `ControlFlow.md` (« Checking API Availability »)
+  - the source: https://github.com/swiftlang/swift-book/blob/main/TSPL.docc/ReferenceManual/Statements.md
+  - and `Attributes.md`, `ControlFlow.md` ("Checking API Availability")
 
 ### Rust
 
-- **Le mécanisme.**
-  - `#[cfg(target_os = "…")]`, combiné par `all`, `any` et `not`. La forme fausse est **retirée avant la
-    vérification des types**.
-  - `cfg!()` vaut `true` ou `false`, et les deux branches restent vérifiées.
-  - check-cfg (depuis Rust 1.80) signale les noms inconnus, mais seulement dans le code atteignable.
-- **On prend** un vocabulaire fermé et vérifié, avec des suggestions.
-- **On refuse** la suppression avant vérification comme seul mécanisme : le code des autres cibles n'est vérifié
-  qu'en compilant pour elles.
-- Sources :
+- **Mechanism.**
+  - `#[cfg(target_os = "…")]`, combined with `all`, `any` and `not`. A false form is **removed before type
+    checking**.
+  - `cfg!()` is `true` or `false`, and both branches stay checked.
+  - check-cfg (since Rust 1.80) reports unknown names, but only in reachable code.
+- **We take** a closed, checked vocabulary with suggestions.
+- **We refuse** removal before checking as the only mechanism: other targets' code is checked only when compiling
+  for them.
+- Sources:
   - https://doc.rust-lang.org/reference/conditional-compilation.html
   - https://doc.rust-lang.org/rustc/check-cfg.html
   - https://blog.rust-lang.org/2024/05/06/check-cfg/
 
 ### Flutter
 
-- **Le mécanisme.**
-  - `MethodChannel` désigne la méthode par une chaîne. Pigeon génère des liaisons typées.
-  - Les plugins fédérés se découpent en trois paquets : la façade, l'interface et les implémentations. La façade
-    recommande une implémentation par plateforme (`flutter.plugin.platforms.<os>.default_package`).
-  - pub.dev déduit les plateformes du graphe d'imports. Un champ `platforms:` du pubspec prend le pas sur cette
-    déduction.
-- **Les défauts.**
-  - Une plateforme manquante se découvre à l'exécution (`MissingPluginException`).
-  - Les noms de méthodes sont des chaînes.
-- **On prend** le contrat explicite, la liste lisible des plateformes et les badges du registre.
-- **On refuse** les canaux à chaînes et la découverte des manques à l'exécution.
-- Sources :
+- **Mechanism.**
+  - `MethodChannel` names the method with a string. Pigeon generates typed bindings.
+  - Federated plugins are split into three packages: the app-facing one, the interface and the implementations. The
+    app-facing package endorses one implementation per platform (`flutter.plugin.platforms.<os>.default_package`).
+  - pub.dev infers platforms from the import graph. A `platforms:` field in the pubspec overrides it.
+- **Pain points.**
+  - A missing platform is found at run time (`MissingPluginException`).
+  - Method names are strings.
+- **We take** the explicit contract, the readable list of platforms and the registry badges.
+- **We refuse** string-keyed channels and finding gaps at run time.
+- Sources:
   - https://docs.flutter.dev/platform-integration/platform-channels
   - https://docs.flutter.dev/packages-and-plugins/developing-packages
   - https://dart.dev/tools/pub/pubspec
@@ -196,45 +193,45 @@ Toutes les sources ont été ouvertes le 03/12/2026. **[NV]** veut dire non vér
 
 ### .NET MAUI
 
-- **Le mécanisme.**
-  - Le dossier `Platforms/<OS>/` n'est compilé que pour son OS.
-  - Les conventions `*.Android.cs` et `*.iOS.cs` sont à activer à la main par des blocs MSBuild.
+- **Mechanism.**
+  - The `Platforms/<OS>/` folder is compiled only for its OS.
+  - The `*.Android.cs` and `*.iOS.cs` conventions are turned on by hand with MSBuild blocks.
   - `#if ANDROID`.
-  - Les membres `partial` doivent être implémentés « sur toutes les plateformes visées ».
-  - L'identité partagée du `.csproj` est fusionnée avec le manifeste natif. Les permissions s'écrivent à la main
-    dans `AndroidManifest.xml`, dans `Info.plist` et dans `Package.appxmanifest`.
-- **Les défauts.**
-  - CS8795 ne tombe qu'en compilant le framework concerné.
-  - La connaissance des permissions est écrite trois fois.
-  - Une capacité Windows oubliée échoue en silence.
-- **On prend** les déclarations partielles refusées quand une moitié manque, et l'identité commune fusionnée dans
-  les manifestes.
-- **On refuse** les manifestes par plateforme édités à la main.
-- Sources :
+  - `partial` members must be implemented "on all platforms you're targeting".
+  - The shared identity of the `.csproj` is merged into the native manifest. Permissions are written by hand in
+    `AndroidManifest.xml`, `Info.plist` and `Package.appxmanifest`.
+- **Pain points.**
+  - CS8795 only appears when compiling the framework concerned.
+  - The knowledge of permissions is written three times.
+  - A forgotten Windows capability fails silently.
+- **We take** partial declarations refused when one half is missing, and the shared identity merged into the
+  manifests.
+- **We refuse** per-platform manifests edited by hand.
+- Sources:
   - https://learn.microsoft.com/en-us/dotnet/maui/fundamentals/single-project
   - https://learn.microsoft.com/en-us/dotnet/maui/platform-integration/configure-multi-targeting
   - https://learn.microsoft.com/en-us/dotnet/maui/platform-integration/invoke-platform-code
   - https://learn.microsoft.com/en-us/dotnet/maui/platform-integration/appmodel/permissions
 
-### Expo et React Native
+### Expo and React Native
 
-- **Le mécanisme.**
-  - **CNG** : `npx expo prebuild` génère `android/` et `ios/`, qui sont dans `.gitignore`, et `--clean` les
-    régénère.
-  - La config `ios.infoPlist`, `ios.entitlements`, `android.permissions` et `android.blockedPermissions`.
-  - Les config plugins (`withInfoPlist`, `withAndroidManifest`). Le plugin d'`expo-camera` ajoute
-    `NSCameraUsageDescription` et `CAMERA`.
-  - Côté React Native, les fichiers `X.ios.js`, `X.android.js` et `X.native.js`.
-- **Les défauts.**
-  - Une retouche native est perdue au prochain prebuild.
-  - Les mods « dangereux » travaillent par expressions régulières.
-  - TypeScript ne vérifie l'accord de `X.ios.tsx` et `X.android.tsx` qu'avec un tsconfig par plateforme
+- **Mechanism.**
+  - **CNG**: `npx expo prebuild` generates `android/` and `ios/`, which are in `.gitignore`, and `--clean`
+    regenerates them.
+  - The config `ios.infoPlist`, `ios.entitlements`, `android.permissions` and `android.blockedPermissions`.
+  - Config plugins (`withInfoPlist`, `withAndroidManifest`). The `expo-camera` plugin adds
+    `NSCameraUsageDescription` and `CAMERA`.
+  - On the React Native side, the files `X.ios.js`, `X.android.js` and `X.native.js`.
+- **Pain points.**
+  - A native edit is lost at the next prebuild.
+  - "Dangerous" mods work with regular expressions.
+  - TypeScript checks that `X.ios.tsx` and `X.android.tsx` agree only with one tsconfig per platform
     (`moduleSuffixes`).
-- **On prend** la génération continue des manifestes, et les bibliothèques qui apportent leurs propres permissions.
-  `android.blockedPermissions` devient chez nous `tools:node="remove"` dans un fragment.
-- **On refuse** le code arbitraire comme point d'extension, et les paires de fichiers non vérifiées : chez nous le
-  contrat de module est vérifié (FLET4120).
-- Sources :
+- **We take** continuous generation of the manifests, and libraries that bring their own permissions.
+  `android.blockedPermissions` becomes `tools:node="remove"` in a fragment here.
+- **We refuse** arbitrary code as the extension point, and unchecked file pairs: here the module contract is
+  checked (FLET4120).
+- Sources:
   - https://docs.expo.dev/workflow/continuous-native-generation/
   - https://docs.expo.dev/versions/latest/config/app/
   - https://docs.expo.dev/config-plugins/introduction/
@@ -243,220 +240,214 @@ Toutes les sources ont été ouvertes le 03/12/2026. **[NV]** veut dire non vér
 
 ### Tauri 2
 
-- **Le mécanisme.**
-  - Les fichiers `src-tauri/capabilities/*.json` portent `identifier`, `windows`, `permissions` et
+- **Mechanism.**
+  - The files `src-tauri/capabilities/*.json` carry `identifier`, `windows`, `permissions` and
     `platforms: ["iOS","android"]`.
-  - Les permissions `<plugin>:<nom>` ont des portées (scopes).
-  - La section `bundle` se décline par OS : `macOS.entitlements`, `iOS.developmentTeam`, `android.minSdkVersion`,
-    `windows.wix` ou `nsis`, `linux.deb`.
-  - `tauri.<os>.conf.json` est fusionné par JSON Merge Patch. Sur mobile, `gen/android` et `gen/apple` sont
-    générés, et `Info.ios.plist` est fusionné dans le plist.
-- **Les défauts.** Un mainteneur l'écrit : « There is no automatic mapping between capability and
-  AndroidManifest.xml permissions » (PR #9311, brouillon ouvert). Il y a deux systèmes de permissions sans lien entre
-  eux.
-- **On prend** la portée par plateforme des capacités, les règles de fusion écrites et les fichiers générés.
-- **On refuse** deux systèmes de permissions séparés. Chez nous, **une** ligne `capability` sert à la fois à
-  l'approbation de l'hôte LilyFrame et aux manifestes des OS.
-- Sources :
+  - Permissions `<plugin>:<name>` have scopes.
+  - The `bundle` section is split per OS: `macOS.entitlements`, `iOS.developmentTeam`, `android.minSdkVersion`,
+    `windows.wix` or `nsis`, `linux.deb`.
+  - `tauri.<os>.conf.json` is merged by JSON Merge Patch. On mobile, `gen/android` and `gen/apple` are generated,
+    and `Info.ios.plist` is merged into the plist.
+- **Pain points.** A maintainer writes it: "There is no automatic mapping between capability and
+  AndroidManifest.xml permissions" (PR #9311, an open draft). There are two unconnected permission systems.
+- **We take** per-platform scoping of capabilities, written merge rules and generated files.
+- **We refuse** two separate permission systems. Here **one** `capability` line serves both the LilyFrame host's
+  approval and the OS manifests.
+- Sources:
   - https://v2.tauri.app/security/capabilities/
   - https://v2.tauri.app/reference/config/
   - https://v2.tauri.app/develop/configuration-files/
   - https://github.com/tauri-apps/tauri/pull/9311
 
-### Go et Haxe
+### Go and Haxe
 
 - **Go.**
-  - `//go:build linux && !android`, et les suffixes `_linux.go` et `_windows_amd64.go`.
-  - `android` correspond aussi à `linux`.
-  - Rien ne vérifie les autres OS.
+  - `//go:build linux && !android`, and the suffixes `_linux.go` and `_windows_amd64.go`.
+  - `android` also matches `linux`.
+  - Nothing checks the other OSes.
   - https://pkg.go.dev/cmd/go#hdr-Build_constraints
 - **Haxe.**
   - `#if js … #elseif cpp … #end`.
-  - Les branches inactives sont analysées mais pas typées.
+  - Inactive branches are parsed but not typed.
   - https://haxe.org/manual/lf-condition-compilation.html
 
-### Synthèse
+### Summary
 
-| Système | Où vit le code par plateforme | Autres plateformes vérifiées ? | Implémentation manquante | Manifestes d'OS |
+| System | Where per-platform code lives | Other platforms checked? | Missing implementation | OS manifests |
 |---|---|---|---|---|
-| KMP | déclarations dans des dossiers par plateforme | le commun oui ; un `actual` seulement à la compilation de sa cible | erreur, pour cette cible | outils natifs, à la main |
-| Swift | `#if` + `@available` | `#if` non ; `@available` oui | à la compilation de cette plateforme | Xcode, à la main |
-| Rust | `cfg` | non | nom non résolu, pour cette cible | — |
-| Flutter | paquets fédérés | Dart oui ; natif non | à l'exécution | à la main |
-| .NET MAUI | dossiers, suffixes, `#if`, `partial` | à la compilation du framework | CS8795, pour ce framework | à la main + identité fusionnée |
-| Expo / RN | fichiers `.ios.js`, `Platform.select` | non (sauf `moduleSuffixes`) | bundler ou exécution | **générés** |
-| Tauri 2 | `cfg`, capacités, conf par OS | non | à l'exécution (IPC refusé) | générés, permissions Android à la main |
-| **Froglet (ici)** | fichiers `nom.ios.flet`, `@platform`, `when platform` | **oui, toutes les plateformes visées à chaque compilation** | **erreur à chaque compilation, depuis n'importe quelle machine** | **générés** depuis le manifeste + fragments |
+| KMP | declarations in per-platform folders | common code yes; an `actual` only when its target compiles | error, for that target | native tools, by hand |
+| Swift | `#if` + `@available` | `#if` no; `@available` yes | when compiling that platform | Xcode, by hand |
+| Rust | `cfg` | no | unresolved name, for that target | — |
+| Flutter | federated packages | Dart yes; native no | at run time | by hand |
+| .NET MAUI | folders, suffixes, `#if`, `partial` | when compiling the framework | CS8795, for that framework | by hand + merged identity |
+| Expo / RN | `.ios.js` files, `Platform.select` | no (except `moduleSuffixes`) | bundler or run time | **generated** |
+| Tauri 2 | `cfg`, capabilities, per-OS config | no | at run time (IPC denied) | generated, Android permissions by hand |
+| **Froglet (here)** | `name.ios.flet` files, `@platform`, `when platform` | **yes, every targeted platform at every compilation** | **an error at every compilation, from any machine** | **generated** from the manifest + fragments |
 
-Trois idées fortes ressortent : la disponibilité de Swift, la complétude de KMP et la génération d'Expo. Froglet les
-réunit, et ajoute ce qu'aucun des systèmes étudiés n'a : la vérification de toutes les plateformes à chaque
-compilation. C'est possible parce que la sélection est une fonction pure, qu'un programme compile en quelques
-millisecondes et qu'il n'y a que six plateformes.
+Three strong ideas stand out: Swift's availability, KMP's completeness and Expo's generation. Froglet combines them
+and adds what none of the systems studied has: checking every platform at every compilation. That is possible
+because selection is a pure function, a program compiles in a few milliseconds, and there are only six platforms.
 
-## 3. Décisions de conception
+## 3. Design decisions
 
-1. **Trois axes, trois moments.**
-   - La cible et la plateforme se fixent à la compilation, le format à l'exécution.
-   - Le format n'est jamais un nom de plateforme (FLET4101 l'explique).
-   - Les noms de plateforme sont ceux que tout l'écosystème utilise déjà : `device.rs`, `froglet.rs`, `std.platform`
-     et MOSS.
-2. **La validité se définit par sélection.** Un projet est valide si le programme sélectionné pour chaque
-   plateforme visée est valide. Cette définition est déclarative, et l'implémentation n'a plus qu'à la respecter.
-   Elle donne gratuitement :
-   - la complétude (un trou est un nom absent dans le programme d'une plateforme) ;
-   - la disponibilité (FLET4123) ;
-   - un vérificateur de types inchangé : il ne voit jamais `@platform` ni `when platform`.
-3. **Trois règles traversent les plateformes**, pour qu'un appel veuille dire la même chose partout : une signature
-   par groupe, un contrat par module, un type par `when` valeur.
-4. **Sans ligne `platforms`, on vise seulement la plateforme compilée.** Rien ne casse : les exemples FrogWeb, les
-   projets Studio et les paquets continuent de compiler tels quels.
-5. **Les types sont restreints, jamais variés**, comme le conseille Kotlin pour ses classes `expect`, encore en
-   bêta. Une classe différente par plateforme passe par un fichier par plateforme ou par une interface.
-6. **Le choix « la plus précise gagne »** s'applique aux variantes de déclaration (plateforme, puis famille, puis
-   cible, puis base). Pour les fichiers, la question ne se pose pas : à chaque niveau, un seul nom couvre une
-   plateforme. Pour `when`, les bras sont disjoints.
-7. **Les capacités : deux mots, deux questions.**
-   - `capabilities` dit jusqu'où le code d'un paquet peut aller (chaîne d'approvisionnement). Ce mot existe déjà.
-   - `capability` dit ce que l'application demande au système. Ce mot existe déjà aussi : les hôtes LilyFrame le
-     lisent.
-   - Un paquet qui touche la caméra déclare `capabilities camera`, le lock l'accorde, et le projet garde sa ligne
-     `capability camera "…"`. `frog add` annonce tout cela.
-8. **La génération continue.**
-   - Les fichiers natifs vont dans `.frog/build/<plateforme>/`, à chaque build, et sortent identiques octet pour
-     octet.
-   - Le manifeste dit l'essentiel. Les fragments disent le reste, avec des règles de fusion écrites (§15.4.9).
-   - Un fragment ne peut pas retirer ce qu'une capacité exige (FLET4223).
-9. **Le manifeste d'un `.exe` Windows** déclare toujours Common Controls 6, `supportedOS` Windows 10/11, `asInvoker`,
-   PerMonitorV2, `longPathAware` et UTF-8. Le dialogue de choix du renderer d'École ACE ne s'affichait pas parce
-   qu'il manquait Common Controls 6. Aujourd'hui, aucun des trois manifestes Windows du dépôt ne le déclare (§1).
-10. **Il n'y a qu'un seul compilateur à changer.** Le Rust ne fait que lire le manifeste, et il tolère déjà les noms
-    de capacité inconnus.
+1. **Three axes, three moments.**
+   - Target and platform are fixed when compiling, the form factor at run time.
+   - A form factor is never a platform name (FLET4101 explains it).
+   - The platform names are those the whole ecosystem already uses: `device.rs`, `froglet.rs`, `std.platform` and
+     MOSS.
+2. **Validity is defined by selection.** A project is valid if the program selected for each targeted platform is
+   valid. The definition is declarative, and the implementation only has to honour it. It gives, for free:
+   - completeness (a gap is a name absent from one platform's program);
+   - availability (FLET4123);
+   - an unchanged type checker: it never sees `@platform` or `when platform`.
+3. **Three rules span platforms**, so that a call means the same thing everywhere: one signature per group, one
+   contract per module, one type per value `when`.
+4. **Without a `platforms` line, only the compiled platform is targeted.** Nothing breaks: the FrogWeb examples,
+   the Studio projects and the packages compile as they are.
+5. **Types are restricted, never varied**, as Kotlin advises for its `expect` classes, still in beta. A class that
+   differs per platform goes through a per-platform file or an interface.
+6. **"The most specific wins"** applies to declaration variants (platform, then family, then target, then base).
+   For files the question does not arise: at each level, only one name covers a platform. For `when`, arms are
+   disjoint.
+7. **Capabilities: two words, two questions.**
+   - `capabilities` says how far a package's code may reach (supply chain). The word already exists.
+   - `capability` says what the application asks of the system. That word already exists too: LilyFrame hosts read
+     it.
+   - A package that reaches the camera declares `capabilities camera`, the lock grants it, and the project keeps
+     its `capability camera "…"` line. `frog add` announces all of it.
+8. **Continuous generation.**
+   - Native files go in `.frog/build/<platform>/`, at every build, and come out byte-identical.
+   - The manifest says the essentials. Fragments say the rest, with written merge rules (§15.4.9).
+   - A fragment cannot remove what a capability requires (FLET4223).
+9. **A Windows `.exe` manifest** always declares Common Controls 6, `supportedOS` Windows 10/11, `asInvoker`,
+   PerMonitorV2, `longPathAware` and UTF-8. École ACE's renderer selection dialog did not appear because Common
+   Controls 6 was missing. Today none of the three Windows manifests in the repository declares it (§1).
+10. **There is only one compiler to change.** The Rust code only reads the manifest, and it already tolerates
+    unknown capability names.
 
-## 4. Implémenter la sélection : N passes d'abord, une passe ensuite
+## 4. Implementing selection: N passes first, one pass later
 
-**Version 1 (recommandée) : une compilation de vérification par plateforme visée.**
+**Version 1 (recommended): one checking compilation per targeted platform.**
 
-- La sélection est une pré-passe sur l'arbre abaissé :
-  1. elle résout les fichiers ;
-  2. elle garde une déclaration par groupe ;
-  3. elle remplace chaque `when`.
-- On compile ensuite comme aujourd'hui, une fois par plateforme visée. La génération de code n'a lieu que pour la
-  plateforme compilée.
-- Les diagnostics sont dédoublonnés par (code, fichier, étendue, message), et on y ajoute les plateformes
-  concernées.
-- **Le coût est de N analyses**, avec N ≤ 6. Le corpus de 98 programmes compile en millisecondes par programme. Le
-  plus gros projet Froglet connu, le scalpel v3 (environ 2 050 lignes), resterait sous la seconde pour six
-  plateformes. **À mesurer au lot P1.**
-- Avantage décisif : **le vérificateur de types et les backends ne changent pas**.
+- Selection is a pre-pass over the lowered tree:
+  1. it resolves the files;
+  2. it keeps one declaration per group;
+  3. it replaces each `when`.
+- Then the compilation runs as today, once per targeted platform. Code generation happens only for the compiled
+  platform.
+- Diagnostics are deduplicated by (code, file, span, message), with the platforms concerned appended.
+- **The cost is N analyses**, with N ≤ 6. The 98-program corpus compiles in milliseconds per program. The largest
+  known Froglet project, scalpel v3 (about 2,050 lines), would stay under a second for six platforms. **To be
+  measured in lot P1.**
+- Decisive advantage: **the type checker and the backends do not change**.
 
-**Version 2 (plus tard, si le serveur de langage le demande) : une passe avec des ensembles de plateformes.**
+**Version 2 (later, if the language server needs it): one pass with platform sets.**
 
-- Chaque déclaration et chaque région reçoit un masque de six bits.
-- Le code commun est vérifié une fois. Une variante est vérifiée sous son propre masque.
-- Un appel est accepté si le masque de la région est inclus dans le masque de disponibilité de la cible appelée.
-- Les diagnostics doivent rester ceux de la définition. Le corpus de conformance est là pour le vérifier.
+- Each declaration and each region gets a six-bit mask.
+- Common code is checked once. A variant is checked under its own mask.
+- A call is accepted if the region's mask is included in the callee's availability mask.
+- The diagnostics must stay those of the definition. The conformance corpus is there to check it.
 
-## 5. Ancrage dans le code, fichier par fichier
+## 5. Where it lands in the code, file by file
 
-Les estimations sont en jours d'agent et comptent les tests. Les tests viennent avec le travail : unitaires,
-différentiels entre la VM, l'IL et le C quand la sélection change le programme, une régression par bogue, et un
-fuzz à graine pour chaque lecteur de fragment.
+Estimates are in agent-days and include the tests. Tests come with the work: unit tests, differential tests across
+the VM, IL and C when selection changes the program, a regression test per bug, and seeded fuzzing for every
+fragment reader.
 
-### Compilateur et outils C#
+### C# compiler and tools
 
-| Fichier | Changement | Lot | Taille |
+| File | Change | Lot | Size |
 |---|---|---|---|
-| **nouveau** `Froglet/Hosting/FletPlatform.cs` | les noms, l'arbre, les niveaux, `Covers(name, platform)`, `Parse`, les suggestions (distance d'édition + table `macOS`→`macos`, `mobile`→`phone`…) | P1 | 150 l. |
-| `Froglet/Hosting/FletBuildTarget.cs:38-52` | `ResolveSourceFile(path, platform)` : la chaîne `ios` → `phone` → `native` → base ; elle signale un module sans fichier pour la plateforme | P1 | 40 l. |
-| `Froglet/Hosting/FletHostBuilder.cs:115` | `ForPlatform(name)` ; `AddModuleInterface(path)` ; `AddCapability(name)` | P1, P2, P4 | 80 l. |
-| `Froglet/ProjectSystem/FletProjectManifestLoader.cs:139` | la ligne `platforms` (FLET4101, 4102, 4111) ; les mots `platforms capability app windows macos linux android ios` réservés | P1, P4 | 120 l. |
-| `Froglet/ProjectSystem/FletProjectManifest.cs` | `Platforms`, `Capabilities`, `AppSettings` | P1, P4 | 40 l. |
-| `Froglet/Compilation/SourceModuleGraph.cs:1326` | `TryLocateModule` avec la plateforme ; FLET4121 ; liste des fichiers frères non visés (FLET4110) ; un graphe par plateforme | P1 | 150 l. |
-| `Froglet/Compilation/FletCompilation.cs` | une boucle sur les plateformes visées, le dédoublonnage, la génération pour une seule ; FLET4103 | P1 | 150 l. |
-| **nouveau** `Froglet/Compilation/FletModuleContract.cs` | la comparaison des exports de deux fichiers (FLET4120) | P1 | 250 l. |
-| `Froglet/StandardLibrary/Platform/StandardPlatformModule.cs:100` | la clé du module générée avec la plateforme ; `name()` inchangé | P1 | 20 l. |
-| `Tools/FrogCli/Cli.Build.cs:17-43`, `CliArguments.cs:14-24` | `--target <plateforme>` ; `frog check` vérifie toutes les plateformes | P1 | 80 l. |
-| `Froglet/Parsing/Parser.cs:95` | `abstract fun` au niveau du module, et derrière `export` | P2 | 40 l. |
-| `Froglet/Parsing/Parser.Extensions.cs:349` | `platform` prend des arguments positionnels | P2 | 10 l. |
-| `Froglet/Extensions/FletExtensionLowerer.cs:434,465-531` | `platform` devient une annotation intégrée, attachée à fonction, extern, variable et type ; FLET4126 | P2 | 60 l. |
-| `Froglet/Extensions/FletPackageLimits.cs:139,146` | `platform` réservé (FLET1744) | P2 | 5 l. |
-| **nouveau** `Froglet/Compilation/FletPlatformSelector.cs` | les groupes, les niveaux, le choix (FLET4122, 4124, 4125, 4127) ; il garde la trace de ce qu'il retire pour FLET4123 | P2 | 400 l. |
-| résolution des noms (`BytecodeCompiler.cs` et les messages « unknown function/variable/type ») | si le nom a été retiré par la sélection, FLET4123 avec ses plateformes, au lieu de l'erreur générique | P2 | 80 l. |
-| `Froglet/Hosting/FletModuleInfo.cs`, `FletNativeFunctionInterface`, `FletNativeMemberInterface` | `Platforms` | P2 | 60 l. |
-| `Froglet.Generators` (attributs `[FletModule]`…) | `Platforms = "phone"` → descripteurs et `.fleti` | P2 | 120 l. |
-| `FletLibraryInterfaceGenerator`, `Tools/FrogletLanguageServer/Engine/InterfaceFileReader.cs` | `@platform` dans les `.fleti` | P2 | 80 l. |
-| `Froglet/Parsing/Parser.cs` (expressions et instructions) + un nœud `WhenPlatformSyntax` | `when platform { … }` | P3 | 150 l. |
-| `FletPlatformSelector.cs` | le choix du bras, FLET4140 à 4142, le type commun (FLET1299) | P3 | 120 l. |
-| **nouveau** `Froglet/ProjectSystem/FletAppSettings.cs` + `platform-settings.json` (le schéma en données) | les lignes `app` et `<plateforme>`, FLET4210 à 4214 | P4 | 350 l. |
-| **nouveau** `Froglet/ProjectSystem/FletDeviceCapabilities.cs` | la table des capacités, `capability`, FLET4201 à 4207 ; le lien avec `FletModuleInfo.Capability` (déjà là) | P4 | 300 l. |
-| `Froglet/ProjectSystem/FletCapabilities.cs` | le vocabulaire des paquets étendu aux noms d'appareil | P4 | 30 l. |
-| **nouveau** `Froglet/StandardLibrary/Permissions/` | `std.permissions` (contrat, VM : `"granted"` sur desktop ; le C et le JS suivent la même table, comme `std.dom`) | P4 | 250 l. |
-| **nouveau** `Tools/FrogCli/NativeFiles/` (`InfoPlistWriter`, `AndroidManifestWriter`, `WindowsManifestWriter`, `AppxManifestWriter`, `DesktopEntryWriter`, `FlatpakWriter`, `FragmentMerger`) | la génération et la fusion (FLET4220 à 4223), `--print-native-files` | P5 | 1 500 l. |
-| `Tools/FrogletLanguageServer/Analysis/FrogletAnalyzer.cs:57-65,233` | l'analyse par plateforme visée, le survol, les code lens, les trois correctifs | P6 | 500 l. |
-| `Editors/Languages/froglet-<plateforme>/language.json` (×8) + `generate.mjs` | les variantes de fichier par plateforme | P6 | données |
+| **new** `Froglet/Hosting/FletPlatform.cs` | names, the tree, levels, `Covers(name, platform)`, `Parse`, suggestions (edit distance + a table `macOS`→`macos`, `mobile`→`phone`…) | P1 | 150 lines |
+| `Froglet/Hosting/FletBuildTarget.cs:38-52` | `ResolveSourceFile(path, platform)`: the chain `ios` → `phone` → `native` → base; reports a module with no file for the platform | P1 | 40 lines |
+| `Froglet/Hosting/FletHostBuilder.cs:115` | `ForPlatform(name)`; `AddModuleInterface(path)`; `AddCapability(name)` | P1, P2, P4 | 80 lines |
+| `Froglet/ProjectSystem/FletProjectManifestLoader.cs:139` | the `platforms` line (FLET4101, 4102, 4111); the words `platforms capability app windows macos linux android ios` reserved | P1, P4 | 120 lines |
+| `Froglet/ProjectSystem/FletProjectManifest.cs` | `Platforms`, `Capabilities`, `AppSettings` | P1, P4 | 40 lines |
+| `Froglet/Compilation/SourceModuleGraph.cs:1326` | `TryLocateModule` with the platform; FLET4121; listing untargeted sibling files (FLET4110); one graph per platform | P1 | 150 lines |
+| `Froglet/Compilation/FletCompilation.cs` | a loop over the targeted platforms, deduplication, generation for one only; FLET4103 | P1 | 150 lines |
+| **new** `Froglet/Compilation/FletModuleContract.cs` | comparing the exports of two files (FLET4120) | P1 | 250 lines |
+| `Froglet/StandardLibrary/Platform/StandardPlatformModule.cs:100` | the generated module's key includes the platform; `name()` unchanged | P1 | 20 lines |
+| `Tools/FrogCli/Cli.Build.cs:17-43`, `CliArguments.cs:14-24` | `--target <platform>`; `frog check` checks every platform | P1 | 80 lines |
+| `Froglet/Parsing/Parser.cs:95` | `abstract fun` at module scope, and after `export` | P2 | 40 lines |
+| `Froglet/Parsing/Parser.Extensions.cs:349` | `platform` takes positional arguments | P2 | 10 lines |
+| `Froglet/Extensions/FletExtensionLowerer.cs:434,465-531` | `platform` becomes a built-in annotation, attached to functions, externs, variables and types; FLET4126 | P2 | 60 lines |
+| `Froglet/Extensions/FletPackageLimits.cs:139,146` | `platform` reserved (FLET1744) | P2 | 5 lines |
+| **new** `Froglet/Compilation/FletPlatformSelector.cs` | groups, levels, the choice (FLET4122, 4124, 4125, 4127); keeps track of what it removes, for FLET4123 | P2 | 400 lines |
+| name resolution (`BytecodeCompiler.cs` and the "unknown function/variable/type" messages) | if selection removed the name, FLET4123 with its platforms instead of the generic error | P2 | 80 lines |
+| `Froglet/Hosting/FletModuleInfo.cs`, `FletNativeFunctionInterface`, `FletNativeMemberInterface` | `Platforms` | P2 | 60 lines |
+| `Froglet.Generators` (attributes `[FletModule]`…) | `Platforms = "phone"` → descriptors and `.fleti` | P2 | 120 lines |
+| `FletLibraryInterfaceGenerator`, `Tools/FrogletLanguageServer/Engine/InterfaceFileReader.cs` | `@platform` in `.fleti` files | P2 | 80 lines |
+| `Froglet/Parsing/Parser.cs` (expressions and statements) + a `WhenPlatformSyntax` node | `when platform { … }` | P3 | 150 lines |
+| `FletPlatformSelector.cs` | choosing the arm, FLET4140 to 4142, the common type (FLET1299) | P3 | 120 lines |
+| **new** `Froglet/ProjectSystem/FletAppSettings.cs` + `platform-settings.json` (the schema as data) | the `app` and `<platform>` lines, FLET4210 to 4214 | P4 | 350 lines |
+| **new** `Froglet/ProjectSystem/FletDeviceCapabilities.cs` | the capability table, `capability`, FLET4201 to 4207; the link to `FletModuleInfo.Capability` (already there) | P4 | 300 lines |
+| `Froglet/ProjectSystem/FletCapabilities.cs` | the package vocabulary extended to device names | P4 | 30 lines |
+| **new** `Froglet/StandardLibrary/Permissions/` | `std.permissions` (contract; VM: `"granted"` on desktop; C and JS follow the same table, as `std.dom` does) | P4 | 250 lines |
+| **new** `Tools/FrogCli/NativeFiles/` (`InfoPlistWriter`, `AndroidManifestWriter`, `WindowsManifestWriter`, `AppxManifestWriter`, `DesktopEntryWriter`, `FlatpakWriter`, `FragmentMerger`) | generation and merging (FLET4220 to 4223), `--print-native-files` | P5 | 1,500 lines |
+| `Tools/FrogletLanguageServer/Analysis/FrogletAnalyzer.cs:57-65,233` | analysis per targeted platform, hover, code lenses, the three fixes | P6 | 500 lines |
+| `Editors/Languages/froglet-<platform>/language.json` (×8) + `generate.mjs` | per-platform file variants | P6 | data |
 
-### Rust (LilyFrame) : seulement des lecteurs
+### Rust (LilyFrame): readers only
 
-| Fichier | Changement | Lot |
+| File | Change | Lot |
 |---|---|---|
-| `lilyframe-host/src/grants.rs:174,371` | rien d'obligatoire : il ignore déjà les noms d'appareil. À ajouter : montrer la raison d'une capacité d'appareil dans l'écran d'approbation du premier lancement | P7 |
-| `lilyframe-host/src/froglet.rs:97-113` | rien : `PLATFORM` est déjà juste. `FORM_FACTOR` viendra de l'hôte mobile | — |
-| hôtes mobiles (à venir, `LILYFRAME_MOBILE_PLAN.md` §3-4) | `std.permissions` natif : JNI `requestPermissions`, `AVCaptureDevice.requestAccess`… | P7 |
+| `lilyframe-host/src/grants.rs:174,371` | nothing required: it already ignores device names. To add: show a device capability's reason on the first-start approval screen | P7 |
+| `lilyframe-host/src/froglet.rs:97-113` | nothing: `PLATFORM` is already right. `FORM_FACTOR` will come from the mobile host | — |
+| mobile hosts (to come, `LILYFRAME_MOBILE_PLAN.md` §3-4) | native `std.permissions`: JNI `requestPermissions`, `AVCaptureDevice.requestAccess`… | P7 |
 
-### Estimation par lot
+### Estimate per lot
 
-| Lot | Contenu | Jours d'agent | Classe de risque |
+| Lot | Content | Agent-days | Risk class |
 |---|---|---|---|
-| **P1** | les noms, la ligne `platforms`, `--target <plateforme>`, les fichiers par plateforme avec leur contrat, la validité en N passes, FLET4101-4121 | 4 à 6 | **C** : outillage du compilateur, aucune ABI. Le contrat devient vérifié pour `.web.flet` et `.native.flet` existants, ce qui peut en casser : on lance le corpus et les exemples FrogWeb avant de fusionner |
-| **P2** | `abstract fun` de module, `@platform`, les groupes, la disponibilité (FLET4122-4127), les modules et `.fleti` par plateforme, `AddModuleInterface` | 5 à 7 | **C**, mais **B** pour `.fleti` : le lecteur d'interfaces lit des fichiers de paquets, donc un fuzz à graine est requis |
-| **P3** | `when platform` | 2 à 3 | **C** |
-| **P4** | `capability` intégré, les capacités d'appareil, les lignes `app` et `<plateforme>`, le schéma, `std.permissions` (contrat et desktop), les capacités des paquets | 4 à 6 | **A** : modèle de confiance et chaîne d'approvisionnement. Tests de contournement (un paquet qui touche la caméra sans la déclarer, un fragment qui retire une permission) et audit indépendant avant fusion (règle 6b) |
-| **P5** | la génération et la fusion des fichiers natifs pour les six formats | 6 à 9 | **A/B** : les entitlements et les permissions générés engagent la sécurité de l'appli, et les fragments sont des entrées à parser (plist, XML, YAML, desktop entry) qui demandent un fuzz à graine. À valider sur un vrai Mac, un vrai Android et Windows (`VERIF-WINDOWS.md`) |
-| **P6** | le serveur de langage et les éditeurs | 3 à 5 | **C** |
-| **P7** | `std.permissions` sur les hôtes (Android, iOS, macOS, Windows, portails Linux, web) et l'écran d'approbation LilyFrame | 10 à 20 | **A** : nouvelles exportations C (`lf_*`) et JNI. **Bloqué** tant que les hôtes mobiles n'existent pas (`LILYFRAME_MOBILE_PLAN.md` étapes 2 à 6b) |
-| **P8** | frogpkg : `platforms` des paquets, l'index, les pastilles, `frog add` et `frog publish` | 2 à 3 | **A** : registre public. Dans la branche `feat/frogpkg` ou après sa fusion |
+| **P1** | names, the `platforms` line, `--target <platform>`, per-platform files with their contract, validity in N passes, FLET4101-4121 | 4 to 6 | **C**: compiler tooling, no ABI. The contract becomes checked for existing `.web.flet` and `.native.flet` files, which may break some: run the corpus and the FrogWeb examples before merging |
+| **P2** | module-scope `abstract fun`, `@platform`, groups, availability (FLET4122-4127), per-platform modules and `.fleti`, `AddModuleInterface` | 5 to 7 | **C**, but **B** for `.fleti`: the interface reader reads package files, so seeded fuzzing is required |
+| **P3** | `when platform` | 2 to 3 | **C** |
+| **P4** | built-in `capability`, device capabilities, `app` and `<platform>` lines, the schema, `std.permissions` (contract and desktop), package capabilities | 4 to 6 | **A**: trust model and supply chain. Bypass tests (a package reaching the camera without declaring it, a fragment removing a permission) and an independent audit before merging (rule 6b) |
+| **P5** | generating and merging the native files for the six formats | 6 to 9 | **A/B**: generated entitlements and permissions are security-relevant, and fragments are inputs to parse (plist, XML, YAML, desktop entry), which need seeded fuzzing. To be validated on a real Mac, a real Android device and Windows (`VERIF-WINDOWS.md`) |
+| **P6** | language server and editors | 3 to 5 | **C** |
+| **P7** | `std.permissions` on the hosts (Android, iOS, macOS, Windows, Linux portals, web) and LilyFrame's approval screen | 10 to 20 | **A**: new C exports (`lf_*`) and JNI. **Blocked** until the mobile hosts exist (`LILYFRAME_MOBILE_PLAN.md` steps 2 to 6b) |
+| **P8** | frogpkg: package `platforms`, the index, badges, `frog add` and `frog publish` | 2 to 3 | **A**: a public registry. In the `feat/frogpkg` branch or after it merges |
 
-L'ordre : P1, puis P2 et P4 en parallèle (fichiers disjoints, sauf le chargeur de manifeste : P1 l'ouvre, P4
-l'étend), puis P3, P5, P6, P8, et P7 quand les hôtes mobiles seront là. **Au total, 26 à 39 jours d'agent hors
-P7.**
+Order: P1, then P2 and P4 in parallel (disjoint files, except the manifest loader: P1 opens it, P4 extends it), then
+P3, P5, P6, P8, and P7 once the mobile hosts exist. **In total, 26 to 39 agent-days without P7.**
 
-## 6. Table capacité → plateforme (vérifiée dans la doc officielle)
+## 6. Capability → platform table (checked in the official documentation)
 
-Ce qui suit dit ce que `frog` écrit pour chaque capacité. Les codes renvoient à la liste de sources en fin de
-section. **NV** veut dire non vérifié : à confirmer avant le lot P5.
+What follows is what `frog` writes for each capability. The codes refer to the source list at the end of this
+section. **NV** means not verified: to be confirmed before lot P5.
 
-**Les cinq écarts avec ce qu'on croyait au départ :**
+**Five differences from what we assumed at the start:**
 
-1. **La localisation sur macOS** passe par `NSLocationUsageDescription` (10.14+). `NSLocationWhenInUse…` et
-   `NSLocationAlways…` ne valent que pour iOS, iPadOS et visionOS [A6, A7, A8].
-2. **`NSPhotoLibraryAddUsageDescription` n'existe pas sur macOS** [A11].
-3. **Le micro sur macOS a deux clés.** `com.apple.security.device.audio-input` est la clé du **runtime renforcé**
-   [A26, A34]. `com.apple.security.device.microphone` est celle du **bac à sable** [A27, A35]. La spec génère la
-   première toujours, et la seconde sous `macos sandbox on`. Que les deux soient nécessaires ensemble est **NV** :
-   à vérifier sur un Mac.
-4. **Android 17 (API 37) ajoute `ACCESS_LOCAL_NETWORK`**, une permission dangereuse. Avec `target-sdk 37`, le
-   réseau local est bloqué par défaut [D13]. `NEARBY_WIFI_DEVICES` n'est pas la permission du réseau local.
-5. **Bluetooth sous Flatpak** demande `--allow=bluetooth` **et** `--share=network` [F2]. `--system-talk-name=org.bluez`
-   est NV.
+1. **Location on macOS** uses `NSLocationUsageDescription` (10.14+). `NSLocationWhenInUse…` and
+   `NSLocationAlways…` apply only to iOS, iPadOS and visionOS [A6, A7, A8].
+2. **`NSPhotoLibraryAddUsageDescription` does not exist on macOS** [A11].
+3. **The microphone on macOS has two keys.** `com.apple.security.device.audio-input` is the **Hardened Runtime**
+   key [A26, A34]. `com.apple.security.device.microphone` is the **App Sandbox** key [A27, A35]. The spec always
+   generates the first, and the second under `macos sandbox on`. Whether both are needed together is **NV**: to be
+   checked on a Mac.
+4. **Android 17 (API 37) adds `ACCESS_LOCAL_NETWORK`**, a dangerous permission. With `target-sdk 37`, the local
+   network is blocked by default [D13]. `NEARBY_WIFI_DEVICES` is not the local-network permission.
+5. **Bluetooth under Flatpak** needs `--allow=bluetooth` **and** `--share=network` [F2].
+   `--system-talk-name=org.bluez` is NV.
 
-| Capacité | iOS | Android | macOS | Windows MSIX | Windows .exe | Flatpak | Linux natif |
+| Capability | iOS | Android | macOS | Windows MSIX | Windows .exe | Flatpak | Native Linux |
 |---|---|---|---|---|---|---|---|
-| `camera` | `NSCameraUsageDescription` ; sans elle, « the system terminates your app » [A4, A3] | `CAMERA` (dangereuse) ; `uses-feature android.hardware.camera.any` et `android.hardware.camera`, `required="false"`, sinon Play cache l'appli aux appareils sans caméra arrière [D2, D3] | `NSCameraUsageDescription` + `com.apple.security.device.camera` (bac à sable et runtime renforcé) [A4, A25] | `<DeviceCapability Name="webcam"/>`, après tous les `Capability` [M1, M3] | rien ; réglage global « Let desktop apps access your camera » [M12] | portail `org.freedesktop.portal.Camera` (PipeWire), sans finish-arg ; `--device=all` en repli, « not ideal » [F5, F1] | rien |
-| `microphone` | `NSMicrophoneUsageDescription` [A5] | `RECORD_AUDIO` ; `uses-feature android.hardware.microphone` `required="false"` [D2, D3] | `NSMicrophoneUsageDescription` + `audio-input` (runtime renforcé) / `microphone` (bac à sable) [A5, A26, A27] | `<DeviceCapability Name="microphone"/>` [M1] | rien ; « Let desktop apps access your microphone » [M13] | `--socket=pulseaudio` (inclut l'entrée son) [F1] | rien |
-| `location` | `NSLocationWhenInUseUsageDescription` ; sans elle, la demande échoue aussitôt [A6, A9] | `ACCESS_COARSE_LOCATION` toujours, `ACCESS_FINE_LOCATION` sauf `approximate` ; `uses-feature android.hardware.location.gps` `required="false"` [D2, D9, D3] | `NSLocationUsageDescription` + `com.apple.security.personal-information.location` [A8, A28] | `<DeviceCapability Name="location"/>` [M1] | rien ; pas de contrôle par appli sur Windows 11 [M14] | portail Location [F6] | rien (GeoClue : NV) |
-| `location-background` | `NSLocationAlwaysAndWhenInUseUsageDescription` **et** `NSLocationWhenInUseUsageDescription` ; `UIBackgroundModes` `location` [A7, A9, A19] | `ACCESS_BACKGROUND_LOCATION` (API 29, « hard restricted », à demander en plus de COARSE/FINE ; sur Android 11+, l'utilisateur l'active dans les réglages) [D2, D10] | comme `location` ; pas de modes d'arrière-plan sur macOS [A19] | `location` | rien | Location + Background (combinaison NV) [F6, F8] | rien |
-| `photos` | `NSPhotoLibraryUsageDescription` ; accès limité depuis iOS 14 (`.limited`) [A10, A12] | `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO` (33), `READ_MEDIA_VISUAL_USER_SELECTED` (34), `READ_EXTERNAL_STORAGE` `maxSdkVersion="32"` [D2, D6] | `NSPhotoLibraryUsageDescription` + `com.apple.security.personal-information.photos-library` (documentée côté runtime renforcé seulement) [A10, A29] | `<uap:Capability Name="picturesLibrary"/>` [M1, M4] | rien | portail FileChooser, ou `--filesystem=xdg-pictures:ro` [F9, F1] | rien |
-| `photos-add` | `NSPhotoLibraryAddUsageDescription` [A11] | rien depuis l'API 29 [D6] | comme `photos` (pas de clé d'ajout) | `picturesLibrary` [M2] | rien | FileChooser `SaveFile` [F9] | rien |
-| `notifications` | rien dans le plist ; `requestAuthorization` à l'exécution [A24] | `POST_NOTIFICATIONS` (33, dangereuse ; désactivées par défaut sur une nouvelle installation) [D2, D5] | rien (autorisation locale sur macOS : NV) | rien ; activation par clic : extensions `desktop:ToastNotificationActivation` + `com:ExeServer` [M7] | rien (Windows App SDK) | portail Notification [F7] | rien |
-| `push` | entitlement `aps-environment` (`development`/`production`) ; `UIBackgroundModes` `remote-notification` pour le silencieux [A22, A19] | entrées du service de push (FCM : NV) | `com.apple.developer.aps-environment` [A23] | WNS : NV | NV | aucun (FLET4207) | — |
-| `bluetooth` | `NSBluetoothAlwaysUsageDescription` ; `UIBackgroundModes` `bluetooth-central` pour l'arrière-plan [A13, A19] | `BLUETOOTH_SCAN` (`neverForLocation`), `BLUETOOTH_CONNECT`, `BLUETOOTH_ADVERTISE` (31, une seule invite « Appareils à proximité ») ; `BLUETOOTH`, `BLUETOOTH_ADMIN` `maxSdkVersion="30"` ; `uses-feature android.hardware.bluetooth_le` `required="false"` [D4, D2, D3] | `NSBluetoothAlwaysUsageDescription` + `com.apple.security.device.bluetooth` (bac à sable) [A13, A31] | `<DeviceCapability Name="bluetooth"/>` [M6] | rien | `--allow=bluetooth` + `--share=network` [F2] | rien |
-| `contacts` | `NSContactsUsageDescription` [A14] | `READ_CONTACTS` [D2] | `NSContactsUsageDescription` + `com.apple.security.personal-information.addressbook` [A14, A30] | `<uap:Capability Name="contacts"/>` [M1, M4] | rien | aucun portail (FLET4207) [F4] | rien |
-| `background-audio` | `UIBackgroundModes` `audio` [A18] | `FOREGROUND_SERVICE` + `FOREGROUND_SERVICE_MEDIA_PLAYBACK` (34) ; `<service android:foregroundServiceType="mediaPlayback">` [D2, D8] | rien | `<uap3:Capability Name="backgroundMediaPlayback"/>` (`uap3` = `http://schemas.microsoft.com/appx/manifest/uap/windows10/3`) [M5] | rien | portail Background [F8] | rien |
-| `background-tasks` | `UIBackgroundModes` `fetch`, `processing` ; `BGTaskSchedulerPermittedIdentifiers` (les mots de la ligne) [A18, A20] | rien (WorkManager) ; `FOREGROUND_SERVICE_DATA_SYNC` pour un service long [D14, D8] | rien | NV | rien | portail Background [F8] | rien |
-| `local-network` | `NSLocalNetworkUsageDescription`, `NSBonjourServices` (les mots de la ligne) ; multicast : entitlement `com.apple.developer.networking.multicast` [A15, A16, A17] | `INTERNET`, `CHANGE_WIFI_MULTICAST_STATE` ; `ACCESS_LOCAL_NETWORK` à partir de `target-sdk 37` [D2, D12, D13] | `NSLocalNetworkUsageDescription`, `NSBonjourServices` (invite à partir de macOS 15) ; `com.apple.security.network.client` et `.server` sous bac à sable [A15, A32, A33] | `<Capability Name="privateNetworkClientServer"/>` + `internetClient` [M1, M2] | rien | `--share=network` [F1] | rien |
+| `camera` | `NSCameraUsageDescription`; without it, "the system terminates your app" [A4, A3] | `CAMERA` (dangerous); `uses-feature android.hardware.camera.any` and `android.hardware.camera`, `required="false"`, or Play hides the app from devices without a back camera [D2, D3] | `NSCameraUsageDescription` + `com.apple.security.device.camera` (sandbox and hardened runtime) [A4, A25] | `<DeviceCapability Name="webcam"/>`, after every `Capability` [M1, M3] | nothing; global setting "Let desktop apps access your camera" [M12] | the `org.freedesktop.portal.Camera` portal (PipeWire), no finish-arg; `--device=all` as a fallback, "not ideal" [F5, F1] | nothing |
+| `microphone` | `NSMicrophoneUsageDescription` [A5] | `RECORD_AUDIO`; `uses-feature android.hardware.microphone` `required="false"` [D2, D3] | `NSMicrophoneUsageDescription` + `audio-input` (hardened runtime) / `microphone` (sandbox) [A5, A26, A27] | `<DeviceCapability Name="microphone"/>` [M1] | nothing; "Let desktop apps access your microphone" [M13] | `--socket=pulseaudio` (includes sound input) [F1] | nothing |
+| `location` | `NSLocationWhenInUseUsageDescription`; without it the request fails at once [A6, A9] | `ACCESS_COARSE_LOCATION` always, `ACCESS_FINE_LOCATION` unless `approximate`; `uses-feature android.hardware.location.gps` `required="false"` [D2, D9, D3] | `NSLocationUsageDescription` + `com.apple.security.personal-information.location` [A8, A28] | `<DeviceCapability Name="location"/>` [M1] | nothing; no per-app control on Windows 11 [M14] | the Location portal [F6] | nothing (GeoClue: NV) |
+| `location-background` | `NSLocationAlwaysAndWhenInUseUsageDescription` **and** `NSLocationWhenInUseUsageDescription`; `UIBackgroundModes` `location` [A7, A9, A19] | `ACCESS_BACKGROUND_LOCATION` (API 29, "hard restricted", requested in addition to COARSE/FINE; on Android 11+ the user turns it on in settings) [D2, D10] | as `location`; no background modes on macOS [A19] | `location` | nothing | Location + Background (combination NV) [F6, F8] | nothing |
+| `photos` | `NSPhotoLibraryUsageDescription`; limited access since iOS 14 (`.limited`) [A10, A12] | `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO` (33), `READ_MEDIA_VISUAL_USER_SELECTED` (34), `READ_EXTERNAL_STORAGE` `maxSdkVersion="32"` [D2, D6] | `NSPhotoLibraryUsageDescription` + `com.apple.security.personal-information.photos-library` (documented for the hardened runtime only) [A10, A29] | `<uap:Capability Name="picturesLibrary"/>` [M1, M4] | nothing | the FileChooser portal, or `--filesystem=xdg-pictures:ro` [F9, F1] | nothing |
+| `photos-add` | `NSPhotoLibraryAddUsageDescription` [A11] | nothing since API 29 [D6] | as `photos` (no add-only key) | `picturesLibrary` [M2] | nothing | FileChooser `SaveFile` [F9] | nothing |
+| `notifications` | nothing in the plist; `requestAuthorization` at run time [A24] | `POST_NOTIFICATIONS` (33, dangerous; off by default on a new install) [D2, D5] | nothing (local authorization on macOS: NV) | nothing; activation on click: the `desktop:ToastNotificationActivation` + `com:ExeServer` extensions [M7] | nothing (Windows App SDK) | the Notification portal [F7] | nothing |
+| `push` | the `aps-environment` entitlement (`development`/`production`); `UIBackgroundModes` `remote-notification` for silent push [A22, A19] | the push service's entries (FCM: NV) | `com.apple.developer.aps-environment` [A23] | WNS: NV | NV | none (FLET4207) | — |
+| `bluetooth` | `NSBluetoothAlwaysUsageDescription`; `UIBackgroundModes` `bluetooth-central` for the background [A13, A19] | `BLUETOOTH_SCAN` (`neverForLocation`), `BLUETOOTH_CONNECT`, `BLUETOOTH_ADVERTISE` (31, one "Nearby devices" prompt); `BLUETOOTH`, `BLUETOOTH_ADMIN` `maxSdkVersion="30"`; `uses-feature android.hardware.bluetooth_le` `required="false"` [D4, D2, D3] | `NSBluetoothAlwaysUsageDescription` + `com.apple.security.device.bluetooth` (sandbox) [A13, A31] | `<DeviceCapability Name="bluetooth"/>` [M6] | nothing | `--allow=bluetooth` + `--share=network` [F2] | nothing |
+| `contacts` | `NSContactsUsageDescription` [A14] | `READ_CONTACTS` [D2] | `NSContactsUsageDescription` + `com.apple.security.personal-information.addressbook` [A14, A30] | `<uap:Capability Name="contacts"/>` [M1, M4] | nothing | no portal (FLET4207) [F4] | nothing |
+| `background-audio` | `UIBackgroundModes` `audio` [A18] | `FOREGROUND_SERVICE` + `FOREGROUND_SERVICE_MEDIA_PLAYBACK` (34); `<service android:foregroundServiceType="mediaPlayback">` [D2, D8] | nothing | `<uap3:Capability Name="backgroundMediaPlayback"/>` (`uap3` = `http://schemas.microsoft.com/appx/manifest/uap/windows10/3`) [M5] | nothing | the Background portal [F8] | nothing |
+| `background-tasks` | `UIBackgroundModes` `fetch`, `processing`; `BGTaskSchedulerPermittedIdentifiers` (the line's words) [A18, A20] | nothing (WorkManager); `FOREGROUND_SERVICE_DATA_SYNC` for a long-running service [D14, D8] | nothing | NV | nothing | the Background portal [F8] | nothing |
+| `local-network` | `NSLocalNetworkUsageDescription`, `NSBonjourServices` (the line's words); multicast: the `com.apple.developer.networking.multicast` entitlement [A15, A16, A17] | `INTERNET`, `CHANGE_WIFI_MULTICAST_STATE`; `ACCESS_LOCAL_NETWORK` from `target-sdk 37` [D2, D12, D13] | `NSLocalNetworkUsageDescription`, `NSBonjourServices` (prompt from macOS 15); `com.apple.security.network.client` and `.server` under the sandbox [A15, A32, A33] | `<Capability Name="privateNetworkClientServer"/>` + `internetClient` [M1, M2] | nothing | `--share=network` [F1] | nothing |
 
-**Le manifeste d'un `.exe` Windows** est vérifié élément par élément [M8 à M11]. Réunir le tout dans un même bloc
-est notre propre combinaison :
+**A Windows `.exe` manifest** is checked element by element [M8 to M11]. Gathering them in one block is our own
+combination:
 
 ```xml
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0" xmlns:asmv3="urn:schemas-microsoft-com:asm.v3">
@@ -468,7 +459,7 @@ est notre propre combinaison :
                       processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/>
   </dependentAssembly></dependency>
   <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1"><application>
-    <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>   <!-- Windows 10 et 11 : un seul GUID -->
+    <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>   <!-- Windows 10 and 11: one GUID -->
   </application></compatibility>
   <asmv3:application><asmv3:windowsSettings>
     <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2, unaware</dpiAwareness>
@@ -478,48 +469,46 @@ est notre propre combinaison :
 </assembly>
 ```
 
-- **`PerMonitorV2`** est reconnu à partir de Windows 10 1703, et la liste se lit de gauche à droite.
-- **`longPathAware`** demande aussi la clé `LongPathsEnabled` du registre.
-- **`activeCodePage`** demande Windows 10 1903 ou plus. GDI l'ignore. En MSIX, c'est
-  `uap8:activeCodePage`.
-- **Un MSIX en confiance totale** déclare `<rescap:Capability Name="runFullTrust"/>`.
-- **`trustInfo`/`asInvoker`** sont tirés des pages de Microsoft sur les manifestes d'application : **NV dans cette
-  passe**.
+- **`PerMonitorV2`** is recognized from Windows 10 1703, and the list is read left to right.
+- **`longPathAware`** also needs the `LongPathsEnabled` registry value.
+- **`activeCodePage`** needs Windows 10 1903 or later. GDI ignores it. In MSIX it is `uap8:activeCodePage`.
+- **A full-trust MSIX** declares `<rescap:Capability Name="runFullTrust"/>`.
+- **`trustInfo`/`asInvoker`** come from Microsoft's pages on application manifests: **NV in this pass**.
 
-**Les métadonnées Linux :**
+**Linux metadata:**
 
-- **Desktop Entry 1.5** : `Type` et `Name` sont obligatoires, `Exec` aussi sauf si `DBusActivatable`. On a ensuite
-  `Icon`, `Categories`, `StartupWMClass` et `MimeType` (`x-scheme-handler/<scheme>` pour `app scheme`) [F11].
-- **Sous Wayland**, l'icône d'une fenêtre vient de `<app_id>.desktop` (`docs/froglight.md`). Le nom du fichier est
-  donc toujours `app id`.
-- **Pour Flatpak** : `/app/share/applications/$FLATPAK_ID.desktop`, des icônes carrées de 512 px au plus dans
-  `hicolor`, et `/app/share/metainfo/$FLATPAK_ID.metainfo.xml` [F3].
-- **AppStream 1.2** : `<component type="desktop-application">`. Les balises requises sont `id`, `name`, `summary`,
-  `description`, `metadata_license` et `launchable` [F12, F13].
+- **Desktop Entry 1.5**: `Type` and `Name` are required, and so is `Exec` unless `DBusActivatable`. Then `Icon`,
+  `Categories`, `StartupWMClass` and `MimeType` (`x-scheme-handler/<scheme>` for `app scheme`) [F11].
+- **Under Wayland**, a window's icon comes from `<app_id>.desktop` (`docs/froglight.md`). The file's name is
+  therefore always `app id`.
+- **For Flatpak**: `/app/share/applications/$FLATPAK_ID.desktop`, square icons of at most 512 px in `hicolor`, and
+  `/app/share/metainfo/$FLATPAK_ID.metainfo.xml` [F3].
+- **AppStream 1.2**: `<component type="desktop-application">`. The required tags are `id`, `name`, `summary`,
+  `description`, `metadata_license` and `launchable` [F12, F13].
 
-**Non vérifié (à confirmer avant le lot P5) :**
+**Not verified (to confirm before lot P5):**
 
-- les entrées FCM sur Android ;
-- WNS et les notifications non empaquetées sur Windows, ainsi que les tâches d'arrière-plan MSIX ;
-- `--system-talk-name=org.bluez` et Avahi sous Flatpak ;
-- GeoClue et les groupes Unix comme `video` sur Linux natif ;
-- l'autorisation des notifications locales sur macOS, et le besoin des deux clés micro sur macOS ;
-- `WRITE_EXTERNAL_STORAGE` `maxSdkVersion="28"` ;
-- l'effet de `backgroundMediaPlayback` pour une appli en confiance totale ;
-- une page d'Apple qui dise qu'une raison manquante vaut un **rejet** (on n'a que « terminates » et « crash ») ;
+- FCM entries on Android;
+- WNS and unpackaged notifications on Windows, and MSIX background tasks;
+- `--system-talk-name=org.bluez` and Avahi under Flatpak;
+- GeoClue and Unix groups such as `video` on native Linux;
+- local notification authorization on macOS, and whether both microphone keys are needed on macOS;
+- `WRITE_EXTERNAL_STORAGE` `maxSdkVersion="28"`;
+- the effect of `backgroundMediaPlayback` for a full-trust app;
+- an Apple page saying a missing reason means **rejection** (we only have "terminates" and "crash");
 - `trustInfo`.
 
-**Sources :**
+**Sources:**
 
-- **Apple** (lues par leur copie JSON officielle `developer.apple.com/tutorials/data/documentation/<chemin>.json`) :
+- **Apple** (read through their official JSON copy `developer.apple.com/tutorials/data/documentation/<path>.json`):
   - A1 https://developer.apple.com/documentation/bundleresources/protected-resources
   - A2 https://developer.apple.com/documentation/uikit/requesting-access-to-protected-resources
   - A3 https://developer.apple.com/documentation/avfoundation/requesting-authorization-to-capture-and-save-media
-  - A4–A16 https://developer.apple.com/documentation/bundleresources/information-property-list/, suivi de
+  - A4–A16 https://developer.apple.com/documentation/bundleresources/information-property-list/, followed by
     `nscamerausagedescription`, `nsmicrophoneusagedescription`, `nslocationwheninuseusagedescription`,
     `nslocationalwaysandwheninuseusagedescription`, `nslocationusagedescription`,
     `nsphotolibraryusagedescription`, `nsphotolibraryaddusagedescription`, `nsbluetoothalwaysusagedescription`,
-    `nscontactsusagedescription`, `nslocalnetworkusagedescription` et `nsbonjourservices`
+    `nscontactsusagedescription`, `nslocalnetworkusagedescription` and `nsbonjourservices`
   - A9 https://developer.apple.com/documentation/corelocation/requesting-authorization-to-use-location-services
   - A12 https://developer.apple.com/documentation/photokit/delivering-an-enhanced-privacy-experience-in-your-photos-app
   - A17 https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy
@@ -529,14 +518,14 @@ est notre propre combinaison :
   - A22 https://developer.apple.com/documentation/bundleresources/entitlements/aps-environment
   - A23 …/entitlements/com.apple.developer.aps-environment
   - A24 https://developer.apple.com/documentation/usernotifications/asking-permission-to-use-notifications
-  - A25–A33 https://developer.apple.com/documentation/bundleresources/entitlements/, suivi de
+  - A25–A33 https://developer.apple.com/documentation/bundleresources/entitlements/, followed by
     `com.apple.security.device.camera`, `.device.audio-input`, `.device.microphone`,
     `.personal-information.location`, `.personal-information.photos-library`, `.personal-information.addressbook`,
-    `.device.bluetooth`, `.network.client` et `.network.server`
+    `.device.bluetooth`, `.network.client` and `.network.server`
   - A34 https://developer.apple.com/documentation/security/hardened-runtime
   - A35 https://developer.apple.com/documentation/security/app-sandbox
   - A36 https://developer.apple.com/app-store/review/guidelines/
-- **Android** :
+- **Android**:
   - D1 https://developer.android.com/guide/topics/permissions/overview
   - D2 https://developer.android.com/reference/android/Manifest.permission
   - D3 https://developer.android.com/guide/topics/manifest/uses-feature-element
@@ -551,7 +540,7 @@ est notre propre combinaison :
   - D12 https://developer.android.com/reference/android/net/wifi/WifiManager.MulticastLock
   - D13 https://developer.android.com/privacy-and-security/local-network-permission
   - D14 https://developer.android.com/develop/background-work/background-tasks/persistent
-- **Microsoft** :
+- **Microsoft**:
   - M1 https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/app-capability-declarations
   - M2 https://learn.microsoft.com/en-us/uwp/schemas/appxpackage/appxmanifestschema/element-capability
   - M3 …/appxmanifestschema/element-devicecapability
@@ -566,7 +555,7 @@ est notre propre combinaison :
   - M12 https://support.microsoft.com/en-us/windows/privacy/manage-app-permissions-for-a-camera-in-windows
   - M13 https://support.microsoft.com/en-us/windows/privacy/windows-camera-microphone-and-privacy
   - M14 https://support.microsoft.com/en-us/windows/windows-location-service-and-privacy-3a8eee0a-5b0b-dc07-eede-2a5ca1c49088
-- **Flatpak et freedesktop** :
+- **Flatpak and freedesktop**:
   - F1 https://docs.flatpak.org/en/latest/sandbox-permissions.html
   - F2 https://docs.flatpak.org/en/latest/flatpak-command-reference.html
   - F3 https://docs.flatpak.org/en/latest/conventions.html
@@ -581,7 +570,7 @@ est notre propre combinaison :
   - F12 https://www.freedesktop.org/software/appstream/docs/
   - F13 https://www.freedesktop.org/software/appstream/docs/sect-Metadata-Application.html
 
-## 7. Exemple complet
+## 7. A complete example
 
 ```text
 # froglet.fletproj
@@ -612,53 +601,51 @@ linux   package     flatpak
 linux   categories  Office
 ```
 
-`frog check` vérifie les sept plateformes. `frog build --target ios` écrit `.frog/build/ios/Info.plist` avec
+`frog check` checks the seven platforms. `frog build --target ios` writes `.frog/build/ios/Info.plist` with
 `NSCameraUsageDescription`, `NSMicrophoneUsageDescription`, `CFBundleIdentifier com.example.notes`,
-`CFBundleShortVersionString 1.4.0`, `CFBundleVersion 1004000` et `ITSAppUsesNonExemptEncryption false`.
-`frog build --target android` écrit `CAMERA`, `RECORD_AUDIO`, `POST_NOTIFICATIONS`, les `uses-feature` en
-`required="false"`, `minSdkVersion 30` et `versionCode 1004000`.
+`CFBundleShortVersionString 1.4.0`, `CFBundleVersion 1004000` and `ITSAppUsesNonExemptEncryption false`.
+`frog build --target android` writes `CAMERA`, `RECORD_AUDIO`, `POST_NOTIFICATIONS`, the `uses-feature` entries with
+`required="false"`, `minSdkVersion 30` and `versionCode 1004000`.
 
 ## 8. frogpkg
 
-- **Le manifeste d'un paquet.** On ajoute une ligne `platforms`, absente par défaut (« partout », comme
-  aujourd'hui). La ligne `capabilities` accepte les noms d'appareil (`capabilities camera`).
-- **L'index.**
-  - On ajoute `"platforms": ["android","ios"]`. Un champ absent veut dire « non précisé ».
-  - On garde `"nativePlatforms"` (les RID), qui sert à autre chose.
-  - Les noms d'appareil entrent dans `"capabilities"`.
+- **A package's manifest.** It gains a `platforms` line, absent by default ("everywhere", as today). The
+  `capabilities` line accepts device names (`capabilities camera`).
+- **The index.**
+  - It gains `"platforms": ["android","ios"]`. A missing field means "unspecified".
+  - `"nativePlatforms"` (the RIDs) stays: it serves another purpose.
+  - Device names join `"capabilities"`.
 - **`frog add`.**
-  - Il **refuse** par défaut un paquet qui ne couvre pas toutes les plateformes du projet. Le message nomme celles
-    qui manquent et propose `--partial`.
-  - Avec `--partial`, il ajoute le paquet. Le compilateur garde alors la protection : un usage depuis du code commun
-    donne FLET4123.
-  - Il **annonce** les capacités demandées, réseau et appareil, comme aujourd'hui pour `net`.
-- **`frog publish`.** Il avertit si la ligne `platforms` manque, et vérifie le paquet pour chacune de ses
-  plateformes (`CompileAsPackage`).
-- **Le registre.**
-  - Une pastille par plateforme : couverte, non couverte ou « non précisé ».
-  - Un filtre par plateforme dans la recherche.
-  - Les capacités d'appareil affichées comme celles du réseau.
-  - À coordonner avec la session `frogpkg` (`~/worktrees/frogpkg`, `DESIGN-FROGPKG.md`). Rien n'a été modifié de
-    son côté.
+  - By default it **refuses** a package that does not cover every platform of the project. The message names the
+    missing ones and suggests `--partial`.
+  - With `--partial` it adds the package. The compiler still protects: a use from common code is FLET4123.
+  - It **announces** the capabilities asked for, network and device, as it does for `net` today.
+- **`frog publish`** warns when the `platforms` line is missing, and checks the package for each of its platforms
+  (`CompileAsPackage`).
+- **The registry.**
+  - One badge per platform: covered, not covered or "unspecified".
+  - A per-platform filter in search.
+  - Device capabilities shown like network ones.
+  - To be coordinated with the `frogpkg` session (`~/worktrees/frogpkg`, `DESIGN-FROGPKG.md`). Nothing was changed
+    on its side.
 
-## 9. Tests prévus
+## 9. Planned tests
 
-- **Le corpus de conformance** `Tests/Froglet.Conformance/platforms/` (52 cas : 49 de vérification et 3 de génération ; branchés au lot P1).
-  - Chaque cas est vérifié **pour chaque plateforme visée prise comme plateforme de compilation**, et les
-    diagnostics doivent être les mêmes à chaque fois. C'est la propriété « la vérification ne dépend pas de la
-    machine ».
-- **Les sorties différentielles.** Le programme sélectionné pour chaque plateforme tourne sur la VM, en IL et en C
-  natif, et donne la même sortie.
-- **Les générateurs.** Des fichiers attendus comparés en sémantique (plist et XML : ordre des clés indifférent). On
-  valide aussi avec `plutil -lint` sur le Mac, `aapt2 link` avec le manifeste, `MakeAppx` sur Windows et
+- **The conformance corpus** `Tests/Froglet.Conformance/platforms/` (52 cases: 49 checks and 3 generations; wired
+  in lot P1).
+  - Each case is checked **with each targeted platform as the compilation platform**, and the diagnostics must be
+    the same every time. That is the property "checking does not depend on the machine".
+- **Differential outputs.** The program selected for each platform runs on the VM, in IL and in native C, and gives
+  the same output.
+- **Generators.** Expected files compared semantically (plist and XML: key order does not matter). They are also
+  validated with `plutil -lint` on the Mac, `aapt2 link` with the manifest, `MakeAppx` on Windows and
   `desktop-file-validate`.
-- **Les lecteurs de fragments.** Un fuzz à graine (plist, XML, YAML, desktop entry), sous les mêmes limites que
+- **Fragment readers.** Seeded fuzzing (plist, XML, YAML, desktop entry), under the same limits as
   `FletPackageLimits`.
-- **La sécurité (P4, P5, P8).**
-  - Un paquet qui touche la caméra sans `capabilities camera`.
-  - Un lock qui ne l'accorde pas.
-  - Un fragment qui retire une permission requise (FLET4223).
-  - Un fragment qui ajoute un entitlement que le manifeste ne demande pas : il est permis, mais `frog build` doit le
-    lister.
-  - Une raison de 64 Ko.
-  - Un `app id` mal formé.
+- **Security (P4, P5, P8).**
+  - A package reaching the camera without `capabilities camera`.
+  - A lock that does not grant it.
+  - A fragment removing a required permission (FLET4223).
+  - A fragment adding an entitlement the manifest does not ask for: allowed, but `frog build` must list it.
+  - A 64 KB reason.
+  - A malformed `app id`.
