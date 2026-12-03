@@ -214,6 +214,39 @@ public sealed class FletxTests
         Assert.Contains(tree.Diagnostics, diagnostic => diagnostic.Code == "FLET1911");
     }
 
+    [Theory]
+    [InlineData("<a>{")]
+    [InlineData("<A>{")]
+    [InlineData("<a>{if (x) ")]
+    [InlineData("<a title={")]
+    public void DeepHoles_AreRefusedNotOverflowed(string piece)
+    {
+        string source = "fun A(): Node { return " + string.Concat(Enumerable.Repeat(piece, 3000)) + "; }";
+        SyntaxTree tree = SyntaxTree.Parse(source, "deep.fletx");
+        Assert.Contains(tree.Diagnostics, diagnostic => diagnostic.Code == "FLET1911");
+    }
+
+    [Fact]
+    public void DeepComponentFunctions_AreReadWithoutOverflow()
+    {
+        string source = string.Concat(Enumerable.Repeat("fun A(): Node {\n", 3000));
+        SyntaxTree tree = SyntaxTree.Parse(source, "deep.fletx");
+        Assert.NotEmpty(tree.Diagnostics);
+    }
+
+    [Fact]
+    public async Task AnElementWithManyHoles_IsFilledByStatements_AndShowsThemAll()
+    {
+        string cells = string.Concat(Enumerable.Range(0, 80).Select(k => $"<i data-k={{n + {k}}}>{{n * {k}}}</i>"));
+        string output = await RunApplication(new()
+        {
+            ["app.fletx"] = "include std.dom;\nexport fun App(): Node {\n    const n = 3;\n    return <p id=\"p\">" + cells + "</p>;\n}\n"
+        }, """[{"dump": true}]""");
+        Assert.Equal(80, Lines(output).Count(line => line.Contains("<i ", StringComparison.Ordinal)));
+        Assert.Contains("data-k=\"82\"", output);
+        Assert.Contains("\"237\"", output);
+    }
+
     // ───────────────────────────── on a page ─────────────────────────────
 
     [Fact]
@@ -631,7 +664,7 @@ public sealed class FletxTests
         }
     }
 
-    private static async Task<string> RunPage(string folder, string page, string javaScript, string steps)
+    internal static async Task<string> RunPage(string folder, string page, string javaScript, string steps)
     {
         string pagePath = Path.Combine(folder, "page.html");
         string logicPath = Path.Combine(folder, "logic.mjs");

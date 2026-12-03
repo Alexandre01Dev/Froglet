@@ -115,6 +115,9 @@ public sealed partial class Lexer
 
     private const int MaxMarkupDepth = 128;
 
+    /// <summary>The holes an element fills as one nested expression; past it, as statements.</summary>
+    private const int MaxNestedOperations = 32;
+
     /// <summary>One template being written: its HTML and the operations that fill its holes, in order.</summary>
     private sealed class TemplateBuilder
     {
@@ -137,14 +140,28 @@ public sealed partial class Lexer
             _position++;
         string name = _source.GetText(TextSpan.FromBounds(nameStart, _position));
         TextSpan nameSpan = TextSpan.FromBounds(nameStart, _position);
-        if (depth > MaxMarkupDepth)
+        // One count for the whole file's nesting (elements, holes, components' functions): the scanner calls itself.
+        if (Markup!.Depth >= MaxMarkupDepth)
         {
-            ReportMarkup("FLET1911", $"Markup is nested more than {MaxMarkupDepth} elements deep.", start, 1);
-            SkipToEndOfMarkup();
+            ReportMarkup("FLET1911", $"Markup is nested more than {MaxMarkupDepth} levels deep.", start, 1);
+            _position = _limit;
             Glue(output, start, "null");
             return;
         }
+        Markup.Depth++;
+        try
+        {
+            ScanElementCore(template, output, depth, start, name, nameSpan);
+        }
+        finally
+        {
+            Markup.Depth--;
+        }
+    }
 
+    private void ScanElementCore(TemplateBuilder? template, List<SyntaxToken> output, int depth, int start, string name,
+        TextSpan nameSpan)
+    {
         bool isComponent = char.IsAsciiLetterUpper(name[0]) || name.Contains('.');
         Markup!.Elements.Add(new FletMarkupElement(name, nameSpan, isComponent));
         if (isComponent)
@@ -178,6 +195,21 @@ public sealed partial class Lexer
         string html = template.Html.ToString();
         string id = "fx-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(html)), 0, 6).ToLowerInvariant();
         Markup.Templates[id] = html;
+        if (template.Operations.Count > MaxNestedOperations)
+        {
+            // Many holes: one statement each in a function called at once, so that no expression is nested as deep
+            // as the element has holes.
+            string holes = "__fx_h" + start.ToString(CultureInfo.InvariantCulture);
+            Glue(output, start, "(fun(): Element {\nconst " + holes + " = " + UiAlias + ".fx_open(\"" + id + "\");\n");
+            foreach ((string function, List<SyntaxToken> arguments) in template.Operations)
+            {
+                Glue(output, start, UiAlias + "." + function + "(" + holes);
+                output.AddRange(arguments);
+                Glue(output, start, ";\n");
+            }
+            Glue(output, start, "return " + UiAlias + ".fx_root(" + holes + ");\n})()");
+            return;
+        }
         Glue(output, start, UiAlias + ".fx_root(");
         for (int index = template.Operations.Count - 1; index >= 0; index--)
             Glue(output, start, UiAlias + "." + template.Operations[index].Function + "(");
@@ -956,8 +988,33 @@ public sealed partial class Lexer
             next++;
         if (next == end && word != "effect" && word != "store")
             return false;
+        if (word is not ("fun" or "state" or "derived" or "effect" or "store") || Markup!.Depth >= MaxMarkupDepth)
+            return false;
         List<SyntaxToken> tokens = [];
-        bool written = word switch
+        Markup.Depth++;
+        bool written;
+        try
+        {
+            written = LexUiStatement(word, start, next, afterExport, tokens);
+        }
+        finally
+        {
+            Markup.Depth--;
+        }
+        if (!written || tokens.Count == 0)
+        {
+            _position = start;
+            return false;
+        }
+        Markup.UsesUi = true;
+        foreach (SyntaxToken token in tokens)
+            _pending.Enqueue(token);
+        return true;
+    }
+
+    private bool LexUiStatement(string word, int start, int next, bool afterExport, List<SyntaxToken> tokens)
+    {
+        return word switch
         {
             "fun" => LexComponent(start, tokens),
             "state" when !afterExport => LexState(start, next, FletStateMarker.State, tokens),
@@ -966,15 +1023,6 @@ public sealed partial class Lexer
             "store" when !afterExport && next < _limit && _source[next] == '{' => LexStore(start, next, tokens),
             _ => false
         };
-        if (!written || tokens.Count == 0)
-        {
-            _position = start;
-            return false;
-        }
-        Markup!.UsesUi = true;
-        foreach (SyntaxToken token in tokens)
-            _pending.Enqueue(token);
-        return true;
     }
 
     /// <summary><c>state name [: Type] = value</c> and <c>derived name [: Type] = expression</c>.</summary>
@@ -1344,6 +1392,9 @@ public sealed class FletMarkupInfo
 
     /// <summary>True when the file needs std.ui.</summary>
     public bool UsesUi { get; set; }
+
+    /// <summary>How deep the scanner is in what it reads (it calls itself for what is nested); bounded.</summary>
+    internal int Depth { get; set; }
 
     /// <summary>The templates of <paramref name="text"/> when it is a <c>.fletx</c> file, else none.</summary>
     public static IReadOnlyDictionary<string, string> TemplatesOf(SourceText text)
