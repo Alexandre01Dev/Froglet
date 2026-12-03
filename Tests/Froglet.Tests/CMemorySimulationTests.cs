@@ -136,6 +136,45 @@ public sealed class CMemorySimulationTests
         }
     }
 
+    [Theory]
+    [InlineData(Allocator.SystemWithSanitizers)]
+    [InlineData(Allocator.Mimalloc)]
+    public void UnderPressureTheCyclesGoFirstAndTheHandlerRunsOncePerEvent(Allocator allocator)
+    {
+        // 30 000 rings (2.4 MB) that only an idle collection would free (gc_idle_only) pass the 50 % mark of a 4 MiB
+        // quota: the next safe point collects them before it tells the host, and tells it once — the safe points
+        // after it, with nothing new, do not call the handler again.
+        if (Build(Rings, allocator, """
+                froglet_world_set_pressure_handler(froglet_world_current(), on_pressure, NULL);
+                int64_t answer = kernel(n, &status);
+                if (status.code != NULL) printf("error %s %s\n", status.code, status.message);
+                else printf("ok %lld\n", (long long)answer);
+                froglet_world_safe_point();
+                froglet_world_safe_point();
+                FrogletMemoryStats stats = stats_now();
+                printf("events=%llu handler_calls=%d collected=%d peak=%llu\n", (unsigned long long)stats.pressure_events,
+                    handler_calls, stats.cycle_cells_freed > 0, (unsigned long long)stats.peak_bytes);
+                """, config: IdleCollector + " config.quota_bytes = 4u * 1024u * 1024u; config.pressure_percent = 50u;",
+                prologue: StatsNow + "\n" + """
+                static int handler_calls = 0;
+                static void on_pressure(void *context, uint64_t bytes, uint64_t quota) {
+                    (void)context;
+                    (void)bytes;
+                    (void)quota;
+                    handler_calls++;
+                }
+                """) is not { } program)
+            return;
+        using (program)
+        {
+            Report report = program.Run(30000);
+            Assert.Equal("ok 30000", report.Answer);
+            Assert.True(report.Value("events") >= 1, report.Output);
+            Assert.Equal(report.Value("events"), report.Value("handler_calls"));
+            Assert.Equal(1, report.Value("collected"));
+        }
+    }
+
     // ---- injected failures: no path crashes ----------------------------------------------------------------------
 
     public static TheoryData<string> Programs()

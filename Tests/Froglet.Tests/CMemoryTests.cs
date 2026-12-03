@@ -20,7 +20,9 @@ public sealed class CMemoryTests
         .Build();
 
     /// <summary>The two allocators a world can have.</summary>
-    public enum Allocator { SystemWithSanitizers, Mimalloc }
+    /// <summary>The C library's malloc under ASan and UBSan; mimalloc; the C library's malloc alone, for what a sanitizer
+    /// build leaves out (malloc_trim: FROGLET_MEM_CHECK).</summary>
+    public enum Allocator { SystemWithSanitizers, Mimalloc, System }
 
     // ---- leaks: every shape of cycle the collector exists for, on both allocators ------------------------------
 
@@ -626,6 +628,380 @@ public sealed class CMemoryTests
         }
     }
 
+    // ---- what the collector frees, and what it gives back --------------------------------------------------------
+
+    internal const string StatsNow = """
+        FROGLET_MAYBE_UNUSED static FrogletMemoryStats stats_now(void) {
+            FrogletMemoryStats stats;
+            stats.size = sizeof stats;
+            froglet_world_stats(froglet_world_current(), &stats);
+            return stats;
+        }
+        """;
+
+    internal const string Rings = """
+        class Node { var value: Int = 0; var next: Node? = null; }
+        fun kernel(iterations: Int): Int {
+            Int index = 0;
+            while (index < iterations) {
+                Node a = Node();
+                Node b = Node();
+                a.next = b;
+                b.next = a;
+                index += 1;
+            }
+            return iterations;
+        }
+        """;
+
+    internal const string IdleCollector = "config.gc_threshold = 1000000u; config.gc_idle_only = 1u;";
+
+    [Theory]
+    [InlineData(Allocator.SystemWithSanitizers)]
+    [InlineData(Allocator.Mimalloc)]
+    public void ACollectionFreesWhatWasReleasedWhileListedAndCountsEveryCellItFrees(Allocator allocator)
+    {
+        // Each turn leaves a two-object ring, and an object that became a candidate (a global let go of it) and
+        // then died while still listed: the collector keeps such a cell until its turn, then frees it. One
+        // collection frees all three a turn, and says so: three cells freed, two of them in cycles.
+        const string source = """
+            class Node { var value: Int = 0; var next: Node? = null; }
+            var held: Node? = null;
+            fun kernel(iterations: Int): Int {
+                Int index = 0;
+                while (index < iterations) {
+                    Node listed = Node();
+                    held = listed;
+                    held = null;
+                    Node a = Node();
+                    Node b = Node();
+                    a.next = b;
+                    b.next = a;
+                    index += 1;
+                }
+                return iterations;
+            }
+            """;
+        if (BuildProgram(source, allocator, """
+                uint64_t mark = froglet_leak_mark();
+                kernel_entry(&status);
+                int64_t answer = froglet_as_i64(flet_program_global(GLOBAL_RESULT));
+                printf("ok %lld\n", (long long)answer);
+                uint64_t freed = froglet_gc_collect();
+                FrogletMemoryStats stats = stats_now();
+                printf("freed=%llu cycle_freed=%llu collections=%llu counted=%d\n", (unsigned long long)freed,
+                    (unsigned long long)stats.cycle_cells_freed, (unsigned long long)stats.collections,
+                    froglet_cycle_collections == stats.collections);
+                printf("leaked=%llu\n", (unsigned long long)froglet_leak_check(mark, line, NULL));
+                """, "Int result = kernel(1000);", config: IdleCollector, prologue: StatsNow) is not { } program)
+            return;
+        using (program)
+        {
+            Report report = program.Run(0);
+            Assert.Equal("ok 1000", report.Answer);
+            Assert.Equal(3000, report.Value("freed"));
+            Assert.Equal(2000, report.Value("cycle_freed"));
+            Assert.Equal(1, report.Value("collections"));
+            Assert.Equal(1, report.Value("counted"));
+            Assert.Equal(0, report.Leaked);
+        }
+    }
+
+    [Theory]
+    [InlineData(Allocator.SystemWithSanitizers)]
+    [InlineData(Allocator.Mimalloc)]
+    public void ARingCutByTheEdgeOfASliceIsCollectedWhole(Allocator allocator)
+    {
+        // Three-object rings give three candidates each, and a slice takes 256 (FROGLET_GC_SLICE), which three does
+        // not divide: some rings have one candidate in the slice and two still waiting. Tracing from the one finds
+        // the waiting two white; they leave the buffer and are freed with their ring, or the ring leaks and the
+        // buffer keeps freed cells.
+        const string source = """
+            class Node { var value: Int = 0; var next: Node? = null; }
+            fun kernel(iterations: Int): Int {
+                Int index = 0;
+                while (index < iterations) {
+                    Node a = Node();
+                    Node b = Node();
+                    Node c = Node();
+                    a.next = b;
+                    b.next = c;
+                    c.next = a;
+                    index += 1;
+                }
+                return iterations;
+            }
+            """;
+        if (Build(source, allocator, """
+                uint64_t mark = froglet_leak_mark();
+                int64_t answer = kernel(n, &status);
+                printf("ok %lld\n", (long long)answer);
+                printf("waiting=%llu\n", (unsigned long long)froglet_cycle_root_count);
+                uint64_t calls = 0;
+                while (froglet_cycle_root_count != 0 && calls < 100000) {
+                    froglet_gc_step(1);
+                    calls++;
+                }
+                printf("calls=%llu cycle_freed=%llu\n", (unsigned long long)calls,
+                    (unsigned long long)stats_now().cycle_cells_freed);
+                printf("leaked=%llu\n", (unsigned long long)froglet_leak_check(mark, line, NULL));
+                """, config: IdleCollector, prologue: StatsNow) is not { } program)
+            return;
+        using (program)
+        {
+            Report report = program.Run(1000);
+            Assert.Equal("ok 1000", report.Answer);
+            Assert.Equal(3000, report.Value("waiting"));
+            Assert.True(report.Value("calls") >= 2, report.Output);
+            Assert.Equal(3000, report.Value("cycle_freed"));
+            Assert.Equal(0, report.Leaked);
+        }
+    }
+
+    [Theory]
+    [InlineData(Allocator.SystemWithSanitizers)]
+    [InlineData(Allocator.Mimalloc)]
+    public void AfterASpikeTheCollectorGivesItsListsBack(Allocator allocator)
+    {
+        // One hub held by 20 000 children, each a candidate: the buffer, the marking stack (the hub's list pushes
+        // every child), the garbage list and the dying queue (the hub's 20 000 leaves, released once it is freed)
+        // all grow far past their reserve. Once the collection is over each goes back to its reserve, so the
+        // collector holds what it held before the spike.
+        const string source = """
+            class Leaf { var value: Int = 0; }
+            class Hub { var children: List<Child> = []; var leaves: List<Leaf> = []; }
+            class Child { var hub: Hub? = null; }
+            fun kernel(count: Int): Int {
+                Hub hub = Hub();
+                Int index = 0;
+                while (index < count) {
+                    Child child = Child();
+                    child.hub = hub;
+                    hub.children.add(child);
+                    Leaf leaf = Leaf();
+                    leaf.value = index;
+                    hub.leaves.add(leaf);
+                    index += 1;
+                }
+                return hub.children.length;
+            }
+            """;
+        if (Build(source, allocator, """
+                uint64_t before = stats_now().collector_bytes;
+                int64_t answer = kernel(n, &status);
+                printf("ok %lld\n", (long long)answer);
+                uint64_t freed = froglet_gc_collect();
+                uint64_t after = stats_now().collector_bytes;
+                printf("freed_all=%d extra_kib=%lld\n", freed >= (uint64_t)n,
+                    ((long long)after - (long long)before) / 1024);
+                """, config: IdleCollector, prologue: StatsNow) is not { } program)
+            return;
+        using (program)
+        {
+            Report report = program.Run(20000);
+            Assert.Equal("ok 20000", report.Answer);
+            Assert.Equal(1, report.Value("freed_all"));
+            Assert.InRange(report.Value("extra_kib"), -1, 64);
+        }
+    }
+
+    [Theory]
+    [InlineData(Allocator.SystemWithSanitizers)]
+    [InlineData(Allocator.Mimalloc)]
+    public void CollectingForATimeCollectsAndAnEmptyBufferReturnsAtOnce(Allocator allocator)
+    {
+        // froglet_memory_collect_for (std.memory's collectFor): two seconds are plenty to collect every ring, and
+        // the call says none is left; a second of budget on an empty buffer is not spent waiting.
+        if (Build(Rings, allocator, """
+                int64_t answer = kernel(n, &status);
+                printf("ok %lld\n", (long long)answer);
+                int64_t left = froglet_memory_collect_for(2000000);
+                uint64_t freed = stats_now().cycle_cells_freed;
+                long long started = now_ms();
+                int64_t empty = froglet_memory_collect_for(1000000);
+                long long spent = now_ms() - started;
+                printf("left=%lld cycle_freed=%llu empty_left=%lld empty_quick=%d\n", (long long)left,
+                    (unsigned long long)freed, (long long)empty, spent < 500);
+                """, config: IdleCollector, prologue: StatsNow + "\n" + Clock) is not { } program)
+            return;
+        using (program)
+        {
+            Report report = program.Run(1000);
+            Assert.Equal("ok 1000", report.Answer);
+            Assert.Equal(0, report.Value("left"));
+            Assert.Equal(2000, report.Value("cycle_freed"));
+            Assert.Equal(0, report.Value("empty_left"));
+            Assert.Equal(1, report.Value("empty_quick"));
+        }
+    }
+
+    [Theory]
+    [InlineData(Allocator.SystemWithSanitizers)]
+    [InlineData(Allocator.Mimalloc)]
+    public void ABudgetAtReturnCollectsInSlicesBeforeTheCallReturns(Allocator allocator)
+    {
+        // A world with a time budget per return (gc_budget_ns) and a threshold out of reach: the entry point's
+        // return collects in slices within the budget, here enough for every ring, so nothing waits after it.
+        if (Build(Rings, allocator, """
+                int64_t answer = kernel(n, &status);
+                printf("ok %lld\n", (long long)answer);
+                printf("waiting=%llu cycle_freed=%llu\n", (unsigned long long)froglet_cycle_root_count,
+                    (unsigned long long)stats_now().cycle_cells_freed);
+                """, config: "config.gc_threshold = 1000000u; config.gc_budget_ns = 500000000u;", prologue: StatsNow)
+            is not { } program)
+            return;
+        using (program)
+        {
+            Report report = program.Run(500);
+            Assert.Equal("ok 500", report.Answer);
+            Assert.Equal(0, report.Value("waiting"));
+            Assert.Equal(1000, report.Value("cycle_freed"));
+        }
+    }
+
+    [Theory]
+    [InlineData(Allocator.SystemWithSanitizers)]
+    [InlineData(Allocator.Mimalloc)]
+    public void ATrimForAFewBytesStopsAtThePoolAndEveryTrimIsCounted(Allocator allocator)
+    {
+        // froglet_world_trim with a target: the pool alone gives more than one byte, so the cycles stay for a later
+        // call; with no target, they are collected too. Each trim gives pages back to the system and counts.
+        const string source = """
+            class Node { var value: Int = 0; var next: Node? = null; }
+            class Leaf { var value: Int = 0; }
+            var last: Leaf? = null;
+            fun kernel(iterations: Int): Int {
+                Int index = 0;
+                while (index < iterations) {
+                    Node a = Node();
+                    Node b = Node();
+                    a.next = b;
+                    b.next = a;
+                    Leaf leaf = Leaf();
+                    leaf.value = index;
+                    last = leaf;
+                    index += 1;
+                }
+                return iterations;
+            }
+            """;
+        if (BuildProgram(source, allocator, """
+                kernel_entry(&status);
+                int64_t answer = froglet_as_i64(flet_program_global(GLOBAL_RESULT));
+                printf("ok %lld\n", (long long)answer);
+                FrogletMemoryStats start = stats_now();
+                uint64_t given = froglet_world_trim(froglet_world_current(), 1);
+                FrogletMemoryStats partial = stats_now();
+                uint64_t rest = froglet_world_trim(froglet_world_current(), 0);
+                FrogletMemoryStats full = stats_now();
+                printf("pooled=%d partial_given=%d partial_collections=%llu partial_trims=%llu pooled_after=%llu\n",
+                    start.pooled_cells > 0, given > 0, (unsigned long long)(partial.collections - start.collections),
+                    (unsigned long long)(partial.trims - start.trims), (unsigned long long)partial.pooled_cells);
+                printf("full_given=%d full_collections=%llu full_trims=%llu\n", rest > 0,
+                    (unsigned long long)(full.collections - partial.collections),
+                    (unsigned long long)(full.trims - partial.trims));
+                """, "Int result = kernel(1000);", config: IdleCollector, prologue: StatsNow) is not { } program)
+            return;
+        using (program)
+        {
+            Report report = program.Run(0);
+            Assert.Equal("ok 1000", report.Answer);
+            Assert.Contains("pooled=1 partial_given=1 partial_collections=0 partial_trims=1 pooled_after=0", report.Output);
+            Assert.Contains("full_given=1 full_collections=1 full_trims=1", report.Output);
+        }
+    }
+
+    [Fact]
+    public void ATrimGivesTheFreeSmallBlocksBackToTheSystem()
+    {
+        // glibc keeps small freed blocks in its bins, unconsolidated, so a world that built and dropped 200 000
+        // Strings still holds megabytes once its pool is drained; malloc_trim, which a trim calls, gives them
+        // back. Only a build without sanitizers calls it (theirs is their own allocator), and only Linux says how
+        // much is resident this simply; the automatic trim at return is off, so the trim here is the only one.
+        const string source = """
+            fun kernel(iterations: Int): Int {
+                List<String> words = [];
+                Int index = 0;
+                while (index < iterations) {
+                    words.add("word " + str(index));
+                    index += 1;
+                }
+                return words.length;
+            }
+            """;
+        const string prologue = """
+            #include <string.h>
+            static long resident_kib(void) {
+                FILE *file = fopen("/proc/self/status", "r");
+                if (file == NULL)
+                    return -1;
+                char text[256];
+                long kib = -1;
+                while (fgets(text, sizeof text, file) != NULL)
+                    if (strncmp(text, "VmRSS:", 6) == 0 && sscanf(text + 6, "%ld", &kib) != 1)
+                        kib = -1;
+                fclose(file);
+                return kib;
+            }
+            """;
+        if (!OperatingSystem.IsLinux())
+            return;
+        if (Build(source, Allocator.System, """
+                int64_t answer = kernel(n, &status);
+                printf("ok %lld\n", (long long)answer);
+                froglet_pool_drain();
+                long held = resident_kib();
+                froglet_world_trim(froglet_world_current(), 0);
+                long trimmed = resident_kib();
+                printf("gave_back=%d\n", held < 0 || trimmed < 0 ? -1 : held - trimmed > 4096);
+                """, prologue: prologue) is not { } program)
+            return;
+        using (program)
+        {
+            Report report = program.Run(200000, new() { ["FROGLET_TRIM_THRESHOLD"] = "0" });
+            Assert.Equal("ok 200000", report.Answer);
+            if (report.Value("gave_back") == -1)
+                return; // glibc is not the C library here, or /proc is not mounted
+            Assert.Equal(1, report.Value("gave_back"));
+        }
+    }
+
+    [Theory]
+    [InlineData(Allocator.SystemWithSanitizers)]
+    [InlineData(Allocator.Mimalloc)]
+    public void WhenItsGarbageListCannotGrowACollectionGivesUpAndDropsEveryCandidate(Allocator allocator)
+    {
+        // 400 rings, 800 white cells, and a garbage list held to its reserve of 256 (FROGLET_GC_NO_GROWTH): the
+        // collection gives up before freeing anything and restores what it traced. Both cells of a ring are
+        // candidates, but tracing from the first turns the second gray, so it leaves the buffer untraced: the
+        // 400 traced roots leave it counted as dropped, every one of them.
+        if (Build(Rings, allocator, """
+                int64_t answer = kernel(n, &status);
+                printf("ok %lld\n", (long long)answer);
+                uint64_t candidates = froglet_cycle_root_count;
+                uint64_t freed = froglet_gc_collect();
+                uint64_t dropped = stats_now().candidates_dropped;
+                printf("candidates=%llu freed=%llu dropped=%llu waiting=%llu\n", (unsigned long long)candidates,
+                    (unsigned long long)freed, (unsigned long long)dropped, (unsigned long long)froglet_cycle_root_count);
+                """, extraFlags: ["-DFROGLET_GC_NO_GROWTH"], config: IdleCollector, prologue: StatsNow) is not { } program)
+            return;
+        using (program)
+        {
+            Report report = program.Run(400);
+            Assert.Equal("ok 400", report.Answer);
+            Assert.Contains("candidates=800 freed=0 dropped=400 waiting=0", report.Output);
+        }
+    }
+
+    private const string Clock = """
+        #include <time.h>
+        static long long now_ms(void) {
+            struct timespec now;
+            timespec_get(&now, TIME_UTC);
+            return (long long)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+        }
+        """;
+
     // ---- the collector's reserve: no room, and still no stop ---------------------------------------------------
 
     [Fact]
@@ -844,19 +1220,20 @@ public sealed class CMemoryTests
     /// <c>result</c>.
     /// </summary>
     internal static NativeProgram? BuildProgram(string source, Allocator allocator, string body, string topLevel,
-        string[]? extraFlags = null)
+        string[]? extraFlags = null, string? config = null, string prologue = "")
     {
         BytecodeModule module = Compile(source + "\n" + topLevel);
         FletCCompilationResult emitted = new FletCCompiler(module, Host).CompileProgram();
         Assert.True(emitted.IsSuccess, emitted.FailureReason?.ToString());
-        return BuildEmitted(emitted, allocator, body, extraFlags, module.GlobalNames.ToList().IndexOf("result"));
+        return BuildEmitted(emitted, allocator, body, extraFlags, module.GlobalNames.ToList().IndexOf("result"), config,
+            prologue);
     }
 
     /// <summary>A whole program already emitted, with the same main as <see cref="BuildProgram"/>.</summary>
     internal static NativeProgram? BuildEmitted(FletCCompilationResult emitted, Allocator allocator, string body,
-        string[]? extraFlags = null, int global = -1)
+        string[]? extraFlags = null, int global = -1, string? config = null, string prologue = "")
     {
-        string main = MainPrologue + $$"""
+        string main = MainPrologue + "\n" + prologue + $$"""
 
             void {{emitted.EntryPointName}}(FrogletStatus *);
             FrogletValue flet_program_global(int32_t);
@@ -868,6 +1245,7 @@ public sealed class CMemoryTests
                 long long n = argc > 1 ? atoll(argv[1]) : 0;
                 (void)n;
                 FrogletStatus status = FROGLET_OK;
+                {{ConfigSetup(config)}}
                 {{body}}
                 return 0;
             }
@@ -914,7 +1292,7 @@ public sealed class CMemoryTests
             allocatorArguments.AddRange(["-DFROGLET_MIMALLOC", "-I", Path.Combine(FletCMimalloc.SourceDirectory!, "include"),
                 mimalloc]);
         }
-        else
+        else if (allocator == Allocator.SystemWithSanitizers)
         {
             allocatorArguments.Add("-fsanitize=address,undefined");
         }
