@@ -124,6 +124,13 @@ typedef struct FrogletNodes {
 #ifndef FROGLET_TRIM_THRESHOLD
 #define FROGLET_TRIM_THRESHOLD (1024u * 1024u)
 #endif
+/* At most one automatic trim per this many nanoseconds: calls that follow each other (a frame's events, a benchmark's
+ * passes) would otherwise give memory back and fault it in again at every return (the list kernel took 2.7 times as
+ * long). The last call before a pause may then keep its memory: a host that knows it is idle calls
+ * froglet_world_trim (<lib>_memory_trim). */
+#ifndef FROGLET_TRIM_INTERVAL_NS
+#define FROGLET_TRIM_INTERVAL_NS 100000000u
+#endif
 
 #define FROGLET_WORLD_MAGIC 0xF106E7A1u
 
@@ -166,6 +173,7 @@ struct FrogletWorld {
     uint64_t trim_threshold;
     uint64_t freed_since_trim;
     uint64_t trims;
+    uint64_t last_trim_ns;
     uint64_t gc_budget_ns;
     bool gc_idle_only;
     FrogletNodes roots;
@@ -562,6 +570,7 @@ static void froglet_release_to_system(FrogletWorld *world) {
 #endif
     world->freed_since_trim = 0;
     world->trims++;
+    world->last_trim_ns = froglet_now_ns();
 }
 
 FROGLET_RT_API bool froglet_world_stats(const FrogletWorld *world, FrogletMemoryStats *stats) {
@@ -1883,7 +1892,8 @@ FROGLET_RT_API void froglet_world_safe_point(void) {
         return;
     /* A burst freed enough since the last trim: its pages go back now, since this call may be the last before the
      * world goes idle. */
-    if (world->trim_threshold != 0 && world->freed_since_trim >= world->trim_threshold)
+    if (world->trim_threshold != 0 && world->freed_since_trim >= world->trim_threshold &&
+            (world->trims == 0 || froglet_now_ns() - world->last_trim_ns >= FROGLET_TRIM_INTERVAL_NS))
         froglet_release_to_system(world);
     if (world->pressure_pending) {
         world->pressure_pending = false;

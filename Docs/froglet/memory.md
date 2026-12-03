@@ -103,6 +103,12 @@ mimalloc. `froglet_world_trim(world, max_bytes)` (`<lib>_memory_trim(runtime, ma
 the pool's cells, then a full collection, then the same release; it returns the bytes the world holds less. Both run on
 the world's thread, between calls. `FROGLET_TRIM_THRESHOLD=0` turns the automatic one off.
 
+The automatic trim runs at most once per 100 ms (`-DFROGLET_TRIM_INTERVAL_NS`): calls that follow each other would
+otherwise give memory back and fault it in again at every return (measured: `list` ×2.66, `slot-map` ×1.44 without the
+limit; ×1.03 and ×0.96 with it, the ten kernels that free most ×1.000). The price is that the last call of a quick
+series may keep its memory: a host that knows it is idle (FrogLight between frames with nothing to do) calls
+`<lib>_memory_trim(runtime, 0)` then.
+
 | a library at rest (Linux, resident / private KiB) | before this work | this runtime on `malloc` | on mimalloc | mimalloc after `<lib>_memory_trim` |
 |---|---|---|---|---|
 | empty process | 1 500 / 130 | 1 500 / 150 | 2 080 / 460 | — |
