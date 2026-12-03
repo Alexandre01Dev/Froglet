@@ -6,6 +6,7 @@
 #   Packages/run-tests.sh append_log      # the named packages only (their dependencies are still published)
 #   FROG=/path/to/frog Packages/run-tests.sh
 #   KEEP=1 Packages/run-tests.sh          # keep the temporary folder (printed at the end)
+#   MEASURE=1 Packages/run-tests.sh none  # publish, then run measurements/main.flet (sizes of a process history)
 #
 # Nothing leaves the machine and neither these sources nor ~/.frog are touched: everything happens in a
 # temporary folder with its own FROG_HOME. Without FROG, the frog of this checkout is used and must be built:
@@ -42,4 +43,10 @@ for name in "${ORDER[@]}"; do
     "$FROG" publish --plain --no-sign >"$WORK/$name.publish.log" 2>&1 \
         || { cat "$WORK/$name.publish.log"; echo "FAILED publish: $name"; failed=1; }
 done
+if [[ "${MEASURE:-0}" == "1" && $failed -eq 0 ]]; then
+    cp -R "$HERE/measurements" "$WORK/measurements"
+    cd "$WORK/measurements"
+    "$FROG" install --plain >"$WORK/measurements.install.log" 2>&1 || { cat "$WORK/measurements.install.log"; exit 1; }
+    "$FROG" run --plain main.flet || failed=1
+fi
 exit $failed
