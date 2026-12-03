@@ -161,7 +161,7 @@ public sealed class MossModuleTests
             Assert.True(built.Success, string.Join("\n", built.Diagnostics));
             Assert.Contains("app.css", built.Files);
             MossModuleDescription description = MossModuleDescriber.Describe(Moss, "app.moss");
-            Assert.Equal(description.Css, File.ReadAllText(Path.Combine(output, "app.css")));
+            Assert.Equal(description.FullCss, File.ReadAllText(Path.Combine(output, "app.css")));
             Assert.Contains("@layer", description.Css);
             Assert.Contains("<link rel=\"stylesheet\" href=\"app.css\">", File.ReadAllText(Path.Combine(output, "app.html")));
         }

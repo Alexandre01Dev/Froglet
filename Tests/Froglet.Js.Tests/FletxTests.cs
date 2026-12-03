@@ -327,7 +327,7 @@ public sealed class FletxTests
             ["parts.fletx"] = """
                 include std.dom;
 
-                var made = 0;
+                var made: Int = 0;
 
                 export fun countBadges(): Int { return made; }
 
@@ -369,7 +369,9 @@ public sealed class FletxTests
         Assert.Contains("placeholder=\"typed\"", output);
         Assert.DoesNotContain("title=", output);
         Assert.Contains("style=\"width: 40%;\"", output);
-        Assert.Contains("<svg viewBox=\"0 0 16 16\" class=\"icon\">", output.Replace(" data-fx=\"\"", ""));
+        // (The test DOM reads the template's attribute names in lower case; a browser's parser keeps SVG's viewBox.)
+        Assert.Contains("<svg viewbox=\"0 0 16 16\" class=\"icon\">", output.Replace(" data-fx=\"\"", ""),
+            StringComparison.OrdinalIgnoreCase);
         Assert.Contains("stroke-width=\"2\"", output);
         Assert.EndsWith("log: mine\n", output);
     }
@@ -496,7 +498,8 @@ public sealed class FletxTests
         Assert.DoesNotContain("count is 1", output);
         Assert.Contains("\"2\"", dumps[3]);
         Assert.Contains("\"4\"", dumps[3]);
-        Assert.Contains("\"\\\"2\\\")\"", dumps[3].Replace(" ", ""));
+        // "${count}" in text is text around a hole: the quotes and the $ stay, the hole shows the value.
+        Assert.Contains("\\\"$\"\"2\"\"\\\")\"", string.Concat(dumps[3].Split('\n').Select(line => line.Trim())));
         // The component ran once: the button is the same element.
         Assert.Contains("data-rendered=\"1\"", dumps[3]);
         Assert.DoesNotContain("data-rendered=\"2\"", output);
@@ -521,7 +524,7 @@ public sealed class FletxTests
                 include std.dom;
                 include board as board;
 
-                var made = 0;
+                var made: Int = 0;
 
                 fun parse(text: String): List<board.Row> {
                     var rows: List<board.Row> = [];
@@ -838,12 +841,36 @@ public sealed class FletxTests
             Assert.True(result.IsApplication);
             Assert.True(result.UsesDom);
             string page = FletPage.Generate("app", "app.fletx", [], result.Templates);
-            return await RunPage(folder, page, result.JavaScript!, steps);
+            return WithoutTemplates(await RunPage(folder, page, result.JavaScript!, steps));
         }
         finally
         {
             Directory.Delete(folder, recursive: true);
         }
+    }
+
+    /// <summary>A run's output without the page's templates (<c>&lt;template id="fx-…"&gt;</c> and what they hold): what is shown.</summary>
+    private static string WithoutTemplates(string output)
+    {
+        List<string> kept = [];
+        int skipping = -1;
+        foreach (string line in output.Split('\n'))
+        {
+            int indent = line.Length - line.TrimStart().Length;
+            if (skipping >= 0)
+            {
+                if (indent > skipping)
+                    continue;
+                skipping = -1;
+            }
+            if (line.TrimStart().StartsWith("<template id=\"fx-", StringComparison.Ordinal))
+            {
+                skipping = indent;
+                continue;
+            }
+            kept.Add(line);
+        }
+        return string.Join('\n', kept);
     }
 
     internal static async Task<string> RunPage(string folder, string page, string javaScript, string steps)
