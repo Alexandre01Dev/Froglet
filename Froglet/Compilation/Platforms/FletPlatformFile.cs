@@ -32,6 +32,7 @@ internal sealed class FletPlatformFile
     private readonly List<Group> _groups = [];
     private readonly List<Member> _types = [];
     private readonly List<IWhenPlatformSyntax> _whens = [];
+    private readonly Dictionary<IWhenPlatformSyntax, FletPlatformSet> _whenContexts = new(ReferenceEqualityComparer.Instance);
     private readonly List<TextSpan> _alwaysBlank = [];
 
     private FletPlatformFile(SourceText text, FletPlatformSet targeted)
@@ -63,7 +64,7 @@ internal sealed class FletPlatformFile
     {
         FletPlatformFile file = new(tree.Text, targeted);
         file.CollectModuleScope(tree.Root.Statements, diagnostics);
-        file.CollectNested(tree.Root, diagnostics, atModuleScope: true);
+        file.CollectNested(tree.Root, diagnostics, atModuleScope: true, targeted);
         file.CheckGroups(diagnostics);
         file.CheckWhens(diagnostics);
         return file;
@@ -133,7 +134,7 @@ internal sealed class FletPlatformFile
         if (blanks.Count == 0)
             return new FletPlatformFileSelection(_text, removed, missing, chosenArms);
         return new FletPlatformFileSelection(
-            SourceText.From(Blank(_text.ToString(), blanks), _text.FilePath),
+            SourceText.WithLinesOf(Blank(_text.ToString(), blanks), _text.FilePath, _text),
             removed,
             missing,
             chosenArms);
@@ -189,6 +190,8 @@ internal sealed class FletPlatformFile
             }
 
             Member member = new(statement, declaration, annotations, kind, _text, _targeted);
+            if (member.PlatformAnnotation is not null)
+                _memberContexts[statement] = member.Covers;
             foreach (SyntaxToken name in member.PlatformNames)
             {
                 if (!FletPlatforms.IsName(name.Text))
@@ -294,11 +297,17 @@ internal sealed class FletPlatformFile
         group.Members.Add(member);
     }
 
-    /// <summary>Finds <c>@platform</c> where it cannot be, and every <c>when platform</c>, anywhere in the file.</summary>
-    private void CollectNested(SyntaxNode node, FletPlatformDiagnostics diagnostics, bool atModuleScope)
+    /// <summary>
+    /// Finds <c>@platform</c> where it cannot be, and every <c>when platform</c>, anywhere in the file, each with the
+    /// targeted platforms whose programs reach it: inside a variant or an arm, only the platforms they cover.
+    /// </summary>
+    private void CollectNested(SyntaxNode node, FletPlatformDiagnostics diagnostics, bool atModuleScope, FletPlatformSet context)
     {
         foreach (SyntaxNode child in node.GetChildren())
         {
+            FletPlatformSet childContext = context;
+            if (atModuleScope && _memberContexts.TryGetValue(child, out FletPlatformSet covered))
+                childContext = context.Intersect(covered);
             if (child is AnnotationStatementSyntax { QualifiedName: "platform" } annotation && !atModuleScope)
             {
                 diagnostics.Report("FLET4126",
@@ -308,10 +317,27 @@ internal sealed class FletPlatformFile
                 _alwaysBlank.Add(annotation.Span);
             }
             if (child is IWhenPlatformSyntax when)
+            {
                 _whens.Add(when);
-            CollectNested(child, diagnostics, atModuleScope: false);
+                _whenContexts[when] = childContext;
+                FletPlatformSet named = FletPlatformSet.Empty;
+                foreach (WhenPlatformArmSyntax arm in when.Arms.Where(arm => arm.Wildcard is null))
+                    named = named.Union(FletPlatforms.Expand(arm.Names.Select(name => name.Text)));
+                foreach (WhenPlatformArmSyntax arm in when.Arms)
+                {
+                    FletPlatformSet armSet = arm.Wildcard is not null
+                        ? FletPlatformSet.All.Except(named)
+                        : FletPlatforms.Expand(arm.Names.Select(name => name.Text));
+                    CollectNested(arm, diagnostics, atModuleScope: false, childContext.Intersect(armSet));
+                }
+                continue;
+            }
+            CollectNested(child, diagnostics, atModuleScope: false, childContext);
         }
     }
+
+    // The platforms each module-scope declaration with '@platform' covers: what the constructs inside it may reach.
+    private readonly Dictionary<SyntaxNode, FletPlatformSet> _memberContexts = new(ReferenceEqualityComparer.Instance);
 
     // ---- Groups ------------------------------------------------------------------------------------------------
 
@@ -410,6 +436,9 @@ internal sealed class FletPlatformFile
     {
         foreach (IWhenPlatformSyntax when in _whens)
         {
+            // The platforms whose programs reach this construct: the targeted ones, narrowed by an enclosing variant
+            // or arm. A construct no program reaches is not checked, as the code around it is not.
+            FletPlatformSet reached = _whenContexts.GetValueOrDefault(when, _targeted);
             FletPlatformSet named = FletPlatformSet.Empty;
             foreach (WhenPlatformArmSyntax arm in when.Arms)
             {
@@ -424,7 +453,7 @@ internal sealed class FletPlatformFile
                         continue;
                     }
                     FletPlatformSet set = FletPlatforms.Expand(name.Text);
-                    FletPlatformSet twice = set.Intersect(named).Intersect(_targeted);
+                    FletPlatformSet twice = set.Intersect(named).Intersect(reached);
                     if (!twice.IsEmpty)
                     {
                         diagnostics.Report("FLET4141",
@@ -434,7 +463,8 @@ internal sealed class FletPlatformFile
                     armSet = armSet.Union(set);
                     named = named.Union(set);
                 }
-                if (armSet.Intersect(_targeted).IsEmpty && arm.Names.All(name => FletPlatforms.IsName(name.Text)))
+                if (!reached.IsEmpty && armSet.Intersect(_targeted).IsEmpty &&
+                    arm.Names.All(name => FletPlatforms.IsName(name.Text)))
                 {
                     diagnostics.ReportWarning("FLET4110",
                         $"This arm is for {Describe(armSet)}, which the project does not target ('platforms' line): it " +
@@ -443,11 +473,11 @@ internal sealed class FletPlatformFile
                 }
             }
 
-            FletPlatformSet uncovered = _targeted.Except(named);
+            FletPlatformSet uncovered = reached.Except(named);
             WhenPlatformArmSyntax? wildcard = when.Arms.FirstOrDefault(arm => arm.Wildcard is not null);
             if (wildcard is not null)
             {
-                if (uncovered.IsEmpty)
+                if (uncovered.IsEmpty && !reached.IsEmpty)
                 {
                     diagnostics.ReportWarning("FLET4142",
                         "'_' covers no targeted platform: every one has an arm of its own.",
@@ -487,9 +517,10 @@ internal sealed class FletPlatformFile
     // ---- Blanking ----------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// Overwrites <paramref name="regions"/> of <paramref name="text"/> with blanks, keeping every line break; a region
-    /// that spans lines becomes a block comment, so that the line breaks it keeps end no statement. The result has the
-    /// length and the lines of <paramref name="text"/>.
+    /// Overwrites <paramref name="regions"/> of <paramref name="text"/> with blanks. A region that spans lines becomes a
+    /// block comment holding its line breaks, so that they end no statement; when the comment cannot hold them all —
+    /// a region that starts or ends with a line break, as after a value's last arm — its line breaks become blanks too.
+    /// The result has the length of <paramref name="text"/>; <see cref="SourceText.WithLinesOf"/> keeps its lines.
     /// </summary>
     internal static string Blank(string text, IEnumerable<TextSpan> regions)
     {
@@ -523,7 +554,10 @@ internal sealed class FletPlatformFile
                 characters[opener + 1] = '*';
                 characters[closer] = '*';
                 characters[closer + 1] = '/';
+                continue;
             }
+            for (int index = start; index < end; index++)
+                characters[index] = ' ';
         }
         return new string(characters);
     }

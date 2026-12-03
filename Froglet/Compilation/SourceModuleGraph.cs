@@ -1267,19 +1267,20 @@ internal sealed class SourceModuleGraphBuilder
     private SyntaxTree ParseModuleTree(string source, string modulePath)
     {
         // The program of the platform being checked (FROGLET_SPEC.md §15.4.3): the same text, its other platforms'
-        // declarations and arms blanked out.
+        // declarations and arms blanked out, its lines the file's.
+        SourceText text = SourceText.From(source, modulePath);
         if (_platforms is not null)
-            source = _platforms.Select(SourceText.From(source, modulePath), ParseForPlatforms).ToString();
+            text = _platforms.Select(text, ParseForPlatforms);
         SyntaxTree tree = _extensions is null
-            ? SyntaxTree.Parse(source, modulePath)
-            : _extensions.ParseAndLower(SourceText.From(source, modulePath), _diagnostics);
+            ? SyntaxTree.Parse(text)
+            : _extensions.ParseAndLower(text, _diagnostics);
         // json.decode<T>: the module again, with the decoders it asks for appended (FletJsonDecodeSynthesis).
         if (FletSourceSynthesis.Generate(tree) is not { } decoders)
             return tree;
-        string augmented = source + "\n" + decoders;
+        SourceText augmented = text.Append("\n" + decoders);
         return _extensions is null
-            ? SyntaxTree.Parse(augmented, modulePath)
-            : _extensions.ParseAndLower(SourceText.From(augmented, modulePath), _diagnostics);
+            ? SyntaxTree.Parse(augmented)
+            : _extensions.ParseAndLower(augmented, _diagnostics);
     }
 
     private SourceModule? LoadIncludedModule(

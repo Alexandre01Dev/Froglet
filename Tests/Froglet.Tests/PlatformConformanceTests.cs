@@ -1,9 +1,12 @@
 using System.Text;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using Froglet.Compilation;
 using Froglet.Diagnostics;
 using Froglet.Hosting;
 using Froglet.ProjectSystem;
+using Froglet.ProjectSystem.SystemFiles;
 using Froglet.Runtime;
 using Froglet.StandardLibrary;
 using Xunit;
@@ -68,6 +71,95 @@ public sealed class PlatformConformanceTests
                 .Where(line => line.Length > 0)
                 .ToArray();
             Assert.Equal(lines, printed);
+        }
+    }
+
+    public static TheoryData<string> GenerateCases()
+    {
+        TheoryData<string> data = new();
+        foreach (JsonObject entry in Cases().Where(entry => entry["kind"]!.GetValue<string>() == "generate"))
+            data.Add(entry["id"]!.GetValue<string>());
+        return data;
+    }
+
+    /// <summary>
+    /// The native files frog writes contain each expected document: a plist's keys with their values, an XML
+    /// document's elements with their attributes, in any order, more allowed; what a comment says "must NOT contain"
+    /// is absent.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(GenerateCases))]
+    public void Case_GeneratesTheNativeFiles(string id)
+    {
+        (_, string directory, Expected expected) = Load(id);
+        string manifestPath = Path.Combine(directory, "froglet.fletproj");
+        FletProjectManifestResult manifest = FletProjectManifest.Parse(File.ReadAllText(manifestPath), manifestPath);
+        Assert.True(manifest.IsSuccess, string.Join("; ", manifest.Diagnostics));
+        foreach ((string platform, string file) in expected.Generated)
+        {
+            FletSystemFilesResult result = FletSystemFiles.Generate(manifest.Manifest!, platform, directory);
+            Assert.True(result.IsSuccess, string.Join("; ", result.Diagnostics));
+            string name = Path.GetFileName(file);
+            FletSystemFile? generated = result.Files.FirstOrDefault(candidate => candidate.Path == name);
+            Assert.True(generated is not null,
+                $"{id}: no {name} among {string.Join(", ", result.Files.Select(candidate => candidate.Path))}");
+            string expectedText = File.ReadAllText(Path.Combine(directory, file));
+            XDocument wanted = XDocument.Parse(expectedText);
+            XDocument actual = XDocument.Parse(generated!.Content);
+            if (name.EndsWith(".plist", StringComparison.Ordinal))
+                AssertPlistSubset(PlistOf(wanted), PlistOf(actual), id);
+            else
+                AssertXmlSubset(wanted.Root!, actual.Root!, id);
+            foreach (Match absent in Regex.Matches(expectedText, @"must NOT contain\s+([A-Za-z0-9_.]+)"))
+                Assert.DoesNotContain(absent.Groups[1].Value, generated.Content, StringComparison.Ordinal);
+        }
+    }
+
+    private static Dictionary<string, XElement> PlistOf(XDocument document)
+    {
+        XElement[] children = document.Root!.Element("dict")!.Elements().ToArray();
+        Dictionary<string, XElement> values = new(StringComparer.Ordinal);
+        for (int index = 0; index + 1 < children.Length; index += 2)
+            values[children[index].Value] = children[index + 1];
+        return values;
+    }
+
+    private static void AssertPlistSubset(Dictionary<string, XElement> wanted, Dictionary<string, XElement> actual, string id)
+    {
+        foreach ((string key, XElement value) in wanted)
+        {
+            Assert.True(actual.TryGetValue(key, out XElement? found), $"{id}: Info.plist has no {key}");
+            Assert.Equal(Canonical(value), Canonical(found!));
+        }
+    }
+
+    private static string Canonical(XElement element) => element.ToString(SaveOptions.DisableFormatting);
+
+    private static void AssertXmlSubset(XElement wanted, XElement actual, string id)
+    {
+        Assert.Equal(wanted.Name, actual.Name);
+        foreach (XAttribute attribute in wanted.Attributes().Where(attribute => !attribute.IsNamespaceDeclaration))
+        {
+            Assert.True((string?)actual.Attribute(attribute.Name) == attribute.Value,
+                $"{id}: <{actual.Name.LocalName}> {attribute.Name.LocalName}=\"{(string?)actual.Attribute(attribute.Name)}\", expected \"{attribute.Value}\"");
+        }
+        if (!wanted.HasElements && wanted.Value.Trim().Length > 0)
+            Assert.Equal(wanted.Value.Trim(), actual.Value.Trim());
+        foreach (XElement child in wanted.Elements())
+        {
+            bool found = actual.Elements(child.Name).Any(candidate =>
+            {
+                try
+                {
+                    AssertXmlSubset(child, candidate, id);
+                    return true;
+                }
+                catch (Xunit.Sdk.XunitException)
+                {
+                    return false;
+                }
+            });
+            Assert.True(found, $"{id}: no element matching {child.ToString(SaveOptions.DisableFormatting)} in\n{actual}");
         }
     }
 
