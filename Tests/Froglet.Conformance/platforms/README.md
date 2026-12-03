@@ -88,6 +88,8 @@ As `frog` does for a LilyFrame project, the runner registers:
 | Capabilities and `std.permissions` | `capability-*`, `permissions-literal` | §15.4.8 |
 | Settings | `settings-*` | §15.4.9 |
 | Generation | `generate-ios`, `generate-android`, `generate-windows-exe` | §15.4.8–15.4.9 |
+| Kernel families and precision | `decl-kernel-families`, `decl-ambiguous-families`, `decl-ambiguity-resolved`, `files-kernel-families`, `files-ambiguous`, `when-kernel-*` | §15.4.1, §15.4.4–15.4.6 |
+| Native calls | `extern-kernel-variants`, `process-*` | §14.6, §15.4.5, §15.4.8 |
 
 Two pairs show the user's own requirement, side by side, on the same code:
 

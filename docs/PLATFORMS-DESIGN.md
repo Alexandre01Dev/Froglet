@@ -4,6 +4,9 @@
 document gives its reasons, the prior art, where it lands in the code, the capability table and the plan of lots.
 Nothing is implemented: the syntax waits for the answers in `docs/platforms/QUESTIONS.md`.*
 
+> **Names, since 2026-12-03 (QUESTIONS.md Q15, Q16):** the families `pc` and `phone` of §0 to §9 are now `desktop`
+> and `mobile`, and the kernel families `apple` and `unix` join them (§11).
+
 ## 0. In short
 
 The request (2026-12-02): declare a component per platform category, have the compiler require an implementation
@@ -705,3 +708,115 @@ selection, overloads, availability, `std.permissions`, the same selected program
 `PlatformSystemFilesTests` (every system file, fragments and FLET4220-4223, hostile and seeded random fragments);
 `FrogSupplyChainTests` (a package's `platforms` line, a package reaching the camera); `FrogPlatformsCliTests` (the
 real `frog`). Mutants: `scripts/platform-mutants.py`.
+
+## 11. Kernel families, precision and native calls (implemented, 2026-12-03)
+
+**The families.** `desktop` and `mobile` group by device, `apple` (macos, ios) and `unix` (linux, macos, android,
+ios) by kernel, as Kotlin's default hierarchy groups `appleMain` under `nativeMain`. Kotlin keeps its source sets a
+tree; Froglet's families overlap (macOS is `desktop`, `apple` and `unix`), so it needs a rule where two cover one
+platform.
+
+**Precision by inclusion.** A name is more precise than another when its platforms are a strict part of the other's;
+the most precise variant or file wins (`FletPlatforms.MostPrecise`), equally precise ones are FLET4124, and two that
+are not comparable (`apple` and `mobile` on ios, `desktop` and `unix` on linux) are FLET4128, which a declaration or a
+file for the platform itself settles. The coordinating session suggested a ranking (`ios > apple > unix > phone/pc`);
+inclusion gives the same answer everywhere but on two points — `mobile` is more precise than `unix`, and `desktop`
+and `unix` do not compare — and needs no table to remember: it is Kotlin's rule (an `actual` in a source set closer to
+the target wins) extended to a lattice, with Kotlin's error where two candidates are equally close.
+
+**Native APIs.** `@platform` on `extern` binds one Froglet function to each system's C API (Win32 `GetTickCount64`,
+Apple's Mach `mach_absolute_time`, libc `clock`): the cinterop of Kotlin without a generated binding, since an
+`extern` declaration is the binding. A library is loaded on first call, so another system's declarations cost
+nothing. `Examples/FrogletPlatforms/` is the complete project, its README a page of runnable examples in frogpkg's
+format.
+
+**Native commands.** `std.process` (`StandardProcessModule`): `run` and `output`, no shell, bounded time (30 s) and
+output (1 MiB), FLET3005 past them. It stands for the capability `process`, added to §15.4.8's table: no system asks
+the user, so it needs no reason, but the application requests it (FLET4202), a package declares it (FLET1736), and a
+Flatpak gets `--talk-name=org.freedesktop.Flatpak`. It exists on windows, macos, linux and android.
+
+**Tests.** The corpus gained 11 cases (families, ambiguities, kernel arms, `extern` bound per kernel, `std.process`);
+`PlatformProcessTests` holds the security of `std.process` (arguments with shell syntax reach the program as text,
+bounds, a missing program, an empty one, a package without the capability); `PlatformDocExampleTests` runs the
+examples of the guide and of the example project and checks that project from each of its five platforms.
+
+## 12. Device components and platform packs (decided 2026-12-03, lots P10 and P11)
+
+**Components, not packages** (Q17). The device's functions are components of Froglet's standard component library,
+used by name — `Camera`, `Location`, `Notifications`, `FilePicker`, `Share`, `Biometrics` — in code or in a `.fletx`
+page. Each is a contract (module-scope `abstract` functions and the component's element, §15.4.5) in its own module,
+whose `FletModuleInfo.Capability` is its capability, so the deduction of §15.4.8 (FLET4202, FLET4203) applies as it
+does today to `testcamera` in the corpus. A `biometrics` capability joins the table (iOS `NSFaceIDUsageDescription`,
+Android `USE_BIOMETRIC`). `FilePicker` and `Share` need no capability: the user chooses.
+
+| Component | Android | iOS / macOS | Windows | Linux | Web |
+|---|---|---|---|---|---|
+| `Camera` | CameraX | AVFoundation | MediaCapture | xdg-desktop-portal Camera + PipeWire | `getUserMedia` |
+| `Location` | Fused Location Provider | Core Location | Windows.Devices.Geolocation | portal Location (GeoClue) | `navigator.geolocation` |
+| `Notifications` | NotificationManager | UserNotifications | toast notifications | portal Notification | Notifications API |
+| `FilePicker` | Storage Access Framework | UIDocumentPicker / NSOpenPanel | IFileOpenDialog | portal FileChooser | `<input type=file>` |
+| `Share` | Intent.ACTION_SEND | UIActivityViewController / NSSharingServicePicker | DataTransferManager | portal (none: copy, `xdg-email`) | Web Share API |
+| `Biometrics` | BiometricPrompt | LocalAuthentication | Windows Hello | none (unavailable) | WebAuthn |
+
+**Lot P10** (5 to 8 agent-days, class A): the contracts, their conformance cases (a use deducing the capability,
+an unavailable component used from common code, each component's contract checked on every platform), and the
+desktop implementations of `FilePicker`, `Notifications` and `Share` in the C# host and LilyFrame's desktop hosts
+(through the engine's window, so not in this repository alone). The mobile implementations are lot P7 and wait for
+the mobile hosts; their contracts and conformance are written in P10.
+
+**Platform packs** (Q18). A platform is added with its pack, as Capacitor's `npx cap add ios`: `frog add lily-mp-ios`
+adds `ios` to `platforms` and brings the iOS implementations of every contract, the generator of its files and what
+LilyFrame's iOS host needs. Family packs carry contracts only — `lily-mp-mobile` what iOS and Android share,
+`lily-mp-desktop` what the three desktops share, `lily-mp-apple` what macOS and iOS share —, and each system pack
+implements the contracts of its families and of the standard library, plus what only its system has. Resolution is
+§15.4's "most precise wins", now across packages: standard library < family pack < system pack.
+
+| Check | When | Diagnostic (to allocate in FLET41xx) |
+|---|---|---|
+| a targeted platform has its pack | every compilation | names the pack: `frog add lily-mp-ios` |
+| every contract of a family pack has its implementation in each targeted system pack | every compilation | names the contract and the pack |
+| a system-only API used from common code | every compilation | FLET4123, saying where to put it (`name.ios.flet`, a `when platform` arm) |
+| a pack too old for the compiler | `frog install`, compilation | names both versions |
+
+**Lot P11** (6 to 10 agent-days, class A: supply chain): `frog add`/`frog remove` of a pack editing `platforms` and the
+generated files; the pack checks above; the packs `lily-mp-windows`, `lily-mp-macos`, `lily-mp-linux` and
+`lily-mp-desktop` first, then `lily-mp-android`, `lily-mp-ios` and `lily-mp-mobile` when the mobile hosts exist; on
+frogpkg (P8), the reservation of `lily-mp-*` with bypass tests (a squatted name, a look-alike, a pack published by
+another account) and a page per pack listing the components it covers.
+
+**What does not change.** A project that needs no pack (a library, a tool, a desktop project during the transition)
+keeps today's model; packs become required for a platform only once that platform's pack exists, so that nothing
+breaks before the packs are published.
+
+## 13. Federated packages (opt-in, decided 2026-12-03, lot P9)
+
+The default stays **one package with its per-platform and per-family files**, checked for every platform at every
+compilation (§15.4.4). Federated packages are the option for a third-party library whose implementations are worth
+separating (a native SDK per system, an implementation maintained by another team), and the internal mechanism of the
+packs and of third-party multiplatform components.
+
+- **The interface package** declares the contract: module-scope `abstract` functions (and the types they use, which
+  are restricted, never varied, §15.4.5). Its manifest names, per platform or family, a default implementation:
+  `implementation ios camera_ios` (Flutter's `default_package`).
+- **An implementation package** declares what it implements and where: `implements camera desktop` or
+  `implements camera apple`. Its files implement the contract with the same signatures (FLET4125 otherwise).
+- **`frog add camera`** installs one name and receives the default implementations of the project's platforms;
+  `frog.lock` fixes one implementation per platform, which the project may replace (`frog add camera_linux_portal
+  --for linux`).
+- **Unlike Flutter**, a targeted platform without an implementation is a compilation error (FLET4122's family of
+  messages), as a missing per-platform file is.
+- **Supply chain (class A)**: an implementation package's capabilities stay under `frog.lock`'s grants, exactly as any
+  package's; an implementation cannot widen what the interface was granted without the project granting it.
+
+**Lot P9** (5 to 8 agent-days, class A), before P8: the manifest lines (`implementation`, `implements`), resolution and
+the lock, the compile-time check of each targeted platform's implementation, conformance cases, mutants and an
+independent review (rule 6b).
+
+**P8 grows accordingly** (frogpkg, after `feat/frogpkg` merges into froglet's `main`, coordinated with the frogpkg
+session on Agent Mail): `frog publish` checks what an implementation package declares (the interface exists in the
+registry, the signatures match); an interface package's page shows a "Platforms" table (the default implementation of
+each platform with a link, the others, a badge for a platform no implementation covers); an implementation package's
+page says what it implements and where; search filters by platform and by family (`apple`, `unix`, `desktop`,
+`mobile`); `frog add <interface>` installs the defaults of the project's platforms; each pack has its page.
+
+**Lots after this section.** P9 (5-8), P10 (5-8), P11 (6-10) join P1-P8; P1 to P5 and the families are done.
