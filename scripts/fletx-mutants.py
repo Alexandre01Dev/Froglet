@@ -19,7 +19,8 @@ import sys
 import time
 
 TESTS = "Tests/Froglet.Js.Tests/Froglet.Js.Tests.csproj"
-FILTER = "FullyQualifiedName~Froglet.Js.Tests.FletxTests|FullyQualifiedName~Froglet.Js.Tests.MossModuleTests"
+FILTER = ("FullyQualifiedName~Froglet.Js.Tests.FletxTests|FullyQualifiedName~Froglet.Js.Tests.MossModuleTests|"
+          "FullyQualifiedName~Froglet.Js.Tests.FletxExampleTests")
 
 SCAN = "Froglet/Lexing/Lexer.Markup.cs"
 FACTS = "Froglet/Lexing/FletMarkupFacts.cs"
@@ -29,6 +30,8 @@ STATES = "Froglet/Parsing/Parser.States.cs"
 PAGE = "Froglet/Compilation/FletPage.cs"
 FORMS = "Froglet/Compilation/FletFormVariants.cs"
 COMPILER = "Froglet/Compilation/BytecodeCompiler.cs"
+CEXPORTS = "Froglet/Compilation/C/FletCLibraryExports.cs"
+MOSS = "Froglet.Moss/MossSourceModuleProvider.cs"
 
 # (file, text, replacement, what it breaks). Each text occurs exactly once in its file.
 MUTANTS = [
@@ -105,8 +108,23 @@ MUTANTS = [
     (FORMS, "target.Exports.ContainsKey(name + Suffix) ? name + Suffix : name;", "name;", "no variant is ever picked"),
     (FORMS, "if (!exports.TryGetValue(name, out FunctionDeclarationSyntax? original))", "if (false)",
      "a variant may export what its file does not"),
-    (COMPILER, "else if (statement is VariableDeclarationSyntax moduleVariable)\n                    CompileStatement(moduleVariable);", "",
-     "an imported module's variables are not set"),
+    (COMPILER, "IsConstantInitializer(moduleVariable.Initializer) == constants)\n                    {\n                        CompileStatement(moduleVariable);",
+     "IsConstantInitializer(moduleVariable.Initializer) == constants)\n                    {", "an imported module's variables are not set"),
+    (COMPILER, "foreach (bool constants in new[] { true, false })", "foreach (bool constants in new[] { false, true })",
+     "an imported module's constant variables are set after the calls (their types are lost on the web)"),
+    (COMPILER, "bool isState = variable.Keyword?.Value is FletStateMarker.State or FletStateMarker.Derived &&",
+     "bool isState = false &&", "a state keeps no Int type: {count} is not shown"),
+    (PICK, "_typingMarkup > 0 ? symbol?.MarkupType : null", "null", "markup does not see a constant's Int"),
+    (PICK, 'bare is "Style" or UiAlias + ".Style"', 'bare is "Style"', "std.ui's Style under its alias is refused"),
+    (UI, "sg_owner = holder;", "sg_owner = listing;", "a kept item's effects end when the list is listed again"),
+    (UI, "export fun fx_fillL(out: List<Node>, v: List<Node>) { for (node in v) { out.add(node); } }",
+     "export fun fx_fillL(out: List<Node>, v: List<Node>) { }", "a list hole that follows a state shows nothing"),
+    (SCAN, "if (token.Position < last)", "if (false)", "lowered tokens may go back: a span runs backwards"),
+    (CEXPORTS, "if (FletPage.SynthesizeStart(tree) is { } start)", "if (FletPage.SynthesizeStart(tree) is { } start && false)",
+     "an application's start is not exported: the page shows nothing"),
+    (MOSS, 'return term.Negated ? "!(" + test + ")" : test;', "return test;", "when not x gives the classes when x"),
+    (MOSS, "HasPageSection(request.Text) ? description.Css : description.FullCss", "description.FullCss",
+     "a sheet with its own page rules gets LilyFrame's page base too"),
 ]
 
 
