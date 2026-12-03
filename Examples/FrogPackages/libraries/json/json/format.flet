@@ -1,4 +1,8 @@
-// json.format: assemble fields into an object.
+/// Assemble fields into an object.
+
+// json.format: `import json.format.{object};`
+
+/// An object of two fields, made with [`json.field`]: `{ first, second }`.
 export fun object(first: String, second: String): String {
     return "{ " + first + ", " + second + " }";
 }

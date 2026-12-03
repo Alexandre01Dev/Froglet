@@ -499,7 +499,7 @@ public sealed partial class FletVirtualMachine
             fast.Length = 1;
             fast.A = instruction.Operand;
             fast.B = instruction.Operand2;
-            fast.Op = TranslateInstruction(instruction, index, instructionCount);
+            fast.Op = IsTraced(index) ? FastOp.Slow : TranslateInstruction(instruction, index, instructionCount);
             if (fast.Op == FastOp.CheckType)
             {
                 if (!checkByConstant.TryGetValue(instruction.Operand, out int checkIndex))
