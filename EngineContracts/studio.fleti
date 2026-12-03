@@ -1,6 +1,6 @@
 module studio;
 
-/// Runs when the Studio generates this view's content — once per Régénérer,
+/// Runs when the Studio generates this view's content — once per regeneration,
 /// re-roll or load. Everything the script spawns is transient: regenerated on
 /// demand, never serialized (the scene keeps the GENERATOR).
 /// Real-time: no. Allocation during delivery: possible.
