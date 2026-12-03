@@ -153,6 +153,8 @@ class Program:
     def __init__(self, folder, arguments, runs, cache):
         self.folder, self.runs = folder, runs
         self.compiler, self.flags, self.inputs = split_command(arguments)
+        # Objects the test kept beside the program (mimalloc's) are named relative to its folder.
+        self.inputs = [path if os.path.isabs(path) else os.path.join(folder, path) for path in self.inputs]
         self.work = os.path.join(cache, os.path.basename(folder))
         os.makedirs(self.work, exist_ok=True)
         for name in ("unit.c", "main.c", "froglet-rt.h"):
@@ -163,7 +165,7 @@ class Program:
                            check=True, capture_output=True)
         self.key = (self.compiler, tuple(compile_flags))
 
-    def behaves(self, runtime_object, timeout):
+    def behaves(self, runtime_object, timeout, explain=False):
         binary = os.path.join(self.work, "program")
         if os.path.exists(binary):
             os.remove(binary)
@@ -178,8 +180,14 @@ class Program:
                 ran = subprocess.run([binary, argument], cwd=self.work, env=variables, capture_output=True,
                                      text=True, timeout=timeout)
             except subprocess.TimeoutExpired:
+                if explain:
+                    print(f"    timed out: {argument} {environment}")
                 return False
             if ran.returncode != 0 or strip_volatile(ran.stdout) != strip_volatile(expected):
+                if explain:
+                    print(f"    {argument} {environment}: status {ran.returncode}")
+                    print("    expected: " + strip_volatile(expected)[:400].replace("\n", " | "))
+                    print("    printed:  " + strip_volatile(ran.stdout)[:400].replace("\n", " | ") + " " + ran.stderr[:200])
                 return False
         return True
 
@@ -246,6 +254,10 @@ def main():
         programs = [Program(folder, arguments, runs, os.path.join(work, "programs")) for folder, arguments, runs in chosen]
         # The unmutated runtime must reproduce every recorded run: otherwise a "kill" would mean nothing.
         if not survives(programs, original, work, options.timeout):
+            objects = runtime_objects(programs, original, work)
+            for program in programs:
+                if objects[program.key] is None or not program.behaves(objects[program.key], options.timeout, explain=True):
+                    print("  does not reproduce: " + os.path.basename(program.folder))
             sys.exit("the unmutated runtime does not reproduce the kept runs")
         deadline = time.time() + options.minutes * 60
         killed, survived = 0, []

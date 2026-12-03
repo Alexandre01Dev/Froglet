@@ -604,12 +604,27 @@ public sealed class CMemoryTests
             {
                 if (s_keep is not null)
                 {
-                    File.WriteAllLines(Path.Combine(work, "compile.args"), compileArguments);
                     // Copied, not moved: the temporary folder and the kept one are often on different file systems.
                     string kept = Path.Combine(s_keep, Path.GetFileName(work));
                     Directory.CreateDirectory(kept);
                     foreach (string file in Directory.GetFiles(work))
                         File.Copy(file, Path.Combine(kept, Path.GetFileName(file)), overwrite: true);
+                    // An object built outside the program's folder (mimalloc's, once per test run, in the temporary
+                    // folder) is kept beside it and named by its file name: the temporary one does not outlive a reboot.
+                    List<string> arguments = [];
+                    foreach (string argument in compileArguments)
+                    {
+                        if (argument.EndsWith(".o", StringComparison.Ordinal) && Path.IsPathRooted(argument) && File.Exists(argument))
+                        {
+                            File.Copy(argument, Path.Combine(kept, Path.GetFileName(argument)), overwrite: true);
+                            arguments.Add(Path.GetFileName(argument));
+                        }
+                        else
+                        {
+                            arguments.Add(argument);
+                        }
+                    }
+                    File.WriteAllLines(Path.Combine(kept, "compile.args"), arguments);
                 }
                 Directory.Delete(work, recursive: true);
             }
