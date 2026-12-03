@@ -73,5 +73,5 @@ run each, so read them as orders of magnitude):
 | LZ4 decompress | 1.9 MB/s |
 
 The same LZ4 round trip of 2 MB took 3.3 to 4 s on the virtual machine, 1.2 s on the typed IL tier and 1.3 s as
-native C including 0.65 s of C compilation (whole-process times). The test suite of this package (20 tests,
+native C including 0.65 s of C compilation (whole-process times). The test suite of this package (20 tests when measured,
 including cutting and corrupting a log at every byte) takes about 20 s on the virtual machine.

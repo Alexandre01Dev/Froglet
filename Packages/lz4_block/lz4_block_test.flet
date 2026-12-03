@@ -266,3 +266,24 @@ fun testTryDecompress() {
     }
     check(errorText(0) == "no error" && errorText(-99) == "unknown LZ4 error", "error texts");
 }
+
+// Added after the mutation pass: which error a malformed block gets, at the edges.
+fun testMalformedBlocksGetTheRightCodeAtTheEdges() {
+    List<UInt8> zeroOffsetAtEnd = [16, 97, 0, 0];
+    expectError(zeroOffsetAtEnd, 20, -4, "offset zero in the last two bytes");
+    List<UInt8> matchRunsOut = [31, 97, 1, 0, 255, 255, 255];
+    expectError(matchRunsOut, 30, -3, "a match length already too long when the bytes run out");
+    List<UInt8> matchCutAtTheLimit = [31, 97, 1, 0, 255];
+    expectError(matchCutAtTheLimit, 270, -1, "match length bytes cut when the length is still possible");
+    // Far inside a buffer, the block's own length is what bounds a literal length.
+    List<UInt8> buffer = [];
+    for (i in 0..1000) {
+        buffer.add(7);
+    }
+    buffer.add(240);
+    buffer.add(255);
+    buffer.add(255);
+    buffer.add(255);
+    List<UInt8> output = [];
+    check(decompress(buffer, 1000, 1004, 100000, output) == -2, "a literal length larger than its block, far inside a buffer");
+}

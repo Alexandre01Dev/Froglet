@@ -625,3 +625,333 @@ fun testEmptyRecordsAndCallerBufferReuse() {
     check(again.fetch(0, first) == 0 && first.length == 0, "the empty record reads back empty");
     check(again.fetch(1, second) == 1 && second[0] == 7, "the record is what it was when appended");
 }
+
+// ---- Tests added after the mutation pass: exact error codes, exact counters, and what touches the storage.
+
+// A storage whose reads, sizes, removals and truncations can be made to fail.
+class FaultyStorage : Storage {
+    var inner: MemoryStorage;
+    var hideSizes: Bool = false;
+    var readsAllowed: Int = 1000000;
+    var failRemove: Bool = false;
+    var failTruncate: Bool = false;
+    init(inner: MemoryStorage) {
+        this.inner = inner;
+    }
+    fun names(): List<String> { return this.inner.names(); }
+    fun size(name: String): Int {
+        if (this.hideSizes) {
+            return -1;
+        }
+        return this.inner.size(name);
+    }
+    fun read(name: String, at: Int, count: Int, into: List<UInt8>): Int {
+        if (this.readsAllowed <= 0) {
+            return -3;
+        }
+        this.readsAllowed = this.readsAllowed - 1;
+        return this.inner.read(name, at, count, into);
+    }
+    fun write(name: String, at: Int, bytes: List<UInt8>): Int { return this.inner.write(name, at, bytes); }
+    fun truncate(name: String, size: Int): Int {
+        if (this.failTruncate) {
+            return -3;
+        }
+        return this.inner.truncate(name, size);
+    }
+    fun remove(name: String): Int {
+        if (this.failRemove) {
+            return -3;
+        }
+        return this.inner.remove(name);
+    }
+    fun modified(name: String): Int { return this.inner.modified(name); }
+    fun now(): Int { return this.inner.now(); }
+}
+
+fun oneSegmentOptions(): LogOptions {
+    var options = LogOptions();
+    options.blockBytes = 300;
+    return options;
+}
+
+fun testStorageFailuresAtOpenAreReportedAndDestroyNothing() {
+    var memory = MemoryStorage();
+    var log = openLog(memory, oneSegmentOptions());
+    fill(log, 0, 100);
+    check(log.close() == 0 && log.segmentCount() == 1, "one segment written");
+    Int bytes = memory.totalBytes();
+
+    var vanished = FaultyStorage(memory);
+    vanished.hideSizes = true;
+    var first = AppendLog(vanished, "history", oneSegmentOptions());
+    check(first.start() == -1, "a segment that vanished between the listing and its scan is an error");
+
+    var unreadable = FaultyStorage(memory);
+    unreadable.readsAllowed = 0;
+    var second = AppendLog(unreadable, "history", oneSegmentOptions());
+    check(second.start() == -3, "a segment header that cannot be read is the storage's error");
+
+    var halfReadable = FaultyStorage(memory);
+    halfReadable.readsAllowed = 1;
+    var third = AppendLog(halfReadable, "history", oneSegmentOptions());
+    check(third.start() == -3, "a block header that cannot be read is the storage's error");
+    check(memory.totalBytes() == bytes, "and a read that failed is never taken for a torn tail");
+
+    var afterOpen = FaultyStorage(memory);
+    var fourth = openLog(afterOpen, oneSegmentOptions());
+    afterOpen.readsAllowed = 0;
+    List<UInt8> into = [];
+    check(fourth.fetch(0, into) == -3 && into.length == 0, "a failed read after open is the storage's error");
+
+    // Tail bytes that cannot be truncated away.
+    String fileName = log.segmentName(1);
+    List<UInt8> junk = [1, 2, 3, 4, 5];
+    memory.write(fileName, memory.size(fileName), junk);
+    var stuck = FaultyStorage(memory);
+    stuck.failTruncate = true;
+    var fifth = AppendLog(stuck, "history", oneSegmentOptions());
+    check(fifth.start() == -3, "a torn tail that cannot be removed is an error");
+
+    // A last file that is not a segment and cannot be removed.
+    var other = MemoryStorage();
+    other.write("history.000001.seg", 0, junk);
+    var locked = FaultyStorage(other);
+    locked.failRemove = true;
+    var sixth = AppendLog(locked, "history", oneSegmentOptions());
+    check(sixth.start() == -3, "a foreign last file that cannot be removed is an error");
+}
+
+fun testATornTailIsMeasuredAndWrittenOver() {
+    var memory = MemoryStorage();
+    var log = openLog(memory, oneSegmentOptions());
+    fill(log, 0, 30);
+    check(log.close() == 0, "close");
+    String fileName = log.segmentName(1);
+    Int size = memory.size(fileName);
+    List<UInt8> junk = [1, 2, 3, 4, 5];
+    memory.write(fileName, size, junk);
+    var again = openLog(memory, oneSegmentOptions());
+    check(again.length == 30 && again.recoveredBytes == 5, "five bytes recovered: ${again.recoveredBytes}");
+    check(memory.size(fileName) == size && again.storedBytes() == size, "the tail is gone");
+    fill(again, 30, 60);
+    check(again.close() == 0 && again.segmentCount() == 1, "the log goes on in the same segment");
+    var third = openLog(memory, oneSegmentOptions());
+    check(third.length == 60 && third.recoveredBytes == 0 && third.lostRecords == 0, "reopened whole");
+    check(verifyNoFalseValues(third, "after a torn tail") == 60, "every record reads");
+}
+
+fun testLostRecordsAreCountedExactly() {
+    var storage = MemoryStorage();
+    var log = openLog(storage, smallOptions());
+    fill(log, 0, 400);
+    log.sync();
+    check(log.segmentCount() >= 4, "enough segments: ${log.segmentCount()}");
+    Int inThird = 0;
+    Int firstOfThird = -1;
+    Int firstOfSecond = -1;
+    Int damaged = -1;
+    for (entry in 0..log.blockFirst.length) {
+        if (log.blockSegment[entry] == 3) {
+            if (firstOfThird < 0) {
+                firstOfThird = log.blockFirst[entry];
+            }
+            inThird = inThird + log.blockCount[entry];
+        }
+        if (log.blockSegment[entry] == 2) {
+            if (firstOfSecond < 0) {
+                firstOfSecond = log.blockFirst[entry];
+            } else if (damaged < 0) {
+                damaged = entry;
+            }
+        }
+    }
+    check(damaged > 0 && inThird > 2, "the log has the shape this test needs");
+    Int damagedAt = log.blockOffset[damaged];
+    Int damagedFirst = log.blockFirst[damaged];
+    String second = log.segmentName(2);
+    Int secondSize = storage.size(second);
+    log.close();
+
+    // A middle segment is missing.
+    var copy = MemoryStorage();
+    for (name in storage.names()) {
+        if (name != log.segmentName(3)) {
+            List<UInt8> bytes = storage.files[name];
+            copy.write(name, 0, bytes);
+        }
+    }
+    var gap = openLog(copy, smallOptions());
+    check(gap.length == 400 && gap.lostRecords == inThird, "lost: ${gap.lostRecords}, expected ${inThird}");
+    List<UInt8> into = [];
+    List<Int> key = [];
+    check(gap.fetch(firstOfThird, into) == -11 && gap.fetch(firstOfThird + inThird - 1, into) == -11, "lost records are 'corrupt'");
+    check(gap.fetchKey(firstOfThird + 1, key) == -11 && key.length == 0, "and so are their keys");
+    check(gap.fetch(firstOfThird - 1, into) >= 0 && gap.fetch(firstOfThird + inThird, into) >= 0, "their neighbours read");
+
+    // A block in a middle segment is damaged: the rest of that segment is lost, and the file is left as it is.
+    List<UInt8> file = storage.files[second];
+    file[damagedAt] = 0;
+    var hurt = openLog(storage, smallOptions());
+    check(hurt.lostRecords == firstOfThird - damagedFirst, "lost: ${hurt.lostRecords}, expected ${firstOfThird - damagedFirst}");
+    check(storage.size(second) == secondSize && hurt.recoveredBytes == 0, "only the last segment is ever cut");
+    file[damagedAt] = 177;
+    hurt.close();
+
+    // The oldest segment was replaced by a foreign file: everything before the second segment is lost.
+    storage.remove(log.segmentName(1));
+    List<UInt8> junk = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+    storage.write(log.segmentName(1), 0, junk);
+    var headless = openLog(storage, smallOptions());
+    check(headless.lostRecords == firstOfSecond && headless.firstAvailable == firstOfSecond, "lost: ${headless.lostRecords}");
+    check(storage.size(log.segmentName(1)) == 12, "the foreign file is left alone");
+    check(verifyNoFalseValues(headless, "a foreign oldest segment") == 400 - firstOfSecond, "the rest reads");
+}
+
+fun testTheIndexAnswersWithoutReadingAndABlockIsReadOnce() {
+    var storage = MemoryStorage();
+    var writer = openLog(storage, oneSegmentOptions());
+    fill(writer, 0, 100);
+    writer.close();
+    var log = openLog(storage, oneSegmentOptions());
+    Int first = log.blockFirst[1];
+    Int count = log.blockCount[1];
+    check(count >= 4, "a block of a few records: ${count}");
+    Int reads = storage.reads;
+    List<Int> keys = [];
+    check(log.fetchKey(first, keys) == 0 && keys[0] == first * 5, "the first key of a block");
+    check(log.fetchKey(first + count - 1, keys) == 0 && keys[1] == (first + count - 1) * 5, "the last key of a block");
+    check(log.seekKey(first * 5) == first && log.seekKey(first * 5 - 1) == first, "a key at the start of a block");
+    check(storage.reads == reads, "all of that from the index, without reading: ${storage.reads - reads}");
+    List<UInt8> into = [];
+    check(log.fetch(first + 1, into) > 0 && storage.reads == reads + 1, "one read for a block");
+    check(log.fetch(first + 2, into) > 0 && log.fetchKey(first + 1, keys) == 0 && keys[2] == (first + 1) * 5, "same block");
+    check(log.seekKey((first + 1) * 5) == first + 1 && log.seekKey((first + 2) * 5 - 1) == first + 2, "same block");
+    check(storage.reads == reads + 1, "the block that was just read is not read again: ${storage.reads - reads}");
+}
+
+fun testEachKindOfDamageHasItsCode() {
+    var storage = MemoryStorage();
+    var log = openLog(storage, oneSegmentOptions());
+    fill(log, 0, 100);
+    log.sync();
+    List<UInt8> file = storage.files[log.segmentName(1)];
+    Int offset = log.blockOffset[1];
+    Int first = log.blockFirst[1];
+    Int count = log.blockCount[1];
+    var header = BlockHeader();
+    check(header.parse(file, offset, 1000000) == 0 && count >= 4, "the block as written");
+    List<Int> places = [offset + header.headerBytes - 1, offset + header.headerBytes];
+    for (at in places) {
+        Int saved = file[at];
+        file[at] = (saved + 1) % 256;
+        log.cachedBlock = -1;
+        List<UInt8> into = [];
+        List<Int> key = [];
+        check(log.fetch(first + 1, into) == -11 && into.length == 0, "a checksum that fails is 'corrupt'");
+        check(log.fetchKey(first + 1, key) == -11 && key.length == 0, "for a key too");
+        check(log.seekKey((first + 1) * 5) == -11, "and for a seek that needs the block");
+        file[at] = saved;
+    }
+    // The file no longer says what the index was built from (the index is changed here, which is the same).
+    log.cachedBlock = -1;
+    log.blockCount[1] = count - 1;
+    List<UInt8> into = [];
+    check(log.fetch(first, into) == -10, "a block that is not the indexed one is 'not a block of this log'");
+    log.blockCount[1] = count;
+    check(log.fetch(first, into) > 0, "restored");
+}
+
+// A compressed block whose checksums are right and whose LZ4 stream is not.
+fun testACompressedBlockThatDoesNotUnpackIsRefused() {
+    List<UInt8> payload = [16, 65, 0, 0];
+    var block = ByteWriter();
+    block.raw(headerBytes(1, 2, 0, 0, 0, 60, payload.length));
+    block.raw(payload);
+    block.u32(adler32(payload, 0, payload.length));
+    var storage = MemoryStorage();
+    List<UInt8> head = [70, 76, 79, 71, 1, 0, 0, 0];
+    storage.write("history.000001.seg", 0, head);
+    storage.write("history.000001.seg", 8, block.bytes);
+    var log = AppendLog(storage, "history", LogOptions());
+    check(log.start() == 2, "the header is believed at open");
+    List<UInt8> into = [];
+    check(log.fetch(0, into) == -14 && into.length == 0, "and the stream refused at read");
+}
+
+fun testReadsBeforeOpenAndOutsideTheLog() {
+    var log = AppendLog(MemoryStorage(), "history", LogOptions());
+    List<UInt8> into = [];
+    List<Int> key = [];
+    check(log.fetch(0, into) == -20 && log.seekKey(1) == -20, "not opened");
+    check(log.fetchKey(0, key) == -15, "no key before open");
+    check(log.start() == 0, "open");
+    fill(log, 0, 5);
+    check(log.fetchKey(-1, key) == -15 && log.fetchKey(5, key) == -15, "outside, with records waiting");
+    log.sync();
+    check(log.fetchKey(-1, key) == -15 && log.fetchKey(5, key) == -15 && key.length == 0, "outside, all written");
+}
+
+fun testKeysOfRecordsStillInMemory() {
+    var storage = MemoryStorage();
+    var options = LogOptions();
+    options.blockBytes = 100000;
+    var log = openLog(storage, options);
+    fill(log, 0, 10);
+    check(storage.totalBytes() == 0, "nothing written yet");
+    for (position in 0..10) {
+        List<Int> key = [];
+        check(log.fetchKey(position, key) == 0 && key[0] == position * 5, "waiting key ${position}");
+        check(log.seekKey(position * 5) == position && log.seekKey(position * 5 - 1) == position, "waiting seek ${position}");
+    }
+    check(log.seekKey(46) == 10, "after the last waiting key");
+    check(log.sync() == 10, "written");
+    fill(log, 10, 20);
+    for (position in 0..20) {
+        List<Int> key = [];
+        check(log.fetchKey(position, key) == 0 && key[0] == position * 5, "key ${position}");
+        check(log.seekKey(position * 5) == position && log.seekKey(position * 5 - 1) == position, "seek ${position}");
+    }
+    check(log.seekKey(96) == 20, "after every key");
+}
+
+fun testKeysOfDroppedRecords() {
+    var storage = MemoryStorage();
+    var log = openLog(storage, smallOptions());
+    fill(log, 0, 400);
+    log.sync();
+    check(log.dropOldestSegment() > 0 && log.firstAvailable > 1, "dropped");
+    List<Int> key = [];
+    check(log.fetchKey(0, key) == -17 && log.fetchKey(log.firstAvailable - 1, key) == -17 && key.length == 0, "dropped keys say so");
+    check(log.fetchKey(log.firstAvailable, key) == 0 && key[0] == log.firstAvailable * 5, "the first one left");
+}
+
+fun testHeaderBoundaries() {
+    // Six fields of nine bytes each: the longest field area there is. Understood, then refused for its sizes.
+    Int big = 72057594037927936;
+    Int bigKey = 36028797018963968;
+    List<UInt8> widest = headerBytes(0, big, big, bigKey, bigKey, big, big);
+    check(widest[2] == 54 && parseCode(widest) == -13, "the widest header: ${widest[2]}, ${parseCode(widest)}");
+    // A seventh field with a right checksum.
+    var fields = ByteWriter();
+    fields.varUInt(3);
+    fields.varUInt(10);
+    fields.varInt(5);
+    fields.varInt(9);
+    fields.varUInt(60);
+    fields.varUInt(60);
+    fields.u8(0);
+    var extra = ByteWriter();
+    extra.u8(177);
+    extra.u8(0);
+    extra.u8(fields.length());
+    extra.raw(fields.bytes);
+    extra.u32(adler32(extra.bytes, 0, extra.length()));
+    check(parseCode(extra.bytes) == -10, "bytes after the sixth field");
+    List<UInt8> badSum = headerBytes(0, 3, 10, 5, 9, 60, 60);
+    badSum[badSum.length - 1] = (badSum[badSum.length - 1] + 1) % 256;
+    check(parseCode(badSum) == -11, "a header checksum that fails is 'corrupt'");
+    check(parseCode(headerBytes(1, 1, 0, 0, 0, 2, 1)) == 0, "one stored byte is the least there can be");
+    check(parseCode(headerBytes(1, 3, 10, 5, 9, 51000, 200)) == 0, "exactly 255 bytes unpacked per byte stored");
+    check(parseCode(headerBytes(1, 3, 10, 5, 9, 51255, 200)) == -13, "one more than LZ4 can unpack");
+}
