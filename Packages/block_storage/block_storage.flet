@@ -84,19 +84,19 @@ export class MemoryStorage : Storage {
     }
 
     fun size(name: String): Int {
-        List<UInt8>? file = this.files.get(name);
-        if (file == null) {
+        if (!this.files.containsKey(name)) {
             return -1;
         }
+        List<UInt8> file = this.files[name];
         return file.length;
     }
 
     fun read(name: String, at: Int, count: Int, into: List<UInt8>): Int {
         this.reads = this.reads + 1;
-        List<UInt8>? file = this.files.get(name);
-        if (file == null) {
+        if (!this.files.containsKey(name)) {
             return -1;
         }
+        List<UInt8> file = this.files[name];
         if (at < 0 || count < 0 || at > file.length || count > file.length - at) {
             return -2;
         }
@@ -112,13 +112,11 @@ export class MemoryStorage : Storage {
             return -5;
         }
         this.writes = this.writes + 1;
-        List<UInt8>? existing = this.files.get(name);
-        List<UInt8> file = [];
-        if (existing != null) {
-            file = existing;
-        } else {
-            this.files.set(name, file);
+        if (!this.files.containsKey(name)) {
+            List<UInt8> created = [];
+            this.files.set(name, created);
         }
+        List<UInt8> file = this.files[name];
         if (at < 0 || at > file.length) {
             return -2;
         }
@@ -136,10 +134,10 @@ export class MemoryStorage : Storage {
     }
 
     fun truncate(name: String, size: Int): Int {
-        List<UInt8>? file = this.files.get(name);
-        if (file == null) {
+        if (!this.files.containsKey(name)) {
             return -1;
         }
+        List<UInt8> file = this.files[name];
         if (size < 0 || size > file.length) {
             return -2;
         }
@@ -160,11 +158,10 @@ export class MemoryStorage : Storage {
     }
 
     fun modified(name: String): Int {
-        Int? time = this.times.get(name);
-        if (time == null) {
+        if (!this.times.containsKey(name)) {
             return -1;
         }
-        return time;
+        return this.times[name];
     }
 
     fun now(): Int {
