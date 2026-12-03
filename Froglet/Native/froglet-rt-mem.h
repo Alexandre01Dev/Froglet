@@ -122,6 +122,18 @@ typedef void (*FrogletPressureHandler)(void *context, uint64_t bytes, uint64_t q
 
 /* ---- the world ------------------------------------------------------------------------------------------ */
 
+/*
+ * For example, a host that gives a script 4 MiB, is told past half of it, and reads what the script holds:
+ *
+ *     FrogletWorldConfig config = { .size = sizeof config, .quota_bytes = 4u << 20, .pressure_percent = 50 };
+ *     FrogletWorld *world = froglet_world_open(&config);
+ *     froglet_world_set_pressure_handler(world, drop_caches, NULL);  // called once past 2 MiB, at a safe point
+ *     ... run the script ...
+ *     FrogletMemoryStats stats = { .size = sizeof stats };
+ *     froglet_world_stats(world, &stats);       // stats.bytes: held now; stats.pressure_events: 1
+ *     froglet_world_close(world, NULL, NULL);   // 0: nothing was left alive
+ */
+
 /* Opens a world and makes it the current one (of this thread, with FROGLET_RT_WORKERS). NULL when the system has
  * no memory for its bookkeeping; `config` may be NULL. */
 FROGLET_RT_API FrogletWorld *froglet_world_open(const FrogletWorldConfig *config);
@@ -145,7 +157,10 @@ FROGLET_RT_API void froglet_world_configure(FrogletWorld *world, const FrogletWo
  * Gives memory back, cheapest first, until `max_bytes` came back (0: everything it can): the pool's cells, then the
  * cycles (a full collection), then — with mimalloc — the heap's free pages to the system. Returns the bytes the world
  * holds less (pages returned to the system are not in that figure: they were already counted free). On the world's
- * thread, between calls, as a host's memory governor's releaser.
+ * thread, between calls, as a host's memory governor's releaser. For example, after a level of 1 000 two-object
+ * cycles in a world that collects only when idle: froglet_world_trim(world, 1) stops at the pool, which gives more
+ * than a byte, and leaves the cycles (stats.collections unchanged); froglet_world_trim(world, 0) then collects them.
+ * Each call counts one trim (stats.trims).
  */
 FROGLET_RT_API uint64_t froglet_world_trim(FrogletWorld *world, uint64_t max_bytes);
 FROGLET_RT_API void froglet_world_set_pressure_handler(FrogletWorld *world, FrogletPressureHandler handler,
@@ -176,7 +191,8 @@ FROGLET_RT_API void froglet_gc_at_return(void);
 /*
  * Collects for at most about `budget_ns` nanoseconds: the buffered candidates are taken a slice at a time, and what
  * the time did not reach waits for the next call. For an idle moment or the end of a frame. Returns the candidates
- * still waiting.
+ * still waiting: froglet_gc_step(2000000) at a frame's end, after a level of 100 two-room cycles, frees their 200
+ * cells and returns 0.
  */
 FROGLET_RT_API uint64_t froglet_gc_step(uint64_t budget_ns);
 
@@ -227,8 +243,12 @@ FROGLET_RT_API uint64_t froglet_leak_mark(void);
 /*
  * "This block does not leak": collects the cycles, then reports each type of the cells born since `mark` and still
  * alive, as "<count> <type>" lines, most numerous first, equal counts in the order their first cell was born.
- * Returns their number, 0 when the block left nothing; a
- * build without FROGLET_TRACK_ALLOCATIONS keeps no registry and returns UINT64_MAX.
+ * Returns their number, 0 when the block left nothing; a build without FROGLET_TRACK_ALLOCATIONS keeps no registry
+ * and returns UINT64_MAX. For example, around a call that keeps three Nodes, their List and a String in globals:
+ *
+ *     uint64_t mark = froglet_leak_mark();
+ *     kernel(3, &status);
+ *     froglet_leak_check(mark, print_line, NULL);  // 5, in lines "3 Node", "1 List<Node>", "1 String"
  */
 FROGLET_RT_API uint64_t froglet_leak_check(uint64_t mark, void (*line)(void *context, const char *text),
     void *context);

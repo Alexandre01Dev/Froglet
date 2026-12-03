@@ -55,6 +55,9 @@ public sealed class ExampleFileTests
         "source_events.flet",
         "Score received 7 total 7\nScore audit 7\n" +
         "Score received 5 total 12\nScore audit 5\nDoEvent action\n")]
+    [InlineData(
+        "memory.flet",
+        "rooms built 200\ncollected now 0\nwaiting for the next frame 0\nno pressure\nholds memory true\n")]
     public void Example_CompilesAndExecutesFromARealFletFile(string fileName, string expectedOutput)
     {
         string filePath = Path.Combine(AppContext.BaseDirectory, "Examples", fileName);

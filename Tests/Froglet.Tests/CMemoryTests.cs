@@ -993,6 +993,30 @@ public sealed class CMemoryTests
         }
     }
 
+    [Theory]
+    [InlineData(Allocator.SystemWithSanitizers)]
+    [InlineData(Allocator.Mimalloc)]
+    public void TheMemoryExampleRunsNativelyAsItsCommentsSay(Allocator allocator)
+    {
+        // Examples/Froglet/memory.flet built natively: collect() frees the 200 rooms of its 100 cycles (on the
+        // virtual machine it answers 0: ExampleFileTests), and nothing is left for collectFor or leaks.
+        string source = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Examples", "memory.flet"));
+        if (BuildProgram(source, allocator, """
+                uint64_t mark = froglet_leak_mark();
+                kernel_entry(&status);
+                if (status.code != NULL) printf("error %s %s\n", status.code, status.message);
+                flet_program_release();
+                printf("leaked=%llu\n", (unsigned long long)froglet_leak_check(mark, line, NULL));
+                """, "") is not { } program)
+            return;
+        using (program)
+        {
+            Report report = program.Run(0);
+            Assert.Equal("rooms built 200\ncollected now 200\nwaiting for the next frame 0\nno pressure\nholds memory true\n" +
+                "leaked=0\n", report.Output.ReplaceLineEndings("\n"));
+        }
+    }
+
     private const string Clock = """
         #include <time.h>
         static long long now_ms(void) {

@@ -46,11 +46,13 @@ public sealed class StandardMemoryModule(FletBuildTarget target) : IFletGenerate
         return include + $$"""
             /// Collects now the cycles the program no longer reaches, and returns how many cells that freed. Natively,
             /// the cycle collector's count; on the virtual machine and typed IL, where .NET reclaims memory on its own,
-            /// 0 after asking it to. A program must not read 0 as "nothing was garbage".
+            /// 0 after asking it to. A program must not read 0 as "nothing was garbage". After a level of 100 two-room
+            /// cycles (Examples/Froglet/memory.flet), `Int freed = memory.collect();` is 200 natively, 0 on the VM.
             export fun collect(): Int { {{(web ? "return 0;" : "return host.collect();")}} }
 
             /// Collects for about `microseconds` at most — the end of a frame, an idle moment — and returns how many
-            /// candidates are still waiting for the next call (0: none). 0 elsewhere than natively.
+            /// candidates are still waiting for the next call (0: none). 0 elsewhere than natively. At a frame's end:
+            /// `Int waiting = memory.collectFor(2000);` (2 ms; 0 once everything was collected).
             export fun collectFor(microseconds: Int): Int { {{(web ? "return 0;" : "return host.collectFor(microseconds);")}} }
 
             /// The bytes the program holds now: natively its world's, on the virtual machine .NET's managed heap;
@@ -59,6 +61,7 @@ public sealed class StandardMemoryModule(FletBuildTarget target) : IFletGenerate
 
             /// Whether the program's world crossed its pressure mark (80 % of its quota by default) since the last
             /// time this was asked: the moment to drop caches. Always false without a quota.
+            /// `if (memory.underPressure()) { cache.clear(); }`
             export fun underPressure(): Bool { {{(web ? "return false;" : "return host.underPressure();")}} }
 
             """;
