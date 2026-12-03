@@ -156,6 +156,7 @@ public sealed class RunnableTests
             manifestExtra: "capabilities net\ninclude http"));
 
         HttpResponseMessage response = await registry.Http.GetAsync("api/v2/packages/json/1.0.0/runnable");
+        Assert.Equal("public, max-age=60, stale-while-revalidate=300", response.Headers.CacheControl!.ToString());
         Assert.Equal("*", response.Headers.GetValues("Access-Control-Allow-Origin").Single());
         using JsonDocument answer = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.True(answer.RootElement.GetProperty("runnable").GetBoolean());

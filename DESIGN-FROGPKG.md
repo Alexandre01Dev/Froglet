@@ -93,6 +93,26 @@ worker starts and the cache holds; the registry's cookies stay out of reach), st
 `froglet-embed/1`
 (`Docs/froglet/embed-protocol.md`). The registry never runs package code.
 
+### Later: running an unmodified example without the compiler (the user's question of 2026-12-03)
+
+Today Run and Edit download the same 1.88 MB (Brotli) once for every page of the site: about 1.3 MB is .NET's
+browser runtime and class libraries (`dotnet.native.wasm` 421 KB, `System.Private.CoreLib` 410 KB, the JS glue 103 KB,
+`System.Text.RegularExpressions` 95 KB, then Text.Json, Linq, IO.Compression, Uri, Numerics: 10 to 32 KB each), 511 KB
+is Froglet's compiler and VM, 56 KB the playground and its language server. The build already trims fully, uses
+invariant globalization and timezones and relinks the runtime with `-Oz`.
+
+What would make a first Run of an unmodified example cost tens of kilobytes: compile each example when the version is
+published, and send the browser only what runs it. The measured way is "route 2" (`Web/FrogletWasmRoute2`): Froglet's
+C backend emits C, Emscripten compiles it with `froglet-rt.c` to wasm, about 6 KB of wasm and 3 KB of glue in Brotli
+for a benchmark kernel. Missing before it can serve examples: the C backend emits 5 of the 24 benchmark kernels (no
+package imports, a subset of strings and collections); the values of a run need a trace in the C runtime (or are
+computed at publish time by the VM and shipped as data, signed with the documentation package); the registry must
+build the wasm itself (it never runs package code; compiling is not running, but Emscripten on the server is a new
+dependency) or check one built by `frog publish` (a wasm module given only print and a clock has no other power).
+Edit keeps loading the compiler, for the language help. Smaller steps, each measured by the budget test of
+`runnable.mjs`: Regex out of the compiler and the language server's interface reader (95 KB, about ten patterns to
+hand-write), a run-only assembly without the language server (part of the playground's 56 KB and of Text.Json).
+
 ### Later: live preview and third-party embed (not built; the user's direction of 2026-12-03)
 
 What is ready:
