@@ -1695,12 +1695,26 @@ internal sealed partial class TypedBytecodeLowerer(
             return false;
         }
 
-        if (!TryPopDynamic(caller, instruction, state, out _, out failureReason))
+        if (!TryPopDynamic(caller, instruction, state, out IlValueType target, out failureReason))
             return false;
 
-        state.Stack.Add(IlValueType.FromDynamic(FletTypeFacts.Any));
+        state.Stack.Add(CallValueResultType(target));
         return true;
     }
+
+    /// <summary>
+    /// The type a call through a function value pushes. With <c>typedCells</c> (the C and web builds), a target whose
+    /// static type is a function type returns that type's result: every way into a slot of a function type checks the
+    /// value's signature against it (FLET2005), and the function checks its own returns, so a List or a Map that comes
+    /// back keeps its type, as a cell's value does (CellReadType). Otherwise, and for a target of unknown signature,
+    /// the result is a dynamic Any (CellReadType's own rule); the emitters convert it as they convert any dynamic value
+    /// to its type.
+    /// </summary>
+    private IlValueType CallValueResultType(IlValueType target) =>
+        target.DynamicTypeName is { } signature &&
+        FletTypeFacts.TryGetFunctionType(signature, out _, out string result)
+            ? CellReadType(result)
+            : IlValueType.Dynamic;
 
     private bool TryTransferObjectMethodCall(
         FletFunction caller,

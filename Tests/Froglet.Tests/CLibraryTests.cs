@@ -21,7 +21,7 @@ namespace Froglet.Tests;
 /// The tests that need a C compiler skip, passing, on a machine without one, as the other native tests do; every
 /// process they start has a timeout.
 /// </remarks>
-public sealed class CLibraryTests(ITestOutputHelper output)
+public sealed partial class CLibraryTests(ITestOutputHelper output)
 {
     private static FletHost Host => CBackendTests.Host;
 

@@ -467,6 +467,15 @@ timeout. Calling C, C++ and Rust libraries from Froglet, the other direction, is
 - Enums with payloads as C tagged unions rather than handles.
 - `Result<T, Error>` and `Int(Float)` are not native yet (the C backend's FLETC1501 and FLETC1502), so a library cannot
   use them.
+- A function value's parameter of a map type whose values are held as dynamic values (`Map<String, fun(): Node>`,
+  `Map<String, Any>`) is FLETC1501: the call through an unknown function value checks its arguments against their
+  contracts, and the C backend checks a typed map by its native layout. A map of that kind is laid out
+  `flet_map_text_any`, but the virtual machine's check looks at the kind alone, so it also takes a gradual `Map` (laid
+  out `flet_map_any_any`) holding anything; a layout check would refuse what the virtual machine takes. A named
+  function's parameter of the same type works. Pass the map to a named function, or hold it in a record.
+- A List or a Map literal whose type comes from its context only, not from a declaration (`fun(): Map<String, Int> =>
+  {"a": 1}`, `names([first, second])` with records), is a `Map` or a `List<Any>` natively, and reading it as the typed
+  collection is FLETC1510 or FLETC1512. Declare it first: `Map<String, Int> m = {"a": 1}; return m;`.
 - A `Float32` is a C `float` natively, where the VM computes it in double precision; a result can differ in its last
   bits (found by the native strings session, not specific to libraries).
 - Windows builds are untested; a library is built for the host platform only.
