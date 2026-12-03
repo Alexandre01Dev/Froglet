@@ -82,6 +82,7 @@ MUTANTS = [
     ("M52", "Froglet.Registry/Web/WebAuth.cs", '"sandbox allow-scripts allow-same-origin; default-src', '"default-src', "the run host's frames not sandboxed"),
     ("M53", "Froglet.Registry/Web/WebAuth.cs", '$"frame-src {runOrigin}"', '"frame-src *"', "pages may frame anything"),
     ("M54", "Froglet.Registry/Web/WebAuth.cs", "$\"frame-ancestors {ancestors}; base-uri", "\"frame-ancestors *; base-uri", "anyone may frame the run host"),
+    ("M55", "Froglet.Registry/Web/WebAuth.cs", '        Path = "/",\n', '        Path = "/",\n        Domain = context.Request.Host.Host,\n', "registry cookies sent to subdomains (the run origin)"),
     ("M25", "Froglet.Registry/Web/WebAuth.cs", "!remote.MapToIPv6().Equals(proxy.MapToIPv6())", "false", "X-Forwarded-For believed from anyone"),
 ]
 

@@ -30,6 +30,7 @@ public sealed class WebAuth(RegistryService registry)
         Secure = context.Request.IsHttps,
         SameSite = SameSiteMode.Strict,
         Path = "/",
+        // No Domain, ever: host-only cookies never reach the run origin (RunOrigins), even on a subdomain.
         MaxAge = lifetime,
         IsEssential = true,
     };

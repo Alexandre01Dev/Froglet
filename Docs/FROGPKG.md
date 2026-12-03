@@ -143,7 +143,8 @@ print(field("city", "Lyon"));
   their worker starts and their files stay in the HTTP cache, and not the registry's, so its cookies, storage and
   pages are out of reach. They stay sandboxed (no navigation, popups or forms); the run host serves only the frames'
   files, the runnable API and the archives, and only the registry may frame it. A public registry without
-  `--run-origin` keeps its examples static. The page and the frames speak `froglet-embed/1`
+  `--run-origin` keeps its examples static. The registry's cookies are host-only (no `Domain`; `__Host-` under
+  HTTPS), so a run origin on a subdomain of the registry gets none of them; another site is stronger still. The page and the frames speak `froglet-embed/1`
   (`Docs/froglet/embed-protocol.md`). The runtime frame gets the version's closure from
   `GET /api/v2/packages/{name}/{version}/runnable`
   (the packages resolved as frog resolves them, with the integrities their index publishes), downloads the archives,

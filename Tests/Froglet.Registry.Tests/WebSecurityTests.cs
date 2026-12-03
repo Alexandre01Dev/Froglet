@@ -251,6 +251,8 @@ public sealed partial class WebSecurityTests
         string session = browser.SetCookieHeaders.Last(header => header.StartsWith("frogpkg_session=", StringComparison.Ordinal));
         Assert.Contains("httponly", session, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("samesite=strict", session, StringComparison.OrdinalIgnoreCase);
+        // Host-only: with the run origin on a subdomain (run.<registry host>), a Domain cookie would reach the frames.
+        Assert.All(browser.SetCookieHeaders, header => Assert.DoesNotContain("domain=", header, StringComparison.OrdinalIgnoreCase));
         Assert.Contains("alice", (await browser.GetAsync("/account")).Body);
         Assert.Contains("Sign in", wrongPassword);
         List<AuditEntry> audit = await registry.Store.AuditLogAsync("alice", 10);

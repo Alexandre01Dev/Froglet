@@ -51,3 +51,4 @@ M52 killed by 1 test(s): TheRunHostServesTheFramesAndNothingElse — the run hos
 M53 killed by 4 test(s): AConfiguredRunOriginIsAnotherHostOrTheRegistryDoesNotStart; EveryFieldAPublisherControlsIsInertOnEveryPage; PagesTurnRunFencesIntoExamplesOnlyWhereTheyCanRun — pages may frame anything (Froglet.Registry/Web/WebAuth.cs, 5 s)
 M54 killed by 2 test(s): AConfiguredRunOriginIsAnotherHostOrTheRegistryDoesNotStart; TheRunHostServesTheFramesAndNothingElse — anyone may frame the run host (Froglet.Registry/Web/WebAuth.cs, 5 s)
 M25 killed by 1 test(s): ForwardedAddressesAreBelievedOnlyFromTheConfiguredProxy — X-Forwarded-For believed from anyone (Froglet.Registry/Web/WebAuth.cs, 5 s)
+M55 killed by 1 test(s): SignInSetsAStrictHttpOnlyCookieAndRefusesWrongPasswordsTheSameWay — registry cookies sent to subdomains (the run origin) (Froglet.Registry/Web/WebAuth.cs, 7 s)
