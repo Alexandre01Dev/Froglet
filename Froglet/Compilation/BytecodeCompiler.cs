@@ -7042,10 +7042,21 @@ internal sealed partial class BytecodeCompiler
                 RuntimeReturnTypeName = runtimeReturnType == returnType ? null : runtimeReturnType,
                 CapturedLocals = CapturedLocals.Order().ToArray(),
                 Captures = Captures.ToArray(),
-                CellTypeNames = CellTypeNames.Count == 0 ? null : new Dictionary<int, string>(CellTypeNames),
+                // Runtime names, as a parameter's: an alias-qualified `m.R` names nothing once the module is linked,
+                // so a typed reader of the cell (the C and web builds) could not resolve it. For example, with
+                // `include a as m;` and `fun len(r: m.R): Int { return run(fun(): Int => r.name.length); }`,
+                // CellTypeNames[0] of len and CaptureTypeNames[0] of its closure were "m.R"; they are now the string
+                // r's RuntimeTypeName holds (the record's runtime key, U+001E, "R").
+                CellTypeNames = CellTypeNames.Count == 0
+                    ? null
+                    : CellTypeNames.ToDictionary(cell => cell.Key, cell => normalizeTypeName(Module, cell.Value)),
                 CaptureTypeNames = CaptureTypeNames.Count == 0
                     ? null
-                    : Enumerable.Range(0, Captures.Count).Select(index => CaptureTypeNames.GetValueOrDefault(index)).ToArray()
+                    : Enumerable.Range(0, Captures.Count)
+                        .Select(index => CaptureTypeNames.TryGetValue(index, out string? captureType)
+                            ? normalizeTypeName(Module, captureType)
+                            : null)
+                        .ToArray()
             };
         }
 
