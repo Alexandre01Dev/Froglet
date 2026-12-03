@@ -3875,8 +3875,10 @@ export fun vibrate(milliseconds: Int32): Bool { return swiftVibrate(milliseconds
   library): on android, `froglet_foreign_jni.c` caches the classes and method ids when the library is loaded
   (`JNI_OnLoad`, or `fletkt_bridge_init` from a host's own), attaches a thread the JVM does not know for the call and
   detaches it after, opens a local frame per call, converts strings itself (UTF-8, validated, to UTF-16 and back), and
-  checks for a Java exception after every call; `FrogletBindingsCheck.kt`, compiled with the application, fails when a
-  Kotlin function does not have its extern's signature. On the apple systems, `FrogletBindings.swift` holds one
+  checks for a Java exception after every call. Two files compiled with the application fail its build where the glue
+  would fail at load: `FrogletBindingsCheck.kt` when a Kotlin function does not have its extern's exact types, and
+  `FrogletBindingsStaticCheck.java` when it is not a static method (`@JvmStatic` missing in an object), which Kotlin
+  cannot tell. On the apple systems, `FrogletBindings.swift` holds one
   `@_cdecl` shim per function, which validates strings, binds the Swift function to a value of the extern's function
   type (`let function: (Int32) throws -> Bool = FrogletHaptics.vibrate(milliseconds:)`, so that another signature is
   the application's compile error) and catches thrown errors; the application's bridging header imports

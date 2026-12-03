@@ -871,6 +871,14 @@ where `swiftc` or the NDK is found):
     - a compilation for the machine's platform where linux was meant;
     - a conformance run starting `uname` on Windows. A case whose project requests `process` now runs only on its
       own system's machine, and has a run for each desktop system.
+- **Kotlin, on the PC**, with the user's approval and Android Studio's bundled kotlinc-jvm 2.2.20 against `android.jar`
+  36:
+  - `FrogletHaptics.kt` and `FrogletBindingsCheck.kt` compile with no warning.
+  - `vibrate(milliseconds: Long)` is a type mismatch on the check's line.
+  - `javap -s` shows the static `()Z` and `(I)Z` that the glue's GetStaticMethodID asks for.
+  - One gap found, fixed: without `@JvmStatic` the function is an instance method, and the Kotlin check still compiles
+    (only the load would fail). `FrogletBindingsStaticCheck.java` now refuses it at the application's build, because a
+    Java method reference to an instance method does not compile (tested with `javac`).
 - **Not on 32-bit ABIs**: the Froglet C runtime (`froglet-rt.h`, before this branch) uses `__int128`, which armeabi-v7a
   and x86 do not have, so a library for them does not build: a follow-up for the C backend.
 
@@ -879,7 +887,6 @@ where `swiftc` or the NDK is found):
 | What | Needs |
 |---|---|
 | The shims and `FrogletHaptics.swift` against the real UIKit and CoreHaptics, in an Xcode project with its bridging header; the haptics example on an iPhone | a Mac with Xcode, an iOS device |
-| `FrogletBindingsCheck.kt` compiles against the Kotlin implementation, and fails on a wrong signature; `FrogletHaptics.kt` against `android.jar`; `javap` shows the descriptors the glue asks for | the Kotlin compiler and the Android SDK's platform: installing Kotlin on the VM was refused, and the user approved compiling with the Kotlin already on the PC (requested, results pending) |
 | The JNI glue on Android's ART with its CheckJNI (`-Xcheck:jni` is HotSpot's), loaded by `System.loadLibrary` | an emulator (this VM has no KVM) or a device |
 | `FrogletHaptics.kt` (Vibrator) and `FrogletHaptics.swift` (UIImpactFeedbackGenerator) on real devices | a phone of each |
 

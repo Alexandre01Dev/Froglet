@@ -118,6 +118,19 @@ public static class FletForeignLanguages
         _ => throw new ArgumentOutOfRangeException(nameof(scalar))
     };
 
+    /// <summary>The Java type of a value: <c>boolean int long float double String void</c>.</summary>
+    public static string JavaType(FletExternScalar scalar) => scalar switch
+    {
+        FletExternScalar.Bool => "boolean",
+        FletExternScalar.Int32 => "int",
+        FletExternScalar.Int64 => "long",
+        FletExternScalar.Float32 => "float",
+        FletExternScalar.Float64 => "double",
+        FletExternScalar.String => "String",
+        FletExternScalar.Void => "void",
+        _ => throw new ArgumentOutOfRangeException(nameof(scalar))
+    };
+
     /// <summary>The Swift type of a value: <c>Bool Int32 Int64 Float Double String Void</c>.</summary>
     public static string SwiftTypeName(FletExternScalar scalar) => scalar switch
     {

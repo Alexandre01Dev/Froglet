@@ -18,8 +18,10 @@ public sealed record FletForeignFile(string Name, string Content);
 /// JVM does not know for the call and detaches it after; it opens a local frame per call so that no local reference
 /// outlives it; it converts strings itself (UTF-8 in, validated, to UTF-16; UTF-16 back to UTF-8), since JNI's
 /// "modified UTF-8" is not UTF-8; and it checks for a Java exception after every call, keeping its text for the
-/// program's FLET3106. <c>FrogletBindingsCheck.kt</c> makes the application's own compilation fail when a Kotlin
-/// function does not have the signature its extern declares.
+/// program's FLET3106. Two files make the application's own compilation fail where the glue would fail at load:
+/// <c>FrogletBindingsCheck.kt</c> when a Kotlin function does not have the exact types its extern declares, and
+/// <c>FrogletBindingsStaticCheck.java</c> when it is not a static method (no <c>@JvmStatic</c>), which Kotlin cannot
+/// tell apart.
 /// </para>
 /// <para>
 /// <b>macos, ios</b>: <c>FrogletBindings.swift</c> holds one <c>@_cdecl</c> function per extern, exported to the C
@@ -63,6 +65,7 @@ public static class FletForeignBindings
         {
             files.Add(new FletForeignFile("froglet_foreign_jni.c", Jni(functions)));
             files.Add(new FletForeignFile("FrogletBindingsCheck.kt", KotlinCheck(functions)));
+            files.Add(new FletForeignFile("FrogletBindingsStaticCheck.java", JavaStaticCheck(functions)));
         }
         else
         {
@@ -556,6 +559,35 @@ public static class FletForeignBindings
             text.Append("    val ").Append(function.Symbol).Append(": (").Append(parameters).Append(") -> ")
                 .Append(FletForeignLanguages.KotlinType(function.ReturnType.Scalar)).Append(" = ")
                 .Append(function.ForeignOwner).Append("::").Append(Method(function)).Append('\n');
+        }
+        text.Append("}\n");
+        return text.ToString();
+    }
+
+    /// <summary>
+    /// A Java method reference to a static method needs a static method: without <c>@JvmStatic</c>, a function of a
+    /// Kotlin object is an instance method, the reference does not compile, and GetStaticMethodID would have failed at
+    /// load. Java accepts a widened parameter there (an <c>int</c> for a <c>long</c>), so the exact types stay the
+    /// Kotlin check's.
+    /// </summary>
+    private static string JavaStaticCheck(IReadOnlyList<FletExternFunction> functions)
+    {
+        StringBuilder text = new();
+        text.Append("// ").Append(Banner).Append('\n');
+        text.Append("// Compiled with the application, beside FrogletBindingsCheck.kt: it fails when a function the JNI glue calls\n");
+        text.Append("// is not a static method (a Kotlin function needs @JvmStatic in an object or a companion).\n");
+        text.Append("package froglet.generated;\n\n@SuppressWarnings(\"unused\")\nfinal class FrogletBindingsStaticCheck {\n");
+        text.Append("    private FrogletBindingsStaticCheck() {}\n");
+        for (int index = 0; index < functions.Count; index++)
+        {
+            FletExternFunction function = functions[index];
+            string parameters = string.Join(", ", function.Parameters.Select((type, position) =>
+                FletForeignLanguages.JavaType(type.Scalar) + " p" + position));
+            text.Append("\n    private interface Signature").Append(index).Append(" { ")
+                .Append(FletForeignLanguages.JavaType(function.ReturnType.Scalar)).Append(" call(").Append(parameters)
+                .Append("); }\n");
+            text.Append("    static final Signature").Append(index).Append(' ').Append(function.Symbol).Append(" = ")
+                .Append(function.ForeignOwner).Append("::").Append(Method(function)).Append(";\n");
         }
         text.Append("}\n");
         return text.ToString();

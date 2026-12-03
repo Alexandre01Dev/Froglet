@@ -144,6 +144,7 @@ public sealed class FrogPlatformsCliTests : IDisposable
         Assert.Contains(" JNI_OnLoad", headers);
         Assert.Contains(" haptics_vibrate", headers);
         Assert.True(File.Exists(_folder.Full("app/out-ndk/bindings/FrogletBindingsCheck.kt")));
+        Assert.True(File.Exists(_folder.Full("app/out-ndk/bindings/FrogletBindingsStaticCheck.java")));
     }
 
     private static string? NdkTools()

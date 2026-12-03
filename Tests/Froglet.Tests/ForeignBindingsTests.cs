@@ -238,6 +238,56 @@ public sealed partial class ForeignBindingsTests
         }
     }
 
+    /// <summary>
+    /// FrogletBindingsStaticCheck.java compiles beside static methods and refuses one the glue cannot call statically:
+    /// a function of a Kotlin object without @JvmStatic is an instance method, which FrogletBindingsCheck.kt accepts
+    /// (checked with Kotlin 2.2 on the PC) and GetStaticMethodID would only refuse at load.
+    /// </summary>
+    [Fact]
+    public void TheStaticCheck_RefusesAMethodTheGlueCannotCallStatically()
+    {
+        string javac = Path.Combine(Jdk, "bin", "javac");
+        if (!File.Exists(javac))
+            return;
+        FletCompilationResult compiled = Compile(GlueSource, "android");
+        Assert.True(compiled.IsSuccess, string.Join("; ", compiled.Diagnostics));
+        string check = FletForeignBindings.Generate(compiled.Module!.Externs, "android")
+            .Single(file => file.Name == "FrogletBindingsStaticCheck.java").Content;
+        // What Kotlin compiles for an object whose function has no @JvmStatic: INSTANCE, and an instance method.
+        string instance = JavaGlue
+            .Replace("public final class Glue {", "public final class Glue {\n    public static final Glue INSTANCE = new Glue();")
+            .Replace("public static long twice(long value)", "public long twice(long value)");
+        Assert.NotEqual(JavaGlue, instance);
+
+        foreach ((string glue, bool builds) in (ValueTuple<string, bool>[])[(JavaGlue, true), (instance, false)])
+        {
+            string work = Directory.CreateTempSubdirectory("froglet-static-check").FullName;
+            try
+            {
+                Directory.CreateDirectory(Path.Combine(work, "dev", "froglet", "test"));
+                Directory.CreateDirectory(Path.Combine(work, "froglet", "generated"));
+                File.WriteAllText(Path.Combine(work, "dev", "froglet", "test", "Glue.java"), glue);
+                File.WriteAllText(Path.Combine(work, "froglet", "generated", "FrogletBindingsStaticCheck.java"), check);
+                (int exit, string output) = Tool(work, javac, "-Xlint:all", "-Werror", "-d", "classes",
+                    "dev/froglet/test/Glue.java", "froglet/generated/FrogletBindingsStaticCheck.java");
+                if (builds)
+                {
+                    Assert.True(exit == 0, output);
+                }
+                else
+                {
+                    Assert.True(exit != 0, "an instance method passed the static check");
+                    Assert.Contains("FrogletBindingsStaticCheck.java", output);
+                    Assert.Contains("instance method twice(long)", output);
+                }
+            }
+            finally
+            {
+                Directory.Delete(work, recursive: true);
+            }
+        }
+    }
+
     private static string Harness(string entry) => $$"""
         #include <jni.h>
         #include <pthread.h>
