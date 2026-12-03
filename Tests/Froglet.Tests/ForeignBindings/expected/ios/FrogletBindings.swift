@@ -6,8 +6,9 @@ import Foundation
 
 @_cdecl("fletsw_FrogletHaptics_isAvailable")
 public func fletsw_FrogletHaptics_isAvailable() -> Bool {
+    let function: () throws -> Bool = FrogletHaptics.isAvailable
     do {
-        return try FrogletHaptics.isAvailable()
+        return try function()
     } catch {
         fletforeign_set_error("FrogletHaptics.isAvailable threw \(error)")
         return false
@@ -16,8 +17,9 @@ public func fletsw_FrogletHaptics_isAvailable() -> Bool {
 
 @_cdecl("fletsw_FrogletHaptics_vibrate")
 public func fletsw_FrogletHaptics_vibrate(_ p_milliseconds: Int32) -> Bool {
+    let function: (Int32) throws -> Bool = FrogletHaptics.vibrate(milliseconds:)
     do {
-        return try FrogletHaptics.vibrate(milliseconds: p_milliseconds)
+        return try function(p_milliseconds)
     } catch {
         fletforeign_set_error("FrogletHaptics.vibrate threw \(error)")
         return false

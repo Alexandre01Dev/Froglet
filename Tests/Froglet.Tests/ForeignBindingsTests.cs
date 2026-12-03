@@ -15,10 +15,12 @@ namespace Froglet.Tests;
 /// <see cref="FletForeignBindings"/> generates — compared to reference files, and the JNI glue run against a real JVM
 /// (<c>-Xcheck:jni</c>, under AddressSanitizer and UndefinedBehaviorSanitizer), called directly and from Froglet code
 /// compiled to C. The glue is a trust boundary: an exception, a string that is not UTF-8, a null result, a thread the
-/// JVM does not know, twenty thousand calls without a leaked local reference. Swift needs a Mac: its shims are compared
-/// to their reference only. Set FROGLET_BINDINGS_RECORD=1 to rewrite the references.
+/// JVM does not know, twenty thousand calls without a leaked local reference. Where a Swift compiler or the Android NDK
+/// is found, the Swift shims are built and run on Linux and the JNI glue is compiled for every Android ABI
+/// (ForeignBindingsTests.Toolchains.cs); UIKit, a device and the Kotlin compiler stay out of reach. Set
+/// FROGLET_BINDINGS_RECORD=1 to rewrite the references.
 /// </summary>
-public sealed class ForeignBindingsTests
+public sealed partial class ForeignBindingsTests
 {
     private static readonly string Jdk = "/usr/lib/jvm/java-21-openjdk-amd64";
 

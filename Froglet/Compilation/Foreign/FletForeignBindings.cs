@@ -228,43 +228,6 @@ public static class FletForeignBindings
         }
         text.Append("""
 
-            /* UTF-8 to UTF-16, refusing what is not UTF-8: JNI's own conversion expects "modified UTF-8". */
-            static jchar *fletkt_utf16(const char *text, jsize *count) {
-                size_t length = strlen(text);
-                jchar *units = malloc((length + 1) * sizeof(jchar));
-                if (units == NULL)
-                    return NULL;
-                size_t in = 0, out = 0;
-                while (in < length) {
-                    unsigned char lead = (unsigned char)text[in];
-                    uint32_t point;
-                    size_t extra;
-                    if (lead < 0x80) { point = lead; extra = 0; }
-                    else if (lead >= 0xC2 && lead <= 0xDF) { point = lead & 0x1Fu; extra = 1; }
-                    else if (lead >= 0xE0 && lead <= 0xEF) { point = lead & 0x0Fu; extra = 2; }
-                    else if (lead >= 0xF0 && lead <= 0xF4) { point = lead & 0x07u; extra = 3; }
-                    else { free(units); return NULL; }
-                    for (size_t k = 1; k <= extra; k++) {
-                        if (in + k >= length) { free(units); return NULL; }
-                        unsigned char next = (unsigned char)text[in + k];
-                        if ((next & 0xC0u) != 0x80u) { free(units); return NULL; }
-                        point = (point << 6) | (next & 0x3Fu);
-                    }
-                    if ((extra == 2 && point < 0x800) || (extra == 3 && (point < 0x10000 || point > 0x10FFFF)) ||
-                        (point >= 0xD800 && point <= 0xDFFF)) { free(units); return NULL; }
-                    if (point >= 0x10000) {
-                        point -= 0x10000;
-                        units[out++] = (jchar)(0xD800 + (point >> 10));
-                        units[out++] = (jchar)(0xDC00 + (point & 0x3FFu));
-                    } else {
-                        units[out++] = (jchar)point;
-                    }
-                    in += extra + 1;
-                }
-                *count = (jsize)out;
-                return units;
-            }
-
             /* UTF-16 to UTF-8; an unpaired surrogate becomes U+FFFD. The caller frees the result. */
             static char *fletkt_utf8(JNIEnv *env, jstring value) {
                 jsize count = (*env)->GetStringLength(env, value);
@@ -423,6 +386,55 @@ public static class FletForeignBindings
                     (*fletkt_vm)->DetachCurrentThread(fletkt_vm);
             }
 
+            """);
+        // The helpers turning a UTF-8 argument into a Java string exist only where an extern takes a String: a C
+        // compiler with -Werror refuses an unused static function.
+        if (functions.Any(function => function.Parameters.Any(type => type.Scalar == FletExternScalar.String)))
+            text.Append(JniStringHelpers);
+        for (int index = 0; index < functions.Count; index++)
+            text.Append(JniFunction(functions[index], index, Array.IndexOf(classes, functions[index].ForeignOwner)));
+        return text.ToString();
+    }
+
+    private const string JniStringHelpers = """
+
+            /* UTF-8 to UTF-16, refusing what is not UTF-8: JNI's own conversion expects "modified UTF-8". */
+            static jchar *fletkt_utf16(const char *text, jsize *count) {
+                size_t length = strlen(text);
+                jchar *units = malloc((length + 1) * sizeof(jchar));
+                if (units == NULL)
+                    return NULL;
+                size_t in = 0, out = 0;
+                while (in < length) {
+                    unsigned char lead = (unsigned char)text[in];
+                    uint32_t point;
+                    size_t extra;
+                    if (lead < 0x80) { point = lead; extra = 0; }
+                    else if (lead >= 0xC2 && lead <= 0xDF) { point = lead & 0x1Fu; extra = 1; }
+                    else if (lead >= 0xE0 && lead <= 0xEF) { point = lead & 0x0Fu; extra = 2; }
+                    else if (lead >= 0xF0 && lead <= 0xF4) { point = lead & 0x07u; extra = 3; }
+                    else { free(units); return NULL; }
+                    for (size_t k = 1; k <= extra; k++) {
+                        if (in + k >= length) { free(units); return NULL; }
+                        unsigned char next = (unsigned char)text[in + k];
+                        if ((next & 0xC0u) != 0x80u) { free(units); return NULL; }
+                        point = (point << 6) | (next & 0x3Fu);
+                    }
+                    if ((extra == 2 && point < 0x800) || (extra == 3 && (point < 0x10000 || point > 0x10FFFF)) ||
+                        (point >= 0xD800 && point <= 0xDFFF)) { free(units); return NULL; }
+                    if (point >= 0x10000) {
+                        point -= 0x10000;
+                        units[out++] = (jchar)(0xD800 + (point >> 10));
+                        units[out++] = (jchar)(0xDC00 + (point & 0x3FFu));
+                    } else {
+                        units[out++] = (jchar)point;
+                    }
+                    in += extra + 1;
+                }
+                *count = (jsize)out;
+                return units;
+            }
+
             static jstring fletkt_string(JNIEnv *env, const char *text, const char *function, const char *parameter) {
                 if (text == NULL) {
                     char message[480];
@@ -445,11 +457,7 @@ public static class FletForeignBindings
                 return value;
             }
 
-            """);
-        for (int index = 0; index < functions.Count; index++)
-            text.Append(JniFunction(functions[index], index, Array.IndexOf(classes, functions[index].ForeignOwner)));
-        return text.ToString();
-    }
+            """;
 
     private static string JniFunction(FletExternFunction function, int index, int owner)
     {
@@ -583,6 +591,8 @@ public static class FletForeignBindings
         List<string> parameters = [];
         List<string> conversions = [];
         List<string> arguments = [];
+        List<string> labels = [];
+        List<string> types = [];
         for (int index = 0; index < function.Parameters.Count; index++)
         {
             string label = Label(function, index);
@@ -593,21 +603,31 @@ public static class FletForeignBindings
                 parameters.Add($"_ {name}: UnsafePointer<CChar>?");
                 conversions.Add($"    guard let {name}, let {name}_text = String(validatingCString: {name}) else {{\n" +
                                 $"        fletforeign_set_error(\"{qualified}: '{label}' is not UTF-8\")\n        {fail}\n    }}\n");
-                arguments.Add($"{label}: {name}_text");
+                arguments.Add($"{name}_text");
             }
             else
             {
                 parameters.Add($"_ {name}: {FletForeignLanguages.SwiftTypeName(scalar)}");
-                arguments.Add($"{label}: {name}");
+                arguments.Add(name);
             }
+            labels.Add(label + ":");
+            types.Add(FletForeignLanguages.SwiftTypeName(scalar));
         }
-        string call = $"try {function.ForeignOwner}.{Method(function)}({string.Join(", ", arguments)})";
+        // The function is bound to a value of a throwing function type: a function that does not throw converts to it
+        // without the warnings a 'try' on it would raise, and the annotation checks its exact signature — the types, the
+        // labels and that it is neither async nor isolated to an actor (the glue calls it on the caller's thread).
+        string reference = function.ForeignOwner + "." + Method(function) +
+                           (labels.Count == 0 ? string.Empty : "(" + string.Concat(labels) + ")");
+        string binding = $"    let function: ({string.Join(", ", types)}) throws -> " +
+                         $"{FletForeignLanguages.SwiftTypeName(result)} = {reference}\n";
+        string call = $"try function({string.Join(", ", arguments)})";
         StringBuilder text = new();
         text.Append("@_cdecl(\"").Append(function.Symbol).Append("\")\n");
         text.Append("public func ").Append(function.Symbol).Append('(').Append(string.Join(", ", parameters)).Append(')')
             .Append(cResult).Append(" {\n");
         foreach (string conversion in conversions)
             text.Append(conversion);
+        text.Append(binding);
         text.Append("    do {\n");
         text.Append(result switch
         {

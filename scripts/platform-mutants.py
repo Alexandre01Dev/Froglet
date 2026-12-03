@@ -157,6 +157,14 @@ MUTANTS = [
      "false)", "a Kotlin function in another program than android's"),
     (F + "Compilation/Foreign/FletForeignLanguages.cs", "FletExternScalar.Void => asResult,\n            _ => false",
      "FletExternScalar.Void => asResult,\n            _ => true", "any type crosses to Kotlin or Swift"),
+    # Found by building the glue with the real toolchains (Swift 6.4 on Linux, NDK r30): ForeignBindingsTests.Toolchains.
+    (F + "Compilation/Foreign/FletForeignBindings.cs",
+     "if (functions.Any(function => function.Parameters.Any(type => type.Scalar == FletExternScalar.String)))",
+     "if (true)", "the JNI string helpers are emitted where nothing uses them (-Werror)"),
+    (F + "Compilation/Foreign/FletForeignBindings.cs", "        text.Append(binding);\n", "",
+     "the Swift shim calls a function it never bound"),
+    (F + "Compilation/Foreign/FletForeignBindings.cs", '$"    let function: ({string.Join(", ", types)}) throws -> "',
+     '$"    let function: ({string.Join(", ", types)}) -> "', "the Swift binding cannot take a throwing function"),
     (FRAGMENTS, "if (isFolder ? !folders.Contains(name, StringComparer.Ordinal) : !files.Contains(name, StringComparer.Ordinal))",
      "if (false)", "no FLET4220"),
 ]

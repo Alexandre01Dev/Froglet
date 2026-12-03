@@ -19,43 +19,6 @@ static jclass fletkt_class_0; /* dev.froglet.haptics.FrogletHaptics */
 static jmethodID fletkt_method_0; /* dev.froglet.haptics.FrogletHaptics.isAvailable ()Z */
 static jmethodID fletkt_method_1; /* dev.froglet.haptics.FrogletHaptics.vibrate (I)Z */
 
-/* UTF-8 to UTF-16, refusing what is not UTF-8: JNI's own conversion expects "modified UTF-8". */
-static jchar *fletkt_utf16(const char *text, jsize *count) {
-    size_t length = strlen(text);
-    jchar *units = malloc((length + 1) * sizeof(jchar));
-    if (units == NULL)
-        return NULL;
-    size_t in = 0, out = 0;
-    while (in < length) {
-        unsigned char lead = (unsigned char)text[in];
-        uint32_t point;
-        size_t extra;
-        if (lead < 0x80) { point = lead; extra = 0; }
-        else if (lead >= 0xC2 && lead <= 0xDF) { point = lead & 0x1Fu; extra = 1; }
-        else if (lead >= 0xE0 && lead <= 0xEF) { point = lead & 0x0Fu; extra = 2; }
-        else if (lead >= 0xF0 && lead <= 0xF4) { point = lead & 0x07u; extra = 3; }
-        else { free(units); return NULL; }
-        for (size_t k = 1; k <= extra; k++) {
-            if (in + k >= length) { free(units); return NULL; }
-            unsigned char next = (unsigned char)text[in + k];
-            if ((next & 0xC0u) != 0x80u) { free(units); return NULL; }
-            point = (point << 6) | (next & 0x3Fu);
-        }
-        if ((extra == 2 && point < 0x800) || (extra == 3 && (point < 0x10000 || point > 0x10FFFF)) ||
-            (point >= 0xD800 && point <= 0xDFFF)) { free(units); return NULL; }
-        if (point >= 0x10000) {
-            point -= 0x10000;
-            units[out++] = (jchar)(0xD800 + (point >> 10));
-            units[out++] = (jchar)(0xDC00 + (point & 0x3FFu));
-        } else {
-            units[out++] = (jchar)point;
-        }
-        in += extra + 1;
-    }
-    *count = (jsize)out;
-    return units;
-}
-
 /* UTF-16 to UTF-8; an unpaired surrogate becomes U+FFFD. The caller frees the result. */
 static char *fletkt_utf8(JNIEnv *env, jstring value) {
     jsize count = (*env)->GetStringLength(env, value);
@@ -206,28 +169,6 @@ static void fletkt_leave(JNIEnv *env, int attached) {
     (*env)->PopLocalFrame(env, NULL);
     if (attached)
         (*fletkt_vm)->DetachCurrentThread(fletkt_vm);
-}
-
-static jstring fletkt_string(JNIEnv *env, const char *text, const char *function, const char *parameter) {
-    if (text == NULL) {
-        char message[480];
-        snprintf(message, sizeof message, "%s: '%s' is null", function, parameter);
-        fletforeign_set_error(message);
-        return NULL;
-    }
-    jsize count = 0;
-    jchar *units = fletkt_utf16(text, &count);
-    if (units == NULL) {
-        char message[480];
-        snprintf(message, sizeof message, "%s: '%s' is not UTF-8", function, parameter);
-        fletforeign_set_error(message);
-        return NULL;
-    }
-    jstring value = (*env)->NewString(env, units, count);
-    free(units);
-    if (value == NULL)
-        fletkt_threw(env, function);
-    return value;
 }
 /* dev.froglet.haptics.FrogletHaptics.isAvailable ()Z */
 bool fletkt_dev_froglet_haptics_FrogletHaptics_isAvailable(void) {
