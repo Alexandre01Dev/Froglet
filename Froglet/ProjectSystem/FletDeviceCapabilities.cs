@@ -54,7 +54,11 @@ public static class FletDeviceCapabilities
             new Regex(@"^[A-Za-z][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)+$", RegexOptions.CultureInvariant),
             FletPlatformSet.Empty, false, false),
         new("local-network", "devices on the local network, discovery included", [],
-            new Regex(@"^_[A-Za-z0-9-]{1,15}\._(tcp|udp)$", RegexOptions.CultureInvariant), Apple, false, false)
+            new Regex(@"^_[A-Za-z0-9-]{1,15}\._(tcp|udp)$", RegexOptions.CultureInvariant), Apple, false, false),
+        // Not a device but the system itself: the programs std.process starts (uname, cmd, sw_vers). No system asks the
+        // user, so it needs no reason; the application still requests it, so that what its code may start is written
+        // in its manifest.
+        new("process", "the system's programs, started by std.process", [], null, FletPlatformSet.Empty, true, false)
     ];
 
     private static readonly Dictionary<string, FletDeviceCapability> ByName =

@@ -108,6 +108,94 @@
       "expected": "cases/files-form-suffix-not-platform/expected.txt"
     },
     {
+      "id": "decl-kernel-families",
+      "kind": "check",
+      "spec": "\u00a715.4.1, \u00a715.4.5",
+      "path": "cases/decl-kernel-families",
+      "compileFor": "targeted",
+      "expected": "cases/decl-kernel-families/expected.txt"
+    },
+    {
+      "id": "decl-ambiguous-families",
+      "kind": "check",
+      "spec": "\u00a715.4.5",
+      "path": "cases/decl-ambiguous-families",
+      "compileFor": "targeted",
+      "expected": "cases/decl-ambiguous-families/expected.txt"
+    },
+    {
+      "id": "decl-ambiguity-resolved",
+      "kind": "check",
+      "spec": "\u00a715.4.5",
+      "path": "cases/decl-ambiguity-resolved",
+      "compileFor": "targeted",
+      "expected": "cases/decl-ambiguity-resolved/expected.txt"
+    },
+    {
+      "id": "files-kernel-families",
+      "kind": "check",
+      "spec": "\u00a715.4.4",
+      "path": "cases/files-kernel-families",
+      "compileFor": "targeted",
+      "expected": "cases/files-kernel-families/expected.txt"
+    },
+    {
+      "id": "files-ambiguous",
+      "kind": "check",
+      "spec": "\u00a715.4.4",
+      "path": "cases/files-ambiguous",
+      "compileFor": "targeted",
+      "expected": "cases/files-ambiguous/expected.txt"
+    },
+    {
+      "id": "when-kernel-arms",
+      "kind": "check",
+      "spec": "\u00a715.4.6",
+      "path": "cases/when-kernel-arms",
+      "compileFor": "targeted",
+      "expected": "cases/when-kernel-arms/expected.txt"
+    },
+    {
+      "id": "when-kernel-overlap",
+      "kind": "check",
+      "spec": "\u00a715.4.6",
+      "path": "cases/when-kernel-overlap",
+      "compileFor": "targeted",
+      "expected": "cases/when-kernel-overlap/expected.txt"
+    },
+    {
+      "id": "extern-kernel-variants",
+      "kind": "check",
+      "spec": "\u00a714.6, \u00a715.4.5",
+      "path": "cases/extern-kernel-variants",
+      "compileFor": "targeted",
+      "expected": "cases/extern-kernel-variants/expected.txt"
+    },
+    {
+      "id": "process-capability-missing",
+      "kind": "check",
+      "spec": "\u00a715.4.8",
+      "path": "cases/process-capability-missing",
+      "compileFor": "targeted",
+      "expected": "cases/process-capability-missing/expected.txt"
+    },
+    {
+      "id": "process-command-per-platform",
+      "kind": "check",
+      "spec": "\u00a715.4.6, \u00a715.4.8",
+      "path": "cases/process-command-per-platform",
+      "compileFor": "targeted",
+      "expected": "cases/process-command-per-platform/expected.txt"
+    },
+    {
+      "id": "process-unavailable-on-ios",
+      "kind": "check",
+      "spec": "\u00a715.4.7-8",
+      "path": "cases/process-unavailable-on-ios",
+      "compileFor": "targeted",
+      "expected": "cases/process-unavailable-on-ios/expected.txt"
+    },
+    {
       "id": "decl-abstract-complete",
       "kind": "check",
       "spec": "\u00a715.4.5",

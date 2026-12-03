@@ -1,5 +1,5 @@
 include testhaptics;
 when platform {
-    phone => { testhaptics.buzz() }
+    mobile => { testhaptics.buzz() }
     linux => { print("no motor") }
 }

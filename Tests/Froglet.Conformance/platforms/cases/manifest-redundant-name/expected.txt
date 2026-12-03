@@ -1,4 +1,4 @@
 # A name another name of the line covers is the warning FLET4111.
-diagnostic warning FLET4111 froglet.fletproj:3:14
+diagnostic warning FLET4111 froglet.fletproj:3:19
 run windows
   > ok

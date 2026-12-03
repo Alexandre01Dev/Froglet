@@ -1,5 +1,5 @@
 var corner = when platform {
-    pc, web => 4
+    desktop, web => 4
     ios => 12
     android => 8
 }

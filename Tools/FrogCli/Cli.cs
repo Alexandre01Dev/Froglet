@@ -692,6 +692,8 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             .AddModule(http)
             .AddModule(new Froglet.StandardLibrary.Dom.StandardDomModule())
             .AddModule(new Froglet.StandardLibrary.Dom.StandardJsonModule())
+            // std.process: the system's programs; a project requests it with 'capability process' (FLET4202).
+            .AddModule(new Froglet.StandardLibrary.Process.StandardProcessModule())
             .AddForyModules()
             .AllowNativeLibraries(options =>
             {

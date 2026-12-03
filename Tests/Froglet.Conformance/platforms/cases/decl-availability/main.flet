@@ -1,4 +1,4 @@
-@platform(phone)
+@platform(mobile)
 fun vibrate(): Void { print("bzz") }
 
 vibrate()

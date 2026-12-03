@@ -1,0 +1,2 @@
+# iOS starts no other program: a use of std.process in the ios program is FLET4123.
+diagnostic error FLET4123 main.flet:2:1 ios

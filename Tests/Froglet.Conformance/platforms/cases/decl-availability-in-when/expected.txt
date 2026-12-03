@@ -1,4 +1,4 @@
-# The same call inside a `when platform` arm for phone is valid.
+# The same call inside a `when platform` arm for mobile is valid.
 run linux
   > still
 run android

@@ -71,7 +71,9 @@ As `frog` does for a LilyFrame project, the runner registers:
 | Name | Kind | Platforms | Capability | Members |
 |---|---|---|---|---|
 | `testcamera` | native module | all | `camera` | `open(): Bool`, which returns `true` |
-| `testhaptics` | native module | `phone` | — | `buzz(): Void`, which prints `buzz` |
+| `testhaptics` | native module | `mobile` | — | `buzz(): Void`, which prints `buzz` |
+| `std.process` | native module (`StandardProcessModule`) | windows, macos, linux, android | `process` | `run`, `output` |
+| `c`, `kernel32` | native libraries (`AllowNativeLibraries`): `c` is the C library of the machine | — | — | — |
 | `fs`, `fs-read`, `pty`, `node`, `net`, `storage`, `clipboard-read`, `clipboard-write`, `trusted-bytecode`, `open-external`, `plugin`, `froglet-native` | host capabilities (`FletHostBuilder.AddCapability`) | — | — | — |
 
 ## The cases

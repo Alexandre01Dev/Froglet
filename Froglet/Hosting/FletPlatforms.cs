@@ -59,25 +59,44 @@ public readonly record struct FletPlatformSet(int Mask)
 }
 
 /// <summary>
-/// The platform names of FROGLET_SPEC.md §15.4.1 and the tree they form:
+/// The platform names of FROGLET_SPEC.md §15.4.1: the six platforms, the families that group them, and
+/// <c>native</c>.
 /// <code>
-/// native ─┬─ pc ──── windows, macos, linux
-///         └─ phone ─ android, ios
-/// web
+/// by device:  desktop = windows, macos, linux     mobile = android, ios
+/// by kernel:  unix = linux, macos, android, ios   apple = macos, ios
+/// native = every platform but web                 web
 /// </code>
-/// A platform (level 3) stands for itself, a family (level 2) for its platforms, <c>native</c> (level 1) for every
-/// platform but <c>web</c>. The names are not keywords: the compiler recognizes them only where §15.4 uses them.
+/// The families overlap, as Kotlin's hierarchical source sets do (<c>appleMain</c>, <c>nativeMain</c>): a name is
+/// more precise than another when the platforms it stands for are a strict part of the other's (<c>ios</c> is more
+/// precise than <c>apple</c>, which is more precise than <c>unix</c>); two names that cover a platform and neither of
+/// which is part of the other (<c>apple</c> and <c>mobile</c> on ios) are ambiguous. The names are not keywords: the
+/// compiler recognizes them only where §15.4 uses them. Each family's name is written once, here.
 /// </summary>
 public static class FletPlatforms
 {
+    /// <summary>The family of the desktop systems: windows, macos, linux.</summary>
+    public const string Desktop = "desktop";
+
+    /// <summary>The family of the phone and tablet systems: android, ios.</summary>
+    public const string Mobile = "mobile";
+
+    /// <summary>The family of Apple's kernel: macos, ios.</summary>
+    public const string Apple = "apple";
+
+    /// <summary>The family of the Unix kernels: linux, macos, android, ios (android is not linux).</summary>
+    public const string Unix = "unix";
+
+    /// <summary>Every platform but the web.</summary>
+    public const string Native = "native";
+
     /// <summary>The platforms, in the canonical order diagnostics list them in.</summary>
     public static IReadOnlyList<string> Platforms { get; } = ["windows", "macos", "linux", "android", "ios", "web"];
 
-    /// <summary>The families: <c>pc</c> (windows, macos, linux) and <c>phone</c> (android, ios, their tablets included).</summary>
-    public static IReadOnlyList<string> Families { get; } = ["pc", "phone"];
+    /// <summary>The families, by device then by kernel.</summary>
+    public static IReadOnlyList<string> Families { get; } = [Desktop, Mobile, Apple, Unix];
 
-    /// <summary>The names of the device's form, decided at run time: never platform names.</summary>
-    public static IReadOnlyList<string> FormNames { get; } = ["mobile", "tablet", "desktop"];
+    /// <summary>The names of the device's form that are not platform names: decided at run time.</summary>
+    public static IReadOnlyList<string> FormNames { get; } = ["tablet"];
 
     /// <summary>How many platforms there are.</summary>
     public const int Count = 6;
@@ -99,9 +118,11 @@ public static class FletPlatforms
         ["android"] = (PlatformLevel, new FletPlatformSet(1 << 3)),
         ["ios"] = (PlatformLevel, new FletPlatformSet(1 << 4)),
         ["web"] = (PlatformLevel, new FletPlatformSet(1 << 5)),
-        ["pc"] = (FamilyLevel, new FletPlatformSet(0b000111)),
-        ["phone"] = (FamilyLevel, new FletPlatformSet(0b011000)),
-        ["native"] = (TargetLevel, new FletPlatformSet(0b011111))
+        [Desktop] = (FamilyLevel, new FletPlatformSet(0b000111)),
+        [Mobile] = (FamilyLevel, new FletPlatformSet(0b011000)),
+        [Apple] = (FamilyLevel, new FletPlatformSet(0b010010)),
+        [Unix] = (FamilyLevel, new FletPlatformSet(0b011110)),
+        [Native] = (TargetLevel, new FletPlatformSet(0b011111))
     };
 
     // The spellings people reach for first; the edit distance finds the rest.
@@ -110,7 +131,8 @@ public static class FletPlatforms
         ["macOS"] = "macos",
         ["mac"] = "macos",
         ["osx"] = "macos",
-        ["darwin"] = "macos",
+        ["darwin"] = Apple,
+        ["posix"] = Unix,
         ["win"] = "windows",
         ["win32"] = "windows",
         ["win64"] = "windows",
@@ -118,9 +140,9 @@ public static class FletPlatforms
         ["ipad"] = "ios",
         ["iphoneos"] = "ios",
         ["droid"] = "android",
-        ["mobile"] = "phone",
-        ["tablet"] = "phone",
-        ["desktop"] = "pc",
+        ["phone"] = Mobile,
+        ["tablet"] = Mobile,
+        ["pc"] = Desktop,
         ["browser"] = "web",
         ["wasm"] = "web",
         ["js"] = "web"
@@ -132,7 +154,7 @@ public static class FletPlatforms
     /// <summary>Whether <paramref name="name"/> is a platform (level 3).</summary>
     public static bool IsPlatform(string name) => IndexOf(name) >= 0;
 
-    /// <summary>Whether <paramref name="name"/> names the device's form (<c>mobile</c>, <c>tablet</c>, <c>desktop</c>).</summary>
+    /// <summary>Whether <paramref name="name"/> names a form of the device that is no platform name (<c>tablet</c>).</summary>
     public static bool IsFormName(string name) => FormNames.Contains(name, StringComparer.Ordinal);
 
     /// <summary>The index of a platform in <see cref="Platforms"/>, or -1.</summary>
@@ -166,8 +188,42 @@ public static class FletPlatforms
     public static bool Covers(string name, string platform) => Expand(name).Contains(platform);
 
     /// <summary>
-    /// The level at which some of <paramref name="names"/> covers <paramref name="platform"/>: the highest level of the
-    /// names that stand for it, or 0 when none does.
+    /// How precisely some of <paramref name="names"/> cover <paramref name="platform"/>: the platforms of the most
+    /// precise of them that stands for it (of two that are not part of each other, the one with fewer platforms, then
+    /// the first in canonical order), or the empty set when none does. A smaller set is more precise.
+    /// </summary>
+    public static FletPlatformSet CoverSet(IEnumerable<string> names, string platform)
+    {
+        FletPlatformSet best = FletPlatformSet.Empty;
+        foreach (string name in names)
+        {
+            FletPlatformSet set = Expand(name);
+            if (!set.Contains(platform))
+                continue;
+            if (best.IsEmpty || set.Count < best.Count || (set.Count == best.Count && set.Mask < best.Mask))
+                best = set;
+        }
+        return best;
+    }
+
+    /// <summary>Whether <paramref name="a"/> is more precise than <paramref name="b"/>: a strict part of it.</summary>
+    public static bool IsMorePrecise(FletPlatformSet a, FletPlatformSet b) => b.ContainsAll(a) && a != b;
+
+    /// <summary>
+    /// Of several candidates covering one platform, by the sets their names cover it with, the most precise: the
+    /// candidates whose set no other candidate's set is a strict part of. One set among them is the choice (several
+    /// candidates with that one set are equally precise); two or more different sets are an ambiguity.
+    /// </summary>
+    public static IReadOnlyList<T> MostPrecise<T>(IEnumerable<T> candidates, Func<T, FletPlatformSet> coverSet)
+    {
+        List<T> all = candidates.Where(candidate => !coverSet(candidate).IsEmpty).ToList();
+        return all.Where(candidate => !all.Any(other => IsMorePrecise(coverSet(other), coverSet(candidate)))).ToList();
+    }
+
+    /// <summary>
+    /// The highest level at which some of <paramref name="names"/> covers <paramref name="platform"/>, or 0 when none
+    /// does (3 a platform, 2 a family, 1 <c>native</c>). Selection compares precision (<see cref="CoverSet"/>), not
+    /// levels; this says how a name is written.
     /// </summary>
     public static int CoverLevel(IEnumerable<string> names, string platform)
     {
@@ -182,7 +238,7 @@ public static class FletPlatforms
 
     /// <summary>
     /// The nearest name of §15.4.1 to an unknown one, for a diagnostic: a known alias (<c>macOS</c> → <c>macos</c>,
-    /// <c>mobile</c> → <c>phone</c>, <c>browser</c> → <c>web</c>), else the closest name by edit distance, else null.
+    /// <c>phone</c> → <c>mobile</c>, <c>browser</c> → <c>web</c>), else the closest name by edit distance, else null.
     /// </summary>
     public static string? Suggest(string unknown)
     {
@@ -240,13 +296,13 @@ public static class FletPlatforms
     {
         if (IsFormName(name))
         {
-            string family = name == "desktop" ? "pc" : "phone";
-            return $"'{name}' is a form, decided at run time (platform.form()), not a platform: the family of " +
-                   $"{(family == "pc" ? "desktop systems" : "phone systems")} is '{family}'.";
+            return $"'{name}' is a form, decided at run time (platform.form()), not a platform: a tablet runs android or " +
+                   $"ios, whose family is '{Mobile}'.";
         }
         string? suggestion = Suggest(name);
         return suggestion is null
-            ? $"'{name}' is not a platform name: use windows, macos, linux, android, ios, web, pc, phone or native."
+            ? $"'{name}' is not a platform name: use windows, macos, linux, android, ios, web, {Desktop}, {Mobile}, " +
+              $"{Apple}, {Unix} or {Native}."
             : $"'{name}' is not a platform name; did you mean '{suggestion}'?";
     }
 
@@ -261,27 +317,18 @@ public static class FletPlatforms
         if (!path.EndsWith(".flet", StringComparison.OrdinalIgnoreCase) || !IsPlatform(platform))
             return path;
         string stem = path[..^".flet".Length];
-        foreach (string name in CoveringNames(platform))
-        {
-            string candidate = stem + "." + name + ".flet";
-            if (File.Exists(candidate))
-                return candidate;
-        }
-        return path;
+        IReadOnlyList<string> best = MostPrecise(
+            CoveringNames(platform).Where(name => File.Exists(stem + "." + name + ".flet")),
+            name => Expand(name));
+        return best.Count == 0 ? path : stem + "." + best[0] + ".flet";
     }
 
-    /// <summary>The names covering <paramref name="platform"/>, most specific first: ios, phone, native.</summary>
-    internal static IEnumerable<string> CoveringNames(string platform)
-    {
-        yield return platform;
-        foreach (string family in Families)
-        {
-            if (Covers(family, platform))
-                yield return family;
-        }
-        if (Covers("native", platform))
-            yield return "native";
-    }
+    /// <summary>The names covering <paramref name="platform"/>, the most precise first: ios, apple, mobile, unix, native.</summary>
+    internal static IEnumerable<string> CoveringNames(string platform) =>
+        Names.Where(entry => entry.Value.Set.Contains(platform))
+            .OrderBy(entry => entry.Value.Set.Count)
+            .ThenBy(entry => entry.Value.Set.Mask)
+            .Select(entry => entry.Key);
 
     /// <summary>The target a platform is built for: <see cref="FletBuildTarget.Web"/> for <c>web</c>, else native.</summary>
     public static FletBuildTarget TargetOf(string platform) =>

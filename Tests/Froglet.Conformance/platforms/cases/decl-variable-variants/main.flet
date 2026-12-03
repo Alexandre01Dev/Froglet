@@ -1,6 +1,6 @@
 const GAP: Int = 4
 
-@platform(phone)
+@platform(mobile)
 const GAP: Int = 8
 
 print(GAP)

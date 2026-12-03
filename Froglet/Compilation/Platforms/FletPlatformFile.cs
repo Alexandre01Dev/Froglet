@@ -349,13 +349,19 @@ internal sealed class FletPlatformFile
 
             Dictionary<string, FletPlatformSet> missing = [];
             Dictionary<(Member, Member), FletPlatformSet> overlaps = [];
+            Dictionary<(Member, Member), FletPlatformSet> ambiguities = [];
             foreach (string platform in _targeted.Names)
             {
-                Member? chosen = Choose(group, platform, out Member? rival);
+                Member? chosen = Choose(group, platform, out Member? rival, out Member? ambiguous);
                 if (rival is not null && chosen is not null)
                 {
                     (Member, Member) pair = chosen.Start < rival.Start ? (chosen, rival) : (rival, chosen);
                     overlaps[pair] = overlaps.GetValueOrDefault(pair).Union(FletPlatformSet.Of(platform));
+                }
+                if (ambiguous is not null && chosen is not null)
+                {
+                    (Member, Member) pair = chosen.Start < ambiguous.Start ? (chosen, ambiguous) : (ambiguous, chosen);
+                    ambiguities[pair] = ambiguities.GetValueOrDefault(pair).Union(FletPlatformSet.Of(platform));
                 }
                 if (chosen is null && group.Base is { IsAbstract: true, HasBody: false })
                     missing[group.Name] = missing.GetValueOrDefault(group.Name).Union(FletPlatformSet.Of(platform));
@@ -366,6 +372,17 @@ internal sealed class FletPlatformFile
                 diagnostics.Report("FLET4124",
                     $"'{group.Name}' has two variants for {platforms} at the same level: the one at line " +
                     $"{first.NamePosition(_text).Line} and this one. Name the platform in one of them only.",
+                    _text, later.PlatformAnnotation!.AtSpan, platforms);
+            }
+
+            foreach (((Member first, Member later), FletPlatformSet platforms) in ambiguities)
+            {
+                string firstNames = string.Join(", ", first.PlatformNames.Select(name => name.Text));
+                string laterNames = string.Join(", ", later.PlatformNames.Select(name => name.Text));
+                diagnostics.Report("FLET4128",
+                    $"'{group.Name}' has two variants for {platforms} and neither is more precise: @platform({firstNames}) " +
+                    $"at line {first.NamePosition(_text).Line} and @platform({laterNames}) here. Add a variant for " +
+                    $"{platforms} itself, or name it in only one of them.",
                     _text, later.PlatformAnnotation!.AtSpan, platforms);
             }
 
@@ -402,33 +419,41 @@ internal sealed class FletPlatformFile
     /// at the highest level, else the base when it has a body, else none. <paramref name="rival"/> is another
     /// variant covering it at the same level (FLET4124).
     /// </summary>
-    private static Member? Choose(Group group, string platform, out Member? rival)
+    private static Member? Choose(Group group, string platform, out Member? rival) =>
+        Choose(group, platform, out rival, out _);
+
+    /// <summary>
+    /// The declaration of <paramref name="group"/> in the program of <paramref name="platform"/>: the most precise
+    /// variant covering it (§15.4.5: a variant for ios beats one for apple, which beats one for unix), else the base
+    /// when it has a body, else none. <paramref name="rival"/> is another variant exactly as precise (FLET4124);
+    /// <paramref name="ambiguous"/> one whose platforms are neither part of the chosen one's nor contain them
+    /// (FLET4128: apple and mobile on ios). Either way the first variant stands in, so the rest stays checkable.
+    /// </summary>
+    private static Member? Choose(Group group, string platform, out Member? rival, out Member? ambiguous)
     {
         rival = null;
-        Member? best = null;
-        int bestLevel = 0;
-        foreach (Member member in group.Members)
+        ambiguous = null;
+        IReadOnlyList<Member> best = FletPlatforms.MostPrecise(
+            group.Members.Where(member => member.PlatformAnnotation is not null),
+            member => FletPlatforms.CoverSet(member.PlatformNames.Select(name => name.Text), platform));
+        if (best.Count > 0)
         {
-            if (member.PlatformAnnotation is null)
-                continue;
-            int level = FletPlatforms.CoverLevel(member.PlatformNames.Select(name => name.Text), platform);
-            if (level == 0)
-                continue;
-            if (level > bestLevel)
+            Member chosen = best[0];
+            FletPlatformSet chosenSet = SetOf(chosen, platform);
+            foreach (Member other in best.Skip(1))
             {
-                best = member;
-                bestLevel = level;
-                rival = null;
+                if (SetOf(other, platform) == chosenSet)
+                    rival ??= other;
+                else
+                    ambiguous ??= other;
             }
-            else if (level == bestLevel)
-            {
-                rival = member;
-            }
+            return chosen;
         }
-        if (best is not null)
-            return best;
         return group.Base is { } baseMember && (!baseMember.IsAbstract || baseMember.HasBody) ? baseMember : null;
     }
+
+    private static FletPlatformSet SetOf(Member member, string platform) =>
+        FletPlatforms.CoverSet(member.PlatformNames.Select(name => name.Text), platform);
 
     // ---- when platform -----------------------------------------------------------------------------------------
 

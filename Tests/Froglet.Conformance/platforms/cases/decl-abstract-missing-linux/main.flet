@@ -1,7 +1,7 @@
 abstract fun shape(): String
 
-@platform(phone)
-fun shape(): String { return "phone" }
+@platform(mobile)
+fun shape(): String { return "mobile" }
 
 @platform(windows, macos)
 fun shape(): String { return "desk" }

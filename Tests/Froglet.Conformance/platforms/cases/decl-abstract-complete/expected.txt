@@ -4,6 +4,6 @@ run windows
 run macos
   > desk
 run android
-  > phone
+  > mobile
 run ios
-  > phone
+  > mobile

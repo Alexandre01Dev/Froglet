@@ -170,17 +170,29 @@ internal sealed class FletPlatformSelection
     /// module is resolved, its files are checked against each other (FLET4120) and against the targeted platforms
     /// (FLET4110).
     /// </summary>
-    public string? ResolveModuleFile(string basePath, Func<SourceText, SyntaxTree> parse)
+    public string? ResolveModuleFile(string basePath, Func<SourceText, SyntaxTree> parse) =>
+        ResolveModuleFile(basePath, parse, out _);
+
+    /// <summary>
+    /// As <see cref="ResolveModuleFile(string, Func{SourceText, SyntaxTree})"/>; <paramref name="ambiguous"/> names two
+    /// files that cover the platform and neither of which is more precise (<c>camera.apple.flet</c> and
+    /// <c>camera.mobile.flet</c> on ios, FLET4128), the first of which is returned.
+    /// </summary>
+    public string? ResolveModuleFile(string basePath, Func<SourceText, SyntaxTree> parse, out (string First, string Second)? ambiguous)
     {
+        ambiguous = null;
         if (!basePath.EndsWith(".flet", StringComparison.OrdinalIgnoreCase))
             return basePath;
         string stem = basePath[..^".flet".Length];
         CheckModuleFiles(stem, parse);
-        foreach (string name in CoveringNames(Platform))
+        IReadOnlyList<string> best = FletPlatforms.MostPrecise(
+            CoveringNames(Platform).Where(name => File.Exists(stem + "." + name + ".flet")),
+            name => FletPlatforms.Expand(name));
+        if (best.Count > 0)
         {
-            string candidate = stem + "." + name + ".flet";
-            if (!File.Exists(candidate))
-                continue;
+            string candidate = stem + "." + best[0] + ".flet";
+            if (best.Count > 1)
+                ambiguous = (Path.GetFileName(candidate), Path.GetFileName(stem + "." + best[1] + ".flet"));
             // A file that breaks the module's contract is FLET4120 already; its platforms' programs read the contract
             // instead, so that each of their uses of the module is not one more error.
             return _brokenContracts.TryGetValue(candidate, out string? contract) ? contract : candidate;
@@ -251,8 +263,8 @@ internal sealed class FletPlatformSelection
         string basePath = stem + ".flet";
         (string Name, string Path) contract = File.Exists(basePath)
             ? (string.Empty, basePath)
-            : files.OrderBy(file => FletPlatforms.Level(file.Name))
-                .ThenBy(file => FletPlatforms.IsPlatform(file.Name) ? FletPlatforms.IndexOf(file.Name) : -1)
+            : files.OrderByDescending(file => FletPlatforms.Expand(file.Name).Count)
+                .ThenBy(file => FletPlatforms.Expand(file.Name).Mask)
                 .First();
         SourceText contractText = Read(contract.Path);
         Dictionary<string, (string Signature, TextSpan Name)>? expected = ExportsOf(contractText, parse);
@@ -375,12 +387,15 @@ internal sealed class FletPlatformSelection
     /// Whether the native module <paramref name="info"/> exists in the current platform's program (§15.4.7); when it does
     /// not, a use of it is FLET4123.
     /// </summary>
-    public bool IsAvailable(FletModuleInfo info)
+    public bool IsAvailable(FletModuleInfo info, string? alias = null)
     {
         FletPlatformSet available = info.AvailableOn;
         if (available.Contains(Platform))
             return true;
-        _absentModules[info.Name] = available.Intersect(Targeted).IsEmpty ? available : available.Intersect(Targeted);
+        FletPlatformSet where = available.Intersect(Targeted).IsEmpty ? available : available.Intersect(Targeted);
+        // A use names the module by its alias, or by its name's first or last segment (std.process → process).
+        foreach (string name in new[] { info.Name, info.Name.Split('.')[0], info.Name.Split('.')[^1], alias ?? info.Name })
+            _absentModules[name] = where;
         return false;
     }
 

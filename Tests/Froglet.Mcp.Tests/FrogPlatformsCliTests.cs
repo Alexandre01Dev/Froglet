@@ -22,8 +22,8 @@ public sealed class FrogPlatformsCliTests : IDisposable
         _folder.Write("app/main.flet", """
             abstract fun shape(): String
 
-            @platform(phone)
-            fun shape(): String { return "phone" }
+            @platform(mobile)
+            fun shape(): String { return "mobile" }
 
             @platform(windows, macos)
             fun shape(): String { return "desk" }
@@ -35,7 +35,7 @@ public sealed class FrogPlatformsCliTests : IDisposable
     [Fact]
     public async Task Check_FindsTheMissingLinuxImplementation_WhateverThePlatformItCompilesFor()
     {
-        WriteProject("platforms pc phone");
+        WriteProject("platforms desktop mobile");
         foreach (string[] target in (string[][])[[], ["--target", "android"], ["--target", "windows"], ["--target", "native"]])
         {
             FrogRun check = await Frog("app", ["check", .. target]);
@@ -57,8 +57,8 @@ public sealed class FrogPlatformsCliTests : IDisposable
     [Fact]
     public async Task Check_RefusesATargetThatIsNotAPlatform()
     {
-        WriteProject("platforms phone");
-        FrogRun check = await Frog("app", "check", "--target", "phone");
+        WriteProject("platforms mobile");
+        FrogRun check = await Frog("app", "check", "--target", "mobile");
         Assert.NotEqual(0, check.ExitCode);
         Assert.Contains("is not a target", check.Output + check.Error);
         FrogRun typo = await Frog("app", "check", "--target", "macOS");

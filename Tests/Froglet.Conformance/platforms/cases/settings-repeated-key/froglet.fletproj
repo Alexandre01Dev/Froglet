@@ -1,5 +1,5 @@
 include std
 startup main.flet root
-platforms phone
+platforms mobile
 android min-os 30
 android min-os 31

@@ -1,7 +1,7 @@
-@platform(phone)
+@platform(mobile)
 fun vibrate(): Void { print("bzz") }
 
 when platform {
-    phone => { vibrate() }
+    mobile => { vibrate() }
     _ => { print("still") }
 }

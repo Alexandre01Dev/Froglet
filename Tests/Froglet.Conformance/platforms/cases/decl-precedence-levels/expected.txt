@@ -1,4 +1,4 @@
-# platform (ios) beats family (phone) beats target (native) beats the base, whatever the source order.
+# platform (ios) beats family (mobile) beats target (native) beats the base, whatever the source order.
 run windows
   > target
 run linux

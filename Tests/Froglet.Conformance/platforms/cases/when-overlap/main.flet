@@ -1,5 +1,5 @@
 var corner = when platform {
-    phone => 8
+    mobile => 8
     ios => 12
 }
 print(corner)

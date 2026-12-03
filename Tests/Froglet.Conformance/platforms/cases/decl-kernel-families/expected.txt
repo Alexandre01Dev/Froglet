@@ -1,0 +1,13 @@
+# The most precise variant wins: ios beats apple, which beats unix; android is unix, not linux.
+run windows
+  > base
+run macos
+  > apple
+run linux
+  > unix
+run android
+  > unix
+run ios
+  > ios
+run web
+  > base

@@ -176,7 +176,7 @@ public sealed class PlatformConformanceTests
             Assert.True(File.Exists(Path.Combine(directory, "main.flet")), $"{id}: no main.flet");
             Assert.True(File.Exists(Path.Combine(Root.Value, entry["expected"]!.GetValue<string>())), $"{id}: no expected.txt");
         }
-        Assert.True(ids.Count >= 52);
+        Assert.True(ids.Count >= 63);
     }
 
     // ---- Compiling a case --------------------------------------------------------------------------------------
@@ -195,6 +195,7 @@ public sealed class PlatformConformanceTests
             .AddModule(new StandardFletModule(output), exposeGlobally: true)
             .AddModule(new TestCameraModule())
             .AddModule(new TestHapticsModule(output))
+            .AddModule(new Froglet.StandardLibrary.Process.StandardProcessModule())
             .AllowNativeLibraries();
         foreach (string capability in FletDeviceCapabilities.LilyFrameHostCapabilities)
             builder.AddCapability(capability);
@@ -312,11 +313,11 @@ public sealed class PlatformConformanceTests
                 new FletNativeFunctionInterface("Opens the camera.", FletTypeFacts.Bool, []));
     }
 
-    /// <summary><c>testhaptics</c>: phones only; <c>buzz(): Void</c> prints <c>buzz</c>.</summary>
+    /// <summary><c>testhaptics</c>: the mobile family only; <c>buzz(): Void</c> prints <c>buzz</c>.</summary>
     internal sealed class TestHapticsModule(TextWriter output) : IFletModule
     {
         public FletModuleInfo Info { get; } =
-            new("testhaptics", new Version(1, 0, 0), FletApiVersion.V1, Platforms: "phone");
+            new("testhaptics", new Version(1, 0, 0), FletApiVersion.V1, Platforms: FletPlatforms.Mobile);
 
         public void Register(FletModuleBuilder module) =>
             module.NativeFunction("buzz", 0, 0,

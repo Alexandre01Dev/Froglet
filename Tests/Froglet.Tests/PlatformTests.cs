@@ -27,10 +27,13 @@ public sealed class PlatformTests
     [Theory]
     [InlineData("windows", 3, "windows")]
     [InlineData("web", 3, "web")]
-    [InlineData("pc", 2, "windows, macos, linux")]
-    [InlineData("phone", 2, "android, ios")]
+    [InlineData("desktop", 2, "windows, macos, linux")]
+    [InlineData("mobile", 2, "android, ios")]
+    [InlineData("apple", 2, "macos, ios")]
+    [InlineData("unix", 2, "macos, linux, android, ios")]
     [InlineData("native", 1, "windows, macos, linux, android, ios")]
-    [InlineData("mobile", 0, "")]
+    [InlineData("tablet", 0, "")]
+    [InlineData("phone", 0, "")]
     [InlineData("Windows", 0, "")]
     public void Names_HaveTheirLevelAndPlatforms(string name, int level, string platforms)
     {
@@ -42,8 +45,11 @@ public sealed class PlatformTests
     [Theory]
     [InlineData("macOS", "macos")]
     [InlineData("win", "windows")]
-    [InlineData("mobile", "phone")]
-    [InlineData("desktop", "pc")]
+    [InlineData("phone", "mobile")]
+    [InlineData("pc", "desktop")]
+    [InlineData("tablet", "mobile")]
+    [InlineData("darwin", "apple")]
+    [InlineData("posix", "unix")]
     [InlineData("browser", "web")]
     [InlineData("lnux", "linux")]
     [InlineData("andriod", "android")]
@@ -54,16 +60,67 @@ public sealed class PlatformTests
     [Fact]
     public void FormNames_AreToldTheyAreDecidedAtRunTime()
     {
-        Assert.Contains("form", FletPlatforms.UnknownNameMessage("mobile"), StringComparison.Ordinal);
-        Assert.Contains("'phone'", FletPlatforms.UnknownNameMessage("tablet"), StringComparison.Ordinal);
-        Assert.Contains("'pc'", FletPlatforms.UnknownNameMessage("desktop"), StringComparison.Ordinal);
+        Assert.Contains("form", FletPlatforms.UnknownNameMessage("tablet"), StringComparison.Ordinal);
+        Assert.Contains("'mobile'", FletPlatforms.UnknownNameMessage("tablet"), StringComparison.Ordinal);
+        Assert.Contains("'mobile'", FletPlatforms.UnknownNameMessage("phone"), StringComparison.Ordinal);
+        Assert.True(FletPlatforms.IsName(FletPlatforms.Mobile));
+        Assert.True(FletPlatforms.IsName(FletPlatforms.Desktop));
+    }
+
+    /// <summary>A name is more precise than another when its platforms are a strict part of the other's (§15.4.1).</summary>
+    [Theory]
+    [InlineData("ios", "apple", true)]
+    [InlineData("apple", "unix", true)]
+    [InlineData("mobile", "unix", true)]
+    [InlineData("unix", "native", true)]
+    [InlineData("apple", "mobile", false)]
+    [InlineData("mobile", "apple", false)]
+    [InlineData("desktop", "unix", false)]
+    [InlineData("apple", "desktop", false)]
+    [InlineData("ios", "ios", false)]
+    public void Precision_IsInclusion(string a, string b, bool morePrecise) =>
+        Assert.Equal(morePrecise, FletPlatforms.IsMorePrecise(FletPlatforms.Expand(a), FletPlatforms.Expand(b)));
+
+    [Fact]
+    public void MostPrecise_KeepsTheCandidatesNoOtherIsAPartOf()
+    {
+        string[] Best(string platform, params string[] names) =>
+            FletPlatforms.MostPrecise(names, name => FletPlatforms.CoverSet([name], platform)).ToArray();
+        Assert.Equal(["ios"], Best("ios", "unix", "apple", "ios", "mobile", "native"));
+        Assert.Equal(["apple", "mobile"], Best("ios", "unix", "apple", "mobile"));
+        Assert.Equal(["apple"], Best("macos", "unix", "apple", "native"));
+        Assert.Equal(["mobile"], Best("android", "unix", "mobile"));
+        Assert.Equal(["desktop", "unix"], Best("linux", "desktop", "unix", "native"));
+        Assert.Empty(Best("web", "unix", "native"));
+        // In one annotation, the most precise of its names stands for it.
+        Assert.Equal(FletPlatforms.Expand("apple"), FletPlatforms.CoverSet(["unix", "apple"], "ios"));
+    }
+
+    [Fact]
+    public void ResolveSourceFile_TakesTheMostPreciseFile()
+    {
+        string directory = Directory.CreateTempSubdirectory("froglet-resolve").FullName;
+        try
+        {
+            string basePath = Path.Combine(directory, "clock.flet");
+            File.WriteAllText(basePath, "");
+            File.WriteAllText(Path.Combine(directory, "clock.unix.flet"), "");
+            File.WriteAllText(Path.Combine(directory, "clock.apple.flet"), "");
+            Assert.EndsWith("clock.apple.flet", FletPlatforms.ResolveSourceFile(basePath, "ios"));
+            Assert.EndsWith("clock.unix.flet", FletPlatforms.ResolveSourceFile(basePath, "android"));
+            Assert.Equal(basePath, FletPlatforms.ResolveSourceFile(basePath, "windows"));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
     }
 
     [Fact]
     public void CoverLevel_IsTheHighestLevelCoveringThePlatform()
     {
-        Assert.Equal(3, FletPlatforms.CoverLevel(["phone", "ios"], "ios"));
-        Assert.Equal(2, FletPlatforms.CoverLevel(["phone", "native"], "android"));
+        Assert.Equal(3, FletPlatforms.CoverLevel(["mobile", "ios"], "ios"));
+        Assert.Equal(2, FletPlatforms.CoverLevel(["mobile", "native"], "android"));
         Assert.Equal(1, FletPlatforms.CoverLevel(["native"], "linux"));
         Assert.Equal(0, FletPlatforms.CoverLevel(["native"], "web"));
         Assert.Equal(0, FletPlatforms.CoverLevel(["nonsense"], "ios"));
@@ -76,10 +133,10 @@ public sealed class PlatformTests
         Assert.Equal("windows, ios, web", set.ToString());
         Assert.Equal(3, set.Count);
         Assert.True(set.ContainsAll(FletPlatformSet.Of("ios")));
-        Assert.False(set.ContainsAll(FletPlatforms.Expand("phone")));
-        Assert.True(set.Overlaps(FletPlatforms.Expand("phone")));
-        Assert.Equal("ios", set.Intersect(FletPlatforms.Expand("phone")).ToString());
-        Assert.Equal("windows, web", set.Except(FletPlatforms.Expand("phone")).ToString());
+        Assert.False(set.ContainsAll(FletPlatforms.Expand("mobile")));
+        Assert.True(set.Overlaps(FletPlatforms.Expand("mobile")));
+        Assert.Equal("ios", set.Intersect(FletPlatforms.Expand("mobile")).ToString());
+        Assert.Equal("windows, web", set.Except(FletPlatforms.Expand("mobile")).ToString());
         Assert.Equal(6, FletPlatformSet.All.Count);
     }
 
@@ -91,7 +148,7 @@ public sealed class PlatformTests
         Assert.Equal("android", android.Platform);
         Assert.Equal(FletBuildTarget.Native, android.BuildTarget);
         Assert.Equal(FletBuildTarget.Web, new FletHostBuilder().ForPlatform("web").Build().BuildTarget);
-        Assert.Throws<ArgumentException>(() => new FletHostBuilder().ForPlatform("phone"));
+        Assert.Throws<ArgumentException>(() => new FletHostBuilder().ForPlatform("mobile"));
         Assert.Throws<ArgumentException>(() => new FletHostBuilder().ForPlatform("macOS"));
         Assert.Throws<ArgumentException>(() => new FletHostBuilder().AddCapability("camera"));
         Assert.Equal(["pty"], new FletHostBuilder().AddCapability("pty").AddCapability("pty").Build().HostCapabilities);
@@ -103,7 +160,7 @@ public sealed class PlatformTests
     {
         Assert.Equal(6, new FletModuleInfo("m", new Version(1, 0), FletApiVersion.V1).AvailableOn.Count);
         Assert.Equal("android, ios",
-            new FletModuleInfo("m", new Version(1, 0), FletApiVersion.V1, Platforms: "phone").AvailableOn.ToString());
+            new FletModuleInfo("m", new Version(1, 0), FletApiVersion.V1, Platforms: "mobile").AvailableOn.ToString());
         Assert.Equal("windows, macos",
             new FletModuleInfo("m", new Version(1, 0), FletApiVersion.V1, Platforms: "windows, macos").AvailableOn.ToString());
     }
@@ -116,7 +173,7 @@ public sealed class PlatformTests
     [Fact]
     public void Manifest_ReadsThePlatformsLine()
     {
-        FletProjectManifestResult result = Manifest("platforms pc phone\n");
+        FletProjectManifestResult result = Manifest("platforms desktop mobile\n");
         Assert.True(result.IsSuccess);
         Assert.Equal("windows, macos, linux, android, ios", result.Manifest!.Platforms.Targeted!.Value.ToString());
         Assert.Null(Manifest("name app\n").Manifest!.Platforms.Targeted);
@@ -125,8 +182,8 @@ public sealed class PlatformTests
 
     [Theory]
     [InlineData("platforms windows windows\n", 1, 19)]
-    [InlineData("platforms windows pc\n", 1, 11)]
-    [InlineData("platforms phone android ios\n", 1, 17)]
+    [InlineData("platforms windows desktop\n", 1, 11)]
+    [InlineData("platforms mobile android ios\n", 1, 18)]
     public void Manifest_WarnsOfARedundantName(string text, int line, int column)
     {
         FletProjectManifestResult result = Manifest(text);
@@ -243,7 +300,7 @@ public sealed class PlatformTests
         [
             "platforms", "capability", "app", "ios", "android", "macos", "windows", "linux", "camera", "location",
             "local-network", "background-tasks", "\"", "\"why\"", "\\\"", "#", ";", "off", "approximate", "min-os", "30",
-            "id", "com.example.a", "pc", "phone", "web", "mobile", "_x._tcp", "  ", "\t", "é", "\u0000", "package", "flatpak"
+            "id", "com.example.a", "desktop", "mobile", "web", "apple", "unix", "tablet", "phone", "pc", "_x._tcp", "  ", "\t", "é", "\u0000", "package", "flatpak"
         ];
         Random random = new(15_4);
         for (int round = 0; round < 3000; round++)
@@ -272,8 +329,8 @@ public sealed class PlatformTests
         SyntaxTree tree = SyntaxTree.Parse("""
             var gap = when platform { ios => 12, _ => 4 }
             when platform {
-                phone => { print("p") }
-                pc, web => print("d")
+                mobile => { print("p") }
+                desktop, web => print("d")
             }
             """);
         Assert.Empty(tree.Diagnostics);
@@ -283,7 +340,7 @@ public sealed class PlatformTests
         Assert.NotNull(value.Arms[1].Wildcard);
         WhenPlatformStatementSyntax statement = Assert.IsType<WhenPlatformStatementSyntax>(tree.Root.Statements[1]);
         Assert.NotNull(statement.Arms[0].Body);
-        Assert.Equal(["pc", "web"], statement.Arms[1].Names.Select(name => name.Text));
+        Assert.Equal(["desktop", "web"], statement.Arms[1].Names.Select(name => name.Text));
     }
 
     [Fact]
@@ -372,8 +429,8 @@ public sealed class PlatformTests
     }
 
     [Theory]
-    [InlineData("ios", "12\nphone\n")]
-    [InlineData("android", "8\nphone\n")]
+    [InlineData("ios", "12\nmobile\n")]
+    [InlineData("android", "8\nmobile\n")]
     [InlineData("linux", "4\ndesk\n")]
     [InlineData("web", "4\nweb\n")]
     public void Selection_KeepsTheDeclarationAndArmOfThePlatform(string platform, string expected)
@@ -387,8 +444,8 @@ public sealed class PlatformTests
 
             fun kind(): String {
                 return when platform {
-                    phone => "phone"
-                    pc => "desk"
+                    mobile => "mobile"
+                    desktop => "desk"
                     web => "web"
                 }
             }
@@ -405,7 +462,7 @@ public sealed class PlatformTests
     {
         const string source = """
             when platform {
-                phone => {
+                mobile => {
                     var shape = when platform { ios => "round", android => "square" }
                     print(shape)
                 }
@@ -441,7 +498,7 @@ public sealed class PlatformTests
         // Targeted: linux only. The inner when covers no linux, but sits in an arm for phones.
         const string source = """
             when platform {
-                phone => { print(when platform { ios => 1, android => 2 }) }
+                mobile => { print(when platform { ios => 1, android => 2 }) }
                 _ => { print(0) }
             }
             """;
@@ -655,9 +712,9 @@ public sealed class PlatformTests
 
     private const string KernelSource = """
         abstract fun scale(): Int
-        @platform(phone)
+        @platform(mobile)
         fun scale(): Int { return 3 }
-        @platform(pc)
+        @platform(desktop)
         fun scale(): Int { return 2 }
         @platform(web)
         fun scale(): Int { return 1 }

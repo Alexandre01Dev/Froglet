@@ -1,1 +1,0 @@
-export fun word(): String { return "mobile form" }

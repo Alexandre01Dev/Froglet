@@ -33,7 +33,8 @@ public static class FletCapabilities
     /// (FROGLET_SPEC.md §15.4.8), which a package whose code reaches a camera or a position declares the same way.
     /// </summary>
     public static IReadOnlyList<string> All { get; } =
-        [Net, Fs, Process, Env, Ffi, .. FletDeviceCapabilities.All.Select(capability => capability.Name)];
+        [Net, Fs, Process, Env, Ffi, .. FletDeviceCapabilities.All.Select(capability => capability.Name)
+            .Where(name => name is not (Net or Fs or Process or Env or Ffi))];
 
     public static bool IsKnown(string? name) => name is not null && All.Contains(name, StringComparer.Ordinal);
 

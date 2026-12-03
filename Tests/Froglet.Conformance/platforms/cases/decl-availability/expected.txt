@@ -1,2 +1,2 @@
-# A function declared for phone only, called from common code, is FLET4123 at the call, on linux.
+# A function declared for mobile only, called from common code, is FLET4123 at the call, on linux.
 diagnostic error FLET4123 main.flet:4:1 linux

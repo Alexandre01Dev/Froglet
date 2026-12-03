@@ -604,6 +604,10 @@ public static class FletSystemFiles
                 case "local-network":
                     Arg("--share=network");
                     break;
+                case "process":
+                    // A Flatpak starts the host's programs through flatpak-spawn --host.
+                    Arg("--talk-name=org.freedesktop.Flatpak");
+                    break;
             }
         }
         StringBuilder yaml = new();

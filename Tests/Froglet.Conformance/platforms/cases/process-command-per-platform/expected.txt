@@ -1,0 +1,3 @@
+# One command per system, chosen by when platform; the application requests the process capability.
+run linux
+  > Linux

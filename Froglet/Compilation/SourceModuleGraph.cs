@@ -417,7 +417,7 @@ internal sealed class SourceModuleGraphBuilder
         if (_host.TryGetModuleInfo(moduleName, out FletModuleInfo? nativeInfo))
         {
             // A module absent on the platform being checked is no error by itself; a use of it is (FLET4123, §15.4.7).
-            if (_platforms is not null && !_platforms.IsAvailable(nativeInfo!))
+            if (_platforms is not null && !_platforms.IsAvailable(nativeInfo!, alias))
                 return;
             foreach (NativeFunctionDescriptor function in _host.GetFunctionsForModule(moduleName)
                          .OrderBy(function => function.Name, StringComparer.Ordinal))
@@ -1398,7 +1398,18 @@ internal sealed class SourceModuleGraphBuilder
             path = FletBuildTargets.ResolveSourceFile(basePath, _host.BuildTarget);
             return true;
         }
-        string? resolved = _platforms.ResolveModuleFile(basePath, ParseForPlatforms);
+        string? resolved = _platforms.ResolveModuleFile(basePath, ParseForPlatforms, out (string First, string Second)? ambiguous);
+        if (ambiguous is { } files)
+        {
+            Report(
+                "FLET4128",
+                $"Module '{string.Join('.', segments)}' has two files for this platform and neither is more precise: " +
+                $"{files.First} and {files.Second}. Add {segments[^1]}.{_platforms.Platform}.flet, or remove one of them.",
+                module,
+                pathSpan);
+            path = basePath;
+            return false;
+        }
         if (resolved is null)
         {
             string name = string.Join('.', segments);

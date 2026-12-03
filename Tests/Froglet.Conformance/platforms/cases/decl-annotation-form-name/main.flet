@@ -1,6 +1,6 @@
 fun gap(): Int { return 4 }
 
-@platform(mobile)
+@platform(tablet)
 fun gap(): Int { return 8 }
 
 print(gap())

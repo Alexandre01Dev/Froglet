@@ -271,6 +271,14 @@ public sealed class FletHostBuilder
             IFletModule module = registration.Module;
             if (!moduleNames.Add(module.Info.Name))
                 throw new InvalidOperationException($"Module '{module.Info.Name}' is already registered.");
+            if (module.Info.Platforms is { } platforms &&
+                platforms.Split([',', ' ', '\t'], StringSplitOptions.RemoveEmptyEntries) is var names &&
+                (names.Length == 0 || names.Any(name => !FletPlatforms.IsName(name))))
+            {
+                throw new InvalidOperationException(
+                    $"Module '{module.Info.Name}' names its platforms '{platforms}': use names of FROGLET_SPEC.md §15.4.1 " +
+                    "(windows, macos, linux, android, ios, web, desktop, mobile, apple, unix, native).");
+            }
             moduleInfos.Add(module.Info);
 
             FletModuleBuilder builder = new(module.Info);

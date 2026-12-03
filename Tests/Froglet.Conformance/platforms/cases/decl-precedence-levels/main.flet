@@ -6,7 +6,7 @@ fun level(): String { return "base" }
 @platform(native)
 fun level(): String { return "target" }
 
-@platform(phone)
+@platform(mobile)
 fun level(): String { return "family" }
 
 print(level())

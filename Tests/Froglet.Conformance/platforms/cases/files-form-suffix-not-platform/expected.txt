@@ -1,4 +1,4 @@
-# name.mobile.flet is a form variant: this section never selects it.
+# name.tablet.flet is a form variant (tablet is a form, not a platform): this section never selects it.
 run android
   > base
 run ios

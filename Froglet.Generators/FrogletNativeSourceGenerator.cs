@@ -222,7 +222,7 @@ public sealed class FrogletNativeSourceGenerator : IIncrementalGenerator
         if (platforms is not null && !ArePlatformNames(platforms))
         {
             ReportInvalidModuleMetadata(context, type,
-                $"'{platforms}' is not a list of platform names (windows, macos, linux, android, ios, web, pc, phone, native)");
+                $"'{platforms}' is not a list of platform names (windows, macos, linux, android, ios, web, desktop, mobile, apple, unix, native)");
             return null;
         }
         if (string.IsNullOrWhiteSpace(name) || !IsQualifiedName(name!))
@@ -2019,7 +2019,7 @@ public sealed class FrogletNativeSourceGenerator : IIncrementalGenerator
 
     // FROGLET_SPEC.md §15.4.1; the generator targets netstandard2.0 and does not reference Froglet itself.
     private static readonly string[] PlatformNames =
-        { "windows", "macos", "linux", "android", "ios", "web", "pc", "phone", "native" };
+        { "windows", "macos", "linux", "android", "ios", "web", "desktop", "mobile", "apple", "unix", "native" };
 
     private static bool ArePlatformNames(string value)
     {
