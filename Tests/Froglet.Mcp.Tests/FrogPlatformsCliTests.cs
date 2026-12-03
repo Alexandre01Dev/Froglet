@@ -116,7 +116,7 @@ public sealed class FrogPlatformsCliTests : IDisposable
         Assert.True(build.ExitCode == 0, build.Output + build.Error);
         string swift = File.ReadAllText(_folder.Full("app/out/bindings/FrogletBindings.swift"));
         Assert.Contains("@_cdecl(\"fletsw_FrogletHaptics_vibrate\")", swift);
-        Assert.Contains("FrogletHaptics.vibrate(milliseconds: p_milliseconds)", swift);
+        Assert.Contains("let function: (Int32) throws -> Bool = FrogletHaptics.vibrate(milliseconds:)", swift);
         Assert.True(File.Exists(_folder.Full("app/out/bindings/froglet_foreign.h")));
         Assert.False(File.Exists(_folder.Full("app/out/bindings/froglet_foreign_jni.c")));
 
@@ -124,6 +124,55 @@ public sealed class FrogPlatformsCliTests : IDisposable
         FrogRun android = await Frog("app", "build", "--lib", "haptics.flet", "--target", "android", "-o", "out-android");
         if (android.ExitCode != 0)
             Assert.Contains("NDK", android.Output + android.Error);
+
+        // With it (ANDROID_NDK_HOME), the library is an Android one: ELF for AArch64, its segments aligned to 16 KB
+        // whatever the NDK's own default, the JNI glue inside.
+        if (NdkTools() is not { } bin)
+            return;
+        FrogRun ndk = await Frog("app", "build", "--lib", "haptics.flet", "--target", "android", "--shared",
+            "--cc", Path.Combine(bin, "aarch64-linux-android24-clang"), "-o", "out-ndk");
+        Assert.True(ndk.ExitCode == 0, ndk.Output + ndk.Error);
+        string library = _folder.Full("app/out-ndk/libhaptics.so");
+        Assert.True(File.Exists(library), ndk.Output);
+        string headers = await Tool(Path.Combine(bin, "llvm-readelf"), "--wide", "--file-header", "--program-headers",
+            "--dyn-syms", library);
+        Assert.Contains("AArch64", headers);
+        string[] loads = headers.ReplaceLineEndings("\n").Split('\n')
+            .Where(line => line.TrimStart().StartsWith("LOAD", StringComparison.Ordinal)).ToArray();
+        Assert.NotEmpty(loads);
+        Assert.All(loads, line => Assert.EndsWith("0x4000", line.TrimEnd(), StringComparison.Ordinal));
+        Assert.Contains(" JNI_OnLoad", headers);
+        Assert.Contains(" haptics_vibrate", headers);
+        Assert.True(File.Exists(_folder.Full("app/out-ndk/bindings/FrogletBindingsCheck.kt")));
+    }
+
+    private static string? NdkTools()
+    {
+        foreach (string variable in (string[])["ANDROID_NDK_HOME", "ANDROID_NDK_ROOT"])
+        {
+            if (Environment.GetEnvironmentVariable(variable) is not { Length: > 0 } root)
+                continue;
+            foreach (string host in (string[])["linux-x86_64", "darwin-x86_64"])
+            {
+                string bin = Path.Combine(root, "toolchains", "llvm", "prebuilt", host, "bin");
+                if (File.Exists(Path.Combine(bin, "aarch64-linux-android24-clang")))
+                    return bin;
+            }
+        }
+        return null;
+    }
+
+    private static async Task<string> Tool(string program, params string[] arguments)
+    {
+        ProcessStartInfo start = new(program) { RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (string argument in arguments)
+            start.ArgumentList.Add(argument);
+        using Process process = Process.Start(start)!;
+        string output = await process.StandardOutput.ReadToEndAsync();
+        string error = await process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync();
+        Assert.True(process.ExitCode == 0, output + error);
+        return output;
     }
 
     private sealed record FrogRun(int ExitCode, string Output, string Error);

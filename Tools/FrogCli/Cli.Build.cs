@@ -41,7 +41,7 @@ internal sealed partial class Cli
         bool wantShared = _args.Flag("shared") || !_args.Flag("static");
 
         (string entry, FrogProject? project) = ResolveLibraryEntry();
-        // One code base for every platform (FROGLET_SPEC.md §15.4.4): logic.android.flet, logic.phone.flet or
+        // One code base for every platform (FROGLET_SPEC.md §15.4.4): logic.android.flet, logic.mobile.flet or
         // logic.native.flet, when there is one, is the build's.
         entry = FletPlatforms.ResolveSourceFile(entry, platform ?? FletPlatforms.DefaultFor(FletBuildTarget.Native));
         string name = _args.Value("name") is { } requested
@@ -102,7 +102,7 @@ internal sealed partial class Cli
             // static one names them itself (the report lists them).
             IReadOnlyList<string> linker = host.NativeLibraries?.GetLinkerArguments(
                 library.NativeLibraries, Path.GetDirectoryName(entry)) ?? [];
-            build = await BuildLibrary(compiler, library, output, wantStatic, wantShared, linker, foreign);
+            build = await BuildLibrary(compiler, library, output, wantStatic, wantShared, linker, foreign, platform);
             loader.Complete(success: build.Error is null);
         }
         if (build.Error is not null)
@@ -216,9 +216,14 @@ internal sealed partial class Cli
     /// </summary>
     private static async Task<LibraryBuild> BuildLibrary(string compiler, FletCLibraryResult library, string output,
         bool wantStatic, bool wantShared, IReadOnlyList<string> linker,
-        IReadOnlyList<Froglet.Compilation.Foreign.FletForeignFile>? foreign = null)
+        IReadOnlyList<Froglet.Compilation.Foreign.FletForeignFile>? foreign = null, string? platform = null)
     {
         foreign ??= [];
+        // The library's format: android is ELF whatever machine builds it (the NDK's clang runs on macOS and Windows
+        // too); any other target is built by the host's compiler, in the host's format.
+        bool android = platform == "android";
+        bool windows = !android && OperatingSystem.IsWindows();
+        bool apple = !android && OperatingSystem.IsMacOS();
         string staging = output + "." + Guid.NewGuid().ToString("N")[..12] + ".tmp";
         string sources = Path.Combine(staging, "src");
         Directory.CreateDirectory(sources);
@@ -241,7 +246,7 @@ internal sealed partial class Cli
                 await File.WriteAllTextAsync(Path.Combine(staging, "bindings", file.Name), file.Content);
             }
 
-            string[] flags = LibraryCompilerFlags(sources);
+            string[] flags = LibraryCompilerFlags(sources, windows);
             List<string> produced = [library.HeaderFileName];
             if (wantStatic)
             {
@@ -250,7 +255,7 @@ internal sealed partial class Cli
                     [.. flags, "-c", library.SourceFileName, "-o", objectFile], sources, null);
                 if (code != 0)
                     return new LibraryBuild([], error);
-                string archive = OperatingSystem.IsWindows() ? library.Name + "_static.lib" : "lib" + library.Name + ".a";
+                string archive = windows ? library.Name + "_static.lib" : "lib" + library.Name + ".a";
                 (code, error) = await Archive(compiler, Path.Combine(staging, archive), objectFile, sources);
                 File.Delete(objectFile);
                 if (code != 0)
@@ -259,15 +264,20 @@ internal sealed partial class Cli
             }
             if (wantShared)
             {
-                string shared = OperatingSystem.IsWindows() ? library.Name + ".dll"
-                    : OperatingSystem.IsMacOS() ? "lib" + library.Name + ".dylib" : "lib" + library.Name + ".so";
+                string shared = windows ? library.Name + ".dll"
+                    : apple ? "lib" + library.Name + ".dylib" : "lib" + library.Name + ".so";
                 List<string> arguments = [.. flags, "-shared", library.SourceFileName, "-o", Path.Combine(staging, shared)];
-                if (OperatingSystem.IsMacOS())
+                if (apple)
                     arguments.AddRange(["-Wl,-install_name,@rpath/" + shared, "-Wl,-x"]);
-                else if (!OperatingSystem.IsWindows())
+                else if (!windows)
                     arguments.AddRange(["-Wl,-soname," + shared, "-s"]);
+                // Android 15 devices may use 16 KB pages, and Google Play refuses a library whose segments are aligned
+                // to 4 KB for an application targeting it: NDK r28 and later align to 16 KB, older ones (the default of
+                // Android Gradle Plugin 8) are told to.
+                if (android)
+                    arguments.Add("-Wl,-z,max-page-size=16384");
                 arguments.AddRange(linker);
-                if (!OperatingSystem.IsWindows())
+                if (!windows)
                     arguments.Add("-lm");
                 (int code, string error) = await Execute(compiler, arguments, sources, null);
                 if (code != 0)
@@ -309,10 +319,10 @@ internal sealed partial class Cli
     /// The flags a library is compiled with: optimised, position independent, every symbol hidden but the exports,
     /// and the build folder mapped away so no absolute path reaches the output.
     /// </summary>
-    internal static string[] LibraryCompilerFlags(string sources)
+    internal static string[] LibraryCompilerFlags(string sources, bool windows)
     {
         List<string> flags = ["-std=c11", "-O2", "-fvisibility=hidden", "-ffile-prefix-map=" + sources + "=."];
-        if (!OperatingSystem.IsWindows())
+        if (!windows)
             flags.Add("-fPIC");
         return [.. flags];
     }
