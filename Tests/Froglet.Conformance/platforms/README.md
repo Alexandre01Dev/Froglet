@@ -1,9 +1,10 @@
 # Conformance cases: platforms (FROGLET_SPEC.md §15.4)
 
 These cases are what an implementation of §15.4 must pass: the compiler (`Froglet`), `frog check` and
-`frog build`, and later the language server. They are **not wired to any test yet**. Lot P1 adds the runner
-(`Tests/Froglet.Tests/PlatformConformanceTests.cs`), and each case is expected to pass from the lot that
-implements it (see `docs/PLATFORMS-DESIGN.md` §5).
+`frog build`, and later the language server. `Tests/Froglet.Tests/PlatformConformanceTests.cs` runs them all: each
+check case's diagnostics on every compilation, its runs on the virtual machine, and the generate cases' files
+(`FletSystemFiles`). The pieces have their own tests beside it (`PlatformTests`, `PlatformSystemFilesTests`), the
+same selected programs run on typed IL and native C there, and `FrogPlatformsCliTests` drives the real `frog`.
 
 Only one Froglet compiler exists, the C# one. LilyFrame's Rust code only reads `froglet.fletproj`
 (`lilyframe-host/src/project.rs`, `grants.rs`), so it is held only to the manifest cases. Those are the cases whose

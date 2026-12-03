@@ -3225,9 +3225,13 @@ rest with a diagnostic at the source line:
 
 ### 15.4 Platforms and Application Settings
 
-> Stage: specification, not implemented. Proposed on 2026-12-03; the syntax waits for the user's decisions
-> (`docs/platforms/QUESTIONS.md`). Rationale, prior art, the code each part touches and the implementation plan:
-> `docs/PLATFORMS-DESIGN.md`. Conformance cases: `Tests/Froglet.Conformance/platforms/`.
+> Stage: implemented in the C# compiler and `frog` on 2026-12-03, with the defaults of `docs/platforms/QUESTIONS.md`
+> (decided that day). Rationale, prior art and the code each part touches: `docs/PLATFORMS-DESIGN.md`. Conformance
+> cases: `Tests/Froglet.Conformance/platforms/`, run by `PlatformConformanceTests`. Not implemented yet: the language
+> server's hover, code lenses, fixes and completions (§15.4.11), `FletHostBuilder.AddModuleInterface`, `@platform` in
+> `.fleti` files and the generator's `Platforms` (§15.4.7), per-member platforms of a native module,
+> `FletLoweringContext.Platforms` (§15.4.10), `frog add --partial` and the registry (`docs/PLATFORMS-DESIGN.md` §8), and
+> `std.permissions` on the mobile hosts and the web (lot P7).
 
 One source tree builds for every target (§15.3). This section adds the operating systems: how a project names the
 platforms it ships on, how code that differs from one platform to another is written and checked, and how the

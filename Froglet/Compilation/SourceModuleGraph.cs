@@ -1364,6 +1364,19 @@ internal sealed class SourceModuleGraphBuilder
         }
 
         owner = target;
+        // A package's own 'platforms' line says where it works (FROGLET_SPEC.md §15.4.7): the program of a platform it
+        // excludes may not include or import it.
+        if (_platforms is not null && target.Manifest.Platforms.Targeted is { } works && !works.Contains(_platforms.Platform))
+        {
+            Report(
+                "FLET4123",
+                $"Package '{target.Name}' is not available here: it works on {(works.IsEmpty ? "no platform" : works.ToString())} " +
+                "('platforms' line of its manifest). Use it from a per-platform file, or a 'when platform' arm's code in one.",
+                module,
+                pathSpan.Length > 0 ? pathSpan : span);
+            path = string.Empty;
+            return false;
+        }
         return TryResolvePlatformFile(
             Path.GetFullPath(Path.Combine(target.RootDirectory, Path.Combine(segments)) + ".flet"), module, segments,
             pathSpan.Length > 0 ? pathSpan : span, out path);

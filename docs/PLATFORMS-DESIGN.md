@@ -649,3 +649,51 @@ linux   categories  Office
   - A fragment adding an entitlement the manifest does not ask for: allowed, but `frog build` must list it.
   - A 64 KB reason.
   - A malformed `app id`.
+
+## 10. Implementation status (2026-12-03)
+
+The defaults of `docs/platforms/QUESTIONS.md` were decided on 2026-12-03 and lots P1 to P5 are implemented in the C#
+compiler and `frog`, in the `alexandre/froglet` repository (branch `feat/froglet-platforms`).
+
+**How it differs from §4 and §5.**
+
+- **Selection blanks text rather than rewriting trees.** For each targeted platform, every file with a construct of
+  §15.4 is read once (`FletPlatformFile`), and its program for the platform is the same text with what the platform
+  does not have overwritten: blanks, and a block comment holding the line breaks when it can, else blanks with
+  `SourceText.WithLinesOf` keeping the file's lines. Lowering, name resolution, type checking and every backend then
+  see an ordinary file, and every diagnostic of the kept code keeps the line and column of the file the user wrote.
+  A tree rewriter would have had to know every node kind; the extension lowerer's rewriter does not.
+- **N passes (§4, version 1).** `FletCompilation` checks the compilation platform's program first, then the others,
+  and merges the diagnostics (`FletPlatformPassResults`): one found in some programs only ends with `(on linux)` and
+  lists its platforms in `Diagnostic.Platforms`. A use of what selection removed (FLET1202, 1204, 1213, 1214) becomes
+  FLET4123; what follows it on its line is dropped as its consequence; a use of an abstract function with no
+  implementation here is already FLET4122.
+- **FLET1299 across arms**: each pass records the type the compiler infers for the arm it kept
+  (`BytecodeCompiler.TypeProbes`), and the arms are compared once all passes are done.
+- **Cascades.** A file that breaks its module's contract (FLET4120) is replaced by the contract in the programs of
+  its platforms, so that each use of the module is not one more error.
+- **The system files** are in `Froglet/ProjectSystem/SystemFiles/` (`FletSystemFiles`, `FletSystemFragments`) rather
+  than in `Tools/FrogCli/NativeFiles/`, so that tests, the language server and hosts can use them without `frog`.
+  `frog build --target <platform> --print-native-files` writes them under `.frog/build/<platform>/`.
+- **`std.permissions`** is the contract and its desktop answer (`"granted"`), as Froglet source; the hosts' prompts
+  are lot P7.
+
+**Not done yet.**
+
+| Item | Spec | Lot |
+|---|---|---|
+| The language server's hover, code lenses, three fixes and completions; per-platform language variants (`froglet-ios`…) | §15.4.11 | P6 |
+| `FletHostBuilder.AddModuleInterface`, `@platform` in `.fleti` files, `Platforms` on the generator's attributes, per-member platforms of native modules | §15.4.7 | P2 |
+| `FletLoweringContext.Platforms`; a bytecode module recording its platform | §15.4.10 | P2 |
+| `frog add --partial`, the registry's index and badges | §8 | P8 |
+| `std.permissions` on Android, iOS, macOS, Windows, the Linux portals and the web; LilyFrame's approval screen | §15.4.8 | P7 |
+| A bound on a reason's length; `frog build` listing the entitlements a fragment adds | §9 | P5 |
+| Checking the generated files with `plutil -lint`, `aapt2 link`, `MakeAppx`, `desktop-file-validate` on the real systems | §9 | P5 |
+| One pass with platform masks (§4, version 2) | §4 | later |
+
+**Tests.** The corpus runner `PlatformConformanceTests` (49 check cases, each on every compilation and every run,
+and the 3 generate cases); `PlatformTests` (names, manifest lines with seeded random input, parser, blanking,
+selection, overloads, availability, `std.permissions`, the same selected programs on the VM, typed IL and native C);
+`PlatformSystemFilesTests` (every system file, fragments and FLET4220-4223, hostile and seeded random fragments);
+`FrogSupplyChainTests` (a package's `platforms` line, a package reaching the camera); `FrogPlatformsCliTests` (the
+real `frog`). Mutants: `scripts/platform-mutants.py`.
