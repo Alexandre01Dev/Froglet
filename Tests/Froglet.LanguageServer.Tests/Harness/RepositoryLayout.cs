@@ -51,7 +51,7 @@ public static class RepositoryLayout
 
         while (directory is not null)
         {
-            if (File.Exists(Path.Combine(directory.FullName, "FrogEngine.sln")))
+            if (File.Exists(Path.Combine(directory.FullName, "Froglet.sln")))
                 return directory.FullName;
 
             directory = directory.Parent;
@@ -62,10 +62,10 @@ public static class RepositoryLayout
             .GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), inherit: false)
             .Cast<System.Reflection.AssemblyMetadataAttribute>()
             .FirstOrDefault(attribute => attribute.Key == "FrogletRepositoryRoot")?.Value;
-        if (recorded is not null && File.Exists(Path.Combine(recorded, "FrogEngine.sln")))
+        if (recorded is not null && File.Exists(Path.Combine(recorded, "Froglet.sln")))
             return recorded;
 
         throw new DirectoryNotFoundException(
-            $"No FrogEngine.sln found above '{AppContext.BaseDirectory}'.");
+            $"No Froglet.sln found above '{AppContext.BaseDirectory}'.");
     }
 }

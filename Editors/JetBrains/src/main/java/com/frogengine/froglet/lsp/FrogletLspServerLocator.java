@@ -31,7 +31,7 @@ public final class FrogletLspServerLocator {
 
     /**
      * The property that lets a build inside the opened project be started. Off by default: a cloned folder can plant
-     * {@code Tools/FrogletLanguageServer/bin/…/FrogletLanguageServer.dll} beside a {@code FrogEngine.sln}, and opening
+     * {@code Tools/FrogletLanguageServer/bin/…/FrogletLanguageServer.dll} beside a {@code Froglet.sln}, and opening
      * a file there must not run it (Docs/froglet/security.md). Set it in the IDE's VM options, never in the project.
      */
     public static final String ALLOW_REPOSITORY_BUILD = "froglet.lsp.allowRepositoryBuild";
@@ -123,7 +123,7 @@ public final class FrogletLspServerLocator {
     /** Walks up looking for a server built inside this repository. */
     public static @Nullable String findRepositoryBuild(@NotNull Path start) {
         for (Path directory = start.toAbsolutePath(); directory != null; directory = directory.getParent()) {
-            if (!directory.resolve("FrogEngine.sln").toFile().isFile()) {
+            if (!directory.resolve("Froglet.sln").toFile().isFile()) {
                 continue;
             }
 

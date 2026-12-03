@@ -31,7 +31,7 @@ function adapterCommandFor(target) {
 function findRepositoryCli(startPath) {
   let directory = startPath;
   while (directory && directory !== path.dirname(directory)) {
-    if (fs.existsSync(path.join(directory, "FrogEngine.sln"))) {
+    if (fs.existsSync(path.join(directory, "Froglet.sln"))) {
       for (const configuration of ["Debug", "Release"]) {
         for (const [project, assembly] of [["FrogCli", "frog.dll"], ["FrogletCli", "FrogletCli.dll"]]) {
           const candidate = path.join(directory, "Tools", project, "bin", configuration, "net10.0", assembly);

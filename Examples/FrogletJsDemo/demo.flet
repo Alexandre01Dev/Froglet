@@ -4,5 +4,5 @@ const second = 23
 fun add(left, right) { return left + right; }
 
 var answer = add(first, second)
-print("Bonjour depuis Froglet !")
+print("Hello from Froglet!")
 print("19 + 23 =", answer)

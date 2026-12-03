@@ -18,7 +18,7 @@ test("a .dll adapter runs through dotnet with the debug subcommand", () => {
 test("the setting wins over the environment, which wins over the repository build", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "froglet-dap-"));
   try {
-    fs.writeFileSync(path.join(root, "FrogEngine.sln"), "");
+    fs.writeFileSync(path.join(root, "Froglet.sln"), "");
     const dll = path.join(root, "Tools", "FrogletCli", "bin", "Debug", "net10.0", "FrogletCli.dll");
     fs.mkdirSync(path.dirname(dll), { recursive: true });
     fs.writeFileSync(dll, "");
@@ -40,7 +40,7 @@ test("the setting wins over the environment, which wins over the repository buil
 test("the repository build prefers frog over the deprecated FrogletCli alias", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "froglet-dap-"));
   try {
-    fs.writeFileSync(path.join(root, "FrogEngine.sln"), "");
+    fs.writeFileSync(path.join(root, "Froglet.sln"), "");
     for (const [project, assembly] of [["FrogCli", "frog.dll"], ["FrogletCli", "FrogletCli.dll"]]) {
       const dll = path.join(root, "Tools", project, "bin", "Debug", "net10.0", assembly);
       fs.mkdirSync(path.dirname(dll), { recursive: true });
@@ -58,7 +58,7 @@ test("an untrusted folder's CLI build and workspace adapter path are never used"
   // script: neither may start (Docs/froglet/security.md).
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "froglet-dap-hostile-"));
   try {
-    fs.writeFileSync(path.join(root, "FrogEngine.sln"), "");
+    fs.writeFileSync(path.join(root, "Froglet.sln"), "");
     const dll = path.join(root, "Tools", "FrogCli", "bin", "Debug", "net10.0", "frog.dll");
     fs.mkdirSync(path.dirname(dll), { recursive: true });
     fs.writeFileSync(dll, "");

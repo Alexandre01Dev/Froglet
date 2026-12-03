@@ -10,6 +10,6 @@ button.addEventListener("click", () => {
             output.textContent += chunk;
         });
     } catch (error) {
-        output.textContent += `Erreur JavaScript : ${String(error?.message ?? error)}`;
+        output.textContent += `JavaScript error: ${String(error?.message ?? error)}`;
     }
 });

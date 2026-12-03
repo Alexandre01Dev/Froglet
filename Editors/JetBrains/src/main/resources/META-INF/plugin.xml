@@ -9,18 +9,18 @@
 
     <depends>com.intellij.modules.platform</depends>
     <depends>com.intellij.modules.lang</depends>
-    <!-- API LSP de la plateforme : présente dans les IDE commerciaux, ce que Rider est.
-         Voir Editors/PARITY.md pour la décision et ce qui la renverserait. -->
+    <!-- The platform's LSP API: present in the commercial IDEs, which Rider is.
+         See Editors/PARITY.md for the decision and what would reverse it. -->
     <depends>com.intellij.modules.ultimate</depends>
 
     <extensions defaultExtensionNs="com.intellij">
-        <!-- Diagnostics, complétion, survol, signature, définition, références, renommage,
-             symboles et coloration sémantique viennent tous de froglet-lsp. Ce qui reste
-             ci-dessous ne relève pas d'un serveur de langage : types de fichiers et analyse
-             syntaxique (nécessaires au PSI), coloration de repli, formatage (le serveur n'en
-             propose pas : aucun style canonique dans FROGLET_SPEC.md), fichiers .fletproj (hors
-             du sélecteur du serveur), intentions, génération et exécution.
-             Inventaire de parité : Editors/PARITY.md -->
+        <!-- Diagnostics, completion, hover, signature, definition, references, rename,
+             symbols and semantic highlighting all come from froglet-lsp. What remains
+             below is not a language server's business: file types and parsing
+             (needed by the PSI), fallback highlighting, formatting (the server does not
+             offer it: no canonical style in FROGLET_SPEC.md), .fletproj files (outside
+             the server's selector), intentions, generation and running.
+             Parity inventory: Editors/PARITY.md -->
         <platform.lsp.serverSupportProvider
             implementation="com.frogengine.froglet.lsp.FrogletLspServerSupportProvider"/>
         <writingAccessProvider

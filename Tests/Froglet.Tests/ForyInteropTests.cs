@@ -30,7 +30,7 @@ public sealed class ForyInteropTests(ITestOutputHelper output)
     [
         ("int", "Int", "Ok(300)", "300", false),
         ("negative", "Int", "Ok(-9000000000)", "-9000000000", false),
-        ("string", "String", "Ok(grenouille 🐸 é)", "\"grenouille 🐸 é\"", false),
+        ("string", "String", "Ok(frog 🐸 é)", "\"frog 🐸 é\"", false),
         ("float", "Float", "Ok(1.5)", "1.5", false),
         ("bool", "Bool", "Ok(true)", "true", false),
         ("list_of_strings", "List<String>", "Ok([a, bc, ])", "words", false),

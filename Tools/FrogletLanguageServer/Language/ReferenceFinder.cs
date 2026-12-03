@@ -56,18 +56,18 @@ public static class ReferenceFinder
     public static RenameRefusal? Validate(string newName)
     {
         if (string.IsNullOrWhiteSpace(newName))
-            return new RenameRefusal("Le nouveau nom ne peut pas être vide.");
+            return new RenameRefusal("The new name cannot be empty.");
 
         if (SyntaxFacts.GetKeywordKind(newName) != SyntaxKind.IdentifierToken)
-            return new RenameRefusal($"« {newName} » est un mot-clé de Froglet.");
+            return new RenameRefusal($"'{newName}' is a Froglet keyword.");
 
         if (!char.IsLetter(newName[0]) && newName[0] != '_')
-            return new RenameRefusal($"« {newName} » ne commence pas par une lettre ou un souligné.");
+            return new RenameRefusal($"'{newName}' does not start with a letter or an underscore.");
 
         foreach (char character in newName)
         {
             if (!char.IsLetterOrDigit(character) && character != '_')
-                return new RenameRefusal($"« {newName} » contient le caractère « {character} », interdit dans un nom.");
+                return new RenameRefusal($"'{newName}' contains the character '{character}', which is not allowed in a name.");
         }
 
         return null;
@@ -81,7 +81,7 @@ public static class ReferenceFinder
                 yield return name.IdentifierToken;
                 break;
             // The left-hand side of `x = ...` is a bare token on the assignment node, not a
-            // NameExpression. Missing it made rename leave `x = nouveau + y` behind — the
+            // NameExpression. Missing it made rename leave `x = renamed + y` behind — the
             // assignment still writing to the old name, and the file no longer meaning what
             // the user asked for.
             case AssignmentExpressionSyntax assignment:

@@ -198,7 +198,7 @@ public sealed class DocsGuideSnippetTests
         while (directory is not null)
         {
             if (File.Exists(Path.Combine(directory.FullName, "FROGLET_SPEC.md")) &&
-                File.Exists(Path.Combine(directory.FullName, "FrogEngine.sln")))
+                File.Exists(Path.Combine(directory.FullName, "Froglet.sln")))
             {
                 string guidePath = Path.Combine(directory.FullName, "Docs", "guide", "index.html");
                 if (!File.Exists(guidePath))
@@ -211,7 +211,7 @@ public sealed class DocsGuideSnippetTests
             directory = directory.Parent;
         }
         throw new DirectoryNotFoundException(
-            $"Could not find FROGLET_SPEC.md / FrogEngine.sln above {AppContext.BaseDirectory}.");
+            $"Could not find FROGLET_SPEC.md / Froglet.sln above {AppContext.BaseDirectory}.");
     }
 
     private sealed record GuideSnippet(string Id, string Source, string ExpectedOutput);

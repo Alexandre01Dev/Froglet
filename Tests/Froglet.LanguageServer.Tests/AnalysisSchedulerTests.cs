@@ -204,8 +204,8 @@ public sealed class AnalysisSchedulerTests
     {
         const string uri = "file:///scheduler/reopened.flet";
         const string path = "/scheduler/reopened.flet";
-        TextDocumentState beforeClose = new(uri, path, "froglet", 1, "print(ancien_nom)\n", PositionEncoding.Utf16);
-        TextDocumentState afterReopen = new(uri, path, "froglet", 1, "print(nouveau_nom)\n", PositionEncoding.Utf16);
+        TextDocumentState beforeClose = new(uri, path, "froglet", 1, "print(old_name)\n", PositionEncoding.Utf16);
+        TextDocumentState afterReopen = new(uri, path, "froglet", 1, "print(new_name)\n", PositionEncoding.Utf16);
         TaskCompletionSource oldAnalysisStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource releaseOldAnalysis = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource reopenedPublished = new(TaskCreationOptions.RunContinuationsAsynchronously);
