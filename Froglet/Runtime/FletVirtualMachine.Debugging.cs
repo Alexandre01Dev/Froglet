@@ -111,6 +111,9 @@ public sealed partial class FletVirtualMachine
         return frame.LocalCells?[slot]?.Value ?? _stack[frame.BasePointer + slot];
     }
 
+    /// <summary>The value on top of the operand stack, before the current instruction runs (a trace of values).</summary>
+    internal FletValue PeekDebugStack() => _stackPointer > 0 ? _stack[_stackPointer - 1] : FletValue.Null;
+
     internal bool TryReadDebugUpvalue(int frameIndex, int index, out FletValue value)
     {
         CallFrame frame = _callFrames[frameIndex];
