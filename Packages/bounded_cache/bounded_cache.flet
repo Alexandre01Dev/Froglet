@@ -23,16 +23,22 @@ export class CacheOptions {
 
 /// A bounded cache over one storage. Create it, `open` it, hand `storage` to whatever writes the files.
 export class BoundedCache {
+    /// The storage the cache owns: hand it to whatever writes the cache's files.
     var storage: Storage;
+    /// The limits the cache was created with.
     var options: CacheOptions;
     /// How many files of a previous run were removed at open.
     var leftoversRemoved: Int = 0;
     /// How many files the limits have removed since open.
     var evicted: Int = 0;
+    /// True once `start` (or `open`) succeeded.
     var opened: Bool = false;
+    /// True once `close` was called: every operation then answers "closed".
     var closed: Bool = false;
+    /// The names `protect` marked: never removed by the limits.
     var protectedNames: Set<String>;
 
+    /// A cache over every file of `storage`. Nothing is touched until `open`.
     init(storage: Storage, options: CacheOptions) {
         this.storage = storage;
         this.options = options;

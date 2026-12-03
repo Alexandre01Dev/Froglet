@@ -87,8 +87,11 @@ export class LogOptions {
 
 /// An append-only log named `name` in a storage. Create it, then `open` (or `start`) it.
 export class AppendLog {
+    /// The storage the files live in.
     var storage: Storage;
+    /// The log's name: its files are `<name>.<number>.seg`.
     var name: String = "";
+    /// The options the log was created with.
     var options: LogOptions;
 
     /// One past the position of the last record appended. Positions start at 0 and are never reused.
@@ -99,33 +102,48 @@ export class AppendLog {
     var recoveredBytes: Int = 0;
     /// Records that were written but can no longer be read, because a damaged block was skipped at open.
     var lostRecords: Int = 0;
+    /// True once `start` (or `open`) succeeded.
     var opened: Bool = false;
+    /// True once `close` was called: every operation then answers "closed".
     var closed: Bool = false;
 
-    // The index: one entry per block, in position order.
+    /// Internal: The index: one entry per block, in position order.
     var blockFirst: List<Int> = [];
+    /// Index: how many records each block holds.
     var blockCount: List<Int> = [];
+    /// Index: the segment number each block is in.
     var blockSegment: List<Int> = [];
+    /// Index: each block's offset in its segment file.
     var blockOffset: List<Int> = [];
+    /// Index: each block's size in the file, header and trailing checksum included.
     var blockSize: List<Int> = [];
+    /// Index: the key of each block's first record.
     var blockFirstKey: List<Int> = [];
+    /// Index: the key of each block's last record.
     var blockLastKey: List<Int> = [];
 
-    // Segment files, oldest first: their numbers and sizes.
+    /// Internal: Segment files, oldest first: their numbers and sizes.
     var segmentNumbers: List<Int> = [];
+    /// The size in bytes of each segment file, oldest first.
     var segmentSizes: List<Int> = [];
 
-    // Records appended and not yet written as a block.
+    /// Internal: Records appended and not yet written as a block.
     var pending: List<List<UInt8>> = [];
+    /// The keys of the records waiting in `pending`.
     var pendingKeys: List<Int> = [];
+    /// The bytes waiting in `pending`, as counted against `blockBytes`.
     var pendingBytes: Int = 0;
+    /// The key of the last record appended: the next key may not be lower.
     var lastKey: Int = 0;
 
-    // The block read last, decoded: reading neighbours costs nothing more.
+    /// Internal: The block read last, decoded: reading neighbours costs nothing more.
     var cachedBlock: Int = 0;
+    /// The records of the block read last.
     var cachedRecords: List<List<UInt8>> = [];
+    /// The keys of the block read last.
     var cachedKeys: List<Int> = [];
 
+    /// A log named `name` in `storage`. Nothing is read or written until `start` or `open`.
     init(storage: Storage, name: String, options: LogOptions) {
         this.storage = storage;
         this.name = name;
@@ -142,7 +160,7 @@ export class AppendLog {
         return this.name + "." + digits + ".seg";
     }
 
-    // The segment number in a file name of this log, or -1.
+    /// Internal: The segment number in a file name of this log, or -1.
     fun segmentNumberOf(fileName: String): Int {
         String prefix = this.name + ".";
         if (!fileName.startsWith(prefix) || !fileName.endsWith(".seg")) {
@@ -209,7 +227,7 @@ export class AppendLog {
         return this.length;
     }
 
-    // Reads the block headers of one segment into the index.
+    /// Internal: Reads the block headers of one segment into the index.
     fun scanSegment(number: Int, last: Bool, expected: Int): Int {
         String fileName = this.segmentName(number);
         Int size = this.storage.size(fileName);
@@ -410,6 +428,7 @@ export class AppendLog {
         return count;
     }
 
+    /// Internal: empties the waiting records once they are written.
     fun forgetPending() {
         List<List<UInt8>> noRecords = [];
         List<Int> noKeys = [];
@@ -418,6 +437,7 @@ export class AppendLog {
         this.pendingBytes = 0;
     }
 
+    /// Drops the decoded block kept from the last read, so the next read goes to storage again.
     fun forgetCachedBlock() {
         List<List<UInt8>> noRecords = [];
         List<Int> noKeys = [];
@@ -426,7 +446,7 @@ export class AppendLog {
         this.cachedKeys = noKeys;
     }
 
-    // The index entry of the block holding `position`, or a negative code.
+    /// Internal: The index entry of the block holding `position`, or a negative code.
     fun blockOf(position: Int): Int {
         Int low = 0;
         Int high = this.blockFirst.length - 1;
@@ -445,7 +465,7 @@ export class AppendLog {
         return -11;
     }
 
-    // Reads, verifies and decodes block `entry` into the one-block cache.
+    /// Internal: Reads, verifies and decodes block `entry` into the one-block cache.
     fun loadBlock(entry: Int): Int {
         if (this.cachedBlock == entry) {
             return 0;
@@ -796,12 +816,19 @@ export class AppendLog {
 
 /// The fields at the start of a block, as read from storage and checked.
 export class BlockHeader {
+    /// True when the payload is LZ4-compressed.
     var compressed: Bool = false;
+    /// How many records the block holds.
     var recordCount: Int = 0;
+    /// The position of the block's first record.
     var firstRecord: Int = 0;
+    /// The key of the block's first record.
     var firstKey: Int = 0;
+    /// The key of the block's last record.
     var lastKey: Int = 0;
+    /// The payload's length once uncompressed.
     var rawLength: Int = 0;
+    /// The payload's length in the file.
     var storedLength: Int = 0;
     /// Bytes from the marker to the end of the header checksum.
     var headerBytes: Int = 0;

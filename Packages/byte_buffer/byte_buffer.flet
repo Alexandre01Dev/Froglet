@@ -15,6 +15,7 @@
 
 /// Appends bytes to a list it owns. Read the result from `bytes`.
 export class ByteWriter {
+    /// The bytes: what the writer produced, or what the reader reads.
     var bytes: List<UInt8> = [];
 
     /// How many bytes were written.
@@ -121,11 +122,16 @@ export class ByteWriter {
 /// A read that does not fit sets `failed` and returns zero (or an empty list); so does a variable-length integer
 /// that is malformed. Reads after a failure return zero too, so a decoder checks `failed` once, at the end.
 export class ByteReader {
+    /// The bytes: what the writer produced, or what the reader reads.
     var bytes: List<UInt8> = [];
+    /// The offset of the next byte to read.
     var at: Int = 0;
+    /// One past the last byte the reader may read.
     var end: Int = 0;
+    /// True once a read did not fit or was malformed. Sticky: check it once, at the end.
     var failed: Bool = false;
 
+    /// Reads the whole of `bytes`.
     init(bytes: List<UInt8>) {
         this.bytes = bytes;
         this.at = 0;
@@ -154,6 +160,7 @@ export class ByteReader {
         return !this.failed && this.at == this.end;
     }
 
+    /// One byte, 0 to 255: what `u8` wrote.
     fun readU8(): Int {
         if (this.failed || this.at >= this.end) {
             this.failed = true;
@@ -164,6 +171,7 @@ export class ByteReader {
         return value;
     }
 
+    /// An unsigned 16-bit integer, little-endian: what `u16` wrote.
     fun readU16(): Int {
         if (this.failed || this.end - this.at < 2) {
             this.failed = true;
@@ -174,6 +182,7 @@ export class ByteReader {
         return value;
     }
 
+    /// An unsigned 32-bit integer, little-endian: what `u32` wrote.
     fun readU32(): Int {
         if (this.failed || this.end - this.at < 4) {
             this.failed = true;

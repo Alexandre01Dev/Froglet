@@ -24,15 +24,18 @@ export class FileStorage : Storage {
     /// False when the folder could not be created: every operation then answers -3.
     var usable: Bool = false;
 
+    /// The storage of the folder `directory`, created with its parents if needed. Check `usable`.
     init(directory: String) {
         this.directory = directory;
         this.usable = directory.length > 0 && fst_make_directory(directory) == 0;
     }
 
+    /// The path of the file `name` inside the folder.
     fun path(name: String): String {
         return this.directory + "/" + name;
     }
 
+    /// The names of the files ([`block_storage.Storage`]).
     fun names(): List<String> {
         List<String> result = [];
         if (!this.usable) {
@@ -48,6 +51,7 @@ export class FileStorage : Storage {
         return result;
     }
 
+    /// The size of a file, or -1 ([`block_storage.Storage`]).
     fun size(name: String): Int {
         if (!this.usable || !validName(name)) {
             return -1;
@@ -55,6 +59,7 @@ export class FileStorage : Storage {
         return fst_size(this.path(name));
     }
 
+    /// Appends `count` bytes from offset `at` to `into`, all or nothing ([`block_storage.Storage`]).
     fun read(name: String, at: Int, count: Int, into: List<UInt8>): Int {
         if (!this.usable) {
             return -3;
@@ -91,6 +96,7 @@ export class FileStorage : Storage {
         return result;
     }
 
+    /// Writes `bytes` at offset `at`, creating or growing the file ([`block_storage.Storage`]).
     fun write(name: String, at: Int, bytes: List<UInt8>): Int {
         if (!this.usable) {
             return -3;
@@ -101,6 +107,7 @@ export class FileStorage : Storage {
         return fst_write(this.path(name), at, bytes);
     }
 
+    /// Cuts a file down to `size` bytes ([`block_storage.Storage`]).
     fun truncate(name: String, size: Int): Int {
         if (!this.usable || !validName(name)) {
             return -1;
@@ -108,6 +115,7 @@ export class FileStorage : Storage {
         return fst_truncate(this.path(name), size);
     }
 
+    /// Deletes a file ([`block_storage.Storage`]).
     fun remove(name: String): Int {
         if (!this.usable || !validName(name)) {
             return -1;
@@ -115,6 +123,7 @@ export class FileStorage : Storage {
         return fst_remove(this.path(name));
     }
 
+    /// When the file was last written, in seconds ([`block_storage.Storage`]).
     fun modified(name: String): Int {
         if (!this.usable || !validName(name)) {
             return -1;
@@ -122,6 +131,7 @@ export class FileStorage : Storage {
         return fst_modified(this.path(name));
     }
 
+    /// The storage's clock, in seconds ([`block_storage.Storage`]).
     fun now(): Int {
         return fst_now();
     }

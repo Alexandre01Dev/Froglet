@@ -20,6 +20,30 @@ Names use `_` because a package name is also an import root (`import paged_list.
 Everything but `file_storage` is plain Froglet with no capability, and runs wherever Froglet runs, the browser
 playground included (with `MemoryStorage`). Trees and graphs on disk are out of scope.
 
+## Documentation
+
+Each package documents itself, in the form `frog publish` packs and frogpkg shows (`docs/*.md` beside the code,
+the README as the first page, the API reference generated from the `///` comments):
+
+| Page | In | Says |
+|---|---|---|
+| README | every package | what it is, a runnable example, the members |
+| `docs/how-it-works.md` | every package | the bytes on disk, the path of a write and of a read, what is in memory, the decisions and their reasons, limits and guarantees |
+| `docs/design.md` | `append_log`, `paged_list` | the decisions in full: explicit paged collections, Fory, deltas, LZ4 rather than zstd, what was set aside (columns, trees, graphs), with the size and speed measurements and their conditions |
+| `docs/guarantees.md` | `append_log`, `paged_list` | damaged files, sudden stop, refused writes, concurrent use, hosts without a disk |
+| `docs/packages.md` | every package | the family: which package rests on which, which to choose |
+
+Every example marked `froglet run` is run by `frog publish` and its output compared. `frog doc` in a package
+folder writes the documentation package to `.frog/doc`.
+
+## First consumer
+
+The packages are general; the first intended use is the history of the Scalpel process inspector, which today
+lives in the JavaScript model of its launcher, capped at 60 points per pane. That model moves to Froglet with
+Scalpel v4; `PagedList` plugs in then. Its surface covers what the history needs: append (`add`), the last N
+points (`slice(-n, length)`), `length`, and an older range when the user goes back (`slice`, or `beginRange` /
+`paged_list.future` to stay responsive). No JavaScript binding is written.
+
 ## Running the tests
 
 ```sh

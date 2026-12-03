@@ -14,10 +14,15 @@ import paged_list.codecs.{intCodec};
 export class PagedMap {
     /// How many keys the map holds.
     var length: Int = 0;
+    /// The values, one element per `set`.
     var values: PagedList;
+    /// The key of every operation, in order.
     var keyLog: PagedList;
+    /// For every operation, the index of its value in `values`, or -1 for a removal.
     var operations: PagedList;
+    /// The keys in memory: key to the index of its value.
     var index: Map<Any, Int> = {};
+    /// True once `close` was called: every operation then answers "closed".
     var closed: Bool = false;
     /// 0, or the negative code of what kept the map from opening (`statusText`).
     var status: Int = 0;
@@ -57,8 +62,8 @@ export class PagedMap {
         this.length = this.index.length;
     }
 
-    // Rebuilds the keys from the operations written so far. An operation counts only if its key, its entry and
-    // its value were all written: a crash between the three leaves it out, whole.
+    /// Internal: Rebuilds the keys from the operations written so far. An operation counts only if its key, its entry and
+    /// its value were all written: a crash between the three leaves it out, whole.
     fun replay(): Int {
         Int count = this.operations.length;
         if (this.keyLog.length < count) {
@@ -97,6 +102,7 @@ export class PagedMap {
         return 0;
     }
 
+    /// What a negative code of this collection means.
     fun statusText(code: Int): String {
         if (code == -33) {
             return "no such key";
@@ -104,10 +110,12 @@ export class PagedMap {
         return this.values.statusText(code);
     }
 
+    /// The `Error` this collection throws or returns for a negative code.
     fun failure(code: Int): Error {
         return Error("PagedMapError", this.statusText(code) + " (" + str(code) + ")");
     }
 
+    /// Internal: throws when the map is closed or could not open.
     fun refuseIfUnusable() {
         if (this.closed) {
             throw this.failure(-16);

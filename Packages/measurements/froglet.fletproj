@@ -8,3 +8,4 @@ dependency byte_buffer ^0.1.0
 dependency block_storage ^0.1.0
 dependency append_log ^0.1.0
 dependency paged_list ^0.1.0
+dependency lz4_block ^0.1.0

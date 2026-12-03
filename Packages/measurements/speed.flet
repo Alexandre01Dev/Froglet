@@ -1,0 +1,81 @@
+// How fast the layers run on the tier this is run with. Times are wall-clock, from the host's monotonic clock,
+// one run each: read them as orders of magnitude.
+import paged_list.{PagedList, PagedListOptions, PageCodec};
+import paged_list.codecs.{intCodec};
+import block_storage.{MemoryStorage};
+import byte_buffer.{adler32};
+import lz4_block.{compress, decompress};
+
+record Sample { pid: Int32, name: String, memory: Int, cpu: Float, time: Int }
+
+fun seconds(from: Duration): Float {
+    // A Duration is seconds in a Float at run time; passing through Any is the way to read that number.
+    Any elapsed = now() - from;
+    Float value = elapsed;
+    return value;
+}
+
+fun rate(label: String, amount: Float, unit: String, from: Duration) {
+    Float took = seconds(from);
+    Float perSecond = amount / took;
+    print("| ${label} | ${perSecond.toFixed(1)} ${unit} |");
+}
+
+fun main(): Int {
+    print("| Operation | Speed |");
+    print("|---|---:|");
+    // Bytes that look like encoded samples: short repeats with noise.
+    List<UInt8> data = [];
+    Int state = 5;
+    for (i in 0..1000000) {
+        state = (state * 1103515245 + 12345) % 2147483648;
+        UInt8 byte = if (i % 29 < 20) (i % 29) * 3 else (state / 65536) % 256;
+        data.add(byte);
+    }
+    Duration start = now();
+    Int sum = adler32(data, 0, data.length);
+    rate("Adler-32", 1.0, "MB/s", start);
+    start = now();
+    List<UInt8> block = compress(data);
+    rate("LZ4 compress (1 MB to ${block.length / 1024} kB)", 1.0, "MB/s", start);
+    start = now();
+    List<UInt8> back = [];
+    Int code = decompress(block, 0, block.length, data.length, back);
+    rate("LZ4 decompress", 1.0, "MB/s", start);
+
+    var ints = PagedList(MemoryStorage(), intCodec(), PagedListOptions());
+    start = now();
+    for (i in 0..200000) {
+        ints.add(1764763200 + i * 5);
+    }
+    rate("PagedList.add, Int, plain codec", 200000.0, "elements/s", start);
+
+    var options = PagedListOptions();
+    options.maxMemoryBytes = 1048576;
+    var samples = PagedList(MemoryStorage(), PageCodec(
+        fun(items: List<Sample>): List<UInt8> { return fory.encode(items); },
+        fun(bytes: List<UInt8>): Result<List<Sample>, Error> { return fory.decode<List<Sample>>(bytes); }), options);
+    start = now();
+    for (i in 0..200000) {
+        samples.add(Sample(pid: 400 + i % 150, name: "process-${i % 40}.exe", memory: 50000000 + (i % 977) * 4096, cpu: Float(i % 90) / 10.0, time: 1764763200000 + i / 150 * 5000));
+    }
+    rate("PagedList.add, record, Fory codec, LZ4", 200000.0, "elements/s", start);
+    start = now();
+    Int reads = 0;
+    for (i in 0..2000) {
+        state = (state * 1103515245 + 12345) % 2147483648;
+        Sample sample = samples.get(state % 200000);
+        reads = reads + 1;
+    }
+    rate("PagedList.get at random (a page read, checked, unpacked and decoded most times)", 2000.0, "reads/s", start);
+    start = now();
+    List window = samples.slice(1000, 6000);
+    rate("PagedList.slice of 5000 old elements", 5000.0, "elements/s", start);
+    start = now();
+    Int count = 0;
+    samples.each(fun(sample: Sample) { count = count + 1; });
+    rate("PagedList.each over everything", 200000.0, "elements/s", start);
+    print("pages loaded: ${samples.pageLoads}, evicted: ${samples.pageEvictions}, check ${sum % 7 + code + count - 200000 + reads - 2000}");
+    return 0;
+}
+main();

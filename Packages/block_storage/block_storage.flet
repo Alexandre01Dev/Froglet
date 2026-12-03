@@ -67,14 +67,18 @@ export fun validName(name: String): Bool {
 
 /// Files kept in memory. Nothing survives the program; `clock` is the time `modified` records and `now` answers.
 export class MemoryStorage : Storage {
+    /// The files: name to bytes. Tests reach in here to damage a file.
     var files: Map<String, List<UInt8>> = {};
+    /// When each file was last written, on `clock`.
     var times: Map<String, Int> = {};
     /// The current time in seconds. Tests move it forward to age files.
     var clock: Int = 0;
     /// How many reads and writes were made: tests use it to see what touched the storage.
     var reads: Int = 0;
+    /// How many writes were made.
     var writes: Int = 0;
 
+    /// The names of the files ([`block_storage.Storage`]).
     fun names(): List<String> {
         List<String> result = [];
         for (name in this.files) {
@@ -83,6 +87,7 @@ export class MemoryStorage : Storage {
         return result;
     }
 
+    /// The size of a file, or -1 ([`block_storage.Storage`]).
     fun size(name: String): Int {
         if (!this.files.containsKey(name)) {
             return -1;
@@ -91,6 +96,7 @@ export class MemoryStorage : Storage {
         return file.length;
     }
 
+    /// Appends `count` bytes from offset `at` to `into`, all or nothing ([`block_storage.Storage`]).
     fun read(name: String, at: Int, count: Int, into: List<UInt8>): Int {
         this.reads = this.reads + 1;
         if (!this.files.containsKey(name)) {
@@ -107,6 +113,7 @@ export class MemoryStorage : Storage {
         return count;
     }
 
+    /// Writes `bytes` at offset `at`, creating or growing the file ([`block_storage.Storage`]).
     fun write(name: String, at: Int, bytes: List<UInt8>): Int {
         if (!validName(name)) {
             return -5;
@@ -133,6 +140,7 @@ export class MemoryStorage : Storage {
         return bytes.length;
     }
 
+    /// Cuts a file down to `size` bytes ([`block_storage.Storage`]).
     fun truncate(name: String, size: Int): Int {
         if (!this.files.containsKey(name)) {
             return -1;
@@ -148,6 +156,7 @@ export class MemoryStorage : Storage {
         return size;
     }
 
+    /// Deletes a file ([`block_storage.Storage`]).
     fun remove(name: String): Int {
         if (!this.files.containsKey(name)) {
             return -1;
@@ -157,6 +166,7 @@ export class MemoryStorage : Storage {
         return 0;
     }
 
+    /// When the file was last written, in seconds ([`block_storage.Storage`]).
     fun modified(name: String): Int {
         if (!this.times.containsKey(name)) {
             return -1;
@@ -164,6 +174,7 @@ export class MemoryStorage : Storage {
         return this.times[name];
     }
 
+    /// The storage's clock, in seconds ([`block_storage.Storage`]).
     fun now(): Int {
         return this.clock;
     }

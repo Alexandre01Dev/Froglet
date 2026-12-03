@@ -13,10 +13,15 @@ import paged_list.{PagedList, PagedListOptions, PageCodec};
 export class PagedQueue {
     /// How many elements wait in the queue.
     var length: Int = 0;
+    /// The list this object reads or stores its elements in.
     var list: PagedList;
+    /// The storage the queue lives in.
     var storage: Storage;
+    /// The name of the file holding the saved position: `<name>.head`.
     var headName: String = "";
+    /// The index in `list` of the front element.
     var head: Int = 0;
+    /// True once `close` was called: every operation then answers "closed".
     var closed: Bool = false;
 
     /// Opens the queue named `options.name` in `storage`; an existing one continues where it was saved.
@@ -34,8 +39,8 @@ export class PagedQueue {
         this.length = this.list.length - this.head;
     }
 
-    // The saved position: 12 bytes, two 32-bit halves and their Adler-32. Anything else counts as "not saved",
-    // which only means more elements are delivered again.
+    /// Internal: The saved position: 12 bytes, two 32-bit halves and their Adler-32. Anything else counts as "not saved",
+    /// which only means more elements are delivered again.
     fun savedHead(): Int {
         List<UInt8> bytes = [];
         if (this.storage.size(this.headName) != 12 || this.storage.read(this.headName, 0, 12, bytes) != 12) {
@@ -51,6 +56,7 @@ export class PagedQueue {
         return high * 4294967296 + low;
     }
 
+    /// Internal: writes the position file. Returns 0 or a negative storage code.
     fun saveHead(): Int {
         var writer = ByteWriter();
         writer.u32(this.head % 4294967296);
@@ -68,6 +74,7 @@ export class PagedQueue {
         return this.list.status;
     }
 
+    /// What a negative code of this collection means.
     fun statusText(code: Int): String {
         if (code == -32) {
             return "the queue is empty";
@@ -75,6 +82,7 @@ export class PagedQueue {
         return this.list.statusText(code);
     }
 
+    /// The `Error` this collection throws or returns for a negative code.
     fun failure(code: Int): Error {
         return Error("PagedQueueError", this.statusText(code) + " (" + str(code) + ")");
     }
@@ -88,7 +96,7 @@ export class PagedQueue {
         this.length = this.length + 1;
     }
 
-    // Appends the front element to `into`. Returns 0, or a negative code; -32 when the queue is empty.
+    /// Internal: Appends the front element to `into`. Returns 0, or a negative code; -32 when the queue is empty.
     fun peek(into: List): Int {
         if (this.closed) {
             return -16;
@@ -142,6 +150,7 @@ export class PagedQueue {
         return true;
     }
 
+    /// Internal: moves the front forward by one and frees consumed storage now and then.
     fun advance() {
         this.head = this.head + 1;
         this.length = this.length - 1;
