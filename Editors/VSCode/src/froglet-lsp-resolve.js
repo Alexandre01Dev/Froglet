@@ -39,7 +39,7 @@ function findRepositoryBuild(startPath) {
   let directory = startPath;
 
   while (directory && directory !== path.dirname(directory)) {
-    if (fs.existsSync(path.join(directory, "FrogEngine.sln"))) {
+    if (fs.existsSync(path.join(directory, "Froglet.sln"))) {
       for (const configuration of ["Debug", "Release"]) {
         const candidate = path.join(
           directory, "Tools", "FrogletLanguageServer", "bin",

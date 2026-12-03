@@ -12,23 +12,23 @@ public sealed class LanguageFeatureTests : IDisposable
 
     /// <summary>A small but real Froglet file the whole suite works against.</summary>
     private const string Sample = """
-        class Grenouille {
-            var nom
-            var sauts
+        class Frog {
+            var name
+            var jumps
 
-            fun sauter(hauteur) {
-                var atteinte = hauteur
-                return atteinte
+            fun jump(height) {
+                var reached = height
+                return reached
             }
         }
 
-        fun accueillir(héros) {
+        fun welcome(héros) {
             var message = héros
             print(message)
             return message
         }
 
-        var principal = accueillir("🐸")
+        var greeting = welcome("🐸")
         """;
 
     public void Dispose()
@@ -48,7 +48,7 @@ public sealed class LanguageFeatureTests : IDisposable
         LspTestClient client = LspTestClient.Start();
         await client.InitializeAsync(_workspace);
 
-        string uri = DocumentUri.FromPath(Path.Combine(_workspace, "exemple.flet"));
+        string uri = DocumentUri.FromPath(Path.Combine(_workspace, "example.flet"));
         await client.NotifyAsync("textDocument/didOpen", new JsonObject
         {
             ["textDocument"] = new JsonObject
@@ -126,7 +126,7 @@ public sealed class LanguageFeatureTests : IDisposable
         await using LspTestClient _ = client;
 
         JsonElement completion = await client.RequestAsync(
-            "textDocument/completion", PositionParams(uri, After(Sample, "var principal = ")));
+            "textDocument/completion", PositionParams(uri, After(Sample, "var greeting = ")));
 
         string[] labels = Labels(completion);
         Assert.Contains("fun", labels);
@@ -141,7 +141,7 @@ public sealed class LanguageFeatureTests : IDisposable
         await using LspTestClient _ = client;
 
         JsonElement completion = await client.RequestAsync(
-            "textDocument/completion", PositionParams(uri, After(Sample, "var principal = ")));
+            "textDocument/completion", PositionParams(uri, After(Sample, "var greeting = ")));
 
         // print comes from StandardFletModule, read from the live host rather than from a
         // generated interface file.
@@ -158,8 +158,8 @@ public sealed class LanguageFeatureTests : IDisposable
             "textDocument/completion", PositionParams(uri, After(Sample, "    var message = ")));
 
         string[] labels = Labels(completion);
-        Assert.Contains("accueillir", labels);
-        Assert.Contains("Grenouille", labels);
+        Assert.Contains("welcome", labels);
+        Assert.Contains("Frog", labels);
         // The parameter of the enclosing function, accents and all.
         Assert.Contains("héros", labels);
     }
@@ -172,12 +172,12 @@ public sealed class LanguageFeatureTests : IDisposable
 
         // At the very end of the file, outside every function body.
         JsonElement completion = await client.RequestAsync(
-            "textDocument/completion", PositionParams(uri, After(Sample, "var principal = accueillir(\"🐸\")")));
+            "textDocument/completion", PositionParams(uri, After(Sample, "var greeting = welcome(\"🐸\")")));
 
         string[] labels = Labels(completion);
-        Assert.Contains("accueillir", labels);
-        // `atteinte` is a local of Grenouille.sauter and has no business being offered here.
-        Assert.DoesNotContain("atteinte", labels);
+        Assert.Contains("welcome", labels);
+        // `reached` is a local of Frog.jump and has no business being offered here.
+        Assert.DoesNotContain("reached", labels);
     }
 
     [Fact]
@@ -205,10 +205,10 @@ public sealed class LanguageFeatureTests : IDisposable
         await using LspTestClient _ = client;
 
         JsonElement hover = await client.RequestAsync(
-            "textDocument/hover", PositionParams(uri, After(Sample, "fun accueil")));
+            "textDocument/hover", PositionParams(uri, After(Sample, "fun welco")));
 
         string markdown = hover.GetProperty("contents").GetProperty("value").GetString()!;
-        Assert.Contains("accueillir", markdown);
+        Assert.Contains("welcome", markdown);
         Assert.Contains("héros", markdown);
     }
 
@@ -251,7 +251,7 @@ public sealed class LanguageFeatureTests : IDisposable
         JsonElement location = definition.ValueKind == JsonValueKind.Array ? definition[0] : definition;
         Assert.Equal(uri, location.GetProperty("uri").GetString());
 
-        // `var message` is on the line after `fun accueillir`.
+        // `var message` is on the line after `fun welcome`.
         (int line, int character) = After(Sample, "    var messag");
         Assert.Equal(line, location.GetProperty("range").GetProperty("start").GetProperty("line").GetInt32());
         Assert.Equal(
@@ -262,12 +262,12 @@ public sealed class LanguageFeatureTests : IDisposable
     [Fact]
     public async Task Definition_of_an_unknown_name_returns_nothing()
     {
-        const string source = "print(jamais_declare)\n";
+        const string source = "print(never_declared)\n";
         (LspTestClient client, string uri) = await OpenAsync(source);
         await using LspTestClient _ = client;
 
         JsonElement definition = await client.RequestAsync(
-            "textDocument/definition", PositionParams(uri, After(source, "print(jamais_decl")));
+            "textDocument/definition", PositionParams(uri, After(source, "print(never_decl")));
 
         Assert.True(
             definition.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined
@@ -290,28 +290,28 @@ public sealed class LanguageFeatureTests : IDisposable
             .Select(symbol => symbol.GetProperty("name").GetString()!)
             .ToArray();
 
-        Assert.Contains("Grenouille", top);
-        Assert.Contains("accueillir", top);
-        Assert.Contains("principal", top);
+        Assert.Contains("Frog", top);
+        Assert.Contains("welcome", top);
+        Assert.Contains("greeting", top);
 
-        JsonElement grenouille = symbols.EnumerateArray()
-            .First(symbol => symbol.GetProperty("name").GetString() == "Grenouille");
+        JsonElement frog = symbols.EnumerateArray()
+            .First(symbol => symbol.GetProperty("name").GetString() == "Frog");
 
-        string[] members = grenouille.GetProperty("children").EnumerateArray()
+        string[] members = frog.GetProperty("children").EnumerateArray()
             .Select(child => child.GetProperty("name").GetString()!)
             .ToArray();
 
         // The class members, nested under the class rather than flattened beside it.
-        Assert.Contains("nom", members);
-        Assert.Contains("sauts", members);
-        Assert.Contains("sauter", members);
+        Assert.Contains("name", members);
+        Assert.Contains("jumps", members);
+        Assert.Contains("jump", members);
     }
 
     [Fact]
     public async Task Every_feature_still_answers_on_a_file_that_does_not_compile()
     {
         // The whole reason increment 4 exists: these features are wanted exactly here.
-        const string source = "fun casse(x) {\n    var y = x\n    print(y\n";
+        const string source = "fun broken(x) {\n    var y = x\n    print(y\n";
         (LspTestClient client, string uri) = await OpenAsync(source);
         await using LspTestClient _ = client;
 
@@ -325,7 +325,7 @@ public sealed class LanguageFeatureTests : IDisposable
                 ["textDocument"] = new JsonObject { ["uri"] = uri },
             });
         Assert.Contains(
-            "casse",
+            "broken",
             symbols.EnumerateArray().Select(symbol => symbol.GetProperty("name").GetString()));
 
         JsonElement definition = await client.RequestAsync(
@@ -339,7 +339,7 @@ public sealed class LanguageFeatureTests : IDisposable
         (LspTestClient client, string uri) = await OpenAsync(Sample);
         await using LspTestClient _ = client;
 
-        const string replacement = "fun tout_neuf(paramètre) {\n    var interne = paramètre\n}\n";
+        const string replacement = "fun brand_new(paramètre) {\n    var inner = paramètre\n}\n";
         await client.NotifyAsync("textDocument/didChange", new JsonObject
         {
             ["textDocument"] = new JsonObject { ["uri"] = uri, ["version"] = 2 },
@@ -358,7 +358,7 @@ public sealed class LanguageFeatureTests : IDisposable
             .Select(symbol => symbol.GetProperty("name").GetString()!)
             .ToArray();
 
-        Assert.Contains("tout_neuf", names);
-        Assert.DoesNotContain("Grenouille", names);
+        Assert.Contains("brand_new", names);
+        Assert.DoesNotContain("Frog", names);
     }
 }

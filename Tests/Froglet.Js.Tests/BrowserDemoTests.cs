@@ -19,7 +19,7 @@ namespace Froglet.Js.Tests;
 
 public sealed class BrowserDemoTests
 {
-    private const string EXPECTED_OUTPUT = "Bonjour depuis Froglet !\n19 + 23 = 42\n";
+    private const string EXPECTED_OUTPUT = "Hello from Froglet!\n19 + 23 = 42\n";
     private readonly ITestOutputHelper _testOutput;
 
     public BrowserDemoTests(ITestOutputHelper testOutput)

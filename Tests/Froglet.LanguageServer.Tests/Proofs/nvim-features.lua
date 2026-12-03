@@ -26,7 +26,7 @@ local client_id = vim.lsp.start({
 
 local client = client_id and vim.lsp.get_client_by_id(client_id)
 if not client then
-  out("ECHEC: le client LSP n'a pas demarre")
+  out("FAILED: the LSP client did not start")
   vim.cmd("cquit 1")
   return
 end
@@ -39,18 +39,18 @@ local ready = vim.wait(30000, function()
 end, 100)
 
 if not ready then
-  out("ECHEC: le serveur n'a pas repondu en 30 s")
+  out("FAILED: the server did not respond within 30 s")
   vim.cmd("cquit 1")
   return
 end
 
-out("serveur    : " .. client.server_info.name .. " " .. client.server_info.version)
+out("server     : " .. client.server_info.name .. " " .. client.server_info.version)
 
 -- What Neovim itself will allow the user to do. This asks `supports_method`, the same gate
 -- Neovim uses before running `K` or `gd`, rather than poking `server_capabilities` directly:
 -- the server announces hover and definition through dynamic registration, which never lands
 -- in that table, so reading it would report "unsupported" for features that work.
-out("capacites  :")
+out("capabilities:")
 for _, method in ipairs({
   "textDocument/completion",
   "textDocument/hover",
@@ -58,7 +58,7 @@ for _, method in ipairs({
   "textDocument/documentSymbol",
 }) do
   out(string.format("  %-30s %s", method,
-    client:supports_method(method, bufnr) and "utilisable" or "REFUSÉ"))
+    client:supports_method(method, bufnr) and "usable" or "REFUSED"))
 end
 
 --- Finds a 0-based line/character position just past `marker` in the buffer.
@@ -79,7 +79,7 @@ end
 local function request(method, params)
   local response = client:request_sync(method, params, 10000, bufnr)
   if response == nil or response.err then
-    out("ECHEC: " .. method .. " " .. vim.inspect(response and response.err))
+    out("FAILED: " .. method .. " " .. vim.inspect(response and response.err))
     vim.cmd("cquit 1")
   end
   return response.result
@@ -89,7 +89,7 @@ local document = vim.lsp.util.make_text_document_params(bufnr)
 
 -- Document symbols -----------------------------------------------------------------------
 local symbols = request("textDocument/documentSymbol", { textDocument = document })
-out("symboles   : " .. #symbols)
+out("symbols    : " .. #symbols)
 for _, symbol in ipairs(symbols) do
   local children = {}
   for _, child in ipairs(symbol.children or {}) do
@@ -109,17 +109,17 @@ local labels = {}
 for _, item in ipairs(items) do
   labels[item.label] = true
 end
-out("completion : " .. #items .. " propositions")
-for _, expected in ipairs({ "fun", "print", "accueillir", "Grenouille", "héros" }) do
-  out(string.format("  %-14s %s", expected, labels[expected] and "présent" or "ABSENT"))
+out("completion : " .. #items .. " suggestions")
+for _, expected in ipairs({ "fun", "print", "welcome", "Frog", "héros" }) do
+  out(string.format("  %-14s %s", expected, labels[expected] and "present" or "ABSENT"))
 end
 
 -- Hover ----------------------------------------------------------------------------------
 local hover = request("textDocument/hover", {
   textDocument = document,
-  position = position_after("fun accueil"),
+  position = position_after("fun welco"),
 })
-out("survol     : " .. (hover and hover.contents.value:gsub("\n", " | ") or "rien"))
+out("hover      : " .. (hover and hover.contents.value:gsub("\n", " | ") or "nothing"))
 
 -- Go to definition -----------------------------------------------------------------------
 local definition = request("textDocument/definition", {
@@ -129,10 +129,10 @@ local definition = request("textDocument/definition", {
 local location = definition[1] or definition
 if location and location.range then
   local line = vim.api.nvim_buf_get_lines(bufnr, location.range.start.line, location.range.start.line + 1, false)[1]
-  out(string.format("definition : ligne %d — %s",
+  out(string.format("definition : line %d — %s",
     location.range.start.line + 1, vim.trim(line)))
 else
-  out("definition : rien")
+  out("definition : nothing")
 end
 
 vim.cmd("qall!")

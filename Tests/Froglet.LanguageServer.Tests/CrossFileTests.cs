@@ -63,9 +63,9 @@ public sealed class CrossFileTests : IDisposable
     [Fact]
     public async Task Definition_jumps_into_another_file()
     {
-        string library = Write("bibliotheque.flet", "fun saluer(nom) {\n    return nom\n}\n");
-        const string main = "var message = saluer(\"héros\")\n";
-        string mainPath = Write("principal.flet", main);
+        string library = Write("library.flet", "fun greet(name) {\n    return name\n}\n");
+        const string main = "var message = greet(\"héros\")\n";
+        string mainPath = Write("main.flet", main);
 
         await using LspTestClient client = LspTestClient.Start();
         await client.InitializeAsync(_project);
@@ -73,7 +73,7 @@ public sealed class CrossFileTests : IDisposable
         string uri = DocumentUri.FromPath(mainPath);
         await client.NotifyAsync("textDocument/didOpen", OpenParams(uri, main));
 
-        // On `saluer`, which is declared in the other file entirely.
+        // On `greet`, which is declared in the other file entirely.
         JsonElement definition = await client.RequestAsync("textDocument/definition", At(uri, 0, 16));
 
         JsonElement location = definition.ValueKind == JsonValueKind.Array ? definition[0] : definition;
@@ -85,9 +85,9 @@ public sealed class CrossFileTests : IDisposable
     [Fact]
     public async Task A_local_declaration_still_wins_over_one_in_another_file()
     {
-        Write("bibliotheque.flet", "fun saluer(nom) {\n    return nom\n}\n");
-        const string main = "fun saluer(x) {\n    return x\n}\nvar m = saluer(1)\n";
-        string mainPath = Write("principal.flet", main);
+        Write("library.flet", "fun greet(name) {\n    return name\n}\n");
+        const string main = "fun greet(x) {\n    return x\n}\nvar m = greet(1)\n";
+        string mainPath = Write("main.flet", main);
 
         await using LspTestClient client = LspTestClient.Start();
         await client.InitializeAsync(_project);
@@ -106,10 +106,10 @@ public sealed class CrossFileTests : IDisposable
     [Fact]
     public async Task References_span_every_file_of_the_project()
     {
-        Write("bibliotheque.flet", "fun saluer(nom) {\n    return nom\n}\n");
-        Write("autre.flet", "var a = saluer(1)\nvar b = saluer(2)\n");
-        const string main = "var message = saluer(\"héros\")\n";
-        string mainPath = Write("principal.flet", main);
+        Write("library.flet", "fun greet(name) {\n    return name\n}\n");
+        Write("other.flet", "var a = greet(1)\nvar b = greet(2)\n");
+        const string main = "var message = greet(\"héros\")\n";
+        string mainPath = Write("main.flet", main);
 
         await using LspTestClient client = LspTestClient.Start();
         await client.InitializeAsync(_project);
@@ -133,16 +133,16 @@ public sealed class CrossFileTests : IDisposable
             .Order()
             .ToArray();
 
-        Assert.Equal(["autre.flet", "bibliotheque.flet", "principal.flet"], files);
+        Assert.Equal(["library.flet", "main.flet", "other.flet"], files);
     }
 
     [Fact]
     public async Task Rename_edits_every_file_at_once()
     {
-        Write("bibliotheque.flet", "fun saluer(nom) {\n    return nom\n}\n");
-        Write("autre.flet", "var a = saluer(1)\n");
-        const string main = "var message = saluer(\"héros\")\n";
-        string mainPath = Write("principal.flet", main);
+        Write("library.flet", "fun greet(name) {\n    return name\n}\n");
+        Write("other.flet", "var a = greet(1)\n");
+        const string main = "var message = greet(\"héros\")\n";
+        string mainPath = Write("main.flet", main);
 
         await using LspTestClient client = LspTestClient.Start();
         await client.InitializeAsync(_project);
@@ -154,7 +154,7 @@ public sealed class CrossFileTests : IDisposable
         {
             ["textDocument"] = new JsonObject { ["uri"] = uri },
             ["position"] = new JsonObject { ["line"] = 0, ["character"] = 16 },
-            ["newName"] = "accueillir",
+            ["newName"] = "welcome",
         });
 
         JsonElement changes = edit.GetProperty("changes");
@@ -164,25 +164,25 @@ public sealed class CrossFileTests : IDisposable
         Assert.Equal(3, changes.EnumerateObject().Count());
         Assert.All(
             changes.EnumerateObject().SelectMany(file => file.Value.EnumerateArray()),
-            change => Assert.Equal("accueillir", change.GetProperty("newText").GetString()));
+            change => Assert.Equal("welcome", change.GetProperty("newText").GetString()));
     }
 
     [Fact]
     public async Task An_unsaved_buffer_is_searched_instead_of_its_saved_version()
     {
-        // The file on disk does not mention `saluer` at all. The buffer does. A rename that
+        // The file on disk does not mention `greet` at all. The buffer does. A rename that
         // read the disk would leave that use behind and break the project.
-        string otherPath = Write("autre.flet", "var rien = 0\n");
-        Write("bibliotheque.flet", "fun saluer(nom) {\n    return nom\n}\n");
-        const string main = "var message = saluer(1)\n";
-        string mainPath = Write("principal.flet", main);
+        string otherPath = Write("other.flet", "var unused = 0\n");
+        Write("library.flet", "fun greet(name) {\n    return name\n}\n");
+        const string main = "var message = greet(1)\n";
+        string mainPath = Write("main.flet", main);
 
         await using LspTestClient client = LspTestClient.Start();
         await client.InitializeAsync(_project);
 
         string otherUri = DocumentUri.FromPath(otherPath);
         await client.NotifyAsync("textDocument/didOpen",
-            OpenParams(otherUri, "var rien = 0\nvar tardif = saluer(9)\n"));
+            OpenParams(otherUri, "var unused = 0\nvar late = greet(9)\n"));
 
         string uri = DocumentUri.FromPath(mainPath);
         await client.NotifyAsync("textDocument/didOpen", OpenParams(uri, main));
@@ -200,22 +200,22 @@ public sealed class CrossFileTests : IDisposable
             .Order()
             .ToArray();
 
-        Assert.Contains("autre.flet", files);
+        Assert.Contains("other.flet", files);
     }
 
     [Fact]
     public async Task A_change_to_an_open_buffer_is_seen_immediately()
     {
-        Write("bibliotheque.flet", "fun saluer(nom) {\n    return nom\n}\n");
-        string otherPath = Write("autre.flet", "var rien = 0\n");
-        const string main = "var message = saluer(1)\n";
-        string mainPath = Write("principal.flet", main);
+        Write("library.flet", "fun greet(name) {\n    return name\n}\n");
+        string otherPath = Write("other.flet", "var unused = 0\n");
+        const string main = "var message = greet(1)\n";
+        string mainPath = Write("main.flet", main);
 
         await using LspTestClient client = LspTestClient.Start();
         await client.InitializeAsync(_project);
 
         string otherUri = DocumentUri.FromPath(otherPath);
-        await client.NotifyAsync("textDocument/didOpen", OpenParams(otherUri, "var rien = 0\n"));
+        await client.NotifyAsync("textDocument/didOpen", OpenParams(otherUri, "var unused = 0\n"));
 
         string uri = DocumentUri.FromPath(mainPath);
         await client.NotifyAsync("textDocument/didOpen", OpenParams(uri, main));
@@ -226,7 +226,7 @@ public sealed class CrossFileTests : IDisposable
             ["textDocument"] = new JsonObject { ["uri"] = otherUri, ["version"] = 2 },
             ["contentChanges"] = new JsonArray
             {
-                new JsonObject { ["text"] = "var rien = 0\nvar frais = saluer(3)\n" },
+                new JsonObject { ["text"] = "var unused = 0\nvar fresh = greet(3)\n" },
             },
         });
 
@@ -239,7 +239,7 @@ public sealed class CrossFileTests : IDisposable
 
         // Caching by write time would have missed this: the file on disk never changed.
         Assert.Contains(
-            "autre.flet",
+            "other.flet",
             references.EnumerateArray()
                 .Select(r => Path.GetFileName(DocumentUri.ToPath(r.GetProperty("uri").GetString()!))));
     }
@@ -247,10 +247,10 @@ public sealed class CrossFileTests : IDisposable
     [Fact]
     public async Task Build_output_is_not_indexed()
     {
-        Write(Path.Combine("obj", "genere.flet"), "fun saluer(x) {\n    return x\n}\n");
-        Write("bibliotheque.flet", "fun saluer(nom) {\n    return nom\n}\n");
-        const string main = "var message = saluer(1)\n";
-        string mainPath = Write("principal.flet", main);
+        Write(Path.Combine("obj", "generated.flet"), "fun greet(x) {\n    return x\n}\n");
+        Write("library.flet", "fun greet(name) {\n    return name\n}\n");
+        const string main = "var message = greet(1)\n";
+        string mainPath = Write("main.flet", main);
 
         await using LspTestClient client = LspTestClient.Start();
         await client.InitializeAsync(_project);
@@ -263,7 +263,7 @@ public sealed class CrossFileTests : IDisposable
 
         // Landing in build output would be a bad answer to a good question.
         Assert.Equal(
-            "bibliotheque.flet",
+            "library.flet",
             Path.GetFileName(DocumentUri.ToPath(location.GetProperty("uri").GetString()!)));
     }
 }

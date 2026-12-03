@@ -104,13 +104,13 @@ public sealed class PositionEncodingTests
     [Fact]
     public void Line_starts_follow_crlf_lf_and_cr_alike()
     {
-        const string text = "un\r\ndeux\ntrois\rquatre";
+        const string text = "one\r\ntwo\nthree\rfour";
         TextCoordinates coordinates = Coordinates(text, PositionEncoding.Utf16);
 
-        Assert.Equal(text.IndexOf("un", StringComparison.Ordinal), coordinates.ToOffset(0, 0));
-        Assert.Equal(text.IndexOf("deux", StringComparison.Ordinal), coordinates.ToOffset(1, 0));
-        Assert.Equal(text.IndexOf("trois", StringComparison.Ordinal), coordinates.ToOffset(2, 0));
-        Assert.Equal(text.IndexOf("quatre", StringComparison.Ordinal), coordinates.ToOffset(3, 0));
+        Assert.Equal(text.IndexOf("one", StringComparison.Ordinal), coordinates.ToOffset(0, 0));
+        Assert.Equal(text.IndexOf("two", StringComparison.Ordinal), coordinates.ToOffset(1, 0));
+        Assert.Equal(text.IndexOf("three", StringComparison.Ordinal), coordinates.ToOffset(2, 0));
+        Assert.Equal(text.IndexOf("four", StringComparison.Ordinal), coordinates.ToOffset(3, 0));
     }
 
     [Fact]

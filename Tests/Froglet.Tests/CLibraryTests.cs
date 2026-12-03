@@ -2483,10 +2483,10 @@ public sealed class CLibraryTests(ITestOutputHelper output)
     {
         for (DirectoryInfo? directory = new(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
         {
-            if (File.Exists(Path.Combine(directory.FullName, "FrogEngine.sln")))
+            if (File.Exists(Path.Combine(directory.FullName, "Froglet.sln")))
                 return directory.FullName;
         }
-        throw new InvalidOperationException("The repository root (FrogEngine.sln) was not found above the test binaries.");
+        throw new InvalidOperationException("The repository root (Froglet.sln) was not found above the test binaries.");
     }
 
     private static (BytecodeModule Module, SyntaxTree Tree) Compile(string source)

@@ -220,7 +220,7 @@ public final class FrogletGeneratedSyntax {
     ),
         List.of(
             new InterfaceModule("std", "std.fleti", "Froglet/Interfaces/std.fleti"),
-            new InterfaceModule("core", "core.fleti", "Core/Scripting/FrogletBindings/Interfaces/core.fleti"),
+            new InterfaceModule("core", "core.fleti", "EngineContracts/core.fleti"),
             new InterfaceModule("http", "http.fleti", "Froglet/Interfaces/http.fleti")
         )
     );

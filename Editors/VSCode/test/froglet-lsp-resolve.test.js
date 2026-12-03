@@ -22,10 +22,10 @@ const {
 
 const trusted = { trusted: true };
 
-/** A folder holding FrogEngine.sln and a built server, as a clone of the repository (or a hostile copy) does. */
+/** A folder holding Froglet.sln and a built server, as a clone of the repository (or a hostile copy) does. */
 function repositoryWithBuild(prefix) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-  fs.writeFileSync(path.join(root, "FrogEngine.sln"), "");
+  fs.writeFileSync(path.join(root, "Froglet.sln"), "");
   const binary = path.join(root, "Tools", "FrogletLanguageServer", "bin", "Debug", "net10.0");
   fs.mkdirSync(binary, { recursive: true });
   fs.writeFileSync(path.join(binary, "FrogletLanguageServer.dll"), "");
@@ -123,7 +123,7 @@ test("with nothing on the PATH, a trusted folder's repository build takes over, 
 
 test("an untrusted folder's repository build is never used", () => {
   // A cloned repository can plant Tools/FrogletLanguageServer/bin/Debug/net10.0/FrogletLanguageServer.dll beside a
-  // FrogEngine.sln: opening it must not run that file.
+  // Froglet.sln: opening it must not run that file.
   const { root, dll } = repositoryWithBuild("froglet-hostile-");
   try {
     for (const policy of [undefined, {}, { trusted: false }]) {

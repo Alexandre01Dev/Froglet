@@ -323,7 +323,7 @@ public static class InterfaceFileReader
                     continue;
                 }
 
-                // `@param nom Description.` documents one parameter; the rest documents the
+                // `@param name Description.` documents one parameter; the rest documents the
                 // declaration itself.
                 if (comment.StartsWith("@param ", StringComparison.Ordinal))
                 {
