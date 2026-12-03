@@ -21,8 +21,10 @@ internal sealed partial class Cli
     /// </summary>
     private async Task<int> Build()
     {
-        FletBuildTarget target = _args.Value("target") is null ? FletBuildTarget.Native : FletBuildTargets.Parse(_args.Value("target"))
-            ?? throw new CliUsageException($"--target '{_args.Value("target")}' is not a target: native or web.");
+        string? platform = TargetPlatform();
+        if (_args.Flag("print-native-files"))
+            return PrintNativeFiles(platform);
+        FletBuildTarget target = platform is null ? FletBuildTarget.Native : FletPlatforms.TargetOf(platform);
         if (target == FletBuildTarget.Web)
         {
             if (_args.Flag("lib"))
@@ -39,8 +41,11 @@ internal sealed partial class Cli
         bool wantShared = _args.Flag("shared") || !_args.Flag("static");
 
         (string entry, FrogProject? project) = ResolveLibraryEntry();
-        // One code base for every target (FROGLET_SPEC.md §15.3): logic.native.flet, when there is one, is the native build's.
-        entry = FletBuildTargets.ResolveSourceFile(entry, FletBuildTarget.Native);
+        // One code base for every platform (FROGLET_SPEC.md §15.4.4): the compilation reads logic.android.flet,
+        // logic.phone.flet or logic.native.flet in place of logic.flet when they exist; a module with no base file is
+        // read from its native file.
+        if (!File.Exists(entry))
+            entry = FletBuildTargets.ResolveSourceFile(entry, FletBuildTarget.Native);
         string name = _args.Value("name") is { } requested
             ? FletCLibrary.IsValidName(requested)
                 ? requested
@@ -53,7 +58,7 @@ internal sealed partial class Cli
             await InstallBeforeRun(project);
 
         using HttpFletModule http = new(new FletEventLoop(), TextWriter.Null);
-        FletHost host = CreateHost(TextWriter.Null, InstalledNativeLibraries(project), http);
+        FletHost host = CreateHost(TextWriter.Null, InstalledNativeLibraries(project), http, platform);
         // The module, compiled with the glue its exported classes' members are called through (FletCLibrary.CompileSource).
         FletCLibraryResult library = FletCLibrary.CompileSource(File.ReadAllText(entry, Encoding.UTF8), entry, name, host,
             out FletCompilationResult compiled, Path.GetFileName(entry));
@@ -118,6 +123,55 @@ internal sealed partial class Cli
         details.Add($"built with {Path.GetFileName(compiler)} in {FrogFormat.Duration(clock.Elapsed)}; the C sources are in " +
             DisplayPath(Path.Combine(output, "src")));
         Succeed($"Built the C library {name}", details);
+        return 0;
+    }
+
+    /// <summary>
+    /// <c>frog build --target &lt;platform&gt; --print-native-files</c> (FROGLET_SPEC.md §15.4.9): the systems' own files
+    /// for the platform — Info.plist and entitlements, AndroidManifest.xml, a Windows manifest, a .desktop file and a
+    /// Flatpak manifest — made from froglet.fletproj and platforms/&lt;platform&gt;/, written under
+    /// .frog/build/&lt;platform&gt;/ and printed, without building anything.
+    /// </summary>
+    private int PrintNativeFiles(string? platform)
+    {
+        platform ??= FletPlatforms.DefaultFor(FletBuildTarget.Native);
+        FrogProject project = CurrentProject("generate", "Run it inside a project: frog new hello, then frog build --target ios --print-native-files");
+        string manifestPath = Path.Combine(project.Directory, FletProjectManifest.DefaultFileName);
+        FletProjectManifestResult manifest = FletProjectManifest.Parse(File.ReadAllText(manifestPath, Encoding.UTF8), manifestPath);
+        if (!manifest.IsSuccess)
+        {
+            int manifestErrors = PrintDiagnostics(manifest.Diagnostics);
+            Fail($"froglet.fletproj has {FrogFormat.Count(manifestErrors, "error", "errors")}", null,
+                ExplainHint(manifest.Diagnostics) ?? "frog check lists every problem.");
+            return FailureExitCode;
+        }
+        Froglet.ProjectSystem.SystemFiles.FletSystemFilesResult files =
+            Froglet.ProjectSystem.SystemFiles.FletSystemFiles.Generate(manifest.Manifest!, platform, project.Directory);
+        int errors = PrintDiagnostics(files.Diagnostics);
+        if (!files.IsSuccess)
+        {
+            Fail($"The {platform} files cannot be made: {FrogFormat.Count(errors, "error", "errors")}", null,
+                ExplainHint(files.Diagnostics) ?? "frog explain <code> says why.");
+            return FailureExitCode;
+        }
+        string output = Path.Combine(project.Directory, ".frog", "build", platform);
+        Directory.CreateDirectory(output);
+        foreach (Froglet.ProjectSystem.SystemFiles.FletSystemFile file in files.Files)
+        {
+            string path = Path.GetFullPath(Path.Combine(output, file.Path));
+            if (!path.StartsWith(Path.GetFullPath(output) + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                continue;
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            if (file.SourcePath is { } source)
+            {
+                File.Copy(source, path, overwrite: true);
+                continue;
+            }
+            File.WriteAllText(path, file.Content, new UTF8Encoding(false));
+            _out.Line($"── {DisplayPath(path)}");
+            _out.Line(file.Content.TrimEnd('\n'));
+        }
+        Succeed($"Made the {platform} files", [DisplayPath(output)]);
         return 0;
     }
 

@@ -1,0 +1,136 @@
+using System.Diagnostics;
+using Froglet.Mcp.Tests.Harness;
+using Xunit;
+
+namespace Froglet.Mcp.Tests;
+
+/// <summary>
+/// FROGLET_SPEC.md §15.4 through the real <c>frog</c>: <c>frog check</c> checks every platform the project targets
+/// whatever the machine or <c>--target</c>; <c>--target</c> takes a platform; <c>frog build --target ios
+/// --print-native-files</c> writes the systems' files under <c>.frog/build/ios/</c>. Every run has its own
+/// <c>FROG_HOME</c>; nothing reaches the network.
+/// </summary>
+public sealed class FrogPlatformsCliTests : IDisposable
+{
+    private readonly TestFolder _folder = new();
+
+    public void Dispose() => _folder.Dispose();
+
+    private void WriteProject(string platforms)
+    {
+        _folder.Write("app/froglet.fletproj", $"include std\nstartup main.flet root\nname notes\nversion 1.4.0\n{platforms}\n");
+        _folder.Write("app/main.flet", """
+            abstract fun shape(): String
+
+            @platform(phone)
+            fun shape(): String { return "phone" }
+
+            @platform(windows, macos)
+            fun shape(): String { return "desk" }
+
+            print(shape())
+            """);
+    }
+
+    [Fact]
+    public async Task Check_FindsTheMissingLinuxImplementation_WhateverThePlatformItCompilesFor()
+    {
+        WriteProject("platforms pc phone");
+        foreach (string[] target in (string[][])[[], ["--target", "android"], ["--target", "windows"], ["--target", "native"]])
+        {
+            FrogRun check = await Frog("app", ["check", .. target]);
+            Assert.NotEqual(0, check.ExitCode);
+            Assert.Contains("FLET4122", check.Output + check.Error);
+            Assert.Contains("main.flet:1:14", check.Output + check.Error);
+            Assert.Contains("(on linux)", check.Output + check.Error);
+        }
+    }
+
+    [Fact]
+    public async Task Check_RequiresNothingForAPlatformTheProjectDoesNotList()
+    {
+        WriteProject("platforms windows macos android ios");
+        FrogRun check = await Frog("app", "check", "--target", "android");
+        Assert.True(check.ExitCode == 0, check.Output + check.Error);
+    }
+
+    [Fact]
+    public async Task Check_RefusesATargetThatIsNotAPlatform()
+    {
+        WriteProject("platforms phone");
+        FrogRun check = await Frog("app", "check", "--target", "phone");
+        Assert.NotEqual(0, check.ExitCode);
+        Assert.Contains("is not a target", check.Output + check.Error);
+        FrogRun typo = await Frog("app", "check", "--target", "macOS");
+        Assert.Contains("did you mean 'macos'", typo.Output + typo.Error);
+    }
+
+    [Fact]
+    public async Task PrintNativeFiles_WritesTheSystemsFiles()
+    {
+        WriteProject("platforms windows macos android ios\napp id com.example.notes\ncapability camera \"Photograph pages.\"");
+        FrogRun ios = await Frog("app", "build", "--target", "ios", "--print-native-files");
+        Assert.True(ios.ExitCode == 0, ios.Output + ios.Error);
+        string plist = File.ReadAllText(_folder.Full("app/.frog/build/ios/Info.plist"));
+        Assert.Contains("<string>com.example.notes</string>", plist);
+        Assert.Contains("NSCameraUsageDescription", plist);
+        Assert.Contains("NSCameraUsageDescription", ios.Output);
+
+        FrogRun windows = await Frog("app", "build", "--target", "windows", "--print-native-files");
+        Assert.True(windows.ExitCode == 0, windows.Output + windows.Error);
+        Assert.Contains("Microsoft.Windows.Common-Controls",
+            File.ReadAllText(_folder.Full("app/.frog/build/windows/app.manifest")));
+
+        FrogRun android = await Frog("app", "build", "--target", "android", "--print-native-files");
+        Assert.True(android.ExitCode == 0, android.Output + android.Error);
+        Assert.Contains("android.permission.CAMERA", File.ReadAllText(_folder.Full("app/.frog/build/android/AndroidManifest.xml")));
+    }
+
+    [Fact]
+    public async Task PrintNativeFiles_WithoutAnAppId_IsFLET4214()
+    {
+        WriteProject("platforms ios");
+        FrogRun ios = await Frog("app", "build", "--target", "ios", "--print-native-files");
+        Assert.NotEqual(0, ios.ExitCode);
+        Assert.Contains("FLET4214", ios.Output + ios.Error);
+    }
+
+    private sealed record FrogRun(int ExitCode, string Output, string Error);
+
+    private Task<FrogRun> Frog(string? folder, params string[] arguments) => Frog(folder, (IEnumerable<string>)arguments);
+
+    private async Task<FrogRun> Frog(string? folder, IEnumerable<string> arguments)
+    {
+        ProcessStartInfo start = new("dotnet")
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            RedirectStandardInput = true,
+            UseShellExecute = false,
+            WorkingDirectory = folder is null ? _folder.Path : _folder.Full(folder)
+        };
+        start.ArgumentList.Add(RepositoryLayout.FrogAssemblyPath);
+        foreach (string argument in arguments)
+            start.ArgumentList.Add(argument);
+        start.ArgumentList.Add("--plain");
+        start.Environment["FROG_HOME"] = _folder.Full("frog-home");
+        start.Environment.Remove("FROG_REGISTRY");
+        start.Environment.Remove("FROG_TOKEN");
+
+        using Process frog = Process.Start(start)!;
+        frog.StandardInput.Close();
+        Task<string> output = frog.StandardOutput.ReadToEndAsync();
+        Task<string> error = frog.StandardError.ReadToEndAsync();
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(120));
+        try
+        {
+            await frog.WaitForExitAsync(deadline.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            frog.Kill(entireProcessTree: true);
+            throw new TimeoutException($"frog {string.Join(' ', arguments)} did not finish within 120 s.");
+        }
+        return new FrogRun(frog.ExitCode, (await output).Replace("\r\n", "\n"), (await error).Replace("\r\n", "\n"));
+    }
+}
