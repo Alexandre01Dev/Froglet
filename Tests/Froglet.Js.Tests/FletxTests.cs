@@ -312,6 +312,37 @@ public sealed class FletxTests
     }
 
     [Fact]
+    public async Task AnImportedModulesTypedVariable_KeepsItsType_AfterAnotherModulesCall()
+    {
+        // first.flet's variable is set by a call; bag.flet's list, set after it in the module order, is still a
+        // List<String> on the web: its members compile (no FLETJS007).
+        string output = await RunApplication(new()
+        {
+            ["first.flet"] = """
+                fun seed(): Int { return 2; }
+                var seeded = seed();
+                export fun seedOf(): Int { return seeded; }
+                """,
+            ["bag.flet"] = """
+                include first as first;
+                var items: List<String> = [];
+                export fun add(item: String) { items.add(item); }
+                export fun count(): Int { return items.length + first.seedOf(); }
+                """,
+            ["app.fletx"] = """
+                include std.dom;
+                include bag as bag;
+                export fun App(): Node {
+                    bag.add("a");
+                    bag.add("b");
+                    return <p id="p">{bag.count()}</p>;
+                }
+                """
+        }, """[{"dump": true}]""");
+        Assert.Contains("\"4\"", output);
+    }
+
+    [Fact]
     public async Task Components_InAnotherFile_AndStateInAModule_Work()
     {
         string output = await RunApplication(new()

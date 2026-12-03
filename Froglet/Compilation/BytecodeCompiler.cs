@@ -132,25 +132,36 @@ internal sealed partial class BytecodeCompiler
                 DeclareEvent(eventDeclaration);
         }
 
-        foreach (SourceModule sourceModule in _sourceGraph.Modules.Where(module => !module.IsEntry))
+        // A module's own variables (never exported) are set before the entry runs, each module after those it
+        // imports: their slots are hidden globals, as a block's are. Those whose value is a constant (0, "", [], {})
+        // are set first, all modules' together, before any call: a backend keeps a global's declared type only when
+        // it is stored before anything could read it (FletWebCompiler, FletCCompiler: GlobalTypesForFunctions).
+        foreach (bool constants in new[] { true, false })
         {
-            SetCurrentModule(_modules[sourceModule]);
-            _scopes.Add(_currentModule.GlobalScope);
-            // A module's own variables (never exported) are set before the entry runs, each module after those it
-            // imports: their slots are hidden globals, as a block's are.
-            _deferredScopes.Add([]);
-            _compilingImportedModuleVariables = true;
-            foreach (StatementSyntax statement in sourceModule.SyntaxTree.Root.Statements)
+            foreach (SourceModule sourceModule in _sourceGraph.Modules.Where(module => !module.IsEntry))
             {
-                if (UnwrapExport(statement) is ClassDeclarationSyntax classDeclaration)
-                    CompileClassDeclaration(classDeclaration);
-                else if (statement is VariableDeclarationSyntax moduleVariable)
-                    CompileStatement(moduleVariable);
+                SetCurrentModule(_modules[sourceModule]);
+                _scopes.Add(_currentModule.GlobalScope);
+                _deferredScopes.Add([]);
+                _compilingImportedModuleVariables = true;
+                foreach (StatementSyntax statement in sourceModule.SyntaxTree.Root.Statements)
+                {
+                    if (UnwrapExport(statement) is ClassDeclarationSyntax classDeclaration)
+                    {
+                        if (!constants)
+                            CompileClassDeclaration(classDeclaration);
+                    }
+                    else if (statement is VariableDeclarationSyntax moduleVariable &&
+                             IsConstantInitializer(moduleVariable.Initializer) == constants)
+                    {
+                        CompileStatement(moduleVariable);
+                    }
+                }
+                _compilingImportedModuleVariables = false;
+                EmitDeferredScope(_deferredScopes[^1]);
+                _deferredScopes.RemoveAt(_deferredScopes.Count - 1);
+                PopScope();
             }
-            _compilingImportedModuleVariables = false;
-            EmitDeferredScope(_deferredScopes[^1]);
-            _deferredScopes.RemoveAt(_deferredScopes.Count - 1);
-            PopScope();
         }
 
         SetCurrentModule(_modules[_sourceGraph.Entry]);
@@ -623,6 +634,16 @@ internal sealed partial class BytecodeCompiler
             ReserveFreshLoopCell(symbol, variable.Span, includeGlobal: true);
         Emit(OpCode.StoreGlobal, slot, variable.Span);
     }
+
+    /// <summary>A value that reads nothing and calls nothing: a literal, its negation, a list or map of those.</summary>
+    private static bool IsConstantInitializer(ExpressionSyntax? value) => value switch
+    {
+        LiteralExpressionSyntax => true,
+        UnaryExpressionSyntax { OperatorToken.Kind: SyntaxKind.MinusToken, Operand: LiteralExpressionSyntax } => true,
+        ListExpressionSyntax list => list.Elements.All(IsConstantInitializer),
+        MapExpressionSyntax map => map.Entries.All(entry => IsConstantInitializer(entry.Key) && IsConstantInitializer(entry.Value)),
+        _ => false
+    };
 
     private string CompileVariableInitializer(VariableDeclarationSyntax variable)
     {
