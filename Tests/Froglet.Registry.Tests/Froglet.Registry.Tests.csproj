@@ -18,5 +18,8 @@
     <ProjectReference Include="..\..\Froglet.Registry\Froglet.Registry.csproj" />
     <ProjectReference Include="..\..\Froglet.Packages\Froglet.Packages.csproj" />
     <ProjectReference Include="..\..\Froglet\Froglet.csproj" />
+    <!-- Built, not linked: PackageWalkthroughTests runs the real `frog` through the walkthroughs under
+         Examples/FrogPackages/walkthroughs. -->
+    <ProjectReference Include="..\..\Tools\FrogCli\FrogCli.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 </Project>

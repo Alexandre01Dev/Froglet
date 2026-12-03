@@ -224,6 +224,35 @@ public sealed class FrogPackageResolverTests
             Describe(await FrogResolver.ResolveAsync(Roots(("json", ">=1.2.0-beta.1")), registry)));
     }
 
+    /// <summary>
+    /// Regression: when every version that fits is yanked, the failure said "No version is published", which sent the
+    /// reader looking for a publish that had happened.
+    /// </summary>
+    [Fact]
+    public async Task WhenOnlyYankedVersionsFit_TheFailureNamesThem()
+    {
+        MemoryRegistry registry = new MemoryRegistry().Add("json", "1.0.0", yanked: true);
+        FrogResolutionException failure = await Assert.ThrowsAsync<FrogResolutionException>(() =>
+            FrogResolver.ResolveAsync(Roots(("json", "^1")), registry));
+        Assert.Equal(FrogConflictKind.NoMatchingVersion, failure.Conflict!.Kind);
+        Assert.Equal(["1.0.0"], failure.Conflict.Yanked);
+        string explained = failure.Conflict.Explain();
+        Assert.Contains("Every published version is yanked.", explained);
+        Assert.Contains("Yanked (a range never picks them; a frog.lock that holds one still installs it): 1.0.0", explained);
+        Assert.DoesNotContain("No version is published", explained);
+
+        registry.Add("json", "0.9.0");
+        string partly = (await Assert.ThrowsAsync<FrogResolutionException>(() =>
+            FrogResolver.ResolveAsync(Roots(("json", "^1")), registry))).Conflict!.Explain();
+        Assert.Contains("Published versions: 0.9.0", partly);
+        Assert.Contains("Yanked (a range never picks them; a frog.lock that holds one still installs it): 1.0.0", partly);
+
+        string none = (await Assert.ThrowsAsync<FrogResolutionException>(() =>
+            FrogResolver.ResolveAsync(Roots(("json", "^2")), new MemoryRegistry().Add("json", "1.0.0")))).Conflict!.Explain();
+        Assert.DoesNotContain("Yanked", none);
+        Assert.Contains("Published versions: 1.0.0", none);
+    }
+
     [Fact]
     public async Task DependencyCyclesResolveToOneVersionEach()
     {

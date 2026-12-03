@@ -73,7 +73,8 @@ frog publish               # to the configured registry (default: ~/.frog/regist
 ```
 
 The [sample](../Examples/FrogPackages/README.md) runs the whole loop against a self-hosted HTTP registry:
-`Examples/FrogPackages/run-sample.sh`.
+`Examples/FrogPackages/run-sample.sh`. Its [walkthroughs](../Examples/FrogPackages/walkthroughs/README.md) take one
+feature each (publish, add, lock, yank), as commands with what they print, checked by a test.
 
 ## The manifest: `froglet.fletproj`
 
@@ -879,4 +880,4 @@ prefixed with `error:` on standard error; progress lines go to standard error to
 | Native libraries: manifest forms, downloads, builds, the index `frog run` reads | `Froglet/ProjectSystem/FletNativeDeclarations.cs`, `FletPackageMetadataBuilder.Natives.cs`; `Froglet.Packages/FrogNativeInstaller.cs`, `FrogNativeFetcher.cs`, `FrogNativeBuild.cs`; the processes in `Froglet.Packages.Native/` (`FrogNativeBuilder.cs`, `FrogNativeTools.cs`); `Tools/FrogCli/Cli.Natives.cs` |
 | Git sources | `Froglet/ProjectSystem/FletGitSource.cs`; `Froglet.Packages/FrogGitSources.cs`; `Froglet.Packages.Native/FrogGitFetcher.cs` |
 | Foreign-library tests | `Tests/Froglet.Tests/FrogForeignLibraryTests.cs` (HTTPS downloads on a loopback server, C, C++, cargo, refusals, three tiers), `FrogGitSourceTests.cs` (local bare repositories), `ForeignLibraryHarness.cs`; the real `frog`: `Tests/Froglet.Mcp.Tests/FrogForeignLibraryCliTests.cs`. `FROG_TEST_NETWORK=1` enables the one test that reaches crates.io |
-| Sample | `Examples/FrogPackages/` (`run-sample.sh` on `frog registry serve`, `run-frogpkg.sh` on frogpkg), `Examples/FrogForeignLibraries/` |
+| Sample | `Examples/FrogPackages/` (`run-sample.sh` on `frog registry serve`, `run-frogpkg.sh` on frogpkg, `walkthroughs/` one feature each, checked by `PackageWalkthroughTests`), `Examples/FrogForeignLibraries/` |
