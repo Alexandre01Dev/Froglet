@@ -48,6 +48,29 @@ def mutable_lines(lines, sections):
     return chosen
 
 
+def function_lines(lines, names):
+    """Indices of the code lines inside the bodies of the named functions (definitions, not declarations)."""
+    chosen = []
+    pattern = re.compile(r"^[A-Za-z].*\b(" + "|".join(map(re.escape, names)) + r")\(")
+    index = 0
+    while index < len(lines):
+        if pattern.match(lines[index]) and not lines[index].rstrip().endswith(";"):
+            depth, opened = 0, False
+            while index < len(lines):
+                line = lines[index]
+                stripped = line.strip()
+                if opened and stripped and not stripped.startswith(("/*", "*", "//", "#")):
+                    chosen.append(index)
+                depth += line.count("{") - line.count("}")
+                opened = opened or "{" in line
+                index += 1
+                if opened and depth <= 0:
+                    break
+            continue
+        index += 1
+    return chosen
+
+
 def mutants(lines, indices):
     """Every (line, description, new text) a single operator or a deleted statement makes."""
     found = []
@@ -194,6 +217,8 @@ def main():
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--programs", type=int, default=12, help="how many kept programs each mutant is checked on")
     parser.add_argument("--timeout", type=float, default=60)
+    parser.add_argument("--functions", default="",
+                        help="comma-separated function names: mutate only their bodies (default: the memory sections)")
     options = parser.parse_args()
 
     with open(options.runtime) as handle:
@@ -203,7 +228,11 @@ def main():
         "start": ["/* ==== worlds:", "/* ---- releasing a dead cell", "/* ---- the root buffer", "/* ---- trial deletion"],
         "stop": ["/* ==== end native-objects"],
     }
-    candidates = mutants(lines, mutable_lines(lines, sections))
+    if options.functions:
+        names = [name.strip() for name in options.functions.split(",") if name.strip()]
+        candidates = mutants(lines, function_lines(lines, names))
+    else:
+        candidates = mutants(lines, mutable_lines(lines, sections))
     kept = load_programs(options.kept)
     if not kept:
         sys.exit("no kept program in " + options.kept)
