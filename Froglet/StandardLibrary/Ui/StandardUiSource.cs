@@ -639,6 +639,10 @@ public static class StandardUiSource
             var nodes: Map<String, Node> = {};
             var marks: Map<String, String> = {};
             var owners: Map<String, Int> = {};
+            // The items' effects are owned by this holder, not by the effect that lists them: listing again ends the
+            // effects it made, and a kept item keeps its own. The holder ends with what owns the list.
+            const holder = sg_new();
+            sg_own(holder);
             sg_effect(fun(): Void {
                 var given: Map<String, String> = {};
                 const renders = make(given);
@@ -660,11 +664,14 @@ public static class StandardUiSource
                         // Rendered with no observer, and owned apart: an item's own effects end with the item.
                         if (owners.containsKey(key)) { sg_dispose(owners.get(key) ?? 0); }
                         var made: List<Node> = [];
+                        const listing = sg_owner;
+                        sg_owner = holder;
                         const owner = sg_effect(fun(): Void {
                             const reading = sg_off();
                             made.add(fx_render(renders, key));
                             sg_now = reading;
                         });
+                        sg_owner = listing;
                         owners[key] = owner;
                         if (before != null) {
                             const old: Node = before;
