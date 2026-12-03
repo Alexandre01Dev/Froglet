@@ -9,9 +9,10 @@ namespace Froglet.LanguageServer.Tests;
 /// Increment 7: what a generic language server cannot do.
 /// </summary>
 /// <remarks>
-/// Every test here runs against a real Studio project copied from
-/// <c>Examples/StudioProjects</c>, not a fixture invented for the occasion — the point is that
-/// the server understands the project format the engine actually writes.
+/// Every test here runs against a real Studio project: <c>Fixtures/first-game</c> is FrogEngine's
+/// <c>Examples/StudioProjects/premier-jeu</c> as the Studio wrote it, with its names in English, not a fixture
+/// invented for the occasion — the point is that the server understands the project format the engine actually
+/// writes.
 /// </remarks>
 public sealed class EngineAwarenessTests : IDisposable
 {
@@ -20,9 +21,9 @@ public sealed class EngineAwarenessTests : IDisposable
 
     public EngineAwarenessTests()
     {
-        // premier-jeu carries a .frogscene with named entities and real components.
-        string source = Path.Combine(RepositoryLayout.Root, "Examples", "StudioProjects", "premier-jeu");
-        _projectDirectory = Path.Combine(_workspace, "premier-jeu");
+        // first-game carries a .frogscene with named entities and real components.
+        string source = Path.Combine(RepositoryLayout.Root, "Tests", "Froglet.LanguageServer.Tests", "Fixtures", "first-game");
+        _projectDirectory = Path.Combine(_workspace, "first-game");
         CopyDirectory(source, _projectDirectory);
     }
 
@@ -107,7 +108,7 @@ public sealed class EngineAwarenessTests : IDisposable
     /// <summary>Entity names the example scene really contains.</summary>
     private string[] SceneEntityNames()
     {
-        string scene = Path.Combine(_projectDirectory, "Scenes", "niveau.frogscene");
+        string scene = Path.Combine(_projectDirectory, "Scenes", "level.frogscene");
         using JsonDocument document = JsonDocument.Parse(File.ReadAllText(scene));
 
         return document.RootElement.GetProperty("entities").EnumerateArray()

@@ -1,0 +1,167 @@
+module studio;
+
+/// Runs when the Studio generates this view's content — once per Régénérer,
+/// re-roll or load. Everything the script spawns is transient: regenerated on
+/// demand, never serialized (the scene keeps the GENERATOR).
+/// Real-time: no. Allocation during delivery: possible.
+/// Emitter: the Studio's generator provider.
+native event studio.generate();
+
+/// Gets the seed of the current generation. The same seed always produces the
+/// same world — draw every random number from random()/noise() to keep it true.
+/// Real-time: safe. Allocation: none.
+native fun seed(): Int;
+
+/// Gets a declared parameter's current value in wire form ("" when absent).
+/// @param key Parameter key, as declared.
+/// Real-time: safe. Allocation: none.
+native fun parameter(key: String): String;
+
+/// Gets a declared parameter as a number, with a fallback for absent/invalid.
+/// @param key Parameter key, as declared.
+/// @param fallback Value when the parameter is absent or not numeric.
+/// Real-time: safe. Allocation: none.
+native fun numberParameter(key: String, fallback: Number): Float;
+
+/// Declares a numeric parameter the Studio renders in the view's toolbar.
+/// Call at script top level, before any generation runs.
+/// @param key Stable wire key.
+/// @param label Label shown in the toolbar.
+/// @param min Lower bound.
+/// @param max Upper bound.
+/// @param value Default value.
+/// Real-time: no. Allocation: possible.
+native fun declareParameter(key: String, label: String, min: Number, max: Number, value: Number): Void;
+
+/// Declares a view rule the editor anchors to this view — unit scale, snap
+/// step, camera mode, or any custom key a tool consumes.
+/// @param key Rule key, e.g. "snap", "camera", "unitScale".
+/// @param value Rule value in wire form, e.g. "1", "3d".
+/// Real-time: no. Allocation: possible.
+native fun viewRule(key: String, value: Any): Void;
+
+/// Next number of the generation's deterministic stream, in [0, 1).
+/// Real-time: safe. Allocation: none.
+native fun random(): Float;
+
+/// Next number of the stream, scaled to [min, max).
+/// @param min Lower bound (inclusive).
+/// @param max Upper bound (exclusive).
+/// Real-time: safe. Allocation: none.
+native fun randomRange(min: Number, max: Number): Float;
+
+/// Next integer of the stream, in [min, maxExclusive).
+/// @param min Lower bound (inclusive).
+/// @param maxExclusive Upper bound (exclusive).
+/// Real-time: safe. Allocation: none.
+native fun randomInt(min: Int, maxExclusive: Int): Int;
+
+/// Repeatable per-coordinate noise in [0, 1): the same (seed, x, y, z) always
+/// answers the same, in any order of asking — the building block of value
+/// noise and terrain functions.
+/// @param x First coordinate.
+/// @param y Second coordinate.
+/// @param z Third coordinate.
+/// Real-time: safe. Allocation: none.
+native fun noise(x: Int, y?: Int, z?: Int): Float;
+
+/// Repeatable smooth GRADIENT noise in [0, 1] — one octave whose features
+/// measure `scale` coordinate units: continuous, artefact-free terrain noise.
+/// Stack calls at different scales (and channels) for fractal relief.
+/// @param x First coordinate.
+/// @param z Second coordinate.
+/// @param scale Feature size in coordinate units.
+/// @param channel Independent noise channel.
+/// Real-time: safe. Allocation: none.
+native fun smoothNoise(x: Number, z: Number, scale: Number, channel?: Int): Float;
+
+/// Spawns an entity in the generated world and returns its handle.
+/// @param name Optional entity name, shown in the hierarchy.
+/// Real-time: unsafe. Allocation: possible.
+native fun spawn(name?: String): Entity;
+
+/// Finds the first entity with the given name, or null.
+/// @param name Entity name to look for.
+/// Real-time: safe. Allocation: none.
+native fun find(name: String): Any;
+
+/// Number of entities currently in the generated world.
+/// Real-time: safe. Allocation: none.
+native fun entityCount(): Int;
+
+native type Entity {
+    /// Sets a component property by name, adding the component if absent.
+    /// Component names resolve against the engine ("SpriteComponent") or any
+    /// project plugin (full type name).
+    /// @param component Component type name.
+    /// @param property Property name.
+    /// @param value New value (number, boolean, text or enum member name).
+    /// Real-time: unsafe. Allocation: possible.
+    native fun set(component: String, property: String, value: Any): Void;
+
+    /// Moves this entity.
+    /// @param x New X coordinate.
+    /// @param y New Y coordinate.
+    /// @param z New Z coordinate.
+    /// Real-time: safe. Allocation: none.
+    native fun position(x: Number, y: Number, z?: Number): Void;
+
+    /// Gives this entity a chunked cell volume the engine meshes by default —
+    /// a replaceable mesher may be named with mesher().
+    /// @param sizeX Cells along X.
+    /// @param sizeY Cells along Y (up).
+    /// @param sizeZ Cells along Z.
+    /// @param cellSize World size of one cell edge.
+    /// @param chunkSize Cells per chunk edge.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun volume(sizeX: Int, sizeY: Int, sizeZ: Int, cellSize?: Number, chunkSize?: Int): Void;
+
+    /// Appends a colour to the volume's palette and returns the CELL VALUE
+    /// that paints with it (1 for the first colour).
+    /// @param red Red channel from 0 to 1.
+    /// @param green Green channel from 0 to 1.
+    /// @param blue Blue channel from 0 to 1.
+    /// @param alpha Alpha channel from 0 to 1.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun palette(red: Number, green: Number, blue: Number, alpha?: Number): Int;
+
+    /// Writes one cell of the volume (0 = empty).
+    /// @param x Cell X.
+    /// @param y Cell Y.
+    /// @param z Cell Z.
+    /// @param value Cell value — a palette() result, or 0.
+    /// Real-time: safe. Allocation: none.
+    native fun setCell(x: Int, y: Int, z: Int, value: Int): Void;
+
+    /// Fills a whole box of cells in one call — the bulk write that keeps a
+    /// large generation inside the instruction budget.
+    /// @param x0 Box start X (inclusive).
+    /// @param y0 Box start Y (inclusive).
+    /// @param z0 Box start Z (inclusive).
+    /// @param x1 Box end X (inclusive).
+    /// @param y1 Box end Y (inclusive).
+    /// @param z1 Box end Z (inclusive).
+    /// @param value Cell value for every cell of the box.
+    /// Real-time: unsafe. Allocation: none.
+    native fun fillBox(x0: Int, y0: Int, z0: Int, x1: Int, y1: Int, z1: Int, value: Int): Void;
+
+    /// Gives this entity a sampled height field the engine meshes by default.
+    /// @param samplesX Samples along X.
+    /// @param samplesZ Samples along Z.
+    /// @param cellSize World distance between samples.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun heights(samplesX: Int, samplesZ: Int, cellSize?: Number): Void;
+
+    /// Writes one height sample (world Y).
+    /// @param x Sample X.
+    /// @param z Sample Z.
+    /// @param height Height at the sample.
+    /// Real-time: safe. Allocation: none.
+    native fun setHeight(x: Int, z: Int, height: Number): Void;
+
+    /// Names the mesher this entity's volume or height field builds with — a
+    /// plugin registers meshers by name; unknown names use the engine default.
+    /// @param name Registered mesher name.
+    /// Real-time: safe. Allocation: none.
+    native fun mesher(name: String): Void;
+}

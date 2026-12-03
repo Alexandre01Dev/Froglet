@@ -37,10 +37,11 @@ All Froglet code, public APIs, diagnostics, comments, and documentation are writ
 
 ## 2. Architecture
 
-The compiler and virtual machine live in a project that is independent from FrogEngine:
+The compiler and virtual machine live in their own repository, independent from FrogEngine. The engine's
+bindings live in the engine's repository and consume Froglet as a package:
 
 ```text
-FrogEngine.sln
+Froglet.sln                                  (the froglet repository)
 |-- Froglet/
 |   |-- Froglet.csproj
 |   |-- Text/
@@ -53,9 +54,12 @@ FrogEngine.sln
 |   |-- Runtime/
 |   |-- Hosting/
 |   `-- StandardLibrary/
+|-- Tools/FrogCli/
+`-- Tools/FrogletLanguageServer/
+
+FrogEngine.sln                               (the FrogEngine-Csharp repository)
 |-- Core/
 |   `-- Scripting/FrogletBindings/
-|-- Tools/FrogletCli/
 `-- Tools/FrogEditor/
 ```
 

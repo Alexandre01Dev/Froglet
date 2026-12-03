@@ -136,7 +136,7 @@ In this order, the first that answers wins:
 
 The repository comes **last** on purpose: a local build must never silently hide an installed server. And it needs
 your opt-in, in your own configuration: a folder you cloned can plant
-`Tools/FrogletLanguageServer/bin/…/FrogletLanguageServer.dll` beside a `FrogEngine.sln`, and opening a file there must
+`Tools/FrogletLanguageServer/bin/…/FrogletLanguageServer.dll` beside a `Froglet.sln`, and opening a file there must
 not run it ([`Docs/froglet/security.md`](../../Docs/froglet/security.md)). Without the opt-in, a notification says
 which build was skipped. A project's `.nvim.lua` could set the variable only if you enabled `exrc` and trusted that
 file with Neovim's own `:trust`. The server is started from your home folder (`cmd_cwd`), never from the opened one.
