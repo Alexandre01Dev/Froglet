@@ -91,6 +91,20 @@ internal sealed class CpuKernel
 
     internal static float FloatRem(float a, float b) => a % b;
 
+    /// <summary>`Int(x)` of a float, as on the VM: truncation toward zero, FLET2009 when there is no Int.</summary>
+    internal static long FloatToInt(float value)
+    {
+        if (float.IsNaN(value) || float.IsInfinity(value))
+            throw new KernelRuntimeException("FLET2009",
+                $"Cannot convert {value.ToString(System.Globalization.CultureInfo.InvariantCulture)} to Int.");
+        double truncated = Math.Truncate((double)value);
+        if (truncated is < -9223372036854775808.0 or >= 9223372036854775808.0)
+            throw new KernelRuntimeException("FLET2009",
+                $"Cannot convert {value.ToString("R", System.Globalization.CultureInfo.InvariantCulture)} to Int: it is " +
+                "outside the Int range -9223372036854775808..9223372036854775807.");
+        return (long)truncated;
+    }
+
     private sealed class Builder(KernelIr ir)
     {
         private static readonly FieldInfo ListsField = typeof(KernelFrame).GetField(nameof(KernelFrame.Lists))!;
@@ -99,6 +113,8 @@ internal sealed class CpuKernel
         private static readonly FieldInfo BoolsField = typeof(KernelFrame).GetField(nameof(KernelFrame.Bools))!;
         private static readonly MethodInfo CheckIndexMethod =
             typeof(CpuKernel).GetMethod(nameof(CheckIndex), BindingFlags.Static | BindingFlags.NonPublic)!;
+        private static readonly MethodInfo FloatToIntMethod =
+            typeof(CpuKernel).GetMethod(nameof(FloatToInt), BindingFlags.Static | BindingFlags.NonPublic)!;
 
         private readonly ParameterExpression _frame = Expression.Parameter(typeof(KernelFrame), "frame");
         private readonly Dictionary<int, ParameterExpression> _locals = [];
@@ -293,7 +309,11 @@ internal sealed class CpuKernel
         {
             Type target = ClrType(to);
             if (from.IsFloat && to.IsInteger)
-                return Expression.ConvertChecked(value, target); // NaN, infinity and overflow throw
+            {
+                // Int(x): FLET2009 on NaN, the infinities and out of range, then the implicit integer narrowing.
+                Expression asLong = Expression.Call(FloatToIntMethod, value);
+                return target == typeof(long) ? asLong : Expression.ConvertChecked(asLong, target);
+            }
             return to.IsFloat ? Expression.Convert(value, target) : Expression.ConvertChecked(value, target);
         }
 

@@ -331,21 +331,27 @@ internal sealed class GpuFletModule(GpuRuntime runtime, FrogGpuOptions options) 
     private static void CopyBack(Array data, FletList list)
     {
         int n = Math.Min(data.Length, list.Count);
-        switch (data)
+        // By exact element type: the CLR lets a uint[] pass a test for int[] and the reverse, which would read one
+        // as the other (4294967294 as -2).
+        switch (Type.GetTypeCode(data.GetType().GetElementType()))
         {
-            case float[] f:
+            case TypeCode.Single:
+                float[] f = (float[])data;
                 for (int i = 0; i < n; i++)
                     list.SetFromNative(i, FletValue.FromFloat(f[i]));
                 break;
-            case long[] l:
+            case TypeCode.Int64:
+                long[] l = (long[])data;
                 for (int i = 0; i < n; i++)
                     list.SetFromNative(i, FletValue.FromInteger(l[i]));
                 break;
-            case int[] s:
+            case TypeCode.Int32:
+                int[] s = (int[])data;
                 for (int i = 0; i < n; i++)
                     list.SetFromNative(i, FletValue.FromInteger(s[i]));
                 break;
-            case uint[] u:
+            case TypeCode.UInt32:
+                uint[] u = (uint[])data;
                 for (int i = 0; i < n; i++)
                     list.SetFromNative(i, FletValue.FromInteger(u[i]));
                 break;

@@ -207,7 +207,10 @@ public sealed unsafe class GpuRuntime : IDisposable
         {
             switch (e)
             {
-                case KConst { Type.IsInteger: true } c when c.Value is < int.MinValue or > uint.MaxValue:
+                // A UInt32 constant is emitted as a uint, every other integer as an int (GlslEmitter saturates beyond).
+                case KConst { Type.IsInteger: true } c when c.Type.Scalar == KScalar.UInt32
+                    ? c.Value is < 0 or > uint.MaxValue
+                    : c.Value is < int.MinValue or > int.MaxValue:
                     ok = false;
                     break;
                 case KIndex x: Visit(x.Index); break;

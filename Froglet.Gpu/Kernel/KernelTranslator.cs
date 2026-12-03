@@ -593,7 +593,7 @@ internal sealed class KernelTranslator
         if (value.Type.IsList)
             return Refuse("A list is not a number.", span);
         if (value.Type.IsFloat && target.IsInteger)
-            return Refuse($"A float does not implicitly become a {target}: write `{target.Scalar}(…)`.", span);
+            return Refuse($"A float does not implicitly become a {target}: write `Int(…)`.", span);
         if (value is KConst c)
             return new KConst(target, target.IsInteger ? Math.Truncate(c.Value) : c.Value);
         return new KConvert(target, value);

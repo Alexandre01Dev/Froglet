@@ -128,5 +128,7 @@ internal static class KBuiltins
         "pow", "min", "max"
     };
 
-    public static bool IsConversion(string name) => name is "Int" or "Int32" or "UInt32" or "Float" or "Float32";
+    /// <summary>The conversions Froglet has: `Int(x)` (truncation toward zero) and `Float(x)`. A narrower integer
+    /// comes from an implicit integer conversion (`Int32 n = Int(x);`).</summary>
+    public static bool IsConversion(string name) => name is "Int" or "Float";
 }
