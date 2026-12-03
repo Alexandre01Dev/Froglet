@@ -28,7 +28,11 @@ internal static class GpuTestHost
     /// <summary>A GPU is required by the test environment (FROG_GPU_REQUIRE=1): its absence is a failure.</summary>
     public static bool RequireGpu => Environment.GetEnvironmentVariable("FROG_GPU_REQUIRE") == "1";
 
-    public sealed record RunResult(string Output, GpuTier Tier, FletCompilationResult Compilation, string? Error);
+    public sealed record RunResult(string Output, GpuTier Tier, FletCompilationResult Compilation, string? Error)
+    {
+        /// <summary>Why the last call did not use the GPU (<see cref="GpuRuntime.LastCpuReason"/>).</summary>
+        public string? Reason { get; init; }
+    }
 
     public static FletCompilationResult Compile(string source, out GpuRuntime runtime, FrogGpuOptions? options = null)
     {
@@ -45,7 +49,8 @@ internal static class GpuTestHost
         return builder.Build();
     }
 
-    public static RunResult Run(string source, GpuMode mode, bool il = false, FrogGpuOptions? options = null)
+    /// <summary>Runs with the mode forced; <paramref name="mode"/> null leaves it to FROG_GPU_MODE and the annotation.</summary>
+    public static RunResult Run(string source, GpuMode? mode, bool il = false, FrogGpuOptions? options = null)
     {
         options ??= new FrogGpuOptions { AllowSoftwareGpu = true };
         options.ForcedMode = mode;
@@ -53,30 +58,36 @@ internal static class GpuTestHost
         FletHost host = Host(output, options, out GpuRuntime runtime);
         using (runtime)
         {
-            FletCompilationResult result = FletCompilation.Create(source, "gpu-test.flet").Compile(host);
-            if (!result.IsSuccess)
-                return new RunResult("", runtime.LastTier, result,
-                    string.Join("\n", result.Diagnostics.Select(d => $"{d.Code} {d.Message}")));
-            if (il)
-            {
-                FletIlModuleCompilationResult compiled = new FletIlCompiler(result.Module!, host).CompileModule();
-                if (!compiled.IsSuccess)
-                    return new RunResult("", runtime.LastTier, result, "IL: " + compiled.FailureReason);
-                try
-                {
-                    compiled.Module!.Initialize();
-                }
-                catch (Exception e)
-                {
-                    return new RunResult(output.ToString(), runtime.LastTier, result, e.Message);
-                }
-                return new RunResult(output.ToString(), runtime.LastTier, result, null);
-            }
-            using FletVirtualMachine vm = new(result.Module!, host);
-            var executed = vm.Execute(new FletExecutionOptions { InstructionBudget = 2_000_000_000 });
-            return new RunResult(output.ToString(), runtime.LastTier, result,
-                executed.IsSuccess ? null : executed.Error?.ToString() ?? "failure");
+            RunResult result = RunIn(host, runtime, output, source, il);
+            return result with { Reason = runtime.LastCpuReason };
         }
+    }
+
+    private static RunResult RunIn(FletHost host, GpuRuntime runtime, StringWriter output, string source, bool il)
+    {
+        FletCompilationResult result = FletCompilation.Create(source, "gpu-test.flet").Compile(host);
+        if (!result.IsSuccess)
+            return new RunResult("", runtime.LastTier, result,
+                string.Join("\n", result.Diagnostics.Select(d => $"{d.Code} {d.Message}")));
+        if (il)
+        {
+            FletIlModuleCompilationResult compiled = new FletIlCompiler(result.Module!, host).CompileModule();
+            if (!compiled.IsSuccess)
+                return new RunResult("", runtime.LastTier, result, "IL: " + compiled.FailureReason);
+            try
+            {
+                compiled.Module!.Initialize();
+            }
+            catch (Exception e)
+            {
+                return new RunResult(output.ToString(), runtime.LastTier, result, e.Message);
+            }
+            return new RunResult(output.ToString(), runtime.LastTier, result, null);
+        }
+        using FletVirtualMachine vm = new(result.Module!, host);
+        var executed = vm.Execute(new FletExecutionOptions { InstructionBudget = 2_000_000_000 });
+        return new RunResult(output.ToString(), runtime.LastTier, result,
+            executed.IsSuccess ? null : executed.Error?.ToString() ?? "failure");
     }
 
     /// <summary>The numbers of an output, line by line ("name value value…").</summary>
@@ -90,7 +101,14 @@ internal static class GpuTestHost
     {
         List<double> a = Numbers(expected), b = Numbers(actual);
         Assert.True(a.Count > 0, "no number in the reference output");
-        Assert.Equal(a.Count, b.Count);
+        if (a.Count != b.Count)
+        {
+            // Long outputs are cut in the test log: both are kept on disk to be compared.
+            string stem = Path.Combine(Path.GetTempPath(), $"gpu-assert-{Guid.NewGuid():N}");
+            File.WriteAllText(stem + ".expected.txt", expected);
+            File.WriteAllText(stem + ".actual.txt", actual);
+            Assert.Fail($"{a.Count} numbers expected, {b.Count} found; outputs in {stem}.*.txt");
+        }
         for (int i = 0; i < a.Count; i++)
         {
             double scale = Math.Max(1.0, Math.Abs(a[i]));

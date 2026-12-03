@@ -7,7 +7,7 @@ namespace Froglet.Gpu.Tests;
 [Collection("gpu")]
 public sealed class GpuRuntimeTests(ITestOutputHelper log)
 {
-    private const string Oob = """
+    internal const string Oob = """
         use frog.gpu;
 
         @gpu(minItems: 0)
@@ -25,7 +25,7 @@ public sealed class GpuRuntimeTests(ITestOutputHelper log)
         print("done");
         """;
 
-    private const string DivZero = """
+    internal const string DivZero = """
         use frog.gpu;
 
         @gpu(minItems: 0)
@@ -89,7 +89,7 @@ public sealed class GpuRuntimeTests(ITestOutputHelper log)
         Assert.Equal(GpuTier.Cpu, fallback.Tier);
     }
 
-    private const string Particles = """
+    internal const string Particles = """
         use frog.gpu;
 
         @gpu(minItems: 0)
