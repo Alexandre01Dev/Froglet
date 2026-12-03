@@ -254,11 +254,13 @@ native column's ratio; the IL column is the control for machine drift), 2026-12-
 | build | time | peak resident memory |
 |---|---|---|
 | this runtime on `malloc`, against the runtime before | ×1.018 (IL ×0.981) | ×1.009 |
+| the same with the automatic trim (once per 100 ms at most), 2026-12-03 | ×1.022 (IL ×0.991); ×1.015 on the 13 kernels of 1 ms or more | ×1.007 |
 | this runtime on mimalloc, against the runtime before | ×0.996 (IL ×0.983) | ×1.26: +350 KiB fixed per process; `list` 4.2 → 9.0 MB, `slot-map` 3.5 → 6.1 MB (large arrays that grow by `realloc`: glibc remaps them in place, mimalloc copies) |
 | mimalloc with `-DFROGLET_FUEL` (no budget), against mimalloc | ×1.36; ×8.5 at worst (`structs`: a tight loop the fuel's global counter keeps the compiler from optimising), ×2–3.5 on other small loops | ×1.01 |
 | the cell pool off (`FROGLET_POOL_CAPACITY=0`), 12 allocating kernels | ×1.026 (mimalloc), ×1.036 (`malloc`); `map-string` ×1.39, `strings` ×1.13–1.16 | ×1.00 |
 
-So: the counters cost nothing measurable; mimalloc buys no speed on Linux and costs memory on growing collections
+The kernels under 0.3 ms (`structs`, `nested`, `step`, `control`) move by 20–40 % from one run to the next, a few
+microseconds: their ratios are noise. So: the counters cost nothing measurable; mimalloc buys no speed on Linux and costs memory on growing collections
 (Windows, whose default heap is another matter, is still to be measured: `VERIF-WINDOWS.md`); the cell pool still pays
 for itself in front of either allocator and is kept; fuel is for simulation and untrusted runs, not for shipping builds.
 `MIMALLOC_PURGE_DELAY=0` brings `list` back to 6.9 MB but is four times slower there, so it is not set; mimalloc's
