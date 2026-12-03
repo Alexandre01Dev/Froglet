@@ -470,7 +470,7 @@ public sealed class FletxTests
             ["app.fletx"] = """
                 include std.dom;
 
-                var rendered = 0;
+                var rendered: Int = 0;
 
                 export fun App(): Node {
                     state count = 0;

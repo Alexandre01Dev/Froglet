@@ -579,7 +579,11 @@ internal sealed partial class BytecodeCompiler
             FletTypeFacts.IsFutureTypeName(inferredExpressionType) ||
             FletTypeFacts.IsSharedWorkerTypeName(inferredExpressionType) ||
             inferredExpressionType == FletTypeFacts.WorkerStep;
-        string? inferredTypeName = isKnownReferenceType || IsDimensionalType(inferredExpressionType) ||
+        // A .fletx state or derived value keeps the type of its first value, whatever it is: markup shows it by its
+        // type ({count}), where an ordinary variable declared without a type keeps no Int, Float or Bool.
+        bool isState = variable.Keyword?.Value is FletStateMarker.State or FletStateMarker.Derived &&
+            inferredExpressionType != FletTypeFacts.Any;
+        string? inferredTypeName = isKnownReferenceType || isState || IsDimensionalType(inferredExpressionType) ||
             inferredExpressionType == FletTypeFacts.LengthUnit
                 ? inferredExpressionType
                 : null;
