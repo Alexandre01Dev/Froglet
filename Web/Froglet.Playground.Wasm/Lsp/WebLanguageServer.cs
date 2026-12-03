@@ -323,9 +323,11 @@ internal sealed class WebLanguageServer
         writer.WriteStartArray("items");
         if (TryResolve(parameters, out Target target))
         {
+            // After import, inside import m.{…} or after m. for a package module, only the package's names fit.
+            var packaged = Packages.Complete(target.Document.Content, target.Offset);
             EngineAwareness engine = _analyzer.Engine;
             EngineSlot? slot = engine.SlotAt(target.Tree, target.Offset);
-            IReadOnlyList<CompletionEntry> entries = slot is null
+            IReadOnlyList<CompletionEntry> entries = packaged is { Exclusive: true } ? Array.Empty<CompletionEntry>() : slot is null
                 ? Features.Complete(target.Tree, target.Offset, _analyzer.LibraryFor(target.Document.FilePath))
                 : engine.Complete(slot, engine.ProjectFor(target.Document.FilePath));
             HashSet<string> offered = new(StringComparer.Ordinal);
@@ -349,9 +351,9 @@ internal sealed class WebLanguageServer
             }
 
             // The packages' own functions: after import, inside import m.{…}, after m. and for imported names.
-            if (Packages.Complete(target.Document.Content, target.Offset) is { } packaged)
+            if (packaged is not null)
             {
-                foreach (string module in packaged.Modules)
+                foreach (string module in packaged.Value.Modules)
                 {
                     if (!offered.Add(module))
                         continue;
@@ -360,7 +362,7 @@ internal sealed class WebLanguageServer
                     writer.WriteNumber("kind", 9);   // module
                     writer.WriteEndObject();
                 }
-                foreach (PackageSymbols.Symbol symbol in packaged.Symbols)
+                foreach (PackageSymbols.Symbol symbol in packaged.Value.Symbols)
                 {
                     if (!offered.Add(symbol.Item.Name))
                         continue;

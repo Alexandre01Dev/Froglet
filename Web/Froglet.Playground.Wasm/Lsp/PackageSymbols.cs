@@ -109,8 +109,11 @@ internal sealed partial class PackageSymbols
     }
 
     /// <summary>Completion where the caret is, or null when the place is not one this index knows.</summary>
-    /// <returns>The symbols to offer and the modules to offer (after <c>import</c>).</returns>
-    public (IReadOnlyList<Symbol> Symbols, IReadOnlyList<string> Modules)? Complete(string source, int offset)
+    /// <returns>
+    /// The symbols to offer, the modules to offer (after <c>import</c>), and whether they are all there is to offer: after
+    /// <c>import</c>, inside <c>import m.{…}</c> and after <c>m.</c> nothing else fits.
+    /// </returns>
+    public (IReadOnlyList<Symbol> Symbols, IReadOnlyList<string> Modules, bool Exclusive)? Complete(string source, int offset)
     {
         if (IsEmpty)
             return null;
@@ -121,13 +124,13 @@ internal sealed partial class PackageSymbols
 
         Match brace = Regex.Match(before, @"^\s*import\s+([A-Za-z_][\w.]*)\.\{[^}]*$");
         if (brace.Success)
-            return (Exports(brace.Groups[1].Value).ToArray(), []);
+            return (Exports(brace.Groups[1].Value).ToArray(), [], true);
         if (Regex.IsMatch(before, @"^\s*import\s+[\w.]*$"))
-            return ([], ModuleNames.ToArray());
+            return ([], ModuleNames.ToArray(), true);
 
         Match member = Regex.Match(before, @"([A-Za-z_][\w.]*)\.(\w*)$");
         if (member.Success && ModuleFor(source, member.Groups[1].Value) is { } module)
-            return (Exports(module).ToArray(), []);
+            return (Exports(module).ToArray(), [], true);
 
         List<Symbol> imported = [];
         foreach ((string importedModule, IReadOnlyList<string>? names) in Imports(source))
@@ -136,7 +139,7 @@ internal sealed partial class PackageSymbols
                 continue;
             imported.AddRange(Exports(importedModule).Where(symbol => names.Contains(symbol.Item.Name)));
         }
-        return (imported, []);
+        return (imported, [], false);
     }
 
     /// <summary>
