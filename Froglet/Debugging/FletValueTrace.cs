@@ -34,10 +34,9 @@ public sealed record FletTracedValue(int Line, string? Name, long Count, string 
 /// sits on the stack, nothing is guessed from the output. Bounded by <see cref="FletValueTraceLimits"/>.
 /// </summary>
 /// <remarks>
-/// A trace rides on a <see cref="FletDebugger"/> that has no breakpoint and does not stop on errors
-/// (<see cref="Start"/> sets one up): the program runs as it would, slower, since every instruction passes through the
-/// debugger. It reads the stack only; it calls nothing, so it can change neither the program's output nor its
-/// instruction count.
+/// A trace is attached to a <see cref="FletVirtualMachine"/> (<see cref="Start"/>): only the instructions it watches
+/// leave the machine's fast path, so a traced program runs nearly as fast as an untraced one. It reads the stack only;
+/// it calls nothing, so it can change neither the program's output nor its instruction count.
 /// </remarks>
 public sealed class FletValueTrace
 {
@@ -46,7 +45,8 @@ public sealed class FletValueTrace
     private readonly Dictionary<(int Line, string? Name), Entry> _entries = [];
     private FletValue[] _argument = new FletValue[64];
     private int[] _argumentFor = new int[64];
-    private FletDebugger? _debugger;
+    private readonly bool[] _watched;
+    private FletVirtualMachine? _machine;
     private long _chars;
 
     /// <summary>Creates a trace of the lines of one source of <paramref name="module"/> (all sources when negative).</summary>
@@ -61,11 +61,15 @@ public sealed class FletValueTrace
             .Where(point => sourceIndex < 0 || point.SourceIndex == sourceIndex)
             .ToArray();
         _pointByInstruction = new int[module.Instructions.Count];
+        _watched = new bool[module.Instructions.Count];
         Array.Fill(_pointByInstruction, -1);
         for (int index = 0; index < _points.Length; index++)
         {
             if ((uint)_points[index].Instruction < (uint)_pointByInstruction.Length)
+            {
                 _pointByInstruction[_points[index].Instruction] = index;
+                _watched[_points[index].Instruction] = true;
+            }
         }
         Array.Fill(_argumentFor, -1);
     }
@@ -80,17 +84,14 @@ public sealed class FletValueTrace
     public bool Truncated { get; private set; }
 
     /// <summary>
-    /// Attaches a debugger that does nothing but trace values to <paramref name="machine"/>, which must not be
-    /// running and must have no debugger yet.
+    /// Creates a trace of one source of <paramref name="machine"/>'s module (all sources when negative) and attaches
+    /// it to the machine, which must not be running and must have no trace yet.
     /// </summary>
     public static FletValueTrace Start(FletVirtualMachine machine, int sourceIndex, FletValueTraceLimits? limits = null)
     {
         ArgumentNullException.ThrowIfNull(machine);
-        BytecodeModule module = machine.DebugModule;
-        FletValueTrace trace = new(module, sourceIndex, limits);
-        FletDebugger debugger = new(module) { BreakOnUncaughtErrors = false, BreakOnCaughtErrors = false };
-        debugger.Trace = trace;
-        machine.AttachDebugger(debugger);
+        FletValueTrace trace = new(machine.DebugModule, sourceIndex, limits);
+        machine.AttachValueTrace(trace);
         return trace;
     }
 
@@ -107,7 +108,10 @@ public sealed class FletValueTrace
             entry.MoreValues))
         .ToArray();
 
-    internal void Attach(FletDebugger debugger) => _debugger = debugger;
+    /// <summary>The instructions the machine reports to this trace, before they run.</summary>
+    internal bool[] Watched => _watched;
+
+    internal void Attach(FletVirtualMachine machine) => _machine = machine;
 
     // On the machine's thread, before the instruction runs.
     internal void OnInstruction(int instruction, int depth)
@@ -115,7 +119,7 @@ public sealed class FletValueTrace
         if ((uint)instruction >= (uint)_pointByInstruction.Length || _pointByInstruction[instruction] is not (var index and >= 0))
             return;
         FletValuePoint point = _points[index];
-        FletValue value = _debugger!.Machine.PeekDebugStack();
+        FletValue value = _machine!.PeekDebugStack();
         EnsureDepth(depth);
         switch (point.Kind)
         {

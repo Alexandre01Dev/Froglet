@@ -383,7 +383,8 @@ export class CodeBlock {
         this.pre = pre;
         this.code = pre.querySelector("code") ?? pre;
         this.options = options;
-        this._source = options.source ?? this.code.textContent;
+        // A text area keeps "\n" only: the block does the same, or the two texts would drift apart.
+        this._source = normalise(options.source ?? this.code.textContent);
         this.id = nextId++;
         this.values = [];            // as given, lines remapped as the text changes
         this.valuesStale = false;
@@ -436,8 +437,8 @@ export class CodeBlock {
 
     /** Replaces the text (Reset): values and diagnostics go. */
     setSource(source) {
-        this._source = source;
-        if (this.textarea) this.textarea.value = source;
+        this._source = normalise(source);
+        if (this.textarea) this.textarea.value = this._source;
         this.values = [];
         this.diagnostics = [];
         this.render();
@@ -704,7 +705,7 @@ export class CodeBlock {
         area.focus();
         area.setSelectionRange(start, end);
         let done = false;
-        try { done = document.execCommand("insertText", false, text); } catch { done = false; }
+        try { done = text === "" ? document.execCommand("delete", false) : document.execCommand("insertText", false, text); } catch { done = false; }
         if (!done) {
             area.setRangeText(text, start, end, "end");
             this.changed();
@@ -907,6 +908,10 @@ export class CodeBlock {
             this.textarea.setAttribute("aria-expanded", "false");
         }
     }
+}
+
+function normalise(source) {
+    return String(source).replace(/\r\n?/g, "\n");
 }
 
 /** Where a line's text ends, relative to the stack: its last box's right edge. */

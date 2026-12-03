@@ -19,7 +19,9 @@ import time
 ROOT = pathlib.Path.cwd()
 TESTS = "Tests/Froglet.Registry.Tests/Froglet.Registry.Tests.csproj"
 # The component's protocol is tested in Node too: a mutant of a script is first tried against these (no build).
-NODE_TESTS = ["Web/Froglet.Playground.Wasm/test/embed-protocol.mjs"]
+NODE_TESTS = ["Web/Froglet.Playground.Wasm/test/embed-protocol.mjs", "Web/Froglet.Playground.Wasm/test/froglet-code.mjs"]
+# A mutant of Froglet itself (the trace of values) is judged by Froglet's own tests of it.
+CORE = ("Froglet/", "Tests/Froglet.Tests/Froglet.Tests.csproj", "FullyQualifiedName~ValueTraceTests|FullyQualifiedName~DebuggerTests")
 # With FROGLET_WWWROOT naming a built playground (see runtime-frame.mjs), a mutant of the frame's scripts is copied
 # there too and the runtime frame is exercised for real.
 WWWROOT = os.environ.get("FROGLET_WWWROOT")
@@ -66,7 +68,7 @@ MUTANTS = [
     ("M36", "Web/Froglet.Playground.Wasm/wwwroot/froglet-runnable.js", 'if (origin === location.origin || origin === "null")', "if (false)", "frames accepted on the page's own origin"),
     ("M37", "Web/Froglet.Playground.Wasm/wwwroot/froglet-runnable.js", "if (event.source !== this.frame.contentWindow || event.origin !== this.origin) return;", "", "the page listens to any frame's run events"),
     ("M39", "Web/Froglet.Playground.Wasm/wwwroot/froglet-runnable.js", 'frame.setAttribute("sandbox", "allow-scripts allow-same-origin");', 'frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-top-navigation allow-popups");', "the frames may navigate the page and open windows"),
-    ("M40", "Web/Froglet.Playground.Wasm/wwwroot/froglet-runnable.js", "if (event.source !== frame.contentWindow || event.origin !== origin) return;", "", "the page takes editor messages from any frame"),
+    ("M40", "Web/Froglet.Playground.Wasm/wwwroot/froglet-code.js", "chip.textContent = valueLabel(entries);", "chip.innerHTML = valueLabel(entries);", "a run's values put in the page as markup"),
     ("M41", "Web/Froglet.Playground.Wasm/wwwroot/runtime-frame.js", "if (event.source !== window.parent) return;", "", "the runtime frame obeys any window"),
     ("M42", "Web/Froglet.Playground.Wasm/wwwroot/froglet-embed.js", 'if (!FILE.test(name) || name !== "main.flet" || ', "if (", "the protocol takes any file name"),
     ("M43", "Web/Froglet.Playground.Wasm/wwwroot/froglet-embed.js", "return isObject(data) && data.protocol === PROTOCOL && typeof data.type === \"string\";", "return isObject(data) && typeof data.type === \"string\";", "messages of another protocol accepted"),
@@ -83,6 +85,19 @@ MUTANTS = [
     ("M53", "Froglet.Registry/Web/WebAuth.cs", '$"frame-src {runOrigin}"', '"frame-src *"', "pages may frame anything"),
     ("M54", "Froglet.Registry/Web/WebAuth.cs", "$\"frame-ancestors {ancestors}; base-uri", "\"frame-ancestors *; base-uri", "anyone may frame the run host"),
     ("M55", "Froglet.Registry/Web/WebAuth.cs", '        Path = "/",\n', '        Path = "/",\n        Domain = context.Request.Host.Host,\n', "registry cookies sent to subdomains (the run origin)"),
+    ("M56", "Web/Froglet.Playground.Wasm/wwwroot/froglet-embed.js", 'if (value.name !== null && (typeof value.name !== "string" || !VARIABLE.test(value.name))) return null;', "", "traced values with any name (markup) accepted"),
+    ("M57", "Web/Froglet.Playground.Wasm/wwwroot/froglet-embed.js", 'if (typeof value.last !== "string" || value.last.length > LIMITS.maxValueChars) return null;', 'if (typeof value.last !== "string") return null;', "traced values of any length accepted"),
+    ("M58", "Web/Froglet.Playground.Wasm/wwwroot/froglet-embed.js", "values: data.values.slice(0, LIMITS.maxTraceEntries).map(tracedValue)", "values: data.values.map(tracedValue)", "any number of traced values accepted"),
+    ("M59", "Web/Froglet.Playground.Wasm/wwwroot/froglet-code.js", "label.textContent = item.label.slice(0, MAX_LABEL_CHARS);", "label.innerHTML = item.label;", "completion labels put in the page as markup"),
+    ("M60", "Web/Froglet.Playground.Wasm/wwwroot/froglet-code.js", "this.tip.textContent = this.marks.get(under);", "this.tip.innerHTML = this.marks.get(under);", "error messages put in the page as markup"),
+    ("M61", "Froglet/Debugging/FletValueTrace.cs", "if (_entries.Count >= Limits.MaxEntries)", "if (false)", "the trace keeps any number of (line, variable) pairs"),
+    ("M62", "Froglet/Debugging/FletValueTrace.cs", "if (entry.Values.Count < Limits.MaxValuesPerEntry && _chars < Limits.MaxChars)", "if (true)", "the trace keeps every value of a loop"),
+    ("M63", "Froglet/Debugging/FletValueTrace.cs", 'return text.Length <= Limits.ValueChars ? text : text[..(Limits.ValueChars - 1)] + "…";', "return text;", "values of any length"),
+    ("M64", "Froglet.Registry/Web/WebAuth.cs", "\"style-src 'none'; font-src 'none'; img-src 'none'; \" +\n        $\"frame-ancestors", "\"style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; \" +\n        $\"frame-ancestors", "the run host may load styles, fonts and images again"),
+    ("M65", "Froglet.Registry/Web/Ui.cs", "if (kind is SyntaxKind.NumberToken or SyntaxKind.UnitNumberToken)", "if (kind is SyntaxKind.NumberToken)", "unit numbers coloured as punctuation (the block changes colour when edited)"),
+    ("M66", "Web/Froglet.Playground.Wasm/wwwroot/froglet-code.js", 'if (char === "\\\\") { position = Math.min(source.length, position + 2); continue; }', 'if (char === "\\\\") { position += 2; continue; }', "a backslash at the end of the source runs past it"),
+    ("M67", "Froglet/Runtime/FletVirtualMachine.cs", "if (_valueTrace is not null && IsTraced(instructionPointer))", "if (false)", "the VM never reports to the trace"),
+    ("M68", "Froglet/Runtime/FletVirtualMachine.Fast.cs", "fast.Op = IsTraced(index) ? FastOp.Slow : TranslateInstruction(", "fast.Op = TranslateInstruction(", "the fast path runs traced instructions unreported"),
     ("M25", "Froglet.Registry/Web/WebAuth.cs", "!remote.MapToIPv6().Equals(proxy.MapToIPv6())", "false", "X-Forwarded-For believed from anyone"),
 ]
 
@@ -111,13 +126,14 @@ def main():
                 shutil.copyfile(file, pathlib.Path(WWWROOT) / file.name)
                 if run(["node", FRAME_TEST, "Debug"]).returncode != 0:
                     node.append(FRAME_TEST)
-            build = None if node else run(["dotnet", "build", TESTS, "-nologo", "-v", "q", "-m:2"])
+            tests, test_filter = (CORE[1], ["--filter", CORE[2]]) if path.startswith(CORE[0]) else (TESTS, [])
+            build = None if node else run(["dotnet", "build", tests, "-nologo", "-v", "q", "-m:2"])
             if node:
                 verdict = "killed by " + ", ".join(pathlib.Path(test).name for test in node)
             elif build.returncode != 0:
                 verdict = "killed (does not compile)"
             else:
-                test = run(["dotnet", "test", TESTS, "--no-build", "-nologo"])
+                test = run(["dotnet", "test", tests, "--no-build", "-nologo", *test_filter])
                 verdict = "killed" if test.returncode != 0 else "SURVIVED"
                 if test.returncode != 0:
                     failed = [line.strip() for line in test.stdout.splitlines() if line.strip().startswith("Failed ")]
@@ -129,6 +145,8 @@ def main():
         report.append(f"{name} {verdict} — {what} ({path}, {time.time() - started:.0f} s)")
         print(report[-1], flush=True)
     run(["dotnet", "build", TESTS, "-nologo", "-v", "q", "-m:2"])  # leave the tree built from the real sources
+    if any(path.startswith(CORE[0]) for name, path, *_ in MUTANTS if not wanted or name in wanted):
+        run(["dotnet", "build", CORE[1], "-nologo", "-v", "q", "-m:2"])
     (ROOT / "Tests/Froglet.Registry.Tests/mutants-report.txt").write_text("\n".join(report) + "\n", encoding="utf-8")
     survivors = [line for line in report if "SURVIVED" in line or "NOT APPLIED" in line]
     print(f"\n{len(report) - len(survivors)}/{len(report)} killed")

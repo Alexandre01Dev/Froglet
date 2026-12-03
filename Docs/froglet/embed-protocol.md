@@ -53,7 +53,7 @@ from its first `init` and posts everything else to that origin only.
 | Type | Fields | Meaning |
 |---|---|---|
 | `init` | `package?: { name, version }`, `surfaces?: ["console"]` | Load the runtime and the package's closure. Once per frame; a frame serves one package version. |
-| `run` | `runId` (`[A-Za-z0-9_-]{1,64}`), `files: { "main.flet": source }`, `stdin?`, `trace?: true` | Run. A new `run` while one is running cancels it (run-on-edit). With `trace`, the run also reports the values its lines computed (a `values` event); it runs slower, never differently. |
+| `run` | `runId` (`[A-Za-z0-9_-]{1,64}`), `files: { "main.flet": source }`, `stdin?`, `trace?: true` | Run. A new `run` while one is running cancels it (run-on-edit). With `trace`, the run also reports the values its lines computed (a `values` event); it runs a little slower (the instructions the trace watches leave the VM's fast path), never differently. |
 | `stop` | `runId?` | Stop the run in progress (all runs when no id). |
 | `lsp` | `requestId`, `message` (JSON-RPC 2.0 object) | One request or notification for the language server. |
 
@@ -88,8 +88,8 @@ A traced run's `values` event lists what the example's lines (the entry file's, 
 | `more` | Whether there were values `values` does not hold. |
 
 They come from the compiler and the VM, not from the output: the compiler records in its debug information where each
-value sits on the stack (`FletDebugInfo.ValuePoints`, no instruction added), and `Froglet.Debugging.FletValueTrace`
-reads it as the program runs, bounded in entries (400), values per entry (50) and characters (256 KiB), so a loop
+value sits on the stack (`FletDebugInfo.ValuePoints`, no instruction added), and `Froglet.Debugging.FletValueTrace`,
+attached to the VM, reads the stack at those instructions only (they alone leave the VM's fast path), bounded in entries (400), values per entry (50) and characters (256 KiB), so a loop
 cannot exhaust memory. The parser drops an entry whose line, name, count or texts do not fit (a name is an
 identifier; a value is a string of at most 64 characters).
 

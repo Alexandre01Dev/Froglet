@@ -350,6 +350,8 @@ public sealed class RunnableTests
             Assert.DoesNotContain("allow-forms", csp);
             Assert.DoesNotContain("allow-modals", csp);
             Assert.Contains("connect-src 'self';", csp);
+            // The runtime frame has nothing to style or show: no style, font or image source, inline or not.
+            Assert.Contains("style-src 'none'; font-src 'none'; img-src 'none';", csp);
             Assert.Contains($"frame-ancestors http://127.0.0.1:{port} http://localhost:{port};", csp);
             Assert.DoesNotContain("'unsafe-eval'", csp);
             Assert.False(frame.Headers.Contains("X-Frame-Options"));          // framed cross-origin: frame-ancestors decides
