@@ -121,8 +121,10 @@ export fun systemName(): String {
 "kotlin:dev.froglet.haptics.FrogletHaptics" fun kotlinVibrate(milliseconds: Int32): Bool as "vibrate"` calls the
 static Kotlin method, `extern "swift:FrogletHaptics" fun …` the static Swift function, and Froglet generates the glue
 (JNI on android, `@_cdecl` shims on Apple systems): `frog build --lib --target android` compiles it into the library and
-writes it under `bindings/`. Bool, the Int and Float types and String cross for now. `Examples/FrogletMobileHaptics/`
-is one haptics contract with its Kotlin and Swift implementations.
+writes it under `bindings/`. Bool, the Int and Float types and String cross for now. The glue calls the function on
+the thread that called Froglet: a Swift function may throw, but is neither `async` nor `@MainActor` (it reaches the
+main actor itself, `Task { @MainActor in … }`). `Examples/FrogletMobileHaptics/` is one haptics contract with its
+Kotlin and Swift implementations.
 
 ## What the application asks of the system
 

@@ -842,13 +842,34 @@ exception, three kinds of invalid UTF-8, a null result, a call before init, a th
 after), 20 000 calls without a leaked local reference, and Froglet code compiled to C calling the glue, its error
 becoming FLET3106 in the program's status. The generated texts are compared to references for both platforms.
 
-**Not verified here** (to do on the right machines, before a pack ships):
+**Verified on the VM with the real toolchains** (2026-12-03 evening; `ForeignBindingsTests.Toolchains.cs`, which runs
+where `swiftc` or the NDK is found):
+
+- **Swift 6.4.3 on Linux** (from swift.org, its signature checked against swift.org's keys): the shims built in
+  language modes 5 and 6 with `-warnings-as-errors`, linked with Froglet code compiled to C and called from C under
+  AddressSanitizer and LeakSanitizer — each type, three kinds of invalid UTF-8 and NULL refused before Swift runs, a
+  thrown error as FLET3106 from Froglet code, 20 000 strings returned and freed. A Swift function of another type,
+  another label, `async` or `@MainActor` does not build. This found two defects, fixed: a `try` on a function that
+  does not throw (two warnings per function; the shim now binds the function to a value of a throwing function type),
+  and the haptics example calling UIKit's main-actor API from a nonisolated function (an error in Swift 6; checked
+  against stand-in modules carrying the SDK's isolation, since UIKit exists only on Apple systems).
+- **Android NDK r30** (SHA-1 from developer.android.com): the JNI glue, with and without strings, compiled for
+  arm64-v8a, armeabi-v7a, x86_64 and x86 with `-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion
+  -Werror` (Android's `jni.h` declares `AttachCurrentThread` with `JNIEnv **`); one defect found, fixed: the string
+  helpers were emitted where no extern takes a String (an unused static function). Linked for the 64-bit ABIs, the
+  library exports `JNI_OnLoad`, `fletforeign_set_error` and its API only, and its segments are aligned to 16 KB;
+  `frog build --lib --target android --cc <NDK clang>` builds the haptics library the same way, now on any host and
+  aligned to 16 KB whatever the NDK (Android Gradle Plugin 8's default, r27, is not).
+- **Not on 32-bit ABIs**: the Froglet C runtime (`froglet-rt.h`, before this branch) uses `__int128`, which armeabi-v7a
+  and x86 do not have, so a library for them does not build: a follow-up for the C backend.
+
+**Not verified** (to do on the right machines, before a pack ships):
 
 | What | Needs |
 |---|---|
-| `FrogletBindings.swift` compiles and links with the library (Swift 6, `String(validatingCString:)`, `@_cdecl`), and the haptics example runs on an iPhone | a Mac with Xcode, an iOS device |
-| `FrogletBindingsCheck.kt` compiles against the Kotlin implementation, and fails on a wrong signature | the Kotlin compiler (installing it was refused in this session's permissions) |
-| The JNI glue on Android's ART (`-Xcheck:jni` is HotSpot's; ART has its own CheckJNI) and the NDK's clang | the Android SDK and NDK, an emulator or a device |
+| The shims and `FrogletHaptics.swift` against the real UIKit and CoreHaptics, in an Xcode project with its bridging header; the haptics example on an iPhone | a Mac with Xcode, an iOS device |
+| `FrogletBindingsCheck.kt` compiles against the Kotlin implementation, and fails on a wrong signature; `FrogletHaptics.kt` against `android.jar` | the Kotlin compiler (installing it was refused by this session's permissions) and the Android SDK's platform |
+| The JNI glue on Android's ART with its CheckJNI (`-Xcheck:jni` is HotSpot's), loaded by `System.loadLibrary` | an emulator (this VM has no KVM) or a device |
 | `FrogletHaptics.kt` (Vibrator) and `FrogletHaptics.swift` (UIImpactFeedbackGenerator) on real devices | a phone of each |
 
 **Next**: byte buffers (`Bytes` as a `byte[]` / `Data` copy), opaque handles (a table of global references with a

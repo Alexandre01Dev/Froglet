@@ -3845,8 +3845,9 @@ platform at every compilation.
 #### 15.4.15 Kotlin and Swift through `extern`
 
 > Stage: implemented on 2026-12-03 for the types below (`docs/platforms/QUESTIONS.md` Q21); byte buffers, opaque
-> handles and callbacks are the next step. Verified on Linux: the generated JNI glue against a real JVM; the Swift
-> shims and the Kotlin check against reference texts only (a Mac with Xcode, and the Kotlin compiler, are needed).
+> handles and callbacks are the next step. Verified on Linux: the generated JNI glue against a real JVM, and compiled
+> for the four Android ABIs with the NDK; the Swift shims built with Swift 6.4 in both language modes and called from
+> Froglet code. Not verified: UIKit and Xcode, the Kotlin check (the Kotlin compiler), ART and devices.
 
 An implementation pack may hold Kotlin (or Java) for android and Swift for the apple systems, next to its Froglet and
 its C. C and Rust are called directly through the C ABI (§14.6); Kotlin and Swift through an `extern` whose library
@@ -3876,8 +3877,13 @@ export fun vibrate(milliseconds: Int32): Bool { return swiftVibrate(milliseconds
   detaches it after, opens a local frame per call, converts strings itself (UTF-8, validated, to UTF-16 and back), and
   checks for a Java exception after every call; `FrogletBindingsCheck.kt`, compiled with the application, fails when a
   Kotlin function does not have its extern's signature. On the apple systems, `FrogletBindings.swift` holds one
-  `@_cdecl` shim per function, which validates strings and catches thrown errors; the application's bridging header
-  imports `froglet_foreign.h`.
+  `@_cdecl` shim per function, which validates strings, binds the Swift function to a value of the extern's function
+  type (`let function: (Int32) throws -> Bool = FrogletHaptics.vibrate(milliseconds:)`, so that another signature is
+  the application's compile error) and catches thrown errors; the application's bridging header imports
+  `froglet_foreign.h`.
+- **Threads**: the glue calls the Kotlin or Swift function synchronously, on the thread that called Froglet. A Swift
+  function may throw but is neither `async` nor isolated to an actor — `@MainActor` is a compile error in Swift 6 —:
+  it reaches the main actor itself (`Task { @MainActor in … }`), as a Kotlin function posts to the main looper.
 - **Errors**: a Java exception, a Swift error, a string that is not UTF-8, or a `null` where a `String` is declared, is
   the run-time error `FLET3106`, whose message names the function and what happened
   (`dev.froglet.haptics.FrogletHaptics.vibrate threw java.lang.SecurityException: …`).
