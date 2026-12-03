@@ -142,10 +142,11 @@ public static partial class FletWebSite
         foreach (string file in Directory.EnumerateFiles(site, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
         {
             string relative = Path.GetRelativePath(site, file);
-            // A site's native build output and its Froglet sources do not ship.
+            // A site's native build output and its Froglet and MOSS sources do not ship (a .moss file's CSS does).
             if (relative.StartsWith(".lily" + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
                 relative.EndsWith(".flet", StringComparison.OrdinalIgnoreCase) ||
                 relative.EndsWith(".fletx", StringComparison.OrdinalIgnoreCase) ||
+                relative.EndsWith(".moss", StringComparison.OrdinalIgnoreCase) ||
                 generatedPages.ContainsKey(file))
                 continue;
             string target = Path.Combine(output, relative);

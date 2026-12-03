@@ -160,6 +160,7 @@ public sealed class MossModuleTests
             FletWebSiteResult built = FletWebSite.Build(site, output, Host());
             Assert.True(built.Success, string.Join("\n", built.Diagnostics));
             Assert.Contains("app.css", built.Files);
+            Assert.DoesNotContain("app.moss", built.Files);
             MossModuleDescription description = MossModuleDescriber.Describe(Moss, "app.moss");
             Assert.Equal(description.FullCss, File.ReadAllText(Path.Combine(output, "app.css")));
             Assert.Contains("@layer", description.Css);
