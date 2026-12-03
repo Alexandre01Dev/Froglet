@@ -201,5 +201,18 @@ Worker threads close the world they opened when they end (a pthread key, or a fi
 
 ## Measurements
 
-See `HANDOVER-froglet-memoire.md` of the branch for the tables measured when this landed (benchmark suite before and
-after, peak resident memory, the cost of fuel), and `VERIF-WINDOWS.md` for what is still to be checked on Windows.
+Linux x86-64, gcc 14, `Tools/FrogletBenchmarks --kernel all --runs 3` (39 kernels, medians, geometric means of the
+native column's ratio; the IL column is the control for machine drift), 2026-12-02:
+
+| build | time | peak resident memory |
+|---|---|---|
+| this runtime on `malloc`, against the runtime before | ×1.018 (IL ×0.981) | ×1.009 |
+| this runtime on mimalloc, against the runtime before | ×0.996 (IL ×0.983) | ×1.26: +350 KiB fixed per process; `list` 4.2 → 9.0 MB, `slot-map` 3.5 → 6.1 MB (large arrays that grow by `realloc`: glibc remaps them in place, mimalloc copies) |
+| mimalloc with `-DFROGLET_FUEL` (no budget), against mimalloc | ×1.36; ×8.5 at worst (`structs`: a tight loop the fuel's global counter keeps the compiler from optimising), ×2–3.5 on other small loops | ×1.01 |
+| the cell pool off (`FROGLET_POOL_CAPACITY=0`), 12 allocating kernels | ×1.026 (mimalloc), ×1.036 (`malloc`); `map-string` ×1.39, `strings` ×1.13–1.16 | ×1.00 |
+
+So: the counters cost nothing measurable; mimalloc buys no speed on Linux and costs memory on growing collections
+(Windows, whose default heap is another matter, is still to be measured: `VERIF-WINDOWS.md`); the cell pool still pays
+for itself in front of either allocator and is kept; fuel is for simulation and untrusted runs, not for shipping builds.
+`MIMALLOC_PURGE_DELAY=0` brings `list` back to 6.9 MB but is four times slower there, so it is not set; mimalloc's
+`arena_eager_commit` is turned off by the runtime (it alone took `list` from 2.6 to 6.3 MB at a small scale).
