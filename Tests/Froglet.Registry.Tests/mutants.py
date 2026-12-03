@@ -9,7 +9,9 @@ survives is a guard no test holds. Run from the repository root:
 
 Each file is restored after its mutant, whatever happens. The report goes to stdout and mutants-report.txt.
 """
+import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import time
@@ -18,6 +20,11 @@ ROOT = pathlib.Path.cwd()
 TESTS = "Tests/Froglet.Registry.Tests/Froglet.Registry.Tests.csproj"
 # The component's protocol is tested in Node too: a mutant of a script is first tried against these (no build).
 NODE_TESTS = ["Web/Froglet.Playground.Wasm/test/embed-protocol.mjs"]
+# With FROGLET_WWWROOT naming a built playground (see runtime-frame.mjs), a mutant of the frame's scripts is copied
+# there too and the runtime frame is exercised for real.
+WWWROOT = os.environ.get("FROGLET_WWWROOT")
+FRAME_TEST = "Web/Froglet.Playground.Wasm/test/runtime-frame.mjs"
+SCRIPTS = "Web/Froglet.Playground.Wasm/wwwroot/"
 
 MUTANTS = [
     ("M1", "Froglet.Registry/Web/WebAuth.cs", "return Secrets.FixedTimeEquals(formToken, session.Csrf);", "return true;", "CSRF token of a session not checked"),
@@ -67,6 +74,9 @@ MUTANTS = [
     ("M45", "Froglet.Registry/RegistryApp.cs", "registry.Run is { } run && build == run.Build ? ", "registry.Run is { } run ? ", "any build id served as immutable"),
     ("M46", "Froglet.Registry/Web/Layout.cs", '{run.Base}\\" data-size', '{run.Base}\\"><script type=\\"module\\" src=\\"{run.Base}froglet-runnable.js\\"></script><meta data-size', "a page view loads the component"),
     ("M38", "Froglet.Registry/RegistryService.cs", "string? reason = resolution.Packages.Select(", "string? reason = null; _ = resolution.Packages.Select(", "the runnable API ignores why a package cannot run"),
+    ("M47", "Web/Froglet.Playground.Wasm/wwwroot/runtime-frame.js", 'else if (hostOrigin === null || (event.origin !== hostOrigin && hostOrigin !== "*")) {', "else if (false) {", "the runtime frame obeys any origin after init"),
+    ("M48", "Web/Froglet.Playground.Wasm/wwwroot/runtime-frame.js", ' || !/^\\/v1\\/packages\\/[a-z][a-z0-9_-]*\\/[0-9A-Za-z.+-]+\\.zip$/.test(item.url)', "", "the runtime frame fetches archives wherever the answer says"),
+    ("M49", "Web/Froglet.Playground.Wasm/wwwroot/runtime-frame.js", 'credentials: "omit", referrerPolicy: "no-referrer" });\n        if (!archive.ok)', 'credentials: "include", referrerPolicy: "no-referrer" });\n        if (!archive.ok)', "archives fetched with credentials"),
     ("M25", "Froglet.Registry/Web/WebAuth.cs", "!remote.MapToIPv6().Equals(proxy.MapToIPv6())", "false", "X-Forwarded-For believed from anyone"),
 ]
 
@@ -91,6 +101,10 @@ def main():
         try:
             file.write_text(original.replace(old, new), encoding="utf-8")
             node = [test for test in NODE_TESTS if path.endswith(".js") and run(["node", test]).returncode != 0]
+            if not node and WWWROOT and path.startswith(SCRIPTS):
+                shutil.copyfile(file, pathlib.Path(WWWROOT) / file.name)
+                if run(["node", FRAME_TEST, "Debug"]).returncode != 0:
+                    node.append(FRAME_TEST)
             build = None if node else run(["dotnet", "build", TESTS, "-nologo", "-v", "q", "-m:2"])
             if node:
                 verdict = "killed by " + ", ".join(pathlib.Path(test).name for test in node)
@@ -104,6 +118,8 @@ def main():
                     verdict += f" by {len(failed)} test(s): " + "; ".join(line.split(" [")[0].replace("Failed ", "").split(".")[-1] for line in failed[:3])
         finally:
             file.write_text(original, encoding="utf-8")
+            if WWWROOT and path.startswith(SCRIPTS):
+                shutil.copyfile(file, pathlib.Path(WWWROOT) / file.name)
         report.append(f"{name} {verdict} — {what} ({path}, {time.time() - started:.0f} s)")
         print(report[-1], flush=True)
     run(["dotnet", "build", TESTS, "-nologo", "-v", "q", "-m:2"])  # leave the tree built from the real sources
