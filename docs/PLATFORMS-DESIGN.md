@@ -820,3 +820,38 @@ page says what it implements and where; search filters by platform and by family
 `mobile`); `frog add <interface>` installs the defaults of the project's platforms; each pack has its page.
 
 **Lots after this section.** P9 (5-8), P10 (5-8), P11 (6-10) join P1-P8; P1 to P5 and the families are done.
+
+## 14. Kotlin and Swift in implementation packs (implemented narrow, 2026-12-03)
+
+**The choice.** A foreign function is an `extern` whose library names the language (`kotlin:<class>`,
+`swift:<type>`). An extern is already what the compiler checks once and every backend calls as a C function; the
+generated glue is that C function. So overloads, defaults, the per-platform selection, the C backend's error checks
+and `frog build --lib` needed no new path — only the glue (`FletForeignBindings`) and one call after each foreign
+call (`fletforeign_raise`), which turns the error the glue kept for the thread into FLET3106.
+
+**JNI, the trust boundary.** What hand-written JNI gets wrong, the generator does once: classes found at load time
+(a native thread's `FindClass` only sees the system class loader), global references for them, method ids cached,
+`AttachCurrentThread`/`DetachCurrentThread` around a call from a thread the JVM does not know, `PushLocalFrame` and
+`PopLocalFrame` around every call, `ExceptionCheck` after every call with the throwable's text kept, strings converted
+by the glue itself (JNI's "modified UTF-8" is not UTF-8: invalid UTF-8 is refused before Java runs, and an unpaired
+surrogate coming back becomes U+FFFD), and the `A` call variants (no variadic promotion to rely on).
+
+**Verified here** (`ForeignBindingsTests`): the glue compiled with the Froglet runtime and a C harness, run on
+OpenJDK 21 with `-Xcheck:jni` (no warning), under AddressSanitizer and UndefinedBehaviorSanitizer: each type, an
+exception, three kinds of invalid UTF-8, a null result, a call before init, a thread the JVM does not know (detached
+after), 20 000 calls without a leaked local reference, and Froglet code compiled to C calling the glue, its error
+becoming FLET3106 in the program's status. The generated texts are compared to references for both platforms.
+
+**Not verified here** (to do on the right machines, before a pack ships):
+
+| What | Needs |
+|---|---|
+| `FrogletBindings.swift` compiles and links with the library (Swift 6, `String(validatingCString:)`, `@_cdecl`), and the haptics example runs on an iPhone | a Mac with Xcode, an iOS device |
+| `FrogletBindingsCheck.kt` compiles against the Kotlin implementation, and fails on a wrong signature | the Kotlin compiler (installing it was refused in this session's permissions) |
+| The JNI glue on Android's ART (`-Xcheck:jni` is HotSpot's; ART has its own CheckJNI) and the NDK's clang | the Android SDK and NDK, an emulator or a device |
+| `FrogletHaptics.kt` (Vibrator) and `FrogletHaptics.swift` (UIImpactFeedbackGenerator) on real devices | a phone of each |
+
+**Next**: byte buffers (`Bytes` as a `byte[]` / `Data` copy), opaque handles (a table of global references with a
+generation per slot, so that a released or stale handle is an error rather than a crash), and callbacks (a context
+pointer and a generated Java class with `native` methods, a callback after its owner's destruction refused): each with
+the same tests on the JVM and mutants, then the Swift side on a Mac.

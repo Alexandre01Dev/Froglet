@@ -117,6 +117,13 @@ export fun systemName(): String {
 
 `Examples/FrogletPlatforms/` is the complete project, with runnable examples in its README.
 
+**Kotlin and Swift.** A pack's android code may be Kotlin and its apple code Swift: `extern
+"kotlin:dev.froglet.haptics.FrogletHaptics" fun kotlinVibrate(milliseconds: Int32): Bool as "vibrate"` calls the
+static Kotlin method, `extern "swift:FrogletHaptics" fun …` the static Swift function, and Froglet generates the glue
+(JNI on android, `@_cdecl` shims on Apple systems): `frog build --lib --target android` compiles it into the library and
+writes it under `bindings/`. Bool, the Int and Float types and String cross for now. `Examples/FrogletMobileHaptics/`
+is one haptics contract with its Kotlin and Swift implementations.
+
 ## What the application asks of the system
 
 A `capability` line requests what the system must allow: `capability camera "Photograph the pages you keep."`. The

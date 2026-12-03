@@ -3226,8 +3226,8 @@ rest with a diagnostic at the source line:
 ### 15.4 Platforms and Application Settings
 
 > Stage: implemented in the C# compiler and `frog` on 2026-12-03, with the defaults of `docs/platforms/QUESTIONS.md`
-> (decided that day), the kernel families `apple` and `unix` and `std.process` included; §15.4.14 is decided, not
-> implemented. Rationale, prior art and the code each part touches: `docs/PLATFORMS-DESIGN.md`. Conformance
+> (decided that day), the kernel families `apple` and `unix`, `std.process` and Kotlin and Swift through `extern`
+> (§15.4.15) included; §15.4.14 is decided, not implemented. Rationale, prior art and the code each part touches: `docs/PLATFORMS-DESIGN.md`. Conformance
 > cases: `Tests/Froglet.Conformance/platforms/`, run by `PlatformConformanceTests`. Not implemented yet: the language
 > server's hover, code lenses, fixes and completions (§15.4.11), `FletHostBuilder.AddModuleInterface`, `@platform` in
 > `.fleti` files, per-member platforms of a native module and of the generator's member attributes (§15.4.7),
@@ -3841,6 +3841,46 @@ platform, which the project may choose otherwise. Unlike Flutter, a targeted pla
 compilation error, as for per-platform files; an implementation package's capabilities stay under `frog.lock`'s
 control. The default remains one package with its per-platform and per-family files (§15.4.4), checked for every
 platform at every compilation.
+
+#### 15.4.15 Kotlin and Swift through `extern`
+
+> Stage: implemented on 2026-12-03 for the types below (`docs/platforms/QUESTIONS.md` Q21); byte buffers, opaque
+> handles and callbacks are the next step. Verified on Linux: the generated JNI glue against a real JVM; the Swift
+> shims and the Kotlin check against reference texts only (a Mac with Xcode, and the Kotlin compiler, are needed).
+
+An implementation pack may hold Kotlin (or Java) for android and Swift for the apple systems, next to its Froglet and
+its C. C and Rust are called directly through the C ABI (§14.6); Kotlin and Swift through an `extern` whose library
+string names the language, and Froglet generates the glue, so that the pack's author writes no JNI and no C shim:
+
+```flet
+// haptics.android.flet: the static method vibrate of the Kotlin object dev.froglet.haptics.FrogletHaptics
+extern "kotlin:dev.froglet.haptics.FrogletHaptics" fun kotlinVibrate(milliseconds: Int32): Bool as "vibrate"
+export fun vibrate(milliseconds: Int32): Bool { return kotlinVibrate(milliseconds) }
+
+// haptics.ios.flet: the static function vibrate(milliseconds:) of the Swift type FrogletHaptics
+extern "swift:FrogletHaptics" fun swiftVibrate(milliseconds: Int32): Bool as "vibrate"
+export fun vibrate(milliseconds: Int32): Bool { return swiftVibrate(milliseconds) }
+```
+
+- **The library string** is `kotlin:<class>` (a static method: `@JvmStatic` in an `object` or a companion, or a Java
+  `static`) or `swift:<type>` (a `static func`, its parameters' names as argument labels). `as "<name>"` names the
+  Kotlin method or Swift function when it differs from the Froglet name. No `native` line is needed and no library is
+  linked: the glue is compiled into the program's library.
+- **Where**: a Kotlin extern belongs to the android program, a Swift one to the macos and ios programs; elsewhere it is
+  `FLET1859`, whose fix is `@platform(android)`, `@platform(apple)` or a per-platform file.
+- **What crosses**, by value, for now: `Bool`, `Int32`, `Int64` (`Int`), `Float32`, `Float64` (`Float`) and `String`
+  (non-null); anything else — a list, a record, a `Pointer`, `ref`, `String?`, a `free` clause — is `FLET1858`.
+- **The glue** (`FletForeignBindings`; `frog build --lib` writes it under `bindings/` and compiles its C into the
+  library): on android, `froglet_foreign_jni.c` caches the classes and method ids when the library is loaded
+  (`JNI_OnLoad`, or `fletkt_bridge_init` from a host's own), attaches a thread the JVM does not know for the call and
+  detaches it after, opens a local frame per call, converts strings itself (UTF-8, validated, to UTF-16 and back), and
+  checks for a Java exception after every call; `FrogletBindingsCheck.kt`, compiled with the application, fails when a
+  Kotlin function does not have its extern's signature. On the apple systems, `FrogletBindings.swift` holds one
+  `@_cdecl` shim per function, which validates strings and catches thrown errors; the application's bridging header
+  imports `froglet_foreign.h`.
+- **Errors**: a Java exception, a Swift error, a string that is not UTF-8, or a `null` where a `String` is declared, is
+  the run-time error `FLET3106`, whose message names the function and what happened
+  (`dev.froglet.haptics.FrogletHaptics.vibrate threw java.lang.SecurityException: …`).
 
 ## 16. Indicative Grammar
 
