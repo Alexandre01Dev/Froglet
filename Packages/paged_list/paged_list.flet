@@ -312,8 +312,12 @@ export class PagedList {
                 return;
             }
         }
-        // Pages of dropped segments are no longer loadable; forget the copies in memory too, so that what the
-        // list answers does not depend on what happened to be loaded.
+        this.forgetDroppedPages();
+    }
+
+    // Pages of dropped segments are no longer loadable; the copies in memory go too, so that what the list
+    // answers does not depend on what happened to be loaded. Their index entries become "gone".
+    fun forgetDroppedPages() {
         List<Int> gone = [];
         for (page in this.loadedUse) {
             if (page < this.log.firstAvailable) {
@@ -326,6 +330,31 @@ export class PagedList {
             this.loadedCost.remove(page);
             this.loadedUse.remove(page);
         }
+        Int first = this.firstAvailable();
+        Int page = this.log.firstAvailable - 1;
+        while (page >= 0 && page < this.pageCounts.length && this.pageCounts[page] > 0) {
+            this.pageCounts[page] = 0;
+            this.pageStarts[page] = first;
+            page = page - 1;
+        }
+    }
+
+    /// Frees the storage of elements below `index`, as far as whole segments of the log allow: an element at
+    /// `index` or above is never dropped. Returns the new `firstAvailable`. A queue calls this as it consumes.
+    fun dropBefore(index: Int): Int {
+        if (this.closed || this.status < 0) {
+            return this.firstAvailable();
+        }
+        Bool dropped = true;
+        while (dropped) {
+            dropped = false;
+            Int page = this.log.firstRecordAfterOldestSegment();
+            if (page >= 0 && page < this.pageStarts.length && this.pageCounts[page] > 0 && this.pageStarts[page] <= index) {
+                dropped = this.log.dropOldestSegment() > 0;
+            }
+        }
+        this.forgetDroppedPages();
+        return this.firstAvailable();
     }
 
     /// The memory the list counts for itself, in bytes: an estimate, from the encoded size of each loaded page
@@ -336,6 +365,11 @@ export class PagedList {
             perElement = this.costTotal / this.costSamples;
         }
         return this.loadedBytes + this.tail.length * perElement;
+    }
+
+    /// How many segment files the list's log has in storage.
+    fun segmentCount(): Int {
+        return this.log.segmentCount();
     }
 
     /// How many sealed pages are in memory now.

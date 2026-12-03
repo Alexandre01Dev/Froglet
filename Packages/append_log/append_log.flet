@@ -665,6 +665,21 @@ export class AppendLog {
         return this.segmentNumbers.length;
     }
 
+    /// The position of the first record of the second-oldest segment: what `dropOldestSegment` would leave as
+    /// the oldest record. -1 when there is only one segment, or when that segment holds no block yet.
+    fun firstRecordAfterOldestSegment(): Int {
+        if (this.segmentNumbers.length < 2) {
+            return -1;
+        }
+        Int oldest = this.segmentNumbers[0];
+        for (entry in 0..this.blockSegment.length) {
+            if (this.blockSegment[entry] != oldest) {
+                return this.blockFirst[entry];
+            }
+        }
+        return -1;
+    }
+
     /// Deletes the oldest segment file and forgets its records: `firstAvailable` moves past them and reading
     /// them is an error from then on. The segment being written is never dropped. Returns the bytes freed, 0
     /// when there is nothing to drop, or a negative code.
