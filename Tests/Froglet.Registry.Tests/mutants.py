@@ -26,6 +26,10 @@ CORE = ("Froglet/", "Tests/Froglet.Tests/Froglet.Tests.csproj", "FullyQualifiedN
 # there too and the runtime frame is exercised for real.
 WWWROOT = os.environ.get("FROGLET_WWWROOT")
 FRAME_TEST = "Web/Froglet.Playground.Wasm/test/runtime-frame.mjs"
+# The playground's own C# (its web language server) runs only in the published wasm: a mutant of it is published
+# (Release, into a folder of its own) and judged by runnable.mjs, which asks the real runtime.
+PLAYGROUND_CS = "Web/Froglet.Playground.Wasm/Lsp/"
+RUNNABLE_TEST = "Web/Froglet.Playground.Wasm/test/runnable.mjs"
 SCRIPTS = "Web/Froglet.Playground.Wasm/wwwroot/"
 
 MUTANTS = [
@@ -101,6 +105,10 @@ MUTANTS = [
     ("M69", "Web/Froglet.Playground.Wasm/wwwroot/froglet-code.js", "? path : null;\n}", "? path : path;\n}", "the definition link goes wherever the worker says"),
     ("M70", "Web/Froglet.Playground.Wasm/wwwroot/froglet-code.js", "element.textContent = String(part.text).slice(0, 2000);", "element.innerHTML = String(part.text);", "hover text put in the page as markup"),
     ("M71", "Web/Froglet.Playground.Wasm/wwwroot/froglet-code.js", 'element.rel = "noopener noreferrer";', 'element.rel = "";', "the documentation link keeps the opener"),
+    ("M72", "Froglet.Registry/Web/Pages.cs", "string? chosen = files.Any(file => file.Path == asked) ? asked", "string? chosen = asked.Length > 0 ? asked", "the Code tab shows any path asked for"),
+    ("M73", "Froglet.Registry/Web/Pages.cs", ': Html.Of($"<code>{content}</code>");', ': Html.Raw($"<code>{content}</code>");', "the Code tab puts a file's text in the page as markup"),
+    ("M74", "Web/Froglet.Playground.Wasm/Lsp/WebLanguageServer.cs", "packaged is { Exclusive: true } ? Array.Empty<CompletionEntry>() :", "false ? Array.Empty<CompletionEntry>() :", "after json. the standard library's generic members drown the package's names"),
+    ("M75", "Web/Froglet.Playground.Wasm/Lsp/PackageSymbols.cs", "            return (Exports(module).ToArray(), [], true);", "            return null;", "no completion of a package's names after m."),
     ("M25", "Froglet.Registry/Web/WebAuth.cs", "!remote.MapToIPv6().Equals(proxy.MapToIPv6())", "false", "X-Forwarded-For believed from anyone"),
 ]
 
@@ -125,6 +133,18 @@ def main():
         try:
             file.write_text(original.replace(old, new), encoding="utf-8")
             node = [test for test in NODE_TESTS if path.endswith(".js") and run(["node", test]).returncode != 0]
+            if path.startswith(PLAYGROUND_CS):
+                out = ROOT / "Web/Froglet.Playground.Wasm/bin/mutant-publish"
+                shutil.rmtree(out, ignore_errors=True)
+                published = run(["dotnet", "publish", "Web/Froglet.Playground.Wasm", "-c", "Release", "-o", str(out), "-nologo", "-v", "q"])
+                if published.returncode != 0:
+                    node.append("publish (does not compile)")
+                else:
+                    judged = subprocess.run(["node", RUNNABLE_TEST, "Release"], cwd=ROOT, capture_output=True, text=True,
+                                            env={**os.environ, "FROGLET_WWWROOT": str(out / "wwwroot")})
+                    if judged.returncode != 0:
+                        node.append(RUNNABLE_TEST)
+                shutil.rmtree(out, ignore_errors=True)
             if not node and WWWROOT and path.startswith(SCRIPTS):
                 shutil.copyfile(file, pathlib.Path(WWWROOT) / file.name)
                 if run(["node", FRAME_TEST, "Debug"]).returncode != 0:
