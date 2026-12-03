@@ -522,10 +522,6 @@ internal sealed partial class BytecodeCompiler
         return IsTypeAssignableTo(argumentType, parameterType);
     }
 
-    /// <summary>Whether an argument is gradual: its static type does not decide which overload it fits.</summary>
-    private bool IsGradualArgument(ExpressionSyntax argument) =>
-        argument is not ReferenceExpressionSyntax && InferExpressionType(argument) == FletTypeFacts.Any;
-
     private OverloadChoice ChooseOverload(CallExpressionSyntax call, IReadOnlyList<OverloadCandidate> candidates)
     {
         List<OverloadCandidate> fitting = [];
