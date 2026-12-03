@@ -573,10 +573,11 @@ public sealed class CMemoryTests
                 if (s_keep is not null)
                 {
                     File.WriteAllLines(Path.Combine(work, "compile.args"), compileArguments);
+                    // Copied, not moved: the temporary folder and the kept one are often on different file systems.
                     string kept = Path.Combine(s_keep, Path.GetFileName(work));
-                    Directory.CreateDirectory(s_keep);
-                    Directory.Move(work, kept);
-                    return;
+                    Directory.CreateDirectory(kept);
+                    foreach (string file in Directory.GetFiles(work))
+                        File.Copy(file, Path.Combine(kept, Path.GetFileName(file)), overwrite: true);
                 }
                 Directory.Delete(work, recursive: true);
             }
