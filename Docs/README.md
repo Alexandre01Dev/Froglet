@@ -1,38 +1,38 @@
-# Documentation Froglet
+# Froglet documentation
 
-Le site propose deux points d’entrée en français :
+The site offers two entry points, in English:
 
-- [`index.html`](index.html) — **index de référence généré** : mots-clés, opérateurs, signatures d’API, membres, événements, extraits et diagnostics présents dans les métadonnées sélectionnées.
-- [`guide/index.html`](guide/index.html) — **guide explicatif écrit à la main** : fonctionnement du langage, exemples, intégration hôte et état honnête des fonctionnalités.
+- [`index.html`](index.html) — **generated reference index**: keywords, operators, API signatures, members, events, snippets and diagnostics present in the selected metadata.
+- [`guide/index.html`](guide/index.html) — **hand-written explanatory guide**: how the language works, examples, host integration and an honest state of the features.
 
-Le guide utilise seulement HTML sémantique, CSS local et un petit script JavaScript local. Il s’ouvre depuis `file://`, fonctionne hors ligne et ne charge ni CDN, ni police, ni kit d’interface. Pour publier les deux pages, copier tout le dossier `Docs/`, pas seulement ses fichiers HTML : les styles et le script du guide sont dans `guide/`.
+The guide uses only semantic HTML, local CSS and a small local JavaScript script. It opens from `file://`, works offline and loads no CDN, font or UI kit. To publish both pages, copy the whole `Docs/` folder, not just its HTML files: the guide's styles and script are in `guide/`.
 
-## Référence générée
+## Generated reference
 
-Ne pas modifier `Docs/index.html` directement. Il est produit par :
+Do not edit `Docs/index.html` directly. It is produced by:
 
 ```bash
 node Editors/Language/generate.mjs
 ```
 
-La référence consomme `Editors/Language/froglet-language.json` et les fichiers `.fleti` sélectionnés. Ces métadonnées servent d’index aux outils ; elles ne sont ni l’inventaire complet du compilateur, ni une preuve que chaque contrat respecte toutes les sémantiques d’exécution ou chaque backend. À l’instantané décrit ici, les compteurs affichent 25 types et 138 diagnostics répertoriés, mais ils omettent notamment les types d’unités et les diagnostics `FLET27xx` et `FLET1801`.
+The reference consumes `Editors/Language/froglet-language.json` and the selected `.fleti` files. This metadata serves as an index for the tools; it is neither the compiler's complete inventory nor a proof that each contract honors every runtime semantic or every backend. At the snapshot described here, the counters show 25 types and 138 listed diagnostics, but they leave out, among others, the unit types and the `FLET27xx` and `FLET1801` diagnostics.
 
-La commande de vérification :
+The check command:
 
 ```bash
 node Editors/Language/generate.mjs --check
 ```
 
-compare les artefacts générés avec les entrées de métadonnées et d’interfaces. Elle détecte une dérive de génération ; **elle ne teste pas le compilateur Froglet et ne certifie pas l’exhaustivité ou la conformité sémantique**. `npm test` dans `Editors/VSCode` lance cette même vérification de génération.
+compares the generated artifacts with the metadata and interface inputs. It detects generation drift; **it does not test the Froglet compiler and does not certify completeness or semantic conformance**. `npm test` in `Editors/VSCode` runs this same generation check.
 
-## Guide explicatif
+## Explanatory guide
 
-Le guide est maintenu manuellement dans `Docs/guide/index.html`, `styles.css` et `guide.js`. Il faut y distinguer l’implémentation intégrée des propositions de conception :
+The guide is maintained by hand in `Docs/guide/index.html`, `styles.css` and `guide.js`. It must keep the integrated implementation apart from design proposals:
 
-1. `FROGLET_DELIVERED_FEATURES.md`, avec les tests et le code correspondants, est la référence positive du comportement livré.
-2. `FROGLET_SPEC.md` décrit aussi des cibles et peut inclure des éléments futurs.
-3. Le roadmap contient des sections historiques ou contradictoires ; ne pas l’utiliser seul comme état des fonctionnalités.
+1. `FROGLET_DELIVERED_FEATURES.md`, with the corresponding tests and code, is the positive reference for delivered behavior.
+2. `FROGLET_SPEC.md` also describes targets and may include future items.
+3. The roadmap contains historical or contradictory sections; do not use it on its own as the state of the features.
 
-À cet instantané de développement, l’inventaire rapporte 693 tests Froglet réussis au point d’audit A4/A5/A6. Ce nombre n’annonce pas une version 0.2 stable. Les fermetures A2, `async/await`, `Result`/`match`, les backends Froglet JS/WASM, le chargement `.fbc` et l’AOT persistant ne doivent pas être présentés comme disponibles tant qu’ils ne sont pas intégrés et vérifiés sur la branche courante.
+At this development snapshot, the inventory reports 693 passing Froglet tests at audit point A4/A5/A6. This number does not announce a stable 0.2 release. A2 closures, `async/await`, `Result`/`match`, the Froglet JS/WASM backends, `.fbc` loading and persistent AOT must not be presented as available until they are integrated and verified on the current branch.
 
-Le guide renvoie à la [référence générée](index.html), à l’[inventaire livré](../FROGLET_DELIVERED_FEATURES.md), à la [spécification](../FROGLET_SPEC.md) et au [roadmap](../FROGLET_IMPLEMENTATION_ROADMAP.md). Les liens du dépôt fonctionnent depuis l’arborescence locale et les vues du dépôt ; une publication qui ne contient que `Docs/` ne peut pas fournir les fichiers Markdown situés à la racine.
+The guide links to the [generated reference](index.html), the [delivered inventory](../FROGLET_DELIVERED_FEATURES.md), the [specification](../FROGLET_SPEC.md) and the [roadmap](../FROGLET_IMPLEMENTATION_ROADMAP.md). The repository links work from the local tree and the repository views; a publication that contains only `Docs/` cannot provide the Markdown files at the root.

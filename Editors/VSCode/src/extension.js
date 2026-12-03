@@ -33,12 +33,12 @@ const lspClient = require("./froglet-lsp-client");
 const frogletDebug = require("./froglet-debug");
 
 /**
- * Le serveur de langage porte-t-il déjà cette responsabilité ?
+ * Does the language server already carry this responsibility?
  *
- * Les fournisseurs hérités restent enregistrés pour ce que le serveur ne couvre pas encore —
- * aller-à-la-définition et références inter-fichiers, renommage inter-fichiers, formatage —
- * et se taisent pour le reste dès que le serveur répond. Voir Editors/PARITY.md : rien n'est
- * supprimé tant que la parité n'est pas vérifiée point par point.
+ * The legacy providers stay registered for what the server does not cover yet —
+ * cross-file go-to-definition and references, cross-file rename, formatting —
+ * and fall silent for the rest as soon as the server responds. See Editors/PARITY.md: nothing is
+ * removed until parity is verified point by point.
  */
 function serverOwns(feature) {
   if (!lspClient.current()) {
@@ -56,20 +56,20 @@ function serverOwns(feature) {
 }
 
 function activate(context) {
-  // Ce qui reste ici n'est pas du ressort d'un serveur de langage :
-  //   - la commande d'exécution et ses réglages ;
-  //   - les fichiers `.fletproj`, hors du sélecteur de documents du serveur ;
-  //   - le formatage, que le serveur ne propose délibérément pas (FROGLET_SPEC.md ne définit
-  //     aucun style canonique) ;
-  //   - les actions de code.
-  // Diagnostics, complétion, survol, signature, définition, références, renommage, symboles et
-  // coloration sémantique viennent tous de froglet-lsp. Voir Editors/PARITY.md.
+  // What remains here is not a language server's business:
+  //   - the run command and its settings;
+  //   - `.fletproj` files, outside the server's document selector;
+  //   - formatting, which the server deliberately does not offer (FROGLET_SPEC.md defines
+  //     no canonical style);
+  //   - code actions.
+  // Diagnostics, completion, hover, signature, definition, references, rename, symbols and
+  // semantic highlighting all come from froglet-lsp. See Editors/PARITY.md.
   const projectDiagnostics = vscode.languages.createDiagnosticCollection("froglet-project");
   const lspOutput = vscode.window.createOutputChannel("Froglet Language Server");
   context.subscriptions.push(lspOutput);
 
-  // Démarré sans attendre : les fournisseurs hérités fonctionnent pendant ce temps et se
-  // retirent d'eux-mêmes une fois le serveur en place.
+  // Started without waiting: the legacy providers work in the meantime and
+  // withdraw on their own once the server is up.
   lspClient.start(context, lspOutput).catch((error) => {
     lspOutput.appendLine(`froglet-lsp: could not start — ${error.message}`);
   });

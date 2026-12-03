@@ -109,7 +109,7 @@ public sealed class InterfaceFileTests : IDisposable
         // `texture?: Any` must lift the maximum arity without lifting the minimum, otherwise
         // a perfectly ordinary createSprite(x, y) becomes an arity error.
         InterfaceModule module = InterfaceFileReader.Parse(
-            "module essai;\nnative fun f(a: Int, b?: Int): Void;\n", "essai");
+            "module probe;\nnative fun f(a: Int, b?: Int): Void;\n", "probe");
 
         LibraryEntry entry = module.Globals.Single(candidate => candidate.Name == "f");
         Assert.Contains("b?", entry.Signature);
@@ -137,8 +137,8 @@ public sealed class InterfaceFileTests : IDisposable
     public void Parameter_markers_are_read_and_a_nullable_type_is_not_an_optional_parameter()
     {
         InterfaceModule module = InterfaceFileReader.Parse(
-            "module essai;\nnative fun f(a: String?, b?: Int, c: Int = 1, ref d: Int, e: Map<String, Int>, f?: Any...): Void;\n",
-            "essai");
+            "module probe;\nnative fun f(a: String?, b?: Int, c: Int = 1, ref d: Int, e: Map<String, Int>, f?: Any...): Void;\n",
+            "probe");
 
         Assert.Equal(
             [
@@ -156,7 +156,7 @@ public sealed class InterfaceFileTests : IDisposable
     public void A_constructor_is_read_under_Type_init_with_its_parameters_and_documentation()
     {
         InterfaceModule module = InterfaceFileReader.Parse("""
-            module essai;
+            module probe;
             native type Counter {
                 /// Creates a counter.
                 /// @param start First value.
@@ -175,7 +175,7 @@ public sealed class InterfaceFileTests : IDisposable
             }
 
             native fun after(other: Int): Void;
-            """, "essai");
+            """, "probe");
 
         Assert.Equal(NativeTargetKind.Constructor, module.Declarations["Counter.init"].Kind);
         Assert.Equal([new InterfaceParameter("start", "Int", true, "First value.")], module.ParametersByName["Counter.init"]);
@@ -197,7 +197,7 @@ public sealed class InterfaceFileTests : IDisposable
         // Found by the seeded mutation test: a whitespace-only line threw from the line-span arithmetic, and the
         // project's analysis lost every native the contract declares.
         InterfaceModule module = InterfaceFileReader.Parse(
-            "module essai;\n    \nnative type Box {\n  \t \n    native init();\n}\n   \nnative fun f(): Void;\n", "essai");
+            "module probe;\n    \nnative type Box {\n  \t \n    native init();\n}\n   \nnative fun f(): Void;\n", "probe");
 
         Assert.Equal(NativeTargetKind.Constructor, module.Declarations["Box.init"].Kind);
         Assert.Contains(module.Globals, entry => entry.Name == "f");
@@ -207,17 +207,17 @@ public sealed class InterfaceFileTests : IDisposable
     public void Doc_comments_stop_at_the_declaration_they_belong_to()
     {
         InterfaceModule module = InterfaceFileReader.Parse("""
-            module essai;
+            module probe;
 
             /// Première.
-            native fun un(): Void;
+            native fun one(): Void;
 
-            native fun deux(): Void;
-            """, "essai");
+            native fun two(): Void;
+            """, "probe");
 
-        Assert.Equal("Première.", module.Globals.Single(e => e.Name == "un").Summary);
-        // `deux` has no doc comment and must not inherit the previous one.
-        Assert.Null(module.Globals.Single(e => e.Name == "deux").Summary);
+        Assert.Equal("Première.", module.Globals.Single(e => e.Name == "one").Summary);
+        // `two` has no doc comment and must not inherit the previous one.
+        Assert.Null(module.Globals.Single(e => e.Name == "two").Summary);
     }
 
     [Fact]
@@ -233,10 +233,10 @@ public sealed class InterfaceFileTests : IDisposable
         await File.WriteAllTextAsync(Path.Combine(scripts, "froglet.fletproj"), "include std\ninclude core\n");
 
         const string script = """
-            Sprite joueur = createSprite(100, 100);
-            joueur.setSize(48, 48);
-            if (keyDown("LEFT")) { print("gauche"); }
-            var absent = inconnu
+            Sprite player = createSprite(100, 100);
+            player.setSize(48, 48);
+            if (keyDown("LEFT")) { print("left"); }
+            var absent = unknown
             """;
 
         string path = Path.Combine(scripts, "demo.flet");
@@ -268,7 +268,7 @@ public sealed class InterfaceFileTests : IDisposable
         // the manifest's `include core` failed outright.
         Assert.Single(diagnostics);
         Assert.Equal("FLET1202", diagnostics[0].GetProperty("code").GetString());
-        Assert.Contains("inconnu", diagnostics[0].GetProperty("message").GetString()!);
+        Assert.Contains("unknown", diagnostics[0].GetProperty("message").GetString()!);
     }
 
     [Fact]
@@ -329,8 +329,8 @@ public sealed class InterfaceFileTests : IDisposable
     public async Task A_project_without_interfaces_still_works()
     {
         // No .fleti anywhere: the plain standard-library host, exactly as before.
-        string path = Path.Combine(_workspace, "seul.flet");
-        const string script = "print(\"bonjour\")\n";
+        string path = Path.Combine(_workspace, "alone.flet");
+        const string script = "print(\"hello\")\n";
         await File.WriteAllTextAsync(path, script);
 
         await using LspTestClient client = LspTestClient.Start();

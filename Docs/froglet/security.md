@@ -100,7 +100,7 @@ The extension follows VS Code's [workspace trust](https://code.visualstudio.com/
   (`src/froglet-lsp-resolve.js`, `src/froglet-debug-resolve.js`). Two candidates are **chosen by the folder**: a workspace
   value of one of those settings (from its `.vscode/settings.json`), and a server or CLI built inside it
   (`Tools/FrogletLanguageServer/bin/…/FrogletLanguageServer.dll` or `Tools/FrogCli/bin/…/frog.dll` beside a
-  `FrogEngine.sln`). In Restricted Mode both are skipped and the output channel says so; in a trusted folder each starts
+  `Froglet.sln`). In Restricted Mode both are skipped and the output channel says so; in a trusted folder each starts
   only after you said yes once to that exact program for that folder — a modal dialog, the answer kept in VS Code's
   global state, never in the folder. Declining uses the installed one.
 - In Restricted Mode, Run and Debug are refused with a pointer to *Manage Workspace Trust*. Trusting the folder restarts

@@ -1,77 +1,77 @@
 <!doctype html>
-<html lang="fr">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Guide pratique en français du langage Froglet : syntaxe, types, compilation, intégration et état réel des fonctionnalités.">
-  <title>Guide Froglet — comprendre le langage</title>
+  <meta name="description" content="A practical guide to the Froglet language, in English: syntax, types, compilation, integration and the actual state of its features.">
+  <title>Froglet guide — understanding the language</title>
   <link rel="stylesheet" href="styles.css">
   <script src="guide.js" defer></script>
 </head>
 <body>
-  <a class="skip-link" href="#contenu">Aller au contenu principal</a>
+  <a class="skip-link" href="#content">Skip to the main content</a>
 
   <header class="site-header">
     <div class="header-inner">
-      <a class="wordmark" href="index.html" aria-label="Froglet, guide du langage">
+      <a class="wordmark" href="index.html" aria-label="Froglet, language guide">
         <span class="wordmark-mark" aria-hidden="true">F</span>
-        <span>Froglet <span class="wordmark-sub">Guide du langage</span></span>
+        <span>Froglet <span class="wordmark-sub">Language guide</span></span>
       </a>
-      <a class="reference-link" href="../index.html">Référence générée <span aria-hidden="true">↗</span></a>
+      <a class="reference-link" href="../index.html">Generated reference <span aria-hidden="true">↗</span></a>
       <form class="search-form" role="search">
-        <label class="visually-hidden" for="guide-search">Rechercher dans ce guide</label>
-        <input id="guide-search" type="search" placeholder="Rechercher dans le guide…" autocomplete="off" aria-describedby="search-help">
-        <span id="search-help" class="search-hint"><kbd>/</kbd> rechercher <kbd>Échap</kbd> effacer</span>
+        <label class="visually-hidden" for="guide-search">Search this guide</label>
+        <input id="guide-search" type="search" placeholder="Search the guide…" autocomplete="off" aria-describedby="search-help">
+        <span id="search-help" class="search-hint"><kbd>/</kbd> search <kbd>Esc</kbd> clear</span>
       </form>
     </div>
     <p id="search-status" class="search-status" role="status" aria-live="polite"></p>
   </header>
 
   <div class="page-layout">
-    <aside class="sidebar" aria-label="Navigation du guide">
+    <aside class="sidebar" aria-label="Guide navigation">
       <details class="contents" open>
-        <summary>Dans ce guide <span class="chapter-count">16 chapitres</span></summary>
-        <nav aria-label="Sommaire">
+        <summary>In this guide <span class="chapter-count">16 chapters</span></summary>
+        <nav aria-label="Contents">
           <ol>
-            <li lang="en"><a href="#demarrer">Getting started</a></li>
-            <li><a href="#depart">Langage</a></li>
+            <li lang="en"><a href="#getting-started">Getting started</a></li>
+            <li><a href="#language">Language</a></li>
             <li><a href="#pipeline">Pipeline</a></li>
-            <li><a href="#premier-programme">Syntaxe</a></li>
-            <li><a href="#types-null">Types et null</a></li>
-            <li><a href="#expressions">Fonctions et opérateurs</a></li>
-            <li><a href="#children">Blocs enfants</a></li>
-            <li><a href="#texte-unites">Chaînes et unités</a></li>
+            <li><a href="#first-program">Syntax</a></li>
+            <li><a href="#types-null">Types and null</a></li>
+            <li><a href="#expressions">Functions and operators</a></li>
+            <li><a href="#children">Child blocks</a></li>
+            <li><a href="#strings-units">Strings and units</a></li>
             <li><a href="#collections">Collections</a></li>
-            <li><a href="#objets">Objets et structs</a></li>
-            <li><a href="#erreurs">Erreurs</a></li>
-            <li><a href="#modules-evenements">Modules et événements</a></li>
-            <li><a href="#projets">Projets</a></li>
-            <li><a href="#integration-csharp">Hôte C#</a></li>
-            <li><a href="#analyseurs">Analyseurs</a></li>
-            <li><a href="#outils-performances">Outils et statut</a></li>
+            <li><a href="#objects">Objects and structs</a></li>
+            <li><a href="#errors">Errors</a></li>
+            <li><a href="#modules-events">Modules and events</a></li>
+            <li><a href="#projects">Projects</a></li>
+            <li><a href="#integration-csharp">C# host</a></li>
+            <li><a href="#analyzers">Analyzers</a></li>
+            <li><a href="#tools-status">Tools and status</a></li>
           </ol>
           <p><a href="debugging.html">Debugging (breakpoints, stepping, variables) ↗</a></p>
         </nav>
       </details>
     </aside>
 
-    <main id="contenu" tabindex="-1">
+    <main id="content" tabindex="-1">
       <header class="guide-intro">
-        <p class="eyebrow">Documentation · intégration de développement</p>
-        <h1>Un langage de script, sans boîte noire.</h1>
-        <p class="intro-copy">Froglet est le langage de script de FrogEngine. Ce guide présente syntaxe, runtime et intégration hôte, en distinguant le livré du planifié.</p>
+        <p class="eyebrow">Documentation · development integration</p>
+        <h1>A scripting language with no black box.</h1>
+        <p class="intro-copy">Froglet is FrogEngine’s scripting language. This guide presents its syntax, runtime and host integration, and keeps what is delivered apart from what is planned.</p>
         <div class="intro-meta">
-          <span class="badge badge-live">Comportement livré</span>
-          <span>Français · hors ligne</span>
+          <span class="badge badge-live">Delivered behavior</span>
+          <span>English · offline</span>
         </div>
         <div class="quick-links">
-          <a class="quick-link primary" href="#demarrer" lang="en">Install frog and run a project <span aria-hidden="true">↓</span></a>
-          <a class="quick-link" href="#premier-programme">Commencer par le code <span aria-hidden="true">↓</span></a>
-          <a class="quick-link" href="../index.html">Ouvrir la référence des symboles <span aria-hidden="true">↗</span></a>
+          <a class="quick-link primary" href="#getting-started" lang="en">Install frog and run a project <span aria-hidden="true">↓</span></a>
+          <a class="quick-link" href="#first-program">Start with the code <span aria-hidden="true">↓</span></a>
+          <a class="quick-link" href="../index.html">Open the symbol reference <span aria-hidden="true">↗</span></a>
         </div>
       </header>
 
-      <section class="chapter" id="demarrer" data-chapter lang="en">
+      <section class="chapter" id="getting-started" data-chapter lang="en">
         <p class="chapter-index">00 / Getting started</p>
         <h2>Install, create, run</h2>
         <p><code>frog</code> is Froglet’s one command-line tool: it creates projects, runs, checks and tests them, explains diagnostics and manages packages. It is a single file that carries the .NET runtime, so nothing else needs installing.</p>
@@ -96,28 +96,28 @@ frog test     # 1 test passed</code></pre>
         <p class="note"><code>frog fmt</code> is not available yet: Froglet has no formatter, and frog will reuse the language server’s once it exists.</p>
       </section>
 
-      <section class="chapter" id="depart" data-chapter>
-        <p class="chapter-index">01 / Le langage</p>
-        <h2>À quoi sert Froglet ?</h2>
-        <p><strong>Froglet</strong> est le langage de script de FrogEngine. Les fichiers <code>.flet</code> sont compilés en bytecode exécuté par un runtime C#. Le compilateur ne dépend pas de <code>Core</code> : les API de jeu doivent être fournies par l’hôte.</p>
-        <p>Les annotations et classes sont structurées ; l’inférence est familière à Python ou JavaScript. Mais Froglet n’est ni JavaScript transpilé ni JSX : un bloc enfant n’est pas un composant React. On peut typer progressivement ; l’hôte choisit les API visibles.</p>
+      <section class="chapter" id="language" data-chapter>
+        <p class="chapter-index">01 / The language</p>
+        <h2>What is Froglet for?</h2>
+        <p><strong>Froglet</strong> is FrogEngine’s scripting language. <code>.flet</code> files are compiled to bytecode run by a C# runtime. The compiler does not depend on <code>Core</code>: game APIs must be provided by the host.</p>
+        <p>Annotations and classes are structured; type inference will feel familiar from Python or JavaScript. But Froglet is neither transpiled JavaScript nor JSX: a child block is not a React component. Types can be added gradually; the host chooses which APIs are visible.</p>
       </section>
 
       <section class="chapter" id="pipeline" data-chapter>
-        <p class="chapter-index">02 / Compilation et runtime</p>
-        <h2>Du texte à l’exécution</h2>
-        <p>Le lexer transforme le texte en jetons ; le parser construit l’AST ; les vérifications sémantiques contrôlent noms, types et flux avant la génération du bytecode.</p>
-        <ol class="pipeline" aria-label="Étapes de compilation">
-          <li>Source <code>.flet</code></li><li>Lexer</li><li>Parser et AST</li><li>Vérifications</li><li>Bytecode</li><li>VM ou IL dynamique</li>
+        <p class="chapter-index">02 / Compilation and runtime</p>
+        <h2>From text to execution</h2>
+        <p>The lexer turns the text into tokens; the parser builds the AST; semantic checks verify names, types and flow before the bytecode is generated.</p>
+        <ol class="pipeline" aria-label="Compilation stages">
+          <li>Source <code>.flet</code></li><li>Lexer</li><li>Parser and AST</li><li>Checks</li><li>Bytecode</li><li>VM or dynamic IL</li>
         </ol>
-        <p>L’AST sert à compiler, pas à chaque image. La VM à pile est la base portable ; l’IL dynamique .NET en mémoire est un étage avancé-bêta conditionnel. Sans support IL, un motif <code>FLETIL…</code> apparaît et le runner annonce le repli VM.</p>
-        <p>Pas encore de chargement de fichiers <code>.fbc</code> sérialisés ni de backend AOT persistant.</p>
+        <p>The AST is used to compile, not on every frame. The stack VM is the portable baseline; in-memory .NET dynamic IL is a conditional advanced-beta tier. Without IL support, a <code>FLETIL…</code> reason appears and the runner announces the fallback to the VM.</p>
+        <p>There is no loading of serialized <code>.fbc</code> files yet, nor a persistent AOT backend.</p>
       </section>
 
-      <section class="chapter" id="premier-programme" data-chapter>
-        <p class="chapter-index">03 / Premiers pas</p>
-        <h2>Syntaxe, variables et contrôle</h2>
-        <p>Les instructions se terminent souvent à la fin de la ligne : le point-virgule est facultatif. Les commentaires commencent par <code>//</code>. <code>var</code> crée une liaison modifiable ; <code>const</code> une liaison qui ne peut plus être réaffectée. Les portées sont lexicales, délimitées par les fonctions et les blocs.</p>
+      <section class="chapter" id="first-program" data-chapter>
+        <p class="chapter-index">03 / First steps</p>
+        <h2>Syntax, variables and control flow</h2>
+        <p>Statements usually end at the end of the line: the semicolon is optional. Comments start with <code>//</code>. <code>var</code> creates a mutable binding; <code>const</code> a binding that cannot be reassigned. Scopes are lexical, delimited by functions and blocks.</p>
         <!-- Executable snippets: quoted data-froglet-test IDs and data-expected stdout, with LF encoded as &#10;.
              Code must be standalone, HTML-escaped plain text (no nested markup). See DocsGuideSnippetTests. -->
         <pre><code class="language-flet" data-froglet-test="variables-control-flow" data-expected="score 10&#10;0&#10;1&#10;2&#10;">var score = 0;
@@ -127,34 +127,34 @@ score += bonus;
 if (score &gt; 0) {
     print("score", score);
 } else {
-    print("aucun point");
+    print("no points");
 }
 
 for (i in 0..3) {
-    print(i); // 0, 1, 2 : début inclus, fin exclue
+    print(i); // 0, 1, 2: start included, end excluded
 }</code></pre>
-        <p>On retrouve <code>if/else</code>, <code>while</code>, <code>for/in</code>, <code>break</code> et <code>continue</code>. La boucle peut parcourir une liste, les clés d’une map ou une plage entière. À la différence d’une boucle C, l’itération de plage est écrite <code>for (i in début..fin)</code> et ne crée pas d’objet plage sur le chemin courant.</p>
+        <p>You will find <code>if/else</code>, <code>while</code>, <code>for/in</code>, <code>break</code> and <code>continue</code>. A loop can walk a list, the keys of a map or an integer range. Unlike a C loop, a range iteration is written <code>for (i in start..end)</code> and creates no range object on the common path.</p>
       </section>
 
       <section class="chapter" id="types-null" data-chapter>
-        <p class="chapter-index">04 / Valeurs et contrats</p>
-        <h2>Types graduels, null et vérité</h2>
-        <p>Le typage est <strong>graduel</strong> : les annotations déclenchent des vérifications statiques quand l’information suffit et des contrôles aux frontières dynamiques. Sans annotation, une valeur reste flexible ; <code>Int</code> et <code>Float</code> sont les formes simples 64 bits, avec des types numériques à largeur fixe en complément.</p>
-        <pre><code class="language-flet">var speed = 240;             // inféré comme Int
+        <p class="chapter-index">04 / Values and contracts</p>
+        <h2>Gradual types, null and truthiness</h2>
+        <p>Typing is <strong>gradual</strong>: annotations trigger static checks when the information suffices, and checks at dynamic boundaries. Without an annotation, a value stays flexible; <code>Int</code> and <code>Float</code> are the plain 64-bit forms, complemented by fixed-width numeric types.</p>
+        <pre><code class="language-flet">var speed = 240;             // inferred as Int
 Float velocity = 120.5;
-Int? selectedScore = null;    // l’absence est explicite
+Int? selectedScore = null;    // absence is explicit
 Int shownScore = selectedScore ?? 0;
 
 if (selectedScore != null) {
     print(selectedScore);
 }</code></pre>
-        <p><code>T</code> exclut <code>null</code> ; <code>T?</code> l’autorise. L’accès sûr <code>?.</code>, le repli <code>??</code> et l’affectation conditionnelle <code>??=</code> évitent de confondre absence et valeur par défaut. <code>??</code> ne choisit la droite que si la gauche est <code>null</code> : <code>false</code> et <code>0</code> restent des valeurs présentes.</p>
-        <p>En mode graduel, <code>false</code>, <code>null</code>, zéro, chaîne vide, <code>List</code> vide et <code>Map</code> vide sont faux ; le reste est vrai. L’édition stricte reconnaît <code>edition strict</code> et <code>strict;</code>, mais seule la condition des expressions <code>if</code> exige actuellement <code>Bool</code>.</p>
-        <p><code>match</code> est livré pour les motifs littéraux et le joker <code>_</code>, en instruction ou expression. Les enums fermés (non génériques) peuvent porter des payloads positionnels ; on peut les construire, les comparer, lier leurs payloads et vérifier l’exhaustivité des variantes. <code>Result&lt;T, E&gt;</code> est maintenant disponible comme somme intégrée avec <code>Ok</code>, <code>Err</code>, motifs exhaustifs et propagation <code>?</code>. Restent à faire : records, generics définis par l’utilisateur, newtypes, vues de collections et narrowing après match.</p>
-        <pre><code class="language-flet" data-froglet-test="literal-match" data-expected="oui&#10;">const isReady: Bool = true;
+        <p><code>T</code> excludes <code>null</code>; <code>T?</code> allows it. Safe access <code>?.</code>, the fallback <code>??</code> and the conditional assignment <code>??=</code> keep absence apart from a default value. <code>??</code> picks the right side only if the left side is <code>null</code>: <code>false</code> and <code>0</code> are still present values.</p>
+        <p>In gradual mode, <code>false</code>, <code>null</code>, zero, an empty string, an empty <code>List</code> and an empty <code>Map</code> are false; everything else is true. The strict edition recognizes <code>edition strict</code> and <code>strict;</code>, but currently only the condition of <code>if</code> expressions requires <code>Bool</code>.</p>
+        <p><code>match</code> is delivered for literal patterns and the <code>_</code> wildcard, as a statement or an expression. Closed (non-generic) enums can carry positional payloads; they can be constructed and compared, their payloads bound, and their variants checked for exhaustiveness. <code>Result&lt;T, E&gt;</code> is now available as a built-in sum type with <code>Ok</code>, <code>Err</code>, exhaustive patterns and <code>?</code> propagation. Still to do: records, user-defined generics, newtypes, collection views and narrowing after match.</p>
+        <pre><code class="language-flet" data-froglet-test="literal-match" data-expected="yes&#10;">const isReady: Bool = true;
 const label = match (isReady) {
-    true =&gt; "oui",
-    false =&gt; "non"
+    true =&gt; "yes",
+    false =&gt; "no"
 };
 print(label);</code></pre>
         <pre><code class="language-flet" data-froglet-test="data-enum-match" data-expected="42&#10;oops&#10;">enum Load { Idle, Ready(Int), Failed(String) }
@@ -169,9 +169,9 @@ fun describe(load: Load): String {
 
 print(describe(Load.Ready(42)));
 print(describe(Load.Failed("oops")));</code></pre>
-        <pre><code class="language-flet" data-froglet-test="result-propagation" data-expected="42&#10;ko&#10;">fun source(flag: Bool): Result&lt;Int, String&gt; {
+        <pre><code class="language-flet" data-froglet-test="result-propagation" data-expected="42&#10;failed&#10;">fun source(flag: Bool): Result&lt;Int, String&gt; {
     if (flag) { return Ok(42); }
-    return Err("ko");
+    return Err("failed");
 }
 
 fun forward(flag: Bool): Result&lt;Int, String&gt; {
@@ -211,10 +211,10 @@ print(more);</code></pre>
       </section>
 
       <section class="chapter" id="expressions" data-chapter>
-        <p class="chapter-index">05 / Calcul et fonctions</p>
-        <h2>Opérateurs, fonctions et arguments nommés</h2>
-        <p>Froglet fournit arithmétique, comparaisons, égalité, plage <code>..</code>, logique et affectations composées. La priorité va des appels et accès membres au unaire, arithmétique, plage, comparaisons, égalité, <code>&amp;&amp;</code>, <code>||</code>, <code>??</code>, puis affectation. Les trois opérateurs logiques court-circuitent ; <code>?.</code> protège l’accès nullable. Les appels Froglet acceptent types, valeurs par défaut et arguments nommés ; les arguments explicites sont évalués une fois dans l’ordre d’écriture.</p>
-        <pre><code class="language-flet" data-froglet-test="named-default-args-if-expression" data-expected="97&#10;1023&#10;vivant&#10;">fun move(x: Int, y: Int, dx: Int = 0, dy: Int = 0): Int {
+        <p class="chapter-index">05 / Computation and functions</p>
+        <h2>Operators, functions and named arguments</h2>
+        <p>Froglet provides arithmetic, comparisons, equality, the range <code>..</code>, logic and compound assignments. Precedence goes from calls and member access to unary, arithmetic, range, comparisons, equality, <code>&amp;&amp;</code>, <code>||</code>, <code>??</code>, then assignment. The three logical operators short-circuit; <code>?.</code> guards nullable access. Froglet calls accept types, default values and named arguments; explicit arguments are evaluated once, in the order they are written.</p>
+        <pre><code class="language-flet" data-froglet-test="named-default-args-if-expression" data-expected="97&#10;1023&#10;alive&#10;">fun move(x: Int, y: Int, dx: Int = 0, dy: Int = 0): Int {
     return (x + dx) * 100 + (y + dy);
 }
 
@@ -222,10 +222,10 @@ print(move(1, 2, dy: -5));
 print(move(dy: 3, x: 10, y: 20));
 
 const score = 10;
-const label = if (score &gt; 0) "vivant" else "à terre";
+const label = if (score &gt; 0) "alive" else "down";
 print(label);</code></pre>
-        <p>Valeurs par défaut et arguments nommés fonctionnent sur les fonctions, méthodes et constructeurs Froglet ; natives, collections, événements et <code>Error</code> restent positionnels. Les arguments explicites sont évalués une fois dans l’ordre écrit. Une expression <code>if</code> exige <code>else</code>, évalue une branche et vérifie que les types des deux branches sont compatibles.</p>
-        <p>Les fonctions anonymes et les fermetures sont désormais livrées sur cette branche. Une fermeture partage une cellule avec sa variable capturée ; chaque itération de boucle crée bien sa propre cellule. La récursion locale fonctionne, mais pas les références avant déclaration ni la récursion mutuelle locale.</p>
+        <p>Default values and named arguments work on Froglet functions, methods and constructors; natives, collections, events and <code>Error</code> remain positional. Explicit arguments are evaluated once, in written order. An <code>if</code> expression requires <code>else</code>, evaluates one branch and checks that the types of both branches are compatible.</p>
+        <p>Anonymous functions and closures are now delivered on this branch. A closure shares a cell with the variable it captures; each loop iteration does create its own cell. Local recursion works, but references before declaration and local mutual recursion do not.</p>
         <pre><code class="language-flet" data-froglet-test="closure-capture" data-expected="1 2&#10;">fun makeCounter() {
     var count = 0;
     return fun() {
@@ -236,44 +236,44 @@ print(label);</code></pre>
 
 var counter = makeCounter();
 print(counter(), counter());</code></pre>
-        <p>La VM exécute les valeurs fonctionnelles. L’IL typé retombe explicitement sur la VM pour les closures et les appels de fonctions stockées (<code>FLETIL1405</code>). Capturer un alias ou un paramètre <code>ref</code> est refusé pour préserver sa durée de vie ; les appels par valeur fonctionnelle n’acceptent pas encore les arguments nommés ou les défauts.</p>
+        <p>The VM runs function values. The typed IL explicitly falls back to the VM for closures and calls of stored functions (<code>FLETIL1405</code>). Capturing an alias or a <code>ref</code> parameter is refused to preserve its lifetime; calls through a function value do not accept named arguments or defaults yet.</p>
       </section>
 
       <section class="chapter" id="children" data-chapter>
-        <p class="chapter-index">06 / Construction de valeurs</p>
-        <h2>Blocs enfants : une convention Froglet</h2>
-        <p>Un appel de fonction, de méthode ou de constructeur peut recevoir un bloc final en tant qu’argument nommé <code>children</code>. Pense à une liste d’éléments préparée à côté de l’appel : ce n’est ni du JSX, ni une balise, ni une syntaxe spécifique à l’interface.</p>
-        <pre><code class="language-flet" data-froglet-test="child-blocks" data-expected="[Inventaire, Potion, 0, 1]&#10;">fun column(children: List): List { return children; }
+        <p class="chapter-index">06 / Building values</p>
+        <h2>Child blocks: a Froglet convention</h2>
+        <p>A function, method or constructor call can receive a trailing block as the named argument <code>children</code>. Think of it as a list of items prepared next to the call: it is not JSX, nor a tag, nor a syntax specific to user interfaces.</p>
+        <pre><code class="language-flet" data-froglet-test="child-blocks" data-expected="[Inventory, Potion, 0, 1]&#10;">fun column(children: List): List { return children; }
 
 var result = column() {
-    const heading = "Inventaire"; // déclaration de portée, pas un enfant
+    const heading = "Inventory"; // a scoped declaration, not a child
     heading;
     if (true) { "Potion"; }
     for (i in 0..2) { [i, null]; }
 };
 print(result);</code></pre>
-        <p>Les expressions terminées produisent des enfants ; les déclarations locales ne contribuent pas elles-mêmes. Les listes sont aplaties récursivement, <code>null</code> est ignoré, tandis qu’une chaîne ou une map compte comme une seule valeur. Les appels doivent avoir des parenthèses et l’accolade doit suivre la parenthèse fermante sur la même ligne physique. Le paramètre <code>children</code> doit exister et ne pas être fourni une seconde fois.</p>
+        <p>Terminated expressions produce children; local declarations do not contribute themselves. Lists are flattened recursively and <code>null</code> is ignored, while a string or a map counts as a single value. Calls must have parentheses, and the brace must follow the closing parenthesis on the same physical line. The <code>children</code> parameter must exist and must not be supplied a second time.</p>
       </section>
 
-      <section class="chapter" id="texte-unites" data-chapter>
-        <p class="chapter-index">07 / Données textuelles et dimensionnelles</p>
-        <h2>Chaînes interpolées et unités</h2>
-        <p>Les chaînes doubles sont immuables. <code>${expression}</code> évalue l’expression une fois, de gauche à droite, avec l’affichage de <code>str</code>. Accolades et chaînes imbriquées sont reconnues ; <code>\$</code> échappe le dollar. Les recherches sont ordinales ; les transformations allouent et l’indexation reste indisponible.</p>
-        <pre><code class="language-flet" data-froglet-test="interpolation-units" data-expected="Bonjour Frog — score 42&#10;0.75 16px&#10;true&#10;">var name: String = "Frog";
-var greeting = "Bonjour ${name} — score ${42}";
+      <section class="chapter" id="strings-units" data-chapter>
+        <p class="chapter-index">07 / Text and dimensional data</p>
+        <h2>Interpolated strings and units</h2>
+        <p>Double-quoted strings are immutable. <code>${expression}</code> evaluates the expression once, left to right, and displays it as <code>str</code> does. Nested braces and strings are recognized; <code>\$</code> escapes the dollar sign. Searches are ordinal; transformations allocate, and indexing is still unavailable.</p>
+        <pre><code class="language-flet" data-froglet-test="interpolation-units" data-expected="Hello Frog — score 42&#10;0.75 16px&#10;true&#10;">var name: String = "Frog";
+var greeting = "Hello ${name} — score ${42}";
 var elapsed = 250ms + 0.5s;
 var rotation = 90deg + 0.25turn;
 var width = 12px + 4px;
 print(greeting);
 print(elapsed, width);
 print(rotation == 180deg);</code></pre>
-        <p>Les unités de durée (<code>ms</code>, <code>s</code>, <code>min</code>) sont normalisées en secondes ; les angles (<code>deg</code>, <code>rad</code>, <code>turn</code>) en radians, avec des types distincts. Les longueurs (<code>px</code>, <code>em</code>, <code>rem</code>, <code>vw</code>, <code>vh</code>, <code>%</code>, <code>fr</code>) conservent leur unité : Froglet ne les convertit pas sans contexte de mise en page. On peut additionner des unités compatibles et multiplier par un scalaire. <code>5 % 2</code> est le modulo ; <code>50%</code> une longueur.</p>
+        <p>Duration units (<code>ms</code>, <code>s</code>, <code>min</code>) are normalized to seconds; angles (<code>deg</code>, <code>rad</code>, <code>turn</code>) to radians, with distinct types. Lengths (<code>px</code>, <code>em</code>, <code>rem</code>, <code>vw</code>, <code>vh</code>, <code>%</code>, <code>fr</code>) keep their unit: Froglet does not convert them without a layout context. Compatible units can be added together and multiplied by a scalar. <code>5 % 2</code> is the modulo; <code>50%</code> a length.</p>
       </section>
 
       <section class="chapter" id="collections" data-chapter>
         <p class="chapter-index">08 / Collections</p>
-        <h2>Listes et maps</h2>
-        <p><code>List&lt;T&gt;</code> est une liste mutable ordonnée ; <code>Map&lt;K, V&gt;</code> est une map mutable qui conserve l’ordre d’insertion. Les littéraux infèrent souvent leurs éléments ; expliciter les paramètres génériques rend les contrats de bibliothèque plus clairs. Les collections mutables sont invariantes : une liste d’entiers ne devient pas une liste de valeurs quelconques que l’on pourrait remplir avec du texte.</p>
+        <h2>Lists and maps</h2>
+        <p><code>List&lt;T&gt;</code> is an ordered mutable list; <code>Map&lt;K, V&gt;</code> is a mutable map that keeps insertion order. Literals often infer their elements; spelling out the generic parameters makes library contracts clearer. Mutable collections are invariant: a list of integers does not become a list of arbitrary values that could be filled with text.</p>
         <pre><code class="language-flet" data-froglet-test="collections" data-expected="key&#10;potion&#10;coin&#10;froggy 12&#10;toad 7&#10;">List&lt;String&gt; inventory = ["key", "potion"];
 inventory.add("coin");
 var lastItem = inventory[-1];
@@ -284,13 +284,13 @@ var safeScore = scores.get("missing", 0);
 
 for (item in inventory) { print(item); }
 for (name in scores) { print(name, scores[name]); }</code></pre>
-        <p>Un index négatif compte depuis la fin ; les tranches comme <code>values[::-1]</code> créent une nouvelle liste. L’itération n’alloue pas, mais modifier structurellement la collection en cours d’itération est interdit. Les littéraux, tranches, insertions qui agrandissent une collection et plusieurs transformations ne sont pas adaptés aux callbacks temps réel.</p>
+        <p>A negative index counts from the end; slices such as <code>values[::-1]</code> create a new list. Iteration does not allocate, but structurally modifying a collection while iterating over it is forbidden. Literals, slices, insertions that grow a collection and several transformations are not suited to real-time callbacks.</p>
       </section>
 
-      <section class="chapter" id="objets" data-chapter>
-        <p class="chapter-index">09 / Modèle objet</p>
-        <h2>Structs, classes et interfaces</h2>
-        <p>Une <code>struct</code> se copie ; une <code>class</code> a une identité et se construit par <code>Type()</code>, sans <code>new</code>. Les classes offrent champs, <code>init</code>, méthodes, statiques, héritage simple et interfaces ; <code>override</code> valide un remplacement et <code>super</code> appelle la base.</p>
+      <section class="chapter" id="objects" data-chapter>
+        <p class="chapter-index">09 / Object model</p>
+        <h2>Structs, classes and interfaces</h2>
+        <p>A <code>struct</code> is copied; a <code>class</code> has an identity and is constructed with <code>Type()</code>, without <code>new</code>. Classes offer fields, <code>init</code>, methods, statics, single inheritance and interfaces; <code>override</code> validates a replacement and <code>super</code> calls the base.</p>
         <pre><code class="language-flet" data-froglet-test="objects-structs" data-expected="5&#10;">struct Vec2 {
     Float x = 0.0;
     Float y = 0.0;
@@ -318,19 +318,19 @@ interface Action {
 class Button : Action {
     fun act(): Void { print("click"); }
 }</code></pre>
-        <p>Une struct peut implémenter une interface, pas hériter d’une classe. Classes et objets natifs opaques ont une identité ; List/Map sont mutables, à identité indépendante du contenu. Les structs ont égalité structurelle et copie aux frontières usuelles. Construire un objet alloue : évite-le dans les callbacks temps réel.</p>
+        <p>A struct can implement an interface, but not inherit from a class. Classes and opaque native objects have an identity; List/Map are mutable, with an identity independent of their contents. Structs have structural equality and are copied at the usual boundaries. Constructing an object allocates: avoid it in real-time callbacks.</p>
       </section>
 
-      <section class="chapter" id="erreurs" data-chapter>
-        <p class="chapter-index">10 / Fiabilité et ressources</p>
-        <h2>Erreurs, defer et using</h2>
-        <p><code>Error</code> contient code, message et fichier. On peut créer des sous-classes, lancer avec <code>throw</code>, intercepter par type dans des clauses <code>catch</code> ordonnées, puis nettoyer avec <code>finally</code>. Les diagnostics de compilation ont des codes et positions stables ; une compilation en erreur ne s’exécute pas.</p>
-        <pre><code class="language-flet" data-froglet-test="errors-cleanup" data-expected="saves/slot-1.json&#10;tentative terminée&#10;nettoyage différé&#10;dans le scope&#10;ressource libérée&#10;">class SaveError extends Error {
+      <section class="chapter" id="errors" data-chapter>
+        <p class="chapter-index">10 / Reliability and resources</p>
+        <h2>Errors, defer and using</h2>
+        <p><code>Error</code> holds a code, a message and a file. You can create subclasses, raise with <code>throw</code>, catch by type in ordered <code>catch</code> clauses, then clean up with <code>finally</code>. Compilation diagnostics have stable codes and positions; a compilation that fails does not run.</p>
+        <pre><code class="language-flet" data-froglet-test="errors-cleanup" data-expected="saves/slot-1.json&#10;attempt finished&#10;deferred cleanup&#10;inside the scope&#10;resource released&#10;">class SaveError extends Error {
     String savePath;
 }
 
 fun save(): Int {
-    defer print("nettoyage différé");
+    defer print("deferred cleanup");
     try {
         throw SaveError("saves/slot-1.json");
     }
@@ -338,7 +338,7 @@ fun save(): Int {
         print(error.savePath);
     }
     finally {
-        print("tentative terminée");
+        print("attempt finished");
     }
     return 1;
 }
@@ -346,102 +346,102 @@ fun save(): Int {
 save();
 
 class TemporaryResource : Disposable {
-    fun dispose(): Int { print("ressource libérée"); return 0; }
+    fun dispose(): Int { print("resource released"); return 0; }
 }
 using TemporaryResource resource = TemporaryResource() {
-    print("dans le scope");
+    print("inside the scope");
 }</code></pre>
-        <p><code>defer</code> s’exécute à la sortie de sa portée, en ordre inverse d’enregistrement, y compris lors d’un retour ou d’une erreur. <code>using Type nom = expression { … }</code> appelle automatiquement <code>dispose()</code> sur un objet qui respecte le contrat <code>Disposable</code>. Ce nettoyage déterministe n’est pas un remplacement du ramasse-miettes .NET. <code>Result&lt;T, E&gt;</code> est livré pour succès/erreur ; <code>?</code> propage un <code>Err</code> depuis une fonction au retour <code>Result</code> compatible et exécute les <code>defer</code>/<code>finally</code> actifs. Ici, <code>?</code> sert également à écrire un type nullable, comme <code>Int?</code>.</p>
+        <p><code>defer</code> runs when its scope is left, in reverse order of registration, including on a return or an error. <code>using Type name = expression { … }</code> automatically calls <code>dispose()</code> on an object that honors the <code>Disposable</code> contract. This deterministic cleanup is not a replacement for the .NET garbage collector. <code>Result&lt;T, E&gt;</code> is delivered for success/error; <code>?</code> propagates an <code>Err</code> out of a function with a compatible <code>Result</code> return and runs the active <code>defer</code>/<code>finally</code>. Here, <code>?</code> is also used to write a nullable type, such as <code>Int?</code>.</p>
       </section>
 
-      <section class="chapter" id="modules-evenements" data-chapter>
+      <section class="chapter" id="modules-events" data-chapter>
         <p class="chapter-index">11 / Composition</p>
-        <h2>Modules et événements</h2>
-        <p>Un fichier source est un module compilé avec son graphe de dépendances. Les déclarations sont privées par défaut ; <code>export</code> rend une fonction, un type ou une globale accessible à d’autres modules. <code>import</code> sélectionne des symboles ; <code>include</code> met à disposition une API de module, éventuellement derrière un alias. Les chemins source sont relatifs au dossier du fichier d’entrée, et le lien est résolu avant l’exécution.</p>
-        <pre><code class="language-flet">// game/math.flet déclare export fun isOdd(...)
+        <h2>Modules and events</h2>
+        <p>A source file is a module compiled with its dependency graph. Declarations are private by default; <code>export</code> makes a function, a type or a global accessible to other modules. <code>import</code> selects symbols; <code>include</code> makes a module’s API available, optionally behind an alias. Source paths are relative to the entry file’s folder, and linking is resolved before execution.</p>
+        <pre><code class="language-flet">// game/math.flet declares export fun isOdd(...)
 include game.math as math;
 print(math.isOdd(9));
 
 event scored(points: Int);
 on scored(points) { print("score", points); }
 emit scored(7);</code></pre>
-        <p>Les événements Froglet sont typés : <code>event</code> déclare le contrat, <code>on</code> ajoute un gestionnaire, <code>emit</code> déclenche la livraison synchrone. Plusieurs gestionnaires s’exécutent dans l’ordre de déclaration et chaque argument est calculé une fois. Les événements du moteur comme <code>game.update</code> sont des contrats fournis par le module Core ; l’hôte les émet, Froglet peut s’y abonner mais ne peut pas les émettre lui-même.</p>
+        <p>Froglet events are typed: <code>event</code> declares the contract, <code>on</code> adds a handler, <code>emit</code> triggers synchronous delivery. Several handlers run in declaration order and each argument is computed once. Engine events such as <code>game.update</code> are contracts provided by the Core module; the host emits them, and Froglet can subscribe to them but cannot emit them itself.</p>
       </section>
 
-      <section class="chapter" id="projets" data-chapter>
-        <p class="chapter-index">12 / Organisation du jeu</p>
-        <h2>Le manifeste <code>.fletproj</code></h2>
-        <p>Le manifeste le plus proche <code>froglet.fletproj</code> liste les modules, autorisations et démarrage. Sans manifeste, <code>std</code> est inclus ; sinon, il faut le demander. <code>include core</code> n’expose les API de jeu que si l’hôte a réellement enregistré Core.</p>
+      <section class="chapter" id="projects" data-chapter>
+        <p class="chapter-index">12 / Organizing the game</p>
+        <h2>The <code>.fletproj</code> manifest</h2>
+        <p>The nearest manifest, <code>froglet.fletproj</code>, lists the modules, permissions and startup. Without a manifest, <code>std</code> is included; otherwise it must be requested. <code>include core</code> exposes the game APIs only if the host has actually registered Core.</p>
         <pre><code class="language-text"># froglet.fletproj
 include std
 include core
 edition gradual
 startup Scripts/Game.flet root</code></pre>
-        <p>Le démarrage peut viser un fichier, une fonction ou un événement. <code>include</code> rend une API visible ; <code>feature</code> autorise une capacité hôte et <code>use</code> l’active sans téléchargement ni permission supplémentaire. Les paquets JSON locaux et le lowering contrôlé sont livrés ; pas les plugins exécutables arbitraires ni un registre en ligne. <code>edition strict</code> et l’en-tête <code>strict;</code> existent, mais le contrôle <code>Bool</code> ne couvre que les expressions <code>if</code>.</p>
+        <p>Startup can target a file, a function or an event. <code>include</code> makes an API visible; <code>feature</code> permits a host capability and <code>use</code> enables it, with no download and no further permission. Local JSON packages and controlled lowering are delivered; arbitrary executable plugins and an online registry are not. <code>edition strict</code> and the <code>strict;</code> header exist, but the <code>Bool</code> check covers only <code>if</code> expressions.</p>
       </section>
 
       <section class="chapter" id="integration-csharp" data-chapter>
-        <p class="chapter-index">13 / Extension par l’hôte</p>
-        <h2>Modules C#, interfaces <code>.fleti</code> et fournisseurs</h2>
-        <p>L’hôte enregistre un <code>IFletModule</code> avec <code>FletHostBuilder.AddModule</code>. Froglet ne voit que les fonctions, types, propriétés, méthodes et événements déclarés ; il ne réfléchit pas sur des objets C# arbitraires.</p>
+        <p class="chapter-index">13 / Extension by the host</p>
+        <h2>C# modules, <code>.fleti</code> interfaces and providers</h2>
+        <p>The host registers an <code>IFletModule</code> with <code>FletHostBuilder.AddModule</code>. Froglet sees only the declared functions, types, properties, methods and events; it does not reflect over arbitrary C# objects.</p>
         <pre><code class="language-csharp">FletHost host = new FletHostBuilder()
     .AddModule(new GameModule())
     .Build();</code></pre>
-        <p><code>.fleti</code> publie signatures, documentation et politiques natives sans implémentation C#. Le générateur Roslyn peut produire des adaptateurs et interfaces déterministes depuis des attributs ; il ne balaie pas les assemblies à l’exécution.</p>
-        <p>Un <code>IFletSourceModuleProvider</code> transforme un format externe en constantes typées. L’intégration MOSS (<em>Modular Object Style Sheet</em>) utilise ce contrat : <code>.moss</code> reste un format de styles séparé, pas une syntaxe Froglet ou une API CSS intégrée. Un <code>IFletGeneratedModuleProvider</code> génère un module virtuel depuis des entrées déclarées et leur empreinte. Les deux fournisseurs sont enregistrés explicitement par l’hôte.</p>
+        <p><code>.fleti</code> publishes signatures, documentation and native policies without a C# implementation. The Roslyn generator can produce deterministic adapters and interfaces from attributes; it does not scan assemblies at run time.</p>
+        <p>An <code>IFletSourceModuleProvider</code> turns an external format into typed constants. The MOSS (<em>Modular Object Style Sheet</em>) integration uses this contract: <code>.moss</code> remains a separate style format, not a Froglet syntax or a built-in CSS API. An <code>IFletGeneratedModuleProvider</code> generates a virtual module from declared inputs and their fingerprint. Both providers are registered explicitly by the host.</p>
         <pre><code class="language-flet">include "app.moss" as styles;
-// Le fournisseur MOSS de l’hôte expose ses valeurs de style.
+// The host's MOSS provider exposes its style values.
 
 include "settings.kv" as settings;
 print(settings.title);
 
-// API virtuelle générée par un fournisseur enregistré sous routes :
+// Virtual API generated by a provider registered under routes:
 include routes as pages;
 print(pages.home());</code></pre>
-        <p>Les exemples supposent leurs fournisseurs hôte respectifs (MOSS, <code>.kv</code> et génération de routes) ; aucun de ces formats ou modules n’est activé automatiquement par Froglet.</p>
+        <p>The examples assume their respective host providers (MOSS, <code>.kv</code> and route generation); none of these formats or modules is enabled automatically by Froglet.</p>
       </section>
 
-      <section class="chapter" id="analyseurs" data-chapter>
-        <p class="chapter-index">14 / Règles d’équipe</p>
-        <h2>Analyseurs hôte et annotation <code>@allow</code></h2>
-        <p>Un hôte peut enregistrer des objets <code>IFletAnalyzer</code>. Chaque analyseur reçoit une copie syntaxique isolée, quelques informations de type prudentes et l’état de liaison du module ; il retourne diagnostics, aide et propositions de corrections. L’ordre d’exécution est déterministe, et un analyseur ne peut pas modifier l’arbre compilé.</p>
-        <pre><code class="language-flet">@allow(FLET2801, reason: "Adaptateur généré volontairement large.")
+      <section class="chapter" id="analyzers" data-chapter>
+        <p class="chapter-index">14 / Team rules</p>
+        <h2>Host analyzers and the <code>@allow</code> annotation</h2>
+        <p>A host can register <code>IFletAnalyzer</code> objects. Each analyzer receives an isolated copy of the syntax, some conservative type information and the module’s binding state; it returns diagnostics, help and suggested fixes. The execution order is deterministic, and an analyzer cannot modify the compiled tree.</p>
+        <pre><code class="language-flet">@allow(FLET2801, reason: "Generated adapter, deliberately broad.")
 fun adapt(value: Any): String {
     return String(value);
 }</code></pre>
-        <p><code>@allow</code> ne neutralise que le diagnostic correspondant d’un analyseur, si sa zone couvre la déclaration qui suit. La raison non vide est obligatoire. Une directive inutilisée est signalée (<code>FLET2720</code>) ; une erreur de syntaxe ou de compilation reste visible même si son code est cité. Cet outil donne une exception traçable à une règle d’équipe, pas un interrupteur pour cacher les erreurs du compilateur.</p>
+        <p><code>@allow</code> silences only the matching diagnostic of an analyzer, if its range covers the declaration that follows. A non-empty reason is required. An unused directive is reported (<code>FLET2720</code>); a syntax or compilation error stays visible even if its code is cited. This tool gives a traceable exception to a team rule, not a switch to hide compiler errors.</p>
       </section>
 
-      <section class="chapter" id="outils-performances" data-chapter>
-        <p class="chapter-index">15 / Écosystème et état actuel</p>
-        <h2>Éditeurs, temps réel et feuille de route</h2>
+      <section class="chapter" id="tools-status" data-chapter>
+        <p class="chapter-index">15 / Ecosystem and current state</p>
+        <h2>Editors, real time and roadmap</h2>
         <p>To debug a program — breakpoints, stepping, variables, watches, stops on runtime errors — see <a href="debugging.html">Debugging</a>.</p>
-        <p>JetBrains et VS Code offrent coloration, complétion, documentation, signatures et navigation dans les interfaces natives. Le serveur de langage partagé reste planifié.</p>
-        <p>Froglet vise le temps réel souple, pas une échéance dure : .NET, le système et les pilotes peuvent retarder une frame. L’analyse transitive suit les appels connus et signale les opérations à risque. Les métadonnées de sûreté/allocation restent des engagements des auteurs C#, pas des preuves. Le budget compte des instructions, pas des millisecondes ; mesure dans l’hôte et préalloue pour les callbacks de jeu.</p>
+        <p>JetBrains and VS Code offer highlighting, completion, documentation, signatures and navigation in their native interfaces. The shared language server is still planned.</p>
+        <p>Froglet aims at soft real time, not hard deadlines: .NET, the system and the drivers can delay a frame. The transitive analysis follows known calls and reports risky operations. The safety/allocation metadata remain commitments of the C# authors, not proofs. The budget counts instructions, not milliseconds; measure in the host and preallocate for game callbacks.</p>
         <div class="table-scroll">
           <table class="status-table">
-            <caption>État du code — ce tableau suit l’inventaire livré, pas les promesses de la spécification.</caption>
-            <thead><tr><th scope="col">État</th><th scope="col">Ce que cela signifie sur cette branche</th></tr></thead>
+            <caption>State of the code — this table follows the delivered inventory, not the promises of the specification.</caption>
+            <thead><tr><th scope="col">State</th><th scope="col">What it means on this branch</th></tr></thead>
             <tbody>
-              <tr><th scope="row"><span class="badge badge-live">Intégré</span></th><td>Lexer, parser, AST, validations, bytecode, VM ; langage graduel, objets, événements, modules, closures, enums fermés (simples et à payloads), <code>match</code> avec exhaustivité et <code>Result&lt;T, E&gt;</code>/<code>Ok</code>/<code>Err</code>/<code>?</code> sous contrat explicite. L’IL dynamique est étendu avec repli explicite ; liaisons natives et interfaces <code>.fleti</code> ; analyseurs hôte ; paquets JSON et lowering contrôlé. L’inventaire indique 858 tests Froglet réussis après le snippet Result — état de développement, pas une version 0.2 stable.</td></tr>
-              <tr><th scope="row"><span class="badge badge-progress">En stabilisation</span></th><td>Les closures s’exécutent dans la VM ; l’IL typé retombe sur la VM (<code>FLETIL1405</code>). Les enums à payloads et opérations Result utilisent un repli IL (<code>FLETIL1401</code>) ; pas encore de narrowing de type après <code>match</code>. La propagation <code>?</code> exige un retour <code>Result</code> explicitement annoté et une erreur compatible. L’IL dynamique reste avancé-bêta ; l’édition stricte n’est implémentée que par morceaux.</td></tr>
-              <tr><th scope="row"><span class="badge badge-planned">Planifié</span></th><td>Records immuables et <code>with</code>, types génériques définis par l’utilisateur, newtypes, <code>ReadList</code>/<code>ReadMap</code>, backend AOT persistant, chargement de bytecode sérialisé <code>.fbc</code>, langage serveur partagé, coroutines et <code>async/await</code>, backends Froglet JavaScript/WASM, mode strict général, plugins exécutables et ECS de première partie. Ces éléments ne sont pas livrés.</td></tr>
+              <tr><th scope="row"><span class="badge badge-live">Integrated</span></th><td>Lexer, parser, AST, validations, bytecode, VM; gradual language, objects, events, modules, closures, closed enums (plain and with payloads), <code>match</code> with exhaustiveness and <code>Result&lt;T, E&gt;</code>/<code>Ok</code>/<code>Err</code>/<code>?</code> under an explicit contract. Dynamic IL is extended with an explicit fallback; native bindings and <code>.fleti</code> interfaces; host analyzers; JSON packages and controlled lowering. The inventory records 858 passing Froglet tests after the Result snippet — a development state, not a stable 0.2 release.</td></tr>
+              <tr><th scope="row"><span class="badge badge-progress">Stabilizing</span></th><td>Closures run in the VM; the typed IL falls back to the VM (<code>FLETIL1405</code>). Enums with payloads and Result operations use an IL fallback (<code>FLETIL1401</code>); no type narrowing after <code>match</code> yet. <code>?</code> propagation requires an explicitly annotated <code>Result</code> return and a compatible error. Dynamic IL remains advanced-beta; the strict edition is only implemented piecemeal.</td></tr>
+              <tr><th scope="row"><span class="badge badge-planned">Planned</span></th><td>Immutable records and <code>with</code>, user-defined generic types, newtypes, <code>ReadList</code>/<code>ReadMap</code>, a persistent AOT backend, loading of serialized <code>.fbc</code> bytecode, a shared language server, coroutines and <code>async/await</code>, Froglet JavaScript/WASM backends, a general strict mode, executable plugins and a first-party ECS. These are not delivered.</td></tr>
             </tbody>
           </table>
         </div>
-        <p>Pour le statut, code, tests et inventaire livré priment sur la spécification ou les anciens README ; le roadmap contient aussi des sections datées. La référence HTML est un index partiel, pas une preuve : ses 25 types et 138 diagnostics omettent notamment les unités, <code>FLET27xx</code> et <code>FLET1801</code>.</p>
+        <p>For status, the code, the tests and the delivered inventory take precedence over the specification or older READMEs; the roadmap also contains dated sections. The HTML reference is a partial index, not a proof: its 25 types and 138 diagnostics leave out, among others, the units, <code>FLET27xx</code> and <code>FLET1801</code>.</p>
         <ul class="source-links">
-          <li><a href="../index.html">Référence HTML générée</a></li>
-          <li><a href="../../FROGLET_DELIVERED_FEATURES.md">Inventaire livré — statut positif</a></li>
-          <li><a href="../../FROGLET_IMPLEMENTATION_ROADMAP.md">Roadmap — repères (à lire avec l’inventaire)</a></li>
-          <li><a href="../../FROGLET_SPEC.md">Spécification — peut décrire du futur</a></li>
+          <li><a href="../index.html">Generated HTML reference</a></li>
+          <li><a href="../../FROGLET_DELIVERED_FEATURES.md">Delivered inventory — positive status</a></li>
+          <li><a href="../../FROGLET_IMPLEMENTATION_ROADMAP.md">Roadmap — landmarks (read it with the inventory)</a></li>
+          <li><a href="../../FROGLET_SPEC.md">Specification — may describe future work</a></li>
         </ul>
-        <p class="note">Les liens Markdown ciblent les sources du dépôt ; une copie de <code>Docs/</code> seule ne les inclut pas.</p>
+        <p class="note">The Markdown links point at the repository sources; a copy of <code>Docs/</code> alone does not include them.</p>
       </section>
 
       <footer class="site-footer">
-        <p>Exemples tirés des tests et sources du dépôt ; les extraits hôte supposent un module enregistré.</p>
-        <p><a href="#contenu">Retour en haut</a> · <a href="../index.html">Référence générée</a></p>
+        <p>Examples taken from the repository’s tests and sources; the host excerpts assume a registered module.</p>
+        <p><a href="#content">Back to top</a> · <a href="../index.html">Generated reference</a></p>
       </footer>
     </main>
   </div>

@@ -1,24 +1,24 @@
-# Froglet pour Neovim
+# Froglet for Neovim
 
-Client léger pour **froglet-lsp**, le serveur de langage Froglet. Le greffon ne connaît rien du
-langage : diagnostics, complétion, survol, aller-à-la-définition, symboles, coloration
-sémantique, références et renommage viennent tous du serveur.
+Lightweight client for **froglet-lsp**, the Froglet language server. The plugin knows nothing of the
+language: diagnostics, completion, hover, go-to-definition, symbols, semantic
+highlighting, references and renaming all come from the server.
 
-Prérequis : **Neovim 0.11 ou plus récent**, et le **SDK .NET 10** si vous lancez le serveur
-depuis une compilation du dépôt.
+Requirements: **Neovim 0.11 or newer**, and the **.NET 10 SDK** if you start the server
+from a build of the repository.
 
 ---
 
 ## MOSS (`.moss`)
 
-Chargez le greffon au **démarrage**, avant la détection des types de fichiers (installation sans gestionnaire
-ci-dessous, ou configuration non différée). Dans l'exemple lazy.nvim ci-dessous, remplacer `ft = { "froglet" }` par
-`lazy = false`. Aucun de ces modes n'attache `froglet-lsp`.
+Load the plugin at **startup**, before filetype detection (installation without a manager
+below, or a non-lazy configuration). In the lazy.nvim example below, replace `ft = { "froglet" }` with
+`lazy = false`. None of these modes attaches `froglet-lsp`.
 
-Le choix explicite de la coloration précède la détection : `vim.g.moss_mode = 'typed'` (valeur par défaut) utilise le
-type `moss` et sa coloration typée, tandis que `vim.g.moss_mode = 'css'` utilise directement le type et la coloration
-CSS natifs, sans charger les règles MOSS. Définissez la variable globale dans `init.lua` **avant d'ouvrir les fichiers**.
-Pour choisir par fichier existant, une variable de buffer définie avant la détection prime sur la variable globale :
+The explicit choice of highlighting comes before detection: `vim.g.moss_mode = 'typed'` (the default value) uses
+the `moss` filetype and its typed highlighting, while `vim.g.moss_mode = 'css'` uses the native CSS filetype and
+highlighting directly, without loading the MOSS rules. Set the global variable in `init.lua` **before opening the files**.
+To choose per existing file, a buffer variable set before detection takes precedence over the global variable:
 
 ```lua
 vim.g.moss_mode = 'typed'
@@ -28,44 +28,44 @@ vim.api.nvim_create_autocmd('BufReadPre', {
 })
 ```
 
-Pour un buffer déjà ouvert, passez immédiatement à CSS avec
-`:lua vim.b.moss_mode = 'css'; vim.bo.filetype = 'css'`, ou revenez au typé avec
-`:lua vim.b.moss_mode = 'typed'; vim.bo.filetype = 'moss'`. Modifier seulement la variable après détection ne recharge pas
-la coloration. Pour un nouveau fichier, choisissez le mode global avant ouverture ou changez le buffer ensuite comme
-ci-dessus ; `BufReadPre` ne concerne que les fichiers existants. Seules les valeurs `typed` et `css` sont acceptées ; une
-valeur invalide avertit et utilise `typed`.
+For a buffer that is already open, switch to CSS immediately with
+`:lua vim.b.moss_mode = 'css'; vim.bo.filetype = 'css'`, or go back to typed with
+`:lua vim.b.moss_mode = 'typed'; vim.bo.filetype = 'moss'`. Changing only the variable after detection does not reload
+the highlighting. For a new file, choose the global mode before opening it or change the buffer afterwards as
+above; `BufReadPre` only concerns existing files. Only the values `typed` and `css` are accepted; an
+invalid value warns and uses `typed`.
 
-La coloration typée est approximative : la déclaration et son `{` doivent être sur la même ligne ; des sélecteurs CSS
-comme `style card { color:red }`, `tokens {}` et `breakpoints {}` peuvent être pris pour des déclarations. Elle peut
-également traiter `//` dans une valeur ou URL CSS comme un commentaire ; utilisez le type `css` pur pour du CSS.
-Les commentaires `//` typés sont reconnus en début de ligne ou après un espace ; les commentaires `/* ... */` et la
-coloration CSS dépendent du runtime Vim. Le choix de l'éditeur ne sélectionne pas le mode sémantique : LilyFrame choisit
-explicitement MOSS typé ou CSS web standard dans l'hôte/build. froglet-lsp s'attache aux tampons `moss` (diagnostics,
-survol, complétion et jetons du compilateur MOSS de LilyFrame) ; aucun formateur ni fournisseur de module `.moss` vers
-Froglet n'est fourni.
+The typed highlighting is approximate: the declaration and its `{` must be on the same line; CSS selectors
+such as `style card { color:red }`, `tokens {}` and `breakpoints {}` can be mistaken for declarations. It can
+also treat `//` in a CSS value or URL as a comment; use the plain `css` filetype for CSS.
+Typed `//` comments are recognized at the start of a line or after a space; `/* ... */` comments and
+CSS highlighting depend on the Vim runtime. The editor's choice does not select the semantic mode: LilyFrame explicitly
+chooses typed MOSS or standard web CSS in the host/build. froglet-lsp attaches to `moss` buffers (diagnostics,
+hover, completion and tokens from LilyFrame's MOSS compiler); no formatter and no provider of `.moss` modules to
+Froglet is supplied.
 
-Les types de fichiers servis (`froglet`, `fletx`, `moss`) viennent du registre `Editors/Languages`, généré dans
-`ftdetect/froglet.lua` et `lua/froglet/registry.lua`. Un paquet de langage de l'espace de travail
-(`.froglet/languages/<id>/`) est adopté au démarrage du serveur : `lua/froglet/languages.lua` lit `froglet/languages`,
-ajoute ses noms de fichiers à `vim.filetype`, y attache le client et relie ses types de jetons (`@lsp.type.<id>`) à leur
-`superType`. `.fletx` se colore comme Froglet (`syntax/fletx.vim`) en attendant son balisage.
+The filetypes served (`froglet`, `fletx`, `moss`) come from the `Editors/Languages` registry, generated into
+`ftdetect/froglet.lua` and `lua/froglet/registry.lua`. A language package of the workspace
+(`.froglet/languages/<id>/`) is adopted when the server starts: `lua/froglet/languages.lua` reads `froglet/languages`,
+adds its file names to `vim.filetype`, attaches the client to them and links their token types (`@lsp.type.<id>`) to
+their `superType`. `.fletx` is highlighted as Froglet (`syntax/fletx.vim`) pending its markup.
 
-Tests sans greffon externe depuis la racine du dépôt :
+Tests without any external plugin, from the repository root:
 
 ```bash
 nvim --headless --clean -l Editors/Neovim/test/moss.lua
 nvim --headless --clean -l Editors/Neovim/test/languages.lua
 ```
 
-## 1. Construire le serveur
+## 1. Build the server
 
-Depuis la racine du dépôt :
+From the repository root:
 
 ```bash
 dotnet build Tools/FrogletLanguageServer/FrogletLanguageServer.csproj -c Release
 ```
 
-Vérifiez qu'il répond :
+Check that it answers:
 
 ```bash
 dotnet Tools/FrogletLanguageServer/bin/Release/net10.0/FrogletLanguageServer.dll --version
@@ -73,13 +73,13 @@ dotnet Tools/FrogletLanguageServer/bin/Release/net10.0/FrogletLanguageServer.dll
 
 → `froglet-lsp 0.1.0`
 
-## 2. Installer le greffon
+## 2. Install the plugin
 
 ### lazy.nvim
 
 ```lua
 {
-  dir = "/chemin/vers/FrogEngine-Csharp/Editors/Neovim",
+  dir = "/path/to/FrogEngine-Csharp/Editors/Neovim",
   name = "froglet",
   ft = { "froglet" },
   config = function()
@@ -92,38 +92,38 @@ dotnet Tools/FrogletLanguageServer/bin/Release/net10.0/FrogletLanguageServer.dll
 
 ```lua
 use({
-  "/chemin/vers/FrogEngine-Csharp/Editors/Neovim",
+  "/path/to/FrogEngine-Csharp/Editors/Neovim",
   config = function()
     require("froglet").setup()
   end,
 })
 ```
 
-### Sans gestionnaire de greffons
+### Without a plugin manager
 
 ```bash
 mkdir -p ~/.config/nvim/pack/froglet/start
-ln -s /chemin/vers/FrogEngine-Csharp/Editors/Neovim \
+ln -s /path/to/FrogEngine-Csharp/Editors/Neovim \
       ~/.config/nvim/pack/froglet/start/froglet
 ```
 
-Puis dans `init.lua` :
+Then in `init.lua`:
 
 ```lua
 require("froglet").setup()
 ```
 
-### Avec `vim.lsp.enable` (Neovim 0.11) ou nvim-lspconfig
+### With `vim.lsp.enable` (Neovim 0.11) or nvim-lspconfig
 
-Le greffon fournit aussi `lsp/froglet_lsp.lua`. Une fois le dépôt sur le `runtimepath` :
+The plugin also provides `lsp/froglet_lsp.lua`. Once the repository is on the `runtimepath`:
 
 ```lua
 vim.lsp.enable("froglet_lsp")
 ```
 
-C'est tout — pas besoin d'appeler `setup()`.
+That is all — no need to call `setup()`.
 
-## 3. Comment le greffon trouve le serveur
+## 3. How the plugin finds the server
 
 In this order, the first that answers wins:
 
@@ -136,7 +136,7 @@ In this order, the first that answers wins:
 
 The repository comes **last** on purpose: a local build must never silently hide an installed server. And it needs
 your opt-in, in your own configuration: a folder you cloned can plant
-`Tools/FrogletLanguageServer/bin/…/FrogletLanguageServer.dll` beside a `FrogEngine.sln`, and opening a file there must
+`Tools/FrogletLanguageServer/bin/…/FrogletLanguageServer.dll` beside a `Froglet.sln`, and opening a file there must
 not run it ([`Docs/froglet/security.md`](../../Docs/froglet/security.md)). Without the opt-in, a notification says
 which build was skipped. A project's `.nvim.lua` could set the variable only if you enabled `exrc` and trusted that
 file with Neovim's own `:trust`. The server is started from your home folder (`cmd_cwd`), never from the opened one.
@@ -149,45 +149,45 @@ vim.g.froglet_lsp_allow_repository_build = true
 `nvim --headless --clean -l Editors/Neovim/test/trust.lua` checks these rules.
 
 ```lua
--- Un exécutable…
+-- An executable…
 vim.g.froglet_lsp_path = "/usr/local/bin/froglet-lsp"
 
--- …ou directement la DLL construite à l'étape 1 : `dotnet` est ajouté pour vous.
+-- …or directly the DLL built in step 1: `dotnet` is added for you.
 vim.g.froglet_lsp_path =
-  "/chemin/vers/FrogEngine-Csharp/Tools/FrogletLanguageServer/bin/Release/net10.0/FrogletLanguageServer.dll"
+  "/path/to/FrogEngine-Csharp/Tools/FrogletLanguageServer/bin/Release/net10.0/FrogletLanguageServer.dll"
 ```
 
-Idem pour `$FROGLET_LSP` :
+Same for `$FROGLET_LSP`:
 
 ```bash
-export FROGLET_LSP=/chemin/.../bin/Release/net10.0/FrogletLanguageServer.dll
+export FROGLET_LSP=/path/.../bin/Release/net10.0/FrogletLanguageServer.dll
 ```
 
-Pour savoir ce qui a été retenu :
+To find out what was chosen:
 
 ```lua
 :lua print(require("froglet").status())
 ```
 
-## 4. Versions incompatibles
+## 4. Incompatible versions
 
-Le serveur annonce sa version dans `serverInfo`. Si elle est plus ancienne que celle attendue
-par le greffon, un **avertissement** s'affiche et la session continue. Un greffon qui refuse de
-démarrer est bien plus pénible qu'une fonction qui se comporte étrangement, et l'utilisateur
-sait au moins quoi mettre à jour.
+The server announces its version in `serverInfo`. If it is older than the one the
+plugin expects, a **warning** is shown and the session continues. A plugin that refuses to
+start is far more annoying than a feature that behaves strangely, and the user
+at least knows what to update.
 
-## 5. Réglages
+## 5. Settings
 
 ```lua
 require("froglet").setup({
-  -- Commande explicite, court-circuite la détection.
-  cmd = { "dotnet", "/chemin/FrogletLanguageServer.dll", "--stdio" },
+  -- Explicit command, bypasses detection.
+  cmd = { "dotnet", "/path/FrogletLanguageServer.dll", "--stdio" },
 
-  -- Racine de projet. Par défaut : le .frogproj le plus proche, sinon froglet.fletproj,
-  -- sinon le dossier du fichier.
+  -- Project root. By default: the nearest .frogproj, otherwise froglet.fletproj,
+  -- otherwise the file's folder.
   root_dir = function(path) return vim.fn.fnamemodify(path, ":h") end,
 
-  -- Capacités du client, par exemple celles de nvim-cmp.
+  -- Client capabilities, for example those of nvim-cmp.
   capabilities = require("cmp_nvim_lsp").default_capabilities(),
 
   on_attach = function(client, bufnr)
@@ -196,12 +196,12 @@ require("froglet").setup({
     vim.keymap.set("n", "grn", vim.lsp.buf.rename, { buffer = bufnr })
   end,
 
-  -- Ne pas attacher automatiquement ; appelez require("froglet").attach(bufnr) vous-même.
+  -- Do not attach automatically; call require("froglet").attach(bufnr) yourself.
   auto_start = true,
 })
 ```
 
-Pour journaliser côté serveur :
+To log on the server side:
 
 ```lua
 vim.g.froglet_lsp_path = nil
@@ -211,19 +211,19 @@ require("froglet").setup({
 })
 ```
 
-## 6. Ce que vous obtenez
+## 6. What you get
 
-| Fonction | Raccourci Neovim par défaut |
+| Feature | Default Neovim shortcut |
 |---|---|
-| Diagnostics dans la marge | automatique |
-| Complétion | `<C-x><C-o>` (ou nvim-cmp) |
-| Survol | `K` |
-| Aller à la définition | `gd` |
-| Symboles du document | `gO` |
-| Références | `grr` |
-| Renommage | `grn` |
-| Aide à la signature | `<C-s>` en mode insertion |
-| Coloration sémantique | automatique |
+| Diagnostics in the margin | automatic |
+| Completion | `<C-x><C-o>` (or nvim-cmp) |
+| Hover | `K` |
+| Go to definition | `gd` |
+| Document symbols | `gO` |
+| References | `grr` |
+| Rename | `grn` |
+| Signature help | `<C-s>` in insert mode |
+| Semantic highlighting | automatic |
 
 **Natives open their contract.** `gd` on a native — `print`, `numbers.add`, `HttpServer`, an engine function —
 opens its declaration in the `.fleti` contract that declares it; on a name imported from a package installed with
@@ -234,30 +234,30 @@ generated under `obj/Froglet`, or shipped by a package — opens `readonly` and 
 the reason is in `b:froglet_contract_reason`); a `.fleti` your project writes itself stays editable. Check it with
 `nvim --headless --clean -l Editors/Neovim/test/navigation.lua` from the repository root.
 
-Dans un projet Studio (`*.frogproj`), la complétion propose en plus **les entités de vos
-scènes**, **les composants du projet**, **leurs propriétés** et **les chemins de vos assets** ;
-un asset absent est signalé (`FROG2001`).
+In a Studio project (`*.frogproj`), completion also offers **the entities of your
+scenes**, **the project's components**, **their properties** and **the paths of your assets**;
+a missing asset is reported (`FROG2001`).
 
-## 7. Coloration
+## 7. Highlighting
 
-`syntax/froglet.vim` fournit une coloration classique volontairement sommaire : elle couvre le
-moment où aucun serveur n'est encore attaché. Dès que le serveur répond, sa **coloration
-sémantique** prend le relais et distingue ce qu'une expression régulière ne peut pas voir — un
-paramètre d'un champ, une classe d'une variable.
+`syntax/froglet.vim` provides a classic highlighting that is deliberately basic: it covers the
+moment when no server is attached yet. As soon as the server answers, its **semantic
+highlighting** takes over and distinguishes what a regular expression cannot see — a
+parameter from a field, a class from a variable.
 
-## 8. Limite connue
+## 8. Known limitation
 
-Dans un projet **Studio**, les fonctions du moteur (`createSprite`, `find`, `keyDown`…) sont
-aujourd'hui signalées comme des **noms indéfinis**. L'hôte d'analyse du serveur ne charge que
-la bibliothèque standard. Ce n'est pas un défaut du greffon ; voir la section correspondante de
+In a **Studio** project, the engine functions (`createSprite`, `find`, `keyDown`…) are
+currently reported as **undefined names**. The server's analysis host only loads
+the standard library. This is not a defect of the plugin; see the corresponding section of
 `LSP_SERVER_HANDOFF.md`.
 
-## 9. Vérifier l'installation
+## 9. Check the installation
 
 ```bash
 nvim --headless --clean -l Tests/Froglet.LanguageServer.Tests/Proofs/nvim-features.lua \
-  Tools/FrogletLanguageServer/bin/Release/net10.0/FrogletLanguageServer.dll mon-fichier.flet
+  Tools/FrogletLanguageServer/bin/Release/net10.0/FrogletLanguageServer.dll my-file.flet
 ```
 
-Ce script n'utilise pas le greffon : il parle au serveur directement, ce qui permet de savoir
-de quel côté est le problème.
+This script does not use the plugin: it talks to the server directly, which lets you tell
+which side the problem is on.

@@ -1,0 +1,9 @@
+namespace Core.Scripting.FrogletBindings;
+
+/// <summary>Defines the event contracts owned and emitted by the Core game runtime.</summary>
+public static class CoreFletEventNames
+{
+    public const string GameStart = "game.start";
+    public const string GameUpdate = "game.update";
+    public const string GameFixedUpdate = "game.fixedUpdate";
+}
