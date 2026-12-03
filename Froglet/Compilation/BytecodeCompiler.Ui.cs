@@ -17,7 +17,11 @@ internal sealed partial class BytecodeCompiler
     /// style itself, as <c>s.card()</c> is (LILYFRAME_FLETX_MOSS_PLAN.md §3.1). A style with variants read this way
     /// takes each variant's default.
     /// </summary>
+    /// <summary>The member accesses being compiled or typed as a call's callee: none of them is a style's value.</summary>
+    private readonly HashSet<MemberAccessExpressionSyntax> _calledMembers = new(ReferenceEqualityComparer.Instance);
+
     private bool IsStyleRead(MemberAccessExpressionSyntax memberAccess, FunctionBuilder function) =>
+        !_calledMembers.Contains(memberAccess) &&
         memberAccess.Receiver is NameExpressionSyntax receiver &&
         _currentModule.Source.StyleAliases.Contains(receiver.IdentifierToken.Text) &&
         function.Parameters.All(parameter => parameter.HasDefault);

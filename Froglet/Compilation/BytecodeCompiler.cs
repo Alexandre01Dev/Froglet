@@ -3868,6 +3868,23 @@ internal sealed partial class BytecodeCompiler
 
     private void CompileCallExpression(CallExpressionSyntax call, string? expectedType = null)
     {
+        if (call.Target is MemberAccessExpressionSyntax callee && _calledMembers.Add(callee))
+        {
+            try
+            {
+                CompileCallExpressionCore(call, expectedType);
+            }
+            finally
+            {
+                _calledMembers.Remove(callee);
+            }
+            return;
+        }
+        CompileCallExpressionCore(call, expectedType);
+    }
+
+    private void CompileCallExpressionCore(CallExpressionSyntax call, string? expectedType)
+    {
         if (TryCompileUiCall(call, expectedType))
             return;
         if (TryCompileInferredCollectionConstruction(call))
@@ -5794,7 +5811,24 @@ internal sealed partial class BytecodeCompiler
             span);
     }
 
-    private string InferExpressionType(ExpressionSyntax expression) => expression switch
+    private string InferExpressionType(ExpressionSyntax expression)
+    {
+        // A call's callee is never read as a style's value (s.card is s.card(), but not the s.card of s.card()).
+        if (expression is CallExpressionSyntax { Target: MemberAccessExpressionSyntax callee } && _calledMembers.Add(callee))
+        {
+            try
+            {
+                return InferExpressionTypeCore(expression);
+            }
+            finally
+            {
+                _calledMembers.Remove(callee);
+            }
+        }
+        return InferExpressionTypeCore(expression);
+    }
+
+    private string InferExpressionTypeCore(ExpressionSyntax expression) => expression switch
     {
         NameExpressionSyntax or MemberAccessExpressionSyntax
             when TryInferConstantType(expression, out string constantType) => constantType,
