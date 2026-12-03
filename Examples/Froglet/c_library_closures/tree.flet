@@ -1,0 +1,59 @@
+/// tree.flet: a library whose closures capture records of another module (built with frog build --lib).
+///
+/// Each row of the tree is drawn by a closure that captures its process, as markup lowers
+/// `{for (p in processes) ...}`: the record holds Strings, a list and an optional field.
+
+include processes as ps;
+
+/// Draws one process: "shell (user), 1 child: editor [interactive]".
+fun row(p: ps.Process): String {
+    String count = if (p.children.length == 1) "1 child" else "${p.children.length} children";
+    String children = "";
+    for (child in p.children) {
+        children = children + (if (children == "") ": " else ", ") + child;
+    }
+    String note = p.note ?? "";
+    String suffix = if (note == "") "" else " [${note}]";
+    return "${p.name} (${p.label}), ${count}${children}${suffix}";
+}
+
+/// Calls a renderer: the closure it receives captured its process.
+fun draw(render: fun(): String): String { return render(); }
+
+/// The tree, one row per process, each drawn by its own closure.
+export fun render(): String {
+    List<fun(): String> renderers = [];
+    for (p in ps.sample()) {
+        renderers.add(fun(): String => row(p));
+    }
+    String text = "";
+    for (renderer in renderers) {
+        text = text + draw(renderer) + "\n";
+    }
+    return text;
+}
+
+/// The longest name, read by a closure that captures the list of processes and returns one of them.
+export fun widest(): String {
+    List<ps.Process> all = ps.sample();
+    fun(): ps.Process pick = fun(): ps.Process {
+        ps.Process best = all[0];
+        for (p in all) {
+            if (p.name.length > best.name.length) { best = p; }
+        }
+        return best;
+    };
+    return pick().name;
+}
+
+/// How many children the tree has, from a list that comes back through a function value.
+export fun childCount(): Int {
+    var children = fun(): List<String> {
+        List<String> names = [];
+        for (p in ps.sample()) {
+            for (child in p.children) { names.add(child); }
+        }
+        return names;
+    };
+    return children().length;
+}

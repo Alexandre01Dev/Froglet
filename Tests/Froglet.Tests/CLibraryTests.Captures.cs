@@ -265,6 +265,40 @@ public sealed partial class CLibraryTests
     }
 
     /// <summary>
+    /// Examples/Froglet/c_library_closures: closures that capture a record of another module (two Strings, a list and an
+    /// optional field), built as a C library and called from its main.c under ASan and UBSan. The C caller prints what
+    /// the virtual machine answers, and both print what the README says.
+    /// </summary>
+    [Fact]
+    public void TheClosureExampleLibraryAnswersAsTheVirtualMachineAndItsReadmeSay()
+    {
+        string example = Path.Combine(RepositoryRoot(), "Examples", "Froglet", "c_library_closures");
+        string path = Path.Combine(example, "tree.flet");
+        FletCLibraryResult library = FletCLibrary.CompileSource(File.ReadAllText(path), path, "tree", Host,
+            out FletCompilationResult compilation, "tree.flet");
+        Assert.True(compilation.IsSuccess, string.Join("\n", compilation.Diagnostics));
+        Assert.True(library.IsSuccess, string.Join("\n", library.Diagnostics));
+
+        using FletVirtualMachine machine = new(compilation.Module!, Host);
+        Assert.True(machine.Execute().IsSuccess);
+        FletValue Call(string name)
+        {
+            FletExecutionResult call = machine.InvokeFunction(name, []);
+            Assert.True(call.IsSuccess, call.Error?.ToString());
+            return call.Value;
+        }
+        string expected = (Call("render").AsString() + "widest name: " + Call("widest").AsString() + "\n" +
+            "children: " + I64(Call("childCount"))).ReplaceLineEndings("\n");
+        Assert.Contains("```text\n" + expected + "\n```",
+            File.ReadAllText(Path.Combine(example, "README.md")).ReplaceLineEndings("\n"));
+
+        if (Need(CCompiler(), "C compiler: the example library is not run") is not { } compiler)
+            return;
+        Assert.Equal(expected, BuildAndRun(compiler, library, File.ReadAllText(Path.Combine(example, "main.c")))
+            .ReplaceLineEndings("\n"));
+    }
+
+    /// <summary>
     /// A captured variable's cell, and each closure's capture of it, carry the runtime name of the variable's type,
     /// as its parameter does: the typed lowering reads the cell as that type.
     /// </summary>

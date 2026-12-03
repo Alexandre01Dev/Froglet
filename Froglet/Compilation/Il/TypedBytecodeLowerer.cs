@@ -1710,6 +1710,16 @@ internal sealed partial class TypedBytecodeLowerer(
     /// the result is a dynamic Any (CellReadType's own rule); the emitters convert it as they convert any dynamic value
     /// to its type.
     /// </summary>
+    /// <example>
+    /// In the C and web builds, for the target's static type:
+    /// <code>
+    /// f: fun(): List&lt;Int&gt;          f() pushes List&lt;Int&gt;   (FLETC1510 on f().length before: it was Any)
+    /// f: fun(): Map&lt;String, Int&gt;   f() pushes Map&lt;String, Int&gt;
+    /// f: fun(Int): Int              f(2) pushes Int
+    /// f: fun(): Void, or Any g     f(), g() push Any
+    /// </code>
+    /// The IL tier (typedCells false) pushes Any in every case.
+    /// </example>
     private IlValueType CallValueResultType(IlValueType target) =>
         target.DynamicTypeName is { } signature &&
         FletTypeFacts.TryGetFunctionType(signature, out _, out string result)
