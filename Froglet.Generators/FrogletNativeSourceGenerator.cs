@@ -217,7 +217,14 @@ public sealed class FrogletNativeSourceGenerator : IIncrementalGenerator
         string? name = GetConstructorString(candidate.Attribute, 0);
         string versionText = GetNamedString(candidate.Attribute, "Version") ?? "1.0.0";
         string? interfaceFileName = GetNamedString(candidate.Attribute, "InterfaceFileName");
+        string? platforms = GetNamedString(candidate.Attribute, "Platforms");
         int apiVersion = GetNamedInt(candidate.Attribute, "ApiVersion") ?? 1;
+        if (platforms is not null && !ArePlatformNames(platforms))
+        {
+            ReportInvalidModuleMetadata(context, type,
+                $"'{platforms}' is not a list of platform names (windows, macos, linux, android, ios, web, pc, phone, native)");
+            return null;
+        }
         if (string.IsNullOrWhiteSpace(name) || !IsQualifiedName(name!))
         {
             ReportInvalidModuleMetadata(context, type, "the module name must be a qualified Froglet name");
@@ -324,7 +331,10 @@ public sealed class FrogletNativeSourceGenerator : IIncrementalGenerator
             interfaceFileName,
             functions,
             types,
-            events);
+            events)
+        {
+            Platforms = platforms
+        };
     }
 
     private static NativeFunctionModel? CreateFunction(
@@ -981,7 +991,10 @@ public sealed class FrogletNativeSourceGenerator : IIncrementalGenerator
         output.Append("            \"").Append(Escape(module.Name)).AppendLine("\",");
         output.Append("            new global::System.Version(\"").Append(Escape(module.Version)).AppendLine("\"),");
         output.Append("            (global::Froglet.Hosting.FletApiVersion)").Append(module.ApiVersion).AppendLine(",");
-        output.Append("            \"").Append(Escape(module.InterfaceFileName)).AppendLine("\");");
+        output.Append("            \"").Append(Escape(module.InterfaceFileName)).Append('"');
+        if (module.Platforms is not null)
+            output.Append(",\n            Platforms: \"").Append(Escape(module.Platforms)).Append('"');
+        output.AppendLine(");");
         output.AppendLine();
         output.AppendLine("        public void Register(global::Froglet.Hosting.FletModuleBuilder module)");
         output.AppendLine("        {");
@@ -2004,6 +2017,16 @@ public sealed class FrogletNativeSourceGenerator : IIncrementalGenerator
     private static bool IsQualifiedName(string value) =>
         value.Split('.').All(IsIdentifier);
 
+    // FROGLET_SPEC.md §15.4.1; the generator targets netstandard2.0 and does not reference Froglet itself.
+    private static readonly string[] PlatformNames =
+        { "windows", "macos", "linux", "android", "ios", "web", "pc", "phone", "native" };
+
+    private static bool ArePlatformNames(string value)
+    {
+        string[] names = value.Split(new[] { ',', ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+        return names.Length > 0 && names.All(name => Array.IndexOf(PlatformNames, name) >= 0);
+    }
+
     private static bool IsInterfaceFileName(string? value)
     {
         return !string.IsNullOrWhiteSpace(value) &&
@@ -2086,6 +2109,9 @@ public sealed class FrogletNativeSourceGenerator : IIncrementalGenerator
         public IReadOnlyList<NativeFunctionModel> Functions { get; }
         public IReadOnlyList<NativeDeclaredTypeModel> Types { get; }
         public IReadOnlyList<NativeEventModel> Events { get; }
+
+        /// <summary>Where the module exists (<c>[FletModule(Platforms = …)]</c>), or null for everywhere.</summary>
+        public string? Platforms { get; set; }
     }
 
     private sealed class NativeDeclaredTypeModel

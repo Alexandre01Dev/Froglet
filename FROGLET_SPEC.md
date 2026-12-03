@@ -3334,14 +3334,18 @@ replaces the whole module, and the rules of §15.3 hold unchanged: the redirecti
 - **The contract.** When `name.flet` exists it is the module's contract: every other file of the module exports the
   same names, each with the same kind and signature (a function's parameters, their defaults and its result; a
   variable's type; a record's fields; an enum's variants; a class's, struct's or interface's public members).
-  A difference is `FLET4120`, naming both files. `name.flet` may hold the code every other platform runs, or only
+  A missing export or a difference is `FLET4120`, naming both files. A file may export more than the contract —
+  names only its platforms' code uses, as a web file's web-only helpers (§15.3) —; a use of such a name from another
+  platform's program is an unknown name there. `name.flet` may hold the code every other platform runs, or only
   `abstract` functions (§15.4.5) when each targeted platform has a file of its own. Without `name.flet`, the files of
   the module agree with each other the same way (`FLET4120` against the most general of them). This check is new
   for `.web.flet` and `.native.flet` files, which §15.3 already required to declare everything the module exports.
 - **A missing file.** A module that the program selected for P includes or imports, and that has no file covering P,
   is `FLET4121`: "module `camera` has no file for linux". Its fixes: add `camera.linux.flet` (or `camera.pc.flet`,
   `camera.native.flet`, `camera.flet`), or remove `linux` from `platforms`.
-- **An untargeted file** (`camera.windows.flet` in a project without `windows`) is `FLET4110`.
+- **An untargeted file** (`camera.windows.flet` in a project without `windows`) is `FLET4110`. A project without a
+  `platforms` line targets its compilation platform only, and its per-target files of §15.3 (`name.web.flet` beside
+  `name.native.flet`) are not reported: it compiles as before.
 - **Form names are not platform suffixes.** `name.mobile.flet`, `name.tablet.flet` and `name.desktop.flet` are the
   form variants of `LILYFRAME_FLETX_MOSS_PLAN.md` §2.4, chosen at run time; this section never selects them. A name
   that carries both, once form variants exist, puts the platform first (`TreeItem.ios.mobile.fletx`).

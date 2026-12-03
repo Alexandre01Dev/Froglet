@@ -80,7 +80,7 @@ MUTANTS = [
     (SELECTION, "if (_missing.Contains(name))\n                continue;", "", "uses of a missing implementation stay"),
     (SELECTION, "if (platforms.IsEmpty || platforms.ContainsAll(targeted))", "if (platforms.IsEmpty)",
      "every diagnostic names its platforms"),
-    (SELECTION, "else if (wanted.Signature != signature)", "else if (false)", "no FLET4120 for a signature"),
+    (SELECTION, "if (wanted.Signature != signature)", "if (false)", "no FLET4120 for a signature"),
     (SELECTION, "if (available.Contains(Platform))\n            return true;", "return true;",
      "native modules exist everywhere"),
     (SELECTION, "foreach (string name in CoveringNames(Platform))", "foreach (string name in CoveringNames(Platform).Reverse())",

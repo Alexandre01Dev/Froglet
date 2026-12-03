@@ -76,9 +76,10 @@ internal sealed class FletPlatformSelection
     private readonly Dictionary<string, FletPlatformSet> _absentModules = new(StringComparer.Ordinal);
     private readonly Dictionary<(string File, int When), Dictionary<int, FletPlatformSet>> _chosenArms = [];
 
-    public FletPlatformSelection(FletPlatformSet targeted, string compilationPlatform)
+    public FletPlatformSelection(FletPlatformSet targeted, string compilationPlatform, bool explicitTargets = true)
     {
         Targeted = targeted;
+        ExplicitTargets = explicitTargets;
         CompilationPlatform = compilationPlatform;
         Platform = compilationPlatform;
         Diagnostics = new FletPlatformDiagnostics(targeted);
@@ -86,6 +87,13 @@ internal sealed class FletPlatformSelection
 
     /// <summary>The platforms the project targets.</summary>
     public FletPlatformSet Targeted { get; }
+
+    /// <summary>
+    /// Whether the project lists its platforms (a <c>platforms</c> line). Without one, only the compilation platform is
+    /// targeted, and the per-target files of §15.3 (<c>name.web.flet</c> beside <c>name.native.flet</c>) are not
+    /// reported as untargeted: a project written before §15.4 compiles as before.
+    /// </summary>
+    public bool ExplicitTargets { get; }
 
     /// <summary>The platform code is generated for.</summary>
     public string CompilationPlatform { get; }
@@ -205,18 +213,7 @@ internal sealed class FletPlatformSelection
         return path;
     }
 
-    /// <summary>The names covering <paramref name="platform"/>, most specific first: ios, phone, native.</summary>
-    private static IEnumerable<string> CoveringNames(string platform)
-    {
-        yield return platform;
-        foreach (string family in FletPlatforms.Families)
-        {
-            if (FletPlatforms.Covers(family, platform))
-                yield return family;
-        }
-        if (FletPlatforms.Covers("native", platform))
-            yield return "native";
-    }
+    private static IEnumerable<string> CoveringNames(string platform) => FletPlatforms.CoveringNames(platform);
 
     private static IEnumerable<(string Name, string Path)> VariantFiles(string stem)
     {
@@ -237,6 +234,8 @@ internal sealed class FletPlatformSelection
         {
             if (FletPlatforms.Expand(name).Intersect(Targeted).IsEmpty)
             {
+                if (!ExplicitTargets)
+                    continue;
                 SourceText untargeted = Read(path);
                 Diagnostics.ReportWarning("FLET4110",
                     $"This file is for {FletPlatforms.Expand(name)}, which the project does not target ('platforms' " +
@@ -271,14 +270,11 @@ internal sealed class FletPlatformSelection
             int before = Diagnostics.Items.Count;
             foreach ((string export, (string signature, TextSpan span)) in actual.OrderBy(pair => pair.Value.Name.Start))
             {
+                // A file may export more than the contract — names only its platforms' code uses, as a web file's
+                // web-only helpers (§15.3) —, never less nor differently.
                 if (!expected.TryGetValue(export, out (string Signature, TextSpan Name) wanted))
-                {
-                    Diagnostics.Report("FLET4120",
-                        $"'{export}' is not exported by {contractName}, the module's contract: every file of a module " +
-                        "exports the same names.",
-                        text, span);
-                }
-                else if (wanted.Signature != signature)
+                    continue;
+                if (wanted.Signature != signature)
                 {
                     Diagnostics.Report("FLET4120",
                         $"'{export}' is '{signature}' here and '{wanted.Signature}' in {contractName}: every file of a " +

@@ -139,7 +139,7 @@ public sealed class FletCompilation
 
         manifestDiagnostics.AddRange(FletCapabilityChecks.CheckNames(platforms, host));
 
-        FletPlatformSelection selection = new(targeted, compilationPlatform);
+        FletPlatformSelection selection = new(targeted, compilationPlatform, explicitTargets: platforms.Targeted is not null);
         FletPlatformPassResults passes = new(targeted);
         FletCompilationResult? primary = null;
         IReadOnlyList<FletProviderModuleInfo>? primaryProviders = null;
@@ -193,7 +193,9 @@ public sealed class FletCompilation
         // platforms' declarations and arms blanked out.
         SourceText entryText = SyntaxTree.Text;
         string entryPath = entryText.FilePath;
-        if (IsPhysicalSourceFile(entryPath))
+        // The compilation platform's program starts from the file given, as given (a language server passes the text
+        // of an unsaved buffer); another platform's starts from that platform's file of the entry's module.
+        if (selection.Platform != selection.CompilationPlatform && IsPhysicalSourceFile(entryPath))
         {
             string resolved = selection.ResolveEntryFile(Path.GetFullPath(entryPath), pipeline.ParseWithSyntaxes);
             if (!string.Equals(resolved, Path.GetFullPath(entryPath), StringComparison.Ordinal) && File.Exists(resolved))

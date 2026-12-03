@@ -512,6 +512,103 @@ public sealed class PlatformTests
         Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Code == "FLET4126");
     }
 
+    // ---- Per-platform files and §15.3 ---------------------------------------------------------------------------
+
+    private static string ProjectFolder(params (string Path, string Content)[] files)
+    {
+        string directory = Directory.CreateTempSubdirectory("froglet-platform-files").FullName;
+        foreach ((string path, string content) in files)
+            File.WriteAllText(Path.Combine(directory, path), content);
+        return directory;
+    }
+
+    private static FletCompilationResult CompileFolder(string directory, string entry, string platform, out string output)
+    {
+        StringWriter writer = new();
+        FletHost host = PlatformConformanceTests.CreateHost(platform, writer);
+        string path = Path.Combine(directory, entry);
+        FletCompilationResult result = FletCompilation.Create(File.ReadAllText(path), path).Compile(host);
+        output = string.Empty;
+        if (result.IsSuccess)
+        {
+            using FletVirtualMachine vm = new(result.Module!, host);
+            Assert.True(vm.Execute().IsSuccess);
+            output = writer.ToString().ReplaceLineEndings("\n");
+        }
+        return result;
+    }
+
+    [Fact]
+    public void Files_WithoutAPlatformsLine_TheWebAndNativeFilesOf15_3_CompileAsBefore()
+    {
+        string directory = ProjectFolder(
+            ("froglet.fletproj", "include std\n"),
+            ("keys.flet", "export fun shortcut(): String { return \"Ctrl+S\" }\n"),
+            ("keys.web.flet", "export fun shortcut(): String { return \"web\" }\nexport fun webOnly(): String { return \"w\" }\n"),
+            ("keys.native.flet", "export fun shortcut(): String { return \"native\" }\n"),
+            ("main.flet", "include keys;\nprint(shortcut())\n"));
+        try
+        {
+            FletCompilationResult native = CompileFolder(directory, "main.flet", "linux", out string output);
+            Assert.True(native.IsSuccess, string.Join("; ", native.Diagnostics));
+            Assert.Empty(native.Diagnostics);
+            Assert.Equal("native\n", output);
+            FletCompilationResult web = CompileFolder(directory, "main.flet", "web", out string webOutput);
+            Assert.True(web.IsSuccess, string.Join("; ", web.Diagnostics));
+            Assert.Empty(web.Diagnostics);
+            Assert.Equal("web\n", webOutput);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Files_AFileMayExportMoreThanTheContract_NeverLess()
+    {
+        string directory = ProjectFolder(
+            ("froglet.fletproj", "include std\nplatforms linux web\n"),
+            ("keys.flet", "export fun shortcut(): String { return \"Ctrl+S\" }\n"),
+            ("keys.web.flet", "export fun shortcut(): String { return \"web\" }\nexport fun webOnly(): String { return \"w\" }\n"),
+            ("main.flet", "include keys;\nprint(shortcut())\n"));
+        try
+        {
+            FletCompilationResult result = CompileFolder(directory, "main.flet", "linux", out _);
+            Assert.True(result.IsSuccess, string.Join("; ", result.Diagnostics));
+            File.WriteAllText(Path.Combine(directory, "keys.web.flet"), "export fun webOnly(): String { return \"w\" }\n");
+            FletCompilationResult less = CompileFolder(directory, "main.flet", "linux", out _);
+            Diagnostic missing = Assert.Single(less.Diagnostics);
+            Assert.Equal("FLET4120", missing.Code);
+            Assert.EndsWith("keys.web.flet", missing.FilePath);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Files_TheCompilationPlatformsProgramStartsFromTheGivenFile_TheOthersFromTheirs()
+    {
+        string directory = ProjectFolder(
+            ("froglet.fletproj", "include std\nplatforms linux android\n"),
+            ("main.flet", "print(\"base\")\n"),
+            ("main.android.flet", "print(undefinedOnAndroid)\n"));
+        try
+        {
+            // Compiled for linux from main.flet: the android program is main.android.flet, and its error is checked.
+            FletCompilationResult result = CompileFolder(directory, "main.flet", "linux", out _);
+            Diagnostic error = Assert.Single(result.Diagnostics);
+            Assert.EndsWith("main.android.flet", error.FilePath);
+            Assert.Equal(["android"], error.Platforms);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     // ---- std.permissions ---------------------------------------------------------------------------------------
 
     [Fact]

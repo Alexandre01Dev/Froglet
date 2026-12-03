@@ -41,11 +41,9 @@ internal sealed partial class Cli
         bool wantShared = _args.Flag("shared") || !_args.Flag("static");
 
         (string entry, FrogProject? project) = ResolveLibraryEntry();
-        // One code base for every platform (FROGLET_SPEC.md §15.4.4): the compilation reads logic.android.flet,
-        // logic.phone.flet or logic.native.flet in place of logic.flet when they exist; a module with no base file is
-        // read from its native file.
-        if (!File.Exists(entry))
-            entry = FletBuildTargets.ResolveSourceFile(entry, FletBuildTarget.Native);
+        // One code base for every platform (FROGLET_SPEC.md §15.4.4): logic.android.flet, logic.phone.flet or
+        // logic.native.flet, when there is one, is the build's.
+        entry = FletPlatforms.ResolveSourceFile(entry, platform ?? FletPlatforms.DefaultFor(FletBuildTarget.Native));
         string name = _args.Value("name") is { } requested
             ? FletCLibrary.IsValidName(requested)
                 ? requested

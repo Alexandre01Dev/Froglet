@@ -250,6 +250,39 @@ public static class FletPlatforms
             : $"'{name}' is not a platform name; did you mean '{suggestion}'?";
     }
 
+    /// <summary>
+    /// The file a source module <c>dir/name.flet</c> is read from for <paramref name="platform"/> (FROGLET_SPEC.md
+    /// §15.4.4): the existing file whose name covers it at the highest level — <c>name.ios.flet</c>,
+    /// <c>name.phone.flet</c>, <c>name.native.flet</c> — else <paramref name="path"/> itself.
+    /// </summary>
+    public static string ResolveSourceFile(string path, string platform)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        if (!path.EndsWith(".flet", StringComparison.OrdinalIgnoreCase) || !IsPlatform(platform))
+            return path;
+        string stem = path[..^".flet".Length];
+        foreach (string name in CoveringNames(platform))
+        {
+            string candidate = stem + "." + name + ".flet";
+            if (File.Exists(candidate))
+                return candidate;
+        }
+        return path;
+    }
+
+    /// <summary>The names covering <paramref name="platform"/>, most specific first: ios, phone, native.</summary>
+    internal static IEnumerable<string> CoveringNames(string platform)
+    {
+        yield return platform;
+        foreach (string family in Families)
+        {
+            if (Covers(family, platform))
+                yield return family;
+        }
+        if (Covers("native", platform))
+            yield return "native";
+    }
+
     /// <summary>The target a platform is built for: <see cref="FletBuildTarget.Web"/> for <c>web</c>, else native.</summary>
     public static FletBuildTarget TargetOf(string platform) =>
         string.Equals(platform, "web", StringComparison.Ordinal) ? FletBuildTarget.Web : FletBuildTarget.Native;
