@@ -1,0 +1,140 @@
+/// [`block_storage.Storage`] on real files: every file of the storage is a file of one folder.
+///
+/// The file operations are a small C library this package ships as source (`csrc/file_storage.c`), which `frog`
+/// builds when the package is installed; it needs the `ffi` capability. Each operation opens the file, does one
+/// thing and closes it, so no handle stays open between calls and closing the storage has nothing to release.
+import block_storage.{Storage, validName};
+
+extern "file_storage_native" fun fst_size(path: String): Int
+extern "file_storage_native" fun fst_modified(path: String): Int
+extern "file_storage_native" fun fst_now(): Int
+extern "file_storage_native" fun fst_read(path: String, at: Int, buffer: List<UInt8>, skip: Int): Int
+extern "file_storage_native" fun fst_write(path: String, at: Int, buffer: List<UInt8>): Int
+extern "file_storage_native" fun fst_truncate(path: String, size: Int): Int
+extern "file_storage_native" fun fst_remove(path: String): Int
+extern "file_storage_native" fun fst_make_directory(path: String): Int
+extern "file_storage_native" fun fst_remove_directory(path: String): Int
+extern "file_storage_native" fun fst_count(directory: String): Int
+extern "file_storage_native" fun fst_name(directory: String, index: Int): String?
+
+/// The files of one folder. The folder is created when the storage is, parents included.
+export class FileStorage : Storage {
+    /// The folder, as given.
+    var directory: String = "";
+    /// False when the folder could not be created: every operation then answers -3.
+    var usable: Bool = false;
+
+    init(directory: String) {
+        this.directory = directory;
+        this.usable = directory.length > 0 && fst_make_directory(directory) == 0;
+    }
+
+    fun path(name: String): String {
+        return this.directory + "/" + name;
+    }
+
+    fun names(): List<String> {
+        List<String> result = [];
+        if (!this.usable) {
+            return result;
+        }
+        Int count = fst_count(this.directory);
+        for (index in 0..count) {
+            String? name = fst_name(this.directory, index);
+            if (name != null) {
+                result.add(name);
+            }
+        }
+        return result;
+    }
+
+    fun size(name: String): Int {
+        if (!this.usable || !validName(name)) {
+            return -1;
+        }
+        return fst_size(this.path(name));
+    }
+
+    fun read(name: String, at: Int, count: Int, into: List<UInt8>): Int {
+        if (!this.usable) {
+            return -3;
+        }
+        if (!validName(name)) {
+            return -1;
+        }
+        if (count < 0 || at < 0) {
+            return -2;
+        }
+        // The size is checked before `into` grows, so a count read from a damaged file cannot allocate more
+        // than the file holds.
+        String path = this.path(name);
+        Int size = fst_size(path);
+        if (size < 0) {
+            return size;
+        }
+        if (at > size || count > size - at) {
+            return -2;
+        }
+        Int skip = into.length;
+        for (index in 0..count) {
+            into.add(0);
+        }
+        Int result = fst_read(path, at, into, skip);
+        if (result != count) {
+            while (into.length > skip) {
+                into.pop();
+            }
+            if (result >= 0) {
+                return -3;
+            }
+        }
+        return result;
+    }
+
+    fun write(name: String, at: Int, bytes: List<UInt8>): Int {
+        if (!this.usable) {
+            return -3;
+        }
+        if (!validName(name)) {
+            return -5;
+        }
+        return fst_write(this.path(name), at, bytes);
+    }
+
+    fun truncate(name: String, size: Int): Int {
+        if (!this.usable || !validName(name)) {
+            return -1;
+        }
+        return fst_truncate(this.path(name), size);
+    }
+
+    fun remove(name: String): Int {
+        if (!this.usable || !validName(name)) {
+            return -1;
+        }
+        return fst_remove(this.path(name));
+    }
+
+    fun modified(name: String): Int {
+        if (!this.usable || !validName(name)) {
+            return -1;
+        }
+        return fst_modified(this.path(name));
+    }
+
+    fun now(): Int {
+        return fst_now();
+    }
+
+    /// Removes the folder itself, once it is empty. Returns 0, or a negative code when files remain.
+    fun removeDirectory(): Int {
+        if (!this.usable) {
+            return -3;
+        }
+        Int result = fst_remove_directory(this.directory);
+        if (result == 0) {
+            this.usable = false;
+        }
+        return result;
+    }
+}

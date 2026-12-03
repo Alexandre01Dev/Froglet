@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Publishes the paged-collection packages to a private folder registry, in dependency order, and runs each
+# package's tests against the published versions of its dependencies.
+#
+#   Packages/run-tests.sh                 # every package
+#   Packages/run-tests.sh append_log      # the named packages only (their dependencies are still published)
+#   FROG=/path/to/frog Packages/run-tests.sh
+#   KEEP=1 Packages/run-tests.sh          # keep the temporary folder (printed at the end)
+#
+# Nothing leaves the machine and neither these sources nor ~/.frog are touched: everything happens in a
+# temporary folder with its own FROG_HOME. Without FROG, the frog of this checkout is used and must be built:
+#   dotnet build Tools/FrogCli/FrogCli.csproj -c Release -p:SkipNativeEngineBuild=true
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="$(cd "$HERE/.." && pwd)"
+FROG="${FROG:-$REPO/Tools/FrogCli/bin/Release/net10.0/frog}"
+[[ -x "$FROG" ]] || { echo "frog not found at $FROG (set FROG=…)" >&2; exit 64; }
+
+# Dependency order: each package only depends on packages before it.
+ORDER=(byte_buffer lz4_block block_storage file_storage utf8_bytes append_log bounded_cache paged_list paged_queue paged_map)
+WANTED=("$@")
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/paged-packages.XXXXXX")"
+export FROG_HOME="$WORK/home"
+unset FROG_REGISTRY FROG_TOKEN
+trap '[[ "${KEEP:-0}" == "1" ]] && echo "kept: $WORK" || rm -rf "$WORK"' EXIT
+
+failed=0
+for name in "${ORDER[@]}"; do
+    [[ -d "$HERE/$name" && -f "$HERE/$name/froglet.fletproj" ]] || continue
+    cp -R "$HERE/$name" "$WORK/$name"
+    cd "$WORK/$name"
+    rm -rf .frog frog.lock
+    if grep -q '^dependency\|^native .* source' froglet.fletproj; then
+        "$FROG" install --plain --allow-capability ffi >"$WORK/$name.install.log" 2>&1 \
+            || { cat "$WORK/$name.install.log"; echo "FAILED install: $name"; failed=1; continue; }
+    fi
+    if [[ ${#WANTED[@]} -eq 0 || " ${WANTED[*]} " == *" $name "* ]]; then
+        echo "== $name"
+        "$FROG" test --plain ${TEST_ARGS:-} || { echo "FAILED tests: $name"; failed=1; }
+    fi
+    "$FROG" publish --plain --no-sign >"$WORK/$name.publish.log" 2>&1 \
+        || { cat "$WORK/$name.publish.log"; echo "FAILED publish: $name"; failed=1; }
+done
+exit $failed
