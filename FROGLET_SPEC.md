@@ -2904,11 +2904,26 @@ reports `FLET1509`, a second declaration `FLET1510`), and a source file may star
 recorded on the compilation result and the syntax tree. Either form requires `Bool` conditions in `if` expressions
 (§9); the broader strict rule set is a separate phase.
 
+**Black box.** `blackbox on|off [hitch <ms>]` turns the engine's black box on or off for the project's program: the
+last 30 s of every thread's spans, markers, counters and logs, written as a report folder (`resume.md`, `logs.txt`,
+`trace.json`) on a slow frame, a crash, Ctrl+Alt+F12 or a `trace.report` call (`std.trace`, §13). Without a line the
+black box is on, at the engine's own slow-frame threshold. `hitch <ms>` sets that threshold: a decimal number,
+optionally followed by `ms` (`hitch 33.4ms`), finite and from 1 to 600000. Words are split by spaces and tabs, `#`
+starts a comment and a trailing `;` is allowed, as everywhere in the manifest. The last valid line counts; an invalid
+line changes nothing and reports the warning `FLET1521`, naming the line, without failing the build. The setting is
+`FletProjectManifest.Blackbox` (`FletBlackboxSetting { Enabled, HitchMs }`); the host applies it (natively,
+`frog_trace_configure(enabled, hitch_ms)`), and LilyFrame's host reads the same line with the same grammar.
+`frog trace` prints the newest report.
+
+```text
+blackbox on hitch 50     # a frame slower than 50 ms writes a report
+```
+
 **Manifest directives.** `AddManifestDirectiveProvider(IFletManifestDirectiveProvider)` claims the first word of
 manifest lines (for example `web`, `server`, `db`). All claimed lines of a manifest are passed, in order, to the
 provider, which returns diagnostics (mapped to the manifest) and a typed configuration object retrievable from the
 compilation result; a throwing provider reports `FLET1511`. Built-in words (`include`, `feature`, `package`,
-`startup`, `edition`, and the library-package words of §15.1.2: `name`, `version`, `froglet`, `description`,
+`startup`, `edition`, `blackbox`, and the library-package words of §15.1.2: `name`, `version`, `froglet`, `description`,
 `license`, `author`, `repository`, `keywords`, `dependency`, `native`, `registry`, `capabilities`, `upstream`) cannot
 be claimed, and a first
 word no provider claims is still rejected with `FLET1501`, so existing manifests parse exactly as before.

@@ -37,7 +37,10 @@ public sealed class FletCompilation
 
         FletProjectManifest? manifest = null;
         IReadOnlyList<FletProviderModuleInfo>? providerModules = null;
-        FletCompilationResult result = CompileCore(host, asPackage, ref manifest, ref providerModules);
+        IReadOnlyList<Diagnostic> manifestWarnings = Array.Empty<Diagnostic>();
+        FletCompilationResult result = CompileCore(host, asPackage, ref manifest, ref providerModules, ref manifestWarnings);
+        if (manifestWarnings.Count > 0)
+            result = result.WithLeadingDiagnostics(manifestWarnings);
         return result.WithProject(manifest, SyntaxTree.IsStrict, providerModules);
     }
 
@@ -45,7 +48,8 @@ public sealed class FletCompilation
         FletHost host,
         bool asPackage,
         ref FletProjectManifest? manifest,
-        ref IReadOnlyList<FletProviderModuleInfo>? providerModules)
+        ref IReadOnlyList<FletProviderModuleInfo>? providerModules,
+        ref IReadOnlyList<Diagnostic> manifestWarnings)
     {
         FletProjectSettings projectSettings;
         string entryPath = SyntaxTree.Text.FilePath;
@@ -57,6 +61,8 @@ public sealed class FletCompilation
             if (!manifestResult.IsSuccess)
                 return new FletCompilationResult(null, manifestResult.Diagnostics);
             manifest = manifestResult.Manifest;
+            // Warnings (an ignored blackbox line) do not stop the build; they come first in its diagnostics.
+            manifestWarnings = manifestResult.Diagnostics;
 
             FletInstalledPackageSet? installed = null;
             if (manifest is not null)

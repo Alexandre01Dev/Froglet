@@ -79,7 +79,9 @@ The [sample](../Examples/FrogPackages/README.md) runs the whole loop against a s
 
 The package lines extend the existing line-oriented manifest (§15.1 of `FROGLET_SPEC.md`); `#` starts a
 comment, a trailing `;` is allowed, and every other declaration (`include`, `feature`, `startup`, `edition`,
-`package`) keeps its meaning.
+`package`, `blackbox`) keeps its meaning. `blackbox on|off [hitch <ms>]` turns the engine's black box on or off
+(on without the line; `hitch` from 1 to 600000 ms, `50` or `50ms`); an invalid line is ignored with the warning
+`FLET1521` (`FROGLET_SPEC.md` §15.1.1).
 
 ```text
 # froglet.fletproj

@@ -62,6 +62,10 @@ public sealed class FletCompilationResult
         return false;
     }
 
+    /// <summary>The same result with <paramref name="leading"/> (the manifest's warnings) before its own diagnostics.</summary>
+    internal FletCompilationResult WithLeadingDiagnostics(IReadOnlyList<Diagnostic> leading) =>
+        new(Module, [.. leading, .. Diagnostics], Features, ExtensionMetadata, AppliedSuppressions);
+
     internal FletCompilationResult WithAnalyzerDiagnostics(FletAnalyzerRunResult analysis) =>
         new(Module, [.. Diagnostics, .. analysis.Diagnostics], Features, ExtensionMetadata, analysis.AppliedSuppressions);
 
