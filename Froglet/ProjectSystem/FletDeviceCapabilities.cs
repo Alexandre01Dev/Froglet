@@ -30,6 +30,14 @@ public sealed record FletDeviceCapability(
     bool FlatpakCannotDeclare);
 
 /// <summary>The table of device capabilities (FROGLET_SPEC.md §15.4.8) and the host capabilities <c>frog</c> registers.</summary>
+/// <example>
+/// <code>
+/// FletDeviceCapabilities.Find("location")!.Summary              // "the device's position while the app is in use"
+/// FletDeviceCapabilities.Find("location")!.Options              // ["approximate"]
+/// FletDeviceCapabilities.Find("camera")!.ReasonShownOn.ToString() // "macos, ios": the systems that show the reason
+/// FletDeviceCapabilities.Implied("location-background")         // "location-background", "location"
+/// </code>
+/// </example>
 public static class FletDeviceCapabilities
 {
     private static readonly FletPlatformSet Apple = FletPlatforms.Expand("ios").Union(FletPlatforms.Expand("macos"));

@@ -39,6 +39,16 @@ public sealed class WhenPlatformArmSyntax(
 /// <c>when platform { ios =&gt; … }</c> (FROGLET_SPEC.md §15.4.6): resolved when compiling, by platform selection,
 /// which replaces it with the arm covering the platform. No later pass sees it.
 /// </summary>
+/// <example>
+/// <code>
+/// var kernel = when platform {
+///     apple => "XNU"             // macos, ios: apple is more precise than unix
+///     linux, android => "Linux"
+///     windows => "NT"
+/// }
+/// // compiled for android, the program holds only: var kernel = "Linux"
+/// </code>
+/// </example>
 public interface IWhenPlatformSyntax
 {
     SyntaxToken WhenToken { get; }

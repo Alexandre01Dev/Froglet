@@ -1,4 +1,5 @@
 include std.process as process;
+include std.permissions as permissions;
 
 // ---- Native APIs: one Froglet function, bound to each system's own C API ------------------------------------------
 
@@ -46,4 +47,12 @@ export fun kernel(): String {
         linux, android => "Linux"
         windows => "NT"
     }
+}
+
+// ---- Device capabilities: asked of the system at run time -----------------------------------------------------------
+
+/// What the system says of the position the manifest asks for with 'capability location': "granted" on a desktop,
+/// where no permission is asked; on a phone, "prompt" until the user has been asked, then "granted" or "denied".
+export fun locationStatus(): String {
+    return permissions.status("location")
 }

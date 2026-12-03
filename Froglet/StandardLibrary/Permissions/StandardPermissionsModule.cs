@@ -16,6 +16,14 @@ namespace Froglet.StandardLibrary.Permissions;
 /// docs/PLATFORMS-DESIGN.md). <c>request</c> takes a function rather than returning a Future because native C has no
 /// <c>async</c> (§10.1).
 /// </remarks>
+/// <example>
+/// With <c>capability location "Shows the weather where you are."</c> in <c>froglet.fletproj</c>:
+/// <code>
+/// include std.permissions as permissions;
+///
+/// var status = permissions.status("location")   // "granted" on a desktop; "prompt" on a phone not yet asked
+/// </code>
+/// </example>
 public sealed class StandardPermissionsModule : IFletGeneratedModuleProvider
 {
     /// <summary>The qualified module name.</summary>

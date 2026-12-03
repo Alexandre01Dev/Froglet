@@ -12,6 +12,15 @@ namespace Froglet.Compilation.Foreign;
 /// static function of the Swift type <c>Haptics</c> — and Froglet generates the glue (<see cref="FletForeignBindings"/>),
 /// so the author of a pack never writes JNI nor a C shim.
 /// </summary>
+/// <example>
+/// <code>
+/// FletForeignLanguages.TryParse("kotlin:dev.example.Haptics", out string language, out string owner)
+///     // true; language "kotlin", owner "dev.example.Haptics"
+/// FletForeignLanguages.GlueSymbol("kotlin", "dev.example.Haptics", "vibrate")  // "fletkt_dev_example_Haptics_vibrate"
+/// FletForeignLanguages.GlueSymbol("swift", "Haptics", "vibrate")               // "fletsw_Haptics_vibrate"
+/// FletForeignLanguages.JniSignature(FletExternScalar.Int32)                    // "I", as in "(I)Z"
+/// </code>
+/// </example>
 public static class FletForeignLanguages
 {
     /// <summary>Kotlin or Java on android, through JNI.</summary>

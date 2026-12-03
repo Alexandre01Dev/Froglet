@@ -34,6 +34,15 @@ public sealed record FletForeignFile(string Name, string Content);
 /// strings. Only Bool, the Int and Float types and String cross for now (FLET1858 otherwise).
 /// </para>
 /// </remarks>
+/// <example>
+/// For <c>extern "kotlin:dev.example.Haptics" fun kotlinVibrate(milliseconds: Int32): Bool as "vibrate"</c> in the
+/// android program, <c>Generate(module.Externs, "android")</c> gives <c>froglet_foreign.h</c> (which declares
+/// <c>bool fletkt_dev_example_Haptics_vibrate(int32_t p_milliseconds)</c>), <c>froglet_foreign.c</c>,
+/// <c>froglet_foreign_jni.c</c> (which calls the static method <c>vibrate</c> with the descriptor <c>(I)Z</c>),
+/// <c>FrogletBindingsCheck.kt</c> and <c>FrogletBindingsStaticCheck.java</c>. For <c>extern "swift:Haptics" …</c> and
+/// <c>"ios"</c>, <c>FrogletBindings.swift</c> holds <c>@_cdecl("fletsw_Haptics_vibrate")</c> over
+/// <c>Haptics.vibrate(milliseconds:)</c>. <c>Examples/FrogletForeignGlue</c> runs both.
+/// </example>
 public static class FletForeignBindings
 {
     /// <summary>The function releasing a string a Kotlin or Swift function returned.</summary>

@@ -72,6 +72,16 @@ public readonly record struct FletPlatformSet(int Mask)
 /// which is part of the other (<c>apple</c> and <c>mobile</c> on ios) are ambiguous. The names are not keywords: the
 /// compiler recognizes them only where §15.4 uses them. Each family's name is written once, here.
 /// </summary>
+/// <example>
+/// <code>
+/// FletPlatforms.Expand("apple").ToString()                  // "macos, ios"
+/// FletPlatforms.Covers("unix", "android")                    // true
+/// FletPlatforms.IsMorePrecise(FletPlatforms.Expand("apple"),
+///                             FletPlatforms.Expand("unix"))  // true: on macOS an @platform(apple) variant wins
+/// FletPlatforms.Suggest("macOS")                             // "macos"
+/// FletPlatforms.ResolveSourceFile("greeter.flet", "android") // "greeter.android.flet", when that file exists
+/// </code>
+/// </example>
 public static class FletPlatforms
 {
     /// <summary>The family of the desktop systems: windows, macos, linux.</summary>
@@ -308,8 +318,8 @@ public static class FletPlatforms
 
     /// <summary>
     /// The file a source module <c>dir/name.flet</c> is read from for <paramref name="platform"/> (FROGLET_SPEC.md
-    /// §15.4.4): the existing file whose name covers it at the highest level — <c>name.ios.flet</c>,
-    /// <c>name.phone.flet</c>, <c>name.native.flet</c> — else <paramref name="path"/> itself.
+    /// §15.4.4): the existing file whose name covers it most precisely — <c>name.ios.flet</c>, <c>name.apple.flet</c>,
+    /// <c>name.mobile.flet</c>, <c>name.native.flet</c> — else <paramref name="path"/> itself.
     /// </summary>
     public static string ResolveSourceFile(string path, string platform)
     {

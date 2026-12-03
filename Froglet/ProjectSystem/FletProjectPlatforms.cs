@@ -41,6 +41,15 @@ public sealed record FletSettingLine(
 /// What <c>froglet.fletproj</c> says of platforms (FROGLET_SPEC.md §15.4): the <c>platforms</c> line, the
 /// <c>capability</c> lines, the <c>app</c> lines and each platform's settings.
 /// </summary>
+/// <example>
+/// <code>
+/// platforms desktop mobile          // Targeted: windows, macos, linux, android, ios
+/// capability location "Shows the weather where you are."
+///                                   // Capabilities[0]: Name "location", Reason "Shows the weather where you are."
+/// app id dev.froglet.platformtour   // Settings[0]: Owner "app", Key "id", Words ["dev.froglet.platformtour"]
+/// android min-os 30                 // Settings[1]: Owner "android", Key "min-os", Words ["30"]
+/// </code>
+/// </example>
 public sealed class FletProjectPlatforms
 {
     internal FletProjectPlatforms(

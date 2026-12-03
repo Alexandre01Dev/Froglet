@@ -1,0 +1,4 @@
+welcome("Ada", 9) = Hello, Ada!
+welcome("Grace", 23) = (quietly) Hello, Grace!
+welcome("Zoë 🐸", 12) = Hello, Zoë 🐸!
+welcome("", 9) failed: FLET3106 dev.froglet.greeting.Greeter.greet threw java.lang.IllegalArgumentException: a name is needed

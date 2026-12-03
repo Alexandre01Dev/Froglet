@@ -115,7 +115,10 @@ export fun systemName(): String {
 }
 ```
 
-`Examples/FrogletPlatforms/` is the complete project, with runnable examples in its README.
+`Examples/FrogletPlatforms/` is the complete project, with runnable examples in its README:
+- native APIs and commands;
+- the position asked through `std.permissions`;
+- the lines `frog build --print-native-files` writes into `Info.plist` and `AndroidManifest.xml`.
 
 **Kotlin and Swift.** A pack's android code may be Kotlin and its apple code Swift: `extern
 "kotlin:dev.froglet.haptics.FrogletHaptics" fun kotlinVibrate(milliseconds: Int32): Bool as "vibrate"` calls the
@@ -123,8 +126,17 @@ static Kotlin method, `extern "swift:FrogletHaptics" fun …` the static Swift f
 (JNI on android, `@_cdecl` shims on Apple systems): `frog build --lib --target android` compiles it into the library and
 writes it under `bindings/`. Bool, the Int and Float types and String cross for now. The glue calls the function on
 the thread that called Froglet: a Swift function may throw, but is neither `async` nor `@MainActor` (it reaches the
-main actor itself, `Task { @MainActor in … }`). `Examples/FrogletMobileHaptics/` is one haptics contract with its
-Kotlin and Swift implementations.
+main actor itself, `Task { @MainActor in … }`).
+
+On android, two files under `bindings/` fail the application's own build where the glue would fail at load:
+- `FrogletBindingsCheck.kt`, when a function does not have the extern's types;
+- `FrogletBindingsStaticCheck.java`, when a function is not static (`@JvmStatic` missing).
+
+Two examples show this:
+- `Examples/FrogletMobileHaptics/` is one haptics contract with its Kotlin and Swift implementations.
+- `Examples/FrogletForeignGlue/` is one library whose shared Froglet code calls a JVM class on android and a Swift type
+  on iOS. It runs on a desktop machine, and the tests check what it prints: an exception thrown in the platform's code
+  reaches Froglet as FLET3106.
 
 ## What the application asks of the system
 

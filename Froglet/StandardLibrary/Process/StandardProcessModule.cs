@@ -32,6 +32,17 @@ public sealed class FletProcessOptions
 /// and prints at most <see cref="FletProcessOptions.MaxOutputBytes"/>; past either it is stopped with its children and
 /// the call fails with FLET3005. A host offers the module by registering it; <c>std</c> does not bring it.
 /// </remarks>
+/// <example>
+/// <code>
+/// include std.process as process;
+///
+/// var system = when platform {
+///     windows => process.output("cmd", ["/c", "echo Windows"])
+///     macos, linux => process.output("uname", ["-s"])
+/// }
+/// print(system.trim())    // "Linux" on Linux, "Darwin" on macOS, "Windows" on Windows
+/// </code>
+/// </example>
 public sealed class StandardProcessModule(FletProcessOptions? options = null) : IFletModule
 {
     /// <summary>The qualified module name.</summary>

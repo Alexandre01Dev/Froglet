@@ -9,3 +9,6 @@ native kernel32
 native c
 platforms desktop mobile
 capability process
+# A phone's app: its identity, and the reason it asks for the position, which the system shows the user.
+app id dev.froglet.platformtour
+capability location "Shows the weather where you are."

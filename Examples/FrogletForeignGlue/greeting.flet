@@ -1,0 +1,13 @@
+// The library frog build --lib builds (greeting.h): Froglet code shared by both phones, over the platform's own code.
+import greeter.{greet, isQuiet};
+
+/// Froglet's own code over the platform's:
+///   welcome("Ada", 9)    is "Hello, Ada!"
+///   welcome("Grace", 23) is "(quietly) Hello, Grace!"
+export fun welcome(name: String, hour: Int32): String {
+    var text = greet(name)
+    if (isQuiet(hour)) {
+        return "(quietly) " + text
+    }
+    return text
+}

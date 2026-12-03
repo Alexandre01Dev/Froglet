@@ -5,6 +5,8 @@ using Froglet.Hosting;
 using Froglet.Runtime;
 using Froglet.StandardLibrary;
 using Froglet.StandardLibrary.Process;
+using Froglet.ProjectSystem;
+using Froglet.ProjectSystem.SystemFiles;
 using Xunit;
 
 namespace Froglet.Tests;
@@ -103,6 +105,39 @@ public sealed class PlatformDocExampleTests
         FletCompilationResult result = FletCompilation.Create(File.ReadAllText(entry), entry).Compile(host);
         Assert.True(result.IsSuccess, string.Join("; ", result.Diagnostics.Select(diagnostic => diagnostic.ToString())));
         Assert.Empty(result.Diagnostics);
+    }
+
+    /// <summary>
+    /// The README's <c>```xml &lt;platform&gt; &lt;file&gt;</c> blocks are excerpts of what <c>frog build --target
+    /// &lt;platform&gt; --print-native-files</c> writes for the example's project: each of their lines is in that file, in
+    /// the same order.
+    /// </summary>
+    [Theory]
+    [InlineData("ios", "Info.plist")]
+    [InlineData("android", "AndroidManifest.xml")]
+    public void TheExampleReadme_ShowsWhatPrintNativeFilesWrites(string platform, string file)
+    {
+        string root = RepositoryRoot();
+        string project = Path.Combine(root, "Examples", "FrogletPlatforms");
+        Match excerpt = Regex.Match(ReadPage(root, "Examples/FrogletPlatforms/README.md"),
+            $"```xml {platform} {Regex.Escape(file)}\n(?<lines>.*?)```", RegexOptions.Singleline);
+        Assert.True(excerpt.Success, $"no ```xml {platform} {file} block in the README");
+
+        string manifestPath = Path.Combine(project, "froglet.fletproj");
+        FletProjectManifestResult manifest = FletProjectManifest.Parse(File.ReadAllText(manifestPath), manifestPath);
+        Assert.True(manifest.IsSuccess, string.Join("; ", manifest.Diagnostics));
+        FletSystemFilesResult files = FletSystemFiles.Generate(manifest.Manifest!, platform, project);
+        Assert.True(files.IsSuccess, string.Join("; ", files.Diagnostics));
+        FletSystemFile generated = Assert.Single(files.Files, candidate => candidate.Path == file);
+
+        string[] written = generated.Content.ReplaceLineEndings("\n").Split('\n').Select(line => line.Trim()).ToArray();
+        int next = 0;
+        foreach (string line in excerpt.Groups["lines"].Value.Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0))
+        {
+            int found = Array.IndexOf(written, line, next);
+            Assert.True(found >= 0, $"{file} for {platform} does not have, after line {next}: {line}\n{generated.Content}");
+            next = found + 1;
+        }
     }
 
     private static string Normalize(string text) =>

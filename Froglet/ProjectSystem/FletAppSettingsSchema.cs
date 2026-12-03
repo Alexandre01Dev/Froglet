@@ -24,6 +24,14 @@ public sealed record FletSettingKey(
     string? Default);
 
 /// <summary>The keys of the <c>app</c> lines and of each platform's lines (FROGLET_SPEC.md §15.4.9), as data.</summary>
+/// <example>
+/// <code>
+/// FletAppSettingsSchema.Find("android", "min-os")!.Default          // "30"
+/// FletAppSettingsSchema.FirstWrongWord(FletAppSettingsSchema.Find("ios", "devices")!,
+///                                      ["phone", "watch"])           // 1: "watch" is not one of its choices
+/// FletAppSettingsSchema.OwnersOf("min-os")                           // "ios", "android", "macos", "windows"
+/// </code>
+/// </example>
 public static class FletAppSettingsSchema
 {
     /// <summary>The first words a settings line may start with: <c>app</c> and the platforms that have keys.</summary>

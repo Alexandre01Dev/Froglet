@@ -1,0 +1,9 @@
+// The contract every phone implements: greeter.android.flet and greeter.ios.flet replace this file on their platform
+// (the most precise file wins, FROGLET_SPEC.md §15.4.4) and export the same functions.
+
+/// The greeting the platform's own code writes: greet("Ada") is "Hello, Ada!". An empty name is the platform code's
+/// error, which reaches Froglet as FLET3106.
+export abstract fun greet(name: String): String
+
+/// Whether the platform's code keeps quiet at that hour of the day: isQuiet(23) is true, isQuiet(9) is false.
+export abstract fun isQuiet(hour: Int32): Bool

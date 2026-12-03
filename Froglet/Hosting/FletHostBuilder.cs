@@ -128,6 +128,15 @@ public sealed class FletHostBuilder
     /// web target and, natively, the operating system the compiler runs on. Every compilation checks the program of
     /// each platform the project's <c>platforms</c> line targets, and generates code for this one only.
     /// </summary>
+    /// <example>
+    /// <code>
+    /// FletHost host = new FletHostBuilder()
+    ///     .ForPlatform("android")    // the android program: greeter.android.flet, @platform(android) variants
+    ///     .AddModule(new StandardFletModule(output), exposeGlobally: true)
+    ///     .Build();
+    /// // host.Platform is "android"; a project with 'platforms mobile' still has its ios program checked
+    /// </code>
+    /// </example>
     public FletHostBuilder ForPlatform(string platform)
     {
         ArgumentNullException.ThrowIfNull(platform);

@@ -32,6 +32,18 @@ public sealed class FletSystemFilesResult(IReadOnlyList<FletSystemFile> files, I
 /// <c>froglet.fletproj</c> and the fragments of <c>platforms/&lt;platform&gt;/</c>. They are products of the build: the
 /// same inputs give the same bytes, and nobody edits them.
 /// </summary>
+/// <example>
+/// From a manifest with <c>platforms mobile</c>, <c>app id dev.example.notes</c> and
+/// <c>capability camera "Photograph pages."</c>:
+/// <code>
+/// FletSystemFiles.Generate(manifest, "ios", directory)
+///     // Info.plist: CFBundleIdentifier dev.example.notes, NSCameraUsageDescription "Photograph pages."
+///     // App.entitlements
+/// FletSystemFiles.Generate(manifest, "android", directory)
+///     // AndroidManifest.xml: package="dev.example.notes", uses-permission android.permission.CAMERA
+/// </code>
+/// <c>Examples/FrogletPlatforms/README.md</c> shows what the tour's project gets.
+/// </example>
 public static class FletSystemFiles
 {
     private const string AndroidNamespace = "http://schemas.android.com/apk/res/android";
