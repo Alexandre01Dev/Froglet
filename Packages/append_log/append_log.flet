@@ -591,6 +591,15 @@ export class AppendLog {
         if (entry < 0) {
             return entry;
         }
+        // The first and last keys of a block are in the index: no need to read the block for them.
+        if (position == this.blockFirst[entry]) {
+            into.add(this.blockFirstKey[entry]);
+            return 0;
+        }
+        if (position == this.blockFirst[entry] + this.blockCount[entry] - 1) {
+            into.add(this.blockLastKey[entry]);
+            return 0;
+        }
         Int code = this.loadBlock(entry);
         if (code < 0) {
             return code;

@@ -1,0 +1,82 @@
+/// Page codecs and delta transforms for lists of numbers, in plain Froglet: they run on every host, with no
+/// `fory` module. For records, write the two functions of a [`paged_list.PageCodec`] yourself, or pass
+/// `fory.encode` and `fory.decode` where the host has them.
+import paged_list.{PageCodec, DeltaTransform};
+import byte_buffer.{ByteWriter, ByteReader};
+
+/// A codec for `Int` elements: each takes one to nine bytes, values near zero the fewest.
+export fun intCodec(): PageCodec {
+    return PageCodec(
+        fun(items: List): List<UInt8> {
+            var writer = ByteWriter();
+            for (item in items) {
+                writer.varInt(item);
+            }
+            return writer.bytes;
+        },
+        fun(bytes: List<UInt8>): List {
+            var reader = ByteReader(bytes);
+            List items = [];
+            while (reader.remaining() > 0 && !reader.failed) {
+                items.add(reader.varInt());
+            }
+            if (reader.failed) {
+                throw Error("CodecError", "A page of Ints is cut short.");
+            }
+            return items;
+        });
+}
+
+/// A codec for `Float` elements: eight bytes each, the IEEE 754 form.
+export fun floatCodec(): PageCodec {
+    return PageCodec(
+        fun(items: List): List<UInt8> {
+            var writer = ByteWriter();
+            for (item in items) {
+                writer.f64(item);
+            }
+            return writer.bytes;
+        },
+        fun(bytes: List<UInt8>): List {
+            var reader = ByteReader(bytes);
+            List items = [];
+            while (reader.remaining() > 0 && !reader.failed) {
+                items.add(reader.f64());
+            }
+            if (reader.failed) {
+                throw Error("CodecError", "A page of Floats is cut short.");
+            }
+            return items;
+        });
+}
+
+/// A codec for `List<UInt8>` elements (already-encoded values): each is its length, then its bytes.
+export fun bytesCodec(): PageCodec {
+    return PageCodec(
+        fun(items: List): List<UInt8> {
+            var writer = ByteWriter();
+            for (item in items) {
+                writer.block(item);
+            }
+            return writer.bytes;
+        },
+        fun(bytes: List<UInt8>): List {
+            var reader = ByteReader(bytes);
+            List items = [];
+            while (reader.remaining() > 0 && !reader.failed) {
+                items.add(reader.block());
+            }
+            if (reader.failed) {
+                throw Error("CodecError", "A page of byte strings is cut short.");
+            }
+            return items;
+        });
+}
+
+/// The delta transform for `Int` elements: each is stored as its difference from the previous one. A counter or
+/// a timestamp that moves by small steps then takes one byte per element.
+export fun intDelta(): DeltaTransform {
+    return DeltaTransform(
+        fun(previous: Int, current: Int): Int { return current - previous; },
+        fun(previous: Int, stored: Int): Int { return previous + stored; });
+}
