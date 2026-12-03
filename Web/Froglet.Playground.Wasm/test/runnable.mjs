@@ -112,7 +112,7 @@ let items = ask(4, "textDocument/completion", 0, 13, "import json.{");
 check("completion inside import json.{…}: the module's exports", ["quote", "field", "decoratedField"].every(name => labelsOf(items).includes(name)), JSON.stringify(labelsOf(items)));
 items = ask(5, "textDocument/completion", 0, 9, "import js");
 check("completion after import: the packages' modules", labelsOf(items).includes("json") && labelsOf(items).includes("json.format"), JSON.stringify(labelsOf(items)));
-items = ask(6, "textDocument/completion", 1, 12, "import json;\nprint(json.)");
+items = ask(6, "textDocument/completion", 1, 11, "import json;\nprint(json.)");
 check("after json. only the package's names (not the standard library's generic members)",
     labelsOf(items).length > 0 && labelsOf(items).every(label => ["quote", "field", "decoratedField"].includes(label)), JSON.stringify(labelsOf(items).slice(0, 10)));
 check("completion after json.: its functions, with signature and doc", labelsOf(items).includes("quote") &&

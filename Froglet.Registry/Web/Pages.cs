@@ -197,7 +197,7 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
             : files.Select(file => file.Path).FirstOrDefault(path => path.EndsWith(".flet", StringComparison.Ordinal) && !path.Contains('/'))
               ?? files[0].Path;
         Html list = Html.Of($"<ul class=\"code-files\">{Html.Join(files.Select(file => Html.Of(
-            $"<li><a href=\"{self}?tab=code&file={Uri.EscapeDataString(file.Path)}\"{(file.Path == chosen ? Html.Raw(" aria-current=\"page\"") : Html.Empty)}><span class=\"mono\">{file.Path}</span><span class=\"muted\">{Layout.Bytes(file.Size)}</span></a></li>")))}</ul>");
+            $"<li><a href=\"{self}?tab=code&amp;file={Uri.EscapeDataString(file.Path)}\"{(file.Path == chosen ? Html.Raw(" aria-current=\"page\"") : Html.Empty)}><span class=\"mono\">{file.Path}</span><span class=\"muted\">{Layout.Bytes(file.Size)}</span></a></li>")))}</ul>");
         Html shown;
         long size = files.First(file => file.Path == chosen).Size;
         if (!TextExtensions.Contains(Path.GetExtension(chosen)) && Path.GetFileName(chosen) is not ("LICENSE" or "README" or "NOTICE"))
