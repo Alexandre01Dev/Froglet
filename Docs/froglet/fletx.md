@@ -137,8 +137,9 @@ The button is made once; each click rewrites the two texts that read `count`.
   whose value changed (its `str`) is rendered again, a gone one is removed, the others keep their nodes and only
   those out of order are moved. Without `key` the key is the position.
 - **`store { name: Type = value … }`** at the top of a file declares shared state: the file is the store. Each field
-  is read with `name()`, written with `setName(value)`, and said changed with `touchName()` after it was changed in
-  place (a list added to). Another file reaches it as a module: `include board as board;` then `board.rows()`.
+  is read with `name()`, written with `setName(value)` (which does nothing when the value is the one it holds: equal
+  records and strings, the same list), and said changed with `touchName()` after it was changed in place (a list
+  added to). Another file reaches it as a module: `include board as board;` then `board.rows()`.
 
 Rules: a state's name cannot be taken by another variable or parameter where it is visible (FLET1931); a state is
 assigned in a statement of its own, not inside an expression (FLET1933: a listener written with `=>` takes a block);
@@ -172,6 +173,18 @@ MOSS itself is LilyFrame's `docs/moss.md`.
 `name.fletx` for their target. An imported module may declare variables of its own (`var made = 0;`): they are set
 before the entry runs, each module after those it imports, and are never exported. It still runs no statement of
 its own (FLET1307).
+
+## Variants by the device's form
+
+`Item.mobile.fletx`, `Item.tablet.fletx` and `Item.desktop.fletx` beside `Item.fletx` replace the functions it
+exports, by name, on a phone, a tablet or a desktop. The form is the page root's `data-form-factor`, read when the
+function is called: one build runs on a phone and on a tablet. A variant keeps the contract: the same parameters
+(names, types, which have a default) and the same result, or it does not compile (FLET1935); it exports nothing its
+file does not. The modules that import `Item` are given the one that picks; inside `Item.fletx` itself the name
+stays the file's own. Styles come first: a variant of a component is for a different layout of the same thing, not
+for a size or a colour, which MOSS's `@mobile` blocks say.
+
+The target is another axis, chosen when built: `name.web.fletx` and `name.native.fletx` (below).
 
 ## Limits
 

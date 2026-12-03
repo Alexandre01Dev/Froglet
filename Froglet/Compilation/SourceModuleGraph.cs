@@ -375,7 +375,7 @@ internal sealed class SourceModuleGraphBuilder
             return;
 
         IEnumerable<string> symbols = import.IsWildcard
-            ? target.Exports.Keys.OrderBy(name => name, StringComparer.Ordinal)
+            ? target.Exports.Keys.Where(name => !FletFormVariants.IsPicker(name)).OrderBy(name => name, StringComparer.Ordinal)
             : GetRequestedSymbols(import);
         foreach (string symbolName in symbols)
         {
@@ -389,12 +389,13 @@ internal sealed class SourceModuleGraphBuilder
                 continue;
             }
 
+            // (A function with variants by the device's form: the importer is given the one that picks.)
             AddResolvedImport(
                 module,
                 import.Span,
                 symbolName,
                 target,
-                symbolName,
+                FletFormVariants.ImportedName(target, symbolName),
                 null,
                 null,
                 importedNames,
@@ -493,13 +494,15 @@ internal sealed class SourceModuleGraphBuilder
     {
         foreach (string symbolName in target.Exports.Keys.OrderBy(name => name, StringComparer.Ordinal))
         {
+            if (FletFormVariants.IsPicker(symbolName))
+                continue;
             AddIncludedImport(
                 module,
                 include.Span,
                 alias,
                 symbolName,
                 target,
-                symbolName,
+                FletFormVariants.ImportedName(target, symbolName),
                 null,
                 null,
                 importedNames);
@@ -1337,10 +1340,13 @@ internal sealed class SourceModuleGraphBuilder
         SyntaxTree tree = _extensions is null
             ? SyntaxTree.Parse(source, modulePath)
             : _extensions.ParseAndLower(SourceText.From(source, modulePath), _diagnostics);
-        // json.decode<T>: the module again, with the decoders it asks for appended (FletJsonDecodeSynthesis).
-        if (FletSourceSynthesis.Generate(tree) is not { } decoders)
+        // json.decode<T>: the module again, with the decoders it asks for appended (FletJsonDecodeSynthesis); and a
+        // component file's variants by the device's form (FletFormVariants).
+        string? synthesized = FletSourceSynthesis.Generate(tree);
+        string? forms = tree.Diagnostics.Count == 0 ? FletFormVariants.Generate(tree, _diagnostics) : null;
+        if (synthesized is null && forms is null)
             return tree;
-        string augmented = source + "\n" + decoders;
+        string augmented = source + "\n" + synthesized + forms;
         return _extensions is null
             ? SyntaxTree.Parse(augmented, modulePath)
             : _extensions.ParseAndLower(SourceText.From(augmented, modulePath), _diagnostics);

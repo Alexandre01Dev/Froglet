@@ -226,7 +226,7 @@ public sealed partial class Lexer
         if (lower == "svg")
             template.InSvg = true;
         bool known = template.InSvg ? FletMarkupFacts.IsSvgElement(name) : FletMarkupFacts.IsHtmlElement(lower);
-        if (FletMarkupFacts.IsRefusedElement(lower) && !(template.InSvg && known))
+        if (FletMarkupFacts.IsRefusedElement(lower) && !(template.InSvg && known && lower is "title"))
         {
             ReportMarkup("FLET1912",
                 $"<{name}> is refused in markup: a component holds no script, style sheet, frame or document part.",
@@ -535,6 +535,12 @@ public sealed partial class Lexer
             if (FletMarkupFacts.IsUrlAttribute(attribute) && FletMarkupFacts.IsScriptUrl(value))
             {
                 ReportMarkup("FLET1921", $"A {attribute} cannot be a javascript: address.", valueStart, _position - valueStart);
+                return true;
+            }
+            if (attribute == "style" && FletMarkupFacts.IsUnsafeStyle(value))
+            {
+                ReportMarkup("FLET1921", "A style written in markup holds no url(), no @import and no escape: put the picture in the page's style sheet.",
+                    valueStart, _position - valueStart);
                 return true;
             }
             template.Html.Append(' ').Append(attribute).Append("=\"").Append(FletMarkupFacts.EscapeAttribute(value)).Append('"');
@@ -1204,7 +1210,7 @@ public sealed partial class Lexer
                 output.AddRange(type);
                 Glue(output, token.Position, "{\n" + UiAlias + ".sg_t(" + id + ");\nreturn " + variable + ";\n}\nexport fun set" + capital + "(value:");
                 output.AddRange(type);
-                Glue(output, token.Position, ") {\n" + variable + " = value;\n" + UiAlias + ".sg_w(" + id + ");\n}\nexport fun touch" + capital +
+                Glue(output, token.Position, ") {\nif (" + variable + " == value) {\nreturn;\n}\n" + variable + " = value;\n" + UiAlias + ".sg_w(" + id + ");\n}\nexport fun touch" + capital +
                     "() {\n" + UiAlias + ".sg_w(" + id + ");\n}\n");
             }
             if (closedStore)

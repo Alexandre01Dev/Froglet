@@ -639,6 +639,110 @@ public sealed class FletxTests
         Assert.Empty(markup.Diagnostics);
     }
 
+    // ───────────────────────────── variants by the device's form (§2.4) ─────────────────────────────
+
+    private static readonly Dictionary<string, string> BadgeFiles = new()
+    {
+        ["app.fletx"] = """
+            include std.dom;
+            import Badge.{Badge, label};
+
+            export fun App(): Node { return <p><Badge text="a" count={2}/> {label()}</p>; }
+            """,
+        ["Badge.fletx"] = """
+            include std.dom;
+
+            export fun label(): String { return "plain"; }
+
+            export fun Badge(text: String, count: Int = 1): Node {
+                return <span class="badge wide">{text} ({count})</span>;
+            }
+            """,
+        ["Badge.mobile.fletx"] = """
+            include std.dom;
+
+            export fun Badge(text: String, count: Int = 1): Node {
+                return <b class="badge small">{text}</b>;
+            }
+            """
+    };
+
+    [Theory]
+    [InlineData("", "badge wide")]
+    [InlineData("desktop", "badge wide")]
+    [InlineData("tablet", "badge wide")]
+    [InlineData("mobile", "badge small")]
+    public async Task AComponentsVariant_ReplacesIt_OnTheFormThePageSays(string form, string shown)
+    {
+        string folder = Directory.CreateTempSubdirectory("froglet-fletx-").FullName;
+        try
+        {
+            foreach ((string name, string text) in BadgeFiles)
+                File.WriteAllText(Path.Combine(folder, name), text);
+            FletWebCompilationResult result = FletWebCompiler.CompileFile(Path.Combine(folder, "app.fletx"));
+            Assert.True(result.IsSuccess, string.Join("\n", result.Diagnostics));
+            // One build holds both: the page's root says which runs.
+            Assert.Equal(3, result.Templates.Count);
+            string page = FletPage.Generate("app", "app.fletx", [], result.Templates);
+            if (form.Length > 0)
+                page = page.Replace("<html>", "<html data-form-factor=\"" + form + "\">", StringComparison.Ordinal);
+            string output = await RunPage(folder, page, result.JavaScript!, "[{\"dump\": true}]");
+            Assert.Contains("class=\"" + shown + "\"", output);
+            Assert.Contains("\"plain\"", output);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("export fun Badge(text: String): Node { return <b>{text}</b>; }")]
+    [InlineData("export fun Badge(text: String, count: Float = 1.0): Node { return <b>{text}</b>; }")]
+    [InlineData("export fun Badge(label: String, count: Int = 1): Node { return <b>{label}</b>; }")]
+    [InlineData("export fun Badge(text: String, count: Int = 1): Element { return <b>{text}</b>; }")]
+    [InlineData("export fun Other(text: String): Node { return <b>{text}</b>; }")]
+    public void AVariantThatBreaksTheContract_IsACompileError(string declaration)
+    {
+        string folder = Directory.CreateTempSubdirectory("froglet-fletx-").FullName;
+        try
+        {
+            foreach ((string name, string text) in BadgeFiles)
+                File.WriteAllText(Path.Combine(folder, name), text);
+            File.WriteAllText(Path.Combine(folder, "Badge.mobile.fletx"), "include std.dom;\n" + declaration + "\n");
+            FletWebCompilationResult result = FletWebCompiler.CompileFile(Path.Combine(folder, "app.fletx"));
+            Assert.False(result.IsSuccess);
+            Diagnostic diagnostic = Assert.Single(result.Diagnostics, d => d.Code == "FLET1935");
+            Assert.EndsWith("Badge.mobile.fletx", diagnostic.FilePath);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("<svg><set attributeName=\"href\" to=\"x\"/></svg>", "FLET1912")]
+    [InlineData("<svg><animate attributeName=\"href\"/></svg>", "FLET1912")]
+    [InlineData("<svg><foreignObject><p>x</p></foreignObject></svg>", "FLET1912")]
+    [InlineData("<div style=\"background: url(x.png)\">x</div>", "FLET1921")]
+    [InlineData("<div style=\"width: expression(alert(1))\">x</div>", "FLET1921")]
+    [InlineData("<div style=\"color: r\\65 d\">x</div>", "FLET1921")]
+    public void WhatTheHostRefusesToMake_MarkupRefusesToWrite(string markup, string code)
+    {
+        SyntaxTree tree = SyntaxTree.Parse("include std.dom;\nfun A(): Node {\n    return " + markup + ";\n}\n", "a.fletx");
+        Assert.Contains(tree.Diagnostics, diagnostic => diagnostic.Code == code);
+    }
+
+    [Fact]
+    public void SvgAndAStyleWithoutAddress_AreTaken()
+    {
+        SyntaxTree tree = SyntaxTree.Parse(
+            "include std.dom;\nfun A(): Node {\n    return <div style=\"width: 10px; color: red\"><svg viewBox=\"0 0 1 1\"><title>t</title><path d=\"M0 0\"/></svg></div>;\n}\n",
+            "a.fletx");
+        Assert.Empty(tree.Diagnostics);
+    }
+
     // ───────────────────────────── harness ─────────────────────────────
 
     private static IEnumerable<string> Lines(string output) => output.ReplaceLineEndings("\n").Split('\n');

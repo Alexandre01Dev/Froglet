@@ -24,7 +24,10 @@ public static class FletMarkupFacts
     private static readonly HashSet<string> RefusedElements = new(StringComparer.Ordinal)
     {
         "script", "style", "iframe", "frame", "frameset", "object", "embed", "applet", "base", "meta", "link", "html",
-        "head", "body", "title", "noscript", "template", "portal", "fencedframe"
+        "head", "body", "title", "noscript", "template", "portal", "fencedframe",
+        // SVG's own: what animates an attribute (an address, to a script), and what holds HTML again. The host
+        // refuses to make these too (froglet-lib.js, lilyframe-host).
+        "set", "animate", "animatemotion", "animatetransform", "discard", "handler", "listener", "mpath", "foreignobject"
     };
 
     private static readonly HashSet<string> VoidElements = new(StringComparer.Ordinal)
@@ -37,8 +40,7 @@ public static class FletMarkupFacts
         "svg", "g", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text", "tspan", "textPath",
         "defs", "use", "symbol", "clipPath", "mask", "pattern", "linearGradient", "radialGradient", "stop", "marker",
         "title", "desc", "image", "filter", "feBlend", "feColorMatrix", "feComposite", "feFlood", "feGaussianBlur",
-        "feMerge", "feMergeNode", "feOffset", "feDropShadow", "switch", "a", "animate", "animateTransform",
-        "animateMotion", "set", "mpath", "view"
+        "feMerge", "feMergeNode", "feOffset", "feDropShadow", "switch", "a", "view"
     };
 
     private static readonly HashSet<string> GlobalAttributes = new(StringComparer.Ordinal)
@@ -98,8 +100,22 @@ public static class FletMarkupFacts
 
     private static readonly HashSet<string> UrlAttributes = new(StringComparer.OrdinalIgnoreCase)
     {
-        "href", "src", "action", "formaction", "poster", "cite", "ping", "xlink:href", "srcset", "data", "background"
+        "href", "src", "action", "formaction", "poster", "cite", "ping", "xlink:href", "srcset", "imagesrcset", "data",
+        "background", "codebase", "manifest", "longdesc", "lowsrc", "dynsrc", "archive", "classid", "icon", "profile",
+        "usemap"
     };
+
+    /// <summary>
+    /// True when a literal <c>style</c> attribute holds what can load or run something: <c>url(</c>,
+    /// <c>expression(</c>, <c>@import</c>, a script address, or an escape that could hide one.
+    /// </summary>
+    public static bool IsUnsafeStyle(string value)
+    {
+        string text = value.ToLowerInvariant();
+        return text.Contains("url(", StringComparison.Ordinal) || text.Contains("expression(", StringComparison.Ordinal) ||
+            text.Contains("@import", StringComparison.Ordinal) || text.Contains("javascript:", StringComparison.Ordinal) ||
+            text.Contains('\\') || text.Contains("image-set(", StringComparison.Ordinal);
+    }
 
     /// <summary>True for an element of the HTML Standard a component may hold (lower-case name).</summary>
     public static bool IsHtmlElement(string name) => HtmlElements.Contains(name);
