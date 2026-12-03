@@ -26,7 +26,7 @@ public sealed class PlatformDocExampleTests
         TheoryData<string, int> data = new();
         foreach (string page in Pages())
         {
-            int count = Block.Matches(File.ReadAllText(Path.Combine(RepositoryRoot(), page))).Count;
+            int count = Block.Matches(ReadPage(RepositoryRoot(), page)).Count;
             for (int index = 0; index < count; index++)
                 data.Add(page, index);
         }
@@ -35,12 +35,16 @@ public sealed class PlatformDocExampleTests
 
     private static IEnumerable<string> Pages() => ["Examples/FrogletPlatforms/README.md", "Docs/froglet/platforms.md"];
 
+    /// <summary>A page with LF line endings, whatever the checkout wrote (CRLF under core.autocrlf on Windows).</summary>
+    private static string ReadPage(string root, string page) =>
+        File.ReadAllText(Path.Combine(root, page)).ReplaceLineEndings("\n");
+
     [Theory]
     [MemberData(nameof(Examples))]
     public void Example_PrintsTheOutputItsPageShows(string page, int index)
     {
         string root = RepositoryRoot();
-        Match example = Block.Matches(File.ReadAllText(Path.Combine(root, page)))[index];
+        Match example = Block.Matches(ReadPage(root, page))[index];
         // An example of a project's README runs against the project: in a copy of it, as frogpkg runs a package's.
         string directory = Directory.CreateTempSubdirectory("froglet-doc-example").FullName;
         try

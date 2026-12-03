@@ -153,7 +153,7 @@ case("process-command-per-platform", "§15.4.6, §15.4.8",
       "main.flet": 'include std.process as process;\n\nvar system = when platform {\n'
                    '    windows => process.output("cmd", ["/c", "echo Windows"])\n'
                    '    macos, linux => process.output("uname", ["-s"])\n}\nprint(system.trim())\n'},
-     runs={"linux": ["Linux"]}),
+     runs={"windows": ["Windows"], "macos": ["Darwin"], "linux": ["Linux"]}),
 case("process-unavailable-on-ios", "§15.4.7-8",
      "iOS starts no other program: a use of std.process in the ios program is FLET4123.",
      {"froglet.fletproj": STD + "platforms mobile\ncapability process\n",

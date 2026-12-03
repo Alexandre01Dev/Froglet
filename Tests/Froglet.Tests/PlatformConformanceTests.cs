@@ -9,6 +9,7 @@ using Froglet.ProjectSystem;
 using Froglet.ProjectSystem.SystemFiles;
 using Froglet.Runtime;
 using Froglet.StandardLibrary;
+using Froglet.StandardLibrary.Platform;
 using Xunit;
 
 namespace Froglet.Tests;
@@ -54,6 +55,7 @@ public sealed class PlatformConformanceTests
     public void Case_RunsEachPlatformsProgram(string id)
     {
         (_, string directory, Expected expected) = Load(id);
+        bool startsCommands = StartsCommands(directory);
         foreach ((string platform, IReadOnlyList<string> lines) in expected.Runs)
         {
             StringWriter output = new();
@@ -61,6 +63,9 @@ public sealed class PlatformConformanceTests
             Assert.True(result.IsSuccess,
                 $"Case '{id}' for {platform} does not compile: " +
                 string.Join("; ", result.Diagnostics.Select(diagnostic => diagnostic.ToString())));
+            // A program that starts the system's commands runs on that system's machine only (the corpus README).
+            if (startsCommands && platform != StandardPlatformModule.NativeSystem())
+                continue;
             using (FletVirtualMachine vm = new(result.Module!, CreateHost(platform, output)))
             {
                 FletExecutionResult execution = vm.Execute();
@@ -236,6 +241,16 @@ public sealed class PlatformConformanceTests
         IReadOnlyList<string> Diagnostics,
         IReadOnlyList<(string Platform, IReadOnlyList<string> Lines)> Runs,
         IReadOnlyList<(string Platform, string File)> Generated);
+
+    /// <summary>
+    /// Whether the case's project requests the process capability: its programs start the system's commands. A case
+    /// whose manifest is in error has no runs, so it does not matter there.
+    /// </summary>
+    private static bool StartsCommands(string directory)
+    {
+        string path = Path.Combine(directory, "froglet.fletproj");
+        return FletProjectManifest.Parse(File.ReadAllText(path), path).Manifest?.Platforms.FindCapability("process") is not null;
+    }
 
     internal static (JsonObject Entry, string Directory, Expected Expected) Load(string id)
     {

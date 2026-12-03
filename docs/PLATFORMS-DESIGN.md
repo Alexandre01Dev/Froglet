@@ -860,6 +860,17 @@ where `swiftc` or the NDK is found):
   library exports `JNI_OnLoad`, `fletforeign_set_error` and its API only, and its segments are aligned to 16 KB;
   `frog build --lib --target android --cc <NDK clang>` builds the haptics library the same way, now on any host and
   aligned to 16 KB whatever the NDK (Android Gradle Plugin 8's default, r27, is not).
+- **From a Windows host** (Windows 11, NDK r29, on the PC):
+  - `TheJniGlue_BuildsForEveryAndroidAbi_WithTheNdk` runs with `clang.exe` and `llvm-readelf.exe`, and passes.
+  - `frog build --lib --target android --cc …\aarch64-linux-android24-clang.cmd` starts the NDK's `.cmd` wrapper. It
+    builds `libhaptics.so`, not a `.dll`: ELF64 for AArch64, its three LOAD segments aligned to 16 KB, exporting
+    `JNI_OnLoad`, `fletforeign_set_error` and the library's API.
+  - Six tests of this branch failed on Windows only, and they were the tests' defects, now fixed:
+    - expected texts and doc pages compared as checked out with CRLF (`core.autocrlf`);
+    - a source replaced across a line break of a raw literal;
+    - a compilation for the machine's platform where linux was meant;
+    - a conformance run starting `uname` on Windows. A case whose project requests `process` now runs only on its
+      own system's machine, and has a run for each desktop system.
 - **Not on 32-bit ABIs**: the Froglet C runtime (`froglet-rt.h`, before this branch) uses `__int128`, which armeabi-v7a
   and x86 do not have, so a library for them does not build: a follow-up for the C backend.
 
@@ -868,7 +879,7 @@ where `swiftc` or the NDK is found):
 | What | Needs |
 |---|---|
 | The shims and `FrogletHaptics.swift` against the real UIKit and CoreHaptics, in an Xcode project with its bridging header; the haptics example on an iPhone | a Mac with Xcode, an iOS device |
-| `FrogletBindingsCheck.kt` compiles against the Kotlin implementation, and fails on a wrong signature; `FrogletHaptics.kt` against `android.jar` | the Kotlin compiler (installing it was refused by this session's permissions) and the Android SDK's platform |
+| `FrogletBindingsCheck.kt` compiles against the Kotlin implementation, and fails on a wrong signature; `FrogletHaptics.kt` against `android.jar`; `javap` shows the descriptors the glue asks for | the Kotlin compiler and the Android SDK's platform: installing Kotlin on the VM was refused, and the user approved compiling with the Kotlin already on the PC (requested, results pending) |
 | The JNI glue on Android's ART with its CheckJNI (`-Xcheck:jni` is HotSpot's), loaded by `System.loadLibrary` | an emulator (this VM has no KVM) or a device |
 | `FrogletHaptics.kt` (Vibrator) and `FrogletHaptics.swift` (UIImpactFeedbackGenerator) on real devices | a phone of each |
 

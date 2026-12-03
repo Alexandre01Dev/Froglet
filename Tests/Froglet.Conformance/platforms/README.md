@@ -56,6 +56,8 @@ generate <platform> expected/<file>
   - A case lists runs only when it has no error.
   - The runner allows running a program selected for another platform than the machine's. Its code uses only `std`
     and the two modules below, so the virtual machine can run it anywhere.
+  - The exception is a case whose project requests `capability process`, because its programs start the system's
+    commands. Each of its runs executes only on that platform's own machine, and is only compiled elsewhere.
   - Once lot P1 is in, the same programs run on typed IL and native C with the same output (the differential rule
     of `CLAUDE.md`).
 - **`generate`**: `frog build --target <platform> --print-native-files` writes a file that **contains**

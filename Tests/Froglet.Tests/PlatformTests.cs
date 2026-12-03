@@ -560,8 +560,9 @@ public sealed class PlatformTests
         Assert.True(result.IsSuccess, string.Join("; ", result.Diagnostics));
         Assert.Equal("1\n20\n", output);
 
-        FletCompilationResult mismatch = CompileMemory(source.Replace("@platform(linux)\nfun size(value: String)",
-            "@platform(linux)\nfun size(value: Bool)"), "linux", out _);
+        // One line replaced: the raw literal has the line endings of the checkout (CRLF on Windows).
+        FletCompilationResult mismatch = CompileMemory(source.Replace("fun size(value: String): Int { return 20 }",
+            "fun size(value: Bool): Int { return 20 }"), "linux", out _);
         Assert.Contains(mismatch.Diagnostics, diagnostic => diagnostic.Code == "FLET4125");
     }
 

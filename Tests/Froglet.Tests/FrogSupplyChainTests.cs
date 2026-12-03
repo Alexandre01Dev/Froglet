@@ -977,7 +977,10 @@ public sealed class FrogSupplyChainTests : IDisposable
             ("main.flet", "import haptic.{shout};\nprint(shout(\"<hi>\"));\n"));
         await Install(app, registry, adding: ["haptic"]);
 
-        FletCompilationResult result = Compile(Path.Combine(app, "main.flet"));
+        // For linux whatever the machine: on another one, the compilation platform is not listed (FLET4103).
+        string program = Path.Combine(app, "main.flet");
+        FletCompilationResult result = FletCompilation.Create(File.ReadAllText(program), program)
+            .Compile(Host(new StringWriter(), builder => builder.ForPlatform("linux")));
         Diagnostic diagnostic = Assert.Single(result.Diagnostics);
         Assert.Equal("FLET4123", diagnostic.Code);
         Assert.Equal(["linux"], diagnostic.Platforms);

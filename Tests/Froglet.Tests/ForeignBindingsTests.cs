@@ -118,8 +118,9 @@ public sealed partial class ForeignBindingsTests
         Assert.Equal(
             Directory.EnumerateFiles(expected).Select(Path.GetFileName).Order(StringComparer.Ordinal),
             files.Select(file => file.Name).Order(StringComparer.Ordinal));
+        // The checkout may hold the reference with CRLF (core.autocrlf on Windows); the generator writes LF everywhere.
         foreach (FletForeignFile file in files)
-            Assert.Equal(File.ReadAllText(Path.Combine(expected, file.Name)), file.Content);
+            Assert.Equal(File.ReadAllText(Path.Combine(expected, file.Name)).ReplaceLineEndings("\n"), file.Content);
     }
 
     [Fact]
