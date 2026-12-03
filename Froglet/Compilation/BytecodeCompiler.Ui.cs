@@ -121,9 +121,26 @@ internal sealed partial class BytecodeCompiler
         if (UiReactive.TryGetValue(name, out string? reactive) && UiMayReadState(value))
         {
             // The value read again each time a state it read changes: a function, run by an effect of its own.
-            function = reactive + letters;
+            // (A Style is given as its class names, a String: no type of std.ui is then named in a function type
+            // written in another module.)
             ExpressionSyntax[] replaced = call.Arguments.ToArray();
-            replaced[argumentIndex] = UiFunctionOf(value, letters);
+            if (letters == "Y")
+            {
+                function = reactive + "S";
+                replaced[argumentIndex] = UiFunctionOf(new CallExpressionSyntax(
+                    new MemberAccessExpressionSyntax(
+                        target.Receiver,
+                        target.DotToken,
+                        new SyntaxToken(SyntaxKind.IdentifierToken, target.NameToken.Position, "className")),
+                    call.OpenParenthesisToken,
+                    [value],
+                    call.CloseParenthesisToken), "S");
+            }
+            else
+            {
+                function = reactive + letters;
+                replaced[argumentIndex] = UiFunctionOf(value, letters);
+            }
             arguments = replaced;
         }
         MemberAccessExpressionSyntax typed = new(
@@ -157,11 +174,6 @@ internal sealed partial class BytecodeCompiler
             "B" => Simple("Bool"),
             "L" => ListOf("Node"),
             "E" => ListOf("Element"),
-            // std.ui's Style, named through the alias the file includes std.ui under.
-            "Y" => new TypeReferenceSyntax(
-                Token(SyntaxKind.IdentifierToken, "Style"),
-                pathSegments: [Token(SyntaxKind.IdentifierToken, UiAlias), Token(SyntaxKind.IdentifierToken, "Style")],
-                dotTokens: [Token(SyntaxKind.DotToken, ".")]),
             _ => Simple("Node")
         };
         return new AnonymousFunctionExpressionSyntax(

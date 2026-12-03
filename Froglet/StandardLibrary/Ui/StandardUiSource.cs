@@ -545,10 +545,6 @@ public static class StandardUiSource
             sg_effect(fun(): Void { fx_aB(h, i, name, f()); });
             return h;
         }
-        export fun fx_bY(h: List<Element>, i: Int, name: String, f: fun(): Style): List<Element> {
-            sg_effect(fun(): Void { fx_aY(h, i, name, f()); });
-            return h;
-        }
         export fun fx_bOS(h: List<Element>, i: Int, name: String, f: fun(): String?): List<Element> {
             sg_effect(fun(): Void { fx_aOS(h, i, name, f()); });
             return h;
