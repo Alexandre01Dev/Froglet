@@ -107,6 +107,30 @@ public sealed class FrogBuildLibTests : IDisposable
     }
 
     [Fact]
+    public async Task MallocChoosesTheAllocatorTheArchiveCarriesAndRefusesAnUnknownOne()
+    {
+        // --malloc takes a value (a merge once had to keep it among the value options): mimalloc puts its own object,
+        // and its symbols, into the archive; system, the default, leaves them out; anything else is a usage error.
+        _folder.Write("scoring.flet", Scoring);
+        (int exitCode, string output, string error) = await RunFrog("build", "--lib", "scoring.flet", "--plain", "--static",
+            "--malloc", "mimalloc", "-o", "with");
+        if (NoCompiler(exitCode, error))
+            return;
+        Assert.True(exitCode == 0, output + error);
+        (int systemCode, output, error) = await RunFrog("build", "--lib", "scoring.flet", "--plain", "--static",
+            "--malloc", "system", "-o", "without");
+        Assert.True(systemCode == 0, output + error);
+        string archive = OperatingSystem.IsWindows() ? "scoring_static.lib" : "libscoring.a";
+        string Bytes(string folder) => System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(_folder.Full(Path.Combine(folder, archive))));
+        Assert.Contains("mi_malloc", Bytes("with"));
+        Assert.DoesNotContain("mi_malloc", Bytes("without"));
+
+        (int unknownCode, _, error) = await RunFrog("build", "--lib", "scoring.flet", "--plain", "--malloc", "jemalloc");
+        Assert.Equal(64, unknownCode);
+        Assert.Contains("--malloc 'jemalloc' is not an allocator", error);
+    }
+
+    [Fact]
     public async Task AnExportedClassIsBuiltWithItsMembersAndAMemberThatCannotCrossIsAWarning()
     {
         _folder.Write("geo.flet", """
