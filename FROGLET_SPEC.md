@@ -2155,6 +2155,38 @@ reporting, not for control flow. An uncaught one ends the program with that code
 Initial namespaces are `Math`, `File`, `Json`, and `Memory`. Initial native utility types are `Buffer` and `Pool`.
 Fallible file and JSON operations always return `Result`.
 
+### 13.6 Tracing: `std.trace`
+
+`include std.trace as trace;` names instants and phases in the engine's black box (the last 30 s of every thread,
+written as a report on a slow frame, a crash or on demand; §15.1.1 turns it on or off):
+
+```flet
+include std.trace as trace;
+
+trace.mark("level loaded", "42 rooms");          // a named instant, with an optional detail
+trace.measure("physics", fun() {                 // a named phase around a block
+    step(world);
+});
+if (trace.report("the player asked")) {          // a report now; true when one is being written
+    print("report written");
+}
+```
+
+`trace.measure(name, body)` takes the block as a function value, `fun() { … }`: Froglet's trailing blocks (§10) give a
+call a List of children, not a block to run later. The phase ends on every way out of the block — its end, an early
+`return`, a failure, caught around the measure or not — because the compiler writes the call as a function with a
+`defer` (`FletTraceSynthesis`). Only the block's synchronous part is measured. `trace.measure` reached other than by a
+direct call (as a function value) fails with `FLET3307`.
+
+Where the calls go depends on the backend:
+- **Virtual machine and typed IL**: the `IFletTraceSink` the host installs on `StandardTraceModule` (its constructor or
+  its `Sink` property): `Mark(name, detail)`, `BeginMeasure(name)`, `EndMeasure()`, `Report(reason)`. Without a sink
+  every call does nothing and `report` answers false; a sink's exception never fails the program.
+- **Native library** (`frog build --lib`): the page host's operations 180 to 183 (c-abi.md, Pages); without a host, or
+  with one that refuses them, nothing happens and `report` answers false. The 64 innermost nested measures are sent.
+- **Web build**: `performance.mark(name, { detail })`, and a mark plus `performance.measure` for a phase; `report`
+  answers false. Every call is guarded, so a page never throws because of tracing.
+
 ## 14. C# Bindings and Extension API
 
 Froglet lets `Core`, games, and external libraries register modules, functions, constants, controlled C# types,
