@@ -90,7 +90,7 @@ The viewer on another machine: the client accepts connections from its own machi
 | Frames | `trace.frame()`, `trace.frame("physics")` | the main frame set, or one of that name |
 | Memory | every allocation and free of the program and of Froglet's runtime | memory events, with a call stack (`--stack-depth`) |
 | The collector | each run of the cycle collector | a zone `collect cycles`, and a plot `froglet cycle roots` |
-| Threads | the main thread | named `froglet main` |
+| Threads | the main thread | `Main thread` (Tracy names it itself) |
 | Source | the Froglet files of the zones | the capture carries them: the viewer shows Froglet code |
 
 The call stacks of memory events are native frames, as Tracy collects them. Their functions have the C backend's
@@ -100,7 +100,7 @@ C to its Froglet file and line (`#line`), so the viewer opens the Froglet source
 What a native Froglet program does not have, and so does not send:
 
 - **Other threads, tasks and locks.** The native runtime has no worker threads, no `async` and no locks yet (the C
-  backend refuses `std.workers` with `FLETC1530`). There is one thread to name and no lock to contend on. The
+  backend refuses `std.workers` with `FLETC1530`). There is one thread, which Tracy names, and no lock to contend on. The
   export already writes lock waits (below), so a program whose native libraries announce locks to the same Tracy
   client gets them.
 - **Sampling and context switches.** Tracy collects them where the system allows it (root on Linux, an elevated
@@ -220,7 +220,8 @@ A zone's `cat` says what it is:
 
 A free's `args.bytes` is the size of the block it frees. Messages are the black box's log lines: a `trace.mark` and
 a printed line are both `info`. Frames have no thread in Tracy, hence `tid` 0; a program that calls no
-`trace.frame` has no frame event. A lock wait is from the moment a thread asked for the lock to the moment it got
+`trace.frame` has no frame event. A frame ends at each `trace.frame()`: 40 calls are 40 frames, the first from the
+program's start. (Tracy's viewer shows two more: its own start before the program, and what follows the last mark.) A lock wait is from the moment a thread asked for the lock to the moment it got
 it; a hold from then to its release.
 
 ### `stackFrames`
@@ -318,4 +319,4 @@ refused with both versions).
 
 In Tracy's viewer, which needs a screen, look at: the zones of `capture.tracy` named as the Froglet functions, a
 click on one opening the Froglet source at its line; the `simulate` and `think` zones; the `farthest` plot; the
-frame bar (40 frames); the messages; the memory tab, with an allocation's call stack opening a Froglet line.
+frame bar (40 marks); the messages; the memory tab, with an allocation's call stack opening a Froglet line.

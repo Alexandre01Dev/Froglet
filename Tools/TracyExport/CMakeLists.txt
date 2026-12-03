@@ -7,8 +7,9 @@ if(NOT TRACY_DIR)
     message(FATAL_ERROR "TRACY_DIR: the checkout of Tracy (github.com/wolfpld/tracy, v0.14.1) to build against")
 endif()
 
-# The zones of each source location, which the export walks: Tracy's statistics, on.
-set(NO_STATISTICS OFF)
+# The export walks the time lines itself and needs none of Tracy's statistics by source location: loading is faster
+# without them.
+set(NO_STATISTICS ON)
 
 include(${TRACY_DIR}/cmake/version.cmake)
 

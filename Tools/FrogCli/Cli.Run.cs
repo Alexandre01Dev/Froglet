@@ -575,7 +575,7 @@ internal sealed partial class Cli
     /// </summary>
     private static string NativeMainSource(string program, string? entryFunction, string? returnType, bool tracy = false)
     {
-        // An instrumented build (froglet-tracy.h): the main thread's name and the tee of standard output.
+        // An instrumented build (froglet-tracy.h): the tee of standard output.
         string start = tracy ? "    froglet_tracy_program_start();\n" : "";
         string end = tracy ? "    froglet_tracy_program_end();\n" : "";
         string call = entryFunction is null

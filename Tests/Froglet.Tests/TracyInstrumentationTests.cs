@@ -259,7 +259,6 @@ public sealed class TracyInstrumentationTests
         static inline void ___tracy_emit_plot(const char *name, double value) { fprintf(stderr, "T plot %s %g\n", name, value); }
         static inline void ___tracy_emit_plot_int(const char *name, int64_t value) { fprintf(stderr, "T plot %s %lld\n", name, (long long)value); }
         static inline void ___tracy_emit_frame_mark(const char *name) { fprintf(stderr, "T frame %s\n", name ? name : ""); }
-        static inline void ___tracy_set_thread_name(const char *name) { fprintf(stderr, "T thread %s\n", name); }
         #endif
         """;
 
@@ -334,17 +333,16 @@ public sealed class TracyInstrumentationTests
     /// The instrumented program, built with every warning an error and run under the sanitizers: it answers what
     /// the uninstrumented one answers, and the profiler is told of each function as a balanced zone carrying its
     /// Froglet name, file and line — a failure's way out included —, of std.trace's measure, marks, plots and
-    /// frames, and of the main thread's name.
+    /// frames.
     /// </summary>
     [ForeignFact]
     public void TheProgramTellsTheProfilerItsZonesMarksPlotsAndFrames()
     {
         (string output, string[] events) = BuildAndRun(Program);
         Assert.Equal("named 3\nresult 5\n", output);
-        Assert.Equal("thread froglet main", events[0]);
 
         string[] timeline = events.Where(line => !line.StartsWith("alloc ", StringComparison.Ordinal) &&
-            !line.StartsWith("free ", StringComparison.Ordinal) && !line.StartsWith("thread ", StringComparison.Ordinal)).ToArray();
+            !line.StartsWith("free ", StringComparison.Ordinal)).ToArray();
         // fib(5) is 15 calls; each is a zone of its own.
         string fib = $"zone+ |fib|{FileName}:5";
         List<string> expected =

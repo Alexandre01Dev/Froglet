@@ -14,7 +14,6 @@
 // Tracy (https://github.com/wolfpld/tracy) is BSD 3-clause; this file only uses its server library.
 
 #include <algorithm>
-#include <chrono>
 #include <cinttypes>
 #include <climits>
 #include <functional>
@@ -26,7 +25,6 @@
 #include <map>
 #include <memory>
 #include <string>
-#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -267,7 +265,6 @@ int main(int argc, char** argv) {
         return 1;
     }
     tracy::Worker& worker = *owned;
-    while (!worker.AreSourceLocationZonesReady()) std::this_thread::sleep_for(std::chrono::milliseconds(10));
 
     const bool toStdout = !options.output || strcmp(options.output, "-") == 0;
     FILE* out = toStdout ? stdout : fopen(options.output, "wb");
@@ -289,43 +286,75 @@ int main(int argc, char** argv) {
 
     // ── zones, and what the summary says of each source location (over the whole capture) ──────────────────────
     std::vector<Row> zones;
-    struct Site { int16_t srcloc; size_t count; int64_t total, self, max; };
+    struct Site { int16_t srcloc = 0; size_t count = 0; int64_t total = 0, self = 0, max = 0; };
     std::vector<Site> sites;
     size_t zoneCount = 0, zonesInWindow = 0;
-    for (const auto& entry : worker.GetSourceLocationZones()) {
-        const auto& site = entry.second;
-        if (site.zones.empty()) continue;
-        const tracy::SourceLocation& location = worker.GetSourceLocation(entry.first);
-        const char* sourceFile = worker.GetString(location.file);
-        const char* function = worker.GetString(location.function);
-        const char* category = categoryOf(function, sourceFile);
-        // What every zone of this location ends with.
-        const std::string tail = ",\"args\":{\"file\":" + json(sourceFile) + ",\"line\":" + std::to_string(location.line);
-        int64_t longest = 0;
-        for (const auto& ztd : site.zones) {
-            const tracy::ZoneEvent* zone = ztd.Zone();
-            const int64_t start = zone->Start();
-            const int64_t end = worker.GetZoneEnd(*zone);
-            longest = std::max(longest, end - start);
-            if (!inWindow(start, end)) continue;
-            ++zonesInWindow;
-            if (end - start < minDur) continue;
-            const char* name = worker.GetZoneName(*zone, location);
-            snprintf(number, sizeof number, ",\n{\"ph\":\"X\",\"pid\":1,\"tid\":%" PRIu64 ",\"ts\":%.3f,\"dur\":%.3f,\"cat\":\"%s\",\"name\":",
-                     worker.DecompressThread(ztd.Thread()), us(start), (end - start) / 1000.0, category);
-            std::string text = number + json(name) + tail;
-            // The function, when the zone goes by another name (a trace.measure, a zone a native library named).
-            if (strcmp(name, function) != 0) text += ",\"function\":" + json(function);
-            if (worker.HasZoneExtra(*zone)) {
-                const auto& extra = worker.GetZoneExtra(*zone);
-                if (extra.text.Active()) text += ",\"text\":" + json(worker.GetString(extra.text));
+    // Every thread's time line is walked, a zone then the zones inside it: Tracy's own statistics by source location
+    // leave out the zones too short for its timer to measure, and a count must be the count.
+    std::unordered_map<int16_t, Site> bySite;
+    struct Cached { const char* category; const char* function; std::string tail; };
+    std::unordered_map<int16_t, Cached> cache;
+    struct Level { const tracy::Vector<tracy::short_ptr<tracy::ZoneEvent>>* zones; size_t next; const tracy::ZoneEvent* parent; int64_t inside; };
+    auto finish = [&](const tracy::ZoneEvent& zone, int64_t inside) {
+        const int64_t length = worker.GetZoneEnd(zone) - zone.Start();
+        Site& site = bySite[zone.SrcLoc()];
+        site.srcloc = zone.SrcLoc();
+        ++site.count;
+        site.total += length;
+        site.self += std::max<int64_t>(0, length - inside);
+        site.max = std::max(site.max, length);
+    };
+    for (const tracy::ThreadData* thread : worker.GetThreadData()) {
+        std::vector<Level> levels{Level{&thread->timeline, 0, nullptr, 0}};
+        while (!levels.empty()) {
+            Level& level = levels.back();
+            if (level.next == level.zones->size()) {
+                const tracy::ZoneEvent* parent = level.parent;
+                const int64_t inside = level.inside;
+                levels.pop_back();
+                if (parent) finish(*parent, inside);
+                continue;
             }
-            text += "}}";
-            zones.push_back(Row{start, end - start, std::move(text)});
+            const size_t at = level.next++;
+            // A vector of zones stored in place ("magic") or of pointers to them: Tracy keeps both.
+            const tracy::ZoneEvent& zone = level.zones->is_magic()
+                ? (*reinterpret_cast<const tracy::Vector<tracy::ZoneEvent>*>(level.zones))[at]
+                : *(*level.zones)[at];
+            const int64_t start = zone.Start();
+            const int64_t end = worker.GetZoneEnd(zone);
+            level.inside += end - start;
+            ++zoneCount;
+            if (inWindow(start, end)) {
+                ++zonesInWindow;
+                if (end - start >= minDur) {
+                    const tracy::SourceLocation& location = worker.GetSourceLocation(zone.SrcLoc());
+                    auto known = cache.find(zone.SrcLoc());
+                    if (known == cache.end()) {
+                        const char* sourceFile = worker.GetString(location.file);
+                        const char* function = worker.GetString(location.function);
+                        // What every zone of this location ends with.
+                        known = cache.emplace(zone.SrcLoc(), Cached{categoryOf(function, sourceFile), function,
+                            ",\"args\":{\"file\":" + json(sourceFile) + ",\"line\":" + std::to_string(location.line)}).first;
+                    }
+                    const char* name = worker.GetZoneName(zone, location);
+                    snprintf(number, sizeof number, ",\n{\"ph\":\"X\",\"pid\":1,\"tid\":%" PRIu64 ",\"ts\":%.3f,\"dur\":%.3f,\"cat\":\"%s\",\"name\":",
+                             thread->id, us(start), (end - start) / 1000.0, known->second.category);
+                    std::string text = number + json(name) + known->second.tail;
+                    // The function, when the zone goes by another name (a trace.measure, a zone a native library named).
+                    if (strcmp(name, known->second.function) != 0) text += ",\"function\":" + json(known->second.function);
+                    if (worker.HasZoneExtra(zone)) {
+                        const auto& extra = worker.GetZoneExtra(zone);
+                        if (extra.text.Active()) text += ",\"text\":" + json(worker.GetString(extra.text));
+                    }
+                    text += "}}";
+                    zones.push_back(Row{start, end - start, std::move(text)});
+                }
+            }
+            if (zone.HasChildren()) levels.push_back(Level{&worker.GetZoneChildren(zone.Child()), 0, &zone, 0});
+            else finish(zone, 0);
         }
-        zoneCount += site.zones.size();
-        sites.push_back(Site{entry.first, site.zones.size(), site.total, site.selfTotal, longest});
     }
+    for (const auto& entry : bySite) sites.push_back(entry.second);
 
     // ── frames: the main set as "frame", a named set under its own name; tid 0, a frame belongs to no thread ───
     struct FrameStats { std::string name; std::vector<int64_t> durations; };
@@ -334,10 +363,13 @@ int main(int argc, char** argv) {
     for (const tracy::FrameData* set : worker.GetFrames()) {
         const bool base = set == worker.GetFramesBase();
         // Tracy opens the main set by itself: a program that marked no frame has one frame, the whole run.
-        if (base && set->frames.size() <= 1) continue;
+        if (base && set->frames.size() <= 2) continue;
         FrameStats stats{base ? "frame" : worker.GetString(set->name), {}};
         const std::string name = json(stats.name);
         for (size_t i = 0; i < set->frames.size(); ++i) {
+            // The main set's first frame is Tracy's own start, before the program ran, and its last is what follows
+            // the last mark: neither is a frame of the program.
+            if (base && (i == 0 || i + 1 == set->frames.size())) continue;
             const int64_t begin = worker.GetFrameBegin(*set, i);
             const int64_t end = worker.GetFrameEnd(*set, i);
             if (end < begin) continue;

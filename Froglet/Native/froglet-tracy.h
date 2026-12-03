@@ -16,8 +16,8 @@
  *     know about Tracy;
  *   - the cycle collector as a zone, and the count of cells it was asked to look at as a plot;
  *   - each line the program prints as a message (glibc only: standard output is teed, see
- *     froglet_tracy_program_start);
- *   - the main thread's name.
+ *     froglet_tracy_program_start).
+ * The main thread is "Main thread": Tracy names it itself, whatever a program says.
  *
  * A PROFILING BUILD ONLY, NEVER ONE THAT SHIPS: Tracy's protocol has no authentication, and whatever connects to
  * the port can read the process's memory. The client listens on localhost only.
@@ -241,7 +241,6 @@ FROGLET_TRACY_UNUSED static ssize_t froglet_tracy_tee_write(void *cookie, const 
 #endif
 
 FROGLET_TRACY_UNUSED static void froglet_tracy_program_start(void) {
-    ___tracy_set_thread_name("froglet main");
 #if defined(__GLIBC__)
     cookie_io_functions_t functions = { NULL, froglet_tracy_tee_write, NULL, NULL };
     FILE *tee = fopencookie(NULL, "w", functions);

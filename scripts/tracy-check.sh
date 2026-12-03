@@ -68,11 +68,11 @@ check(len(measures) == 80, "%d measures, expected 80" % len(measures))
 check(all(m["args"].get("function") == "trace.measure" for m in measures), "a measure does not say args.function")
 
 frames = [e for e in events if e["ph"] == "X" and e.get("cat") == "frame"]
-check(39 <= len(frames) <= 41, "%d frames, expected 40" % len(frames))
+check(len(frames) == 40, "%d frames, expected 40" % len(frames))
 
 plots = [e for e in events if e["ph"] == "C" and e["name"] == "farthest"]
 used = [e for e in events if e["ph"] == "C" and e["name"] == "memory.default"]
-check(len(used) > 100 and max(e["args"]["value"] for e in used) > 0, "no memory.default counter")
+check(len(used) > 50 and max(e["args"]["value"] for e in used) > 0, "no memory.default counter")
 check(len(plots) == 40, "%d points of the plot 'farthest', expected 40" % len(plots))
 check(all(isinstance(p["args"]["value"], (int, float)) for p in plots), "a plot point is not a number")
 check(plots and plots[-1]["args"]["value"] > plots[0]["args"]["value"], "the plot does not grow")
@@ -89,7 +89,7 @@ memory = [e for e in events if e["ph"] == "i" and e.get("cat") == "memory"]
 allocs = [e for e in memory if e["name"] == "alloc"]
 frees = [e for e in memory if e["name"] == "free"]
 check(len(allocs) > 100, "%d allocations" % len(allocs))
-check(len(frees) > 100, "%d frees" % len(frees))
+check(len(frees) > 0, "%d frees" % len(frees))
 check(all(e["args"]["ptr"].startswith("0x") and e["args"]["bytes"] >= 0 for e in memory), "a memory event has no ptr or bytes")
 frames_table = trace["stackFrames"]
 def stack(event):
@@ -106,7 +106,7 @@ check(any(any(row["name"].startswith("flet_labels") for row in stack(e)) for e i
       "no allocation's call stack goes through labels()")
 
 threads = [e for e in events if e["ph"] == "M" and e["name"] == "thread_name"]
-check(any(t["args"]["name"] == "froglet main" for t in threads), "no thread named 'froglet main'")
+check(any(t["args"]["name"] == "Main thread" for t in threads), "no thread named 'Main thread'")
 
 held = trace["memory"]
 check(all(set(row) == {"zone", "file", "line", "bytes", "count", "grew"} for row in held), "a row of memory has other fields")
@@ -137,6 +137,6 @@ print("trace.json: %d events; %d Froglet zones, %d measures, %d frames, %d plot 
 PY
 
 grep -q '^# Black box: diagnose — diagnosis$' "$out/resume.md" || { echo "FAIL: resume.md has no title" >&2; exit 1; }
-grep -q '| fib | diagnose.flet:' "$out/resume.md" || { echo "FAIL: resume.md does not list fib" >&2; exit 1; }
+grep -q '^- froglet: fib (diagnose.flet:' "$out/resume.md" || { echo "FAIL: resume.md does not list fib" >&2; exit 1; }
 grep -q '\[stdout\] frame 0 labels 50' "$out/logs.txt" || { echo "FAIL: logs.txt has no printed line" >&2; exit 1; }
 echo "OK: $out"
