@@ -372,9 +372,8 @@ public static class StandardUiSource
 
         fun sg_run(id: Int) {
             sg_clear(id);
-            const found = sg_code.get(id);
-            if (found == null) { return; }
-            const code: fun(): Void = found;
+            if (!sg_code.containsKey(id)) { return; }
+            const code = sg_code[id];
             const before = sg_now;
             const owner = sg_owner;
             sg_now = id;
@@ -559,8 +558,7 @@ public static class StandardUiSource
             return renders;
         }
 
-        export fun fx_item(renders: Map<String, fun(): Node>, marks: Map<String, String>, key: String, mark: String,
-            render: fun(): Node): Map<String, fun(): Node> {
+        export fun fx_item(renders: Map<String, fun(): Node>, marks: Map<String, String>, key: String, mark: String, render: fun(): Node): Map<String, fun(): Node> {
             if (renders.containsKey(key)) {
                 throw Error("FLET3305", "Two items of a for have the key '" + key + "'.");
             }
@@ -570,11 +568,10 @@ public static class StandardUiSource
         }
 
         fun fx_render(renders: Map<String, fun(): Node>, key: String): Node {
-            const found = renders.get(key);
-            if (found == null) {
+            if (!renders.containsKey(key)) {
                 throw Error("FLET3305", "A for lost the item '" + key + "'.");
             }
-            const render: fun(): Node = found;
+            const render = renders[key];
             return render();
         }
 
@@ -613,8 +610,7 @@ public static class StandardUiSource
         }
 
         /// Shows the items once: no state is read to list them.
-        export fun fx_each(h: List<Element>, i: Int, sole: Bool,
-            make: fun(Map<String, String>): Map<String, fun(): Node>): List<Element> {
+        export fun fx_each(h: List<Element>, i: Int, sole: Bool, make: fun(Map<String, String>): Map<String, fun(): Node>): List<Element> {
             var marks: Map<String, String> = {};
             const renders = make(marks);
             const at = h[i];
@@ -637,8 +633,7 @@ public static class StandardUiSource
 
         /// Shows the items and follows the states read to list them: by key, a new item is rendered, a changed
         /// one rendered again, a gone one removed, the others keep their nodes and only those out of order move.
-        export fun fx_eachR(h: List<Element>, i: Int, sole: Bool,
-            make: fun(Map<String, String>): Map<String, fun(): Node>): List<Element> {
+        export fun fx_eachR(h: List<Element>, i: Int, sole: Bool, make: fun(Map<String, String>): Map<String, fun(): Node>): List<Element> {
             const at = h[i];
             var keys: List<String> = [];
             var nodes: Map<String, Node> = {};

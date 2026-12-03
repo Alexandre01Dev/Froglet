@@ -690,12 +690,20 @@ public sealed class FletxTests
     [InlineData("state n = 0;\n    derived d = n + 1;\n    d = 3;", "FLET1932")]
     [InlineData("state n = 0;\n    const f = fun(e: Event) => n = 1;", "FLET1933")]
     [InlineData("state n: Int;", "FLET1934")]
-    [InlineData("effect { console.log(\"x\");", "FLET1934")]
     public void AStateMisused_IsACompileError(string body, string code)
     {
         SyntaxTree tree = SyntaxTree.Parse(
             "include std.dom;\nexport fun App(): Node {\n    " + body + "\n    return <b>x</b>;\n}\n", "a.fletx");
         Assert.Contains(tree.Diagnostics, diagnostic => diagnostic.Code == code);
+    }
+
+    [Fact]
+    public void AnEffectLeftOpen_AtTheEndOfTheFile_IsACompileError()
+    {
+        // (An effect left open inside a function takes the function's closing brace as its own, as any block does:
+        // the function is then the one reported open.)
+        SyntaxTree tree = SyntaxTree.Parse("include std.dom;\nexport fun App(): Node {\n    effect { console.log(\"x\");\n", "a.fletx");
+        Assert.Contains(tree.Diagnostics, diagnostic => diagnostic.Code == "FLET1934");
     }
 
     [Fact]

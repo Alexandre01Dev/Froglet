@@ -30,7 +30,7 @@ public static partial class FletWebSite
 
     /// <summary>The page runtime as shipped, every part in, comments and indentation removed.</summary>
     public static string PageRuntime =>
-        Shake(JsRuntimeLibrary.Resource("Froglet.Js.Web.froglet-page.js"), ["effects", "timer", "send", .. CHANNELS]);
+        Shake(JsRuntimeLibrary.Resource("Froglet.Js.Web.froglet-page.js"), ["effects", "timer", "send", "files", .. CHANNELS]);
 
     /// <summary>The channels other than the console a page may name (data-channel), each a part of the runtime.</summary>
     private static readonly string[] CHANNELS = ["post", "fetch", "ws"];
@@ -74,6 +74,11 @@ public static partial class FletWebSite
         }
         return output.ToString();
     }
+
+    /// <summary>True when this markup names a file input or a drop place the page runtime serves.</summary>
+    public static bool UsesFiles(string markup) =>
+        markup.Contains("data-froglet-files", StringComparison.Ordinal) ||
+        markup.Contains("data-froglet-drop", StringComparison.Ordinal);
 
     /// <summary>The optional parts of the page runtime the logic's effects need, from its string constants.</summary>
     public static IEnumerable<string> PartsUsedBy(IEnumerable<string> stringConstants)
@@ -239,6 +244,9 @@ public static partial class FletWebSite
                     foreach ((string id, string template) in compiled.Templates)
                         pageTemplates[id] = template;
                 }
+                // The page's own files, read by the runtime for a page whose markup asks for them.
+                if (pageTemplates.Values.Any(UsesFiles))
+                    parts.Add("files");
                 if (ChannelPart(attributes.GetValueOrDefault("data-channel")) is { } channel)
                     parts.Add(channel);
                 string logicPath = Path.ChangeExtension(source, ".js");

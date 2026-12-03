@@ -92,8 +92,27 @@ public sealed partial class Lexer
         {
             ScanElement(null, tokens, depth: 0);
         }
+        EnqueueInOrder(tokens);
+    }
+
+    /// <summary>
+    /// Queues lowered tokens with positions that never go back: a glued token sits at its element's start, which may
+    /// come before a source token already given (a component's name), and a syntax node's span runs from its first
+    /// token to its last.
+    /// </summary>
+    private void EnqueueInOrder(List<SyntaxToken> tokens)
+    {
+        int last = 0;
         foreach (SyntaxToken token in tokens)
+        {
+            if (token.Position < last)
+            {
+                _pending.Enqueue(new SyntaxToken(token.Kind, last, token.Text, token.Value));
+                continue;
+            }
+            last = token.Position;
             _pending.Enqueue(token);
+        }
     }
 
     /// <summary>At the end of a file that used std.ui: <c>include std.ui as __ui;</c>.</summary>
@@ -164,6 +183,13 @@ public sealed partial class Lexer
     {
         bool isComponent = char.IsAsciiLetterUpper(name[0]) || name.Contains('.');
         Markup!.Elements.Add(new FletMarkupElement(name, nameSpan, isComponent));
+        // <DIV>: an HTML element written in capitals, not a component (a component's name is not all capitals).
+        if (isComponent && name.Length > 1 && !name.Contains('.') && name.All(c => !char.IsAsciiLetterLower(c)) &&
+            FletMarkupFacts.IsHtmlElement(name.ToLowerInvariant()))
+        {
+            ReportMarkup("FLET1913", $"Write <{name.ToLowerInvariant()}>: an HTML element's name is lower-case.",
+                nameSpan.Start, nameSpan.Length);
+        }
         if (isComponent)
         {
             List<SyntaxToken> call = [];
@@ -884,8 +910,10 @@ public sealed partial class Lexer
     {
         Drain(lexer);
         ReportMarkup("FLET1916", message, holeStart, 1);
-        // Leave the cursor on the brace: the caller steps over it and reads on as text.
-        _position = holeStart;
+        // Leave the cursor on the brace: the caller steps over it and reads on as text. A hole the file ends in is
+        // not read again as text: what follows its brace was read once already, and reading it again at each level
+        // of a deep nesting would read the file once per level.
+        _position = lexer._position >= _limit ? _limit : holeStart;
         return false;
     }
 
@@ -1015,8 +1043,7 @@ public sealed partial class Lexer
             return false;
         }
         Markup.UsesUi = true;
-        foreach (SyntaxToken token in tokens)
-            _pending.Enqueue(token);
+        EnqueueInOrder(tokens);
         return true;
     }
 

@@ -53,7 +53,7 @@ public sealed class MossSourceModuleProvider : IFletSourceModuleProvider
         string source = Generate(description, problems);
         return problems.Count > 0
             ? FletSourceModuleResult.Failure(problems)
-            : FletSourceModuleResult.SuccessSource(source, description.Css, isStyleModule: true);
+            : FletSourceModuleResult.SuccessSource(source, description.FullCss, isStyleModule: true);
     }
 
     /// <summary>The Froglet module a described MOSS file is; a name that cannot be a Froglet name is a problem.</summary>

@@ -129,6 +129,19 @@ if(/^wss?:/.test(c)){const s=new WebSocket(c),q=[];s.onopen=()=>{for(const m of 
 return(a,b)=>C.log(`froglet: message ${a} ${b.replace(/\n/g,"\\n")}`)})();
 W.send=(a,b)=>(W.channel||O)(""+a,""+b);
 //#end
+//#if files
+// Files the person chooses (an <input type="file" data-froglet-files>) or drops (on an element with
+// data-froglet-drop, or inside one) are read as text and handed to the logic, which reaches no file itself: a "file"
+// message for each (its payload is JSON: {"name", "text"}), then "files" with how many were read. At most 64 files of
+// at most 32 MiB each; one over that, or that cannot be read, is a "file-refused" message with its name. Nothing is
+// sent anywhere: the texts go to the page's own logic. Kept only for a page whose templates name one of the two
+// attributes.
+{const R=async l=>{let n=0;for(const f of[...l].slice(0,64)){if(f.size>33554432){W.message("file-refused",f.name);continue}try{W.message("file",JSON.stringify({name:f.name,text:await f.text()}));n++}catch{W.message("file-refused",f.name)}}W.message("files",""+n)},
+G=(e,a)=>e.target&&e.target.closest&&e.target.closest("["+a+"]");
+on("change",e=>{const i=G(e,"data-froglet-files");i&&i.files&&R(i.files).then(()=>i.value="")});
+on("dragover",e=>G(e,"data-froglet-drop")&&e.preventDefault());
+on("drop",e=>{if(G(e,"data-froglet-drop")){e.preventDefault();e.dataTransfer&&R(e.dataTransfer.files)}})}
+//#end
 try{L=await import(new URL(A("froglet")||"logic.js",D.baseURI||(S?S.src:location.href)))}catch(e){C.error("froglet: the logic's top-level code failed: "+(e&&e.message||e))}
 L&&(L.start?V(L.start):C.error("froglet: the logic exports no start"));
 export default W;
