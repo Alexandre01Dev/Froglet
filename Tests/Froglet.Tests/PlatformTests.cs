@@ -167,6 +167,7 @@ public sealed class PlatformTests
     [Theory]
     [InlineData("platforms ios\ncapability camera \"Why.\"\ncapability camera \"Again.\"\n", "FLET4206", 3, 12)]
     [InlineData("platforms ios\ncapability camera front \"Why.\"\n", "FLET4206", 2, 19)]
+    [InlineData("platforms ios\ncapability location approximate \"Near you.\"\n", "FLET4206", 2, 33)]
     [InlineData("platforms ios\ncapability camera \"unterminated\n", "FLET4206", 2, 19)]
     [InlineData("platforms ios\ncapability local-network \"Why.\" ipp\n", "FLET4206", 2, 33)]
     [InlineData("platforms ios\ncapability background-tasks refresh\n", "FLET4206", 2, 29)]

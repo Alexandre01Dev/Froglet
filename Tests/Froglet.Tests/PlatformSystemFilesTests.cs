@@ -345,6 +345,34 @@ public sealed class PlatformSystemFilesTests : IDisposable
     }
 
     [Fact]
+    public void Fragments_APlistNestsAtMost32Levels_ThoughXmlAllowsMore()
+    {
+        // Arrays nest one element per level: 40 levels pass the XML reader's own bound, not the plist reader's.
+        string nested = PlistHead + "<plist><dict><key>k</key>" + string.Concat(Enumerable.Repeat("<array>", 40)) +
+                        "<true/>" + string.Concat(Enumerable.Repeat("</array>", 40)) + "</dict></plist>";
+        FletSystemFilesResult result = Generate(Project(Notes + "platforms ios\n", ("platforms/ios/Info.plist", nested)), "ios");
+        Diagnostic fault = Assert.Single(result.Diagnostics);
+        Assert.Equal("FLET4221", fault.Code);
+        Assert.Contains("32 levels", fault.Message);
+        string shallow = PlistHead + "<plist><dict><key>k</key>" + string.Concat(Enumerable.Repeat("<array>", 20)) +
+                         "<true/>" + string.Concat(Enumerable.Repeat("</array>", 20)) + "</dict></plist>";
+        Assert.True(Generate(Project(Notes + "platforms ios\n", ("platforms/ios/Info.plist", shallow)), "ios").IsSuccess);
+    }
+
+    [Fact]
+    public void Fragments_ALongDesktopEntry_IsRefusedBySize()
+    {
+        StringBuilder entry = new("[Desktop Entry]\n");
+        while (entry.Length <= FletSystemFragments.MaxFragmentCharacters)
+            entry.Append("X-Key=").Append(new string('v', 200)).Append('\n');
+        FletSystemFilesResult result = Generate(Project(Notes + "platforms linux\n", ("platforms/linux/app.desktop", entry.ToString())),
+            "linux");
+        Diagnostic fault = Assert.Single(result.Diagnostics);
+        Assert.Equal("FLET4221", fault.Code);
+        Assert.Contains("at most", fault.Message);
+    }
+
+    [Fact]
     public void Fragments_SeededRandomInput_NeverThrows()
     {
         string[] pieces =
