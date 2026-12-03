@@ -512,6 +512,120 @@ public sealed class CMemoryTests
         }
     }
 
+    [Theory]
+    [InlineData(Allocator.SystemWithSanitizers)]
+    [InlineData(Allocator.Mimalloc)]
+    public void TheAutomaticTrimWaitsItsIntervalBetweenTwoTrims(Allocator allocator)
+    {
+        // Two bursts in a row: the first call's return trims, the second's does not (less than 100 ms since), though
+        // what it freed is over the threshold; a safe point once the interval has passed trims it. The rate limit is
+        // only checked when both calls ran within 90 ms (a loaded machine may be slower), the later trim always.
+        const string source = """
+            fun kernel(iterations: Int): Int {
+                List<Int> numbers = [];
+                Int index = 0;
+                while (index < iterations) { numbers.add(index); index += 1; }
+                return numbers.length;
+            }
+            """;
+        const string prologue = """
+            #include <time.h>
+            static long long now_ms(void) {
+                struct timespec now;
+                timespec_get(&now, TIME_UTC);
+                return (long long)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+            }
+            /* Plain C11, on every compiler the tests use: waits by reading the clock. */
+            static void pause_ms(long long ms) {
+                long long until = now_ms() + ms;
+                while (now_ms() < until) {
+                }
+            }
+            static uint64_t trims_now(void) {
+                FrogletMemoryStats stats;
+                stats.size = sizeof stats;
+                froglet_world_stats(froglet_world_current(), &stats);
+                return stats.trims;
+            }
+            """;
+        if (Build(source, allocator, """
+                long long began = now_ms();
+                kernel(n, &status);
+                uint64_t first = trims_now();
+                int64_t answer = kernel(n, &status);
+                uint64_t second = trims_now();
+                long long elapsed_ms = now_ms() - began;
+                pause_ms(150);
+                froglet_world_safe_point();
+                uint64_t third = trims_now();
+                printf("ok %lld\n", (long long)answer);
+                printf("first=%llu second=%llu third=%llu quick=%d\n", (unsigned long long)first,
+                    (unsigned long long)second, (unsigned long long)third, elapsed_ms < 90);
+                """, config: "config.trim_threshold_bytes = 65536u;", prologue: prologue) is not { } program)
+            return;
+        using (program)
+        {
+            Report report = program.Run(40000);
+            Assert.Equal("ok 40000", report.Answer);
+            Assert.Equal(1, report.Value("first"));
+            if (report.Value("quick") == 1)
+                Assert.Equal(1, report.Value("second"));
+            Assert.Equal(report.Value("second") + 1, report.Value("third"));
+        }
+    }
+
+    [Theory]
+    [InlineData(Allocator.SystemWithSanitizers)]
+    [InlineData(Allocator.Mimalloc)]
+    public void AStatsReadingFillsWhatTheCallersStructureHasRoomFor(Allocator allocator)
+    {
+        // froglet_world_stats refuses no world, no structure and one under 8 bytes (the size and the allocator); it
+        // fills 8 bytes of a structure of 8, and the whole of a larger one from a later header, saying how much it
+        // wrote. The collector's own bytes are counted once it has collected.
+        const string source = """
+            class Node { var value: Int = 0; var next: Node? = null; }
+            fun kernel(iterations: Int): Int {
+                Int index = 0;
+                while (index < iterations) {
+                    Node a = Node();
+                    Node b = Node();
+                    a.next = b;
+                    b.next = a;
+                    index += 1;
+                }
+                return iterations;
+            }
+            """;
+        if (Build(source, allocator, """
+                int64_t answer = kernel(n, &status);
+                froglet_gc_collect();
+                printf("ok %lld\n", (long long)answer);
+                FrogletMemoryStats stats;
+                stats.size = sizeof stats;
+                int no_world = froglet_world_stats(NULL, &stats);
+                int no_stats = froglet_world_stats(froglet_world_current(), NULL);
+                stats.size = 4;
+                int tiny = froglet_world_stats(froglet_world_current(), &stats);
+                stats.size = 8;
+                int eight = froglet_world_stats(froglet_world_current(), &stats);
+                unsigned eight_size = stats.size;
+                struct { FrogletMemoryStats stats; unsigned char later[64]; } large;
+                memset(&large, 0, sizeof large);
+                large.stats.size = (uint32_t)sizeof large;
+                int whole = froglet_world_stats(froglet_world_current(), &large.stats);
+                printf("no_world=%d no_stats=%d tiny=%d eight=%d eight_size=%u whole=%d whole_size=%d collector=%d\n",
+                    no_world, no_stats, tiny, eight, eight_size, whole, large.stats.size == sizeof(FrogletMemoryStats),
+                    large.stats.collector_bytes > 0);
+                """, prologue: "#include <string.h>") is not { } program)
+            return;
+        using (program)
+        {
+            Report report = program.Run(1000);
+            Assert.Equal("ok 1000", report.Answer);
+            Assert.Contains("no_world=0 no_stats=0 tiny=0 eight=1 eight_size=8 whole=1 whole_size=1 collector=1", report.Output);
+        }
+    }
+
     // ---- the collector's reserve: no room, and still no stop ---------------------------------------------------
 
     [Fact]
@@ -707,7 +821,7 @@ public sealed class CMemoryTests
         BytecodeModule module = Compile(source);
         FletCCompilationResult emitted = new FletCCompiler(module, Host).CompileFunction("kernel");
         Assert.True(emitted.IsSuccess, emitted.FailureReason?.ToString());
-        string main = MainPrologue + prologue + $$"""
+        string main = MainPrologue + "\n" + prologue + $$"""
 
             int64_t {{emitted.EntryPointName}}(int64_t, FrogletStatus *);
             #define kernel {{emitted.EntryPointName}}
