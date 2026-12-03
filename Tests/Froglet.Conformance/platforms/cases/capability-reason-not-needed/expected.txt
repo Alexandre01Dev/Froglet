@@ -1,0 +1,5 @@
+# Without ios or macos, a camera capability needs no reason.
+run windows
+  > true
+run android
+  > true

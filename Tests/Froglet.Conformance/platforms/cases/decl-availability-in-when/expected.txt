@@ -1,0 +1,7 @@
+# The same call inside a `when platform` arm for phone is valid.
+run linux
+  > still
+run android
+  > bzz
+run ios
+  > bzz

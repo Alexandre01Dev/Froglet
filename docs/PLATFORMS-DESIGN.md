@@ -643,7 +643,7 @@ linux   categories  Office
 
 ## 9. Tests prévus
 
-- **Le corpus de conformance** `Tests/Froglet.Conformance/platforms/` (36 cas, branchés au lot P1).
+- **Le corpus de conformance** `Tests/Froglet.Conformance/platforms/` (52 cas : 49 de vérification et 3 de génération ; branchés au lot P1).
   - Chaque cas est vérifié **pour chaque plateforme visée prise comme plateforme de compilation**, et les
     diagnostics doivent être les mêmes à chaque fois. C'est la propriété « la vérification ne dépend pas de la
     machine ».

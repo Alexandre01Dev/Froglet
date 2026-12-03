@@ -1,0 +1,9 @@
+# An abstract function implemented for every targeted platform; linux is not targeted, so nothing is required for it.
+run windows
+  > desk
+run macos
+  > desk
+run android
+  > phone
+run ios
+  > phone

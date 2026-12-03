@@ -1,0 +1,5 @@
+# name.mobile.flet is a form variant: this section never selects it.
+run android
+  > base
+run ios
+  > base

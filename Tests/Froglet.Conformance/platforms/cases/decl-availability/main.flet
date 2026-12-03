@@ -1,0 +1,4 @@
+@platform(phone)
+fun vibrate(): Void { print("bzz") }
+
+vibrate()

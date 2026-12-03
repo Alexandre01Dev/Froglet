@@ -1,0 +1,12 @@
+@platform(ios)
+fun level(): String { return "platform" }
+
+fun level(): String { return "base" }
+
+@platform(native)
+fun level(): String { return "target" }
+
+@platform(phone)
+fun level(): String { return "family" }
+
+print(level())

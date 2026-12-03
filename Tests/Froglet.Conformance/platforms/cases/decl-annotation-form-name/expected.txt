@@ -1,0 +1,2 @@
+# `@platform(mobile)` names a form: FLET4101.
+diagnostic error FLET4101 main.flet:3:11

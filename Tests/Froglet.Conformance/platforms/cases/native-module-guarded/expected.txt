@@ -1,0 +1,3 @@
+# The same module used in a phone arm is valid.
+run linux
+  > no motor

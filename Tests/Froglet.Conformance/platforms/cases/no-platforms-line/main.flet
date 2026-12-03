@@ -1,0 +1,6 @@
+fun where(): String { return "base" }
+
+@platform(ios)
+fun where(): String { return "ios" }
+
+print(where())

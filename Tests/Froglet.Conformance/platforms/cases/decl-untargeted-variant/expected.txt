@@ -1,0 +1,4 @@
+# A variant for a platform not targeted is FLET4110, not checked.
+diagnostic warning FLET4110 main.flet:3:1
+run android
+  > 4

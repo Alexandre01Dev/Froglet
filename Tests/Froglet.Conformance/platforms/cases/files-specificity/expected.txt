@@ -1,0 +1,13 @@
+# The most specific file wins: name.ios.flet, then name.phone.flet, then name.native.flet, then name.flet.
+run windows
+  > native
+run macos
+  > native
+run linux
+  > native
+run android
+  > phone
+run ios
+  > ios
+run web
+  > base

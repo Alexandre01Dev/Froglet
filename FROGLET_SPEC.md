@@ -3367,9 +3367,10 @@ precedes, at module scope, a function, an `extern` (§14.6), a variable (`var`, 
 record, enum, interface, newtype), and may follow other annotations. Anywhere else — a class member, a local, a
 statement — or twice on one declaration, it is `FLET4126`. An unknown or form name is `FLET4101`.
 
-**Groups.** In one module, the declarations of one name and kind form a group: for functions and externs, those of
-one overload (§10: the same parameter types). The declaration without `@platform` is the group's **base**, those with
-it its **variants**. A group has at most one base; two are the existing duplicate-declaration errors.
+**Groups.** In one module, the declarations of one name and kind form a group. The declaration without `@platform`
+is the group's **base**, those with it its **variants**. When a function's name has several bases — an overload set
+(§10) — each variant belongs to the base with the same parameter types, and a variant that matches none is
+`FLET4125`, naming the overloads. Two bases with one signature are the existing duplicate-declaration errors.
 
 **`abstract fun` at module scope** declares a function without a body: the contract of its group, which the variants
 implement. An abstract function at module scope has no body (`FLET4127` otherwise), and only a base can be abstract
@@ -3690,7 +3691,7 @@ compiler reads the lines; `frog` reads the fragments, at `frog check` and `frog 
 | `FLET4110` | warning | code, a file or a settings line for a platform the project does not target: not checked, not compiled | the file's first character, the `@`, the arm's first name, the line's first word |
 | `FLET4111` | warning | a platform name another name of the same list already covers | the name |
 | `FLET4120` | error | a file of a module does not export the module's contract | the differing declaration's name, or the file's first character for a missing export |
-| `FLET4121` | error | a module the program of a platform needs has no file for it | the include or import |
+| `FLET4121` | error | a module the program of a platform needs has no file for it | the module path of the include or import |
 | `FLET4122` | error | an abstract function has no implementation for a targeted platform | the abstract function's name |
 | `FLET4123` | error | a declaration, native module or member, or package used where it is not available | the use |
 | `FLET4124` | error | two variants cover one platform at the same level | the `@` of the later variant |
@@ -3701,7 +3702,7 @@ compiler reads the lines; `frog` reads the fragments, at `frog check` and `frog 
 | `FLET4141` | error | a platform covered by two arms | the later arm's name |
 | `FLET4142` | warning | `_` covers no targeted platform | the `_` |
 | `FLET4201` | error | unknown capability name | the name |
-| `FLET4202` | error | a module standing for a device capability is used without its `capability` line | the include, import or use |
+| `FLET4202` | error | a module standing for a device capability is used without its `capability` line | the module path of its first include or import, else its first use |
 | `FLET4203` | warning | a device capability requested and used by no module | the name |
 | `FLET4204` | error | a device capability without the reason a targeted platform shows | the name |
 | `FLET4205` | error | a `std.permissions` argument that is not a literal requested device capability | the argument |

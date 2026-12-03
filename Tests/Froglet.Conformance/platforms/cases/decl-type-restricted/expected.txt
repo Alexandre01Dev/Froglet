@@ -1,0 +1,2 @@
+# A class restricted to windows, used from common code, is FLET4123 on macos and linux.
+diagnostic error FLET4123 main.flet:6:7 macos,linux

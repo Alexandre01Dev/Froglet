@@ -1,0 +1,4 @@
+include std
+startup main.flet root
+platforms phone
+capability camera
