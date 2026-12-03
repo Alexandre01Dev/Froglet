@@ -588,30 +588,100 @@ public sealed class FletxTests
             ["app.fletx"] = """
                 include std.dom;
 
-                fun Child(): Node {
+                fun Child(tick: fun(): Int): Node {
                     state n = 0;
-                    effect { console.log("child sees " + str(n)); }
+                    effect { console.log("child sees " + str(n) + " at " + str(tick())); }
                     return <b id="c" onClick={fun(e: Event) { n += 1; }}>{n}</b>;
                 }
 
                 export fun App(): Node {
                     state shown = true;
+                    state ticks = 0;
+                    const tick = fun(): Int { return ticks; };
                     return <div>
                         <button id="t" onClick={fun(e: Event) { shown = !shown; }}>toggle</button>
-                        {if (shown) <Child/>}
+                        <button id="k" onClick={fun(e: Event) { ticks += 1; }}>tick</button>
+                        {if (shown) <Child tick={tick}/>}
                     </div>;
                 }
                 """
-        }, """[{"event": "click", "target": "#c"}, {"advance": 0}, {"event": "click", "target": "#t"}, {"advance": 0}, {"dump": true}, {"event": "click", "target": "#t"}, {"advance": 0}, {"dump": true}]""");
+        }, """[{"event": "click", "target": "#c"}, {"advance": 0}, {"event": "click", "target": "#k"}, {"advance": 0}, {"event": "click", "target": "#t"}, {"advance": 0}, {"dump": true}, {"event": "click", "target": "#k"}, {"advance": 0}, {"event": "click", "target": "#t"}, {"advance": 0}, {"dump": true}]""");
 
         string[] dumps = output.Split("dump:\n");
         Assert.Equal(3, dumps.Length);
-        Assert.Equal("log: child sees 0\nlog: child sees 1\n", dumps[0]);
+        // The child's effect follows its own state and, through the function it was given, its parent's.
+        Assert.Equal("log: child sees 0 at 0\nlog: child sees 1 at 0\nlog: child sees 1 at 1\n", dumps[0]);
         Assert.DoesNotContain("<b ", dumps[1]);
-        // Shown again, the child is a new one, with its own state.
-        Assert.Contains("log: child sees 0", dumps[1]);
+        // Hidden, the child is gone with its effect: the parent's state changes and nothing of it runs. Shown again,
+        // it is a new child, with its own state.
+        Assert.StartsWith("<html", dumps[1].TrimStart());
+        Assert.Equal(1, Lines(dumps[1]).Count(line => line.StartsWith("log: child sees", StringComparison.Ordinal)));
+        Assert.Contains("log: child sees 0 at 2", dumps[1]);
         Assert.Contains("<b ", dumps[2]);
         Assert.Contains("\"0\"", dumps[2]);
+    }
+
+    [Fact]
+    public async Task AStoreField_SetToTheValueItHolds_RunsNothing()
+    {
+        string output = await RunApplication(new()
+        {
+            ["counter.fletx"] = """
+                store {
+                    count: Int = 0
+                    names: List<String> = []
+                }
+                """,
+            ["app.fletx"] = """
+                include std.dom;
+                include std.ui;
+                include counter as counter;
+
+                export fun App(): Node {
+                    effect { console.log("count " + str(counter.count()) + ", " + str(len(counter.names())) + " names"); }
+                    return <p>{counter.count()}</p>;
+                }
+
+                export fun start() {
+                    document.body.append(App());
+                    counter.setCount(0);
+                    flush();
+                    counter.setCount(3);
+                    counter.setCount(3);
+                    flush();
+                    counter.names().add("a");
+                    flush();
+                    counter.touchNames();
+                    flush();
+                }
+                """
+        }, "[]");
+
+        Assert.Equal("log: count 0, 0 names\nlog: count 3, 0 names\nlog: count 3, 1 names\n", output);
+    }
+
+    [Fact]
+    public async Task AHoleAmongTextAndElements_KeepsItsPlace()
+    {
+        string output = await RunApplication(new()
+        {
+            ["app.fletx"] = """
+                include std.dom;
+
+                fun Mark(): Node { return <i>M</i>; }
+
+                export fun App(): Node {
+                    const x = "X";
+                    const none: String? = null;
+                    return <p id="p" title='say "hi" & <go>'>a{x}b<b>c</b>{none}<Mark/>{if (x == "X") "d"}e{for (n in [1, 2]) <u>{n}</u>}f</p>;
+                }
+                """
+        }, """[{"dump": true}]""");
+
+        string paragraph = string.Concat(Lines(output).SkipWhile(line => !line.Contains("<p id=\"p\"", StringComparison.Ordinal))
+            .Skip(1).Select(line => line.Trim()));
+        Assert.Equal("\"a\"\"X\"\"b\"<b>\"c\"<i>\"M\"\"d\"\"e\"<u>\"1\"<u>\"2\"\"f\"", paragraph);
+        Assert.Contains("title=\"say &quot;hi&quot; &amp; &lt;go&gt;\"", output);
     }
 
     [Theory]
