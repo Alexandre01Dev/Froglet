@@ -1,0 +1,6 @@
+// Badge on a phone: the same parameters and result as Badge.fletx's (or it does not compile), another layout.
+include std.dom;
+
+export fun Badge(text: String, count: Int = 1): Node {
+    return <b class="badge small">{text}</b>;   // "Inbox": no room for the count
+}

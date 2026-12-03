@@ -5,6 +5,14 @@ namespace Froglet.StandardLibrary.Ui;
 /// (LILYFRAME_FLETX_MOSS_PLAN.md §2.2, §3.1). It is ordinary Froglet over std.dom, so the web build and the C
 /// backend run the same code; the compiler knows the module by name wherever std.dom is.
 /// </summary>
+/// <example>
+/// <code>
+/// // What `return &lt;p&gt;Clicked {count} times&lt;/p&gt;;` becomes, count a state (an Int):
+/// // __ui.fx_root(__ui.fx_rI(__ui.fx_open("fx-…"), 0, false, fun(): Int =&gt; if (__ui.sg_t(count__s)) count else count))
+/// // fx_open clones the template, fx_rI makes the hole a text node and an effect that rewrites it ("0", then "1"
+/// // after `count += 1;` and the next flush), fx_root answers the &lt;p&gt;.
+/// </code>
+/// </example>
 /// <remarks>
 /// <para>
 /// The <c>fx_*</c> functions are what <see cref="Froglet.Lexing.Lexer"/> writes for markup. A template's clone is a

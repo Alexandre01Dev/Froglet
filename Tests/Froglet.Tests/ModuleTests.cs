@@ -1078,6 +1078,28 @@ public sealed class ModuleTests
     }
 
     [Fact]
+    public void TheModuleVariablesExample_PrintsWhatItsExpectedFileSays()
+    {
+        // Examples/Froglet/module_variables: main.flet and scores/board.flet, its output in expected.txt.
+        string folder = AppContext.BaseDirectory;
+        while (!Directory.Exists(Path.Combine(folder, "Examples", "Froglet", "module_variables")))
+            folder = Path.GetDirectoryName(folder) ?? throw new DirectoryNotFoundException("Examples/Froglet/module_variables");
+        string example = Path.Combine(folder, "Examples", "Froglet", "module_variables");
+        StringWriter output = new();
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(output), exposeGlobally: true)
+            .Build();
+
+        FletCompilationResult compilation = CompileFile(Path.Combine(example, "main.flet"), host);
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        FletExecutionResult execution = new FletVirtualMachine(compilation.Module!, host).Execute();
+        Assert.True(execution.IsSuccess, execution.Error?.Message);
+        Assert.Equal(File.ReadAllText(Path.Combine(example, "expected.txt")).ReplaceLineEndings("\n"),
+            output.ToString().ReplaceLineEndings("\n"));
+    }
+
+    [Fact]
     public void ImportedModules_StillRunNoStatementOfTheirOwn()
     {
         using TemporaryModuleProject project = new();

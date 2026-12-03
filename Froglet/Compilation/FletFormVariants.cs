@@ -12,6 +12,15 @@ namespace Froglet.Compilation;
 /// the same name on that form, with the same contract. The form is the page root's <c>data-form-factor</c>, read when
 /// the function is called: one build runs on a phone and on a tablet.
 /// </summary>
+/// <example>
+/// <code>
+/// // Badge.fletx:        export fun Badge(text: String, count: Int = 1): Node { return &lt;span&gt;{text} ({count})&lt;/span&gt;; }
+/// // Badge.mobile.fletx: export fun Badge(text: String, count: Int = 1): Node { return &lt;b&gt;{text}&lt;/b&gt;; }
+/// // app.fletx:          import Badge.{Badge};  ... &lt;Badge text="Inbox" count={3}/&gt;
+/// // shows "Inbox (3)" on a desktop or a tablet, "Inbox" where the page root says data-form-factor="mobile".
+/// </code>
+/// Run by a test: Examples/Froglet/fletx/form-variants.
+/// </example>
 /// <remarks>
 /// The compiler writes, into the base module, one function per replaced export, <c>Name__form</c>, which reads the
 /// form and calls the variant's function or the base's own; a module that imports <c>Name</c> is given that one.

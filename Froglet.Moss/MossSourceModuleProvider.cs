@@ -11,6 +11,16 @@ namespace Froglet.Moss;
 /// <c>include "styles/app.moss" as s;</c> (LILYFRAME_FLETX_MOSS_PLAN.md §3.1, §3.2): a MOSS file as a Froglet
 /// module whose styles are typed functions returning std.ui's <c>Style</c>.
 /// </summary>
+/// <example>
+/// <code>
+/// // app.moss:  style item { padding: 4px 8px  variant selected { font-weight: 600 }  variant size: small | default medium | large { … } }
+/// // app.fletx: include "app.moss" as s;
+/// //            &lt;span class={s.item(selected: true, size: ItemSize.large)}&gt;…&lt;/span&gt;
+/// // The class attribute is the style's atomic classes ("lf-94f6… lf-ba09… …"), and app.css is written beside the page.
+/// // s.item(chosen: true) or ItemSize.huge does not compile.
+/// </code>
+/// Run by a test: Examples/Froglet/fletx/styles.
+/// </example>
 /// <remarks>
 /// <para>
 /// A style is a function: <c>s.card</c> (or <c>s.card()</c>) is the style, and a style with variants takes them as

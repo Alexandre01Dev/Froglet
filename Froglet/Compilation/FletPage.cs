@@ -11,6 +11,16 @@ namespace Froglet.Compilation;
 /// a page that has one, or the whole page when the application has none (its root component <c>App</c> mounted in a
 /// page the build writes, so that an application needs no HTML file).
 /// </summary>
+/// <example>
+/// <code>
+/// // app.fletx: an application, since it exports App. `frog build --target web site -o out` writes out/app.html:
+/// include std.dom;
+/// export fun App(): Node { return &lt;p class="hello"&gt;Hello {"Lily"}&lt;/p&gt;; }
+/// // out/app.html then holds the template &lt;template id="fx-…"&gt;&lt;p class="hello"&gt;Hello &lt;template data-fx&gt;…
+/// // and a start() the compiler wrote: document.body.append(App()); the page shows &lt;p class="hello"&gt;Hello Lily&lt;/p&gt;.
+/// </code>
+/// More, run by tests: Examples/Froglet/fletx/.
+/// </example>
 public static class FletPage
 {
     /// <summary>The name of the root component an application without a page exports.</summary>

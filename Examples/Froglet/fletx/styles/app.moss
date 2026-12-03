@@ -1,0 +1,29 @@
+// The look of the styles example, in typed MOSS. Each style is a typed value in app.fletx (s.card, s.item(...)):
+// a name or a variant that does not exist does not compile. `frog build` writes app.css from this file.
+tokens {
+    color.text: #1b2130
+    color.accent: #3d63dd
+    color.panel: #ffffff
+}
+
+style card {
+    display: flex
+    direction: column
+    gap: 6px
+    padding: 12px
+    radius: 8px
+    background: color.panel
+}
+
+style item {
+    padding: 4px 8px
+    color: color.text
+    variant selected {
+        color: color.accent
+        font-weight: 600
+    }
+    variant size: small | default medium | large {
+        small { font-size: 11px }
+        large { font-size: 15px }
+    }
+}
