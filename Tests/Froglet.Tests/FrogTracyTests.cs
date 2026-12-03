@@ -187,6 +187,7 @@ public sealed class FrogTracyTests : IDisposable
         Assert.Contains("- trace.json: not usable (" + said, summary);
         Assert.Contains("the capture has everything", summary);
         Assert.Contains("\n- Exit code: 0\n- trace.json: not usable (", summary);
+        Assert.Contains("\n- `trace.json`: not usable for this run (see above).\n", summary);
         Assert.DoesNotContain("## Where the time goes", summary);
         Assert.DoesNotContain("- Zones:", summary);
     }

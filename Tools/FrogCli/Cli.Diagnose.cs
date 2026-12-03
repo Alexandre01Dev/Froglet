@@ -385,18 +385,23 @@ internal sealed partial class Cli
         Task programExit = program.WaitForExitAsync();
         Task captureExit = capturing.WaitForExitAsync();
         bool captureLost = false;
+        bool stopped = false;
         if (await Task.WhenAny(programExit, captureExit) == captureExit && !program.HasExited)
         {
             // The capture ended first: --seconds ran out, or the tool failed. Either way the program has nobody to
             // wait for; it is given a moment to end by itself, then stopped.
             captureLost = seconds is null;
             if (await Task.WhenAny(programExit, Task.Delay(TimeSpan.FromSeconds(2))) != programExit)
+            {
                 Kill(program);
+                stopped = true;
+            }
         }
         await programExit;
         await Task.WhenAll(readOutput, readError);
         clock.Stop();
-        int exitCode = program.ExitCode;
+        // A program frog stopped because --seconds ran out did not fail: its exit code is not the program's own.
+        int exitCode = stopped && !captureLost ? 0 : program.ExitCode;
         Console.Out.Flush();
 
         // The program is gone: the capture tool sees the connection close and writes its file.
@@ -426,6 +431,8 @@ internal sealed partial class Cli
         _out.Error($"  {FrogTracy.CaptureFileName,-14} open it in Tracy's viewer ({FrogTracy.Version})");
         _out.Error($"  {FrogTracy.TraceFileName,-14} " + (exportCode == 0 ? "for Scalpel and ui.perfetto.dev" : "NOT written: " + Terminal.Truncate(exportOutput.Trim(), 300)));
         _out.Error($"  {FrogTraceReports.SummaryFileName,-14} read it first: frog trace {app}");
+        if (stopped)
+            _out.Error(_out.Dim($"  the program was stopped after {seconds} s (--seconds)"));
         if (exitCode != 0)
             _out.Error(_out.Dim($"  the program ended with exit code {exitCode}"));
         return exportCode != 0 && exitCode == 0 ? FailureExitCode : exitCode;

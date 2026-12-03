@@ -293,8 +293,9 @@ public static class FrogDiagnosisReport
         text.Add("## Next");
         text.Add("- `" + FrogTracy.CaptureFileName + "`: the whole run; open it in Tracy's viewer, release " + FrogTracy.Version +
             " (zones show the Froglet source, which the capture carries).");
-        text.Add("- `" + FrogTracy.TraceFileName + "`: the same run as Chrome trace events, the black box's format, for Scalpel " +
-            "and https://ui.perfetto.dev (Docs/froglet/tracy.md says what each event is).");
+        text.Add("- `" + FrogTracy.TraceFileName + "`: " + (problem is not null ? "not usable for this run (see above)."
+            : "the same run as Chrome trace events, the black box's format, for Scalpel " +
+              "and https://ui.perfetto.dev (Docs/froglet/tracy.md says what each event is)."));
         text.Add("- `" + FrogTracy.LogsFileName + "`: " + lines.Count.ToString("N0", CultureInfo.InvariantCulture) +
             " lines the program wrote (standard output and error).");
         if (text.Count > MaxSummaryLines)
