@@ -624,6 +624,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                 [
                     _out.Dim($"{FrogFormat.Count(preview.Files.Count, "file", "files")} · " +
                              $"{FrogFormat.Bytes(preview.Archive.LongLength)} · {preview.Integrity[..19]}…"),
+                    _out.Dim(examples > 0 ? $"{FrogFormat.Count(examples, "runnable example", "runnable examples")} checked" : "no runnable example"),
                     .. preview.Files.Select(file => "  " + file)
                 ];
                 Succeed($"Ready to publish {preview.Name} {preview.Version} (dry run)", lines);

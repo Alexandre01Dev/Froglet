@@ -50,6 +50,13 @@ MUTANTS = [
     ("M29", "Froglet.Registry/RegistryService.cs", "if (FrogDocPackage.FromArchive(archive) is { } docs &&", "if (false && FrogDocPackage.FromArchive(archive) is { } docs &&", "doc package not validated at publish"),
     ("M30", "Froglet.Packages/FrogDocPackage.cs", 'if (bytes.Length > MaxPageBytes)\n                    throw new FrogDocPackageException("FD005", $"docs/{path} is over {MaxPageBytes / 1024} KiB.");', "", "doc pages unbounded"),
     ("M31", "Froglet.Packages/FrogDocPackage.cs", 'if (!seen.Add(path))', "if (!seen.Add(path) && false)", "duplicate doc pages accepted"),
+    ("M32", "Froglet.Packages/FrogRunnableWorkspace.cs", "if (!string.Equals(actual, package.Integrity, StringComparison.Ordinal))", "if (false)", "runnable example archives not checked against their integrity"),
+    ("M33", "Froglet.Packages/FrogRunnableWorkspace.cs", "if (version.DeclaredCapabilities.Count > 0)", "if (false)", "packages with capabilities run in the browser"),
+    ("M34", "Froglet.Packages/FrogRunnableWorkspace.cs", "if (!verified.TryGetValue(dependency, out var resolved) ||", "if (verified.TryGetValue(dependency, out var resolved) && false &&", "a runnable example's closure not checked"),
+    ("M35", "Froglet.Registry/Web/WebAuth.cs", '"sandbox allow-scripts; default-src', '"default-src', "the run frame not sandboxed"),
+    ("M36", "Web/Froglet.Playground.Wasm/wwwroot/froglet-runnable.js", 'frame.setAttribute("sandbox", "allow-scripts");', 'frame.setAttribute("sandbox", "allow-scripts allow-same-origin");', "the run frame shares the registry's origin"),
+    ("M37", "Web/Froglet.Playground.Wasm/wwwroot/froglet-runnable.js", "if (event.source !== frame.contentWindow) return;", "", "the page listens to any frame's messages"),
+    ("M38", "Froglet.Registry/RegistryService.cs", "string? reason = resolution.Packages.Select(", "string? reason = null; _ = resolution.Packages.Select(", "the runnable API ignores why a package cannot run"),
     ("M25", "Froglet.Registry/Web/WebAuth.cs", "!remote.MapToIPv6().Equals(proxy.MapToIPv6())", "false", "X-Forwarded-For believed from anyone"),
 ]
 

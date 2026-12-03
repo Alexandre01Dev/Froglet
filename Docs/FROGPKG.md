@@ -108,6 +108,43 @@ A library's docs travel in its archive under `docs/` (`Froglet.Packages/FrogDocP
 docs) and the reason, and renders a valid one in a job. The format is frog-docs' (`FORMAT.md`); until its v0 is
 published, frogpkg reads the shape agreed on the `docs-frogpkg` thread.
 
+## Runnable examples
+
+A package's README and docs pages may mark examples readers can run in their browser, with the package plugged in
+(the user's decision of 2026-12-03):
+
+````markdown
+```froglet run
+import json.{field};
+print(field("city", "Lyon"));
+```
+
+```output
+"city": "Lyon"
+```
+````
+
+- **Checked by the author.** `frog publish` runs every `froglet run` block against the package about to be published,
+  in the same kind of project the browser uses, and refuses one that does not compile, fails, or prints something
+  else than its `output` block — like cargo's doc tests. The output a page shows next to Run is the output the code
+  gives. The registry never runs package code.
+- **Nothing loads on a page view.** The page shows the code and the expected output; the Run bar is hidden until
+  `froglet-runnable.js` (served by the registry under `/run/`) reveals it. A click replaces the block with a frame.
+- **The frame** (`/run/runnable.html`) is sandboxed without `allow-same-origin`: an opaque origin, with no cookie, no
+  storage, no access to the registry's pages, and every request anonymous; its policy lets it run WebAssembly and fetch
+  the registry's public files only. It gets the version's closure from `GET /api/v2/packages/{name}/{version}/runnable`
+  (the packages resolved as frog resolves them, with the integrities their index publishes), downloads the archives,
+  and hands them to the Froglet playground's runtime, which checks each against its integrity and unpacks it as an
+  install does into .NET's in-memory file system (`FrogRunnableWorkspace`). `import json` then resolves as for an
+  installed package; the language server sees the same files. Runs keep the playground's budgets (instructions,
+  5 s, an output cap).
+- **Pure Froglet only.** A package that declares a capability or ships native libraries shows its examples with the
+  reason it cannot run there.
+- **Hosting.** `--playground <dir>` names the published playground (`dotnet publish Web/Froglet.Playground.Wasm -c
+  Release`, its `wwwroot`); `--monaco <dir>` names Monaco's `min` folder (the `monaco-editor` npm package), else the
+  frame uses a plain editor. Both are served by the registry itself: no CDN. Without `--playground`, examples stay
+  static.
+
 ## Signatures
 
 A publisher makes a key (`frog key generate`, kept in `~/.frog/keys/default.ed25519`, readable by its owner only)

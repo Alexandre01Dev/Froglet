@@ -35,6 +35,24 @@ froglet.stop();                                            // stops the run in p
   one starts at once.
 - `readLine()` (global, returns `String?`) reads `stdin`. It is a playground host function, not `std`.
 
+## Packages: runnable examples (frogpkg)
+
+```js
+const froglet = await loadFroglet();
+await froglet.usePackages([{ name: "json", version: "1.0.0", integrity: "sha256:…", archive: bytes }, …]);
+await froglet.run('import json.{field};\nprint(field("a", "b"));');
+```
+
+`usePackages` gives every later compile, run and LSP request a project holding these packages
+(`Froglet.Packages/FrogRunnableWorkspace.cs`): each archive is checked against its integrity and unpacked by the same
+rules as `frog install`, into .NET's in-memory file system, under a manifest that depends on all of them; a mismatch
+refuses them all. A runtime started after a stop or a time limit gets them again. The language server sees them when
+the document is `file:///frogpkg/example/main.flet`. Only pure Froglet packages are accepted.
+
+`froglet-runnable.js` (for the page) and `runnable.html` / `runnable-frame.js` (the sandboxed frame) are the reusable
+component frogpkg uses: any page with `data-froglet-run` blocks can load them from wherever the playground is served
+(see `Docs/FROGPKG.md`, *Runnable examples*). `test/runnable.mjs` checks the workspace under Node with real archives.
+
 ## Checking an answer (InTrain)
 
 Append hidden test code to the learner's code, run, compare `stdout` (see `embed.html`). InTrain's check
