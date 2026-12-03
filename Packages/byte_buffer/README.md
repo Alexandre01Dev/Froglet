@@ -14,7 +14,7 @@ writer.f64(1.5);
 print(writer.bytes);
 
 var reader = ByteReader(writer.bytes);
-print(reader.varInt(), reader.varUInt(), reader.f64(), reader.finished());
+print(reader.readVarInt(), reader.readVarUInt(), reader.readF64(), reader.finished());
 print(adler32(writer.bytes, 0, writer.length()));
 ```
 
@@ -35,7 +35,7 @@ frog add byte_buffer
 | Member | Does |
 |---|---|
 | `ByteWriter` | `u8`, `u16`, `u32`, `varUInt`, `varInt`, `f64`, `raw`, `block`; the result is its `bytes` |
-| `ByteReader` | the same reads, from `at` to `end`; `ByteReader.slice(bytes, start, end)` reads a part of a list |
+| `ByteReader` | `readU8`, `readU16`, `readU32`, `readVarUInt`, `readVarInt`, `readF64`, `readRaw`, `readBlock`, `skip`; `ByteReader.slice(bytes, start, end)` reads a part of a list |
 | `adler32(bytes, start, end)` | the checksum of RFC 1950 |
 | `floatParts`, `floatFromParts` | a Float and the two 32-bit halves of its IEEE 754 form |
 

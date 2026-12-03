@@ -42,9 +42,9 @@ export class PagedQueue {
             return 0;
         }
         var reader = ByteReader(bytes);
-        Int low = reader.u32();
-        Int high = reader.u32();
-        Int sum = reader.u32();
+        Int low = reader.readU32();
+        Int high = reader.readU32();
+        Int sum = reader.readU32();
         if (reader.failed || sum != adler32(bytes, 0, 8) || high >= 2147483648) {
             return 0;
         }

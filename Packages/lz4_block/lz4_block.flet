@@ -4,6 +4,9 @@
 /// The format is the LZ4 block format, so blocks written here are read by any LZ4 library and the reverse (a raw
 /// block: no frame header, the caller keeps the uncompressed length). Plain Froglet: runs on every host.
 
+// A byte is given the type UInt8 before it is appended: the native C backend stores a List<UInt8> at that width
+// and accepts nothing wider, and the conversion checks the range on every backend.
+//
 // Written from the format description, "LZ4 Block Format Description" by Yann Collet
 // (https://github.com/lz4/lz4/blob/dev/doc/lz4_Block_format.md, BSD 2-Clause). No code was taken from the reference
 // implementation. A block is a series of sequences: a token (literal length in its high four bits, match length
@@ -94,7 +97,8 @@ fun writeSequence(output: List<UInt8>, source: List<UInt8>, literalStart: Int, l
             matchNibble = 15;
         }
     }
-    output.add(literalNibble * 16 + matchNibble);
+    UInt8 byte1 = literalNibble * 16 + matchNibble;
+    output.add(byte1);
     if (literalLength >= 15) {
         writeLength(output, literalLength - 15);
     }
@@ -102,8 +106,10 @@ fun writeSequence(output: List<UInt8>, source: List<UInt8>, literalStart: Int, l
         output.add(source[index]);
     }
     if (matchLength > 0) {
-        output.add(offset % 256);
-        output.add(offset / 256);
+        UInt8 byte2 = offset % 256;
+        output.add(byte2);
+        UInt8 byte3 = offset / 256;
+        output.add(byte3);
         if (matchLength - 4 >= 15) {
             writeLength(output, matchLength - 19);
         }
@@ -116,7 +122,8 @@ fun writeLength(output: List<UInt8>, extra: Int) {
         output.add(255);
         rest = rest - 255;
     }
-    output.add(rest);
+    UInt8 byte4 = rest;
+    output.add(byte4);
 }
 
 /// Decodes the LZ4 block in `source[start..end]`, appending exactly `rawLength` bytes to `output`.

@@ -5,6 +5,9 @@
 /// the browser playground included. A [`byte_buffer.ByteReader`] never reads past its end: a short or malformed
 /// input sets `failed`, every later read returns zero, and the caller checks `failed` once at the end.
 
+// A byte is given the type UInt8 before it is appended: the native C backend stores a List<UInt8> at that width
+// and accepts nothing wider, and the conversion checks the range on every backend.
+//
 // The variable-length forms follow the Apache Fory XLang serialization specification, version 1.7
 // (https://fory.apache.org/docs/specification/xlang_serialization_spec): varuint32 and varuint64 are little-endian
 // groups of seven bits with a continuation bit, the 64-bit form stops at nine bytes with a full last byte, and the
@@ -21,24 +24,31 @@ export class ByteWriter {
 
     /// One byte, 0 to 255.
     fun u8(value: Int) {
-        this.bytes.add(value);
+        UInt8 byte1 = value;
+        this.bytes.add(byte1);
     }
 
     /// An unsigned 16-bit integer, little-endian.
     fun u16(value: Int) {
-        this.bytes.add(value % 256);
-        this.bytes.add(value / 256);
+        UInt8 byte2 = value % 256;
+        this.bytes.add(byte2);
+        UInt8 byte3 = value / 256;
+        this.bytes.add(byte3);
     }
 
     /// An unsigned 32-bit integer, little-endian.
     fun u32(value: Int) {
         Int rest = value;
-        this.bytes.add(rest % 256);
+        UInt8 byte4 = rest % 256;
+        this.bytes.add(byte4);
         rest = rest / 256;
-        this.bytes.add(rest % 256);
+        UInt8 byte5 = rest % 256;
+        this.bytes.add(byte5);
         rest = rest / 256;
-        this.bytes.add(rest % 256);
-        this.bytes.add(rest / 256);
+        UInt8 byte6 = rest % 256;
+        this.bytes.add(byte6);
+        UInt8 byte7 = rest / 256;
+        this.bytes.add(byte7);
     }
 
     /// A non-negative Int in one to nine bytes (Fory VAR_UINT64): small values take one byte.
@@ -46,11 +56,13 @@ export class ByteWriter {
         Int rest = value;
         Int written = 0;
         while (rest >= 128 && written < 8) {
-            this.bytes.add(rest % 128 + 128);
+            UInt8 byte8 = rest % 128 + 128;
+            this.bytes.add(byte8);
             rest = rest / 128;
             written = written + 1;
         }
-        this.bytes.add(rest);
+        UInt8 byte9 = rest;
+        this.bytes.add(byte9);
     }
 
     /// Any Int in one to nine bytes (Fory VARINT64, ZigZag): values near zero, of either sign, take one byte.
@@ -65,17 +77,21 @@ export class ByteWriter {
         Int first = (magnitude % 64) * 2 + sign;
         Int rest = magnitude / 64;
         if (rest == 0) {
-            this.bytes.add(first);
+            UInt8 byte10 = first;
+            this.bytes.add(byte10);
             return;
         }
-        this.bytes.add(first + 128);
+        UInt8 byte11 = first + 128;
+        this.bytes.add(byte11);
         Int written = 1;
         while (rest >= 128 && written < 8) {
-            this.bytes.add(rest % 128 + 128);
+            UInt8 byte12 = rest % 128 + 128;
+            this.bytes.add(byte12);
             rest = rest / 128;
             written = written + 1;
         }
-        this.bytes.add(rest);
+        UInt8 byte13 = rest;
+        this.bytes.add(byte13);
     }
 
     /// A 64-bit float as its eight IEEE 754 bytes, little-endian (Fory FLOAT64).
@@ -138,7 +154,7 @@ export class ByteReader {
         return !this.failed && this.at == this.end;
     }
 
-    fun u8(): Int {
+    fun readU8(): Int {
         if (this.failed || this.at >= this.end) {
             this.failed = true;
             return 0;
@@ -148,7 +164,7 @@ export class ByteReader {
         return value;
     }
 
-    fun u16(): Int {
+    fun readU16(): Int {
         if (this.failed || this.end - this.at < 2) {
             this.failed = true;
             return 0;
@@ -158,7 +174,7 @@ export class ByteReader {
         return value;
     }
 
-    fun u32(): Int {
+    fun readU32(): Int {
         if (this.failed || this.end - this.at < 4) {
             this.failed = true;
             return 0;
@@ -172,12 +188,12 @@ export class ByteReader {
     }
 
     /// The Int a `varUInt` wrote. A value that does not fit a non-negative Int fails the reader.
-    fun varUInt(): Int {
+    fun readVarUInt(): Int {
         Int value = 0;
         Int scale = 1;
         Int read = 0;
         while (read < 8) {
-            Int byte = this.u8();
+            Int byte = this.readU8();
             if (this.failed) {
                 return 0;
             }
@@ -189,7 +205,7 @@ export class ByteReader {
             read = read + 1;
         }
         // Ninth byte: eight full bits on top of 56. Only seven of them fit a non-negative Int.
-        Int last = this.u8();
+        Int last = this.readU8();
         if (this.failed || last > 127) {
             this.failed = true;
             return 0;
@@ -198,8 +214,8 @@ export class ByteReader {
     }
 
     /// The Int a `varInt` wrote.
-    fun varInt(): Int {
-        Int first = this.u8();
+    fun readVarInt(): Int {
+        Int first = this.readU8();
         if (this.failed) {
             return 0;
         }
@@ -210,7 +226,7 @@ export class ByteReader {
             Int read = 1;
             Bool open = true;
             while (open && read < 8) {
-                Int byte = this.u8();
+                Int byte = this.readU8();
                 if (this.failed) {
                     return 0;
                 }
@@ -225,7 +241,7 @@ export class ByteReader {
             }
             if (open) {
                 // Ninth byte: bits 55 to 62 of the magnitude.
-                Int last = this.u8();
+                Int last = this.readU8();
                 if (this.failed) {
                     return 0;
                 }
@@ -239,9 +255,9 @@ export class ByteReader {
     }
 
     /// The Float an `f64` wrote.
-    fun f64(): Float {
-        Int low = this.u32();
-        Int high = this.u32();
+    fun readF64(): Float {
+        Int low = this.readU32();
+        Int high = this.readU32();
         if (this.failed) {
             return 0.0;
         }
@@ -249,7 +265,7 @@ export class ByteReader {
     }
 
     /// The next `count` bytes as a new list. A count that is negative or larger than what is left fails the reader.
-    fun raw(count: Int): List<UInt8> {
+    fun readRaw(count: Int): List<UInt8> {
         List<UInt8> result = [];
         if (this.failed || count < 0 || count > this.end - this.at) {
             this.failed = true;
@@ -265,9 +281,9 @@ export class ByteReader {
     }
 
     /// The byte string a `block` wrote. Its length is checked against what is left before anything is copied.
-    fun block(): List<UInt8> {
-        Int count = this.varUInt();
-        return this.raw(count);
+    fun readBlock(): List<UInt8> {
+        Int count = this.readVarUInt();
+        return this.readRaw(count);
     }
 
     /// Moves forward by `count` bytes without reading them.

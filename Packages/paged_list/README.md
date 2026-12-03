@@ -142,5 +142,5 @@ elements added since the last full page or `sync` are missing, and none is wrong
 
 ## Not in scope
 
-Changing or removing elements, sorted access, and other shapes: there is `paged_queue` for first-in first-out and
-`paged_map` for keys; trees and graphs on disk are not part of these packages.
+Changing or removing elements, sorted access, and other shapes. `paged_queue` covers first-in first-out. A map
+with its values on disk is not written yet; trees and graphs on disk are out of scope for these packages.

@@ -18,7 +18,7 @@ export fun intCodec(): PageCodec {
             var reader = ByteReader(bytes);
             List items = [];
             while (reader.remaining() > 0 && !reader.failed) {
-                items.add(reader.varInt());
+                items.add(reader.readVarInt());
             }
             if (reader.failed) {
                 throw Error("CodecError", "A page of Ints is cut short.");
@@ -41,7 +41,7 @@ export fun floatCodec(): PageCodec {
             var reader = ByteReader(bytes);
             List items = [];
             while (reader.remaining() > 0 && !reader.failed) {
-                items.add(reader.f64());
+                items.add(reader.readF64());
             }
             if (reader.failed) {
                 throw Error("CodecError", "A page of Floats is cut short.");
@@ -64,7 +64,7 @@ export fun bytesCodec(): PageCodec {
             var reader = ByteReader(bytes);
             List items = [];
             while (reader.remaining() > 0 && !reader.failed) {
-                items.add(reader.block());
+                items.add(reader.readBlock());
             }
             if (reader.failed) {
                 throw Error("CodecError", "A page of byte strings is cut short.");

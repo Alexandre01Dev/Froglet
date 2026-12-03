@@ -475,7 +475,7 @@ export class AppendLog {
         Int payloadStart = header.headerBytes;
         Int payloadEnd = payloadStart + header.storedLength;
         var trailer = ByteReader.slice(bytes, payloadEnd, bytes.length);
-        Int checksum = trailer.u32();
+        Int checksum = trailer.readU32();
         if (trailer.failed || checksum != adler32(bytes, payloadStart, payloadEnd)) {
             return -11;
         }
@@ -492,9 +492,9 @@ export class AppendLog {
         List<Int> keys = [];
         Int key = header.firstKey;
         for (index in 0..header.recordCount) {
-            key = key + reader.varUInt();
+            key = key + reader.readVarUInt();
             keys.add(key);
-            records.add(reader.block());
+            records.add(reader.readBlock());
             if (reader.failed) {
                 return -13;
             }
@@ -810,9 +810,9 @@ export class BlockHeader {
     /// this version wrote: every field is checked against the others and against `maxBlockBytes`.
     fun parse(bytes: List<UInt8>, start: Int, maxBlockBytes: Int): Int {
         var reader = ByteReader.slice(bytes, start, bytes.length);
-        Int marker = reader.u8();
-        Int flags = reader.u8();
-        Int fieldBytes = reader.u8();
+        Int marker = reader.readU8();
+        Int flags = reader.readU8();
+        Int fieldBytes = reader.readU8();
         if (reader.failed) {
             return -12;
         }
@@ -824,17 +824,17 @@ export class BlockHeader {
         }
         Int fieldsEnd = start + 3 + fieldBytes;
         var fields = ByteReader.slice(bytes, start + 3, fieldsEnd);
-        this.recordCount = fields.varUInt();
-        this.firstRecord = fields.varUInt();
-        this.firstKey = fields.varInt();
-        this.lastKey = fields.varInt();
-        this.rawLength = fields.varUInt();
-        this.storedLength = fields.varUInt();
+        this.recordCount = fields.readVarUInt();
+        this.firstRecord = fields.readVarUInt();
+        this.firstKey = fields.readVarInt();
+        this.lastKey = fields.readVarInt();
+        this.rawLength = fields.readVarUInt();
+        this.storedLength = fields.readVarUInt();
         if (!fields.finished()) {
             return -10;
         }
         var sum = ByteReader.slice(bytes, fieldsEnd, fieldsEnd + 4);
-        if (sum.u32() != adler32(bytes, start, fieldsEnd)) {
+        if (sum.readU32() != adler32(bytes, start, fieldsEnd)) {
             return -11;
         }
         this.compressed = flags == 1;
