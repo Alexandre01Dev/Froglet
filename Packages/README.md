@@ -32,8 +32,17 @@ the README as the first page, the API reference generated from the `///` comment
 | `docs/design.md` | `append_log`, `paged_list` | the decisions in full: explicit paged collections, Fory, deltas, LZ4 rather than zstd, what was set aside (columns, trees, graphs), with the size and speed measurements and their conditions |
 | `docs/guarantees.md` | `append_log`, `paged_list` | damaged files, sudden stop, refused writes, concurrent use, hosts without a disk |
 | `docs/packages.md` | every package | the family: which package rests on which, which to choose |
+| `docs/examples.md` | every package | one short example per public declaration, each a program with its output: the examples of the `///` comments, written out by `tools/doc-examples.py` |
 
-Every example marked `froglet run` is run by `frog publish` and its output compared. `frog doc` in a package
+Every example marked `froglet run` is run by `frog publish` and its output compared.
+
+**Examples in the code.** Every public class and function has a short example in its `///` comment, where each
+`print` line ends with what it prints. `python3 -I Packages/tools/doc-examples.py` writes them out as
+`docs/examples.md`, so `frog publish` runs each one, and `run-tests.sh` refuses a page that is not what the
+sources give. A new public function gets its example the same way (the script's header says how to have the
+outputs filled in). Two exceptions: the methods of `MemoryStorage` and `FileStorage` that implement
+`block_storage.Storage` carry their example on the interface, and the examples of `file_storage` need a real
+folder, so its page shows them without a Run button and `file_storage_test.flet` checks them instead. `frog doc` in a package
 folder writes the documentation package to `.frog/doc`.
 
 ## First consumer

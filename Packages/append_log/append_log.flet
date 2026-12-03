@@ -24,6 +24,10 @@ import block_storage.{Storage, storageErrorText};
 // Payload, once uncompressed: per record, its key minus the previous record's key, its length, its bytes.
 
 /// What a negative code of an [`append_log.AppendLog`] operation means. Codes -1 to -5 come from the storage.
+///
+/// ```froglet
+/// print(logErrorText(-11));   // a block's checksum does not match its content
+/// ```
 export fun logErrorText(code: Int): String {
     if (code >= 0) {
         return "no error";
@@ -68,11 +72,23 @@ export fun logErrorText(code: Int): String {
 }
 
 /// The `Error` for a negative code: its code is `LogError`, its message says what happened.
+///
+/// ```froglet
+/// print(logError(-15));   // Error(LogError): no record at this position (-15)
+/// ```
 export fun logError(code: Int): Error {
     return Error("LogError", logErrorText(code) + " (" + str(code) + ")");
 }
 
 /// How a log writes. The defaults suit records of a few bytes to a few kilobytes.
+///
+/// ```froglet
+/// var options = LogOptions();
+/// options.blockBytes = 4096;
+/// options.compress = false;
+/// var log = AppendLog(MemoryStorage(), "events", options);
+/// print(log.start());   // 0
+/// ```
 export class LogOptions {
     /// A block is written once the records waiting for it reach this many bytes.
     var blockBytes: Int = 65536;
@@ -86,6 +102,15 @@ export class LogOptions {
 }
 
 /// An append-only log named `name` in a storage. Create it, then `open` (or `start`) it.
+///
+/// ```froglet
+/// var storage = MemoryStorage();
+/// var log = AppendLog(storage, "events", LogOptions());
+/// log.open();
+/// List<UInt8> record = [1, 2, 3];
+/// log.append(record);
+/// print(log.length, log.read(0));   // 1 Ok([1, 2, 3])
+/// ```
 export class AppendLog {
     /// The storage the files live in.
     var storage: Storage;
@@ -144,6 +169,11 @@ export class AppendLog {
     var cachedKeys: List<Int> = [];
 
     /// A log named `name` in `storage`. Nothing is read or written until `start` or `open`.
+    ///
+    /// ```froglet
+    /// var log = AppendLog(MemoryStorage(), "events", LogOptions());
+    /// print(log.opened, log.length);   // false 0
+    /// ```
     init(storage: Storage, name: String, options: LogOptions) {
         this.storage = storage;
         this.name = name;
@@ -152,6 +182,11 @@ export class AppendLog {
     }
 
     /// The file name of segment `number`: `<name>.<six digits>.seg`.
+    ///
+    /// ```froglet
+    /// var log = AppendLog(MemoryStorage(), "events", LogOptions());
+    /// print(log.segmentName(7));   // events.000007.seg
+    /// ```
     fun segmentName(number: Int): String {
         String digits = str(number);
         while (digits.length < 6) {
@@ -187,6 +222,17 @@ export class AppendLog {
     /// A block header that cannot be trusted ends its segment there: in the last segment that is the tail a
     /// crash left (`recoveredBytes`), and the next append overwrites it; elsewhere the records behind it are
     /// counted in `lostRecords` and reading them is an error.
+    ///
+    /// ```froglet
+    /// var storage = MemoryStorage();
+    /// var log = AppendLog(storage, "events", LogOptions());
+    /// print(log.start());   // 0
+    /// List<UInt8> record = [1, 2, 3];
+    /// log.put(record, 0);
+    /// log.close();
+    /// var again = AppendLog(storage, "events", LogOptions());
+    /// print(again.start());   // 1
+    /// ```
     fun start(): Int {
         if (this.closed) {
             return -16;
@@ -312,6 +358,14 @@ export class AppendLog {
 
     /// Appends a record with a key. Keys never decrease: a time, a sequence number. Returns the record's
     /// position. The record is in memory until its block is written (`sync`, or enough records).
+    ///
+    /// ```froglet
+    /// var log = AppendLog(MemoryStorage(), "events", LogOptions());
+    /// log.start();
+    /// List<UInt8> record = [1, 2, 3];
+    /// print(log.put(record, 100), log.put(record, 105));   // 0 1
+    /// print(log.put(record, 99));   // -18
+    /// ```
     fun put(record: List<UInt8>, key: Int): Int {
         if (this.closed) {
             return -16;
@@ -346,6 +400,16 @@ export class AppendLog {
 
     /// Writes the records waiting in memory as one block. Returns how many records it wrote. When the storage
     /// refuses, the records stay in memory and the next `sync` tries again.
+    ///
+    /// ```froglet
+    /// var storage = MemoryStorage();
+    /// var log = AppendLog(storage, "events", LogOptions());
+    /// log.start();
+    /// List<UInt8> record = [1, 2, 3];
+    /// log.put(record, 0);
+    /// print(storage.totalBytes());   // 0
+    /// print(log.sync(), log.sync(), storage.totalBytes() > 0);   // 1 0 true
+    /// ```
     fun sync(): Int {
         if (this.closed) {
             return -16;
@@ -438,6 +502,23 @@ export class AppendLog {
     }
 
     /// Drops the decoded block kept from the last read, so the next read goes to storage again.
+    ///
+    /// ```froglet
+    /// var storage = MemoryStorage();
+    /// var log = AppendLog(storage, "events", LogOptions());
+    /// log.start();
+    /// List<UInt8> record = [1, 2, 3];
+    /// log.put(record, 0);
+    /// log.sync();
+    /// List<UInt8> into = [];
+    /// log.fetch(0, into);
+    /// Int reads = storage.reads;
+    /// log.fetch(0, into);
+    /// print(storage.reads - reads);   // 0
+    /// log.forgetCachedBlock();
+    /// log.fetch(0, into);
+    /// print(storage.reads - reads);   // 1
+    /// ```
     fun forgetCachedBlock() {
         List<List<UInt8>> noRecords = [];
         List<Int> noKeys = [];
@@ -530,6 +611,16 @@ export class AppendLog {
 
     /// Appends the bytes of the record at `position` to `into`. Returns the record's length, or a negative code
     /// and leaves `into` unchanged.
+    ///
+    /// ```froglet
+    /// var log = AppendLog(MemoryStorage(), "events", LogOptions());
+    /// log.start();
+    /// List<UInt8> record = [1, 2, 3];
+    /// log.put(record, 0);
+    /// List<UInt8> into = [];
+    /// print(log.fetch(0, into), into);   // 3 [1, 2, 3]
+    /// print(log.fetch(5, into), into);   // -15 [1, 2, 3]
+    /// ```
     fun fetch(position: Int, into: List<UInt8>): Int {
         if (this.closed) {
             return -16;
@@ -566,6 +657,17 @@ export class AppendLog {
 
     /// Appends the records from `start` (included) to `end` (excluded) to `into`, each as its own list. All or
     /// nothing: on a negative code `into` is unchanged.
+    ///
+    /// ```froglet
+    /// var log = AppendLog(MemoryStorage(), "events", LogOptions());
+    /// log.start();
+    /// List<UInt8> first = [1, 2, 3];
+    /// List<UInt8> second = [4, 5];
+    /// log.put(first, 0);
+    /// log.put(second, 1);
+    /// List<List<UInt8>> into = [];
+    /// print(log.fetchRange(0, 2, into), into);   // 2 [[1, 2, 3], [4, 5]]
+    /// ```
     fun fetchRange(start: Int, end: Int, into: List<List<UInt8>>): Int {
         if (start < 0 || end > this.length || start > end) {
             if (this.closed) {
@@ -592,6 +694,15 @@ export class AppendLog {
     }
 
     /// The key of the record at `position`, through `into` (one value appended). Returns 0 or a negative code.
+    ///
+    /// ```froglet
+    /// var log = AppendLog(MemoryStorage(), "events", LogOptions());
+    /// log.start();
+    /// List<UInt8> record = [1, 2, 3];
+    /// log.put(record, 100);
+    /// List<Int> key = [];
+    /// print(log.fetchKey(0, key), key);   // 0 [100]
+    /// ```
     fun fetchKey(position: Int, into: List<Int>): Int {
         if (this.closed) {
             return -16;
@@ -630,6 +741,16 @@ export class AppendLog {
 
     /// The position of the first record whose key is `key` or more: `length` when every key is lower. Uses the
     /// index to pick the block, then reads that one block. A negative code when the block cannot be read.
+    ///
+    /// ```froglet
+    /// var log = AppendLog(MemoryStorage(), "events", LogOptions());
+    /// log.start();
+    /// List<UInt8> record = [1, 2, 3];
+    /// log.put(record, 100);
+    /// log.put(record, 105);
+    /// log.put(record, 110);
+    /// print(log.seekKey(101), log.seekKey(110), log.seekKey(111));   // 1 2 3
+    /// ```
     fun seekKey(key: Int): Int {
         if (this.closed) {
             return -16;
@@ -672,6 +793,17 @@ export class AppendLog {
     }
 
     /// The bytes the log's segment files take in the storage.
+    ///
+    /// ```froglet
+    /// var storage = MemoryStorage();
+    /// var log = AppendLog(storage, "events", LogOptions());
+    /// log.start();
+    /// List<UInt8> record = [1, 2, 3];
+    /// log.put(record, 0);
+    /// print(log.storedBytes());   // 0
+    /// log.sync();
+    /// print(log.storedBytes() == storage.totalBytes(), log.storedBytes() > 0);   // true true
+    /// ```
     fun storedBytes(): Int {
         Int total = 0;
         for (size in this.segmentSizes) {
@@ -681,12 +813,38 @@ export class AppendLog {
     }
 
     /// How many segment files the log has.
+    ///
+    /// ```froglet
+    /// var log = AppendLog(MemoryStorage(), "events", LogOptions());
+    /// log.start();
+    /// print(log.segmentCount());   // 0
+    /// List<UInt8> record = [1, 2, 3];
+    /// log.put(record, 0);
+    /// log.sync();
+    /// print(log.segmentCount());   // 1
+    /// ```
     fun segmentCount(): Int {
         return this.segmentNumbers.length;
     }
 
     /// The position of the first record of the second-oldest segment: what `dropOldestSegment` would leave as
     /// the oldest record. -1 when there is only one segment, or when that segment holds no block yet.
+    ///
+    /// ```froglet
+    /// var options = LogOptions();
+    /// options.blockBytes = 64;
+    /// options.segmentBytes = 256;
+    /// var log = AppendLog(MemoryStorage(), "events", options);
+    /// log.start();
+    /// List<UInt8> record = [1, 2, 3, 4, 5, 6, 7, 8];
+    /// for (position in 0..100) {
+    ///     log.put(record, position);
+    /// }
+    /// log.sync();
+    /// Int next = log.firstRecordAfterOldestSegment();
+    /// log.dropOldestSegment();
+    /// print(next > 0, log.firstAvailable == next);   // true true
+    /// ```
     fun firstRecordAfterOldestSegment(): Int {
         if (this.segmentNumbers.length < 2) {
             return -1;
@@ -703,6 +861,23 @@ export class AppendLog {
     /// Deletes the oldest segment file and forgets its records: `firstAvailable` moves past them and reading
     /// them is an error from then on. The segment being written is never dropped. Returns the bytes freed, 0
     /// when there is nothing to drop, or a negative code.
+    ///
+    /// ```froglet
+    /// var options = LogOptions();
+    /// options.blockBytes = 64;
+    /// options.segmentBytes = 256;
+    /// var log = AppendLog(MemoryStorage(), "events", options);
+    /// log.start();
+    /// List<UInt8> record = [1, 2, 3, 4, 5, 6, 7, 8];
+    /// for (position in 0..100) {
+    ///     log.put(record, position);
+    /// }
+    /// log.sync();
+    /// Int segments = log.segmentCount();
+    /// print(log.dropOldestSegment() > 0, segments - log.segmentCount());   // true 1
+    /// List<UInt8> into = [];
+    /// print(log.fetch(0, into), log.fetch(99, into));   // -17 8
+    /// ```
     fun dropOldestSegment(): Int {
         if (this.closed) {
             return -16;
@@ -740,6 +915,16 @@ export class AppendLog {
 
     /// Writes what is waiting, then closes the log: every later operation answers "closed". Returns 0, or the
     /// code of the failed write (the log is closed all the same). Closing twice is fine.
+    ///
+    /// ```froglet
+    /// var log = AppendLog(MemoryStorage(), "events", LogOptions());
+    /// log.start();
+    /// List<UInt8> record = [1, 2, 3];
+    /// log.put(record, 0);
+    /// print(log.close(), log.closed);   // 0 true
+    /// List<UInt8> into = [];
+    /// print(log.fetch(0, into));   // -16
+    /// ```
     fun close(): Int {
         if (this.closed) {
             return 0;
@@ -758,6 +943,11 @@ export class AppendLog {
     }
 
     /// `start` as a Result: the number of records in the log.
+    ///
+    /// ```froglet
+    /// var log = AppendLog(MemoryStorage(), "events", LogOptions());
+    /// print(log.open());   // Ok(0)
+    /// ```
     fun open(): Result<Int, Error> {
         Int code = this.start();
         if (code < 0) {
@@ -767,6 +957,13 @@ export class AppendLog {
     }
 
     /// `put` as a Result: the position of the appended record. Without a key, the position is the key.
+    ///
+    /// ```froglet
+    /// var log = AppendLog(MemoryStorage(), "events", LogOptions());
+    /// log.open();
+    /// List<UInt8> record = [1, 2, 3];
+    /// print(log.append(record), log.append(record));   // Ok(0) Ok(1)
+    /// ```
     fun append(record: List<UInt8>): Result<Int, Error> {
         Int code = this.put(record, this.length);
         if (code < 0) {
@@ -776,6 +973,14 @@ export class AppendLog {
     }
 
     /// `put` with a key, as a Result.
+    ///
+    /// ```froglet
+    /// var log = AppendLog(MemoryStorage(), "events", LogOptions());
+    /// log.open();
+    /// List<UInt8> record = [1, 2, 3];
+    /// print(log.appendWithKey(record, 100));   // Ok(0)
+    /// print(log.appendWithKey(record, 99));   // Err(Error(LogError): a record too large for a block, or a key lower than the previous one (-18))
+    /// ```
     fun appendWithKey(record: List<UInt8>, key: Int): Result<Int, Error> {
         Int code = this.put(record, key);
         if (code < 0) {
@@ -785,6 +990,14 @@ export class AppendLog {
     }
 
     /// `sync` as a Result: how many records were written.
+    ///
+    /// ```froglet
+    /// var log = AppendLog(MemoryStorage(), "events", LogOptions());
+    /// log.open();
+    /// List<UInt8> record = [1, 2, 3];
+    /// log.append(record);
+    /// print(log.flush());   // Ok(1)
+    /// ```
     fun flush(): Result<Int, Error> {
         Int code = this.sync();
         if (code < 0) {
@@ -794,6 +1007,15 @@ export class AppendLog {
     }
 
     /// The record at `position`, or the reason it cannot be given.
+    ///
+    /// ```froglet
+    /// var log = AppendLog(MemoryStorage(), "events", LogOptions());
+    /// log.open();
+    /// List<UInt8> record = [1, 2, 3];
+    /// log.append(record);
+    /// print(log.read(0));   // Ok([1, 2, 3])
+    /// print(log.read(1));   // Err(Error(LogError): no record at this position (-15))
+    /// ```
     fun read(position: Int): Result<List<UInt8>, Error> {
         List<UInt8> into = [];
         Int code = this.fetch(position, into);
@@ -804,6 +1026,16 @@ export class AppendLog {
     }
 
     /// The records from `start` (included) to `end` (excluded), or the reason they cannot all be given.
+    ///
+    /// ```froglet
+    /// var log = AppendLog(MemoryStorage(), "events", LogOptions());
+    /// log.open();
+    /// List<UInt8> first = [1, 2, 3];
+    /// List<UInt8> second = [4, 5];
+    /// log.append(first);
+    /// log.append(second);
+    /// print(log.readRange(0, 2));   // Ok([[1, 2, 3], [4, 5]])
+    /// ```
     fun readRange(start: Int, end: Int): Result<List<List<UInt8>>, Error> {
         List<List<UInt8>> into = [];
         Int code = this.fetchRange(start, end, into);
@@ -815,6 +1047,20 @@ export class AppendLog {
 }
 
 /// The fields at the start of a block, as read from storage and checked.
+///
+/// ```froglet
+/// var storage = MemoryStorage();
+/// var log = AppendLog(storage, "events", LogOptions());
+/// log.start();
+/// List<UInt8> record = [1, 2, 3];
+/// log.put(record, 100);
+/// log.put(record, 105);
+/// log.sync();
+/// List<UInt8> file = storage.files["events.000001.seg"];
+/// var header = BlockHeader();
+/// header.parse(file, 8, 1000000);
+/// print(header.recordCount, header.firstRecord, header.firstKey, header.lastKey);   // 2 0 100 105
+/// ```
 export class BlockHeader {
     /// True when the payload is LZ4-compressed.
     var compressed: Bool = false;
@@ -835,6 +1081,19 @@ export class BlockHeader {
 
     /// Reads a header from `bytes` at `start`. Returns 0, or a negative code when the bytes are not a header
     /// this version wrote: every field is checked against the others and against `maxBlockBytes`.
+    ///
+    /// ```froglet
+    /// var storage = MemoryStorage();
+    /// var log = AppendLog(storage, "events", LogOptions());
+    /// log.start();
+    /// List<UInt8> record = [1, 2, 3];
+    /// log.put(record, 100);
+    /// log.sync();
+    /// List<UInt8> file = storage.files["events.000001.seg"];
+    /// var header = BlockHeader();
+    /// print(header.parse(file, 8, 1000000), header.recordCount);   // 0 1
+    /// print(header.parse(file, 9, 1000000));   // -10
+    /// ```
     fun parse(bytes: List<UInt8>, start: Int, maxBlockBytes: Int): Int {
         var reader = ByteReader.slice(bytes, start, bytes.length);
         Int marker = reader.readU8();

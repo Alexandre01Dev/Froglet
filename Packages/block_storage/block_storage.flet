@@ -6,35 +6,105 @@
 /// and never throws. A read is all or nothing: it appends exactly the bytes asked for, or nothing.
 
 /// A flat folder of named byte files.
+///
+/// ```froglet
+/// Storage storage = MemoryStorage();
+/// List<UInt8> hello = [104, 105];
+/// storage.write("greeting", 0, hello);
+/// print(storage.size("greeting"), storage.names());   // 2 [greeting]
+/// ```
 export interface Storage {
     /// The names of the files, in no particular order.
+    ///
+    /// ```froglet
+    /// Storage storage = MemoryStorage();
+    /// List<UInt8> hello = [104, 105];
+    /// storage.write("greeting", 0, hello);
+    /// print(storage.names());   // [greeting]
+    /// ```
     fun names(): List<String>;
 
     /// The size of a file in bytes, or -1 when it does not exist.
+    ///
+    /// ```froglet
+    /// Storage storage = MemoryStorage();
+    /// List<UInt8> hello = [104, 105];
+    /// storage.write("greeting", 0, hello);
+    /// print(storage.size("greeting"), storage.size("missing"));   // 2 -1
+    /// ```
     fun size(name: String): Int;
 
     /// Appends `count` bytes of the file, starting at `at`, to `into`. Returns `count`, or a negative code and
     /// leaves `into` unchanged: -1 no such file, -2 the range is not inside the file.
+    ///
+    /// ```froglet
+    /// Storage storage = MemoryStorage();
+    /// List<UInt8> hello = [104, 105];
+    /// storage.write("greeting", 0, hello);
+    /// List<UInt8> into = [];
+    /// print(storage.read("greeting", 1, 1, into), into);   // 1 [105]
+    /// print(storage.read("greeting", 1, 5, into), into);   // -2 [105]
+    /// ```
     fun read(name: String, at: Int, count: Int, into: List<UInt8>): Int;
 
     /// Writes `bytes` at offset `at`, creating the file if needed and growing it when the write passes its end.
     /// `at` may not be beyond the end (-2). Returns the number of bytes written.
+    ///
+    /// ```froglet
+    /// Storage storage = MemoryStorage();
+    /// List<UInt8> hello = [104, 105];
+    /// print(storage.write("greeting", 0, hello));   // 2
+    /// print(storage.write("greeting", 2, hello), storage.size("greeting"));   // 2 4
+    /// print(storage.write("greeting", 9, hello));   // -2
+    /// ```
     fun write(name: String, at: Int, bytes: List<UInt8>): Int;
 
     /// Cuts a file down to `size` bytes. -1 no such file, -2 `size` is negative or larger than the file.
+    ///
+    /// ```froglet
+    /// Storage storage = MemoryStorage();
+    /// List<UInt8> hello = [104, 105];
+    /// storage.write("greeting", 0, hello);
+    /// print(storage.truncate("greeting", 1) >= 0, storage.size("greeting"));   // true 1
+    /// ```
     fun truncate(name: String, size: Int): Int;
 
     /// Deletes a file. Returns 0, or -1 when it does not exist.
+    ///
+    /// ```froglet
+    /// Storage storage = MemoryStorage();
+    /// List<UInt8> hello = [104, 105];
+    /// storage.write("greeting", 0, hello);
+    /// print(storage.remove("greeting"), storage.remove("greeting"));   // 0 -1
+    /// ```
     fun remove(name: String): Int;
 
     /// When the file was last written, in seconds on the storage's clock, or -1 when it does not exist.
+    ///
+    /// ```froglet
+    /// var storage = MemoryStorage();
+    /// storage.clock = 1000;
+    /// List<UInt8> hello = [104, 105];
+    /// storage.write("greeting", 0, hello);
+    /// print(storage.modified("greeting"), storage.modified("missing"));   // 1000 -1
+    /// ```
     fun modified(name: String): Int;
 
     /// The storage's clock, in seconds. File storage answers Unix time; memory storage a clock tests can set.
+    ///
+    /// ```froglet
+    /// var storage = MemoryStorage();
+    /// storage.clock = 1000;
+    /// print(storage.now());   // 1000
+    /// ```
     fun now(): Int;
 }
 
 /// What a negative code of a [`block_storage.Storage`] operation means.
+///
+/// ```froglet
+/// print(storageErrorText(-1));   // no such file
+/// ```
 export fun storageErrorText(code: Int): String {
     if (code >= 0) {
         return "no error";
@@ -58,6 +128,10 @@ export fun storageErrorText(code: Int): String {
 }
 
 /// True for a name a storage accepts: 1 to 120 characters, none of them a path separator, and not `.` or `..`.
+///
+/// ```froglet
+/// print(validName("page-1.seg"), validName("a/b"), validName(".."));   // true false false
+/// ```
 export fun validName(name: String): Bool {
     if (name.length == 0 || name.length > 120 || name == "." || name == "..") {
         return false;
@@ -66,6 +140,15 @@ export fun validName(name: String): Bool {
 }
 
 /// Files kept in memory. Nothing survives the program; `clock` is the time `modified` records and `now` answers.
+///
+/// ```froglet
+/// var storage = MemoryStorage();
+/// List<UInt8> hello = [104, 105];
+/// storage.write("greeting", 0, hello);
+/// List<UInt8> into = [];
+/// storage.read("greeting", 0, 2, into);
+/// print(storage.totalBytes(), storage.writes, storage.reads);   // 2 1 1
+/// ```
 export class MemoryStorage : Storage {
     /// The files: name to bytes. Tests reach in here to damage a file.
     var files: Map<String, List<UInt8>> = {};
@@ -180,6 +263,14 @@ export class MemoryStorage : Storage {
     }
 
     /// The bytes of every file together.
+    ///
+    /// ```froglet
+    /// var storage = MemoryStorage();
+    /// List<UInt8> hello = [104, 105];
+    /// storage.write("a", 0, hello);
+    /// storage.write("b", 0, hello);
+    /// print(storage.totalBytes());   // 4
+    /// ```
     fun totalBytes(): Int {
         Int total = 0;
         for (name in this.files) {
