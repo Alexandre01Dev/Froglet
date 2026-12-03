@@ -990,13 +990,14 @@ FROGLET_RT_API void froglet_leak_died(void *cell) {
 
 /*
  * The cells alive in the world that were born after `mark` (0: all), counted by type and reported as one
- * "<count> <type>" line each, most numerous first. Returns how many there are. A build without
+ * "<count> <type>" line each, most numerous first, equal counts in the order their first cell was born (never in the
+ * registry's, which follows addresses and changes from one build to the next). Returns how many there are. A build without
  * FROGLET_TRACK_ALLOCATIONS keeps no registry: it reports that, and returns UINT64_MAX.
  */
 static uint64_t froglet_leak_lines(FrogletWorld *world, uint64_t mark, void (*line)(void *context, const char *text),
         void *context) {
 #ifdef FROGLET_TRACK_ALLOCATIONS
-    typedef struct { const char *type; uint64_t count; } Tally;
+    typedef struct { const char *type; uint64_t count; uint64_t first; } Tally;
     Tally tallies[64];
     size_t kinds = 0;
     uint64_t total = 0, other = 0;
@@ -1015,15 +1016,19 @@ static uint64_t froglet_leak_lines(FrogletWorld *world, uint64_t mark, void (*li
             }
             tallies[kinds].type = entry.type;
             tallies[kinds].count = 0;
+            tallies[kinds].first = entry.born;
             kinds++;
         }
         tallies[at].count++;
+        if (entry.born < tallies[at].first)
+            tallies[at].first = entry.born;
     }
     if (line != NULL) {
         for (size_t done = 0; done < kinds; done++) {
             size_t best = done;
             for (size_t at = done + 1; at < kinds; at++)
-                if (tallies[at].count > tallies[best].count)
+                if (tallies[at].count > tallies[best].count
+                        || (tallies[at].count == tallies[best].count && tallies[at].first < tallies[best].first))
                     best = at;
             Tally swap = tallies[done];
             tallies[done] = tallies[best];

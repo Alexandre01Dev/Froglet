@@ -234,10 +234,46 @@ public sealed class CMemoryTests
         {
             Report report = program.Run(0);
             Assert.Equal("ok 3", report.Answer);
-            Assert.Contains("leak 3 Node", report.Output);
-            Assert.Contains("String", report.Output);
+            // Equal counts come in the order their first cell was born (the list, then the label), not in the
+            // registry's order, which follows addresses: a rebuild of the same program once printed them swapped.
+            Assert.Contains("leak 3 Node\nleak 1 List<Node>\nleak 1 String\n", report.Output.ReplaceLineEndings("\n"));
             Assert.Contains("first=5", report.Output); // three Nodes, the list, the label
             Assert.Contains("second=0", report.Output);
+        }
+    }
+
+    [Theory]
+    [InlineData(Allocator.SystemWithSanitizers)]
+    [InlineData(Allocator.Mimalloc)]
+    public void TheLeakCheckListsEqualCountsInTheOrderTheyWereBorn(Allocator allocator)
+    {
+        // Twelve types with one cell each: the registry holds them in an order that follows their addresses (a mixed
+        // hash), which twelve cells almost never share with their order of birth. The report must not show it: the
+        // same program prints the same lines on every build.
+        const int types = 12;
+        var source = new System.Text.StringBuilder();
+        for (int index = 0; index < types; index++)
+            source.Append($"class Kind{index} {{ var value: Int = {index}; }}\nvar kept{index}: Kind{index}? = null;\n");
+        source.Append("fun kernel(iterations: Int): Int {\n");
+        for (int index = 0; index < types; index++)
+            source.Append($"    kept{index} = Kind{index}();\n");
+        source.Append("    return iterations;\n}\n");
+        if (BuildProgram(source.ToString(), allocator, """
+                uint64_t mark = froglet_leak_mark();
+                kernel_entry(&status);
+                int64_t answer = froglet_as_i64(flet_program_global(GLOBAL_RESULT));
+                printf("ok %lld\n", (long long)answer);
+                printf("first=%llu\n", (unsigned long long)froglet_leak_check(mark, line, NULL));
+                flet_program_release();
+                """, $"Int result = kernel({types});") is not { } program)
+            return;
+        using (program)
+        {
+            Report report = program.Run(0);
+            Assert.Equal($"ok {types}", report.Answer);
+            string expected = string.Concat(Enumerable.Range(0, types).Select(index => $"leak 1 Kind{index}\n"));
+            Assert.Contains(expected, report.Output.ReplaceLineEndings("\n"));
+            Assert.Contains($"first={types}", report.Output);
         }
     }
 

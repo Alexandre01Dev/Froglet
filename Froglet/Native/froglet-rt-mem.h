@@ -226,7 +226,8 @@ FROGLET_RT_API bool froglet_fuel_out(FrogletStatus *status);
 FROGLET_RT_API uint64_t froglet_leak_mark(void);
 /*
  * "This block does not leak": collects the cycles, then reports each type of the cells born since `mark` and still
- * alive, as "<count> <type>" lines, most numerous first. Returns their number, 0 when the block left nothing; a
+ * alive, as "<count> <type>" lines, most numerous first, equal counts in the order their first cell was born.
+ * Returns their number, 0 when the block left nothing; a
  * build without FROGLET_TRACK_ALLOCATIONS keeps no registry and returns UINT64_MAX.
  */
 FROGLET_RT_API uint64_t froglet_leak_check(uint64_t mark, void (*line)(void *context, const char *text),

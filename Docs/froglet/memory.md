@@ -183,7 +183,8 @@ registry of its live cells, by type:
 
 - **"This block does not leak"**: `uint64_t mark = froglet_leak_mark();` … the block … then
   `froglet_leak_check(mark, line, context)` collects the cycles and reports each type of the cells born since the mark
-  and still alive, as `"<count> <type>"` lines (`"3 Node"`, `"1 List<Node>"`, `"1 String"`), most numerous first, and
+  and still alive, as `"<count> <type>"` lines (`"3 Node"`, `"1 List<Node>"`, `"1 String"`), most numerous first (equal
+  counts in the order their first cell was born, so the same program prints the same lines on every build), and
   returns their number. 0: the block left nothing.
 - **Closing a world** (`froglet_world_close`, a library's `destroy`) reports what is still alive then as a leak, by
   type — with `FROGLET_LEAK_REPORT=1`, on stderr, or to the callback given.
