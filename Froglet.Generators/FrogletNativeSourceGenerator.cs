@@ -2060,10 +2060,6 @@ public sealed class FrogletNativeSourceGenerator : IIncrementalGenerator
 
     private static string Boolean(bool value) => value ? "true" : "false";
 
-    private static string NormalizeLineEndings(string value) => value
-        .Replace("\r\n", "\n")
-        .Replace('\r', '\n');
-
     private static string ToBase64(string value) => Convert.ToBase64String(Encoding.UTF8.GetBytes(value));
 
     private sealed class NativeModuleCandidate

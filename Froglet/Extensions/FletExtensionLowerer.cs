@@ -57,9 +57,6 @@ public sealed class FletExtensionLowerer
         _budget = FletPackageLimits.ExpansionBudgetFor(source.Length);
     }
 
-    /// <summary>True once the expansion budget is spent; lowering then produces nothing more.</summary>
-    private bool BudgetExhausted => _spent > _budget;
-
     /// <summary>
     /// Spends <paramref name="units"/> of the expansion budget. Returns false, after reporting FLET1746 once, when the
     /// budget is gone.

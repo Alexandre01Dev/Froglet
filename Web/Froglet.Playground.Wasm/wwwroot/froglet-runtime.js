@@ -27,7 +27,10 @@ export async function startFrogletRuntime() {
                     String(args.source ?? ""),
                     args.stdin == null ? null : String(args.stdin),
                     Number(args.maxInstructions ?? 0),
-                    Number(args.maxOutputChars ?? 0) | 0));
+                    Number(args.maxOutputChars ?? 0) | 0,
+                    args.traceValues === true));
+            case "packages":
+                return JSON.parse(program.LoadPackages(JSON.stringify(args.packages ?? [])));
             case "lsp":
                 return JSON.parse(program.Lsp(
                     typeof args.message === "string" ? args.message : JSON.stringify(args.message)));

@@ -1,0 +1,36 @@
+/// Reading a range of a [`paged_list.PagedList`] without holding the caller: one page per turn of the host's
+/// scheduler, so an interface keeps running between pages. This module uses `Future`, which the virtual machine
+/// runs; on a backend without it, drive [`paged_list.PagedList.beginRange`] and `step` from the host's own loop.
+import paged_list.{PagedList, RangeLoad};
+
+/// The elements from `start` (included) to `end` (excluded), as a `Future<List>`: `await loadRange(list, 0, 500)`.
+/// The Future fails with the list's error when a page cannot be read, or when the list is closed meanwhile.
+export fun loadRange(list: PagedList, start: Int, end: Int): List {
+    var range = list.beginRange(start, end);
+    Bool finished = false;
+    while (!finished) {
+        await Future.resolved(true);
+        finished = range.step();
+    }
+    if (range.code < 0) {
+        throw list.failure(range.code);
+    }
+    return range.items;
+}
+
+/// The same with a callback: `done` is called once, later, with a `Result<List, Error>`. Never before this
+/// function returns.
+export fun loadRangeThen(list: PagedList, start: Int, end: Int, done: Any) {
+    var range = list.beginRange(start, end);
+    advance(range, done);
+}
+
+fun advance(range: RangeLoad, done: Any) {
+    Future.resolved(true).then(fun(ignored) {
+        if (range.step()) {
+            done(range.result());
+        } else {
+            advance(range, done);
+        }
+    });
+}

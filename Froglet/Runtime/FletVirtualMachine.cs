@@ -279,6 +279,10 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
                     return trapped;
                 }
 
+                // A trace of values reads the stack before the instructions it watches (the fast path leaves them here).
+                if (_valueTrace is not null && IsTraced(instructionPointer))
+                    _valueTrace.OnInstruction(instructionPointer, _callFramePointer);
+
                 executedInstructionCount = ++_executedInstructionCount;
                 FletRuntimeError? error;
 

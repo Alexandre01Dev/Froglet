@@ -1,0 +1,884 @@
+/// An append-only log of byte records, written to a [`block_storage.Storage`] in blocks.
+///
+/// Records are appended in order and never change. They are grouped into blocks; each block carries its lengths
+/// and two Adler-32 checksums (header and payload) and is LZ4-compressed when that makes it smaller. A small
+/// in-memory index maps a record's position, or a caller-supplied key such as a time, to its block. The log is
+/// cut into segment files so the oldest part can be dropped to bound the space it takes.
+///
+/// A truncated or damaged file never yields wrong records: every length read from storage is checked against
+/// what is really there before it is used, every block is verified before it is decoded, and a read that
+/// cannot be trusted returns an error. A log whose last write was cut short (a crash) reopens with every record
+/// written before it.
+///
+/// Two forms of each operation: `open`, `append`, `flush`, `read` and `readRange` return a `Result`; `start`,
+/// `put`, `sync`, `fetch` and `fetchRange` return an Int that is negative on failure
+/// ([`append_log.logErrorText`]) and are the ones to use on a backend that does not carry `Result` yet.
+import byte_buffer.{ByteWriter, ByteReader, adler32};
+import lz4_block.{compress, decompress};
+import block_storage.{Storage, storageErrorText};
+
+// Segment file: 8 bytes ("FLOG", version 1, three zero bytes), then blocks.
+// Block: marker 0xB1 · flags (0 raw, 1 LZ4) · length of the fields · the fields as variable-length integers
+// (record count, first record, first key, last key, raw length, stored length) · Adler-32 of everything so far ·
+// the payload · Adler-32 of the stored payload.
+// Payload, once uncompressed: per record, its key minus the previous record's key, its length, its bytes.
+
+/// What a negative code of an [`append_log.AppendLog`] operation means. Codes -1 to -5 come from the storage.
+export fun logErrorText(code: Int): String {
+    if (code >= 0) {
+        return "no error";
+    }
+    if (code >= -5) {
+        return storageErrorText(code);
+    }
+    if (code == -10) {
+        return "not a log segment, or a damaged block header";
+    }
+    if (code == -11) {
+        return "a block's checksum does not match its content";
+    }
+    if (code == -12) {
+        return "the file ends before the end of a block";
+    }
+    if (code == -13) {
+        return "a length stored in the file is impossible";
+    }
+    if (code == -14) {
+        return "a block does not decompress to its declared content";
+    }
+    if (code == -15) {
+        return "no record at this position";
+    }
+    if (code == -16) {
+        return "the log is closed";
+    }
+    if (code == -17) {
+        return "this part of the log was dropped";
+    }
+    if (code == -18) {
+        return "a record too large for a block, or a key lower than the previous one";
+    }
+    if (code == -19) {
+        return "the log was written by a newer version";
+    }
+    if (code == -20) {
+        return "the log is not open";
+    }
+    return "unknown log error";
+}
+
+/// The `Error` for a negative code: its code is `LogError`, its message says what happened.
+export fun logError(code: Int): Error {
+    return Error("LogError", logErrorText(code) + " (" + str(code) + ")");
+}
+
+/// How a log writes. The defaults suit records of a few bytes to a few kilobytes.
+export class LogOptions {
+    /// A block is written once the records waiting for it reach this many bytes.
+    var blockBytes: Int = 65536;
+    /// A new segment file starts once the current one reaches this many bytes.
+    var segmentBytes: Int = 4194304;
+    /// Compress blocks with LZ4 when that makes them smaller.
+    var compress: Bool = true;
+    /// The largest block, uncompressed, this log writes or accepts to read. A stored length above it is refused
+    /// before anything is allocated.
+    var maxBlockBytes: Int = 16777216;
+}
+
+/// An append-only log named `name` in a storage. Create it, then `open` (or `start`) it.
+export class AppendLog {
+    /// The storage the files live in.
+    var storage: Storage;
+    /// The log's name: its files are `<name>.<number>.seg`.
+    var name: String = "";
+    /// The options the log was created with.
+    var options: LogOptions;
+
+    /// One past the position of the last record appended. Positions start at 0 and are never reused.
+    var length: Int = 0;
+    /// The position of the oldest record still held: 0 until segments are dropped.
+    var firstAvailable: Int = 0;
+    /// Bytes ignored at the end of the last segment when the log was opened: the cut-short write of a crash.
+    var recoveredBytes: Int = 0;
+    /// Records that were written but can no longer be read, because a damaged block was skipped at open.
+    var lostRecords: Int = 0;
+    /// True once `start` (or `open`) succeeded.
+    var opened: Bool = false;
+    /// True once `close` was called: every operation then answers "closed".
+    var closed: Bool = false;
+
+    /// Internal: The index: one entry per block, in position order.
+    var blockFirst: List<Int> = [];
+    /// Index: how many records each block holds.
+    var blockCount: List<Int> = [];
+    /// Index: the segment number each block is in.
+    var blockSegment: List<Int> = [];
+    /// Index: each block's offset in its segment file.
+    var blockOffset: List<Int> = [];
+    /// Index: each block's size in the file, header and trailing checksum included.
+    var blockSize: List<Int> = [];
+    /// Index: the key of each block's first record.
+    var blockFirstKey: List<Int> = [];
+    /// Index: the key of each block's last record.
+    var blockLastKey: List<Int> = [];
+
+    /// Internal: Segment files, oldest first: their numbers and sizes.
+    var segmentNumbers: List<Int> = [];
+    /// The size in bytes of each segment file, oldest first.
+    var segmentSizes: List<Int> = [];
+
+    /// Internal: Records appended and not yet written as a block.
+    var pending: List<List<UInt8>> = [];
+    /// The keys of the records waiting in `pending`.
+    var pendingKeys: List<Int> = [];
+    /// The bytes waiting in `pending`, as counted against `blockBytes`.
+    var pendingBytes: Int = 0;
+    /// The key of the last record appended: the next key may not be lower.
+    var lastKey: Int = 0;
+
+    /// Internal: The block read last, decoded: reading neighbours costs nothing more.
+    var cachedBlock: Int = 0;
+    /// The records of the block read last.
+    var cachedRecords: List<List<UInt8>> = [];
+    /// The keys of the block read last.
+    var cachedKeys: List<Int> = [];
+
+    /// A log named `name` in `storage`. Nothing is read or written until `start` or `open`.
+    init(storage: Storage, name: String, options: LogOptions) {
+        this.storage = storage;
+        this.name = name;
+        this.options = options;
+        this.cachedBlock = -1;
+    }
+
+    /// The file name of segment `number`: `<name>.<six digits>.seg`.
+    fun segmentName(number: Int): String {
+        String digits = str(number);
+        while (digits.length < 6) {
+            digits = "0" + digits;
+        }
+        return this.name + "." + digits + ".seg";
+    }
+
+    /// Internal: The segment number in a file name of this log, or -1.
+    fun segmentNumberOf(fileName: String): Int {
+        String prefix = this.name + ".";
+        if (!fileName.startsWith(prefix) || !fileName.endsWith(".seg")) {
+            return -1;
+        }
+        String digits = fileName.substring(prefix.length, fileName.length - prefix.length - 4);
+        if (digits.length < 6 || digits.length > 15) {
+            return -1;
+        }
+        Int number = 0;
+        for (index in 0..digits.length) {
+            Int digit = "0123456789".indexOf(digits.substring(index, 1));
+            if (digit < 0) {
+                return -1;
+            }
+            number = number * 10 + digit;
+        }
+        return number;
+    }
+
+    /// Opens the log: finds its segments and rebuilds the index from the block headers. Returns the number of
+    /// records, or a negative code. Opening an empty storage gives an empty log.
+    ///
+    /// A block header that cannot be trusted ends its segment there: in the last segment that is the tail a
+    /// crash left (`recoveredBytes`), and the next append overwrites it; elsewhere the records behind it are
+    /// counted in `lostRecords` and reading them is an error.
+    fun start(): Int {
+        if (this.closed) {
+            return -16;
+        }
+        if (this.opened) {
+            return this.length;
+        }
+        List<Int> numbers = [];
+        for (fileName in this.storage.names()) {
+            Int number = this.segmentNumberOf(fileName);
+            if (number >= 0) {
+                // Insertion sort: a log has few segments.
+                Int at = numbers.length;
+                numbers.add(number);
+                while (at > 0 && numbers[at - 1] > number) {
+                    numbers[at] = numbers[at - 1];
+                    at = at - 1;
+                }
+                numbers[at] = number;
+            }
+        }
+        Int expected = -1;
+        for (position in 0..numbers.length) {
+            Bool last = position == numbers.length - 1;
+            Int code = this.scanSegment(numbers[position], last, expected);
+            if (code < 0) {
+                return code;
+            }
+            expected = this.length;
+        }
+        if (this.blockFirst.length > 0) {
+            this.firstAvailable = this.blockFirst[0];
+            this.lastKey = this.blockLastKey[this.blockLastKey.length - 1];
+        } else {
+            this.firstAvailable = this.length;
+        }
+        this.opened = true;
+        return this.length;
+    }
+
+    /// Internal: Reads the block headers of one segment into the index.
+    fun scanSegment(number: Int, last: Bool, expected: Int): Int {
+        String fileName = this.segmentName(number);
+        Int size = this.storage.size(fileName);
+        if (size < 0) {
+            return -1;
+        }
+        List<UInt8> head = [];
+        Int offset = 0;
+        Bool trusted = size >= 8;
+        if (trusted) {
+            Int code = this.storage.read(fileName, 0, 8, head);
+            if (code < 0) {
+                return code;
+            }
+            trusted = head[0] == 70 && head[1] == 76 && head[2] == 79 && head[3] == 71;
+            if (trusted && head[4] != 1) {
+                return -19;
+            }
+            trusted = trusted && head[5] == 0 && head[6] == 0 && head[7] == 0;
+        }
+        if (!trusted) {
+            // Not a segment of this format (or a file a crash left before its header was complete). The last
+            // one is where the log continues, so it is started again; an older one is left alone and ignored.
+            if (last) {
+                this.recoveredBytes = size;
+                Int code = this.storage.remove(fileName);
+                if (code < 0) {
+                    return code;
+                }
+            }
+            return 0;
+        }
+        offset = 8;
+        Int next = expected;
+        while (trusted && offset < size) {
+            // A header is at most 3 + 54 + 4 bytes; read what the file has of it.
+            Int want = 61;
+            if (want > size - offset) {
+                want = size - offset;
+            }
+            List<UInt8> bytes = [];
+            Int code = this.storage.read(fileName, offset, want, bytes);
+            if (code < 0) {
+                return code;
+            }
+            var header = BlockHeader();
+            trusted = header.parse(bytes, 0, this.options.maxBlockBytes) == 0;
+            if (trusted) {
+                Int total = header.headerBytes + header.storedLength + 4;
+                // The block must lie inside the file, and continue the positions without going back.
+                trusted = total <= size - offset && (next < 0 || header.firstRecord >= next);
+                if (trusted) {
+                    if (next >= 0 && header.firstRecord > next) {
+                        this.lostRecords = this.lostRecords + header.firstRecord - next;
+                    }
+                    this.blockFirst.add(header.firstRecord);
+                    this.blockCount.add(header.recordCount);
+                    this.blockSegment.add(number);
+                    this.blockOffset.add(offset);
+                    this.blockSize.add(total);
+                    this.blockFirstKey.add(header.firstKey);
+                    this.blockLastKey.add(header.lastKey);
+                    next = header.firstRecord + header.recordCount;
+                    this.length = next;
+                    offset = offset + total;
+                }
+            }
+        }
+        if (offset < size && last) {
+            // The tail of a write a crash cut short: forget it, so the next block is written over it.
+            this.recoveredBytes = size - offset;
+            Int code = this.storage.truncate(fileName, offset);
+            if (code < 0) {
+                return code;
+            }
+            size = offset;
+        }
+        this.segmentNumbers.add(number);
+        this.segmentSizes.add(size);
+        return 0;
+    }
+
+    /// Appends a record with a key. Keys never decrease: a time, a sequence number. Returns the record's
+    /// position. The record is in memory until its block is written (`sync`, or enough records).
+    fun put(record: List<UInt8>, key: Int): Int {
+        if (this.closed) {
+            return -16;
+        }
+        if (!this.opened) {
+            return -20;
+        }
+        if (record.length + 20 > this.options.maxBlockBytes || (this.length > 0 && key < this.lastKey)) {
+            return -18;
+        }
+        if (this.pendingBytes > 0 && this.pendingBytes + record.length + 12 > this.options.maxBlockBytes) {
+            Int code = this.sync();
+            if (code < 0) {
+                return code;
+            }
+        }
+        this.pending.add(record[:]);
+        this.pendingKeys.add(key);
+        this.pendingBytes = this.pendingBytes + record.length + 12;
+        this.lastKey = key;
+        Int position = this.length;
+        this.length = position + 1;
+        if (this.pendingBytes >= this.options.blockBytes) {
+            Int code = this.sync();
+            if (code < 0) {
+                // The record is kept in memory and will be written by the next sync.
+                return position;
+            }
+        }
+        return position;
+    }
+
+    /// Writes the records waiting in memory as one block. Returns how many records it wrote. When the storage
+    /// refuses, the records stay in memory and the next `sync` tries again.
+    fun sync(): Int {
+        if (this.closed) {
+            return -16;
+        }
+        if (!this.opened) {
+            return -20;
+        }
+        Int count = this.pending.length;
+        if (count == 0) {
+            return 0;
+        }
+        var payload = ByteWriter();
+        Int firstKey = this.pendingKeys[0];
+        Int previousKey = firstKey;
+        for (index in 0..count) {
+            Int key = this.pendingKeys[index];
+            payload.varUInt(key - previousKey);
+            previousKey = key;
+            payload.block(this.pending[index]);
+        }
+        List<UInt8> raw = payload.bytes;
+        List<UInt8> stored = raw;
+        Int flags = 0;
+        if (this.options.compress) {
+            List<UInt8> packed = compress(raw);
+            if (packed.length < raw.length) {
+                stored = packed;
+                flags = 1;
+            }
+        }
+        Int firstRecord = this.length - count;
+        var fields = ByteWriter();
+        fields.varUInt(count);
+        fields.varUInt(firstRecord);
+        fields.varInt(firstKey);
+        fields.varInt(previousKey);
+        fields.varUInt(raw.length);
+        fields.varUInt(stored.length);
+        var block = ByteWriter();
+        block.u8(177);
+        block.u8(flags);
+        block.u8(fields.length());
+        block.raw(fields.bytes);
+        block.u32(adler32(block.bytes, 0, block.length()));
+        Int headerBytes = block.length();
+        block.raw(stored);
+        block.u32(adler32(stored, 0, stored.length));
+        Int total = block.length();
+
+        // Where it goes: the current segment, or a new one when that one is full.
+        Int slot = this.segmentNumbers.length - 1;
+        if (slot < 0 || (this.segmentSizes[slot] > 8 && this.segmentSizes[slot] + total > this.options.segmentBytes)) {
+            Int number = 1;
+            if (slot >= 0) {
+                number = this.segmentNumbers[slot] + 1;
+            }
+            List<UInt8> head = [70, 76, 79, 71, 1, 0, 0, 0];
+            Int code = this.storage.write(this.segmentName(number), 0, head);
+            if (code < 0) {
+                return code;
+            }
+            this.segmentNumbers.add(number);
+            this.segmentSizes.add(8);
+            slot = slot + 1;
+        }
+        Int offset = this.segmentSizes[slot];
+        Int written = this.storage.write(this.segmentName(this.segmentNumbers[slot]), offset, block.bytes);
+        if (written < 0) {
+            return written;
+        }
+        this.segmentSizes[slot] = offset + total;
+        this.blockFirst.add(firstRecord);
+        this.blockCount.add(count);
+        this.blockSegment.add(this.segmentNumbers[slot]);
+        this.blockOffset.add(offset);
+        this.blockSize.add(total);
+        this.blockFirstKey.add(firstKey);
+        this.blockLastKey.add(previousKey);
+        this.forgetPending();
+        return count;
+    }
+
+    /// Internal: empties the waiting records once they are written.
+    fun forgetPending() {
+        List<List<UInt8>> noRecords = [];
+        List<Int> noKeys = [];
+        this.pending = noRecords;
+        this.pendingKeys = noKeys;
+        this.pendingBytes = 0;
+    }
+
+    /// Drops the decoded block kept from the last read, so the next read goes to storage again.
+    fun forgetCachedBlock() {
+        List<List<UInt8>> noRecords = [];
+        List<Int> noKeys = [];
+        this.cachedBlock = -1;
+        this.cachedRecords = noRecords;
+        this.cachedKeys = noKeys;
+    }
+
+    /// Internal: The index entry of the block holding `position`, or a negative code.
+    fun blockOf(position: Int): Int {
+        Int low = 0;
+        Int high = this.blockFirst.length - 1;
+        while (low <= high) {
+            Int middle = (low + high) / 2;
+            Int first = this.blockFirst[middle];
+            if (position < first) {
+                high = middle - 1;
+            } else if (position >= first + this.blockCount[middle]) {
+                low = middle + 1;
+            } else {
+                return middle;
+            }
+        }
+        // Between two blocks: records lost to a damaged block.
+        return -11;
+    }
+
+    /// Internal: Reads, verifies and decodes block `entry` into the one-block cache.
+    fun loadBlock(entry: Int): Int {
+        if (this.cachedBlock == entry) {
+            return 0;
+        }
+        String fileName = this.segmentName(this.blockSegment[entry]);
+        List<UInt8> bytes = [];
+        Int code = this.storage.read(fileName, this.blockOffset[entry], this.blockSize[entry], bytes);
+        if (code == -1) {
+            return -17;
+        }
+        if (code == -2) {
+            return -12;
+        }
+        if (code < 0) {
+            return code;
+        }
+        var header = BlockHeader();
+        Int parsed = header.parse(bytes, 0, this.options.maxBlockBytes);
+        if (parsed < 0) {
+            return parsed;
+        }
+        // What the file says now must be what the index was built from.
+        if (header.firstRecord != this.blockFirst[entry] || header.recordCount != this.blockCount[entry] ||
+            header.headerBytes + header.storedLength + 4 != bytes.length) {
+            return -10;
+        }
+        Int payloadStart = header.headerBytes;
+        Int payloadEnd = payloadStart + header.storedLength;
+        var trailer = ByteReader.slice(bytes, payloadEnd, bytes.length);
+        Int checksum = trailer.readU32();
+        if (trailer.failed || checksum != adler32(bytes, payloadStart, payloadEnd)) {
+            return -11;
+        }
+        List<UInt8> raw = [];
+        if (header.compressed) {
+            if (decompress(bytes, payloadStart, payloadEnd, header.rawLength, raw) != 0) {
+                return -14;
+            }
+        } else {
+            raw = bytes[payloadStart:payloadEnd];
+        }
+        var reader = ByteReader(raw);
+        List<List<UInt8>> records = [];
+        List<Int> keys = [];
+        Int key = header.firstKey;
+        for (index in 0..header.recordCount) {
+            key = key + reader.readVarUInt();
+            keys.add(key);
+            records.add(reader.readBlock());
+            if (reader.failed) {
+                return -13;
+            }
+        }
+        if (!reader.finished() || key != header.lastKey) {
+            return -13;
+        }
+        this.cachedBlock = entry;
+        this.cachedRecords = records;
+        this.cachedKeys = keys;
+        return 0;
+    }
+
+    /// Appends the bytes of the record at `position` to `into`. Returns the record's length, or a negative code
+    /// and leaves `into` unchanged.
+    fun fetch(position: Int, into: List<UInt8>): Int {
+        if (this.closed) {
+            return -16;
+        }
+        if (!this.opened) {
+            return -20;
+        }
+        if (position < 0 || position >= this.length) {
+            return -15;
+        }
+        List<UInt8> record = [];
+        Int firstPending = this.length - this.pending.length;
+        if (position >= firstPending) {
+            record = this.pending[position - firstPending];
+        } else {
+            if (position < this.firstAvailable) {
+                return -17;
+            }
+            Int entry = this.blockOf(position);
+            if (entry < 0) {
+                return entry;
+            }
+            Int code = this.loadBlock(entry);
+            if (code < 0) {
+                return code;
+            }
+            record = this.cachedRecords[position - this.blockFirst[entry]];
+        }
+        for (byte in record) {
+            into.add(byte);
+        }
+        return record.length;
+    }
+
+    /// Appends the records from `start` (included) to `end` (excluded) to `into`, each as its own list. All or
+    /// nothing: on a negative code `into` is unchanged.
+    fun fetchRange(start: Int, end: Int, into: List<List<UInt8>>): Int {
+        if (start < 0 || end > this.length || start > end) {
+            if (this.closed) {
+                return -16;
+            }
+            return -15;
+        }
+        List<List<UInt8>> found = [];
+        for (position in start..end) {
+            List<UInt8> record = [];
+            Int code = this.fetch(position, record);
+            if (code < 0) {
+                return code;
+            }
+            found.add(record);
+        }
+        if (this.closed) {
+            return -16;
+        }
+        for (record in found) {
+            into.add(record);
+        }
+        return found.length;
+    }
+
+    /// The key of the record at `position`, through `into` (one value appended). Returns 0 or a negative code.
+    fun fetchKey(position: Int, into: List<Int>): Int {
+        if (this.closed) {
+            return -16;
+        }
+        if (position < 0 || position >= this.length || !this.opened) {
+            return -15;
+        }
+        Int firstPending = this.length - this.pending.length;
+        if (position >= firstPending) {
+            into.add(this.pendingKeys[position - firstPending]);
+            return 0;
+        }
+        if (position < this.firstAvailable) {
+            return -17;
+        }
+        Int entry = this.blockOf(position);
+        if (entry < 0) {
+            return entry;
+        }
+        // The first and last keys of a block are in the index: no need to read the block for them.
+        if (position == this.blockFirst[entry]) {
+            into.add(this.blockFirstKey[entry]);
+            return 0;
+        }
+        if (position == this.blockFirst[entry] + this.blockCount[entry] - 1) {
+            into.add(this.blockLastKey[entry]);
+            return 0;
+        }
+        Int code = this.loadBlock(entry);
+        if (code < 0) {
+            return code;
+        }
+        into.add(this.cachedKeys[position - this.blockFirst[entry]]);
+        return 0;
+    }
+
+    /// The position of the first record whose key is `key` or more: `length` when every key is lower. Uses the
+    /// index to pick the block, then reads that one block. A negative code when the block cannot be read.
+    fun seekKey(key: Int): Int {
+        if (this.closed) {
+            return -16;
+        }
+        if (!this.opened) {
+            return -20;
+        }
+        // First block whose last key reaches `key`.
+        Int low = 0;
+        Int high = this.blockLastKey.length;
+        while (low < high) {
+            Int middle = (low + high) / 2;
+            if (this.blockLastKey[middle] < key) {
+                low = middle + 1;
+            } else {
+                high = middle;
+            }
+        }
+        if (low < this.blockLastKey.length) {
+            if (this.blockFirstKey[low] >= key) {
+                return this.blockFirst[low];
+            }
+            Int code = this.loadBlock(low);
+            if (code < 0) {
+                return code;
+            }
+            for (index in 0..this.cachedKeys.length) {
+                if (this.cachedKeys[index] >= key) {
+                    return this.blockFirst[low] + index;
+                }
+            }
+        }
+        Int firstPending = this.length - this.pending.length;
+        for (index in 0..this.pendingKeys.length) {
+            if (this.pendingKeys[index] >= key) {
+                return firstPending + index;
+            }
+        }
+        return this.length;
+    }
+
+    /// The bytes the log's segment files take in the storage.
+    fun storedBytes(): Int {
+        Int total = 0;
+        for (size in this.segmentSizes) {
+            total = total + size;
+        }
+        return total;
+    }
+
+    /// How many segment files the log has.
+    fun segmentCount(): Int {
+        return this.segmentNumbers.length;
+    }
+
+    /// The position of the first record of the second-oldest segment: what `dropOldestSegment` would leave as
+    /// the oldest record. -1 when there is only one segment, or when that segment holds no block yet.
+    fun firstRecordAfterOldestSegment(): Int {
+        if (this.segmentNumbers.length < 2) {
+            return -1;
+        }
+        Int oldest = this.segmentNumbers[0];
+        for (entry in 0..this.blockSegment.length) {
+            if (this.blockSegment[entry] != oldest) {
+                return this.blockFirst[entry];
+            }
+        }
+        return -1;
+    }
+
+    /// Deletes the oldest segment file and forgets its records: `firstAvailable` moves past them and reading
+    /// them is an error from then on. The segment being written is never dropped. Returns the bytes freed, 0
+    /// when there is nothing to drop, or a negative code.
+    fun dropOldestSegment(): Int {
+        if (this.closed) {
+            return -16;
+        }
+        if (this.segmentNumbers.length < 2) {
+            return 0;
+        }
+        Int number = this.segmentNumbers[0];
+        Int code = this.storage.remove(this.segmentName(number));
+        if (code < 0 && code != -1) {
+            return code;
+        }
+        Int freed = this.segmentSizes[0];
+        this.segmentNumbers.removeAt(0);
+        this.segmentSizes.removeAt(0);
+        Int blocks = 0;
+        while (blocks < this.blockSegment.length && this.blockSegment[blocks] == number) {
+            blocks = blocks + 1;
+        }
+        this.blockFirst = this.blockFirst[blocks:];
+        this.blockCount = this.blockCount[blocks:];
+        this.blockSegment = this.blockSegment[blocks:];
+        this.blockOffset = this.blockOffset[blocks:];
+        this.blockSize = this.blockSize[blocks:];
+        this.blockFirstKey = this.blockFirstKey[blocks:];
+        this.blockLastKey = this.blockLastKey[blocks:];
+        this.forgetCachedBlock();
+        if (this.blockFirst.length > 0) {
+            this.firstAvailable = this.blockFirst[0];
+        } else {
+            this.firstAvailable = this.length - this.pending.length;
+        }
+        return freed;
+    }
+
+    /// Writes what is waiting, then closes the log: every later operation answers "closed". Returns 0, or the
+    /// code of the failed write (the log is closed all the same). Closing twice is fine.
+    fun close(): Int {
+        if (this.closed) {
+            return 0;
+        }
+        Int code = 0;
+        if (this.opened) {
+            code = this.sync();
+        }
+        this.closed = true;
+        this.forgetPending();
+        this.forgetCachedBlock();
+        if (code < 0) {
+            return code;
+        }
+        return 0;
+    }
+
+    /// `start` as a Result: the number of records in the log.
+    fun open(): Result<Int, Error> {
+        Int code = this.start();
+        if (code < 0) {
+            return Err(logError(code));
+        }
+        return Ok(code);
+    }
+
+    /// `put` as a Result: the position of the appended record. Without a key, the position is the key.
+    fun append(record: List<UInt8>): Result<Int, Error> {
+        Int code = this.put(record, this.length);
+        if (code < 0) {
+            return Err(logError(code));
+        }
+        return Ok(code);
+    }
+
+    /// `put` with a key, as a Result.
+    fun appendWithKey(record: List<UInt8>, key: Int): Result<Int, Error> {
+        Int code = this.put(record, key);
+        if (code < 0) {
+            return Err(logError(code));
+        }
+        return Ok(code);
+    }
+
+    /// `sync` as a Result: how many records were written.
+    fun flush(): Result<Int, Error> {
+        Int code = this.sync();
+        if (code < 0) {
+            return Err(logError(code));
+        }
+        return Ok(code);
+    }
+
+    /// The record at `position`, or the reason it cannot be given.
+    fun read(position: Int): Result<List<UInt8>, Error> {
+        List<UInt8> into = [];
+        Int code = this.fetch(position, into);
+        if (code < 0) {
+            return Err(logError(code));
+        }
+        return Ok(into);
+    }
+
+    /// The records from `start` (included) to `end` (excluded), or the reason they cannot all be given.
+    fun readRange(start: Int, end: Int): Result<List<List<UInt8>>, Error> {
+        List<List<UInt8>> into = [];
+        Int code = this.fetchRange(start, end, into);
+        if (code < 0) {
+            return Err(logError(code));
+        }
+        return Ok(into);
+    }
+}
+
+/// The fields at the start of a block, as read from storage and checked.
+export class BlockHeader {
+    /// True when the payload is LZ4-compressed.
+    var compressed: Bool = false;
+    /// How many records the block holds.
+    var recordCount: Int = 0;
+    /// The position of the block's first record.
+    var firstRecord: Int = 0;
+    /// The key of the block's first record.
+    var firstKey: Int = 0;
+    /// The key of the block's last record.
+    var lastKey: Int = 0;
+    /// The payload's length once uncompressed.
+    var rawLength: Int = 0;
+    /// The payload's length in the file.
+    var storedLength: Int = 0;
+    /// Bytes from the marker to the end of the header checksum.
+    var headerBytes: Int = 0;
+
+    /// Reads a header from `bytes` at `start`. Returns 0, or a negative code when the bytes are not a header
+    /// this version wrote: every field is checked against the others and against `maxBlockBytes`.
+    fun parse(bytes: List<UInt8>, start: Int, maxBlockBytes: Int): Int {
+        var reader = ByteReader.slice(bytes, start, bytes.length);
+        Int marker = reader.readU8();
+        Int flags = reader.readU8();
+        Int fieldBytes = reader.readU8();
+        if (reader.failed) {
+            return -12;
+        }
+        if (marker != 177 || flags > 1 || fieldBytes < 6 || fieldBytes > 54) {
+            return -10;
+        }
+        if (reader.remaining() < fieldBytes + 4) {
+            return -12;
+        }
+        Int fieldsEnd = start + 3 + fieldBytes;
+        var fields = ByteReader.slice(bytes, start + 3, fieldsEnd);
+        this.recordCount = fields.readVarUInt();
+        this.firstRecord = fields.readVarUInt();
+        this.firstKey = fields.readVarInt();
+        this.lastKey = fields.readVarInt();
+        this.rawLength = fields.readVarUInt();
+        this.storedLength = fields.readVarUInt();
+        if (!fields.finished()) {
+            return -10;
+        }
+        var sum = ByteReader.slice(bytes, fieldsEnd, fieldsEnd + 4);
+        if (sum.readU32() != adler32(bytes, start, fieldsEnd)) {
+            return -11;
+        }
+        this.compressed = flags == 1;
+        this.headerBytes = 3 + fieldBytes + 4;
+        // A record takes at least two bytes (its key step and its length), so the count bounds the raw length;
+        // LZ4 never shrinks below one byte per 255, and this log stores a block raw unless LZ4 made it smaller.
+        if (this.recordCount < 1 || this.rawLength > maxBlockBytes || this.recordCount * 2 > this.rawLength ||
+            this.lastKey < this.firstKey || this.storedLength < 1) {
+            return -13;
+        }
+        if (this.compressed) {
+            if (this.storedLength >= this.rawLength || this.rawLength / 255 > this.storedLength) {
+                return -13;
+            }
+        } else if (this.storedLength != this.rawLength) {
+            return -13;
+        }
+        return 0;
+    }
+}
