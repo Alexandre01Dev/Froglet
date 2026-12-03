@@ -1,84 +1,86 @@
-# frogpkg — le registre de paquets Froglet et son site
+# frogpkg — the Froglet package registry and its site
 
-*Branche `feat/frogpkg`, 02/12/2026. L'équivalent de crates.io + docs.rs pour Froglet. Classe A (CONSIGNES §5).*
+*Branch `feat/frogpkg`, 2026-12-02. The equivalent of crates.io + docs.rs for Froglet. Security class A (the agents'
+rules, §5).*
 
-## 1. Ce qui existe (lu)
+## 1. What exists (read)
 
-- **`Docs/PACKAGES.md`** : manifeste `froglet.fletproj`, `frog.lock` (format 1, intégrité SHA-256, sans URL de
-  registre), résolution, protocole HTTP **v1** (`GET v1/packages/{n}`, `GET v1/packages/{n}/{v}.zip`,
-  `GET v1/search?q=`, `PUT v1/packages`), défenses (capacités, délai de 24 h, aucun code à l'installation, jetons
-  hachés, propriétaires, typosquatting, débit, licence et upstream).
-- **`Froglet.Packages`** : `FrogArchive` (zip déterministe, extraction hostile : chemins, doublons, tailles,
-  10 000 entrées, 50/200 Mio), `FrogFolderRegistry` (stockage en dossier, `Describe` valide une archive),
-  `FrogHttpRegistry` (client v1), `FrogRegistryServer` (`HttpListener`, sans dépendance), `FrogRegistryTokens`
-  (SHA-256, comparaison en temps constant), `FrogRateLimiter`, `FrogNames.AreConfusable`, `FrogResolver`
-  (yank, délai), `FrogInstaller`.
-- **`Tools/FrogCli`** : `init add remove install update list search publish run registry serve|token`.
-- **L20 / D21** (`LILYFRAME_PLAN.md`) : registre `.lilypkg` signé Ed25519, écrit en LilyFrame, Postgres + fichiers,
-  `lilyframe.*` réservés, yank, comptes éditeurs, badge vérifié. Le serveur LilyFrame n'existe pas (01/12).
+- **`Docs/PACKAGES.md`**: the `froglet.fletproj` manifest, `frog.lock` (format 1, SHA-256 integrity, no registry
+  URL), resolution, the HTTP protocol **v1** (`GET v1/packages/{n}`, `GET v1/packages/{n}/{v}.zip`,
+  `GET v1/search?q=`, `PUT v1/packages`), the defences (capabilities, the 24-hour cooldown, no code at install time,
+  hashed tokens, owners, typosquatting, rate limits, licence and upstream).
+- **`Froglet.Packages`**: `FrogArchive` (deterministic zip, hostile extraction: paths, duplicates, sizes, 10,000
+  entries, 50/200 MiB), `FrogFolderRegistry` (folder storage, `Describe` validates an archive), `FrogHttpRegistry`
+  (the v1 client), `FrogRegistryServer` (`HttpListener`, no dependency), `FrogRegistryTokens` (SHA-256, constant-time
+  comparison), `FrogRateLimiter`, `FrogNames.AreConfusable`, `FrogResolver` (yank, cooldown), `FrogInstaller`.
+- **`Tools/FrogCli`**: `init add remove install update list search publish run registry serve|token`.
+- **L20 / D21** (`LILYFRAME_PLAN.md`): a `.lilypkg` registry signed with Ed25519, written in LilyFrame, Postgres and
+  file storage, `lilyframe.*` reserved, yank, publisher accounts, a verified badge. LilyFrame's server side does not
+  exist yet (decision of 2026-12-01).
 
-## 2. Ce qui manque
+## 2. What is missing
 
-Un produit, pas un outil de dépannage : comptes, jetons à portée et expiration, signatures, yank par l'éditeur,
-noms réservés, pages web (accueil, paquet, éditeur, compte), README rendu sans risque, doc par version, mode IA
-(`llms.txt`, `.md`), métadonnées en base (dépendants, téléchargements, journal d'audit), CSRF, en-têtes de sécurité,
-fuzzing, mutants. `frog registry serve` reste le petit registre auto-hébergé sans dépendance ; **frogpkg** est le
-serveur produit.
+A product, not a stopgap: accounts, tokens with scopes and expiry, signatures, yank by the publisher, reserved names,
+web pages (home, package, publisher, account), a README rendered safely, docs per version, an AI mode (`llms.txt`,
+`.md`), metadata in a database (dependents, downloads, an audit log), CSRF, security headers, fuzzing, mutants.
+`frog registry serve` stays the small self-hosted registry without dependencies; **frogpkg** is the product server.
 
-## 3. Choix (chacun avec son défaut ; ce qui revient à l'utilisateur est dans `QUESTIONS.md`)
+## 3. Choices (each with its default; what belongs to the user is in `QUESTIONS.md`)
 
-| # | Choix | Défaut retenu | Pourquoi |
+| # | Choice | Default taken | Why |
 |---|---|---|---|
-| F1 | Un seul registre pour toutes les sortes de paquets | **Oui**, colonne `kind` (`froglet-library` aujourd'hui ; `lilyframe-plugin`, `native-c`, `native-rust`, `native-csharp` réservés) ; un validateur d'archive par sorte | un seul compte, une seule recherche, une seule politique de sécurité ; D21 se branche comme une sorte de plus |
-| F2 | Langage du serveur | **C# maintenant** (ASP.NET Core / Kestrel, pages HTML rendues côté serveur, sans JS obligatoire) ; D21 (LilyFrame) quand son côté serveur existera | réutilise `FrogArchive`, `Describe`, `FrogNames` à l'identique : le client et le serveur valident pareil. Le protocole est documenté et versionné : réécrire le serveur ne change rien côté client |
-| F3 | Stockage et redondance (**décision de l'utilisateur, 02/12** : « redondant », « des millions d'users comme npm », « une option simple sans trop gros setup, gratuit au début, par exemple le S3 Cloudflare ») | **Un seul binaire, deux profils choisis par la configuration**, sans changer de code : métadonnées **SQLite** ou **Postgres** (même SQL, un dialecte) ; fichiers sur **disque** ou dans un **stockage objet S3** (Cloudflare R2, AWS S3, Backblaze B2, MinIO…). Voir §3 bis | le profil simple tient sur une petite machine et des offres gratuites ; le profil grande échelle ajoute des nœuds sans état derrière un répartiteur |
-| F4 | Compatibilité | **protocole v1 inchangé** (octet pour octet sur l'index) + **v2** sous `/api/v2/` ; découverte `GET /.well-known/frogpkg.json` | aucun client existant ne casse ; les champs nouveaux de l'index (`signature`) sont optionnels et ignorés par l'ancien client |
-| F5 | Signatures | **Ed25519** (BouncyCastle, MIT, managé) ; l'éditeur signe `frogpkg-sig-v1\n<nom>\n<version>\n<sha256>\n` ; en-tête `Frog-Signature` sur `PUT v1/packages` | lie la signature au nom et à la version (pas de rejeu sur un autre paquet). .NET 10 n'a pas d'Ed25519 seul ; pas de crypto maison |
-| F6 | Ce que la signature garantit | une fois qu'un éditeur a une clé, **le serveur refuse ses publications non signées** (un jeton volé seul ne publie plus) ; le client vérifie la signature, **épingle la clé dans `frog.lock`** (`signer`) et refuse un changement de clé ou un retour au non signé sans `--allow-signer-change` | un registre compromis peut changer index et archive, mais pas la clé épinglée chez les projets existants (TOFU, comme SSH) |
-| F7 | Éditeur vérifié | badge posé par un administrateur (`frogpkg admin verify <éditeur>`), daté, journalisé ; vérification de domaine (`/.well-known/frogpkg-keys.json`) plus tard | le serveur ne sort pas sur le réseau (127.0.0.1 seulement) |
-| F8 | Jetons | `frogpkg_` + 256 bits, stockés en SHA-256, **portées** (`publish`, `yank`, `keys`), restriction optionnelle à des paquets, **expiration** (90 j par défaut), révocables, dernière utilisation notée | moindre privilège ; un jeton de CI ne gère pas les clés |
-| F9 | Comptes | mot de passe PBKDF2-SHA256 600 000 tours ; session par cookie `__Host-` aléatoire (stockée hachée), `HttpOnly`, `SameSite=Strict`, 14 jours ; CSRF par jeton synchroniseur + contrôle `Origin`/`Sec-Fetch-Site` | standards OWASP, aucune dépendance |
-| F10 | Noms réservés | `std http froglet frog frogpkg frogengine lilyframe lily` et tout nom commençant par `lilyframe_`, `frog_`, `froglet_` (les noms Froglet n'ont pas de point : `lilyframe.*` devient `lilyframe_*`) ; attribués par un admin | D21 |
-| F11 | README et doc | Markdig avec **HTML brut désactivé**, URL filtrées dans l'arbre (http, https, mailto, relatives sûres), images externes non chargées, `rel="nofollow noopener noreferrer ugc"` ; CSP stricte sans script en ligne | XSS par construction, pas par liste noire |
-| F12 | Doc par version (**décision de l'utilisateur relayée le 02/12** : « je ne veux pas qu'il génère forcément un site […] mais un style de fichier que le frogpckg pourra comprendre et bien afficher ») | **Paquet de doc** dans l'archive, sous `docs/` : `frogdoc.json`, des pages Markdown (renvois `[`sym`]`), `api.json` (modèle frog-docs v1), des exemples. `frog publish` le fabrique ; le registre le **valide à la publication** (codes FD001-FD009, refus clair) et l'**affiche avec son thème** : pages, API par module, renvois, recherche côté serveur, exemples. Mode IA tiré du paquet. Format : `FORMAT.md` de frog-docs, v0 attendue ; le registre suit la forme proposée sur le fil `docs-frogpkg` | un seul rendu, sûr (aucun script, Markdown assaini), et la doc lisible sans le registre |
-| F13 | Exposition | écoute **127.0.0.1 seulement** ; toute autre adresse exige `--allow-remote` ; aucun service installé | consigne ; le déploiement est une question (Q4) |
-| F14 | Yank | `POST /api/v2/packages/{n}/{v}/yank` (et `unyank`), `frog yank` ; une version retirée reste téléchargeable pour les verrous existants, n'est plus choisie par une plage | sémantique de cargo |
+| F1 | One registry for every kind of package | **Yes**, a `kind` column (`froglet-library` today; `lilyframe-plugin`, `native-c`, `native-rust`, `native-csharp` reserved); one archive validator per kind | one account, one search, one security policy; D21 plugs in as one more kind |
+| F2 | Server language | **C# now** (ASP.NET Core / Kestrel, HTML rendered on the server, no JavaScript required); D21 (LilyFrame) once its server side exists | reuses `FrogArchive`, `Describe`, `FrogNames` as they are: client and server validate the same way. The protocol is documented and versioned: rewriting the server changes nothing for clients |
+| F3 | Storage and redundancy (**the user's decision, 2026-12-02**: redundant, "millions of users like npm", "a simple option without a big setup, free at first, for example Cloudflare's S3") | **One binary, two profiles chosen by configuration**, with no code change: metadata in **SQLite** or **Postgres** (the same SQL, one dialect); files on **disk** or in **S3 object storage** (Cloudflare R2, AWS S3, Backblaze B2, MinIO…). See §3b | the simple profile fits a small machine and free tiers; the large one adds stateless nodes behind a load balancer |
+| F4 | Compatibility | **protocol v1 unchanged** (byte for byte on the index) + **v2** under `/api/v2/`; discovery at `GET /.well-known/frogpkg.json` | no existing client breaks; the index's new fields (`signature`) are optional and ignored by older clients |
+| F5 | Signatures | **Ed25519** (BouncyCastle, MIT, managed); the publisher signs `frogpkg-sig-v1\n<name>\n<version>\n<sha256>\n`; header `Frog-Signature` on `PUT v1/packages` | binds the signature to the name and version (no replay on another package). .NET 10 has no standalone Ed25519; no home-made cryptography |
+| F6 | What a signature guarantees | once a publisher has a key, **the server refuses their unsigned publishes** (a stolen token alone publishes nothing); the client checks the signature, **pins the key in `frog.lock`** (`signer`) and refuses a key change, or a return to unsigned, without `--allow-signer-change` | a compromised registry can change the index and the archive, but not the key pinned in existing projects (trust on first use, as with SSH) |
+| F7 | Verified publisher | a badge set by an administrator (`frogpkg admin verify <publisher>`), dated and logged; domain verification (`/.well-known/frogpkg-keys.json`) later | the server makes no outgoing request (it listens on 127.0.0.1 only) |
+| F8 | Tokens | `frogpkg_` + 256 bits, stored as SHA-256, **scopes** (`publish`, `yank`, `keys`), an optional list of packages, an **expiry** (90 days by default), revocable, last use recorded | least privilege; a CI token does not manage keys |
+| F9 | Accounts | PBKDF2-SHA256 passwords with 600,000 iterations; a random `__Host-` session cookie (stored hashed), `HttpOnly`, `SameSite=Strict`, 14 days; CSRF by a synchronizer token plus `Origin` / `Sec-Fetch-Site` checks | OWASP practice, no dependency |
+| F10 | Reserved names | `std http froglet frog frogpkg frogengine lilyframe lily` and any name starting with `lilyframe_`, `frog_`, `froglet_` (Froglet names have no dot: `lilyframe.*` becomes `lilyframe_*`); granted by an administrator | D21 |
+| F11 | README and docs | Markdig with **raw HTML disabled**, URLs filtered in the syntax tree (http, https, mailto, safe relative paths), external images not loaded, `rel="nofollow noopener noreferrer ugc"`; a strict CSP without inline script | XSS impossible by construction, not by a blacklist |
+| F12 | Docs per version (**the user's decision, relayed on 2026-12-02**: frog-docs need not generate a site; "a file format that frogpkg can understand and display properly") | A **documentation package** in the archive, under `docs/`: `frogdoc.json`, Markdown pages (symbol links ``[`sym`]``), `api.json` (frog-docs' model, format 1), examples. `frog publish` builds it; the registry **validates it at publish time** (codes FD001-FD009, a clear refusal) and **shows it with its own theme**: pages, the API by module, cross-links, a server-side search, examples. The AI mode comes from the package. The format is frog-docs' `FORMAT.md` (v0 awaited); the registry follows the shape proposed on the `docs-frogpkg` thread | one rendering, safe (no script, sanitized Markdown), and docs readable without the registry |
+| F13 | Exposure | listens on **127.0.0.1 only**; any other address needs `--allow-remote`; no service installed | the agents' rules; deployment is a question (Q4) |
+| F14 | Yank | `POST /api/v2/packages/{n}/{v}/yank` (and `unyank`), `frog yank`; a yanked version stays downloadable for existing locks and is no longer picked by a range | cargo's semantics |
+| F15 | The site's look (asked on 2026-12-03: "a bit dated"; the aim is jsr.io, crates.io, Next.js docs, Starlight) | Rendered on the server, no framework, no CDN; a theme of design tokens shared with frog-docs and frog-site; light and dark; two small scripts that only enrich pages under `script-src 'self'`; Froglet coloured on the server by the compiler's lexer | credibility without weakening the security model: still no inline script, no external request |
 
-## 3 bis. Deux profils, un binaire
+## 3b. Two profiles, one binary
 
-| | **Simple (gratuit au départ)** | **Grande échelle** |
+| | **Simple (free to start)** | **Large** |
 |---|---|---|
-| Serveur | 1 nœud `frogpkg serve` (petite VM, ou le homelab derrière Cloudflare Tunnel) | N nœuds identiques, sans état, derrière un répartiteur |
-| Métadonnées | SQLite (WAL) ; **sauvegarde en ligne vers R2** toutes les 15 min (`--backup-every`), `frogpkg restore` | Postgres géré (Neon ou Supabase gratuits au départ, puis primaire + réplicas) ; `--db-read` pour les lectures publiques ; migrations sous verrou consultatif |
-| Archives, index, doc | **Cloudflare R2** (10 Go gratuits, sortie gratuite) ou disque | R2 / S3 |
-| Lectures de `frog` | servies par le nœud, ou **directement par le CDN** : le stockage objet reçoit une copie statique de `v1/packages/<n>` (index) et `v1/packages/<n>/<v>.zip` à chaque publication, yank et dépublication, donc `frog install` marche encore quand tous les nœuds sont en panne | CDN devant le bucket (Cloudflare, gratuit) ; les nœuds ne servent plus que les écritures, le site et la recherche |
-| Sessions, débit | en base (partagées par tous les nœuds) ; débit de connexion et de publication compté en base (une attaque par force brute ne se répartit pas sur les nœuds) ; débit de lecture au bord (CDN, proxy) | idem |
-| Tâches (doc) | table `jobs`, prise par n'importe quel nœud (`FOR UPDATE SKIP LOCKED` sur Postgres), reprises avec attente | idem, nœuds `--worker` dédiés possibles |
-| Téléchargements comptés | agrégés en mémoire par nœud, écrits par lots toutes les 30 s (`downloads_daily`) | idem |
-| Cache | index : `ETag` + `Cache-Control: max-age=60` ; archives : `immutable`, un an | idem |
+| Server | one `frogpkg serve` node (a small VM, or the homelab behind Cloudflare Tunnel) | N identical stateless nodes behind a load balancer |
+| Metadata | SQLite (WAL); **online backup to R2** every 15 minutes (`--backup-every`) | managed Postgres (Neon or Supabase free tiers to start, then a primary and replicas); `--db-read` for public reads; migrations under an advisory lock |
+| Archives, index, docs | **Cloudflare R2** (10 GB free, free egress) or disk | R2 / S3 |
+| `frog`'s reads | served by the node, or **directly by the CDN**: the object store receives a static copy of `v1/packages/<n>` (the index) and `v1/packages/<n>/<v>.zip` on every publish and yank, so `frog install` still works with every node down | a CDN in front of the bucket (Cloudflare, free); the nodes serve only writes, the site and search |
+| Sessions, rate limits | in the database (shared by every node); login and publish attempts counted in the database (a brute force cannot spread over nodes); read limits at the edge (CDN, proxy) | the same |
+| Jobs (docs) | a `jobs` table, claimed by any node (`FOR UPDATE SKIP LOCKED` on Postgres), retried with a growing wait | the same, with dedicated `--worker` nodes if needed |
+| Download counts | aggregated in memory per node, written in batches every 30 s (`downloads_daily`) | the same |
+| Cache | index: `ETag` + `Cache-Control: max-age=60`; archives: `immutable`, one year | the same |
 
-Ce qui rend la montée en charge possible sans réécriture : aucun état utile en mémoire d'un nœud, des archives
-immuables nommées par leur version (et vérifiées par leur SHA-256 chez le client), un index statique servi par un
-CDN, et le même SQL pour SQLite et Postgres. `deploy/frogpkg/` donne les deux configurations commentées ; rien n'est
-déployé (Q4).
+What lets it scale without a rewrite: no state a node keeps in memory matters, archives are immutable and named by
+their version (and checked by their SHA-256 on the client), the index is static and served by a CDN, and SQLite and
+Postgres run the same SQL. `deploy/frogpkg/` holds both configurations, commented; nothing is deployed (Q4).
 
 ## 4. Architecture
 
 ```text
-Froglet.Packages/   (client et règles communes)  FrogSignatures · FrogDocModel · FrogHttpRegistry (+v2, signatures)
-Froglet.Registry/   (exécutable frogpkg, ASP.NET Core)
-  Store/      RegistryDb (SQLite | Postgres, un dialecte, migrations), IBlobStore (disque | S3 signé SigV4), StaticMirror, Backups
-  Security/   Passwords, Sessions, Csrf, ApiTokens, SecurityHeaders, SafeMarkdown, Html (échappement par défaut)
-  Api/        V1 (compatible), V2 (JSON), Discovery
-  Web/        pages : accueil, recherche, paquet, version, éditeur, connexion, compte, jetons, clés, docs
-  Docs/       DocBuilder (modèle → frog-docs ou rendu interne), LlmsTxt
-Tools/FrogCli/      frog doc --json · frog key · frog yank · publication signée
-Tests/Froglet.Registry.Tests/   API, pages, sécurité, fuzz semé, bout en bout
+Froglet.Packages/   (client and shared rules)  FrogSignatures · FrogDocModel · FrogDocPackage · FrogHttpRegistry (+v2, signatures)
+Froglet.Registry/   (the frogpkg executable, ASP.NET Core)
+  RegistryApp.cs    routes: protocol v1 (compatible), v2 (JSON), discovery, the site, the docs; Kestrel limits
+  RegistryService   publish, tokens, keys, names, yank, the v1 index
+  Store/            RegistryDb (SQLite | Postgres, one dialect, migrations), Repository, blobs (disk | S3 signed with SigV4)
+  Security/         passwords, secrets and scopes, SafeMarkdown, Html (encoding by default)
+  Web/              pages, layout, sessions and CSRF, security headers, the theme and scripts (Assets/), the highlighter
+  Docs/             DocBuilder (documentation packages rendered, search), llms.txt
+  Worker.cs         jobs (docs, the static mirror), backups, download batches
+Tools/FrogCli/      frog doc [--json] · frog key · frog yank · signed publishing
+Tests/Froglet.Registry.Tests/   protocol, pages, security, seeded fuzzing, end to end, mutants.py
 ```
 
-## 5. Sécurité (classe A) : ce qui est testé avant fusion
+## 5. Security (class A): what is tested before the merge
 
-Extraction (zip slip, bombes, tailles, doublons, liens), JSON des paquets (fuzz semé), XSS (README, doc, champs du
-manifeste), authentification (jetons, portées, expiration, sessions), CSRF, traversées de chemin (`/docs`, archives),
-limites de débit, typosquatting, noms réservés, signatures (falsifiée, rejouée, autre clé, absente après clé).
-Mutants sur les fichiers de sécurité. Revue indépendante après fusion, sur master (CONSIGNES §5).
+Extraction (zip slip, bombs, sizes, duplicates, links), package JSON (seeded fuzzing), XSS (README, docs, manifest
+fields), authentication (tokens, scopes, expiry, sessions), CSRF, path traversal (`/docs`, archives), rate limits,
+typosquatting, reserved names, signatures (forged, replayed, another key, missing once a key exists). Mutants on the
+security files. An independent review after the merge, on master (the agents' rules, §5).

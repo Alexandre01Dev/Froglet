@@ -20,6 +20,20 @@ the product: accounts, signed packages, a site, docs, and a storage that grows f
 | `frog` | Protocol v1 unchanged (any frog speaks to frogpkg), plus `frog key`, `frog yank`, signed `frog publish`, signatures checked and pinned in `frog.lock`, `frog doc --json` |
 | Operators | One binary, SQLite or Postgres, disk or any S3 bucket, a static mirror of v1 for a CDN, backups, jobs shared by every node, health and readiness routes |
 
+## The site
+
+Rendered on the server, without a framework, a CDN, or any external font or script. Its look is
+`Froglet.Registry/Web/Assets/theme.css`: design tokens first (type, an 8 px space grid, radii, motion, zinc neutrals with
+frog green as the accent only, syntax colours) — the same tokens as frog-docs' theme and frog-site's — then the
+components; light by default, dark by `prefers-color-scheme` or the reader's toggle, AA contrast, down to 360 px,
+reduced motion respected. `theme-init.js` and `app.js` only enrich pages (copy buttons, the theme toggle, `/` and
+Ctrl+K to search); every page works without them, and they build elements without HTML strings. The CSP allows
+scripts, styles and images from the site's own files only (`script-src 'self'`, nothing inline, no `eval`). Froglet
+code is coloured on the server by the compiler's own lexer (`Web/Ui.cs`, `FrogletHighlighter`). Package pages have
+tabs (Readme, Versions, Dependencies, Dependents, Docs) and a metadata card; docs pages three columns (navigation,
+content at 75 characters, On this page). `Web/frog-docs-style.css` is the same design for frog-docs' own
+`assets/style.css`, proposed on the `docs-frogpkg` thread.
+
 ## Running it
 
 ```bash

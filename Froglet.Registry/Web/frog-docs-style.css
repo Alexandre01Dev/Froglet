@@ -229,8 +229,7 @@ pre.signature code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .tested-flag::before { content: "✓ "; color: var(--accent); }
 .tested-flag.tested-compiled::after { content: "compiled by the test suite"; }
 .tested-flag.tested-run::after { content: "compiled and run by the test suite"; }
-:root:lang(fr) .tested-flag.tested-compiled::after { content: "compilé par les tests"; }
-:root:lang(fr) .tested-flag.tested-run::after { content: "compilé et exécuté par les tests"; }
+/* frog-docs keeps its own localized strings for other page languages (:root:lang(…)); they are not part of this proposal. */
 .tabs { margin: var(--space-4) 0 var(--space-5); }
 .tab-label { margin: var(--space-2) 0 calc(-1 * var(--space-2)); color: var(--fg-subtle); font-size: var(--text-xs); font-weight: 600; }
 .tabs.tabs-ready .tab-label { display: none; }
