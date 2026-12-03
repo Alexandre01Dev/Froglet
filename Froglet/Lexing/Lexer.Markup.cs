@@ -223,17 +223,20 @@ public sealed partial class Lexer
         Markup.Templates[id] = html;
         if (template.Operations.Count > MaxNestedOperations)
         {
-            // Many holes: one statement each in a function called at once, so that no expression is nested as deep
-            // as the element has holes.
+            // Many holes: one statement each in a function std.ui calls at once (fx_build), so that no expression is
+            // nested as deep as the element has holes. The root is put in the list it is given: what a function value
+            // returns has no type the C backend could take an element from.
             string holes = "__fx_h" + start.ToString(CultureInfo.InvariantCulture);
-            Glue(output, start, "(fun(): Element {\nconst " + holes + " = " + UiAlias + ".fx_open(\"" + id + "\");\n");
+            string built = "__fx_b" + start.ToString(CultureInfo.InvariantCulture);
+            Glue(output, start, UiAlias + ".fx_build(fun(" + built + ": List<Element>): Void {\nconst " + holes + " = " +
+                UiAlias + ".fx_open(\"" + id + "\");\n");
             foreach ((string function, List<SyntaxToken> arguments) in template.Operations)
             {
                 Glue(output, start, UiAlias + "." + function + "(" + holes);
                 output.AddRange(arguments);
                 Glue(output, start, ";\n");
             }
-            Glue(output, start, "return " + UiAlias + ".fx_root(" + holes + ");\n})()");
+            Glue(output, start, built + ".add(" + UiAlias + ".fx_root(" + holes + "));\n})");
             return;
         }
         Glue(output, start, UiAlias + ".fx_root(");
@@ -861,25 +864,27 @@ public sealed partial class Lexer
             if (body.Count == 0 || bodyEnd != SyntaxKind.CloseBraceToken)
                 return HoleError(lexer, holeStart, "Expected what each item shows: {for (item in items) <li>…</li>}.");
             _position = lexer._position;
-            // A function that lists the items: the for statement gives the item its type, and each item is its
-            // key, what it is (str: a change renders it again) and the function that renders it (std.ui's fx_each).
-            string list = "__fx_o" + holeStart.ToString(CultureInfo.InvariantCulture);
+            // A function that lists the items into what std.ui gives it (fx_each): the for statement gives the item
+            // its type, and each item is its key, what it is (str: a change renders it again) and the function that
+            // renders it, kept by std.ui under the list's id.
+            string list = "__fx_l" + holeStart.ToString(CultureInfo.InvariantCulture);
+            string keys = "__fx_k" + holeStart.ToString(CultureInfo.InvariantCulture);
             string marks = "__fx_m" + holeStart.ToString(CultureInfo.InvariantCulture);
-            Glue(output, holeStart, "fun(" + marks + ": Map<String, String>): Map<String, fun(): Node> {\nvar " + list + " = " +
-                UiAlias + ".fx_items();\nfor (");
+            Glue(output, holeStart, "fun(" + list + ": Int, " + keys + ": List<String>, " + marks +
+                ": Map<String, String>): Void {\nfor (");
             output.Add(variable);
             Glue(output, holeStart, " in ");
             output.AddRange(items);
-            Glue(output, holeStart, ") {\n" + UiAlias + ".fx_item(" + list + ", " + marks + ", str(");
+            Glue(output, holeStart, ") {\n" + UiAlias + ".fx_item(" + list + ", " + keys + ", " + marks + ", str(");
             if (key is null)
-                Glue(output, holeStart, list + ".length");
+                Glue(output, holeStart, keys + ".length");
             else
                 output.AddRange(key);
             Glue(output, holeStart, "), str(");
             output.Add(new SyntaxToken(variable.Kind, variable.Position, variable.Text, variable.Value));
             Glue(output, holeStart, "), fun(): Node { return " + UiAlias + ".fx_node(");
             output.AddRange(body);
-            Glue(output, holeStart, "); });\n}\nreturn " + list + ";\n}");
+            Glue(output, holeStart, "); });\n}\n}");
             isFor = true;
             return true;
         }
@@ -1026,6 +1031,10 @@ public sealed partial class Lexer
             return false;
         if (word is not ("fun" or "state" or "derived" or "effect" or "store") || Markup!.Depth >= MaxMarkupDepth)
             return false;
+        // After a function, an effect or a store whose block the file never closes, all that follows is inside it:
+        // reading each later one to the file's end again would read the file once per line.
+        if (word is "fun" or "effect" or "store" && start > Markup.UnclosedFrom)
+            return false;
         List<SyntaxToken> tokens = [];
         Markup.Depth++;
         bool written;
@@ -1143,6 +1152,7 @@ public sealed partial class Lexer
         if (!closed)
         {
             ReportMarkup("FLET1934", "This effect is not closed: expected '}'.", start, 6);
+            Markup!.NoteUnclosed(start);
             return false;
         }
         Glue(output, start, UiAlias + ".sg_effect(fun(): Void");
@@ -1176,7 +1186,10 @@ public sealed partial class Lexer
                     token.Kind == SyntaxKind.EndOfFileToken ? start : token.Position,
                     token.Kind == SyntaxKind.EndOfFileToken ? 5 : Math.Max(1, token.Text.Length));
                 if (token.Kind == SyntaxKind.EndOfFileToken)
+                {
+                    Markup!.NoteUnclosed(start);
                     return false;
+                }
                 continue;
             }
             List<SyntaxToken> type = [];
@@ -1281,7 +1294,10 @@ public sealed partial class Lexer
         }
         List<SyntaxToken> body = ReadBalanced(lexer, SyntaxKind.CloseBraceToken, out bool bodyClosed);
         if (!bodyClosed)
+        {
+            Markup!.NoteUnclosed(start);
             return false;
+        }
         int end = Math.Max(start, lexer._position - 1);
         output.Add(fun);
         output.Add(name);
@@ -1291,7 +1307,7 @@ public sealed partial class Lexer
         output.Add(colon);
         output.Add(type);
         output.Add(brace);
-        Glue(output, brace.Position, "\nconst __fx_obs = " + UiAlias + ".sg_off();\nconst __fx_res = (fun(): " + type.Text + " {");
+        Glue(output, brace.Position, "\nconst __fx_obs = " + UiAlias + ".sg_off();\nconst __fx_res: " + type.Text + " = (fun(): " + type.Text + " {");
         output.AddRange(body);
         Glue(output, end, "\n})();\nreturn " + UiAlias + ".sg_on(__fx_obs, __fx_res);\n}");
         _position = lexer._position;
@@ -1430,6 +1446,11 @@ public sealed class FletMarkupInfo
 
     /// <summary>How deep the scanner is in what it reads (it calls itself for what is nested); bounded.</summary>
     internal int Depth { get; set; }
+
+    /// <summary>Where the first block the file never closes starts (a component, an effect, a store), or int.MaxValue.</summary>
+    internal int UnclosedFrom { get; private set; } = int.MaxValue;
+
+    internal void NoteUnclosed(int start) => UnclosedFrom = Math.Min(UnclosedFrom, start);
 
     /// <summary>The templates of <paramref name="text"/> when it is a <c>.fletx</c> file, else none.</summary>
     public static IReadOnlyDictionary<string, string> TemplatesOf(SourceText text)

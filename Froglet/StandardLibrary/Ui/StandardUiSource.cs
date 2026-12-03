@@ -27,6 +27,7 @@ public static class StandardUiSource
 
     /// <summary>The module's Froglet source.</summary>
     public const string Source = """
+
         include std.dom;
 
         /// A style of a MOSS module: the class names it is, never a string written by hand.
@@ -273,18 +274,16 @@ public static class StandardUiSource
         }
 
         fun sg_link(id: Int, observer: Int) {
-            const found = sg_reads.get(observer);
-            if (found == null) { return; }
-            const reads: List<Int> = found;
+            if (!sg_reads.containsKey(observer)) { return; }
+            const reads = sg_reads[observer];
             if (reads.contains(id)) { return; }
             reads.add(id);
-            const known = sg_subs.get(id);
-            if (known == null) {
+            if (!sg_subs.containsKey(id)) {
                 var first: List<Int> = [];
                 first.add(observer);
                 sg_subs[id] = first;
             } else {
-                const subs: List<Int> = known;
+                const subs = sg_subs[id];
                 subs.add(observer);
             }
         }
@@ -296,9 +295,8 @@ public static class StandardUiSource
         }
 
         fun sg_mark(id: Int) {
-            const known = sg_subs.get(id);
-            if (known == null) { return; }
-            const subs: List<Int> = known;
+            if (!sg_subs.containsKey(id)) { return; }
+            const subs = sg_subs[id];
             var derived: List<Int> = [];
             for (observer in subs) {
                 if (sg_stale.containsKey(observer)) {
@@ -325,13 +323,11 @@ public static class StandardUiSource
         }
 
         fun sg_clear(id: Int) {
-            const found = sg_reads.get(id);
-            if (found != null) {
-                const reads: List<Int> = found;
+            if (sg_reads.containsKey(id)) {
+                const reads = sg_reads[id];
                 for (signal in reads) {
-                    const known = sg_subs.get(signal);
-                    if (known != null) {
-                        const subs: List<Int> = known;
+                    if (sg_subs.containsKey(signal)) {
+                        const subs = sg_subs[signal];
                         const at = subs.indexOf(id);
                         if (at >= 0) { subs.removeAt(at); }
                         if (subs.length == 0) { sg_subs.remove(signal); }
@@ -339,9 +335,8 @@ public static class StandardUiSource
                 }
                 reads.clear();
             }
-            const had = sg_owned.get(id);
-            if (had != null) {
-                const owned: List<Int> = had;
+            if (sg_owned.containsKey(id)) {
+                const owned = sg_owned[id];
                 sg_owned.remove(id);
                 for (child in owned) { sg_dispose(child); }
             }
@@ -359,13 +354,12 @@ public static class StandardUiSource
 
         fun sg_own(id: Int) {
             if (sg_owner == 0) { return; }
-            const had = sg_owned.get(sg_owner);
-            if (had == null) {
+            if (!sg_owned.containsKey(sg_owner)) {
                 var first: List<Int> = [];
                 first.add(id);
                 sg_owned[sg_owner] = first;
             } else {
-                const owned: List<Int> = had;
+                const owned = sg_owned[sg_owner];
                 owned.add(id);
             }
         }
@@ -462,28 +456,40 @@ public static class StandardUiSource
         }
         export fun fx_rS(h: List<Element>, i: Int, sole: Bool, f: fun(): String): List<Element> {
             const text = fx_textAt(h, i, sole);
-            sg_effect(fun(): Void { text.data = f(); });
+            sg_effect(fun(): Void {
+                const v: String = f();
+                text.data = v;
+            });
             return h;
         }
         export fun fx_rI(h: List<Element>, i: Int, sole: Bool, f: fun(): Int): List<Element> {
             const text = fx_textAt(h, i, sole);
-            sg_effect(fun(): Void { text.data = str(f()); });
+            sg_effect(fun(): Void {
+                const v: Int = f();
+                text.data = str(v);
+            });
             return h;
         }
         export fun fx_rF(h: List<Element>, i: Int, sole: Bool, f: fun(): Float): List<Element> {
             const text = fx_textAt(h, i, sole);
-            sg_effect(fun(): Void { text.data = str(f()); });
+            sg_effect(fun(): Void {
+                const v: Float = f();
+                text.data = str(v);
+            });
             return h;
         }
         export fun fx_rOS(h: List<Element>, i: Int, sole: Bool, f: fun(): String?): List<Element> {
             const text = fx_textAt(h, i, sole);
-            sg_effect(fun(): Void { text.data = f() ?? ""; });
+            sg_effect(fun(): Void {
+                const v: String? = f();
+                text.data = v ?? "";
+            });
             return h;
         }
         export fun fx_rOI(h: List<Element>, i: Int, sole: Bool, f: fun(): Int?): List<Element> {
             const text = fx_textAt(h, i, sole);
             sg_effect(fun(): Void {
-                const v = f();
+                const v: Int? = f();
                 if (v == null) { text.data = ""; } else { text.data = str(v); }
             });
             return h;
@@ -491,7 +497,7 @@ public static class StandardUiSource
         export fun fx_rOF(h: List<Element>, i: Int, sole: Bool, f: fun(): Float?): List<Element> {
             const text = fx_textAt(h, i, sole);
             sg_effect(fun(): Void {
-                const v = f();
+                const v: Float? = f();
                 if (v == null) { text.data = ""; } else { text.data = str(v); }
             });
             return h;
@@ -499,10 +505,11 @@ public static class StandardUiSource
 
         /// The nodes a hole shows, replaced when the effect runs again: in a parent of its own (sole), or before
         /// the placeholder, which stays as the place.
-        fun fx_region(at: Element, sole: Bool, make: fun(): List<Node>) {
+        fun fx_region(at: Element, sole: Bool, make: fun(List<Node>): Void) {
             var shown: List<Node> = [];
             sg_effect(fun(): Void {
-                const next = make();
+                var next: List<Node> = [];
+                make(next);
                 for (node in shown) { node.remove(); }
                 shown.clear();
                 for (node in next) {
@@ -512,40 +519,73 @@ public static class StandardUiSource
             });
         }
         export fun fx_rN(h: List<Element>, i: Int, sole: Bool, f: fun(): Node): List<Element> {
-            fx_region(h[i], sole, fun(): List<Node> { return fx_kN(fx_kids(), f()); });
+            fx_region(h[i], sole, fun(out: List<Node>): Void {
+                const v: Node = f();
+                out.add(v);
+            });
             return h;
         }
         export fun fx_rON(h: List<Element>, i: Int, sole: Bool, f: fun(): Node?): List<Element> {
-            fx_region(h[i], sole, fun(): List<Node> { return fx_kON(fx_kids(), f()); });
+            fx_region(h[i], sole, fun(out: List<Node>): Void {
+                const v: Node? = f();
+                fx_kON(out, v);
+            });
             return h;
         }
-        export fun fx_rL(h: List<Element>, i: Int, sole: Bool, f: fun(): List<Node>): List<Element> {
+        export fun fx_rL(h: List<Element>, i: Int, sole: Bool, f: fun(List<Node>): Void): List<Element> {
             fx_region(h[i], sole, f);
             return h;
         }
-        export fun fx_rE(h: List<Element>, i: Int, sole: Bool, f: fun(): List<Element>): List<Element> {
-            fx_region(h[i], sole, fun(): List<Node> { return fx_kE(fx_kids(), f()); });
+        export fun fx_rE(h: List<Element>, i: Int, sole: Bool, f: fun(List<Node>): Void): List<Element> {
+            fx_region(h[i], sole, f);
             return h;
         }
 
+        /// What a list hole that follows a state shows, put in the list its region gives (a function value's result in the
+        /// C backend has no type a list could be read as: the list is filled instead).
+        export fun fx_fillL(out: List<Node>, v: List<Node>) { for (node in v) { out.add(node); } }
+        export fun fx_fillE(out: List<Node>, v: List<Element>) { for (node in v) { out.add(node); } }
+
+        /// An element whose holes are filled by statements: `make` puts its root in the list.
+        export fun fx_build(make: fun(List<Element>): Void): Element {
+            var made: List<Element> = [];
+            make(made);
+            return made[0];
+        }
+
         export fun fx_bS(h: List<Element>, i: Int, name: String, f: fun(): String): List<Element> {
-            sg_effect(fun(): Void { fx_aS(h, i, name, f()); });
+            sg_effect(fun(): Void {
+                const v: String = f();
+                fx_aS(h, i, name, v);
+            });
             return h;
         }
         export fun fx_bI(h: List<Element>, i: Int, name: String, f: fun(): Int): List<Element> {
-            sg_effect(fun(): Void { fx_aI(h, i, name, f()); });
+            sg_effect(fun(): Void {
+                const v: Int = f();
+                fx_aI(h, i, name, v);
+            });
             return h;
         }
         export fun fx_bF(h: List<Element>, i: Int, name: String, f: fun(): Float): List<Element> {
-            sg_effect(fun(): Void { fx_aF(h, i, name, f()); });
+            sg_effect(fun(): Void {
+                const v: Float = f();
+                fx_aF(h, i, name, v);
+            });
             return h;
         }
         export fun fx_bB(h: List<Element>, i: Int, name: String, f: fun(): Bool): List<Element> {
-            sg_effect(fun(): Void { fx_aB(h, i, name, f()); });
+            sg_effect(fun(): Void {
+                const v: Bool = f();
+                fx_aB(h, i, name, v);
+            });
             return h;
         }
         export fun fx_bOS(h: List<Element>, i: Int, name: String, f: fun(): String?): List<Element> {
-            sg_effect(fun(): Void { fx_aOS(h, i, name, f()); });
+            sg_effect(fun(): Void {
+                const v: String? = f();
+                fx_aOS(h, i, name, v);
+            });
             return h;
         }
 
@@ -553,26 +593,33 @@ public static class StandardUiSource
         // The markup lists its items into two maps, in order: key to what the item is (str of the item: a change
         // renders it again), and key to the function that renders it.
 
-        export fun fx_items(): Map<String, fun(): Node> {
-            var renders: Map<String, fun(): Node> = {};
-            return renders;
-        }
+        // A for lists its items into what it is given: the keys in order, each key's mark (the item's str: a change renders
+        // it again), and the function that renders it, kept here by the list's id and the key. (The C backend takes neither
+        // a map of functions as a function value's parameter nor a key read by iterating a map: hence these three.)
+        var fx_renders: Map<String, fun(): Node> = {};
 
-        export fun fx_item(renders: Map<String, fun(): Node>, marks: Map<String, String>, key: String, mark: String, render: fun(): Node): Map<String, fun(): Node> {
-            if (renders.containsKey(key)) {
+        export fun fx_item(list: Int, keys: List<String>, marks: Map<String, String>, key: String, mark: String, render: fun(): Node) {
+            if (marks.containsKey(key)) {
                 throw Error("FLET3305", "Two items of a for have the key '" + key + "'.");
             }
-            renders[key] = render;
+            keys.add(key);
             marks[key] = mark;
-            return renders;
+            fx_renders[str(list) + "\n" + key] = render;
         }
 
-        fun fx_render(renders: Map<String, fun(): Node>, key: String): Node {
-            if (!renders.containsKey(key)) {
+        fun fx_render(list: Int, key: String): Node {
+            const at = str(list) + "\n" + key;
+            if (!fx_renders.containsKey(at)) {
                 throw Error("FLET3305", "A for lost the item '" + key + "'.");
             }
-            const render = renders[key];
-            return render();
+            const render = fx_renders[at];
+            const node: Node = render();
+            return node;
+        }
+
+        /// Forgets the renderers of a list's keys.
+        fun fx_forget(list: Int, keys: List<String>) {
+            for (key in keys) { fx_renders.remove(str(list) + "\n" + key); }
         }
 
         /// The longest run of kept items already in order: the others are the ones moved.
@@ -610,31 +657,38 @@ public static class StandardUiSource
         }
 
         /// Shows the items once: no state is read to list them.
-        export fun fx_each(h: List<Element>, i: Int, sole: Bool, make: fun(Map<String, String>): Map<String, fun(): Node>): List<Element> {
+        export fun fx_each(h: List<Element>, i: Int, sole: Bool, make: fun(Int, List<String>, Map<String, String>): Void): List<Element> {
+            const list = sg_new();
+            var keys: List<String> = [];
             var marks: Map<String, String> = {};
-            const renders = make(marks);
+            make(list, keys, marks);
             const at = h[i];
-            for (key in renders) {
-                const node = fx_render(renders, key);
+            for (key in keys) {
+                const node = fx_render(list, key);
                 if (sole) { at.appendChild(node); } else { at.before(node); }
             }
+            fx_forget(list, keys);
             if (!sole) { at.remove(); }
             return h;
         }
 
         /// The items' nodes, rendered once: a for among a component's children.
-        export fun fx_list(make: fun(Map<String, String>): Map<String, fun(): Node>): List<Node> {
+        export fun fx_list(make: fun(Int, List<String>, Map<String, String>): Void): List<Node> {
+            const list = sg_new();
+            var keys: List<String> = [];
             var marks: Map<String, String> = {};
-            const renders = make(marks);
+            make(list, keys, marks);
             var nodes: List<Node> = [];
-            for (key in renders) { nodes.add(fx_render(renders, key)); }
+            for (key in keys) { nodes.add(fx_render(list, key)); }
+            fx_forget(list, keys);
             return nodes;
         }
 
         /// Shows the items and follows the states read to list them: by key, a new item is rendered, a changed
         /// one rendered again, a gone one removed, the others keep their nodes and only those out of order move.
-        export fun fx_eachR(h: List<Element>, i: Int, sole: Bool, make: fun(Map<String, String>): Map<String, fun(): Node>): List<Element> {
+        export fun fx_eachR(h: List<Element>, i: Int, sole: Bool, make: fun(Int, List<String>, Map<String, String>): Void): List<Element> {
             const at = h[i];
+            const list = sg_new();
             var keys: List<String> = [];
             var nodes: Map<String, Node> = {};
             var marks: Map<String, String> = {};
@@ -644,10 +698,9 @@ public static class StandardUiSource
             const holder = sg_new();
             sg_own(holder);
             sg_effect(fun(): Void {
-                var given: Map<String, String> = {};
-                const renders = make(given);
                 var order: List<String> = [];
-                for (key in renders) { order.add(key); }
+                var given: Map<String, String> = {};
+                make(list, order, given);
                 var oldAt: Map<String, Int> = {};
                 var position = 0;
                 for (key in keys) {
@@ -666,9 +719,10 @@ public static class StandardUiSource
                         var made: List<Node> = [];
                         const listing = sg_owner;
                         sg_owner = holder;
+                        const item: String = key;
                         const owner = sg_effect(fun(): Void {
                             const reading = sg_off();
-                            made.add(fx_render(renders, key));
+                            made.add(fx_render(list, item));
                             sg_now = reading;
                         });
                         sg_owner = listing;
@@ -693,6 +747,7 @@ public static class StandardUiSource
                         nodes.remove(key);
                         marks.remove(key);
                         owners.remove(key);
+                        fx_renders.remove(str(list) + "\n" + key);
                     }
                 }
                 // From the last to the first, each node not staying is put before the one after it.
@@ -733,6 +788,5 @@ public static class StandardUiSource
         export fun fx_nodeS(v: String): Node { return document.createTextNode(v); }
         export fun fx_nodeI(v: Int): Node { return document.createTextNode(str(v)); }
         export fun fx_nodeF(v: Float): Node { return document.createTextNode(str(v)); }
-
         """;
 }

@@ -182,11 +182,43 @@ internal sealed partial class BytecodeCompiler
         return new CallExpressionSyntax(typed, call.OpenParenthesisToken, arguments, call.CloseParenthesisToken);
     }
 
-    /// <summary><c>fun(): T =&gt; value</c>, T the type the letters name.</summary>
+    /// <summary>
+    /// <c>fun(): T =&gt; value</c>, T the type the letters name; for a list, <c>fun(out: List&lt;Node&gt;): Void =&gt;
+    /// __ui.fx_fillL(out, value)</c>: what a function value returns has no type the C backend could read a list as, so
+    /// the list is filled instead.
+    /// </summary>
     private static AnonymousFunctionExpressionSyntax UiFunctionOf(ExpressionSyntax value, string letters)
     {
         int at = value.Span.Start;
         SyntaxToken Token(SyntaxKind kind, string text) => new(kind, at, text);
+        if (letters is "L" or "E")
+        {
+            TypeReferenceSyntax nodes = new(
+                Token(SyntaxKind.IdentifierToken, "List"),
+                Token(SyntaxKind.LessToken, "<"),
+                [new TypeReferenceSyntax(Token(SyntaxKind.IdentifierToken, "Node"))],
+                [],
+                Token(SyntaxKind.GreaterToken, ">"));
+            SyntaxToken output = Token(SyntaxKind.IdentifierToken, "__fx_out");
+            CallExpressionSyntax fill = new(
+                new MemberAccessExpressionSyntax(
+                    new NameExpressionSyntax(Token(SyntaxKind.IdentifierToken, UiAlias)),
+                    Token(SyntaxKind.DotToken, "."),
+                    Token(SyntaxKind.IdentifierToken, letters == "L" ? "fx_fillL" : "fx_fillE")),
+                Token(SyntaxKind.OpenParenthesisToken, "("),
+                [new NameExpressionSyntax(output), value],
+                Token(SyntaxKind.CloseParenthesisToken, ")"));
+            return new AnonymousFunctionExpressionSyntax(
+                Token(SyntaxKind.FunKeyword, "fun"),
+                Token(SyntaxKind.OpenParenthesisToken, "("),
+                [new ParameterSyntax(output, Token(SyntaxKind.ColonToken, ":"), nodes)],
+                Token(SyntaxKind.CloseParenthesisToken, ")"),
+                Token(SyntaxKind.ColonToken, ":"),
+                new TypeReferenceSyntax(Token(SyntaxKind.IdentifierToken, "Void")),
+                null,
+                Token(SyntaxKind.ArrowToken, "=>"),
+                fill);
+        }
         bool optional = letters[0] == 'O';
         string letter = optional ? letters[1..] : letters;
         SyntaxToken? question = optional ? Token(SyntaxKind.QuestionToken, "?") : null;
@@ -317,6 +349,12 @@ internal sealed partial class BytecodeCompiler
                         return true;
                     if (function is "fx_root" or "fx_nil")
                         continue;
+                    // An element built by statements: its function runs now.
+                    if (function == "fx_build" && call.Arguments is [AnonymousFunctionExpressionSyntax { Body: { } building }])
+                    {
+                        pending.Push(building);
+                        continue;
+                    }
                     // A for among a component's children: its items are listed now (the functions that render
                     // them, written inside, are not looked into: each is a function, skipped above).
                     if (function == "fx_list" && call.Arguments is [AnonymousFunctionExpressionSyntax { Body: { } listed }])
