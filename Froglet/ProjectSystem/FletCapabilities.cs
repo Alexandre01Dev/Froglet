@@ -28,8 +28,12 @@ public static class FletCapabilities
     public const string Env = "env";
     public const string Ffi = "ffi";
 
-    /// <summary>Every capability, in the order they are documented and printed.</summary>
-    public static IReadOnlyList<string> All { get; } = [Net, Fs, Process, Env, Ffi];
+    /// <summary>
+    /// Every capability, in the order they are documented and printed: the five above, then the device capabilities
+    /// (FROGLET_SPEC.md §15.4.8), which a package whose code reaches a camera or a position declares the same way.
+    /// </summary>
+    public static IReadOnlyList<string> All { get; } =
+        [Net, Fs, Process, Env, Ffi, .. FletDeviceCapabilities.All.Select(capability => capability.Name)];
 
     public static bool IsKnown(string? name) => name is not null && All.Contains(name, StringComparer.Ordinal);
 
@@ -41,7 +45,7 @@ public static class FletCapabilities
         Process => "starting programs",
         Env => "reading environment variables",
         Ffi => "native code through extern, which can do anything the program can",
-        _ => capability
+        _ => FletDeviceCapabilities.Find(capability)?.Summary ?? capability
     };
 
     /// <summary>Sorts capability names in documented order, dropping duplicates.</summary>

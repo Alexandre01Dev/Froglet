@@ -431,7 +431,7 @@ public sealed class FletExtensionLowerer
     }
 
     /// <summary>The annotations the compiler itself understands, which no extension package declares.</summary>
-    private static bool IsBuiltInAnnotation(string name) => name is "allow" or "symbol";
+    private static bool IsBuiltInAnnotation(string name) => name is "allow" or "symbol" or "platform";
 
     private void ApplyAnnotations(
         IReadOnlyList<AnnotationStatementSyntax> annotations,
