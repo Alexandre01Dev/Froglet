@@ -19,7 +19,7 @@ FROG="${FROG:-$REPO/Tools/FrogCli/bin/Release/net10.0/frog}"
 [[ -x "$FROG" ]] || { echo "frog not found at $FROG (set FROG=…)" >&2; exit 64; }
 
 # Dependency order: each package only depends on packages before it.
-ORDER=(byte_buffer lz4_block block_storage file_storage append_log bounded_cache paged_list paged_queue)
+ORDER=(byte_buffer lz4_block block_storage file_storage append_log bounded_cache paged_list paged_queue paged_map)
 WANTED=("$@")
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/paged-packages.XXXXXX")"
 export FROG_HOME="$WORK/home"

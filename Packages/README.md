@@ -13,12 +13,12 @@ manifest, a README with a runnable example, and tests.
 | [`bounded_cache`](bounded_cache/README.md) | a cache folder bounded in size and age, cleaned at open and at close | `block_storage` |
 | [`paged_list`](paged_list/README.md) | a list with `List`'s members whose older pages live in storage, under a memory ceiling | `byte_buffer`, `block_storage`, `append_log` |
 | [`paged_queue`](paged_queue/README.md) | a first-in first-out queue with its backlog in storage | `paged_list` |
+| [`paged_map`](paged_map/README.md) | a map with its keys in memory and its values in storage | `paged_list` |
 
 Names use `_` because a package name is also an import root (`import paged_list.{PagedList};`).
 
 Everything but `file_storage` is plain Froglet with no capability, and runs wherever Froglet runs, the browser
-playground included (with `MemoryStorage`). A map with its values on disk is not written yet; trees and graphs on
-disk are out of scope.
+playground included (with `MemoryStorage`). Trees and graphs on disk are out of scope.
 
 ## Running the tests
 

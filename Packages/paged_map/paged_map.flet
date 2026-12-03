@@ -1,0 +1,255 @@
+/// A map whose values live in storage: [`paged_map.PagedMap`] has the members of a `Map` (`set`, `get`, `at`
+/// for `map[key]`, `containsKey`, `remove`, `length`, its keys in insertion order) and keeps in memory only its keys and, for
+/// each, where its value is. Values are read back a page at a time, under a memory ceiling.
+///
+/// It is three [`paged_list.PagedList`]s: the values, the keys of every operation in order, and for each
+/// operation the index of its value (or -1 for a removal). Opening the map replays the operations to rebuild the
+/// keys. Nothing is rewritten in place: a replaced or removed value stays in storage until the map is copied
+/// into a new one (`copyInto`).
+import block_storage.{Storage};
+import paged_list.{PagedList, PagedListOptions, PageCodec, RangeLoad};
+import paged_list.codecs.{intCodec};
+
+/// A map paged to storage. Keys are Strings or numbers (what a `Map` key compares by content).
+export class PagedMap {
+    /// How many keys the map holds.
+    var length: Int = 0;
+    var values: PagedList;
+    var keyLog: PagedList;
+    var operations: PagedList;
+    var index: Map<Any, Int> = {};
+    var closed: Bool = false;
+    /// 0, or the negative code of what kept the map from opening (`statusText`).
+    var status: Int = 0;
+
+    /// Opens the map named `options.name` in `storage`. `keyCodec` encodes a page of keys, `valueCodec` a page
+    /// of values; the options are the values' list's. An existing map is found with its keys and values.
+    init(storage: Storage, keyCodec: PageCodec, valueCodec: PageCodec, options: PagedListOptions) {
+        var valueOptions = PagedListOptions();
+        valueOptions.maxMemoryBytes = options.maxMemoryBytes;
+        valueOptions.pageElements = options.pageElements;
+        valueOptions.memoryFactor = options.memoryFactor;
+        valueOptions.segmentBytes = options.segmentBytes;
+        valueOptions.compress = options.compress;
+        valueOptions.delta = options.delta;
+        valueOptions.name = options.name + ".values";
+        this.values = PagedList(storage, valueCodec, valueOptions);
+        var keyOptions = PagedListOptions();
+        keyOptions.maxMemoryBytes = 262144;
+        keyOptions.compress = options.compress;
+        keyOptions.name = options.name + ".keys";
+        this.keyLog = PagedList(storage, keyCodec, keyOptions);
+        var operationOptions = PagedListOptions();
+        operationOptions.maxMemoryBytes = 262144;
+        operationOptions.compress = options.compress;
+        operationOptions.name = options.name + ".operations";
+        this.operations = PagedList(storage, intCodec(), operationOptions);
+        if (this.values.status < 0) {
+            this.status = this.values.status;
+        } else if (this.keyLog.status < 0) {
+            this.status = this.keyLog.status;
+        } else if (this.operations.status < 0) {
+            this.status = this.operations.status;
+        }
+        if (this.status == 0) {
+            this.status = this.replay();
+        }
+        this.length = this.index.length;
+    }
+
+    // Rebuilds the keys from the operations written so far. An operation counts only if its key, its entry and
+    // its value were all written: a crash between the three leaves it out, whole.
+    fun replay(): Int {
+        Int count = this.operations.length;
+        if (this.keyLog.length < count) {
+            count = this.keyLog.length;
+        }
+        Int next = 0;
+        while (next < count) {
+            Int stop = next + 1024;
+            if (stop > count) {
+                stop = count;
+            }
+            RangeLoad keys = this.keyLog.beginRange(next, stop);
+            while (!keys.step()) {
+            }
+            if (keys.code < 0) {
+                return keys.code;
+            }
+            RangeLoad entries = this.operations.beginRange(next, stop);
+            while (!entries.step()) {
+            }
+            if (entries.code < 0) {
+                return entries.code;
+            }
+            List chunkKeys = keys.items;
+            List chunkEntries = entries.items;
+            for (position in 0..stop - next) {
+                Int entry = chunkEntries[position];
+                if (entry < 0) {
+                    this.index.remove(chunkKeys[position]);
+                } else if (entry < this.values.length) {
+                    this.index.set(chunkKeys[position], entry);
+                }
+            }
+            next = stop;
+        }
+        return 0;
+    }
+
+    fun statusText(code: Int): String {
+        if (code == -33) {
+            return "no such key";
+        }
+        return this.values.statusText(code);
+    }
+
+    fun failure(code: Int): Error {
+        return Error("PagedMapError", this.statusText(code) + " (" + str(code) + ")");
+    }
+
+    fun refuseIfUnusable() {
+        if (this.closed) {
+            throw this.failure(-16);
+        }
+        if (this.status < 0) {
+            throw this.failure(this.status);
+        }
+    }
+
+    /// Sets the value of `key`, like `Map.set`.
+    fun set(key: Any, value: Any) {
+        this.refuseIfUnusable();
+        Int position = this.values.length;
+        this.values.add(value);
+        this.keyLog.add(key);
+        this.operations.add(position);
+        this.index.set(key, position);
+        this.length = this.index.length;
+    }
+
+    /// True when the map holds `key`, like `Map.containsKey`. Never reads storage.
+    fun containsKey(key: Any): Bool {
+        return this.index.containsKey(key);
+    }
+
+    /// The value of `key`, or null when the map does not hold it, like `Map.get`. Throws when the value's page
+    /// cannot be read.
+    fun get(key: Any): Any? {
+        this.refuseIfUnusable();
+        if (!this.index.containsKey(key)) {
+            return null;
+        }
+        return this.values.get(this.index[key]);
+    }
+
+    /// The value of `key`, like `map[key]`: throws when the map does not hold the key, or when the value's page
+    /// cannot be read.
+    fun at(key: Any): Any {
+        this.refuseIfUnusable();
+        if (!this.index.containsKey(key)) {
+            throw this.failure(-33);
+        }
+        return this.values.get(this.index[key]);
+    }
+
+    /// The value of `key`, or the reason it cannot be given: "no such key", or a read failure. Never a wrong
+    /// value.
+    fun tryGet(key: Any): Result<Any, Error> {
+        if (this.closed) {
+            return Err(this.failure(-16));
+        }
+        if (this.status < 0) {
+            return Err(this.failure(this.status));
+        }
+        if (!this.index.containsKey(key)) {
+            return Err(this.failure(-33));
+        }
+        List into = [];
+        Int code = this.values.fetch(this.index[key], into);
+        if (code < 0) {
+            return Err(this.failure(code));
+        }
+        return Ok(into[0]);
+    }
+
+    /// Removes `key`, like `Map.remove`. Returns whether the map held it.
+    fun remove(key: Any): Bool {
+        this.refuseIfUnusable();
+        if (!this.index.containsKey(key)) {
+            return false;
+        }
+        this.keyLog.add(key);
+        this.operations.add(-1);
+        this.index.remove(key);
+        this.length = this.index.length;
+        return true;
+    }
+
+    /// The keys, in the order they were first set, as a new List: what `for (key in map)` visits.
+    fun keys(): List {
+        List result = [];
+        for (key in this.index) {
+            result.add(key);
+        }
+        return result;
+    }
+
+    /// Sets every key and value of this map into `target` (another PagedMap, or anything with `set`), in order.
+    /// Copying into a new PagedMap leaves behind the replaced and removed values this one still stores.
+    fun copyInto(target: PagedMap) {
+        for (key in this.keys()) {
+            target.set(key, this.at(key));
+        }
+    }
+
+    /// The bytes the map takes in storage, replaced and removed values included.
+    fun storedBytes(): Int {
+        return this.values.storedBytes() + this.keyLog.storedBytes() + this.operations.storedBytes();
+    }
+
+    /// The memory the map counts for its loaded value pages (`paged_list`'s estimate). The keys are not counted.
+    fun memoryBytes(): Int {
+        return this.values.memoryBytes();
+    }
+
+    /// Writes everything waiting. Returns the number of keys, or a negative code.
+    fun sync(): Int {
+        if (this.closed) {
+            return -16;
+        }
+        if (this.status < 0) {
+            return this.status;
+        }
+        // Values first: an operation is only believed at the next open if its value is there.
+        Int code = this.values.sync();
+        if (code >= 0) {
+            code = this.keyLog.sync();
+        }
+        if (code >= 0) {
+            code = this.operations.sync();
+        }
+        if (code < 0) {
+            return code;
+        }
+        return this.length;
+    }
+
+    /// `sync`, then closes the map. Returns 0 or the code of the failure. Closing twice is fine.
+    fun close(): Int {
+        if (this.closed) {
+            return 0;
+        }
+        Int code = this.values.close();
+        Int keyCode = this.keyLog.close();
+        Int operationCode = this.operations.close();
+        this.closed = true;
+        if (code < 0) {
+            return code;
+        }
+        if (keyCode < 0) {
+            return keyCode;
+        }
+        return operationCode;
+    }
+}
