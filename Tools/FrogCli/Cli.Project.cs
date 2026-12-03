@@ -54,6 +54,7 @@ internal sealed partial class Cli
             ("test [file|folder…]", "run the *_test.flet files"),
             ("explain <code>", "what a diagnostic means, with an example and its fix"),
             ("debug", "the debug adapter an editor starts (Debug Adapter Protocol)"),
+            ("trace [app] [--list]", "the engine's newest black box report (resume.md)"),
         ]);
         Section("Dependencies",
         [
@@ -211,6 +212,20 @@ internal sealed partial class Cli
             "A new version that declares a capability it was not granted before is refused",
             "unless you answer yes on a terminal or pass --allow-capability <c>. frog also says",
             "when a package changes hands or adds extern (native) functions.",
+        ]),
+        ["trace"] = ("trace [app] [--list]",
+        [
+            "Prints the resume.md of the newest black box report: the engine keeps the last",
+            "30 s of every thread and writes a report folder on a slow frame, a crash,",
+            "Ctrl+Alt+F12 or trace.report() (the manifest's 'blackbox on|off [hitch <ms>]').",
+            "With an app's name, that app's newest report. Only folders holding",
+            ".frog-trace-report count.",
+            "",
+            "--list   the five newest reports, name and time.",
+            "",
+            "Folder: FROG_TRACE_DIR, else %LOCALAPPDATA%\\FrogEngine\\traces (Windows),",
+            "~/Library/Logs/FrogEngine/traces (macOS), $XDG_STATE_HOME/FrogEngine/traces",
+            "or ~/.local/state/FrogEngine/traces (Linux).",
         ]),
         ["list"] = ("list", ["Shows the dependency tree pinned by frog.lock, with the capabilities granted",
             "to each package in brackets: json 1.2.0 [net]."]),
