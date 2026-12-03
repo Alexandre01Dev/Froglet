@@ -50,8 +50,9 @@ for _ in $(seq 1 100); do
 done
 curl -fs "$BASE/packages/json" | grep -o 'signature valid' | head -1
 curl -fs "$BASE/packages/json" | grep -o 'new: 24 h cooldown' | head -1
-curl -fs "$BASE/docs/json/1.0.0/" | grep -o 'API of json' | head -1
-curl -fs "$BASE/docs/json/1.0.0/api/json" | grep -o 'fun quote(value: String): String' | head -1
+curl -fs "$BASE/docs/json/1.0.0/" | grep -o 'Write simple JSON objects from Froglet' | head -1
+curl -fs "$BASE/docs/json/1.0.0/guide" | grep -o 'On this page' | head -1
+curl -fs "$BASE/docs/json/1.0.0/api/json" | grep -o 'id="sym-json.quote"' | head -1
 curl -fs "$BASE/docs/json/1.0.0/search?q=quote" | grep -o 'json.quote' | head -1
 curl -fs "$BASE/docs/json/1.0.0/api.md" | head -1
 curl -fs "$BASE/docs/json/1.0.0/llms.txt" | head -1
