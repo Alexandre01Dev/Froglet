@@ -9,7 +9,7 @@
 // folder registry, so the archives are exactly what frog publish sends. Exit 0 when every check passes.
 
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -97,11 +97,56 @@ check("the language server finds the package (no diagnostics)", published && pub
 const hover = lsp({ id: 2, method: "textDocument/hover", params: { textDocument: { uri }, position: { line: 2, character: 1 } } })
     .find(message => message.id === 2);
 check("hover works in the package's workspace (print, from std)", JSON.stringify(hover?.result ?? "").includes("print("), JSON.stringify(hover).slice(0, 300));
-// Known gap of the language server, not of the workspace: it compiles against the package (no diagnostics above) but
-// does not yet answer hover or member completion for a package's own symbols. Reported, not failed.
-const packageHover = lsp({ id: 3, method: "textDocument/hover", params: { textDocument: { uri }, position: { line: 2, character: 16 } } })
-    .find(message => message.id === 3);
-console.log(`note hover on a package's function: ${packageHover?.result ? "answered" : "not answered yet (language server)"}`);
+// A package's own symbols (PackageSymbols: the model frog doc reads), answered by the page's own runtime.
+const ask = (id, method, line, character, text) => {
+    if (text !== undefined)
+        lsp({ method: "textDocument/didChange", params: { textDocument: { uri, version: id }, contentChanges: [{ text }] } });
+    return lsp({ id, method, params: { textDocument: { uri }, position: { line, character } } }).find(message => message.id === id)?.result;
+};
+const packageHover = ask(3, "textDocument/hover", 2, 16);
+check("hover on a package's function: its signature, doc and page", packageHover?.frogpkg?.signature?.includes("field(name: String, value: String): String") &&
+    /quoted/.test(packageHover.frogpkg.doc ?? "") && packageHover.frogpkg.path === "/docs/json/1.0.0/api/json#sym-json.field",
+    JSON.stringify(packageHover).slice(0, 400));
+const labelsOf = result => (Array.isArray(result) ? result : result?.items ?? []).map(item => item.label);
+let items = ask(4, "textDocument/completion", 0, 13, "import json.{");
+check("completion inside import json.{…}: the module's exports", ["quote", "field", "decoratedField"].every(name => labelsOf(items).includes(name)), JSON.stringify(labelsOf(items)));
+items = ask(5, "textDocument/completion", 0, 9, "import js");
+check("completion after import: the packages' modules", labelsOf(items).includes("json") && labelsOf(items).includes("json.format"), JSON.stringify(labelsOf(items)));
+items = ask(6, "textDocument/completion", 1, 12, "import json;\nprint(json.)");
+check("completion after json.: its functions, with signature and doc", labelsOf(items).includes("quote") &&
+    (items.items ?? items).find(item => item.label === "quote")?.detail?.includes("quote(value: String)"), JSON.stringify((items?.items ?? items ?? []).slice(0, 3)));
+items = ask(7, "textDocument/completion", 1, 3, "import json.{field};\nfie");
+check("completion of an imported name", labelsOf(items).includes("field"), JSON.stringify(labelsOf(items).slice(0, 30)));
+const help = ask(8, "textDocument/signatureHelp", 1, 17, "import json.{field};\nprint(field(\"a\", ));");
+check("signature help in a package call: the label, the argument being typed", help?.signatures?.[0]?.label === "field(name: String, value: String): String" &&
+    help.activeParameter === 1, JSON.stringify(help));
+const stdHelp = ask(9, "textDocument/signatureHelp", 0, 6, "print();");
+check("signature help on the standard library", (stdHelp?.signatures?.length ?? 0) > 0, JSON.stringify(stdHelp).slice(0, 200));
+const definition = ask(10, "textDocument/definition", 1, 8, "import json.{field};\nprint(field(\"a\", \"b\"));");
+check("definition of a package's function: its documentation page", definition?.[0]?.uri === "frogpkg-docs:/docs/json/1.0.0/api/json#sym-json.field", JSON.stringify(definition));
+// Cost of one keystroke's analysis (didChange: parse, compile, diagnostics) and of a completion, in the runtime.
+let started = performance.now();
+for (let version = 20; version < 40; version++)
+    lsp({ method: "textDocument/didChange", params: { textDocument: { uri, version }, contentChanges: [{ text: example + "\n// " + version }] } });
+const changeMs = (performance.now() - started) / 20;
+started = performance.now();
+for (let id = 100; id < 120; id++) ask(id, "textDocument/completion", 1, 3, undefined);
+const completeMs = (performance.now() - started) / 20;
+console.log(`  language server: ${changeMs.toFixed(1)} ms per analysed change, ${completeMs.toFixed(1)} ms per completion (in the worker, not the page)`);
+
+// The weight budget of the first Run (and Edit: the same files) in Brotli, counted as the registry counts it for the
+// Run button (RunHost.FirstRunFiles and the runtime's _framework files). A change that grows it past the budget fails
+// here: raise the budget only on purpose, with the reason in the commit.
+const RUN_BUDGET_BYTES = 1_950_000;
+const FIRST_RUN_FILES = ["froglet-runnable.js", "froglet-embed.js", "froglet-code.js", "froglet-code.css", "runtime.html", "runtime-frame.js",
+    "froglet-playground.js", "froglet-worker.js", "froglet-runtime.js"];
+const sent = file => existsSync(file + ".br") ? statSync(file + ".br").size : existsSync(file) ? statSync(file).size : 0;
+let firstRun = FIRST_RUN_FILES.reduce((sum, name) => sum + sent(join(wwwroot, name)), 0);
+for (const name of readdirSync(join(wwwroot, "_framework")))
+    if (/\.(wasm|js|dat)$/.test(name) && !name.startsWith("Microsoft.DotNet.HotReload")) firstRun += sent(join(wwwroot, "_framework", name));
+const editorBytes = sent(join(wwwroot, "froglet-code.js")) + sent(join(wwwroot, "froglet-code.css"));
+check(`the first Run stays within its budget (${(RUN_BUDGET_BYTES / 1e6).toFixed(2)} MB in Brotli)`, firstRun <= RUN_BUDGET_BYTES, `${firstRun} B`);
+console.log(`  first Run: ${firstRun} B in Brotli (the editor ${editorBytes} B of it); Edit after Run: 0 B; a second page: 0 B (immutable, shared)`);
 
 rmSync(work, { recursive: true, force: true });
 console.log(`\nboot ${Math.round(bootMs)} ms · packages loaded in ${Math.round(loadMs)} ms`);

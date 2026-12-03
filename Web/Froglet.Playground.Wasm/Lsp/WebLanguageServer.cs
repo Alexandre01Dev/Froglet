@@ -52,6 +52,9 @@ internal sealed class WebLanguageServer
 
     private LanguageFeatures Features => _features ??= new LanguageFeatures(_analyzer.Library);
 
+    /// <summary>What the example's packages declare (set when they are loaded); empty for a plain playground.</summary>
+    internal PackageSymbols Packages { get; set; } = PackageSymbols.Empty;
+
     /// <summary>Handles one message; returns a JSON array of the outgoing messages.</summary>
     public string Handle(string message)
     {
@@ -109,6 +112,9 @@ internal sealed class WebLanguageServer
                 case "textDocument/definition":
                     outgoing.Add(Answer(id, parameters, Definition));
                     break;
+                case "textDocument/signatureHelp":
+                    outgoing.Add(Answer(id, parameters, SignatureHelp));
+                    break;
                 case "textDocument/documentSymbol":
                     outgoing.Add(Answer(id, parameters, DocumentSymbols));
                     break;
@@ -146,6 +152,12 @@ internal sealed class WebLanguageServer
         writer.WriteBoolean("resolveProvider", false);
         writer.WriteEndObject();
         writer.WriteBoolean("hoverProvider", true);
+        writer.WriteStartObject("signatureHelpProvider");
+        writer.WriteStartArray("triggerCharacters");
+        writer.WriteStringValue("(");
+        writer.WriteStringValue(",");
+        writer.WriteEndArray();
+        writer.WriteEndObject();
         writer.WriteBoolean("definitionProvider", true);
         writer.WriteBoolean("documentSymbolProvider", true);
         writer.WriteStartObject("semanticTokensProvider");
@@ -316,8 +328,10 @@ internal sealed class WebLanguageServer
             IReadOnlyList<CompletionEntry> entries = slot is null
                 ? Features.Complete(target.Tree, target.Offset, _analyzer.LibraryFor(target.Document.FilePath))
                 : engine.Complete(slot, engine.ProjectFor(target.Document.FilePath));
+            HashSet<string> offered = new(StringComparer.Ordinal);
             foreach (CompletionEntry entry in entries)
             {
+                offered.Add(entry.Label);
                 writer.WriteStartObject();
                 writer.WriteString("label", entry.Label);
                 writer.WriteNumber("kind", CompletionKind(entry.Kind));
@@ -333,8 +347,137 @@ internal sealed class WebLanguageServer
 
                 writer.WriteEndObject();
             }
+
+            // The packages' own functions: after import, inside import m.{…}, after m. and for imported names.
+            if (Packages.Complete(target.Document.Content, target.Offset) is { } packaged)
+            {
+                foreach (string module in packaged.Modules)
+                {
+                    if (!offered.Add(module))
+                        continue;
+                    writer.WriteStartObject();
+                    writer.WriteString("label", module);
+                    writer.WriteNumber("kind", 9);   // module
+                    writer.WriteEndObject();
+                }
+                foreach (PackageSymbols.Symbol symbol in packaged.Symbols)
+                {
+                    if (!offered.Add(symbol.Item.Name))
+                        continue;
+                    writer.WriteStartObject();
+                    writer.WriteString("label", symbol.Item.Name);
+                    writer.WriteNumber("kind", symbol.Item.Kind switch
+                    {
+                        "function" or "method" => 3,
+                        "class" or "record" or "type" => 7,
+                        "interface" => 8,
+                        "enum" => 13,
+                        "field" => 5,
+                        _ => 1,
+                    });
+                    writer.WriteString("detail", symbol.Item.Signature);
+                    if (PackageSymbols.FirstParagraph(symbol.Item.Doc) is { } doc)
+                    {
+                        writer.WriteStartObject("documentation");
+                        writer.WriteString("kind", "markdown");
+                        writer.WriteString("value", doc);
+                        writer.WriteEndObject();
+                    }
+                    writer.WriteStartObject("labelDetails");
+                    writer.WriteString("description", $"{symbol.Package} · {symbol.Module}");
+                    writer.WriteEndObject();
+                    writer.WriteEndObject();
+                }
+            }
         }
 
+        writer.WriteEndArray();
+        writer.WriteEndObject();
+    }
+
+    /// <summary>The identifier at an offset, and the qualifier written before it (<c>json.format</c> in <c>json.format.object</c>).</summary>
+    private static (string? Qualifier, string Name, int Start, int End)? WordAt(string text, int offset)
+    {
+        int start = Math.Clamp(offset, 0, text.Length);
+        int end = start;
+        while (start > 0 && (char.IsLetterOrDigit(text[start - 1]) || text[start - 1] == '_'))
+            start--;
+        while (end < text.Length && (char.IsLetterOrDigit(text[end]) || text[end] == '_'))
+            end++;
+        if (end == start || char.IsDigit(text[start]))
+            return null;
+        string? qualifier = null;
+        if (start > 1 && text[start - 1] == '.')
+        {
+            int qualifierStart = start - 1;
+            while (qualifierStart > 0 && (char.IsLetterOrDigit(text[qualifierStart - 1]) || text[qualifierStart - 1] is '_' or '.'))
+                qualifierStart--;
+            if (qualifierStart < start - 1)
+                qualifier = text[qualifierStart..(start - 1)];
+        }
+        return (qualifier, text[start..end], start, end);
+    }
+
+    private PackageSymbols.Symbol? PackageSymbolAt(Target target, out TextSpan span)
+    {
+        span = default;
+        if (Packages.IsEmpty || WordAt(target.Document.Content, target.Offset) is not { } word)
+            return null;
+        span = TextSpan.FromBounds(word.Start, word.End);
+        return Packages.Resolve(target.Document.Content, word.Qualifier, word.Name);
+    }
+
+    /// <summary>A package symbol's documentation page, as a path on the registry: the client turns it into a link.</summary>
+    private static string DocumentationPath(PackageSymbols.Symbol symbol) =>
+        $"/docs/{Uri.EscapeDataString(symbol.Package)}/{Uri.EscapeDataString(symbol.Version)}/api/{Uri.EscapeDataString(symbol.Module)}#{symbol.Anchor}";
+
+    private void SignatureHelp(JsonElement parameters, Utf8JsonWriter writer)
+    {
+        if (!TryResolve(parameters, out Target target))
+        {
+            writer.WriteNullValue();
+            return;
+        }
+        if (SignatureHelper.HelpAll(target.Tree, target.Offset, _analyzer.LibraryFor(target.Document.FilePath)) is { } help)
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("activeSignature", help.ActiveSignature);
+            writer.WriteNumber("activeParameter", help.ActiveParameter);
+            writer.WriteStartArray("signatures");
+            foreach (SignatureHelper.Signature signature in help.Signatures)
+                WriteSignature(writer, signature.Label, signature.Parameters, signature.Documentation);
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+            return;
+        }
+        if (Packages.CallAt(target.Document.Content, target.Offset) is { } call)
+        {
+            (string label, IReadOnlyList<string> parameterLabels) = PackageSymbols.SignatureOf(call.Symbol.Item);
+            writer.WriteStartObject();
+            writer.WriteNumber("activeSignature", 0);
+            writer.WriteNumber("activeParameter", Math.Min(call.Argument, Math.Max(0, parameterLabels.Count - 1)));
+            writer.WriteStartArray("signatures");
+            WriteSignature(writer, label, parameterLabels, PackageSymbols.FirstParagraph(call.Symbol.Item.Doc));
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+            return;
+        }
+        writer.WriteNullValue();
+    }
+
+    private static void WriteSignature(Utf8JsonWriter writer, string label, IReadOnlyList<string> parameters, string? documentation)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("label", label);
+        if (documentation is not null)
+            writer.WriteString("documentation", documentation);
+        writer.WriteStartArray("parameters");
+        foreach (string parameter in parameters)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("label", parameter);
+            writer.WriteEndObject();
+        }
         writer.WriteEndArray();
         writer.WriteEndObject();
     }
@@ -346,6 +489,31 @@ internal sealed class WebLanguageServer
             : null;
         if (info is null)
         {
+            // A package's own symbol: its signature, the first paragraph of its doc, where it comes from, and its page.
+            if (TryResolve(parameters, out Target packaged) && PackageSymbolAt(packaged, out TextSpan symbolSpan) is { } symbol)
+            {
+                string text = $"```froglet\n{symbol.Item.Signature}\n```";
+                if (PackageSymbols.FirstParagraph(symbol.Item.Doc) is { } doc)
+                    text += $"\n\n{doc}";
+                writer.WriteStartObject();
+                writer.WriteStartObject("contents");
+                writer.WriteString("kind", "markdown");
+                writer.WriteString("value", text);
+                writer.WriteEndObject();
+                WriteRange(writer, "range", packaged.Document.Coordinates, symbolSpan);
+                // Not LSP: what the page needs to show it as text and link its documentation.
+                writer.WriteStartObject("frogpkg");
+                writer.WriteString("signature", symbol.Item.Signature);
+                if (PackageSymbols.FirstParagraph(symbol.Item.Doc) is { } summary)
+                    writer.WriteString("doc", summary);
+                writer.WriteString("package", symbol.Package);
+                writer.WriteString("version", symbol.Version);
+                writer.WriteString("module", symbol.Module);
+                writer.WriteString("path", DocumentationPath(symbol));
+                writer.WriteEndObject();
+                writer.WriteEndObject();
+                return;
+            }
             writer.WriteNullValue();
             return;
         }
@@ -374,6 +542,14 @@ internal sealed class WebLanguageServer
             writer.WriteStartObject();
             writer.WriteString("uri", target.Document.Uri);
             WriteRange(writer, "range", target.Document.Coordinates, span.Value);
+            writer.WriteEndObject();
+        }
+        else if (target.Document is not null && PackageSymbolAt(target, out TextSpan symbolSpan) is { } symbol)
+        {
+            // Defined in a package: its documentation page on the registry (the client checks the path's shape).
+            writer.WriteStartObject();
+            writer.WriteString("uri", "frogpkg-docs:" + DocumentationPath(symbol));
+            WriteRange(writer, "range", target.Document.Coordinates, symbolSpan);
             writer.WriteEndObject();
         }
 

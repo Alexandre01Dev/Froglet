@@ -93,6 +93,9 @@ internal static class PlaygroundRunner
                 }
             }
             WorkspaceEntry = FrogRunnableWorkspace.Prepare(WorkspaceRoot, packages);
+            // The language server learns what the packages declare (their own functions, with signature and doc).
+            Lsp.WebLanguageServer.Instance.Packages = Lsp.PackageSymbols.Build(packages.Select(package =>
+                (package.Name, package.Version, Froglet.ProjectSystem.FletPackageLayout.PackageDirectory(WorkspaceRoot, package.Name))));
             return Write(writer =>
             {
                 writer.WriteBoolean("ok", true);

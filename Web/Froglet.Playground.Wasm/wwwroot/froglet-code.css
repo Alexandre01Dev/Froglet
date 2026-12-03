@@ -4,7 +4,9 @@
    A host that wants editing not to move the code reserves the gutter on its static blocks:
    pre { padding-left: var(--fc-gutter, 3.25rem); } */
 
-.fc-stack { position: relative; overflow-x: auto; overflow-y: hidden; }
+/* The stack is the frame and what scrolls (froglet-code.js moves the <pre>'s border, corners and background to it):
+   whatever is drawn at the ends of the lines scrolls inside it and is cut by its border. */
+.fc-stack { position: relative; overflow-x: auto; overflow-y: hidden; box-sizing: border-box; }
 .fc-stack > .fc-pre { width: max-content; min-width: 100%; box-sizing: border-box; margin: 0; overflow: visible; padding-left: var(--fc-gutter, 3.25rem); }
 
 .fc-gutter {
@@ -25,7 +27,8 @@
 /* What a run computed, at the end of each line. */
 .fc-values { position: absolute; left: 0; top: 0; z-index: 3; pointer-events: none; }
 .fc-value {
-  position: absolute; margin: 0 0 0 2.5ch; padding: 0 0.35em; border: 0; border-radius: var(--radius-sm, 4px); background: transparent;
+  position: absolute; width: max-content; max-width: 44ch; overflow: hidden; text-overflow: ellipsis; box-sizing: border-box;
+  margin: 0 0 0 2.5ch; padding: 0 0.35em; border: 0; border-radius: var(--radius-sm, 4px); background: transparent;
   color: var(--fg-subtle, #6b6b75); font: inherit; font-style: italic; white-space: pre; pointer-events: auto; opacity: 0.9;
 }
 button.fc-value { cursor: pointer; }
@@ -43,11 +46,25 @@ button.fc-value:focus-visible { outline: 2px solid var(--focus-ring, #16a34a); o
   font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.8rem; line-height: 1.45;
 }
 .fc-tip { max-width: min(40rem, 90vw); padding: 0.35rem 0.6rem; white-space: pre-wrap; pointer-events: none; }
+.fc-tip.fc-tip-interactive { pointer-events: auto; }
+.fc-tip-code { display: block; font-weight: 600; white-space: pre-wrap; }
+.fc-tip-text { margin-top: 0.25rem; font-family: system-ui, sans-serif; }
+.fc-tip-link { display: inline-block; margin-top: 0.3rem; color: var(--accent, #15803d); font-family: system-ui, sans-serif; }
+.fc-signature {
+  position: fixed; z-index: 50; max-width: min(40rem, 90vw); padding: 0.3rem 0.6rem; box-sizing: border-box;
+  border: 1px solid var(--border, #d4d4d8); border-radius: var(--radius-sm, 6px); background: var(--bg, #fff); color: var(--fg, #18181b);
+  box-shadow: var(--shadow-hover, 0 8px 24px rgba(0, 0, 0, 0.15)); font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.8rem;
+  pointer-events: none;
+}
+.fc-signature strong { color: var(--accent, #15803d); }
+.fc-signature-doc { margin-top: 0.2rem; font-family: system-ui, sans-serif; color: var(--fg-muted, #52525b); }
 .fc-tip[hidden] { display: none; }
 .fc-complete { list-style: none; margin: 0; padding: 2px; min-width: 12rem; max-width: min(32rem, 90vw); max-height: 14rem; overflow: auto; }
 .fc-complete li { display: flex; justify-content: space-between; gap: 1rem; padding: 2px 6px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
 .fc-complete li[aria-selected="true"] { background: var(--bg-muted, rgba(127, 127, 127, 0.18)); }
 .fc-complete-detail { overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle, #6b6b75); }
+.fc-complete li.fc-complete-doc { display: block; margin-top: 2px; padding: 4px 6px; border-top: 1px solid var(--border, #d4d4d8); border-radius: 0;
+  cursor: default; white-space: normal; color: var(--fg-muted, #52525b); font-family: system-ui, sans-serif; }
 .fc-sequence { max-width: min(32rem, 90vw); max-height: 16rem; overflow: auto; padding: 0.4rem 0.6rem; }
 .fc-sequence-head { color: var(--fg-subtle, #6b6b75); font-family: inherit; }
 .fc-sequence ol { margin: 0.2rem 0 0.4rem; padding-left: 3ch; }

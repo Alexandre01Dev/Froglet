@@ -20,7 +20,7 @@
 // Elements are created and filled with textContent: nothing a frame sends becomes markup.
 
 import { PROTOCOL, message, parseRuntimeToHost } from "./froglet-embed.js";
-import { CodeBlock, loadStyles, positionOf } from "./froglet-code.js";
+import { CodeBlock, loadStyles, positionOf, valueLabel } from "./froglet-code.js";
 
 export { PROTOCOL };
 
@@ -70,9 +70,30 @@ function consoleSurface(block) {
         wrote = true;
     }
 
+    let list = null;
     return {
         element,
-        start() { output.replaceChildren(); wrote = false; state.textContent = "Running…"; },
+        start() { output.replaceChildren(); list?.remove(); list = null; wrote = false; state.textContent = "Running…"; },
+        /** Every line's values as a list under the output; open when some are out of sight in the block. */
+        values(values, hidden) {
+            list?.remove();
+            list = null;
+            if (values.length === 0) return;
+            list = document.createElement("details");
+            list.className = "run-values";
+            list.open = hidden > 0;
+            const summary = document.createElement("summary");
+            const lines = new Set(values.map(value => value.line)).size;
+            summary.textContent = `Values · ${lines} ${lines === 1 ? "line" : "lines"}${hidden > 0 ? ` (${hidden} out of sight in the code)` : ""}`;
+            const items = document.createElement("ol");
+            for (const value of values) {
+                const item = document.createElement("li");
+                item.textContent = `line ${value.line}: ${valueLabel([value])}`;
+                items.append(item);
+            }
+            list.append(summary, items);
+            element.append(list);
+        },
         status(text) { state.textContent = text; },
         event(event) {
             if (event.kind === "stdout") {
@@ -201,10 +222,11 @@ class RuntimeFrame {
         let timer = null;
         let opened = null;
         let onDiagnostics = null;
+        let editorText = null;     // the open editor's text: only its diagnostics are shown
         const handle = messages => {
             for (const item of messages ?? []) {
                 if (item.method === "textDocument/publishDiagnostics" && item.params?.uri === DOCUMENT_URI &&
-                    (item.params.version == null || item.params.version === version))
+                    (item.params.version == null || item.params.version === version) && sent === editorText)
                     onDiagnostics?.(Array.isArray(item.params.diagnostics) ? item.params.diagnostics : []);
             }
             return messages;
@@ -232,22 +254,29 @@ class RuntimeFrame {
             version++;
             await notify("textDocument/didChange", { textDocument: { uri: DOCUMENT_URI, version }, contentChanges: [{ text: sent }] });
         };
+        // A request at a place of the text: the server gets the text first (the latest wins; older answers are the
+        // caller's to drop).
+        const at = async (method, text, offset) => {
+            pending = text;
+            await flush();
+            return request(method, { textDocument: { uri: DOCUMENT_URI }, position: positionOf(text, offset) });
+        };
         this.session = {
             /** The text changed (or another example took the editor): the server learns it soon. */
             change(text, diagnostics) {
                 pending = text;
+                editorText = text;
                 if (diagnostics !== undefined) onDiagnostics = diagnostics;
                 clearTimeout(timer);
                 timer = setTimeout(() => flush().catch(() => {}), LSP_CHANGE_DEBOUNCE_MS);
             },
             async complete(text, offset) {
-                pending = text;
-                await flush();
-                const result = await request("textDocument/completion", {
-                    textDocument: { uri: DOCUMENT_URI }, position: positionOf(text, offset),
-                });
+                const result = await at("textDocument/completion", text, offset);
                 return Array.isArray(result) ? result : Array.isArray(result?.items) ? result.items : [];
             },
+            hover: (text, offset) => at("textDocument/hover", text, offset),
+            signature: (text, offset) => at("textDocument/signatureHelp", text, offset),
+            definition: (text, offset) => at("textDocument/definition", text, offset),
         };
         return this.session;
     }
@@ -295,6 +324,9 @@ async function stateOf(block, frames) {
                 onRun: () => run(state),
                 language: {
                     complete: (source, offset) => state.runtime.language().complete(source, offset),
+                    hover: (source, offset) => state.runtime.language().hover(source, offset),
+                    signature: (source, offset) => state.runtime.language().signature(source, offset),
+                    definition: (source, offset) => state.runtime.language().definition(source, offset),
                 },
             });
         }
@@ -356,20 +388,25 @@ function run(state) {
     if (state.runtime.state === "starting" || state.runtime.state === "loading") surface.status("Loading Froglet…");
     state.stopButton.hidden = false;
     // The download the Run buttons announced happens once per page: from now on they just run.
-    for (const other of document.querySelectorAll("[data-froglet-run] [data-run]")) {
-        other.textContent = "Run";
-        other.removeAttribute("title");
-    }
+    loaded();
     state.runtime.run(runId, sourceOf(state), event => {
         if (state.runId !== runId && event.kind !== "exit") return;
         surface.event(event);
-        if (event.kind === "values") state.code?.showValues(event.values);
+        if (event.kind === "values") surface.values?.(event.values, state.code?.showValues(event.values) ?? 0);
         if (event.kind === "diagnostics") state.code?.showDiagnostics(event.diagnostics);
         if (event.kind === "exit" && state.runId === runId) {
             state.runId = null;
             state.stopButton.hidden = true;
         }
     }, { trace: state.values });
+}
+
+/** Froglet is loaded for the page: the buttons drop the size they announced. */
+function loaded() {
+    for (const other of document.querySelectorAll("[data-froglet-run] [data-run], [data-froglet-run] [data-edit]")) {
+        other.textContent = other.hasAttribute("data-run") ? "Run" : "Edit";
+        other.removeAttribute("title");
+    }
 }
 
 function stop(state) {
@@ -393,6 +430,7 @@ function closeEditor(state) {
 
 function edit(state, point) {
     if (!state.code) return;
+    loaded();
     if (openEditor && openEditor !== state) closeEditor(openEditor);
     openEditor = state;
     state.code.edit({ point });

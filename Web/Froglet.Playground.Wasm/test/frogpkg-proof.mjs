@@ -185,6 +185,35 @@ try {
         check(`${theme}: the lines show their values`, phase.values.length > 0 && phase.values.some(text => /^→ |=/.test(text)), phase.values);
         await shot(`${theme}_2_values.png`);
 
+        // The values stay inside the block's frame (its border, corners and background), at every width and once
+        // scrolled to the far right; the scrollable width counts them. (Regression: they were drawn past the
+        // frame's right edge, over the page, with the scroll bar floating under the block.)
+        if (theme === "light") {
+            phase.frame = {};
+            for (const width of [600, 960, 1400]) {
+                await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false }, S);
+                await sleep(300);
+                phase.frame[width] = await ev(`(async () => {
+                  const block = ${BLOCK};
+                  const framed = [...block.querySelectorAll('.fc-stack, .fc-stack > pre')].find(e => getComputedStyle(e).borderTopStyle !== 'none' && parseFloat(getComputedStyle(e).borderTopWidth) > 0);
+                  const stack = block.querySelector('.fc-stack');
+                  stack.scrollLeft = stack.scrollWidth;
+                  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+                  const frame = framed.getBoundingClientRect();
+                  const chips = [...block.querySelectorAll('.fc-value')].map(c => c.getBoundingClientRect());
+                  const outside = chips.filter(c => c.right > frame.right + 1 || c.left < frame.left - 1 || c.bottom > frame.bottom + 1);
+                  const result = { frame: framed === stack ? 'stack' : 'pre', chips: chips.length, outside: outside.length,
+                    scrollWidth: stack.scrollWidth, clientWidth: stack.clientWidth };
+                  stack.scrollLeft = 0;
+                  return result; })()`);
+                await shot(`light_2b_values_${width}.png`);
+            }
+            check("values never drawn outside the block's frame (600, 960, 1400 px, scrolled to the right)",
+                Object.values(phase.frame).every(item => item.chips > 0 && item.outside === 0 && item.frame === "stack"), phase.frame);
+            await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }, S);
+            await sleep(300);
+        }
+
         // 3. A click into the code: the block becomes its editor where it is, and nothing is downloaded.
         mark = requests.size;
         const target = await rectOf(`${BLOCK}.querySelector('pre .tok-kw')`);

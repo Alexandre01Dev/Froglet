@@ -89,7 +89,7 @@ MUTANTS = [
     ("M57", "Web/Froglet.Playground.Wasm/wwwroot/froglet-embed.js", 'if (typeof value.last !== "string" || value.last.length > LIMITS.maxValueChars) return null;', 'if (typeof value.last !== "string") return null;', "traced values of any length accepted"),
     ("M58", "Web/Froglet.Playground.Wasm/wwwroot/froglet-embed.js", "values: data.values.slice(0, LIMITS.maxTraceEntries).map(tracedValue)", "values: data.values.map(tracedValue)", "any number of traced values accepted"),
     ("M59", "Web/Froglet.Playground.Wasm/wwwroot/froglet-code.js", "label.textContent = item.label.slice(0, MAX_LABEL_CHARS);", "label.innerHTML = item.label;", "completion labels put in the page as markup"),
-    ("M60", "Web/Froglet.Playground.Wasm/wwwroot/froglet-code.js", "this.tip.textContent = this.marks.get(under);", "this.tip.innerHTML = this.marks.get(under);", "error messages put in the page as markup"),
+    ("M60", "Web/Froglet.Playground.Wasm/wwwroot/froglet-code.js", "            line.textContent = label;", "            line.innerHTML = label;", "a signature put in the page as markup"),
     ("M61", "Froglet/Debugging/FletValueTrace.cs", "if (_entries.Count >= Limits.MaxEntries)", "if (false)", "the trace keeps any number of (line, variable) pairs"),
     ("M62", "Froglet/Debugging/FletValueTrace.cs", "if (entry.Values.Count < Limits.MaxValuesPerEntry && _chars < Limits.MaxChars)", "if (true)", "the trace keeps every value of a loop"),
     ("M63", "Froglet/Debugging/FletValueTrace.cs", 'return text.Length <= Limits.ValueChars ? text : text[..(Limits.ValueChars - 1)] + "…";', "return text;", "values of any length"),
@@ -98,6 +98,9 @@ MUTANTS = [
     ("M66", "Web/Froglet.Playground.Wasm/wwwroot/froglet-code.js", 'if (char === "\\\\") { position = Math.min(source.length, position + 2); continue; }', 'if (char === "\\\\") { position += 2; continue; }', "a backslash at the end of the source runs past it"),
     ("M67", "Froglet/Runtime/FletVirtualMachine.cs", "if (_valueTrace is not null && IsTraced(instructionPointer))", "if (false)", "the VM never reports to the trace"),
     ("M68", "Froglet/Runtime/FletVirtualMachine.Fast.cs", "fast.Op = IsTraced(index) ? FastOp.Slow : TranslateInstruction(", "fast.Op = TranslateInstruction(", "the fast path runs traced instructions unreported"),
+    ("M69", "Web/Froglet.Playground.Wasm/wwwroot/froglet-code.js", "? path : null;\n}", "? path : path;\n}", "the definition link goes wherever the worker says"),
+    ("M70", "Web/Froglet.Playground.Wasm/wwwroot/froglet-code.js", "element.textContent = String(part.text).slice(0, 2000);", "element.innerHTML = String(part.text);", "hover text put in the page as markup"),
+    ("M71", "Web/Froglet.Playground.Wasm/wwwroot/froglet-code.js", 'element.rel = "noopener noreferrer";', 'element.rel = "";', "the documentation link keeps the opener"),
     ("M25", "Froglet.Registry/Web/WebAuth.cs", "!remote.MapToIPv6().Equals(proxy.MapToIPv6())", "false", "X-Forwarded-For believed from anyone"),
 ]
 
