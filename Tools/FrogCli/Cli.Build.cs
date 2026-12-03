@@ -37,11 +37,11 @@ internal sealed partial class Cli
         }
         bool wantStatic = _args.Flag("static") || !_args.Flag("shared");
         bool wantShared = _args.Flag("shared") || !_args.Flag("static");
-        // The runtime's allocator (Docs/froglet/memory.md): mimalloc, one heap per world, unless asked for the C
-        // library's malloc or mimalloc's sources are not beside the tool.
+        // The runtime's allocator (Docs/froglet/memory.md): the C library's malloc by default — measured smaller at
+        // rest and no slower than mimalloc — or mimalloc, one heap per world, when asked for.
         bool mimalloc = _args.Value("malloc") switch
         {
-            null => FletCMimalloc.IsAvailable,
+            null => false,
             "mimalloc" => FletCMimalloc.IsAvailable ? true : throw new CliUsageException(
                 "--malloc mimalloc: mimalloc's sources were not found (beside frog in mimalloc/, in FROGLET_MIMALLOC_DIR, " +
                 "or in the repository's ThirdParty/mimalloc)."),

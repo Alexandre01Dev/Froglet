@@ -120,6 +120,11 @@ typedef struct FrogletNodes {
 #define FROGLET_CYCLE_THRESHOLD 4096u
 #endif
 
+/* The default automatic trim threshold (FrogletWorldConfig.trim_threshold_bytes). */
+#ifndef FROGLET_TRIM_THRESHOLD
+#define FROGLET_TRIM_THRESHOLD (1024u * 1024u)
+#endif
+
 #define FROGLET_WORLD_MAGIC 0xF106E7A1u
 
 /* The leak registry of a build with FROGLET_TRACK_ALLOCATIONS: an open-addressed set of live cells. */
@@ -158,6 +163,9 @@ struct FrogletWorld {
     uint64_t random;
     /* the collector */
     uint64_t gc_threshold;
+    uint64_t trim_threshold;
+    uint64_t freed_since_trim;
+    uint64_t trims;
     uint64_t gc_budget_ns;
     bool gc_idle_only;
     FrogletNodes roots;
@@ -287,6 +295,7 @@ typedef struct FrogletSettings {
     uint64_t slowdown_percent;
     uint64_t gc_budget_ns;
     uint64_t gc_idle_only;
+    uint64_t trim_threshold;
 } FrogletSettings;
 
 static uint64_t froglet_setting(uint64_t host, const char *environment, uint64_t profile) {
@@ -320,6 +329,8 @@ static FrogletSettings froglet_settings_resolve(const FrogletWorldConfig *config
         profile != NULL ? profile->slowdown_percent : 0);
     settings.gc_budget_ns = froglet_setting(FROGLET_CONFIG_GET(config, gc_budget_ns), "FROGLET_GC_BUDGET_NS", 0);
     settings.gc_idle_only = froglet_setting(FROGLET_CONFIG_GET(config, gc_idle_only), "FROGLET_GC_IDLE_ONLY", 0);
+    settings.trim_threshold = froglet_setting(FROGLET_CONFIG_GET(config, trim_threshold_bytes), "FROGLET_TRIM_THRESHOLD",
+        FROGLET_TRIM_THRESHOLD);
     return settings;
 }
 
@@ -344,6 +355,7 @@ static void froglet_world_apply(FrogletWorld *world, const FrogletSettings *sett
     world->slowdown_percent = settings->slowdown_percent == FROGLET_SETTING_OFF ? 0 : settings->slowdown_percent;
     world->gc_budget_ns = settings->gc_budget_ns == FROGLET_SETTING_OFF ? 0 : settings->gc_budget_ns;
     world->gc_idle_only = settings->gc_idle_only != 0 && settings->gc_idle_only != FROGLET_SETTING_OFF;
+    world->trim_threshold = settings->trim_threshold == FROGLET_SETTING_OFF ? 0 : settings->trim_threshold;
 }
 
 /* ---- the current world's state on this thread ------------------------------------------------------------ */
@@ -511,6 +523,47 @@ FROGLET_RT_API FrogletWorld *froglet_world_enter(FrogletWorld *world) {
     return previous;
 }
 
+#if defined(FROGLET_USES_MIMALLOC)
+static bool froglet_heap_area(const mi_heap_t *heap, const mi_heap_area_t *area, void *block, size_t block_size,
+        void *total) {
+    (void)heap;
+    (void)block;
+    (void)block_size;
+    *(uint64_t *)total += area->committed;
+    return true;
+}
+#endif
+
+/* The bytes of the pages the world's heap holds (mimalloc), walked: a few dozen pages for a world of a few MiB. */
+static uint64_t froglet_heap_committed(const FrogletWorld *world) {
+#if defined(FROGLET_USES_MIMALLOC)
+    uint64_t total = 0;
+    mi_heap_visit_blocks(world->heap, false, froglet_heap_area, &total);
+    return total;
+#else
+    (void)world;
+    return 0;
+#endif
+}
+
+/* Gives the world's free pages back to the system: mimalloc collects the heap and purges what it frees at once (left
+ * alone, it purges only when its arena is next touched — never, in a world gone idle); glibc's malloc trims its top. */
+static void froglet_release_to_system(FrogletWorld *world) {
+#if defined(FROGLET_USES_MIMALLOC)
+    mi_heap_collect(world->heap, true);
+#elif defined(__GLIBC__) && !defined(FROGLET_MEM_CHECK)
+    (void)world;
+    malloc_trim(0);
+#elif defined(_WIN32) && !defined(FROGLET_MEM_CHECK)
+    (void)world;
+    _heapmin();
+#else
+    (void)world;
+#endif
+    world->freed_since_trim = 0;
+    world->trims++;
+}
+
 FROGLET_RT_API bool froglet_world_stats(const FrogletWorld *world, FrogletMemoryStats *stats) {
     if (world == NULL || world->magic != FROGLET_WORLD_MAGIC || stats == NULL || stats->size < 8)
         return false;
@@ -535,6 +588,9 @@ FROGLET_RT_API bool froglet_world_stats(const FrogletWorld *world, FrogletMemory
     reading.fuel_per_tick = world->fuel_per_tick;
     reading.fuel_spent = world->fuel_spent;
     reading.fuel_exhausted = world->fuel_exhausted;
+    reading.heap_committed_bytes = froglet_heap_committed(world);
+    reading.trims = world->trims;
+    reading.freed_since_trim = world->freed_since_trim;
     uint32_t size = stats->size < sizeof reading ? stats->size : (uint32_t)sizeof reading;
     memcpy(stats, &reading, size);
     stats->size = size;
@@ -561,6 +617,8 @@ FROGLET_RT_API void froglet_world_configure(FrogletWorld *world, const FrogletWo
     settings.gc_budget_ns = FROGLET_CONFIG_GET(config, gc_budget_ns) != 0 ? config->gc_budget_ns : world->gc_budget_ns;
     settings.gc_idle_only = FROGLET_CONFIG_GET(config, gc_idle_only) != 0 ? config->gc_idle_only
         : (uint64_t)world->gc_idle_only;
+    settings.trim_threshold = FROGLET_CONFIG_GET(config, trim_threshold_bytes) != 0 ? config->trim_threshold_bytes
+        : world->trim_threshold;
     if (FROGLET_CONFIG_GET(config, fail_at) != 0 || FROGLET_CONFIG_GET(config, fail_one_in) != 0)
         world->requests = 0;
     froglet_world_apply(world, &settings);
@@ -631,6 +689,7 @@ static void froglet_mem_taken(FrogletWorld *world, size_t usable) {
 
 static void froglet_mem_given(FrogletWorld *world, size_t usable) {
     world->bytes = usable > world->bytes ? 0 : world->bytes - usable;
+    world->freed_since_trim += usable;
     /* Armed again once the world is a tenth of the mark below it, so a program hovering on the mark is not told
      * on every allocation. */
     if (!world->pressure_armed && world->bytes < world->pressure_mark - world->pressure_mark / 10u)
@@ -1822,6 +1881,10 @@ FROGLET_RT_API void froglet_world_safe_point(void) {
     FrogletWorld *world = froglet_world_now;
     if (world == NULL || world->collecting || world->releasing)
         return;
+    /* A burst freed enough since the last trim: its pages go back now, since this call may be the last before the
+     * world goes idle. */
+    if (world->trim_threshold != 0 && world->freed_since_trim >= world->trim_threshold)
+        froglet_release_to_system(world);
     if (world->pressure_pending) {
         world->pressure_pending = false;
         /* Under pressure the cycles go first: what they hold is the cheapest memory to give back. */
@@ -1842,9 +1905,7 @@ FROGLET_RT_API uint64_t froglet_world_trim(FrogletWorld *world, uint64_t max_byt
         /* What the collection freed went back to the pool: given back too. */
         froglet_pool_drain();
     }
-#if defined(FROGLET_USES_MIMALLOC)
-    mi_heap_collect(world->heap, true);
-#endif
+    froglet_release_to_system(world);
     uint64_t given = before > world->bytes ? before - world->bytes : 0;
     froglet_world_enter(previous);
     return given;

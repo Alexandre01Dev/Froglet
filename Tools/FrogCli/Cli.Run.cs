@@ -429,10 +429,10 @@ internal sealed partial class Cli
         IReadOnlyList<string> linkerArguments = run.Host.NativeLibraries?.GetLinkerArguments(
             emitted.NativeLibraries, Path.GetDirectoryName(run.Entry)) ?? [];
         linkerArguments = [.. linkerArguments, .. RunPathArguments(linkerArguments)];
-        // mimalloc when its sources are found (FletCMimalloc): its arguments are part of the cache key, so a binary
-        // built on malloc is not taken for one built on it. FROGLET_SYSTEM_MALLOC=1 asks for the C library's malloc.
+        // The C library's malloc by default (Docs/froglet/memory.md); FROGLET_MIMALLOC=1 builds on mimalloc when its
+        // sources are found (FletCMimalloc). Its arguments are part of the cache key, so the two builds are told apart.
         string[] flags = ["-std=c11", "-O2",
-            .. Environment.GetEnvironmentVariable("FROGLET_SYSTEM_MALLOC") is { Length: > 0 } ? [] : FletCMimalloc.CompilerArguments()];
+            .. Environment.GetEnvironmentVariable("FROGLET_MIMALLOC") == "1" ? FletCMimalloc.CompilerArguments() : []];
         string key = NativeCacheKey(compiler, flags, linkerArguments, source);
         string directory = Path.Combine(FrogPaths.Cache, "native", key);
         string binary = Path.Combine(directory, OperatingSystem.IsWindows() ? "program.exe" : "program");

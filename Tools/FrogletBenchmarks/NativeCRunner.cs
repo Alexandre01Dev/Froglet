@@ -191,14 +191,14 @@ internal sealed class NativeBinary : IDisposable
     private static readonly Dictionary<string, string?> s_mimallocObjects = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// The runtime's allocator for a native column: mimalloc (the default where its sources are found, as frog
-    /// build --lib does), or the C library's malloc with FROGLET_BENCH_MALLOC=system. mimalloc is compiled once per
+    /// The runtime's allocator for a native column: the C library's malloc (the default, as frog build --lib's), or
+    /// mimalloc with FROGLET_BENCH_MALLOC=mimalloc. mimalloc is compiled once per
     /// compiler and linked as an object, so the suite does not pay its 3.5 s per kernel. Hand-written C is given the
     /// same arguments; it does not call the runtime's allocator, so they change nothing for it.
     /// </summary>
     private static string[] AllocatorArguments(string compiler)
     {
-        if (Environment.GetEnvironmentVariable("FROGLET_BENCH_MALLOC") == "system" || FletCMimalloc.SourceDirectory is not { } directory)
+        if (Environment.GetEnvironmentVariable("FROGLET_BENCH_MALLOC") != "mimalloc" || FletCMimalloc.SourceDirectory is not { } directory)
             return [];
         string? objectFile;
         lock (s_mimallocObjects)

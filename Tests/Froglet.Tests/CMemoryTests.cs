@@ -444,6 +444,38 @@ public sealed class CMemoryTests
         }
     }
 
+    [Theory]
+    [InlineData(Allocator.SystemWithSanitizers)]
+    [InlineData(Allocator.Mimalloc)]
+    public void AWorldThatFreedABurstGivesItsPagesBackBeforeItGoesIdle(Allocator allocator)
+    {
+        // A call that builds and drops a list of 200 000 Ints frees well over the 1 MiB trim threshold: the safe point
+        // at its return gives the free pages back (mimalloc's heap collection, malloc_trim on glibc), so a world that
+        // goes idle after it does not keep them. With mimalloc, the pages the heap still holds are then a few KiB.
+        // FROGLET_TRIM_THRESHOLD=0 turns it off.
+        const string source = """
+            fun kernel(iterations: Int): Int {
+                List<Int> numbers = [];
+                Int index = 0;
+                while (index < iterations) { numbers.add(index); index += 1; }
+                return numbers.length;
+            }
+            """;
+        if (Build(source, allocator, MainReporting) is not { } program)
+            return;
+        using (program)
+        {
+            Report trimmed = program.Run(200000);
+            Assert.Equal("ok 200000", trimmed.Answer);
+            Assert.True(trimmed.Value("trims") >= 1, trimmed.Output);
+            Assert.True(trimmed.Value("freed_since_trim") < 1024 * 1024, trimmed.Output);
+            if (allocator == Allocator.Mimalloc)
+                Assert.True(trimmed.Value("heap_committed") < 256 * 1024, trimmed.Output);
+            Report untrimmed = program.Run(200000, new() { ["FROGLET_TRIM_THRESHOLD"] = "0" });
+            Assert.Equal(0, untrimmed.Value("trims"));
+        }
+    }
+
     // ---- the collector's reserve: no room, and still no stop ---------------------------------------------------
 
     [Fact]
@@ -601,7 +633,7 @@ public sealed class CMemoryTests
             froglet_world_stats(froglet_world_current(), &stats);
             printf("%sallocator=%u %sbytes=%llu %speak=%llu %sallocations=%llu %slive_blocks=%llu %sfailed=%llu "
                 "%scollections=%llu %sfreed=%llu %sdropped=%llu %spooled=%llu %spressure=%llu %squota=%llu "
-                "%sfuel_spent=%llu %sexhausted=%llu %scollector=%llu\n",
+                "%sfuel_spent=%llu %sexhausted=%llu %scollector=%llu %sheap_committed=%llu %strims=%llu %sfreed_since_trim=%llu\n",
                 prefix, stats.allocator, prefix, (unsigned long long)stats.bytes,
                 prefix, (unsigned long long)stats.peak_bytes, prefix, (unsigned long long)stats.allocations,
                 prefix, (unsigned long long)stats.live_blocks, prefix, (unsigned long long)stats.failed_allocations,
@@ -609,7 +641,8 @@ public sealed class CMemoryTests
                 prefix, (unsigned long long)stats.candidates_dropped, prefix, (unsigned long long)stats.pooled_cells,
                 prefix, (unsigned long long)stats.pressure_events, prefix, (unsigned long long)stats.quota_bytes,
                 prefix, (unsigned long long)stats.fuel_spent, prefix, (unsigned long long)stats.fuel_exhausted,
-                prefix, (unsigned long long)stats.collector_bytes);
+                prefix, (unsigned long long)stats.collector_bytes, prefix, (unsigned long long)stats.heap_committed_bytes,
+                prefix, (unsigned long long)stats.trims, prefix, (unsigned long long)stats.freed_since_trim);
         }
         """;
 

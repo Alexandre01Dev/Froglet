@@ -11,18 +11,26 @@ A **world** is one running program, one library runtime (from `<lib>_runtime_cre
 thread. Every allocation the runtime makes for Froglet values — cells, strings, the storage of lists and maps — is
 charged to the current world:
 
-| | with mimalloc (`-DFROGLET_MIMALLOC`, the default of `frog build --lib` and `frog run --native`) | with the C library's `malloc` |
+| | with the C library's `malloc` (the default) | with mimalloc (`-DFROGLET_MIMALLOC`, `frog build --lib --malloc mimalloc`) |
 |---|---|---|
-| heap | a mimalloc heap of its own (v3.7.2, `ThirdParty/mimalloc`) | the process heap |
-| closing the world | the heap is destroyed whole: every block, a leak's included, goes back at once | each block was freed by its owner; a leak stays leaked (and is reported) |
-| quota ≥ 32 MiB | the heap lives in an exclusive arena of that size, reserved, not committed: a hard ceiling | the counter alone |
+| heap | the process heap | a mimalloc heap of its own (v3.7.2, `ThirdParty/mimalloc`) |
+| closing the world | each block was freed by its owner; a leak stays leaked (and is reported) | the heap is destroyed whole: every block, a leak's included, goes back at once |
+| quota ≥ 32 MiB | the counter alone | the heap lives in an exclusive arena of that size, reserved, not committed: a hard ceiling |
+| at rest | `malloc_trim` (glibc) or `_heapmin` (Windows) after a burst: see *Giving memory back* | `mi_heap_collect`, which does not return pages mimalloc has scheduled for a delayed purge |
 
 What crosses to the host stays on `malloc` whatever the allocator: a library's runtime struct, its handles, error
 messages, the UTF-8 strings it returns (`<lib>_string_free`), and the C strings an `extern` function receives. The host
 frees those, possibly after the world is gone.
 
-`frog build --lib --malloc system` (or `FROGLET_SYSTEM_MALLOC=1` for `frog run`, or compiling without
-`-DFROGLET_MIMALLOC`) builds on `malloc`. mimalloc is compiled from its single-file build next to the runtime
+**Why `malloc` is the default.** mimalloc was the plan; the measurements below decided against it on Linux: no faster
+(×0.996 over 39 kernels), a larger peak (×1.26, +350 KiB per process), and at rest it keeps what a burst used (a
+library that built and dropped 200 000 strings: 9.1 MB resident after the call, 7.0 MB after a trim, against 2.0 MB on
+`malloc` with the automatic trim). Its delayed purge is the cause, and `MIMALLOC_PURGE_DELAY=0` fixes the memory
+(2.7 MB) at four times the time on a kernel that grows a list. It stays an option for what only a heap per world gives:
+destroying a world in one piece, and an arena as a hard ceiling under a large quota. Windows is still to be measured.
+
+`frog build --lib --malloc mimalloc` (or `FROGLET_MIMALLOC=1` for `frog run`, or compiling with
+`-DFROGLET_MIMALLOC`) builds on mimalloc. It is compiled from its single-file build next to the runtime
 (`src/static.c`, about 3.5 s with gcc); its sources are found beside the tool, in `FROGLET_MIMALLOC_DIR`, or in the
 repository. A static library carries mimalloc as its own object, so a program linking two Froglet libraries pulls it
 once. Why v3: its heaps can be allocated from on any thread, which a library called from several host threads (one at
@@ -43,7 +51,7 @@ froglet_world_stats(froglet_world_current(), &stats);   /* a library: <lib>_memo
 
 | field | |
 |---|---|
-| `allocator` | 1 mimalloc, 0 `malloc` |
+| `allocator` | 0 `malloc`, 1 mimalloc |
 | `bytes`, `peak_bytes` | the usable size of every live block, pooled cells included; its highest value |
 | `allocations`, `live_blocks` | blocks taken since the world opened; alive now |
 | `failed_allocations` | refused: over the quota, injected, or by the system |
@@ -51,6 +59,8 @@ froglet_world_stats(froglet_world_current(), &stats);   /* a library: <lib>_memo
 | `collector_bytes` | the collector's own memory (outside the quota) |
 | `collections`, `cycle_cells_freed`, `candidates_dropped` | runs of the cycle collector; cells it freed; candidates it could not remember |
 | `pooled_cells` | cells waiting in the pool for reuse |
+| `heap_committed_bytes` | with mimalloc, the bytes of the pages the world's heap holds (live blocks plus the free space in those pages), walked when read; 0 on `malloc` |
+| `trims`, `freed_since_trim` | memory given back to the system (automatic or asked for), and the bytes freed since the last time |
 | `fuel_per_tick`, `fuel_spent`, `fuel_exhausted` | the budget, spent in the last tick, ticks interrupted |
 
 The counters are kept on every build: an addition and a comparison per allocation, beside an allocator call that costs
@@ -68,6 +78,36 @@ memory.underPressure();    // true once after each crossing of the pressure mark
 
 `std.memory` is the first part of the `Memory` namespace FROGLET_SPEC.md §2.7 plans; its final shape is a question
 for the user (QUESTIONS.md of the memory work).
+
+### What the counters do not see
+
+`bytes` is what the world's live blocks occupy, the pool included. What the process holds is more: the allocator's
+free memory it has not returned to the system yet, and fragmentation. On `malloc` that slack belongs to the process,
+not to a world, and no per-world figure exists (`mallinfo2` is process-wide); on mimalloc, `heap_committed_bytes` adds
+the fragmentation inside the heap's pages, but not the pages it gave back to the process's arena and mimalloc has not
+purged. The gap is what the automatic trim closes: measured on a library at rest after a burst, resident memory was
+0.5 MB above the empty process on `malloc` (from 12.7 MB before this work), 7 MB above on mimalloc.
+
+For a host's memory governor (frog-memory's `docs/FROGLET-CONTRACT.md`), the recommended account of a world is
+`bytes + collector_bytes`, set at each safe point on the world's thread: the collector's memory is outside the quota (so
+that a quota cannot stop it) but it is the world's all the same, and one account per world is simpler for the
+governor than a second one for a few dozen KiB (40 KiB reserved, more only while a large collection runs). The
+releaser is `froglet_world_trim` (`<lib>_memory_trim`).
+
+## Giving memory back
+
+A world that freed at least `trim_threshold_bytes` (1 MiB by default) since the last time gives the free memory back to
+the system at the next safe point — an entry point's return, a library call's return — since that call may be the last
+before the program goes idle: `malloc_trim(0)` on glibc, `_heapmin()` on Windows, `mi_heap_collect(heap, true)` on
+mimalloc. `froglet_world_trim(world, max_bytes)` (`<lib>_memory_trim(runtime, max_bytes)`) does more, cheapest first:
+the pool's cells, then a full collection, then the same release; it returns the bytes the world holds less. Both run on
+the world's thread, between calls. `FROGLET_TRIM_THRESHOLD=0` turns the automatic one off.
+
+| a library at rest (Linux, resident / private KiB) | before this work | this runtime on `malloc` | on mimalloc | mimalloc after `<lib>_memory_trim` |
+|---|---|---|---|---|
+| empty process | 1 500 / 130 | 1 500 / 150 | 2 080 / 460 | — |
+| `small` (one Int function), after one call | 1 710 / 136 | 1 720 / 160 | 2 230 / 516 | 2 240 / 532 |
+| `page` (200 000 strings built and 1 000 kept), after the call and 300 ms idle | 14 440 / 12 820 | 2 090 / 510 | 9 050 / 7 340 | 7 000 / 5 300 |
 
 ## Settings
 
@@ -88,6 +128,7 @@ device profile, the default.
 | `fuel_per_tick` | `FROGLET_FUEL` | off | fuel per tick, with `-DFROGLET_FUEL` |
 | `slowdown_percent` | `FROGLET_SLOWDOWN` | off | each tick lasts this many percent longer |
 | `profile` | `FROGLET_DEVICE_PROFILE` | none | see below |
+| `trim_threshold_bytes` | `FROGLET_TRIM_THRESHOLD` (0: off) | 1 MiB | bytes freed after which the next safe point gives memory back |
 
 `<lib>_memory_configure` changes a live world: a field at 0 is kept, `UINT64_MAX` turns one off.
 

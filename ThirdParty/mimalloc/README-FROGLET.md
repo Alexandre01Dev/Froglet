@@ -10,8 +10,9 @@
 
 ## How it is built
 
-Never as a separate library. A Froglet build that uses it (`frog build --lib`, `frog run` natively, the benchmarks)
-compiles `src/static.c` — mimalloc's own single-file build — next to the runtime, with
+Never as a separate library, and only when asked for (`frog build --lib --malloc mimalloc`, `FROGLET_MIMALLOC=1 frog
+run`, `FROGLET_BENCH_MALLOC=mimalloc` for the benchmarks): the default is the C library's `malloc`, which measured smaller
+at rest and no slower (Docs/froglet/memory.md). A build that uses it compiles `src/static.c` — mimalloc's own single-file build — next to the runtime, with
 
 ```
 -DFROGLET_MIMALLOC -DMI_BUILD_RELEASE -Dmi_decl_export= -I ThirdParty/mimalloc/include ThirdParty/mimalloc/src/static.c
@@ -21,8 +22,7 @@ compiles `src/static.c` — mimalloc's own single-file build — next to the run
 `mi_decl_export=` keeps its symbols out of a library's exports under `-fvisibility=hidden`. It does not replace
 `malloc`: only the runtime's own allocations go to it, one heap per Froglet world (`Froglet/Native/froglet-rt-mem.h`).
 
-`-DFROGLET_SYSTEM_MALLOC` (or leaving `FROGLET_MIMALLOC` undefined) builds the runtime on the C library's `malloc`
-instead; `frog build --lib --malloc system` does that.
+Leaving `FROGLET_MIMALLOC` undefined (or `-DFROGLET_SYSTEM_MALLOC`) builds the runtime on the C library's `malloc`.
 
 Why v3: its first-class heaps can be allocated from on any thread (`mimalloc.h`, "Heaps: first-class. Can allocate
 from any thread"), which a library called by its host from more than one thread needs; v2's heaps belong to the

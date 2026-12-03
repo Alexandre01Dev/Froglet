@@ -857,7 +857,7 @@ internal sealed class CLibraryWriter
 
         foreach (string own in (string[])["runtime_create", "runtime_destroy", "error_code", "error_message",
                      "string_free", "abi_version", "runtime_create_with", "memory_stats", "memory_configure", "memory_collect",
-                     "memory_on_pressure"])
+                     "memory_on_pressure", "memory_trim"])
             Reserve($"{_name}_{own}", "the library's own function");
         if (_usesDom)
         {
@@ -1169,6 +1169,11 @@ internal sealed class CLibraryWriter
             .Append(" * Returns the candidates still waiting; UINT64_MAX for a runtime that is not this library's. */\n");
         h.Append(ApiMacro).Append(" uint64_t ").Append(_name).Append("_memory_collect(").Append(Runtime)
             .AppendLine(" *runtime, uint64_t budget_ns);");
+        h.Append("/* Gives memory back, cheapest first, until max_bytes came back (0: all it can): the pool, the cycles, the\n")
+            .Append(" * heap's free pages to the system. Returns the bytes the world holds less; UINT64_MAX for a runtime that is\n")
+            .Append(" * not this library's. Between calls: a host's memory governor's releaser, or an idle moment. */\n");
+        h.Append(ApiMacro).Append(" uint64_t ").Append(_name).Append("_memory_trim(").Append(Runtime)
+            .AppendLine(" *runtime, uint64_t max_bytes);");
         h.Append("/* Called between calls once the world passed its pressure mark (80 % of the quota by default). */\n");
         h.Append(ApiMacro).Append(' ').Append(Status).Append(' ').Append(_name).Append("_memory_on_pressure(").Append(Runtime)
             .AppendLine(" *runtime, void (*handler)(void *context, uint64_t bytes, uint64_t quota), void *context);")
@@ -1227,6 +1232,15 @@ internal sealed class CLibraryWriter
                 froglet_world_safe_point();
                 froglet_world_enter(previous);
                 return left;
+            }
+            """);
+        c.Append(ApiMacro).Append(" uint64_t ").Append(_name).Append("_memory_trim(").Append(Runtime)
+            .AppendLine(" *runtime, uint64_t max_bytes) {");
+        c.AppendLine("""
+                FrogletLibRuntime *state = FLET_LIB_RUNTIME(runtime);
+                if (state == NULL || state->magic != FLET_LIB_MAGIC || state->world == NULL || state != froglet_lib_current)
+                    return UINT64_MAX;
+                return froglet_world_trim(state->world, max_bytes);
             }
             """);
         c.Append(ApiMacro).Append(' ').Append(Status).Append(' ').Append(_name).Append("_memory_on_pressure(").Append(Runtime)

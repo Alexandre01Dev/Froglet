@@ -8,7 +8,7 @@ collector sections of Froglet/Native/froglet-rt.c — one small change at a time
 mutant, reruns its recorded runs and compares the outputs. A mutant is *killed* when a program no longer builds, fails,
 crashes, trips a sanitizer or prints something else; it *survives* otherwise. Survivors are listed with their line.
 
-    python3 -I scripts/froglet-c-mutants.py --kept ~/build/froglet-memoire/kept --minutes 10 --seed 1
+    python3 -I scripts/froglet-c-mutants.py --kept ~/build/froglet-memory/kept --minutes 10 --seed 1
 
 Nothing in the repository is modified: mutants are written under --work (a temporary folder by default).
 """

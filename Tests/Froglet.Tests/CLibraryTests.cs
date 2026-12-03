@@ -2110,6 +2110,7 @@ public sealed class CLibraryTests(ITestOutputHelper output)
                 world_memory_stats(rt, &stats);
                 printf("waiting %llu freed %d\n", (unsigned long long)waiting, stats.cycle_cells_freed >= 2000);
                 world_hold(rt, 20000, &answer);
+                printf("trim %d\n", world_memory_trim(rt, 0) != UINT64_MAX);
                 printf("pressured %d events %d\n", pressured, 1);
                 stats.size = 16; /* an older host: only the first fields */
                 world_memory_stats(rt, &stats);
@@ -2120,7 +2121,7 @@ public sealed class CLibraryTests(ITestOutputHelper output)
                 return 0;
             }
             """);
-        Assert.Equal("quota 2097152 collections 0\nwaiting 0 freed 1\npressured 1 events 1\nold size 16\nbad runtime 3\nlive 0",
+        Assert.Equal("quota 2097152 collections 0\nwaiting 0 freed 1\ntrim 1\npressured 1 events 1\nold size 16\nbad runtime 3\nlive 0",
             output.ReplaceLineEndings("\n"));
     }
 
@@ -2164,6 +2165,7 @@ public sealed class CLibraryTests(ITestOutputHelper output)
                 printf("configure NULL runtime %d\n", (int)hostile_memory_configure(NULL, NULL));
                 printf("collect NULL runtime %d\n", hostile_memory_collect(NULL, 0) == UINT64_MAX);
                 printf("pressure NULL runtime %d\n", (int)hostile_memory_on_pressure(NULL, ignore, NULL));
+                printf("trim NULL runtime %d\n", hostile_memory_trim(NULL, 0) == UINT64_MAX);
                 printf("create NULL out %d\n", (int)hostile_runtime_create_with(NULL, NULL));
                 if (hostile_runtime_create(&rt) != HOSTILE_OK) return 1;
                 printf("stats NULL %d\n", (int)hostile_memory_stats(rt, NULL));
@@ -2208,6 +2210,7 @@ public sealed class CLibraryTests(ITestOutputHelper output)
             configure NULL runtime 3
             collect NULL runtime 1
             pressure NULL runtime 3
+            trim NULL runtime 1
             create NULL out 3
             stats NULL 3
             stats size 4 3

@@ -325,14 +325,15 @@ which is 0 once the runtime is destroyed; the tests use it.
 
 ### Memory (additive, still ABI 2)
 
-Every library also exports its runtime's *world* ([memory.md](memory.md)): its heap (one mimalloc heap, given back
-whole by `destroy`, when built with mimalloc — the default of `frog build --lib`), its counters and its limits.
+Every library also exports its runtime's *world* ([memory.md](memory.md)): its heap (the C library's `malloc`, or one
+mimalloc heap given back whole by `destroy` with `frog build --lib --malloc mimalloc`), its counters and its limits.
 
 ```c
 scoring_status scoring_runtime_create_with(scoring_runtime **runtime, const FrogletWorldConfig *config);
 scoring_status scoring_memory_stats(const scoring_runtime *runtime, FrogletMemoryStats *stats);  /* stats->size first */
 scoring_status scoring_memory_configure(scoring_runtime *runtime, const FrogletWorldConfig *config);
 uint64_t scoring_memory_collect(scoring_runtime *runtime, uint64_t budget_ns);   /* 0: all; returns candidates waiting */
+uint64_t scoring_memory_trim(scoring_runtime *runtime, uint64_t max_bytes);       /* 0: all; returns bytes given back */
 scoring_status scoring_memory_on_pressure(scoring_runtime *runtime,
     void (*handler)(void *context, uint64_t bytes, uint64_t quota), void *context);
 ```

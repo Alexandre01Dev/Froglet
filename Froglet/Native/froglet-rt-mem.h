@@ -64,6 +64,14 @@ typedef struct FrogletMemoryStats {
     uint64_t fuel_per_tick;
     uint64_t fuel_spent;
     uint64_t fuel_exhausted;
+    /* With mimalloc, the bytes of the pages the world's heap holds: its live blocks and the free space inside those
+     * pages (fragmentation), walked page by page when read. Pages the heap gave back to its arena but that mimalloc
+     * has not yet returned to the system are not in it (they belong to the process's arena, not to one world);
+     * trimming returns them (froglet_world_trim, and the automatic trim below). 0 on malloc. */
+    uint64_t heap_committed_bytes;
+    /* Trims done, automatic or asked for, and the bytes freed since the last one. */
+    uint64_t trims;
+    uint64_t freed_since_trim;
 } FrogletMemoryStats;
 
 /*
@@ -99,6 +107,10 @@ typedef struct FrogletWorldConfig {
     /* Not at all when a call returns (1): only when the buffer reaches the threshold, and when the host collects
      * while the program is idle (froglet_gc_step, <lib>_memory_collect). */
     uint64_t gc_idle_only;
+    /* Once this many bytes were freed since the last trim, the next safe point gives the free pages back to the
+     * system (mimalloc's heap collection; malloc_trim on glibc): what keeps a world that went idle from holding the
+     * memory its last burst used. Default 1 MiB; 0 in the environment or UINT64_MAX through configure turn it off. */
+    uint64_t trim_threshold_bytes;
 } FrogletWorldConfig;
 #endif
 
