@@ -86,7 +86,9 @@ playground is "smart" (the user's word): a page view loads nothing (the playgrou
 bars are revealed by `app.js`, the Run button says what the first run downloads); the first Run loads the runtime,
 its worker and the package's closure in parallel, digest-checked; the editor (Monaco and the language server) loads
 only on Edit; one runtime per page serves every example; everything is fetched from fingerprinted, immutable URLs
-(`/run/b/{build}/`). The frames are sandboxed with an opaque origin; the host page and them speak `froglet-embed/1`
+(`/run/b/{build}/`). The frames come from a run origin, another host than the registry's (a real origin: their worker
+starts and the cache holds; the registry's cookies stay out of reach), still sandboxed; the host page and them speak
+`froglet-embed/1`
 (`Docs/froglet/embed-protocol.md`). The registry never runs package code.
 
 ### Later: live preview and third-party embed (not built; the user's direction of 2026-12-03)

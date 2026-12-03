@@ -14,17 +14,22 @@ same messages. `Web/Froglet.Playground.Wasm/wwwroot/froglet-embed.js` is its onl
 | `editor.html`, `editor-frame.js` | **Editor frame.** Opened when the reader edits one example. Monaco if served, a text area otherwise. |
 | `froglet-embed.js` | The messages below: constants, parsers, `message(type, fields)`. |
 
-Both frames are served with `Content-Security-Policy: sandbox allow-scripts; …` and are created with
-`sandbox="allow-scripts"`, **never** `allow-same-origin`. They have an opaque origin: no cookie, no storage, no access
-to the host page, and every request they make is anonymous (`credentials: "omit"`). The runtime frame fetches only the
-registry's runnable API and the archives it names under `/v1/packages/`, and the runtime checks each archive against
-its published SHA-256 before it unpacks anything.
+**The frames come from the run origin**, another host than the registry's: `--run-origin` (ideally another site, as
+CodePen uses cdpn.io), or `http://run.localhost:{port}` on a local registry, which browsers resolve to the loopback.
+A real origin is what lets the runtime frame start its worker and keep the runtime in the HTTP cache (Chrome refuses a
+worker to an opaque origin and gives it a throw-away cache); another origin than the registry's keeps the registry's
+cookies (host-only), storage and pages out of reach. The host refuses frames on its own origin. The frames are still
+sandboxed (`sandbox="allow-scripts allow-same-origin"` and the same in their CSP: no navigation of the page, no popup,
+no form, no dialog), framed by the registry only (`frame-ancestors`), and their requests are anonymous
+(`credentials: "omit"`). The run host answers only `GET /run/…`, the runnable API and the archives; anything else is
+a 404. The runtime frame fetches only the runnable API and the archives it names under `/v1/packages/`, and the
+runtime checks each archive against its published SHA-256 before it unpacks anything.
 
 ## What loads when
 
 | Moment | Requests |
 |---|---|
-| Page view | None. The page carries `<meta name="froglet-run" content="/run/b/{build}/" data-size="1.4 MB">`; frogpkg's `app.js` reveals the Run bars. |
+| Page view | None. The page carries `<meta name="froglet-run" content="/run/b/{build}/" data-frames="{run origin}/run/b/{build}/" data-size="1.8 MB">`; frogpkg's `app.js` reveals the Run bars. |
 | First Run (or Edit) | `froglet-runnable.js`, the runtime frame, the .NET runtime and its worker, the package's closure (`/api/v2/packages/{name}/{version}/runnable` and its archives), in parallel. |
 | First Edit | Also the editor frame and, when served, Monaco and the grammar. The language server is the runtime frame's. |
 | Next runs, other examples of the page | Nothing: the runtime is shared. A time limit or Stop replaces its worker, not the frame. |
@@ -36,8 +41,8 @@ for sites that cannot follow the build id.
 ## Messages
 
 Every message is a plain object `{ protocol: "froglet-embed/1", type, … }`, sent with `postMessage`. A receiver checks
-`event.source` (the host: its own frame's `contentWindow`; a frame: `window.parent`) and drops whatever does not parse,
-without answering. The host posts to `"*"` (a sandboxed frame has no origin to name). A frame learns the host's origin
+`event.source` (the host: its own frame's `contentWindow`, and the run origin; a frame: `window.parent`) and drops
+whatever does not parse, without answering. The host posts to the run origin only. A frame learns the host's origin
 from its first `init` and posts everything else to that origin only.
 
 ### Host → runtime frame
@@ -100,9 +105,9 @@ print(field("city", "Lyon"));</code></pre>
 </div>
 <script type="module">
   import { enhance } from "https://registry.example/run/froglet-runnable.js";
-  enhance(document, { base: "https://registry.example/run/" });
+  enhance(document, { frames: "https://run.registry.example/run/" });
 </script>
 ```
 
-Today this works only on the registry's own pages: the frames are served with `frame-ancestors 'self'`. Opening them to
+Today this works only on the registry's own pages: the run host is served with `frame-ancestors` naming the registry. Opening them to
 other sites is the user's decision, together with public hosting and a licence (see `DESIGN-FROGPKG.md`, *Later*).

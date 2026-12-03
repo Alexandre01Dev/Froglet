@@ -138,9 +138,12 @@ print(field("city", "Lyon"));
   at a time.
 - **Cached once per build.** Pages load the playground from `/run/b/{build}/` (the build id changes with any of its
   files), served `immutable` for a year; archives are immutable by version.
-- **The frames** (`runtime.html`, `editor.html`) are sandboxed without `allow-same-origin`: an opaque origin, with no
-  cookie, no storage, no access to the registry's pages, and every request anonymous; their policy lets them run
-  WebAssembly and fetch the registry's public files only. The page and the frames speak `froglet-embed/1`
+- **The frames** (`runtime.html`, `editor.html`) come from the **run origin**, another host than the registry's
+  (`--run-origin https://frogpkg-run.example`; on a local registry, `http://run.localhost:{port}`): a real origin, so
+  their worker starts and their files stay in the HTTP cache, and not the registry's, so its cookies, storage and
+  pages are out of reach. They stay sandboxed (no navigation, popups or forms); the run host serves only the frames'
+  files, the runnable API and the archives, and only the registry may frame it. A public registry without
+  `--run-origin` keeps its examples static. The page and the frames speak `froglet-embed/1`
   (`Docs/froglet/embed-protocol.md`). The runtime frame gets the version's closure from
   `GET /api/v2/packages/{name}/{version}/runnable`
   (the packages resolved as frog resolves them, with the integrities their index publishes), downloads the archives,
@@ -151,7 +154,8 @@ print(field("city", "Lyon"));
 - **Pure Froglet only.** A package that declares a capability or ships native libraries shows its examples with the
   reason it cannot run there.
 - **Hosting.** `--playground <dir>` names the published playground (`dotnet publish Web/Froglet.Playground.Wasm -c
-  Release`, its `wwwroot`); `--monaco <dir>` names Monaco's `min` folder (the `monaco-editor` npm package), else the
+  Release`, its `wwwroot`); `--monaco <dir>` names Monaco's `min` folder (the `monaco-editor` npm package, compressed
+  by the registry on first use), else the
   frame uses a plain editor. Both are served by the registry itself: no CDN. Without `--playground`, examples stay
   static.
 
