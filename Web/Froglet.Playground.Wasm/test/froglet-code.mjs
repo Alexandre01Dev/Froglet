@@ -12,6 +12,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const wwwroot = join(dirname(fileURLToPath(import.meta.url)), "..", "wwwroot");
 const {
     KEYWORDS, lex, valueLabel, remapLines, newlineInsertion, indentLines, wordBefore, plainInsertText, positionOf, offsetOf,
+    documentationPage, hoverParts, documentationOf,
 } = await import(pathToFileURL(join(wwwroot, "froglet-code.js")).href);
 
 let failures = 0;
@@ -117,6 +118,29 @@ check("a changed line loses its values, the others keep theirs", map.get(1) === 
 map = remapLines("a\nb\nc", "a\nc");
 check("a deleted line takes its values away", map.get(1) === 1 && !map.has(2) && map.get(3) === 2, show([...map]));
 check("labels", valueLabel([{ name: "i", last: "9", count: 10 }, { name: null, last: "\"x\"", count: 1 }]) === "i = 9 ×10   → \"x\"");
+
+// ── the language server's answers, shown as text; the only link is a registry documentation page ──
+check("a package symbol's page", documentationPage("frogpkg-docs:/docs/json/1.0.0/api/json#sym-json.field") === "/docs/json/1.0.0/api/json#sym-json.field");
+check("a sub-module's page", documentationPage("frogpkg-docs:/docs/json/1.0.0/api/json.format#sym-json.format.object") === "/docs/json/1.0.0/api/json.format#sym-json.format.object");
+for (const [name, uri] of [
+    ["another scheme", "javascript:alert(1)"],
+    ["a URL to another site", "frogpkg-docs://evil.example/docs/json/1.0.0/api/json"],
+    ["a full URL", "frogpkg-docs:https://evil.example/"],
+    ["a path climbing out", "frogpkg-docs:/docs/json/1.0.0/api/../../../account"],
+    ["a page that is not an API page", "frogpkg-docs:/account"],
+    ["an encoded slash", "frogpkg-docs:/docs/json/1.0.0/api/json%2f..%2f..#sym-x"],
+    ["markup in the anchor", "frogpkg-docs:/docs/json/1.0.0/api/json#sym-<img>"],
+    ["not text", 42],
+]) check(`no link from ${name}`, documentationPage(uri) === null, String(uri));
+let parts = hoverParts({ frogpkg: { signature: "fun field(name: String, value: String): String", doc: "A field.", package: "json", version: "1.0.0", module: "json", path: "/docs/json/1.0.0/api/json#sym-json.field" } });
+check("a package hover: signature, doc, link", parts.length === 3 && parts[0].code && parts[1].text === "A field." && parts[2].href === "/docs/json/1.0.0/api/json#sym-json.field", show(parts));
+parts = hoverParts({ frogpkg: { signature: "f()", package: "json", version: "1.0.0", path: "//evil.example/x" } });
+check("a hover with a bad path has no link", parts.every(part => !part.href), show(parts));
+parts = hoverParts({ contents: { kind: "markdown", value: "```froglet\nfun print(value: Any)\n```\n\nPrints a value.\n\nMore." } });
+check("a standard hover: its fenced signature, its first paragraph", parts.length === 2 && parts[0].text === "fun print(value: Any)" && parts[1].text === "Prints a value.", show(parts));
+check("nothing from a hover without contents", hoverParts(null).length === 0 && hoverParts({ contents: 5 }).length === 0);
+check("a completion item's doc, first paragraph, one line", documentationOf({ documentation: { value: "Puts `value`\nbetween quotes.\n\nMore." } }) === "Puts `value` between quotes.");
+check("no doc", documentationOf({}) === null && documentationOf({ documentation: 3 }) === null);
 
 console.log(`${failures === 0 ? "ok" : "FAIL"} froglet-code: ${checks} checks, 20000 random sources (seed ${seed}), 64 KiB lexed in ${lexMs.toFixed(1)} ms`);
 process.exit(failures === 0 ? 0 : 1);

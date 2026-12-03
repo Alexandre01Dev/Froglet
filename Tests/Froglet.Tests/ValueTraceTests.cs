@@ -219,14 +219,58 @@ public sealed class ValueTraceTests
         Assert.Equal(OpCode.Pop, module.Instructions[argument.ResultInstruction].OpCode);
     }
 
+    /// <summary>
+    /// The trace leaves only the instructions it watches to the reference loop: the fast path stays on, and it reports
+    /// exactly what the reference loop alone reports.
+    /// </summary>
     [Fact]
-    public void ATraceForAnotherModule_IsRefused()
+    public void TheFastPathStaysOn_AndReportsWhatTheReferenceLoopReports()
+    {
+        const string Source = """
+            fun square(n: Int): Int {
+                const result = n * n;
+                return result;
+            }
+            var total = 0;
+            var i = 0;
+            while (i < 2000) {
+                total = total + square(i % 7);
+                i = i + 1;
+            }
+            for (k in 0..3) { print(square(k)); }
+            """;
+        (string Output, string Values, long Count) RunOnce(bool fast)
+        {
+            StringWriter output = new();
+            FletHost host = new FletHostBuilder().AddStandardLoweringHandlers()
+                .AddModule(new StandardFletModule(output), exposeGlobally: true).Build();
+            using FletVirtualMachine machine = new(FletCompilation.Create(Source, "main.flet").Compile(host).Module!, host);
+            machine.IsFastPathEnabled = fast;
+            FletValueTrace trace = FletValueTrace.Start(machine, 0);
+            Assert.Equal(fast, machine.IsFastPathEnabled);
+            FletExecutionResult result = machine.Execute(new FletExecutionOptions { InstructionBudget = 10_000_000 });
+            Assert.True(result.IsSuccess);
+            string values = string.Join("\n", trace.Entries().Select(value =>
+                $"{value.Line} {value.Name} {value.Count} {value.Last} [{string.Join(",", value.Values)}] {value.MoreValues}"));
+            return (output.ToString(), values, result.ExecutedInstructionCount);
+        }
+        var fast = RunOnce(fast: true);
+        var reference = RunOnce(fast: false);
+        Assert.Equal(reference, fast);
+        Assert.Contains("8 total 2000", fast.Values);
+        Assert.Contains("11  3 4 [0,1,4] False", fast.Values);
+    }
+
+    [Fact]
+    public void ATraceForAnotherModule_OrASecondTrace_IsRefused()
     {
         FletHost host = new FletHostBuilder().AddStandardLoweringHandlers()
             .AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true).Build();
         BytecodeModule first = FletCompilation.Create("const a = 1;", "a.flet").Compile(host).Module!;
         BytecodeModule second = FletCompilation.Create("const b = 2;", "b.flet").Compile(host).Module!;
-        FletDebugger debugger = new(first);
-        Assert.Throws<ArgumentException>(() => debugger.Trace = new FletValueTrace(second, 0));
+        using FletVirtualMachine machine = new(first, host);
+        Assert.Throws<ArgumentException>(() => machine.AttachValueTrace(new FletValueTrace(second, 0)));
+        FletValueTrace.Start(machine, 0);
+        Assert.Throws<InvalidOperationException>(() => FletValueTrace.Start(machine, 0));
     }
 }

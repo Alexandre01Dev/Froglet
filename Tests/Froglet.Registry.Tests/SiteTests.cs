@@ -52,6 +52,44 @@ public sealed class SiteTests
         Assert.Equal(HttpStatusCode.NotFound, (await registry.Http.GetAsync("/packages/greet/9.9.9")).StatusCode);
     }
 
+    /// <summary>The Code tab: a version's files from its archive, one shown coloured, with line numbers; nothing else.</summary>
+    [Fact]
+    public async Task TheCodeTabShowsTheVersionsFilesFromItsArchive()
+    {
+        await using RegistryFixture registry = await RegistryFixture.StartAsync();
+        string token = await registry.TokenAsync(await registry.UserAsync("alice"));
+        await registry.PublishAsync(token, registry.Archive("greet", files: new Dictionary<string, string>
+        {
+            ["README.md"] = "# Greet\n\n<script>alert(1)</script>\n",
+            ["greet/format.flet"] = "/// Formats.\nexport fun shout(text: String): String {\n    return text + \"!\";\n}\n",
+        }));
+
+        string code = await registry.Http.GetStringAsync("/packages/greet?tab=code");
+        Assert.Contains("aria-current=\"page\">", code);
+        Assert.Contains(">Code <span class=\"count\">", code);
+        // Every file of the archive, the package's own module shown first, coloured by the compiler's lexer.
+        foreach (string file in new[] { "froglet.fletproj", "greet.flet", "README.md", "greet/format.flet" })
+            Assert.Contains($"?tab=code&amp;file={Uri.EscapeDataString(file)}", code);
+        Assert.Contains("<div class=\"code-head\"><span class=\"mono\">greet.flet</span>", code);
+        Assert.Contains("<span class=\"tok-kw\">export</span>", code);
+        Assert.Contains("<pre class=\"code-gutter\" aria-hidden=\"true\">1\n2\n3", code);
+
+        // A file by its exact name; its text encoded, never markup.
+        string readme = await registry.Http.GetStringAsync("/packages/greet/1.0.0?tab=code&file=README.md");
+        Assert.Contains("<div class=\"code-head\"><span class=\"mono\">README.md</span>", readme);
+        Assert.Contains("&lt;script&gt;alert(1)&lt;/script&gt;", readme);
+        Assert.DoesNotContain("<script>alert(1)</script>", readme);
+        string nested = await registry.Http.GetStringAsync("/packages/greet?tab=code&file=greet%2Fformat.flet");
+        Assert.Contains("<span class=\"tok-fn\">shout</span>", nested);
+
+        // Anything that is not one of the archive's entries shows the default file, not something else.
+        foreach (string asked in new[] { "../greet.flet", "/etc/passwd", "greet/../greet.flet", "GREET.FLET", "" })
+        {
+            string page = await registry.Http.GetStringAsync("/packages/greet?tab=code&file=" + Uri.EscapeDataString(asked));
+            Assert.Contains("<div class=\"code-head\"><span class=\"mono\">greet.flet</span>", page);
+        }
+    }
+
     [Fact]
     public async Task VerifiedPublishersAndYankedVersionsAreShown()
     {
@@ -64,6 +102,8 @@ public sealed class SiteTests
         string page = await registry.Http.GetStringAsync("/packages/greet/1.0.0");
         Assert.Contains(">yanked<", page);
         Assert.Contains(">verified<", page);
+        // The page still offers the install command: it says what yanked means for it.
+        Assert.Contains("1.0.0 is yanked: <code>frog add</code> and version ranges no longer pick it", page);
         Assert.Contains("verified publisher", await registry.Http.GetStringAsync("/users/alice"));
     }
 

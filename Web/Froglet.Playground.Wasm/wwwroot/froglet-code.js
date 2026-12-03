@@ -383,7 +383,8 @@ export class CodeBlock {
         this.pre = pre;
         this.code = pre.querySelector("code") ?? pre;
         this.options = options;
-        this._source = options.source ?? this.code.textContent;
+        // A text area keeps "\n" only: the block does the same, or the two texts would drift apart.
+        this._source = normalise(options.source ?? this.code.textContent);
         this.id = nextId++;
         this.values = [];            // as given, lines remapped as the text changes
         this.valuesStale = false;
@@ -407,8 +408,24 @@ export class CodeBlock {
         this.tip.id = `fc-tip-${this.id}`;
         this.tip.hidden = true;
         this.stack.append(this.gutter, this.overlay, this.tip);
+        // The frame (border, corners, background) moves from the <pre> to the stack, which is what scrolls: the
+        // values at the ends of the lines then scroll inside the frame and are cut by it, the scroll bar is inside
+        // it, and the scrollable width counts them. The code itself does not move: the stack's border replaces the
+        // <pre>'s, width for width.
+        const frame = getComputedStyle(pre);
+        for (const side of ["Top", "Right", "Bottom", "Left"]) {
+            this.stack.style[`border${side}`] = `${frame[`border${side}Width`]} ${frame[`border${side}Style`]} ${frame[`border${side}Color`]}`;
+        }
+        for (const corner of ["TopLeft", "TopRight", "BottomRight", "BottomLeft"])
+            this.stack.style[`border${corner}Radius`] = frame[`border${corner}Radius`];
+        this.stack.style.background = frame.backgroundColor;
+        this.stack.style.marginBottom = frame.marginBottom;
+        pre.style.border = "0";
+        pre.style.borderRadius = "0";
+        pre.style.background = "transparent";
+        pre.style.marginBottom = "0";
         const style = getComputedStyle(pre);
-        this.gutter.style.paddingTop = `calc(${style.paddingTop} + ${style.borderTopWidth})`;
+        this.gutter.style.paddingTop = style.paddingTop;
         this.gutter.style.lineHeight = style.lineHeight;
         this.gutter.style.fontSize = style.fontSize;
         this.gutter.style.fontFamily = style.fontFamily;
@@ -418,6 +435,7 @@ export class CodeBlock {
             if (this.popup?.contains(event.target) || this.sequence?.contains(event.target)) return;
             this.closeCompletion();
             this.closeSequence();
+            this.closeSignature();
             this.tip.hidden = true;
         };
         window.addEventListener("scroll", this.onScroll, true);
@@ -426,7 +444,16 @@ export class CodeBlock {
         this.completion = null;
 
         this.stack.addEventListener("mousemove", event => this.hover(event));
-        this.stack.addEventListener("mouseleave", () => { this.tip.hidden = true; });
+        this.stack.addEventListener("mouseleave", () => { clearTimeout(this.hoverTimer); this.hoverTicket = (this.hoverTicket ?? 0) + 1; this.hideTipSoon(); });
+        this.tip.addEventListener("mouseleave", () => this.hideTipSoon());
+        // Ctrl+click (Cmd+click) goes to the definition, as F12 does.
+        this.stack.addEventListener("mousedown", event => {
+            if (!(event.ctrlKey || event.metaKey) || event.button !== 0 || !this.options.language?.definition) return;
+            const offset = this.offsetUnder({ x: event.clientX, y: event.clientY });
+            if (offset === null) return;
+            event.preventDefault();
+            this.goToDefinition(offset);
+        });
         this.render();
     }
 
@@ -436,19 +463,22 @@ export class CodeBlock {
 
     /** Replaces the text (Reset): values and diagnostics go. */
     setSource(source) {
-        this._source = source;
-        if (this.textarea) this.textarea.value = source;
+        this._source = normalise(source);
+        if (this.textarea) this.textarea.value = this._source;
         this.values = [];
         this.diagnostics = [];
         this.render();
     }
 
-    /** Shows a run's values: [{ line, name, count, last, values, more }]. */
+    /**
+     * Shows a run's values: [{ line, name, count, last, values, more }]. Returns how many lines have their values out
+     * of sight (a long line pushes them past the visible width): a host may then show them in a list of its own.
+     */
     showValues(values) {
-        if (this.options.values === false) return;
+        if (this.options.values === false) return 0;
         this.values = values.map(value => ({ ...value }));
         this.valuesStale = false;
-        this.placeValues();
+        return this.placeValues();
     }
 
     /** Underlines diagnostics (1-based lines and columns); their message shows on hover. */
@@ -493,13 +523,14 @@ export class CodeBlock {
     placeValues() {
         this.overlay.replaceChildren();
         this.overlay.classList.toggle("fc-stale", this.valuesStale);
-        if (this.values.length === 0) return;
+        if (this.values.length === 0) return 0;
         const byLine = new Map();
         for (const value of this.values) {
             if (!byLine.has(value.line)) byLine.set(value.line, []);
             byLine.get(value.line).push(value);
         }
         const origin = this.origin();
+        let hidden = 0;
         for (const [line, entries] of byLine) {
             const span = this.lines[line - 1];
             if (!span) continue;
@@ -509,17 +540,20 @@ export class CodeBlock {
             if (sequence) {
                 chip.type = "button";
                 chip.setAttribute("aria-haspopup", "true");
-                chip.title = "Show every value";
                 chip.addEventListener("click", event => { event.stopPropagation(); this.showSequence(chip, entries); });
             }
             chip.textContent = valueLabel(entries);
+            // Cut by the stylesheet past a few dozen characters; the whole label on hover (and the list on a click).
+            chip.title = sequence ? `${valueLabel(entries)} · show every value` : valueLabel(entries);
             const box = lineEnd(span, origin);
             chip.style.top = `${box.top}px`;
             chip.style.left = `${box.left}px`;
             chip.style.height = `${box.height}px`;
             chip.style.lineHeight = `${box.height}px`;
             this.overlay.append(chip);
+            if (box.left - this.stack.scrollLeft > this.stack.clientWidth - 24) hidden++;
         }
+        return hidden;
     }
 
     showSequence(chip, entries) {
@@ -574,14 +608,73 @@ export class CodeBlock {
 
     /** The message of a diagnostic under the pointer, read through the text area. */
     hover(event) {
-        if (this.marks.size === 0) { this.tip.hidden = true; return; }
-        const under = document.elementsFromPoint(event.clientX, event.clientY).find(element => this.marks.has(element));
-        if (!under) { this.tip.hidden = true; return; }
-        this.tip.textContent = this.marks.get(under);
-        const box = under.getBoundingClientRect();
+        clearTimeout(this.hoverTimer);
+        const ticket = (this.hoverTicket = (this.hoverTicket ?? 0) + 1);
+        const under = this.marks.size === 0 ? null :
+            document.elementsFromPoint(event.clientX, event.clientY).find(element => this.marks.has(element));
+        if (under) {
+            this.showTip(under.getBoundingClientRect(), [{ text: this.marks.get(under) }]);
+            return;
+        }
+        if (!this.tip.matches(":hover")) this.hideTipSoon();
+        if (!this.options.language?.hover) return;
+        const point = { x: event.clientX, y: event.clientY };
+        // The language server answers in its worker; the page never waits for it, and an answer that comes after the
+        // pointer moved on is dropped.
+        this.hoverTimer = setTimeout(async () => {
+            const offset = this.offsetUnder(point);
+            if (offset === null) return;
+            const source = this._source;
+            let answer;
+            try { answer = await this.options.language.hover(source, offset); } catch { return; }
+            if (ticket !== this.hoverTicket || source !== this._source || !answer) return;
+            const parts = hoverParts(answer);
+            if (parts.length === 0) return;
+            this.showTip({ left: point.x, bottom: point.y + 12 }, parts);
+        }, 280);
+    }
+
+    /** Shows the tip under a box: pieces of text, some in code, at most one link (built by the caller from a checked path). */
+    showTip(box, parts) {
+        clearTimeout(this.tipHideTimer);
+        const fragment = document.createDocumentFragment();
+        let interactive = false;
+        for (const part of parts) {
+            let element;
+            if (part.href) {
+                element = document.createElement("a");
+                element.href = part.href;
+                element.target = "_blank";
+                element.rel = "noopener noreferrer";
+                interactive = true;
+            } else {
+                element = document.createElement(part.code ? "code" : "div");
+            }
+            element.className = part.code ? "fc-tip-code" : part.href ? "fc-tip-link" : "fc-tip-text";
+            element.textContent = String(part.text).slice(0, 2000);
+            fragment.append(element);
+        }
+        this.tip.replaceChildren(fragment);
+        this.tip.classList.toggle("fc-tip-interactive", interactive);
         this.tip.style.left = `${Math.max(4, box.left)}px`;
         this.tip.style.top = `${box.bottom + 4}px`;
         this.tip.hidden = false;
+    }
+
+    hideTipSoon() {
+        clearTimeout(this.tipHideTimer);
+        this.tipHideTimer = setTimeout(() => { if (!this.tip.matches(":hover")) this.tip.hidden = true; }, 200);
+    }
+
+    /** The source offset under a point, read through the text area (which lies over the highlighted code). */
+    offsetUnder(point) {
+        const area = this.textarea;
+        if (area) area.style.pointerEvents = "none";
+        try {
+            return this.offsetAt(point);
+        } finally {
+            if (area) area.style.pointerEvents = "";
+        }
     }
 
     /** Turns the block into its editor; the caret goes where the reader clicked (point: client coordinates). */
@@ -607,7 +700,10 @@ export class CodeBlock {
         area.style.height = `${this.pre.offsetHeight}px`;
         area.addEventListener("input", () => this.changed());
         area.addEventListener("keydown", event => this.key(event));
-        area.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== area) this.closeCompletion(); }, 150));
+        // The signature of the call the caret is in follows the caret, typed or moved.
+        area.addEventListener("keyup", event => { if (/^(Arrow|Home|End)/.test(event.key)) this.maybeSignature(false); });
+        area.addEventListener("click", () => this.maybeSignature(false));
+        area.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== area) { this.closeCompletion(); this.closeSignature(); } }, 150));
         area.addEventListener("scroll", () => { area.scrollTop = 0; area.scrollLeft = 0; });
         area.focus();
         const at = caret ?? this._source.length;
@@ -625,6 +721,7 @@ export class CodeBlock {
 
     dispose() {
         window.removeEventListener("scroll", this.onScroll, true);
+        this.closeSignature();
         this.view();
         this.closeSequence();
         this.gutter.remove();
@@ -632,6 +729,7 @@ export class CodeBlock {
         this.tip.remove();
         this.stack.replaceWith(this.pre);
         this.pre.classList.remove("fc-pre");
+        for (const property of ["border", "borderRadius", "background", "marginBottom"]) this.pre.style[property] = "";
     }
 
     /** The offset of the character under a point of the highlighted block. */
@@ -658,6 +756,7 @@ export class CodeBlock {
     }
 
     changed() {
+        const started = performance.now();
         const before = this._source;
         this._source = this.textarea.value;
         if (this.values.length > 0) {
@@ -675,6 +774,10 @@ export class CodeBlock {
         this.options.onChange?.(this._source);
         if (this.completion) this.refreshCompletion();
         else this.maybeComplete();
+        const typed = this.textarea.value[this.textarea.selectionEnd - 1];
+        this.maybeSignature(typed === "(" || typed === ",");
+        // What a keystroke costs the page (the analysis runs in the runtime's worker, not here).
+        this.lastInputMs = performance.now() - started;
     }
 
     /** The stack's content origin in client coordinates: boxes minus this are positions inside the scrolled stack. */
@@ -704,7 +807,7 @@ export class CodeBlock {
         area.focus();
         area.setSelectionRange(start, end);
         let done = false;
-        try { done = document.execCommand("insertText", false, text); } catch { done = false; }
+        try { done = text === "" ? document.execCommand("delete", false) : document.execCommand("insertText", false, text); } catch { done = false; }
         if (!done) {
             area.setRangeText(text, start, end, "end");
             this.changed();
@@ -724,6 +827,16 @@ export class CodeBlock {
         if ((event.ctrlKey || event.metaKey) && (event.key === " " || event.code === "Space")) {
             event.preventDefault();
             this.complete(true);
+            return;
+        }
+        if (event.key === "F12") {
+            event.preventDefault();
+            this.goToDefinition(area.selectionStart);
+            return;
+        }
+        if (event.key === "Escape" && this.signature) {
+            event.preventDefault();
+            this.closeSignature();
             return;
         }
         if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -769,6 +882,89 @@ export class CodeBlock {
         }
     }
 
+    // ── signature help: the call the caret is in ──
+
+    maybeSignature(force) {
+        if (!this.options.language?.signature || !this.textarea) return;
+        if (!force && !this.signature) return;
+        clearTimeout(this.signatureTimer);
+        this.signatureTimer = setTimeout(() => this.requestSignature(), force ? 60 : 150);
+    }
+
+    async requestSignature() {
+        const area = this.textarea;
+        if (!area) return;
+        const source = area.value;
+        const offset = area.selectionEnd;
+        const ticket = (this.signatureTicket = (this.signatureTicket ?? 0) + 1);
+        let help;
+        try { help = await this.options.language.signature(source, offset); } catch { return; }
+        if (ticket !== this.signatureTicket || this.textarea !== area || area.value !== source) return;
+        const signature = help?.signatures?.[help.activeSignature ?? 0];
+        if (!signature || typeof signature.label !== "string") { this.closeSignature(); return; }
+        if (!this.signature) {
+            this.signature = document.createElement("div");
+            this.signature.className = "fc-signature";
+            this.signature.setAttribute("role", "status");
+            this.stack.append(this.signature);
+        }
+        const label = signature.label.slice(0, 300);
+        const parameters = Array.isArray(signature.parameters) ? signature.parameters : [];
+        const active = parameters[help.activeParameter ?? 0];
+        const activeLabel = typeof active?.label === "string" ? active.label : null;
+        const at = activeLabel ? label.indexOf(activeLabel, label.indexOf("(")) : -1;
+        const line = document.createElement("code");
+        if (at >= 0) {
+            const strong = document.createElement("strong");
+            strong.textContent = activeLabel;
+            line.append(label.slice(0, at), strong, label.slice(at + activeLabel.length));
+        } else {
+            line.textContent = label;
+        }
+        const parts = [line];
+        const doc = typeof signature.documentation === "string" ? signature.documentation : signature.documentation?.value;
+        if (typeof doc === "string" && doc.trim()) {
+            const text = document.createElement("div");
+            text.className = "fc-signature-doc";
+            text.textContent = doc.trim().split("\n\n")[0].slice(0, 300);
+            parts.push(text);
+        }
+        this.signature.replaceChildren(...parts);
+        const { line: row } = positionOf(source, offset);
+        const box = this.lines[row]?.getBoundingClientRect();
+        if (box) {
+            this.signature.style.left = `${Math.max(4, box.left)}px`;
+            this.signature.style.top = `${Math.max(4, box.top - this.signature.offsetHeight - 4)}px`;
+        }
+    }
+
+    closeSignature() {
+        clearTimeout(this.signatureTimer);
+        this.signatureTicket = (this.signatureTicket ?? 0) + 1;
+        this.signature?.remove();
+        this.signature = null;
+    }
+
+    /** F12 or Ctrl+click: a definition in this text moves the caret there; one in a package opens its documentation. */
+    async goToDefinition(offset) {
+        let locations;
+        try { locations = await this.options.language.definition(this._source, offset); } catch { return; }
+        const target = Array.isArray(locations) ? locations[0] : locations;
+        if (!target) return;
+        const page = documentationPage(target.uri);
+        if (page) {
+            window.open(page, "_blank", "noopener,noreferrer");
+            return;
+        }
+        const start = target.range?.start;
+        if (this.textarea && start && Number.isInteger(start.line) && Number.isInteger(start.character)) {
+            const at = offsetOf(this._source, start.line + 1, start.character + 1);
+            this.textarea.focus();
+            this.textarea.setSelectionRange(at, at);
+            this.keepCaretVisible();
+        }
+    }
+
     // ── completion: a list drawn by the page, labels as text ──
 
     maybeComplete() {
@@ -777,7 +973,9 @@ export class CodeBlock {
         const caret = area.selectionEnd;
         const typed = area.value[caret - 1];
         const { word } = wordBefore(area.value, caret);
-        if (typed === "." || word.length >= 2) {
+        const line = area.value.slice(area.value.lastIndexOf("\n", caret - 1) + 1, caret);
+        // After a dot, two letters in, and anywhere in an import line (modules, then a module's names).
+        if (typed === "." || word.length >= 2 || (/^\s*import\s/.test(line) && /[\s.{,\w]/.test(typed ?? ""))) {
             clearTimeout(this.completeTimer);
             this.completeTimer = setTimeout(() => this.complete(false), 120);
         }
@@ -849,6 +1047,14 @@ export class CodeBlock {
             option.addEventListener("click", () => { this.completion.selected = index; this.acceptCompletion(); });
             fragment.append(option);
         });
+        const doc = documentationOf(shown[selected]);
+        if (doc) {
+            const note = document.createElement("li");
+            note.className = "fc-complete-doc";
+            note.setAttribute("role", "presentation");
+            note.textContent = doc;
+            fragment.append(note);
+        }
         this.popup.replaceChildren(fragment);
         this.textarea.setAttribute("aria-activedescendant", `${this.popup.id}-${selected}`);
         const { line } = positionOf(this.textarea.value, this.completion.start);
@@ -907,6 +1113,49 @@ export class CodeBlock {
             this.textarea.setAttribute("aria-expanded", "false");
         }
     }
+}
+
+/**
+ * A package's documentation page from a definition the language server gave (<c>frogpkg-docs:/docs/…</c>), as a path on
+ * this site; null for anything else. The shape is checked: the link can only be a registry documentation page.
+ */
+export function documentationPage(uri) {
+    if (typeof uri !== "string" || !uri.startsWith("frogpkg-docs:")) return null;
+    const path = uri.slice("frogpkg-docs:".length);
+    return /^\/docs\/[a-z][a-z0-9_-]{0,63}\/[0-9A-Za-z.+-]{1,64}\/api\/[A-Za-z_][A-Za-z0-9_.]{0,127}(#sym-[A-Za-z0-9_.-]{1,200})?$/.test(path) ? path : null;
+}
+
+/** What a hover answer shows, as pieces of text: the signature (code), the doc, the package, the page's link. */
+export function hoverParts(answer) {
+    const parts = [];
+    const extra = answer?.frogpkg;
+    if (extra && typeof extra.signature === "string") {
+        parts.push({ text: extra.signature, code: true });
+        if (typeof extra.doc === "string" && extra.doc) parts.push({ text: extra.doc });
+        const page = documentationPage(`frogpkg-docs:${extra.path}`);
+        if (page && typeof extra.package === "string" && typeof extra.version === "string")
+            parts.push({ text: `${extra.package} ${extra.version} · documentation`, href: page });
+        return parts;
+    }
+    const value = typeof answer?.contents === "string" ? answer.contents : answer?.contents?.value;
+    if (typeof value !== "string") return parts;
+    // The desktop server's Markdown: a fenced signature, then the doc. Shown as text.
+    const fence = /^```\w*\n([\s\S]*?)\n```\s*/.exec(value);
+    if (fence) parts.push({ text: fence[1], code: true });
+    const rest = (fence ? value.slice(fence[0].length) : value).trim();
+    if (rest) parts.push({ text: rest.split("\n\n")[0] });
+    return parts;
+}
+
+/** The first paragraph of a completion item's documentation, as text. */
+export function documentationOf(item) {
+    const doc = typeof item?.documentation === "string" ? item.documentation : item?.documentation?.value;
+    if (typeof doc !== "string" || !doc.trim()) return null;
+    return doc.trim().split("\n\n")[0].replace(/\s+/g, " ").slice(0, 240);
+}
+
+function normalise(source) {
+    return String(source).replace(/\r\n?/g, "\n");
 }
 
 /** Where a line's text ends, relative to the stack: its last box's right edge. */

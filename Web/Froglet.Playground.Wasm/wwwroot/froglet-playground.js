@@ -243,7 +243,7 @@ export class FrogletPlayground {
      * @param {number} [options.maxInstructions] VM instruction budget (default 10 000 000).
      * @param {number} [options.maxOutputChars] Output cap (default 1 048 576).
      * @param {boolean} [options.traceValues] Also answer with values: [{ line, name, count, last, values, more }],
-     *        what each line assigned or computed (slower: every instruction passes through the trace).
+     *        what each line assigned or computed (a little slower: the instructions the trace watches leave the VM's fast path).
      * @returns {Promise<{ ok: boolean, exitCode: number, stdout: string, stdoutTruncated: boolean,
      *           diagnostics: object[], instructions: number, timings?: object, timedOut?: boolean,
      *           wallMs: number }>}

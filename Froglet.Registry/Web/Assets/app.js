@@ -64,10 +64,21 @@
       if (!bar) return;
       bar.hidden = false;
       var button = bar.querySelector("[data-run]");
+      // The real weight before the click: Run and Edit download the same thing (Froglet, once for every page of
+      // the site); after that, both are free. froglet-runnable.js drops the sizes once it is loaded.
+      var edit = bar.querySelector("[data-edit]");
+      var note = bar.querySelector(".muted");
       if (button && size) {
         button.textContent = "Run \u00b7 " + size;
         button.title = "The first run downloads Froglet (" + size + "), once for every page.";
       }
+      if (edit && size) {
+        edit.textContent = "Edit \u00b7 " + size;
+        edit.title = "Editing downloads the same " + size + " as Run (shared): nothing more.";
+      }
+      if (note && size)
+        note.textContent = "Runs in your browser, isolated from this site. Run or Edit downloads " + size +
+          " once, shared by every page; nothing before.";
     });
     var module = null;
     document.addEventListener("click", function (event) {

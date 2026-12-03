@@ -247,6 +247,15 @@ console.log(`  budget loop (10 M instructions): ${Math.round(budgetMs)} ms untra
 deliver(say("lsp", { requestId: "l1", message: { jsonrpc: "2.0", id: 1, method: "initialize", params: { capabilities: {} } } }));
 const answer = await until(message => message.type === "lsp" && message.requestId === "l1");
 check("lsp answers through the frame", Array.isArray(answer?.messages) && answer.messages.some(item => item.id === 1 && item.result), show(answer));
+// What the page's completion list asks: the example open, then completion after "pri".
+const uri = "file:///frogpkg/example/main.flet";
+deliver(say("lsp", { requestId: "l2", message: { jsonrpc: "2.0", method: "textDocument/didOpen", params: { textDocument: { uri, languageId: "froglet", version: 1, text: "pri" } } } }));
+await until(message => message.type === "lsp" && message.requestId === "l2");
+deliver(say("lsp", { requestId: "l3", message: { jsonrpc: "2.0", id: 3, method: "textDocument/completion", params: { textDocument: { uri }, position: { line: 0, character: 3 } } } }));
+const completion = await until(message => message.type === "lsp" && message.requestId === "l3");
+const result = completion?.messages?.find(item => item.id === 3)?.result;
+const labels = (Array.isArray(result) ? result : result?.items ?? []).map(item => item.label);
+check("completion after \"pri\" offers print", labels.includes("print"), show(labels.slice(0, 20)));
 
 check("still only the registry was fetched", fetched.every(item => item.url.startsWith(`${REGISTRY}/`)) && fetched.length <= 3 * workers, show(fetched));
 

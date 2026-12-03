@@ -93,6 +93,9 @@ internal static class PlaygroundRunner
                 }
             }
             WorkspaceEntry = FrogRunnableWorkspace.Prepare(WorkspaceRoot, packages);
+            // The language server learns what the packages declare (their own functions, with signature and doc).
+            Lsp.WebLanguageServer.Instance.Packages = Lsp.PackageSymbols.Build(packages.Select(package =>
+                (package.Name, package.Version, Froglet.ProjectSystem.FletPackageLayout.PackageDirectory(WorkspaceRoot, package.Name))));
             return Write(writer =>
             {
                 writer.WriteBoolean("ok", true);
@@ -160,8 +163,8 @@ internal static class PlaygroundRunner
     /// <summary>
     /// Compiles then runs, under an instruction budget and an output cap. With <paramref name="traceValues"/>, the
     /// answer also carries <c>values</c>: what each line of the entry file assigned or computed
-    /// (<see cref="FletValueTrace"/>), for a page to show at the end of its lines. The program runs slower then
-    /// (every instruction passes through the trace), never differently.
+    /// (<see cref="FletValueTrace"/>), for a page to show at the end of its lines. The program runs a little slower
+    /// then (the instructions the trace watches leave the fast path), never differently.
     /// </summary>
     public static string Run(string source, string? stdin, long instructionBudget, int outputLimit, bool traceValues = false)
     {

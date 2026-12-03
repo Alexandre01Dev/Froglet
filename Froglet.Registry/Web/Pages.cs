@@ -91,7 +91,7 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
 
     // ───────────────────────────── package page ─────────────────────────────
 
-    private static readonly string[] Tabs = ["readme", "versions", "dependencies", "dependents"];
+    private static readonly string[] Tabs = ["readme", "code", "versions", "dependencies", "dependents"];
 
     public async Task<IResult> Package(HttpContext context, string name, string? version)
     {
@@ -123,8 +123,11 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
         };
         string self = version is null ? SafeUrl.Path("packages", name) : SafeUrl.Path("packages", name, shown);
 
+        // The version's files, read from its published archive (the bytes frog install checks).
+        IReadOnlyList<(string Path, long Size)> files = await FilesAsync(entry, c);
         Html content = tab switch
         {
+            "code" => await CodeAsync(self, entry, files, context.Request.Query["file"].ToString(), c),
             "versions" => Versions(name, versions, shown),
             "dependencies" => Dependencies(entry),
             "dependents" => Dependents(dependents),
@@ -140,8 +143,10 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
             </div>
             <p class="pkg-lead">{entry.Description ?? ""}</p>
             {Layout.Install("frog add " + name + (version is null ? "" : "@" + shown))}
+            {(record.Yanked ? Html.Of($"<p class=\"notice notice-yanked\">{Icons.Alert}<span>{shown} is yanked: <code>frog add</code> and version ranges no longer pick it; projects whose lock holds it still install it.</span></p>") : Html.Empty)}
             <nav class="tabs" aria-label="Package">
               {TabLink(self, "readme", tab, Icons.Book, "Readme", null)}
+              {TabLink(self, "code", tab, Icons.Package, "Code", files.Count)}
               {TabLink(self, "versions", tab, Icons.Tag, "Versions", versions.Count)}
               {TabLink(self, "dependencies", tab, Icons.Package, "Dependencies", entry.Dependencies.Count)}
               {TabLink(self, "dependents", tab, Icons.Link, "Dependents", dependents.Count)}
@@ -151,6 +156,77 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
             <div class="pkg-layout"><div>{content}</div><aside>{meta}</aside></div>
             """);
         return await Show(context, $"{name} {shown}", body);
+    }
+
+    // ───────────────────────────── code tab ─────────────────────────────
+
+    /// <summary>A file shown in the Code tab is cut past this size (a link to the archive says where the rest is).</summary>
+    internal const int MaxShownFileBytes = 256 * 1024;
+
+    private static readonly HashSet<string> TextExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".flet", ".fleti", ".fletproj", ".md", ".txt", ".json", ".toml", ".yml", ".yaml", ".lock", ".c", ".h", ".rs", ".cs", ".js", ".css", ".html", ".svg",
+    };
+
+    /// <summary>The files of a version's archive and their sizes, or none when the archive cannot be read.</summary>
+    private async Task<IReadOnlyList<(string Path, long Size)>> FilesAsync(FrogPublishedVersion entry, CancellationToken c)
+    {
+        if (entry.Integrity is null || await registry.Blobs.GetAsync(RegistryService.ArchiveKey(entry.Integrity), c) is not { } archive)
+            return [];
+        try
+        {
+            using System.IO.Compression.ZipArchive zip = new(new MemoryStream(archive), System.IO.Compression.ZipArchiveMode.Read);
+            HashSet<string> valid = new(FrogArchive.ListEntries(archive), StringComparer.Ordinal);
+            return zip.Entries.Where(item => valid.Contains(item.FullName)).Select(item => (item.FullName, item.Length))
+                .OrderBy(item => item.FullName.Count(ch => ch == '/')).ThenBy(item => item.FullName, StringComparer.Ordinal).ToArray();
+        }
+        catch (Exception exception) when (exception is FrogPackageException or InvalidDataException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// The Code tab: the version's files, and one of them shown (Froglet coloured by the compiler's lexer, the rest as
+    /// text), with line numbers. The file asked for must be one of the archive's entries, by its exact name.
+    /// </summary>
+    private async Task<Html> CodeAsync(string self, FrogPublishedVersion entry, IReadOnlyList<(string Path, long Size)> files, string asked, CancellationToken c)
+    {
+        if (files.Count == 0)
+            return Layout.Empty("No file to show", "The archive of this version could not be read.");
+        string? chosen = files.Any(file => file.Path == asked) ? asked
+            : files.Select(file => file.Path).FirstOrDefault(path => path.EndsWith(".flet", StringComparison.Ordinal) && !path.Contains('/'))
+              ?? files[0].Path;
+        Html list = Html.Of($"<ul class=\"code-files\">{Html.Join(files.Select(file => Html.Of(
+            $"<li><a href=\"{self}?tab=code&amp;file={Uri.EscapeDataString(file.Path)}\"{(file.Path == chosen ? Html.Raw(" aria-current=\"page\"") : Html.Empty)}><span class=\"mono\">{file.Path}</span><span class=\"muted\">{Layout.Bytes(file.Size)}</span></a></li>")))}</ul>");
+        Html shown;
+        long size = files.First(file => file.Path == chosen).Size;
+        if (!TextExtensions.Contains(Path.GetExtension(chosen)) && Path.GetFileName(chosen) is not ("LICENSE" or "README" or "NOTICE"))
+        {
+            shown = Layout.Empty("Not shown", "This file is not text; it is in the archive.");
+        }
+        else
+        {
+            byte[] archive = (await registry.Blobs.GetAsync(RegistryService.ArchiveKey(entry.Integrity!), c))!;
+            IReadOnlyDictionary<string, string> text = FrogArchive.ReadTextEntries(archive, path => path == chosen,
+                _ => Math.Max(size, 1), Math.Max(size, 1));
+            string content = text.TryGetValue(chosen, out string? read) ? read : "";
+            bool cut = content.Length > MaxShownFileBytes;
+            if (cut)
+                content = content[..MaxShownFileBytes];
+            int lines = content.Split('\n').Length - (content.EndsWith('\n') ? 1 : 0);
+            Html code = chosen.EndsWith(".flet", StringComparison.Ordinal) || chosen.EndsWith(".fleti", StringComparison.Ordinal)
+                ? Html.Of($"<code class=\"language-froglet\">{FrogletHighlighter.Highlight(content)}</code>")
+                : Html.Of($"<code>{content}</code>");
+            // Digits and newlines only: written as they are (the encoder would turn each newline into &#xA;).
+            string numbers = string.Join('\n', Enumerable.Range(1, Math.Max(1, lines)));
+            shown = Html.Of($"""
+                <div class="code-head"><span class="mono">{chosen}</span><span class="muted">{lines} lines · {Layout.Bytes(size)}</span></div>
+                <div class="code-file"><pre class="code-gutter" aria-hidden="true">{Html.Raw(numbers)}</pre><pre class="code-text">{code}</pre></div>
+                {(cut ? Html.Of($"<p class=\"muted\">Cut after {Layout.Bytes(MaxShownFileBytes)}: the whole file is in the archive.</p>") : Html.Empty)}
+                """);
+        }
+        return Html.Of($"<div class=\"code-tab\"><nav aria-label=\"Files\">{list}</nav><div>{shown}</div></div>");
     }
 
     private static Html TabLink(string self, string tab, string current, Html icon, string label, int? count) =>

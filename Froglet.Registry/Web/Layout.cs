@@ -110,6 +110,14 @@ public static class Layout
     }
 
     /// <summary>A count for people: 1,234 · 12.3k · 4.5M.</summary>
+    /// <summary>"812 B", "4.2 KB", "1.3 MB": a file's size.</summary>
+    public static string Bytes(long value) => value switch
+    {
+        < 1024 => value.ToString(CultureInfo.InvariantCulture) + " B",
+        < 1024 * 1024 => (value / 1024.0).ToString("0.#", CultureInfo.InvariantCulture) + " KB",
+        _ => (value / (1024.0 * 1024.0)).ToString("0.#", CultureInfo.InvariantCulture) + " MB",
+    };
+
     public static string Count(long value) => value switch
     {
         < 10_000 => value.ToString("N0", CultureInfo.InvariantCulture),

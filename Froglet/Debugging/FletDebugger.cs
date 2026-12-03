@@ -126,24 +126,6 @@ public sealed class FletDebugger
         }
     }
 
-    private FletValueTrace? _trace;
-
-    /// <summary>
-    /// Records, while the program runs, the values its lines compute (<see cref="FletValueTrace"/>). Set it before
-    /// the execution starts; a trace needs no breakpoint and never stops the program.
-    /// </summary>
-    public FletValueTrace? Trace
-    {
-        get => _trace;
-        set
-        {
-            if (value is not null && !ReferenceEquals(value.Module, Module))
-                throw new ArgumentException("The trace was created for another module.", nameof(value));
-            _trace = value;
-            value?.Attach(this);
-        }
-    }
-
     /// <summary>Stop before the first statement the program runs.</summary>
     public void StopOnEntry() => _entryPending = true;
 
@@ -271,7 +253,6 @@ public sealed class FletDebugger
     {
         if (_terminateRequested)
             throw new FletDebugTerminatedException();
-        _trace?.OnInstruction(instruction, depth);
 
         EnsureDepth(depth);
         _lastInstructionAtDepth[depth] = instruction;

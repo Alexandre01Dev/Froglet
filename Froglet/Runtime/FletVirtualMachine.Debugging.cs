@@ -111,6 +111,40 @@ public sealed partial class FletVirtualMachine
         return frame.LocalCells?[slot]?.Value ?? _stack[frame.BasePointer + slot];
     }
 
+    private FletValueTrace? _valueTrace;
+    private bool[]? _valueTraceAt;
+
+    /// <summary>The trace of values attached to this machine, if any.</summary>
+    public FletValueTrace? ValueTrace => _valueTrace;
+
+    /// <summary>
+    /// Attaches a trace of values (<see cref="FletValueTrace.Start"/> does it). Only the instructions it watches leave
+    /// the fast path, and only the reference loop asks it anything, so the program runs nearly as fast as without it.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The machine is executing, or another trace is attached.</exception>
+    public void AttachValueTrace(FletValueTrace trace)
+    {
+        ArgumentNullException.ThrowIfNull(trace);
+        ObjectDisposedException.ThrowIf(_isDisposed, this);
+        if (Volatile.Read(ref _executionState) != 0)
+            throw new InvalidOperationException("A trace cannot be attached while the Froglet VM is executing.");
+        if (_valueTrace is not null && !ReferenceEquals(_valueTrace, trace))
+            throw new InvalidOperationException("Another trace is already attached to this Froglet VM.");
+        if (!ReferenceEquals(trace.Module, _module))
+            throw new ArgumentException("The trace was created for another module.", nameof(trace));
+
+        _valueTrace = trace;
+        _valueTraceAt = trace.Watched;
+        trace.Attach(this);
+        // The fast path is rebuilt with the watched instructions left to the reference loop, which reports them.
+        bool fast = _fastPathEnabled;
+        InitializeFastPath();
+        _fastPathEnabled = fast;
+    }
+
+    /// <summary>Whether the fast path must leave this instruction to the reference loop for the trace.</summary>
+    private bool IsTraced(int instruction) => _valueTraceAt is { } watched && (uint)instruction < (uint)watched.Length && watched[instruction];
+
     /// <summary>The value on top of the operand stack, before the current instruction runs (a trace of values).</summary>
     internal FletValue PeekDebugStack() => _stackPointer > 0 ? _stack[_stackPointer - 1] : FletValue.Null;
 

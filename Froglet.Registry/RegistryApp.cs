@@ -366,6 +366,9 @@ public static partial class RegistryApp
                 return;
             }
             RunnableClosure closure = await registry.RunnableAsync(name, version, context.RequestAborted);
+            // The closure changes only when a dependency publishes or yanks: a second page of the package (or a reload)
+            // takes it from the cache, as the index's other short-lived answers.
+            context.Response.Headers.CacheControl = BlobKeys.CacheControl(BlobCache.Short);
             await Json(context, 200, JsonSerializer.SerializeToUtf8Bytes(new
             {
                 runnable = closure.Runnable,

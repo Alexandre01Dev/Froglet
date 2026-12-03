@@ -156,6 +156,7 @@ public sealed class RunnableTests
             manifestExtra: "capabilities net\ninclude http"));
 
         HttpResponseMessage response = await registry.Http.GetAsync("api/v2/packages/json/1.0.0/runnable");
+        Assert.Equal("public, max-age=60, stale-while-revalidate=300", response.Headers.CacheControl!.ToString());
         Assert.Equal("*", response.Headers.GetValues("Access-Control-Allow-Origin").Single());
         using JsonDocument answer = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.True(answer.RootElement.GetProperty("runnable").GetBoolean());
@@ -350,6 +351,8 @@ public sealed class RunnableTests
             Assert.DoesNotContain("allow-forms", csp);
             Assert.DoesNotContain("allow-modals", csp);
             Assert.Contains("connect-src 'self';", csp);
+            // The runtime frame has nothing to style or show: no style, font or image source, inline or not.
+            Assert.Contains("style-src 'none'; font-src 'none'; img-src 'none';", csp);
             Assert.Contains($"frame-ancestors http://127.0.0.1:{port} http://localhost:{port};", csp);
             Assert.DoesNotContain("'unsafe-eval'", csp);
             Assert.False(frame.Headers.Contains("X-Frame-Options"));          // framed cross-origin: frame-ancestors decides
@@ -490,10 +493,24 @@ public sealed class RunnableTests
         // What a run or the language server sends (values, messages, completion labels) is text, cut to a length.
         Assert.Contains("chip.textContent = valueLabel(entries);", code);
         Assert.Contains("item.textContent = value;", code);
-        Assert.Contains("this.tip.textContent = this.marks.get(under);", code);
+        Assert.Contains("            line.textContent = label;", code);
         Assert.Contains("label.textContent = item.label.slice(0, MAX_LABEL_CHARS);", code);
         Assert.Contains("detail.textContent = item.detail.slice(0, MAX_LABEL_CHARS);", code);
         Assert.Contains("node.textContent = body;", code);
+        // The frame belongs to what scrolls: the values at the ends of the lines scroll inside it and are cut by it
+        // (regression: drawn past the frame, over the page). A long value is cut, its whole label in its title.
+        Assert.Contains("this.stack.style[`border${side}`] =", code);
+        Assert.Contains("pre.style.border = \"0\";", code);
+        Assert.Contains("chip.title = ", code);
+        // The language server's answers (hover, signature, completion doc) are text; its only link is a checked
+        // documentation path, opened without opener or referrer.
+        Assert.Contains("element.textContent = String(part.text).slice(0, 2000);", code);
+        Assert.Contains("strong.textContent = activeLabel;", code);
+        Assert.Contains("note.textContent = doc;", code);
+        Assert.Contains("element.rel = \"noopener noreferrer\";", code);
+        Assert.Contains("window.open(page, \"_blank\", \"noopener,noreferrer\");", code);
+        string css = Read("froglet-code.css");
+        Assert.Matches(@"\.fc-value \{[^}]*max-width: 44ch; overflow: hidden; text-overflow: ellipsis;", css);
 
         string runtime = Read("runtime-frame.js");
         Assert.Contains("if (event.source !== window.parent) return;", runtime);
@@ -706,7 +723,7 @@ public sealed class RunnableTests
     internal static string RepositoryRoot()
     {
         DirectoryInfo? directory = new(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "FrogEngine.sln")))
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Froglet.sln")))
             directory = directory.Parent;
         return directory?.FullName ?? throw new InvalidOperationException("The repository root was not found.");
     }
