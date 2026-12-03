@@ -43,6 +43,7 @@ public sealed partial class Lexer
         SyntaxToken token = _pending.Count > 0 ? _pending.Dequeue() : LexCore();
         if (token.Kind != SyntaxKind.NewLineToken)
             _previousKind = token.Kind;
+        _previousRawKind = token.Kind;
         return token;
     }
 
@@ -64,6 +65,9 @@ public sealed partial class Lexer
             LexMarkup();
             return _pending.Dequeue();
         }
+
+        if (_markup && TryLexUiStatement())
+            return _pending.Dequeue();
 
         if (Current is '\r' or '\n')
         {

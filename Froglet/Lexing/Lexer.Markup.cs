@@ -37,6 +37,7 @@ public sealed partial class Lexer
     private bool _isRoot = true;
     private bool _uiIncludeWritten;
     private SyntaxKind _previousKind = SyntaxKind.BadToken;
+    private SyntaxKind _previousRawKind = SyntaxKind.BadToken;
     private int _drainedDiagnostics;
 
     /// <summary>What the file's markup declared: its templates and its elements. Null for a plain <c>.flet</c> file.</summary>
@@ -275,7 +276,7 @@ public sealed partial class Lexer
         ScanChildren(name, nameSpan, depth,
             text => template.Html.Append(FletMarkupFacts.EscapeText(text)),
             () => ScanElement(template, [], depth + 1),
-            (holeStart, value, sole) =>
+            (holeStart, value, sole, isFor) =>
             {
                 List<SyntaxToken> arguments = [];
                 int index;
@@ -291,7 +292,7 @@ public sealed partial class Lexer
                 Glue(arguments, holeStart, $", {index}, {(sole ? "true" : "false")}, ");
                 arguments.AddRange(value);
                 Glue(arguments, holeStart, ")");
-                template.Operations.Add(("fx_c", arguments));
+                template.Operations.Add((isFor ? "fx_each" : "fx_c", arguments));
             });
         template.Html.Append("</").Append(tag).Append('>');
         template.InSvg = wasInSvg;
@@ -307,7 +308,7 @@ public sealed partial class Lexer
         int depth,
         Action<string> onText,
         Action onElement,
-        Action<int, List<SyntaxToken>, bool> onHole)
+        Action<int, List<SyntaxToken>, bool, bool> onHole)
     {
         int children = 0;
         StringBuilder text = new();
@@ -364,9 +365,9 @@ public sealed partial class Lexer
                 {
                     int holeStart = _position;
                     List<SyntaxToken> value = [];
-                    if (ScanHole(value, holeStart))
+                    if (ScanHole(value, holeStart, out bool isFor))
                     {
-                        onHole(holeStart, value, children == 0 && ClosingTagFollows());
+                        onHole(holeStart, value, children == 0 && ClosingTagFollows(), isFor);
                         children++;
                     }
                     else if (_position == holeStart)
@@ -678,12 +679,13 @@ public sealed partial class Lexer
                 Glue(arguments, childStart, ")");
                 kids.Add(("fx_k", arguments));
             },
-            (holeStart, value, _) =>
+            (holeStart, value, _, isFor) =>
             {
                 List<SyntaxToken> arguments = [];
-                Glue(arguments, holeStart, ", ");
+                // (Among a component's children a for is shown once: the list the component receives is a value.)
+                Glue(arguments, holeStart, isFor ? ", " + UiAlias + ".fx_list(" : ", ");
                 arguments.AddRange(value);
-                Glue(arguments, holeStart, ")");
+                Glue(arguments, holeStart, isFor ? "))" : ")");
                 kids.Add(("fx_k", arguments));
             });
         if (kids.Count > 0)
@@ -708,8 +710,9 @@ public sealed partial class Lexer
     /// Reads <c>{expression}</c>, <c>{if (c) a [else b]}</c> or <c>{for (x in xs) [key(k)] a}</c> from its '{' and
     /// writes the expression it is. False (the cursor past the hole) when the hole is empty or a comment.
     /// </summary>
-    private bool ScanHole(List<SyntaxToken> output, int holeStart)
+    private bool ScanHole(List<SyntaxToken> output, int holeStart, out bool isFor)
     {
+        isFor = false;
         _position = holeStart + 1;
         Lexer lexer = SubLexer(_position, _limit);
         SyntaxToken first = lexer.Lex();
@@ -794,20 +797,24 @@ public sealed partial class Lexer
             if (body.Count == 0 || bodyEnd != SyntaxKind.CloseBraceToken)
                 return HoleError(lexer, holeStart, "Expected what each item shows: {for (item in items) <li>…</li>}.");
             _position = lexer._position;
-            // A function called at once: the for statement gives the item its type.
+            // A function that lists the items: the for statement gives the item its type, and each item is its
+            // key, what it is (str: a change renders it again) and the function that renders it (std.ui's fx_each).
             string list = "__fx_o" + holeStart.ToString(CultureInfo.InvariantCulture);
-            Glue(output, holeStart, "(fun(): List<Node> {\nvar " + list + " = " + UiAlias + ".fx_kids();\nfor (");
+            Glue(output, holeStart, "fun(): " + UiAlias + ".FxItems {\nvar " + list + " = " + UiAlias + ".fx_items();\nfor (");
             output.Add(variable);
             Glue(output, holeStart, " in ");
             output.AddRange(items);
-            Glue(output, holeStart, ") {\n" + UiAlias + (key is null ? ".fx_k(" + list + ", " : ".fx_push(" + list + ", str("));
-            if (key is not null)
-            {
+            Glue(output, holeStart, ") {\n" + UiAlias + ".fx_item(" + list + ", str(");
+            if (key is null)
+                Glue(output, holeStart, list + ".keys.length");
+            else
                 output.AddRange(key);
-                Glue(output, holeStart, "), ");
-            }
+            Glue(output, holeStart, "), str(");
+            output.Add(new SyntaxToken(variable.Kind, variable.Position, variable.Text, variable.Value));
+            Glue(output, holeStart, "), fun(): Node { return " + UiAlias + ".fx_node(");
             output.AddRange(body);
-            Glue(output, holeStart, ");\n}\nreturn " + list + ";\n})()");
+            Glue(output, holeStart, "); });\n}\nreturn " + list + ";\n}");
+            isFor = true;
             return true;
         }
 
@@ -920,6 +927,292 @@ public sealed partial class Lexer
     {
         Diagnostics.AddRange(lexer.Diagnostics.Skip(lexer._drainedDiagnostics).ToArray());
         lexer._drainedDiagnostics = lexer.Diagnostics.Count;
+    }
+
+    // ───────────────────────────── state, derived, effect, store, components ─────────────────────────────
+
+    /// <summary>
+    /// At the start of a statement: <c>state name = value</c>, <c>derived name = expression</c>,
+    /// <c>effect { … }</c>, <c>store { name: Type = value … }</c>, and a component's function
+    /// (<c>fun Name(…): Node { … }</c>), each written as the Froglet over std.ui's signals that it is (§2.3).
+    /// </summary>
+    private bool TryLexUiStatement()
+    {
+        if (!char.IsAsciiLetter(Current))
+            return false;
+        bool afterExport = _previousRawKind == SyntaxKind.ExportKeyword;
+        if (!afterExport && _previousRawKind is not (SyntaxKind.BadToken or SyntaxKind.NewLineToken
+                or SyntaxKind.SemicolonToken or SyntaxKind.OpenBraceToken or SyntaxKind.CloseBraceToken))
+        {
+            return false;
+        }
+        int start = _position;
+        int end = start;
+        while (end < _limit && (char.IsAsciiLetterOrDigit(_source[end]) || _source[end] == '_'))
+            end++;
+        string word = _source.GetText(TextSpan.FromBounds(start, end));
+        int next = end;
+        while (next < _limit && _source[next] is ' ' or '\t')
+            next++;
+        if (next == end && word != "effect" && word != "store")
+            return false;
+        List<SyntaxToken> tokens = [];
+        bool written = word switch
+        {
+            "fun" => LexComponent(start, tokens),
+            "state" when !afterExport => LexState(start, next, FletStateMarker.State, tokens),
+            "derived" when !afterExport => LexState(start, next, FletStateMarker.Derived, tokens),
+            "effect" when !afterExport && next < _limit && _source[next] == '{' => LexEffect(start, next, tokens),
+            "store" when !afterExport && next < _limit && _source[next] == '{' => LexStore(start, next, tokens),
+            _ => false
+        };
+        if (!written || tokens.Count == 0)
+        {
+            _position = start;
+            return false;
+        }
+        Markup!.UsesUi = true;
+        foreach (SyntaxToken token in tokens)
+            _pending.Enqueue(token);
+        return true;
+    }
+
+    /// <summary><c>state name [: Type] = value</c> and <c>derived name [: Type] = expression</c>.</summary>
+    private bool LexState(int start, int nameStart, FletStateMarker marker, List<SyntaxToken> output)
+    {
+        int nameEnd = nameStart;
+        while (nameEnd < _limit && (char.IsAsciiLetterOrDigit(_source[nameEnd]) || _source[nameEnd] == '_'))
+            nameEnd++;
+        if (nameEnd == nameStart || char.IsAsciiDigit(_source[nameStart]))
+            return false;
+        int after = nameEnd;
+        while (after < _limit && _source[after] is ' ' or '\t')
+            after++;
+        bool assigned = after < _limit && _source[after] == '=' && !(after + 1 < _limit && _source[after + 1] == '=');
+        if (!assigned && !(after < _limit && _source[after] == ':'))
+            return false;
+        string name = _source.GetText(TextSpan.FromBounds(nameStart, nameEnd));
+        string id = name + FletStateMarkers.IdSuffix;
+
+        // The declaration's own tokens, up to the end of its statement.
+        Lexer lexer = SubLexer(nameStart, _limit);
+        List<SyntaxToken> declaration = [];
+        int depth = 0;
+        int stop = _limit;
+        while (true)
+        {
+            SyntaxToken token = lexer.Lex();
+            if (token.Kind == SyntaxKind.EndOfFileToken)
+                break;
+            if (token.Kind is SyntaxKind.OpenBraceToken or SyntaxKind.OpenParenthesisToken or SyntaxKind.OpenBracketToken)
+            {
+                depth++;
+            }
+            else if (token.Kind is SyntaxKind.CloseBraceToken or SyntaxKind.CloseParenthesisToken or SyntaxKind.CloseBracketToken)
+            {
+                if (depth == 0)
+                {
+                    stop = token.Position;
+                    break;
+                }
+                depth--;
+            }
+            else if (depth == 0 && token.Kind is SyntaxKind.SemicolonToken or SyntaxKind.NewLineToken)
+            {
+                stop = token.Position;
+                break;
+            }
+            declaration.Add(token);
+        }
+        Drain(lexer);
+        int equals = declaration.FindIndex(token => token.Kind == SyntaxKind.EqualsToken);
+        if (equals < 0 || equals == declaration.Count - 1)
+        {
+            ReportMarkup("FLET1934", $"A {(marker == FletStateMarker.State ? "state" : "derived value")} is given its value where it is declared: {(marker == FletStateMarker.State ? "state" : "derived")} {name} = …;",
+                start, nameEnd - start);
+            _position = stop;
+            Glue(output, start, "var " + name + " = null");
+            return true;
+        }
+
+        Glue(output, start, "const " + id + " = " + UiAlias + ".sg_new();");
+        output.Add(new SyntaxToken(SyntaxKind.VarKeyword, start, "var", marker));
+        output.AddRange(declaration);
+        if (marker == FletStateMarker.Derived)
+        {
+            // Computed again by this function, which assigns the variable itself (the name left as it is).
+            Glue(output, start, ";" + UiAlias + ".sg_derive(" + id + ", fun() {");
+            output.Add(new SyntaxToken(SyntaxKind.IdentifierToken, nameStart, name, FletStateMarker.Raw));
+            Glue(output, start, "=");
+            output.AddRange(declaration.Skip(equals + 1));
+            Glue(output, start, ";})");
+        }
+        _position = stop;
+        return true;
+    }
+
+    /// <summary><c>effect { … }</c>: <c>__ui.sg_effect(fun() { … })</c>.</summary>
+    private bool LexEffect(int start, int brace, List<SyntaxToken> output)
+    {
+        Lexer lexer = SubLexer(brace, _limit);
+        SyntaxToken open = lexer.Lex();
+        List<SyntaxToken> body = ReadBalanced(lexer, SyntaxKind.CloseBraceToken, out bool closed);
+        if (!closed)
+        {
+            ReportMarkup("FLET1934", "This effect is not closed: expected '}'.", start, 6);
+            return false;
+        }
+        Glue(output, start, UiAlias + ".sg_effect(fun()");
+        output.Add(open);
+        output.AddRange(body);
+        Glue(output, Math.Max(start, lexer._position - 1), "})");
+        _position = lexer._position;
+        return true;
+    }
+
+    /// <summary>
+    /// <c>store { name: Type = value … }</c>: the file's shared states. Each field is a variable of the module, read
+    /// with <c>name()</c> (a read the observer that runs depends on), written with <c>setName(value)</c>, and said
+    /// changed with <c>touchName()</c> after it was changed in place (a list added to).
+    /// </summary>
+    private bool LexStore(int start, int brace, List<SyntaxToken> output)
+    {
+        Lexer lexer = SubLexer(brace + 1, _limit);
+        int fields = 0;
+        while (true)
+        {
+            SyntaxToken token = lexer.Lex();
+            if (token.Kind is SyntaxKind.NewLineToken or SyntaxKind.SemicolonToken or SyntaxKind.CommaToken)
+                continue;
+            if (token.Kind == SyntaxKind.CloseBraceToken)
+                break;
+            if (token.Kind != SyntaxKind.IdentifierToken || lexer.Lex().Kind != SyntaxKind.ColonToken)
+            {
+                Drain(lexer);
+                ReportMarkup("FLET1934", "A store holds fields: name: Type = value, one per line.",
+                    token.Kind == SyntaxKind.EndOfFileToken ? start : token.Position,
+                    token.Kind == SyntaxKind.EndOfFileToken ? 5 : Math.Max(1, token.Text.Length));
+                if (token.Kind == SyntaxKind.EndOfFileToken)
+                    return false;
+                continue;
+            }
+            List<SyntaxToken> type = [];
+            List<SyntaxToken> value = [];
+            bool inValue = false;
+            int depth = 0;
+            bool closedStore = false;
+            while (true)
+            {
+                SyntaxToken part = lexer.Lex();
+                if (part.Kind == SyntaxKind.EndOfFileToken)
+                    break;
+                if (part.Kind is SyntaxKind.OpenBraceToken or SyntaxKind.OpenParenthesisToken or SyntaxKind.OpenBracketToken)
+                {
+                    depth++;
+                }
+                else if (part.Kind is SyntaxKind.CloseBraceToken or SyntaxKind.CloseParenthesisToken or SyntaxKind.CloseBracketToken)
+                {
+                    if (depth == 0)
+                    {
+                        closedStore = part.Kind == SyntaxKind.CloseBraceToken;
+                        break;
+                    }
+                    depth--;
+                }
+                else if (depth == 0 && part.Kind is SyntaxKind.NewLineToken or SyntaxKind.SemicolonToken)
+                {
+                    break;
+                }
+                else if (depth == 0 && part.Kind == SyntaxKind.CommaToken && inValue)
+                {
+                    break;
+                }
+                else if (depth == 0 && !inValue && part.Kind == SyntaxKind.EqualsToken)
+                {
+                    inValue = true;
+                    continue;
+                }
+                (inValue ? value : type).Add(part);
+            }
+            if (type.Count == 0 || value.Count == 0)
+            {
+                ReportMarkup("FLET1934", $"The store's field '{token.Text}' needs its type and its first value: {token.Text}: Type = value.",
+                    token.Position, token.Text.Length);
+            }
+            else
+            {
+                fields++;
+                string name = token.Text;
+                string variable = "__st_" + name;
+                string id = variable + FletStateMarkers.IdSuffix;
+                string capital = char.ToUpperInvariant(name[0]) + name[1..];
+                Glue(output, token.Position, "\nvar " + variable + ":");
+                output.AddRange(type);
+                Glue(output, token.Position, "=");
+                output.AddRange(value);
+                Glue(output, token.Position, ";\nconst " + id + " = " + UiAlias + ".sg_new();\nexport fun " + name + "():");
+                output.AddRange(type);
+                Glue(output, token.Position, "{\n" + UiAlias + ".sg_t(" + id + ");\nreturn " + variable + ";\n}\nexport fun set" + capital + "(value:");
+                output.AddRange(type);
+                Glue(output, token.Position, ") {\n" + variable + " = value;\n" + UiAlias + ".sg_w(" + id + ");\n}\nexport fun touch" + capital +
+                    "() {\n" + UiAlias + ".sg_w(" + id + ");\n}\n");
+            }
+            if (closedStore)
+                break;
+        }
+        Drain(lexer);
+        _position = lexer._position;
+        if (fields == 0)
+            Glue(output, start, "\n");
+        return true;
+    }
+
+    /// <summary>
+    /// A component, <c>fun Name(…): Node { … }</c> (or <c>: Element</c>): its body runs with no observer, so that
+    /// what it reads outside its markup makes nothing depend on it (the hole that shows the component is not run
+    /// again, and the component made again, each time a state it only looked at changes).
+    /// </summary>
+    private bool LexComponent(int start, List<SyntaxToken> output)
+    {
+        Lexer lexer = SubLexer(start, _limit);
+        // (Not the start of a statement for this lexer: it reads the function itself, not this rule again.)
+        lexer._previousRawKind = SyntaxKind.DotToken;
+        SyntaxToken fun = lexer.Lex();
+        SyntaxToken name = lexer.Lex();
+        if (fun.Kind != SyntaxKind.FunKeyword || name.Kind != SyntaxKind.IdentifierToken || !char.IsAsciiLetterUpper(name.Text[0]))
+            return false;
+        SyntaxToken open = lexer.Lex();
+        if (open.Kind != SyntaxKind.OpenParenthesisToken)
+            return false;
+        List<SyntaxToken> parameters = ReadBalanced(lexer, SyntaxKind.CloseParenthesisToken, out bool closed);
+        if (!closed)
+            return false;
+        int closeAt = lexer._position - 1;
+        SyntaxToken colon = lexer.Lex();
+        SyntaxToken type = lexer.Lex();
+        SyntaxToken brace = lexer.Lex();
+        if (colon.Kind != SyntaxKind.ColonToken || type.Kind != SyntaxKind.IdentifierToken ||
+            type.Text is not ("Node" or "Element") || brace.Kind != SyntaxKind.OpenBraceToken)
+        {
+            return false;
+        }
+        List<SyntaxToken> body = ReadBalanced(lexer, SyntaxKind.CloseBraceToken, out bool bodyClosed);
+        if (!bodyClosed)
+            return false;
+        int end = Math.Max(start, lexer._position - 1);
+        output.Add(fun);
+        output.Add(name);
+        output.Add(open);
+        output.AddRange(parameters);
+        output.Add(new SyntaxToken(SyntaxKind.CloseParenthesisToken, closeAt, ")"));
+        output.Add(colon);
+        output.Add(type);
+        output.Add(brace);
+        Glue(output, brace.Position, "\nconst __fx_obs = " + UiAlias + ".sg_off();\nconst __fx_res = (fun(): " + type.Text + " {");
+        output.AddRange(body);
+        Glue(output, end, "\n})();\nreturn " + UiAlias + ".sg_on(__fx_obs, __fx_res);\n}");
+        _position = lexer._position;
+        return true;
     }
 
     // ───────────────────────────── characters ─────────────────────────────

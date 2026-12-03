@@ -250,5 +250,495 @@ public static class StandardUiSource
         }
         export fun fx_pushS(o: List<Node>, key: String, v: String): List<Node> { return fx_kS(o, v); }
 
+        // ---- Signals (LILYFRAME_FLETX_MOSS_PLAN.md §2.3): a state is a variable and a number that names it. ----
+        // Reading a state while an effect or a derived value runs makes that observer depend on it; writing it
+        // queues the effects that read it, which run once at the next flush (a timer of 0 ms, or flush()).
+
+        var sg_ids = 0;
+        var sg_now = 0;
+        var sg_owner = 0;
+        var sg_subs: Map<Int, List<Int>> = {};
+        var sg_reads: Map<Int, List<Int>> = {};
+        var sg_code: Map<Int, fun()> = {};
+        var sg_stale: Map<Int, Int> = {};
+        var sg_owned: Map<Int, List<Int>> = {};
+        var sg_queue: List<Int> = [];
+        var sg_queued: Map<Int, Int> = {};
+        var sg_timer = false;
+
+        export fun sg_new(): Int {
+            sg_ids += 1;
+            return sg_ids;
+        }
+
+        fun sg_link(id: Int, observer: Int) {
+            const found = sg_reads.get(observer);
+            if (found == null) { return; }
+            const reads: List<Int> = found;
+            if (reads.contains(id)) { return; }
+            reads.add(id);
+            const known = sg_subs.get(id);
+            if (known == null) {
+                var first: List<Int> = [];
+                first.add(observer);
+                sg_subs[id] = first;
+            } else {
+                const subs: List<Int> = known;
+                subs.add(observer);
+            }
+        }
+
+        /// A read of the state `id`: the running observer depends on it. Always true (it is an if's condition).
+        export fun sg_t(id: Int): Bool {
+            if (sg_now != 0) { sg_link(id, sg_now); }
+            return true;
+        }
+
+        fun sg_mark(id: Int) {
+            const known = sg_subs.get(id);
+            if (known == null) { return; }
+            const subs: List<Int> = known;
+            var derived: List<Int> = [];
+            for (observer in subs) {
+                if (sg_stale.containsKey(observer)) {
+                    if ((sg_stale.get(observer) ?? 0) == 0) {
+                        sg_stale[observer] = 1;
+                        derived.add(observer);
+                    }
+                } else if (!sg_queued.containsKey(observer)) {
+                    sg_queued[observer] = 1;
+                    sg_queue.add(observer);
+                }
+            }
+            for (observer in derived) { sg_mark(observer); }
+        }
+
+        /// A write of the state `id`: what read it runs again at the next flush. Always true.
+        export fun sg_w(id: Int): Bool {
+            sg_mark(id);
+            if (sg_queue.length > 0 && !sg_timer) {
+                sg_timer = true;
+                setTimeout(fun() { flush(); }, 0);
+            }
+            return true;
+        }
+
+        fun sg_clear(id: Int) {
+            const found = sg_reads.get(id);
+            if (found != null) {
+                const reads: List<Int> = found;
+                for (signal in reads) {
+                    const known = sg_subs.get(signal);
+                    if (known != null) {
+                        const subs: List<Int> = known;
+                        const at = subs.indexOf(id);
+                        if (at >= 0) { subs.removeAt(at); }
+                        if (subs.length == 0) { sg_subs.remove(signal); }
+                    }
+                }
+                reads.clear();
+            }
+            const had = sg_owned.get(id);
+            if (had != null) {
+                const owned: List<Int> = had;
+                sg_owned.remove(id);
+                for (child in owned) { sg_dispose(child); }
+            }
+        }
+
+        /// Ends an effect or a derived value, and those made while it ran.
+        export fun sg_dispose(id: Int) {
+            sg_clear(id);
+            sg_reads.remove(id);
+            sg_code.remove(id);
+            sg_stale.remove(id);
+            sg_queued.remove(id);
+            sg_subs.remove(id);
+        }
+
+        fun sg_own(id: Int) {
+            if (sg_owner == 0) { return; }
+            const had = sg_owned.get(sg_owner);
+            if (had == null) {
+                var first: List<Int> = [];
+                first.add(id);
+                sg_owned[sg_owner] = first;
+            } else {
+                const owned: List<Int> = had;
+                owned.add(id);
+            }
+        }
+
+        fun sg_run(id: Int) {
+            sg_clear(id);
+            const found = sg_code.get(id);
+            if (found == null) { return; }
+            const code: fun() = found;
+            const before = sg_now;
+            const owner = sg_owner;
+            sg_now = id;
+            sg_owner = id;
+            code();
+            sg_now = before;
+            sg_owner = owner;
+        }
+
+        /// Runs `code` now, and again whenever a state it read changes. An effect that read none is ended at once.
+        export fun sg_effect(code: fun()): Int {
+            const id = sg_new();
+            var reads: List<Int> = [];
+            sg_reads[id] = reads;
+            sg_code[id] = code;
+            sg_own(id);
+            sg_run(id);
+            if (reads.length == 0 && !sg_owned.containsKey(id)) { sg_dispose(id); }
+            return id;
+        }
+
+        /// A derived value: `code` computes it again, the first time it is read after a state it read changed.
+        export fun sg_derive(id: Int, code: fun()) {
+            var reads: List<Int> = [];
+            sg_reads[id] = reads;
+            sg_code[id] = code;
+            sg_stale[id] = 1;
+            sg_own(id);
+        }
+
+        /// A read of the derived value `id`: computed again first when it is stale. Always true.
+        export fun sg_d(id: Int): Bool {
+            if ((sg_stale.get(id) ?? 0) == 1) {
+                sg_stale[id] = 0;
+                sg_run(id);
+            }
+            if (sg_now != 0) { sg_link(id, sg_now); }
+            return true;
+        }
+
+        /// Runs the effects whose states changed, until none is left. A write schedules it; call it to see the page
+        /// changed at once.
+        export fun flush() {
+            sg_timer = false;
+            sg_now = 0;
+            sg_owner = 0;
+            var rounds = 0;
+            while (sg_queue.length > 0) {
+                rounds += 1;
+                if (rounds > 1000) {
+                    sg_queue.clear();
+                    sg_queued.clear();
+                    throw Error("FLET3308", "Effects keep writing the state they read: 1000 rounds in one flush.");
+                }
+                const batch = sg_queue;
+                var next: List<Int> = [];
+                sg_queue = next;
+                for (effect in batch) {
+                    sg_queued.remove(effect);
+                    if (sg_code.containsKey(effect)) { sg_run(effect); }
+                }
+            }
+        }
+
+        /// A component runs without an observer: what it reads outside its markup makes nothing depend on it.
+        export fun sg_off(): Int {
+            const before = sg_now;
+            sg_now = 0;
+            return before;
+        }
+        export fun sg_onN(before: Int, v: Node): Node {
+            sg_now = before;
+            return v;
+        }
+        export fun sg_onE(before: Int, v: Element): Element {
+            sg_now = before;
+            return v;
+        }
+
+        // ---- Holes that follow the states they read: each is an effect that rewrites its own node. ----
+
+        fun fx_textAt(h: List<Element>, i: Int, sole: Bool): Text {
+            const text = document.createTextNode("");
+            if (sole) { h[i].appendChild(text); } else { h[i].replaceWith(text); }
+            return text;
+        }
+        export fun fx_rS(h: List<Element>, i: Int, sole: Bool, f: fun(): String): List<Element> {
+            const text = fx_textAt(h, i, sole);
+            sg_effect(fun() { text.data = f(); });
+            return h;
+        }
+        export fun fx_rI(h: List<Element>, i: Int, sole: Bool, f: fun(): Int): List<Element> {
+            const text = fx_textAt(h, i, sole);
+            sg_effect(fun() { text.data = str(f()); });
+            return h;
+        }
+        export fun fx_rF(h: List<Element>, i: Int, sole: Bool, f: fun(): Float): List<Element> {
+            const text = fx_textAt(h, i, sole);
+            sg_effect(fun() { text.data = str(f()); });
+            return h;
+        }
+        export fun fx_rOS(h: List<Element>, i: Int, sole: Bool, f: fun(): String?): List<Element> {
+            const text = fx_textAt(h, i, sole);
+            sg_effect(fun() { text.data = f() ?? ""; });
+            return h;
+        }
+        export fun fx_rOI(h: List<Element>, i: Int, sole: Bool, f: fun(): Int?): List<Element> {
+            const text = fx_textAt(h, i, sole);
+            sg_effect(fun() {
+                const v = f();
+                if (v == null) { text.data = ""; } else { text.data = str(v); }
+            });
+            return h;
+        }
+        export fun fx_rOF(h: List<Element>, i: Int, sole: Bool, f: fun(): Float?): List<Element> {
+            const text = fx_textAt(h, i, sole);
+            sg_effect(fun() {
+                const v = f();
+                if (v == null) { text.data = ""; } else { text.data = str(v); }
+            });
+            return h;
+        }
+
+        /// The nodes a hole shows, replaced when the effect runs again: in a parent of its own (sole), or before
+        /// the placeholder, which stays as the place.
+        fun fx_region(at: Element, sole: Bool, make: fun(): List<Node>) {
+            var shown: List<Node> = [];
+            sg_effect(fun() {
+                const next = make();
+                for (node in shown) { node.remove(); }
+                shown.clear();
+                for (node in next) {
+                    if (sole) { at.appendChild(node); } else { at.before(node); }
+                    shown.add(node);
+                }
+            });
+        }
+        export fun fx_rN(h: List<Element>, i: Int, sole: Bool, f: fun(): Node): List<Element> {
+            fx_region(h[i], sole, fun(): List<Node> { return fx_kN(fx_kids(), f()); });
+            return h;
+        }
+        export fun fx_rON(h: List<Element>, i: Int, sole: Bool, f: fun(): Node?): List<Element> {
+            fx_region(h[i], sole, fun(): List<Node> { return fx_kON(fx_kids(), f()); });
+            return h;
+        }
+        export fun fx_rL(h: List<Element>, i: Int, sole: Bool, f: fun(): List<Node>): List<Element> {
+            fx_region(h[i], sole, f);
+            return h;
+        }
+        export fun fx_rE(h: List<Element>, i: Int, sole: Bool, f: fun(): List<Element>): List<Element> {
+            fx_region(h[i], sole, fun(): List<Node> { return fx_kE(fx_kids(), f()); });
+            return h;
+        }
+
+        export fun fx_bS(h: List<Element>, i: Int, name: String, f: fun(): String): List<Element> {
+            sg_effect(fun() { fx_aS(h, i, name, f()); });
+            return h;
+        }
+        export fun fx_bI(h: List<Element>, i: Int, name: String, f: fun(): Int): List<Element> {
+            sg_effect(fun() { fx_aI(h, i, name, f()); });
+            return h;
+        }
+        export fun fx_bF(h: List<Element>, i: Int, name: String, f: fun(): Float): List<Element> {
+            sg_effect(fun() { fx_aF(h, i, name, f()); });
+            return h;
+        }
+        export fun fx_bB(h: List<Element>, i: Int, name: String, f: fun(): Bool): List<Element> {
+            sg_effect(fun() { fx_aB(h, i, name, f()); });
+            return h;
+        }
+        export fun fx_bY(h: List<Element>, i: Int, name: String, f: fun(): Style): List<Element> {
+            sg_effect(fun() { fx_aY(h, i, name, f()); });
+            return h;
+        }
+        export fun fx_bOS(h: List<Element>, i: Int, name: String, f: fun(): String?): List<Element> {
+            sg_effect(fun() { fx_aOS(h, i, name, f()); });
+            return h;
+        }
+
+        // ---- A for: each item's nodes kept by its key while the item is unchanged (the list reconciled, §2.3). ----
+
+        export record FxItems { keys: List<String>, marks: List<String>, renders: List<fun(): Node> }
+
+        export fun fx_items(): FxItems {
+            var keys: List<String> = [];
+            var marks: List<String> = [];
+            var renders: List<fun(): Node> = [];
+            return FxItems(keys: keys, marks: marks, renders: renders);
+        }
+
+        /// One item: its key, what it is (str of the item: a change renders it again), and how to render it.
+        export fun fx_item(items: FxItems, key: String, mark: String, render: fun(): Node): FxItems {
+            items.keys.add(key);
+            items.marks.add(mark);
+            items.renders.add(render);
+            return items;
+        }
+
+        /// The longest run of kept items already in order: the others are the ones moved.
+        fun fx_stay(at: List<Int>): List<Bool> {
+            var stay: List<Bool> = [];
+            var tails: List<Int> = [];
+            var previous: List<Int> = [];
+            for (value in at) {
+                stay.add(false);
+                previous.add(-1);
+            }
+            var i = 0;
+            while (i < at.length) {
+                const value = at[i];
+                if (value >= 0) {
+                    var low = 0;
+                    var high = tails.length;
+                    while (low < high) {
+                        const middle = (low + high) / 2;
+                        if (at[tails[middle]] < value) { low = middle + 1; } else { high = middle; }
+                    }
+                    if (low > 0) { previous[i] = tails[low - 1]; }
+                    if (low == tails.length) { tails.add(i); } else { tails[low] = i; }
+                }
+                i += 1;
+            }
+            if (tails.length > 0) {
+                var j = tails[tails.length - 1];
+                while (j >= 0) {
+                    stay[j] = true;
+                    j = previous[j];
+                }
+            }
+            return stay;
+        }
+
+        /// Shows the items once: no state is read to make them.
+        export fun fx_each(h: List<Element>, i: Int, sole: Bool, make: fun(): FxItems): List<Element> {
+            const items = make();
+            const at = h[i];
+            var index = 0;
+            while (index < items.keys.length) {
+                const render: fun(): Node = items.renders[index];
+                const node = render();
+                if (sole) { at.appendChild(node); } else { at.before(node); }
+                index += 1;
+            }
+            if (!sole) { at.remove(); }
+            return h;
+        }
+
+        /// Shows the items and follows the states read to make them: by key, a new item is rendered, a changed
+        /// one rendered again, a gone one removed, the others keep their nodes and only those out of order move.
+        export fun fx_eachR(h: List<Element>, i: Int, sole: Bool, make: fun(): FxItems): List<Element> {
+            const at = h[i];
+            var keys: List<String> = [];
+            var nodes: Map<String, Node> = {};
+            var marks: Map<String, String> = {};
+            var owners: Map<String, Int> = {};
+            sg_effect(fun() {
+                const items = make();
+                var oldAt: Map<String, Int> = {};
+                var position = 0;
+                for (key in keys) {
+                    oldAt[key] = position;
+                    position += 1;
+                }
+                var seen: Map<String, Bool> = {};
+                var places: List<Int> = [];
+                position = 0;
+                while (position < items.keys.length) {
+                    const key = items.keys[position];
+                    if (seen.containsKey(key)) {
+                        throw Error("FLET3305", "Two items of a for have the key '" + key + "'.");
+                    }
+                    seen[key] = true;
+                    const mark = items.marks[position];
+                    const before = nodes.get(key);
+                    if (before != null && marks.get(key) == mark) {
+                        places.add(oldAt.get(key) ?? -1);
+                    } else {
+                        // Rendered outside this effect's reads, and owned apart: an item's own effects end with it.
+                        if (owners.containsKey(key)) { sg_dispose(owners.get(key) ?? 0); }
+                        const render: fun(): Node = items.renders[position];
+                        var made: List<Node> = [];
+                        const owner = sg_effect(fun() {
+                            const reading = sg_off();
+                            made.add(render());
+                            sg_now = reading;
+                        });
+                        owners[key] = owner;
+                        const fresh = made[0];
+                        if (before != null) {
+                            const old: Node = before;
+                            old.remove();
+                        }
+                        nodes[key] = fresh;
+                        marks[key] = mark;
+                        places.add(-1);
+                    }
+                    position += 1;
+                }
+                for (key in keys) {
+                    if (!seen.containsKey(key)) {
+                        const gone = nodes.get(key);
+                        if (gone != null) {
+                            const old: Node = gone;
+                            old.remove();
+                        }
+                        if (owners.containsKey(key)) { sg_dispose(owners.get(key) ?? 0); }
+                        nodes.remove(key);
+                        marks.remove(key);
+                        owners.remove(key);
+                    }
+                }
+                // From the last to the first, each node not staying is put before the one after it.
+                const stay = fx_stay(places);
+                var index = items.keys.length - 1;
+                var after: Node? = null;
+                while (index >= 0) {
+                    const moving = nodes.get(items.keys[index]);
+                    if (moving != null) {
+                        const node: Node = moving;
+                        if (!stay[index]) {
+                            if (after == null) {
+                                if (sole) { at.appendChild(node); } else { at.before(node); }
+                            } else {
+                                fx_before(at, sole, node, after);
+                            }
+                        }
+                        after = node;
+                    }
+                    index -= 1;
+                }
+                keys = items.keys;
+            });
+            return h;
+        }
+
+        fun fx_before(at: Element, sole: Bool, node: Node, after: Node?) {
+            if (sole) {
+                at.insertBefore(node, after);
+            } else {
+                const parent = at.parentElement;
+                if (parent != null) {
+                    const p: Element = parent;
+                    p.insertBefore(node, after);
+                }
+            }
+        }
+
+        /// The items' nodes, rendered once: a for among a component's children.
+        export fun fx_list(make: fun(): FxItems): List<Node> {
+            const items = make();
+            var nodes: List<Node> = [];
+            var index = 0;
+            while (index < items.keys.length) {
+                const render: fun(): Node = items.renders[index];
+                nodes.add(render());
+                index += 1;
+            }
+            return nodes;
+        }
+
+        /// What a for's item shows, as a node.
+        export fun fx_nodeN(v: Node): Node { return v; }
+        export fun fx_nodeS(v: String): Node { return document.createTextNode(v); }
+        export fun fx_nodeI(v: Int): Node { return document.createTextNode(str(v)); }
+        export fun fx_nodeF(v: Float): Node { return document.createTextNode(str(v)); }
+
         """;
 }

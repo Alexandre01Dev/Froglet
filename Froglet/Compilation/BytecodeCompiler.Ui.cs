@@ -20,7 +20,16 @@ internal sealed partial class BytecodeCompiler
         ["fx_k"] = (1, "S I F N L E OS OI OF ON", "a child"),
         ["fx_push"] = (2, "S E N", "an item of a for"),
         ["fx_opt"] = (0, "S I F N OS OI OF ON", "what an if shows"),
-        ["fx_nil"] = (0, "S I F N OS OI OF ON", "what an if shows")
+        ["fx_nil"] = (0, "S I F N OS OI OF ON", "what an if shows"),
+        ["fx_node"] = (0, "S I F N", "an item of a for"),
+        ["sg_on"] = (1, "N E", "what a component returns")
+    };
+
+    /// <summary>The functions whose value follows the states it reads, when it reads any: child holes and attributes.</summary>
+    private static readonly Dictionary<string, string> UiReactive = new(StringComparer.Ordinal)
+    {
+        ["fx_c"] = "fx_r",
+        ["fx_a"] = "fx_b"
     };
 
     private static bool IsUiDispatchCall(CallExpressionSyntax call, out string name)
@@ -49,7 +58,7 @@ internal sealed partial class BytecodeCompiler
             "Int" => "I",
             "Float" => "F",
             "Bool" => "B",
-            "Element" => function == "fx_push" ? "E" : "N",
+            "Element" => function is "fx_push" or "sg_on" ? "E" : "N",
             "Node" or "Text" or "DocumentFragment" => "N",
             "List<Node>" => "L",
             "List<Element>" => function == "fx_push" ? null : "E",
@@ -88,19 +97,230 @@ internal sealed partial class BytecodeCompiler
             // An absent value of the type the if shows: the letters without their O, and no argument evaluated.
             ? name + letters.TrimStart('O')
             : name + letters;
+        IReadOnlyList<ExpressionSyntax> arguments = name == "fx_nil" ? Array.Empty<ExpressionSyntax>() : call.Arguments;
+        if (UiReactive.TryGetValue(name, out string? reactive) && UiMayReadState(value))
+        {
+            // The value read again each time a state it read changes: a function, run by an effect of its own.
+            function = reactive + letters;
+            ExpressionSyntax[] replaced = call.Arguments.ToArray();
+            replaced[argumentIndex] = UiFunctionOf(value, letters);
+            arguments = replaced;
+        }
         MemberAccessExpressionSyntax typed = new(
             target.Receiver,
             target.DotToken,
             new SyntaxToken(SyntaxKind.IdentifierToken, target.NameToken.Position, function));
-        return new CallExpressionSyntax(
-            typed,
+        return new CallExpressionSyntax(typed, call.OpenParenthesisToken, arguments, call.CloseParenthesisToken);
+    }
+
+    /// <summary><c>fun(): T =&gt; value</c>, T the type the letters name.</summary>
+    private static AnonymousFunctionExpressionSyntax UiFunctionOf(ExpressionSyntax value, string letters)
+    {
+        int at = value.Span.Start;
+        SyntaxToken Token(SyntaxKind kind, string text) => new(kind, at, text);
+        bool optional = letters[0] == 'O';
+        string letter = optional ? letters[1..] : letters;
+        SyntaxToken? question = optional ? Token(SyntaxKind.QuestionToken, "?") : null;
+        TypeReferenceSyntax Simple(string type) =>
+            new(Token(SyntaxKind.IdentifierToken, type), questionToken: question);
+        TypeReferenceSyntax ListOf(string element) => new(
+            Token(SyntaxKind.IdentifierToken, "List"),
+            Token(SyntaxKind.LessToken, "<"),
+            [new TypeReferenceSyntax(Token(SyntaxKind.IdentifierToken, element))],
+            [],
+            Token(SyntaxKind.GreaterToken, ">"));
+        TypeReferenceSyntax type = letter switch
+        {
+            "S" => Simple("String"),
+            "I" => Simple("Int"),
+            "F" => Simple("Float"),
+            "B" => Simple("Bool"),
+            "L" => ListOf("Node"),
+            "E" => ListOf("Element"),
+            // std.ui's Style, named through the alias the file includes std.ui under.
+            "Y" => new TypeReferenceSyntax(
+                Token(SyntaxKind.IdentifierToken, "Style"),
+                pathSegments: [Token(SyntaxKind.IdentifierToken, UiAlias), Token(SyntaxKind.IdentifierToken, "Style")],
+                dotTokens: [Token(SyntaxKind.DotToken, ".")]),
+            _ => Simple("Node")
+        };
+        return new AnonymousFunctionExpressionSyntax(
+            Token(SyntaxKind.FunKeyword, "fun"),
+            Token(SyntaxKind.OpenParenthesisToken, "("),
+            [],
+            Token(SyntaxKind.CloseParenthesisToken, ")"),
+            Token(SyntaxKind.ColonToken, ":"),
+            type,
+            null,
+            Token(SyntaxKind.ArrowToken, "=>"),
+            value);
+    }
+
+    // ───────────────────────────── which values follow a state ─────────────────────────────
+
+    private HashSet<string>? _uiReactiveFunctions;
+
+    /// <summary>
+    /// The names of the functions that may read a state when called: those whose body reads one
+    /// (<c>__ui.sg_t</c>, <c>__ui.sg_d</c>: a store's fields, a state read) or calls such a function, in any module.
+    /// By name: two functions of one name count together, which only ever makes a hole follow more.
+    /// A component (an upper-case name in a .fletx file) is not one: its body runs with no observer.
+    /// </summary>
+    private HashSet<string> UiReactiveFunctions()
+    {
+        if (_uiReactiveFunctions is not null)
+            return _uiReactiveFunctions;
+        List<(string Name, HashSet<string> Calls, bool Reads)> functions = [];
+        foreach (SourceModule module in _sourceGraph.Modules)
+        {
+            bool markup = Lexing.Lexer.IsMarkupFile(module.SyntaxTree.Text.FilePath);
+            foreach (StatementSyntax statement in module.SyntaxTree.Root.Statements)
+            {
+                if (UnwrapExport(statement) is not FunctionDeclarationSyntax { Body: { } body } function)
+                    continue;
+                string name = function.Identifier.Text;
+                if (markup && name.Length > 0 && char.IsAsciiLetterUpper(name[0]))
+                    continue;
+                HashSet<string> calls = new(StringComparer.Ordinal);
+                bool reads = false;
+                foreach (CallExpressionSyntax call in body.DescendantsAndSelf().OfType<CallExpressionSyntax>())
+                {
+                    string? callee = call.Target switch
+                    {
+                        NameExpressionSyntax bare => bare.IdentifierToken.Text,
+                        MemberAccessExpressionSyntax member => member.NameToken.Text,
+                        _ => null
+                    };
+                    if (callee is "sg_t" or "sg_d")
+                        reads = true;
+                    else if (callee is not null)
+                        calls.Add(callee);
+                }
+                functions.Add((name, calls, reads));
+            }
+        }
+        HashSet<string> reactive = new(functions.Where(function => function.Reads).Select(function => function.Name),
+            StringComparer.Ordinal);
+        bool grew = true;
+        while (grew)
+        {
+            grew = false;
+            foreach ((string name, HashSet<string> calls, bool _) in functions)
+            {
+                if (!reactive.Contains(name) && calls.Overlaps(reactive))
+                    grew |= reactive.Add(name);
+            }
+        }
+        // std.ui's own reads are not a page's functions.
+        reactive.Remove("sg_d");
+        return _uiReactiveFunctions = reactive;
+    }
+
+    /// <summary>
+    /// True when evaluating <paramref name="node"/> may read a state: it reads one, calls a function that may, or
+    /// calls a function held in a variable (which nothing is known of). Not looked into: a function written there
+    /// and not called at once (it runs later), and an element nested in the value (its holes follow for themselves).
+    /// </summary>
+    private bool UiMayReadState(SyntaxNode? node)
+    {
+        if (node is null)
+            return false;
+        Stack<SyntaxNode> pending = new();
+        pending.Push(node);
+        HashSet<string> reactive = UiReactiveFunctions();
+        while (pending.Count > 0)
+        {
+            SyntaxNode current = pending.Pop();
+            if (current is AnonymousFunctionExpressionSyntax)
+                continue;
+            if (current is CallExpressionSyntax call)
+            {
+                // A function called where it is written runs now: its body counts.
+                if (call.Target is ParenthesizedExpressionSyntax { Expression: AnonymousFunctionExpressionSyntax called })
+                {
+                    if (called.Body is not null)
+                        pending.Push(called.Body);
+                    if (called.ExpressionBody is not null)
+                        pending.Push(called.ExpressionBody);
+                }
+                else if (call.Target is MemberAccessExpressionSyntax
+                         {
+                             Receiver: NameExpressionSyntax { IdentifierToken.Text: UiAlias }
+                         } ui)
+                {
+                    string function = ui.NameToken.Text;
+                    if (function is "sg_t" or "sg_d")
+                        return true;
+                    if (function is "fx_root" or "fx_nil")
+                        continue;
+                    // A for among a component's children: its items are listed now.
+                    if (function == "fx_list" && call.Arguments is [AnonymousFunctionExpressionSyntax { Body: { } listed }])
+                        pending.Push(listed);
+                }
+                else if (call.Target is NameExpressionSyntax bare)
+                {
+                    string name = bare.IdentifierToken.Text;
+                    if (reactive.Contains(name) ||
+                        TryLookupVariable(name, out VariableSymbol? symbol) && symbol is not null)
+                    {
+                        return true;
+                    }
+                }
+                else if (call.Target is MemberAccessExpressionSyntax member &&
+                         reactive.Contains(member.NameToken.Text) &&
+                         member.Receiver is NameExpressionSyntax receiver &&
+                         _currentModule.Source.ModuleAliases.Contains(receiver.IdentifierToken.Text))
+                {
+                    return true;
+                }
+            }
+            foreach (SyntaxNode child in current.GetChildren())
+                pending.Push(child);
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// A for among an element's children: <c>__ui.fx_each(holes, index, sole, items)</c> shows the items once, and
+    /// <c>fx_eachR</c> follows the states read to list them (the items, their keys), keeping each item's nodes by key.
+    /// </summary>
+    private bool TryCompileUiEach(CallExpressionSyntax call, string? expectedType)
+    {
+        if (call.Target is not MemberAccessExpressionSyntax
+            {
+                IsSafe: false,
+                Receiver: NameExpressionSyntax { IdentifierToken.Text: UiAlias },
+                NameToken.Text: "fx_each"
+            } target ||
+            call.Arguments.Count != 4 ||
+            call.Arguments[3] is not AnonymousFunctionExpressionSyntax { Body: { } body })
+        {
+            return false;
+        }
+        // The functions that render the items run later; the list is what is read now.
+        bool follows = false;
+        foreach (StatementSyntax statement in body.Statements)
+        {
+            if (statement is ForStatementSyntax loop)
+                follows |= UiMayReadState(loop.Collection) || loop.Body.Statements.Any(UiMayReadState);
+        }
+        if (!follows)
+            return false;
+        CompileCallExpression(new CallExpressionSyntax(
+            new MemberAccessExpressionSyntax(
+                target.Receiver,
+                target.DotToken,
+                new SyntaxToken(SyntaxKind.IdentifierToken, target.NameToken.Position, "fx_eachR")),
             call.OpenParenthesisToken,
-            name == "fx_nil" ? [] : call.Arguments,
-            call.CloseParenthesisToken);
+            call.Arguments,
+            call.CloseParenthesisToken), expectedType);
+        return true;
     }
 
     private bool TryCompileUiCall(CallExpressionSyntax call, string? expectedType)
     {
+        if (TryCompileUiEach(call, expectedType))
+            return true;
         if (!IsUiDispatchCall(call, out string name))
             return false;
         CallExpressionSyntax? typed = RewriteUiCall(call, name, out string valueType, out ExpressionSyntax? value);
@@ -115,6 +335,8 @@ internal sealed partial class BytecodeCompiler
         {
             "fx_a" => "an attribute takes a String, an Int, a Float, a Bool, a Style or a String?",
             "fx_push" => "a for shows an element, a node or a String",
+            "fx_node" => "a for shows a node, a String, an Int or a Float",
+            "sg_on" => "a component returns a Node or an Element",
             _ => "markup shows a String, an Int, a Float, a node, a List<Node>, a List<Element>, or one of these or null"
         };
         Report(
