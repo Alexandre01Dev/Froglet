@@ -25,6 +25,10 @@
     <PackageReference Include="Npgsql" Version="10.0.4" />
   </ItemGroup>
   <ItemGroup>
+    <!-- The site's theme and scripts, served from the binary (no CDN, nothing fetched elsewhere). -->
+    <EmbeddedResource Include="Web/Assets/*.css;Web/Assets/*.js" LogicalName="frogpkg.assets.%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="Froglet.Registry.Tests" />
   </ItemGroup>
 </Project>

@@ -1,15 +1,50 @@
 using System.Globalization;
+using System.Reflection;
+using System.Security.Cryptography;
 using Froglet.Packages;
 using Froglet.Registry.Security;
 
 namespace Froglet.Registry.Web;
 
+/// <summary>The site's static files: the theme, the scripts that enrich pages, embedded in the binary.</summary>
+public static class Assets
+{
+    private static readonly Dictionary<string, (byte[] Bytes, string Type, string Version)> Files = Load();
+
+    private static Dictionary<string, (byte[], string, string)> Load()
+    {
+        Dictionary<string, (byte[], string, string)> files = new(StringComparer.Ordinal);
+        Assembly assembly = typeof(Assets).Assembly;
+        foreach ((string name, string type) in new[]
+                 {
+                     ("theme.css", "text/css; charset=utf-8"), ("app.js", "text/javascript; charset=utf-8"),
+                     ("theme-init.js", "text/javascript; charset=utf-8"),
+                 })
+        {
+            using Stream stream = assembly.GetManifestResourceStream("frogpkg.assets." + name) ??
+                throw new InvalidOperationException($"The embedded asset {name} is missing.");
+            using MemoryStream copy = new();
+            stream.CopyTo(copy);
+            byte[] bytes = copy.ToArray();
+            files[name] = (bytes, type, Convert.ToHexString(SHA256.HashData(bytes))[..12].ToLowerInvariant());
+        }
+        return files;
+    }
+
+    public static (byte[] Bytes, string Type)? Get(string name) =>
+        Files.TryGetValue(name, out var file) ? (file.Bytes, file.Type) : null;
+
+    /// <summary>The URL of an asset with its content hash, so it can be cached for a year and still change.</summary>
+    public static string Url(string path, string name) => $"{path}?v={Files[name].Version}";
+}
+
 /// <summary>The page frame of the site, and small pieces every page uses.</summary>
 public static class Layout
 {
     /// <summary>
-    /// A whole page. <paramref name="themed"/> links frog-docs' theme (served from its own folder, never copied here)
-    /// after the registry's structural sheet, so the theme decides colours and type.
+    /// A whole page: a sticky header (the mark, a search reached with "/" or Ctrl+K, the account, the theme toggle),
+    /// the content, a footer. The theme is <c>/static/theme/theme.css</c> (frog-docs' when configured); the only scripts
+    /// are two files of the site, which enrich pages and are never needed.
     /// </summary>
     public static Html Page(string title, Html body, SessionInfo? session, bool themed, string? query = null, string? csrf = null) =>
         Html.Of($"""
@@ -18,33 +53,42 @@ public static class Layout
         <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="color-scheme" content="light dark">
         <title>{title} · frogpkg</title>
-        <link rel="stylesheet" href="/static/registry.css">
-        {(themed ? Html.Raw("<link rel=\"stylesheet\" href=\"/static/theme/theme.css\">") : Html.Empty)}
+        <link rel="stylesheet" href="{(themed ? "/static/theme/theme.css" : Assets.Url("/static/theme/theme.css", "theme.css"))}">
         <link rel="alternate" type="text/plain" title="llms.txt" href="/llms.txt">
+        <script src="{Assets.Url("/static/theme-init.js", "theme-init.js")}"></script>
+        <script src="{Assets.Url("/static/app.js", "app.js")}" defer></script>
         </head>
         <body>
-        <header class="top">
-          <a class="brand" href="/">🐸 frogpkg</a>
-          <form class="search" action="/search" method="get" role="search">
-            <input type="search" name="q" value="{query ?? ""}" placeholder="Search packages" aria-label="Search packages" maxlength="200">
+        <a class="sr-only" href="#content">Skip to content</a>
+        <header class="site-header"><div class="container">
+          <a class="brand" href="/" aria-label="frogpkg home">{Icons.Logo}<span>frogpkg</span></a>
+          <form class="site-search" action="/search" method="get" role="search">
+            {Icons.Search}<label class="sr-only" for="site-search">Search packages</label>
+            <input id="site-search" type="search" name="q" value="{query ?? ""}" placeholder="Search packages" maxlength="200" autocomplete="off">
+            <kbd title="Press / or Ctrl+K">/</kbd>
           </form>
-          <nav>{Account(session, csrf)}</nav>
-        </header>
-        <main>{body}</main>
-        <footer class="bottom">
-          <a href="/llms.txt">llms.txt</a> · <a href="/api/v2">API</a> · <a href="/.well-known/frogpkg.json">protocol</a>
-        </footer>
+          <nav class="site-nav" aria-label="Account">{Account(session, csrf)}
+            <button type="button" class="btn btn-icon" data-theme-toggle aria-label="Switch between light and dark" title="Light or dark">{Icons.Moon}</button>
+          </nav>
+        </div></header>
+        <main id="content"><div class="container">{body}</div></main>
+        <footer class="site-footer"><div class="container">
+          <span>frogpkg — the Froglet package registry</span>
+          <nav aria-label="Resources"><a href="/llms.txt">llms.txt</a><a href="/api/v2">API</a><a href="/.well-known/frogpkg.json">Protocol</a></nav>
+        </div></footer>
+        <template id="icon-copy-template">{Icons.Copy}{Icons.Done}</template>
         </body>
         </html>
         """);
 
     private static Html Account(SessionInfo? session, string? csrf) => session is null
-        ? Html.Raw("<a href=\"/login\">Sign in</a>")
+        ? Html.Raw("<a class=\"btn btn-ghost\" href=\"/login\">Sign in</a>")
         : Html.Of($"""
-            <a href="{SafeUrl.Path("users", session.User.Name)}">{session.User.Name}</a>
-            <a href="/account">Account</a>
-            <form class="inline" method="post" action="/logout"><input type="hidden" name="_csrf" value="{csrf ?? session.Csrf}"><button type="submit">Sign out</button></form>
+            <a class="btn btn-ghost" href="{SafeUrl.Path("users", session.User.Name)}">{Icons.User}<span>{session.User.Name}</span></a>
+            <a class="btn btn-ghost" href="/account">Account</a>
+            <form class="inline" method="post" action="/logout"><input type="hidden" name="_csrf" value="{csrf ?? session.Csrf}"><button class="btn btn-ghost" type="submit">Sign out</button></form>
             """);
 
     public static Html Csrf(string token) => Html.Of($"<input type=\"hidden\" name=\"_csrf\" value=\"{token}\">");
@@ -52,50 +96,30 @@ public static class Layout
     public static string Date(long milliseconds) =>
         DateTimeOffset.FromUnixTimeMilliseconds(milliseconds).UtcDateTime.ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture);
 
+    public static string Day(long milliseconds) =>
+        DateTimeOffset.FromUnixTimeMilliseconds(milliseconds).UtcDateTime.ToString("d MMM yyyy", CultureInfo.InvariantCulture);
+
     public static string Ago(long milliseconds)
     {
         TimeSpan age = DateTimeOffset.UtcNow - DateTimeOffset.FromUnixTimeMilliseconds(milliseconds);
         return FrogFormat.Age(age) + " ago";
     }
 
-    public static Html Notice(string? text, bool error = false) =>
-        text is null ? Html.Empty : Html.Of($"<p class=\"{(error ? "notice error" : "notice")}\" role=\"status\">{text}</p>");
+    /// <summary>A count for people: 1,234 · 12.3k · 4.5M.</summary>
+    public static string Count(long value) => value switch
+    {
+        < 10_000 => value.ToString("N0", CultureInfo.InvariantCulture),
+        < 1_000_000 => (value / 1000.0).ToString("0.#", CultureInfo.InvariantCulture) + "k",
+        _ => (value / 1_000_000.0).ToString("0.#", CultureInfo.InvariantCulture) + "M",
+    };
 
-    /// <summary>The site's structural stylesheet: layout only; frog-docs' theme brings the look.</summary>
-    public const string Css = """
-        :root { color-scheme: light dark; --fg: #1d2a1f; --bg: #fbfdf9; --muted: #5d6b60; --line: #d5e2d4; --accent: #2f7d32; --warn: #a15c00; --bad: #b3261e; }
-        @media (prefers-color-scheme: dark) { :root { --fg: #e3ece2; --bg: #141a15; --muted: #9aab9c; --line: #2c3a2e; --accent: #7ccf7f; --warn: #f0b45c; --bad: #ff8a80; } }
-        * { box-sizing: border-box; }
-        body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: var(--fg); background: var(--bg); }
-        a { color: var(--accent); }
-        header.top { display: flex; gap: 1rem; align-items: center; padding: .75rem 1rem; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
-        header.top .brand { font-weight: 700; text-decoration: none; font-size: 1.2rem; }
-        header.top .search { flex: 1; min-width: 12rem; }
-        header.top .search input { width: 100%; padding: .4rem .6rem; font: inherit; }
-        header.top nav { display: flex; gap: .75rem; align-items: center; }
-        main { max-width: 72rem; margin: 0 auto; padding: 1rem; }
-        footer.bottom { text-align: center; color: var(--muted); padding: 2rem 1rem; border-top: 1px solid var(--line); }
-        .muted { color: var(--muted); font-weight: normal; }
-        .lead { font-size: 1.15rem; }
-        .grid { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: 2rem; }
-        @media (max-width: 52rem) { .grid { grid-template-columns: 1fr; } }
-        .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: 1rem; padding: 0; list-style: none; }
-        .cards li, .panel { border: 1px solid var(--line); border-radius: .5rem; padding: .75rem 1rem; }
-        .badge { display: inline-block; border: 1px solid currentColor; border-radius: 1rem; padding: 0 .5rem; font-size: .8rem; margin-left: .25rem; }
-        .badge.ok { color: var(--accent); } .badge.warn { color: var(--warn); } .badge.bad { color: var(--bad); }
-        .notice { border-left: 4px solid var(--accent); padding: .5rem .75rem; } .notice.error { border-color: var(--bad); }
-        dl.facts { display: grid; grid-template-columns: auto 1fr; gap: .25rem .75rem; } dl.facts dt { color: var(--muted); }
-        dl.facts dd { margin: 0; overflow-wrap: anywhere; }
-        pre, code { font-family: ui-monospace, monospace; font-size: .92em; } pre { overflow-x: auto; padding: .75rem; border: 1px solid var(--line); border-radius: .4rem; }
-        table { border-collapse: collapse; width: 100%; } th, td { text-align: left; padding: .3rem .5rem; border-bottom: 1px solid var(--line); }
-        form.inline { display: inline; } button, input, select { font: inherit; }
-        form.stack { display: grid; gap: .5rem; max-width: 28rem; } form.stack label { display: grid; gap: .2rem; }
-        .readme img { max-width: 100%; }
-        .item { border-top: 1px solid var(--line); padding-top: .5rem; } .item .kind { color: var(--muted); font-size: .85rem; margin-right: .4rem; }
-        .docs { display: grid; grid-template-columns: 16rem minmax(0, 1fr); gap: 2rem; } @media (max-width: 52rem) { .docs { grid-template-columns: 1fr; } }
-        .docnav h2 { font-size: 1rem; margin: 1rem 0 .25rem; } .docnav ul { list-style: none; padding: 0; margin: 0; } .docnav input { width: 100%; }
-        .doc img { max-width: 100%; } a.broken { color: var(--bad); text-decoration: line-through; }
-        .params dt { font-weight: 600; } .params dd { margin: 0 0 .5rem 1rem; }
-        .diff-add { color: var(--warn); } .diff-del { color: var(--muted); text-decoration: line-through; }
-        """;
+    public static Html Notice(string? text, bool error = false) =>
+        text is null ? Html.Empty : Html.Of($"<p class=\"{(error ? "notice error" : "notice")}\" role=\"status\">{(error ? Icons.Alert : Icons.Done)}<span>{text}</span></p>");
+
+    /// <summary>An empty state: what is missing and what to do about it.</summary>
+    public static Html Empty(string title, string text) => Html.Of($"<div class=\"empty\"><strong>{title}</strong>{text}</div>");
+
+    /// <summary>A command to copy: <c>$ frog add json</c> and a copy button.</summary>
+    public static Html Install(string command) =>
+        Html.Of($"<div class=\"install\"><span class=\"prompt\">$</span><code>{command}</code>{Icons.CopyButton(command, "Copy the command")}</div>");
 }

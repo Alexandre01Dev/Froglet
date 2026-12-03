@@ -44,10 +44,11 @@ public sealed class DocPackageTests
         Assert.Equal("built", (await registry.Store.VersionAsync("greet", "1.0.0"))!.DocStatus);
 
         string index = await registry.Http.GetStringAsync("/docs/greet/1.0.0/");
-        Assert.Contains("<h1>Greet</h1>", index);
+        Assert.Contains(">Greet</h1>", index);
         Assert.Contains("href=\"/docs/greet/1.0.0/api/greet#sym-greet.hello\"", index);       // [`greet.hello`]
         Assert.Equal(2, CountOf(index, "/docs/greet/1.0.0/api/greet#sym-greet.hello"));        // and sym:froglet:greet.hello
-        Assert.Contains("<nav class=\"docnav\"", index);
+        Assert.Contains("<aside class=\"doc-nav\">", index);
+        Assert.Contains("aria-current=\"page\"", index);                                     // the page read, marked
         Assert.DoesNotContain("<img", index);                                                  // logo.png is not in the package
         Assert.Contains("href=\"/docs/greet/1.0.0/guide/usage\"", index);                    // the README's docs/guide/usage.md
 
@@ -63,7 +64,9 @@ public sealed class DocPackageTests
         string module = await registry.Http.GetStringAsync("/docs/greet/1.0.0/api/greet.extra");
         Assert.Contains("id=\"sym-greet.extra.Point\"", module);
         Assert.Contains("id=\"sym-greet.extra.Point.x\"", module);
-        Assert.Contains("import greet.{hello};", await registry.Http.GetStringAsync("/docs/greet/1.0.0/examples"));
+        string examples = await registry.Http.GetStringAsync("/docs/greet/1.0.0/examples");
+        Assert.Contains("<span class=\"tok-kw\">import</span>", examples);                    // coloured
+        Assert.Contains("<span class=\"tok-str\">&quot;you&quot;</span>", examples);
 
         string search = await registry.Http.GetStringAsync("/docs/greet/1.0.0/search?q=point");
         Assert.Contains("greet.extra.Point", search);
@@ -199,10 +202,10 @@ public sealed class DocPackageTests
             string html = await response.Content.ReadAsStringAsync();
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             WebSecurityTests.AssertPageInert(html);
-            Assert.DoesNotContain("<script", html, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("<script>", html, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("etc/passwd\"", html);
             Assert.DoesNotContain("registry.db\"", html);
-            Assert.DoesNotContain("script-src", response.Headers.GetValues("Content-Security-Policy").Single());
+            WebSecurityTests.AssertStrictPolicy(response.Headers.GetValues("Content-Security-Policy").Single());
         }
     }
 
@@ -282,7 +285,7 @@ public sealed class DocPackageTests
                 FrogDocPackage package = FrogDocPackage.Parse(files);
                 // Whatever passed renders without throwing.
                 DocSite site = new(package, "/docs/greet/1.0.0/");
-                _ = site.Navigation().ToString() + site.ApiIndex() + site.SearchIndex().Length + site.ApiMarkdown();
+                _ = site.Navigation(null).ToString() + site.ApiIndex() + site.SearchIndex().Length + site.ApiMarkdown();
                 foreach (FrogDocApiModule module in package.Modules)
                     _ = site.Module(module).ToString();
             }

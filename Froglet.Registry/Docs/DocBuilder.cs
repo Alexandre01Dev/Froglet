@@ -3,6 +3,7 @@ using System.Text.Json;
 using Froglet.Packages;
 using Froglet.Registry.Security;
 using Froglet.Registry.Store;
+using Froglet.Registry.Web;
 
 namespace Froglet.Registry.Docs;
 
@@ -80,15 +81,21 @@ public sealed class DocBuilder(RegistryService registry)
         files["api.md"] = (Encoding.UTF8.GetBytes(site.ApiMarkdown()), "text/markdown; charset=utf-8");
         files["llms.txt"] = (Encoding.UTF8.GetBytes(LlmsTxt.ForVersion(package, registry.Options.PublicUrl)), "text/plain; charset=utf-8");
 
-        // The registry's own rendering, wrapped in the site's frame when served.
+        // The registry's own rendering, wrapped in the site's frame when served; each page with its own navigation,
+        // so the page being read is marked in it.
+        void Rendered(string key, Html body, string url)
+        {
+            files[key] = (Encoding.UTF8.GetBytes(body.ToString()), "text/html; charset=utf-8");
+            files["_nav/" + key[1..]] = (Encoding.UTF8.GetBytes(site.Navigation(url).ToString()), "text/html; charset=utf-8");
+        }
         foreach (FrogDocPage page in package.Pages)
-            files["_page/" + page.Path + ".html"] = (Encoding.UTF8.GetBytes(site.Page(page).ToString()), "text/html; charset=utf-8");
-        files["_api/index.html"] = (Encoding.UTF8.GetBytes(site.ApiIndex().ToString()), "text/html; charset=utf-8");
+            Rendered("_page/" + page.Path + ".html", site.Page(page), site.PageUrl(page.Path));
+        Rendered("_api/index.html", site.ApiIndex(), $"/docs/{name}/{version}/api/");
         foreach (FrogDocApiModule module in package.Modules)
-            files["_api/" + module.Name + ".html"] = (Encoding.UTF8.GetBytes(site.Module(module).ToString()), "text/html; charset=utf-8");
+            Rendered("_api/" + module.Name + ".html", site.Module(module), $"/docs/{name}/{version}/api/{Uri.EscapeDataString(module.Name)}");
         if (package.Examples.Count > 0)
-            files["_examples.html"] = (Encoding.UTF8.GetBytes(site.Examples().ToString()), "text/html; charset=utf-8");
-        files["_nav.html"] = (Encoding.UTF8.GetBytes(site.Navigation().ToString()), "text/html; charset=utf-8");
+            Rendered("_examples.html", site.Examples(), $"/docs/{name}/{version}/examples");
+        files["_nav.html"] = (Encoding.UTF8.GetBytes(site.Navigation(null).ToString()), "text/html; charset=utf-8");
         files["_search.json"] = (site.SearchIndex(), "application/json; charset=utf-8");
 
         foreach ((string path, (byte[] bytes, string type)) in files)
@@ -227,47 +234,60 @@ public sealed class DocSite
         return FrogDocPackage.IsValidPath(path) ? path + fragment : null;
     }
 
-    public Html Page(FrogDocPage page) => SafeMarkdown.Render(page.Markdown, LinksFor(page.Path));
+    public Html Page(FrogDocPage page) => Html.Of($"<div class=\"prose\">{SafeMarkdown.Render(page.Markdown, LinksFor(page.Path))}</div>");
 
-    public Html Navigation() => Html.Of($"""
-        <nav class="docnav" aria-label="Documentation">
-          <form action="{_base}search" method="get" role="search"><input type="search" name="q" placeholder="Search the docs" maxlength="100" aria-label="Search the docs"></form>
-          {(_package.Pages.Count == 0 ? Html.Empty : Html.Of($"<h2>Guide</h2><ul>{Html.Join(_package.Pages.Select(page => Html.Of($"<li><a href=\"{PageUrl(page.Path)}\">{page.Title}</a></li>")))}</ul>"))}
-          <h2><a href="{_base}api/">API</a></h2><ul>{Html.Join(_package.Modules.Select(module => Html.Of($"<li><a href=\"{_base}api/{Uri.EscapeDataString(module.Name)}\"><code>{module.Name}</code></a></li>")))}</ul>
-          {(_package.Examples.Count == 0 ? Html.Empty : Html.Of($"<h2><a href=\"{_base}examples\">Examples</a></h2>"))}
-          <p class="muted"><a href="{_base}llms.txt">llms.txt</a> · <a href="{_base}api.json">api.json</a> · <a href="{_base}api.md">api.md</a></p>
-        </nav>
-        """);
+    /// <summary>The version's navigation, with <paramref name="current"/> (a URL of this version) marked.</summary>
+    public Html Navigation(string? current)
+    {
+        Html Item(string url, Html label) =>
+            Html.Of($"<li><a href=\"{url}\"{(url == current ? Html.Raw(" aria-current=\"page\"") : Html.Empty)}>{label}</a></li>");
+        return Html.Of($"""
+            <nav aria-label="Documentation">
+              <form action="{_base}search" method="get" role="search"><label class="sr-only" for="doc-search">Search the docs</label><input id="doc-search" type="search" name="q" placeholder="Search the docs" maxlength="100"></form>
+              {(_package.Pages.Count == 0 ? Html.Empty : Html.Of($"<h2>Guide</h2><ul>{Html.Join(_package.Pages.Select(page => Item(PageUrl(page.Path), Html.Encode(page.Title))))}</ul>"))}
+              <h2>API</h2><ul>{Item(_base + "api/", Html.Raw("Overview"))}{Html.Join(_package.Modules.Select(module => Item($"{_base}api/{Uri.EscapeDataString(module.Name)}", Html.Of($"<code>{module.Name}</code>"))))}</ul>
+              {(_package.Examples.Count == 0 ? Html.Empty : Html.Of($"<h2>More</h2><ul>{Item(_base + "examples", Html.Raw("Examples"))}</ul>"))}
+              <h2>For AI agents</h2><ul><li><a href="{_base}llms.txt">llms.txt</a></li><li><a href="{_base}api.md">api.md</a></li><li><a href="{_base}api.json">api.json</a></li></ul>
+            </nav>
+            """);
+    }
 
     /// <summary>A page's URL: its path without <c>.md</c>, each segment escaped.</summary>
-    private string PageUrl(string path) => _base + string.Join('/', path[..^3].Split('/').Select(Uri.EscapeDataString));
+    public string PageUrl(string path) => _base + string.Join('/', path[..^3].Split('/').Select(Uri.EscapeDataString));
 
     public Html ApiIndex() => Html.Of($"""
-        <h1>API of {_package.Name} <span class="muted">{_package.Version}</span></h1>
-        {(_package.Modules.Count == 0 ? Html.Raw("<p class=\"muted\">This package documents no symbol.</p>") : Html.Empty)}
-        <ul class="modules">{Html.Join(_package.Modules.Select(module => Html.Of($"<li><a href=\"{_base}api/{Uri.EscapeDataString(module.Name)}\"><code>{module.Name}</code></a> <span class=\"muted\">{FirstLine(module.Doc)}</span></li>")))}</ul>
+        <h1>API of <span class="mono">{_package.Name}</span> <span class="pill">{_package.Version}</span></h1>
+        {(_package.Modules.Count == 0 ? Layout.Empty("No symbol", "This package documents no module.") : Html.Of($"<ul class=\"list\">{Html.Join(_package.Modules.Select(module => Html.Of($"<li><span><span class=\"kind kind-module\">module</span> <a class=\"name\" href=\"{_base}api/{Uri.EscapeDataString(module.Name)}\">{module.Name}</a></span><span class=\"muted\">{FirstLine(module.Doc)}</span></li>")))}</ul>"))}
         """);
 
     public Html Module(FrogDocApiModule module) => Html.Of($"""
-        <h1>Module <code>{module.Name}</code></h1>
-        {SafeMarkdown.Render(module.Doc, _links)}
+        <h1><span class="kind kind-module">module</span> <span class="mono">{module.Name}</span></h1>
+        <div class="prose">{SafeMarkdown.Render(module.Doc, _links)}</div>
+        {(module.Items.Count == 0 ? Layout.Empty("Nothing exported", "This module exports no symbol.") : Html.Empty)}
         {Html.Join(module.Items.Select(id => _package.Symbols.TryGetValue(id, out FrogDocSymbol? symbol) ? Symbol(symbol, 2) : Html.Empty))}
         """);
+
+    /// <summary>The kind as a CSS class suffix: one of frog-docs' kinds, else plain.</summary>
+    private static string KindClass(string kind) =>
+        kind.All(char.IsAsciiLetterLower) && kind.Length <= 20 ? "kind kind-" + kind : "kind";
 
     private Html Symbol(FrogDocSymbol symbol, int level)
     {
         Html heading = Html.Raw("h" + Math.Min(level, 6));
+        string anchor = Anchor(symbol);
         Html parameters = symbol.Params.Count == 0 ? Html.Empty : Html.Of($"""
-            <dl class="params">{Html.Join(symbol.Params.Select(parameter => Html.Of($"<dt><code>{parameter.Name}</code>{(parameter.Type is null ? Html.Empty : Html.Of($": <code>{parameter.Type}</code>"))}</dt><dd>{SafeMarkdown.Render(parameter.Doc, _links)}</dd>")))}</dl>
+            <div class="table-wrap"><table class="params"><thead><tr><th>Parameter</th><th>Type</th><th>Description</th></tr></thead><tbody>
+            {Html.Join(symbol.Params.Select(parameter => Html.Of($"<tr><td>{parameter.Name}</td><td>{(parameter.Type is null ? Html.Empty : Html.Of($"<code>{FrogletHighlighter.Highlight(parameter.Type)}</code>"))}</td><td>{SafeMarkdown.Render(parameter.Doc, _links)}</td></tr>")))}
+            </tbody></table></div>
             """);
         return Html.Of($"""
-            <article class="item" id="{Anchor(symbol)}">
-              <{heading}><span class="kind">{symbol.Kind}</span> {symbol.Name} <a class="muted" href="#{Anchor(symbol)}" aria-label="Link to {symbol.QualifiedName}">#</a></{heading}>
-              {(symbol.Signature is null ? Html.Empty : Html.Of($"<pre class=\"signature\"><code>{symbol.Signature}</code></pre>"))}
-              {SafeMarkdown.Render(symbol.Summary, _links)}{SafeMarkdown.Render(symbol.Doc, _links)}
+            <article class="symbol" id="{anchor}"{(level == 2 ? Html.Of($" data-toc=\"{symbol.Name}\"") : Html.Empty)}>
+              <div class="symbol-head"><span class="{KindClass(symbol.Kind)}">{symbol.Kind}</span><{heading}>{symbol.Name}</{heading}><a class="anchor" href="#{anchor}" aria-label="Link to {symbol.QualifiedName}">{Icons.Link}</a></div>
+              {(symbol.Signature is null ? Html.Empty : Html.Of($"<pre class=\"signature\"><code>{FrogletHighlighter.Highlight(symbol.Signature)}</code></pre>"))}
+              <div class="prose">{SafeMarkdown.Render(symbol.Summary, _links)}{SafeMarkdown.Render(symbol.Doc, _links)}</div>
               {parameters}
-              {(symbol.Returns is null ? Html.Empty : Html.Of($"<p><strong>Returns</strong> <code>{symbol.Returns}</code></p>"))}
-              {(symbol.SourcePath is null ? Html.Empty : Html.Of($"<p class=\"muted\">{symbol.SourcePath}{(symbol.Line is { } line ? ":" + line : "")}</p>"))}
+              {(symbol.Returns is null ? Html.Empty : Html.Of($"<p><strong>Returns</strong> <code>{FrogletHighlighter.Highlight(symbol.Returns)}</code></p>"))}
+              {(symbol.SourcePath is null ? Html.Empty : Html.Of($"<p class=\"source\">{symbol.SourcePath}{(symbol.Line is { } line ? ":" + line : "")}</p>"))}
               {Html.Join(symbol.Children.Select(child => _package.Symbols.TryGetValue(child, out FrogDocSymbol? member) && level < 5 ? Symbol(member, level + 1) : Html.Empty))}
             </article>
             """);
@@ -275,8 +295,11 @@ public sealed class DocSite
 
     public Html Examples() => Html.Of($"""
         <h1>Examples</h1>
-        {Html.Join(_package.Examples.Select(example => Html.Of($"<section><h2>{example.Title}</h2><p class=\"muted\"><a href=\"{_base}{example.Path}\">{example.Path}</a></p><pre><code>{example.Text}</code></pre></section>")))}
+        {Html.Join(_package.Examples.Select(example => Html.Of($"<section class=\"prose\"><h2 id=\"{ExampleId(example.Path)}\">{example.Title}</h2><p class=\"source\"><a href=\"{_base}{example.Path}\">{example.Path}</a></p><pre><code>{(example.Path.EndsWith(".flet", StringComparison.Ordinal) ? FrogletHighlighter.Highlight(example.Text) : Html.Encode(example.Text))}</code></pre></section>")))}
         """);
+
+    private static string ExampleId(string path) =>
+        "example-" + new string(path.Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-').ToArray());
 
     /// <summary>The search index: every page and symbol, with a short text, bounded.</summary>
     public byte[] SearchIndex()
@@ -361,10 +384,11 @@ public static class DocSearch
         IReadOnlyList<SearchEntry> hits = Find(entries, query);
         // Every URL in the index was written by DocSite (the version's own paths); still, only local paths are linked.
         return Html.Of($"""
-            <h1>Search: {query}</h1>
+            <h1>Results for “{query}”</h1>
             <p class="muted">{FrogFormat.Count(hits.Count, "result", "results")}</p>
-            <ul>{Html.Join(hits.Where(hit => hit.Url.StartsWith("/docs/", StringComparison.Ordinal)).Select(hit =>
-                Html.Of($"<li><span class=\"kind\">{hit.Kind}</span> <a href=\"{hit.Url}\">{hit.Title}</a><br><span class=\"muted\">{hit.Text}</span></li>")))}</ul>
+            {(hits.Count == 0 ? Layout.Empty("Nothing matches", "Try a symbol's name or a word of a page.") : Html.Empty)}
+            <ul class="search-results">{Html.Join(hits.Where(hit => hit.Url.StartsWith("/docs/", StringComparison.Ordinal)).Select(hit =>
+                Html.Of($"<li><span class=\"kind{(hit.Kind == "page" ? "" : " kind-" + (hit.Kind.All(char.IsAsciiLetterLower) ? hit.Kind : "x"))}\">{hit.Kind}</span> <a class=\"mono\" href=\"{hit.Url}\">{hit.Title}</a><span class=\"snippet\">{hit.Text}</span></li>")))}</ul>
             """);
     }
 }

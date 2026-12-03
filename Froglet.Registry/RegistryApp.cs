@@ -135,6 +135,16 @@ public static partial class RegistryApp
     private static RequestDelegate Run(Func<HttpContext, Task<IResult>> handler) =>
         async context => await (await handler(context).ConfigureAwait(false)).ExecuteAsync(context).ConfigureAwait(false);
 
+    private static IResult Asset(HttpContext context, string name)
+    {
+        if (Assets.Get(name) is not { } asset)
+            return Results.NotFound();
+        context.Response.Headers.CacheControl = context.Request.Query.ContainsKey("v")
+            ? BlobKeys.CacheControl(BlobCache.Immutable)
+            : "public, max-age=300";
+        return Results.Bytes(asset.Bytes, asset.Type);
+    }
+
     private static bool IsApi(HttpContext context) =>
         context.Request.Path.StartsWithSegments("/v1") || context.Request.Path.StartsWithSegments("/api");
 
@@ -482,11 +492,19 @@ public static partial class RegistryApp
         app.MapPost("/account/keys/revoke", Run(pages.RevokeKey));
         app.MapPost("/account/password", Run(pages.ChangePassword));
 
-        app.MapGet("/static/registry.css", () => Results.Text(Layout.Css, "text/css; charset=utf-8"));
-        app.MapGet("/static/theme/{file}", (string file) =>
+        // The site's own theme and scripts (embedded; versioned URLs, cached a year). /static/theme/theme.css is the
+        // theme frog-docs ships when --theme names its folder, else this one.
+        foreach (string asset in new[] { "theme-init.js", "app.js" })
         {
-            // frog-docs' theme, served from its own folder (never copied into this repository).
-            if (registry.Options.ThemeDirectory is not { } directory || !ThemeFileName().IsMatch(file))
+            string name = asset;
+            app.MapGet("/static/" + name, (HttpContext context) => Asset(context, name));
+        }
+        app.MapGet("/static/registry.css", (HttpContext context) => Asset(context, "theme.css"));
+        app.MapGet("/static/theme/{file}", (HttpContext context, string file) =>
+        {
+            if (registry.Options.ThemeDirectory is not { } directory)
+                return file == "theme.css" ? Asset(context, "theme.css") : Results.NotFound();
+            if (!ThemeFileName().IsMatch(file))
                 return Results.NotFound();
             string? type = Path.GetExtension(file) switch
             {
@@ -598,7 +616,8 @@ public static partial class RegistryApp
             async Task<IResult> Framed(string key, string title)
             {
                 byte[]? body = await registry.Blobs.GetAsync(BlobKeys.Doc(name, version, key), context.RequestAborted);
-                byte[]? nav = await registry.Blobs.GetAsync(BlobKeys.Doc(name, version, "_nav.html"), context.RequestAborted);
+                byte[]? nav = await registry.Blobs.GetAsync(BlobKeys.Doc(name, version, "_nav/" + key[1..]), context.RequestAborted) ??
+                              await registry.Blobs.GetAsync(BlobKeys.Doc(name, version, "_nav.html"), context.RequestAborted);
                 if (body is null)
                     return await pages.NotFound(context, "No such page.");
                 // Both are the registry's own rendering (Html.Of and SafeMarkdown), stored by DocBuilder.

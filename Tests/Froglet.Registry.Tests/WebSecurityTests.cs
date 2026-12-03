@@ -51,19 +51,40 @@ public sealed partial class WebSecurityTests
     [GeneratedRegex(@"<(script|img|svg|iframe|object|embed|style|base|meta|form|math|details|link)\b", RegexOptions.IgnoreCase)]
     private static partial Regex DangerousTag();
 
+    [GeneratedRegex("<svg class=\"(?:icon|icon icon-copy|icon icon-done|logo)\" viewBox=\"0 0 (?:24 24|32 32)\" aria-hidden=\"true\" focusable=\"false\">(?:<(?:path|circle|rect)(?: (?:class|d|cx|cy|r|x|y|width|height|rx)=\"[-a-zA-Z0-9 .,]*\")+/>)+</svg>")]
+    private static partial Regex OwnIcon();
+
     [GeneratedRegex(@"\son[a-z]+\s*=", RegexOptions.IgnoreCase)]
     private static partial Regex EventHandler();
 
     [GeneratedRegex("href=\"([^\"]*)\"")]
     private static partial Regex Href();
 
+    /// <summary>Scripts from the site's own files only: never inline, never eval, never from elsewhere.</summary>
+    internal static void AssertStrictPolicy(string csp)
+    {
+        Assert.Contains("default-src 'none'", csp);
+        Assert.Contains("script-src 'self';", csp);
+        Assert.DoesNotContain("unsafe-inline", csp);
+        Assert.DoesNotContain("unsafe-eval", csp);
+        Assert.DoesNotContain("http", csp);
+        Assert.Contains("object-src 'none'", csp);
+    }
+
     /// <summary>A whole page: its own frame is trusted, what is inside &lt;main&gt; must be inert, and every form posts to the site.</summary>
     internal static void AssertPageInert(string page)
     {
-        int start = page.IndexOf("<main>", StringComparison.Ordinal);
+        int open = page.IndexOf("<main", StringComparison.Ordinal);
+        int start = open < 0 ? -1 : page.IndexOf('>', open) + 1;
         int end = page.LastIndexOf("</main>", StringComparison.Ordinal);
-        Assert.True(start >= 0 && end > start, "a page has one <main>");
-        string main = page[(start + 6)..end];
+        Assert.True(open >= 0 && end > start, "a page has one <main>");
+        string main = page[start..end];
+        // The site's own icons (constant markup of Icons: only shapes with plain geometry) are not the publisher's.
+        main = OwnIcon().Replace(main, "");
+        main = main.Replace("<details class=\"menu\">", "", StringComparison.Ordinal); // the version menu, the site's own
+        // Every script of a page is one of the site's own files.
+        foreach (Match script in Regex.Matches(page, "<script\\b[^>]*>"))
+            Assert.Matches("^<script src=\"/static/[a-z-]+\\.js\\?v=[0-9a-f]{12}\"( defer)?>$", script.Value);
         foreach (Match form in Regex.Matches(main, "<form\\b[^>]*>"))
             Assert.Matches("action=\"/", form.Value);
         AssertInert(Regex.Replace(main, "<form\\b[^>]*action=\"/[^\"]*\"[^>]*>", "<form>"), allowForms: true);
@@ -140,8 +161,7 @@ public sealed partial class WebSecurityTests
             AssertPageInert(html);
             string csp = response.Headers.GetValues("Content-Security-Policy").Single();
             Assert.Contains("default-src 'none'", csp);
-            if (!path.StartsWith("/docs/", StringComparison.Ordinal))
-                Assert.DoesNotContain("script-src", csp);
+            AssertStrictPolicy(csp);
         }
         // Text documents are served as text, never as HTML.
         Assert.Equal("text/markdown", (await registry.Http.GetAsync("/docs/xss/1.0.0/index.md")).Content.Headers.ContentType!.MediaType);

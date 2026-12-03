@@ -33,14 +33,14 @@ public sealed class SiteTests
         Assert.Contains("new: 24 h cooldown", latest);                 // just published
         Assert.Contains("unsigned", latest);
         Assert.Contains("sha256:", latest);
-        Assert.Contains("party", latest);                              // a dependent
+        Assert.Contains("party", await registry.Http.GetStringAsync("/packages/greet?tab=dependents")); // a dependent
         Assert.Contains("frog add greet", latest);
 
         string first = await registry.Http.GetStringAsync("/packages/greet/1.0.0");
         Assert.Contains("<strong>hello</strong>", first);             // the README, rendered
         Assert.Contains("First version", first);
 
-        string party = await registry.Http.GetStringAsync("/packages/party");
+        string party = await registry.Http.GetStringAsync("/packages/party?tab=dependencies");
         Assert.Contains("/packages/greet", party);
         Assert.Contains("^1.0.0", party);
 
@@ -80,7 +80,7 @@ public sealed class SiteTests
         string index = await registry.Http.GetStringAsync("/docs/greet/1.0.0/");
         Assert.Contains("href=\"/docs/greet/1.0.0/api/greet#sym-greet.hello\"", index);
         string module = await registry.Http.GetStringAsync("/docs/greet/1.0.0/api/greet");
-        Assert.Contains("fun hello(who: String): String", module);
+        Assert.Contains("<span class=\"tok-kw\">fun</span> <span class=\"tok-fn\">hello</span>", module); // coloured by the lexer
         Assert.Contains("id=\"sym-greet.hello\"", module);
     }
 

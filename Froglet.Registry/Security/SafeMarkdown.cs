@@ -34,6 +34,7 @@ public static partial class SafeMarkdown
         .UseAutoLinks()
         .UseEmphasisExtras()
         .UseTaskLists()
+        .UseAutoIdentifiers(Markdig.Extensions.AutoIdentifiers.AutoIdentifierOptions.GitHub)
         .Build();
 
     private static readonly HashSet<string> AllowedTags = new(StringComparer.Ordinal)
@@ -66,9 +67,20 @@ public static partial class SafeMarkdown
         Pipeline.Setup(renderer);
         renderer.Render(document);
         writer.Flush();
-        string html = writer.ToString();
+        string html = HighlightFroglet(writer.ToString());
         return IsWithinAllowedTags(html, links?.ImagePrefix) ? Html.Raw(html) : Html.Of($"<pre>{markdown}</pre>");
     }
+
+    [GeneratedRegex("<pre><code class=\"language-(?:froglet|flet)\">(.*?)</code></pre>", RegexOptions.Singleline)]
+    private static partial Regex FrogletBlock();
+
+    /// <summary>
+    /// Fenced <c>froglet</c> blocks coloured by <see cref="Web.FrogletHighlighter"/>: their text (escaped by Markdig) is
+    /// decoded, tokenised and encoded again piece by piece, so nothing but the highlighter's spans becomes markup.
+    /// </summary>
+    private static string HighlightFroglet(string html) => FrogletBlock().Replace(html, match =>
+        "<pre><code class=\"language-froglet\">" +
+        Web.FrogletHighlighter.Highlight(System.Net.WebUtility.HtmlDecode(match.Groups[1].Value)) + "</code></pre>");
 
     /// <summary><c>[`json.quote`]</c> → <c>[`json.quote`](sym:json.quote)</c>, outside fenced code blocks.</summary>
     internal static string SymbolShortcuts(string markdown)

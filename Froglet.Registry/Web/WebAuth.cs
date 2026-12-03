@@ -143,9 +143,13 @@ public sealed class Limits(RegistryOptions options)
 /// <summary>Response headers every answer carries (F11).</summary>
 public static class SecurityHeaders
 {
-    /// <summary>The policy of the site's pages: no script at all, styles and images from the site only.</summary>
+    /// <summary>
+    /// The policy of every page: scripts, styles and images from the site's own files only — never inline, never from
+    /// elsewhere. The two scripts (theme-init.js, app.js) only enrich pages: copy buttons, the theme toggle, a shortcut.
+    /// </summary>
     public const string PagePolicy =
-        "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+        "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; form-action 'self'; " +
+        "frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
 
     public static void Apply(HttpContext context)
     {

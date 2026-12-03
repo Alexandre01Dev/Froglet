@@ -227,6 +227,13 @@ public sealed class Repository(RegistryDb db)
     public Task<long> PackageCountAsync(CancellationToken c = default) =>
         db.ForReads.ReadAsync(async s => Convert.ToInt64(await s.ScalarAsync("SELECT COUNT(*) FROM packages")), c);
 
+    public Task<long> VersionCountAsync(CancellationToken c = default) =>
+        db.ForReads.ReadAsync(async s => Convert.ToInt64(await s.ScalarAsync("SELECT COUNT(*) FROM versions")), c);
+
+    /// <summary>Downloads of every package: the sum of the packages' counts, the same numbers the cards show.</summary>
+    public Task<long> DownloadTotalAsync(CancellationToken c = default) =>
+        db.ForReads.ReadAsync(async s => Convert.ToInt64(await s.ScalarAsync("SELECT COALESCE(SUM(downloads), 0) FROM packages") ?? 0L), c);
+
     /// <summary>Every package name: for the typosquatting check and the registry's <c>llms.txt</c>.</summary>
     public Task<List<string>> PackageNamesAsync(CancellationToken c = default) =>
         db.ReadAsync(s => s.QueryAsync("SELECT name FROM packages ORDER BY name", r => r.GetString(0)), c);
