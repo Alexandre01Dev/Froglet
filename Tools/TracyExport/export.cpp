@@ -591,7 +591,7 @@ int main(int argc, char** argv) {
         for (const Row& row : *rows) fixedBytes += row.text.size();
     for (const auto& node : stacks.nodes) fixedBytes += node.name.size() + node.where.size() + 48;
     fixedBytes += std::min<size_t>(held.size(), 500) * 256 + std::min<size_t>(sites.size(), 50) * 320;
-    std::sort(zones.begin(), zones.end(), [](const Row& a, const Row& b) { return a.length > b.length; });
+    std::stable_sort(zones.begin(), zones.end(), [](const Row& a, const Row& b) { return a.length > b.length; });
     size_t keptZones = 0, zoneBytes = 0;
     while (keptZones < zones.size() && fixedEvents + keptZones < options.maxEvents &&
            fixedBytes + zoneBytes + zones[keptZones].text.size() <= options.maxBytes) {
@@ -600,11 +600,11 @@ int main(int argc, char** argv) {
     }
     const size_t zonesDropped = zonesInWindow - keptZones;   // too short (--min-dur) or over the bounds
     zones.resize(keptZones);
-    std::sort(zones.begin(), zones.end(), [](const Row& a, const Row& b) {
+    std::stable_sort(zones.begin(), zones.end(), [](const Row& a, const Row& b) {
         return a.start != b.start ? a.start < b.start : a.length > b.length;
     });
     for (auto* rows : {&frames, &locks})
-        std::sort(rows->begin(), rows->end(), [](const Row& a, const Row& b) { return a.start < b.start; });
+        std::stable_sort(rows->begin(), rows->end(), [](const Row& a, const Row& b) { return a.start < b.start; });
 
     // ── otherData: the engine's metas are strings; firstUs, lastUs and events are numbers, as Scalpel reads them ─
     char version[32];
@@ -662,7 +662,7 @@ int main(int argc, char** argv) {
         std::vector<const Held*> rows;
         for (const auto& entry : held)
             if (entry.second.count > 0) rows.push_back(&entry.second);
-        std::sort(rows.begin(), rows.end(), [](const Held* a, const Held* b) { return a->bytes > b->bytes; });
+        std::stable_sort(rows.begin(), rows.end(), [](const Held* a, const Held* b) { return a->bytes > b->bytes; });
         if (rows.size() > 500) rows.resize(500);
         s = ",\"memory\":[";
         for (size_t i = 0; i < rows.size(); ++i) {
@@ -678,7 +678,7 @@ int main(int argc, char** argv) {
     }
 
     // ── summary: over every zone and memory event of the capture, whatever the window and the bounds ──────────
-    std::sort(sites.begin(), sites.end(), [](const Site& a, const Site& b) { return a.self > b.self; });
+    std::stable_sort(sites.begin(), sites.end(), [](const Site& a, const Site& b) { return a.self != b.self ? a.self > b.self : a.srcloc < b.srcloc; });
     s = ",\"summary\":{\"duration_us\":";
     snprintf(number, sizeof number, "%.3f", us(worker.GetLastTime()));
     s += number;

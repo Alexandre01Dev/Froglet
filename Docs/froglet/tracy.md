@@ -297,6 +297,42 @@ each zoom. `--min-dur` leaves out shorter zones; `--max-memory 0` writes no allo
 exits with a code other than 0 and says why on the first line of standard error (a capture of a newer Tracy is
 refused with both versions).
 
+### The converter in a page or under node (WebAssembly)
+
+The same source builds with emscripten into `frog-tracy-export.js` (79 KB) and `frog-tracy-export.wasm` (900 KB),
+for a reader that cannot start a process, such as Scalpel's site:
+
+```
+source <emsdk>/emsdk_env.sh
+emcmake cmake -S Tools/TracyExport -B <build> -G Ninja -DCMAKE_BUILD_TYPE=Release -DNO_ISA_EXTENSIONS=ON -DTRACY_DIR=<tracy v0.14.1>
+cmake --build <build>
+```
+
+The script defines `createFrogTracyExport`, a module factory. The capture's bytes go into the module's own file
+system, the converter is called with the command line above, and the JSON is read back:
+
+```js
+const module = await createFrogTracyExport({ printErr: line => errors.push(line) });
+module.FS.writeFile("/capture.tracy", bytes);                      // a Uint8Array
+const code = module.callMain(["/capture.tracy", "/trace.json", "--max-events", "150000"]);
+const json = code === 0 ? module.FS.readFile("/trace.json", { encoding: "utf8" }) : null;   // else errors[0] says why
+```
+
+One module answers as many calls as wanted (a new window with `--from` and `--to` at each zoom); a file that is not
+a capture, or one of a newer Tracy, is answered with a code other than 0 and the same first line of error as the
+native converter. On the sample's capture the output is the native converter's, byte for byte
+(`node scripts/tracy-export-wasm-check.mjs <frog-tracy-export.js> <capture.tracy> [<expected trace.json>]`).
+
+- **Threads.** Tracy's reader decompresses on threads, so the module is built with them (a pool of four workers):
+  a browser gives it `SharedArrayBuffer` only on a cross-origin isolated page (`Cross-Origin-Opener-Policy:
+  same-origin` and `Cross-Origin-Embedder-Policy: require-corp`), and `callMain` blocks, so it is called from a
+  worker, not from the page's main thread. Tracy's own web viewer has the same two requirements.
+- **Memory.** 128 MB at start, growing as needed up to WebAssembly's 4 GB; Tracy's reader holds the whole capture
+  in memory, so a capture that needs more cannot be read in a page (the native converter can). The sample's 357 KB
+  capture took node's process from 100 MB to 215 MB.
+- **Engines.** The module uses WebAssembly's exceptions and threads: node 22 and the current browsers.
+- Checked under node 22 only; no browser was run.
+
 ## What is not covered
 
 - **The web target.** A page has no Tracy client (and must not have one: the protocol is an open door). On the web
@@ -318,6 +354,7 @@ refused with both versions).
   the capture's export checked for the zones' Froglet names and lines, measures, frames, plot, messages and memory
   events. Needs Tracy (fetched or `FROG_TRACY_DIR`), no screen.
 - `scripts/tracy-overhead.sh <frog> <tracy-capture>`: the numbers above.
+- `node scripts/tracy-export-wasm-check.mjs …`: the WebAssembly converter against the native one, on a capture.
 
 In Tracy's viewer, which needs a screen, look at: the zones of `capture.tracy` named as the Froglet functions, a
 click on one opening the Froglet source at its line; the `simulate` and `think` zones; the `farthest` plot; the

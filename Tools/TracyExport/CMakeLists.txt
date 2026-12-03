@@ -17,6 +17,13 @@ set(CMAKE_CXX_STANDARD 20)
 
 project(frog-tracy-export LANGUAGES C CXX)
 
+# Under emscripten a C++ exception is fatal unless asked for, and the converter answers a file that is not a capture
+# (or one of another Tracy) by catching the reader's exception: WebAssembly's own exceptions, in every unit.
+if(EMSCRIPTEN)
+    add_compile_options(-fwasm-exceptions)
+    add_link_options(-fwasm-exceptions)
+endif()
+
 include(${TRACY_DIR}/cmake/config.cmake)
 include(${TRACY_DIR}/cmake/vendor.cmake)
 include(${TRACY_DIR}/cmake/server.cmake)
