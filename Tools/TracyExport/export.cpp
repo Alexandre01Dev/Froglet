@@ -1,17 +1,23 @@
 // frog-tracy-export — a Tracy capture as the black box's trace.json.
 //
-//   frog-tracy-export <capture.tracy> <trace.json> [--reason text] [--max-zones n] [--max-memory n]
+//   frog-tracy-export <capture.tracy> [<trace.json>] [--from <µs>] [--to <µs>] [--min-dur <µs>]
+//                     [--max-events <n>] [--max-bytes <n>] [--max-memory <n>] [--reason <text>]
 //
-// The output is the format FrogEngine's black box writes (engine_trace.cpp): Chrome trace events, which Perfetto
-// opens and Scalpel reads, with the additions Docs/froglet/tracy.md describes ("The trace.json of a diagnosis"): a zone's
-// source location in its args, memory events with a call stack (the format's own stackFrames table), lock waits,
-// and a "summary" object. Nothing here needs a screen or a running program: the capture file is all it reads.
+// Without an output file (or with "-") the JSON goes to standard output, which is how Scalpel runs it
+// (SCALPEL_TRACY_EXPORT). The output is the format FrogEngine's black box writes (engine_trace.cpp): Chrome trace
+// events, which Perfetto opens and Scalpel reads, with the additions Docs/froglet/tracy.md describes ("The
+// trace.json of a diagnosis"): a zone's source in its args, lock waits and holds, memory events with a call stack
+// (the format's own stackFrames table), the places that still hold memory at the end ("memory"), and a "summary".
+// It is bounded in events and in bytes, the longest zones kept, so that a reader with limits takes it whole; --from
+// and --to ask for a window of the capture. Nothing here needs a screen: the capture file is all it reads.
 //
 // Tracy (https://github.com/wolfpld/tracy) is BSD 3-clause; this file only uses its server library.
 
 #include <algorithm>
 #include <chrono>
 #include <cinttypes>
+#include <climits>
+#include <functional>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -85,14 +91,17 @@ struct Options {
     const char* capture = nullptr;
     const char* output = nullptr;
     const char* reason = "diagnosis";
-    size_t maxZones = 500000;
-    size_t maxMemory = 300000;
+    size_t maxEvents = 150000;            // Scalpel's reader takes 200,000 events and 32 MiB of one file
+    size_t maxBytes = 24u * 1024 * 1024;
+    size_t maxMemory = static_cast<size_t>(-1);   // by default a tenth of maxEvents
+    double from = -1, to = -1;            // a window, in µs from the capture's start; -1: none
+    double minDur = 0;                    // zones shorter than this many µs are left out
 };
 
 bool parse(int argc, char** argv, Options& o) {
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
-        auto value = [&](size_t& into) {
+        auto count = [&](size_t& into) {
             if (i + 1 >= argc) return false;
             char* end = nullptr;
             unsigned long long v = strtoull(argv[++i], &end, 10);
@@ -100,22 +109,29 @@ bool parse(int argc, char** argv, Options& o) {
             into = static_cast<size_t>(v);
             return true;
         };
+        auto time = [&](double& into) {
+            if (i + 1 >= argc) return false;
+            char* end = nullptr;
+            double v = strtod(argv[++i], &end);
+            if (end == argv[i] || *end || !(v >= 0)) return false;
+            into = v;
+            return true;
+        };
         if (a == "--reason") { if (i + 1 >= argc) return false; o.reason = argv[++i]; }
-        else if (a == "--max-zones") { if (!value(o.maxZones)) return false; }
-        else if (a == "--max-memory") { if (!value(o.maxMemory)) return false; }
+        else if (a == "--max-events") { if (!count(o.maxEvents)) return false; }
+        else if (a == "--max-bytes") { if (!count(o.maxBytes)) return false; }
+        else if (a == "--max-memory") { if (!count(o.maxMemory)) return false; }
+        else if (a == "--from") { if (!time(o.from)) return false; }
+        else if (a == "--to") { if (!time(o.to)) return false; }
+        else if (a == "--min-dur") { if (!time(o.minDur)) return false; }
+        else if (a.size() > 1 && a[0] == '-') return false;
         else if (!o.capture) o.capture = argv[i];
         else if (!o.output) o.output = argv[i];
         else return false;
     }
-    return o.capture && o.output;
+    if (o.maxMemory == static_cast<size_t>(-1)) o.maxMemory = o.maxEvents / 10;
+    return o.capture != nullptr;
 }
-
-struct ZoneRow {
-    int64_t start, end;
-    uint64_t thread;
-    int16_t srcloc;
-    const tracy::ZoneEvent* zone;
-};
 
 // The call stacks of the memory events, as the Chrome format's stackFrames tree: one node per (parent, frame).
 struct StackTable {
@@ -154,6 +170,39 @@ struct StackTable {
     }
 };
 
+// Where an allocation was made, for the table of what still holds memory: the innermost frame of its call stack that
+// is Froglet code (a .flet file), else the innermost frame Tracy resolved to a file, else nothing.
+struct Place { std::string zone, file; uint32_t line = 0; };
+
+// A Froglet function's name from the C backend's: flet_<name>_<id>.
+std::string frogletName(const char* symbol) {
+    std::string name = symbol ? symbol : "";
+    if (name.rfind("flet_", 0) != 0) return name;
+    size_t end = name.size();
+    while (end > 0 && name[end - 1] >= '0' && name[end - 1] <= '9') --end;
+    if (end == name.size() || end < 7 || name[end - 1] != '_') return name;
+    return name.substr(5, end - 1 - 5);
+}
+
+Place placeOf(const tracy::Worker& worker, uint32_t callstack) {
+    Place fallback;
+    if (callstack == 0) return fallback;
+    const auto& frames = worker.GetCallstack(callstack);
+    for (size_t i = 0; i < frames.size(); ++i) {   // innermost first
+        const tracy::CallstackFrameData* data = worker.GetCallstackFrame(frames[i]);
+        if (!data) continue;
+        for (int k = 0; k < data->size; ++k) {
+            const auto& frame = data->data[k];
+            const char* file = worker.GetString(frame.file);
+            if (!file || !*file || *file == '[') continue;
+            if (endsWith(file, ".flet")) return Place{frogletName(worker.GetString(frame.name)), file, frame.line};
+            if (fallback.file.empty() && !endsWith(file, "froglet-tracy.h"))
+                fallback = Place{worker.GetString(frame.name), file, frame.line};
+        }
+    }
+    return fallback;
+}
+
 const char* level(tracy::MessageSeverity severity) {
     switch (severity) {
         case tracy::MessageSeverity::Trace:
@@ -165,31 +214,63 @@ const char* level(tracy::MessageSeverity severity) {
     }
 }
 
+// One event of the output: when it is, how long, and its JSON. The longest are kept when there are too many.
+struct Row { int64_t start, length; std::string text; };
+
+// Keeps the `limit` longest rows (all of them when they fit); answers how many were left out.
+size_t keepLongest(std::vector<Row>& rows, size_t limit) {
+    if (rows.size() <= limit) return 0;
+    const size_t dropped = rows.size() - limit;
+    std::nth_element(rows.begin(), rows.begin() + limit, rows.end(),
+                     [](const Row& a, const Row& b) { return a.length > b.length; });
+    rows.resize(limit);
+    return dropped;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     Options options;
     if (!parse(argc, argv, options)) {
-        fprintf(stderr, "usage: frog-tracy-export <capture.tracy> <trace.json> [--reason text] [--max-zones n] [--max-memory n]\n");
+        fprintf(stderr, "usage: frog-tracy-export <capture.tracy> [<trace.json>] [--from <us>] [--to <us>] [--min-dur <us>] "
+                        "[--max-events <n>] [--max-bytes <n>] [--max-memory <n>] [--reason <text>]\n");
         return 2;
     }
-    auto file = std::unique_ptr<tracy::FileRead>(tracy::FileRead::Open(options.capture));
-    if (!file) {
-        fprintf(stderr, "frog-tracy-export: cannot open %s\n", options.capture);
-        return 1;
-    }
+    // A failure says why on the first line of standard error: that line is what a caller shows (Scalpel does).
+    std::unique_ptr<tracy::FileRead> file;
     std::unique_ptr<tracy::Worker> owned;
+    auto versionText = [](int version) {
+        return std::to_string(version >> 16) + "." + std::to_string((version >> 8) & 0xFF) + "." + std::to_string(version & 0xFF);
+    };
+    const std::string mine = std::to_string(tracy::Version::Major) + "." + std::to_string(tracy::Version::Minor) + "." +
+                             std::to_string(tracy::Version::Patch);
     try {
+        file.reset(tracy::FileRead::Open(options.capture));
+        if (!file) {
+            fprintf(stderr, "frog-tracy-export: cannot open %s\n", options.capture);
+            return 1;
+        }
         owned = std::make_unique<tracy::Worker>(*file);
-    } catch (...) {
-        fprintf(stderr, "frog-tracy-export: %s is not a capture this Tracy (%d.%d.%d) reads\n", options.capture,
-                tracy::Version::Major, tracy::Version::Minor, tracy::Version::Patch);
+    } catch (const tracy::UnsupportedVersion& e) {
+        fprintf(stderr, "frog-tracy-export: the capture is of Tracy %s, newer than the Tracy %s this converter is built on\n",
+                versionText(e.version).c_str(), mine.c_str());
+        return 1;
+    } catch (const tracy::LegacyVersion& e) {
+        fprintf(stderr, "frog-tracy-export: the capture is of Tracy %s, too old for Tracy %s (update it with Tracy's own tracy-update)\n",
+                versionText(e.version).c_str(), mine.c_str());
+        return 1;
+    } catch (const tracy::LoadFailure& e) {
+        fprintf(stderr, "frog-tracy-export: the capture is damaged: %s\n", e.msg.c_str());
+        return 1;
+    } catch (const std::exception&) {
+        fprintf(stderr, "frog-tracy-export: %s is not a Tracy capture (Tracy %s)\n", options.capture, mine.c_str());
         return 1;
     }
     tracy::Worker& worker = *owned;
     while (!worker.AreSourceLocationZonesReady()) std::this_thread::sleep_for(std::chrono::milliseconds(10));
 
-    FILE* out = fopen(options.output, "wb");
+    const bool toStdout = !options.output || strcmp(options.output, "-") == 0;
+    FILE* out = toStdout ? stdout : fopen(options.output, "wb");
     if (!out) {
         fprintf(stderr, "frog-tracy-export: cannot write %s\n", options.output);
         return 1;
@@ -197,43 +278,177 @@ int main(int argc, char** argv) {
 
     const int64_t t0 = worker.GetFirstTime();
     auto us = [&](int64_t ns) { return (ns > t0 ? ns - t0 : 0) / 1000.0; };
+    // The window asked for, in the capture's own nanoseconds; everything when none was.
+    const bool windowed = options.to > options.from && options.to >= 0;
+    const int64_t wFrom = windowed ? t0 + static_cast<int64_t>(std::max(0.0, options.from) * 1000.0) : INT64_MIN;
+    const int64_t wTo = windowed ? t0 + static_cast<int64_t>(options.to * 1000.0) : INT64_MAX;
+    auto inWindow = [&](int64_t start, int64_t end) { return end >= wFrom && start <= wTo; };
+    const int64_t minDur = static_cast<int64_t>(options.minDur * 1000.0);
     std::string s;
+    char number[160];
 
-    // ── zones, and what the summary says of each source location ──────────────────────────────────────────────
-    std::vector<ZoneRow> zones;
+    // ── zones, and what the summary says of each source location (over the whole capture) ──────────────────────
+    std::vector<Row> zones;
     struct Site { int16_t srcloc; size_t count; int64_t total, self, max; };
     std::vector<Site> sites;
-    size_t zoneCount = 0;
+    size_t zoneCount = 0, zonesInWindow = 0;
     for (const auto& entry : worker.GetSourceLocationZones()) {
         const auto& site = entry.second;
         if (site.zones.empty()) continue;
+        const tracy::SourceLocation& location = worker.GetSourceLocation(entry.first);
+        const char* sourceFile = worker.GetString(location.file);
+        const char* function = worker.GetString(location.function);
+        const char* category = categoryOf(function, sourceFile);
+        // What every zone of this location ends with.
+        const std::string tail = ",\"args\":{\"file\":" + json(sourceFile) + ",\"line\":" + std::to_string(location.line);
         int64_t longest = 0;
         for (const auto& ztd : site.zones) {
             const tracy::ZoneEvent* zone = ztd.Zone();
             const int64_t start = zone->Start();
             const int64_t end = worker.GetZoneEnd(*zone);
             longest = std::max(longest, end - start);
-            zones.push_back(ZoneRow{start, end, worker.DecompressThread(ztd.Thread()), entry.first, zone});
+            if (!inWindow(start, end)) continue;
+            ++zonesInWindow;
+            if (end - start < minDur) continue;
+            const char* name = worker.GetZoneName(*zone, location);
+            snprintf(number, sizeof number, ",\n{\"ph\":\"X\",\"pid\":1,\"tid\":%" PRIu64 ",\"ts\":%.3f,\"dur\":%.3f,\"cat\":\"%s\",\"name\":",
+                     worker.DecompressThread(ztd.Thread()), us(start), (end - start) / 1000.0, category);
+            std::string text = number + json(name) + tail;
+            // The function, when the zone goes by another name (a trace.measure, a zone a native library named).
+            if (strcmp(name, function) != 0) text += ",\"function\":" + json(function);
+            if (worker.HasZoneExtra(*zone)) {
+                const auto& extra = worker.GetZoneExtra(*zone);
+                if (extra.text.Active()) text += ",\"text\":" + json(worker.GetString(extra.text));
+            }
+            text += "}}";
+            zones.push_back(Row{start, end - start, std::move(text)});
         }
         zoneCount += site.zones.size();
         sites.push_back(Site{entry.first, site.zones.size(), site.total, site.selfTotal, longest});
     }
-    size_t zonesDropped = 0;
-    if (zones.size() > options.maxZones) {
-        // Over the budget: the longest zones are kept, since a diagnosis reads those first.
-        zonesDropped = zones.size() - options.maxZones;
-        std::nth_element(zones.begin(), zones.begin() + options.maxZones, zones.end(),
-                         [](const ZoneRow& a, const ZoneRow& b) { return a.end - a.start > b.end - b.start; });
-        zones.resize(options.maxZones);
-    }
-    std::sort(zones.begin(), zones.end(), [](const ZoneRow& a, const ZoneRow& b) {
-        return a.start != b.start ? a.start < b.start : a.end > b.end;
-    });
 
-    // ── memory ────────────────────────────────────────────────────────────────────────────────────────────────
+    // ── frames: the main set as "frame", a named set under its own name; tid 0, a frame belongs to no thread ───
+    struct FrameStats { std::string name; std::vector<int64_t> durations; };
+    std::vector<FrameStats> frameStats;
+    std::vector<Row> frames;
+    for (const tracy::FrameData* set : worker.GetFrames()) {
+        const bool base = set == worker.GetFramesBase();
+        // Tracy opens the main set by itself: a program that marked no frame has one frame, the whole run.
+        if (base && set->frames.size() <= 1) continue;
+        FrameStats stats{base ? "frame" : worker.GetString(set->name), {}};
+        const std::string name = json(stats.name);
+        for (size_t i = 0; i < set->frames.size(); ++i) {
+            const int64_t begin = worker.GetFrameBegin(*set, i);
+            const int64_t end = worker.GetFrameEnd(*set, i);
+            if (end < begin) continue;
+            stats.durations.push_back(end - begin);
+            if (!inWindow(begin, end)) continue;
+            snprintf(number, sizeof number, ",\n{\"ph\":\"X\",\"pid\":1,\"tid\":0,\"ts\":%.3f,\"dur\":%.3f,\"cat\":\"frame\",\"name\":",
+                     us(begin), (end - begin) / 1000.0);
+            frames.push_back(Row{begin, end - begin, number + name + "}"});
+        }
+        frameStats.push_back(std::move(stats));
+    }
+
+    // ── plots: the program's own (Tracy's memory and CPU plots are derived, not the program's) ────────────────
+    std::vector<Row> plots;
+    size_t plotPoints = 0;
+    for (const tracy::PlotData* plot : worker.GetPlots()) {
+        if (plot->type != tracy::PlotType::User) continue;
+        for (const auto& item : plot->data) plotPoints += inWindow(item.time.Val(), item.time.Val()) ? 1 : 0;
+    }
+    // Too many points: every k-th of each plot, so that each keeps its shape.
+    const size_t plotBudget = std::max<size_t>(1, options.maxEvents / 5);
+    const size_t plotStep = plotPoints > plotBudget ? (plotPoints + plotBudget - 1) / plotBudget : 1;
+    for (const tracy::PlotData* plot : worker.GetPlots()) {
+        if (plot->type != tracy::PlotType::User) continue;
+        const std::string name = json(worker.GetString(plot->name));
+        size_t seen = 0;
+        for (const auto& item : plot->data) {
+            if (!inWindow(item.time.Val(), item.time.Val())) continue;
+            if (seen++ % plotStep != 0) continue;
+            double value = item.val;
+            if (!(value == value) || value > 1e300 || value < -1e300) value = 0;   // NaN, inf: not JSON
+            char head[96], tail[64];
+            snprintf(head, sizeof head, ",\n{\"ph\":\"C\",\"pid\":1,\"tid\":0,\"ts\":%.3f,\"name\":", us(item.time.Val()));
+            snprintf(tail, sizeof tail, ",\"args\":{\"value\":%.6g}}", value);
+            plots.push_back(Row{item.time.Val(), 0, head + name + tail});
+        }
+    }
+    const size_t plotsDropped = plotPoints - plots.size();
+
+    // ── messages: the black box's log lines; the first ones when there are too many ───────────────────────────
+    std::vector<Row> messages;
+    size_t messageCount = 0, messagesDropped = 0;
+    for (const auto& message : worker.GetMessages()) {
+        ++messageCount;
+        if (!inWindow(message->time, message->time)) continue;
+        if (messages.size() >= options.maxEvents / 5) { ++messagesDropped; continue; }
+        const char* text = worker.GetString(message->ref);
+        snprintf(number, sizeof number, ",\n{\"ph\":\"i\",\"s\":\"t\",\"pid\":1,\"tid\":%" PRIu64 ",\"ts\":%.3f,\"cat\":\"log\",\"name\":",
+                 worker.DecompressThread(message->thread), us(message->time));
+        messages.push_back(Row{message->time, 0, number + json(oneLine(text, 80)) + ",\"args\":{\"level\":\"" + level(message->severity) +
+                                                     "\",\"text\":" + json(text) + "}}"});
+    }
+
+    // ── locks: each wait that ended with the lock (on the waiting thread) and each hold (on the holding one) ───
+    std::vector<Row> locks;
+    size_t lockWaits = 0;
+    for (const auto& entry : worker.GetLockMap()) {
+        const tracy::LockMap& lock = *entry.second;
+        if (!lock.valid) continue;
+        const tracy::SourceLocation& location = worker.GetSourceLocation(lock.srcloc);
+        std::string name = lock.customName.Active() ? worker.GetString(lock.customName)
+                                                    : worker.GetString(location.name.active ? location.name : location.function);
+        const std::string tail = json(name) + ",\"args\":{\"file\":" + json(worker.GetString(location.file)) + ",\"line\":" +
+                                 std::to_string(location.line) + ",\"lock\":" + std::to_string(entry.first) + "}}";
+        std::unordered_map<uint8_t, int64_t> waiting, holding;
+        auto span = [&](const char* category, uint8_t thread, int64_t begin, int64_t end) {
+            if (thread >= lock.threadList.size() || !inWindow(begin, end)) return;
+            snprintf(number, sizeof number, ",\n{\"ph\":\"X\",\"pid\":1,\"tid\":%" PRIu64 ",\"ts\":%.3f,\"dur\":%.3f,\"cat\":\"%s\",\"name\":",
+                     lock.threadList[thread], us(begin), (end - begin) / 1000.0, category);
+            locks.push_back(Row{begin, end - begin, number + tail});
+        };
+        for (const auto& item : lock.timeline) {
+            const tracy::LockEvent& ev = *item.ptr;
+            switch (ev.type) {
+                case tracy::LockEvent::Type::Wait:
+                case tracy::LockEvent::Type::WaitShared:
+                    waiting[ev.thread] = ev.Time();
+                    break;
+                case tracy::LockEvent::Type::Obtain:
+                case tracy::LockEvent::Type::ObtainShared: {
+                    auto since = waiting.find(ev.thread);
+                    if (since != waiting.end()) {
+                        ++lockWaits;
+                        span("lock-wait", ev.thread, since->second, ev.Time());
+                        waiting.erase(since);
+                    }
+                    holding[ev.thread] = ev.Time();
+                    break;
+                }
+                case tracy::LockEvent::Type::Release:
+                case tracy::LockEvent::Type::ReleaseShared: {
+                    auto since = holding.find(ev.thread);
+                    if (since != holding.end()) {
+                        span("lock-hold", ev.thread, since->second, ev.Time());
+                        holding.erase(since);
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
+    // ── memory: every event for the summary; the largest blocks' events in the file; what holds memory at the end
     struct MemRow { int64_t time; bool isFree; uint64_t ptr, bytes, thread; uint32_t callstack; uint64_t pool; };
     std::vector<MemRow> memory;
     uint64_t allocs = 0, frees = 0, bytesAllocated = 0, leakedBytes = 0, leakedCount = 0, peak = 0;
+    // "At the start" and "at the end" are the window's when one is asked for, else the capture's.
+    const int64_t heldFrom = windowed ? wFrom : t0;
+    const int64_t heldTo = windowed ? wTo : INT64_MAX;
+    struct Held { Place place; uint64_t bytes = 0, count = 0, atStart = 0; };
+    std::map<std::string, Held> held;
     for (const auto& pool : worker.GetMemNameMap()) {
         const tracy::MemData& data = *pool.second;
         for (const auto& ev : data.data) {
@@ -241,7 +456,8 @@ int main(int argc, char** argv) {
             bytesAllocated += ev.Size();
             memory.push_back(MemRow{ev.TimeAlloc(), false, ev.Ptr(), ev.Size(),
                                     worker.DecompressThread(ev.ThreadAlloc()), ev.CsAlloc(), pool.first});
-            if (ev.TimeFree() >= 0) {
+            const bool freed = ev.TimeFree() >= 0;
+            if (freed) {
                 ++frees;
                 memory.push_back(MemRow{ev.TimeFree(), true, ev.Ptr(), ev.Size(),
                                         worker.DecompressThread(ev.ThreadFree()), ev.csFree.Val(), pool.first});
@@ -249,122 +465,73 @@ int main(int argc, char** argv) {
                 ++leakedCount;
                 leakedBytes += ev.Size();
             }
+            // What this place holds at the end, and what it held at the start: the difference is what it grew by.
+            const bool atEnd = ev.TimeAlloc() <= heldTo && (!freed || ev.TimeFree() > heldTo);
+            const bool atStart = ev.TimeAlloc() < heldFrom && (!freed || ev.TimeFree() >= heldFrom);
+            if (atEnd || atStart) {
+                Place place = placeOf(worker, ev.CsAlloc());
+                Held& row = held[place.file + ':' + std::to_string(place.line) + ':' + place.zone];
+                row.place = std::move(place);
+                if (atEnd) { row.bytes += ev.Size(); ++row.count; }
+                if (atStart) row.atStart += ev.Size();
+            }
         }
     }
     std::stable_sort(memory.begin(), memory.end(), [](const MemRow& a, const MemRow& b) {
         return a.time != b.time ? a.time < b.time : a.isFree && !b.isFree;
     });
+    // The bytes each pool holds over time, as a counter "memory.<pool>" ("memory.default" for the unnamed one): a point
+    // at each change, every k-th when there are too many, the last always.
+    std::vector<Row> memoryCounters;
+    const size_t memoryInWindow = static_cast<size_t>(std::count_if(memory.begin(), memory.end(),
+        [&](const MemRow& row) { return inWindow(row.time, row.time); }));
     {
+        const size_t budget = std::max<size_t>(1, options.maxEvents / 10);
+        const size_t step = memoryInWindow > budget ? (memoryInWindow + budget - 1) / budget : 1;
+        std::map<uint64_t, uint64_t> livePerPool;
+        std::map<uint64_t, std::pair<int64_t, uint64_t>> last;   // the last value of each pool in the window
         uint64_t live = 0;
+        size_t seen = 0;
+        auto point = [&](uint64_t pool, int64_t time, uint64_t value) {
+            snprintf(number, sizeof number, ",\n{\"ph\":\"C\",\"pid\":1,\"tid\":0,\"ts\":%.3f,\"name\":", us(time));
+            std::string name = std::string("memory.") + (pool == 0 ? "default" : worker.GetString(pool));
+            memoryCounters.push_back(Row{time, 0, number + json(name) + ",\"args\":{\"value\":" + std::to_string(value) + "}}"});
+        };
         for (const MemRow& row : memory) {
-            if (row.isFree) live -= std::min(live, row.bytes);
-            else { live += row.bytes; peak = std::max(peak, live); }
+            uint64_t& mine = livePerPool[row.pool];
+            if (row.isFree) { live -= std::min(live, row.bytes); mine -= std::min(mine, row.bytes); }
+            else { live += row.bytes; mine += row.bytes; peak = std::max(peak, live); }
+            if (!inWindow(row.time, row.time)) continue;
+            if (seen++ % step == 0) { point(row.pool, row.time, mine); last.erase(row.pool); }
+            else last[row.pool] = {row.time, mine};
         }
+        for (const auto& entry : last) point(entry.first, entry.second.first, entry.second.second);
     }
+    memory.erase(std::remove_if(memory.begin(), memory.end(), [&](const MemRow& row) { return !inWindow(row.time, row.time); }),
+                 memory.end());
     size_t memoryDropped = 0;
     if (memory.size() > options.maxMemory) {
-        memoryDropped = memory.size() - options.maxMemory;
-        memory.resize(options.maxMemory);   // the first ones in time
-    }
-
-    // ── otherData ─────────────────────────────────────────────────────────────────────────────────────────────
-    char version[32];
-    snprintf(version, sizeof version, "%d.%d.%d", tracy::Version::Major, tracy::Version::Minor, tracy::Version::Patch);
-    s = "{\"displayTimeUnit\":\"ms\",\"otherData\":{\"reason\":" + json(options.reason);
-    s += ",\"source\":\"tracy\",\"tracy.version\":" + json(version);
-    s += ",\"program\":" + json(worker.GetCaptureProgram());
-    s += ",\"capture\":" + json(worker.GetCaptureName());
-    s += ",\"captured\":" + json(std::to_string(worker.GetCaptureTime()));
-    s += ",\"host\":" + json(worker.GetHostInfo());
-    s += ",\"zones\":" + json(std::to_string(zoneCount));
-    s += ",\"zones.dropped\":" + json(std::to_string(zonesDropped));
-    s += ",\"memory.dropped\":" + json(std::to_string(memoryDropped));
-    s += "},\"traceEvents\":[\n";
-    s += "{\"ph\":\"M\",\"pid\":1,\"tid\":0,\"name\":\"process_name\",\"args\":{\"name\":" + json(worker.GetCaptureProgram()) + "}}";
-    fputs(s.c_str(), out);
-
-    for (const tracy::ThreadData* thread : worker.GetThreadData()) {
-        char head[96];
-        snprintf(head, sizeof head, ",\n{\"ph\":\"M\",\"pid\":1,\"tid\":%" PRIu64 ",\"name\":\"thread_name\",\"args\":{\"name\":", thread->id);
-        s = head + json(worker.GetThreadName(thread->id)) + "}}";
-        fputs(s.c_str(), out);
-    }
-
-    size_t written = 0;
-    for (const ZoneRow& row : zones) {
-        const tracy::SourceLocation& location = worker.GetSourceLocation(row.srcloc);
-        const char* sourceFile = worker.GetString(location.file);
-        const char* function = worker.GetString(location.function);
-        const char* category = categoryOf(function, sourceFile);
-        char head[160];
-        snprintf(head, sizeof head, ",\n{\"ph\":\"X\",\"pid\":1,\"tid\":%" PRIu64 ",\"ts\":%.3f,\"dur\":%.3f,\"cat\":\"%s\",\"name\":",
-                 row.thread, us(row.start), (row.end - row.start) / 1000.0, category);
-        s = head + json(worker.GetZoneName(*row.zone, location));
-        s += ",\"args\":{\"function\":" + json(function) + ",\"file\":" + json(sourceFile) +
-             ",\"line\":" + std::to_string(location.line);
-        if (worker.HasZoneExtra(*row.zone)) {
-            const auto& extra = worker.GetZoneExtra(*row.zone);
-            if (extra.text.Active()) s += ",\"text\":" + json(worker.GetString(extra.text));
+        // The events of the largest blocks, in time order: an allocation and its free have the same size, so both
+        // pass or neither does, as far as the bound allows.
+        uint64_t threshold = 0;
+        if (options.maxMemory > 0) {
+            std::vector<uint64_t> sizes;
+            sizes.reserve(memory.size());
+            for (const MemRow& row : memory) sizes.push_back(row.bytes);
+            std::nth_element(sizes.begin(), sizes.begin() + (options.maxMemory - 1), sizes.end(), std::greater<uint64_t>());
+            threshold = sizes[options.maxMemory - 1];
         }
-        s += "}}";
-        fputs(s.c_str(), out);
-        ++written;
-    }
-
-    // ── frames: the main set as "frame", a named set under its own name; tid 0, a frame belongs to no thread ───
-    struct FrameStats { std::string name; std::vector<int64_t> durations; };
-    std::vector<FrameStats> frameStats;
-    for (const tracy::FrameData* set : worker.GetFrames()) {
-        const bool base = set == worker.GetFramesBase();
-        // Tracy opens the main set by itself: a program that marked no frame has one frame, the whole run.
-        if (base && set->frames.size() <= 1) continue;
-        FrameStats stats{base ? "frame" : worker.GetString(set->name), {}};
-        for (size_t i = 0; i < set->frames.size(); ++i) {
-            const int64_t begin = worker.GetFrameBegin(*set, i);
-            const int64_t end = worker.GetFrameEnd(*set, i);
-            if (end < begin) continue;
-            stats.durations.push_back(end - begin);
-            char head[128];
-            snprintf(head, sizeof head, ",\n{\"ph\":\"X\",\"pid\":1,\"tid\":0,\"ts\":%.3f,\"dur\":%.3f,\"cat\":\"frame\",\"name\":",
-                     us(begin), (end - begin) / 1000.0);
-            s = head + json(stats.name) + "}";
-            fputs(s.c_str(), out);
-            ++written;
+        std::vector<MemRow> kept;
+        kept.reserve(options.maxMemory);
+        for (const MemRow& row : memory) {
+            if (kept.size() < options.maxMemory && row.bytes >= threshold) kept.push_back(row);
         }
-        frameStats.push_back(std::move(stats));
+        memoryDropped = memory.size() - kept.size();
+        memory.swap(kept);
     }
-
-    // ── plots ─────────────────────────────────────────────────────────────────────────────────────────────────
-    for (const tracy::PlotData* plot : worker.GetPlots()) {
-        if (plot->type != tracy::PlotType::User) continue;   // Tracy's own (memory, CPU): derived, not the program's
-        const std::string name = json(worker.GetString(plot->name));
-        for (const auto& item : plot->data) {
-            double value = item.val;
-            if (!(value == value) || value > 1e300 || value < -1e300) value = 0;   // NaN, inf: not JSON
-            char head[96], tail[64];
-            snprintf(head, sizeof head, ",\n{\"ph\":\"C\",\"pid\":1,\"tid\":0,\"ts\":%.3f,\"name\":", us(item.time.Val()));
-            snprintf(tail, sizeof tail, ",\"args\":{\"value\":%.6g}}", value);
-            s = head + name + tail;
-            fputs(s.c_str(), out);
-            ++written;
-        }
-    }
-
-    // ── messages: the black box's log lines ───────────────────────────────────────────────────────────────────
-    size_t messages = 0;
-    for (const auto& message : worker.GetMessages()) {
-        const char* text = worker.GetString(message->ref);
-        char head[128];
-        snprintf(head, sizeof head, ",\n{\"ph\":\"i\",\"s\":\"t\",\"pid\":1,\"tid\":%" PRIu64 ",\"ts\":%.3f,\"cat\":\"log\",\"name\":",
-                 worker.DecompressThread(message->thread), us(message->time));
-        s = head + json(oneLine(text, 80)) + ",\"args\":{\"level\":\"" + level(message->severity) + "\",\"text\":" + json(text) + "}}";
-        fputs(s.c_str(), out);
-        ++written;
-        ++messages;
-    }
-
-    // ── memory events ─────────────────────────────────────────────────────────────────────────────────────────
     StackTable stacks;
+    std::vector<Row> memoryRows;
+    memoryRows.reserve(memory.size());
     for (const MemRow& row : memory) {
         const uint32_t stack = stacks.of(worker, row.callstack);
         char line[256];
@@ -377,40 +544,71 @@ int main(int argc, char** argv) {
         s += "}";
         if (stack != 0) s += ",\"sf\":" + std::to_string(stack);
         s += "}";
-        fputs(s.c_str(), out);
-        ++written;
+        memoryRows.push_back(Row{row.time, 0, s});
     }
 
-    // ── lock contention: each wait that ended with the lock, as a span on the waiting thread ──────────────────
-    size_t lockWaits = 0;
-    for (const auto& entry : worker.GetLockMap()) {
-        const tracy::LockMap& lock = *entry.second;
-        if (!lock.valid) continue;
-        std::string name;
-        if (lock.customName.Active()) name = worker.GetString(lock.customName);
-        else {
-            const tracy::SourceLocation& location = worker.GetSourceLocation(lock.srcloc);
-            name = worker.GetString(location.name.active ? location.name : location.function);
-        }
-        std::unordered_map<uint8_t, int64_t> waiting;
-        for (const auto& item : lock.timeline) {
-            const tracy::LockEvent& ev = *item.ptr;
-            if (ev.type == tracy::LockEvent::Type::Wait || ev.type == tracy::LockEvent::Type::WaitShared) {
-                waiting[ev.thread] = ev.Time();
-            } else if (ev.type == tracy::LockEvent::Type::Obtain || ev.type == tracy::LockEvent::Type::ObtainShared) {
-                auto since = waiting.find(ev.thread);
-                if (since == waiting.end()) continue;
-                const int64_t begin = since->second;
-                waiting.erase(since);
-                if (ev.thread >= lock.threadList.size()) continue;
-                char head[160];
-                snprintf(head, sizeof head, ",\n{\"ph\":\"X\",\"pid\":1,\"tid\":%" PRIu64 ",\"ts\":%.3f,\"dur\":%.3f,\"cat\":\"lock\",\"name\":",
-                         lock.threadList[ev.thread], us(begin), (ev.Time() - begin) / 1000.0);
-                s = head + json("wait " + name) + ",\"args\":{\"lock\":" + std::to_string(entry.first) + "}}";
-                fputs(s.c_str(), out);
-                ++written;
-                ++lockWaits;
-            }
+    // ── the bounds: frames and locks keep their longest; zones take what is left of the events and of the bytes ─
+    const size_t eventsBefore = zonesInWindow + frames.size() + plotPoints + messages.size() + messagesDropped + locks.size() +
+                                memoryInWindow + memoryCounters.size();
+    const size_t framesDropped = keepLongest(frames, options.maxEvents / 5);
+    const size_t locksDropped = keepLongest(locks, options.maxEvents / 10);
+    const size_t fixedEvents = frames.size() + plots.size() + messages.size() + locks.size() + memoryRows.size() +
+                               memoryCounters.size();
+    size_t fixedBytes = 4096;
+    for (const auto* rows : {&frames, &plots, &messages, &locks, &memoryRows, &memoryCounters})
+        for (const Row& row : *rows) fixedBytes += row.text.size();
+    for (const auto& node : stacks.nodes) fixedBytes += node.name.size() + node.where.size() + 48;
+    fixedBytes += std::min<size_t>(held.size(), 500) * 256 + std::min<size_t>(sites.size(), 50) * 320;
+    std::sort(zones.begin(), zones.end(), [](const Row& a, const Row& b) { return a.length > b.length; });
+    size_t keptZones = 0, zoneBytes = 0;
+    while (keptZones < zones.size() && fixedEvents + keptZones < options.maxEvents &&
+           fixedBytes + zoneBytes + zones[keptZones].text.size() <= options.maxBytes) {
+        zoneBytes += zones[keptZones].text.size();
+        ++keptZones;
+    }
+    const size_t zonesDropped = zonesInWindow - keptZones;   // too short (--min-dur) or over the bounds
+    zones.resize(keptZones);
+    std::sort(zones.begin(), zones.end(), [](const Row& a, const Row& b) {
+        return a.start != b.start ? a.start < b.start : a.length > b.length;
+    });
+    for (auto* rows : {&frames, &locks})
+        std::sort(rows->begin(), rows->end(), [](const Row& a, const Row& b) { return a.start < b.start; });
+
+    // ── otherData: the engine's metas are strings; firstUs, lastUs and events are numbers, as Scalpel reads them ─
+    char version[32];
+    snprintf(version, sizeof version, "%d.%d.%d", tracy::Version::Major, tracy::Version::Minor, tracy::Version::Patch);
+    s = "{\"displayTimeUnit\":\"ms\",\"otherData\":{\"reason\":" + json(options.reason);
+    s += ",\"source\":\"tracy\",\"tracyVersion\":" + json(version);
+    s += ",\"app\":" + json(worker.GetCaptureProgram());
+    s += ",\"captureName\":" + json(worker.GetCaptureName());
+    s += ",\"captured\":" + json(std::to_string(worker.GetCaptureTime()));
+    s += ",\"host\":" + json(worker.GetHostInfo());
+    // What the file covers, in µs from the capture's start, and how many events that span has before the bounds.
+    snprintf(number, sizeof number, ",\"firstUs\":%.0f,\"lastUs\":%.0f", windowed ? std::max(0.0, options.from) : 0.0,
+             windowed ? std::min(options.to, us(worker.GetLastTime())) : us(worker.GetLastTime()));
+    s += number;
+    s += ",\"events\":" + std::to_string(eventsBefore);
+    s += ",\"zones\":" + json(std::to_string(zoneCount));
+    s += ",\"zones.dropped\":" + json(std::to_string(zonesDropped));
+    s += ",\"memory.dropped\":" + json(std::to_string(memoryDropped));
+    s += ",\"plots.dropped\":" + json(std::to_string(plotsDropped));
+    s += ",\"messages.dropped\":" + json(std::to_string(messagesDropped));
+    s += ",\"frames.dropped\":" + json(std::to_string(framesDropped));
+    s += ",\"locks.dropped\":" + json(std::to_string(locksDropped));
+    s += "},\"traceEvents\":[\n";
+    s += "{\"ph\":\"M\",\"pid\":1,\"tid\":0,\"name\":\"process_name\",\"args\":{\"name\":" + json(worker.GetCaptureProgram()) + "}}";
+    fputs(s.c_str(), out);
+
+    for (const tracy::ThreadData* thread : worker.GetThreadData()) {
+        snprintf(number, sizeof number, ",\n{\"ph\":\"M\",\"pid\":1,\"tid\":%" PRIu64 ",\"name\":\"thread_name\",\"args\":{\"name\":", thread->id);
+        s = number + json(worker.GetThreadName(thread->id)) + "}}";
+        fputs(s.c_str(), out);
+    }
+    size_t written = 0;
+    for (const auto* rows : {&zones, &frames, &plots, &messages, &locks, &memoryCounters, &memoryRows}) {
+        for (const Row& row : *rows) {
+            fputs(row.text.c_str(), out);
+            ++written;
         }
     }
     fputs("\n]", out);
@@ -427,13 +625,32 @@ int main(int argc, char** argv) {
     }
     fputs("\n}", out);
 
-    // ── summary: over every zone and memory event of the capture, the dropped ones included ───────────────────
+    // ── memory: the places that still hold memory at the end, the largest first (500 at most) ─────────────────
+    {
+        std::vector<const Held*> rows;
+        for (const auto& entry : held)
+            if (entry.second.count > 0) rows.push_back(&entry.second);
+        std::sort(rows.begin(), rows.end(), [](const Held* a, const Held* b) { return a->bytes > b->bytes; });
+        if (rows.size() > 500) rows.resize(500);
+        s = ",\"memory\":[";
+        for (size_t i = 0; i < rows.size(); ++i) {
+            const Held& row = *rows[i];
+            if (i) s += ",";
+            s += "\n{\"zone\":" + json(row.place.zone.empty() ? std::string("(no call stack)") : row.place.zone) +
+                 ",\"file\":" + json(row.place.file) + ",\"line\":" + std::to_string(row.place.line) +
+                 ",\"bytes\":" + std::to_string(row.bytes) + ",\"count\":" + std::to_string(row.count) +
+                 ",\"grew\":" + std::to_string(static_cast<int64_t>(row.bytes) - static_cast<int64_t>(row.atStart)) + "}";
+        }
+        s += "\n]";
+        fputs(s.c_str(), out);
+    }
+
+    // ── summary: over every zone and memory event of the capture, whatever the window and the bounds ──────────
     std::sort(sites.begin(), sites.end(), [](const Site& a, const Site& b) { return a.self > b.self; });
     s = ",\"summary\":{\"duration_us\":";
-    char number[64];
     snprintf(number, sizeof number, "%.3f", us(worker.GetLastTime()));
     s += number;
-    s += ",\"zone_count\":" + std::to_string(zoneCount) + ",\"message_count\":" + std::to_string(messages) +
+    s += ",\"zone_count\":" + std::to_string(zoneCount) + ",\"message_count\":" + std::to_string(messageCount) +
          ",\"lock_wait_count\":" + std::to_string(lockWaits) + ",\"zones\":[";
     for (size_t i = 0; i < sites.size() && i < 50; ++i) {
         const tracy::SourceLocation& location = worker.GetSourceLocation(sites[i].srcloc);
@@ -471,11 +688,12 @@ int main(int argc, char** argv) {
     fputs(s.c_str(), out);
 
     const bool failed = ferror(out) != 0;
-    if (fclose(out) != 0 || failed) {
-        fprintf(stderr, "frog-tracy-export: writing %s failed\n", options.output);
+    if ((toStdout ? fflush(out) : fclose(out)) != 0 || failed) {
+        fprintf(stderr, "frog-tracy-export: writing %s failed\n", toStdout ? "the output" : options.output);
         return 1;
     }
-    printf("%zu events (%zu zones of %zu, %zu memory events, %zu messages) -> %s\n", written, zones.size(), zoneCount,
-           memory.size(), messages, options.output);
+    // On standard error: standard output may be the JSON itself.
+    fprintf(stderr, "%zu events (%zu zones of %zu, %zu memory events, %zu messages) -> %s\n", written, zones.size(),
+            windowed ? zonesInWindow : zoneCount, memoryRows.size(), messages.size(), toStdout ? "standard output" : options.output);
     return 0;
 }

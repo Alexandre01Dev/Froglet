@@ -57,7 +57,7 @@ for name, count in expected.items():
     args = mine[0]["args"]
     check(args["file"] == program, "%s: file %r" % (name, args["file"]))
     check(args["line"] == declared(name), "%s: line %s, declared at %s" % (name, args["line"], declared(name)))
-    check(args["function"] == name, "%s: function %r" % (name, args["function"]))
+    check("function" not in args, "%s: a function named as its zone needs no args.function" % name)
 # fib(12) makes 465 calls, 40 times.
 check(len([z for z in zones if z["name"] == "fib"]) == 465 * 40, "fib: %d zones" % len([z for z in zones if z["name"] == "fib"]))
 check(any(z["name"] == "<top level>" and z["args"]["line"] == 1 for z in zones), "no <top level> zone at line 1")
@@ -65,11 +65,14 @@ check(any(z["name"] == "<top level>" and z["args"]["line"] == 1 for z in zones),
 measures = [e for e in events if e["ph"] == "X" and e.get("cat") == "measure"]
 check(sorted(set(m["name"] for m in measures)) == ["simulate", "think"], "measures: %r" % sorted(set(m["name"] for m in measures)))
 check(len(measures) == 80, "%d measures, expected 80" % len(measures))
+check(all(m["args"].get("function") == "trace.measure" for m in measures), "a measure does not say args.function")
 
 frames = [e for e in events if e["ph"] == "X" and e.get("cat") == "frame"]
 check(39 <= len(frames) <= 41, "%d frames, expected 40" % len(frames))
 
 plots = [e for e in events if e["ph"] == "C" and e["name"] == "farthest"]
+used = [e for e in events if e["ph"] == "C" and e["name"] == "memory.default"]
+check(len(used) > 100 and max(e["args"]["value"] for e in used) > 0, "no memory.default counter")
 check(len(plots) == 40, "%d points of the plot 'farthest', expected 40" % len(plots))
 check(all(isinstance(p["args"]["value"], (int, float)) for p in plots), "a plot point is not a number")
 check(plots and plots[-1]["args"]["value"] > plots[0]["args"]["value"], "the plot does not grow")
@@ -104,6 +107,18 @@ check(any(any(row["name"].startswith("flet_labels") for row in stack(e)) for e i
 
 threads = [e for e in events if e["ph"] == "M" and e["name"] == "thread_name"]
 check(any(t["args"]["name"] == "froglet main" for t in threads), "no thread named 'froglet main'")
+
+held = trace["memory"]
+check(all(set(row) == {"zone", "file", "line", "bytes", "count", "grew"} for row in held), "a row of memory has other fields")
+check(held == sorted(held, key=lambda row: -row["bytes"]), "memory is not ordered by bytes")
+for key in ("app", "captureName", "tracyVersion"):
+    check(isinstance(other.get(key), str) and other[key], "otherData.%s is missing" % key)
+for key in ("firstUs", "lastUs", "events"):
+    check(isinstance(other.get(key), (int, float)), "otherData.%s is not a number" % key)
+check(other["events"] >= len([e for e in events if e["ph"] != "M"]), "otherData.events is below the events written")
+# Scalpel's limits for one file.
+check(len(events) <= 200000, "%d events: more than Scalpel reads" % len(events))
+check(__import__("os").path.getsize(sys.argv[1]) <= 32 * 1024 * 1024, "trace.json is over 32 MiB")
 
 summary = trace["summary"]
 check(summary["zone_count"] >= len(zones), "summary.zone_count is below the zones exported")

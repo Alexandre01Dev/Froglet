@@ -170,51 +170,63 @@ build's: use them to find where the time goes, not to state how fast the program
 
 ## The `trace.json` of a diagnosis
 
-`trace.json` is the format FrogEngine's black box writes (`engine_trace.cpp`): Chrome trace events, with additions
-that a reader of the engine's files can ignore. Times are microseconds from the start of the capture. `pid` is 1.
+`trace.json` is the format FrogEngine's black box writes (`engine_trace.cpp`, described in the engine's
+`BLACKBOX.md`): Chrome trace events, one event per line, with additions that a reader of the engine's files can
+ignore. It is the shape Scalpel's reader takes for a Tracy capture (agreed with the `scalpel-reports` session, whose
+reader and its limits came first). Times are microseconds from the start of the capture, with three decimals. `pid`
+is 1.
 
 ```json
 {"displayTimeUnit":"ms",
- "otherData":{"reason":"diagnosis","source":"tracy","tracy.version":"0.14.1","program":"program","capture":"…",
-              "captured":"1796310701","host":"…","zones":"18807","zones.dropped":"0","memory.dropped":"0"},
+ "otherData":{"reason":"diagnosis","source":"tracy","tracyVersion":"0.14.1","app":"program","captureName":"…",
+              "captured":"1796310701","host":"…","firstUs":0,"lastUs":218260,"events":19104,
+              "zones":"18807","zones.dropped":"0","memory.dropped":"0","plots.dropped":"0",
+              "messages.dropped":"0","frames.dropped":"0","locks.dropped":"0"},
  "traceEvents":[ … ],
  "stackFrames":{ … },
+ "memory":[ … ],
  "summary":{ … }}
 ```
 
-`otherData` holds strings only, as the engine's does. `reason` is `diagnosis`, or `diagnosis: exit code <n>`.
-`zones` is the number of zones in the capture; `zones.dropped` and `memory.dropped` say how many are not in this
-file (below).
+`otherData`: `source` is `"tracy"` (what tells a reader the file is a Tracy capture); `reason` is `diagnosis`, or
+`diagnosis: exit code <n>`; `app` is the captured program's name, `captureName` the capture's, `tracyVersion` the
+release. `firstUs` and `lastUs` (numbers) are the span the file covers, and `events` (a number) how many events that
+span has before the bounds below. `zones` is the number of zones in the whole capture; each `<kind>.dropped` says how
+many events of that kind the span has that are not in the file. Those, `captured` (seconds since 1970) and `host` are
+strings, as the engine's metas are.
 
 ### `traceEvents`
 
 | Event | `ph` | Fields |
 |---|---|---|
 | Process and thread names | `M` | as the engine: `name` `process_name` or `thread_name`, `tid`, `args.name` |
-| Zone | `X` | `tid`, `ts`, `dur`, `cat`, `name`, `args.function`, `args.file`, `args.line`, and `args.text` when the zone has a text |
+| Zone | `X` | `tid`, `ts`, `dur`, `cat`, `name`, `args.file`, `args.line`; `args.function` when the zone's name is not its function's; `args.text` when the zone has a text |
 | Frame | `X` | `cat` `frame`, `name` `frame` (the main set) or the set's name, `tid` 0, `ts`, `dur` |
 | Plot | `C` | `name`, `ts`, `args.value`, `tid` 0 |
+| Memory in use | `C` | `name` `memory.default` (or `memory.<pool>` for a named pool), `args.value` the bytes allocated and not freed, `tid` 0 |
 | Message | `i` (`s` `t`) | `cat` `log`, `name` (the first line, 80 bytes), `tid`, `ts`, `args.level` (`debug`, `info`, `warn`, `error`), `args.text` |
+| Lock waited for | `X` | `cat` `lock-wait`, `name` the lock's, the waiting thread's `tid`, `ts`, `dur`, `args.file`, `args.line`, `args.lock` (Tracy's lock id) |
+| Lock held | `X` | `cat` `lock-hold`, the same fields, on the holding thread |
 | Allocation, free | `i` (`s` `t`) | `cat` `memory`, `name` `alloc` or `free`, `tid`, `ts`, `args.ptr` (`"0x…"`), `args.bytes`, `args.pool` for a named pool, and `sf` when it has a call stack |
-| Lock wait | `X` | `cat` `lock`, `name` `wait <lock>`, the waiting thread's `tid`, `ts`, `dur`, `args.lock` (Tracy's lock id) |
 
 A zone's `cat` says what it is:
 
 | `cat` | Zone |
 |---|---|
 | `froglet` | a Froglet function: `args.file` is a `.flet` file, `args.line` the line of its declaration |
-| `measure` | a `trace.measure`: `name` is the measure's name, `args.line` is 0 |
+| `measure` | a `trace.measure`: `name` is the measure's name, `args.function` is `trace.measure`, `args.line` is 0 |
 | `runtime` | Froglet's runtime (`collect cycles`) |
 | `zone` | anything else a Tracy client sent (a native library's own zones) |
 
 A free's `args.bytes` is the size of the block it frees. Messages are the black box's log lines: a `trace.mark` and
 a printed line are both `info`. Frames have no thread in Tracy, hence `tid` 0; a program that calls no
-`trace.frame` has no frame event.
+`trace.frame` has no frame event. A lock wait is from the moment a thread asked for the lock to the moment it got
+it; a hold from then to its release.
 
 ### `stackFrames`
 
-The Chrome format's own table of call stacks, as a tree: an event's `sf` is the id of its innermost frame, and each
-frame names its caller.
+The Chrome format's own table of call stacks, as a tree: an allocation's or a free's `sf` is the id of its innermost
+frame, and each frame names its caller.
 
 ```json
 "stackFrames":{"1":{"name":"main","category":"/usr/src/libc-start.c:58"},
@@ -226,27 +238,61 @@ frame names its caller.
 Froglet file and line for Froglet code — or empty when Tracy could not resolve it. A frame without `parent` is the
 outermost.
 
+### `memory`
+
+The places that still hold memory at the end, the largest first, 500 at most:
+
+```json
+"memory":[{"zone":"labels","file":"/work/game.flet","line":35,"bytes":4096,"count":50,"grew":4096}]
+```
+
+A place is the innermost frame of the allocation's call stack that is Froglet code: `zone` is the Froglet function,
+`file` and `line` the statement. Without Froglet code on the stack it is the first frame Tracy resolved, and without
+a call stack (`--stack-depth 0`) `zone` is `(no call stack)`. `bytes` and `count` are what the place holds at the
+end; `grew` is `bytes` less what it held at the start (of the window, when one is asked for).
+
 ### `summary`
 
-Computed over the whole capture, the events left out of the file included.
+Computed over the whole capture, whatever the window and the bounds.
 
 | Field | |
 |---|---|
 | `duration_us` | the capture's length |
 | `zone_count`, `message_count`, `lock_wait_count` | totals |
-| `zones` | the 50 source locations with the most time of their own: `name`, `file`, `line`, `count`, `total_us`, `self_us` (the calls they make left out), `max_us` |
+| `zones` | the 50 source locations with the most time of their own: `cat`, `name`, `file`, `line`, `count`, `total_us`, `self_us` (the calls they make left out), `max_us` |
 | `memory` | `allocs`, `frees`, `bytes_allocated`, `peak_bytes`, `not_freed_count`, `not_freed_bytes` |
 | `frames` | per frame set: `name`, `count`, `median_us`, `p95_us`, `max_us` |
 | `sources` | the source files the capture carries |
 
-### Bounds
+### Bounds, and the converter by itself
 
-A capture of an instrumented program can hold tens of millions of zones. `trace.json` keeps the 500,000 longest
-zones and the first 300,000 memory events (`frog-tracy-export --max-zones`, `--max-memory`); `otherData` says how
-many were left out, `summary` counts them all, and `capture.tracy` has every one.
+A capture of an instrumented program can hold tens of millions of zones; a reader has limits (Scalpel's: 200,000
+events and 32 MiB a file). The export never writes more than 150,000 events nor more than 24 MiB, and says in
+`otherData` what it left out; `summary` counts everything and `capture.tracy` has every event.
 
-`frog-tracy-export <capture.tracy> <trace.json> [--reason text]` exports any capture of Tracy 0.14.1, a FrogEngine
-one included.
+| Kind | Kept when there are too many |
+|---|---|
+| Zones | the longest, as many as the events and the bytes left by the other kinds allow |
+| Frames | the longest, a fifth of the events at most |
+| Plots | every k-th point of each plot, a fifth of the events at most |
+| Messages | the first, a fifth at most |
+| Lock waits and holds | the longest, a tenth at most |
+| Memory in use | every k-th change and the last, a tenth at most |
+| Allocations and frees | those of the largest blocks, a tenth at most |
+
+`frog-tracy-export` is the converter, and works on any capture of Tracy 0.14.1 (and older, down to 0.11), a
+FrogEngine one included:
+
+```
+frog-tracy-export <capture.tracy> [<trace.json>] [--from <µs>] [--to <µs>] [--min-dur <µs>]
+                  [--max-events <n>] [--max-bytes <n>] [--max-memory <n>] [--reason <text>]
+```
+
+Without an output file the JSON goes to standard output: that is how Scalpel runs it to open a `.tracy` file
+(`SCALPEL_TRACY_EXPORT=<path to frog-tracy-export>`), asking again with `--from` and `--to` for the window shown at
+each zoom. `--min-dur` leaves out shorter zones; `--max-memory 0` writes no allocation one by one. On failure it
+exits with a code other than 0 and says why on the first line of standard error (a capture of a newer Tracy is
+refused with both versions).
 
 ## What is not covered
 
