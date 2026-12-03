@@ -8,21 +8,13 @@ const {
   createAutoImportEdit,
   createModuleIndex,
   findConventionalEntryRoot,
-  findReferences,
-  getImportCompletions,
   getImportedSymbols,
-  getClassContext,
-  getClassMembers,
-  getClassSymbols,
-  getExportedGlobals,
   getAutoImportCandidates,
   getAvailableEvents,
   getIncludedSymbols,
-  renameSymbol,
   parseProjectManifest,
   parseFeatureManifest,
-  parseModule,
-  resolveSymbolAt
+  parseModule
 } = require("../src/froglet-modules");
 
 test("source extension declarations preserve include aliases, use activations, and annotations", () => {
@@ -54,9 +46,6 @@ test("include imports exported source symbols globally and exposes qualified ali
   const aliases = getIncludedSymbols(index, mainPath).aliases;
   assert.ok(aliases.some((entry) => entry.qualifiedName === "math.add"));
   assert.equal(getAvailableEvents(index, mainPath).get("math.scored").parameters[0].typeName, "Int");
-  const target = resolveSymbolAt(index, mainPath, mainSource.indexOf("math.add") + 6);
-  assert.equal(target.path, sourcePath);
-  assert.equal(target.name, "add");
   assert.equal(index.diagnostics.some((entry) => entry.code === "FLET1262"), false);
 });
 
@@ -221,22 +210,6 @@ function fixtureIndex() {
     fixture("private-import.flet")
   ], fixtureRoot);
 }
-
-test("index exposes exported source functions and exact native import paths", () => {
-  const index = fixtureIndex();
-  const root = getImportCompletions(index, "").map((item) => item.label);
-  const game = getImportCompletions(index, "game.").map((item) => item.label);
-  const math = getImportCompletions(index, "game.math.");
-  const core = getImportCompletions(index, "core.").map((item) => item.label);
-
-  assert.ok(root.includes("game"));
-  assert.ok(root.includes("core"));
-  assert.deepEqual(game, ["math"]);
-  assert.deepEqual(math.map((item) => item.label), ["isOdd", "*", "{…}"]);
-  assert.equal(math[0].signature, "isOdd(value: Int): Bool");
-  assert.ok(core.includes("createSprite"));
-  assert.equal(core.includes("hidden"), false);
-});
 
 test("nearest parent main.flet or project manifest defines the conventional entry root", () => {
   const workspace = path.resolve("/workspace");
@@ -483,44 +456,9 @@ test("ambiguous automatic function names report FLET1308 unless an explicit impo
   assert.equal(explicit.diagnostics.some((entry) => entry.code === "FLET1308"), false);
 });
 
-test("definition and references resolve exported functions across files", () => {
+test("private imports receive FLET1306", () => {
   const index = fixtureIndex();
-  const main = index.modulesByName.get("main");
-  const callOffset = main.source.indexOf("isOdd(9)") + 2;
-  const target = resolveSymbolAt(index, main.path, callOffset);
-  const references = findReferences(index, target, true);
 
-  assert.equal(target.path, path.join(fixtureRoot, "game/math.flet"));
-  assert.equal(target.name, "isOdd");
-  assert.equal(target.exported, true);
-  assert.equal(references.filter((entry) => entry.path === main.path).length, 2);
-  assert.ok(references.some((entry) => entry.path.endsWith("game/math.flet")));
-});
-
-test("rename updates the export, imports, calls, and recursion without touching private helpers", () => {
-  const index = fixtureIndex();
-  const math = index.modulesByName.get("game.math");
-  const definition = math.functions.find((fn) => fn.name === "isOdd");
-  const target = resolveSymbolAt(index, math.path, definition.nameStart + 1);
-  const edits = renameSymbol(index, target, "isUneven");
-
-  assert.ok(edits.length >= 4);
-  assert.ok(edits.every((edit) => edit.newText === "isUneven"));
-  assert.ok(edits.some((edit) => edit.path.endsWith("main.flet")));
-  assert.equal(edits.some((edit) => math.source.slice(edit.start, edit.end) === "isEven"), false);
-  assert.throws(() => renameSymbol(index, target, "isEven"), /already declared/u);
-  assert.throws(() => renameSymbol(index, target, "import"), /not a valid/u);
-});
-
-test("private functions stay local and private imports receive FLET1306", () => {
-  const index = fixtureIndex();
-  const privateModule = index.modulesByName.get("game.private");
-  const hidden = privateModule.functions[0];
-  const target = resolveSymbolAt(index, privateModule.path, hidden.nameStart + 1);
-  const references = findReferences(index, target, true);
-
-  assert.equal(target.exported, false);
-  assert.ok(references.every((entry) => entry.path === privateModule.path));
   assert.ok(index.diagnostics.some((entry) =>
     entry.code === "FLET1306" && entry.path.endsWith("private-import.flet")
   ));
@@ -574,13 +512,10 @@ test("exact native import paths take precedence over matching source exports", (
     { path: path.join(root, "core.flet"), source: "export fun createSprite(): Int { return 1; }" }
   ], root);
   const imported = getImportedSymbols(index, path.join(root, "main.flet"));
-  const completion = getImportCompletions(index, "core.")
-    .find((item) => item.label === "createSprite");
 
   assert.equal(imported.get("createSprite").module, "core");
   assert.equal(imported.get("createSprite").returnType, "Sprite");
   assert.equal(imported.get("createSprite").sourcePath, undefined);
-  assert.equal(completion.kind, "native");
 });
 
 test("grouped and wildcard imports expand exported source and native symbols", () => {
@@ -607,41 +542,7 @@ test("grouped and wildcard imports expand exported source and native symbols", (
   assert.equal(index.diagnostics.some((entry) => entry.code === "FLET1306"), false);
 });
 
-test("native grouped import completion retains structured descriptors", () => {
-  const index = fixtureIndex();
-  const createSprite = getImportCompletions(index, "core.{create")
-    .find((candidate) => candidate.name === "createSprite");
-
-  assert.equal(createSprite.returnType, "Sprite");
-  assert.equal(createSprite.parameters.length, 4);
-  assert.equal(createSprite.parameters[2].optional, true);
-  assert.match(createSprite.documentation, /returns its engine object/u);
-});
-
-test("grouped and wildcard source imports support navigation, references, and rename", () => {
-  const root = path.resolve("/virtual/froglet-group-navigation");
-  const groupPath = path.join(root, "group.flet");
-  const wildcardPath = path.join(root, "wildcard.flet");
-  const sourcePath = path.join(root, "game/math.flet");
-  const index = createModuleIndex([
-    { path: groupPath, source: "import game.math.{add}; var grouped = add();" },
-    { path: wildcardPath, source: "import game.math.*; var wildcard = add();" },
-    { path: sourcePath, source: "export fun add(): Int { return 1; }" }
-  ], root);
-  const grouped = index.modulesByPath.get(groupPath);
-  const target = resolveSymbolAt(index, groupPath, grouped.source.lastIndexOf("add()") + 1);
-  const references = findReferences(index, target, true);
-  const edits = renameSymbol(index, target, "sum");
-
-  assert.equal(target.path, sourcePath);
-  assert.ok(references.some((entry) => entry.path === groupPath));
-  assert.ok(references.some((entry) => entry.path === wildcardPath));
-  assert.ok(edits.some((entry) => entry.path === groupPath &&
-    grouped.source.slice(entry.start, entry.end) === "add"));
-  assert.ok(edits.some((entry) => entry.path === wildcardPath));
-});
-
-test("group completion excludes selected symbols and wildcard conflicts emit FLET1308", () => {
+test("wildcard conflicts emit FLET1308", () => {
   const root = path.resolve("/virtual/froglet-group-completion");
   const index = createModuleIndex([
     {
@@ -654,29 +555,17 @@ test("group completion excludes selected symbols and wildcard conflicts emit FLE
       source: "export fun run() { return 2; } export fun reset() { return 0; }"
     }
   ], root);
-  const completion = getImportCompletions(index, "game.second.{run, re");
 
-  assert.deepEqual(completion.map((item) => item.label), ["reset"]);
   assert.ok(index.diagnostics.some((entry) => entry.code === "FLET1308"));
 });
 
-test("class index exposes constructors, fields, methods, and method context", () => {
+test("class index exposes fields and method signatures", () => {
   const classFile = fixture("../classes/counter.flet");
   const index = createModuleIndex([classFile], path.dirname(classFile.path));
   const module = index.modules[0];
-  const classes = getClassSymbols(index, classFile.path);
-  const members = getClassMembers(index, classFile.path, "Counter");
-  const methodOffset = classFile.source.indexOf("this.value =") + 2;
-  const context = getClassContext(index, classFile.path, methodOffset);
 
   assert.equal(module.classes[0].fields.length, 2);
   assert.equal(module.classes[0].methods[0].signature, "add(amount: Int): Int");
-  assert.equal(classes.get("Counter").returnType, "Counter");
-  assert.equal(classes.get("Counter").realTimeSafe, false);
-  assert.equal(members.find((member) => member.name === "minimum").readOnly, true);
-  assert.equal(members.find((member) => member.name === "add").realTimeSafe, null);
-  assert.equal(context.classDefinition.name, "Counter");
-  assert.equal(context.method.name, "add");
 });
 
 test("interfaces and abstract classes index inherited contracts and concrete dynamic dispatch", () => {
@@ -686,22 +575,12 @@ test("interfaces and abstract classes index inherited contracts and concrete dyn
   const named = module.classes.find((candidate) => candidate.name === "Named");
   const entity = module.classes.find((candidate) => candidate.name === "Entity");
   const frog = module.classes.find((candidate) => candidate.name === "Frog");
-  const frogMembers = getClassMembers(index, typeFile.path, "Frog");
-  const namedMembers = getClassMembers(index, typeFile.path, "Named");
-  const symbols = getClassSymbols(index, typeFile.path);
 
   assert.equal(named.isInterface, true);
   assert.equal(named.methods[0].hasBody, false);
   assert.equal(entity.isAbstract, true);
   assert.equal(frog.baseClass, entity);
   assert.deepEqual(frog.interfaces.map((candidate) => candidate.name), ["Updatable"]);
-  assert.ok(frogMembers.some((member) => member.name === "describe" && member.declaringClass === "Entity"));
-  assert.ok(frogMembers.some((member) => member.name === "label"));
-  assert.equal(frogMembers.some((member) => member.name === "id"), false);
-  assert.deepEqual(namedMembers.map((member) => member.name), ["name"]);
-  assert.equal(symbols.get("Named").isInstantiable, false);
-  assert.equal(symbols.get("Entity").isInstantiable, false);
-  assert.equal(symbols.get("Frog").isInstantiable, true);
   assert.equal(index.diagnostics.some((entry) => /^FLET14(?:1[5-9]|2\d)$/u.test(entry.code)), false);
 });
 
@@ -724,23 +603,6 @@ abstract class InventoryBase : Inventory {
     ["List<Int>", false], ["Int", false]
   ]);
   assert.equal(index.diagnostics.some((entry) => ["FLET1416", "FLET1417"].includes(entry.code)), false);
-});
-
-test("inheritance navigation resolves base/interface names and inherited member declarations", () => {
-  const typeFile = fixture("../classes/inheritance.flet");
-  const index = createModuleIndex([typeFile], path.dirname(typeFile.path));
-  const source = typeFile.source;
-  const baseTarget = resolveSymbolAt(index, typeFile.path, source.indexOf("extends Entity") + 10);
-  const interfaceTarget = resolveSymbolAt(index, typeFile.path, source.indexOf(": Updatable") + 3);
-  const inheritedTarget = resolveSymbolAt(index, typeFile.path, source.lastIndexOf("frog.label") + 7);
-
-  assert.equal(baseTarget.name, "Entity");
-  assert.equal(baseTarget.kind, "class");
-  assert.equal(interfaceTarget.name, "Updatable");
-  assert.equal(interfaceTarget.kind, "interface");
-  assert.equal(inheritedTarget.className, "Entity");
-  assert.equal(inheritedTarget.name, "label");
-  assert.ok(findReferences(index, inheritedTarget, true).length >= 2);
 });
 
 test("override modifiers and super calls resolve direct base methods with focused diagnostics", () => {
@@ -774,17 +636,10 @@ override fun root(): Void { }
   const index = createModuleIndex([{ path: filePath, source }], root);
   const child = index.modules[0].classes.find((candidate) => candidate.name === "Child");
   const abstractOverride = index.modules[0].classes.find((candidate) => candidate.name === "AbstractOverride");
-  const greet = getClassMembers(index, filePath, "Child")
-    .find((member) => member.name === "greet");
-  const superTarget = resolveSymbolAt(index, filePath, source.indexOf("super.greet") + 7);
   const codes = index.diagnostics.map((entry) => entry.code);
 
   assert.equal(child.baseClass.name, "Base");
-  assert.equal(greet.isOverride, true);
-  assert.equal(greet.isInherited, false);
   assert.equal(abstractOverride.methods[0].isOverride, true);
-  assert.equal(superTarget.className, "Base");
-  assert.equal(superTarget.name, "greet");
   for (const code of ["FLET1431", "FLET1432", "FLET1433", "FLET1434"]) {
     assert.ok(codes.includes(code), `Expected ${code}.`);
   }
@@ -849,10 +704,7 @@ class Derived extends Base {
 `;
   const modulePath = path.join(root, "main.flet");
   const index = createModuleIndex([{ path: modulePath, source }], root);
-  const insideDerived = source.indexOf("this.secret");
-  const members = getClassMembers(index, modulePath, "Derived", insideDerived);
 
-  assert.equal(members.some((member) => member.name === "secret"), false);
   assert.ok(index.diagnostics.some((entry) => entry.code === "FLET1411"));
   assert.ok(index.diagnostics.some((entry) => entry.code === "FLET1412"));
 });
@@ -862,19 +714,12 @@ test("class index exposes one typed constructor as the class callable", () => {
   const index = createModuleIndex([classFile], path.dirname(classFile.path));
   const module = index.modules[0];
   const classDefinition = module.classes[0];
-  const classSymbol = getClassSymbols(index, classFile.path).get("Player");
-  const constructorOffset = classFile.source.indexOf("this.name =") + 2;
-  const context = getClassContext(index, classFile.path, constructorOffset);
 
   assert.equal(classDefinition.constructors.length, 1);
   assert.equal(classDefinition.constructor.parameters[0].typeName, "String");
   assert.equal(classDefinition.constructor.parameters[1].typeName, "Any");
   assert.equal(classDefinition.fields[0].isReadonly, true);
   assert.equal(classDefinition.fields[0].isConstant, false);
-  assert.equal(classSymbol.signature, "Player(name: String, x: Any): Player");
-  assert.equal(classSymbol.parameters.length, 2);
-  assert.equal(context.insideConstructor, true);
-  assert.equal(context.insideCallable, true);
 });
 
 test("semicolon-free fields stop before init declarations", () => {
@@ -911,7 +756,6 @@ var result = counter.value;
   const modulePath = path.join(root, "main.flet");
   const index = createModuleIndex([{ path: modulePath, source }], root);
   const fields = index.modules[0].classes[0].fields;
-  const fieldTarget = resolveSymbolAt(index, modulePath, source.lastIndexOf("counter.value") + 9);
 
   assert.deepEqual(fields.map((field) => field.declarationLayout), [
     "name-first", "type-first", "var-type-first", "const-type-first", "type-first"
@@ -919,29 +763,6 @@ var result = counter.value;
   assert.equal(fields[0].typeName, "Int");
   assert.equal(fields[3].readOnly, true);
   assert.equal(fields[4].typeName, "UnknownType");
-  assert.equal(fieldTarget.kind, "field");
-});
-
-test("class, field, and method definitions, references, and rename stay type-aware", () => {
-  const classFile = fixture("../classes/counter.flet");
-  const index = createModuleIndex([classFile], path.dirname(classFile.path));
-  const module = index.modules[0];
-  const classCall = classFile.source.lastIndexOf("Counter()") + 2;
-  const fieldUse = classFile.source.lastIndexOf("counter.value") + "counter.".length + 2;
-  const methodUse = classFile.source.lastIndexOf("counter.add") + "counter.".length + 1;
-  const classTarget = resolveSymbolAt(index, module.path, classCall);
-  const fieldTarget = resolveSymbolAt(index, module.path, fieldUse);
-  const methodTarget = resolveSymbolAt(index, module.path, methodUse);
-
-  assert.equal(classTarget.kind, "class");
-  assert.equal(fieldTarget.kind, "field");
-  assert.equal(methodTarget.kind, "method");
-  assert.ok(findReferences(index, classTarget, true).length >= 3);
-  assert.ok(findReferences(index, fieldTarget, true).length >= 4);
-  assert.ok(findReferences(index, methodTarget, true).length >= 2);
-  assert.ok(renameSymbol(index, classTarget, "Accumulator").length >= 3);
-  assert.ok(renameSymbol(index, fieldTarget, "total").length >= 4);
-  assert.throws(() => renameSymbol(index, fieldTarget, "add"), /already declared/u);
 });
 
 test("class diagnostics cover duplicate members, constants, defaults, constructor calls, and missing members", () => {
@@ -1027,7 +848,7 @@ print(player.health);
   assert.equal(diagnostics.filter((entry) => entry.code === "FLET1411").length, 1);
 });
 
-test("class field modifiers drive validation and context-aware completion", () => {
+test("class field modifiers drive validation", () => {
   const root = path.resolve("/virtual/froglet-field-modifiers");
   const source = `
 class Vault {
@@ -1040,16 +861,8 @@ Vault vault = Vault();
 `;
   const modulePath = path.join(root, "main.flet");
   const index = createModuleIndex([{ path: modulePath, source }], root);
-  const outsideMembers = getClassMembers(index, modulePath, "Vault");
-  const insideMembers = getClassMembers(index, modulePath, "Vault", source.indexOf("this.secret"));
-  const readonlyMember = outsideMembers.find((member) => member.name === "label");
 
   assert.ok(index.diagnostics.some((entry) => entry.code === "FLET1413"));
-  assert.equal(outsideMembers.some((member) => member.name === "secret"), false);
-  assert.equal(insideMembers.some((member) => member.name === "secret"), true);
-  assert.equal(readonlyMember.readOnly, true);
-  assert.match(readonlyMember.documentation, /getter-only outside/u);
-  assert.match(readonlyMember.documentation, /Generated C# wrappers expose a getter only/u);
 });
 
 test("class value hooks require exact signatures and a paired equals/hashCode contract", () => {
@@ -1074,14 +887,11 @@ class PlayerKey {
     { path: path.join(root, "valid/main.flet"), source: valid }
   ], path.join(root, "valid"));
   const validCodes = validIndex.diagnostics.map((entry) => entry.code);
-  const equalsMember = getClassMembers(validIndex, path.join(root, "valid/main.flet"), "PlayerKey")
-    .find((member) => member.name === "equals");
 
   assert.ok(invalidCodes.includes("FLET1409"));
   assert.ok(invalidCodes.includes("FLET1410"));
   assert.equal(validCodes.includes("FLET1409"), false);
   assert.equal(validCodes.includes("FLET1410"), false);
-  assert.match(equalsMember.documentation, /List searches.*Map key equality/u);
 });
 
 test("compound assignment to a const class field remains invalid", () => {
@@ -1131,7 +941,7 @@ test("classes in imported source modules are source-visible when exported", () =
   assert.equal(getImportedSymbols(index, path.join(root, "main.flet")).get("Model")?.kind, "class");
 });
 
-test("entry exported classes and typed globals expose C# binding names", () => {
+test("entry exported classes and typed globals are accepted (no FLET1305)", () => {
   const root = path.resolve("/virtual/froglet-csharp-exports");
   const modulePath = path.join(root, "main.flet");
   const source = `
@@ -1145,21 +955,8 @@ export Player player = Player();
 export const gameTitle: String = "Froglet";
 `;
   const index = createModuleIndex([{ path: modulePath, source }], root);
-  const playerClass = getClassSymbols(index, modulePath).get("Player");
-  const globals = getExportedGlobals(index, modulePath);
 
   assert.equal(index.diagnostics.some((entry) => entry.code === "FLET1305"), false);
-  assert.equal(playerClass.exported, true);
-  assert.equal(playerClass.generatedName, "PlayerFlet");
-  assert.equal(playerClass.generatedMethodsRealTimeCertified, false);
-  assert.match(playerClass.documentation, /Private fields are omitted/u);
-  assert.match(playerClass.documentation, /const and readonly fields are getter-only/u);
-  assert.deepEqual(globals.map((global) => [global.name, global.typeName, global.generatedName]), [
-    ["player", "Player", "GetPlayer"],
-    ["gameTitle", "String", "GetGameTitle"]
-  ]);
-  assert.equal(resolveSymbolAt(index, modulePath, source.indexOf("Player {") + 1).generatedName, "PlayerFlet");
-  assert.equal(resolveSymbolAt(index, modulePath, source.indexOf("player =") + 1).generatedName, "GetPlayer");
 });
 
 test("imported modules allow exported classes but still reject exported globals", () => {
@@ -1202,7 +999,6 @@ export class Player : Named { fun name(): String { return "frog"; } }
   assert.equal(imported.get("Named")?.kind, "interface");
   assert.ok(index.diagnostics.every((entry) => entry.code !== "FLET1305"));
   assert.ok(index.diagnostics.some((entry) => entry.code === "FLET1308" || entry.code === "FLET1310") === false);
-  assert.equal(resolveSymbolAt(index, mainPath, index.modulesByPath.get(mainPath).source.indexOf("models.Player") + 8)?.name, "Player");
 });
 
 test("distinct source types with the same declared name report FLET1310, including aliases", () => {
@@ -1213,21 +1009,6 @@ test("distinct source types with the same declared name report FLET1310, includi
     { path: path.join(root, "two.flet"), source: "export struct Player { }" }
   ], root);
   assert.ok(index.diagnostics.some((entry) => entry.code === "FLET1310"));
-});
-
-test("exported source type definitions navigate and reference imported qualified spellings", () => {
-  const root = path.resolve("/virtual/froglet-source-type-references");
-  const typePath = path.join(root, "models.flet");
-  const mainPath = path.join(root, "main.flet");
-  const typeSource = "export class Player { }";
-  const mainSource = "import models.Player;\nmodels.Player player = models.Player();";
-  const index = createModuleIndex([
-    { path: mainPath, source: mainSource },
-    { path: typePath, source: typeSource }
-  ], root);
-  const target = resolveSymbolAt(index, mainPath, mainSource.lastIndexOf("Player") + 1);
-  assert.equal(target?.path, typePath);
-  assert.equal(findReferences(index, target).filter((entry) => entry.path === mainPath).length, 2);
 });
 
 test("qualified imported source types participate in inheritance hierarchies", () => {
@@ -1243,7 +1024,7 @@ test("qualified imported source types participate in inheritance hierarchies", (
   assert.equal(index.diagnostics.some((entry) => entry.code === "FLET1421"), false);
 });
 
-test("structs index as value types and static members resolve only through type receivers", () => {
+test("calling a static member through an instance or an instance member through the type reports FLET1438", () => {
   const root = path.resolve("/virtual/froglet-struct-static");
   const modulePath = path.join(root, "main.flet");
   const source = `
@@ -1260,18 +1041,7 @@ current.copy();
 current.next();
 `;
   const index = createModuleIndex([{ path: modulePath, source }], root);
-  const type = getClassSymbols(index, modulePath).get("Counter");
-  const staticMembers = getClassMembers(index, modulePath, "Counter", 0, true).map((member) => member.name);
-  const instanceMembers = getClassMembers(index, modulePath, "Counter", 0, false).map((member) => member.name);
 
-  assert.equal(type.kind, "struct");
-  assert.equal(type.isStruct, true);
-  assert.ok(staticMembers.includes("value"));
-  assert.ok(staticMembers.includes("next"));
-  assert.ok(instanceMembers.includes("amount"));
-  assert.ok(instanceMembers.includes("copy"));
-  assert.ok(!instanceMembers.includes("next"));
-  assert.ok(!staticMembers.includes("copy"));
   assert.ok(index.diagnostics.some((entry) => entry.code === "FLET1438"));
 });
 

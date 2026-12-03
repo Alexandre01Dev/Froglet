@@ -12,6 +12,12 @@ serveur `froglet-lsp` 0.1.0.
 > références et renommage **inter-fichiers** — sont résolus côté serveur par
 > `Tools/FrogletLanguageServer/Workspace/WorkspaceIndex.cs`. Les deux greffons ont été migrés
 > et leur indexation maison supprimée. Le détail est plus bas.
+>
+> Correction du 2026-12-03 (audit F05) : dans VS Code, la suppression n'avait retiré que les
+> fournisseurs. Les 33 fonctions de `froglet-modules.js` qui les servaient (définition,
+> références, renommage, complétion d'import, membres et contexte de classe) restaient,
+> atteintes par les seuls tests ; elles sont retirées avec leurs cas de test. Le reste du fichier
+> sert encore les actions de code (auto-import) et les diagnostics de projet.
 
 ---
 
