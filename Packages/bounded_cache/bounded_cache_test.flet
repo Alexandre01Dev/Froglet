@@ -1,0 +1,193 @@
+// Tests of bounded_cache. Run: frog test (after frog install)
+import bounded_cache.{BoundedCache, CacheOptions};
+import block_storage.{Storage, MemoryStorage};
+
+fun check(condition: Bool, message: String) {
+    if (!condition) {
+        throw Error("TestFailed", message);
+    }
+}
+
+fun bytes(count: Int): List<UInt8> {
+    List<UInt8> result = [];
+    for (i in 0..count) {
+        result.add(i % 256);
+    }
+    return result;
+}
+
+fun options(maxBytes: Int, maxAge: Int, keep: Bool): CacheOptions {
+    var result = CacheOptions();
+    result.maxBytes = maxBytes;
+    result.maxAgeSeconds = maxAge;
+    result.keep = keep;
+    return result;
+}
+
+fun testLeftoversOfACrashedRunAreRemovedAtOpen() {
+    var storage = MemoryStorage();
+    var first = BoundedCache(storage, options(0, 0, false));
+    check(first.open() == 0, "nothing to clean in a new folder");
+    first.put("a", bytes(10));
+    first.put("b", bytes(20));
+    // No close: the run crashed. The next run finds two files nobody asked to keep.
+    var second = BoundedCache(storage, options(0, 0, false));
+    check(second.open() == 2 && second.leftoversRemoved == 2, "two leftovers removed");
+    check(storage.names().length == 0, "the folder is empty again");
+}
+
+fun testATemporaryCacheDeletesEverythingAtClose() {
+    var storage = MemoryStorage();
+    var cache = BoundedCache(storage, options(0, 0, false));
+    cache.open();
+    cache.put("a", bytes(10));
+    cache.put("b", bytes(20));
+    check(cache.totalBytes() == 30, "30 bytes held");
+    check(cache.close() == 2, "close deletes both files");
+    check(storage.names().length == 0, "nothing left");
+    check(cache.close() == 0, "closing twice is fine");
+    List<UInt8> into = [];
+    check(cache.put("c", bytes(1)) == -4 && cache.get("a", into) == -4 && cache.enforce() == -4 && cache.open() == -4, "a closed cache refuses work");
+    check(storage.names().length == 0, "and writes nothing");
+}
+
+fun testAKeepingCacheSurvivesCloseAndCrash() {
+    var storage = MemoryStorage();
+    var first = BoundedCache(storage, options(0, 0, true));
+    first.open();
+    first.put("a", bytes(10));
+    check(first.close() == 0, "a keeping cache deletes nothing at close");
+    var second = BoundedCache(storage, options(0, 0, true));
+    check(second.open() == 0 && second.leftoversRemoved == 0, "the next run finds the file");
+    List<UInt8> into = [];
+    check(second.get("a", into) == 10 && into.length == 10, "and reads it");
+    second.put("b", bytes(5));
+    // Crash of a keeping run: its files are still wanted.
+    var third = BoundedCache(storage, options(0, 0, true));
+    check(third.open() == 0 && third.totalBytes() == 15, "kept across a crash: ${third.totalBytes()}");
+    check(third.get(third.markerName(), into) == -1 && third.put(third.markerName(), bytes(1)) == -5, "the marker is not a cache file");
+    third.close();
+    // A later temporary run still sees them, and removes them when it closes.
+    var fourth = BoundedCache(storage, options(0, 0, false));
+    check(fourth.open() == 0 && fourth.totalBytes() == 15, "a temporary run can read a kept cache");
+    check(fourth.close() == 3, "and deletes it, marker included, at close");
+    check(storage.names().length == 0, "nothing left");
+}
+
+fun testTheSizeCeilingRemovesTheOldestFilesFirst() {
+    var storage = MemoryStorage();
+    var cache = BoundedCache(storage, options(100, 0, false));
+    cache.open();
+    for (i in 0..10) {
+        storage.clock = 1000 + i;
+        check(cache.put("file${i}", bytes(30)) == 30, "put ${i}");
+        check(cache.totalBytes() <= 100, "the total stays under the ceiling: ${cache.totalBytes()}");
+    }
+    List<String> names = storage.names();
+    check(names.length == 3 && names.contains("file9") && names.contains("file8") && names.contains("file7"), "the newest three remain: ${names}");
+    check(cache.evicted == 7, "seven evicted: ${cache.evicted}");
+    List<UInt8> into = [];
+    check(cache.get("file0", into) == -1 && into.length == 0, "an evicted file is absent, not wrong");
+    check(cache.get("file9", into) == 30, "a present file reads");
+}
+
+fun testTheCeilingHoldsForExactFitsAndOversizedFiles() {
+    var storage = MemoryStorage();
+    var cache = BoundedCache(storage, options(100, 0, false));
+    cache.open();
+    storage.clock = 1;
+    cache.put("a", bytes(50));
+    storage.clock = 2;
+    cache.put("b", bytes(50));
+    check(storage.names().length == 2, "exactly at the ceiling: nothing removed");
+    storage.clock = 3;
+    cache.put("c", bytes(1));
+    check(storage.size("a") == -1 && storage.size("b") == 50, "one byte over: the oldest goes");
+    storage.clock = 4;
+    cache.put("huge", bytes(500));
+    check(storage.names().length == 0, "a file larger than the ceiling cannot stay either");
+    check(cache.totalBytes() == 0, "empty");
+}
+
+fun testTheAgeLimit() {
+    var storage = MemoryStorage();
+    var cache = BoundedCache(storage, options(0, 60, false));
+    cache.open();
+    storage.clock = 1000;
+    cache.put("old", bytes(10));
+    storage.clock = 1050;
+    cache.put("recent", bytes(10));
+    storage.clock = 1060;
+    check(cache.enforce() == 0, "exactly at the age limit: kept");
+    storage.clock = 1061;
+    check(cache.enforce() == 1 && storage.size("old") == -1 && storage.size("recent") == 10, "past it: removed");
+    storage.clock = 5000;
+    check(cache.enforce() == 1 && storage.names().length == 0, "everything ages out");
+}
+
+fun testAgeIsAppliedAtOpenToAKeptCache() {
+    var storage = MemoryStorage();
+    storage.clock = 100;
+    var first = BoundedCache(storage, options(0, 60, true));
+    first.open();
+    first.put("yesterday", bytes(10));
+    first.close();
+    storage.clock = 100000;
+    var second = BoundedCache(storage, options(0, 60, true));
+    check(second.open() == 1, "the old file is removed when the cache opens");
+    check(second.totalBytes() == 0 && storage.size(second.markerName()) == 1, "the marker stays");
+}
+
+fun testProtectedFilesAreNeverRemoved() {
+    var storage = MemoryStorage();
+    var cache = BoundedCache(storage, options(50, 10, false));
+    cache.open();
+    storage.clock = 1;
+    cache.protect("live");
+    cache.put("live", bytes(40));
+    storage.clock = 100;
+    cache.put("other", bytes(40));
+    check(storage.size("live") == 40, "the protected file outlives its age and the ceiling");
+    check(storage.size("other") == -1, "the unprotected one pays for the ceiling");
+    cache.unprotect("live");
+    check(cache.enforce() == 1 && storage.size("live") == -1, "once unprotected it is removed");
+}
+
+fun testPutReplacesAFile() {
+    var storage = MemoryStorage();
+    var cache = BoundedCache(storage, options(0, 0, false));
+    cache.open();
+    cache.put("a", bytes(100));
+    check(cache.put("a", bytes(7)) == 7, "a shorter replacement");
+    List<UInt8> into = [];
+    check(cache.get("a", into) == 7 && into.length == 7, "holds only the new bytes");
+    check(cache.get("missing", into) == -1, "a missing file");
+}
+
+// A storage that refuses to delete: the cache reports it instead of pretending.
+class StubbornStorage : Storage {
+    var inner: MemoryStorage;
+    init(inner: MemoryStorage) {
+        this.inner = inner;
+    }
+    fun names(): List<String> { return this.inner.names(); }
+    fun size(name: String): Int { return this.inner.size(name); }
+    fun read(name: String, at: Int, count: Int, into: List<UInt8>): Int { return this.inner.read(name, at, count, into); }
+    fun write(name: String, at: Int, bytes: List<UInt8>): Int { return this.inner.write(name, at, bytes); }
+    fun truncate(name: String, size: Int): Int { return this.inner.truncate(name, size); }
+    fun remove(name: String): Int { return -3; }
+    fun modified(name: String): Int { return this.inner.modified(name); }
+    fun now(): Int { return this.inner.now(); }
+}
+
+fun testStorageRefusalsAreReported() {
+    var memory = MemoryStorage();
+    memory.write("leftover", 0, bytes(5));
+    var cache = BoundedCache(StubbornStorage(memory), options(10, 0, false));
+    check(cache.open() == -3, "a leftover that cannot be removed fails the open");
+    var clean = MemoryStorage();
+    var second = BoundedCache(StubbornStorage(clean), options(10, 0, false));
+    check(second.open() == 0, "an empty folder opens");
+    check(second.put("a", bytes(20)) == -3, "an eviction that fails is reported by put");
+    check(second.close() == -3, "and a close that cannot delete says so");
+}

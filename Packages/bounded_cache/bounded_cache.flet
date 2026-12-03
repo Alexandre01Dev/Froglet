@@ -1,0 +1,241 @@
+/// A cache folder with a ceiling: [`bounded_cache.BoundedCache`] owns every file of a
+/// [`block_storage.Storage`] and keeps their total size and their age under the limits it was given.
+///
+/// - **At open**, what a previous run left behind without asking to keep it (a crash, a kill) is removed.
+/// - **While open**, `enforce` removes files older than the age limit, then the oldest files until the total is
+///   under the size limit. Files the owner marks with `protect` are never removed.
+/// - **At close**, everything is deleted, unless the cache was opened with `keep`: then the files stay for the
+///   next run, which finds them at open.
+///
+/// The cache works through the storage interface only, so the same code bounds a real folder (`file_storage`) and
+/// a `MemoryStorage`. Operations return a count, or a negative storage code.
+import block_storage.{Storage};
+
+/// The limits of a cache.
+export class CacheOptions {
+    /// The most bytes the files may take together. 0 means no size limit.
+    var maxBytes: Int = 67108864;
+    /// The oldest a file may be, in seconds since it was last written. 0 means no age limit.
+    var maxAgeSeconds: Int = 0;
+    /// Keep the files at close and across runs, a crash included. Without it the cache is temporary.
+    var keep: Bool = false;
+}
+
+/// A bounded cache over one storage. Create it, `open` it, hand `storage` to whatever writes the files.
+export class BoundedCache {
+    var storage: Storage;
+    var options: CacheOptions;
+    /// How many files of a previous run were removed at open.
+    var leftoversRemoved: Int = 0;
+    /// How many files the limits have removed since open.
+    var evicted: Int = 0;
+    var opened: Bool = false;
+    var closed: Bool = false;
+    var protectedNames: Set<String>;
+
+    init(storage: Storage, options: CacheOptions) {
+        this.storage = storage;
+        this.options = options;
+        this.protectedNames = Set<String>();
+    }
+
+    /// The name of the marker a keeping cache leaves in its folder. It is not a cache file: never counted,
+    /// never evicted.
+    fun markerName(): String {
+        return "cache.keep";
+    }
+
+    /// Opens the cache. Files found without the marker of a keeping run are leftovers and are removed; with the
+    /// marker they are kept and the limits applied. Returns the number of files removed, or a negative code.
+    fun open(): Int {
+        if (this.closed) {
+            return -4;
+        }
+        if (this.opened) {
+            return 0;
+        }
+        String marker = this.markerName();
+        Bool kept = this.storage.size(marker) >= 0;
+        Int removed = 0;
+        if (!kept) {
+            for (name in this.storage.names()) {
+                Int code = this.storage.remove(name);
+                if (code < 0 && code != -1) {
+                    return code;
+                }
+                removed = removed + 1;
+            }
+            this.leftoversRemoved = removed;
+        }
+        if (this.options.keep && !kept) {
+            List<UInt8> mark = [1];
+            Int code = this.storage.write(marker, 0, mark);
+            if (code < 0) {
+                return code;
+            }
+        }
+        this.opened = true;
+        Int enforced = this.enforce();
+        if (enforced < 0) {
+            return enforced;
+        }
+        return removed + enforced;
+    }
+
+    /// Marks a file as in use: `enforce` will not remove it, whatever its size or age.
+    fun protect(name: String) {
+        this.protectedNames.add(name);
+    }
+
+    /// Lets `enforce` remove the file again.
+    fun unprotect(name: String) {
+        this.protectedNames.remove(name);
+    }
+
+    /// The bytes the cache's files take together.
+    fun totalBytes(): Int {
+        Int total = 0;
+        String marker = this.markerName();
+        for (name in this.storage.names()) {
+            if (name != marker) {
+                Int size = this.storage.size(name);
+                if (size > 0) {
+                    total = total + size;
+                }
+            }
+        }
+        return total;
+    }
+
+    /// Applies the limits now: removes files older than the age limit, then the least recently written files
+    /// until the total fits the size limit. Returns how many files it removed, or a negative code.
+    fun enforce(): Int {
+        if (this.closed) {
+            return -4;
+        }
+        if (!this.opened) {
+            return 0;
+        }
+        String marker = this.markerName();
+        Int now = this.storage.now();
+        Int removed = 0;
+        Int total = 0;
+        // Candidates for the size limit, kept sorted by time, oldest first.
+        List<String> names = [];
+        List<Int> times = [];
+        List<Int> sizes = [];
+        for (name in this.storage.names()) {
+            if (name != marker) {
+                Int size = this.storage.size(name);
+                Int time = this.storage.modified(name);
+                if (size >= 0 && time >= 0) {
+                    Bool guarded = this.protectedNames.contains(name);
+                    if (!guarded && this.options.maxAgeSeconds > 0 && now - time > this.options.maxAgeSeconds) {
+                        Int code = this.storage.remove(name);
+                        if (code < 0 && code != -1) {
+                            return code;
+                        }
+                        removed = removed + 1;
+                    } else {
+                        total = total + size;
+                        if (!guarded) {
+                            Int at = names.length;
+                            names.add(name);
+                            times.add(time);
+                            sizes.add(size);
+                            while (at > 0 && times[at - 1] > time) {
+                                names[at] = names[at - 1];
+                                times[at] = times[at - 1];
+                                sizes[at] = sizes[at - 1];
+                                at = at - 1;
+                            }
+                            names[at] = name;
+                            times[at] = time;
+                            sizes[at] = size;
+                        }
+                    }
+                }
+            }
+        }
+        if (this.options.maxBytes > 0) {
+            Int next = 0;
+            while (total > this.options.maxBytes && next < names.length) {
+                Int code = this.storage.remove(names[next]);
+                if (code < 0 && code != -1) {
+                    return code;
+                }
+                total = total - sizes[next];
+                removed = removed + 1;
+                next = next + 1;
+            }
+        }
+        this.evicted = this.evicted + removed;
+        return removed;
+    }
+
+    /// Stores `bytes` as the file `name`, replacing it, then applies the limits (the new file is the newest, so
+    /// it is the last to go). Returns the bytes written, or a negative code.
+    fun put(name: String, bytes: List<UInt8>): Int {
+        if (this.closed) {
+            return -4;
+        }
+        if (name == this.markerName()) {
+            return -5;
+        }
+        Int existing = this.storage.size(name);
+        if (existing > bytes.length) {
+            Int cut = this.storage.truncate(name, bytes.length);
+            if (cut < 0) {
+                return cut;
+            }
+        }
+        Int written = this.storage.write(name, 0, bytes);
+        if (written < 0) {
+            return written;
+        }
+        Int enforced = this.enforce();
+        if (enforced < 0) {
+            return enforced;
+        }
+        return written;
+    }
+
+    /// Appends the whole file `name` to `into`. Returns its size, or -1 when the cache does not hold it (never
+    /// stored, or removed by a limit).
+    fun get(name: String, into: List<UInt8>): Int {
+        if (this.closed) {
+            return -4;
+        }
+        Int size = this.storage.size(name);
+        if (size < 0 || name == this.markerName()) {
+            return -1;
+        }
+        return this.storage.read(name, 0, size, into);
+    }
+
+    /// Closes the cache. A temporary cache deletes every file; a keeping one leaves them for the next run.
+    /// Returns the number of files deleted, or a negative code. Closing twice is fine.
+    fun close(): Int {
+        if (this.closed) {
+            return 0;
+        }
+        this.closed = true;
+        if (!this.opened || this.options.keep) {
+            return 0;
+        }
+        Int removed = 0;
+        Int failure = 0;
+        for (name in this.storage.names()) {
+            Int code = this.storage.remove(name);
+            if (code < 0 && code != -1) {
+                failure = code;
+            } else {
+                removed = removed + 1;
+            }
+        }
+        if (failure < 0) {
+            return failure;
+        }
+        return removed;
+    }
+}
