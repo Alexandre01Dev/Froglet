@@ -430,6 +430,8 @@ internal sealed partial class Cli
         IReadOnlyList<string> linkerArguments = run.Host.NativeLibraries?.GetLinkerArguments(
             emitted.NativeLibraries, Path.GetDirectoryName(run.Entry)) ?? [];
         linkerArguments = [.. linkerArguments, .. RunPathArguments(linkerArguments)];
+        // A MinGW toolchain's runtime is linked in: the program runs without MinGW on PATH (FrogNativeTools.LinkArguments).
+        linkerArguments = FrogNativeTools.LinkArguments(await FrogNativeTools.TargetAsync(compiler), linkerArguments);
         string[] flags = ["-std=c11", "-O2"];
         string key = NativeCacheKey(compiler, flags, linkerArguments, source);
         string directory = Path.Combine(FrogPaths.Cache, "native", key);

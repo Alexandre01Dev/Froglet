@@ -4,6 +4,7 @@ using Froglet.Compilation;
 using Froglet.Compilation.C;
 using Froglet.Hosting;
 using Froglet.Packages;
+using Froglet.Packages.Native;
 using Froglet.ProjectSystem;
 using Froglet.StandardLibrary.Http;
 
@@ -276,7 +277,8 @@ internal sealed partial class Cli
                 // Android Gradle Plugin 8) are told to.
                 if (android)
                     arguments.Add("-Wl,-z,max-page-size=16384");
-                arguments.AddRange(linker);
+                // A MinGW toolchain's runtime is linked in, so the DLL needs only the system's (FrogNativeTools.LinkArguments).
+                arguments.AddRange(FrogNativeTools.LinkArguments(await FrogNativeTools.TargetAsync(compiler), linker));
                 if (!windows)
                     arguments.Add("-lm");
                 (int code, string error) = await Execute(compiler, arguments, sources, null);
