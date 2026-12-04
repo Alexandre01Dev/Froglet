@@ -312,6 +312,28 @@ public sealed class FletxTests
     }
 
     [Fact]
+    public void ANativeEntry_WithoutApp_HasThePageOfTheApplicationItStandsFor()
+    {
+        string folder = Directory.CreateTempSubdirectory("froglet-fletx-native-").FullName;
+        try
+        {
+            string app = Path.Combine(folder, "app.fletx");
+            string native = Path.Combine(folder, "app.native.fletx");
+            string lone = Path.Combine(folder, "lone.native.fletx");
+            File.WriteAllText(app, "include std.dom;\nexport fun App(): Node { return <p>x</p>; }\n");
+            File.WriteAllText(native, "include std.dom;\nexport fun start() { document.body.append(<p>x</p>); }\n");
+            File.WriteAllText(lone, "include std.dom;\nexport fun start() { }\n");
+            Assert.Equal(app, FletPage.ApplicationFile(app));
+            Assert.Equal(app, FletPage.ApplicationFile(native));
+            Assert.Null(FletPage.ApplicationFile(lone));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task AListHole_ThatFollowsAState_ShowsTheNewList()
     {
         // {dots(n)} reads the state n through a function: the hole is filled again, with one <i> per n.

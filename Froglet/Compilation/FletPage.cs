@@ -1,4 +1,5 @@
 using System.Text;
+using Froglet.Hosting;
 using Froglet.Bytecode;
 using Froglet.Lexing;
 using Froglet.Syntax;
@@ -139,6 +140,30 @@ public static class FletPage
         return Lexer.IsMarkupFile(tree.Text.FilePath) && FindExport(tree, RootComponent) is { } app &&
             app.Parameters.All(parameter => parameter.HasDefault);
     }
+
+    /// <summary>
+    /// The file whose application a page is written for, when <paramref name="entryPath"/> is built: the entry itself
+    /// when it exports <c>App</c>, else, for a per-target file (<c>app.native.fletx</c>), the file it stands for
+    /// (<c>app.fletx</c>) when that one does; null when neither is an application. A native entry may leave <c>App</c>
+    /// out (a <c>Node</c> does not cross the C ABI) while its page is still the application's.
+    /// </summary>
+    /// <example><c>ApplicationFile("v4/scalpel.native.fletx")</c> is <c>"v4/scalpel.fletx"</c> when scalpel.fletx
+    /// exports App and scalpel.native.fletx only <c>start</c>; the page is then <c>v4/scalpel.html</c>.</example>
+    public static string? ApplicationFile(string entryPath)
+    {
+        ArgumentNullException.ThrowIfNull(entryPath);
+        if (IsApplicationFile(entryPath))
+            return entryPath;
+        if (!FletBuildTargets.IsTargetVariant(entryPath))
+            return null;
+        string extension = Path.GetExtension(entryPath);
+        string stem = Path.GetFileNameWithoutExtension(entryPath);
+        string own = Path.Combine(Path.GetDirectoryName(entryPath) ?? "", stem[..stem.LastIndexOf('.')] + extension);
+        return File.Exists(own) && IsApplicationFile(own) ? own : null;
+    }
+
+    private static bool IsApplicationFile(string path) =>
+        File.Exists(path) && IsApplication(SyntaxTree.Parse(File.ReadAllText(path), path));
 
     /// <summary>
     /// What the compiler adds to an application that has no <c>start</c> of its own: the function the host calls

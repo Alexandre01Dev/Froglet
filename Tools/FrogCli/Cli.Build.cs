@@ -132,9 +132,10 @@ internal sealed partial class Cli
     {
         IReadOnlyDictionary<string, string> templates = FletPage.TemplatesOf(compiled.Module!);
         IReadOnlyDictionary<string, string> sheets = FletPage.StyleSheetsOf(compiled);
-        bool application = FletPage.IsApplication(Froglet.Syntax.SyntaxTree.Parse(File.ReadAllText(entry, Encoding.UTF8), entry));
+        // (A native entry, app.native.fletx, may leave App out: its page is still app.fletx's, app.html.)
+        string? application = FletPage.ApplicationFile(entry);
         string? page = _args.Value("page") is { } given ? Path.GetFullPath(given)
-            : application ? Path.ChangeExtension(entry, ".html")
+            : application is not null ? Path.ChangeExtension(application, ".html")
             : null;
         // The style modules' CSS (a .moss file's), beside the page, or beside the entry when there is no page.
         string sheetFolder = Path.GetDirectoryName(page ?? entry)!;
@@ -153,7 +154,7 @@ internal sealed partial class Cli
         string? existing = File.Exists(page) ? File.ReadAllText(page, Encoding.UTF8) : null;
         string html = existing is not null && !FletPage.IsGenerated(existing)
             ? FletPage.WithTemplates(existing, templates)
-            : FletPage.Generate(Path.GetFileNameWithoutExtension(entry), Path.GetFileName(entry),
+            : FletPage.Generate(Path.GetFileNameWithoutExtension(application ?? entry), Path.GetFileName(application ?? entry),
                 Froglet.Js.Web.FletWebSite.StyleSheetsBeside(page), templates);
         if (html != existing)
             File.WriteAllText(page, html, new UTF8Encoding(false));
