@@ -24,6 +24,17 @@ public enum GpuMode
 }
 
 /// <summary>The host's settings.</summary>
+/// <example>
+/// A host that accounts GPU memory and logs every call:
+/// <code>
+/// GpuRuntime gpu = FrogGpu.Register(builder, new FrogGpuOptions
+/// {
+///     OnGpuMemory = delta => account.Add(delta),     // +16 when a 4-element GpuArray goes to the GPU, -16 at release
+///     OnRun = (name, tier, items, time) =>
+///         Console.WriteLine($"{name}: {items} on {tier}"), // "saxpy: 8 on Gpu", or "saxpy: 8 on Cpu" without a GPU
+/// });
+/// </code>
+/// </example>
 public sealed class FrogGpuOptions
 {
     /// <summary>Accept a software GPU (lavapipe, WARP): for the tests; slower than the CPU fallback.</summary>
@@ -265,8 +276,10 @@ public sealed unsafe class GpuRuntime : IDisposable
             {
                 RunGpu(kernel, frame, resident, start, count);
             }
-            catch (GpuUnavailableException e) when (mode != GpuMode.Required)
+            catch (GpuUnavailableException e)
             {
+                if (mode == GpuMode.Required)
+                    throw new KernelRuntimeException("FLET2030", $"@gpu(mode: \"required\"): {e.Message}.");
                 LastCpuReason = e.Message;
                 tier = GpuTier.Cpu;
             }

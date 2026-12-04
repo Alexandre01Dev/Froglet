@@ -360,6 +360,13 @@ internal sealed class GpuFletModule(GpuRuntime runtime, FrogGpuOptions options) 
 }
 
 /// <summary>The @gpu arguments, passed by the handler in the form `mode=auto;minItems=65536;workgroup=64`.</summary>
+/// <example>
+/// <code>
+/// KernelOptions.Format("gpu", 0, 64);              // "mode=gpu;minItems=0;workgroup=64"
+/// KernelOptions.Parse("mode=gpu;minItems=0");      // (Gpu, 0, 64): what is missing keeps its default
+/// KernelOptions.Parse("minItems=-5;workgroup=0");  // (Auto, 0, 1): clamped, never refused at run time
+/// </code>
+/// </example>
 internal readonly record struct KernelOptions(GpuMode Mode, long MinItems, int Workgroup)
 {
     public static string Format(string mode, long minItems, long workgroup) =>

@@ -12,6 +12,15 @@ namespace Froglet.Gpu.Kernel;
 /// writes nothing (Metal has no robust access). An integer division by zero sets bit 2. Integers are
 /// 32 bits.
 /// </summary>
+/// <example>
+/// For `fun saxpy(a: Float32, xs: List&lt;Float32&gt;, ys: List&lt;Float32&gt;)`, the store `ys[i] = a * xs[i] + ys[i]`
+/// becomes (the meta buffer holds the lengths of xs and ys at words 2 and 3, a at word 4):
+/// <code>
+/// int v0_i = fg_start + int(fg_p.base + gl_GlobalInvocationID.x);
+/// { int fg_t = v0_i; float fg_v = ((fg_s0 * fg_l1.d[fg_i1(v0_i)]) + fg_l2.d[fg_i2(v0_i)]);
+///   if (uint(fg_t) &lt; fg_len2) fg_l2.d[fg_t] = fg_v; else atomicOr(fg_err, 1u); }
+/// </code>
+/// </example>
 internal static class GlslEmitter
 {
     public const uint ErrorIndex = 1, ErrorDivideByZero = 2;
@@ -91,7 +100,10 @@ internal static class GlslEmitter
     {
         private int _loopDepth;
 
-        public static string Name(KLocal local) => $"v{local.Id}_{local.Name}";
+        /// <summary>A local's GLSL name: GLSL identifiers are ASCII, and `__` is reserved, while a Froglet name can be
+        /// any letter. The id keeps names apart: `déjà` (local 3) is `v3_dj`, `a__b` is `v4_ab`.</summary>
+        public static string Name(KLocal local) =>
+            $"v{local.Id}_{string.Concat(local.Name.Where(char.IsAsciiLetterOrDigit))}";
 
         private void Indent(int depth) => sb.Append(' ', depth * 2);
 
@@ -201,12 +213,8 @@ internal static class GlslEmitter
                 case KCall call:
                 {
                     string args = string.Join(", ", call.Arguments.Select(Expr));
-                    return call.Function switch
-                    {
-                        "ceil" => $"ceil({args})",
-                        "abs" when call.Type.Scalar == KScalar.UInt32 => args,
-                        _ => $"{call.Function}({args})"
-                    };
+                    // abs of a UInt32 is the value itself (GLSL has no abs(uint)).
+                    return call.Function == "abs" && call.Type.Scalar == KScalar.UInt32 ? args : $"{call.Function}({args})";
                 }
                 default:
                     throw new InvalidOperationException(expression.ToString());

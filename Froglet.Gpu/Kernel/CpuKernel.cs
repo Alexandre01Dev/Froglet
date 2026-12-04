@@ -89,9 +89,14 @@ internal sealed class CpuKernel
         return (int)index;
     }
 
-    internal static float FloatRem(float a, float b) => a % b;
-
     /// <summary>`Int(x)` of a float, as on the VM: truncation toward zero, FLET2009 when there is no Int.</summary>
+    /// <example>
+    /// <code>
+    /// FloatToInt(2.7f);      // 2
+    /// FloatToInt(-2.7f);     // -2
+    /// FloatToInt(float.NaN); // KernelRuntimeException FLET2009 "Cannot convert NaN to Int."
+    /// </code>
+    /// </example>
     internal static long FloatToInt(float value)
     {
         if (float.IsNaN(value) || float.IsInfinity(value))
@@ -309,11 +314,7 @@ internal sealed class CpuKernel
         {
             Type target = ClrType(to);
             if (from.IsFloat && to.IsInteger)
-            {
-                // Int(x): FLET2009 on NaN, the infinities and out of range, then the implicit integer narrowing.
-                Expression asLong = Expression.Call(FloatToIntMethod, value);
-                return target == typeof(long) ? asLong : Expression.ConvertChecked(asLong, target);
-            }
+                return Expression.Call(FloatToIntMethod, value); // Int(x), the only float-to-integer conversion
             return to.IsFloat ? Expression.Convert(value, target) : Expression.ConvertChecked(value, target);
         }
 

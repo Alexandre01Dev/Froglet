@@ -7,6 +7,18 @@ namespace Froglet.Gpu.Runtime;
 ///
 /// In Froglet: `GpuArray(list)`, `a.length`, `a.get(i)`, `a.set(i, v)`, `a.toList()`, `a.release()`.
 /// </summary>
+/// <example>
+/// Examples/Froglet/gpu/gpu_array.flet:
+/// <code>
+/// List&lt;Float32&gt; p0 = [0.0, 2.0];
+/// var pos = GpuArray(p0);       // copied: p0 does not change
+/// move(pos, 0.5);               // a @gpu function that adds 0.5: the array is uploaded once, written on the GPU
+/// move(pos, 0.5);               // no copy in between
+/// print(pos.get(1));            // 3, read back from the GPU now
+/// pos.set(0, 9.5);              // written on the CPU side: uploaded before the next call
+/// pos.release();                // GPU memory freed; pos.toList() is still [9.5, 3]
+/// </code>
+/// </example>
 public sealed class GpuArray
 {
     private readonly object _gate = new();

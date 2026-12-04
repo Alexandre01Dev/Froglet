@@ -19,6 +19,25 @@ internal sealed record KernelDiagnostic(string Code, string Message, TextSpan Sp
 /// 1928 input/output; 1929 write to a variable declared outside the parallel loop (a race);
 /// 1930 rejected name, type or operator; 1931 invalid @gpu argument.
 /// </summary>
+/// <example>
+/// Accepted: a prologue, then the parallel loop.
+/// <code>
+/// @gpu
+/// fun lengths(points: List&lt;Float32&gt;, out: List&lt;Float32&gt;) {
+///     var count = points.length / 2;                 // prologue: computed once
+///     for (i in 0..count) {                          // parallel: one iteration per index
+///         out[i] = sqrt(points[2 * i] * points[2 * i] + points[2 * i + 1] * points[2 * i + 1]);
+///     }
+/// }
+/// </code>
+/// Refused, at the line of the construct:
+/// <code>
+/// for (i in 0..xs.length) { print(xs[i]); }  // FLET1928 `print` performs input/output, which does not exist in a
+///                                            // GPU kernel: write the result into a list, and print it after the call.
+/// var total = 0.0;
+/// for (i in 0..xs.length) { total += xs[i]; } // FLET1929 'total' is declared outside the parallel loop: … (a race)
+/// </code>
+/// </example>
 internal sealed class KernelTranslator
 {
     private readonly List<KernelDiagnostic> _diagnostics = [];
@@ -64,7 +83,7 @@ internal sealed class KernelTranslator
             Report("FLET1920", "A @gpu function cannot be generic.", function.Identifier.Span);
         if (function.IsAsync)
             Report("FLET1927", "A @gpu function cannot be async.", function.Identifier.Span);
-        if (function.ReturnType is { } returnType && returnType.Name is not ("Unit" or "Void"))
+        if (function.ReturnType is { } returnType && returnType.Name != "Void")
             Report("FLET1922",
                 $"A @gpu function does not return a value (type '{returnType.Name}'): it writes its results into " +
                 "its lists.", returnType.Span);
@@ -601,13 +620,7 @@ internal sealed class KernelTranslator
 
     private KExpr TranslateCall(CallExpressionSyntax call)
     {
-        string? name = call.Target switch
-        {
-            NameExpressionSyntax n => n.IdentifierToken.Text,
-            MemberAccessExpressionSyntax { Receiver: NameExpressionSyntax { IdentifierToken.Text: "gpu" } } m =>
-                m.NameToken.Text,
-            _ => null
-        };
+        string? name = call.Target is NameExpressionSyntax n ? n.IdentifierToken.Text : null;
         if (name is null || !(KBuiltins.Unary.Contains(name) || KBuiltins.Binary.Contains(name) ||
                               KBuiltins.IsConversion(name) || name == "clamp"))
         {
@@ -652,7 +665,7 @@ internal sealed class KernelTranslator
             Report("FLET1928",
                 $"`{name}` performs input/output, which does not exist in a GPU kernel: write the result into a " +
                 "list, and print it after the call.", call.Span);
-        else if (name is "spawn" or "send" or "ask" or "join" or "joinBlocking" or "await")
+        else if (name is "spawn" or "send" or "ask" or "join" or "joinBlocking")
             Report("FLET1927", $"`{name}` (actors, workers, futures) does not exist in a kernel.", call.Span);
         else if (name is not null && char.IsUpper(name[0]))
             Report("FLET1924", $"`{name}(…)` constructs an object: a kernel does not allocate.", call.Span);
