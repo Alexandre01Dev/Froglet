@@ -73,6 +73,55 @@ public static class FrogNativeTools
     /// <summary>Whether a compiler is clang (Apple's or LLVM's), from its <c>--version</c> line.</summary>
     public static bool IsClang(string versionLine) => versionLine.Contains("clang", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// The machine a C or C++ compiler builds for, as it prints it for <c>-dumpmachine</c>: <c>x86_64-w64-mingw32</c>
+    /// (MinGW's gcc), <c>x86_64-w64-windows-gnu</c> (clang for MinGW), <c>x86_64-pc-windows-msvc</c>,
+    /// <c>x86_64-linux-gnu</c>; null when it says nothing. gcc and clang both answer it.
+    /// </summary>
+    public static async Task<string?> TargetAsync(string compiler, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            FrogProcessResult result = await FrogProcess.RunAsync(compiler, ["-dumpmachine"], Path.GetTempPath(),
+                TimeSpan.FromSeconds(30), null, cancellationToken).ConfigureAwait(false);
+            string line = result.Output.Split('\n', 2)[0].Trim();
+            return result.ExitCode == 0 && line.Length > 0 ? line : null;
+        }
+        catch (FrogPackageException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Whether <paramref name="target"/> (<see cref="TargetAsync"/>) is MinGW's: Windows with the GNU runtime.</summary>
+    public static bool IsMinGw(string? target) =>
+        target is not null && (target.Contains("-mingw", StringComparison.OrdinalIgnoreCase) ||
+                               target.Contains("-windows-gnu", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// What ends the link of a library or a program frog builds: <paramref name="libraries"/>, the libraries its code
+    /// calls, and for a MinGW target (gcc, or clang for MinGW) <c>-static</c>. A MinGW toolchain otherwise links its own
+    /// runtime dynamically (<c>libgcc_s_seh-1.dll</c>, which needs <c>libwinpthread-1.dll</c>; <c>libstdc++-6.dll</c>
+    /// for C++), and Windows looks for those DLLs beside the binary, in System32 and on PATH, so the binary loads only
+    /// where MinGW or Git's mingw64 happens to be on PATH (error 126 elsewhere), or where another DLL loaded them first.
+    /// Linked in, they cost a few hundred kilobytes and cannot clash with another copy in the process; the binary needs
+    /// the system's DLLs only, wherever it is moved. The libraries the code calls stay dynamic: <c>-Wl,-Bdynamic</c>
+    /// before them, <c>-Wl,-Bstatic</c> after for the toolchain's own, which the driver appends last. Any other
+    /// target (MSVC's, macOS, Linux) links as before.
+    /// </summary>
+    /// <example>
+    /// <code>
+    /// LinkArguments("x86_64-w64-mingw32", [])                     // ["-static"]
+    /// LinkArguments("x86_64-w64-windows-gnu", ["-L.", "-lfoo"])   // ["-static", "-Wl,-Bdynamic", "-L.", "-lfoo", "-Wl,-Bstatic"]
+    /// LinkArguments("x86_64-pc-windows-msvc", ["-lfoo"])          // ["-lfoo"]
+    /// LinkArguments("x86_64-linux-gnu", ["-lfoo"])                // ["-lfoo"]
+    /// </code>
+    /// </example>
+    public static IReadOnlyList<string> LinkArguments(string? target, IReadOnlyList<string> libraries) =>
+        !IsMinGw(target) ? libraries
+        : libraries.Count == 0 ? ["-static"]
+        : ["-static", "-Wl,-Bdynamic", .. libraries, "-Wl,-Bstatic"];
+
     /// <summary>What to tell someone who has no C compiler.</summary>
     public static string MissingCompilerHint() =>
         (OperatingSystem.IsMacOS() ? "Install one with: xcode-select --install"

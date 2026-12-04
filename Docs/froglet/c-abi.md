@@ -64,6 +64,20 @@ elsewhere), an `@rpath/` install name on macOS and a soname on Linux. The static
 **Two builds of the same module with the same compiler are the same bytes**, whatever folder they ran in: the
 generated files hold no timestamp and no path but the module's file name.
 
+**On Windows with MinGW** — `gcc`, or `clang` for MinGW, whose `-dumpmachine` is `…-mingw32` or `…-windows-gnu` —
+the DLL is linked with `-static`. Its imports are then the system's DLLs only, for example:
+
+```text
+words.dll imports  KERNEL32.dll, msvcrt.dll          (the UCRT's api-ms-win-crt-*.dll with a UCRT toolchain)
+not                libgcc_s_seh-1.dll, libwinpthread-1.dll
+```
+
+Without `-static`, the DLL would need `libgcc_s_seh-1.dll`, which needs `libwinpthread-1.dll`. A host that looks for
+DLLs only beside the library and in System32 fails to load it (Windows error 126). Only a machine with MinGW, or with
+Git's mingw64, on PATH would hide the problem. The libraries the module's externs call stay dynamic. `frog run
+--native` links its programs the same way, and so do the native libraries packages build from their sources. With
+clang for MSVC nothing changes, because the MSVC runtime is the system's.
+
 ## What is exported
 
 Every `export fun` of the module; every exported class and interface, with its constructors, methods, static methods

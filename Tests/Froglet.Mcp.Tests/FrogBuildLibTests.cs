@@ -162,6 +162,133 @@ public sealed class FrogBuildLibTests : IDisposable
         Assert.Contains("build --lib [file.flet]", overview);
     }
 
+    // ---- A MinGW toolchain's runtime (FrogNativeTools.LinkArguments) -----------------------------------------------
+
+    /// <summary>Counts the words of a text in a Map, which MinGW's gcc compiles with calls into its runtime (libgcc).</summary>
+    private const string WordCount = """
+        /// How many different words a text has.
+        export fun distinct(text: String): Int {
+            Map<String, Int> counts = {};
+            for (word in text.split(" ")) {
+                counts[word] = counts.get(word, 0) + 1;
+            }
+            return counts.size();
+        }
+        """;
+
+    /// <summary>
+    /// A compiler that builds for MinGW links the library with -static, so the DLL needs no DLL of the toolchain's.
+    /// Checked everywhere with a stand-in compiler that says it builds for x86_64-w64-mingw32 and records its command
+    /// lines; the next test checks the real DLL on Windows.
+    /// </summary>
+    [Fact]
+    public async Task ForAMinGwCompiler_TheSharedLibraryLinksTheToolchainsRuntimeIn()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        string compiler = WriteStandInCompiler("x86_64-w64-mingw32");
+        _folder.Write("scoring.flet", Scoring);
+        (int exitCode, string output, string error) = await RunFrog("build", "--lib", "scoring.flet", "--shared",
+            "--cc", compiler, "--plain");
+        Assert.True(exitCode == 0, output + error);
+        string link = Assert.Single(File.ReadAllLines(_folder.Full("cc.log")), line => line.Contains(" -shared ", StringComparison.Ordinal));
+        Assert.Contains(" -static ", link, StringComparison.Ordinal);
+
+        // A compiler for another target links as before.
+        File.Delete(_folder.Full("cc.log"));
+        compiler = WriteStandInCompiler("x86_64-linux-gnu");
+        (exitCode, output, error) = await RunFrog("build", "--lib", "scoring.flet", "--shared", "--cc", compiler, "--plain");
+        Assert.True(exitCode == 0, output + error);
+        Assert.DoesNotContain(File.ReadAllLines(_folder.Full("cc.log")), line => line.Contains("-static", StringComparison.Ordinal));
+    }
+
+    /// <summary>frog run --native links a program the same way: it runs without MinGW on PATH.</summary>
+    [Fact]
+    public async Task ForAMinGwCompiler_ANativeProgramLinksTheToolchainsRuntimeIn()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        string compiler = WriteStandInCompiler("x86_64-w64-windows-gnu");
+        _folder.Write("main.flet", "print(6 * 7)\n");
+        (int exitCode, string output, string error) = await RunFrog("run", "main.flet", "--native", "--cc", compiler, "--plain");
+        Assert.True(exitCode == 0, output + error);
+        Assert.Contains("42", output);
+        string link = Assert.Single(File.ReadAllLines(_folder.Full("cc.log")), line => line.Contains(" -o ", StringComparison.Ordinal));
+        Assert.Contains(" -static ", link, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// On Windows, with MinGW's gcc (FROGLET_MINGW_CC, else gcc on PATH when it builds for MinGW): every DLL the built
+    /// library imports is beside it or in System32, which is where a host that loads it with the safe search order
+    /// looks (the CPU renderer's error 126 when libwinpthread-1.dll was neither).
+    /// </summary>
+    [Fact]
+    public async Task OnWindows_ADllBuiltByMinGwImportsNothingButTheSystemsDlls()
+    {
+        if (!OperatingSystem.IsWindows() || await MinGwCompiler() is not { } compiler)
+            return;
+        _folder.Write("words.flet", WordCount);
+        (int exitCode, string output, string error) = await RunFrog("build", "--lib", "words.flet", "--shared",
+            "--cc", compiler, "--plain");
+        Assert.True(exitCode == 0, output + error);
+        string build = _folder.Full("build");
+        IReadOnlyList<string> imports = PeImports.Read(Path.Combine(build, "words.dll"));
+        Assert.NotEmpty(imports);
+        Assert.All(imports, name => Assert.True(
+            File.Exists(Path.Combine(Environment.SystemDirectory, name)) || name.StartsWith("api-ms-win-", StringComparison.OrdinalIgnoreCase) ||
+            File.Exists(Path.Combine(build, name)),
+            $"words.dll imports {name}, which is neither beside it nor in System32: {string.Join(", ", imports)}"));
+        Assert.DoesNotContain(imports, name => name.StartsWith("libgcc", StringComparison.OrdinalIgnoreCase) ||
+                                               name.StartsWith("libwinpthread", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>The import reader itself, on a PE file every machine has: this test assembly, which imports mscoree.dll.</summary>
+    [Fact]
+    public void PeImports_ReadsTheDllsAFileImports()
+    {
+        Assert.Equal(["mscoree.dll"], PeImports.Read(typeof(FrogBuildLibTests).Assembly.Location));
+    }
+
+    /// <summary>
+    /// A stand-in C compiler (a shell script): it says it builds for <paramref name="target"/>, records each command line
+    /// in cc.log, and writes a program printing 42 wherever -o points.
+    /// </summary>
+    private string WriteStandInCompiler(string target)
+    {
+        string log = _folder.Full("cc.log");
+        string path = _folder.Write("stand-in-cc", $$"""
+            #!/bin/sh
+            case "$1" in
+                -dumpmachine) echo {{target}}; exit 0 ;;
+                --version) echo "stand-in-cc 1.0"; exit 0 ;;
+            esac
+            echo " $* " >> '{{log}}'
+            out=""
+            while [ $# -gt 0 ]; do
+                if [ "$1" = "-o" ]; then out="$2"; fi
+                shift
+            done
+            if [ -n "$out" ]; then printf '#!/bin/sh\necho 42\n' > "$out"; chmod +x "$out"; fi
+            """.ReplaceLineEndings("\n"));
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        return path;
+    }
+
+    /// <summary>MinGW's gcc: FROGLET_MINGW_CC, else gcc on PATH when it says it builds for MinGW.</summary>
+    private static async Task<string?> MinGwCompiler()
+    {
+        string? candidate = Environment.GetEnvironmentVariable("FROGLET_MINGW_CC") is { Length: > 0 } configured
+            ? configured : Find("gcc.exe");
+        if (candidate is null || !File.Exists(candidate))
+            return null;
+        ProcessStartInfo start = new(candidate, "-dumpmachine") { RedirectStandardOutput = true, UseShellExecute = false };
+        using Process process = Process.Start(start)!;
+        string target = await process.StandardOutput.ReadToEndAsync();
+        await process.WaitForExitAsync();
+        return target.Contains("mingw", StringComparison.OrdinalIgnoreCase) ? candidate : null;
+    }
+
     private static bool NoCompiler(int exitCode, string error) =>
         exitCode != 0 && error.Contains("No C compiler", StringComparison.OrdinalIgnoreCase);
 
@@ -177,6 +304,8 @@ public sealed class FrogBuildLibTests : IDisposable
         start.ArgumentList.Add(RepositoryLayout.FrogAssemblyPath);
         foreach (string argument in arguments)
             start.ArgumentList.Add(argument);
+        // Its own home: frog run --native caches the programs it builds there, never in the user's.
+        start.Environment["FROG_HOME"] = _folder.Full("frog-home");
         using Process frog = Process.Start(start)!;
         Task<string> output = frog.StandardOutput.ReadToEndAsync();
         Task<string> error = frog.StandardError.ReadToEndAsync();
