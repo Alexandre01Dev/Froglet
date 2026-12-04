@@ -22,6 +22,9 @@ TESTS = "Tests/Froglet.Registry.Tests/Froglet.Registry.Tests.csproj"
 NODE_TESTS = ["Web/Froglet.Playground.Wasm/test/embed-protocol.mjs", "Web/Froglet.Playground.Wasm/test/froglet-code.mjs"]
 # A mutant of Froglet itself (the trace of values) is judged by Froglet's own tests of it.
 CORE = ("Froglet/", "Tests/Froglet.Tests/Froglet.Tests.csproj", "FullyQualifiedName~ValueTraceTests|FullyQualifiedName~DebuggerTests")
+# A mutant of the resolver is judged by Froglet's package tests (resolver, end to end).
+RESOLVER = ("Froglet.Packages/FrogResolver.cs", "Tests/Froglet.Tests/Froglet.Tests.csproj",
+            "FullyQualifiedName~FrogPackageResolverTests|FullyQualifiedName~FrogPackageEndToEndTests")
 # With FROGLET_WWWROOT naming a built playground (see runtime-frame.mjs), a mutant of the frame's scripts is copied
 # there too and the runtime frame is exercised for real.
 WWWROOT = os.environ.get("FROGLET_WWWROOT")
@@ -109,6 +112,12 @@ MUTANTS = [
     ("M73", "Froglet.Registry/Web/Pages.cs", ': Html.Of($"<code>{content}</code>");', ': Html.Raw($"<code>{content}</code>");', "the Code tab puts a file's text in the page as markup"),
     ("M74", "Web/Froglet.Playground.Wasm/Lsp/WebLanguageServer.cs", "packaged is { Exclusive: true } ? Array.Empty<CompletionEntry>() :", "false ? Array.Empty<CompletionEntry>() :", "after json. the standard library's generic members drown the package's names"),
     ("M75", "Web/Froglet.Playground.Wasm/Lsp/PackageSymbols.cs", "            return (Exports(module).ToArray(), [], true);", "            return null;", "no completion of a package's names after m."),
+    ("M76", "Froglet.Packages/FrogResolver.cs", "Available(index),\n                    Yanked: Yanked(index)));", "Available(index)));", "a failed range does not name its yanked versions"),
+    ("M77", "Froglet.Packages/FrogResolver.cs", "Available(other), Yanked: Yanked(other)));", "Available(other)));", "a clash on a picked package does not name its yanked versions"),
+    ("M78", "Froglet.Packages/FrogResolver.cs", "index.Versions.Where(version => version.Yanked == yanked)", "index.Versions.Where(version => !version.Yanked)", "yanked versions listed as available"),
+    ("M79", "Froglet.Packages/FrogResolver.cs", '? "  Every published version is yanked."', '? "  No version is published."', "only yanked versions said to be none published"),
+    ("M80", "Froglet.Packages/FrogResolver.cs", "(Yanked is { Count: > 0 }\n                    ? $\"\\n  Yanked", "(false\n                    ? $\"\\n  Yanked", "the yanked versions never listed"),
+    ("M81", "Froglet.Packages/FrogResolver.cs", "(Available.Count > 0", "(Available.Count >= 0", "an empty list said to be the published versions"),
     ("M25", "Froglet.Registry/Web/WebAuth.cs", "!remote.MapToIPv6().Equals(proxy.MapToIPv6())", "false", "X-Forwarded-For believed from anyone"),
 ]
 
@@ -149,7 +158,8 @@ def main():
                 shutil.copyfile(file, pathlib.Path(WWWROOT) / file.name)
                 if run(["node", FRAME_TEST, "Debug"]).returncode != 0:
                     node.append(FRAME_TEST)
-            tests, test_filter = (CORE[1], ["--filter", CORE[2]]) if path.startswith(CORE[0]) else (TESTS, [])
+            route = next((r for r in (CORE, RESOLVER) if path.startswith(r[0])), None)
+            tests, test_filter = (route[1], ["--filter", route[2]]) if route else (TESTS, [])
             build = None if node else run(["dotnet", "build", tests, "-nologo", "-v", "q", "-m:2"])
             if node:
                 verdict = "killed by " + ", ".join(pathlib.Path(test).name for test in node)
@@ -168,7 +178,7 @@ def main():
         report.append(f"{name} {verdict} — {what} ({path}, {time.time() - started:.0f} s)")
         print(report[-1], flush=True)
     run(["dotnet", "build", TESTS, "-nologo", "-v", "q", "-m:2"])  # leave the tree built from the real sources
-    if any(path.startswith(CORE[0]) for name, path, *_ in MUTANTS if not wanted or name in wanted):
+    if any(path.startswith((CORE[0], RESOLVER[0])) for name, path, *_ in MUTANTS if not wanted or name in wanted):
         run(["dotnet", "build", CORE[1], "-nologo", "-v", "q", "-m:2"])
     (ROOT / "Tests/Froglet.Registry.Tests/mutants-report.txt").write_text("\n".join(report) + "\n", encoding="utf-8")
     survivors = [line for line in report if "SURVIVED" in line or "NOT APPLIED" in line]

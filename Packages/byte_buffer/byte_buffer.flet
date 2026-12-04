@@ -14,22 +14,47 @@
 // signed forms apply ZigZag first. Adler-32 is the checksum of RFC 1950, section 8.2.
 
 /// Appends bytes to a list it owns. Read the result from `bytes`.
+///
+/// ```froglet
+/// var writer = ByteWriter();
+/// writer.u8(7);
+/// writer.u16(513);
+/// print(writer.bytes);   // [7, 1, 2]
+/// ```
 export class ByteWriter {
     /// The bytes: what the writer produced, or what the reader reads.
     var bytes: List<UInt8> = [];
 
     /// How many bytes were written.
+    ///
+    /// ```froglet
+    /// var writer = ByteWriter();
+    /// writer.u32(1);
+    /// print(writer.length());   // 4
+    /// ```
     fun length(): Int {
         return this.bytes.length;
     }
 
     /// One byte, 0 to 255.
+    ///
+    /// ```froglet
+    /// var writer = ByteWriter();
+    /// writer.u8(255);
+    /// print(writer.bytes);   // [255]
+    /// ```
     fun u8(value: Int) {
         UInt8 byte1 = value;
         this.bytes.add(byte1);
     }
 
     /// An unsigned 16-bit integer, little-endian.
+    ///
+    /// ```froglet
+    /// var writer = ByteWriter();
+    /// writer.u16(258);
+    /// print(writer.bytes);   // [2, 1]
+    /// ```
     fun u16(value: Int) {
         UInt8 byte2 = value % 256;
         this.bytes.add(byte2);
@@ -38,6 +63,12 @@ export class ByteWriter {
     }
 
     /// An unsigned 32-bit integer, little-endian.
+    ///
+    /// ```froglet
+    /// var writer = ByteWriter();
+    /// writer.u32(16909060);
+    /// print(writer.bytes);   // [4, 3, 2, 1]
+    /// ```
     fun u32(value: Int) {
         Int rest = value;
         UInt8 byte4 = rest % 256;
@@ -53,6 +84,13 @@ export class ByteWriter {
     }
 
     /// A non-negative Int in one to nine bytes (Fory VAR_UINT64): small values take one byte.
+    ///
+    /// ```froglet
+    /// var writer = ByteWriter();
+    /// writer.varUInt(5);
+    /// writer.varUInt(300);
+    /// print(writer.bytes);   // [5, 172, 2]
+    /// ```
     fun varUInt(value: Int) {
         Int rest = value;
         Int written = 0;
@@ -67,6 +105,13 @@ export class ByteWriter {
     }
 
     /// Any Int in one to nine bytes (Fory VARINT64, ZigZag): values near zero, of either sign, take one byte.
+    ///
+    /// ```froglet
+    /// var writer = ByteWriter();
+    /// writer.varInt(-3);
+    /// writer.varInt(3);
+    /// print(writer.bytes);   // [5, 6]
+    /// ```
     fun varInt(value: Int) {
         // ZigZag is 2m for m >= 0 and 2m + 1 for -(m + 1). Written without ever forming 2m, which would overflow.
         Int sign = 0;
@@ -96,6 +141,12 @@ export class ByteWriter {
     }
 
     /// A 64-bit float as its eight IEEE 754 bytes, little-endian (Fory FLOAT64).
+    ///
+    /// ```froglet
+    /// var writer = ByteWriter();
+    /// writer.f64(1.5);
+    /// print(writer.bytes);   // [0, 0, 0, 0, 0, 0, 248, 63]
+    /// ```
     fun f64(value: Float) {
         List<Int> parts = floatParts(value);
         this.u32(parts[0]);
@@ -103,6 +154,13 @@ export class ByteWriter {
     }
 
     /// Every byte of `source`, as is.
+    ///
+    /// ```froglet
+    /// var writer = ByteWriter();
+    /// List<UInt8> source = [1, 2, 3];
+    /// writer.raw(source);
+    /// print(writer.bytes);   // [1, 2, 3]
+    /// ```
     fun raw(source: List<UInt8>) {
         List<UInt8> target = this.bytes;
         for (byte in source) {
@@ -111,6 +169,13 @@ export class ByteWriter {
     }
 
     /// A byte string: its length as a `varUInt`, then its bytes (Fory BINARY).
+    ///
+    /// ```froglet
+    /// var writer = ByteWriter();
+    /// List<UInt8> source = [1, 2, 3];
+    /// writer.block(source);
+    /// print(writer.bytes);   // [3, 1, 2, 3]
+    /// ```
     fun block(source: List<UInt8>) {
         this.varUInt(source.length);
         this.raw(source);
@@ -121,6 +186,12 @@ export class ByteWriter {
 ///
 /// A read that does not fit sets `failed` and returns zero (or an empty list); so does a variable-length integer
 /// that is malformed. Reads after a failure return zero too, so a decoder checks `failed` once, at the end.
+///
+/// ```froglet
+/// List<UInt8> bytes = [7, 1, 2];
+/// var reader = ByteReader(bytes);
+/// print(reader.readU8(), reader.readU16(), reader.finished());   // 7 513 true
+/// ```
 export class ByteReader {
     /// The bytes: what the writer produced, or what the reader reads.
     var bytes: List<UInt8> = [];
@@ -132,6 +203,12 @@ export class ByteReader {
     var failed: Bool = false;
 
     /// Reads the whole of `bytes`.
+    ///
+    /// ```froglet
+    /// List<UInt8> bytes = [7, 1, 2];
+    /// var reader = ByteReader(bytes);
+    /// print(reader.remaining());   // 3
+    /// ```
     init(bytes: List<UInt8>) {
         this.bytes = bytes;
         this.at = 0;
@@ -139,6 +216,12 @@ export class ByteReader {
     }
 
     /// Reads `bytes` from `start` (included) to `end` (excluded) only. Bounds outside the list fail the reader.
+    ///
+    /// ```froglet
+    /// List<UInt8> bytes = [9, 9, 5, 9];
+    /// var reader = ByteReader.slice(bytes, 2, 3);
+    /// print(reader.readU8(), reader.finished());   // 5 true
+    /// ```
     init slice(bytes: List<UInt8>, start: Int, end: Int) {
         this.bytes = bytes;
         this.at = start;
@@ -151,16 +234,39 @@ export class ByteReader {
     }
 
     /// How many bytes are left.
+    ///
+    /// ```froglet
+    /// List<UInt8> bytes = [7, 1, 2];
+    /// var reader = ByteReader(bytes);
+    /// reader.readU8();
+    /// print(reader.remaining());   // 2
+    /// ```
     fun remaining(): Int {
         return this.end - this.at;
     }
 
     /// True once every byte was read and nothing failed.
+    ///
+    /// ```froglet
+    /// List<UInt8> bytes = [7];
+    /// var reader = ByteReader(bytes);
+    /// print(reader.finished());   // false
+    /// reader.readU8();
+    /// print(reader.finished());   // true
+    /// reader.readU8();
+    /// print(reader.finished(), reader.failed);   // false true
+    /// ```
     fun finished(): Bool {
         return !this.failed && this.at == this.end;
     }
 
     /// One byte, 0 to 255: what `u8` wrote.
+    ///
+    /// ```froglet
+    /// List<UInt8> bytes = [200];
+    /// var reader = ByteReader(bytes);
+    /// print(reader.readU8());   // 200
+    /// ```
     fun readU8(): Int {
         if (this.failed || this.at >= this.end) {
             this.failed = true;
@@ -172,6 +278,12 @@ export class ByteReader {
     }
 
     /// An unsigned 16-bit integer, little-endian: what `u16` wrote.
+    ///
+    /// ```froglet
+    /// List<UInt8> bytes = [2, 1];
+    /// var reader = ByteReader(bytes);
+    /// print(reader.readU16());   // 258
+    /// ```
     fun readU16(): Int {
         if (this.failed || this.end - this.at < 2) {
             this.failed = true;
@@ -183,6 +295,12 @@ export class ByteReader {
     }
 
     /// An unsigned 32-bit integer, little-endian: what `u32` wrote.
+    ///
+    /// ```froglet
+    /// List<UInt8> bytes = [4, 3, 2, 1];
+    /// var reader = ByteReader(bytes);
+    /// print(reader.readU32());   // 16909060
+    /// ```
     fun readU32(): Int {
         if (this.failed || this.end - this.at < 4) {
             this.failed = true;
@@ -197,6 +315,12 @@ export class ByteReader {
     }
 
     /// The Int a `varUInt` wrote. A value that does not fit a non-negative Int fails the reader.
+    ///
+    /// ```froglet
+    /// List<UInt8> bytes = [172, 2];
+    /// var reader = ByteReader(bytes);
+    /// print(reader.readVarUInt());   // 300
+    /// ```
     fun readVarUInt(): Int {
         Int value = 0;
         Int scale = 1;
@@ -223,6 +347,12 @@ export class ByteReader {
     }
 
     /// The Int a `varInt` wrote.
+    ///
+    /// ```froglet
+    /// List<UInt8> bytes = [5, 6];
+    /// var reader = ByteReader(bytes);
+    /// print(reader.readVarInt(), reader.readVarInt());   // -3 3
+    /// ```
     fun readVarInt(): Int {
         Int first = this.readU8();
         if (this.failed) {
@@ -264,6 +394,12 @@ export class ByteReader {
     }
 
     /// The Float an `f64` wrote.
+    ///
+    /// ```froglet
+    /// List<UInt8> bytes = [0, 0, 0, 0, 0, 0, 248, 63];
+    /// var reader = ByteReader(bytes);
+    /// print(reader.readF64());   // 1.5
+    /// ```
     fun readF64(): Float {
         Int low = this.readU32();
         Int high = this.readU32();
@@ -274,6 +410,12 @@ export class ByteReader {
     }
 
     /// The next `count` bytes as a new list. A count that is negative or larger than what is left fails the reader.
+    ///
+    /// ```froglet
+    /// List<UInt8> bytes = [1, 2, 3, 4];
+    /// var reader = ByteReader(bytes);
+    /// print(reader.readRaw(3), reader.remaining());   // [1, 2, 3] 1
+    /// ```
     fun readRaw(count: Int): List<UInt8> {
         List<UInt8> result = [];
         if (this.failed || count < 0 || count > this.end - this.at) {
@@ -290,12 +432,25 @@ export class ByteReader {
     }
 
     /// The byte string a `block` wrote. Its length is checked against what is left before anything is copied.
+    ///
+    /// ```froglet
+    /// List<UInt8> bytes = [3, 1, 2, 3];
+    /// var reader = ByteReader(bytes);
+    /// print(reader.readBlock());   // [1, 2, 3]
+    /// ```
     fun readBlock(): List<UInt8> {
         Int count = this.readVarUInt();
         return this.readRaw(count);
     }
 
     /// Moves forward by `count` bytes without reading them.
+    ///
+    /// ```froglet
+    /// List<UInt8> bytes = [1, 2, 3];
+    /// var reader = ByteReader(bytes);
+    /// reader.skip(2);
+    /// print(reader.readU8());   // 3
+    /// ```
     fun skip(count: Int) {
         if (this.failed || count < 0 || count > this.end - this.at) {
             this.failed = true;
@@ -306,6 +461,11 @@ export class ByteReader {
 }
 
 /// The Adler-32 checksum (RFC 1950) of `bytes` from `start` (included) to `end` (excluded), as an unsigned 32-bit Int.
+///
+/// ```froglet
+/// List<UInt8> bytes = [97, 98, 99];
+/// print(adler32(bytes, 0, 3));   // 38600999
+/// ```
 export fun adler32(bytes: List<UInt8>, start: Int, end: Int): Int {
     Int a = 1;
     Int b = 0;
@@ -329,6 +489,10 @@ export fun adler32(bytes: List<UInt8>, start: Int, end: Int): Int {
 }
 
 /// The two 32-bit halves, low then high, of a Float's IEEE 754 binary64 form.
+///
+/// ```froglet
+/// print(floatParts(1.5));   // [0, 1073217536]
+/// ```
 export fun floatParts(value: Float): List<Int> {
     if (!(value >= 0.0) && !(value < 0.0)) {     // NaN: the only value that is on neither side of zero
         return [0, 2146959360];                    // the quiet NaN 0x7FF8000000000000
@@ -386,6 +550,10 @@ export fun floatParts(value: Float): List<Int> {
 }
 
 /// The Float whose IEEE 754 binary64 form has these two 32-bit halves.
+///
+/// ```froglet
+/// print(floatFromParts(0, 1073217536));   // 1.5
+/// ```
 export fun floatFromParts(low: Int, high: Int): Float {
     Bool negative = high >= 2147483648;
     Int rest = high;
