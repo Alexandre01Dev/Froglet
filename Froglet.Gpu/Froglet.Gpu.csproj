@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- frog.gpu: the Froglet extension `use frog.gpu` / `@gpu`. An annotated function runs on the GPU if there is one
+       (frog-gpu, C ABI fgpu_, loaded at run time), otherwise in parallel on the CPU cores. Never in the language
+       core: a host enables it with `FrogGpu.Register(builder)`. See Docs/froglet/gpu.md. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <RootNamespace>Froglet.Gpu</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Froglet/Froglet.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Froglet.Gpu.Tests" />
+    <EmbeddedResource Include="package/froglet-package.json" LogicalName="frog.gpu.froglet-package.json" />
+  </ItemGroup>
+</Project>

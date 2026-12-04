@@ -1730,7 +1730,8 @@ public static class IlDynamicOperations
             int spanStart,
             int spanLength)
         {
-            FletCallContext callContext = new(host!, filePath, new TextSpan(spanStart, spanLength));
+            // The context is the object runtime, as on the VM: a native method can return a new list or map.
+            FletCallContext callContext = new(host!, filePath, new TextSpan(spanStart, spanLength), this);
             FletCallResult result;
             try
             {
