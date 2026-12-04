@@ -49,13 +49,6 @@ public sealed class GpuExampleTests(ITestOutputHelper log)
                      (GpuMode.Gpu, false) })
         {
             GpuTestHost.RunResult run = GpuTestHost.Run(source, mode, il);
-            if (il && run.Error is { } e && e.Contains("GpuArray.toList", StringComparison.Ordinal))
-            {
-                // Typed IL calls a native method without the object runtime (IlDynamicOperations.InvokeNative), so a
-                // method cannot return a new list there yet. Until Froglet passes it, the message says so exactly.
-                Assert.Contains("FLET2001: GpuArray.toList: this backend does not expose its runtime.", e);
-                continue;
-            }
             Assert.True(run.Error is null, $"{file} {mode}{(il ? " IL" : "")}: {run.Error}");
             Assert.Equal(transcript.ReplaceLineEndings("\n"), run.Output.ReplaceLineEndings("\n"));
             if (mode == GpuMode.Gpu && GpuTestHost.RequireGpu && file != "integers.flet")
