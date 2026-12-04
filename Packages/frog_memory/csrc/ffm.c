@@ -8,8 +8,9 @@
  *   - the dispatcher puts each job in a queue of its governor, with its thread tag; Froglet takes the jobs of its own
  *     thread (ffm_job_take) and runs them in two steps, fm_job_begin and fm_job_end, calling the Froglet releaser or
  *     stop function in between, on that thread;
- *   - the wake callback raises a flag (ffm_gov_woken), so a pass asked by another thread (the system watcher, an
- *     account crossing its threshold) runs where Froglet runs it, and posts its jobs there;
+ *   - the wake callback raises a flag (ffm_gov_woken, lowered by the next ffm_govern), so a pass asked by another
+ *     thread (the system watcher, an account crossing its threshold) runs where Froglet runs it, and posts its jobs
+ *     there;
  *   - events go into a ring of the last FFM_EVENTS, read with ffm_event_take;
  *   - releasers and stop callbacks are a placeholder that is never called: with a dispatcher and a non-zero thread
  *     tag, frog-memory only posts them. ffm_account_set_releaser and ffm_node_set_stop refuse tag 0, which frog-memory
@@ -180,23 +181,27 @@ FFM_EXPORT int32_t ffm_gov_destroy(int64_t gov) {
     return FM_OK;
 }
 
-/* 1 if a pass was asked since the last call (and clears it), 0 if not, FM_E_HANDLE for an unknown governor. */
+/* 1 if a pass was asked since the last ffm_govern (which lowers the flag), 0 if not, FM_E_HANDLE for an unknown
+ * governor. */
 FFM_EXPORT int32_t ffm_gov_woken(int64_t gov) {
     ffm_lock(&ffm_mu);
     ffm_gov_state *s = ffm_find_locked(gov);
     int32_t r = s ? s->woken : FM_E_HANDLE;
-    if (s) s->woken = 0;
     ffm_unlock(&ffm_mu);
     return r;
 }
 
-/* A pass. The pressure level is reset first, so that after it ffm_gov_level says what this pass took into account
- * (FM_EV_PRESSURE sets it): a system signal is one-shot, consumed by the next pass, and re-sent by the watcher while
- * the pressure lasts. */
+/* A pass. The wake flag is lowered first: this pass is the one that was asked for (frog-memory raises it again if
+ * another is needed). The pressure level is reset too, so that after the pass ffm_gov_level says what this pass took
+ * into account (FM_EV_PRESSURE sets it): a system signal is one-shot, consumed by the next pass, and re-sent by the
+ * watcher while the pressure lasts. */
 FFM_EXPORT int32_t ffm_govern(int64_t gov) {
     ffm_lock(&ffm_mu);
     ffm_gov_state *s = ffm_find_locked(gov);
-    if (s) s->level = FM_PRESSURE_NONE;
+    if (s) {
+        s->woken = 0;
+        s->level = FM_PRESSURE_NONE;
+    }
     ffm_unlock(&ffm_mu);
     return fm_govern((fm_gov)gov);
 }

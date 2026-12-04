@@ -94,6 +94,20 @@ fun testTreeLimitsAndSums() {
     check(page.stats().softLimit == 800, "setLimits");
     check(throws(fun(): Any { return page.child("bad", softPct: 150); }, "invalid argument"), "soft over 100");
     check(throws(fun(): Any { page.setLimits(sharePct: -1); return 0; }, "invalid argument"), "share below 0");
+    // The bounds themselves: 100 % is a limit, 101 % and -1 % are not.
+    page.child("full", softPct: 100, sharePct: 100).destroy();
+    check(throws(fun(): Any { return page.child("bad", softPct: 101); }, "invalid argument"), "soft 101");
+    check(throws(fun(): Any { return page.child("bad", sharePct: 101); }, "invalid argument"), "share 101");
+    check(throws(fun(): Any { return page.child("bad", softPct: -1); }, "invalid argument"), "soft -1");
+    check(throws(fun(): Any { return page.child("bad", sharePct: -1); }, "invalid argument"), "share -1");
+    page.setLimits(hard: 1000, softPct: 100, sharePct: 100);
+    check(throws(fun(): Any { page.setLimits(softPct: 101); return 0; }, "invalid argument"), "limits soft 101");
+    check(throws(fun(): Any { page.setLimits(sharePct: 101); return 0; }, "invalid argument"), "limits share 101");
+    check(throws(fun(): Any { page.setLimits(softPct: -1); return 0; }, "invalid argument"), "limits soft -1");
+    var far = Governor.attach(gov.handle, 4294967295);   // the largest tag a node can carry
+    far.root().child("far").destroy();
+    var beyond = Governor.attach(gov.handle, 4294967296);
+    check(throws(fun(): Any { return beyond.root().child("x"); }, "invalid argument"), "a tag beyond 32 bits");
     check(gov.node(page.handle).stats().name == "page", "node by handle");
     check(throws(fun(): Any { return gov.node(12345); }, "invalid or destroyed handle"), "a bogus node");
     page.destroy();
@@ -115,6 +129,7 @@ fun testAccountCounters() {
     a.sub(500);
     check(a.usage() == 0 && a.stats().underflows == 1 && a.stats().peak == 90, "sub clamps");
     check(!a.set(70) && a.usage() == 70, "set");
+    check(a.set(900) && !a.set(70), "set says when it crosses the threshold");
     var root = gov.root().account("big");
     check(root.add(750), "crossing 800 wants a pass");
     check(a.stats().refused == 1 && a.stats().name == "a" && a.stats().node == page.handle, "stats ${a.stats()}");
@@ -149,6 +164,12 @@ fun testReleaseRunsOnlyWhenAsked() {
     a.add(500);
     gov.govern();
     check(gov.waiting() == 0, "no releaser, no job");
+    // A releaser removed after its job was posted: the job runs, gives nothing, and counts nothing.
+    a.setReleaser(giveAll(a));
+    gov.govern();
+    check(gov.waiting() == 1, "posted");
+    a.clearReleaser();
+    check(gov.runJobs() == 1 && a.stats().released == 150 && a.stats().releaseCalls == 2, "nothing: ${a.stats()}");
     gov.dispose();
 }
 
@@ -353,6 +374,21 @@ fun testTickGovernsOnlyWhenAsked() {
     check(gov.tick() == 1 && a.usage() == 800, "tick: pass and run");
     check(gov.tick() == 0, "then quiet");
     gov.dispose();
+    // A tick with nothing asked runs no pass. The witness: every pass resets the pressure level it reports, so a
+    // level that stays means no pass ran.
+    var quiet = Governor(10000);
+    quiet.signalPressure(Pressure.Low);
+    quiet.tick();
+    check(quiet.pressure() == Pressure.Low, "the asked pass took the signal");
+    quiet.tick();
+    check(quiet.pressure() == Pressure.Low, "a second tick ran no pass");
+    quiet.signalPressure(Pressure.Moderate);
+    quiet.govern();                              // the pass that was asked for, run directly
+    quiet.tick();
+    check(quiet.pressure() == Pressure.Moderate, "govern() served the request: tick ran no other pass");
+    quiet.govern();
+    check(quiet.pressure() == Pressure.None, "a pass without a signal");
+    quiet.dispose();
 }
 
 fun testPressure() {
@@ -382,6 +418,16 @@ fun testPressure() {
     check(gov.pressure() == Pressure.Moderate, "the highest signal since the last pass");
     check(throws(fun(): Any { gov.setPressureSettings(low: 101); return 0; }, "invalid argument"), "over 100 %");
     check(throws(fun(): Any { gov.setPressureSettings(refireMs: -5); return 0; }, "invalid argument"), "negative");
+    gov.setPressureSettings(refireMs: 4294967295);
+    check(throws(fun(): Any { gov.setPressureSettings(refireMs: 4294967296); return 0; }, "invalid argument"), "refire");
+    check(throws(fun(): Any { gov.setPressureSettings(cgroupModerate: 2147483648); return 0; }, "invalid argument"),
+        "a field beyond 32 bits");
+    check(throws(fun(): Any { gov.setPressureSettings(psiSomeLow: -2147483649); return 0; }, "invalid argument"),
+        "a field below 32 bits");
+    gov.setPressureSettings(psiSomeLow: -1, cgroupModerate: -1);   // -1: the rule is off
+    gov.signalPressure(Pressure.None);
+    gov.govern();
+    check(gov.pressure() == Pressure.None, "None signals nothing");
     gov.watchSystem(100);
     check(throws(fun(): Any { gov.watchSystem(100); return 0; }, "invalid state"), "one watcher");
     gov.stopWatching();
@@ -416,7 +462,13 @@ fun testEvents() {
         a.sub(900);
         gov.govern();
     }
-    check(gov.events().length == 256 && gov.droppedEvents() == 44, "the last 256 are kept: ${gov.droppedEvents()}");
+    var kept = gov.events();
+    check(kept.length == 256 && gov.droppedEvents() == 44, "the last 256 are kept: ${gov.droppedEvents()}");
+    Bool alternate = true;
+    for (i in 1..256) {
+        alternate = alternate && kept[i].kind != kept[i - 1].kind;
+    }
+    check(alternate && kept[255].kind == EventKind.SoftClear, "oldest first, in order: ${kinds(kept[0:4])}");
     gov.runJobs();
     gov.events();
     gov.signalPressure(Pressure.Critical);
@@ -426,6 +478,21 @@ fun testEvents() {
         seen = seen || (e.kind == EventKind.Pressure && e.level == Pressure.Critical && e.name == "app");
     }
     check(seen, "a pressure event");
+    gov.dispose();
+}
+
+fun testAFullQueueDropsJobs() {
+    var gov = Governor(10);   // soft 8; 1100 accounts of 10 bytes: every one is asked
+    List<Account> accounts = [];
+    for (i in 0..1100) {
+        var a = gov.root().account("a");
+        a.setReleaser(giveAll(a));
+        a.add(10);
+        accounts.add(a);
+    }
+    gov.govern();
+    check(gov.waiting() == 1024 && gov.droppedJobs() == 76, "${gov.waiting()} waiting, ${gov.droppedJobs()} dropped");
+    check(gov.runJobs() == 1024 && gov.waiting() == 0, "all run");
     gov.dispose();
 }
 

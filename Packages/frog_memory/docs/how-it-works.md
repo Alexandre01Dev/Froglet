@@ -75,11 +75,12 @@ would be exceeded".
 
 `tools/test.sh` runs everything, in a temporary copy with its own `FROG_HOME`:
 
-- `frog_memory_test.flet`, 18 tests against the real library: lifetimes and views, the 16-governor limit, limits and
-  sums, the counters, releases asked and run, answers clamped and drops measured, the order (hidden, then cheap),
-  a throwing releaser, stops, two views on one thread each running only their own jobs, **a worker thread whose
-  releaser runs on the worker's OS thread and never on the main one**, a name buffer of the adapter kept per thread, `tick`, pressure levels and settings, events
-  and the ring, stale jobs, cleanup;
+- `frog_memory_test.flet`, 19 tests against the real library: lifetimes and views, the 16-governor limit, limits and
+  sums with the bounds of every argument, the counters, releases asked and run, answers clamped and drops measured,
+  the order (hidden, then cheap), a throwing releaser, stops, two views on one thread each running only their own
+  jobs, **a worker thread whose releaser runs on the worker's OS thread and never on the main one**, the adapter's
+  name buffer kept per thread, `tick` running a pass only when one was asked for, pressure levels and settings,
+  events and the ring (oldest first after it overflows), a full job queue, stale jobs, cleanup;
 - every example of the doc comments and of the README (`tools/examples.py --run`), compared line by line with the
   output its comments give; `docs/examples.md` must be what the doc comments give;
 - `examples/frame_loop.flet` and `examples/worker.flet`, compared with their `.out` files;

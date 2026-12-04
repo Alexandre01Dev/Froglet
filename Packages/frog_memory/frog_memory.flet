@@ -587,6 +587,18 @@ export class Governor : Disposable {
         }
     }
 
+    /// Jobs lost because the queue of posted, not yet run jobs was full (1024 per governor). The governor reports
+    /// each as `EventKind.JobLost` after the job timeout and asks again at a later pass.
+    ///
+    /// ```froglet
+    /// var gov = Governor(0);
+    /// print(gov.droppedJobs());   // 0
+    /// gov.dispose();
+    /// ```
+    fun droppedJobs(): Int {
+        return check(ffm_jobs_dropped(this.live()), "droppedJobs");
+    }
+
     /// Events dropped because `events()` was not called in time.
     ///
     /// ```froglet

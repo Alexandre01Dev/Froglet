@@ -23,9 +23,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), "tools"))
 from mutants import function_ranges, mutations_of  # noqa: E402  (Packages/tools/mutants.py)
 
 FUNCTIONS = ["check", "levelCode", "levelOf", "kindOf", "live", "node", "account", "govern", "runJobs", "waiting",
-             "tick", "events", "dispose", "child", "setStop", "clearStop", "destroy", "add", "set", "tryAdd",
+             "tick", "events", "droppedJobs", "dispose", "child", "setStop", "clearStop", "destroy", "add", "set", "tryAdd",
              "setReleaser", "clearReleaser", "stats"]
-SKIP_C = ("#include", "#define", "#if", "#else", "#endif", "typedef", "/*", " *", "static FFM_TLS", "FFM_EXPORT")
+SKIP_C = ("#include", "#define", "#if", "#else", "#endif", "typedef", "/*", "*", "static FFM_TLS", "FFM_EXPORT")
 
 
 def run(cmd, folder, timeout):
@@ -42,6 +42,7 @@ def main():
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--report", required=True)
     parser.add_argument("--only", choices=["flet", "c"], default=None)
+    parser.add_argument("--match", default="", help="only mutate lines containing this text")
     args = parser.parse_args()
     frog = os.path.abspath(args.frog)
     base = tempfile.mkdtemp(prefix="frog-memory-mutants.")
@@ -74,13 +75,15 @@ def main():
             mutants = []
             if native:
                 for number, line in enumerate(original):
-                    if line.strip().startswith(SKIP_C):
+                    if line.strip().startswith(SKIP_C) or args.match not in line:
                         continue
                     for column, old, new, kind in mutations_of(line):
                         mutants.append((number, column, old, new, kind, "ffm.c"))
             else:
                 for first, last, name in function_ranges(original, FUNCTIONS):
                     for number in range(first, last):
+                        if args.match not in original[number]:
+                            continue
                         for column, old, new, kind in mutations_of(original[number]):
                             mutants.append((number, column, old, new, kind, name))
             results = {}
@@ -115,8 +118,8 @@ def main():
                           f"tests: {baseline:.1f} s per run).")
             report.append("")
             for number, column, old, new, kind, name in survivors:
-                report.append(f"- `{name}`, line {number + 1}, {kind}: `{old}` -> `{new}` in "
-                              f"`{original[number].strip()}`")
+                mutated = original[number][:column] + new + original[number][column + len(old):]
+                report.append(f"- `{name}`, line {number + 1}, {kind}: `{old}` -> `{new}`: `{mutated.strip()}`")
             report.append("")
             print("\n".join(report[-len(survivors) - 3:-len(survivors) - 1]), flush=True)
     finally:
