@@ -1,0 +1,6 @@
+the worker is another thread: true
+jobs the main thread runs: 0
+jobs waiting for the worker: 1
+jobs the worker ran: 1
+worker: releaser ran on the worker's thread: true, 800 bytes left
+root usage: 800

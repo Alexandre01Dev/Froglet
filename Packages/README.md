@@ -15,6 +15,12 @@ manifest, a README with a runnable example, and tests.
 | [`paged_queue`](paged_queue/README.md) | a first-in first-out queue with its backlog in storage | `paged_list` |
 | [`paged_map`](paged_map/README.md) | a map with its keys in memory and its values in storage | `paged_list` |
 
+Also here, apart from the paged family:
+
+| Package | What it is | Depends on |
+|---|---|---|
+| [`frog_memory`](frog_memory/README.md) | a soft memory budget for a program: a tree of nodes and accounts, releasers and stops run on their own thread (frog-memory's C library, built at install; capability `ffi`) | |
+
 Names use `_` because a package name is also an import root (`import paged_list.{PagedList};`).
 
 Everything but `file_storage` is plain Froglet with no capability, and runs wherever Froglet runs, the browser

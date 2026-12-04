@@ -1,0 +1,16 @@
+# froglet.fletproj — frog-memory, a soft memory budget, for Froglet programs.
+name        frog_memory
+version     0.1.0
+froglet     0.1
+description A soft memory budget for a Froglet program: a tree of nodes and accounts, releasers that give memory back, a last-resort stop per node (frog-memory, built at install)
+keywords    memory budget pressure governor
+
+include std
+
+# Native code: frog-memory's C sources (csrc/fm/, copied by tools/vendor.sh, commit in csrc/fm/VERSION) and this
+# package's adapter (csrc/ffm.c), built by frog for the installing platform as one library.
+# license: none yet. frog-memory's licence is the user's decision (question Q1 of frog-memory, due 2026-12-16);
+# until then the package has no `license` line and no LICENSE file, and a registry refuses it (FrogPublishRules).
+upstream    ssh://git@192.168.0.78/alexandre/frog-memory.git 0.1.0
+capabilities ffi
+native frog_memory_native source csrc ffm.c fm/fm_core.c fm/fm_govern.c fm/fm_parse.c fm/fm_config.c fm/fm_plat_posix.c fm/fm_plat_win32.c fm/os/fm_os_linux.c fm/os/fm_os_win32.c fm/os/fm_os_apple.c fm/os/fm_os_other.c -DFM_BUILD_SHARED

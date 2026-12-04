@@ -1,0 +1,432 @@
+// Tests of frog_memory: the Froglet side over the real C library. Run: frog test (after frog install).
+import frog_memory.{Governor, Node, Account, Event, EventKind, Pressure, Cost, Visibility};
+import frog_memory.{NodeStats, AccountStats, ProcessMemory, statusText, processMemory, currentThread};
+
+fun check(condition: Bool, message: String) {
+    if (!condition) {
+        throw Error("TestFailed", message);
+    }
+}
+
+fun throws(action: fun(): Any, part: String): Bool {
+    try {
+        action();
+    } catch (error: Error) {
+        return error.message.contains(part);
+    }
+    return false;
+}
+
+fun giveAll(account: Account): fun(Int): Int {
+    return fun(max: Int): Int {
+        account.sub(max);
+        return max;
+    };
+}
+
+fun kinds(events: List<Event>): String {
+    String text = "";
+    for (e in events) {
+        text = text + "${e.kind} ";
+    }
+    return text;
+}
+
+fun testGovernorLifeAndViews() {
+    var gov = Governor(1000);
+    check(gov.handle != 0 && gov.owner && gov.thread == 1, "owner");
+    check(gov.root().stats().hardLimit == 0, "limits are computed by a pass");
+    gov.govern();
+    var root = gov.root().stats();
+    check(root.name == "app" && root.depth == 0 && root.hardLimit == 1000 && root.softLimit == 800, "root ${root}");
+    var view = Governor.attach(gov.handle, 4);
+    check(!view.owner && view.thread == 4 && view.root().handle == gov.root().handle, "view");
+    view.dispose();
+    check(view.handle == 0 && gov.root().stats().hardLimit == 1000, "a view's dispose leaves the governor");
+    gov.setBudget(2000);
+    gov.govern();
+    check(gov.root().stats().softLimit == 1600, "budget");
+    Int handle = gov.handle;
+    gov.dispose();
+    gov.dispose();
+    check(gov.handle == 0, "disposed twice");
+    check(throws(fun(): Any { return gov.root(); }, "disposed"), "a disposed governor refuses");
+    check(throws(fun(): Any { return Governor.attach(handle, 2); }, "invalid or destroyed handle"), "attach to a dead one");
+    check(throws(fun(): Any { return Governor(1000, thread: 0); }, "thread tags start at 1"), "tag 0");
+    check(throws(fun(): Any { return Governor.attach(handle, 0); }, "thread tags start at 1"), "view tag 0");
+    check(throws(fun(): Any { return Governor(-1); }, "invalid argument"), "negative budget");
+}
+
+fun testSixteenGovernorsAtMost() {
+    List<Governor> govs = [];
+    for (i in 0..16) {
+        govs.add(Governor(i));
+    }
+    check(throws(fun(): Any { return Governor(1); }, "table full"), "the 17th");
+    for (g in govs) {
+        g.dispose();
+    }
+    var again = Governor(1);
+    again.dispose();
+}
+
+fun testTreeLimitsAndSums() {
+    var gov = Governor(10000);
+    var page = gov.root().child("page", hard: 3000, softPct: 50);
+    var frame = page.child("frame", sharePct: 10);
+    var a = page.account("images");
+    var b = frame.account("dom");
+    a.add(1200);
+    b.add(300);
+    gov.govern();
+    var s = page.stats();
+    check(s.usage == 1500 && s.hardLimit == 3000 && s.softLimit == 1500 && s.children == 1 && s.accounts == 1,
+        "page ${s}");
+    var f = frame.stats();
+    check(f.hardLimit == 300 && f.softLimit == 240 && f.depth == 2 && f.parent == page.handle, "frame ${f}");
+    check(gov.root().stats().usage == 1500, "root sum");
+    page.setLimits(hard: 1000);
+    gov.govern();
+    check(page.stats().softLimit == 800, "setLimits");
+    check(throws(fun(): Any { return page.child("bad", softPct: 150); }, "invalid argument"), "soft over 100");
+    check(throws(fun(): Any { page.setLimits(sharePct: -1); return 0; }, "invalid argument"), "share below 0");
+    check(gov.node(page.handle).stats().name == "page", "node by handle");
+    check(throws(fun(): Any { return gov.node(12345); }, "invalid or destroyed handle"), "a bogus node");
+    page.destroy();
+    check(gov.root().stats().usage == 0 && gov.root().stats().children == 0, "subtree destroyed");
+    check(throws(fun(): Any { return a.usage(); }, "invalid or destroyed handle"), "its accounts are gone");
+    check(throws(fun(): Any { gov.root().destroy(); return 0; }, "invalid state"), "not the root");
+    gov.dispose();
+}
+
+fun testAccountCounters() {
+    var gov = Governor(1000);
+    var page = gov.root().child("page", hard: 100);
+    var a = page.account("a");
+    check(a.add(1), "before the first pass, any addition asks for one");
+    a.sub(1);
+    gov.govern();
+    check(!a.add(50), "under the threshold");
+    check(a.tryAdd(40) && !a.tryAdd(20) && a.usage() == 90, "tryAdd ${a.usage()}");
+    a.sub(500);
+    check(a.usage() == 0 && a.stats().underflows == 1 && a.stats().peak == 90, "sub clamps");
+    check(!a.set(70) && a.usage() == 70, "set");
+    var root = gov.root().account("big");
+    check(root.add(750), "crossing 800 wants a pass");
+    check(a.stats().refused == 1 && a.stats().name == "a" && a.stats().node == page.handle, "stats ${a.stats()}");
+    check(gov.account(a.handle).thread == 1 && gov.account(a.handle).usage() == 70, "account by handle");
+    check(throws(fun(): Any { return a.add(-1); }, "invalid argument"), "negative add");
+    a.destroy();
+    check(page.stats().usage == 0, "destroyed");
+    check(throws(fun(): Any { a.destroy(); return 0; }, "invalid or destroyed handle"), "twice");
+    gov.dispose();
+}
+
+fun testReleaseRunsOnlyWhenAsked() {
+    var gov = Governor(1000);
+    var a = gov.root().account("cache");
+    List<Int> asked = [];
+    a.setReleaser(fun(max: Int): Int {
+        asked.add(max);
+        a.sub(max);
+        return max;
+    });
+    a.add(950);
+    check(gov.govern(), "pass");
+    check(asked.length == 0 && gov.waiting() == 1, "posted, not run inside the pass");
+    check(gov.runJobs() == 1 && asked.length == 1 && asked[0] == 150 && a.usage() == 800, "run: ${asked}");
+    check(gov.runJobs() == 0, "once");
+    var s = a.stats();
+    check(s.released == 150 && s.releaseCalls == 1, "counted ${s}");
+    check(gov.root().stats().released == 150, "the root asked");
+    gov.govern();
+    check(gov.waiting() == 0, "under the soft limit: nothing more");
+    a.clearReleaser();
+    a.add(500);
+    gov.govern();
+    check(gov.waiting() == 0, "no releaser, no job");
+    gov.dispose();
+}
+
+fun testTheAnswerIsClampedAndMeasured() {
+    var gov = Governor(1000);
+    var a = gov.root().account("a");
+    Int mode = 0;
+    a.setReleaser(fun(max: Int): Int {
+        if (mode == 0) {
+            return 1000000;   // claims more than it holds: counted as its usage at the start
+        }
+        a.sub(60);
+        return 0;             // says nothing, but its account went down by 60: the drop counts
+    });
+    a.add(900);
+    gov.govern();
+    check(gov.runJobs() == 1 && a.stats().released == 900, "clamped to the usage: ${a.stats().released}");
+    mode = 1;
+    gov.govern();
+    gov.runJobs();
+    check(a.stats().released == 960 && a.usage() == 840, "measured: ${a.stats()}");
+    gov.dispose();
+}
+
+fun testCheapAndHiddenFirst() {
+    var gov = Governor(500);   // soft 400: 500 of 900 to give back
+    var root = gov.root();
+    var visible = root.account("visible");
+    var expensive = root.account("expensive");
+    var cheap = root.account("cheap");
+    List<String> order = [];
+    visible.setReleaser(fun(max: Int): Int { order.add("visible"); visible.sub(max); return max; },
+        visibility: Visibility.Visible);
+    expensive.setReleaser(fun(max: Int): Int { order.add("expensive"); expensive.sub(max); return max; },
+        cost: Cost.Expensive);
+    cheap.setReleaser(fun(max: Int): Int { order.add("cheap"); cheap.sub(40); return 40; });
+    visible.add(300);
+    expensive.add(300);
+    cheap.add(300);
+    gov.govern();
+    gov.runJobs();
+    // Hidden before visible, then cheap before expensive: cheap is asked for all its 300, expensive for the
+    // remaining 200, visible for nothing.
+    check(order.length == 2 && order[0] == "cheap" && order[1] == "expensive", "order ${order}");
+    check(cheap.usage() == 260 && expensive.usage() == 100 && visible.usage() == 300, "shares ${order}");
+    gov.dispose();
+}
+
+fun testAThrowingReleaserEndsItsJob() {
+    var gov = Governor(1000);
+    var a = gov.root().account("a");
+    Bool fail = true;
+    a.setReleaser(fun(max: Int): Int {
+        if (fail) {
+            throw Error("Broken", "the cache is broken");
+        }
+        a.sub(max);
+        return max;
+    });
+    a.add(900);
+    gov.govern();
+    check(throws(fun(): Any { return gov.runJobs(); }, "the cache is broken"), "the error comes out");
+    check(a.stats().releaseCalls == 1 && a.stats().released == 0, "the job ended with nothing");
+    fail = false;
+    gov.govern();
+    check(gov.runJobs() == 1 && a.usage() == 800, "asked again, not stuck");
+    gov.dispose();
+}
+
+fun testStopIsTheLastResort() {
+    var gov = Governor(10000);
+    gov.setTimeouts(2000, 0);
+    var page = gov.root().child("page", hard: 500);
+    var world = page.account("world");
+    world.setReleaser(fun(max: Int): Int { return 0; });   // live data: nothing to give
+    world.add(700);
+    List<Int> seen = [];
+    page.setStop(fun(usage: Int, hard: Int): Bool {
+        seen.add(usage);
+        seen.add(hard);
+        page.destroy();
+        return true;
+    });
+    check(throws(fun(): Any { gov.root().setStop(fun(u: Int, h: Int): Bool { return true; }); return 0; },
+        "the root has no stop"), "root");
+    gov.govern();
+    check(gov.runJobs() >= 1, "jobs");
+    gov.govern();
+    gov.runJobs();
+    check(seen.length == 2 && seen[0] == 700 && seen[1] == 500, "stop ${seen}");
+    check(gov.root().stats().usage == 0 && gov.waiting() == 0, "the page is gone");
+    var other = gov.root().child("other", hard: 10);
+    other.setStop(fun(usage: Int, hard: Int): Bool { seen.add(-1); return true; });
+    other.clearStop();
+    other.account("x").add(50);
+    gov.govern();
+    gov.runJobs();
+    check(seen.length == 2, "a cleared stop is not called");
+    gov.dispose();
+}
+
+fun testEachThreadRunsItsOwnJobs() {
+    var gov = Governor(500);   // soft 400: 600 of 1000 to give back, from both
+    var second = Governor.attach(gov.handle, 2);
+    var mine = gov.root().account("mine");
+    var theirs = second.root().account("theirs");
+    check(mine.thread == 1 && theirs.thread == 2 && theirs.stats().thread == 2, "tags");
+    Int mineCalls = 0;
+    Int theirCalls = 0;
+    mine.setReleaser(fun(max: Int): Int { mineCalls = mineCalls + 1; mine.sub(max); return max; });
+    theirs.setReleaser(fun(max: Int): Int { theirCalls = theirCalls + 1; theirs.sub(max); return max; });
+    check(throws(fun(): Any { gov.account(theirs.handle).setReleaser(giveAll(theirs)); return 0; },
+        "on the account's own thread (2)"), "registered through the wrong view");
+    mine.add(500);
+    theirs.add(500);
+    gov.govern();
+    check(gov.waiting() == 1 && second.waiting() == 1, "one each: ${gov.waiting()} ${second.waiting()}");
+    check(gov.runJobs() == 1 && mineCalls == 1 && theirCalls == 0, "thread 1 runs only its own");
+    check(second.runJobs() == 1 && theirCalls == 1, "thread 2 its own");
+    var page = second.root().child("page");
+    check(page.thread == 2, "a node made through a view is on its thread");
+    check(throws(fun(): Any { gov.node(page.handle).setStop(fun(u: Int, h: Int): Bool { return true; }); return 0; },
+        "on the node's own thread"), "a stop through the wrong view");
+    second.dispose();
+    gov.dispose();
+}
+
+// A worker is an OS thread with its own Froglet runtime: it attaches its own view, registers its releaser there,
+// and runs it when it drains its jobs. The releaser must run on the worker's thread, never on the main one.
+fun workerSide(gov: Int, toMain: WorkerChannel<Int>, fromMain: WorkerChannel<Int>): Int {
+    var view = Governor.attach(gov, 2);
+    var a = view.root().account("worker");
+    Int ranOn = 0;
+    a.setReleaser(fun(max: Int): Int {
+        ranOn = currentThread();
+        a.sub(max);
+        return max;
+    });
+    a.add(900);
+    toMain.sendBlocking(currentThread());
+    fromMain.receiveBlocking();
+    Int ran = view.runJobs();
+    toMain.sendBlocking(ranOn);
+    toMain.sendBlocking(a.usage());
+    view.dispose();
+    return ran;
+}
+
+fun testAReleaserRunsOnItsWorkerThread() {
+    var gov = Governor(1000);
+    var toMain = WorkerChannel<Int>(capacity: 4);
+    var fromMain = WorkerChannel<Int>(capacity: 4);
+    var worker = Worker.spawn(workerSide, gov.handle, toMain, fromMain);
+    Int workerThread = toMain.receiveBlocking();
+    check(workerThread != currentThread(), "a worker is another OS thread");
+    gov.govern();
+    check(gov.runJobs() == 0, "the main thread does not run the worker's releaser");
+    check(Governor.attach(gov.handle, 2).waiting() == 1, "it waits for thread 2");
+    fromMain.sendBlocking(1);
+    Int ranOn = toMain.receiveBlocking();
+    Int usage = toMain.receiveBlocking();
+    Int ran = worker.joinBlocking();
+    check(ran == 1 && ranOn == workerThread && usage == 800, "ran ${ran} on ${ranOn}, usage ${usage}");
+    gov.dispose();
+}
+
+fun testTickGovernsOnlyWhenAsked() {
+    var gov = Governor(1000);
+    var a = gov.root().account("a");
+    a.setReleaser(giveAll(a));
+    a.add(700);
+    check(gov.tick() == 0 && gov.events().length == 0, "nothing asked, no pass");
+    check(a.add(150), "crossing");
+    check(gov.tick() == 1 && a.usage() == 800, "tick: pass and run");
+    check(gov.tick() == 0, "then quiet");
+    gov.dispose();
+}
+
+fun testPressure() {
+    var gov = Governor(0);
+    var a = gov.root().account("a");
+    a.setReleaser(giveAll(a));
+    a.add(1000);
+    check(gov.pressure() == Pressure.None, "none yet");
+    gov.signalPressure(Pressure.Low);
+    check(gov.pressure() == Pressure.None, "a signal counts from the next pass");
+    check(gov.tick() == 1 && a.usage() == 900, "10 % by default: ${a.usage()}");
+    check(gov.pressure() == Pressure.Low, "low");
+    gov.setPressureSettings(moderate: 50);
+    gov.signalPressure(Pressure.Moderate);
+    gov.tick();
+    check(a.usage() == 450 && gov.pressure() == Pressure.Moderate, "50 %: ${a.usage()}");
+    gov.setPressureSettings(critical: -1);
+    gov.signalPressure(Pressure.Critical);
+    check(gov.tick() == 0 && a.usage() == 450, "a rule turned off asks nothing");
+    check(gov.pressure() == Pressure.Critical, "the last pass took it");
+    gov.govern();
+    check(gov.pressure() == Pressure.None, "a pass without a signal has none");
+    gov.signalPressure(Pressure.Moderate);
+    gov.signalPressure(Pressure.Low);
+    gov.signalPressure(Pressure.None);
+    gov.govern();
+    check(gov.pressure() == Pressure.Moderate, "the highest signal since the last pass");
+    check(throws(fun(): Any { gov.setPressureSettings(low: 101); return 0; }, "invalid argument"), "over 100 %");
+    check(throws(fun(): Any { gov.setPressureSettings(refireMs: -5); return 0; }, "invalid argument"), "negative");
+    gov.watchSystem(100);
+    check(throws(fun(): Any { gov.watchSystem(100); return 0; }, "invalid state"), "one watcher");
+    gov.stopWatching();
+    gov.dispose();
+}
+
+fun testEvents() {
+    var gov = Governor(1000);
+    var a = gov.root().account("cache");
+    a.setReleaser(giveAll(a));
+    a.add(900);
+    gov.tick();
+    var events = gov.events();
+    check(kinds(events) == "SoftOver Release ", "kinds: ${kinds(events)}");
+    Event over = events[0];
+    check(over.name == "app" && over.bytes == 900 && over.limit == 800 && over.node == gov.root().handle &&
+        over.account == 0, "soft over ${over}");
+    Event release = events[1];
+    check(release.name == "cache" && release.bytes == 100 && release.limit == 100 && release.account == a.handle,
+        "release ${release}");
+    check(release.timeMs >= over.timeMs, "time goes on");
+    check(gov.events().length == 0, "read once");
+    a.sub(100);
+    gov.govern();
+    check(kinds(gov.events()) == "SoftClear ", "cleared");
+    a.sub(1000);
+    gov.govern();
+    check(kinds(gov.events()) == "Underflow ", "underflow");
+    for (i in 0..150) {
+        a.add(900);
+        gov.govern();
+        a.sub(900);
+        gov.govern();
+    }
+    check(gov.events().length == 256 && gov.droppedEvents() == 44, "the last 256 are kept: ${gov.droppedEvents()}");
+    gov.runJobs();
+    gov.events();
+    gov.signalPressure(Pressure.Critical);
+    gov.tick();
+    Bool seen = false;
+    for (e in gov.events()) {
+        seen = seen || (e.kind == EventKind.Pressure && e.level == Pressure.Critical && e.name == "app");
+    }
+    check(seen, "a pressure event");
+    gov.dispose();
+}
+
+fun testStaleJobsAreSkipped() {
+    var gov = Governor(1000);
+    var a = gov.root().account("a");
+    Int calls = 0;
+    a.setReleaser(fun(max: Int): Int { calls = calls + 1; return 0; });
+    a.add(900);
+    gov.govern();
+    check(gov.waiting() == 1, "posted");
+    a.destroy();
+    check(gov.runJobs() == 0 && calls == 0 && gov.waiting() == 0, "an account destroyed meanwhile");
+    gov.dispose();
+}
+
+fun testNodeDestroyForgetsItsReleasers() {
+    var gov = Governor(0);
+    var page = gov.root().child("page");
+    var a = page.account("a");
+    a.setReleaser(giveAll(a));
+    var b = gov.root().account("b");
+    b.setReleaser(giveAll(b));
+    check(gov.releasers.length == 2, "two");
+    page.destroy();
+    check(gov.releasers.length == 1 && gov.releasers.containsKey(b.handle), "the page's went with it");
+    gov.dispose();
+    check(gov.releasers.length == 0, "dispose forgets all");
+}
+
+fun testProcessAndText() {
+    ProcessMemory m = processMemory();
+    check(m.rss > 0 || m.workingSet > 0 || m.footprint > 0, "the process uses memory: ${m}");
+    check(statusText(0) == "ok" && statusText(-7) == "table full", "texts");
+    check(currentThread() == currentThread(), "same thread");
+}
