@@ -111,3 +111,19 @@ fun testLargeBlockRoundTrip() {
     }
     clean(storage);
 }
+
+// The examples of the doc comments of file_storage.flet, which the page docs/examples.md shows without a Run
+// button (they need a real folder): the same calls, with what the comments say they give.
+fun testTheExamplesOfTheDocComments() {
+    String directory = folder("examples");
+    var storage = FileStorage(directory);
+    check(storage.usable, "the folder is created");
+    List<UInt8> data = bytes(1, 3);
+    storage.write("a.bin", 0, data);
+    List<String> names = storage.names();
+    check(storage.size("a.bin") == 3 && names.length == 1 && names[0] == "a.bin", "3 [a.bin]");
+    check(storage.path("a.bin") == directory + "/a.bin", "the path of a file");
+    check(storage.removeDirectory() < 0, "a folder that still holds a file is not removed");
+    storage.remove("a.bin");
+    check(storage.removeDirectory() == 0 && !storage.usable, "0 false");
+}

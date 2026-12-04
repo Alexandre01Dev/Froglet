@@ -22,6 +22,29 @@ import append_log.{AppendLog, LogOptions, logErrorText};
 ///
 ///     PageCodec(fun(items: List<Sample>): List<UInt8> { return fory.encode(items); },
 ///               fun(bytes: List<UInt8>): Result<List<Sample>, Error> { return fory.decode<List<Sample>>(bytes); })
+///
+/// ```froglet
+/// var codec = PageCodec(
+///     fun(items: List<Int>): List<UInt8> {
+///         List<UInt8> bytes = [];
+///         for (item in items) {
+///             bytes.add(item);
+///         }
+///         return bytes;
+///     },
+///     fun(bytes: List<UInt8>): List<Int> {
+///         List<Int> items = [];
+///         for (byte in bytes) {
+///             items.add(byte);
+///         }
+///         return items;
+///     });
+/// var list = PagedList(MemoryStorage(), codec, PagedListOptions());
+/// list.add(7);
+/// list.add(200);
+/// list.sync();
+/// print(list.get(0), list.get(1));   // 7 200
+/// ```
 export class PageCodec {
     /// `fun(List): List<UInt8>`: a page of elements to bytes.
     var encode: Any;
@@ -29,6 +52,14 @@ export class PageCodec {
     var decode: Any;
 
     /// A codec from its two functions.
+    ///
+    /// ```froglet
+    /// var numbers = intCodec();
+    /// var codec = PageCodec(numbers.encode, numbers.decode);
+    /// var list = PagedList(MemoryStorage(), codec, PagedListOptions());
+    /// list.add(7);
+    /// print(list.get(0));   // 7
+    /// ```
     init(encode: Any, decode: Any) {
         this.encode = encode;
         this.decode = decode;
@@ -40,6 +71,19 @@ export class PageCodec {
 ///
 /// `forward(previous, current)` returns what is stored for `current`; `backward(previous, stored)` returns
 /// `current` again. For a record of counters and a timestamp, `forward` subtracts field by field.
+///
+/// ```froglet
+/// var delta = DeltaTransform(
+///     fun(previous: Int, current: Int): Int { return current - previous; },
+///     fun(previous: Int, stored: Int): Int { return previous + stored; });
+/// var options = PagedListOptions();
+/// options.delta = delta;
+/// var list = PagedList(MemoryStorage(), intCodec(), options);
+/// list.add(1000);
+/// list.add(1005);
+/// list.sync();
+/// print(list.get(0), list.get(1));   // 1000 1005
+/// ```
 export class DeltaTransform {
     /// `fun(previous, current)`: what is stored for `current`.
     var forward: Any;
@@ -47,6 +91,17 @@ export class DeltaTransform {
     var backward: Any;
 
     /// A transform from its two functions, which must undo each other exactly.
+    ///
+    /// ```froglet
+    /// var options = PagedListOptions();
+    /// options.delta = DeltaTransform(
+    ///     fun(previous: Int, current: Int): Int { return current - previous; },
+    ///     fun(previous: Int, stored: Int): Int { return previous + stored; });
+    /// var list = PagedList(MemoryStorage(), intCodec(), options);
+    /// list.add(1000);
+    /// list.add(1005);
+    /// print(list.slice(0, 2));   // [1000, 1005]
+    /// ```
     init(forward: Any, backward: Any) {
         this.forward = forward;
         this.backward = backward;
@@ -54,6 +109,18 @@ export class DeltaTransform {
 }
 
 /// How a paged list is laid out. The defaults keep about 8 MiB of pages in memory.
+///
+/// ```froglet
+/// var storage = MemoryStorage();
+/// var options = PagedListOptions();
+/// options.name = "history";
+/// options.maxMemoryBytes = 65536;
+/// options.pageElements = 64;
+/// var list = PagedList(storage, intCodec(), options);
+/// list.add(1);
+/// list.sync();
+/// print(storage.names());   // [history.000001.seg]
+/// ```
 export class PagedListOptions {
     /// The ceiling on the memory the loaded pages take, in bytes, as estimated by the list (see `memoryBytes`).
     var maxMemoryBytes: Int = 8388608;
@@ -96,6 +163,14 @@ fun pageFrom(decoded: Any): List? {
 }
 
 /// A list paged to storage. Elements are appended and read; they are never changed or removed one by one.
+///
+/// ```froglet
+/// var list = PagedList(MemoryStorage(), intCodec(), PagedListOptions());
+/// list.add(10);
+/// list.add(20);
+/// list.add(30);
+/// print(list.length, list.get(0), list.get(-1), list.slice(0, 2));   // 3 10 30 [10, 20]
+/// ```
 export class PagedList {
     /// The number of elements ever added. Indexes run from 0 to `length - 1` and never change.
     var length: Int = 0;
@@ -144,6 +219,15 @@ export class PagedList {
 
     /// Opens the list named `options.name` in `storage`. An existing log is continued: its elements are there,
     /// at the same indexes. Check `status` when the storage may be damaged.
+    ///
+    /// ```froglet
+    /// var storage = MemoryStorage();
+    /// var list = PagedList(storage, intCodec(), PagedListOptions());
+    /// list.add(7);
+    /// list.close();
+    /// var again = PagedList(storage, intCodec(), PagedListOptions());
+    /// print(again.length, again.status, again.get(0));   // 1 0 7
+    /// ```
     init(storage: Storage, codec: PageCodec, options: PagedListOptions) {
         this.codec = codec;
         this.options = options;
@@ -194,6 +278,11 @@ export class PagedList {
     }
 
     /// What `status`, or the code inside an error of this list, means.
+    ///
+    /// ```froglet
+    /// var list = PagedList(MemoryStorage(), intCodec(), PagedListOptions());
+    /// print(list.statusText(-31));   // index out of range
+    /// ```
     fun statusText(code: Int): String {
         if (code == -30) {
             return "the page codec failed or returned something that is not the page";
@@ -205,11 +294,22 @@ export class PagedList {
     }
 
     /// The `Error` this collection throws or returns for a negative code.
+    ///
+    /// ```froglet
+    /// var list = PagedList(MemoryStorage(), intCodec(), PagedListOptions());
+    /// print(list.failure(-31));   // Error(PagedListError): index out of range (-31)
+    /// ```
     fun failure(code: Int): Error {
         return Error("PagedListError", this.statusText(code) + " (" + str(code) + ")");
     }
 
     /// The index of the oldest element that can still be read: 0 unless `maxStoredBytes` dropped segments.
+    ///
+    /// ```froglet
+    /// var list = PagedList(MemoryStorage(), intCodec(), PagedListOptions());
+    /// list.add(10);
+    /// print(list.firstAvailable());   // 0
+    /// ```
     fun firstAvailable(): Int {
         Int page = this.log.firstAvailable;
         if (page < this.pageStarts.length) {
@@ -220,6 +320,13 @@ export class PagedList {
 
     /// Appends an element, like `List.add`. A full page is encoded and written; if the storage refuses, the page
     /// stays in memory (`writeFailures`) and is written later.
+    ///
+    /// ```froglet
+    /// var list = PagedList(MemoryStorage(), intCodec(), PagedListOptions());
+    /// list.add(5);
+    /// list.add(6);
+    /// print(list.length, list.last());   // 2 6
+    /// ```
     fun add(value: Any) {
         if (this.closed || this.status < 0) {
             throw this.failure(if (this.closed) -16 else this.status);
@@ -362,6 +469,18 @@ export class PagedList {
 
     /// Frees the storage of elements below `index`, as far as whole segments of the log allow: an element at
     /// `index` or above is never dropped. Returns the new `firstAvailable`. A queue calls this as it consumes.
+    ///
+    /// ```froglet
+    /// var options = PagedListOptions();
+    /// options.pageElements = 16;
+    /// options.segmentBytes = 1024;
+    /// var list = PagedList(MemoryStorage(), intCodec(), options);
+    /// for (i in 0..5000) {
+    ///     list.add(i * 1000);
+    /// }
+    /// Int first = list.dropBefore(3000);
+    /// print(first > 0, first <= 3000, list.firstAvailable() == first, list.get(3000));   // true true true 3000000
+    /// ```
     fun dropBefore(index: Int): Int {
         if (this.closed || this.status < 0) {
             return this.firstAvailable();
@@ -380,6 +499,17 @@ export class PagedList {
 
     /// The memory the list counts for itself, in bytes: an estimate, from the encoded size of each loaded page
     /// times `memoryFactor`, plus the page being filled. This is the number held under `maxMemoryBytes`.
+    ///
+    /// ```froglet
+    /// var options = PagedListOptions();
+    /// options.maxMemoryBytes = 16384;
+    /// options.pageElements = 64;
+    /// var list = PagedList(MemoryStorage(), intCodec(), options);
+    /// for (i in 0..20000) {
+    ///     list.add(i);
+    /// }
+    /// print(list.memoryBytes() <= 16384, list.get(0), list.memoryBytes() <= 16384);   // true 0 true
+    /// ```
     fun memoryBytes(): Int {
         Int perElement = 128;
         if (this.costSamples > 0) {
@@ -389,16 +519,42 @@ export class PagedList {
     }
 
     /// How many segment files the list's log has in storage.
+    ///
+    /// ```froglet
+    /// var list = PagedList(MemoryStorage(), intCodec(), PagedListOptions());
+    /// list.add(10);
+    /// list.sync();
+    /// print(list.segmentCount());   // 1
+    /// ```
     fun segmentCount(): Int {
         return this.log.segmentCount();
     }
 
     /// How many sealed pages are in memory now.
+    ///
+    /// ```froglet
+    /// var storage = MemoryStorage();
+    /// var list = PagedList(storage, intCodec(), PagedListOptions());
+    /// list.add(10);
+    /// list.close();
+    /// var again = PagedList(storage, intCodec(), PagedListOptions());
+    /// print(again.loadedPages());   // 0
+    /// again.get(0);
+    /// print(again.loadedPages());   // 1
+    /// ```
     fun loadedPages(): Int {
         return this.loaded.length;
     }
 
     /// The bytes the list takes in storage.
+    ///
+    /// ```froglet
+    /// var storage = MemoryStorage();
+    /// var list = PagedList(storage, intCodec(), PagedListOptions());
+    /// list.add(10);
+    /// list.sync();
+    /// print(list.storedBytes() == storage.totalBytes(), list.storedBytes() > 0);   // true true
+    /// ```
     fun storedBytes(): Int {
         return this.log.storedBytes();
     }
@@ -507,6 +663,14 @@ export class PagedList {
 
     /// The element at `index`, like `list[index]`: a negative index counts from the end. Throws an Error with
     /// code `PagedListError` when the index is out of range or the element's page cannot be read.
+    ///
+    /// ```froglet
+    /// var list = PagedList(MemoryStorage(), intCodec(), PagedListOptions());
+    /// list.add(10);
+    /// list.add(20);
+    /// list.add(30);
+    /// print(list.get(0), list.get(-1));   // 10 30
+    /// ```
     fun get(index: Int): Any {
         List into = [];
         Int code = this.fetch(if (index < 0) index + this.length else index, into);
@@ -517,6 +681,13 @@ export class PagedList {
     }
 
     /// The element at `index`, or the reason it cannot be given. Never a wrong value.
+    ///
+    /// ```froglet
+    /// var list = PagedList(MemoryStorage(), intCodec(), PagedListOptions());
+    /// list.add(10);
+    /// print(list.tryGet(0));   // Ok(10)
+    /// print(list.tryGet(1));   // Err(Error(PagedListError): index out of range (-31))
+    /// ```
     fun tryGet(index: Int): Result<Any, Error> {
         List into = [];
         Int code = this.fetch(if (index < 0) index + this.length else index, into);
@@ -527,12 +698,27 @@ export class PagedList {
     }
 
     /// The last element, like `list.last`. Throws on an empty list.
+    ///
+    /// ```froglet
+    /// var list = PagedList(MemoryStorage(), intCodec(), PagedListOptions());
+    /// list.add(10);
+    /// list.add(20);
+    /// print(list.last());   // 20
+    /// ```
     fun last(): Any {
         return this.get(-1);
     }
 
     /// Internal: The bounds of a slice, the way `list[start:end]` reads them: negative counts from the end, out of range
     /// is clamped. Returns [start, end] with start <= end.
+    ///
+    /// ```froglet
+    /// var list = PagedList(MemoryStorage(), intCodec(), PagedListOptions());
+    /// for (i in 0..5) {
+    ///     list.add(i);
+    /// }
+    /// print(list.sliceBounds(-2, 99));   // [3, 5]
+    /// ```
     fun sliceBounds(start: Int, end: Int): List<Int> {
         Int from = start;
         Int to = end;
@@ -556,6 +742,19 @@ export class PagedList {
 
     /// Starts reading the elements from `start` (included) to `end` (excluded) one page per `step`, so the
     /// caller decides when the storage is touched. Bounds are read as a slice's.
+    ///
+    /// ```froglet
+    /// var list = PagedList(MemoryStorage(), intCodec(), PagedListOptions());
+    /// list.add(10);
+    /// list.add(20);
+    /// list.add(30);
+    /// var range = list.beginRange(0, 2);
+    /// Bool finished = range.step();
+    /// while (!finished) {
+    ///     finished = range.step();       // one page at most per call: do something else in between
+    /// }
+    /// print(range.code, range.items);   // 0 [10, 20]
+    /// ```
     fun beginRange(start: Int, end: Int): RangeLoad {
         List<Int> bounds = this.sliceBounds(start, end);
         return RangeLoad(this, bounds[0], bounds[1]);
@@ -563,6 +762,14 @@ export class PagedList {
 
     /// The elements from `start` (included) to `end` (excluded) as a new `List`, like `list[start:end]`.
     /// Throws when a page cannot be read.
+    ///
+    /// ```froglet
+    /// var list = PagedList(MemoryStorage(), intCodec(), PagedListOptions());
+    /// list.add(10);
+    /// list.add(20);
+    /// list.add(30);
+    /// print(list.slice(1, 3), list.slice(-2, 99));   // [20, 30] [20, 30]
+    /// ```
     fun slice(start: Int, end: Int): List {
         var range = this.beginRange(start, end);
         while (!range.step()) {
@@ -574,6 +781,13 @@ export class PagedList {
     }
 
     /// `slice`, as a Result.
+    ///
+    /// ```froglet
+    /// var list = PagedList(MemoryStorage(), intCodec(), PagedListOptions());
+    /// list.add(10);
+    /// list.add(20);
+    /// print(list.trySlice(0, 2));   // Ok([10, 20])
+    /// ```
     fun trySlice(start: Int, end: Int): Result<List, Error> {
         var range = this.beginRange(start, end);
         while (!range.step()) {
@@ -585,17 +799,43 @@ export class PagedList {
     }
 
     /// Every element as a new `List`, like `list[:]`. The result is not paged: it is all in memory.
+    ///
+    /// ```froglet
+    /// var list = PagedList(MemoryStorage(), intCodec(), PagedListOptions());
+    /// list.add(10);
+    /// list.add(20);
+    /// print(list.toList());   // [10, 20]
+    /// ```
     fun toList(): List {
         return this.slice(0, this.length);
     }
 
     /// Calls `action(element)` for every element in order, the way `for (element in list)` visits them, one
     /// page in memory at a time. Throws when a page cannot be read.
+    ///
+    /// ```froglet
+    /// var list = PagedList(MemoryStorage(), intCodec(), PagedListOptions());
+    /// list.add(10);
+    /// list.add(20);
+    /// List<Int> doubled = [];
+    /// list.each(fun(element: Int) { doubled.add(element * 2); });
+    /// print(doubled);   // [20, 40]
+    /// ```
     fun each(action: Any) {
         this.eachInRange(0, this.length, action);
     }
 
     /// `each`, for the elements from `start` (included) to `end` (excluded).
+    ///
+    /// ```froglet
+    /// var list = PagedList(MemoryStorage(), intCodec(), PagedListOptions());
+    /// list.add(10);
+    /// list.add(20);
+    /// list.add(30);
+    /// List<Int> seen = [];
+    /// list.eachInRange(1, 3, fun(element: Int) { seen.add(element); });
+    /// print(seen);   // [20, 30]
+    /// ```
     fun eachInRange(start: Int, end: Int, action: Any) {
         List<Int> bounds = this.sliceBounds(start, end);
         var range = RangeLoad(this, bounds[0], bounds[1]);
@@ -622,6 +862,14 @@ export class PagedList {
     /// Writes the page being filled, even if it is not full, so that everything added so far is in storage.
     /// Each call that finds elements waiting makes a (short) page: call it at quiet moments, not per element.
     /// Returns the number of elements in storage, or a negative code.
+    ///
+    /// ```froglet
+    /// var storage = MemoryStorage();
+    /// var list = PagedList(storage, intCodec(), PagedListOptions());
+    /// list.add(10);
+    /// print(storage.totalBytes());   // 0
+    /// print(list.sync(), storage.totalBytes() > 0);   // 1 true
+    /// ```
     fun sync(): Int {
         if (this.closed) {
             return -16;
@@ -637,6 +885,12 @@ export class PagedList {
     }
 
     /// `sync`, as a Result.
+    ///
+    /// ```froglet
+    /// var list = PagedList(MemoryStorage(), intCodec(), PagedListOptions());
+    /// list.add(10);
+    /// print(list.flush());   // Ok(1)
+    /// ```
     fun flush(): Result<Int, Error> {
         Int code = this.sync();
         if (code < 0) {
@@ -647,6 +901,13 @@ export class PagedList {
 
     /// Writes what is waiting and closes the list: every later operation answers "closed", range loads in
     /// progress included. Returns 0, or the code of the write that failed. Closing twice is fine.
+    ///
+    /// ```froglet
+    /// var list = PagedList(MemoryStorage(), intCodec(), PagedListOptions());
+    /// list.add(10);
+    /// print(list.close());   // 0
+    /// print(list.tryGet(0));   // Err(Error(PagedListError): the log is closed (-16))
+    /// ```
     fun close(): Int {
         if (this.closed) {
             return 0;
@@ -674,6 +935,18 @@ export class PagedList {
 /// Call `step` until it returns true; each call reads at most one page from storage. Then `code` is 0 and
 /// `items` holds the elements, or `code` is negative and `items` is empty: all or nothing. If the list is
 /// closed meanwhile, the next `step` finishes with the "closed" code.
+///
+/// ```froglet
+/// var list = PagedList(MemoryStorage(), intCodec(), PagedListOptions());
+/// list.add(10);
+/// list.add(20);
+/// var range = list.beginRange(0, 2);
+/// Bool finished = range.step();
+/// while (!finished) {
+///     finished = range.step();
+/// }
+/// print(range.done, range.code, range.items);   // true 0 [10, 20]
+/// ```
 export class RangeLoad {
     /// The list this object reads or stores its elements in.
     var list: PagedList;
@@ -691,6 +964,14 @@ export class RangeLoad {
     var done: Bool = false;
 
     /// A load of `list[start:end]`, bounds already clamped ([`paged_list.PagedList.beginRange`]).
+    ///
+    /// ```froglet
+    /// var list = PagedList(MemoryStorage(), intCodec(), PagedListOptions());
+    /// list.add(10);
+    /// list.add(20);
+    /// var range = RangeLoad(list, 0, 2);
+    /// print(range.done, range.next, range.end);   // false 0 2
+    /// ```
     init(list: PagedList, start: Int, end: Int) {
         this.list = list;
         this.next = start;
@@ -698,6 +979,14 @@ export class RangeLoad {
     }
 
     /// Reads the elements of the next page of the range. Returns true once the range is finished or failed.
+    ///
+    /// ```froglet
+    /// var list = PagedList(MemoryStorage(), intCodec(), PagedListOptions());
+    /// list.add(10);
+    /// list.add(20);
+    /// var range = list.beginRange(0, 2);
+    /// print(range.step(), range.items);   // true [10, 20]
+    /// ```
     fun step(): Bool {
         if (this.done) {
             return true;
@@ -757,6 +1046,15 @@ export class RangeLoad {
     }
 
     /// The outcome as a Result, once `done`.
+    ///
+    /// ```froglet
+    /// var list = PagedList(MemoryStorage(), intCodec(), PagedListOptions());
+    /// list.add(10);
+    /// list.add(20);
+    /// var range = list.beginRange(0, 2);
+    /// range.step();
+    /// print(range.result());   // Ok([10, 20])
+    /// ```
     fun result(): Result<List, Error> {
         if (this.code < 0) {
             return Err(this.list.failure(this.code));
