@@ -34,7 +34,13 @@ typedef SRWLOCK ffm_mutex;
 #define FFM_MUTEX_INIT SRWLOCK_INIT
 static void ffm_lock(ffm_mutex *m) { AcquireSRWLockExclusive(m); }
 static void ffm_unlock(ffm_mutex *m) { ReleaseSRWLockExclusive(m); }
+/* __declspec(thread) is MSVC's: MinGW gcc ignores it with only a -Wattributes warning, which would leave the
+ * variable shared by every thread. gcc and clang take C11's _Thread_local on Windows too. */
+#if defined(_MSC_VER) && !defined(__clang__)
 #define FFM_TLS __declspec(thread)
+#else
+#define FFM_TLS _Thread_local
+#endif
 #else
 #include <pthread.h>
 #define FFM_EXPORT __attribute__((visibility("default")))
