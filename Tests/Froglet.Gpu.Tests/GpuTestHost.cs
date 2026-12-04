@@ -80,7 +80,8 @@ internal static class GpuTestHost
             }
             catch (Exception e)
             {
-                return new RunResult(output.ToString(), runtime.LastTier, result, e.Message);
+                Exception inner = e is System.Reflection.TargetInvocationException { InnerException: { } x } ? x : e;
+                return new RunResult(output.ToString(), runtime.LastTier, result, inner.ToString());
             }
             return new RunResult(output.ToString(), runtime.LastTier, result, null);
         }

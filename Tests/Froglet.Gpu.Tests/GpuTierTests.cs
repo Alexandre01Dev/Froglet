@@ -479,6 +479,41 @@ public sealed class GpuTierTests(ITestOutputHelper log)
     }
 
     [Fact]
+    public void GlslOfTheDocumentedSaxpy()
+    {
+        KernelIr ir = KernelTranslator.Parse(
+            "fun saxpy(a: Float32, xs: List<Float32>, ys: List<Float32>) { for (i in 0..xs.length) { ys[i] = a * xs[i] + ys[i]; } }");
+        string glsl = GlslEmitter.Emit(ir, 64);
+        Assert.Contains("  int v0_i = fg_start + int(fg_p.base + gl_GlobalInvocationID.x);\n", glsl);
+        Assert.Contains("  { int fg_t = v0_i; float fg_v = ((fg_s0 * fg_l1.d[fg_i1(v0_i)]) + fg_l2.d[fg_i2(v0_i)]); " +
+                        "if (uint(fg_t) < fg_len2) fg_l2.d[fg_t] = fg_v; else atomicOr(fg_err, 1u); }\n", glsl);
+        GlslEmitter.MetaLayout layout = GlslEmitter.Layout(ir);
+        Assert.Equal(2, layout.LengthWord[1]);
+        Assert.Equal(3, layout.LengthWord[2]);
+        Assert.Equal(4, layout.ScalarWord[0]);
+    }
+
+    [Fact]
+    public void FloatToIntAsDocumented()
+    {
+        Assert.Equal(2, CpuKernel.FloatToInt(2.7f));
+        Assert.Equal(-2, CpuKernel.FloatToInt(-2.7f));
+        Assert.Equal(0, CpuKernel.FloatToInt(-0.9f));
+        Assert.Equal(-9223372036854775808, CpuKernel.FloatToInt(-9223372036854775808f));
+        KernelRuntimeException nan = Assert.Throws<KernelRuntimeException>(() => CpuKernel.FloatToInt(float.NaN));
+        Assert.Equal("FLET2009", nan.Code);
+        Assert.Equal("Cannot convert NaN to Int.", nan.Message);
+        Assert.Equal("Cannot convert Infinity to Int.",
+            Assert.Throws<KernelRuntimeException>(() => CpuKernel.FloatToInt(float.PositiveInfinity)).Message);
+        Assert.Equal("Cannot convert -Infinity to Int.",
+            Assert.Throws<KernelRuntimeException>(() => CpuKernel.FloatToInt(float.NegativeInfinity)).Message);
+        KernelRuntimeException big = Assert.Throws<KernelRuntimeException>(() => CpuKernel.FloatToInt(9.223372E+18f));
+        Assert.Equal("FLET2009", big.Code);
+        Assert.Equal("Cannot convert 9.223372E+18 to Int: it is outside the Int range " +
+                     "-9223372036854775808..9223372036854775807.", big.Message);
+    }
+
+    [Fact]
     public void GlslStatements()
     {
         string glsl = Glsl("""

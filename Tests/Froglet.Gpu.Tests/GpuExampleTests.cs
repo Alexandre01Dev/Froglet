@@ -5,13 +5,63 @@ using Xunit.Abstractions;
 namespace Froglet.Gpu.Tests;
 
 /// <summary>
-/// The example Examples/Froglet/gpu/blur.flet on every tier: same numbers, and the times (shown with
-/// `dotnet test --logger "console;verbosity=detailed"`).
+/// The examples of Examples/Froglet/gpu on every tier. blur.flet: the same numbers, and the times (shown with
+/// `dotnet test --logger "console;verbosity=detailed"`); the others: their exact transcript.
 /// </summary>
 [Collection("gpu")]
 public sealed class GpuExampleTests(ITestOutputHelper log)
 {
     private static string Source => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Examples", "blur.flet"));
+
+    private static string Example(string file) =>
+        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Examples", file));
+
+    /// <summary>The other examples print exact values (binary fractions, integers): the same text on every tier.</summary>
+    public static TheoryData<string, string> Transcripts => new()
+    {
+        { "saxpy.flet", """
+            [2, 3, 4, 5, 7, 8, 9, 10]
+            [5, 10, 2.5]
+            [2, 1, -1]
+
+            """ },
+        { "integers.flet", """
+            [0, 8, 16, 111, 118]
+            [360]
+            [5, -3, 1073741823] [5, 3, 1073741823]
+
+            """ },
+        { "gpu_array.flet", """
+            4 5 -6
+            [5, 8, 1, -6] [1, -2, -3, -4]
+            10
+            7 2
+
+            """ },
+    };
+
+    [Theory]
+    [MemberData(nameof(Transcripts))]
+    public void ExamplePrintsItsTranscriptOnEveryTier(string file, string transcript)
+    {
+        string source = Example(file);
+        foreach ((GpuMode mode, bool il) in new[] { (GpuMode.Vm, false), (GpuMode.Vm, true), (GpuMode.Cpu, false),
+                     (GpuMode.Gpu, false) })
+        {
+            GpuTestHost.RunResult run = GpuTestHost.Run(source, mode, il);
+            if (il && run.Error is { } e && e.Contains("GpuArray.toList", StringComparison.Ordinal))
+            {
+                // Typed IL calls a native method without the object runtime (IlDynamicOperations.InvokeNative), so a
+                // method cannot return a new list there yet. Until Froglet passes it, the message says so exactly.
+                Assert.Contains("FLET2001: GpuArray.toList: this backend does not expose its runtime.", e);
+                continue;
+            }
+            Assert.True(run.Error is null, $"{file} {mode}{(il ? " IL" : "")}: {run.Error}");
+            Assert.Equal(transcript.ReplaceLineEndings("\n"), run.Output.ReplaceLineEndings("\n"));
+            if (mode == GpuMode.Gpu && GpuTestHost.RequireGpu && file != "integers.flet")
+                Assert.Equal(GpuTier.Gpu, run.Tier);
+        }
+    }
 
     [Fact]
     public void BlurExampleAgreesOnEveryTierAndReportsTimes()

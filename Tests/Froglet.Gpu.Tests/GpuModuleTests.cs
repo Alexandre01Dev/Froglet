@@ -132,6 +132,7 @@ public sealed class GpuModuleTests
         "Index -1 is out of range for a GpuArray of length 3.")]
     [InlineData("List<Float32> v = [1.0];\nvar g = GpuArray(v);\nAny x = \"x\";\ng.set(0, x);", "FLET2001", "GpuArray.set expects a number.")]
     [InlineData("Any v = \"x\";\nvar g = GpuArray(v);", "FLET2001", "GpuArray(list) expects a list of numbers.")]
+    [InlineData("Any v = [1.0, \"x\"];\nvar g = GpuArray(v);", "FLET2001", "GpuArray: element 1 is not a number.")]
     public void GpuArrayErrors(string program, string code, string message) => AssertFails(Vm(program), code, message);
 
     // ---- frogGpuRun called directly -----------------------------------------------------------------------------------
@@ -196,10 +197,10 @@ public sealed class GpuModuleTests
     [InlineData("gpu", GpuTier.Gpu)]
     [InlineData("required", GpuTier.Gpu)]
     [InlineData("auto", GpuTier.Gpu)]
-    [InlineData("nonsense", GpuTier.Cpu)] // ignored: the annotation decides (mode: "cpu" below)
+    [InlineData("nonsense", GpuTier.Gpu)] // ignored: the annotation decides (mode: "gpu" below)
     public void EnvironmentModeOverridesTheAnnotation(string value, GpuTier expected)
     {
-        string source = GpuParityTests.Saxpy.Replace("@gpu(minItems: 0)", "@gpu(minItems: 0, mode: \"cpu\")",
+        string source = GpuParityTests.Saxpy.Replace("@gpu(minItems: 0)", "@gpu(minItems: 0, mode: \"gpu\")",
             StringComparison.Ordinal);
         string? before = Environment.GetEnvironmentVariable("FROG_GPU_MODE");
         try
@@ -268,6 +269,8 @@ public sealed class GpuModuleTests
     [InlineData("workgroup=abc", GpuMode.Auto, 65536, 64)]
     [InlineData("garbage;;unknown=1;mode", GpuMode.Auto, 65536, 64)]
     [InlineData("workgroup=32;mode=cpu;minItems=7", GpuMode.Cpu, 7, 32)]
+    [InlineData("mode=gpu;minItems=0", GpuMode.Gpu, 0, 64)] // the examples of KernelOptions' documentation
+    [InlineData("minItems=-5;workgroup=0", GpuMode.Auto, 0, 1)]
     public void OptionsAreParsed(string text, GpuMode mode, long minItems, int workgroup) =>
         Assert.Equal(new KernelOptions(mode, minItems, workgroup), KernelOptions.Parse(text));
 
@@ -275,6 +278,7 @@ public sealed class GpuModuleTests
     public void OptionsAreFormatted()
     {
         Assert.Equal("mode=cpu;minItems=5;workgroup=32", KernelOptions.Format("cpu", 5, 32));
+        Assert.Equal("mode=gpu;minItems=0;workgroup=64", KernelOptions.Format("gpu", 0, 64));
         Assert.Equal(new KernelOptions(GpuMode.Cpu, 5, 32), KernelOptions.Parse(KernelOptions.Format("cpu", 5, 32)));
     }
 
