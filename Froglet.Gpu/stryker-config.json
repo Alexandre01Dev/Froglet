@@ -1,0 +1,12 @@
+{
+  "stryker-config": {
+    "project": "Froglet.Gpu.csproj",
+    "test-projects": ["../Tests/Froglet.Gpu.Tests/Froglet.Gpu.Tests.csproj"],
+    "mutate": ["**/*.cs", "!**/obj/**"],
+    "concurrency": 4,
+    "coverage-analysis": "perTest",
+    "reporters": ["cleartext", "json", "progress"],
+    "additional-timeout": 20000,
+    "thresholds": { "high": 85, "low": 70, "break": 0 }
+  }
+}
