@@ -75,10 +75,10 @@ would be exceeded".
 
 `tools/test.sh` runs everything, in a temporary copy with its own `FROG_HOME`:
 
-- `frog_memory_test.flet`, 17 tests against the real library: lifetimes and views, the 16-governor limit, limits and
+- `frog_memory_test.flet`, 18 tests against the real library: lifetimes and views, the 16-governor limit, limits and
   sums, the counters, releases asked and run, answers clamped and drops measured, the order (hidden, then cheap),
   a throwing releaser, stops, two views on one thread each running only their own jobs, **a worker thread whose
-  releaser runs on the worker's OS thread and never on the main one**, `tick`, pressure levels and settings, events
+  releaser runs on the worker's OS thread and never on the main one**, a name buffer of the adapter kept per thread, `tick`, pressure levels and settings, events
   and the ring, stale jobs, cleanup;
 - every example of the doc comments and of the README (`tools/examples.py --run`), compared line by line with the
   output its comments give; `docs/examples.md` must be what the doc comments give;
@@ -90,4 +90,4 @@ Froglet functions and in `csrc/ffm.c` (rebuilt for each), killed when the tests 
 [mutants.md](mutants.md). frog-memory's own sources are tested and mutated in its repository (C tests, sanitizers,
 fuzzing; `fm_job_begin`/`fm_job_end` in `tests/t_steps.c`).
 
-Platforms: Linux x64 (gcc and clang) on the agents' machine; Windows x64 by the PC session; macOS not run.
+Platforms: Linux x64 (clang) on the agents' machine; Windows x64 with MinGW gcc 13.1 on the PC (clang is not installed there, so the Windows clang build is not verified); macOS not run.

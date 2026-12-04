@@ -2,6 +2,10 @@
 import frog_memory.{Governor, Node, Account, Event, EventKind, Pressure, Cost, Visibility};
 import frog_memory.{NodeStats, AccountStats, ProcessMemory, statusText, processMemory, currentThread};
 
+// The adapter returns a name in a buffer read by a second call (stats(), then ffm_last_name): the buffer must be
+// each thread's own.
+extern "frog_memory_native" fun ffm_last_name(): String
+
 fun check(condition: Bool, message: String) {
     if (!condition) {
         throw Error("TestFailed", message);
@@ -308,6 +312,34 @@ fun testAReleaserRunsOnItsWorkerThread() {
     Int usage = toMain.receiveBlocking();
     Int ran = worker.joinBlocking();
     check(ran == 1 && ranOn == workerThread && usage == 800, "ran ${ran} on ${ranOn}, usage ${usage}");
+    gov.dispose();
+}
+
+// The name of the last figures read is kept per thread: a worker reading its own account between the main
+// thread's two calls must not change what the main thread reads (MinGW gcc once ignored __declspec(thread)).
+fun nameReader(gov: Int, toMain: WorkerChannel<Int>, fromMain: WorkerChannel<Int>): String {
+    var view = Governor.attach(gov, 3);
+    var theirs = view.root().account("theirs");
+    fromMain.receiveBlocking();
+    String seen = theirs.stats().name;
+    toMain.sendBlocking(1);
+    theirs.destroy();
+    view.dispose();
+    return seen;
+}
+
+fun testTheNameBufferIsPerThread() {
+    var gov = Governor(0);
+    var mine = gov.root().account("mine");
+    var toMain = WorkerChannel<Int>(capacity: 2);
+    var fromMain = WorkerChannel<Int>(capacity: 2);
+    var worker = Worker.spawn(nameReader, gov.handle, toMain, fromMain);
+    check(mine.stats().name == "mine", "figures");
+    fromMain.sendBlocking(1);                  // the worker reads its own account now
+    toMain.receiveBlocking();
+    String name = ffm_last_name();
+    check(worker.joinBlocking() == "theirs", "the worker read its own name");
+    check(name == "mine", "the main thread's name was changed by the worker: ${name}");
     gov.dispose();
 }
 

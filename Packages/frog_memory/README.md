@@ -78,7 +78,7 @@ node; that thread runs its jobs when it calls `runJobs()` or `tick()`. A worker 
   lasts (`refireMs`, 5 s by default).
 - **One copy of the C library per package install**: a program that also links frog-memory another way (a host)
   has two separate libraries, each with its own 16 governors.
-- **Platforms**: Linux x64 and Windows x64 are built and tested; macOS builds frog-memory's macOS sources but has not
+- **Platforms**: Linux x64 (clang) and Windows x64 (MinGW gcc; not yet clang) are built and tested; macOS builds frog-memory's macOS sources but has not
   been run.
 - **Licence**: none yet. frog-memory's licence is its owner's decision (pending); until then the manifest has no
   `license` line and a registry refuses the package. `tools/test.sh` checks the packing with a placeholder licence
