@@ -190,17 +190,19 @@ public sealed class GpuModuleTests
 
     // ---- Modes: FROG_GPU_MODE, the annotation, VM mode with a GpuArray ----------------------------------------------------
 
+    /// <summary>Each row's annotation differs from what FROG_GPU_MODE asks for, so only the variable explains the tier.</summary>
     [Theory]
-    [InlineData("cpu", GpuTier.Cpu)]
-    [InlineData(" CPU ", GpuTier.Cpu)]
-    [InlineData("vm", GpuTier.Vm)]
-    [InlineData("gpu", GpuTier.Gpu)]
-    [InlineData("required", GpuTier.Gpu)]
-    [InlineData("auto", GpuTier.Gpu)]
-    [InlineData("nonsense", GpuTier.Gpu)] // ignored: the annotation decides (mode: "gpu" below)
-    public void EnvironmentModeOverridesTheAnnotation(string value, GpuTier expected)
+    [InlineData("cpu", "gpu", GpuTier.Cpu)]
+    [InlineData(" CPU ", "gpu", GpuTier.Cpu)]
+    [InlineData("vm", "gpu", GpuTier.Vm)]
+    [InlineData("gpu", "cpu", GpuTier.Gpu)]
+    [InlineData("required", "cpu", GpuTier.Gpu)]
+    [InlineData("auto", "cpu", GpuTier.Gpu)]
+    [InlineData("nonsense", "gpu", GpuTier.Gpu)] // ignored: the annotation decides
+    [InlineData("nonsense", "cpu", GpuTier.Cpu)]
+    public void EnvironmentModeOverridesTheAnnotation(string value, string annotation, GpuTier expected)
     {
-        string source = GpuParityTests.Saxpy.Replace("@gpu(minItems: 0)", "@gpu(minItems: 0, mode: \"gpu\")",
+        string source = GpuParityTests.Saxpy.Replace("@gpu(minItems: 0)", $"@gpu(minItems: 0, mode: \"{annotation}\")",
             StringComparison.Ordinal);
         string? before = Environment.GetEnvironmentVariable("FROG_GPU_MODE");
         try
@@ -363,6 +365,7 @@ public sealed class GpuModuleTests
         { "if (i == 5000000000) { }", false },
         { "while (i == 5000000000) { }", false },
         { "if (true) { } else { xs[i] = 5000000000; }", false },
+        { "if (true) { xs[i] = 5000000000; }", false },
         { "while (false) { xs[i] = 5000000000; }", false },
         { "for (j in 5000000000..0) { }", false },
         { "for (j in 0..5000000000) { }", false },

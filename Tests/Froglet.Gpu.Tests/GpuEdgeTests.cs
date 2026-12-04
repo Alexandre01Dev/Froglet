@@ -136,7 +136,7 @@ public sealed class GpuEdgeTests
     [Theory]
     [MemberData(nameof(Glsl))]
     public void GlslText(string statement, string expected) =>
-        Assert.Contains(expected, GlslEmitter.Emit(KernelTranslator.Parse(
+        Assert.Contains("\n  " + expected, GlslEmitter.Emit(KernelTranslator.Parse(
             $"fun k(xs: List<Float32>) {{ for (i in 0..1) {{ {statement} }} }}"), 64));
 
     [Fact]
