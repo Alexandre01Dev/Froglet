@@ -164,15 +164,19 @@ public sealed class FrogBuildLibTests : IDisposable
 
     // ---- A MinGW toolchain's runtime (FrogNativeTools.LinkArguments) -----------------------------------------------
 
-    /// <summary>Counts the words of a text in a Map, which MinGW's gcc compiles with calls into its runtime (libgcc).</summary>
+    /// <summary>
+    /// Counts words in a PersistentMap. Its trie counts bits with __builtin_popcount, which MinGW's gcc compiles as a call
+    /// to __popcountdi2 in libgcc_s_seh-1.dll: the DLL scalpel.dll was (a plain Map needs no libgcc).
+    /// </summary>
     private const string WordCount = """
-        /// How many different words a text has.
-        export fun distinct(text: String): Int {
-            Map<String, Int> counts = {};
-            for (word in text.split(" ")) {
-                counts[word] = counts.get(word, 0) + 1;
+        /// How many different words "w0" … "w6" a count of n gives.
+        export fun distinct(n: Int): Int {
+            var counts = PersistentMap<String, Int>({});
+            for (i in 0..n) {
+                String word = "w${i % 7}";
+                counts = counts.set(word, counts.get(word, 0) + 1);
             }
-            return counts.size();
+            return counts.length;
         }
         """;
 
@@ -187,8 +191,9 @@ public sealed class FrogBuildLibTests : IDisposable
         if (OperatingSystem.IsWindows())
             return;
         string compiler = WriteStandInCompiler("x86_64-w64-mingw32");
-        _folder.Write("scoring.flet", Scoring);
-        (int exitCode, string output, string error) = await RunFrog("build", "--lib", "scoring.flet", "--shared",
+        // The module the Windows test below builds with MinGW's gcc: compiled to C here on every machine.
+        _folder.Write("words.flet", WordCount);
+        (int exitCode, string output, string error) = await RunFrog("build", "--lib", "words.flet", "--shared",
             "--cc", compiler, "--plain");
         Assert.True(exitCode == 0, output + error);
         string link = Assert.Single(File.ReadAllLines(_folder.Full("cc.log")), line => line.Contains(" -shared ", StringComparison.Ordinal));
@@ -197,7 +202,7 @@ public sealed class FrogBuildLibTests : IDisposable
         // A compiler for another target links as before.
         File.Delete(_folder.Full("cc.log"));
         compiler = WriteStandInCompiler("x86_64-linux-gnu");
-        (exitCode, output, error) = await RunFrog("build", "--lib", "scoring.flet", "--shared", "--cc", compiler, "--plain");
+        (exitCode, output, error) = await RunFrog("build", "--lib", "words.flet", "--shared", "--cc", compiler, "--plain");
         Assert.True(exitCode == 0, output + error);
         Assert.DoesNotContain(File.ReadAllLines(_folder.Full("cc.log")), line => line.Contains("-static", StringComparison.Ordinal));
     }
