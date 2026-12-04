@@ -13,6 +13,7 @@ const {
   findOnPath,
   findRepositoryBuild,
   resolveServer,
+  startFailureAdvice,
 } = require("../src/froglet-lsp-resolve");
 
 // These tests describe the contract the three editor plugins share. It is written twice — here and in
@@ -237,6 +238,50 @@ test("an empty login shell PATH changes nothing", () => {
     const resolved = resolveServer(empty, "", {}, "");
     assert.equal(resolved.command, "froglet-lsp");
     assert.equal(resolved.origin, "$PATH");
+  } finally {
+    fs.rmSync(empty, { recursive: true, force: true });
+  }
+});
+
+test("a checkout with no server built says the exact command that builds it", () => {
+  // The case of a fresh worktree: nothing on the PATH, no build, so the bare command fails to start.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "froglet-unbuilt-"));
+  try {
+    fs.writeFileSync(path.join(root, "Froglet.sln"), "");
+    const nested = path.join(root, "Examples");
+    fs.mkdirSync(nested);
+    const resolved = resolveServer(nested, "", { PATH: "/nowhere" }, "", trusted);
+    assert.equal(resolved.command, "froglet-lsp");
+    const advice = startFailureAdvice(nested, resolved);
+    assert.match(advice, /`dotnet build Tools\/FrogletLanguageServer -c Release` in /u);
+    assert.ok(advice.includes(root));
+    assert.match(advice, /froglet\.lsp\.path/u);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a checkout whose build the folder's trust ruled out says so, not that nothing is built", () => {
+  const { root } = repositoryWithBuild("froglet-built-untrusted-");
+  try {
+    const resolved = resolveServer(root, "", { PATH: "/nowhere" }, "", { trusted: false });
+    const advice = startFailureAdvice(root, resolved);
+    assert.doesNotMatch(advice, /dotnet build/u);
+    assert.match(advice, /Not used: the language server built inside this folder .*not trusted/u);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("outside a checkout, or for a server that was found, the advice is the settings", () => {
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), "froglet-no-checkout-"));
+  try {
+    const bare = resolveServer(empty, "", { PATH: "/nowhere" });
+    assert.equal(startFailureAdvice(empty, bare),
+      "Install froglet-lsp on the PATH, or set the user setting froglet.lsp.path or the FROGLET_LSP variable.");
+    const configured = resolveServer(empty, "/opt/froglet-lsp", {});
+    assert.equal(startFailureAdvice(empty, configured),
+      "Check the user setting froglet.lsp.path or the FROGLET_LSP variable.");
   } finally {
     fs.rmSync(empty, { recursive: true, force: true });
   }
