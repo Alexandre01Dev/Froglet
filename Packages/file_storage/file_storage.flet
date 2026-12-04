@@ -18,6 +18,13 @@ extern "file_storage_native" fun fst_count(directory: String): Int
 extern "file_storage_native" fun fst_name(directory: String, index: Int): String?
 
 /// The files of one folder. The folder is created when the storage is, parents included.
+///
+/// ```froglet
+/// var storage = FileStorage("/var/tmp/my-app/history");
+/// List<UInt8> bytes = [1, 2, 3];
+/// storage.write("a.bin", 0, bytes);
+/// print(storage.size("a.bin"), storage.names());   // 3 [a.bin]
+/// ```
 export class FileStorage : Storage {
     /// The folder, as given.
     var directory: String = "";
@@ -25,12 +32,22 @@ export class FileStorage : Storage {
     var usable: Bool = false;
 
     /// The storage of the folder `directory`, created with its parents if needed. Check `usable`.
+    ///
+    /// ```froglet
+    /// var storage = FileStorage("/var/tmp/my-app/history");
+    /// print(storage.usable);   // true
+    /// ```
     init(directory: String) {
         this.directory = directory;
         this.usable = directory.length > 0 && fst_make_directory(directory) == 0;
     }
 
     /// The path of the file `name` inside the folder.
+    ///
+    /// ```froglet
+    /// var storage = FileStorage("/var/tmp/my-app/history");
+    /// print(storage.path("a.bin"));   // /var/tmp/my-app/history/a.bin
+    /// ```
     fun path(name: String): String {
         return this.directory + "/" + name;
     }
@@ -137,6 +154,15 @@ export class FileStorage : Storage {
     }
 
     /// Removes the folder itself, once it is empty. Returns 0, or a negative code when files remain.
+    ///
+    /// ```froglet
+    /// var storage = FileStorage("/var/tmp/my-app/history");
+    /// List<UInt8> bytes = [1, 2, 3];
+    /// storage.write("a.bin", 0, bytes);
+    /// print(storage.removeDirectory() < 0);   // true
+    /// storage.remove("a.bin");
+    /// print(storage.removeDirectory(), storage.usable);   // 0 false
+    /// ```
     fun removeDirectory(): Int {
         if (!this.usable) {
             return -3;

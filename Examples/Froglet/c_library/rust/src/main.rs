@@ -77,7 +77,7 @@ struct Scoring {
 
 impl Scoring {
     fn new() -> Result<Scoring, FrogletError> {
-        assert_eq!(unsafe { scoring_abi_version() }, 1, "built for ABI version 1");
+        assert_eq!(unsafe { scoring_abi_version() }, 2, "built for ABI version 2");
         let mut runtime = std::ptr::null_mut();
         let status = unsafe { scoring_runtime_create(&mut runtime) };
         let scoring = Scoring { runtime };
