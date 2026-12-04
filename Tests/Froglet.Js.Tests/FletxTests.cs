@@ -122,6 +122,7 @@ public sealed class FletxTests
     [InlineData("<div onClick=\"go()\">y</div>", "FLET1919")]
     [InlineData("<div onclick=\"go()\">y</div>", "FLET1919")]
     [InlineData("<div onclick={f}>y</div>", "FLET1919")]
+    [InlineData("<svg><path Onclick=\"x\"/></svg>", "FLET1920")]
     [InlineData("<div onClick>y</div>", "FLET1919")]
     [InlineData("<div className=\"a\">y</div>", "FLET1920")]
     [InlineData("<div href=\"a\">y</div>", "FLET1920")]
@@ -308,6 +309,36 @@ public sealed class FletxTests
         // No placeholder is left in the page's tree (the templates themselves aside).
         string body = output[output.IndexOf("<main", StringComparison.Ordinal)..];
         Assert.DoesNotContain("<template", body[..body.IndexOf("log: open", StringComparison.Ordinal)]);
+    }
+
+    [Fact]
+    public async Task AListHole_ThatFollowsAState_ShowsTheNewList()
+    {
+        // {dots(n)} reads the state n through a function: the hole is filled again, with one <i> per n.
+        string output = await RunApplication(new()
+        {
+            ["app.fletx"] = """
+                include std.dom;
+
+                fun dots(k: Int): List<Node> {
+                    var out: List<Node> = [];
+                    var i = 0;
+                    while (i < k) {
+                        out.add(<i>x</i>);
+                        i += 1;
+                    }
+                    return out;
+                }
+
+                export fun App(): Node {
+                    state n = 1;
+                    return <div id="d" onClick={fun(e: Event) { n += 1; }}>{dots(n)}</div>;
+                }
+                """
+        }, """[{"dump": true}, {"event": "click", "target": "#d"}, {"advance": 0}, {"dump": true}]""");
+        string[] dumps = output.Split("dump:\n");
+        Assert.Equal(1, Lines(dumps[1]).Count(line => line.TrimStart().StartsWith("<i", StringComparison.Ordinal)));
+        Assert.Equal(2, Lines(dumps[2]).Count(line => line.TrimStart().StartsWith("<i", StringComparison.Ordinal)));
     }
 
     [Fact]

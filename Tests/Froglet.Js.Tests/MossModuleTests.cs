@@ -41,10 +41,36 @@ public sealed class MossModuleTests
             when selected and size.small {
                 font-weight: 600
             }
+            when not selected {
+                color: #9AA2B2
+            }
         }
         """;
 
     private static FletHost Host() => FletWebCompiler.CreateHost([new MossSourceModuleProvider()]);
+
+    [Fact]
+    public void ASheetWithItsOwnPageRules_IsWrittenWithoutLilyFramesPageBase()
+    {
+        const string moss = """
+            page {
+                body { margin: 0 }
+            }
+
+            style card {
+                padding: 8px
+            }
+            """;
+        FletWebCompilationResult result = Compile("""
+            include std.dom;
+            include "app.moss" as s;
+            export fun App(): Node { return <p class={s.card}>x</p>; }
+            """, moss);
+        Assert.True(result.IsSuccess, string.Join("\n", result.Diagnostics));
+        MossModuleDescription description = MossModuleDescriber.Describe(moss, "app.moss");
+        Assert.NotEqual(description.Css, description.FullCss);
+        Assert.Equal(description.Css, result.StyleSheets["app.css"]);
+    }
 
     [Fact]
     public void AMossFile_IsATypedModule_WhoseStylesAreTheEmittersClasses()
