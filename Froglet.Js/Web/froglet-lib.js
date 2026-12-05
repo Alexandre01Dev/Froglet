@@ -129,7 +129,9 @@ const $sr=(s,a,b)=>typeof a!="string"||typeof b!="string"||!a.length?$E("FLET300
 //# ss E
 const $ss=(s,a,n)=>{if(typeof a!="number"||a<0||a>s.length)$E("FLET3002","substring start must be within the String bounds.");if(n===undefined)return s.slice(a);if(typeof n!="number"||n<0||n>s.length-a)$E("FLET3002","substring length must remain within the String bounds.");return s.substr(a,n)};
 //# st
-const $st=s=>s.replace(/^[\t-\r \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+|[\t-\r \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+$/g,"");
+// .NET's char.IsWhiteSpace, the virtual machine's trim: \t-\r, space, \x85, \xa0, \u1680, \u2000-\u200a, \u2028,
+// \u2029, \u202f, \u205f, \u3000. An index scan from both ends: linear, where a regex ending in [...]+$ is quadratic.
+const $st=s=>{const w=c=>c>8&&c<14||c==32||c==133||c==160||c==5760||c>8191&&c<8203||c==8232||c==8233||c==8239||c==8287||c==12288;let a=0,b=s.length;while(a<b&&w(s.charCodeAt(a)))a++;while(b>a&&w(s.charCodeAt(b-1)))b--;return s.slice(a,b)};
 //# su
 const $su=s=>s.replace(/[a-z]+|[^\0-\x7f]/g,c=>{const u=c.toUpperCase();return u.length==c.length?u:c});
 //# sl
