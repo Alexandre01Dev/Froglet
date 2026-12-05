@@ -147,7 +147,7 @@ static inline FrogletString *froglet_text_allocate(int64_t capacity, int wide, F
         text = (FrogletString *)(void *)cell;
         FROGLET_ON_REUSE();
     } else {
-        text = (FrogletString *)froglet_mem_alloc(size);
+        text = (FrogletString *)froglet_mem_alloc(froglet_pool_bytes(size));
         if (text == NULL) {
             froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet string could not be allocated.");
             return NULL;
@@ -1504,7 +1504,7 @@ static inline FrogletValue froglet_map_new(const FrogletMapDef *definition, Frog
         map = (FrogletMap *)(void *)cell;
         FROGLET_ON_REUSE();
     } else {
-        map = (FrogletMap *)froglet_mem_alloc(size);
+        map = (FrogletMap *)froglet_mem_alloc(froglet_pool_bytes(size));
         if (map == NULL) {
             froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet map could not be allocated.");
             return froglet_null();

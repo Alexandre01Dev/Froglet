@@ -402,6 +402,244 @@ public sealed class ForeignLibraryTests(ForeignLibraryTests.Libraries libraries)
         Assert.Equal("ok 4", new ForeignLibraryHarness().RunEverywhere(source, 4));
     }
 
+    // ------------------------------------------------------------------------------------- extern blocks
+
+    [ForeignFact]
+    public void AHandleIsReleasedOnceAndRefusedAfterDisposeOnEveryTier()
+    {
+        // The fixture aborts on a second close or a read after one, and the native run has ASan besides: the
+        // release counts below are the library's own, so "once" is what C saw, not what Froglet believes.
+        const string source = """
+            extern "foreignfx" {
+                handle Thing close ffx_thing_close
+                const MISSING: Int = -1
+                const OPENED: Int32 = 0
+                fun ffx_thing_new(value: Int): Thing?
+                fun ffx_thing_open(value: Int, ref thing: Thing): Int32
+                fun ffx_thing_value(thing: Thing): Int
+                fun ffx_thing_value_or(thing: Thing?, fallback: Int): Int
+                fun ffx_things_live(): Int
+                fun ffx_things_closed(): Int
+            }
+
+            fun kernel(iterations: Int): Int {
+                Int closed = ffx_things_closed();
+                Int live = ffx_things_live();
+                Thing first = ffx_thing_new(iterations) ?? throw Error("FIXTURE", "no thing");
+                print("value ${ffx_thing_value(first)} ${ffx_thing_value_or(null, 7)} ${ffx_thing_value_or(first, 7)}");
+                print("missing ${ffx_thing_new(MISSING) == null}");
+                first.dispose();
+                first.dispose();
+                print("closed ${ffx_things_closed() - closed}");
+                try { ffx_thing_value(first); print("unexpected"); } catch (error) { print("after ${error.code}"); }
+                try { ffx_thing_value_or(first, 0); print("unexpected"); } catch (error) { print("nullable ${error.code}"); }
+                Thing opened = Thing();
+                try { ffx_thing_value(opened); print("unexpected"); } catch (error) { print("empty ${error.code}"); }
+                opened.dispose();
+                print("open ${ffx_thing_open(iterations * 10, opened) == OPENED} ${ffx_thing_value(opened)}");
+                using var held = opened {
+                    print("held ${ffx_thing_value(held)}");
+                }
+                try { ffx_thing_value(opened); print("unexpected"); } catch (error) { print("used ${error.code}"); }
+                Int index = 0;
+                while (index < iterations) {
+                    Thing scratch = ffx_thing_new(index) ?? throw Error("FIXTURE", "no thing");
+                    using var each = scratch {
+                        index += ffx_thing_value(each) - index + 1;
+                    }
+                }
+                print("closed ${ffx_things_closed() - closed} live ${ffx_things_live() - live}");
+                return ffx_things_closed() - closed;
+            }
+            """;
+
+        Assert.Equal("""
+            value 3 7 3
+            missing true
+            closed 1
+            after FLET3107
+            nullable FLET3107
+            empty FLET3107
+            open true 30
+            held 30
+            used FLET3107
+            closed 5 live 0
+            ok 5
+            """.ReplaceLineEndings("\n"), libraries.FixtureHarness().RunEverywhere(source, 3));
+    }
+
+    [ForeignFact]
+    public void ADeclaredReleaseFunctionClosesTheHandleAndGivesItsResult()
+    {
+        // ffx_thing_finish is the handle's close function, declared taking the handle: calling it is dispose() that
+        // also gives the C result, so dispose() afterwards does nothing and a second call is a use after release.
+        const string source = """
+            extern "foreignfx" {
+                handle Thing close ffx_thing_finish
+                fun ffx_thing_new(value: Int): Thing?
+                fun ffx_thing_finish(thing: Thing): Int32
+                fun ffx_things_closed(): Int
+            }
+
+            fun kernel(iterations: Int): Int {
+                Int closed = ffx_things_closed();
+                Thing thing = ffx_thing_new(iterations + 40) ?? throw Error("FIXTURE", "no thing");
+                Int32 last = ffx_thing_finish(thing);
+                thing.dispose();
+                try { ffx_thing_finish(thing); print("unexpected"); } catch (error) { print("again ${error.code}"); }
+                print("finished ${last} closed ${ffx_things_closed() - closed}");
+                Thing other = ffx_thing_new(1) ?? throw Error("FIXTURE", "no thing");
+                using var dropped = other {
+                    print("dropped");
+                }
+                return ffx_things_closed() - closed;
+            }
+            """;
+
+        Assert.Equal("again FLET3107\nfinished 42 closed 1\ndropped\nok 2",
+            libraries.FixtureHarness().RunEverywhere(source, 2));
+    }
+
+    [ForeignFact]
+    public void CLongIsTheWidthOfTheCompilersLong()
+    {
+        // C's long is 64 bits on Linux and macOS and 32 on Windows; CLong and CULong are that width on each.
+        const string source = """
+            extern "foreignfx" {
+                fun ffx_long_negate(value: CLong): CLong
+                fun ffx_ulong_half(value: CULong): CULong
+                fun ffx_long_bits(): Int
+            }
+
+            fun kernel(iterations: Int): Int {
+                CLong negated = ffx_long_negate(iterations * 1000);
+                Int half = ffx_ulong_half(iterations * 4);
+                print("negated ${negated} half ${half}");
+                return ffx_long_bits();
+            }
+            """;
+
+        int bits = OperatingSystem.IsWindows() ? 32 : 64;
+        Assert.Equal($"negated -3000 half 6\nok {bits}", libraries.FixtureHarness().RunEverywhere(source, 3));
+    }
+
+    [ForeignFact]
+    public void ACLongValueOutsideItsWidthIsTheContractError()
+    {
+        // On Windows a CLong is 32 bits, so 2^40 does not fit; on Linux and macOS it fits and C negates it.
+        const string source = """
+            extern "foreignfx" fun ffx_long_negate(value: CLong): CLong
+
+            fun kernel(iterations: Int): Int {
+                Int big = 1099511627776 * iterations;
+                CLong negated = ffx_long_negate(big);
+                return 0 - negated;
+            }
+            """;
+
+        string expected = OperatingSystem.IsWindows() ? "error FLET2005" : "ok 1099511627776";
+        Assert.Equal(expected, libraries.FixtureHarness().RunEverywhere(source, 1));
+    }
+
+    [ForeignFact]
+    public void Utf8BytesMadeInFrogletCrossToCAndUPlus0000IsStillRefused()
+    {
+        // fromUtf8 can make a String holding U+0000, which no literal can: as a String argument it is still the
+        // contract error, as a C string would be cut there; as bytes it crosses whole.
+        const string source = """
+            extern "foreignfx" fun ffx_length(text: String?): Int
+            extern "foreignfx" fun ffx_reverse(ref bytes: List<UInt8>, count: Int)
+
+            fun kernel(iterations: Int): Int {
+                List<UInt8> raw = [97, 0, 98];
+                String withNul = fromUtf8(raw);
+                List<UInt8> bytes = toUtf8("é🐸${iterations}");
+                ffx_reverse(ref bytes, bytes.length);
+                print("nul ${withNul.length} ${withNul.utf8Length} reversed ${bytes}");
+                print("plain ${ffx_length("frog 🐸")} ${"frog 🐸".utf8Length}");
+                return ffx_length(withNul);
+            }
+            """;
+
+        Assert.Equal("nul 3 3 reversed [51, 184, 144, 159, 240, 169, 195]\nplain 9 9\nerror FLET2005",
+            libraries.FixtureHarness().RunEverywhere(source, 3));
+    }
+
+    [ForeignFact]
+    public void FromUtf8DecodesIllFormedBytesAsTheCDecoderAndDotNetDo()
+    {
+        // Each fixture sample is decoded three ways: by fromUtf8, by the extern's String result (the decoder a C
+        // string goes through) and by .NET, one U+FFFD per maximal subpart. All three must be one String.
+        StringBuilder program = new("""
+            extern "foreignfx" fun ffx_sample(index: Int32): String
+
+            fun kernel(iterations: Int): Int {
+                Int same = 0;
+
+            """);
+        StringBuilder expected = new();
+        for (int index = 0; index < Libraries.Samples.Length; index++)
+        {
+            byte[] sample = Libraries.Samples[index];
+            program.Append("    List<UInt8> sample").Append(index).Append(" = [").Append(string.Join(", ", sample)).AppendLine("];");
+            program.Append("    String decoded").Append(index).Append(" = fromUtf8(sample").Append(index).AppendLine(");");
+            program.Append("    if (decoded").Append(index).Append(" == ffx_sample(").Append(index).AppendLine(")) { same += 1; }");
+            program.Append("    print(\"").Append(index).Append(" ${decoded").Append(index).Append(".length} ${toUtf8(decoded")
+                .Append(index).AppendLine(")}\");");
+            string decoded = Encoding.UTF8.GetString(sample);
+            expected.Append(index).Append(' ').Append(decoded.Length).Append(" [")
+                .Append(string.Join(", ", Encoding.UTF8.GetBytes(decoded))).Append("]\n");
+        }
+        program.AppendLine("    return same;").AppendLine("}");
+
+        Assert.Equal(expected.Append("ok ").Append(Libraries.Samples.Length).ToString(),
+            libraries.FixtureHarness().RunEverywhere(program.ToString()));
+    }
+
+    [ForeignFact]
+    public void ByteListsAreResizedAndTruncatedAlikeAndABadLengthIsFlet3002()
+    {
+        const string source = """
+            fun kernel(iterations: Int): Int {
+                List<UInt8> bytes = [1, 2, 3];
+                bytes.resize(iterations + 4, 9);
+                print("grown ${bytes}");
+                bytes.truncate(2);
+                bytes.truncate(50);
+                bytes.resize(1, 0);
+                print("cut ${bytes}");
+                List<Float32> floats = [];
+                floats.resize(iterations, 0.5);
+                print("floats ${floats.length} ${floats[iterations - 1] == 0.5}");
+                bytes.resize(0 - iterations, 0);
+                return 0;
+            }
+            """;
+
+        Assert.Equal("grown [1, 2, 3, 9, 9, 9, 9]\ncut [1]\nfloats 3 true\nerror FLET3002",
+            new ForeignLibraryHarness().RunEverywhere(source, 3));
+    }
+
+    [ForeignFact]
+    public void AByteOutsideZeroTo255NeverReachesFromUtf8()
+    {
+        // The VM does not check a List<UInt8> literal built from variables, so fromUtf8 checks it, with the IL
+        // tier's FLET2005; the native backend refuses to compile such a literal at all (FLETC1510).
+        const string source = """
+            fun kernel(iterations: Int): Int {
+                Int big = 255 + iterations;
+                List<UInt8> bytes = [65, big];
+                print(fromUtf8(bytes));
+                return 0;
+            }
+            """;
+
+        ForeignLibraryHarness harness = new();
+        BytecodeModule module = harness.Compile(source);
+        Assert.Equal("error FLET2005", harness.RunOnVirtualMachine(module, 1));
+        Assert.Equal("error FLET2005", harness.RunOnIl(module, 1));
+    }
+
     // ------------------------------------------------------------------------------- system libraries
 
     [ForeignFact(ForeignRequirement.Sqlite)]
@@ -763,7 +1001,9 @@ public sealed class ForeignLibraryTests(ForeignLibraryTests.Libraries libraries)
             StringBuilder samples = new();
             foreach (byte[] sample in Samples)
                 samples.Append("    \"").Append(string.Concat(sample.Select(value => $"\\x{value:x2}"))).Append("\",\n");
+            // strdup is POSIX, which glibc's -std=c11 hides unless asked for.
             string source = $$"""
+                #define _POSIX_C_SOURCE 200809L
                 #include <stdbool.h>
                 #include <stdint.h>
                 #include <stdlib.h>
@@ -794,6 +1034,46 @@ public sealed class ForeignLibraryTests(ForeignLibraryTests.Libraries libraries)
                     }
                 }
                 FX void ffx_big(uint64_t *value) { *value = UINT64_MAX; }
+                /* A handle's library: a thing aborts if it is closed twice or read after, whatever the sanitizers. */
+                typedef struct FfxThing { int64_t value; int64_t magic; } FfxThing;
+                static int64_t things_live, things_closed;
+                static FfxThing *ffx_checked(const FfxThing *thing) {
+                    if (thing == NULL || thing->magic != 0x46524f47) abort();
+                    return (FfxThing *)thing;
+                }
+                FX FfxThing *ffx_thing_new(int64_t value) {
+                    if (value < 0) return NULL;
+                    FfxThing *thing = malloc(sizeof *thing);
+                    if (thing == NULL) abort();
+                    thing->value = value;
+                    thing->magic = 0x46524f47;
+                    things_live++;
+                    return thing;
+                }
+                FX int32_t ffx_thing_open(int64_t value, FfxThing **slot) {
+                    *slot = ffx_thing_new(value);
+                    return *slot == NULL ? 1 : 0;
+                }
+                FX int64_t ffx_thing_value(const FfxThing *thing) { return ffx_checked(thing)->value; }
+                FX int64_t ffx_thing_value_or(const FfxThing *thing, int64_t fallback) {
+                    return thing == NULL ? fallback : ffx_checked(thing)->value;
+                }
+                FX void ffx_thing_close(FfxThing *thing) {
+                    ffx_checked(thing)->magic = 0;
+                    things_live--;
+                    things_closed++;
+                    free(thing);
+                }
+                FX int32_t ffx_thing_finish(FfxThing *thing) {
+                    int32_t value = (int32_t)ffx_checked(thing)->value;
+                    ffx_thing_close(thing);
+                    return value;
+                }
+                FX int64_t ffx_things_live(void) { return things_live; }
+                FX int64_t ffx_things_closed(void) { return things_closed; }
+                FX long ffx_long_negate(long value) { return -value; }
+                FX unsigned long ffx_ulong_half(unsigned long value) { return value / 2; }
+                FX int64_t ffx_long_bits(void) { return (int64_t)(sizeof(long) * 8); }
                 """;
             return BuildShared("foreignfx", "foreignfx.c", source, ForeignToolchains.CCompiler!, ["-std=c11"]);
         }

@@ -1947,6 +1947,50 @@ internal sealed partial class CFunctionEmitter(
                 ForgetSlot(receiverDepth);
                 return true;
 
+            // FletList.Truncate, and resize's appends after it: FLET3002 for a length outside 0 to Array.MaxLength,
+            // the version moved once by a truncation and once per value appended. Only for lists of values, whose
+            // removed elements hold nothing to release.
+            case ("truncate", 1) or ("resize", 2) when !element!.HoldsReferences:
+            {
+                // Any integer width converts to Int as the virtual machine reads it: a CULong length is checked.
+                int lengthDepth = receiverDepth + 1;
+                IlValueType lengthType = Effective(state, lengthDepth);
+                string? length = null;
+                if (NumericShape(CValueModel.TryGetCType(module, lengthType)) is not { Integer: true } ||
+                    !TryPeek(state, lengthDepth, out string? raw, out reason) ||
+                    !TryConvert(raw!, lengthType, IntegerType, out length, out reason))
+                {
+                    reason ??= UnsupportedList($"{name} with a length that is not statically an integer");
+                    return false;
+                }
+                string? fill = null;
+                if (name == "resize" &&
+                    !TryElementValue(state, depth - 1, element, out fill, out reason, consumer: index))
+                    return false;
+                _body.Append("    if (").Append(length).Append(" < 0 || ").Append(length).Append(" > INT64_C(")
+                    .Append(Array.MaxLength).AppendLine(")) {");
+                _body.Append("        froglet_fail(status, FROGLET_LIST_REMOVE_INDEX, \"").Append(name)
+                    .Append(" expects a length from 0 to ").Append(Array.MaxLength).AppendLine(".\");");
+                _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
+                _body.AppendLine("    }");
+                _body.Append("    if (").Append(ListOf(list!)).Append("->count > ").Append(length).AppendLine(") {");
+                _body.Append("        ").Append(ListOf(list!)).Append("->count = ").Append(length).AppendLine(";");
+                _body.Append("        froglet_list_touch(").Append(ListOf(list!)).AppendLine(");");
+                _body.AppendLine("    }");
+                if (fill is not null)
+                {
+                    _body.Append("    while (").Append(ListOf(list!)).Append("->count < ").Append(length).AppendLine(") {");
+                    _body.Append("        if (!froglet_list_reserve_one(").Append(ListOf(list!)).Append(", status)) goto ")
+                        .Append(EpilogueLabel).AppendLine(";");
+                    _body.Append("        ").Append(Items(list!, element)).Append('[').Append(ListOf(list!))
+                        .Append("->count++] = ").Append(ElementWrite(element, fill)).AppendLine(";");
+                    _body.Append("        froglet_list_touch(").Append(ListOf(list!)).AppendLine(");");
+                    _body.AppendLine("    }");
+                }
+                ForgetSlot(receiverDepth);
+                return true;
+            }
+
             case ("removeAt", 1):
             {
                 if (CValueModel.TryGetCType(module, Effective(state, depth - 1)) != "int64_t" ||
@@ -3377,7 +3421,13 @@ internal sealed partial class CFunctionEmitter(
             if (IsLosslessInteger(source, destination))
                 converted = $"(({to})({expression}))";
             else if (!source.Signed && source.Bits == 64)
-                return false;
+            {
+                // A UInt64 (an extern's CULong, say) above Int64's range is FLET2005 before the narrower check.
+                string signed = $"froglet_narrow_i64_from_u64((uint64_t)({expression}), status)";
+                check = destination is { Signed: true, Bits: 64 }
+                    ? signed
+                    : $"froglet_narrow_{(destination.Signed ? 'i' : 'u')}{destination.Bits}({signed}, status)";
+            }
             else
                 check = $"froglet_narrow_{(destination.Signed ? 'i' : 'u')}{destination.Bits}((int64_t)({expression}), status)";
         }

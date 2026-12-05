@@ -2,8 +2,7 @@
 // counter — and takes it back through its own free functions: `free "frs_string_free"` for a string, `dispose`
 // for the counter. A panic inside Rust is caught there and arrives here as an error code.
 //
-// frs_shout takes a pointer and a length: the String goes in as its UTF-8 copy, and libc's strlen measures it,
-// since Froglet's standard library has no UTF-8 length yet.
+// frs_shout takes a pointer and a length: the String goes in as its UTF-8 copy, whose length is utf8Length.
 
 extern "frogrs" fun frs_checked_add(a: Int, b: Int, ref sum: Int): Bool
 extern "frogrs" fun frs_mean(values: List<Float>): Float
@@ -14,7 +13,6 @@ extern "frogrs" fun frs_counter_add(counter: Pointer, by: Int): Int32
 extern "frogrs" fun frs_counter_value(counter: Pointer): Int
 extern "frogrs" fun frs_counter_describe(counter: Pointer): String free "frs_string_free"
 extern "frogrs" fun frs_counter_free(counter: Pointer)
-extern "c" fun strlen(text: String): Int
 
 export fun checkedAdd(a: Int, b: Int): Result<Int, String> {
     Int sum = 0;
@@ -29,7 +27,7 @@ export fun mean(values: List<Float>): Float {
 }
 
 export fun shout(text: String): String {
-    return frs_shout(text, strlen(text)) ?? "";
+    return frs_shout(text, text.utf8Length) ?? "";
 }
 
 /// Rust's `/` panics on a zero divisor; the crate catches the panic and says so.
