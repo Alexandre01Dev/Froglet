@@ -6,6 +6,17 @@ import frog_memory.{NodeStats, AccountStats, ProcessMemory, statusText, processM
 // each thread's own.
 extern "frog_memory_native" fun ffm_last_name(): String
 
+// The adapter's own contract, for the arguments the Froglet side never passes (it checks them first). The externs
+// that return a record are not redeclared here: a record of this file would be another type than the module's.
+extern "frog_memory_native" fun fm_account_create(node: Int, name: String, thread: UInt32, ref account: Int): Int32
+extern "frog_memory_native" fun ffm_gov_woken(gov: Int): Int32
+extern "frog_memory_native" fun ffm_gov_level(gov: Int): Int32
+extern "frog_memory_native" fun ffm_node_create(parent: Int, name: String, hard: Int, softPct: Int, sharePct: Int, thread: Int, ref node: Int): Int32
+extern "frog_memory_native" fun ffm_account_set_releaser(account: Int, enabled: Bool, cost: Int, visibility: Int): Int32
+extern "frog_memory_native" fun ffm_jobs_waiting(gov: Int, thread: Int): Int
+extern "frog_memory_native" fun ffm_events_dropped(gov: Int): Int
+extern "frog_memory_native" fun ffm_jobs_dropped(gov: Int): Int
+
 fun check(condition: Bool, message: String) {
     if (!condition) {
         throw Error("TestFailed", message);
@@ -528,4 +539,194 @@ fun testProcessAndText() {
     check(m.rss > 0 || m.workingSet > 0 || m.footprint > 0, "the process uses memory: ${m}");
     check(statusText(0) == "ok" && statusText(-7) == "table full", "texts");
     check(currentThread() == currentThread(), "same thread");
+}
+
+// ---- the adapter (csrc/ffm.c) on its own ----
+
+// An argument beyond 32 bits would wrap when the adapter narrows it (2^32 + 50 becomes 50): the adapter refuses it
+// itself, frog-memory would accept what it wrapped to.
+fun testWhatWouldWrapIsRefused() {
+    Int wrap = 4294967296;
+    var gov = Governor(10000);
+    var page = gov.root().child("page", hard: 1000);
+    check(throws(fun(): Any { return page.child("bad", softPct: wrap + 50); }, "invalid argument"), "soft 2^32+50");
+    check(throws(fun(): Any { return page.child("bad", sharePct: wrap + 50); }, "invalid argument"), "share 2^32+50");
+    check(throws(fun(): Any { page.setLimits(softPct: wrap + 50); return 0; }, "invalid argument"), "limits soft");
+    check(throws(fun(): Any { page.setLimits(sharePct: wrap + 50); return 0; }, "invalid argument"), "limits share");
+    check(throws(fun(): Any { gov.setPressureSettings(low: wrap + 10); return 0; }, "invalid argument"), "low");
+    check(throws(fun(): Any { gov.setPressureSettings(psiFullCritical: wrap + 10); return 0; }, "invalid argument"),
+        "psi");
+    var a = gov.root().account("a");
+    check(ffm_account_set_releaser(a.handle, true, wrap, 0) == -1, "cost 2^32");
+    check(ffm_account_set_releaser(a.handle, true, 0, wrap + 1) == -1, "visibility 2^32+1");
+    check(ffm_account_set_releaser(a.handle, true, 1, 1) == 0, "cost and visibility 1 are Expensive and Visible");
+    check(ffm_account_set_releaser(a.handle, false, 0, 0) == 0, "and off again");
+    gov.dispose();
+}
+
+// Tag 0 is frog-memory's "any thread": a node may carry it (the root does), a releaser may not, since frog-memory
+// would call it in place, on the thread of the pass, where no Froglet function can run.
+fun testTagZero() {
+    var gov = Governor(1000);
+    Int root = gov.root().handle;
+    Int node = 0;
+    check(ffm_node_create(root, "any", 0, 0, 0, 0, ref node) == 0 && node != 0, "a node with tag 0");
+    check(ffm_node_create(root, "neg", 0, 0, 0, -1, ref node) == -1 && node == 0, "a negative tag");
+    Int account = 0;
+    check(fm_account_create(root, "zero", 0, ref account) == 0, "an account with tag 0");
+    check(ffm_account_set_releaser(account, true, 0, 0) == -1, "no releaser for tag 0");
+    check(ffm_account_set_releaser(account, false, 0, 0) == 0, "removing none is fine");
+    check(ffm_account_set_releaser(12345, true, 0, 0) == -2, "a bogus account");
+    gov.dispose();
+}
+
+// Handle 0 is no governor, even though the adapter's free slots hold 0.
+fun testHandleZeroIsNoGovernor() {
+    var gov = Governor(1000);   // one slot used, the others free
+    check(ffm_gov_woken(0) == -2 && ffm_gov_level(0) == -2, "woken, level");
+    check(ffm_jobs_waiting(0, -1) == -2 && ffm_jobs_dropped(0) == -2 && ffm_events_dropped(0) == -2, "counts");
+    gov.dispose();
+}
+
+// ffm_jobs_waiting: -1 counts every thread's jobs; 0 is a tag like the others, and frog-memory posts nothing for it.
+fun testWaitingByTagAndFound() {
+    var gov = Governor(1000);
+    var a = gov.root().account("a");
+    a.setReleaser(giveAll(a));
+    a.add(900);
+    gov.govern();
+    check(ffm_jobs_waiting(gov.handle, -1) == 1 && ffm_jobs_waiting(gov.handle, 1) == 1, "one, for thread 1");
+    check(ffm_jobs_waiting(gov.handle, 0) == 0 && ffm_jobs_waiting(gov.handle, 2) == 0, "none for 0 or 2");
+    gov.runJobs();
+    gov.dispose();
+}
+
+// A figure the platform does not give is 0, not what the buffer held.
+fun testProcessFiguresAreZeroOrReal() {
+    ProcessMemory m = processMemory();
+    Int bound = 281474976710656;   // 2^48 bytes
+    check(m.privateBytes >= 0 && m.privateBytes < bound && m.workingSet >= 0 && m.workingSet < bound &&
+        m.peakWorkingSet >= 0 && m.peakWorkingSet < bound && m.rss >= 0 && m.rss < bound && m.pss >= 0 &&
+        m.pss < bound && m.footprint >= 0 && m.footprint < bound, "process ${m}");
+}
+
+// A name of FM_NAME_MAX - 1 = 31 characters, the longest frog-memory keeps, comes back whole: in the figures of a
+// node and of an account, and in an event.
+fun testTheLongestName() {
+    String name = "abcdefghijklmnopqrstuvwxyz01234";
+    check(name.length == 31, "31 characters");
+    var gov = Governor(1000);
+    var page = gov.root().child(name);
+    var a = page.account(name);
+    check(page.stats().name == name, "node: ${page.stats().name}");
+    check(a.stats().name == name, "account: ${a.stats().name}");
+    a.setReleaser(giveAll(a));
+    a.add(900);
+    gov.tick();
+    Bool seen = false;
+    for (e in gov.events()) {
+        if (e.kind == EventKind.Release) {
+            seen = e.name == name;
+        }
+    }
+    check(seen, "the release event carries the whole name");
+    gov.dispose();
+}
+
+// The event ring after a partial read: ten events read, then 246 more fill the ring to its last slot. What comes
+// out is those 246, in order, none of the ten read before.
+fun testTheRingAfterAPartialRead() {
+    var gov = Governor(1000);
+    var a = gov.root().account("a");
+    for (i in 0..10) {
+        a.sub(1);              // an underflow each
+        gov.govern();
+    }
+    check(gov.events().length == 10, "ten read");
+    for (i in 0..123) {
+        a.add(900);
+        gov.govern();
+        a.sub(900);
+        gov.govern();
+    }
+    var kept = gov.events();
+    Bool alternate = true;
+    for (i in 0..246) {
+        alternate = alternate && kept[i].kind != EventKind.Underflow;
+        if (i > 0) {
+            alternate = alternate && kept[i].kind != kept[i - 1].kind;
+        }
+    }
+    check(kept.length == 246 && alternate && kept[0].kind == EventKind.SoftOver, "after a partial read: ${kinds(kept[0:4])}");
+    check(gov.droppedEvents() == 0, "nothing dropped");
+    gov.dispose();
+}
+
+// Taking a job that is not first in the queue: thread 2's cheap releasers are asked first, so thread 1's jobs sit
+// behind 600 of them in a full queue of 1024.
+fun testTakingFromTheMiddleOfAFullQueue() {
+    var gov = Governor(10);   // soft 8: every account is asked
+    var second = Governor.attach(gov.handle, 2);
+    for (i in 0..600) {
+        var a = second.root().account("theirs");
+        a.setReleaser(giveAll(a));
+        a.add(10);
+    }
+    for (i in 0..424) {
+        var a = gov.root().account("mine");
+        a.setReleaser(giveAll(a), cost: Cost.Expensive);
+        a.add(10);
+    }
+    gov.govern();
+    check(gov.waiting() == 424 && second.waiting() == 600 && gov.droppedJobs() == 0, "${gov.waiting()} ${second.waiting()}");
+    check(gov.runJobs() == 424 && gov.waiting() == 0, "thread 1 took its own from behind thread 2's");
+    check(second.waiting() == 600 && second.runJobs() == 600, "thread 2's are intact");
+    check(gov.root().stats().usage <= 8, "back under the soft limit: ${gov.root().stats().usage}");
+    second.dispose();
+    gov.dispose();
+}
+
+// A view, reached by handle, does not know the node's thread: -1.
+fun testANodeByHandleHasNoThread() {
+    var gov = Governor(0);
+    var page = gov.root().child("page");
+    check(page.thread == 1 && gov.node(page.handle).thread == -1 && gov.root().thread == 0, "threads");
+    gov.dispose();
+}
+
+// Two threads governing the same governor at once: a pass that finds another running returns false, it does not
+// throw. (A race: how often it happens varies, the test only checks that it is never an error.)
+fun governing(gov: Int, toMain: WorkerChannel<Int>, fromMain: WorkerChannel<Int>): Int {
+    var view = Governor.attach(gov, 2);
+    toMain.sendBlocking(1);
+    fromMain.receiveBlocking();
+    Int busy = 0;
+    for (i in 0..3000) {
+        if (!view.govern()) {
+            busy = busy + 1;
+        }
+    }
+    view.dispose();
+    return busy;
+}
+
+fun testAConcurrentPassIsFalseNotAnError() {
+    var gov = Governor(1000000);
+    for (i in 0..50) {
+        gov.root().child("n").account("a").add(i);
+    }
+    var toMain = WorkerChannel<Int>(capacity: 2);
+    var fromMain = WorkerChannel<Int>(capacity: 2);
+    var worker = Worker.spawn(governing, gov.handle, toMain, fromMain);
+    toMain.receiveBlocking();
+    fromMain.sendBlocking(1);
+    Int busy = 0;
+    for (i in 0..3000) {
+        if (!gov.govern()) {
+            busy = busy + 1;
+        }
+    }
+    busy = busy + worker.joinBlocking();
+    check(busy >= 0, "never an error (${busy} passes found another running)");
+    gov.dispose();
 }

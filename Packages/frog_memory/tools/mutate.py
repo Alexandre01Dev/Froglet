@@ -77,7 +77,8 @@ def main():
                 for number, line in enumerate(original):
                     if line.strip().startswith(SKIP_C) or args.match not in line:
                         continue
-                    for column, old, new, kind in mutations_of(line):
+                    # A trailing /* comment */ is text, not code: only what comes before it is mutated.
+                    for column, old, new, kind in mutations_of(line.split("/*")[0]):
                         mutants.append((number, column, old, new, kind, "ffm.c"))
             else:
                 for first, last, name in function_ranges(original, FUNCTIONS):
