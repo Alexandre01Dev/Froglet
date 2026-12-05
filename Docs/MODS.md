@@ -12,6 +12,7 @@ DECISIONS.md; FROGLET_SPEC.md §15.5 is the normative summary.
 - [The game: describing its API, loading a mod](#the-game-describing-its-api-loading-a-mod)
 - [The author: frog build --mod](#the-author-frog-build---mod)
 - [What is checked, in order](#what-is-checked-in-order)
+- [Runners](#runners)
 - [The bytecode file (.fletbc)](#the-bytecode-file-fletbc)
 - [The verifier](#the-verifier)
 - [Diagnostics](#diagnostics)
@@ -62,7 +63,8 @@ mods limit archive=64MiB unpacked=256MiB files=4096 code=16MiB instructions=1000
 | `limit unpacked=` | 256 MiB | The sum of the files once unpacked (a zip bomb stops here, read through a bounded stream) |
 | `limit files=` | 4096 | The number of entries |
 | `limit code=` | 16 MiB | The size of `code.fletbc` |
-| `limit instructions=` | 10,000,000 | The budget a game passes to the VM (`FletExecutionOptions.InstructionBudget`) |
+| `limit instructions=` | 10,000,000 | The budget of a run on the VM |
+| `limit time=` | 30s | The longest a run of native code may take (`ms`, `s`, `min`); its process is then ended |
 
 A setting given twice is an error, and so is `signatures off` with `trust` keys. Sizes accept `KiB`, `MiB` and
 `GiB`. In code: `FrogModPolicy.Parse(text, out errors)`, or `FrogModPolicy.Default`.
@@ -139,6 +141,36 @@ computed from the code. It writes `build/<name>-<version>.fletmod` and prints it
    declared right is one the policy allows.
 9. **The verifier** (`FLET6010`-`FLET6012`), below.
 
+## Runners
+
+`FrogModRunners.RunAsync(mod, gameHost, policy, side, options)` (Froglet.Packages.Native) runs a loaded mod's
+top-level code on the runner the policy's `mods run` line names for the server or the client:
+
+- **`vm`** (default): the bytecode VM, stopped past `limit instructions=` (`FLET5001`).
+- **`native`**: the game compiles the verified bytecode itself, through the C backend, with the C compiler it finds
+  (`FROGLET_CC`, `CC`, then clang, gcc, cc). The mod's author never supplies a binary. The build is cached under
+  `~/.frog/cache/mods/<key>`. The key covers the mod's digest, the compiler and its `--version`, the target, the
+  flags, the runtime and the generated C, so a new compiler or a new Froglet rebuilds. It is compiled with
+  `-ffp-contract=off -fno-fast-math`: no fused multiply-add, so the floats are the VM's. It runs as a separate process
+  with no input, in an empty folder, with an empty environment (Windows keeps only `SystemRoot`). It is ended after
+  `limit time=` (`FLET6030`). Its printed output goes to `options.Output`, and a Froglet error comes back with its
+  code, as on the VM.
+- **`wasm`**: not available yet. The route chosen is the native one with another target: the same C built by clang
+  for `wasm32-wasi` against wasi-sdk's sysroot, run by **wasmtime**, with fuel as the budget and no folder, variable
+  or socket granted. Froglet's web backend emits JavaScript, not WebAssembly. Web/FrogletWasmRoute2 measured this
+  C-to-wasm route with Emscripten: as fast as native code on its kernels (2.7 µs an iteration against 3.1 µs on
+  `calls`).
+
+When the runner a side asks for cannot take a mod, the mod runs on the VM if the line says `fallback=vm` (the
+default), and `FrogModRunResult.FallbackReason` says why. That happens when the C backend does not compile the mod,
+when there is no compiler, when the build fails, or for WebAssembly today. With `fallback=none`, the mod is refused
+(`FLET6029`). A mod that fails *while running* is never run a second time on another runner, so nothing it did is
+done twice.
+
+The C backend does not call the game's own functions yet: a mod that calls `game.world` runs on the VM. Only mods
+that need nothing but the standard library run natively today. The VM and native code give the same output and the
+same error codes. A test checks this on the corpus programs that the C backend compiles, run as mods.
+
 ## The bytecode file (.fletbc)
 
 `FletBytecodeFile.Write(module, host, options)` and `Read(bytes, host)` (FROGLET_SPEC.md §15.5.1). A file starts with
@@ -191,13 +223,17 @@ each is refused, or runs within its instruction budget without taking the host d
 | FLET6026 | loader | another game, or an API version outside the mod's range |
 | FLET6027 | loader | an undeclared right, or a right the game does not give |
 | FLET6028 | API stub | a game function called outside the game |
+| FLET6029 | runners | the runner the game asks for cannot take the mod, and `fallback=none` |
+| FLET6030 | runners | a native mod ran past `limit time=` and was ended |
 
 `frog explain FLET6011` explains each family.
 
 ## Not done yet
 
-- **Runners.** Every mod runs on the VM today: `mods run` is read and kept, and WASM and locally compiled native code
-  are the next step (results identical to the VM, with an automatic fallback to it).
-- **A separate process.** The game loads mods in its own process; a confined mod host (AppContainer or a job object
-  on Windows, the sandbox on macOS, Landlock and seccomp on Linux) comes after the runners.
+- **WebAssembly**, as described under [Runners](#runners).
+- **Game functions from native code**: the C backend has no call into the game yet. It needs a host-call fallback
+  for calls it has no C implementation of.
+- **Confinement.** A native mod runs in its own process, but nothing at the system level stops that process yet.
+  The next step is AppContainer or a job object on Windows, the sandbox on macOS, Landlock and seccomp on Linux.
+  Mods on the VM run inside the game's process.
 - The API description does not carry native globals or supertypes yet.

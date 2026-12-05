@@ -87,7 +87,7 @@ public static class FrogModRunners
         string? unavailable;
         NativeBuild? build = null;
         if (asked == FrogModRunner.Native)
-            (build, unavailable) = await PrepareNativeAsync(mod, game, options, cancellationToken).ConfigureAwait(false);
+            (build, unavailable) = await PrepareNativeAsync(mod, game, policy, options, cancellationToken).ConfigureAwait(false);
         else
             unavailable = WasmUnavailableReason;
 
@@ -132,6 +132,7 @@ public static class FrogModRunners
 
     /// <summary>The mod's native build, from the cache or compiled now, or why there is none.</summary>
     private static async Task<(NativeBuild? Build, string? Reason)> PrepareNativeAsync(FrogLoadedMod mod, FletHost game,
+        FrogModPolicy policy,
         FrogModRunOptions options, CancellationToken cancellationToken)
     {
         FletCCompilationResult emitted = new FletCCompiler(mod.Module, game).CompileProgram();
@@ -151,7 +152,7 @@ public static class FrogModRunners
 
         string version = await FrogNativeTools.VersionAsync(compiler, cancellationToken).ConfigureAwait(false);
         string? target = await FrogNativeTools.TargetAsync(compiler.Path, cancellationToken).ConfigureAwait(false);
-        string source = emitted.Source + MainSource(emitted.EntryPointName!);
+        string source = emitted.Source + MainSource(emitted.EntryPointName!, policy.MaxMemoryBytes);
         IReadOnlyList<string> link = FrogNativeTools.LinkArguments(target, []);
         string key = CacheKey(mod.Digest, compiler.Path, version, target, link, source);
         string directory = Path.Combine(options.CacheDirectory ?? Path.Combine(FrogPaths.Cache, "mods"), key);
@@ -261,13 +262,20 @@ public static class FrogModRunners
         }
     }
 
-    /// <summary>The program's main, appended to the emitted unit: the top-level code, then its error if any.</summary>
-    private static string MainSource(string program) => $$"""
+    /// <summary>
+    /// The program's main, appended to the emitted unit: the process confines itself (<see cref="ConfinementSource"/>),
+    /// then runs the top-level code and reports its error if any. A process that cannot confine itself runs nothing.
+    /// </summary>
+    private static string MainSource(string program, long memoryLimit) => ConfinementSource(memoryLimit) + $$"""
 
         /* ───── Added by the mod runner: the mod's main. ───── */
         #include <stdio.h>
 
         int main(void) {
+            if (froglet_mod_confine() != 0) {
+                fprintf(stderr, "{{ConfinementCode}}: this system refused to confine the mod's process\n");
+                return 2;
+            }
             FrogletStatus status = FROGLET_OK;
             {{program}}(&status);
             int exit_code = 0;
@@ -279,6 +287,134 @@ public static class FrogModRunners
             flet_program_release();
             return exit_code;
         }
+
+        """;
+
+    /// <summary>The process of a native mod could not confine itself, so it ran nothing.</summary>
+    public const string ConfinementCode = "FLET6031";
+
+    /// <summary>
+    /// <c>froglet_mod_confine()</c>, which a native mod's process calls before any of the mod's code. It is the
+    /// generated program's own code, never the mod's, and it can only take rights away.
+    /// <list type="bullet">
+    /// <item>Linux: no new privileges; an address-space limit of <paramref name="memoryLimit"/> bytes; Landlock (where
+    /// the kernel has it) handling every filesystem access and allowing none; then a seccomp filter that lets through
+    /// only what a computation and its output need (write, memory, futex, signals' return, exit, the clock, random
+    /// bytes, fstat, close, lseek) and fails every other call with EPERM: no open, no socket, no exec, no fork, no
+    /// ptrace. A call through another ABI (32-bit x86 on x86-64) kills the process; on another architecture than
+    /// x86-64 or arm64 the process refuses to run.</item>
+    /// <item>macOS: the address-space limit, then the system sandbox's pure-computation profile.</item>
+    /// <item>Windows: not yet (an AppContainer and a job object from the runner, Docs/MODS.md, "Not done yet"); the
+    /// process runs with the game's rights.</item>
+    /// </list>
+    /// </summary>
+    public static string ConfinementSource(long memoryLimit) => $$"""
+
+        /* ───── Added by the mod runner: the process confines itself before the mod runs. ───── */
+        #define FROGLET_MOD_MEMORY_LIMIT {{memoryLimit}}LL
+        #if defined(__linux__)
+        #include <errno.h>
+        #include <stddef.h>
+        #include <sys/prctl.h>
+        #include <sys/resource.h>
+        #include <sys/syscall.h>
+        #include <unistd.h>
+        #include <linux/audit.h>
+        #include <linux/filter.h>
+        #include <linux/seccomp.h>
+        #if __has_include(<linux/landlock.h>)
+        #include <linux/landlock.h>
+        #endif
+
+        #if defined(__x86_64__)
+        #define FROGLET_MOD_ARCH AUDIT_ARCH_X86_64
+        #elif defined(__aarch64__)
+        #define FROGLET_MOD_ARCH AUDIT_ARCH_AARCH64
+        #endif
+
+        #define FROGLET_MOD_ALLOW(name) \
+            BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, (name), 0, 1), BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW)
+
+        static void froglet_mod_landlock(void) {
+        #if defined(SYS_landlock_create_ruleset) && defined(LANDLOCK_CREATE_RULESET_VERSION)
+            long abi = syscall(SYS_landlock_create_ruleset, NULL, 0, LANDLOCK_CREATE_RULESET_VERSION);
+            if (abi < 1)
+                return; /* No Landlock: seccomp below refuses opening files anyway. */
+            struct landlock_ruleset_attr attr = {0};
+            attr.handled_access_fs = abi == 1 ? (1ULL << 13) - 1 : abi == 2 ? (1ULL << 14) - 1
+                : abi <= 4 ? (1ULL << 15) - 1 : (1ULL << 16) - 1;
+            long ruleset = syscall(SYS_landlock_create_ruleset, &attr, sizeof attr, 0);
+            if (ruleset < 0)
+                return;
+            syscall(SYS_landlock_restrict_self, ruleset, 0);
+            close((int)ruleset);
+        #endif
+        }
+
+        static int froglet_mod_confine(void) {
+        #if !defined(FROGLET_MOD_ARCH)
+            return -1;
+        #else
+            struct rlimit memory = { (rlim_t)FROGLET_MOD_MEMORY_LIMIT, (rlim_t)FROGLET_MOD_MEMORY_LIMIT };
+            if (setrlimit(RLIMIT_AS, &memory) != 0)
+                return -1;
+            struct rlimit processes = { 0, 0 };
+            setrlimit(RLIMIT_NPROC, &processes);
+            if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0)
+                return -1;
+            froglet_mod_landlock();
+            struct sock_filter filter[] = {
+                BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, arch)),
+                BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, FROGLET_MOD_ARCH, 1, 0),
+                BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS),
+                BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
+                FROGLET_MOD_ALLOW(SYS_write),
+                FROGLET_MOD_ALLOW(SYS_writev),
+                FROGLET_MOD_ALLOW(SYS_brk),
+                FROGLET_MOD_ALLOW(SYS_mmap),
+                FROGLET_MOD_ALLOW(SYS_munmap),
+                FROGLET_MOD_ALLOW(SYS_mremap),
+                FROGLET_MOD_ALLOW(SYS_mprotect),
+                FROGLET_MOD_ALLOW(SYS_madvise),
+                FROGLET_MOD_ALLOW(SYS_futex),
+                FROGLET_MOD_ALLOW(SYS_rt_sigprocmask),
+                FROGLET_MOD_ALLOW(SYS_rt_sigreturn),
+                FROGLET_MOD_ALLOW(SYS_getrandom),
+                FROGLET_MOD_ALLOW(SYS_clock_gettime),
+                FROGLET_MOD_ALLOW(SYS_close),
+                FROGLET_MOD_ALLOW(SYS_lseek),
+        #if defined(SYS_fstat)
+                FROGLET_MOD_ALLOW(SYS_fstat),
+        #endif
+        #if defined(SYS_newfstatat)
+                FROGLET_MOD_ALLOW(SYS_newfstatat),
+        #endif
+                FROGLET_MOD_ALLOW(SYS_exit),
+                FROGLET_MOD_ALLOW(SYS_exit_group),
+                BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | (EPERM & SECCOMP_RET_DATA)),
+            };
+            struct sock_fprog program = { (unsigned short)(sizeof filter / sizeof filter[0]), filter };
+            return prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &program, 0, 0) == 0 ? 0 : -1;
+        #endif
+        }
+        #elif defined(__APPLE__)
+        #include <sys/resource.h>
+        #pragma clang diagnostic push
+        #pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        #include <sandbox.h>
+        static int froglet_mod_confine(void) {
+            struct rlimit memory = { (rlim_t)FROGLET_MOD_MEMORY_LIMIT, (rlim_t)FROGLET_MOD_MEMORY_LIMIT };
+            setrlimit(RLIMIT_AS, &memory);
+            char *error = NULL;
+            int result = sandbox_init(kSBXProfilePureComputation, SANDBOX_NAMED, &error);
+            if (error != NULL)
+                sandbox_free_error(error);
+            return result;
+        }
+        #pragma clang diagnostic pop
+        #else
+        static int froglet_mod_confine(void) { return 0; }
+        #endif
 
         """;
 

@@ -166,6 +166,46 @@ public sealed class FrogModRunnerTests : IDisposable
         Assert.True(differences.Count == 0, string.Join("\n", differences));
     }
 
+    /// <summary>
+    /// The prologue every native mod runs first, tried by a C program of its own: once confined, it can still print
+    /// and allocate within its limit, and can no longer open a file, a socket or a process, or map past the limit.
+    /// </summary>
+    [Fact]
+    public async Task ANativeModsProcessCannotOpenFilesSocketsOrProcesses()
+    {
+        if (!OperatingSystem.IsLinux() || FrogNativeTools.FindCCompiler() is not { } compiler)
+            return;
+        Directory.CreateDirectory(_cache);
+        string source = FrogModRunners.ConfinementSource(64L << 20) + """
+            #include <stdio.h>
+            #include <stdlib.h>
+            #include <fcntl.h>
+            #include <sys/socket.h>
+            #include <unistd.h>
+            int main(void) {
+                FILE *before = fopen("/etc/hostname", "r");
+                printf("before: %s\n", before != NULL ? "opened" : "refused");
+                if (froglet_mod_confine() != 0) { puts("not confined"); return 1; }
+                printf("file: %s\n", fopen("/etc/hostname", "r") != NULL ? "opened" : "refused");
+                printf("create: %s\n", open("escape.txt", O_CREAT | O_WRONLY, 0600) >= 0 ? "opened" : "refused");
+                printf("socket: %s\n", socket(AF_INET, SOCK_STREAM, 0) >= 0 ? "opened" : "refused");
+                printf("fork: %s\n", fork() >= 0 ? "forked" : "refused");
+                printf("small: %s\n", malloc(1 << 20) != NULL ? "allocated" : "refused");
+                printf("large: %s\n", malloc((size_t)256 << 20) != NULL ? "allocated" : "refused");
+                return 0;
+            }
+            """;
+        await File.WriteAllTextAsync(Path.Combine(_cache, "confine.c"), source);
+        FrogProcessResult built = await FrogProcess.RunAsync(compiler.Path,
+            ["-std=c11", "-O2", "confine.c", "-o", "confine"], _cache, TimeSpan.FromMinutes(2), null, CancellationToken.None);
+        Assert.True(built.ExitCode == 0, built.Error);
+        FrogProcessResult run = await FrogProcess.RunAsync(Path.Combine(_cache, "confine"), [], _cache,
+            TimeSpan.FromMinutes(1), null, CancellationToken.None);
+        Assert.Equal("before: opened\nfile: refused\ncreate: refused\nsocket: refused\nfork: refused\n" +
+            "small: allocated\nlarge: refused\n", run.Output.ReplaceLineEndings("\n"));
+        Assert.False(File.Exists(Path.Combine(_cache, "escape.txt")));
+    }
+
     [Fact]
     public void TheCacheKeyChangesWithTheModTheCompilerAndTheTarget()
     {
@@ -188,7 +228,9 @@ public sealed class FrogModRunnerTests : IDisposable
         Assert.Equal(TimeSpan.FromMilliseconds(500), Policy("mods limit time=500ms").TimeLimit);
         Assert.Equal(TimeSpan.FromSeconds(5), Policy("mods limit time=5s").TimeLimit);
         Assert.Equal(TimeSpan.FromMinutes(2), Policy("mods limit time=2min").TimeLimit);
-        foreach (string bad in new[] { "time=0s", "time=5", "time=-1s", "time=2h", "time=100000min", "time" })
+        Assert.Equal(1L << 30, FrogModPolicy.Default.MaxMemoryBytes);
+        Assert.Equal(256L << 20, Policy("mods limit memory=256MiB").MaxMemoryBytes);
+        foreach (string bad in new[] { "time=0s", "time=5", "time=-1s", "time=2h", "time=100000min", "time", "memory=1MiB" })
         {
             FrogModPolicy.Parse("mods limit " + bad, out IReadOnlyList<string> errors);
             Assert.True(errors.Count == 1, bad);

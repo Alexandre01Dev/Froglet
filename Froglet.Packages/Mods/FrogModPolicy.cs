@@ -96,6 +96,9 @@ public sealed record FrogModPolicy
     /// </summary>
     public TimeSpan TimeLimit { get; init; } = TimeSpan.FromSeconds(30);
 
+    /// <summary>The address space a native mod's process may map (Linux and macOS); past it, allocations fail.</summary>
+    public long MaxMemoryBytes { get; init; } = 1L << 30;
+
     /// <summary>The policy of the <c>mods</c> lines of <paramref name="text"/> (other lines are ignored).</summary>
     public static FrogModPolicy Parse(string text, out IReadOnlyList<string> errors)
     {
@@ -310,8 +313,14 @@ public sealed record FrogModPolicy
                 case "instructions":
                     policy = policy with { InstructionBudget = value.Value };
                     break;
+                case "memory" when value >= 16L << 20:
+                    policy = policy with { MaxMemoryBytes = value.Value };
+                    break;
+                case "memory":
+                    error($"'{word.Text}': a mod's process needs at least 16MiB.", word.Span);
+                    break;
                 default:
-                    error($"unknown limit '{parts[0]}': archive, unpacked, files, code, instructions or time.", word.Span);
+                    error($"unknown limit '{parts[0]}': archive, unpacked, files, code, instructions, time or memory.", word.Span);
                     break;
             }
         }

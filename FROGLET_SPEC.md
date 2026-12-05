@@ -3996,6 +3996,12 @@ version (`FLET6026`), the bytecode against the game's host, the declared rights 
 (`FLET6027`), and the verifier. `frog build --mod` builds a mod against the description a game exports
 (`FrogModApi`), whose stub functions fail with `FLET6028` outside the game.
 
+A mod runs on the runner the game's `mods run` line names for its server and its clients: the VM within an
+instruction budget, or native code that the game compiles from the verified bytecode through the C backend, without
+floating-point contraction, cached by the mod's digest, the compiler's version, the target and the flags, and ended
+past a time limit (`FLET6030`). A mod the asked runner cannot take runs on the VM, or is refused with `fallback=none`
+(`FLET6029`). Every runner gives the VM's output and error codes.
+
 ## 16. Indicative Grammar
 
 ```ebnf
