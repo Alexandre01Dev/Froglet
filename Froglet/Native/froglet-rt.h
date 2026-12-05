@@ -231,6 +231,44 @@ FROGLET_DEFINE_CHECKED_UNSIGNED(u32, uint32_t)
 FROGLET_DEFINE_CHECKED_UNSIGNED(u64, uint64_t)
 
 /*
+ * The same checked +, - and *, answering whether they succeeded rather than leaving the caller to read the
+ * status back. Generated code branches on the returned flag, which after inlining is the processor's overflow
+ * flag itself: `status->code` is memory a store through any pointer may alias, so reloading it after every
+ * operation costs a load and a compare in the hottest loops, where this costs one never-taken jump.
+ */
+#define FROGLET_DEFINE_CHECKED_TRY(SUFFIX, TYPE)                                                 \
+    static inline bool froglet_try_add_##SUFFIX(TYPE left, TYPE right, TYPE *out, FrogletStatus *status) { \
+        if (FROGLET_UNLIKELY(__builtin_add_overflow(left, right, out))) {                       \
+            froglet_fail(status, FROGLET_OVERFLOW, "Integer arithmetic overflow.");              \
+            return false;                                                                       \
+        }                                                                                       \
+        return true;                                                                            \
+    }                                                                                           \
+    static inline bool froglet_try_sub_##SUFFIX(TYPE left, TYPE right, TYPE *out, FrogletStatus *status) { \
+        if (FROGLET_UNLIKELY(__builtin_sub_overflow(left, right, out))) {                       \
+            froglet_fail(status, FROGLET_OVERFLOW, "Integer arithmetic overflow.");              \
+            return false;                                                                       \
+        }                                                                                       \
+        return true;                                                                            \
+    }                                                                                           \
+    static inline bool froglet_try_mul_##SUFFIX(TYPE left, TYPE right, TYPE *out, FrogletStatus *status) { \
+        if (FROGLET_UNLIKELY(__builtin_mul_overflow(left, right, out))) {                       \
+            froglet_fail(status, FROGLET_OVERFLOW, "Integer arithmetic overflow.");              \
+            return false;                                                                       \
+        }                                                                                       \
+        return true;                                                                            \
+    }
+
+FROGLET_DEFINE_CHECKED_TRY(i8, int8_t)
+FROGLET_DEFINE_CHECKED_TRY(i16, int16_t)
+FROGLET_DEFINE_CHECKED_TRY(i32, int32_t)
+FROGLET_DEFINE_CHECKED_TRY(i64, int64_t)
+FROGLET_DEFINE_CHECKED_TRY(u8, uint8_t)
+FROGLET_DEFINE_CHECKED_TRY(u16, uint16_t)
+FROGLET_DEFINE_CHECKED_TRY(u32, uint32_t)
+FROGLET_DEFINE_CHECKED_TRY(u64, uint64_t)
+
+/*
  * Floating point. Division by zero is an error in Froglet rather than an infinity, on both backends, which
  * is why these are helpers and not bare operators. Remainder is `fmod`, which is what .NET's `%` computes
  * for doubles.
