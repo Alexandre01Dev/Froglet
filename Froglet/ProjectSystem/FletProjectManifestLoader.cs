@@ -61,6 +61,7 @@ internal static class FletProjectManifestLoader
         FletProjectStartup? startup = null;
         FletPackageMetadataBuilder package = new();
         FletProjectPlatformsReader platforms = new(source);
+        List<FletForbid> forbids = [];
         int lineStart = 0;
 
         while (lineStart <= text.Length)
@@ -84,6 +85,7 @@ internal static class FletProjectManifestLoader
                 warnings,
                 package,
                 platforms,
+                forbids,
                 tolerateUnknownDirectives,
                 providersByKeyword,
                 claimed,
@@ -103,6 +105,8 @@ internal static class FletProjectManifestLoader
             claimed,
             diagnostics);
 
+        FletPackageMetadata packageMetadata = package.Build();
+        FletProjectForbidsReader.CheckContradictions(forbids, packageMetadata, includes, source, diagnostics);
         if (diagnostics.Count > 0)
             return new FletProjectManifestResult(null, [.. diagnostics, .. warnings]);
 
@@ -114,9 +118,12 @@ internal static class FletProjectManifestLoader
             packageReferences,
             edition ?? FletEdition.Gradual,
             directives,
-            package.Build(),
+            packageMetadata,
             blackbox,
-            platformSettings);
+            platformSettings)
+        {
+            Forbids = forbids.Count == 0 ? FletProjectForbids.None : new FletProjectForbids(forbids)
+        };
         return new FletProjectManifestResult(manifest, warnings.Count == 0 ? Array.Empty<Diagnostic>() : warnings.ToArray());
     }
 
@@ -146,7 +153,7 @@ internal static class FletProjectManifestLoader
     {
         "include", "feature", "package", "startup", "edition", "blackbox",
         "name", "version", "froglet", "description", "license", "author", "repository", "keywords",
-        "dependency", "native", "registry", "capabilities", "upstream",
+        "dependency", "native", "registry", "capabilities", "upstream", "forbid",
         // FROGLET_SPEC.md §15.4: the platforms, the application's capabilities and its settings.
         "platforms", "capability", "app", "windows", "macos", "linux", "android", "ios"
     };
@@ -259,6 +266,7 @@ internal static class FletProjectManifestLoader
         List<Diagnostic> warnings,
         FletPackageMetadataBuilder package,
         FletProjectPlatformsReader platforms,
+        List<FletForbid> forbids,
         bool tolerateUnknownDirectives,
         Dictionary<string, IFletManifestDirectiveProvider> providersByKeyword,
         Dictionary<string, List<FletManifestDirective>> claimed,
@@ -323,6 +331,13 @@ internal static class FletProjectManifestLoader
             {
                 Severity = FletDiagnosticSeverity.Warning
             });
+            return;
+        }
+
+        if (string.Equals(parts[0], FletProjectForbidsReader.Keyword, StringComparison.Ordinal))
+        {
+            FletProjectForbidsReader.ParseLine(parts, source.GetPosition(lineStart).Line, source, span,
+                forbids, diagnostics);
             return;
         }
 

@@ -45,6 +45,7 @@ public final class FrogletGeneratedLanguages {
         new Rule(Kind.PATTERN, "*.mobile.fletx", "froglet", false),
         new Rule(Kind.PATTERN, "*.native.flet", "froglet", false),
         new Rule(Kind.PATTERN, "*.native.fletx", "froglet", false),
+        new Rule(Kind.NAME, "froglet.fletproj", "froglet-project", true),
         new Rule(Kind.PATTERN, "*.tablet.flet", "froglet", false),
         new Rule(Kind.PATTERN, "*.tablet.fletx", "froglet", false),
         new Rule(Kind.PATTERN, "*.web.flet", "froglet", false),

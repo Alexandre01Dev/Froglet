@@ -20,7 +20,7 @@
     "scopeName": "source.froglet.project"
   },
   "icon": "frog",
-  "analyzer": "none",
+  "analyzer": "froglet-project",
   "editors": {
     "vscode": {
       "grammarPath": "froglet-project.tmLanguage.json"

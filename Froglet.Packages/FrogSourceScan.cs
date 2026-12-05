@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Text;
+using Froglet.ProjectSystem;
 using Froglet.Syntax;
 
 namespace Froglet.Packages;
@@ -58,6 +59,59 @@ public static class FrogSourceScan
             StatementSyntax declaration = statement is ExportDeclarationSyntax export ? export.Declaration : statement;
             if (declaration is FunctionDeclarationSyntax { IsExtern: true } function)
                 externs.Add($"{function.ExternLibraryName ?? "?"}.{function.ExternSymbolName ?? function.Identifier.Text}");
+        }
+    }
+
+    /// <summary>
+    /// Every module the archive's code names — <c>include x</c>, <c>import x.{…}</c>, <c>import x.f</c> (as both
+    /// <c>x</c> and <c>x.f</c>) and its manifest's <c>include</c> lines — sorted. Path includes are left out (they stay
+    /// inside the package, FLET1738). Read with the parser only, to refuse a package that names a module the project
+    /// forbids before it is unpacked; the compiler checks what it really reaches.
+    /// </summary>
+    public static IReadOnlyList<string> ModulesInArchive(byte[] archive)
+    {
+        FrogArchive.ListEntries(archive);
+        SortedSet<string> modules = new(StringComparer.Ordinal);
+        using ZipArchive zip = new(new MemoryStream(archive, writable: false), ZipArchiveMode.Read);
+        foreach (ZipArchiveEntry entry in zip.Entries)
+        {
+            if (!entry.FullName.EndsWith(".flet", StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (entry.Length > MaxSourceBytes)
+                throw new FrogPackageException($"'{entry.FullName}' is abnormally large for a Froglet source file.");
+            CollectModules(FrogArchive.ReadText(entry, MaxSourceBytes), entry.FullName, modules);
+        }
+        FletProjectManifestResult manifest = FletProjectManifest.ParsePackageManifest(FrogArchive.ReadManifestText(archive));
+        if (manifest.Manifest is { } parsed)
+            modules.UnionWith(parsed.AutoIncludes);
+        return modules.ToArray();
+    }
+
+    /// <summary>The modules one source text names, as <see cref="ModulesInArchive"/> counts them.</summary>
+    public static IReadOnlyList<string> Modules(string source, string path = "<package>")
+    {
+        SortedSet<string> modules = new(StringComparer.Ordinal);
+        CollectModules(source, path, modules);
+        return modules.ToArray();
+    }
+
+    private static void CollectModules(string source, string path, SortedSet<string> modules)
+    {
+        SyntaxTree tree = SyntaxTree.Parse(source, path);
+        foreach (StatementSyntax statement in tree.Root.Statements)
+        {
+            StatementSyntax declaration = statement is ExportDeclarationSyntax export ? export.Declaration : statement;
+            switch (declaration)
+            {
+                case IncludeDeclarationSyntax { IsPathInclude: false } include when include.PathSegments.Count > 0:
+                    modules.Add(include.ModuleQualifiedName);
+                    break;
+                case ImportDeclarationSyntax import when import.PathSegments.Count > 0:
+                    if (import.ModuleQualifiedName.Length > 0)
+                        modules.Add(import.ModuleQualifiedName);
+                    modules.Add(import.QualifiedName);
+                    break;
+            }
         }
     }
 }
