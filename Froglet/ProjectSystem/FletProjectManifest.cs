@@ -45,6 +45,12 @@ public sealed class FletProjectManifest
     /// </summary>
     public FletProjectPlatforms Platforms { get; }
 
+    /// <summary>
+    /// How the file is written: the project block, or the line format read until its end of support
+    /// (Docs/MANIFEST.md §5). Tools warn about the line format with <see cref="FletManifestMigration.LineFormatWarning"/>.
+    /// </summary>
+    public FletManifestFormat Format { get; init; } = FletManifestFormat.Lines;
+
     /// <summary>The library-package lines of the manifest: identity, metadata, dependencies and native libraries.</summary>
     public FletPackageMetadata Package { get; }
 
@@ -155,13 +161,18 @@ public sealed class FletProjectManifestResult
 {
     internal FletProjectManifestResult(
         FletProjectManifest? manifest,
-        IReadOnlyList<Diagnostic> diagnostics)
+        IReadOnlyList<Diagnostic> diagnostics,
+        FletManifestFormat format = FletManifestFormat.Lines)
     {
         Manifest = manifest;
         Diagnostics = diagnostics;
+        Format = format;
     }
 
     public FletProjectManifest? Manifest { get; }
+
+    /// <summary>How the file is written, also when it is invalid.</summary>
+    public FletManifestFormat Format { get; }
 
     public IReadOnlyList<Diagnostic> Diagnostics { get; }
 
