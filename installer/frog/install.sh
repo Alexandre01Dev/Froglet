@@ -2,24 +2,33 @@
 # Installs `frog`, the command-line tool of Froglet, into ~/.frog/bin. The binary is standalone: it embeds the
 # .NET runtime, so nothing else needs to be installed. macOS and Linux; Windows has install.ps1 next to this file.
 #
-#   curl -fsSL <where this script is published>/install.sh | sh             # download, then ask about PATH
-#   curl -fsSL <where this script is published>/install.sh | sh -s -- --yes # and add it to PATH without asking
-#   sh install.sh --from frog-osx-arm64.tar.gz                               # a downloaded archive or a binary
+#   curl -fsSL <release>/install.sh | sh             # download the newest release, then ask about PATH
+#   curl -fsSL <release>/install.sh | sh -s -- --yes # and add it to PATH without asking
+#   sh install.sh --from frog-osx-arm64.tar.gz        # a downloaded archive or a binary
+#   sh install.sh --setup                             # then `frog setup --yes`: language server, VS Code extension…
 #   installer/frog/install.sh                    # in a checkout: the build of Tools/FrogCli/publish.sh, if any
 #
 # Options
 #   -y, --yes            add frog to PATH without asking
 #   --no-modify-path     never touch the shell's startup files (only print the line to add)
 #   --from <file|url>    install this binary or .tar.gz archive instead of downloading one
+#   --setup              run `frog setup --yes` afterwards, without asking
+#   --no-registry        do not write the package registry to ~/.frog/config
 #
 # Environment
 #   FROG_HOME            where frog lives (default ~/.frog); the binary goes to $FROG_HOME/bin
-#   FROG_DOWNLOAD_BASE   the folder (URL) holding frog-<platform>.tar.gz and its .sha256 (default below)
+#   FROG_DOWNLOAD_BASE   a release folder (URL) holding frog-<platform>.tar.gz and its .sha256, instead of the
+#                        forge's newest frog-v* release
+#   FROG_DOWNLOAD_TOKEN  a Forgejo token, sent to the forge only, when the forge asks for one
 #
 # The script is POSIX sh: no bash needed.
 set -eu
 
-DEFAULT_DOWNLOAD_BASE="https://gitlab.dreamnetwork.cloud/Alexandre01/FrogEngine-Csharp/-/releases/permalink/latest/downloads"
+# Keep these equal to FrogToolchain's constants (Froglet.Packages/FrogToolchain.cs).
+FORGE="https://forge.home.taillet.net"
+FORGE_REPOSITORY="alexandre/froglet"
+TAG_PREFIX="frog-v"
+REGISTRY_URL="http://192.168.0.81:8790"
 
 say() { printf '%s\n' "$*"; }
 fail() {
@@ -33,10 +42,14 @@ fail() {
 assume_yes=no
 modify_path=ask
 from=""
+run_setup=ask
+write_registry=yes
 while [ $# -gt 0 ]; do
     case "$1" in
         -y|--yes) assume_yes=yes ;;
         --no-modify-path) modify_path=no ;;
+        --setup) run_setup=yes ;;
+        --no-registry) write_registry=no ;;
         --from)
             [ $# -ge 2 ] || fail "--from needs a file or an address."
             from="$2"
@@ -47,7 +60,7 @@ while [ $# -gt 0 ]; do
             sed -n '2,20p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//' || true
             exit 0
             ;;
-        -*) fail "unknown option '$1'." "Options: --yes, --no-modify-path, --from <file|url>" ;;
+        -*) fail "unknown option '$1'." "Options: --yes, --no-modify-path, --from <file|url>, --setup, --no-registry" ;;
         *) from="$1" ;;
     esac
     shift
@@ -87,13 +100,42 @@ WORK="$(mktemp -d 2>/dev/null || mktemp -d -t frog)"
 trap 'rm -rf "$WORK"' EXIT INT TERM
 
 download() { # <url> <file>: 0 when fetched, 1 otherwise (the caller explains the failure)
+    # The token goes to the forge only, never to another host a variable names. It is passed on standard input,
+    # so it never shows in the process list.
+    token_header=""
+    case "$1" in
+        "$FORGE"/*) [ -n "${FROG_DOWNLOAD_TOKEN:-}" ] && token_header="Authorization: token $FROG_DOWNLOAD_TOKEN" ;;
+    esac
     if command -v curl >/dev/null 2>&1; then
-        curl --proto '=https,file' --proto-redir '=https' --tlsv1.2 -fsSL "$1" -o "$2" 2>/dev/null
+        if [ -n "$token_header" ]; then
+            printf '%s\n' "$token_header" |
+                curl --proto '=https,file' --proto-redir '=https' --tlsv1.2 -fsSL -H @- "$1" -o "$2" 2>/dev/null
+        else
+            curl --proto '=https,file' --proto-redir '=https' --tlsv1.2 -fsSL "$1" -o "$2" 2>/dev/null
+        fi
     elif command -v wget >/dev/null 2>&1; then
-        wget -q -O "$2" "$1"
+        if [ -n "$token_header" ]; then
+            wget -q --header="$token_header" -O "$2" "$1"
+        else
+            wget -q -O "$2" "$1"
+        fi
     else
         fail "neither curl nor wget is installed: frog cannot be downloaded."
     fi
+}
+
+# The newest frog-v* release of the forge (the repository may hold other releases): its download folder.
+latest_base() {
+    api="$FORGE/api/v1/repos/$FORGE_REPOSITORY/releases?limit=50"
+    download "$api" "$WORK/releases.json" ||
+        fail "could not read the releases of $FORGE." \
+            "The forge may need a token (FROG_DOWNLOAD_TOKEN=<token>), or give a release folder (FROG_DOWNLOAD_BASE) or an archive (--from)."
+    # Without jq: every tag_name, then the highest frog-v<digits and dots> (a prerelease's suffix keeps it out).
+    tag="$(tr ',' '\n' < "$WORK/releases.json" |
+        sed -n "s/.*\"tag_name\" *: *\"\\($TAG_PREFIX[0-9][0-9.]*\\)\".*/\\1/p" |
+        sort -t. -k1,1 -k2,2n -k3,3n | tail -n 1)"
+    [ -n "$tag" ] || fail "the forge has no frog release yet ($FORGE_REPOSITORY, tags $TAG_PREFIX*)."
+    printf '%s/%s/releases/download/%s\n' "$FORGE" "$FORGE_REPOSITORY" "$tag"
 }
 
 sha256_of() {
@@ -121,7 +163,10 @@ if [ -z "$from" ]; then
 fi
 
 if [ -z "$from" ]; then
-    base="${FROG_DOWNLOAD_BASE:-$DEFAULT_DOWNLOAD_BASE}"
+    base="${FROG_DOWNLOAD_BASE:-}"
+    if [ -z "$base" ]; then
+        base="$(latest_base)" || exit 1 # latest_base already said why
+    fi
     base="${base%/}"
     say "Downloading frog for $RID…"
     download "$base/$ARCHIVE" "$WORK/$ARCHIVE" ||
@@ -164,6 +209,11 @@ chmod +x "$WORK/unpacked/frog"
 if [ "$os" = osx ] && command -v xattr >/dev/null 2>&1; then
     xattr -d com.apple.quarantine "$WORK/unpacked/frog" 2>/dev/null || true
 fi
+# A release built on Linux or Windows is not signed, and Apple Silicon kills an unsigned program: an ad-hoc
+# signature (no identity, made on this machine) is enough to run it.
+if [ "$os" = osx ] && [ -x /usr/bin/codesign ]; then
+    /usr/bin/codesign --force --sign - "$WORK/unpacked/frog" >/dev/null 2>&1 || true
+fi
 
 # Run it before installing it, so a broken or foreign binary never replaces a working frog.
 version="$("$WORK/unpacked/frog" --version 2>/dev/null)" ||
@@ -178,6 +228,15 @@ if [ -x "$BIN/frog" ]; then previous="$("$BIN/frog" --version 2>/dev/null || tru
 mkdir -p "$BIN"
 cp "$WORK/unpacked/frog" "$BIN/.frog.new"
 mv -f "$BIN/.frog.new" "$BIN/frog"
+
+# ───────────────────────────── registry ─────────────────────────────
+
+# The package registry, for every project, unless one is already chosen (frog reads ~/.frog/config).
+registry_written=no
+if [ "$write_registry" = yes ] && ! grep -Eq '^[[:space:]]*registry[[:space:]]*=' "$FROG_HOME/config" 2>/dev/null; then
+    printf 'registry = %s\n' "$REGISTRY_URL" >> "$FROG_HOME/config"
+    registry_written=yes
+fi
 
 # ───────────────────────────── PATH ─────────────────────────────
 
@@ -270,8 +329,27 @@ else
     say "To use frog, add this line to $profile_shown:"
     say "  $path_line"
 fi
+if [ "$registry_written" = yes ]; then
+    say "Package registry: $REGISTRY_URL (in $FROG_HOME/config)."
+fi
+
+# ───────────────────────────── the rest ─────────────────────────────
+
+# The language server, the VS Code extension and FrogLight: frog setup asks for each.
+if [ "$run_setup" = ask ] && [ "$assume_yes" = no ] && (true < /dev/tty) 2>/dev/null; then
+    printf '\nInstall the language server and the VS Code extension now (frog setup)? [Y/n] ' > /dev/tty
+    read -r answer < /dev/tty || answer=n
+    case "$answer" in ""|[yYoO]*) run_setup=yes ;; esac
+fi
+if [ "$run_setup" = yes ]; then
+    say ""
+    "$BIN/frog" setup --yes || say "frog setup did not finish: frog doctor says what is missing."
+fi
+
 say ""
 say "To start:"
 say "  frog new hello"
 say "  cd hello"
 say "  frog run"
+say ""
+say "frog doctor shows what is installed around frog; frog setup installs the rest."
