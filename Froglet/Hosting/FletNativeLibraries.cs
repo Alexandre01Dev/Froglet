@@ -117,6 +117,8 @@ public sealed class FletNativeLibraries
         try
         {
             found = NativeLibrary.TryGetExport(handle, symbol, out address);
+            if (!found && OperatingSystem.IsWindows() && WindowsCrtName(library, symbol) is { } underscored)
+                found = NativeLibrary.TryGetExport(handle, underscored, out address);
         }
         catch (Exception exception) when (exception is PlatformNotSupportedException or NotSupportedException)
         {
@@ -202,6 +204,14 @@ public sealed class FletNativeLibraries
             }
         }
     }
+
+    /// <summary>
+    /// The name the Windows C runtime exports a POSIX function under — <c>_strdup</c> for <c>strdup</c>, as MSVC's
+    /// oldnames.lib and MinGW's import library alias them for a linked program — for a symbol of <c>c</c> or
+    /// <c>m</c> that is not found as written; null for any other library or an already underscored name.
+    /// </summary>
+    internal static string? WindowsCrtName(string library, string symbol) =>
+        library is "c" or "m" && !symbol.StartsWith('_') ? "_" + symbol : null;
 
     /// <summary>A library's own Windows file name when it follows neither convention: zlib's is <c>zlib1.dll</c>.</summary>
     internal static string? WindowsOwnName(string library) => library == "z" ? "zlib1.dll" : null;

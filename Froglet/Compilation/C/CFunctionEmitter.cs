@@ -1956,7 +1956,7 @@ internal sealed partial class CFunctionEmitter(
                 int lengthDepth = receiverDepth + 1;
                 IlValueType lengthType = Effective(state, lengthDepth);
                 string? length = null;
-                if (NumericShape(CValueModel.TryGetCType(module, lengthType)) is not { Integer: true } ||
+                if (NumericShape(CValueModel.TryGetCType(module, lengthType)) is not { Integer: true } lengthShape ||
                     !TryPeek(state, lengthDepth, out string? raw, out reason) ||
                     !TryConvert(raw!, lengthType, IntegerType, out length, out reason))
                 {
@@ -1967,12 +1967,22 @@ internal sealed partial class CFunctionEmitter(
                 if (name == "resize" &&
                     !TryElementValue(state, depth - 1, element, out fill, out reason, consumer: index))
                     return false;
-                _body.Append("    if (").Append(length).Append(" < 0 || ").Append(length).Append(" > INT64_C(")
-                    .Append(Array.MaxLength).AppendLine(")) {");
-                _body.Append("        froglet_fail(status, FROGLET_LIST_REMOVE_INDEX, \"").Append(name)
-                    .Append(" expects a length from 0 to ").Append(Array.MaxLength).AppendLine(".\");");
-                _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
-                _body.AppendLine("    }");
+                // Only the half of the check the length's own type can fail: an unsigned length is never negative,
+                // and one narrower than 32 bits never exceeds the bound, and a C compiler with -Wtype-limits
+                // refuses a comparison that is always false (a CULong is 32 bits on Windows).
+                List<string> outOfRange = [];
+                if (lengthShape.Signed)
+                    outOfRange.Add($"{length} < 0");
+                if (lengthShape.Bits >= 32)
+                    outOfRange.Add($"{length} > INT64_C({Array.MaxLength})");
+                if (outOfRange.Count > 0)
+                {
+                    _body.Append("    if (").Append(string.Join(" || ", outOfRange)).AppendLine(") {");
+                    _body.Append("        froglet_fail(status, FROGLET_LIST_REMOVE_INDEX, \"").Append(name)
+                        .Append(" expects a length from 0 to ").Append(Array.MaxLength).AppendLine(".\");");
+                    _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
+                    _body.AppendLine("    }");
+                }
                 _body.Append("    if (").Append(ListOf(list!)).Append("->count > ").Append(length).AppendLine(") {");
                 _body.Append("        ").Append(ListOf(list!)).Append("->count = ").Append(length).AppendLine(";");
                 _body.Append("        froglet_list_touch(").Append(ListOf(list!)).AppendLine(");");

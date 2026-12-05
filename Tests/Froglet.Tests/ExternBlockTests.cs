@@ -1,4 +1,5 @@
 using Froglet.Compilation;
+using Froglet.Compilation.C;
 using Froglet.Diagnostics;
 using Froglet.Hosting;
 using Froglet.Runtime;
@@ -365,6 +366,41 @@ public sealed class ExternBlockTests
         using FletVirtualMachine machine = new(compilation.Module!, host);
         Assert.True(machine.Execute().IsSuccess);
         Assert.Equal("4\n", output.ToString().ReplaceLineEndings("\n"));
+    }
+
+    [Theory]
+    // The C backend checks only the half of resize's range a length's type can fail: a C compiler with
+    // -Wtype-limits refuses a comparison that is always false (a CULong is a UInt32 on Windows).
+    [InlineData("Int", true, true)]
+    [InlineData("Int32", true, true)]
+    [InlineData("UInt32", false, true)]
+    [InlineData("UInt64", false, true)]
+    [InlineData("Int16", true, false)]
+    [InlineData("UInt8", false, false)]
+    public void AResizeLengthIsCheckedOnlyWhereItsTypeCanBeOutOfRange(string type, bool negative, bool tooLarge)
+    {
+        FletHost host = CreateHost();
+        FletCompilationResult compilation = FletCompilation.Create($$"""
+            fun kernel(length: {{type}}): Int {
+                List<UInt8> bytes = [];
+                bytes.resize(length, 0);
+                bytes.truncate(length);
+                return bytes.length;
+            }
+            """, "resize.flet").Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+
+        FletCCompilationResult emitted = new FletCCompiler(compilation.Module!, host).CompileFunction("kernel");
+        Assert.True(emitted.IsSuccess, emitted.FailureReason?.ToString());
+        string[] checks = [.. emitted.Source!.Split('\n').Where(line =>
+            line.TrimStart().StartsWith("if (", StringComparison.Ordinal) &&
+            (line.Contains(" < 0", StringComparison.Ordinal) || line.Contains("INT64_C(2147483591)", StringComparison.Ordinal)))];
+        Assert.Equal(negative || tooLarge ? 2 : 0, checks.Length);
+        Assert.All(checks, line =>
+        {
+            Assert.Equal(negative, line.Contains(" < 0", StringComparison.Ordinal));
+            Assert.Equal(tooLarge, line.Contains("INT64_C(2147483591)", StringComparison.Ordinal));
+        });
     }
 
     [Fact]

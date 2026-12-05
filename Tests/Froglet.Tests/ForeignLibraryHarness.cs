@@ -166,13 +166,15 @@ internal sealed class ForeignLibraryHarness
                 Path.Combine(work, "kernel.c"), Path.Combine(work, "froglet-rt.c"), Path.Combine(work, "main.c"),
                 "-o", binary
             ];
-            arguments.AddRange(NativeLinkArguments ?? Host.NativeLibraries!.GetLinkerArguments(emitted.NativeLibraries));
+            IReadOnlyList<string> linked = NativeLinkArguments ?? Host.NativeLibraries!.GetLinkerArguments(emitted.NativeLibraries);
+            arguments.AddRange(linked);
             arguments.Add("-lm");
             (int exitCode, string _, string error) build = BoundedProcess.Run(compiler, arguments, work);
             Assert.True(build.exitCode == 0,
                 $"The emitted C did not compile:{Environment.NewLine}{build.error}{Environment.NewLine}{emitted.Source}");
 
-            (int exitCode, string output, string error) run = BoundedProcess.Run(binary, [argument.ToString()], work);
+            (int exitCode, string output, string error) run = BoundedProcess.Run(binary, [argument.ToString()], work,
+                environment: BoundedProcess.WindowsDllPath(linked));
             Assert.True(run.exitCode == 0,
                 $"The native binary failed ({run.exitCode}):{Environment.NewLine}{run.output}{Environment.NewLine}{run.error}");
             Assert.DoesNotContain("runtime error", run.error);
@@ -271,7 +273,8 @@ internal static class ForeignToolchains
         }
     }
 
-    private static readonly Lazy<IReadOnlyList<string>> SanitizerArgumentsValue = new(ProbeSanitizers);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlyList<string>> Sanitizers =
+        new(StringComparer.Ordinal);
 
     /// <summary>
     /// The sanitizers of the native runs: ASan and UBSan, UB aborting, where the C compiler builds and runs a
@@ -279,13 +282,14 @@ internal static class ForeignToolchains
     /// still fails a run that leaks a Froglet cell, and the test <c>NativeRunsAreUnderTheSanitizers…</c> is
     /// skipped with the reason, so a run without them says so.
     /// </summary>
-    public static IReadOnlyList<string> SanitizerArguments => SanitizerArgumentsValue.Value;
+    public static IReadOnlyList<string> SanitizerArguments => CCompiler is { } compiler ? SanitizersFor(compiler) : [];
 
-    private static IReadOnlyList<string> ProbeSanitizers()
+    /// <summary>The sanitizer flags <paramref name="compiler"/> can build and run with, probed once per compiler.</summary>
+    public static IReadOnlyList<string> SanitizersFor(string compiler) => Sanitizers.GetOrAdd(compiler, ProbeSanitizers);
+
+    private static IReadOnlyList<string> ProbeSanitizers(string compiler)
     {
         string[] flags = ["-fsanitize=address,undefined", "-fno-sanitize-recover=all"];
-        if (CCompiler is not { } compiler)
-            return [];
         string work = Directory.CreateTempSubdirectory("froglet-sanitizers").FullName;
         try
         {
@@ -332,6 +336,8 @@ internal static class ForeignToolchains
         {
             if (requirement.HasFlag(flag) && !CanLoad(library))
                 missing.Add($"the system library '{library}'");
+            else if (requirement.HasFlag(flag) && CCompiler is not null && !CanLink(library))
+                missing.Add($"a library the C compiler links for '{library}' (-l{library}; with MinGW, lib{library}.dll.a), which the native tier needs");
         }
         return missing.Count == 0 ? null : $"Needs {string.Join(", ", missing)}, not found on this machine.";
     }
@@ -342,6 +348,38 @@ internal static class ForeignToolchains
         (ForeignRequirement.Zlib, "z"),
         (ForeignRequirement.Curl, "curl")
     ];
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> Linkable = new(StringComparer.Ordinal);
+
+    /// <summary>Whether the C compiler links a program against <paramref name="logicalName"/>, probed once.</summary>
+    private static bool CanLink(string logicalName) => Linkable.GetOrAdd(logicalName, library =>
+    {
+        string work = Directory.CreateTempSubdirectory("froglet-link").FullName;
+        try
+        {
+            string source = Path.Combine(work, "probe.c");
+            File.WriteAllText(source, "int main(void) { return 0; }\n");
+            FletNativeLibraries libraries = new FletHostBuilder().AllowNativeLibraries().Build().NativeLibraries!;
+            return BoundedProcess.Run(CCompiler!, [source, "-o", Path.Combine(work, "probe"),
+                .. libraries.GetLinkerArguments([library])], work, TimeSpan.FromSeconds(60)).ExitCode == 0;
+        }
+        catch (Exception exception) when (
+            exception is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+        {
+            return false;
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(work, recursive: true);
+            }
+            catch (IOException)
+            {
+                // A leftover temporary directory is not a test failure.
+            }
+        }
+    });
 
     private static bool CanLoad(string logicalName)
     {
