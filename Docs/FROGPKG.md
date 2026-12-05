@@ -66,6 +66,14 @@ a prefix ending in `*`: `frogpkg admin reserve 'frog_*' --owner frogengine` give
 publisher and refuses it to everyone else, administrators included; an exact reservation, then the longest prefix,
 decides.
 
+Reservations are matched letter for letter today, which is enough for the project's registry on the local network,
+where accounts are by invitation (the user's decision of 2026-12-05). The look-alike check (`FrogNames.AreConfusable`)
+only compares a new name with packages that already exist, so `fr0g_gpu` or `1ilyframe_core` is refused once
+`frog_gpu` or `lilyframe_core` is published, not before: until then, anyone may take the name that imitates it.
+**Before any public registry**, the reservation check will compare normalised names instead, keeping `_` as the
+boundary of a prefix: case ignored, `0` read as `o`, `1` as `l`, `-` as `_`. Then `frog_*` refuses `fr0g_gpu` to
+others from the start, while `froggy` stays free, because without the `_` it is not under the prefix.
+
 ## Two profiles, one binary
 
 | | Simple, free to start | Large |
