@@ -23,7 +23,7 @@ public sealed partial class CLibraryTests
 
         export fun memorySum(): Int {
             var total = 0;
-            for (m in system.memory([7, 9], [9])) { total = total + m.footprint + (m.gpu ?? 0); }
+            for (m in system.memory([7, 9], [9])) { total = total + m.footprint + (m.gpu ?? 0) + (m.resident ?? 0); }
             return total;
         }
 
@@ -111,9 +111,9 @@ public sealed partial class CLibraryTests
                     answer = "[{\"pid\":1,\"ppid\":0,\"started\":null,\"cpuNs\":null,\"rss\":4096,\"privateBytes\":null,"
                              "\"threads\":1,\"name\":\"init\",\"executable\":\"\",\"command\":\"[init]\"},"
                              "{\"pid\":7,\"ppid\":1,\"started\":5,\"cpuNs\":6,\"rss\":null,\"privateBytes\":8,"
-                             "\"threads\":2,\"name\":\"\\u00e9t\\u00e9\",\"executable\":\"/x\",\"command\":\"x\"}]";
+                             "\"threads\":2,\"name\":\"\\u00e9t\\u00e9\",\"executable\":\"/x\",\"command\":\"x\",\"privateWorkingSet\":3}]";
                 } else if (call->text_length == 6 && memcmp(call->text, "memory", 6) == 0) {
-                    answer = "[{\"pid\":7,\"footprint\":100,\"gpu\":null},{\"pid\":9,\"footprint\":200,\"gpu\":30}]";
+                    answer = "[{\"pid\":7,\"footprint\":100,\"gpu\":null},{\"pid\":9,\"footprint\":200,\"gpu\":30,\"resident\":40}]";
                 } else if (call->text_length == 12 && memcmp(call->text, "settings.put", 12) == 0) {
                     size_t name = 6; /* "theme\n" */
                     size_t length = call->text2_length - name < sizeof kept - 1 ? call->text2_length - name : sizeof kept - 1;
@@ -201,7 +201,7 @@ public sealed partial class CLibraryTests
             count: [processes]ok 2
             rss of 1: [processes]ok 4096
             rss of 7: [processes]ok -1
-            memory: [memory '7,9;9']ok 330
+            memory: [memory '7,9;9']ok 370
             setting: [settings.put 'theme
             dark'][settings.get 'theme']ok true
             running: [running '42']ok true

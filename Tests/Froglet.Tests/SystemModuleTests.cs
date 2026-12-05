@@ -61,14 +61,14 @@ public sealed class SystemModuleTests : IDisposable
             [{"pid":1,"ppid":0,"started":1577836800000,"cpuNs":3000000000,"rss":4096,"privateBytes":null,"threads":1,
               "name":"init","executable":"/sbin/init","command":"[init]"},
              {"pid":100,"ppid":1,"started":null,"cpuNs":null,"rss":2097152,"privateBytes":8192,"threads":3,
-              "name":"app","executable":"/usr/bin/app","command":"/usr/bin/app --flag \"quoted\""}]
+              "name":"app","executable":"/usr/bin/app","command":"/usr/bin/app --flag \"quoted\"","privateWorkingSet":4096}]
             """,
         ["environments"] = """[{"pid":100,"name":"FROGLIGHT_STATS","value":"/tmp/stats"}]""",
         ["footprints"] = """
             [{"pid":100,"name":"app","categories":[{"category":"heap","dirty":8192,"clean":0,"regions":2},
               {"category":"code","dirty":0,"clean":4096,"regions":1}]}]
             """,
-        ["memory"] = """[{"pid":1,"footprint":4096,"gpu":null},{"pid":100,"footprint":8192,"gpu":1024}]""",
+        ["memory"] = """[{"pid":1,"footprint":4096,"gpu":null},{"pid":100,"footprint":8192,"gpu":1024,"resident":2048}]""",
         ["counters"] = """[{"pid":100,"cpuNs":5,"threads":3,"diskRead":null,"diskWritten":7,"gpuNs":null}]""",
         ["bridge"] = """[{"pid":100,"path":"/opt/lily/liblilyframe_jsbridge.so"}]""",
         ["machine"] = """{"cpu":"Test CPU","cores":8,"memory":17179869184,"gpus":["GPU A","GPU B"]}""",
@@ -117,10 +117,11 @@ public sealed class SystemModuleTests : IDisposable
             print(all.length);
             print("${all[0].name} ${all[0].started ?? -1} ${all[0].privateBytes ?? -1} ${all[0].command}");
             print("${all[1].name} ${all[1].started ?? -1} ${all[1].cpuNs ?? -1} ${all[1].privateBytes ?? -1} ${all[1].command}");
+            print("${all[0].privateWorkingSet ?? -1} ${all[1].privateWorkingSet ?? -1}");
             print(system.environments([100])[0].value);
             const f = system.footprints([100, 555])[0];
             print("${f.name} ${f.categories.length} ${f.categories[0].category} ${f.categories[0].dirty} ${f.categories[1].clean}");
-            for (m in system.memory([1, 100], [100])) { print("${m.pid} ${m.footprint} ${m.gpu ?? -1}"); }
+            for (m in system.memory([1, 100], [100])) { print("${m.pid} ${m.footprint} ${m.gpu ?? -1} ${m.resident ?? -1}"); }
             const c = system.counters([100])[0];
             print("${c.cpuNs ?? -1} ${c.diskRead ?? -1} ${c.diskWritten ?? -1} ${c.gpuNs ?? -1}");
             print(system.bridges([100])[0].path);
@@ -140,10 +141,11 @@ public sealed class SystemModuleTests : IDisposable
             2
             init 1577836800000 -1 [init]
             app -1 -1 8192 /usr/bin/app --flag "quoted"
+            -1 4096
             /tmp/stats
             app 2 heap 8192 4096
-            1 4096 -1
-            100 8192 1024
+            1 4096 -1 -1
+            100 8192 1024 2048
             5 -1 7 -1
             /opt/lily/liblilyframe_jsbridge.so
             Test CPU 8 17179869184 2

@@ -36,10 +36,10 @@ Every figure the system did not give is `null`, never a plausible zero.
 |---|---|
 | `available(): Bool` | whether this program may read the machine |
 | `pid(): Int` | this program's process id (its host's, natively) |
-| `processes(): List<Process>` | every process: `pid`, `ppid`, `started` (ms since 1970), `cpuNs`, `rss`, `privateBytes`, `threads`, `name`, `executable`, `command` |
+| `processes(): List<Process>` | every process: `pid`, `ppid`, `started` (ms since 1970), `cpuNs`, `rss`, `privateBytes` (Windows: the commit charge), `threads`, `name`, `executable`, `command`, `privateWorkingSet` (Windows: the private pages in RAM now, Task Manager's Memory column; null elsewhere) |
 | `environments(pids): List<Variable>` | of each process's environment, only `UNBOUND_ELECTRON_HEAP_STATS` and `FROGLIGHT_STATS` (where it writes its heaps and frames) |
 | `footprints(pids): List<Footprint>` | what each holds by category (`dirty`, `clean`, `regions`); a process gone is left out |
-| `memory(pids, gpu): List<Memory>` | each footprint as a list shows it, with the GPU's memory of the pids of `gpu` |
+| `memory(pids, gpu): List<Memory>` | each footprint as a list shows it, with the GPU's memory of the pids of `gpu`, and `resident`: what of it is in RAM now (Windows: the private working set; null elsewhere) |
 | `counters(pids): List<Counters>` | CPU time, threads, disk read and written, GPU time |
 | `bridges(pids): List<Bridge>` | the JavaScript bridge library each maps (Linux; none on Windows, where listing a process's modules needs a right that reads its memory) |
 | `machine(): Machine` | the processor, its cores, the memory in bytes, the display adapters |

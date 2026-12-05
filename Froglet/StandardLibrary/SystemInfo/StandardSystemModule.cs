@@ -86,10 +86,12 @@ public sealed class StandardSystemModule(FletBuildTarget target) : IFletGenerate
             include std.json as json;
 
             /// A process of the table. `started` is when it started, in ms since 1970; `cpuNs` the CPU time it used;
-            /// `rss` its resident bytes; `privateBytes` its private bytes (Windows); `command` its command line.
+            /// `rss` its resident bytes; `privateBytes` its private bytes (Windows: the commit charge);
+            /// `privateWorkingSet` the private pages in RAM now (Windows: Task Manager's Memory column); `command` its
+            /// command line.
             export record Process {
                 pid: Int, ppid: Int, started: Int?, cpuNs: Int?, rss: Int?, privateBytes: Int?, threads: Int?,
-                name: String, executable: String, command: String
+                name: String, executable: String, command: String, privateWorkingSet: Int?
             }
 
             /// One of the two variables of a process's environment std.system answers (UNBOUND_ELECTRON_HEAP_STATS,
@@ -102,8 +104,9 @@ public sealed class StandardSystemModule(FletBuildTarget target) : IFletGenerate
             /// What a process holds, by category.
             export record Footprint { pid: Int, name: String, categories: List<Category> }
 
-            /// A process's figure in a list: its footprint, and its GPU memory when it was asked for.
-            export record Memory { pid: Int, footprint: Int, gpu: Int? }
+            /// A process's figure in a list: its footprint, its GPU memory when it was asked for, and what of its own
+            /// memory is in RAM now where the system says it (Windows: the private working set; null elsewhere).
+            export record Memory { pid: Int, footprint: Int, gpu: Int?, resident: Int? }
 
             /// A process's counters, each null where the system did not give it.
             export record Counters {
