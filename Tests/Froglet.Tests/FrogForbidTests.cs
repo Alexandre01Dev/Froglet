@@ -341,6 +341,233 @@ public sealed class FrogForbidTests : IDisposable
         Assert.Equal(result.Shown.Select(hit => hit.Name).Order(), fromIndex.Shown.Select(hit => hit.Name).Order());
     }
 
+    // ───────────────────────────── edges the mutants found ─────────────────────────────
+
+    [Theory(Timeout = Timeout)]
+    [InlineData("forbid module ht-tp\n")]
+    [InlineData("forbid module std.pro-cess\n")]
+    public Task AModuleNameIsCheckedPastItsFirstCharacter(string line) => Run(() =>
+    {
+        FletProjectManifestResult result = FletProjectManifest.Parse("include std\n" + line);
+        Assert.Equal("FLET1522", Assert.Single(result.Diagnostics).Code);
+        // Digits and '_' after the first character are part of a name.
+        Assert.NotNull(Manifest("include std\nforbid module my_mod2.sub_1\n").Forbids.Module("my_mod2.sub_1"));
+    });
+
+    [Theory(Timeout = Timeout)]
+    [InlineData("forbid net\ncapabilities net\n", 1)]
+    [InlineData("capabilities net\nforbid net", 2)]
+    public Task AContradictionIsUnderlinedOnTheWholeForbidLineFirstOrLast(string text, int line) => Run(() =>
+    {
+        Diagnostic diagnostic = Assert.Single(FletProjectManifest.Parse(text).Diagnostics);
+        Assert.Equal(line, diagnostic.Position.Line);
+        Assert.Equal("forbid net".Length, diagnostic.Span.Length);
+    });
+
+    [Fact(Timeout = Timeout)]
+    public Task TheRefusalShowsAChainOnlyWhenThereIsOne() => Run(() =>
+    {
+        FletForbid net = Manifest("include std\nforbid net\n").Forbids.Capability("net")!;
+        Assert.DoesNotContain("How it comes in", FrogForbidMessages.Refusal("weather", net, ["your project"]));
+        Assert.DoesNotContain("How it comes in", FrogForbidMessages.Refusal("weather", net, []));
+        Assert.Contains("How it comes in: your project → weather ^1.0.0",
+            FrogForbidMessages.Refusal("weather", net, ["your project", "weather ^1.0.0"]));
+        Assert.StartsWith("Choose a package that does not need 'net'", FrogForbidMessages.Hint(net));
+        FletForbid module = Manifest("include std\nforbid module http\n").Forbids.Module("http")!;
+        Assert.StartsWith("Choose another package. Only editing line 2", FrogForbidMessages.Hint(module));
+        Assert.Contains("Package 'escaper' reaches module 'http', which this project forbids (line 2",
+            FrogForbidMessages.Refusal("escaper", module, []));
+    });
+
+    [Fact(Timeout = Timeout)]
+    public async Task AnArchiveRefusedDeepInTheGraphNamesItsWholeChain()
+    {
+        FrogFolderRegistry registry = Registry();
+        await Publish(registry, Lib("geo", "1.0.0", "net", Pure));
+        await Publish(registry, Lib("weather", "1.0.0", null, Pure, dependencies: "dependency geo ^1.0.0\n"));
+        await Publish(registry, Lib("atlas", "1.0.0", null, Pure));
+        // Two roots, in an order that differs from the alphabet, and an index that hides geo's capability.
+        string app = Project("app", "include std\nforbid net\ndependency weather ^1.0.0\ndependency atlas ^1.0.0\n",
+            ("main.flet", "print(1);\n"));
+        FrogForbiddenException refused = await Assert.ThrowsAsync<FrogForbiddenException>(() =>
+            Install(app, new StrippingRegistry(registry)));
+        Assert.Equal("geo", refused.Package);
+        Assert.Equal(["your project", "weather 1.0.0", "geo 1.0.0"], refused.Chain);
+        Assert.False(Directory.Exists(Path.Combine(app, ".frog", "packages", "atlas")));
+    }
+
+    [Fact(Timeout = Timeout)]
+    public Task TheChainFollowsTheGraphBreadthFirst() => Run(() =>
+    {
+        string integrity = FletDependencyLock.FormatIntegrity(new byte[32]);
+        FletLockedLibrary Locked(string name, params string[] dependencies) => new(name, "1.0.0", integrity, null,
+            dependencies.ToDictionary(dependency => dependency, _ => "^1.0.0"), []);
+        FletDependencyLock graph = new(
+            new Dictionary<string, string> { ["zeta"] = "^1.0.0", ["alpha"] = "^1.0.0" },
+            [Locked("zeta", "deep"), Locked("alpha", "mid"), Locked("mid", "deep"), Locked("deep")]);
+        // The shortest way in, the first root in order when two are as short.
+        Assert.Equal(["your project", "zeta 1.0.0", "deep 1.0.0"], FrogInstaller.ChainTo(graph, "deep"));
+        Assert.Equal(["your project", "alpha 1.0.0", "mid 1.0.0"], FrogInstaller.ChainTo(graph, "mid"));
+        Assert.Equal(["your project", "alpha 1.0.0"], FrogInstaller.ChainTo(graph, "alpha"));
+        Assert.Equal(["your project"], FrogInstaller.ChainTo(graph, "absent"));
+    });
+
+    [Fact(Timeout = Timeout)]
+    public async Task AModuleForbidAmongCapabilityForbidsStillScansTheArchive()
+    {
+        FrogFolderRegistry registry = Registry();
+        await Publish(registry, Lib("runner", "1.0.0", "process", "include std.process as process;\n" + Pure));
+        string app = App("runner", forbid: "forbid fs\nforbid module std.process\n");
+        FrogForbiddenException refused = await Assert.ThrowsAsync<FrogForbiddenException>(() => Install(app, registry, adding: ["runner"]));
+        Assert.Equal("std.process", refused.Forbid.Name);
+    }
+
+    [Fact(Timeout = Timeout)]
+    public async Task APackageThatReachesNoForbiddenModuleIsInstalled()
+    {
+        FrogFolderRegistry registry = Registry();
+        string library = Lib("weather", "1.0.0", null, "include std.sync;\n" + Pure);
+        // A README that mentions a forbidden module is not source code.
+        File.WriteAllText(Path.Combine(library, "README.md"), "include std.process as p;\nimport http.escapeHtml;\n");
+        await Publish(registry, library);
+        string app = App("weather", forbid: "forbid module std.process http\n");
+        FrogInstallReport report = await Install(app, registry, adding: ["weather"]);
+        Assert.Equal("1.0.0", report.Lock.Find("weather")!.Version);
+    }
+
+    [Fact(Timeout = Timeout)]
+    public async Task OneForbiddenPackageInTheLockIsEnoughToResolveAgain()
+    {
+        FrogFolderRegistry registry = Registry();
+        await Publish(registry, Lib("weather", "1.0.0", null, Pure));
+        await Publish(registry, Lib("weather", "1.1.0", "net", Pure));
+        await Publish(registry, Lib("atlas", "1.0.0", null, Pure));
+        string app = Project("app", "include std\ndependency weather ^1.0.0\ndependency atlas ^1.0.0\n", ("main.flet", "print(1);\n"));
+        await Install(app, registry, allowed: ["net"]);
+        Assert.Equal("1.1.0", InstalledVersion(app, "weather"));
+        File.AppendAllText(Path.Combine(app, "froglet.fletproj"), "forbid net\n");
+        FrogInstallReport report = await Install(app, registry);
+        Assert.Equal("1.0.0", report.Lock.Find("weather")!.Version);
+    }
+
+    [Theory(Timeout = Timeout)]
+    [InlineData("forbid package geo\n", "the project forbids package 'geo'")]
+    [InlineData("forbid net\n", "it declares the 'net' capability (network access")]
+    public async Task AnInstalledPackageSaysWhyTheForbidRefusesIt(string forbid, string expected)
+    {
+        // geo comes in through weather: a direct dependency the manifest forbids would contradict it (FLET1522).
+        FrogFolderRegistry registry = Registry();
+        await Publish(registry, Lib("geo", "1.0.0", "net", Pure));
+        await Publish(registry, Lib("weather", "1.0.0", null, Pure, dependencies: "dependency geo ^1.0.0\n"));
+        string app = App("weather");
+        await Install(app, registry, adding: ["weather"], allowed: ["net"]);
+        File.AppendAllText(Path.Combine(app, "froglet.fletproj"), forbid);
+        Diagnostic diagnostic = Assert.Single(Compile(Path.Combine(app, "main.flet")).Diagnostics);
+        Assert.Equal("FLET1747", diagnostic.Code);
+        Assert.Contains($"Package 'geo' 1.0.0 is installed, but {expected}", diagnostic.Message);
+        Assert.Contains("Remove the dependency that brings it in ('frog list' shows the chain)", diagnostic.Message);
+    }
+
+    [Fact(Timeout = Timeout)]
+    public async Task ACapabilityTheLockGrantsButThePackageNoLongerDeclaresIsNamedAsGranted()
+    {
+        FrogFolderRegistry registry = Registry();
+        await Publish(registry, Lib("weather", "1.0.0", "net", Pure));
+        string app = App("weather");
+        await Install(app, registry, adding: ["weather"], allowed: ["net"]);
+        // The unpacked package stops declaring net; the lock still grants it.
+        string installed = Path.Combine(app, ".frog", "packages", "weather", "froglet.fletproj");
+        File.WriteAllText(installed, File.ReadAllText(installed).Replace("capabilities net\n", ""));
+        File.AppendAllText(Path.Combine(app, "froglet.fletproj"), "forbid net\n");
+        Diagnostic diagnostic = Assert.Single(Compile(Path.Combine(app, "main.flet")).Diagnostics, d => d.Code == "FLET1747");
+        Assert.Contains("it is granted the 'net' capability", diagnostic.Message);
+    }
+
+    [Fact(Timeout = Timeout)]
+    public async Task TheCompilerNamesThePackageManifestIncludeThatReachesAForbiddenModule()
+    {
+        FrogFolderRegistry registry = Registry();
+        await Publish(registry, Lib("escaper", "1.0.0", "net",
+            "export fun shout(t: String): String { return escapeHtml(t); }\n", dependencies: "include http\n"));
+        string app = App("escaper");
+        await Install(app, registry, adding: ["escaper"], allowed: ["net"]);
+        File.AppendAllText(Path.Combine(app, "froglet.fletproj"), "forbid module http\n");
+        Diagnostic diagnostic = Assert.Single(Compile(Path.Combine(app, "main.flet")).Diagnostics, d => d.Code == "FLET1739");
+        Assert.Contains("Package 'escaper' 1.0.0 reaches module 'http' (an 'include' line of its manifest)", diagnostic.Message);
+        Assert.Contains("remove the dependency that brings 'escaper' in", diagnostic.Message);
+    }
+
+    [Fact(Timeout = Timeout)]
+    public Task GeneratedModulesChargeExternsAndOtherGeneratedModulesToTheirImporter() => Run(() =>
+    {
+        FletHost host = Host(new StringWriter(), builder => builder
+            .AddGeneratedModuleProvider(new Generated("outer", "import inner.{escape};\nexport fun twice(t: String): String { return escape(escape(t)); }\n"))
+            .AddGeneratedModuleProvider(new Generated("inner", "include http;\nexport fun escape(text: String): String { return escapeHtml(text); }\n"))
+            .AddGeneratedModuleProvider(new Generated("nativewrap", "extern \"c\" fun abs(x: Int32): Int32\nexport fun one(): Int { return 1; }\n")));
+
+        string nested = Project("nested", "include std\nforbid net\n", ("main.flet", "import outer.{twice};\nprint(twice(\"<a>\"));\n"));
+        FletCompilationResult result = CompileWith(Path.Combine(nested, "main.flet"), host);
+        Assert.Contains("reaches module 'http' through module 'outer'", Assert.Single(result.Diagnostics, d => d.Code == "FLET1739").Message);
+
+        string ffi = Project("ffi", "include std\nnative c\nforbid ffi\n", ("main.flet", "import nativewrap.{one};\nprint(one());\n"));
+        FletCompilationResult ffiResult = CompileWith(Path.Combine(ffi, "main.flet"), host);
+        Assert.Contains(ffiResult.Diagnostics, d => d.Code == "FLET1739" && d.Message.Contains("'ffi'", StringComparison.Ordinal));
+
+        string allowed = Project("ok", "include std\nnative c\nforbid net\n", ("main.flet", "import nativewrap.{one};\nprint(one());\n"));
+        Assert.DoesNotContain(CompileWith(Path.Combine(allowed, "main.flet"), host).Diagnostics, d => d.Code == "FLET1739");
+    });
+
+    [Fact(Timeout = Timeout)]
+    public Task TheArchiveScanReadsSourcesAndTheManifestOnly() => Run(() =>
+    {
+        Assert.Equal(["a.b", "a.b.f", "c", "d", "e"],
+            FrogSourceScan.Modules("include c;\nimport a.b.f;\nimport d.{x};\nexport include e;\ninclude \"./local.flet\";\n"));
+        Assert.Throws<FrogPackageException>(() => FrogSourceScan.ModulesInArchive([1, 2, 3, 4]));
+
+        string library = Lib("scan", "1.0.0", null, "import http.escapeHtml;\n" + Pure);
+        File.AppendAllText(Path.Combine(library, "froglet.fletproj"), "include std.sync\n");
+        File.WriteAllText(Path.Combine(library, "notes.txt"), "include std.process;\n");
+        IReadOnlyList<string> modules = FrogSourceScan.ModulesInArchive(FrogArchive.Pack(library));
+        Assert.Contains("http", modules);
+        Assert.Contains("http.escapeHtml", modules);
+        Assert.Contains("std.sync", modules);
+        Assert.DoesNotContain("std.process", modules);
+    });
+
+    [Fact(Timeout = Timeout)]
+    public async Task SearchPicksTheNewestAllowedStableVersionAndExplainsWhatItHides()
+    {
+        FrogFolderRegistry registry = Registry();
+        await Publish(registry, Lib("clock", "1.0.0", null, Pure));
+        await Publish(registry, Lib("clock", "1.5.0", null, Pure));
+        await Publish(registry, Lib("clock", "1.6.0-beta", null, Pure));
+        await Publish(registry, Lib("clock", "2.0.0", "net", Pure));
+        await Publish(registry, Lib("radio", "1.0.0", "net", Pure));
+        FletProjectForbids forbids = Manifest("include std\nforbid net\n").Forbids;
+        CountingIndex counting = new(registry);
+
+        IReadOnlyList<FrogSearchHit> hits = await registry.SearchAsync("");
+        FrogSearchFilter.Result result = await FrogSearchFilter.ApplyAsync(hits, forbids, counting);
+        FrogSearchHit clock = Assert.Single(result.Shown);
+        Assert.Equal(("clock", "1.5.0"), (clock.Name, clock.Version));
+        Assert.Equal("needs 'net', forbidden by line 2 of froglet.fletproj ('forbid net')", Assert.Single(result.Hidden).Reason);
+
+        // Without capabilities in the hits, the reason comes from the index.
+        FrogSearchHit[] bare = hits.Select(hit => hit with { Capabilities = null }).ToArray();
+        FrogSearchFilter.Result fromIndex = await FrogSearchFilter.ApplyAsync(bare, forbids, registry);
+        Assert.Equal("needs 'net', forbidden by line 2 of froglet.fletproj ('forbid net')", Assert.Single(fromIndex.Hidden).Reason);
+
+        // No capability forbidden: nothing is looked up.
+        counting.Reads.Clear();
+        FrogSearchFilter.Result open = await FrogSearchFilter.ApplyAsync(bare, Manifest("include std\nforbid package left_pad\n").Forbids, counting);
+        Assert.Equal(2, open.Shown.Count);
+        Assert.Empty(counting.Reads);
+
+        await Assert.ThrowsAsync<ArgumentNullException>(() => FrogSearchFilter.ApplyAsync(null!, forbids, registry));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => FrogSearchFilter.ApplyAsync(hits, null!, registry));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => FrogSearchFilter.ApplyAsync(hits, forbids, null!));
+    }
+
     // ───────────────────────────── helpers ─────────────────────────────
 
     private const string Pure = "export fun shout(text: String): String {\n    return text + \"!\";\n}\n";
@@ -408,10 +635,31 @@ public sealed class FrogForbidTests : IDisposable
         return builder.Build();
     }
 
-    private static FletCompilationResult Compile(string entry)
+    private static FletCompilationResult Compile(string entry) => CompileWith(entry, Host(new StringWriter()));
+
+    private static FletCompilationResult CompileWith(string entry, FletHost host) =>
+        FletCompilation.Create(File.ReadAllText(entry, Encoding.UTF8), entry).Compile(host);
+
+    /// <summary>An index source that records which indexes were read.</summary>
+    private sealed class CountingIndex(IFrogIndexSource inner) : IFrogIndexSource
     {
-        FletCompilation compilation = FletCompilation.Create(File.ReadAllText(entry, Encoding.UTF8), entry);
-        return compilation.Compile(Host(new StringWriter()));
+        public List<string> Reads { get; } = [];
+
+        public Task<FrogPackageIndex?> GetIndexAsync(string name, CancellationToken cancellationToken = default)
+        {
+            Reads.Add(name);
+            return inner.GetIndexAsync(name, cancellationToken);
+        }
+    }
+
+    /// <summary>A host-generated module with fixed source.</summary>
+    private sealed class Generated(string name, string source) : IFletGeneratedModuleProvider
+    {
+        public string ModuleName => name;
+
+        public FletGeneratedModuleInputs GetInputs(FletGeneratedModuleContext context) => new([], "1");
+
+        public FletGeneratedModuleResult Generate(FletGeneratedModuleContext context) => FletGeneratedModuleResult.Success(source);
     }
 
     /// <summary>A registry that counts what it serves.</summary>
