@@ -646,6 +646,47 @@ public sealed class ExternFunctionTests(ExternFunctionTests.TestLibrary library)
         Assert.Equal("ok 27113", RunOnIl(module, host, 1));
     }
 
+    [Theory]
+    [InlineData(20L, "ok 27")]
+    [InlineData(-1L, "error FLET2005")]
+    public void AnUntaggedListGivenToAUInt64ParameterIsCopiedAndSignChecked(long argument, string expected)
+    {
+        // A list literal written straight into the call carries no element type, so it is held in the general
+        // form. A UInt64 parameter has no list form of its own width either, so such a list must still be copied
+        // and each element checked for a sign, never pinned as if it were already the C array.
+        if (library.LibraryPath is null)
+            return;
+
+        FletHost host = library.CreateHost();
+        BytecodeModule module = Compile("""
+            extern "frogtest" fun ft_sum_u64(values: List<UInt64>): Int
+            fun kernel(iterations: Int): Int {
+                return ft_sum_u64([7, iterations]);
+            }
+            """, host);
+
+        Assert.Equal(expected, RunOnVirtualMachine(module, host, argument));
+        Assert.Equal(expected, RunOnIl(module, host, argument));
+    }
+
+    [Fact]
+    public void AConstantListLiteralGivenToAUInt64ParameterIsCopied()
+    {
+        if (library.LibraryPath is null)
+            return;
+
+        FletHost host = library.CreateHost();
+        BytecodeModule module = Compile("""
+            extern "frogtest" fun ft_sum_u64(values: List<UInt64>): Int
+            fun kernel(iterations: Int): Int {
+                return ft_sum_u64([7, 20]) + iterations;
+            }
+            """, host);
+
+        Assert.Equal("ok 28", RunOnVirtualMachine(module, host, 1));
+        Assert.Equal("ok 28", RunOnIl(module, host, 1));
+    }
+
     [Fact]
     public void AnAppendTheVirtualMachineLeavesUncheckedIsRefusedNatively()
     {

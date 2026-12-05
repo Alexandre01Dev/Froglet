@@ -215,7 +215,9 @@ internal static unsafe class FletExternCalls
                 if (parameter.IsList)
                 {
                     FletList list = arguments[index].AsList();
-                    if (list.Count > 0 && list.Form == SameWidthForm(parameter.Scalar))
+                    FletListForm sameWidth = SameWidthForm(parameter.Scalar);
+                    // UInt64 has no list form of its own width: its general form is not a C array, so never pin it.
+                    if (list.Count > 0 && sameWidth != FletListForm.General && list.Form == sameWidth)
                     {
                         // Every element is already the C scalar, so none can be out of range, and what the library
                         // writes lands in the list itself, as it does natively — with no copy either way.
