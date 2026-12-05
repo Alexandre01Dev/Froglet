@@ -116,7 +116,7 @@ public static class FrogTemplates
     private static FrogTemplateFile Manifest(string name, string description, bool startup) => new(
         FletProjectManifest.DefaultFileName,
         $$"""
-        // froglet.fletproj — the manifest of '{{name}}' (Docs/MANIFEST.md).
+        // {{FletProjectManifest.DefaultFileName}} — the manifest of '{{name}}' (Docs/MANIFEST.md).
         project {{name}} {
             version     = "0.1.0"
             froglet     = "{{FletLanguageVersion.Current.ToString(2)}}"

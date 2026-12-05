@@ -7,6 +7,13 @@ namespace Froglet.ProjectSystem;
 
 internal static class FletProjectManifestLoader
 {
+    /// <summary>
+    /// <c>forbid net, process</c>: capabilities, host modules or packages nobody in the project may use. The block
+    /// grammar knows it (a statement of names); its enforcement comes with the capabilities work, and until then a
+    /// manifest that uses it is refused (FLET1501).
+    /// </summary>
+    public const string ForbidKeyword = "forbid";
+
     public static FletProjectManifestResult Discover(
         string sourceFilePath,
         IReadOnlyList<IFletManifestDirectiveProvider>? providers = null)
@@ -15,8 +22,7 @@ internal static class FletProjectManifestLoader
         string? directoryPath = Path.GetDirectoryName(fullSourcePath);
         while (directoryPath is not null)
         {
-            string manifestPath = Path.Combine(directoryPath, FletProjectManifest.DefaultFileName);
-            if (File.Exists(manifestPath))
+            if (FletProjectManifest.FindIn(directoryPath) is { } manifestPath)
                 return Read(manifestPath, providers);
 
             DirectoryInfo? parent = Directory.GetParent(directoryPath);
@@ -370,6 +376,19 @@ internal static class FletProjectManifestLoader
                 entry.Line,
                 entry.Words.Select(word => new FletManifestToken(word.Text, word.Span)).ToArray(),
                 span));
+            return;
+        }
+
+        if (string.Equals(keyword, ForbidKeyword, StringComparison.Ordinal))
+        {
+            // Unless a host claims it (above): read, never skipped, not even by a tolerant reader — a forbid that is
+            // not enforced would let in what the project means to keep out.
+            diagnostics.Report(
+                "FLET1501",
+                $"'{ForbidKeyword}' is not enforced by this version of Froglet, so the manifest is refused rather " +
+                "than letting in what it forbids. Update Froglet, or remove the line.",
+                source,
+                entry.Words[0].Span);
             return;
         }
 

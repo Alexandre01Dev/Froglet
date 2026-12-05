@@ -8,10 +8,14 @@ using FrogletDiagnostic = Froglet.Diagnostics.Diagnostic;
 
 namespace Froglet.LanguageServer.Analysis;
 
+/// <summary>The quick fix of an old manifest: the block to write (null to keep the text), the path to rename it to.</summary>
+public sealed record ManifestMigration(string? Text, string? RenameTo);
+
 /// <summary>
-/// <c>froglet.fletproj</c> in the editor (Docs/MANIFEST.md §8): the reader's own diagnostics at their exact spans, the
-/// line format's warning and its quick fix (<see cref="Convert"/>), completion of keys and of the values with a fixed
-/// set, hover on keys, and semantic tokens of the project block.
+/// The manifest in the editor (<c>project.pad</c>, or <c>froglet.fletproj</c> while it is read; Docs/MANIFEST.md §8):
+/// the reader's own diagnostics at their exact spans, the old manifest's warning and its quick fix
+/// (<see cref="Migration"/>), completion of keys and of the values with a fixed set, hover on keys, and semantic
+/// tokens of the project block.
 /// </summary>
 /// <remarks>
 /// The manifest is read as a dependency's is (<see cref="FletProjectManifest.ParsePackageManifest"/>): the server does
@@ -33,27 +37,43 @@ public sealed class ManifestDocumentAnalyzer : IDocumentLanguageAnalyzer
         FletProjectManifestResult result = FletProjectManifest.ParsePackageManifest(text, document.FilePath);
         cancellationToken.ThrowIfCancellationRequested();
         List<FrogletDiagnostic> diagnostics = [.. result.Diagnostics.Select(diagnostic => diagnostic with { FilePath = document.FilePath })];
-        if (result.Format == FletManifestFormat.Lines && text.Length <= MaximumLength &&
-            FletManifestMigration.LineFormatWarning(text, document.FilePath) is { } warning)
+        if (text.Length <= MaximumLength && FletManifestMigration.LegacyWarning(text, document.FilePath) is { } warning)
         {
             diagnostics.Add(warning with
             {
-                Help = "The quick fix « Convert to the project block » rewrites it, comments included (frog migrate does the same).",
+                Help = "The quick fix rewrites it as frog migrate does: the project block, comments included, in " +
+                       $"{FletProjectManifest.DefaultFileName}.",
             });
         }
         return diagnostics;
     }
 
     /// <summary>
-    /// The text of the quick fix « Convert to the project block »: what <c>frog migrate</c> writes, or null when the
-    /// document is already a block or cannot be converted (its errors are shown instead).
+    /// What the quick fix of an old manifest does — what <c>frog migrate</c> does: the converted text (null when the
+    /// document is already a block), and whether the file is renamed <see cref="FletProjectManifest.DefaultFileName"/>
+    /// (when it has the legacy name and no manifest of the new name is beside it). Null when there is nothing to do or
+    /// the document cannot be converted (its errors are shown instead).
     /// </summary>
-    public static string? Convert(TextDocumentState document)
+    public static ManifestMigration? Migration(TextDocumentState document)
     {
-        if (document.Content.Length > MaximumLength || FletManifestSyntax.IsBlock(document.Content))
+        if (document.Content.Length > MaximumLength)
             return null;
-        FletManifestMigrationResult result = FletManifestMigration.Migrate(document.Content, document.FilePath);
-        return result is { IsSuccess: true, Changed: true } ? result.Text : null;
+        string? text = null;
+        if (!FletManifestSyntax.IsBlock(document.Content))
+        {
+            FletManifestMigrationResult result = FletManifestMigration.Migrate(document.Content, document.FilePath);
+            if (result is not { IsSuccess: true, Changed: true })
+                return null;
+            text = result.Text;
+        }
+        string? renameTo = null;
+        if (FletProjectManifest.IsLegacyFileName(document.FilePath) && Path.GetDirectoryName(document.FilePath) is { } folder)
+        {
+            string target = Path.Combine(folder, FletProjectManifest.DefaultFileName);
+            if (!File.Exists(target))
+                renameTo = target;
+        }
+        return text is null && renameTo is null ? null : new ManifestMigration(text, renameTo);
     }
 
     // ───────────────────────────── the block, read for the features ─────────────────────────────
@@ -145,7 +165,7 @@ public sealed class ManifestDocumentAnalyzer : IDocumentLanguageAnalyzer
         if (block.ProjectKeyword.Start <= offset && offset <= block.ProjectKeyword.End)
         {
             return new LanguageHover(block.ProjectKeyword,
-                "**project** — the project block of `froglet.fletproj` (Docs/MANIFEST.md). The word after it is the " +
+                $"**project** — the project block of `{FletProjectManifest.DefaultFileName}` (Docs/MANIFEST.md). The word after it is the " +
                 "package name (replaces `name`); an application without one writes `project {`.");
         }
         return HoverIn(block.Entries, owner: null, offset);
@@ -257,6 +277,7 @@ public sealed class ManifestDocumentAnalyzer : IDocumentLanguageAnalyzer
         new("registry", CompletionEntryKind.Property, "registry <url>", "the registry dependencies come from."),
         new("edition", CompletionEntryKind.Property, "edition strict", "the language edition: `edition = strict`."),
         new("capabilities", CompletionEntryKind.Keyword, "capabilities net fs", "what the package may use: `capabilities net, fs`."),
+        new("forbid", CompletionEntryKind.Keyword, "forbid net process", "capabilities nobody in the project may use, not even a dependency: `forbid net, process`. Not enforced by this version of Froglet yet, which refuses the manifest rather than ignore it."),
         new("include", CompletionEntryKind.Keyword, "include std", "native modules available in every file: `include std, core`."),
         new("features", CompletionEntryKind.Module, "feature core.ecs runtime", "language features: `features { core.ecs = [runtime, native] }`."),
         new("extensions", CompletionEntryKind.Property, "package ext/units", "JSON language-extension packages: `extensions = [\"ext/units\"]`."),

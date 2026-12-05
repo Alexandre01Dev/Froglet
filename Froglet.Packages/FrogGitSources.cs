@@ -122,7 +122,7 @@ public sealed class FrogGitSources : IFrogRegistry
             return Describe(name, source, commit, cached, requiredBy);
 
         FrogGitCheckout checkout = await Fetcher(name).CheckoutAsync(source, commit, cancellationToken).ConfigureAwait(false);
-        if (!File.Exists(Path.Combine(checkout.Directory, FletProjectManifest.DefaultFileName)))
+        if (!FletProjectManifest.ExistsIn(checkout.Directory))
         {
             throw new FrogPackageException(
                 $"{source.Spec} (required by {requiredBy}) is not a Froglet package: it has no {FletProjectManifest.DefaultFileName} " +

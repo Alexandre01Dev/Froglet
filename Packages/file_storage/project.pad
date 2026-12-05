@@ -1,9 +1,9 @@
-// froglet.fletproj — block_storage on real files.
+// project.pad — block_storage on real files.
 project file_storage {
     version     = "0.1.0"
     froglet     = "0.1"
     description = "The block_storage interface on real files, in one folder, through a small C library built at install"
-    license     = "MIT"
+    license     = "MIT OR Apache-2.0"
     keywords    = ["storage", "files", "disk"]
 
     include std

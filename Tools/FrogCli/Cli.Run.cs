@@ -81,7 +81,7 @@ internal sealed partial class Cli
             if (!File.Exists(entry))
             {
                 throw new FrogPackageException($"Nothing to run: '{DisplayPath(entry)}' does not exist.",
-                    "Give a file (frog run game.flet) or add startup = \"game.flet\" to froglet.fletproj.");
+                    $"Give a file (frog run game.flet) or add startup = \"game.flet\" to {FletProjectManifest.DefaultFileName}.");
             }
         }
 

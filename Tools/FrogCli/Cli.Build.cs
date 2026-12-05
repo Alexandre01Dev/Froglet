@@ -145,19 +145,19 @@ internal sealed partial class Cli
     /// <summary>
     /// <c>frog build --target &lt;platform&gt; --print-native-files</c> (FROGLET_SPEC.md §15.4.9): the systems' own files
     /// for the platform — Info.plist and entitlements, AndroidManifest.xml, a Windows manifest, a .desktop file and a
-    /// Flatpak manifest — made from froglet.fletproj and platforms/&lt;platform&gt;/, written under
+    /// Flatpak manifest — made from project.pad and platforms/&lt;platform&gt;/, written under
     /// .frog/build/&lt;platform&gt;/ and printed, without building anything.
     /// </summary>
     private int PrintNativeFiles(string? platform)
     {
         platform ??= FletPlatforms.DefaultFor(FletBuildTarget.Native);
         FrogProject project = CurrentProject("generate", "Run it inside a project: frog new hello, then frog build --target ios --print-native-files");
-        string manifestPath = Path.Combine(project.Directory, FletProjectManifest.DefaultFileName);
+        string manifestPath = FletProjectManifest.PathIn(project.Directory);
         FletProjectManifestResult manifest = FletProjectManifest.Parse(File.ReadAllText(manifestPath, Encoding.UTF8), manifestPath);
         if (!manifest.IsSuccess)
         {
             int manifestErrors = PrintDiagnostics(manifest.Diagnostics);
-            Fail($"froglet.fletproj has {FrogFormat.Count(manifestErrors, "error", "errors")}", null,
+            Fail($"{FletProjectManifest.DefaultFileName} has {FrogFormat.Count(manifestErrors, "error", "errors")}", null,
                 ExplainHint(manifest.Diagnostics) ?? "frog check lists every problem.");
             return FailureExitCode;
         }

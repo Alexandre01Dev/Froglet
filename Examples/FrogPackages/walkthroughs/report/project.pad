@@ -1,4 +1,4 @@
-// froglet.fletproj — an application with no dependency yet: add.md and yank.md add json to it.
+// project.pad — an application with no dependency yet: add.md and yank.md add json to it.
 project report {
     version     = "0.1.0"
     froglet     = "0.1"

@@ -7,7 +7,7 @@ page then shows. `Docs/FROGPKG.md` describes the registry; this page is for pack
 
 | Piece | Where | Checked by |
 |---|---|---|
-| Manifest | `froglet.fletproj` at the root | `frog publish` and the registry (refused if invalid) |
+| Manifest | `project.pad` at the root | `frog publish` and the registry (refused if invalid) |
 | Sources | `.flet` files: `<name>.flet` is module `<name>`, `<name>/x.flet` is `<name>.x` | the compiler, as a package (`CompileAsPackage`) |
 | Documentation | `///` comments on what the modules export, a `README.md`, pages under `docs/` | `frog doc`, then the registry (`FD001`…`FD015`) |
 | Runnable examples | ```` ```froglet run ```` fences in the README or `docs/`, each followed by an ```` ```output ```` block | `frog publish` runs each one and refuses a wrong output |

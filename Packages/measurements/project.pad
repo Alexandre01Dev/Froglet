@@ -1,4 +1,4 @@
-// froglet.fletproj — size measurements of a realistic process history. Not a package: run by ../run-tests.sh.
+// project.pad — size measurements of a realistic process history. Not a package: run by ../run-tests.sh.
 project {
     froglet = "0.1"
 

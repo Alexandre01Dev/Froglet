@@ -16,7 +16,7 @@ $ frog publish --dry-run
 Ready to publish text 0.1.0 (dry run)
 README.md
 docs/api.json
-froglet.fletproj
+project.pad
 text.flet
 ```
 

@@ -5,7 +5,7 @@ using Froglet.Text;
 
 namespace Froglet.ProjectSystem;
 
-/// <summary>How a <c>froglet.fletproj</c> is written (Docs/MANIFEST.md).</summary>
+/// <summary>How a <c>project.pad</c> is written (Docs/MANIFEST.md).</summary>
 public enum FletManifestFormat
 {
     /// <summary>The line format of FROGLET_SPEC.md §15.1: one directive per line. Read until its end of support.</summary>
@@ -150,7 +150,7 @@ public sealed class FletManifestDocument
 }
 
 /// <summary>
-/// Reads the project block of <c>froglet.fletproj</c> with the Froglet lexer (Docs/MANIFEST.md §2). The block is data
+/// Reads the project block of <c>project.pad</c> with the Froglet lexer (Docs/MANIFEST.md §2). The block is data
 /// only: literals, lists and nested blocks; anything else is FLET1522. Untrusted input (the registry reads published
 /// manifests), so every size is bounded and fails closed (FLET1525).
 /// </summary>

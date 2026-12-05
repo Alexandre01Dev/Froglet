@@ -1,4 +1,4 @@
-// froglet.fletproj — an application consuming the json package (and, through it, text).
+// project.pad — an application consuming the json package (and, through it, text).
 project weather {
     version     = "0.1.0"
     froglet     = "0.1"

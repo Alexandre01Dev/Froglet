@@ -1,9 +1,9 @@
-// froglet.fletproj — bytes in and out of a List<UInt8>, in plain Froglet.
+// project.pad — bytes in and out of a List<UInt8>, in plain Froglet.
 project byte_buffer {
     version     = "0.1.0"
     froglet     = "0.1"
     description = "Byte writer and reader: fixed and variable-length integers (Apache Fory XLang encodings), floats, Adler-32"
-    license     = "MIT"
+    license     = "MIT OR Apache-2.0"
     keywords    = ["bytes", "binary", "varint", "zigzag", "checksum", "adler32", "fory"]
 
     include std

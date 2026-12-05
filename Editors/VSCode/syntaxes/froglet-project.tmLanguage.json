@@ -3,6 +3,7 @@
   "name": "Froglet Project",
   "scopeName": "source.froglet.project",
   "fileTypes": [
+    "pad",
     "fletproj"
   ],
   "patterns": [

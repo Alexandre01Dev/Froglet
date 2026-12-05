@@ -1,9 +1,9 @@
-// froglet.fletproj — an append-only log of byte records, written in checksummed, compressed blocks.
+// project.pad — an append-only log of byte records, written in checksummed, compressed blocks.
 project append_log {
     version     = "0.1.0"
     froglet     = "0.1"
     description = "Append-only log of byte records in checksummed LZ4 blocks, with an index by position and by key"
-    license     = "MIT"
+    license     = "MIT OR Apache-2.0"
     keywords    = ["log", "append", "blocks", "checksum", "index", "storage"]
 
     include std

@@ -2530,7 +2530,7 @@ the process down. Calling native code is therefore opt-in, twice:
   process the library is loaded into. Without it every `extern` declaration is `FLET1850`, and
   `FletHost.AllowsNativeLibraries` is false. A module compiled on another host still cannot call native code on
   this one: the call fails with `FLET3101`.
-- **The project** lists each library its code may load, when the compilation is governed by `froglet.fletproj`:
+- **The project** lists each library its code may load, when the compilation is governed by `project.pad`:
 
   ```text
   include std
@@ -2744,8 +2744,9 @@ dependencies, and native module type imports remain future work.
 
 ### 15.1 Project Manifest, Auto-Includes, and Startup
 
-A physical Froglet entry file discovers the nearest `froglet.fletproj` file in its directory or a parent directory.
-The manifest is one declarative block in Froglet's syntax, data only (`Docs/MANIFEST.md` gives its grammar, its
+A physical Froglet entry file discovers the nearest `project.pad` file in its directory or a parent directory; in a
+folder without one, a `froglet.fletproj` (the manifest's former name) is read instead, with warning `FLET1523`, until
+the line format's end of support. A `.pad` file is never a source module. The manifest is one declarative block in Froglet's syntax, data only (`Docs/MANIFEST.md` gives its grammar, its
 limits and where every declaration of this section goes):
 
 ```froglet
@@ -2896,8 +2897,8 @@ host by id; a manifest referencing an unknown, incompatible, or insufficiently a
 the parser, the type checker, or any backend. The VM, the IL backend, and the future AOT backend compile only the
 lowered standard tree; no backend knows any extension keyword.
 
-The standalone runner accepts either a `.flet` or `.fletproj` input. A direct `.flet` remains an explicit entry and
-does not inherit the manifest startup selection. A `.fletproj` requires `startup`; `--root`, `--function`, and
+The standalone runner accepts either a `.flet` or a manifest (`project.pad`, or the legacy `froglet.fletproj`) as input. A direct `.flet` remains an explicit entry and
+does not inherit the manifest startup selection. A manifest requires `startup`; `--root`, `--function`, and
 `--event` override its kind while retaining its file. `--arg` values are parsed against function or event parameter
 types. The VM and typed IL module backends preserve the same initialization-before-invocation behavior.
 
@@ -2982,7 +2983,7 @@ A project can depend on Froglet libraries published to a registry, and publish i
 (`Tools/FrogCli`) resolves, installs and publishes; the compiler only reads its results. The complete reference —
 commands, registry protocol, archive format — is `Docs/PACKAGES.md`.
 
-**Manifest.** The package lines extend `froglet.fletproj`:
+**Manifest.** The package lines extend `project.pad`:
 
 ```text
 name        json                      # lowercase identifier, not a keyword; also the import root
@@ -3148,12 +3149,12 @@ FLET1501 invalid project-manifest declaration or module name
 FLET1502 duplicate project auto-include
 FLET1503 project manifest cannot be read
 FLET1504 auto-included native module is not registered by the host
-FLET1507 invalid feature authorization in froglet.fletproj
-FLET1508 duplicate feature authorization in froglet.fletproj
+FLET1507 invalid feature authorization in project.pad
+FLET1508 duplicate feature authorization in project.pad
 FLET1512 invalid or duplicate native library line
-FLET1513 invalid package name in froglet.fletproj
-FLET1514 invalid package version in froglet.fletproj
-FLET1515 invalid or unsupported Froglet language version in froglet.fletproj
+FLET1513 invalid package name in project.pad
+FLET1514 invalid package version in project.pad
+FLET1515 invalid or unsupported Froglet language version in project.pad
 FLET1516 invalid, duplicate or self-referencing dependency
 FLET1517 repeated or empty package metadata line
 FLET1518 invalid registry line
@@ -3191,7 +3192,7 @@ FLET1743 package id, name or identifier outside its strict alphabet
 FLET1744 package redefines or shadows a core keyword or the built-in @allow
 FLET1745 two packages claim the same syntax keyword or annotation name
 FLET1746 extension lowering exceeded its expansion budget, or generated text too long
-FLET1602 feature is not authorized by froglet.fletproj
+FLET1602 feature is not authorized by project.pad
 FLET1603 feature requires an ungranted permission
 FLET1604 feature requires a missing include module
 FLET1605 incompatible features are active together
@@ -3302,7 +3303,7 @@ rest with a diagnostic at the source line:
 One source tree builds for every target (§15.3). This section adds the operating systems: how a project names the
 platforms it ships on, how code that differs from one platform to another is written and checked, and how the
 settings the systems require — permissions and their reasons, identity, the files a store reads — come from
-`froglet.fletproj`.
+`project.pad`.
 
 Three axes, decided at different times:
 
@@ -3576,7 +3577,7 @@ Two manifest words, two questions:
 
 - `capabilities` (§15.1.2) says what a **package's code** may reach — a supply-chain rule, checked when compiling.
 - `capability` says what an **application** asks of the system it runs on — the user's approval, a permission
-  prompt, the declarations a store reads. LilyFrame's hosts already read these lines from `froglet.fletproj`
+  prompt, the declarations a store reads. LilyFrame's hosts already read these lines from `project.pad`
   (`capability fs <folder>`, `capability net <origin>…`, `capability pty`; `lilyframe-host/src/grants.rs`): a line
   is a request, granted only once the user approves it.
 
@@ -3757,7 +3758,7 @@ A Windows executable, a `.deb`, an AppImage and a tarball declare nothing: their
 microphone or the position for all desktop applications at once, in the system's settings. The web build declares
 nothing either: the browser asks at run time.
 
-**(d) Fragments.** What the manifest cannot say goes in `platforms/<platform>/`, beside `froglet.fletproj`:
+**(d) Fragments.** What the manifest cannot say goes in `platforms/<platform>/`, beside `project.pad`:
 
 | File | Merged how |
 |---|---|
@@ -3802,7 +3803,7 @@ compiler reads the lines; `frog` reads the fragments, at `frog check` and `frog 
 - On `FLET4122` and `FLET4121` it offers three fixes: **Implement for linux** (adds `@platform(linux)` and the base's
   signature after the group's last variant, with a body that calls `panic("not implemented on linux")`),
   **Implement in a new file** (creates `camera.linux.flet` with the contract's exports and the same bodies), and
-  **Remove linux from platforms** (edits `froglet.fletproj`). On `FLET4140` it adds the missing arm.
+  **Remove linux from platforms** (edits `project.pad`). On `FLET4140` it adds the missing arm.
 - It completes platform names in `@platform(…)`, in arms and in the `platforms` line, capability names, and each
   platform's keys; code for a platform that is not targeted is shown faded (`FLET4110`).
 
@@ -3853,7 +3854,7 @@ whenPlatform       = "when", "platform", "{", separators,
                      platformArm, {matchSeparator, platformArm}, [matchSeparator], "}" ;
 platformArm        = (platformName, {",", platformName} | "_"), "=>", (block | expression) ;
 
-(* froglet.fletproj, one declaration per line; WORD is a run of non-blanks or a double-quoted string *)
+(* project.pad, one declaration per line; WORD is a run of non-blanks or a double-quoted string *)
 platformsLine      = "platforms", platformName, {platformName} ;
 capabilityLine     = "capability", NAME, {WORD} ;
 appLine            = "app", KEY, WORD, {WORD} ;

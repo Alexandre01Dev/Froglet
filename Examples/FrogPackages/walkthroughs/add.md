@@ -18,7 +18,7 @@ Published json 1.0.0
 
 ## A new version waits a day
 
-`frog add json` writes `dependencies { json = "^1.0.0" }` into `froglet.fletproj`, then installs it. But `json 1.0.0` was published
+`frog add json` writes `dependencies { json = "^1.0.0" }` into `project.pad`, then installs it. But `json 1.0.0` was published
 seconds ago: frog does not let a range pick a version younger than a day, so that a version published from a hijacked
 account can be caught and yanked before it reaches anyone. Nothing is changed when it refuses.
 
@@ -36,7 +36,7 @@ $ frog add json --allow-new
 Added json ^1.0.0
 + json 1.0.0
 + text 0.1.0
-$ cat froglet.fletproj
+$ cat project.pad
     dependencies { json = "^1.0.0" }
 $ frog run
 { "city": "Lyon", "wind": "12 km/h" }

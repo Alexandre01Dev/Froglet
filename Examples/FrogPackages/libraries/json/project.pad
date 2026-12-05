@@ -1,4 +1,4 @@
-// froglet.fletproj — a JSON-ish formatting library that depends on text.
+// project.pad — a JSON-ish formatting library that depends on text.
 project json {
     version     = "1.0.0"
     froglet     = "0.1"

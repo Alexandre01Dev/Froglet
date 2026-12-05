@@ -50,7 +50,7 @@ Implemented Froglet editor features:
   functions, including propagation of declared imported return types into member completion;
 - completion discovers unimported Core functions and exported source functions, displays their module, and inserts an
   exact import when selected; native types remain globally available and never receive invalid generated imports;
-- exact `froglet.fletproj` registration, highlighting, validation, registered-module completion, and navigation from
+- exact `project.pad` registration, highlighting, validation, registered-module completion, and navigation from
   `include <module>` to the preferred `.fleti`; the nearest parent manifest replaces the default `std` auto-include;
 - module-scoped `exclude <module>` parsing, highlighting, completion, formatting preservation, and automatic-symbol
   filtering; explicit imports take priority and local functions shadow automatic names;
@@ -169,7 +169,7 @@ No vendor annotation names are hard-coded and extension metadata cannot rewrite 
 1. Open **Settings/Preferences > Plugins**.
 2. Select the gear menu and **Install Plugin from Disk...**.
 3. Choose the ZIP file from `Editors/JetBrains/build/distributions/` without extracting it.
-4. Restart the IDE when prompted, then open a `.flet`, `.fleti`, or `froglet.fletproj` file.
+4. Restart the IDE when prompted, then open a `.flet`, `.fleti`, or `project.pad` file.
 
 ## Nullable types and defaults
 
@@ -186,7 +186,7 @@ The run action invokes the repository's standalone Core runner and therefore req
 `Core/Core.csproj` plus the `dotnet` executable. It streams the runner console output without interpreting timing,
 instruction, result, or cache lines. Whole-file IL-preferred Core scripts visibly fall back to the Core VM/window
 path. Named VM/IL functions remain unavailable for Core window projects.
-For each physical `.flet` file, project auto-includes use the nearest `froglet.fletproj` in its directory or a parent;
+For each physical `.flet` file, project auto-includes use the nearest `project.pad` in its directory or a parent;
 without one, only `std` is automatic. Because an IDE project does not currently declare which `.flet` file is the
 runtime entry file, source imports use a
 safe discovery heuristic: prefer an ancestor containing `main.flet`, then try ancestor directories up to the project

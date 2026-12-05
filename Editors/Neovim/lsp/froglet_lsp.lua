@@ -24,7 +24,7 @@ return {
     languages.adopt(client)
   end,
   -- The plugin's own rule, shared with require("froglet").setup(): the nearest *.frogproj, else
-  -- froglet.fletproj, else the file's folder — and a .fleti contract joins the server it was opened from.
+  -- project.pad (or the legacy froglet.fletproj), else the file's folder — and a .fleti contract joins the server it was opened from.
   -- (A root marker cannot say "*.frogproj": markers are literal names.)
   root_dir = function(bufnr, on_dir)
     on_dir(server.root_for_buffer(bufnr))

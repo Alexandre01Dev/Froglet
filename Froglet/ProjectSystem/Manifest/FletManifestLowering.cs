@@ -51,7 +51,7 @@ internal sealed class FletManifestLowering
     /// <summary>Top-level keys written as a statement of names.</summary>
     private static readonly HashSet<string> NameStatements = new(StringComparer.Ordinal)
     {
-        "capabilities", "platforms"
+        "capabilities", "platforms", FletProjectManifestLoader.ForbidKeyword
     };
 
     private FletManifestLowering(SourceText source, DiagnosticBag diagnostics)

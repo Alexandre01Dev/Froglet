@@ -28,7 +28,7 @@ public sealed class ModuleProviderAnalysisTests : IDisposable
     [Fact]
     public void Analyze_uses_providers_registered_on_the_host()
     {
-        File.WriteAllText(Path.Combine(_workspace, "froglet.fletproj"), "include std\nweb out dist/\n");
+        File.WriteAllText(Path.Combine(_workspace, $"{FletProjectManifest.DefaultFileName}"), "include std\nweb out dist/\n");
         File.WriteAllText(Path.Combine(_workspace, "values.const"), string.Empty);
         string path = Path.Combine(_workspace, "main.flet");
         const string script = "include \"values.const\" as v;\nprint(v.answr);\n";

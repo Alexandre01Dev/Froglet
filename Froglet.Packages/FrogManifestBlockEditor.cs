@@ -18,7 +18,7 @@ internal static class FrogManifestBlockEditor
         FletManifestDocument? document = FletManifestSyntax.Parse(SourceText.From(text, FletProjectManifest.DefaultFileName), diagnostics);
         if (document is null || document.CloseBrace is null || diagnostics.Count > 0)
         {
-            throw new FrogPackageException("froglet.fletproj cannot be edited while its project block has errors: " +
+            throw new FrogPackageException($"{FletProjectManifest.DefaultFileName} cannot be edited while its project block has errors: " +
                 string.Join(" ; ", diagnostics.Select(diagnostic => $"line {diagnostic.Position.Line}: {diagnostic.Message}")));
         }
         return document;

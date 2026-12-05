@@ -5,8 +5,10 @@ vim.filetype.add({
     fletx = "fletx",
     flet = "froglet",
     fleti = "froglet",
+    pad = "fletproj",
   },
   filename = {
+    ["project.pad"] = "fletproj",
     ["froglet.fletproj"] = "fletproj",
   },
   pattern = {

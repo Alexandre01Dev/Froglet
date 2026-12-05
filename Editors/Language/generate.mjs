@@ -232,7 +232,8 @@ function validateMetadata(value) {
   assert.equal(value.modules.supportsWildcards, true);
   assert.equal(value.modules.supportsReExports, false);
   assert.equal(value.modules.supportsQualifiedCalls, true);
-  assert.equal(value.modules.projectManifest.fileName, "froglet.fletproj");
+  assert.equal(value.modules.projectManifest.fileName, "project.pad");
+  assert.equal(value.modules.projectManifest.legacyFileName, "froglet.fletproj");
   assert.equal(value.modules.projectManifest.declarationKeyword, "include");
   assert.deepEqual(value.modules.projectManifest.defaultAutoIncludes, ["std"]);
   assert.equal(value.modules.projectManifest.existingManifestReplacesDefault, true);
@@ -724,6 +725,7 @@ function generateJava(value) {
     `        ${value.modules.supportsQualifiedCalls},\n` +
     `        new ProjectManifest(\n` +
     `            ${javaString(value.modules.projectManifest.fileName)},\n` +
+    `            ${javaString(value.modules.projectManifest.legacyFileName)},\n` +
     `            ${javaString(value.modules.projectManifest.declarationKeyword)},\n` +
     `            ${javaString(value.modules.projectManifest.commentPrefix)},\n` +
     `            ${value.modules.projectManifest.optionalSemicolon},\n` +
@@ -1023,6 +1025,7 @@ function generateJava(value) {
     `    }\n` +
     `\n    public record ProjectManifest(\n` +
     `        String fileName,\n` +
+    `        String legacyFileName,\n` +
     `        String declarationKeyword,\n` +
     `        String commentPrefix,\n` +
     `        boolean optionalSemicolon,\n` +
@@ -1622,7 +1625,8 @@ function generateInterfaceTextMateGrammar(value) {
   };
 }
 
-// froglet.fletproj in both of its formats (Docs/MANIFEST.md): the project block, written in Froglet's syntax
+// The manifest (project.pad, or froglet.fletproj while it is read) in both of its formats (Docs/MANIFEST.md): the
+// project block, written in Froglet's syntax
 // (`project ecs { version = "0.1.0" … }`), and the line format read until its end of support (`name ecs`, `# comment`).
 function generateProjectTextMateGrammar(value) {
   const manifest = value.modules.projectManifest;
@@ -1633,7 +1637,7 @@ function generateProjectTextMateGrammar(value) {
     $schema: "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
     name: "Froglet Project",
     scopeName: "source.froglet.project",
-    fileTypes: ["fletproj"],
+    fileTypes: [manifest.fileName.slice(manifest.fileName.lastIndexOf(".") + 1), "fletproj"],
     patterns: [
       { name: "comment.line.double-slash.froglet.project", begin: "//", end: "$" },
       { name: "comment.block.froglet.project", begin: "/\\*", end: "\\*/" },

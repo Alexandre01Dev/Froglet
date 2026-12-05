@@ -1,9 +1,9 @@
-// froglet.fletproj — a first-in, first-out queue whose waiting elements live on disk.
+// project.pad — a first-in, first-out queue whose waiting elements live on disk.
 project paged_queue {
     version     = "0.1.0"
     froglet     = "0.1"
     description = "A first-in first-out queue paged to storage: long backlogs take disk, not memory"
-    license     = "MIT"
+    license     = "MIT OR Apache-2.0"
     keywords    = ["queue", "fifo", "paged", "disk", "backlog"]
 
     include std

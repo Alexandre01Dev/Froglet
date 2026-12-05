@@ -149,7 +149,7 @@ test("generated interface grammar and package register read-only declaration fil
   ));
 });
 
-test("generated project grammar and package register froglet.fletproj", () => {
+test("generated project grammar and package register project.pad, .pad and the legacy froglet.fletproj", () => {
   const grammar = JSON.parse(readFileSync(
     path.join(extensionRoot, "syntaxes/froglet-project.tmLanguage.json"),
     "utf8"
@@ -158,7 +158,12 @@ test("generated project grammar and package register froglet.fletproj", () => {
   const projectLanguage = packageManifest.contributes.languages.find((entry) => entry.id === "froglet-project");
 
   assert.equal(grammar.scopeName, "source.froglet.project");
-  assert.deepEqual(projectLanguage.filenames, ["froglet.fletproj"]);
+  assert.deepEqual(projectLanguage.filenames, ["project.pad", "froglet.fletproj"]);
+  assert.deepEqual(projectLanguage.extensions, [".pad"]);
+  assert.deepEqual(grammar.fileTypes, ["pad", "fletproj"]);
+  const froglet = packageManifest.contributes.languages.find((entry) => entry.id === "froglet");
+  assert.ok(!froglet.extensions.includes(".pad"), "a .pad file is never a Froglet module");
+  assert.deepEqual(projectLanguage.icon, froglet.icon, "the manifest's icon is the one beside .flet files");
   assert.ok(packageManifest.activationEvents.includes("onLanguage:froglet-project"));
   assert.match(JSON.stringify(grammar), /keyword\.declaration\.include/u);
   assert.match(JSON.stringify(grammar), /keyword\.declaration\.startup/u);

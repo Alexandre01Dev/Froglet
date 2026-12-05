@@ -10,52 +10,75 @@ internal sealed partial class Cli
     // ───────────────────────────── the manifest's format ─────────────────────────────
 
     /// <summary>The manifests already warned about in this command: FLET1523 is said once per file.</summary>
-    private readonly HashSet<string> _lineFormatWarned = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _legacyWarned = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary><see cref="FrogProject.Load"/>, and the line format's warning the first time a manifest is read.</summary>
-    private FrogProject LoadProject(string directory) => WarnLineFormat(FrogProject.Load(directory));
+    /// <summary><see cref="FrogProject.Load"/>, and the old manifest's warning the first time a manifest is read.</summary>
+    private FrogProject LoadProject(string directory) => WarnLegacy(FrogProject.Load(directory));
 
-    /// <summary><see cref="FrogProject.LoadExact"/>, and the line format's warning the first time a manifest is read.</summary>
-    private FrogProject LoadProjectExact(string directory) => WarnLineFormat(FrogProject.LoadExact(directory));
+    /// <summary><see cref="FrogProject.LoadExact"/>, and the old manifest's warning the first time a manifest is read.</summary>
+    private FrogProject LoadProjectExact(string directory) => WarnLegacy(FrogProject.LoadExact(directory));
 
-    private FrogProject WarnLineFormat(FrogProject project)
+    private FrogProject WarnLegacy(FrogProject project)
     {
-        if (project.LineFormatWarning is { } warning && _lineFormatWarned.Add(project.ManifestPath))
-            PrintDiagnostics([warning with { Help = "frog migrate rewrites it as a project block, comments included." }]);
+        if (project.LegacyWarning is { } warning && _legacyWarned.Add(project.ManifestPath))
+        {
+            PrintDiagnostics([warning with
+            {
+                Help = $"frog migrate writes it as a project block in {FletProjectManifest.DefaultFileName}, comments included."
+            }]);
+        }
         return project;
     }
 
     /// <summary>
-    /// <c>frog migrate [folder] [--recursive] [--check]</c>: rewrites froglet.fletproj from the line format to the
-    /// project block (Docs/MANIFEST.md §6). The new text is proved to give the same manifest before it is written.
+    /// <c>frog migrate [folder] [--recursive] [--check]</c>: rewrites a manifest of the old kind as a project block in
+    /// <see cref="FletProjectManifest.DefaultFileName"/> (Docs/MANIFEST.md §6): the line format is converted, the legacy
+    /// file name replaced. The new text is proved to give the same manifest before anything is written.
     /// </summary>
     private int Migrate()
     {
         string start = Path.GetFullPath(_args.Positionals.FirstOrDefault() ?? Environment.CurrentDirectory);
         bool check = _args.Flag("check");
-        List<string> manifests;
+        List<string> folders;
         if (_args.Flag("recursive"))
         {
-            manifests = Directory.EnumerateFiles(start, FletProjectManifest.DefaultFileName, SearchOption.AllDirectories)
+            folders = new[] { FletProjectManifest.DefaultFileName, FletProjectManifest.LegacyFileName }
+                .SelectMany(name => Directory.EnumerateFiles(start, name, SearchOption.AllDirectories))
                 .Where(path => !IsInstalledOrBuilt(start, path))
+                .Select(path => Path.GetDirectoryName(path)!)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
                 .OrderBy(path => path, StringComparer.Ordinal)
                 .ToList();
         }
         else
         {
-            string? root = File.Exists(Path.Combine(start, FletProjectManifest.DefaultFileName)) ? start : FrogProject.FindRoot(start);
+            string? root = FletProjectManifest.ExistsIn(start) ? start : FrogProject.FindRoot(start);
             if (root is null)
             {
                 throw new FrogPackageException(
-                    $"No {FletProjectManifest.DefaultFileName} in '{DisplayPath(start)}' or above it.",
+                    $"No {FletProjectManifest.DefaultFileName} or {FletProjectManifest.LegacyFileName} in " +
+                    $"'{DisplayPath(start)}' or above it.",
                     "Pass a project folder, or --recursive to convert every project below one.");
             }
-            manifests = [Path.Combine(root, FletProjectManifest.DefaultFileName)];
+            folders = [root];
         }
 
         int converted = 0, current = 0, failed = 0;
-        foreach (string path in manifests)
+        foreach (string folder in folders)
         {
+            string target = Path.Combine(folder, FletProjectManifest.DefaultFileName);
+            string legacy = Path.Combine(folder, FletProjectManifest.LegacyFileName);
+            if (File.Exists(target) && File.Exists(legacy))
+            {
+                failed++;
+                _out.Error(_out.Red("✗ ") + DisplayPath(folder) + $": both {FletProjectManifest.DefaultFileName} and " +
+                           $"{FletProjectManifest.LegacyFileName} are here; {FletProjectManifest.DefaultFileName} is the one " +
+                           $"read. Delete {FletProjectManifest.LegacyFileName} once nothing in it is missing from the other.");
+                continue;
+            }
+
+            string path = File.Exists(target) ? target : legacy;
+            bool rename = !string.Equals(path, target, StringComparison.Ordinal);
             string text = File.ReadAllText(path, Encoding.UTF8);
             FletManifestMigrationResult result = FletManifestMigration.Migrate(text, path);
             string shown = DisplayPath(path);
@@ -66,28 +89,38 @@ internal sealed partial class Cli
                 PrintDiagnostics(result.Diagnostics);
                 continue;
             }
-            if (!result.Changed)
+            if (!result.Changed && !rename)
             {
                 current++;
-                if (manifests.Count == 1)
+                if (folders.Count == 1)
                     _out.Line(_out.Green("✓ ") + shown + _out.Dim(" is already a project block"));
                 continue;
             }
             converted++;
+            string what = (result.Changed, rename) switch
+            {
+                (true, true) => $"in the line format, under the old name",
+                (true, false) => "in the line format",
+                _ => "under the old name",
+            };
             if (check)
             {
-                _out.Line(_out.Yellow("• ") + shown + _out.Dim(" is in the line format"));
+                _out.Line(_out.Yellow("• ") + shown + _out.Dim(" is " + what));
                 continue;
             }
-            File.WriteAllText(path, result.Text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-            _out.Line(_out.Green("✓ ") + shown + _out.Dim(" converted to the project block"));
+            File.WriteAllText(target, result.Text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            if (rename)
+                File.Delete(legacy);
+            _out.Line(_out.Green("✓ ") + shown + _out.Dim(rename
+                ? $" → {FletProjectManifest.DefaultFileName}{(result.Changed ? ", converted to the project block" : "")}"
+                : " converted to the project block"));
         }
 
-        if (manifests.Count != 1 || failed > 0)
+        if (folders.Count != 1 || failed > 0)
         {
             _out.Line(_out.Dim(
-                $"{FrogFormat.Count(converted, check ? "manifest to convert" : "manifest converted", check ? "manifests to convert" : "manifests converted")}, " +
-                $"{current} already in the block, {failed} with errors."));
+                $"{FrogFormat.Count(converted, check ? "manifest to migrate" : "manifest migrated", check ? "manifests to migrate" : "manifests migrated")}, " +
+                $"{current} already current, {failed} with errors."));
         }
         if (failed > 0)
             return FailureExitCode;

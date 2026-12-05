@@ -2,12 +2,12 @@
 
 Froglet libraries are published, versioned and installed with **`frog`**, the one command-line tool of the
 language: it also creates projects (`frog new`), runs, checks and tests them (`frog run`, `frog check`,
-`frog test`) and explains diagnostics (`frog explain`); see [Running Froglet with `frog`](../Froglet/README.md#running-froglet-with-frog). A project declares its dependencies with SemVer ranges in its existing `froglet.fletproj`; `frog`
+`frog test`) and explains diagnostics (`frog explain`); see [Running Froglet with `frog`](../Froglet/README.md#running-froglet-with-frog). A project declares its dependencies with SemVer ranges in its existing `project.pad`; `frog`
 resolves them against a registry, pins the result in a deterministic `frog.lock` with integrity hashes,
 unpacks the packages into `.frog/packages/`, and the compiler resolves `import` / `include` through them.
 
 ```text
-froglet.fletproj   ──frog install──▶   frog.lock          (committed: exact versions + sha256)
+project.pad   ──frog install──▶   frog.lock          (committed: exact versions + sha256)
   dependency json ^1.2                 .frog/packages/    (not committed: unpacked packages)
                                               │
                          import json.{parse}  ▼  compiler + VM
@@ -76,7 +76,7 @@ The [sample](../Examples/FrogPackages/README.md) runs the whole loop against a s
 `Examples/FrogPackages/run-sample.sh`. Its [walkthroughs](../Examples/FrogPackages/walkthroughs/README.md) take one
 feature each (publish, add, lock, yank), as commands with what they print, checked by a test.
 
-## The manifest: `froglet.fletproj`
+## The manifest: `project.pad`
 
 The manifest is one block written in Froglet's syntax, data only: no expression, call or code that runs
 ([`Docs/MANIFEST.md`](MANIFEST.md) has its grammar, its limits and every setting). `//` and `/* */` are comments;
@@ -86,7 +86,7 @@ on or off (on without the entry; `hitch` from 1 to 600000 ms); an invalid one is
 (`FROGLET_SPEC.md` §15.1.1).
 
 ```froglet
-// froglet.fletproj
+// project.pad
 project weather {                          // package name, required to publish
     version      = "1.2.0"                 // full SemVer, required to publish
     froglet      = "0.1"                   // minimum Froglet language version
@@ -274,7 +274,7 @@ frog add git+https://codeberg.org/frogs/colors@4b1c0e7d2f9a8c3b6e5d4f3a2b1c0d9e8
 ```
 
 `frog` checks the tag out with `git` (a shallow fetch, no prompt, no LFS, no submodules, no hook of the repository
-runs), reads its `froglet.fletproj` — the package names itself — and writes:
+runs), reads its `project.pad` — the package names itself — and writes:
 
 ```froglet
 dependencies { colors = "git+https://codeberg.org/frogs/colors@v1.2.0" }
@@ -481,13 +481,13 @@ registry serving the same bytes satisfies it (as with Go's `go.sum`).
 
 ```text
 my-project/
-  froglet.fletproj
+  project.pad
   frog.lock
   .frog/                 ← add to .gitignore (frog new and frog init do)
     state.json           what is unpacked, by integrity
     packages/
       json/              the json archive, unpacked
-        froglet.fletproj
+        project.pad
         json.flet        → import json.{…}
         json/format.flet → import json.format.{…}
       text/
@@ -617,7 +617,7 @@ No version of 'c' satisfies all of these at once:
   • c ^1.0.0   ← required by a 1.0.0
   • c ^2.0.0   ← required by b 1.0.0
   Published versions: 1.5.0, 2.1.0
-→ Relax one of the ranges in froglet.fletproj, or update the package that imposes it.
+→ Relax one of the ranges in project.pad, or update the package that imposes it.
 ```
 
 The other failures are an unknown package and versions requiring a newer Froglet.
@@ -684,7 +684,7 @@ package states a `license`. Repackaged code — a package declaring a native lib
 `.cc`, `.cpp`, `.hpp`, `.m`, `.mm`, `.rs`, `.dylib`, `.so`, `.dll`, `.a`, `.lib`, `.o`, `.obj` or `.wasm` files — also
 declares its `upstream`, and a package with an `upstream` carries the upstream's license file at its root (`LICENSE`,
 `LICENCE`, `COPYING`, `UNLICENSE`, any extension). The
-archive is a zip of the project folder with `froglet.fletproj` at its root, packed deterministically (sorted
+archive is a zip of the project folder with `project.pad` at its root, packed deterministically (sorted
 entries, fixed timestamps), without `.frog/`, `.git/`, `bin/`, `obj/`, `frog.lock`, dot-files or nested
 `.zip` files. The package must expose its namespace (`<name>.flet` or a `<name>/` folder).
 
@@ -721,7 +721,7 @@ processes or the environment must declare one, or packages reach it unchecked; a
 Froglet assembly with its expected capability, so a new one fails until someone classifies it.
 
 ```froglet
-// the package's froglet.fletproj
+// the package's project.pad
 project weather {
     version = "1.2.0"
     license = "MIT"
@@ -732,7 +732,7 @@ project weather {
 **The grant lives in `frog.lock`.** `frog add weather` grants what `weather` and the packages it brings in declare,
 and prints it (`granted: weather 1.2.0 may use net (network access: servers, sockets, HTTP)`); the lock records it
 per package (`"capabilities": ["net"]`) and is committed with the project, so a grant shows up in review like any
-other change. Nothing has to be written in `froglet.fletproj`, and transitive packages are covered without a line
+other change. Nothing has to be written in `project.pad`, and transitive packages are covered without a line
 each. The grant follows the version: when a new version declares less, the lock shrinks with it, so a capability
 dropped and asked for again is asked about again.
 
@@ -857,7 +857,7 @@ is BouncyCastle's Ed25519 (RFC 8032).
 
 ### Decisions (2026-11-21)
 
-* *Where the grant lives:* `frog.lock`, not `froglet.fletproj`. The lock is written by frog, committed, reviewed in
+* *Where the grant lives:* `frog.lock`, not `project.pad`. The lock is written by frog, committed, reviewed in
   diffs, and covers transitive packages without a line per package; the manifest stays what the user writes.
 * *Only `frog add` grants without asking*, because the user just named the package and the grant is printed.
   Installing without a lock, or after a hand-added dependency, asks — a fresh clone without its lock has approved

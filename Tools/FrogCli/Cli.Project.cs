@@ -44,7 +44,7 @@ internal sealed partial class Cli
         [
             ("new <name>", "create a project in a new folder (--template app|lib|game|web)"),
             ("init [folder]", "make a project of an existing folder"),
-            ("migrate [folder]", "rewrite froglet.fletproj as a project block (--recursive, --check)"),
+            ("migrate [folder]", $"rewrite {FletProjectManifest.DefaultFileName} as a project block (--recursive, --check)"),
         ]);
         Section("Develop",
         [
@@ -134,7 +134,7 @@ internal sealed partial class Cli
         ]),
         ["migrate"] = ("migrate [folder] [--recursive] [--check]",
         [
-            "Rewrites froglet.fletproj from the line format (name ecs, version 0.1.0…) to the",
+            $"Rewrites {FletProjectManifest.DefaultFileName} from the line format (name ecs, version 0.1.0…) to the",
             "project block (project ecs { version = \"0.1.0\" … }), keeping every comment.",
             "The new text is read back and must say exactly what the old one said, or",
             $"nothing is written. The line format is read until {FletManifestMigration.EndOfSupport:yyyy-MM-dd}.",

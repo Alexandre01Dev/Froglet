@@ -1,9 +1,9 @@
-// froglet.fletproj — a list whose older elements live on disk, under a memory ceiling.
+// project.pad — a list whose older elements live on disk, under a memory ceiling.
 project paged_list {
     version     = "0.1.0"
     froglet     = "0.1"
     description = "A list that keeps its newest elements in memory and pages the rest to storage, under a memory ceiling"
-    license     = "MIT"
+    license     = "MIT OR Apache-2.0"
     keywords    = ["list", "paged", "disk", "memory", "history", "collection"]
 
     include std

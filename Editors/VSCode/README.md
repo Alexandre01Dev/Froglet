@@ -48,7 +48,7 @@ Features for Froglet include:
 - source/native import-path completion, exposing only explicitly exported source functions;
 - automatic import edits for unimported Core functions and exported source functions, with the defining module shown
   in completion; automatic functions and native types do not receive imports;
-- exact `froglet.fletproj` registration and highlighting, nearest-parent discovery, validation, registered-module
+- exact `project.pad` registration and highlighting, nearest-parent discovery, validation, registered-module
   completion, and Go to Definition from `include <module>` to its physical or packaged `.fleti`;
 - module-scoped `exclude <module>` highlighting, completion, formatting preservation, and filtering of automatic
   functions, while explicit imports retain priority and local declarations shadow automatic names;
@@ -83,7 +83,7 @@ Features for Froglet include:
 
 ## Run a Froglet file or project
 
-Open a physical `.flet` or `froglet.fletproj` file and select the run icon, **Froglet: Run Froglet File or Project...**
+Open a physical `.flet` or `project.pad` file and select the run icon, **Froglet: Run Froglet File or Project...**
 from the Command Palette, or the editor context-menu action. Where a `Core/Core.csproj` is above the file or the
 workspace folder (a FrogEngine-Csharp checkout), the engine's Core runner runs it, Core window projects included; see
 [Run without the engine](#run-without-the-engine) for everywhere else. Select VM for bytecode/Core scenes. For a project
@@ -210,14 +210,14 @@ at the workspace root:
 ```
 
 When the setting is empty, the extension searches upward from the current file for the nearest directory containing
-`main.flet` or `froglet.fletproj`; this makes `modules/game/math.flet` resolve as `game.math` beside
+`main.flet` or `project.pad`; this makes `modules/game/math.flet` resolve as `game.math` beside
 `modules/main.flet`, while a standalone entry beside a manifest receives that manifest's auto-includes. If neither
 marker exists, it uses the workspace folder, or the file's directory for a loose file. Native paths from shared
 metadata take precedence over source module paths with the same qualified name.
 
 ## Project auto-includes and startup
 
-For a physical entry file, the extension discovers the nearest `froglet.fletproj` in its directory or a parent. The
+For a physical entry file, the extension discovers the nearest `project.pad` in its directory or a parent. The
 manifest is line-oriented, accepts `#` comments and optional semicolons, and currently supports only registered native
 modules:
 
@@ -354,7 +354,7 @@ froglet.featureManifests setting; the extension does not discover JSON manifests
 1. Open the Extensions view.
 2. Select the **...** menu and **Install from VSIX...**.
 3. Choose the `.vsix` file from `Editors/VSCode/`.
-4. Reload VS Code if prompted, then open a `.flet`, `.fleti`, or `froglet.fletproj` file.
+4. Reload VS Code if prompted, then open a `.flet`, `.fleti`, or `project.pad` file.
 
 The equivalent command-line installation is `code --install-extension path/to/froglet-language-0.9.0.vsix`.
 

@@ -1,3 +1,4 @@
+using Froglet.ProjectSystem;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Froglet.LanguageServer.Tests.Harness;
@@ -6,7 +7,7 @@ using Xunit;
 namespace Froglet.LanguageServer.Tests;
 
 /// <summary>
-/// froglet.fletproj in the editor (Docs/MANIFEST.md §8): its own diagnostics at their exact place, the line format's
+/// project.pad in the editor (Docs/MANIFEST.md §8): its own diagnostics at their exact place, the line format's
 /// warning and its quick fix, hover, completion and semantic tokens of the project block.
 /// </summary>
 public sealed class ManifestLanguageTests : IDisposable
@@ -24,12 +25,25 @@ public sealed class ManifestLanguageTests : IDisposable
         }
     }
 
-    private async Task<(LspTestClient Client, string Uri, JsonElement[] Diagnostics)> OpenAsync(string text)
+    private async Task<(LspTestClient Client, string Uri, JsonElement[] Diagnostics)> OpenAsync(
+        string text, string fileName = FletProjectManifest.DefaultFileName, bool clientRenamesFiles = false)
     {
-        string path = Path.Combine(_workspace, "froglet.fletproj");
+        string path = Path.Combine(_workspace, fileName);
         File.WriteAllText(path, text);
         LspTestClient client = LspTestClient.Start();
-        await client.InitializeAsync(_workspace);
+        JsonObject capabilities = LspTestClient.DefaultClientCapabilities();
+        if (clientRenamesFiles)
+        {
+            capabilities["workspace"] = new JsonObject
+            {
+                ["workspaceEdit"] = new JsonObject
+                {
+                    ["documentChanges"] = true,
+                    ["resourceOperations"] = new JsonArray("create", "rename", "delete"),
+                },
+            };
+        }
+        await client.InitializeAsync(_workspace, capabilities);
         string uri = DocumentUri.FromPath(path);
         await client.NotifyAsync("textDocument/didOpen", new JsonObject
         {
@@ -116,6 +130,101 @@ public sealed class ManifestLanguageTests : IDisposable
             "// The demo\nproject demo {  // its name\n    version = \"1.0.0\"\n    dependencies { json = \"^1.2.0\" }\n}\n",
             edit.GetProperty("newText").GetString());
         Assert.Equal(4, edit.GetProperty("range").GetProperty("end").GetProperty("line").GetInt32());
+    }
+
+    private static async Task<JsonElement> QuickFixesAsync(LspTestClient client, string uri, JsonElement[] diagnostics) =>
+        await client.RequestAsync("textDocument/codeAction", new JsonObject
+        {
+            ["textDocument"] = new JsonObject { ["uri"] = uri },
+            ["range"] = new JsonObject
+            {
+                ["start"] = new JsonObject { ["line"] = 0, ["character"] = 0 },
+                ["end"] = new JsonObject { ["line"] = 0, ["character"] = 0 },
+            },
+            ["context"] = new JsonObject
+            {
+                ["diagnostics"] = new JsonArray(diagnostics.Select(diagnostic => JsonNode.Parse(diagnostic.GetRawText())).ToArray()),
+            },
+        });
+
+    [Fact]
+    public async Task The_decided_example_is_read_without_FLET1501_except_on_forbid_which_is_not_enforced_yet()
+    {
+        // The user's report: FLET1501 « Invalid project manifest declaration » on a valid block. Every entry of the
+        // decided example reads (a dotted dependency key included); only 'forbid' is refused, on its keyword, until
+        // its enforcement lands — never silently skipped.
+        const string text = "project ecs {\n    version     = \"0.1.0\"\n    froglet     = \"0.1\"\n" +
+                            "    description = \"An entity-component-system in pure Froglet\"\n" +
+                            "    dependencies { json = \"^1.2.0\" }\n    forbid net, process\n}\n";
+        (LspTestClient client, _, JsonElement[] diagnostics) = await OpenAsync(text);
+        await using LspTestClient owned = client;
+
+        JsonElement forbid = Assert.Single(diagnostics);
+        Assert.Equal("FLET1501", forbid.GetProperty("code").GetString());
+        Assert.Contains("not enforced", forbid.GetProperty("message").GetString());
+        Assert.Equal((5, 4), Start(forbid));
+    }
+
+    [Fact]
+    public async Task A_dotted_dependency_key_is_read_as_one_name()
+    {
+        (LspTestClient client, _, JsonElement[] diagnostics) = await OpenAsync(
+            "project app {\n    version = \"1.0.0\"\n    dependencies { frogengine.gpu = \"^0.3\" }\n}\n");
+        await using LspTestClient owned = client;
+
+        // The grammar takes 'frogengine.gpu' whole; whether such a name is valid is the package naming's rule.
+        Assert.DoesNotContain(diagnostics, diagnostic =>
+            diagnostic.GetProperty("code").GetString() is "FLET1501" or "FLET1522" or "FLET1524");
+    }
+
+    [Fact]
+    public async Task The_legacy_name_is_warned_and_renamed_and_converted_by_the_quick_fix()
+    {
+        const string text = "name demo\nversion 1.0.0\n";
+        (LspTestClient client, string uri, JsonElement[] diagnostics) =
+            await OpenAsync(text, FletProjectManifest.LegacyFileName, clientRenamesFiles: true);
+        await using LspTestClient owned = client;
+
+        JsonElement warning = Assert.Single(diagnostics);
+        Assert.Equal("FLET1523", warning.GetProperty("code").GetString());
+        Assert.Contains("its name and its line format", warning.GetProperty("message").GetString());
+
+        JsonElement action = Assert.Single((await QuickFixesAsync(client, uri, diagnostics)).EnumerateArray());
+        Assert.Equal($"Rename to {FletProjectManifest.DefaultFileName} and convert to the project block",
+            action.GetProperty("title").GetString());
+        JsonElement[] changes = action.GetProperty("edit").GetProperty("documentChanges").EnumerateArray().ToArray();
+        Assert.Equal(2, changes.Length);
+        Assert.True(DocumentUri.Same(uri, changes[0].GetProperty("textDocument").GetProperty("uri").GetString()));
+        Assert.Equal("project demo {\n    version = \"1.0.0\"\n}\n",
+            changes[0].GetProperty("edits")[0].GetProperty("newText").GetString());
+        Assert.Equal("rename", changes[1].GetProperty("kind").GetString());
+        Assert.True(DocumentUri.Same(uri, changes[1].GetProperty("oldUri").GetString()));
+        Assert.True(DocumentUri.Same(changes[1].GetProperty("newUri").GetString(),
+            DocumentUri.FromPath(Path.Combine(_workspace, FletProjectManifest.DefaultFileName))));
+    }
+
+    [Fact]
+    public async Task A_legacy_named_block_is_only_renamed_and_only_when_the_client_can()
+    {
+        const string text = "project demo {\n}\n";
+        (LspTestClient renaming, string uri, JsonElement[] diagnostics) =
+            await OpenAsync(text, FletProjectManifest.LegacyFileName, clientRenamesFiles: true);
+        await using (renaming)
+        {
+            JsonElement warning = Assert.Single(diagnostics);
+            Assert.Equal("FLET1523", warning.GetProperty("code").GetString());
+            Assert.Equal((0, 0), Start(warning));
+            JsonElement action = Assert.Single((await QuickFixesAsync(renaming, uri, diagnostics)).EnumerateArray());
+            Assert.Equal($"Rename to {FletProjectManifest.DefaultFileName}", action.GetProperty("title").GetString());
+            JsonElement change = Assert.Single(action.GetProperty("edit").GetProperty("documentChanges").EnumerateArray());
+            Assert.Equal("rename", change.GetProperty("kind").GetString());
+        }
+
+        (LspTestClient plain, string plainUri, JsonElement[] plainDiagnostics) =
+            await OpenAsync(text, FletProjectManifest.LegacyFileName);
+        await using LspTestClient owned = plain;
+        JsonElement none = await QuickFixesAsync(plain, plainUri, plainDiagnostics);
+        Assert.True(none.ValueKind == JsonValueKind.Null || none.GetArrayLength() == 0);
     }
 
     [Fact]

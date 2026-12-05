@@ -46,7 +46,7 @@ internal sealed partial class Cli
     {
         string folder = _args.Positionals.FirstOrDefault() ?? Environment.CurrentDirectory;
         string? root = FrogProject.FindRoot(Path.GetFullPath(folder)) ??
-            throw new FrogPackageException($"No froglet.fletproj in {DisplayPath(folder)} or above it.", "frog doc documents a library project.");
+            throw new FrogPackageException($"No {FletProjectManifest.DefaultFileName} in {DisplayPath(folder)} or above it.", "frog doc documents a library project.");
         if (_args.Flag("json"))
         {
             byte[] json = FrogDocModel.FromDirectory(root).ToJson();

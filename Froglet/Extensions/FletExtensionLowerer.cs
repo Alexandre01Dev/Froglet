@@ -1,3 +1,4 @@
+using Froglet.ProjectSystem;
 using Froglet.Diagnostics;
 using Froglet.Hosting;
 using Froglet.Syntax;
@@ -772,7 +773,7 @@ public sealed class FletExtensionLowerer
                 "FLET1715",
                 $"Lowering handler '{reference.Id}' requires the " +
                 $"'{FletFeaturePermissionFacts.Format(handler.RequiredPermission)}' permission, which " +
-                $"'froglet.fletproj' does not grant to feature '{featureName}'.",
+                $"'{FletProjectManifest.DefaultFileName}' does not grant to feature '{featureName}'.",
                 _source,
                 originSpan);
             return false;

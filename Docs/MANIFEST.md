@@ -1,12 +1,13 @@
-# The project manifest: `froglet.fletproj`
+# The project manifest: `project.pad`
 
 Status: design of 2026-12-05 (decision « le manifeste d'un projet Froglet devient un bloc en syntaxe Froglet »,
 `DECISIONS.md`), implemented on branch `feat/manifest-froglet-block`. It replaces the line format of
 `FROGLET_SPEC.md` §15.1, §15.1.1, §15.1.2 and §15.4 as the way a manifest is **written**; what each setting means
-does not change.
+does not change. The file is named `project.pad` (decision of 2026-12-05, `DECISIONS.md`); `froglet.fletproj`, its
+former name, is read during the transition (§5).
 
 ```froglet
-// froglet.fletproj
+// project.pad
 project ecs {
     version     = "0.1.0"
     froglet     = "0.1"
@@ -28,9 +29,11 @@ project ecs {
 3. **One meaning, two spellings during the transition.** Both formats are lowered to one list of *entries* (a keyword
    and its arguments, each argument with its own span); the existing checks run on those entries. So `forbid`, the
    platform settings, host directives and every future setting are checked once, whatever the file's format.
-4. **The file name stays `froglet.fletproj`.** Every tool, the LilyFrame host (`project.rs`, `grants.rs`), the
-   editors and the registry find a project by that name; a new name would break discovery everywhere for no gain.
-   The format is told apart by content (§5).
+4. **Its own name: `project.pad`.** Not `.flet`, so that nobody takes the manifest for code of the program;
+   a `.pad` file is never a source module, for the compiler or the language server. The name is written once,
+   `FletProjectManifest.DefaultFileName` (the editors' registry, `Editors/Languages/froglet-project/language.json`
+   and `Editors/Language/froglet-language.json`, repeats it; a test holds them equal). The format is told apart by
+   content (§5), not by the name.
 
 ## 2. Grammar
 
@@ -84,13 +87,13 @@ B block, S statement.
 | `registry <url>` | `registry = "<url>"` | P | |
 | `edition strict` | `edition = strict` | P | |
 | `capabilities net fs` | `capabilities net, fs` | S | |
-| `forbid …` (session froglet-caps-mods) | `forbid net, process` | S | semantics owned by that session |
+| `forbid …` (session froglet-caps-mods) | `forbid net, process` | S | semantics owned by that session; until they land a manifest using it is refused (`FLET1501`, « not enforced »), never read as if it were absent |
 | `include std` | `include std, core` | S | repeatable |
 | `feature core.ecs runtime native` | `features { core.ecs = [runtime, native] }` | B | `[]` = declarative only |
 | `package ext/units` | `extensions = ["ext/units"]` | P | JSON language-extension packages |
 | `startup main.flet root` | `startup = "main.flet"` | P | |
 | `startup s.flet function main` | `startup { file = "s.flet", function = main }` | B | `event = app.ready` for an event |
-| `dependency json ^1.2.0` | `dependencies { json = "^1.2.0" }` | B | Git: `lib = "git+https://…@v1.0.0"` |
+| `dependency json ^1.2.0` | `dependencies { json = "^1.2.0" }` | B | Git: `lib = "git+https://…@v1.0.0"`; a key may be dotted (`frogengine.gpu = "^0.3"`, owner.name), read as one name |
 | `upstream <url> <version>` | `upstream { url = "<url>", version = "3.46.0" }` | B | repeatable |
 | `native m` | `native m, kernel32` | S | the C FFI authorization; a quoted path is allowed |
 | `native lib <platform> <path>` | `native lib { osx-arm64 = "native/libx.dylib" }` | B | |
@@ -122,7 +125,7 @@ are written in this syntax (proposal: `grant net "api.example.org:443"` (S), one
 | Code | Severity | Meaning |
 |---|---|---|
 | `FLET1522` | error | malformed block: unexpected token, missing `}` or `=`, interpolation, a value that is not data |
-| `FLET1523` | warning | the file uses the line format, read until its end of support; quick fix and `frog migrate` convert it |
+| `FLET1523` | warning | an old manifest, read until its end of support: the line format, or the name `froglet.fletproj`, or both; the quick fix and `frog migrate` convert and rename it |
 | `FLET1524` | error | a known key in the wrong shape (`dependencies = …`, `version = 1.2`), an unknown key in a nested block |
 | `FLET1525` | error | a limit of §2 exceeded |
 
@@ -134,8 +137,13 @@ the value's span.
 - **Telling the formats apart.** After comments (`#`, `//`, `/* */`) and blank lines, a file whose first word is
   `project` followed by a name or `{` is a block; anything else is the line format. `project` was never a valid
   first word of a line.
-- **Reading the line format.** Unchanged, plus the warning `FLET1523` once per file (at its first directive). The
-  language server offers the quick fix « Convert to the project block » (the text `frog migrate` would write).
+- **Finding the manifest.** In each folder, `project.pad` first, then `froglet.fletproj`; when both are there,
+  `project.pad` is read, `frog migrate` refuses to choose and `frog publish` refuses to pack both. A package archive holds
+  one of the two at its root (an archive packed before the rename keeps its old name and is read as it is).
+- **Reading the line format, or the old name.** Unchanged, plus the warning `FLET1523` once per file (at its
+  first directive, or at `project`). The language server offers the quick fix « Convert to the project block »,
+  « Rename to project.pad » or both in one action (a `RenameFile` edit, offered only to an editor that can apply
+  it), the text and the name `frog migrate` would write.
 - **End of support: 2027-03-31** (proposed default, `QUESTIONS-OUVERTES.md`). From then on the line format is an
   error whose message names `frog migrate`; the reader stays in `frog migrate` itself.
 - **Writers.** `frog new`, `frog init` and every template write the block. `frog add` / `frog remove` edit whichever
@@ -146,9 +154,11 @@ the value's span.
 
 ## 6. `frog migrate`
 
-`frog migrate [folder] [--check] [--recursive]` rewrites `froglet.fletproj` from the line format to the block, and
-proves the result: the new text is parsed and must give the **same manifest** (every setting, in the same order) as
-the old one, or nothing is written. `--check` writes nothing and exits 1 when a file needs migrating.
+`frog migrate [folder] [--check] [--recursive]` rewrites an old manifest as a project block in `project.pad`: a
+`froglet.fletproj` is renamed, the line format converted. It proves the result: the new text is parsed and must
+give the **same manifest** (every setting, in the same order) as the old one, or nothing is written. `--check` writes
+nothing and exits 1 when a file needs migrating. A folder holding both names is an error: `frog migrate` does not
+guess which one the project means.
 
 - Every comment is kept: a full-line `# text` becomes `// text` at the same place, a trailing `# text` becomes a
   trailing `// text` on the line that replaces it. Blank lines are kept.
@@ -169,14 +179,19 @@ the old one, or nothing is written. `--check` writes nothing and exits 1 when a 
 
 ## 8. Editor support
 
-The language server analyses `froglet.fletproj` itself: diagnostics with exact spans, completion of keys (by
+The language server analyses `project.pad` (and `froglet.fletproj`) itself: diagnostics with exact spans, completion of keys (by
 position: top level, `dependencies`, `native <lib>`, `app`, a platform), of values with a fixed set (`edition`,
 `capabilities`, `forbid`, platforms, capability names, settings choices), hover on keys (their meaning and the line
 they replace), and the quick fix of §5. The VS Code grammar `froglet-project.tmLanguage.json` highlights both formats.
+The editors register the language `froglet-project` for `project.pad`, any `*.pad` and `froglet.fletproj`, with the frog
+icon of `.flet` files (VS Code, JetBrains, Neovim's filetype `fletproj`). The VS Code extension's own line-format
+reader, from before the server read the manifest, now speaks only while the server is down and never on a project
+block: it was the source of `FLET1501` on every line of a valid block.
 
 ## 9. Migration status (2026-12-05)
 
-**This repository.** `frog migrate --recursive` converted 89 manifests: the examples (`Examples/`, 21), the packages
+**This repository.** All 97 manifests are named `project.pad` (renamed with `git mv`, history kept).
+`frog migrate --recursive` converted 89 of them to the block: the examples (`Examples/`, 21), the packages
 (`Packages/`, 11), the conformance cases (55), the language server's fixture and the VS Code end-to-end fixture.
 Every conversion was proved (same manifest before and after) and every comment kept. Eight conformance cases hold an
 invalid manifest on purpose (`capability-bad-option`, `capability-missing-reason`, `manifest-empty-line`,
@@ -184,11 +199,12 @@ invalid manifest on purpose (`capability-bad-option`, `capability-missing-reason
 `settings-unknown-key`); `frog migrate` refuses an invalid file, so they stay in the line format until they are
 rewritten as blocks with the same fault, before the end of support.
 
-**Other repositories** (to convert in their own commits, with `frog migrate --recursive` from a build of this branch):
+**Other repositories** (to convert and rename in their own commits, with `frog migrate --recursive` from a build of
+this branch; the installers' project templates (session frog-installers) write `project.pad` too):
 
 | Repository | Manifests | Note |
 |---|---|---|
 | FrogEngine-Csharp | `Examples/FrogWeb/froglet.fletproj`, `Examples/FrogWeb/event-site/…`, `Examples/Froglet/core/…`, `Examples/StudioProjects/{defilement-2d,monde-de-blocs,premier-jeu}/Scripts/…`, `LilyFrame.JsBridge/package/…`, `LilyFrame.WebView/package/…` | the Studio's and FrogWeb's host words (`web …`) become statements or blocks (§3); its C# host (`LilyModules.LoadProject`) reads `include lilyframe_*`: not checked here whether it reads through `FletProjectManifest` (then it follows) or by lines |
 | frog-graph | `tadpole/Tadpole.Web/wwwroot/projects/{library,packages}/froglet.fletproj`, and an installed copy under `.frog/packages/text/` | the installed copy is a package's own manifest: convert it by reinstalling once the package is republished |
-| lilyframe | none committed | its Rust host reads `froglet.fletproj` itself, line by line: `native/lilyframe-host/src/project.rs` (`blackbox`), `grants.rs` and `native/lilyframe-jsbridge/src/caps.rs` (`capability` lines), `native/froglight/src/main.rs` (`capability`, the optional modules). Those readers must learn the block (`blackbox { … }`, `include a, b`, `//` comments, indented statements) before a LilyFrame application converts its manifest; until then such projects keep the line format |
+| lilyframe | none committed | its Rust host finds and reads `froglet.fletproj` itself, line by line (it must also look for `project.pad` first): `native/lilyframe-host/src/project.rs` (`blackbox`), `grants.rs` and `native/lilyframe-jsbridge/src/caps.rs` (`capability` lines), `native/froglight/src/main.rs` (`capability`, the optional modules). Those readers must learn the block (`blackbox { … }`, `include a, b`, `//` comments, indented statements) before a LilyFrame application converts its manifest; until then such projects keep the line format |
 | frog-gpu, FrogEngine-CPP, EcoleAce, frog-docs, frog-memory, frog-site, frog-work | none | |

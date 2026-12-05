@@ -202,12 +202,12 @@ public sealed class FrogGitSourceTests : IDisposable
         await registry.PublishAsync(FrogPublisher.Pack(FrogProject.Load(text)).Archive, null);
         (string baseUrl, _) = Repository("gitbase", ("v0.1.0", new Dictionary<string, string>
         {
-            ["froglet.fletproj"] = "name gitbase\nversion 0.1.0\nfroglet 0.1\nlicense MIT\ninclude std\n",
+            [$"{FletProjectManifest.DefaultFileName}"] = "name gitbase\nversion 0.1.0\nfroglet 0.1\nlicense MIT\ninclude std\n",
             ["gitbase.flet"] = "export fun suffix(): String { return \" frog\"; }\n"
         }));
         (string url, _) = Repository("gitlib", ("v2.0.0", new Dictionary<string, string>
         {
-            ["froglet.fletproj"] = "name gitlib\nversion 2.0.0\nfroglet 0.1\nlicense MIT\ninclude std\n" +
+            [$"{FletProjectManifest.DefaultFileName}"] = "name gitlib\nversion 2.0.0\nfroglet 0.1\nlicense MIT\ninclude std\n" +
                                    $"dependency gitbase git+{baseUrl}@v0.1.0\ndependency text ^0.1.0\n",
             ["gitlib.flet"] = "import gitbase.{suffix};\nimport text.{bracket};\n" +
                               "export fun greet(): String { return bracket(\"hello\") + suffix(); }\n"
@@ -251,7 +251,7 @@ public sealed class FrogGitSourceTests : IDisposable
 
     private static Dictionary<string, string> GitLib(string version, string word) => new()
     {
-        ["froglet.fletproj"] = $"name gitlib\nversion {version}\nfroglet 0.1\nlicense MIT\ninclude std\n",
+        [$"{FletProjectManifest.DefaultFileName}"] = $"name gitlib\nversion {version}\nfroglet 0.1\nlicense MIT\ninclude std\n",
         ["gitlib.flet"] = $"export fun greet(): String {{ return \"{word} frog\"; }}\n"
     };
 
@@ -310,7 +310,7 @@ public sealed class FrogGitSourceTests : IDisposable
     {
         string directory = Path.Combine(_root, "projects", name);
         Directory.CreateDirectory(directory);
-        File.WriteAllText(Path.Combine(directory, "froglet.fletproj"), manifest);
+        File.WriteAllText(Path.Combine(directory, $"{FletProjectManifest.DefaultFileName}"), manifest);
         foreach ((string path, string content) in files)
             File.WriteAllText(Path.Combine(directory, path), content);
         return directory;

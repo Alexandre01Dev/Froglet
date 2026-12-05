@@ -8,7 +8,7 @@ using Xunit;
 namespace Froglet.Tests;
 
 /// <summary>
-/// Seeded fuzzing of froglet.fletproj's readers (Docs/MANIFEST.md): mutations of real manifests in both formats and
+/// Seeded fuzzing of project.pad's readers (Docs/MANIFEST.md): mutations of real manifests in both formats and
 /// hostile inputs. Whatever the text, reading it never throws, never takes long, and every diagnostic points inside
 /// it; a migration that succeeds is stable. The seeds are fixed, so a failure reproduces.
 /// </summary>
@@ -19,7 +19,7 @@ public sealed class ManifestFuzzTests
     private static readonly string[] Seeds =
     [
         """
-        // froglet.fletproj
+        // project.pad
         project ecs {
             version     = "0.1.0"
             froglet     = "0.1"
@@ -109,7 +109,7 @@ public sealed class ManifestFuzzTests
     {
         string text = "project p {\n    description = \"" + new string('a', 200_000) + "\"\n}\n";
         DiagnosticBag diagnostics = new();
-        FletManifestSyntax.Parse(SourceText.From(text, "froglet.fletproj"), diagnostics);
+        FletManifestSyntax.Parse(SourceText.From(text, $"{FletProjectManifest.DefaultFileName}"), diagnostics);
         Assert.Contains(diagnostics, diagnostic => diagnostic.Code == FletManifestSyntax.LimitCode);
     }
 
@@ -118,14 +118,14 @@ public sealed class ManifestFuzzTests
         bool block = FletManifestSyntax.IsBlock(text);
 
         DiagnosticBag diagnostics = new();
-        FletManifestSyntax.Parse(SourceText.From(text, "froglet.fletproj"), diagnostics);
+        FletManifestSyntax.Parse(SourceText.From(text, $"{FletProjectManifest.DefaultFileName}"), diagnostics);
         AssertInside(text, diagnostics);
 
         FletProjectManifestResult result = FletProjectManifest.ParsePackageManifest(text);
         AssertInside(text, result.Diagnostics);
         Assert.Equal(block ? FletManifestFormat.Block : FletManifestFormat.Lines, result.Format);
 
-        FletManifestMigrationResult migration = FletManifestMigration.Migrate(text, "froglet.fletproj");
+        FletManifestMigrationResult migration = FletManifestMigration.Migrate(text, $"{FletProjectManifest.DefaultFileName}");
         if (block)
         {
             Assert.False(migration.Changed);
@@ -138,7 +138,7 @@ public sealed class ManifestFuzzTests
         Assert.True(converted.IsSuccess, migration.Text);
         Assert.Equal(FletManifestFormat.Block, converted.Format);
         Assert.Equal(FletManifestMigration.Fingerprint(result.Manifest!), FletManifestMigration.Fingerprint(converted.Manifest!));
-        Assert.False(FletManifestMigration.Migrate(migration.Text!, "froglet.fletproj").Changed);
+        Assert.False(FletManifestMigration.Migrate(migration.Text!, $"{FletProjectManifest.DefaultFileName}").Changed);
     }
 
     private static void AssertInside(string text, IEnumerable<Diagnostic> diagnostics)

@@ -31,7 +31,7 @@ public static class FrogPublishRules
         {
             throw new FrogPackageException(
                 $"'{name}' does not state its license, and a registry only accepts packages that do.",
-                "Add a license to froglet.fletproj with an SPDX identifier, for example license = \"MIT\".");
+                $"Add a license to {FletProjectManifest.DefaultFileName} with an SPDX identifier, for example license = \"MIT\".");
         }
 
         string? foreign = ForeignCodeExample(package, files);
@@ -39,7 +39,7 @@ public static class FrogPublishRules
         {
             throw new FrogPackageException(
                 $"'{name}' ships {foreign}, which is repackaged code, but does not say where it comes from.",
-                "Add where it comes from to froglet.fletproj, for example " +
+                $"Add where it comes from to {FletProjectManifest.DefaultFileName}, for example " +
                 "upstream { url = \"https://sqlite.org/2024/sqlite-amalgamation-3460000.zip\", version = \"3.46.0\" }.");
         }
 
@@ -47,7 +47,7 @@ public static class FrogPublishRules
         {
             throw new FrogPackageException(
                 $"'{name}' repackages upstream code but carries no license file: the upstream license must travel with it.",
-                "Put the upstream's LICENSE (or COPYING) file at the package root, next to froglet.fletproj.");
+                $"Put the upstream's LICENSE (or COPYING) file at the package root, next to {FletProjectManifest.DefaultFileName}.");
         }
 
         ValidateNatives(package, files, name);
@@ -75,7 +75,7 @@ public static class FrogPublishRules
         {
             throw new FrogPackageException(
                 $"'{name}' carries native code but does not declare the '{FletCapabilities.Ffi}' capability.",
-                $"Add 'capabilities {FletCapabilities.Ffi}' to the project block of froglet.fletproj: whoever adds the package then sees that it " +
+                $"Add 'capabilities {FletCapabilities.Ffi}' to the project block of {FletProjectManifest.DefaultFileName}: whoever adds the package then sees that it " +
                 "runs native code.");
         }
         foreach (FletNativeDownload download in package.NativeDownloads)

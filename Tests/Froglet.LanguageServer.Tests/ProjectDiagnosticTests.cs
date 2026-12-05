@@ -1,3 +1,4 @@
+using Froglet.ProjectSystem;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Froglet.LanguageServer.Tests.Harness;
@@ -35,7 +36,7 @@ public sealed class ProjectDiagnosticTests : IDisposable
         Directory.CreateDirectory(scripts);
 
         await File.WriteAllTextAsync(
-            Path.Combine(scripts, "froglet.fletproj"), "include std\ninclude core_missing_for_test\n");
+            Path.Combine(scripts, $"{FletProjectManifest.DefaultFileName}"), "include std\ninclude core_missing_for_test\n");
 
         string path = Path.Combine(scripts, "demo.flet");
         await File.WriteAllTextAsync(path, script);
@@ -94,9 +95,9 @@ public sealed class ProjectDiagnosticTests : IDisposable
 
         JsonElement diagnostic = parameters.GetProperty("diagnostics")[0];
 
-        // Left on the manifest's own URI this was invisible — nobody has froglet.fletproj
+        // Left on the manifest's own URI this was invisible — nobody has project.pad
         // open — while the script it silences looked perfectly fine.
-        Assert.Contains("froglet.fletproj", diagnostic.GetProperty("message").GetString()!);
+        Assert.Contains($"{FletProjectManifest.DefaultFileName}", diagnostic.GetProperty("message").GetString()!);
     }
 
     [Fact]
@@ -157,7 +158,7 @@ public sealed class ProjectDiagnosticTests : IDisposable
         Assert.Equal(0, first.GetProperty("diagnostics")[0].GetProperty("range")
             .GetProperty("start").GetProperty("character").GetInt32());
         Assert.Equal("FLET1504", first.GetProperty("diagnostics")[0].GetProperty("code").GetString());
-        Assert.Contains("froglet.fletproj", first.GetProperty("diagnostics")[0].GetProperty("message").GetString()!);
+        Assert.Contains($"{FletProjectManifest.DefaultFileName}", first.GetProperty("diagnostics")[0].GetProperty("message").GetString()!);
 
         // The first file remains open while the second one is analysed under the same manifest.
         string secondUri = DocumentUri.FromPath(secondPath);
@@ -172,7 +173,7 @@ public sealed class ProjectDiagnosticTests : IDisposable
         Assert.Equal(0, second.GetProperty("diagnostics")[0].GetProperty("range")
             .GetProperty("start").GetProperty("character").GetInt32());
 
-        string manifestUri = DocumentUri.FromPath(Path.Combine(Path.GetDirectoryName(firstPath)!, "froglet.fletproj"));
+        string manifestUri = DocumentUri.FromPath(Path.Combine(Path.GetDirectoryName(firstPath)!, $"{FletProjectManifest.DefaultFileName}"));
         JsonElement[] notifications = client.GetNotificationHistory("textDocument/publishDiagnostics").ToArray();
         Assert.NotEmpty(notifications);
         Assert.All(notifications, parameters =>
