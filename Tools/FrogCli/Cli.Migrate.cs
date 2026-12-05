@@ -116,7 +116,7 @@ internal sealed partial class Cli
             }
 
             // The names are renamed in the converted text: one write of the manifest, in its new format and file.
-            string manifest = FrogNameMigration.RewriteManifest(result.Text, renames, out int manifestNames);
+            string manifest = FrogNameMigration.RewriteManifest(result.Text!, renames, out int manifestNames);
             bool format = result.Changed || rename;
             if (!check && (format || manifestNames > 0))
             {

@@ -209,7 +209,7 @@ public sealed partial class PackageWalkthroughTests
         return full;
     }
 
-    private static async Task<(int Exit, string Output)> Frog(string[] arguments, string directory, Dictionary<string, string> environment)
+    internal static async Task<(int Exit, string Output)> Frog(string[] arguments, string directory, Dictionary<string, string> environment)
     {
         ProcessStartInfo start = new("dotnet")
         {

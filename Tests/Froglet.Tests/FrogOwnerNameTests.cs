@@ -1,5 +1,6 @@
 using System.Text;
 using Froglet.Compilation;
+using Froglet.Diagnostics;
 using Froglet.Hosting;
 using Froglet.Packages;
 using Froglet.ProjectSystem;
@@ -443,6 +444,24 @@ public sealed class FrogOwnerNameTests : IDisposable
         Assert.DoesNotContain(parsed.Dependencies, dependency => dependency.Name == "paged_map");
     }
 
+    // FLET1516 about a dependency's name underlines the name, in either format; about its range, the range.
+    [Theory]
+    [InlineData("project demo {\n    dependencies { Json = \"^1.0.0\" }\n}", "Json", "Invalid dependency name")]
+    [InlineData("project demo {\n    dependencies { a.b.c = \"^1.0.0\" }\n}", "a.b.c", "Invalid dependency name")]
+    [InlineData("project alice.demo {\n    dependencies { alice.demo = \"^1.0.0\" }\n}", "alice.demo", "cannot depend on itself")]
+    [InlineData("project demo {\n    dependencies { json = \"^^1\" }\n}", "\"^^1\"", "Invalid version range")]
+    [InlineData("name demo\ndependency Json ^1.0.0\n", "Json", "Invalid dependency name")]
+    [InlineData("name demo\ndependency json ^1\ndependency json ^2\n", "json", "already declared")]
+    public void DependencyNameErrorsUnderlineTheName(string text, string underlined, string message)
+    {
+        FletProjectManifestResult result = FletProjectManifest.ParsePackageManifest(text);
+        Diagnostic diagnostic = Assert.Single(result.Diagnostics, diagnostic => diagnostic.Code == "FLET1516");
+        Assert.Contains(message, diagnostic.Message, StringComparison.Ordinal);
+        Assert.Equal(underlined, text.Substring(diagnostic.Span.Start, diagnostic.Span.Length));
+        // The last occurrence: the dependency's, not the project's name or an earlier line.
+        Assert.Equal(text.LastIndexOf(underlined, StringComparison.Ordinal), diagnostic.Span.Start);
+    }
+
     [Fact]
     public void ABlockManifestNameIsSetOnlyWhenItDiffers()
     {
@@ -466,7 +485,7 @@ public sealed class FrogOwnerNameTests : IDisposable
         Assert.True(converted.IsSuccess, converted.Error);
         Assert.True(converted.Changed);
 
-        string rewritten = FrogNameMigration.RewriteManifest(converted.Text,
+        string rewritten = FrogNameMigration.RewriteManifest(converted.Text!,
             new Dictionary<string, string> { ["paged_map"] = "frogengine.paged_map", ["paged_list"] = "frogengine.paged_list" },
             out int changes);
 

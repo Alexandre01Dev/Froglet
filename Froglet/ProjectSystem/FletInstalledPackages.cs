@@ -115,7 +115,7 @@ public sealed class FletInstalledPackageSet
     }
 
     /// <summary>
-    /// The path of a module of <paramref name="package"/> without its <c>.flet</c> extension: the package's files sit
+    /// The path of a module of <paramref name="packageName"/> without its <c>.flet</c> extension: the package's files sit
     /// under its short name, whatever its owner (<c>frogengine.paged_map.codecs</c> → <c>&lt;root&gt;/paged_map/codecs</c>).
     /// </summary>
     public static string ModuleBasePath(string rootDirectory, string packageName, IEnumerable<string> rest) =>

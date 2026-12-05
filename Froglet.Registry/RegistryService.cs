@@ -1,7 +1,6 @@
 using Froglet.ProjectSystem;
 using System.Collections.Concurrent;
 using Froglet.Packages;
-using Froglet.ProjectSystem;
 using Froglet.Registry.Security;
 using Froglet.Registry.Store;
 

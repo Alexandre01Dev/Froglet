@@ -463,7 +463,6 @@ public static class FrogInstaller
         return (new FletDependencyLock(resolved.Requires, packages, resolved.Aliases), granted);
     }
 
-    /// <summary>The packages of <paramref name="graph"/> reachable from <paramref name="roots"/>, roots included.</summary>
     /// <summary>
     /// One deprecation note per old name the lock still resolves through an alias: the package moved to an owner, the
     /// old name keeps working for now, and <c>frog migrate</c> rewrites the manifest and the imports.
@@ -473,6 +472,7 @@ public static class FrogInstaller
             $"'{pair.Key}' is an old name of '{pair.Value}' and is deprecated: it still installs, but run 'frog migrate' " +
             $"to write '{pair.Value}' in the manifest and the imports.");
 
+    /// <summary>The packages of <paramref name="graph"/> reachable from <paramref name="roots"/>, roots included.</summary>
     private static HashSet<string> Reachable(FletDependencyLock graph, IReadOnlyCollection<string> roots)
     {
         HashSet<string> seen = new(StringComparer.Ordinal);
