@@ -51,3 +51,25 @@ export function resolveTool(name, { override, overrideVariable, directories = to
     }
     throw new Error(`${name} was not found in ${directories.join(", ")}${hint}`);
 }
+
+/** The browsers compare.mjs tries when FROG_WASM_BROWSER is not set, in order. */
+export const DEFAULT_BROWSERS = [
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+];
+
+/**
+ * The browser the Chromium row runs in, as an absolute path, or null when there is none (the row is then skipped).
+ * `override` (FROG_WASM_BROWSER) must be the absolute path of an executable file: anything else is refused with an
+ * error, never looked up on PATH nor silently replaced by a default browser.
+ */
+export function resolveBrowser({ override, candidates = DEFAULT_BROWSERS, isExecutable = isExecutableFile } = {}) {
+    if (override !== undefined && override !== "") {
+        if (!isAbsolute(override))
+            throw new Error(`FROG_WASM_BROWSER='${override}' is not an absolute path; set it to the browser's executable`);
+        if (!isExecutable(override))
+            throw new Error(`FROG_WASM_BROWSER='${override}' is not an existing executable file`);
+        return override;
+    }
+    return candidates.find(candidate => isAbsolute(candidate) && isExecutable(candidate)) ?? null;
+}

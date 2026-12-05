@@ -20,7 +20,7 @@ import { dirname, join, extname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import { brotliCompressSync, gzipSync, constants as zlib } from "node:zlib";
-import { resolveTool } from "./tools.mjs";
+import { resolveBrowser, resolveTool } from "./tools.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const dotnet = resolveTool("dotnet", { override: process.env.FROG_DOTNET, overrideVariable: "FROG_DOTNET" });
@@ -168,8 +168,7 @@ for (const name of kernels) {
 
 // ── One kernel in a Chromium browser ──────────────────────────────────────────────────
 const chromeRow = results.find(r => r.kernel === chromeKernel && r.dir);
-const browserPath = [process.env.FROG_WASM_BROWSER, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"].find(p => p && existsSync(p));
+const browserPath = resolveBrowser({ override: process.env.FROG_WASM_BROWSER });
 if (chromeRow && browserPath) {
     writeFileSync(join(chromeRow.dir, "index.html"), `<!doctype html><meta charset="utf-8"><title>route 2</title>
 <script>var lines = []; var Module = { arguments: ["${chromeRow.cIterations}", "2", "7"], print: t => lines.push(t), onExit: c => { window.exitCode = c; } };</script>

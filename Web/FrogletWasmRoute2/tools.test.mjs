@@ -6,7 +6,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isExecutableFile, resolveTool, toolDirectories } from "./tools.mjs";
+import { isExecutableFile, resolveBrowser, resolveTool, toolDirectories } from "./tools.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -90,4 +90,41 @@ test("compare.mjs starts no command by a bare name", () => {
     assert.deepEqual(bare, []);
     for (const name of ["dotnet", "emcc", "clang"])
         assert.match(source, new RegExp(`resolveTool\\("${name}"`));
+});
+
+test("FROG_WASM_BROWSER must be the absolute path of an existing executable file", t => {
+    const root = scratch(t);
+    const browser = tool(join(root, "browser"), "chromium");
+    const fallback = tool(join(root, "fallback"), "chrome");
+    assert.equal(resolveBrowser({ override: browser, candidates: [fallback] }), browser);
+    // A bare name would be looked up on PATH, a relative one against the working directory: both refused.
+    assert.throws(() => resolveBrowser({ override: "chromium", candidates: [fallback] }),
+        /FROG_WASM_BROWSER='chromium' is not an absolute path/);
+    assert.throws(() => resolveBrowser({ override: join("browser", "chromium"), candidates: [fallback] }), /not an absolute path/);
+    // A path that does not exist, a directory or a file that cannot run is refused, not replaced by a default.
+    assert.throws(() => resolveBrowser({ override: join(root, "missing"), candidates: [fallback] }),
+        /FROG_WASM_BROWSER='.*missing' is not an existing executable file/);
+    assert.throws(() => resolveBrowser({ override: join(root, "browser"), candidates: [fallback] }), /not an existing executable file/);
+    const plain = tool(join(root, "plain"), "chromium", 0o644);
+    assert.throws(() => resolveBrowser({ override: plain, candidates: [fallback] }), /not an existing executable file/);
+});
+
+test("without FROG_WASM_BROWSER the first installed default browser is used, or none", t => {
+    const root = scratch(t);
+    const second = tool(join(root, "second"), "chrome");
+    assert.equal(resolveBrowser({ candidates: [join(root, "first", "chrome"), second] }), second);
+    assert.equal(resolveBrowser({ override: "", candidates: [second] }), second);
+    assert.equal(resolveBrowser({ candidates: [join(root, "none")] }), null);
+    // A relative default would depend on the working directory: skipped even when it is there.
+    const saved = process.cwd();
+    process.chdir(root);
+    t.after(() => process.chdir(saved));
+    tool(root, "chrome");
+    assert.equal(resolveBrowser({ candidates: ["chrome", "./chrome"] }), null);
+});
+
+test("compare.mjs takes its browser from resolveBrowser only", () => {
+    const source = readFileSync(join(here, "compare.mjs"), "utf8");
+    assert.match(source, /const browserPath = resolveBrowser\(\{ override: process\.env\.FROG_WASM_BROWSER \}\);/);
+    assert.equal([...source.matchAll(/FROG_WASM_BROWSER/g)].length, 1);
 });
