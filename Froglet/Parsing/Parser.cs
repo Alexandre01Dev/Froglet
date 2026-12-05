@@ -1081,9 +1081,20 @@ internal sealed partial class Parser
         return new BlockStatementSyntax(missingBrace, [recoveredStatement], missingCloseBrace);
     }
 
-    private VariableDeclarationSyntax ParseVariableDeclaration()
+    private VariableDeclarationSyntax ParseVariableDeclaration() =>
+        ParseVariableDeclarator(refKeyword: Current.Kind == SyntaxKind.RefKeyword ? NextToken() : null);
+
+    /// <summary>
+    /// A declaration from its <c>var</c> or <c>const</c> on (both optional): the name and its type, written
+    /// either first (<c>Int count</c>) or after a colon, then the initializer. The modifiers before it are
+    /// already read; the declaration carries them.
+    /// </summary>
+    private VariableDeclarationSyntax ParseVariableDeclarator(
+        SyntaxToken? refKeyword = null,
+        SyntaxToken? privateKeyword = null,
+        SyntaxToken? readonlyKeyword = null,
+        SyntaxToken? staticKeyword = null)
     {
-        SyntaxToken? refKeyword = Current.Kind == SyntaxKind.RefKeyword ? NextToken() : null;
         SyntaxToken? keyword = Current.Kind is SyntaxKind.VarKeyword or SyntaxKind.ConstKeyword
             ? NextToken()
             : null;
@@ -1118,7 +1129,10 @@ internal sealed partial class Parser
             type,
             equalsToken,
             initializer,
-            refKeyword);
+            refKeyword,
+            privateKeyword,
+            readonlyKeyword,
+            staticKeyword);
     }
 
     private VariableDeclarationSyntax ParseClassFieldDeclaration()
@@ -1146,43 +1160,8 @@ internal sealed partial class Parser
             break;
         }
 
-        SyntaxToken? keyword = Current.Kind is SyntaxKind.VarKeyword or SyntaxKind.ConstKeyword
-            ? NextToken()
-            : null;
-        SyntaxToken identifier;
-        SyntaxToken? colonToken = null;
-        TypeReferenceSyntax? type = null;
-        if (IsTypeFirstVariableDeclarationStart())
-        {
-            type = ParseTypeReference();
-            identifier = MatchToken(SyntaxKind.IdentifierToken);
-        }
-        else
-        {
-            identifier = MatchToken(SyntaxKind.IdentifierToken);
-            if (Current.Kind == SyntaxKind.ColonToken)
-            {
-                colonToken = NextToken();
-                type = ParseTypeReference();
-            }
-        }
-        SyntaxToken? equalsToken = null;
-        ExpressionSyntax? initializer = null;
-        if (Current.Kind == SyntaxKind.EqualsToken)
-        {
-            equalsToken = NextToken();
-            initializer = ParseExpression();
-        }
-        return new VariableDeclarationSyntax(
-            keyword,
-            identifier,
-            colonToken,
-            type,
-            equalsToken,
-            initializer,
-            privateKeyword: privateKeyword,
-            readonlyKeyword: readonlyKeyword,
-            staticKeyword: staticKeyword);
+        return ParseVariableDeclarator(
+            privateKeyword: privateKeyword, readonlyKeyword: readonlyKeyword, staticKeyword: staticKeyword);
     }
 
     private bool IsTypeFirstVariableDeclarationStart()
