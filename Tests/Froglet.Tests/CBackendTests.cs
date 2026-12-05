@@ -110,7 +110,8 @@ public sealed partial class CBackendTests
         """, 4)]
     // Division and remainder by literals. A positive or negative literal other than 0 and -1 cannot fail and
     // compiles to the C operator, truncating toward zero like .NET; -1 keeps the runtime helper, where
-    // MIN / -1 overflows and MIN % -1 is 0; a literal 0 still fails.
+    // MIN / -1 and MIN % -1 both overflow (FLET2003, as .NET's checked long arithmetic throws); a literal 0
+    // still fails.
     [InlineData("""
         fun kernel(iterations: Int): Int {
             Int low = -9223372036854775807 - 1;
@@ -120,7 +121,7 @@ public sealed partial class CBackendTests
                 total += index / 8 + index % 8 + index / -3 + index % -3 + (index * 7) % 1000;
                 index += 1;
             }
-            total += low % -1 + low / 2 + low % 7;
+            total += 5 % -1 + low / 2 + low % 7;
             return total;
         }
         """, 50)]
@@ -128,6 +129,12 @@ public sealed partial class CBackendTests
         fun kernel(iterations: Int): Int {
             Int low = -9223372036854775807 - iterations;
             return low / -1;
+        }
+        """, 1)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Int low = -9223372036854775807 - iterations;
+            return low % -1;
         }
         """, 1)]
     [InlineData("""

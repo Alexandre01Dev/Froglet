@@ -155,10 +155,14 @@ static inline void froglet_fail(FrogletStatus *status, const char *code, const c
             froglet_fail(status, FROGLET_DIVIDE_BY_ZERO, "Division by zero.");                    \
             return 0;                                                                            \
         }                                                                                         \
-        /* Remainder is not `checked` on the virtual machine, so MIN % -1 is 0 there rather than   \
-         * an error. C leaves it undefined, so the answer is stated rather than computed. */       \
-        if (left == (MIN) && right == -1)                                                         \
+        /* MIN % -1 is undefined in C. The virtual machine and the IL tier compute in 64 bits, where   \
+         * .NET's long.MinValue % -1 throws, and report FLET2003; a narrower MIN is an ordinary        \
+         * value in 64 bits there, whose remainder by -1 is 0. */                                      \
+        if (left == (MIN) && right == -1) {                                                       \
+            if ((int64_t)(MIN) == INT64_MIN)                                                      \
+                froglet_fail(status, FROGLET_OVERFLOW, "Integer arithmetic overflow.");           \
             return 0;                                                                             \
+        }                                                                                         \
         return left % right;                                                                      \
     }                                                                                             \
     static inline TYPE froglet_neg_##SUFFIX(TYPE value, FrogletStatus *status) {                  \
