@@ -226,7 +226,35 @@ public sealed class FrogModHostChannelTests
         Assert.Equal(1 << 20, (await channel.ServeAsync()).Length);
     }
 
+    [Fact]
+    public async Task EachReplyIsFlushedAsItIsWritten()
+    {
+        // The mod waits on its stdin for each reply: a reply left in a buffer would hang it.
+        FletHost echo = new FletHostBuilder().AddModule(new EchoModule()).Build();
+        FlushRecordingStream replies = new();
+        byte[] stream = [.. Frame('C', Call("game.echo.same", B(true))), .. Frame('F', []), .. Frame('C', Call("game.echo.same", N()))];
+        FrogModHostChannel channel = new(echo, new MemoryStream(stream), replies, () => { });
+        Assert.Equal("", await channel.ServeAsync());
+        Assert.Null(channel.Broken);
+        Assert.Equal(replies.Length, replies.FlushedLengths[^1]);
+        Assert.Equal(3, replies.FlushedLengths.Count);
+    }
+
     // ───────────────────────────── helpers ─────────────────────────────
+
+    /// <summary>A stream that notes how much had been written at each flush.</summary>
+    private sealed class FlushRecordingStream : MemoryStream
+    {
+        public List<long> FlushedLengths { get; } = [];
+
+        public override void Flush() => FlushedLengths.Add(Length);
+
+        public override Task FlushAsync(CancellationToken cancellationToken)
+        {
+            FlushedLengths.Add(Length);
+            return Task.CompletedTask;
+        }
+    }
 
     /// <summary>A game whose functions return what they are given, or an object a native mod cannot receive.</summary>
     private sealed class EchoModule : IFletModule
