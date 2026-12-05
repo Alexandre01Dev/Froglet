@@ -2526,9 +2526,9 @@ handle (`fun sqlite3_close_v2(database: Connection): Int32`): calling it release
 The pointer is private: nothing but the handle's own functions reads it, and a handle is neither a `Pointer` nor
 another handle — `Connection` and `Statement` of one library are two types, so passing one for the other is a
 compile error, as `Pointer` for either is. A handle crosses only as itself, and only to its own library: a handle of
-another library, `ref h: H?`, `List<H>`, a handle in a type argument or a record field, a handle result with `free`,
-two handles of one name and a handle named after a built-in type are `FLET1860`, reported on the declaration that
-misuses it. A handle result is a new owner each time, so a function that returns a pointer it does not hand over
+another library, `ref h: H?`, `List<H>` or any handle in a type argument, a handle result with `free`, two handles
+of one name and a handle named after a built-in type are `FLET1860`, reported on the declaration that misuses it; a
+record with a handle field is `FLET1852`, as a record with any non-scalar field is. A handle result is a new owner each time, so a function that returns a pointer it does not hand over
 (`void *memset(void *, int, size_t)` returns its argument) is declared returning `Pointer`, never the handle — two
 handles holding one pointer release it twice. Handles add no code to the native call itself: a handle is an ordinary
 Froglet object around a `Pointer`, and the three backends call the same C signature as for `Pointer`.
