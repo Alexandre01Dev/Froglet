@@ -12,6 +12,8 @@ public static class Program
                 return Workers.WorkerSpeedupBenchmark.Run(args);
             if (args.Length > 0 && args[0] == "native-threads")
                 return Workers.NativeThreadsBenchmark.Run(args);
+            if (args.Length > 0 && args[0] == "memory")
+                return Memory.MemoryBenchmark.Run(args);
             if (args.Length > 0 && args[0] == "serialization")
                 return Serialization.SerializationBenchmark.Run(args);
             BenchmarkOptions options = BenchmarkOptions.Parse(args);
