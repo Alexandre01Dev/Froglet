@@ -13,8 +13,10 @@ A *language workbench* lets someone declare a language as **data** and get, from
 - **editor support** through the Froglet language server: colours, syntax and type errors, outline, folding,
   completion, go-to-definition, references, rename, hover and (optionally) formatting.
 
-No language package brings code. frog and `froglet-lsp` interpret the declaration. A sandboxed WASM translator exists
-only as an escape hatch for what the declarative form cannot say (§7.3).
+A declarative language package brings no code: frog and `froglet-lsp` interpret the declaration. For what a
+declaration cannot say, a language author writes a **translator in Froglet** with `std.lang`, compiled to WASM and
+run in a sandbox (§7.3, §8); the same library also writes compilers to other outputs (WGSL, CSS, bytecode). The
+three levels share one contract, the lowered document (§4), so the editor support is derived the same way for all.
 
 ### 1.1 Why it fits Froglet
 
@@ -44,10 +46,12 @@ The workbench is the same machinery with the language-specific parts moved into 
 ### 1.3 Non-goals
 
 - Type systems other than Froglet's. A language's static meaning is the type of its translation, plus name binding
-  and a small set of declared checks (§8.4).
+  and a small set of declared checks (§9.4).
 - Projectional editing (MPS). Files stay text, diffable, writable by an AI.
-- Running language-author code inside frog or the server (Racket `#lang`, Langium's scope providers in TypeScript).
-- Replacing `.fletx` or MOSS on day one. Both could later be redeclared on the workbench (§9); the prototype does
+- Running language-author code inside frog or the server unconfined (Racket `#lang`, Langium's scope providers in
+  TypeScript). Author code exists only as a Froglet translator in the sandbox (§8).
+- Self-hosting the Froglet compiler (§8.6).
+- Replacing `.fletx` or MOSS on day one. Both could later be redeclared on the workbench (§10); the prototype does
   not touch them.
 
 ## 2. Vocabulary
@@ -63,6 +67,8 @@ The workbench is the same machinery with the language-specific parts moved into 
 | glue | Froglet text a template adds (`__dlg.say(`); it has no source text of its own |
 | source map | for each span of generated Froglet, the source span it comes from, and whether it is verbatim or glue (§4) |
 | lowered document | the one artefact both frog and the server consume: CST + bindings + Froglet text + source map + diagnostics (§4) |
+| translator | a Froglet module written with `std.lang` that produces a lowered document; compiled to WASM for a package (§8) |
+| quote | `froglet expr { … ${x} … }`: Froglet code as a structured, position-carrying value, built by a translator (§8.2) |
 
 ## 3. The declaration format (`.fgram`)
 
@@ -112,7 +118,7 @@ mode string { … }   // §3.3, any number
 rules { … }         // §3.4, with binding (§3.5) and node annotations (§3.7)
 lower { … }         // §3.6
 layout { … }        // optional, §3.8
-checks { … }        // optional, §8.4
+checks { … }        // optional, §9.4
 ```
 
 Each block is closed and every key is known: an unknown key is an error with its position, as for `project.pad`.
@@ -158,7 +164,7 @@ mode string {
   Those tokens are Froglet's, kept at their own positions: this is exactly how a `.fletx` hole is read today
   (`ScanHole` with a sub-lexer), made general.
 - The lexer records, at each line start, its mode stack. A change re-lexes from the first changed line until the
-  mode stack at a line start matches the one recorded before the change (§8.3).
+  mode stack at a line start matches the one recorded before the change (§9.3).
 
 ### 3.4 Grammar: PEG with recovery
 
@@ -178,7 +184,7 @@ rules {
 - **PEG semantics**: ordered choice `/`, sequence, `*`, `+`, `?`, `&` and `!` lookahead, grouping. Labels
   (`name:IDENT`) name children for binding, lowering and outline. A quoted literal is the token with that text,
   which must be declared in a mode the rule can be reached in (checked at load).
-- **Packrat memoisation**: linear time in the input for a given grammar, at the cost of memory (§8.3).
+- **Packrat memoisation**: linear time in the input for a given grammar, at the cost of memory (§9.3).
 - **Left recursion is refused** when the declaration is loaded, with the cycle named. Expression languages use an
   operator table instead:
 
@@ -292,12 +298,12 @@ Properties the interpreter guarantees when it loads a declaration:
   keyword; otherwise it is a diagnostic at the token ("`end` cannot be a scene name: it is a Froglet keyword"),
   never broken Froglet. Glue names start with `__` (`__dlg`), which user code cannot declare, as `__ui` today.
 - **Typed output**: the generated module is compiled with the project. If glue is ill-typed for every input, that
-  is a bug of the language, which its corpus must catch (§10); the diagnostic says so ("in the lowering of rule
+  is a bug of the language, which its corpus must catch (§11); the diagnostic says so ("in the lowering of rule
   `Choice`") instead of blaming the user.
 
 Lowering is **syntax-directed**: it cannot choose glue from a hole's type. `.fletx` does that in
 `BytecodeCompiler.Ui.cs` (`fx_c` becomes `fx_cS`, `fx_cN`…). A workbench language achieves it by calling a runtime
-function with disjoint overloads, or not at all (§8.4).
+function with disjoint overloads, or not at all (§9.4).
 
 ### 3.7 Node annotations: outline, folding, symbols
 
@@ -466,7 +472,7 @@ Froglet analyzer stays in charge and asks the workbench about the spans that are
 | Syntax errors | parser | lexer errors (a character no pattern matches), recovered errors, farthest-failure "expected …" lists |
 | Name errors | `@define` / `@ref` | unresolved and duplicate names, with suggestions |
 | Type errors | the generated Froglet | the generated module is compiled with the project; each diagnostic is mapped back (§4). Errors in holes are exact; errors in glue fall on their node |
-| Domain errors | `checks` (§8.4) | declared, bounded checks only |
+| Domain errors | `checks` (§9.4) | declared, bounded checks only |
 | Outline (document symbols) | `@node(outline:, symbol:, detail:)` | nested as the CST |
 | Folding | `@node(fold)`, comment runs, mode spans | multi-line nodes; a `push`/`pop` mode region spanning lines folds too |
 | Selection range | CST | node ancestry at the cursor |
@@ -518,12 +524,13 @@ do not exist for Froglet yet: the workbench adds the handlers, and Froglet can u
 
 ### 7.3 The escape hatch: a sandboxed WASM translator
 
-For what the declarative form cannot express (§8), a language may ship a **translator** instead of, or after, the
-declarative lowering:
+For what the declarative form cannot express (§9), a language may ship a **translator** instead of, or after, the
+declarative lowering. The translator is written in Froglet with `std.lang` and compiled by frog (§8.3); the package
+carries the `.wasm` and its Froglet source, so a reviewer reads Froglet, not a binary:
 
 ```
 language weird {
-    translator = "translator/weird.wasm"
+    translator = "translator/weird.wasm"      // built by `frog build --translator translator/weird.flet`
 }
 ```
 
@@ -535,17 +542,219 @@ language weird {
   capped (64 MB); **fuel**-limited instructions per call; NaN canonicalisation and no relaxed-SIMD, so results are
   deterministic across machines (the same rule the modding decision of 05/12 sets for mods: same result on every
   runtime).
-- **Supply chain**: the module's SHA-256 is pinned in `frog.lock` next to the package's signature; a changed hash
-  is a refusal, not a warning. The translator's output is still ordinary Froglet held to §7.2.
+- **Supply chain**: the SHA-256 of the module and of its Froglet source are pinned in `frog.lock` next to the
+  package's signature; a changed hash is a refusal, not a warning. frogpkg rebuilds the `.wasm` from the source at
+  publication and refuses a package whose shipped module differs (a reproducible build, so the binary is the
+  source). The translator's output is still ordinary Froglet held to §7.2.
 - **Runtime**: one embedded WASM engine with fuel metering (Wasmtime through its .NET binding, or a managed
-  interpreter where native code cannot load). Where no engine is available the language is unavailable, with a
-  diagnostic: there is no fallback that runs the translator unconfined.
+  interpreter where native code cannot load). Where no engine is available, the translator's Froglet source runs on
+  the Froglet VM under an instruction budget with no host module registered: as confined, and with the same
+  results, as the modding decision's automatic fallback to the VM. There is never a fallback that runs it
+  unconfined.
 - A translator is opt-in at the project level (`allow translators` in `project.pad`, off by default), so a
   project can stay with declarative languages only.
 
-## 8. Limits, named
+## 8. Compilers written in Froglet
 
-### 8.1 Ambiguous grammars
+Grammars and templates stop where §9 says. Beyond that line, a language author should not need Rust, C# or C: the
+tool is Froglet itself, at three levels designed with the declarative workbench, not after it.
+
+| Level | The author writes | Runs | Editor support | Safety |
+|---|---|---|---|---|
+| 0. Declarative (§3) | a `.fgram` | interpreted by frog and the server | derived (§6) | data only (§7.1) |
+| 1. `std.lang` (§8.2) | a Froglet translator | the VM while it is developed | derived from what the parser recorded | compiled with no capability at all |
+| 2. Sandboxed (§8.3) | the same translator, built | WASM in the sandbox (VM under budget as fallback) | derived, identical | §7.3 + no capability |
+| 3. Other outputs (§8.4) | a translator that also emits WGSL, CSS, bytecode… | as level 2 | derived, plus mapped positions in the outputs | frog writes the files, never the translator |
+
+Every level produces the same lowered document (§4). The editor, the corpus tests (§11) and `frog lower` never
+know which level made it. Levels mix: a `.fgram` may keep its `tokens` and `mode` blocks (so editors colour from
+the TextMate grammar before the server answers) and hand parsing and lowering to a translator; the translator's
+lexer is then configured from those blocks.
+
+### 8.1 What today's Froglet gives a compiler writer
+
+Checked against the guide (`Docs/guide/index.html`) and the spec:
+
+- closed enums with positional payloads and **exhaustive `match`** (`enum Expr { Num(Int), Add(Expr, Expr) }`,
+  `match (e) { Expr.Num(n) => …, Expr.Add(a, b) => … }`): syntax trees and their walks;
+- **`Result<T, E>`** with `Ok`, `Err`, exhaustive patterns and **`?`** propagation (under an explicitly annotated
+  `Result` return): parsers that stop at the first error of a production without nested `if`s;
+- classes, `List`, `Map`, closures, string interpolation.
+
+Not there yet, and shaping the design: user-defined generic types (planned; the C backend also refuses generic
+functions, as `fletx-moss` found), records (planned), narrowing after `match`. So `std.lang` is **monomorphic**: one
+`Node` type, one `Token` type, one `Code` type, `Result<Node, Diag>` with the built-in `Result`. No parser
+combinators over `T`; plain recursive-descent functions, which read better to the second audience anyway.
+
+### 8.2 Level 1: `std.lang`
+
+A library module of the standard library, Froglet source carried by the compiler as `std.ui` is
+(`StandardUiSource.cs`), so it is the same on every backend, WASM included.
+
+**Lexing** from a token table, the `.fgram` `tokens` and `mode` blocks as data (or built in code):
+`lang.Lexer(table).tokens(input)`. The same linear-pattern rule applies (§3.3).
+
+**Parsing**, recursive descent over a `lang.Parser`:
+
+```
+include std.lang as lang;
+
+fun choice(p: lang.Parser): Result<lang.Node, lang.Diag> {
+    const start = p.mark();
+    p.expect("choice")?;
+    const label = text(p)?;
+    p.expect("->")?;
+    const target = p.name()?;           // an IDENT token
+    p.ref("scene", target);             // binding: definition, references, rename, completion
+    p.expect(lang.NEWLINE)?;
+    return Ok(p.node("Choice", start, [label, lang.leaf(target)]));
+}
+
+fun scene(p: lang.Parser): Result<lang.Node, lang.Diag> {
+    const start = p.mark();
+    p.expect("scene")?;
+    const name = p.name()?;
+    p.define("scene", name, scope: "file", unique: true);
+    p.expect(lang.NEWLINE)?;
+    var lines: List<lang.Node> = [];
+    while (!p.at("end") && !p.atEnd()) {
+        match (line(p)) {
+            Ok(node) => lines.add(node),
+            Err(problem) => p.recover(problem, lang.NEWLINE)   // reports, skips past the next NEWLINE
+        };
+    }
+    p.expect("end")?;
+    const node = p.node("Scene", start, lines);
+    p.outline(node, name, lang.Symbol.Namespace);
+    p.fold(node);
+    return Ok(node);
+}
+```
+
+- `p.at(x)`, `p.eat(x): Bool`, `p.expect(x): Result<Token, Diag>`, `p.name()`, `p.string()`, `p.number()`,
+  `p.mark()`, `p.node(kind, start, children)`, `p.recover(problem, until)` (report, skip, make an error node),
+  `p.report(diag)`.
+- **The parser records what it is asked.** Each `at`, `eat` and `expect` notes the token tried at the current
+  position, each `p.name()` after a `p.ref(kind…)` notes "a name of that kind". When the server runs the translator
+  with a cursor, the expected set at the cursor is exactly what a PEG gives (§6): completion of keywords and names
+  costs the author nothing.
+- `p.define(kind, token, scope:, unique:, export:)`, `p.ref(kind, token)`, `p.enter(scope)` / `p.leave()`: the
+  binding table of §3.5, resolved by `std.lang` after the parse with the same two passes and the same diagnostics.
+- `p.outline(node, name, symbol)`, `p.fold(node)`, `p.token(token, type)` (semantic-token type of a token):
+  §3.7 in code.
+- `p.froglet(lang.Expression)` (also `Type`, `Parameters`, `Statements`): hands the input to Froglet's own parser
+  and returns a `lang.Hole`, the user's Froglet with its positions, exactly as a `froglet.*` token does in a
+  `.fgram`.
+- **Diagnostics**: `lang.Diag` carries a code (prefixed with the language id), a message, a span, related
+  locations and an optional fix (a text edit); `lang.error(…)`, `lang.warning(…)`.
+
+**Building Froglet: the quote.** A translator never concatenates strings of Froglet. It writes a quote, an
+expression whose value is a `lang.Code`, a structured fragment of Froglet whose every piece knows where it comes
+from:
+
+```
+fun lowerChoice(n: lang.Node, scenes: lang.Token): lang.Code {
+    const label = lowerText(n.child(0));
+    const target = n.token(1);
+    return froglet expr at n {
+        __dlg.choice(${label}, ${scenes}.${target})
+    };
+}
+```
+
+- The kinds are `froglet expr { … }`, `froglet stmt { … }`, `froglet decl { … }`, `froglet type { … }`: the
+  production the fragment must be.
+- **Splices are `${x}`**, as in Froglet's string interpolation; `{ … }` stays a Froglet block or map inside a
+  quote. A splice takes a `lang.Code` of a fitting kind, a `lang.Hole` (copied verbatim, positions kept), a
+  `lang.Token` (where Froglet wants a name: checked against the identifier rule, refused if it is a keyword), or a
+  `String`, `Int`, `Float`, `Bool` (inserted as an escaped literal: text can never become code). A list of `Code`
+  splices with `${each xs sep ", "}`.
+- **Checked when the translator is compiled**: the quote is parsed with its splices as placeholders of their kind,
+  so a translator cannot produce Froglet that does not parse. Types are checked later, when the generated module is
+  compiled, and mapped back (§4).
+- **Positions**: `at n` anchors the quote's own tokens (glue) to the node `n`; splices bring their own. Turning
+  the final `lang.Code` into text produces the source map of §4 as a by-product. The `.fletx` and `.fgram` rules
+  hold: glue names start with `__`, holes stay verbatim.
+- **How it compiles**: like markup, in the lexer: a quote becomes a call to `std.lang` with the fragment's
+  pre-parsed shape as constant data and the splices as arguments. The parser and the backends see an ordinary
+  call.
+
+**The entry point** of a translator is one exported function, the contract of §7.3:
+
+```
+export fun translate(input: lang.Input): lang.Output
+```
+
+`lang.Output` holds the lowered document: the CST, the binding table, the generated module (a list of `froglet
+decl` codes), the diagnostics, and for level 3 the other outputs.
+
+`std.lang` is also an ordinary library: a game can parse its own mod scripts or data files at run time with it,
+under the game's capabilities like any other code.
+
+### 8.3 Level 2: translators compiled to WASM
+
+- **Build**: `frog build --translator translator/weird.flet` compiles the translator with **no capability at
+  all**: an `include` of `std.net`, `std.fs`, `std.process`, the clock or random numbers, or any `extern`, is a
+  compile error. The sandbox (§7.3) is the second wall, not the only one.
+- **Backend**: Froglet has no WASM backend today (the guide lists it as planned; the playground runs the C#
+  compiler on .NET `browser-wasm`, which is not Froglet compiled to WASM). The shortest route is the C backend and
+  clang's `--target=wasm32`, freestanding (no WASI, no libc I/O), the C runtime's allocator on linear memory. The
+  same backend serves the WASM mods of the modding decision (05/12, session `froglet-caps-mods`): one backend, one
+  sandbox, for mods and translators.
+- **Development loop**: while writing a language, the translator runs from source on the VM (`frog lang dev`, the
+  server watching the source), with the debugger and fast reloads; the package ships the built module (§7.3).
+- **In the server**: one call per document version, with fuel; a newer version interrupts the running call
+  (fuel set to zero), as `AnalysisScheduler` cancels an analysis today. Results are cached by (module hash,
+  document version).
+
+### 8.4 Level 3: other outputs, and `std.lsp`
+
+A translator's output need not be only Froglet:
+
+- **Outputs**: `lang.Output` may carry named outputs, text or bytes (`shaders/water.wgsl`, `app.css`,
+  `dialogue.bin`), each with its own source map. frog writes them into the build's output folder at paths the
+  project declares, never outside it (no `..`, no absolute path); the translator never writes a file. This is
+  what MOSS's `StyleSheet` does today, generalised.
+- **A Froglet face for each output**: alongside, the translator emits a typed Froglet module describing what the
+  output offers (a shader's bind group layout and entry points as typed functions, a style sheet's styles as
+  `Style` values, a bytecode file's entry labels as an enum), so Froglet code that uses the output is checked.
+- **Checking the output**: Froglet's type checker does not see WGSL or CSS. The translator checks what it can
+  (it is Froglet code, in the sandbox); a host validator may check an output as data at build time (for WGSL, the
+  engine's shader validator), its errors mapped back through the output's source map to the source file.
+- **Examples it should be able to express**: a shading language that lowers to WGSL for frog-gpu; MOSS itself
+  (today a C# provider over LilyFrame's compiler, §10); a game's dialogue or quest bytecode; a binary file format's
+  reader generated from a schema.
+- **`std.lsp`**: what a translator wants beyond derived features (a custom hover text, inlay hints, a code action
+  with its edits) is returned as **data** in `lang.Output` (`lang.Hover`, `lang.Hint`, `lang.Action`), and the one
+  language server shows it. A package never runs its own language server: that would be unconfined code with a
+  channel to the editor. A `std.lsp` that speaks LSP over stdio, for standalone tools written in Froglet outside
+  packages, is possible later, under normal capabilities; it is not part of this design.
+
+### 8.5 How a declaration grows into a translator
+
+A language starts declarative. When it meets a limit (§9), the author does not rewrite it:
+`frog lang eject dialogue.fgram` writes the equivalent `std.lang` translator (one function per rule, the
+templates as quotes, the `recover` rules as `p.recover` calls), and the corpus (§11) must pass unchanged before and
+after. The `.fgram` interpreter and the ejector share the same rule semantics, which keeps level 0 honest: every
+declaration is, by construction, a program the author could have written.
+
+### 8.6 Self-hosting the Froglet compiler: not now
+
+Writing Froglet's own compiler in Froglet is a long-term option only. Not now, because:
+
+- the C# compiler is mature: four backends (VM, IL, C, web), the language server and the playground run it
+  in-process, and its tests pin a great deal of behaviour that a second compiler would have to reproduce;
+- native compile times are slow (the C backend through a C compiler, measured by the compile-times sessions):
+  a self-hosted compiler would make every change to the compiler slower to try, and bootstrapping adds a stage;
+- the language lacks what a compiler of its size wants (user-defined generics, records, narrowing after `match`);
+  self-hosting now would force those features under the pressure of one program.
+
+The milestone that would reopen the question: real translators of size running well on level 2 (`.fletx`'s markup
+redeclared on the workbench, §10), and generics delivered.
+
+## 9. Limits, named
+
+### 9.1 Ambiguous grammars
 
 PEG has no ambiguity: ordered choice picks the first alternative that matches. The cost is that the *declared*
 grammar may not mean what its author thinks (`A / AB` never matches `AB` as `AB`). The loader warns about the
@@ -554,14 +763,14 @@ empty, which is refused), and the corpus is the real check. Languages that are g
 fragments, C's declarations without a symbol table) are out of reach of the declarative form; GLR (tree-sitter) would
 reach some of them at a cost in error recovery and predictability that this design does not take.
 
-### 8.2 Indentation-sensitive syntax
+### 9.2 Indentation-sensitive syntax
 
 The token layer can emit `INDENT` / `DEDENT` / `NEWLINE` from a declared rule (`layout offside` in `tokens`: a
 stack of indentation widths, tabs refused or counted as declared), which covers Python- and YAML-like blocks.
 What it does not cover: alignment-sensitive layouts (Haskell's `where` aligned with an earlier token), or
 indentation whose meaning depends on the parse. The dialogue example avoids the question with `end`.
 
-### 8.3 Incremental parsing cost
+### 9.3 Incremental parsing cost
 
 - The first version reparses the whole document on each change, with lexing restarted from the first changed line
   (the mode stack at each line start is cached). Packrat memory is O(rules × tokens); with the 2 MB document cap
@@ -572,7 +781,7 @@ indentation whose meaning depends on the parse. The dialogue example avoids the 
   tree-sitter grammar for editors that want instant structure. Both are possible later without changing
   declarations.
 
-### 8.4 Domain checks beyond types
+### 9.4 Domain checks beyond types
 
 Types and name binding catch a great deal (a `choice` to a scene that does not exist fails twice: unresolved
 reference, then an enum member that does not exist). They do not catch "this scene can never be reached" or "every
@@ -588,10 +797,10 @@ checks {
 
 (unused definitions, child counts, a node's first or last child kind). Anything beyond that, graph reachability or
 arithmetic on literal values, is either a runtime assertion in the language's Froglet runtime (which the templates
-call: it runs in the user's program, under its capabilities), or a WASM translator. There is no general constraint
+call: it runs in the user's program, under its capabilities), or a translator written in Froglet (§8). There is no general constraint
 language: the line between "data" and "a program" would be lost.
 
-### 8.5 Other limits
+### 9.5 Other limits
 
 - **Type-directed lowering** (choosing glue by a hole's type) is not available (§3.6).
 - **Cross-language binding** stops at exports: a dialogue file can name another dialogue file's exported scenes
@@ -603,18 +812,19 @@ language: the line between "data" and "a program" would be lost.
 - **Debugging**: stepping through a `.dlg` file in the debugger would need the source map in the debug
   information; the first version steps through the generated Froglet (`frog lower` writes it beside the build).
 
-## 9. Relation to `.fletx` and MOSS
+## 10. Relation to `.fletx` and MOSS
 
 - `.fletx` stays hand-written for now: its lowering is type-directed (`BytecodeCompiler.Ui.cs`) and it lowers
   `state`, `derived`, `effect` and `store` statements, which the embedded form does not model yet. Once the
   workbench exists, redeclaring the markup on it is the best test of the design, and the place to learn which
   constructs are missing.
 - MOSS stays a provider: its compiler (LilyFrame's `Moss`) computes CSS, cascade layers and atomic classes, which
-  is far beyond a template. It can adopt the source map field of §4 for better positions.
+  is far beyond a template. It can adopt the source map field of §4 for better positions, and is the natural
+  first candidate for level 3 (§8.4) if its compiler is one day written in Froglet rather than C# and Rust.
 - `frog new language` gains `--workbench`, writing a manifest with `analyzer: "workbench"`, a starter `.fgram`
   (one token, one rule, one template), a corpus file and its `expect.json`.
 
-## 10. Testing a language (the corpus)
+## 11. Testing a language (the corpus)
 
 The registry's corpus conventions stay (`corpus/<file>` + `corpus/expect.json`, read by `LanguageCorpusTests`, the
 Neovim test and `generate.mjs --check`), with optional sections a workbench language may add per file:
@@ -641,21 +851,21 @@ Neovim test and `generate.mjs --check`), with optional sections a workbench lang
 `lowered` pins the generated Froglet; the others pin one derived feature each, at `line:column` positions. A
 language package without a corpus is refused by `frog publish`.
 
-## 11. Comparison
+## 12. Comparison
 
 | System | How a language is declared | Editor support | What we take | What we do not |
 |---|---|---|---|---|
-| **Langium** (TypeScript) | grammar in an Xtext-like DSL; scoping, validation and generation in TypeScript code | LSP derived from the grammar, extended by code | grammar → parser → LSP without writing a server; a grammar DSL close to EBNF | code in the language package (scope providers, validators, generators run in the server) |
+| **Langium** (TypeScript) | grammar in an Xtext-like DSL; scoping, validation and generation in TypeScript code | LSP derived from the grammar, extended by code | grammar → parser → LSP without writing a server; a grammar DSL close to EBNF | unconfined code in the server (scope providers, validators, generators); our equivalent is a Froglet translator in the sandbox (§8) |
 | **Xtext** (Java, EMF) | grammar → EMF metamodel and ANTLR parser; Java/Xtend for scoping, validation, generation | Eclipse, then LSP | the same; the idea of a `@ref` in the grammar (cross-references written as `[Scene]`) | the metamodel layer, Java code, ANTLR's LL(*) ambiguity reports |
 | **Spoofax** (SDF3, Statix, Stratego) | declarative syntax (SDF3, SGLR), declarative name binding and types (scope graphs in Statix), rewriting (Stratego) | Eclipse / IntelliJ | **declarative name binding**: our `define`/`ref`/`scope` is a small subset of scope graphs | Statix's general constraint language and Stratego's general rewriting: Turing-complete, so code in all but name |
 | **JetBrains MPS** | projectional: structure, editor, constraints, generators as models | its own editor only | the generator idea (models lowered to a host language) | projectional editing: no text files, no diffs, unreadable by other tools and AIs |
-| **Racket `#lang`** | a reader and macros, in Racket, run at compile time | DrRacket; syntax colouring via the reader | lowering into the host language with source locations kept, and hygiene-like `__` glue names | arbitrary code at compile time: exactly what a language package must not bring |
+| **Racket `#lang`** | a reader and macros, in Racket, run at compile time | DrRacket; syntax colouring via the reader | lowering into the host language with source locations kept; syntax objects as values, which our quote (`froglet expr { … }`, §8.2) mirrors; hygiene-like `__` glue names | arbitrary, unconfined code at compile time: a language package's code runs only in the sandbox |
 | **tree-sitter** | grammar in JavaScript, compiled to a C GLR parser; queries for highlights and locals | editors' highlighting, folding, local navigation; incremental | incremental reparse and `locals` queries as a model for scopes; a generated tree-sitter grammar is a possible later target | no lowering or types; the generated parser is native code, which a package could not bring |
 
 In one line: Spoofax's declarative binding, Langium's "grammar gives you an LSP", `.fletx`'s lowering to the host
 language's tokens, and a WASM sandbox where the others would run plugin code.
 
-## 12. Questions for the user
+## 13. Questions for the user
 
 Syntax that users will write is shown before it is fixed (DECISIONS, 03/12). Defaults in brackets.
 
@@ -664,8 +874,11 @@ Syntax that users will write is shown before it is fixed (DECISIONS, 03/12). Def
 2. The extension `.fgram`? [yes]
 3. Activation inside a Froglet file: `use syntax dialogue;`? [yes]
 4. Translators (WASM) off by default, enabled per project by `allow translators`? [yes]
+5. The quote: `froglet expr { … }` (also `stmt`, `decl`, `type`), with `${x}` splices rather than `{x}`, since a
+   block or a map `{ … }` is valid Froglet inside a quote? [yes]
+6. `frog lang eject`, turning a declaration into the equivalent `std.lang` translator? [yes]
 
-## 13. Part 2: the prototype (after the go)
+## 14. Part 2: the prototype (after the go)
 
 Scope, on branch `feat/lang-workbench`:
 
@@ -677,9 +890,13 @@ Scope, on branch `feat/lang-workbench`:
    (expected set, names, holes), definition, references, rename, hover.
 4. `Editors/Languages/dialogue/`: `language.json`, `dialogue.fgram`, `runtime/dialogue.flet`, corpus (a valid
    file, one per error kind: syntax, unresolved scene, duplicate scene, type error in a hole, type error in a typed
-   splice) with `expect.json` (§10).
+   splice) with `expect.json` (§11).
 5. Tests: one per derived feature over the corpus, one per declaration refusal (left recursion, backtracking
    pattern, unknown key, runaway output), and an executable example in `Examples/` with its expected output
    (DECISIONS, 04/12).
 
-Not in the prototype: the embedded form, `layout`, `checks`, WASM translators, TextMate generation.
+Not in the prototype: the embedded form, `layout`, `checks`, WASM translators, TextMate generation, and all of §8.
+The prototype keeps §8 possible: `LoweredDocument` is the contract, and the parser's expected-set recording, the
+binding resolution and the source map are written as a library the future `std.lang` can wrap. Proposed order for
+§8 afterwards: `std.lang` on the VM with the quote (level 1), then the WASM backend shared with mods (level 2), then
+named outputs (level 3).
