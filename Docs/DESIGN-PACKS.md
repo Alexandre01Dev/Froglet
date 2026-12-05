@@ -1,0 +1,209 @@
+# Packs: one package that brings many
+
+Status: design of 2026-12-05, branch `feat/packs`. Waits for the user's answers to §10 before any code. The user's
+request: « je veux qu'on puisse faire des packs, dans le sens un package qui dépend t'integre pleins d'autres
+package ».
+
+The manifest examples use the project block of `Docs/MANIFEST.md` (branch `feat/manifest-froglet-block`), in the
+file the user named `project.pad` (`DECISIONS.md`, 05/12). Packs are only written in the block: a new feature does
+not go into the line format that is being retired.
+
+## 1. What a pack is
+
+A **pack** is a package that has no code of its own. Its manifest names other packages, each with a version range;
+adding the pack adds all of them.
+
+```flet
+// project.pad of the pack
+pack gamekit {
+    version      = "1.0.0"
+    froglet      = "0.1"
+    description  = "Everything a small 2D game starts with"
+    license      = "MIT"
+    capabilities ffi                 // the union of the members' (§4), checked by frog publish
+    packages {
+        frog_gpu  = "^0.3.0"
+        frog_ecs  = "^0.2.0"
+        paged_map = "^0.1.0"
+    }
+}
+```
+
+```bash
+frog add gamekit
+#   gamekit 1.0.0 brings 3 packages:
+#     frog_gpu 0.3.2   [ffi]   signed ed25519:29c8…
+#     frog_ecs 0.2.1           signed ed25519:29c8…
+#     paged_map 0.1.0          signed ed25519:29c8…
+#   granted: frog_gpu 0.3.2 may use ffi (native code through extern, which can do anything the program can)
+```
+
+- **The header word `pack`** instead of `project` says what the file is at a glance, to the reader and to every
+  tool. Inside, the grammar is the project block's; the members go in `packages { name = "range" }`, the shape of
+  `dependencies { }`.
+- **A pack never carries code.** Its archive holds the manifest, a README, a licence file and `docs/` (pages only,
+  no `api.json`); the registry and `frog publish` refuse `.flet` files, `native`, `include`, `startup`, `upstream`,
+  a `dependencies` block (the members are the dependencies) and Git members. So a pack adds no code to audit, owns no
+  module namespace, and reaches nothing by itself.
+- **A pack is not a library that re-exports.** Re-exporting needs a language feature (`export import`) that changes
+  name resolution in the compiler, the language server and the docs, and it blurs who reaches what (a capability is
+  charged to the package whose code uses it). A library that wants to bring others can still depend on them as today.
+  A re-export form can come later if a real case needs it (§10, Q2).
+- **Packs may include packs** (`gamekit` brings `ui_kit`, itself a pack). Each pack is resolved and locked like any
+  package; visibility (§2) follows the chain of packs.
+- **Limits**, as for any untrusted manifest: 64 members per pack, packs nested 4 deep.
+- **A name is a name.** Packs and libraries share one namespace on the registry and in `.frog/packages/<name>`; a
+  name is a pack or a library for all its versions (the registry refuses a change of kind, as it refuses one today
+  for its `kind` column, F1 of `DESIGN-FROGPKG.md`).
+
+## 2. How code sees the members
+
+Members are imported **by their own names**, exactly as if the project had added each of them:
+
+```froglet
+import frog_gpu.{Device};
+import paged_map.{PagedMap};
+```
+
+- **One name per module.** No `import gamekit.gpu`: a second name for the same module would split diagnostics,
+  go-to-definition, docs links and search results, and the code would change the day the project replaces the pack
+  by a few direct dependencies. With their own names, moving between a pack and its members changes no import.
+- **The visibility rule** (`SourceModuleGraph.TryLocateModule`, today: the importer's own dependencies, else
+  `FLET1734`) becomes: the importer's dependencies, **plus the members of every pack among them, through nested
+  packs**. It applies the same way to a library that depends on a pack. A package a member itself depends on stays
+  invisible (`FLET1734`, as today).
+- **`import gamekit`** is an error with its own code, `FLET1748`: « 'gamekit' is a pack and has no code: import its
+  packages (frog_gpu, frog_ecs, paged_map) ».
+- **Name clashes cannot happen between members**: a graph holds one version of one package per name. What remains is
+  today's rule: a module of the project's own folder wins over a package of the same name.
+
+## 3. Resolution and `frog.lock`
+
+To the resolver, a pack is a package whose dependencies are its members. The registry index lists them in each
+version's `dependencies`, so resolution needs no new case, and a frog older than packs still installs a pack's
+members (it only cannot import them: `FLET1734`).
+
+```json
+"gamekit": {
+  "dependencies": { "frog_ecs": "0.2.1", "frog_gpu": "0.3.2", "paged_map": "0.1.0" },
+  "froglet": "0.1",
+  "integrity": "sha256:…",
+  "kind": "pack",
+  "signer": "ed25519:29c8…",
+  "version": "1.0.0"
+},
+"frog_gpu": { "capabilities": ["ffi"], "integrity": "sha256:…", "signer": "ed25519:29c8…", "version": "0.3.2", … }
+```
+
+- **Each member is locked on its own**: version, integrity, signer, granted capabilities, natives. The pack's entry
+  pins its own archive and signer; it holds no grant (no code). `kind: "pack"` is new and optional: the lock reader
+  ignores fields it does not know, so the format stays 1 and older frogs read the file.
+- **A pack pins ranges, never copies code.** Members come from the registry like any package, checked against their
+  own integrity and signature; a pack cannot ship a modified copy of a member.
+- **Diamonds.** A member is one package of the graph: the pack's range, a direct dependency's range and any other
+  package's range must all hold, and one version satisfies them all. A direct `frog_gpu ^0.4.0` beside a pack that
+  asks `^0.3.0` is today's conflict, and its explanation names the pack:
+
+  ```text
+  No version of 'frog_gpu' satisfies all of these at once:
+    • frog_gpu ^0.4.0   ← required by your project
+    • frog_gpu ^0.3.0   ← required by gamekit 1.0.0 (pack)
+  → Update gamekit (frog update gamekit), or remove the project's own frog_gpu line.
+  ```
+
+  There is no override: a project that wants another version than the pack allows stops using the pack, or waits for
+  the pack's next version. Two packs sharing a member work the same way.
+- **`frog remove gamekit`** removes the pack, and its members unless something else still needs them (today's
+  pruning). `frog list` shows members under their pack.
+
+## 4. Capabilities and `forbid`
+
+- **A pack declares the union of its members' capabilities**, as an upper bound written in its manifest.
+  `frog publish` resolves the members and refuses a `capabilities` line that misses one of them, with the line to
+  write. The index carries it like any package's, so `frog search`, the registry page and `forbid` see a pack's reach
+  before anything is resolved.
+- **At install, a member may not reach more than its pack declares.** A member whose new version adds `net` to a
+  pack that declared only `ffi` is refused, with the chain (`your project → gamekit 1.0.0 → frog_gpu 0.3.3 wants
+  net, which gamekit does not declare`), until the pack publishes a version that declares it. This adds to the
+  per-package check of today, which still applies: every member's capability is granted to that member alone, in
+  `frog.lock`, and only `frog add` grants without asking.
+- **What `frog add gamekit` shows before installing**: every member with its version, its capabilities and its
+  signer, then the union (the example of §1).
+- **`forbid` applies to each member**, through the resolution and the archive checks of branch `feat/caps-forbid`:
+  members are dependencies, so a pack under `forbid net` that brings a `net` member is refused before any download,
+  with the chain. `forbid package paged_map` refuses every pack that brings `paged_map`. Nothing is installed in
+  part: a pack comes whole or not at all.
+
+## 5. The registry
+
+- **Publishing.** `frog publish` in a pack folder: the archive is packed as for a library (the same deterministic
+  zip, the same signature). The registry accepts it as kind `froglet-pack` after its own checks: no code (§1), every
+  member published and not yanked, each range met by at least one published version, members resolvable together,
+  the `capabilities` line covering their union. The registry and `frog publish` run the same rules
+  (`FrogPublishRules`), as today.
+- **Names.** A pack name is a package name: the same validation, the reserved names and prefixes (`frog_`,
+  `lilyframe_`, `froglet_`: a `frog_starter` pack needs the `frogengine` publisher), owners and typosquatting.
+- **What the API gives the page** (the pages themselves are rewritten by session `frogpkg-ui`):
+  - `GET /api/v2/packages/{name}`: `kind`; for a pack, per version, `members: [{name, range, resolved: {version,
+    capabilities, signer, publisher, yanked}}]` (resolved against the registry at the time of the request, cooldown
+    included) and `capabilities` (the declared union);
+  - `GET /api/v2/packages/{name}/dependents`: each dependent's `kind`, so a member's page can list « in packs:
+    gamekit, ui_kit » apart from the libraries that depend on it, and the count of each;
+  - `GET /v1/search` and `/api/v2/search`: `kind` per hit; the v1 index: `kind` per version (optional, ignored by
+    older clients).
+- **Counts.** Installing a pack downloads each member's archive, so each member's download count grows as today; the
+  pack's own count is its archive's.
+
+## 6. Versioning and updating
+
+- **A pack's version follows what its users see**: a member added is a minor version, a member removed or a member's
+  range moved to a new major (`^0.3` → `^0.4`, `^1` → `^2`) is a major version (minor before 1.0), a range widened or
+  narrowed within a major is a patch. `frog publish` compares with the pack's previous version and suggests the bump
+  (a warning, not a refusal: the author knows better).
+- **In a project that uses a pack**: `frog update gamekit` takes the pack's newest version and re-resolves its
+  members; `frog update frog_gpu` moves one member within the ranges, as for any package; `frog update` does both.
+- **In the pack's own folder**: `frog update` resolves the members to their newest versions (the pack's own
+  `frog.lock`, not published, shows what users get today) and lists the members whose newest release falls outside
+  their range, with the line to change and the version bump it implies. `frog add frog_audio` and
+  `frog remove paged_map` edit `packages { }` there.
+
+## 7. What changes, piece by piece (part 2)
+
+| Piece | Change |
+|---|---|
+| Manifest (`Froglet/ProjectSystem/Manifest/`, after `feat/manifest-froglet-block` lands) | the `pack` header, `packages { }`, the refusals of §1 (`FLET1524`, `FLET1525` for the limits); `FletPackageMetadata.IsPack`, `Members` |
+| Compiler (`SourceModuleGraph`) | visibility through packs (§2), `FLET1748` for `import <pack>`; a pack folder owns no namespace |
+| Lock (`FletDependencyLock`) | optional `kind` on an entry |
+| Resolver (`FrogResolver`) | nothing for resolution; the requirer label `gamekit 1.0.0 (pack)` and the hint of §3 |
+| Installer (`FrogInstaller`) | the member-within-pack capability bound (§4), the summary of `frog add` |
+| Publish rules (`FrogPublishRules`), `frog publish` | the pack checks of §5, the capability union, the version bump hint |
+| CLI (`Tools/FrogCli`) | `frog new --template pack`, `frog add` / `remove` / `update` in a pack folder, `frog list` under packs |
+| Registry (`Froglet.Registry`) | kind `froglet-pack`, the publish checks, the API fields of §5; no page |
+| Tests | resolution (members, diamonds with a direct dependency, two packs sharing a member, nested packs, conflicts naming the pack), the lock (round trip, older reader), visibility (`FLET1734` for a member's own dependency, `FLET1748`), capabilities (union, a member over the bound, `forbid` of a capability and of a member), refusals (code in a pack, a Git member, a missing or yanked member, a reserved name, a change of kind), the registry API |
+| Example | `Examples/FrogPacks/`: a pack of three pure packages and a project that uses it, run by a test |
+
+Security class A (capabilities, resolution, the registry's checks): tests and mutants of the touched files before
+the merge, an independent review after it.
+
+## 8. Order and dependencies
+
+1. Part 2 starts on `feat/manifest-froglet-block` merged into `main` (the pack is written in the block). If it has
+   not landed by then, `feat/packs` merges it in and follows it, without editing its files.
+2. The `forbid` behaviour of §4 needs `feat/caps-forbid`; the same rule applies.
+3. The registry is redeployed from `main` after the merge, before anyone publishes a pack.
+
+## 9. Not in this design
+
+Optional members (`frog add gamekit --without paged_map`), a pack that overrides a member's version, packs of Git
+sources, a lock shared between the pack and its users, and re-exports (§1).
+
+## 10. Questions for the user
+
+| # | Question | Default |
+|---|---|---|
+| Q1 | The words: `pack gamekit { packages { … } }`? Alternatives: `project gamekit { kind = pack … }`; `includes { }` or `members { }` for the list (`include` already names auto-included modules, so `includes` reads close to it) | `pack` header, `packages { }` |
+| Q2 | A pack has no code of its own (no glue code, no re-export); a library keeps depending on others as today | yes; re-exports later if a case needs them |
+| Q3 | Members are imported by their own names (`import frog_gpu`), never through the pack (`import gamekit.gpu`) | yes |
+| Q4 | The pack's `capabilities` line is a bound its members may not exceed at install (a member that grows past it is refused until the pack publishes a new version) | yes |
+| Q5 | No override: a project that needs another version of a member than the pack allows leaves the pack or waits for its update | yes |
+| Q6 | Packs may include packs (4 levels at most) | yes |
