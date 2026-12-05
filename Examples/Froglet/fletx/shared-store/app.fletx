@@ -1,0 +1,41 @@
+// A list kept by key: when the rows change, a row whose key stays keeps its element (and what it shows), a new
+// key is rendered, a gone one removed. The host sends the rows as text: "a,b,c" then "c,a,d".
+include std.dom;
+include board as board;
+
+fun parse(text: String): List<board.Row> {
+    var rows: List<board.Row> = [];
+    var rest = text;
+    while (rest.length > 0) {
+        const comma = rest.indexOf(",");
+        var id = rest;
+        if (comma >= 0) {
+            id = rest.substring(0, comma);
+            rest = rest.substring(comma + 1, rest.length - comma - 1);
+        } else {
+            rest = "";
+        }
+        rows.add(board.Row(id: id, label: id.toUpper()));
+    }
+    return rows;   // "a,b" gives [Row(id: "a", label: "A"), Row(id: "b", label: "B")]
+}
+
+fun RowView(row: board.Row): Node {
+    // class is "on" for the selected row: it follows board.selected(), alone, when the selection changes.
+    return <li class={if (board.selected() == row.id) "on" else "off"}>{row.label}</li>;
+}
+
+export fun App(): Node {
+    return <div>
+        <ul id="list">{for (row in board.rows()) key(row.id) <RowView row={row}/>}</ul>
+        <p>Selected: {board.selected()}</p>
+    </div>;
+}
+
+export fun start() {
+    document.body.append(App());
+    onMessage(fun(channel: String, payload: String) {
+        if (channel == "rows") { board.setRows(parse(payload)); }
+        if (channel == "select") { board.setSelected(payload); }
+    });
+}

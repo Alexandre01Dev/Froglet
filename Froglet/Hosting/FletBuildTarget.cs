@@ -35,6 +35,15 @@ public static class FletBuildTargets
         _ => null
     };
 
+    /// <summary>True when <paramref name="path"/> is a per-target file (<c>name.web.flet</c>, <c>name.native.fletx</c>).</summary>
+    public static bool IsTargetVariant(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        string stem = Path.GetFileNameWithoutExtension(path);
+        return stem.EndsWith(".web", StringComparison.OrdinalIgnoreCase) ||
+            stem.EndsWith(".native", StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>
     /// The file a source module is read from for <paramref name="target"/>: <c>dir/name.&lt;target&gt;.flet</c>
     /// (<c>name.web.flet</c>, <c>name.native.flet</c>) when that file exists, else <paramref name="path"/> itself
@@ -44,9 +53,12 @@ public static class FletBuildTargets
     public static string ResolveSourceFile(string path, FletBuildTarget target)
     {
         ArgumentNullException.ThrowIfNull(path);
-        if (!path.EndsWith(".flet", StringComparison.OrdinalIgnoreCase))
+        string extension = path.EndsWith(".fletx", StringComparison.OrdinalIgnoreCase) ? ".fletx"
+            : path.EndsWith(".flet", StringComparison.OrdinalIgnoreCase) ? ".flet"
+            : string.Empty;
+        if (extension.Length == 0)
             return path;
-        string variant = path[..^".flet".Length] + "." + target.Name() + ".flet";
+        string variant = path[..^extension.Length] + "." + target.Name() + extension;
         return File.Exists(variant) ? variant : path;
     }
 }

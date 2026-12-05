@@ -26,7 +26,7 @@ internal sealed partial class Cli
             FletWebSiteResult site;
             try
             {
-                site = FletWebSite.Build(input, output);
+                site = FletWebSite.Build(input, output, FletWebCompiler.CreateHost(SourceModuleProviders()));
             }
             catch (ArgumentException exception)
             {
@@ -58,9 +58,9 @@ internal sealed partial class Cli
 
         if (!File.Exists(input))
             throw new FrogPackageException($"Nothing to build at '{DisplayPath(input)}': give a site folder or a .flet file.");
-        if (!input.EndsWith(".flet", StringComparison.OrdinalIgnoreCase))
-            throw new CliUsageException($"'{DisplayPath(input)}' is not a Froglet file (.flet) nor a site folder.");
-        FletWebCompilationResult module = FletWebCompiler.CompileFile(input);
+        if (!input.EndsWith(".flet", StringComparison.OrdinalIgnoreCase) && !Froglet.Lexing.Lexer.IsMarkupFile(input))
+            throw new CliUsageException($"'{DisplayPath(input)}' is not a Froglet file (.flet, .fletx) nor a site folder.");
+        FletWebCompilationResult module = FletWebCompiler.CompileFile(input, FletWebCompiler.CreateHost(SourceModuleProviders()));
         int moduleErrors = PrintDiagnostics(module.Diagnostics);
         if (!module.IsSuccess)
         {

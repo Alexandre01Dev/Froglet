@@ -280,6 +280,12 @@ public sealed class FletHostBuilder
             !registrations.Any(registration =>
                 registration.Module.Info.Name == StandardLibrary.Memory.StandardMemoryModule.NativeHostModule))
             registrations.Add(new ModuleRegistration(new StandardLibrary.Memory.NativeMemoryModule(), false));
+        // std.system's natives (StandardSystemModule.cs), refusing until a host installs its reader (or registers its own).
+        if (_buildTarget == FletBuildTarget.Native &&
+            registrations.Any(registration => registration.Module.Info.Name == "std") &&
+            !registrations.Any(registration =>
+                registration.Module.Info.Name == StandardLibrary.SystemInfo.SystemApi.NativeHostModule))
+            registrations.Add(new ModuleRegistration(new StandardLibrary.SystemInfo.NativeSystemModule(), false));
 
         foreach (ModuleRegistration registration in registrations)
         {
@@ -429,6 +435,12 @@ public sealed class FletHostBuilder
             generatedModules.TryAdd(
                 StandardLibrary.Memory.StandardMemoryModule.Name,
                 new StandardLibrary.Memory.StandardMemoryModule(_buildTarget));
+            // (std.system decodes its host's answers with std.json: a host without it offers no std.system, rather
+            // than one that fails inside the module the compiler wrote.)
+            if (moduleNames.Contains(StandardLibrary.Dom.StandardJsonModule.ModuleName))
+                generatedModules.TryAdd(
+                    StandardLibrary.SystemInfo.StandardSystemModule.Name,
+                    new StandardLibrary.SystemInfo.StandardSystemModule(_buildTarget));
             generatedModules.TryAdd(
                 StandardLibrary.Permissions.StandardPermissionsModule.Name,
                 new StandardLibrary.Permissions.StandardPermissionsModule());

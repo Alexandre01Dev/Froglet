@@ -1226,6 +1226,10 @@ internal sealed class JsFunctionEmitter
             case "std.assert":
                 Push(Call(_context.Use("as") + "(" + args + ")"));
                 return;
+            // now(): the seconds of a monotonic clock since its first reading, as FletClock.System counts them.
+            case "std.now" when count == 0:
+                Push(Call(_context.Use("nw") + "()") with { F = true });
+                return;
             case "std.range" when kinds.All(kind => kind == JsKind.Int):
                 Push(Call(_context.Use("rg") + "(" + args + ")"));
                 return;
@@ -1337,6 +1341,7 @@ internal sealed class JsFunctionEmitter
             (JsKind.List, "indexOf", false, 1) => Call(_context.Use("lx") + "(" + all + ")"),
             (JsKind.List, "clear", false, 0) => Call(_context.Use("lk") + "(" + all + ")"),
             (JsKind.List, "pop", false, 0) => Call(_context.Use("lp") + "(" + all + ")"),
+            (JsKind.List, "sort", false, 0 or 1) => Call(_context.Use("lo") + "(" + all + ")"),
             (JsKind.Map, "length", true, 0) => new Val(r + ".size", true, false),
             (JsKind.Map, "containsKey", false, 1) => Call(_context.Use("mh") + "(" + all + ")"),
             (JsKind.Map, "get", false, 1 or 2) => Call(_context.Use("mg") + "(" + all + ")"),

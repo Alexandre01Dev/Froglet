@@ -224,7 +224,7 @@ JavaScript (blocks, loops, `if`/`else`; no interpreter loop, no `switch` on a pr
   `range`;
 - `throw` of an `Error` (`Error("CODE", "message")`), `panic` and `assert`, uncaught: the run stops with that
   error, as the VM's does, and a page logs it (`froglet: CODE: message`);
-- `std.json`, `json.decode<T>` included ([json.md](json.md));
+- `std.json`, `json.decode<T>` and `json.encode<T>` included ([json.md](json.md));
 - the members:
   - of String: `length`, `isEmpty`, `contains`, `startsWith`, `endsWith`, `indexOf`, `substring`, `replace`,
     `trim`, `toUpper`, `toLower`;

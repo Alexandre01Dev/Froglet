@@ -297,6 +297,9 @@ public static class DomApi
             Method("Text", "remove", 54, "Void", None, "$0.remove()", "Takes the text node out of its parent."),
             .. Property("Text", "parentElement", 64, 0, "Element?", "$0.parentElement", null, "The parent element, or null."),
 
+            // Any node (an Element, a Text): what std.ui's regions remove without knowing which it is.
+            Method("Node", "remove", 54, "Void", None, "($0.remove&&$0.remove())", "Takes the node out of its parent."),
+
             .. Property("DocumentFragment", "textContent", 40, 0, "String", "$0.textContent", null,
                 "The text of the fragment's descendants."),
             Method("DocumentFragment", "append", 52, "Void", [P("node", "Any")], "$fl.append($0,$1)",

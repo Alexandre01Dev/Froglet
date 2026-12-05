@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- MOSS in Froglet (LILYFRAME_FLETX_MOSS_PLAN.md §3.1): `include "styles/app.moss" as s;` gives typed styles.
+       The MOSS compiler is LilyFrame's (src/LilyFrame.Style, C#, the only implementation), referenced from the
+       LilyFrame tree as the language server does: LILYFRAME_ROOT or -p:LilyFrameRoot= picks a checkout. A project
+       that references this one only when the checkout is there keeps building without it. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Froglet.Moss</RootNamespace>
+    <LilyFrameRoot Condition="'$(LilyFrameRoot)' == '' and '$(LILYFRAME_ROOT)' != ''">$(LILYFRAME_ROOT)</LilyFrameRoot>
+    <LilyFrameRoot Condition="'$(LilyFrameRoot)' == '' and Exists('$(MSBuildThisFileDirectory)..\..\LillyFrame\src')">$(MSBuildThisFileDirectory)..\..\LillyFrame</LilyFrameRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Froglet\Froglet.csproj" />
+    <ProjectReference Include="$(LilyFrameRoot)\src\LilyFrame.Style\LilyFrame.Style.csproj" />
+  </ItemGroup>
+</Project>

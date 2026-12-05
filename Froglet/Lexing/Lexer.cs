@@ -6,7 +6,7 @@ using Froglet.Text;
 
 namespace Froglet.Lexing;
 
-public sealed class Lexer
+public sealed partial class Lexer
 {
     private readonly SourceText _source;
     private readonly int _limit;
@@ -24,6 +24,8 @@ public sealed class Lexer
 
         _position = start;
         _limit = limit;
+        if (start == 0 && limit == source.Length && IsMarkupFile(source.FilePath))
+            EnableMarkup(null);
     }
 
     public DiagnosticBag Diagnostics { get; } = new();
@@ -38,12 +40,34 @@ public sealed class Lexer
 
     public SyntaxToken Lex()
     {
+        SyntaxToken token = _pending.Count > 0 ? _pending.Dequeue() : LexCore();
+        if (token.Kind != SyntaxKind.NewLineToken)
+            _previousKind = token.Kind;
+        _previousRawKind = token.Kind;
+        return token;
+    }
+
+    private SyntaxToken LexCore()
+    {
         SkipTrivia();
 
         int start = _position;
 
         if (Current == '\0')
+        {
+            if (TryQueueUiInclude())
+                return _pending.Dequeue();
             return new SyntaxToken(SyntaxKind.EndOfFileToken, _position, string.Empty);
+        }
+
+        if (IsMarkupStart())
+        {
+            LexMarkup();
+            return _pending.Dequeue();
+        }
+
+        if (_markup && TryLexUiStatement())
+            return _pending.Dequeue();
 
         if (Current is '\r' or '\n')
         {

@@ -138,8 +138,48 @@ internal sealed partial class Cli
             details.Add("A program linking the static library also links: " + string.Join(", ", library.NativeLibraries));
         details.Add($"built with {Path.GetFileName(compiler)} in {FrogFormat.Duration(clock.Elapsed)}; the C sources are in " +
             DisplayPath(Path.Combine(output, "src")));
+        if (WritePage(entry, compiled) is { } pageNote)
+            details.Add(pageNote);
         Succeed($"Built the C library {name}", details);
         return 0;
+    }
+
+    /// <summary>
+    /// The page of a module with markup (Froglet.Compilation.FletPage): an application (a .fletx file exporting App)
+    /// gets its whole page, &lt;name&gt;.html beside it or --page; a page that exists gets the templates the
+    /// components clone. Answers what was done, for the report.
+    /// </summary>
+    private string? WritePage(string entry, FletCompilationResult compiled)
+    {
+        IReadOnlyDictionary<string, string> templates = FletPage.TemplatesOf(compiled.Module!);
+        IReadOnlyDictionary<string, string> sheets = FletPage.StyleSheetsOf(compiled);
+        // (A native entry, app.native.fletx, may leave App out: its page is still app.fletx's, app.html.)
+        string? application = FletPage.ApplicationFile(entry);
+        string? page = _args.Value("page") is { } given ? Path.GetFullPath(given)
+            : application is not null ? Path.ChangeExtension(application, ".html")
+            : null;
+        // The style modules' CSS (a .moss file's), beside the page, or beside the entry when there is no page.
+        string sheetFolder = Path.GetDirectoryName(page ?? entry)!;
+        foreach ((string sheet, string css) in sheets)
+        {
+            string sheetPath = Path.Combine(sheetFolder, sheet);
+            if (!File.Exists(sheetPath) || File.ReadAllText(sheetPath, Encoding.UTF8) != css)
+                File.WriteAllText(sheetPath, css, new UTF8Encoding(false));
+        }
+        if (page is null)
+        {
+            return templates.Count == 0
+                ? sheets.Count == 0 ? null : $"{FrogFormat.Count(sheets.Count, "style sheet", "style sheets")} written beside the entry"
+                : $"{FrogFormat.Count(templates.Count, "template", "templates")} not written: name the page that holds them with --page page.html";
+        }
+        string? existing = File.Exists(page) ? File.ReadAllText(page, Encoding.UTF8) : null;
+        string html = existing is not null && !FletPage.IsGenerated(existing)
+            ? FletPage.WithTemplates(existing, templates)
+            : FletPage.Generate(Path.GetFileNameWithoutExtension(application ?? entry), Path.GetFileName(application ?? entry),
+                Froglet.Js.Web.FletWebSite.StyleSheetsBeside(page), templates, FletPage.ManifestBeside(page));
+        if (html != existing)
+            File.WriteAllText(page, html, new UTF8Encoding(false));
+        return $"{DisplayPath(page)}  the page, with {FrogFormat.Count(templates.Count, "template", "templates")}";
     }
 
     /// <summary>
@@ -199,8 +239,8 @@ internal sealed partial class Cli
             string entry = Path.GetFullPath(file);
             if (!File.Exists(entry))
                 throw new FrogPackageException($"The file '{DisplayPath(entry)}' does not exist.");
-            if (!entry.EndsWith(".flet", StringComparison.OrdinalIgnoreCase))
-                throw new CliUsageException($"'{file}' is not a Froglet file (.flet).");
+            if (!entry.EndsWith(".flet", StringComparison.OrdinalIgnoreCase) && !Froglet.Lexing.Lexer.IsMarkupFile(entry))
+                throw new CliUsageException($"'{file}' is not a Froglet file (.flet, .fletx).");
             string? root = FrogProject.FindRoot(Path.GetDirectoryName(entry)!);
             return (entry, root is null ? null : FrogProject.LoadExact(root));
         }

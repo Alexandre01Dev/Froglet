@@ -682,6 +682,10 @@ FROGLET_RT_API void froglet_release_dead(FrogletValue value);
 FROGLET_RT_API void froglet_cell_dead(FrogletCell *cell);
 FROGLET_RT_DATA FROGLET_RT_TLS size_t froglet_cycle_root_count;
 
+/* std.now(): seconds of a monotonic clock since this runtime first read it, as the virtual machine's FletClock.System
+ * counts from its first use. Defined in froglet-rt.c. */
+FROGLET_RT_API double froglet_clock_now(void);
+
 #ifdef FROGLET_TRACK_ALLOCATIONS
 /* Cells remembered as possible cycle roots, and collections run: zero for code that cannot form a cycle. */
 FROGLET_RT_DATA FROGLET_RT_TLS uint64_t froglet_cycle_candidates;

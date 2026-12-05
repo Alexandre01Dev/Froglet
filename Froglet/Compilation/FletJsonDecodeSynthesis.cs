@@ -41,22 +41,7 @@ internal static class FletJsonDecodeSynthesis
     {
         if (!tree.Text.ToString().Contains(".decode<", StringComparison.Ordinal))
             return null;
-        HashSet<string> aliases = new(StringComparer.Ordinal);
-        Dictionary<string, RecordDeclarationSyntax> records = new(StringComparer.Ordinal);
-        foreach (StatementSyntax statement in tree.Root.Statements)
-        {
-            StatementSyntax declaration = statement is ExportDeclarationSyntax export ? export.Declaration : statement;
-            if (declaration is IncludeDeclarationSyntax include &&
-                string.Join('.', include.PathSegments.Select(segment => segment.Text)) == ModuleName)
-            {
-                aliases.Add(include.Alias?.Text ?? include.PathSegments[^1].Text);
-            }
-            else if (declaration is RecordDeclarationSyntax record && record.TypeParameters is null)
-            {
-                records.TryAdd(record.Identifier.Text, record);
-            }
-        }
-        if (aliases.Count == 0)
+        if (!ReadModule(tree, out HashSet<string> aliases, out Dictionary<string, RecordDeclarationSyntax> records))
             return null;
 
         Generator generator = new(aliases.First(), records);
@@ -72,6 +57,67 @@ internal static class FletJsonDecodeSynthesis
         }
         return generator.Text;
     }
+
+    /// <summary>
+    /// The names a module includes std.json under, and the non-generic records it declares; false when it does not
+    /// include std.json.
+    /// </summary>
+    internal static bool ReadModule(SyntaxTree tree, out HashSet<string> aliases,
+        out Dictionary<string, RecordDeclarationSyntax> records)
+    {
+        aliases = new HashSet<string>(StringComparer.Ordinal);
+        records = new Dictionary<string, RecordDeclarationSyntax>(StringComparer.Ordinal);
+        foreach (StatementSyntax statement in tree.Root.Statements)
+        {
+            StatementSyntax declaration = statement is ExportDeclarationSyntax export ? export.Declaration : statement;
+            if (declaration is IncludeDeclarationSyntax include &&
+                string.Join('.', include.PathSegments.Select(segment => segment.Text)) == ModuleName)
+            {
+                aliases.Add(include.Alias?.Text ?? include.PathSegments[^1].Text);
+            }
+            else if (declaration is RecordDeclarationSyntax record && record.TypeParameters is null)
+            {
+                records.TryAdd(record.Identifier.Text, record);
+            }
+        }
+        return aliases.Count > 0;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="type"/> and every type it reaches are among those std.json converts: Int, Float, Bool,
+    /// String, Json, <c>List&lt;E&gt;</c>, <c>Map&lt;String, E&gt;</c>, their optionals and the module's
+    /// <paramref name="records"/> (a record may reach itself).
+    /// </summary>
+    internal static bool CanConvert(TypeReferenceSyntax type, IReadOnlyDictionary<string, RecordDeclarationSyntax> records,
+        HashSet<string> visiting)
+    {
+        if (type.IsFunction)
+            return false;
+        if (type.TypeArguments.Count == 0)
+        {
+            if (type.BaseName is "Int" or "Float" or "Bool" or "String" or "Json")
+                return true;
+            if (!records.TryGetValue(type.BaseName, out RecordDeclarationSyntax? record))
+                return false;
+            if (!visiting.Add(type.BaseName))
+                return true;
+            bool all = record.Fields.All(field => CanConvert(field.Type, records, visiting));
+            visiting.Remove(type.BaseName);
+            return all;
+        }
+        return type.BaseName switch
+        {
+            "List" => type.TypeArguments.Count == 1 && CanConvert(type.TypeArguments[0], records, visiting),
+            "Map" => type.TypeArguments.Count == 2 && type.TypeArguments[0] is { Name: "String" } &&
+                CanConvert(type.TypeArguments[1], records, visiting),
+            _ => false
+        };
+    }
+
+    /// <summary><paramref name="type"/> without its <c>?</c>.</summary>
+    internal static TypeReferenceSyntax WithoutNullable(TypeReferenceSyntax type) => new(
+        type.NameToken, type.LessToken, type.TypeArguments, type.CommaTokens, type.GreaterToken, null,
+        type.PathSegments, type.DotTokens);
 
     /// <summary>A type name as a C and JavaScript identifier's tail: one name per type, never two types per name.</summary>
     internal static string Mangle(string typeName)
@@ -111,7 +157,7 @@ internal static class FletJsonDecodeSynthesis
         /// <summary>The two entry points of a type asked for, when every type it reaches can be decoded.</summary>
         public void Entry(TypeReferenceSyntax type)
         {
-            if (!_entries.Add(type.Name) || !CanDecode(type, []))
+            if (!_entries.Add(type.Name) || !CanConvert(type, records, []))
                 return;
             Common();
             string decoder = Decoder(type);
@@ -119,32 +165,6 @@ internal static class FletJsonDecodeSynthesis
                 .Append(" { return ").Append(decoder).Append('(').Append(alias).Append(".parse(text), \"$\"); }\n");
             _code.Append("fun ").Append(EntryName(type.Name, fromJson: true)).Append("(j: Json): ").Append(type.Name)
                 .Append(" { return ").Append(decoder).Append("(j, \"$\"); }\n");
-        }
-
-        /// <summary>Whether the type and every type it reaches are among those decoded (a record may reach itself).</summary>
-        private bool CanDecode(TypeReferenceSyntax type, HashSet<string> visiting)
-        {
-            if (type.IsFunction)
-                return false;
-            if (type.TypeArguments.Count == 0)
-            {
-                if (type.BaseName is "Int" or "Float" or "Bool" or "String" or "Json")
-                    return true;
-                if (!records.TryGetValue(type.BaseName, out RecordDeclarationSyntax? record))
-                    return false;
-                if (!visiting.Add(type.BaseName))
-                    return true;
-                bool all = record.Fields.All(field => CanDecode(field.Type, visiting));
-                visiting.Remove(type.BaseName);
-                return all;
-            }
-            return type.BaseName switch
-            {
-                "List" => type.TypeArguments.Count == 1 && CanDecode(type.TypeArguments[0], visiting),
-                "Map" => type.TypeArguments.Count == 2 && type.TypeArguments[0] is { Name: "String" } &&
-                    CanDecode(type.TypeArguments[1], visiting),
-                _ => false
-            };
         }
 
         /// <summary>The decoder's name, written once with every decoder it calls.</summary>
@@ -210,10 +230,6 @@ internal static class FletJsonDecodeSynthesis
             // Int, Float, Bool, String and Json: Common() wrote them.
             return name;
         }
-
-        private static TypeReferenceSyntax WithoutNullable(TypeReferenceSyntax type) => new(
-            type.NameToken, type.LessToken, type.TypeArguments, type.CommaTokens, type.GreaterToken, null,
-            type.PathSegments, type.DotTokens);
 
         /// <summary>What every decoder shares: the failure, the kinds' names, the scalars, objects and arrays.</summary>
         private void Common()

@@ -13,7 +13,7 @@ internal sealed class CliArguments
     {
         "registry", "token", "root", "port", "host", "max-instructions", "entry", "server-command", "template",
         "output", "name", "cc", "cxx", "cargo", "target", "extension", "malloc", "key", "label",
-        "from", "only"
+        "from", "only", "page"
     };
 
     /// <summary>Options that may appear several times, kept in command-line order: <c>--invoke e --arg v</c>.</summary>

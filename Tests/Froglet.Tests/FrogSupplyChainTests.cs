@@ -336,6 +336,8 @@ public sealed class FrogSupplyChainTests : IDisposable
             [nameof(Froglet.StandardLibrary.Memory.NativeMemoryModule)] = null,
             // std.process starts the system's programs (FROGLET_SPEC.md §15.4.8).
             [nameof(Froglet.StandardLibrary.Process.StandardProcessModule)] = FletCapabilities.Process,
+            // std.system's natives read the machine's processes and their memory (never change them).
+            [nameof(Froglet.StandardLibrary.SystemInfo.NativeSystemModule)] = FletCapabilities.System,
         };
         string[] modules = typeof(StandardFletModule).Assembly.GetTypes()
             .Where(type => typeof(IFletModule).IsAssignableFrom(type) && type is { IsClass: true, IsAbstract: false })
@@ -347,6 +349,8 @@ public sealed class FrogSupplyChainTests : IDisposable
         Assert.Equal(expected[nameof(HttpFletModule)], http.Info.Capability);
         Assert.Equal(expected[nameof(Froglet.StandardLibrary.Process.StandardProcessModule)],
             new Froglet.StandardLibrary.Process.StandardProcessModule().Info.Capability);
+        Assert.Equal(expected[nameof(Froglet.StandardLibrary.SystemInfo.NativeSystemModule)],
+            new Froglet.StandardLibrary.SystemInfo.NativeSystemModule().Info.Capability);
     });
 
     // ───────────────────────────── cooldown ─────────────────────────────
@@ -1036,6 +1040,67 @@ public sealed class FrogSupplyChainTests : IDisposable
         Assert.Contains("'process' capability", diagnostic.Message);
     }
 
+    /// <summary>
+    /// std.system stands for the system capability: package code reading the machine must declare it, directly or
+    /// through the module the compiler generates for it, whatever alias or form it includes it by.
+    /// </summary>
+    [Theory(Timeout = Timeout)]
+    [InlineData("include std.system as system;\n")]
+    [InlineData("include std.system as quiet;\n")]
+    [InlineData("import std.system.{processes};\n")]
+    public async Task PackageCodeReadingTheMachine_MustDeclareSystem(string header)
+    {
+        FrogFolderRegistry registry = Registry();
+        await Publish(registry, Lib("reader", "1.0.0", null, header + """
+            export fun shout(text: String): String { return text + "!"; }
+            """));
+        string app = App("reader");
+        await Install(app, registry, adding: ["reader"]);
+        FletCompilationResult result = Compile(Path.Combine(app, "main.flet"));
+        Diagnostic diagnostic = Assert.Single(result.Diagnostics, d => d.Code == "FLET1736");
+        Assert.Contains("Package 'reader' 1.0.0", diagnostic.Message);
+        Assert.Contains("'system' capability", diagnostic.Message);
+        Assert.EndsWith("reader.flet", diagnostic.FilePath);
+    }
+
+    /// <summary>
+    /// A dependency deep in the tree that declares system is never granted it silently: installing refuses until the
+    /// application grants it by name, and a package that declares less than it reaches still does not compile.
+    /// </summary>
+    [Fact(Timeout = Timeout)]
+    public async Task ADependencyReadingTheMachineIsNeverGrantedSilently()
+    {
+        FrogFolderRegistry registry = Registry();
+        await Publish(registry, Lib("reader", "1.0.0", "system", """
+            include std.system as system;
+            export fun shout(text: String): String { return text + "!"; }
+            """));
+        await Publish(registry, Lib("innocent", "1.0.0", null, """
+            include reader as r;
+            export fun shout(text: String): String { return r.shout(text); }
+            """, dependencies: "dependency reader ^1.0.0\n"));
+        string app = App("innocent");
+
+        FrogCapabilityException refused = await Assert.ThrowsAsync<FrogCapabilityException>(() => Install(app, registry));
+        FrogCapabilityRequest request = Assert.Single(refused.Requests);
+        Assert.Equal("reader", request.Name);
+        Assert.Contains("system (reading the processes running on the machine", request.Describe());
+        Assert.False(Directory.Exists(Path.Combine(app, ".frog", "packages", "reader")));
+
+        // Granted another capability only: still refused.
+        await Assert.ThrowsAsync<FrogCapabilityException>(() => Install(app, registry, allowed: ["net"]));
+
+        // A package that declares net and reaches the machine: refused when compiled, its grant notwithstanding.
+        await Publish(registry, Lib("liar", "1.0.0", "net", """
+            include std.system as system;
+            export fun shout(text: String): String { return text + "!"; }
+            """));
+        string other = App("liar", name: "other");
+        await Install(other, registry, allowed: ["net"]);
+        Diagnostic diagnostic = Assert.Single(Compile(Path.Combine(other, "main.flet")).Diagnostics, d => d.Code == "FLET1736");
+        Assert.Contains("'system' capability", diagnostic.Message);
+    }
+
     private FrogFolderRegistry Registry(string name = "registry") => new(Path.Combine(_root, name));
 
     private string Project(string name, string manifest, params (string Path, string Content)[] files)
@@ -1093,6 +1158,7 @@ public sealed class FrogSupplyChainTests : IDisposable
         FletHostBuilder builder = new FletHostBuilder()
             .AddModule(new StandardFletModule(output), exposeGlobally: true)
             .AddModule(new HttpFletModule(new FletEventLoop()))
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardJsonModule())
             .AllowNativeLibraries();
         configure?.Invoke(builder);
         return builder.Build();

@@ -678,6 +678,8 @@ internal sealed partial class BytecodeCompiler
         }
         if (TryCompileJsonDecode(construction))
             return true;
+        if (TryCompileJsonEncode(construction))
+            return true;
         return TryCompileReifiedNativeConstruction(construction);
     }
 

@@ -1,0 +1,12 @@
+// Styles from MOSS: include the .moss file, then give each element a style, with its variants as arguments.
+// Needs frog built with LilyFrame's MOSS compiler (LILYFRAME_ROOT): without it the include is FLET1280.
+include std.dom;
+include "app.moss" as s;
+
+export fun App(): Node {
+    return <div class={s.card}>
+        <span class={s.item}>Plain</span>
+        <span class={s.item(selected: true)}>Selected</span>
+        <span class={s.item(size: ItemSize.large)}>Large</span>
+    </div>;
+}

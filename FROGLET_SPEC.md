@@ -835,10 +835,25 @@ The current reference implementation provides `length`, `isEmpty`, `contains`, `
 String are not real-time safe. String indexing remains planned work.
 
 Lists are mutable and ordered. The implemented members are `length`, `add`, `removeAt`, `contains`, `indexOf`,
-`clear`, `pop`, and `last`. Negative indexes count backward from the end for indexed reads, writes, and `removeAt`;
+`clear`, `pop`, `last`, and `sort`. Negative indexes count backward from the end for indexed reads, writes, and `removeAt`;
 `-1` selects the last value. Non-integer and out-of-range indexes produce `FLET2501`. A List is also Froglet's stack:
 `pop()` removes and returns the last value and `last` reads it without removing it; both are real-time safe, and both
 produce `FLET2507` on an empty List. There is no separate Stack type.
+
+`list.sort()` sorts a List in place, ascending, and `list.sort(compare)` sorts it by a function `fun(a, b): Int` that
+answers negative when `a` goes first, positive when `b` does and zero for a tie. Both are stable: equal values, and
+values the comparator ties, keep their order. Without a comparator the elements are all numbers or all Strings and
+compare as SortedSet keys do: numbers exactly (an Int against a Float by value, `2` and `2.0` tie), Strings ordinally
+by UTF-16 code unit (`"Apple"` before `"Zebra"` before `"apple"` before `"é"`), with no locale. The checker refuses a
+natural sort of an element type that cannot be ordered (`FLET1249`) and a comparator whose type is known not to be a
+two-parameter function of the element answering an integer (`FLET1216`); at run time, a value that cannot be ordered,
+a NaN, or a mix of numbers and Strings is `FLET2508`, a comparator that is not a function is `FLET2028` (`FLET2029`
+for a wrong number of parameters), one that answers anything but an Int is `FLET3002`, and one that changes the List
+is `FLET2504`. A comparator that fails propagates its failure unchanged (a `try` around the sort catches what it
+threw) and leaves the List as it was. Every backend runs the same bottom-up merge sort, so the comparator is called
+the same number of times with the same pairs on the VM, typed IL, native C and the web; O(n log n) comparisons and
+O(n) extra memory. A sort moves the List's version, so sorting a List while iterating it is `FLET2504`. `sort` is not
+real-time safe.
 
 `List<T>` and `Map<K, V>` are the implemented generic collection contracts. Homogeneous List literals infer their exact element type. An
 Numeric combinations use the central promotion rules from section 5; combinations without a concrete safe result
@@ -862,7 +877,7 @@ tombstone that the map compacts in place, never changing the insertion order a p
 `ReadList<T>` and `ReadMap<K, V>` are read-only views. A `List<T>` is assignable to `ReadList<T>` and a `Map<K, V>` to
 `ReadMap<K, V>`; a view offers the reading members (`length`, `contains`, `indexOf`, `last`, `containsKey`, `get`),
 indexed reads, slicing and iteration exactly as the collection does, and the checker refuses `add`, `removeAt`, `pop`,
-`clear`, `set`, `remove`, indexed and compound index assignment, and `ref` to an element (`FLET1289`). `Set`, `Deque`
+`sort`, `clear`, `set`, `remove`, indexed and compound index assignment, and `ref` to an element (`FLET1289`). `Set`, `Deque`
 and `PriorityQueue` have no read-only view yet. Because nothing is written
 through a view, `ReadList` is covariant in its element and `ReadMap` in its value (`List<Int>` is assignable to
 `ReadList<Number>`, `ReadMap<String, Int>` to `ReadMap<String, Number?>`); the key stays invariant, since `get` and
@@ -1559,7 +1574,11 @@ timeout.cancel();                           // true: it never completes, and not
 
 - The host chooses the clock with `FletHostBuilder.UseClock`: `FletClock.System`, the default, is real time from a
   monotonic stopwatch; a `FletTestClock` starts at `0s` and moves only forward. `now()` returns the clock's `Now` as a
-  `Duration`, on the VM and on typed IL.
+  `Duration`, on the VM and on typed IL. Natively (C, `frog build --lib` included) `now()` reads the platform's
+  monotonic clock (`clock_gettime(CLOCK_MONOTONIC)` on POSIX, `QueryPerformanceCounter` on Windows) and on the web
+  `performance.now()`; both count seconds from the first reading in the process or page, as `FletClock.System`
+  counts from its first use. Only the meaning is shared: the origin is each process's own, so a reading is compared
+  with another reading of the same program, never with wall-clock time. `sleep` stays on the VM.
 - **Timers belong to the virtual machine that made them** and fire on its scheduler, ordered by deadline and then by
   creation: two sleeps due at the same instant complete in the order they were started, and a continuation after a
   timer is posted like any other. `sleep` with zero or a negative duration completes on the next timer turn, after

@@ -15,6 +15,7 @@ namespace Froglet.ProjectSystem;
 /// <item><term><see cref="Fs"/></term><description>a module declaring <c>fs</c> (a future <c>std.fs</c>)</description></item>
 /// <item><term><see cref="Process"/></term><description>a module declaring <c>process</c> (a future <c>std.process</c>)</description></item>
 /// <item><term><see cref="Env"/></term><description>a module declaring <c>env</c> (environment variables)</description></item>
+/// <item><term><see cref="System"/></term><description>a module declaring <c>system</c>: <c>std.system</c>, which reads the machine's processes and their memory</description></item>
 /// <item><term><see cref="Ffi"/></term><description>any <c>extern "library" fun …</c> declaration: native code can do everything the others guard</description></item>
 /// </list>
 /// <c>std</c> (and <c>std.sync</c>) need none: computing, collections, text, <c>print</c>. A module that does not
@@ -27,14 +28,15 @@ public static class FletCapabilities
     public const string Process = "process";
     public const string Env = "env";
     public const string Ffi = "ffi";
+    public const string System = "system";
 
     /// <summary>
-    /// Every capability, in the order they are documented and printed: the five above, then the device capabilities
+    /// Every capability, in the order they are documented and printed: the six above, then the device capabilities
     /// (FROGLET_SPEC.md §15.4.8), which a package whose code reaches a camera or a position declares the same way.
     /// </summary>
     public static IReadOnlyList<string> All { get; } =
-        [Net, Fs, Process, Env, Ffi, .. FletDeviceCapabilities.All.Select(capability => capability.Name)
-            .Where(name => name is not (Net or Fs or Process or Env or Ffi))];
+        [Net, Fs, Process, Env, Ffi, System, .. FletDeviceCapabilities.All.Select(capability => capability.Name)
+            .Where(name => name is not (Net or Fs or Process or Env or Ffi or System))];
 
     public static bool IsKnown(string? name) => name is not null && All.Contains(name, StringComparer.Ordinal);
 
@@ -46,6 +48,7 @@ public static class FletCapabilities
         Process => "starting programs",
         Env => "reading environment variables",
         Ffi => "native code through extern, which can do anything the program can",
+        System => "reading the processes running on the machine and what memory each holds",
         _ => FletDeviceCapabilities.Find(capability)?.Summary ?? capability
     };
 

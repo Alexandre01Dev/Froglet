@@ -129,6 +129,7 @@ public static class FrogDiagnosticCatalog
         public const string Il = "The IL tier (frog run --il)";
         public const string C = "The C backend (frog run --native)";
         public const string Workers = "Workers and move";
+        public const string Markup = "Markup and state (.fletx)";
         public const string Platforms = "Platforms";
         public const string Capabilities = "Capabilities and application settings";
     }
@@ -178,6 +179,16 @@ public static class FrogDiagnosticCatalog
             return (Families.C, "The C backend cannot compile this program yet: it covers numbers, booleans, records, " +
                 "enums and lists, starting from one function without parameters.",
                 "Run the program on the VM (frog run --vm), which supports every Froglet program.", compile);
+        }
+        // Markup and state in a .fletx file (Docs/froglet/fletx.md): FLET1910 to FLET1939.
+        if (code.Length == 8 && code.StartsWith("FLET19", StringComparison.Ordinal) &&
+            int.TryParse(code.AsSpan(4), out int markup) && markup is >= 1910 and <= 1939)
+        {
+            return (Families.Markup, "The markup or the state of a .fletx component is not what Froglet takes: a tag left " +
+                "open, an element or an attribute HTML does not have, an element a component may not hold (script, style, " +
+                "iframe), an event given a string, a javascript: address, a value markup cannot show, or a state hidden, " +
+                "assigned inside an expression, or left without its first value.",
+                "The message says which and how to write it; Docs/froglet/fletx.md has every rule with an example.", compile);
         }
         string group = code.Length >= 6 ? code[4..6] : "";
         return group switch
@@ -411,7 +422,7 @@ public static class FrogDiagnosticCatalog
             "// file: tools.flet\nexport fun helper(): Int {\n    return 2;\n}\n// file: main.flet\nimport tools.{helper};\nprint(helper());\n");
         yield return Compile("FLET1307", Families.Modules,
             "Only the entry file runs code at its top level; an imported module may only declare things (functions, " +
-            "classes, records, enums, events).",
+            "classes, records, enums, and variables of its own, which are set before the entry runs).",
             "Move the statements into the entry file, or into a function the entry file calls.",
             "// file: tools.flet\nprint(\"loading tools\");\nexport fun shown(): Int {\n    return 1;\n}\n// file: main.flet\nimport tools.{shown};\nprint(shown());\n",
             "// file: tools.flet\nexport fun shown(): Int {\n    return 1;\n}\n// file: main.flet\nimport tools.{shown};\nprint(\"loading tools\");\nprint(shown());\n");
