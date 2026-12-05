@@ -399,6 +399,13 @@ public sealed class ManifestGoldenTests
         {
             foreach (string line in FletManifestMigration.Fingerprint(manifest).Split('\n', StringSplitOptions.RemoveEmptyEntries))
                 output.Append("    ").Append(Escape(line)).Append('\n');
+            // What the project forbids is not part of the migration's fingerprint; shown only when there is some.
+            if (manifest.Forbids.Entries.Count > 0)
+            {
+                output.Append("    forbids: ")
+                    .Append(string.Join(", ", manifest.Forbids.Entries.Select(forbid => $"{forbid.Kind} {Escape(forbid.Name)} line {forbid.Line}")))
+                    .Append('\n');
+            }
         }
     }
 
