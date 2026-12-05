@@ -811,24 +811,9 @@ internal sealed partial class Parser
         SyntaxToken identifier = MatchToken(SyntaxKind.IdentifierToken);
         TypeParameterListSyntax? typeParameters = ParseOptionalTypeParameterList();
         SyntaxToken openParenthesis = MatchToken(SyntaxKind.OpenParenthesisToken);
-        List<ParameterSyntax> parameters = [];
-
-        while (Current.Kind is not SyntaxKind.CloseParenthesisToken and not SyntaxKind.EndOfFileToken)
-        {
-            parameters.Add(ParseParameter());
-            if (Current.Kind != SyntaxKind.CommaToken)
-                break;
-            NextToken();
-        }
-
+        List<ParameterSyntax> parameters = ParseParameterList();
         SyntaxToken closeParenthesis = MatchToken(SyntaxKind.CloseParenthesisToken);
-        SyntaxToken? returnTypeColon = null;
-        TypeReferenceSyntax? returnType = null;
-        if (Current.Kind == SyntaxKind.ColonToken)
-        {
-            returnTypeColon = NextToken();
-            returnType = ParseTypeReference();
-        }
+        TypeReferenceSyntax? returnType = ParseOptionalReturnType(out SyntaxToken? returnTypeColon);
         BlockStatementSyntax? body;
         if (Current.Kind == SyntaxKind.OpenBraceToken)
         {
@@ -891,23 +876,9 @@ internal sealed partial class Parser
         SyntaxToken funKeyword = MatchToken(SyntaxKind.FunKeyword);
         SyntaxToken identifier = MatchToken(SyntaxKind.IdentifierToken);
         SyntaxToken openParenthesis = MatchToken(SyntaxKind.OpenParenthesisToken);
-        List<ParameterSyntax> parameters = [];
-        while (Current.Kind is not SyntaxKind.CloseParenthesisToken and not SyntaxKind.EndOfFileToken)
-        {
-            parameters.Add(ParseParameter());
-            if (Current.Kind != SyntaxKind.CommaToken)
-                break;
-            NextToken();
-        }
-
+        List<ParameterSyntax> parameters = ParseParameterList();
         SyntaxToken closeParenthesis = MatchToken(SyntaxKind.CloseParenthesisToken);
-        SyntaxToken? returnTypeColon = null;
-        TypeReferenceSyntax? returnType = null;
-        if (Current.Kind == SyntaxKind.ColonToken)
-        {
-            returnTypeColon = NextToken();
-            returnType = ParseTypeReference();
-        }
+        TypeReferenceSyntax? returnType = ParseOptionalReturnType(out SyntaxToken? returnTypeColon);
 
         SyntaxToken? asKeyword = null;
         SyntaxToken? symbol = null;
@@ -958,18 +929,7 @@ internal sealed partial class Parser
         SyntaxToken initKeyword = MatchToken(SyntaxKind.InitKeyword);
         SyntaxToken? name = Current.Kind == SyntaxKind.IdentifierToken ? NextToken() : null;
         SyntaxToken openParenthesis = MatchToken(SyntaxKind.OpenParenthesisToken);
-        List<ParameterSyntax> parameters = [];
-
-        while (Current.Kind is not SyntaxKind.CloseParenthesisToken and not SyntaxKind.EndOfFileToken)
-        {
-            parameters.Add(ParseParameter());
-            if (Current.Kind != SyntaxKind.CommaToken)
-            {
-                break;
-            }
-            NextToken();
-        }
-
+        List<ParameterSyntax> parameters = ParseParameterList();
         SyntaxToken closeParenthesis = MatchToken(SyntaxKind.CloseParenthesisToken);
         SkipSeparators();
         BlockStatementSyntax body = ParseRequiredBlock("constructor declaration");
@@ -1004,15 +964,7 @@ internal sealed partial class Parser
         }
 
         MatchToken(SyntaxKind.OpenParenthesisToken);
-        List<ParameterSyntax> parameters = [];
-        while (Current.Kind is not SyntaxKind.CloseParenthesisToken and not SyntaxKind.EndOfFileToken)
-        {
-            parameters.Add(ParseParameter());
-            if (Current.Kind != SyntaxKind.CommaToken)
-                break;
-            NextToken();
-        }
-
+        List<ParameterSyntax> parameters = ParseParameterList();
         MatchToken(SyntaxKind.CloseParenthesisToken);
         SyntaxToken? asyncKeyword = IsAsyncModifier(0) ? NextToken() : null;
         SkipSeparators();
@@ -1067,6 +1019,16 @@ internal sealed partial class Parser
             NextToken();
         }
         return parameters;
+    }
+
+    /// <summary>The <c>: Type</c> after a parameter list, when there is one.</summary>
+    private TypeReferenceSyntax? ParseOptionalReturnType(out SyntaxToken? colon)
+    {
+        colon = null;
+        if (Current.Kind != SyntaxKind.ColonToken)
+            return null;
+        colon = NextToken();
+        return ParseTypeReference();
     }
 
     private BlockStatementSyntax ParseRequiredBlock(string construct)
