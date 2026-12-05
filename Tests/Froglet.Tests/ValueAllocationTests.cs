@@ -84,4 +84,53 @@ public sealed class ValueAllocationTests
         Assert.DoesNotContain("error", expected);
         Assert.Equal(expected, OnIl(module, host, "kernel", argument));
     }
+
+    [Fact]
+    public void AFunctionValueCallAllocatesNoBoxOnTheIlTier()
+    {
+        // The call itself: the arguments' array the generated code builds, and nothing per argument or result.
+        FletHost host = CreateHost();
+        BytecodeModule module = Compile("""
+            fun apply(f: fun(Int, Float): Int, value: Int): Int { return f(value, 0.5); }
+            fun kernel(n: Int): Int {
+                Int total = 0;
+                var triple = fun(x: Int, y: Float): Int => x * 3;
+                Int index = 0;
+                while (index < n) { total += apply(triple, index); index += 1; }
+                return total;
+            }
+            """, host);
+        FletIlCompilationResult compiled = new FletIlCompiler(module, host).CompileFunction("kernel");
+        Assert.True(compiled.IsSuccess, compiled.FailureReason);
+        Func<long, long> kernel = compiled.Function!.CreateDelegate<Func<long, long>>();
+        Assert.Equal(3 * 4950, kernel(100));
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.Equal(3 * 4950, kernel(100));
+        long perCall = (GC.GetAllocatedBytesForCurrentThread() - before) / 100;
+        // A FletValue[2] is 72 bytes; the boxed path took more than 500.
+        Assert.True(perCall <= 80, $"{perCall} bytes per call");
+    }
+
+    // A function contract is checked on every call of a function that takes one; with its signature remembered, a
+    // value of another signature is still refused, on the first call and on the next.
+    [Fact]
+    public void AFunctionContractStillRefusesAnotherSignatureOnEveryCall()
+    {
+        FletHost host = CreateHost();
+        BytecodeModule module = Compile("""
+            fun apply(f: fun(Int): Int, value: Int): Int { return f(value); }
+            fun kernel(n: Int): Int { return apply(fun(x: Int): Int => x + n, n); }
+            fun wrong(n: Int): Int {
+                Any f = fun(x: Float): Int => n;
+                return apply(f, n);
+            }
+            """, host);
+        using FletVirtualMachine machine = new(module, host);
+        Assert.True(machine.Execute().IsSuccess);
+        for (int call = 0; call < 2; call++)
+        {
+            Assert.Equal(6, machine.InvokeFunction("kernel", [FletValue.FromInteger(3)]).Value.AsInteger());
+            Assert.Equal("FLET2005", machine.InvokeFunction("wrong", [FletValue.FromInteger(3)]).Error?.Code);
+        }
+    }
 }
