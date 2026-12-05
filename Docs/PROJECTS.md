@@ -56,6 +56,7 @@ for a script, a README or CI. The test suite checks that both give byte-for-byte
 | `--extension .toy` | a language package's file extension | `.<name>` |
 | `--json` | prints what was made as JSON | |
 | `--from-json` | reads the answers as JSON on stdin (§4) | |
+| `--gui` | asks them in the project window instead (`frog config --gui` opens it on an existing project) | |
 
 `frog new marsh` with only a name still works as before: an application, every answer at its default.
 
