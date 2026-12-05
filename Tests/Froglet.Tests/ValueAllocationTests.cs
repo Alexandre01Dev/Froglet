@@ -204,6 +204,24 @@ public sealed class ValueAllocationTests
         Assert.Equal(FletListForm.Int64, machine.InvokeFunction("form", [FletValue.FromInteger(4)]).Value.AsList().Form);
     }
 
+    // Each name read once and remembered: the second reading of a name must give what the first gave, a name that is
+    // not a Result included.
+    [Theory]
+    [InlineData("Result<Int, Error>", true, "Int", "Error")]
+    [InlineData("Result<List<Int>, Map<String, Int>>", true, "List<Int>", "Map<String, Int>")]
+    [InlineData("Result<Int>", false, "Any", "Any")]
+    [InlineData("Option<Int>", false, "Any", "Any")]
+    [InlineData("Result", false, "Any", "Any")]
+    public void AResultNameReadsTheSameEveryTime(string name, bool isResult, string success, string error)
+    {
+        for (int reading = 0; reading < 2; reading++)
+        {
+            Assert.Equal(isResult, FletTypeFacts.TryGetResultTypes(name, out string ok, out string err));
+            Assert.Equal(success, ok);
+            Assert.Equal(error, err);
+        }
+    }
+
     // A function contract is checked on every call of a function that takes one; with its signature remembered, a
     // value of another signature is still refused, on the first call and on the next.
     [Fact]
