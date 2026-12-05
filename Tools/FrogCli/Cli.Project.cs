@@ -53,7 +53,7 @@ internal sealed partial class Cli
             ("check [file.flet…]", "compile without running and show every problem"),
             ("test [file|folder…]", "run the *_test.flet files"),
             ("explain <code>", "what a diagnostic means, with an example and its fix"),
-            ("bind <header…> --lang c --lib <name>", "a package skeleton for a C, C++ or Rust library"),
+            ("bind <header…> --lang c --lib <name>", "a package skeleton for a C or C++ library"),
             ("debug", "the debug adapter an editor starts (Debug Adapter Protocol)"),
             ("trace [app] [--list]", "the engine's newest black box report (resume.md)"),
         ]);
