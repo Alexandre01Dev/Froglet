@@ -131,10 +131,19 @@ internal sealed class SourceModuleGraphResult(
     public IReadOnlyList<Diagnostic> Diagnostics { get; } = diagnostics;
 
     public bool IsSuccess => Graph is not null && Diagnostics.Count == 0;
+
+    /// <summary>
+    /// The source maps of the modules a provider wrote with one (a language workbench's lowering), by the path the
+    /// module is compiled under: its diagnostics belong in the file the user wrote.
+    /// </summary>
+    public IReadOnlyDictionary<string, FletSourceMap> SourceMaps { get; init; } =
+        new Dictionary<string, FletSourceMap>(StringComparer.Ordinal);
 }
 
 internal sealed class SourceModuleGraphBuilder
 {
+    private readonly Dictionary<string, FletSourceMap> _sourceMaps = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (SourceModule Module, bool IsStyle)> _providerSourceModules = new(StringComparer.Ordinal);
     private readonly FletHost _host;
     private readonly FletProjectSettings _projectSettings;
     private readonly string? _sourceRoot;
@@ -182,15 +191,15 @@ internal sealed class SourceModuleGraphBuilder
         builder.ValidateAutoIncludes();
         builder.ValidateFeatureAuthorizations();
         if (builder._diagnostics.Count > 0)
-            return new SourceModuleGraphResult(null, builder._diagnostics.ToArray());
+            return new SourceModuleGraphResult(null, builder._diagnostics.ToArray()) { SourceMaps = builder._sourceMaps };
 
         SourceModule entry = builder.LoadEntry(entryTree);
         if (builder._diagnostics.Count > 0)
-            return new SourceModuleGraphResult(null, builder._diagnostics.ToArray(), builder._providerModules);
+            return new SourceModuleGraphResult(null, builder._diagnostics.ToArray(), builder._providerModules) { SourceMaps = builder._sourceMaps };
 
         builder.CheckCapabilities();
         if (builder._diagnostics.Count > 0)
-            return new SourceModuleGraphResult(null, builder._diagnostics.ToArray(), builder._providerModules);
+            return new SourceModuleGraphResult(null, builder._diagnostics.ToArray(), builder._providerModules) { SourceMaps = builder._sourceMaps };
 
         SourceModuleGraph graph = new(
             entry,
@@ -200,7 +209,7 @@ internal sealed class SourceModuleGraphBuilder
             new FletFeatureRegistry(builder._activeFeatures.Values),
             builder._providerModules,
             projectSettings);
-        return new SourceModuleGraphResult(graph, Array.Empty<Diagnostic>());
+        return new SourceModuleGraphResult(graph, Array.Empty<Diagnostic>()) { SourceMaps = builder._sourceMaps };
     }
 
     private SourceModule LoadEntry(SyntaxTree entryTree)
@@ -585,6 +594,18 @@ internal sealed class SourceModuleGraphBuilder
         }
 
         FletConstantModule? constantModule = LoadConstantModule(provider, fullPath, module, include);
+        if (_providerSourceModules.TryGetValue(CanonicalKey(fullPath), out (SourceModule Module, bool IsStyle) sourced))
+        {
+            // The file is a module of functions and types (a language workbench's lowering): the alias's members are
+            // its exports, and its enums are also known under their own names.
+            AddSourceModuleExports(module, include, alias, sourced.Module, importedNames);
+            foreach ((string name, StatementSyntax declaration) in sourced.Module.Exports.OrderBy(export => export.Key, StringComparer.Ordinal))
+            {
+                if (declaration is EnumDeclarationSyntax)
+                    AddIncludedImport(module, include.Span, null, name, sourced.Module, name, null, null, importedNames);
+            }
+            return;
+        }
         if (constantModule is null)
             return;
 
@@ -643,6 +664,30 @@ internal sealed class SourceModuleGraphBuilder
 
         _providerModules.Add(new FletProviderModuleInfo(include.ModuleQualifiedName, fullPath, false, null));
         _constantModulesByPath[key] = module;
+        if (result.Source is { } generated && _diagnostics.Count == before)
+        {
+            // Compiled as a module of its own, under the path its source map names (a language workbench puts it
+            // beside the language's runtime), else under a name no file has.
+            string virtualPath = result.SourceMap?.GeneratedPath ?? "<" + Path.GetFileName(fullPath) + ">";
+            if (result.SourceMap is { } map)
+                _sourceMaps[virtualPath] = map;
+            SyntaxTree tree = ParseModuleTree(generated, virtualPath);
+            if (tree.Diagnostics.Count > 0)
+            {
+                _diagnostics.AddRange(tree.Diagnostics);
+                return null;
+            }
+            SourceModule sourceModule = CreateModule(tree, isEntry: false);
+            // A module lowered from a file the user wrote, holes included, is held to the project's capabilities like
+            // the project's own code (DESIGN-LANG-WORKBENCH.md §7.2); only host-generated text is unrestricted.
+            if (result.SourceMap is null)
+                _generatedModules.Add(sourceModule);
+            _generatedModuleNames[sourceModule] = include.ModuleQualifiedName;
+            string moduleKey = CanonicalKey(virtualPath + "#" + key);
+            _modulesByPath[moduleKey] = sourceModule;
+            VisitModule(sourceModule, moduleKey);
+            _providerSourceModules[key] = (sourceModule, result.IsStyleModule);
+        }
         return module;
     }
 

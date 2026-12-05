@@ -23,6 +23,7 @@
     "game development"
   ],
   "activationEvents": [
+    "onLanguage:dialogue",
     "onLanguage:fletx",
     "onLanguage:froglet",
     "onLanguage:froglet-interface",
@@ -259,6 +260,16 @@
       ]
     },
     "languages": [
+      {
+        "id": "dialogue",
+        "aliases": [
+          "Dialogue",
+          "dlg"
+        ],
+        "extensions": [
+          ".dlg"
+        ]
+      },
       {
         "id": "fletx",
         "aliases": [

@@ -1,0 +1,17 @@
+// The entry point of the self-hosted compiler: reads the list file named by FLETSH_LIST (one "input<TAB>output"
+// per line), runs the stage named by FLETSH_MODE (lex, parse) on each input and writes its dump to the output.
+// Froglet programs receive no command-line arguments (GAPS.md §2), hence the environment.
+import Host.Files.{environmentVariable};
+import Driver.{runList};
+
+fun run(): Int {
+    String mode = environmentVariable("FLETSH_MODE") ?? "lex";
+    String? listPath = environmentVariable("FLETSH_LIST");
+    if (listPath == null) {
+        print("FLETSH_LIST is not set.");
+        return 2;
+    }
+    return runList(listPath, mode);
+}
+
+run();
