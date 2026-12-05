@@ -46,11 +46,14 @@ Every figure the system did not give is `null`, never a plausible zero.
 | `stats(folder): Map<String, Json>` | a stats folder's `<pid>-<n>.json` and `<pid>-window.json` files: only a folder an `environments` answer named (or the host's own environment), opened without following a link |
 | `running(pid): Bool` | whether the process runs (one the system will not open counts) |
 | `clock(): Clock` | now, in ms since 1970, and the local offset from UTC in minutes |
-| `setting(name): String` / `keep(name, text)` | the program's own settings (a name of 1 to 32 of `a-z`, `0-9`, `-`; 64 KiB at most) |
+| `setting(name): String` / `keep(name, text)` | the program's own settings (a name of 1 to 32 of `a-z`, `0-9`, `-`, not one of Windows' device names `con`, `prn`, `aux`, `nul`, `com0`-`com9`, `lpt0`-`lpt9`; 64 KiB each, 64 settings at most), kept by library and by site |
 
-Bounds, the host's: 4096 pids a call, an answer of 16 MiB, 256 stats files of 1 MiB each, 64 MiB a file of /proc. Linux reads `/proc` (smaps,
-DRM's fdinfo for the GPU); Windows the system's process table, PDH's GPU counters and the display adapters; macOS
-`/bin/ps` and `/usr/bin/footprint`, by absolute path, never through `PATH`.
+Bounds, the host's: 4096 pids a call, an answer of 16 MiB (refused as soon as it grows past that, never cut), 256
+stats files of 1 MiB each (written again as JSON from what was parsed), the last 64 stats folders named, 64 MiB a file
+of /proc. Each call counts 1/200 of a page turn's work, and its answer's length: a turn makes a few hundred calls at
+most. Linux reads `/proc` (smaps, DRM's fdinfo for the GPU); Windows the system's process table, PDH's GPU counters
+and the display adapters; macOS the kernel's own interfaces (libproc's `proc_listallpids`, `proc_pidinfo`,
+`proc_pid_rusage`, `sysctl`'s `KERN_PROCARGS2`), launching no program and taking no task port.
 
 ## What it never does (class A)
 
@@ -58,7 +61,10 @@ DRM's fdinfo for the GPU); Windows the system's process table, PDH's GPU counter
   for `PROCESS_QUERY_LIMITED_INFORMATION` only).
 - Read more of an environment than `UNBOUND_ELECTRON_HEAP_STATS` and `FROGLIGHT_STATS`: the list is fixed in the
   host's native code, not configurable from Froglet.
-- Follow a link: a stats folder and the settings folder are opened without following one, their files relative to the
-  open folder (`openat`, `O_NOFOLLOW`; Windows: no reparse point), each read bounded.
+- Follow a link others could change: a stats folder and the settings folder are walked from `/` one folder at a time
+  (`openat`, `O_NOFOLLOW`), a link on the way followed only when root or the program's user owns it in a folder only
+  they may change (macOS' `/var`, `/tmp`), never as the last name; their files are opened relative to the open folder,
+  without following a link, each read bounded. Windows: the folder is held open, not a reparse point and not
+  renamable while held, and a file is read only when its final path is directly in the folder's.
 - Answer a package that was not granted `system` in `frog.lock` (FLET1736), or an application without the
   `capability system` line (FLET4202).

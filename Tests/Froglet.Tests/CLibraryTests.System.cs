@@ -33,6 +33,15 @@ public sealed partial class CLibraryTests
         }
 
         export fun runningOf(pid: Int): Bool { return system.running(pid); }
+
+        // (A refusal caught, then thrown again after another refusal: it still says its own reason.)
+        export fun rethrowsTheFirst(): Bool {
+            try { system.processes(); } catch (error) {
+                try { system.processes(); } catch (other) { }
+                throw error;
+            }
+            return false;
+        }
         """;
 
     /// <summary>
@@ -66,7 +75,9 @@ public sealed partial class CLibraryTests
         if (Need(CCompiler(), "C compiler") is not { } compiler)
             return;
         string main = CPrelude("page") + """
-            static int mode = 0; /* 0 answers, 1 refuses with a reason, 2 refuses silently, 3 a long reason, 4 not UTF-8 */
+            static int mode = 0; /* 0 answers, 1 refuses with a reason, 2 refuses silently, 3 a long reason, 4 not UTF-8,
+                                    5 refuses with a reason of its own each time */
+            static int refusals = 0;
             static char long_reason[700];
             static char kept[64] = "";
             static void host(void *context, const FrogletDomCall *call, FrogletDomResult *result) {
@@ -91,6 +102,9 @@ public sealed partial class CLibraryTests
                     answer = long_reason;
                 } else if (mode == 4) {
                     answer = "\xff\xfe";
+                } else if (mode == 5) {
+                    result->status = 1;
+                    answer = refusals++ == 0 ? "std.system: the first reason" : "std.system: the second reason";
                 } else if (call->text_length == 9 && memcmp(call->text, "available", 9) == 0) {
                     answer = "true";
                 } else if (call->text_length == 9 && memcmp(call->text, "processes", 9) == 0) {
@@ -173,6 +187,9 @@ public sealed partial class CLibraryTests
                 mode = 4;
                 line("not UTF-8");
                 says(page_count(rt, &number));
+                mode = 5;
+                line("first reason kept");
+                says(page_rethrowsTheFirst(rt, &yes));
                 page_runtime_destroy(rt);
                 return 0;
             }
@@ -193,6 +210,7 @@ public sealed partial class CLibraryTests
             refused silently: [processes]status 2 FLET3006|std.system: the page host refused (it is not granted `system`, or older than std.system).
             long reason: [processes]status 2 FLET3006 length 479 ends 61
             not UTF-8: [processes]status 2 FLET3305|The page answered text that is not UTF-8.
+            first reason kept: [processes][processes]status 2 FLET3006|std.system: the first reason
             """.ReplaceLineEndings("\n"), BuildAndRun(compiler, library, main).ReplaceLineEndings("\n"));
     }
 }

@@ -722,8 +722,9 @@ internal static class FletCDom
     /// <summary>
     /// std.system natively: every verb is operation 190 of the attached page host (<c>text</c> the verb, <c>text2</c>
     /// its argument), its answer the text. A refusal — no host, a host that does not know the operation, a page not
-    /// granted <c>system</c> — fails with FLET3006 and the host's reason, kept in a buffer of its own (a status holds
-    /// only a message that outlives it) and cut to 480 bytes at a character's start. <c>available</c> asks the verb
+    /// granted <c>system</c> — fails with FLET3006 and the host's reason, kept as an Error's message is (a status
+    /// holds only a message that outlives it; a buffer of its own when memory runs out) and cut to 480 bytes at a
+    /// character's start. <c>available</c> asks the verb
     /// of that name and never fails.
     /// </summary>
     internal static readonly string SystemRuntime = """
@@ -742,6 +743,25 @@ internal static class FletCDom
                 while (length > 0 && ((unsigned char)said[length] & 0xC0u) == 0x80u)
                     length--;
             }
+            /* Kept as an Error's message is, until the entry point after this one returns: a refusal caught still
+               says its own reason after the next one. */
+            FrogletErrorObject *entry = (FrogletErrorObject *)malloc(sizeof *entry);
+            char *kept = (char *)malloc(length + 1);
+            if (entry != NULL && kept != NULL) {
+                memcpy(kept, said, length);
+                kept[length] = '\0';
+                entry->value = froglet_null();
+                entry->code = "FLET3006";
+                entry->message = kept;
+                entry->owned_code = NULL;
+                entry->owned_message = kept;
+                entry->next = froglet_error_objects;
+                froglet_error_objects = entry;
+                froglet_fail(status, "FLET3006", kept);
+                return;
+            }
+            free(entry);
+            free(kept);
             memcpy(froglet_system_reason, said, length);
             froglet_system_reason[length] = '\0';
             froglet_fail(status, "FLET3006", froglet_system_reason);
