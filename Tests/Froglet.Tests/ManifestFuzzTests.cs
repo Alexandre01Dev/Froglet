@@ -121,6 +121,19 @@ public sealed class ManifestFuzzTests
         FletManifestSyntax.Parse(SourceText.From(text, $"{FletProjectManifest.DefaultFileName}"), diagnostics);
         AssertInside(text, diagnostics);
 
+        // The legacy warning stays inside the text and, on a block, underlines its 'project' keyword.
+        foreach (string path in new[] { FletProjectManifest.DefaultFileName, FletProjectManifest.LegacyFileName })
+        {
+            if (FletManifestMigration.LegacyWarning(text, path) is not { } warning)
+            {
+                Assert.True(block && path == FletProjectManifest.DefaultFileName);
+                continue;
+            }
+            AssertInside(text, [warning]);
+            if (block)
+                Assert.Equal("project", text.Substring(warning.Span.Start, warning.Span.Length));
+        }
+
         FletProjectManifestResult result = FletProjectManifest.ParsePackageManifest(text);
         AssertInside(text, result.Diagnostics);
         Assert.Equal(block ? FletManifestFormat.Block : FletManifestFormat.Lines, result.Format);

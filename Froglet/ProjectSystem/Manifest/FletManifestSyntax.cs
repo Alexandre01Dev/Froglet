@@ -194,7 +194,7 @@ public static class FletManifestSyntax
         return next is ' ' or '\t' or '{' or '\r' or '\n' or '/';
     }
 
-    private static int SkipBlanksAndComments(string text, int index)
+    internal static int SkipBlanksAndComments(string text, int index)
     {
         while (index < text.Length)
         {
@@ -324,7 +324,10 @@ public static class FletManifestSyntax
             if (IsWord(Current))
                 name = ParseName();
             else if (Current.Kind == SyntaxKind.StringToken)
-                Report(Current.Span, "The project's name is written without quotes: project weather { … }.");
+            {
+                // Reported once: the string is skipped, so the '{' that follows is not reported missing too.
+                Report(Next().Span, "The project's name is written without quotes: project weather { … }.");
+            }
 
             SkipNewLines();
             if (Current.Kind != SyntaxKind.OpenBraceToken)

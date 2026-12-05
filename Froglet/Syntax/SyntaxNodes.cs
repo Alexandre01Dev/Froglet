@@ -751,6 +751,25 @@ public sealed class FunctionDeclarationSyntax(
     /// <summary>Whether this declares a function implemented by a native library rather than by a body.</summary>
     public bool IsExtern => ExternKeyword is not null;
 
+    /// <summary>
+    /// Whether this extern is a member of an <c>extern "library" { ... }</c> block: its library literal is the
+    /// block's, written before it, and its extern keyword an empty token where its <c>fun</c> starts.
+    /// </summary>
+    public bool IsExternBlockMember =>
+        ExternKeyword is not null && ExternLibrary is not null && ExternLibrary.Span.Start < ExternKeyword.Span.Start;
+
+    /// <summary>
+    /// Where a diagnostic about the extern's library points: <c>extern "library"</c> of a one-line extern, the
+    /// block's library literal for a block member.
+    /// </summary>
+    public TextSpan ExternHeaderSpan => ExternKeyword is null
+        ? Identifier.Span
+        : ExternLibrary is null
+            ? ExternKeyword.Span
+            : IsExternBlockMember
+                ? ExternLibrary.Span
+                : TextSpan.FromBounds(ExternKeyword.Span.Start, ExternLibrary.Span.End);
+
     /// <summary>The decoded library name of an extern function.</summary>
     public string? ExternLibraryName => ExternLibrary?.Value as string;
 

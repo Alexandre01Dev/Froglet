@@ -832,10 +832,16 @@ conversion and concatenation may allocate.
 
 The current reference implementation provides `length`, `isEmpty`, `contains`, `startsWith`, `endsWith`, `indexOf`,
 `substring`, `replace`, `trim`, `toUpper`, and `toLower`. Search operations are ordinal. Methods that produce a new
-String are not real-time safe. String indexing remains planned work.
+String are not real-time safe. String indexing remains planned work. `utf8Length` is the number of bytes the String
+takes in UTF-8, a lone surrogate counting as U+FFFD (three bytes): the length a C function receiving the String
+measures (§14.6.2). `toUtf8` and `fromUtf8` (§13.7) convert to and from the bytes.
 
 Lists are mutable and ordered. The implemented members are `length`, `add`, `removeAt`, `contains`, `indexOf`,
-`clear`, `pop`, and `last`. Negative indexes count backward from the end for indexed reads, writes, and `removeAt`;
+`clear`, `pop`, `last`, `resize`, and `truncate`. `resize(length, fill)` makes the List `length` values long,
+removing the values past it or appending `fill` until it is; `truncate(length)` removes the values from position
+`length` on and leaves a shorter List as it is. A length below 0 or above the largest List (2147483591) is `FLET3002`,
+and `fill` is checked as `add`'s argument is. Both are mutations: a List being iterated refuses them, and a
+read-only view does not have them. Negative indexes count backward from the end for indexed reads, writes, and `removeAt`;
 `-1` selects the last value. Non-integer and out-of-range indexes produce `FLET2501`. A List is also Froglet's stack:
 `pop()` removes and returns the last value and `last` reads it without removing it; both are real-time safe, and both
 produce `FLET2507` on an empty List. There is no separate Stack type.
@@ -2040,6 +2046,7 @@ clamp(value, minimum, maximum)
 panic(message)
 assert(condition, message = "Assertion failed")
 now()            sleep(duration)          (the host clock, §10.3)
+toUtf8(text)     fromUtf8(bytes)          (UTF-8, §13.7)
 ```
 
 Every one of them but `sleep`, which needs the VM's scheduler (§10.3), runs on the virtual machine and on typed IL
@@ -2196,6 +2203,17 @@ Where the calls go depends on the backend:
   false.
 - **Web build**: `performance.mark(name, { detail })`, and a mark plus `performance.measure` for a phase; a plot is a
   mark whose detail is the value, a frame a mark named `frame` (or by its own name); `report` answers false. Every call is guarded, so a page never throws because of tracing.
+
+### 13.7 UTF-8
+
+`toUtf8(text)` returns a new `List<UInt8>` of the String's UTF-8 bytes, exactly the bytes a C function receiving the
+String reads (§14.6.2) — a lone surrogate encoded as U+FFFD, `EF BF BD` — except that U+0000 is kept as a zero byte
+rather than refused. `fromUtf8(bytes)` decodes a `List<UInt8>` into a new String, ill-formed UTF-8 becoming one
+U+FFFD per maximal subpart, .NET's rule and the native runtime's decoder's: `[237, 160, 128]` (an encoded surrogate)
+is three U+FFFD, `[240, 159, 144]` (a truncated four-byte sequence) one. An element outside 0 to 255, which the VM's
+unchecked `add` can leave in a `List<UInt8>`, is `FLET2005`. `text.utf8Length == toUtf8(text).length` for every
+String. All three run on the VM, in typed IL and natively with the same results; both functions allocate and are not
+real-time safe.
 
 ## 14. C# Bindings and Extension API
 
@@ -2416,9 +2434,33 @@ extern "physics" fun integrate(position: Vec2, velocity: Vec2, dt: Float): Vec2
 var length = root(pow(3.0) + pow(4.0));   // 5.0
 ```
 
-```ebnf
-externDecl = "extern", STRING, "fun", IDENTIFIER, "(", [parameters], ")", [":", typeRef], ["as", STRING] ;
+A library's declarations can be written once, in a block:
+
+```haxe
+extern "sqlite3" {
+    handle Connection close sqlite3_close_v2
+    const SQLITE_OK: Int32 = 0
+    const SQLITE_TRANSIENT: Pointer = -1
+    fun sqlite3_open_v2(filename: String, ref database: Connection, flags: Int32, vfs: String?): Int32
+    fun sqlite3_errmsg(database: Connection): String
+}
 ```
+
+```ebnf
+externDecl   = "extern", STRING, ( externFun | "{", { externMember }, "}" ) ;
+externFun    = "fun", IDENTIFIER, "(", [parameters], ")", [":", typeRef], ["as", STRING], ["free", STRING] ;
+externMember = ["export"], ( externFun
+                           | "handle", IDENTIFIER, "close", IDENTIFIER
+                           | "const", IDENTIFIER, ":", typeRef, "=", constantLiteral ) ;
+constantLiteral = ["-"], (INTEGER | FLOAT) | STRING | "true" | "false" ;
+```
+
+- A `fun` in a block is the one-line extern of the block's library: `extern "m" { fun cos(x: Float): Float }` and
+  `extern "m" fun cos(x: Float): Float` declare the same function, and declaring both is `FLET1207`. Members are
+  separated by newlines or `;`. `export extern "lib" { ... }` exports every member; `export` before one exports it.
+  `handle`, `close` and `const` are keywords only inside a block. Anything else there is `FLET1103`.
+- `handle Name close release` declares an opaque handle type of the block's library (§14.6.2, "Handles").
+- `const NAME: Type = literal` names a constant of the library (§14.6.2, "Constants").
 
 - The string after `extern` names the library (§14.6.3). `as "symbol"` binds to an exported C symbol other than the
   Froglet name, for a symbol that is not a valid or convenient Froglet name or that collides with one; the symbol
@@ -2426,7 +2468,7 @@ externDecl = "extern", STRING, "fun", IDENTIFIER, "(", [parameters], ")", [":", 
 - `extern` is a contextual keyword: it starts a declaration only when a string literal follows, so `extern` remains
   usable as an ordinary name.
 - An extern has no body. It is a module-scope declaration (`export extern ...` exports it); inside a function or a
-  block it is `FLET1854`.
+  block it is `FLET1854`, and so is an extern block.
 - Every parameter has an explicit type, and so does the result; an omitted result type means `Void`.
 - An extern **is a Froglet function**. Calls bind named arguments and defaults at the call site, arity and argument
   types are checked statically and at the parameter contracts at runtime, and the extern can be passed as a
@@ -2439,6 +2481,7 @@ externDecl = "extern", STRING, "fun", IDENTIFIER, "(", [parameters], ")", [":", 
 | `Bool` | `bool` | one byte, 0 or 1; any non-zero byte returned is `true` |
 | `Int8`, `Int16`, `Int32`, `Int` / `Int64` | `int8_t` … `int64_t` | |
 | `Byte` / `UInt8`, `UInt16`, `UInt32`, `UInt64` | `uint8_t` … `uint64_t` | a `UInt64` result above `Int64.MaxValue` is `FLET2003` on the VM, as any dynamic `UInt64` is |
+| `CLong`, `CULong` | `long`, `unsigned long` | aliases of `Int64` and `UInt64` on macOS and Linux, of `Int32` and `UInt32` on Windows, where C's `long` is 32 bits |
 | `Float32` | `float` | never widened to `double` on the way |
 | `Float` / `Float64` | `double` | |
 | `Void` (result only) | `void` | the call's value is `null` |
@@ -2448,6 +2491,9 @@ externDecl = "extern", STRING, "fun", IDENTIFIER, "(", [parameters], ")", [":", 
 | `String?` | `const char *` | `null` is `NULL`, both ways |
 | `Pointer` | `void *` | an opaque address only a native function produces; a `NULL` result is `FLET3105` |
 | `Pointer?` | `void *` | `null` is `NULL`, both ways |
+| a handle `H` of the block's library (parameter, result) | `T *` | the pointer the handle holds; a handle used after `dispose()` is `FLET3107`, a `NULL` result `FLET3105` |
+| `H?` | `T *` | `null` is `NULL`, both ways |
+| `ref h: H` (parameter only) | `T **` | the handle's pointer, `NULL` while it holds none; what the library writes there is the handle's afterwards |
 | `ref x: T`, `T` a number type, `Bool` or `Pointer[?]` (parameter only) | `T *` | an out or in-out parameter: `ref n: Int` is `int64_t *`, `ref p: Pointer?` is `void **` |
 | `ref xs: List<T>` (parameter only) | `T *` | the elements **without** their count, for a function that takes the count elsewhere |
 
@@ -2464,8 +2510,55 @@ pointer to `void free(void *)` from the same library, exactly once, and never a 
 **Pointers.** `Pointer` is a built-in type for a C handle — `sqlite3 *`, a C++ object, a Rust `Box`. Nothing but a
 `Pointer` is assignable to one and it has no literal, constructor, member or arithmetic (`Pointer p = 5`,
 `Int a = p` and `p + 1` are compile errors); it is compared, stored and handed back. At runtime it is erased to its
-address as an `Int`, as a newtype is to its underlying type, so `str` shows the address. A facade wraps each handle
-in a `Disposable` class whose `dispose` releases it with the library's own function.
+address as an `Int`, as a newtype is to its underlying type, so `str` shows the address. A handle declared in an
+extern block (below) is the `Disposable` class a facade would otherwise write around a `Pointer`.
+
+**Handles.** `handle Connection close sqlite3_close_v2` declares `Connection`, a `Disposable` class of the module (an
+exported one when the member is exported) that holds one pointer of the library and nothing else. `Connection()` holds
+none. An extern of the same block, or of another block of the same library in the module, takes and returns it in place
+of a `Pointer`:
+
+- a `Connection` parameter passes the pointer it holds; a `Connection?` parameter passes `NULL` for `null`;
+- a `Connection` result is a new `Connection` holding the returned pointer (`FLET3105` for `NULL`), a `Connection?`
+  result is `null` for `NULL`;
+- a `ref database: Connection` parameter is the `sqlite3 **` an open function fills: the call is given the handle
+  itself, without `ref` (`sqlite3_open_v2(path, connection, flags, null)`), its pointer — `NULL` while it holds none —
+  is passed by address, and what the library leaves there is what the handle holds afterwards, `NULL` included. What
+  was there before is replaced, as in C: pass a handle that holds nothing.
+
+`dispose()` passes the pointer to the release function once — `void release(T *)`, or any result, which is dropped —
+and forgets it; a second `dispose()` does nothing, so `using` and an explicit `dispose()` combine. Passing a handle
+that holds no pointer (disposed, or never filled) to a non-`ref` parameter is the runtime error `FLET3107`, before the
+library is called, on every backend. The release function may also be declared as a `fun` of the block taking the
+handle (`fun sqlite3_close_v2(database: Connection): Int32`): calling it releases and forgets the pointer as
+`dispose()` does, gives the C result, and is itself a use (`FLET3107` once released).
+
+The pointer is private: nothing but the handle's own functions reads it, and a handle is neither a `Pointer` nor
+another handle — `Connection` and `Statement` of one library are two types, so passing one for the other is a
+compile error, as `Pointer` for either is. A handle crosses only as itself, and only to its own library: a handle of
+another library, `ref h: H?`, `List<H>` or any handle in a type argument, a handle result with `free`, two handles
+of one name and a handle named after a built-in type are `FLET1860`, reported on the declaration that misuses it; a
+record with a handle field is `FLET1852`, as a record with any non-scalar field is. A handle result is a new owner each time, so a function that returns a pointer it does not hand over
+(`void *memset(void *, int, size_t)` returns its argument) is declared returning `Pointer`, never the handle — two
+handles holding one pointer release it twice. Handles add no code to the native call itself: a handle is an ordinary
+Froglet object around a `Pointer`, and the three backends call the same C signature as for `Pointer`.
+
+**Constants.** `const SQLITE_ROW: Int32 = 100` in a block names a number the library defines. It is a literal written
+at every use — its type is the declared one, it is never a variable (assigning it is `FLET1206`), a local of the same
+name shadows it, and it exists in a module that cannot run top-level code, such as an included one. Its type is
+`Bool`, a number type or `String`, its value a literal of that type in range, a negated number included; anything
+else — an expression, an out-of-range value, an unsupported type, two constants of one name — is `FLET1861`.
+A `Pointer` constant is the one way to name a sentinel address, C's `((void *)-1)` for `SQLITE_TRANSIENT`: a non-zero
+integer literal, `0` being `NULL` (`Pointer?` and `null` say that). It is not arithmetic: no expression can compute a
+Pointer. Constants are private to their module for now (`export const` is `FLET1861`): a facade exports the functions
+that use them.
+
+**`long`.** `CLong` and `CULong` are C's `long` and `unsigned long`, whose width the platform decides: 64 bits on
+macOS and Linux, 32 on Windows. They are aliases of the integer type of that width on the platform that compiles and
+runs the program, so they cross as that type and have its range and contract — a value that needs 64 bits is
+`FLET2005` on Windows. A program meant for both keeps such values within 32 bits or checks them. The native backend
+computes with `UInt64` only as a value crossing to and from a library, so a `CULong` read as an `Int` is a checked
+conversion (`FLET2005` above `Int64.MaxValue`) and arithmetic on it is done after that conversion.
 
 **Out-parameters.** A `ref` parameter is one C pointer to the argument's storage, written back when the call returns:
 natively the variable's own address, on the VM and in IL a cell holding its value, stored back through the
@@ -2571,7 +2664,8 @@ declaration, never a crash, and the next call tries again:
 | `FLET3102` | the library could not be loaded; the message lists every file tried |
 | `FLET3103` | the library does not export the symbol |
 | `FLET3104` | the runtime cannot generate the native call stub (no dynamic code, e.g. NativeAOT) |
-| `FLET3105` | the library returned `NULL`, or left it in a `ref Pointer`, where the declaration promises a String or a Pointer |
+| `FLET3105` | the library returned `NULL`, or left it in a `ref Pointer`, where the declaration promises a String, a Pointer or a handle |
+| `FLET3107` | a handle that holds no pointer — disposed, released, or never filled — was passed to the library |
 
 Libraries are never unloaded: a function pointer held by generated code has no owner that could know its last
 call has returned.
@@ -2653,8 +2747,7 @@ platform. Those names carry function ids and change when the module does; `frog 
 
 Records with nested fields, structs passed by pointer and records holding a `String` or a `Pointer`, callbacks
 (a Froglet function as a C function pointer), variadic functions such as `printf` or `curl_easy_setopt`, strings
-written back through `char **`, C types whose width depends on the platform (`long`), and calling conventions other
-than the platform's C one. `Docs/froglet/ffi-ownership.md` says what each of these needs. Extern calls are not checked by the real-time validator: an extern called from a
+written back through `char **`, exported extern constants, and calling conventions other than the platform's C one. `Docs/froglet/ffi-ownership.md` says what each of these needs. Extern calls are not checked by the real-time validator: an extern called from a
 real-time callback is trusted to be real-time safe.
 
 ### 14.7 Native Functions with Type Parameters
@@ -4010,8 +4103,12 @@ typeFirstVariableDecl
                   "=", expression ;
 functionDecl    = ["async"], "fun", IDENTIFIER, [typeParameters], "(", [parameters], ")",
                   [":", typeRef], block ;       (* async is contextual; see §10.1 *)
-externDecl      = "extern", STRING, "fun", IDENTIFIER, "(", [parameters], ")",
-                  [":", typeRef], ["as", STRING] ;   (* module scope only; see §14.6 *)
+externDecl      = "extern", STRING, (externFun | "{", {externMember}, "}") ;   (* module scope only; §14.6 *)
+externFun       = "fun", IDENTIFIER, "(", [parameters], ")", [":", typeRef], ["as", STRING],
+                  ["free", STRING] ;
+externMember    = ["export"], (externFun | "handle", IDENTIFIER, "close", IDENTIFIER
+                  | "const", IDENTIFIER, ":", typeRef, "=", ["-"], (INTEGER | FLOAT) | STRING
+                  | "true" | "false") ;
 parameters      = parameter, {",", parameter} ;
 parameter       = ["ref"], IDENTIFIER, [":", typeRef], ["=", expression] ;
 typeRef         = IDENTIFIER, ["<", typeRef, {",", typeRef}, ">"], ["?"]

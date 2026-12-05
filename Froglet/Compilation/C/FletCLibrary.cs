@@ -1399,26 +1399,14 @@ internal sealed class CLibraryWriter
 
     private void RenderDomFunctions(StringBuilder c)
     {
-        c.Append(ApiMacro).Append(' ').Append(Status).Append(' ').Append(_name).Append("_dom_attach(").Append(Runtime)
-            .AppendLine(" *runtime, FrogletDomHostFn host, void *context) {");
-        c.AppendLine("""
-                FrogletLibRuntime *state = FLET_LIB_RUNTIME(runtime);
-                int32_t outcome = froglet_lib_enter(state, FLET_LIB_MAGIC);
-                if (outcome != FROGLET_LIB_OK)
-                    return outcome;
+        RenderDomFunction(c, "attach", ", FrogletDomHostFn host, void *context", """
                 froglet_dom_host = host;
                 froglet_dom_context = host != NULL ? context : NULL;
                 froglet_lib_leave();
                 return FROGLET_LIB_OK;
             }
             """);
-        c.Append(ApiMacro).Append(' ').Append(Status).Append(' ').Append(_name).Append("_dom_dispatch(").Append(Runtime)
-            .AppendLine(" *runtime, int64_t listener, int64_t event) {");
-        c.AppendLine("""
-                FrogletLibRuntime *state = FLET_LIB_RUNTIME(runtime);
-                int32_t outcome = froglet_lib_enter(state, FLET_LIB_MAGIC);
-                if (outcome != FROGLET_LIB_OK)
-                    return outcome;
+        RenderDomFunction(c, "dispatch", ", int64_t listener, int64_t event", """
                 FLET_LIB_PAGE_ENTER();
                 FrogletStatus status = FROGLET_OK;
                 if (!froglet_dom_listener_held(listener)) {
@@ -1433,26 +1421,16 @@ internal sealed class CLibraryWriter
                 return outcome;
             }
             """);
-        c.Append(ApiMacro).Append(' ').Append(Status).Append(' ').Append(_name).Append("_dom_forget(").Append(Runtime)
-            .AppendLine(" *runtime, int64_t listener) {");
-        c.AppendLine("""
-                FrogletLibRuntime *state = FLET_LIB_RUNTIME(runtime);
-                int32_t outcome = froglet_lib_enter(state, FLET_LIB_MAGIC);
-                if (outcome != FROGLET_LIB_OK)
-                    return outcome;
+        RenderDomFunction(c, "forget", ", int64_t listener", """
                 if (!froglet_dom_forget_listener(listener))
                     outcome = froglet_lib_misuse(state, "The listener is not one this runtime handed the host.");
                 froglet_lib_leave();
                 return outcome;
             }
             """);
-        c.Append(ApiMacro).Append(' ').Append(Status).Append(' ').Append(_name).Append("_dom_message(").Append(Runtime)
-            .AppendLine(" *runtime, int64_t listener, const char *channel, size_t channel_length, const char *payload, size_t payload_length) {");
-        c.AppendLine("""
-                FrogletLibRuntime *state = FLET_LIB_RUNTIME(runtime);
-                int32_t outcome = froglet_lib_enter(state, FLET_LIB_MAGIC);
-                if (outcome != FROGLET_LIB_OK)
-                    return outcome;
+        RenderDomFunction(c, "message",
+            ", int64_t listener, const char *channel, size_t channel_length, const char *payload, size_t payload_length",
+            """
                 FLET_LIB_PAGE_ENTER();
                 FrogletStatus status = FROGLET_OK;
                 FrogletValue arguments[2] = { froglet_null(), froglet_null() };
@@ -1491,6 +1469,23 @@ internal sealed class CLibraryWriter
                 return outcome;
             }
             """);
+    }
+
+    /// <summary>
+    /// One function of the page-script API: its signature, the entry every one of them makes into the runtime
+    /// (a runtime that refuses the call answers its status at once), then <paramref name="body"/>.
+    /// </summary>
+    private void RenderDomFunction(StringBuilder c, string name, string parameters, string body)
+    {
+        c.Append(ApiMacro).Append(' ').Append(Status).Append(' ').Append(_name).Append("_dom_").Append(name).Append('(')
+            .Append(Runtime).Append(" *runtime").Append(parameters).AppendLine(") {");
+        c.AppendLine("""
+                FrogletLibRuntime *state = FLET_LIB_RUNTIME(runtime);
+                int32_t outcome = froglet_lib_enter(state, FLET_LIB_MAGIC);
+                if (outcome != FROGLET_LIB_OK)
+                    return outcome;
+            """);
+        c.AppendLine(body);
     }
 
     private void RenderHandleFunctions(StringBuilder c, HandleType handle)
