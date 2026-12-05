@@ -1,3 +1,4 @@
+using Froglet.ProjectSystem;
 using System.Collections.Concurrent;
 using Froglet.Packages;
 using Froglet.Registry.Security;
@@ -226,7 +227,7 @@ public sealed class RegistryService(RegistryOptions options, Repository reposito
             .ConfigureAwait(false);
         if (result == InsertResult.VersionExists)
             throw new RegistryException(409, $"{name} {entry.Version} is already published: a published version never changes. " +
-                "Raise the version in froglet.fletproj (the 'version' line), then publish again.");
+                $"Raise the version in {FletProjectManifest.DefaultFileName}, then publish again.");
         if (result == InsertResult.NotOwner)
             throw new RegistryException(403, $"'{name}' was just created by someone else: only its owners publish new versions.");
         _indexCache.TryRemove(name, out _);

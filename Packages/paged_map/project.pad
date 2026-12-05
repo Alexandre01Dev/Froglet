@@ -1,0 +1,17 @@
+// project.pad — a map whose values live on disk.
+project paged_map {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "A map that keeps its keys in memory and pages its values to storage"
+    license     = "MIT OR Apache-2.0"
+    keywords    = ["map", "dictionary", "paged", "disk", "key", "value"]
+
+    include std
+
+    dependencies {
+        byte_buffer   = "^0.1.0"
+        block_storage = "^0.1.0"
+        append_log    = "^0.1.0"
+        paged_list    = "^0.1.0"
+    }
+}

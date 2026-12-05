@@ -112,6 +112,7 @@ try
         .WithHandler<RenameRequestHandler>()
         .WithHandler<FoldingRangeRequestHandler>()
         .WithHandler<SignatureHelpRequestHandler>()
+        .WithHandler<CodeActionRequestHandler>()
         .OnRequest<IntrospectDocumentParams, IntrospectDocumentResult>(
             IntrospectionEndpoints.DocumentMethod,
             request => Task.FromResult(introspection.Describe(request)))

@@ -168,7 +168,7 @@ public sealed class PlatformTests
     // ---- Manifest ----------------------------------------------------------------------------------------------
 
     private static FletProjectManifestResult Manifest(string text) =>
-        FletProjectManifest.Parse(text, "/project/froglet.fletproj");
+        FletProjectManifest.Parse(text, $"/project/{FletProjectManifest.DefaultFileName}");
 
     [Fact]
     public void Manifest_ReadsThePlatformsLine()
@@ -612,7 +612,7 @@ public sealed class PlatformTests
     public void Files_WithoutAPlatformsLine_TheWebAndNativeFilesOf15_3_CompileAsBefore()
     {
         string directory = ProjectFolder(
-            ("froglet.fletproj", "include std\n"),
+            ($"{FletProjectManifest.DefaultFileName}", "include std\n"),
             ("keys.flet", "export fun shortcut(): String { return \"Ctrl+S\" }\n"),
             ("keys.web.flet", "export fun shortcut(): String { return \"web\" }\nexport fun webOnly(): String { return \"w\" }\n"),
             ("keys.native.flet", "export fun shortcut(): String { return \"native\" }\n"),
@@ -638,7 +638,7 @@ public sealed class PlatformTests
     public void Files_AFileMayExportMoreThanTheContract_NeverLess()
     {
         string directory = ProjectFolder(
-            ("froglet.fletproj", "include std\nplatforms linux web\n"),
+            ($"{FletProjectManifest.DefaultFileName}", "include std\nplatforms linux web\n"),
             ("keys.flet", "export fun shortcut(): String { return \"Ctrl+S\" }\n"),
             ("keys.web.flet", "export fun shortcut(): String { return \"web\" }\nexport fun webOnly(): String { return \"w\" }\n"),
             ("main.flet", "include keys;\nprint(shortcut())\n"));
@@ -662,7 +662,7 @@ public sealed class PlatformTests
     public void Files_TheCompilationPlatformsProgramStartsFromTheGivenFile_TheOthersFromTheirs()
     {
         string directory = ProjectFolder(
-            ("froglet.fletproj", "include std\nplatforms linux android\n"),
+            ($"{FletProjectManifest.DefaultFileName}", "include std\nplatforms linux android\n"),
             ("main.flet", "print(\"base\")\n"),
             ("main.android.flet", "print(undefinedOnAndroid)\n"));
         try
@@ -687,7 +687,7 @@ public sealed class PlatformTests
         string directory = Directory.CreateTempSubdirectory("froglet-permissions").FullName;
         try
         {
-            File.WriteAllText(Path.Combine(directory, "froglet.fletproj"),
+            File.WriteAllText(Path.Combine(directory, $"{FletProjectManifest.DefaultFileName}"),
                 "include std\nplatforms linux\ncapability microphone \"Notes.\"\n");
             string entry = Path.Combine(directory, "main.flet");
             File.WriteAllText(entry, """

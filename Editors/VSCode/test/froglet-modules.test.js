@@ -12,6 +12,7 @@ const {
   getAutoImportCandidates,
   getAvailableEvents,
   getIncludedSymbols,
+  isProjectBlock,
   parseProjectManifest,
   parseFeatureManifest,
   parseModule
@@ -211,18 +212,39 @@ function fixtureIndex() {
   ], fixtureRoot);
 }
 
+test("a project block is told from the line format, whose reader must not see it", () => {
+  // The user's report: every line of a valid block came back as FLET1501 from the line reader.
+  const block = "// ecs\n/* the manifest */\n# old comment\nproject ecs {\n    version = \"0.1.0\"\n    forbid net, process\n}\n";
+  assert.equal(isProjectBlock(block), true);
+  assert.equal(isProjectBlock("\uFEFFproject{}"), true);
+  assert.equal(isProjectBlock("project"), true);
+  assert.equal(isProjectBlock("name ecs\nversion 0.1.0\n"), false);
+  assert.equal(isProjectBlock("projects ecs {}"), false);
+  assert.equal(isProjectBlock("project_x = 1"), false);
+  assert.equal(isProjectBlock("/* unterminated project {"), false);
+  assert.equal(isProjectBlock(""), false);
+});
+
 test("nearest parent main.flet or project manifest defines the conventional entry root", () => {
   const workspace = path.resolve("/workspace");
   const entryRoot = path.join(workspace, "Examples/Froglet/modules");
   const importedFile = path.join(entryRoot, "game/math.flet");
   const standaloneRoot = path.join(workspace, "Examples/Froglet/core");
   const standaloneFile = path.join(standaloneRoot, "sprite_movement.flet");
+  const legacyRoot = path.join(workspace, "Examples/Froglet/legacy");
+  const legacyFile = path.join(legacyRoot, "old.flet");
   const knownFiles = new Set([
     path.join(entryRoot, "main.flet"),
     importedFile,
-    path.join(standaloneRoot, "froglet.fletproj"),
-    standaloneFile
+    path.join(standaloneRoot, "project.pad"),
+    standaloneFile,
+    path.join(legacyRoot, "froglet.fletproj"),
+    legacyFile
   ]);
+  assert.equal(
+    findConventionalEntryRoot(legacyFile, workspace, (candidate) => knownFiles.has(candidate)),
+    legacyRoot
+  );
 
   assert.equal(
     findConventionalEntryRoot(importedFile, workspace, (candidate) => knownFiles.has(candidate)),

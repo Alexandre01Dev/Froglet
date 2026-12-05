@@ -16,7 +16,7 @@ $ frog publish --dry-run
 Ready to publish text 0.1.0 (dry run)
 README.md
 docs/api.json
-froglet.fletproj
+project.pad
 text.flet
 ```
 
@@ -49,7 +49,7 @@ text 0.1.0 is already published: a published version never changes.
 
 ## A package with a dependency
 
-`json` declares `dependency text ^0.1.0`. It installs its dependency before it is published, so that `frog publish`
+`json` declares `dependencies { text = "^0.1.0" }`. It installs its dependency before it is published, so that `frog publish`
 can compile it and run the runnable examples of its README and `docs/` against the real `text`. The registry was empty
 a minute ago, so every version is younger than a day: `--allow-new` takes it anyway (see [add.md](add.md)). An unsigned publish
 is refused now that the account has a key: `--no-sign` shows it.

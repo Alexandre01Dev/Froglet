@@ -922,7 +922,7 @@ internal sealed class SourceModuleGraphBuilder
             Report(
                 "FLET1736",
                 $"Package '{package.Name}' {package.Version} reaches {what}, which needs {need}, but the package does " +
-                $"not declare it, so it cannot be compiled into this project. Its froglet.fletproj must list it " +
+                $"not declare it, so it cannot be compiled into this project. Its {FletProjectManifest.DefaultFileName} must list it " +
                 $"('capabilities {capability}'); if you did not write '{package.Name}', remove it or report it to its author.",
                 module,
                 span);
@@ -936,7 +936,7 @@ internal sealed class SourceModuleGraphBuilder
         string who = metadata.Name is { } name ? $"Package '{name}'" : "This project";
         Report(
             "FLET1736",
-            $"{who} reaches {what}, which needs {need}, but its froglet.fletproj does not declare it; {fix}.",
+            $"{who} reaches {what}, which needs {need}, but its {FletProjectManifest.DefaultFileName} does not declare it; {fix}.",
             module,
             span);
     }
@@ -1215,7 +1215,7 @@ internal sealed class SourceModuleGraphBuilder
             {
                 Report(
                     "FLET1602",
-                    $"Feature '{featureName}' is installed but not authorized by froglet.fletproj.",
+                    $"Feature '{featureName}' is installed but not authorized by {FletProjectManifest.DefaultFileName}.",
                     module,
                     use.Span);
                 continue;

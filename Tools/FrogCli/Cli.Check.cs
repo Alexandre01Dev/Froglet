@@ -94,11 +94,11 @@ internal sealed partial class Cli
     // ───────────────────────────── shared by check and test ─────────────────────────────
 
     /// <summary>The project of the current folder, or a clear refusal naming <paramref name="verb"/>.</summary>
-    private static FrogProject CurrentProject(string verb, string hint)
+    private FrogProject CurrentProject(string verb, string hint)
     {
         string root = FrogProject.FindRoot(Environment.CurrentDirectory) ?? throw new FrogPackageException(
             $"Nothing to {verb} here: no file given and no Froglet project in this folder.", hint);
-        return FrogProject.LoadExact(root);
+        return LoadProjectExact(root);
     }
 
     private static string ExistingFletFile(string argument)
@@ -114,10 +114,10 @@ internal sealed partial class Cli
     }
 
     /// <summary>The project governing <paramref name="file"/>, or null for a file on its own.</summary>
-    private static FrogProject? ProjectOf(string file)
+    private FrogProject? ProjectOf(string file)
     {
         string? root = FrogProject.FindRoot(Path.GetDirectoryName(Path.GetFullPath(file))!);
-        return root is null ? null : FrogProject.LoadExact(root);
+        return root is null ? null : LoadProjectExact(root);
     }
 
     /// <summary>Installs the dependencies of every project these files belong to, when they need it.</summary>

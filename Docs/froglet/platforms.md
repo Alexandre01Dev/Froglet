@@ -19,7 +19,7 @@ Linux machine's.
 | `unix` | linux, macos, android, ios (android is not linux) |
 | `native` | every platform but web |
 
-A project lists what it ships on in `froglet.fletproj`: `platforms desktop mobile`. Without that line it targets the
+A project lists what it ships on in `project.pad`: `platforms desktop mobile`. Without that line it targets the
 platform it is compiled for, and code for the others is reported as untargeted (FLET4110) and not checked.
 
 **The most precise wins.** Where several declarations or files cover a platform, the one whose name stands for the

@@ -1,3 +1,4 @@
+using Froglet.ProjectSystem;
 using System.Text;
 using System.Text.Json.Nodes;
 using Froglet.LanguageServer.Registry;
@@ -248,7 +249,7 @@ public sealed class LanguageRegistrySecurityTests : IDisposable
     }
 
     [Theory]
-    [InlineData("froglet.fletproj")]
+    [InlineData($"{FletProjectManifest.DefaultFileName}")]
     [InlineData(".toyrc")]
     [InlineData("Makefile")]
     [InlineData("a_b+c-d.toy")]

@@ -1,0 +1,5 @@
+project {
+    include std
+    startup = "main.flet"
+    platforms mobile, macos
+}
