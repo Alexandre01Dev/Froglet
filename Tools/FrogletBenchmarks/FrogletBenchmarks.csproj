@@ -16,4 +16,9 @@
   <ItemGroup>
     <EmbeddedResource Include="Suite/Kernels/*.flet;Suite/Kernels/*.c" LogicalName="kernels/%(Filename)%(Extension)" />
   </ItemGroup>
+  <!-- mimalloc's sources beside the tool (Froglet/Compilation/C/FletCMimalloc.cs): a native build compiles them next to
+       the runtime. 1.5 MB of C, MIT (ThirdParty/mimalloc/README-FROGLET.md). -->
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)..\..\ThirdParty\mimalloc\**\*" LinkBase="mimalloc" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
 </Project>

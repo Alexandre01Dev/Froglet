@@ -136,6 +136,9 @@ internal sealed partial class Parser
         if (Current.Kind == SyntaxKind.OpenBraceToken)
             return ParseBlockStatement();
 
+        if (IsWhenPlatformStart())
+            return ParseWhenPlatformStatement();
+
         if (IsMatchStart())
             return ParseMatchStatement();
 
@@ -1617,6 +1620,9 @@ internal sealed partial class Parser
 
     private ExpressionSyntax ParsePrimaryExpression()
     {
+        if (IsWhenPlatformStart())
+            return ParseWhenPlatformExpression();
+
         if (IsMatchStart())
             return ParseMatchExpression();
 

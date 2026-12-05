@@ -3001,8 +3001,32 @@ internal sealed partial class BytecodeCompiler
         Report("FLET1220", $"A range {role} must be an Int, but this expression is '{typeName}'.", expression.Span);
     }
 
+    /// <summary>
+    /// Expressions whose type the caller wants to know, by file and start: the arms of a <c>when platform</c> value,
+    /// which each platform's program holds one of and which must share one type (FROGLET_SPEC.md §15.4.6).
+    /// </summary>
+    internal IReadOnlySet<(string File, int Start)>? TypeProbes { get; init; }
+
+    /// <summary>
+    /// The platform whose program this compilation checks (FROGLET_SPEC.md §15.4.3): a Kotlin extern belongs to the
+    /// android program, a Swift one to the apple programs (FLET1859). Null outside a platform pass.
+    /// </summary>
+    internal string? SelectedPlatform { get; init; }
+
+    /// <summary>The type inferred for each expression of <see cref="TypeProbes"/> this compilation met.</summary>
+    internal Dictionary<(string File, int Start), string> ProbedTypes { get; } = [];
+
+    private void ProbeType(ExpressionSyntax expression)
+    {
+        (string, int) key = (_currentModule.Source.SyntaxTree.Text.FilePath, expression.Span.Start);
+        if (TypeProbes!.Contains(key) && !ProbedTypes.ContainsKey(key))
+            ProbedTypes[key] = InferExpressionType(expression);
+    }
+
     private void CompileExpression(ExpressionSyntax expression, string? expectedType = null)
     {
+        if (TypeProbes is not null)
+            ProbeType(expression);
         NoteExpectedType(expression, expectedType);
         switch (expression)
         {

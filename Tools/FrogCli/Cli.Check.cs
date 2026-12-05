@@ -13,8 +13,8 @@ internal sealed partial class Cli
     // ───────────────────────────── check ─────────────────────────────
 
     /// <summary>
-    /// <c>frog check [file.flet…]</c>: compiles without running and prints every diagnostic with its source
-    /// line. Without a file, the project's entry points: the file <c>frog run</c> starts, the library module
+    /// <c>frog check [file.flet…] [--target platform]</c>: compiles without running and prints every diagnostic with
+    /// its source line — for every platform the project's <c>platforms</c> line targets (FROGLET_SPEC.md §15.4.3). Without a file, the project's entry points: the file <c>frog run</c> starts, the library module
     /// <c>&lt;name&gt;.flet</c> and every test file — and, through them, everything they import.
     /// </summary>
     private async Task<int> Check()
@@ -46,7 +46,7 @@ internal sealed partial class Cli
         foreach (string file in files)
         {
             using HttpFletModule http = new(new FletEventLoop());
-            FletHost host = CreateHost(TextWriter.Null, InstalledNativeLibraries(ProjectOf(file)), http);
+            FletHost host = CreateHost(TextWriter.Null, InstalledNativeLibraries(ProjectOf(file)), http, TargetPlatform());
             FletCompilationResult compilation = FletCompilation.Create(File.ReadAllText(file, Encoding.UTF8), file).Compile(host);
             // Two entries importing the same broken module would report its errors twice.
             List<Diagnostic> fresh = compilation.Diagnostics

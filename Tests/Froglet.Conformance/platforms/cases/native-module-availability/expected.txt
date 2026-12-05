@@ -1,0 +1,2 @@
+# The runner's module `testhaptics` exists on mobile only: using it from common code is FLET4123 on linux; including it is not an error by itself.
+diagnostic error FLET4123 main.flet:2:1 linux

@@ -1,0 +1,7 @@
+// The contract both phones implement: what lily-mp-mobile would declare.
+
+/// Whether the device can give haptic feedback.
+export abstract fun isAvailable(): Bool
+
+/// A short haptic tap of about the given length; false when the device has none.
+export abstract fun vibrate(milliseconds: Int32): Bool

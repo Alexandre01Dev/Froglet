@@ -1,28 +1,90 @@
 using System.Text;
+using Froglet.Hosting;
 using Froglet.Syntax;
 
 namespace Froglet.Compilation;
 
 /// <summary>
 /// What the compiler writes into a module before compiling it: json.decode's decoders
-/// (<see cref="FletJsonDecodeSynthesis"/>) and std.dom's <c>bind</c> and <c>list</c> (<see cref="FletDomSynthesis"/>).
+/// (<see cref="FletJsonDecodeSynthesis"/>), std.dom's <c>bind</c> and <c>list</c> (<see cref="FletDomSynthesis"/>) and
+/// std.trace's <c>measure</c> (<see cref="FletTraceSynthesis"/>).
 /// </summary>
 internal static class FletSourceSynthesis
 {
     /// <summary>The text to append to the module, or null when it needs none.</summary>
-    public static string? Generate(SyntaxTree tree)
+    public static string? Generate(SyntaxTree tree, FletBuildTarget target = FletBuildTarget.Native)
     {
-        string? decoders = FletJsonDecodeSynthesis.Generate(tree);
-        string? dom = FletDomSynthesis.Generate(tree);
-        return decoders is null ? dom : dom is null ? decoders : decoders + "\n" + dom;
+        string?[] parts =
+        [
+            FletJsonDecodeSynthesis.Generate(tree),
+            FletDomSynthesis.Generate(tree),
+            target == FletBuildTarget.Web ? null : FletTraceSynthesis.Generate(tree)
+        ];
+        string[] present = parts.OfType<string>().ToArray();
+        return present.Length == 0 ? null : string.Join("\n", present);
     }
 
     /// <summary>What the entry module alone gets as well: an application's <c>start</c> (<see cref="FletPage"/>).</summary>
-    public static string? GenerateForEntry(SyntaxTree tree)
+    public static string? GenerateForEntry(SyntaxTree tree, FletBuildTarget target = FletBuildTarget.Native)
     {
-        string? shared = Generate(tree);
+        string? shared = Generate(tree, target);
         string? start = FletPage.SynthesizeStart(tree);
         return shared is null ? start : start is null ? shared : shared + "\n" + start;
+    }
+}
+
+/// <summary>
+/// std.trace's <c>measure(name, body)</c> on the virtual machine, the IL and the C backends: a function the compiler
+/// writes for the module that calls it, which opens the measure, defers its end and runs the body, so that the end is
+/// reached on every way out of the body — its return, an early <c>return</c> in it, a failure. <see cref="BytecodeCompiler"/>
+/// calls <see cref="MeasureName"/> in place of the native. The web build keeps the native, a JavaScript
+/// <c>try</c>/<c>finally</c> (froglet-lib.js, chunk <c>tr</c>).
+/// </summary>
+internal static class FletTraceSynthesis
+{
+    private const string Alias = "__trace_rt";
+
+    /// <summary>The function the compiler calls for <c>trace.measure(name, body)</c>.</summary>
+    public const string MeasureName = "__trace_measure";
+
+    /// <summary>The text measure needs appended, or null when the module does not call it.</summary>
+    public static string? Generate(SyntaxTree tree)
+    {
+        string text = tree.Text.ToString();
+        if (!text.Contains("measure", StringComparison.Ordinal))
+            return null;
+        HashSet<string> aliases = new(StringComparer.Ordinal);
+        foreach (StatementSyntax statement in tree.Root.Statements)
+        {
+            StatementSyntax declaration = statement is ExportDeclarationSyntax export ? export.Declaration : statement;
+            if (declaration is IncludeDeclarationSyntax include &&
+                string.Join('.', include.PathSegments.Select(segment => segment.Text)) == StandardLibrary.Trace.TraceApi.ModuleName)
+            {
+                aliases.Add(include.Alias?.Text ?? "");
+            }
+        }
+        if (aliases.Count == 0)
+            return null;
+        bool measures = tree.Root.DescendantsAndSelf().OfType<CallExpressionSyntax>().Any(call => call.Target switch
+        {
+            NameExpressionSyntax bare when aliases.Contains("") => bare.IdentifierToken.Text == "measure",
+            MemberAccessExpressionSyntax { Receiver: NameExpressionSyntax receiver } member
+                when aliases.Contains(receiver.IdentifierToken.Text) => member.NameToken.Text == "measure",
+            _ => false
+        });
+        if (!measures)
+            return null;
+        return $$"""
+
+            // std.trace's measure, written by the compiler (FletTraceSynthesis): the end runs on every way out.
+            include {{StandardLibrary.Trace.TraceApi.ModuleName}} as {{Alias}};
+            fun {{MeasureName}}(name: String, body: fun(): Void) {
+                {{Alias}}.{{StandardLibrary.Trace.TraceApi.BeginName}}(name);
+                defer {{Alias}}.{{StandardLibrary.Trace.TraceApi.EndName}}();
+                body();
+            }
+
+            """;
     }
 }
 

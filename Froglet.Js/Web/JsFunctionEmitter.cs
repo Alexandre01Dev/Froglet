@@ -1232,6 +1232,16 @@ internal sealed class JsFunctionEmitter
             case "webplatform.form":
                 Push(Call(_context.Use("pf") + "()"));
                 return;
+            // std.trace: the browser's performance timeline, every call guarded (froglet-lib.js, chunk tr).
+            case "std.trace.mark" or "std.trace.measure":
+                Push(Call(_context.Use("tr") + "." + native.QualifiedName["std.trace.".Length..] + "(" + args + ")"));
+                return;
+            case "std.trace.report":
+            {
+                string report = _context.Use("tr") + ".report(" + args + ")";
+                Push(Bool(report, "!" + report));
+                return;
+            }
             default:
                 if (JsPageNatives.TryGet(native.QualifiedName, out JsPageNatives.Native? page))
                 {

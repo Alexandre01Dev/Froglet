@@ -64,6 +64,21 @@ elsewhere), an `@rpath/` install name on macOS and a soname on Linux. The static
 **Two builds of the same module with the same compiler are the same bytes**, whatever folder they ran in: the
 generated files hold no timestamp and no path but the module's file name.
 
+**On Windows with MinGW** — `gcc`, or `clang` for MinGW, whose `-dumpmachine` is `…-mingw32` or `…-windows-gnu` —
+the DLL is linked with `-static`. Its imports are then the system's DLLs only, for example:
+
+```text
+words.dll imports  KERNEL32.dll, msvcrt.dll          (the UCRT's api-ms-win-crt-*.dll with a UCRT toolchain)
+not                libgcc_s_seh-1.dll, libwinpthread-1.dll
+```
+
+Without `-static`, a module that uses a persistent collection imports `libgcc_s_seh-1.dll`, for the
+`__popcountdi2` of the runtime's trie, and that DLL needs `libwinpthread-1.dll`. A host that looks for DLLs only
+beside the library and in System32 fails to load it (Windows error 126): this was Scalpel v3's `scalpel.dll`. Only a machine with MinGW, or with
+Git's mingw64, on PATH would hide the problem. The libraries the module's externs call stay dynamic. `frog run
+--native` links its programs the same way, and so do the native libraries packages build from their sources. With
+clang for MSVC nothing changes, because the MSVC runtime is the system's.
+
 ## What is exported
 
 Every `export fun` of the module; every exported class and interface, with its constructors, methods, static methods
@@ -323,10 +338,32 @@ what lets a test prove no cell is left; and it keeps the ABI the same the day CC
 A library built with `-DFROGLET_TRACK_ALLOCATIONS` also exports `<lib>_debug_live_cells()`, the Froglet cells alive,
 which is 0 once the runtime is destroyed; the tests use it.
 
+### Memory (additive, still ABI 2)
+
+Every library also exports its runtime's *world* ([memory.md](memory.md)): its heap (the C library's `malloc`, or one
+mimalloc heap given back whole by `destroy` with `frog build --lib --malloc mimalloc`), its counters and its limits.
+
+```c
+scoring_status scoring_runtime_create_with(scoring_runtime **runtime, const FrogletWorldConfig *config);
+scoring_status scoring_memory_stats(const scoring_runtime *runtime, FrogletMemoryStats *stats);  /* stats->size first */
+scoring_status scoring_memory_configure(scoring_runtime *runtime, const FrogletWorldConfig *config);
+uint64_t scoring_memory_collect(scoring_runtime *runtime, uint64_t budget_ns);   /* 0: all; returns candidates waiting */
+uint64_t scoring_memory_trim(scoring_runtime *runtime, uint64_t max_bytes);       /* 0: all; returns bytes given back */
+scoring_status scoring_memory_on_pressure(scoring_runtime *runtime,
+    void (*handler)(void *context, uint64_t bytes, uint64_t quota), void *context);
+```
+
+`create` is `create_with(runtime, NULL)`. The two structs are in the header, versioned by their `size` field: a host
+built against an older header passes a smaller size and gets the fields it knows. Reading the stats costs a copy of a
+dozen counters, cheap enough for every frame. What a call leaves is collected as it returns, by default whole; a world
+configured with `gc_budget_ns` collects for at most that long and leaves the rest to the next return or to
+`scoring_memory_collect`, and one with `gc_idle_only` only when the host calls `scoring_memory_collect` (an idle moment).
+
 ## Pages (ABI 2)
 
 ABI 2 adds what a page script needs ([dom.md](dom.md)); a library that does not include std.dom exports nothing more,
-its only change being the version. A library whose logic includes std.dom (or std.json) also exports:
+its only change being the version. A library whose logic includes std.dom (or std.json, or calls std.trace) also
+exports:
 
 ```c
 logic_status logic_dom_attach(logic_runtime *runtime, FrogletDomHostFn host, void *context);
@@ -357,6 +394,15 @@ every closure until then). A host that never forgets keeps them until `runtime_d
 that fails returns `<LIB>_FAILED` with the error, which the host reports and goes on, as a browser reports a
 listener's exception. std.json's documents are freed when the call from the host returns (FLET3302 for a value kept
 longer).
+
+std.trace reaches the engine's black box through the same function: `trace.mark(name, detail)` is `op` 180 (`text`
+the name, `text2` the detail, absent when the call gave none), a measure's begin 181 (`text` the name) and its end 182
+(nothing else), `trace.report(reason)` 183 (`text` the reason; `value` non-zero when a report is being written). The
+end of `trace.measure(name, fun() { … })` is sent on every way out of the block: its end, an early `return`, a
+failure, whether it stops the call or is caught around the measure. Tracing never fails a script: without a host, or
+when the host answers a non-zero `status` (one older than the black box), a call does nothing and `report` is
+false; nothing is sent for a measure nested deeper than 64, and an end only for a begin the host accepted. LilyFrame's
+host cuts names to 120 bytes and details to 1000, and ends the measures still open when a call into the logic returns.
 
 LilyFrame's host (`native/lilyframe-host/src/froglet/dom.rs`) implements the function on its copy of the page,
 checks every call as the web build does, and turns the changes into the page's mutation records.

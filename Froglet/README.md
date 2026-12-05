@@ -859,6 +859,7 @@ frog test             # 1 test passed
 | `frog check [file.flet…]` | compiles without running and prints every diagnostic with its source line |
 | `frog test [file\|folder…]` | runs the `*_test.flet` files: each function named `test…` is a test, and fails by throwing |
 | `frog explain <CODE> [--json]` | what a diagnostic means, how to fix it, and for common codes a failing and a fixed example |
+| `frog trace [app] [--list]` | the engine's newest black box report (`resume.md`), or an app's, or the five newest with their time |
 | `frog add`, `install`, `publish`… | packages: see [`Docs/PACKAGES.md`](../Docs/PACKAGES.md) |
 
 The native C backend's runtime has a code name, **CCMEL** — "CCMEL's Chocolate Milk Execution Layer", a recursive

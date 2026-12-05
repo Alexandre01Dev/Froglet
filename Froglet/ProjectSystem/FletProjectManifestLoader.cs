@@ -50,7 +50,9 @@ internal static class FletProjectManifestLoader
         Dictionary<string, IFletManifestDirectiveProvider> providersByKeyword = IndexProviders(providers);
         Dictionary<string, List<FletManifestDirective>> claimed = new(StringComparer.Ordinal);
         FletEdition? edition = null;
+        FletBlackboxSetting? blackbox = null;
         DiagnosticBag diagnostics = new();
+        List<Diagnostic> warnings = [];
         List<FletAutoInclude> includes = [];
         HashSet<string> includedModules = new(StringComparer.Ordinal);
         List<FletProjectFeatureAuthorization> features = [];
@@ -58,6 +60,7 @@ internal static class FletProjectManifestLoader
         List<string> packageReferences = [];
         FletProjectStartup? startup = null;
         FletPackageMetadataBuilder package = new();
+        FletProjectPlatformsReader platforms = new(source);
         int lineStart = 0;
 
         while (lineStart <= text.Length)
@@ -77,7 +80,10 @@ internal static class FletProjectManifestLoader
                 packageReferences,
                 ref startup,
                 ref edition,
+                ref blackbox,
+                warnings,
                 package,
+                platforms,
                 tolerateUnknownDirectives,
                 providersByKeyword,
                 claimed,
@@ -90,6 +96,7 @@ internal static class FletProjectManifestLoader
                 lineStart++;
         }
 
+        FletProjectPlatforms platformSettings = platforms.Finish(diagnostics);
         Dictionary<string, object?> directives = RunDirectiveProviders(
             source,
             providersByKeyword,
@@ -97,7 +104,7 @@ internal static class FletProjectManifestLoader
             diagnostics);
 
         if (diagnostics.Count > 0)
-            return new FletProjectManifestResult(null, diagnostics.ToArray());
+            return new FletProjectManifestResult(null, [.. diagnostics, .. warnings]);
 
         FletProjectManifest manifest = new(
             filePath,
@@ -107,8 +114,10 @@ internal static class FletProjectManifestLoader
             packageReferences,
             edition ?? FletEdition.Gradual,
             directives,
-            package.Build());
-        return new FletProjectManifestResult(manifest, Array.Empty<Diagnostic>());
+            package.Build(),
+            blackbox,
+            platformSettings);
+        return new FletProjectManifestResult(manifest, warnings.Count == 0 ? Array.Empty<Diagnostic>() : warnings.ToArray());
     }
 
     private static Dictionary<string, IFletManifestDirectiveProvider> IndexProviders(
@@ -135,9 +144,11 @@ internal static class FletProjectManifestLoader
 
     private static readonly HashSet<string> BuiltInKeywords = new(StringComparer.Ordinal)
     {
-        "include", "feature", "package", "startup", "edition",
+        "include", "feature", "package", "startup", "edition", "blackbox",
         "name", "version", "froglet", "description", "license", "author", "repository", "keywords",
-        "dependency", "native", "registry", "capabilities", "upstream"
+        "dependency", "native", "registry", "capabilities", "upstream",
+        // FROGLET_SPEC.md §15.4: the platforms, the application's capabilities and its settings.
+        "platforms", "capability", "app", "windows", "macos", "linux", "android", "ios"
     };
 
     private static Dictionary<string, object?> RunDirectiveProviders(
@@ -244,13 +255,24 @@ internal static class FletProjectManifestLoader
         List<string> packageReferences,
         ref FletProjectStartup? startup,
         ref FletEdition? edition,
+        ref FletBlackboxSetting? blackbox,
+        List<Diagnostic> warnings,
         FletPackageMetadataBuilder package,
+        FletProjectPlatformsReader platforms,
         bool tolerateUnknownDirectives,
         Dictionary<string, IFletManifestDirectiveProvider> providersByKeyword,
         Dictionary<string, List<FletManifestDirective>> claimed,
         DiagnosticBag diagnostics)
     {
         string line = source.GetText(TextSpan.FromBounds(lineStart, lineEnd));
+        // The platform lines carry quoted words, which may hold '#': their own reader splits them (§15.4).
+        string firstWord = FirstWord(line);
+        if (FletProjectPlatformsReader.Keywords.Contains(firstWord))
+        {
+            platforms.AddLine(lineStart, lineEnd, diagnostics);
+            return;
+        }
+
         int commentIndex = line.IndexOf('#');
         if (commentIndex >= 0)
             line = line[..commentIndex];
@@ -280,6 +302,27 @@ internal static class FletProjectManifestLoader
         if (string.Equals(parts[0], "edition", StringComparison.Ordinal))
         {
             ParseEdition(parts, source, span, ref edition, diagnostics);
+            return;
+        }
+
+        if (string.Equals(parts[0], "blackbox", StringComparison.Ordinal))
+        {
+            if (TryParseBlackbox(parts) is { } setting)
+            {
+                blackbox = setting;
+                return;
+            }
+            TextPosition position = source.GetPosition(lineStart);
+            warnings.Add(new Diagnostic(
+                "FLET1521",
+                $"Line {position.Line} is ignored: expected 'blackbox on' or 'blackbox off', optionally followed by " +
+                "'hitch <ms>' with a number of milliseconds from 1 to 600000.",
+                source.FilePath,
+                span,
+                position)
+            {
+                Severity = FletDiagnosticSeverity.Warning
+            });
             return;
         }
 
@@ -367,6 +410,17 @@ internal static class FletProjectManifestLoader
             new TextSpan(lineStart + Math.Max(0, moduleOffset), moduleName.Length)));
     }
 
+    private static string FirstWord(string line)
+    {
+        int start = 0;
+        while (start < line.Length && char.IsWhiteSpace(line[start]))
+            start++;
+        int end = start;
+        while (end < line.Length && !char.IsWhiteSpace(line[end]) && line[end] is not '#' and not ';')
+            end++;
+        return line[start..end];
+    }
+
     private static IReadOnlyList<FletManifestToken> Tokenize(string line, int lineStart)
     {
         string content = line.TrimEnd();
@@ -386,6 +440,84 @@ internal static class FletProjectManifestLoader
                 tokens.Add(new FletManifestToken(content[start..index], new TextSpan(lineStart + start, index - start)));
         }
         return tokens;
+    }
+
+    /// <summary>
+    /// <c>blackbox on|off [hitch &lt;ms&gt;]</c>, word for word as LilyFrame's host reads it
+    /// (native/lilyframe-host/src/project.rs, blackbox()): the number is a decimal, optionally followed by
+    /// <c>ms</c>, finite and from 1 to 600000. Null when the line is not that.
+    /// </summary>
+    internal static FletBlackboxSetting? TryParseBlackbox(IReadOnlyList<string> parts)
+    {
+        if (parts.Count is not (2 or 4))
+            return null;
+        bool? enabled = parts[1] switch
+        {
+            "on" => true,
+            "off" => false,
+            _ => null
+        };
+        if (enabled is null)
+            return null;
+        if (parts.Count == 2)
+            return new FletBlackboxSetting(enabled.Value, null);
+        if (!string.Equals(parts[2], "hitch", StringComparison.Ordinal))
+            return null;
+        string number = parts[3].EndsWith("ms", StringComparison.Ordinal) ? parts[3][..^2] : parts[3];
+        if (!IsDecimal(number) ||
+            !double.TryParse(number, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture,
+                out double hitch) ||
+            !double.IsFinite(hitch) ||
+            hitch < FletBlackboxSetting.MinimumHitchMs ||
+            hitch > FletBlackboxSetting.MaximumHitchMs)
+        {
+            return null;
+        }
+        return new FletBlackboxSetting(enabled.Value, hitch);
+    }
+
+    /// <summary>
+    /// <c>[+-]? (digits [. digits?] | . digits) ([eE] [+-]? digits)?</c>: the finite part of what Rust's
+    /// <c>f64::from_str</c> takes, so that a line the C# side reads is one the Rust host reads too.
+    /// </summary>
+    private static bool IsDecimal(string text)
+    {
+        int index = 0;
+        if (index < text.Length && text[index] is '+' or '-')
+            index++;
+        int integerDigits = 0;
+        while (index < text.Length && char.IsAsciiDigit(text[index]))
+        {
+            index++;
+            integerDigits++;
+        }
+        int fractionDigits = 0;
+        if (index < text.Length && text[index] == '.')
+        {
+            index++;
+            while (index < text.Length && char.IsAsciiDigit(text[index]))
+            {
+                index++;
+                fractionDigits++;
+            }
+        }
+        if (integerDigits + fractionDigits == 0)
+            return false;
+        if (index < text.Length && text[index] is 'e' or 'E')
+        {
+            index++;
+            if (index < text.Length && text[index] is '+' or '-')
+                index++;
+            int exponentDigits = 0;
+            while (index < text.Length && char.IsAsciiDigit(text[index]))
+            {
+                index++;
+                exponentDigits++;
+            }
+            if (exponentDigits == 0)
+                return false;
+        }
+        return index == text.Length;
     }
 
     private static void ParseEdition(

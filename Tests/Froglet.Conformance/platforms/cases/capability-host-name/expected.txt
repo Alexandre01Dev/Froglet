@@ -1,0 +1,3 @@
+# A host capability (LilyFrame's `pty`, registered by the runner as frog does) passes with its words unread.
+run linux
+  > ok

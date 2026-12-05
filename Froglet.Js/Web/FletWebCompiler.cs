@@ -51,7 +51,8 @@ public static class FletWebCompiler
             .AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true)
             .AddModule(new WebPlatformModule())
             .AddModule(new Froglet.StandardLibrary.Dom.StandardDomModule())
-            .AddModule(new Froglet.StandardLibrary.Dom.StandardJsonModule());
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardJsonModule())
+            .AddModule(new Froglet.StandardLibrary.Trace.StandardTraceModule());
         foreach (IFletSourceModuleProvider provider in sourceModuleProviders)
             builder.AddSourceModuleProvider(provider);
         return builder.Build();

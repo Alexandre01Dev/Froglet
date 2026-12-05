@@ -1,5 +1,6 @@
 using System.Text;
 using Froglet.Diagnostics;
+using Froglet.Compilation.Platforms;
 using Froglet.Extensions;
 using Froglet.Hosting;
 using Froglet.ProjectSystem;
@@ -154,16 +155,19 @@ internal sealed class SourceModuleGraphBuilder
     private readonly Dictionary<SourceModule, string> _generatedModuleNames = new(ReferenceEqualityComparer.Instance);
 
     private readonly FletExtensionPipeline? _extensions;
+    private readonly FletPlatformSelection? _platforms;
 
     private SourceModuleGraphBuilder(
         SyntaxTree entryTree,
         FletHost host,
         FletProjectSettings projectSettings,
-        FletExtensionPipeline? extensions)
+        FletExtensionPipeline? extensions,
+        FletPlatformSelection? platforms)
     {
         _host = host;
         _projectSettings = projectSettings;
         _extensions = extensions;
+        _platforms = platforms;
         string entryPath = entryTree.Text.FilePath;
         if (!IsMemoryPath(entryPath))
             _sourceRoot = Path.GetDirectoryName(Path.GetFullPath(entryPath));
@@ -175,9 +179,10 @@ internal sealed class SourceModuleGraphBuilder
         SyntaxTree entryTree,
         FletHost host,
         FletProjectSettings projectSettings,
-        FletExtensionPipeline? extensions = null)
+        FletExtensionPipeline? extensions = null,
+        FletPlatformSelection? platforms = null)
     {
-        SourceModuleGraphBuilder builder = new(entryTree, host, projectSettings, extensions);
+        SourceModuleGraphBuilder builder = new(entryTree, host, projectSettings, extensions, platforms);
         builder.ValidateAutoIncludes();
         builder.ValidateFeatureAuthorizations();
         if (builder._diagnostics.Count > 0)
@@ -367,7 +372,7 @@ internal sealed class SourceModuleGraphBuilder
             }
 
             if (!TryLocateModule(module, moduleSegments, import.Span, out string modulePath,
-                    out FletInstalledPackage? owner))
+                    out FletInstalledPackage? owner, PathSpan(import.PathSegments, moduleSegments.Length)))
                 return;
             target = LoadImportedModule(modulePath, module, import, owner);
         }
@@ -419,8 +424,11 @@ internal sealed class SourceModuleGraphBuilder
             return;
         }
 
-        if (_host.TryGetModuleInfo(moduleName, out _))
+        if (_host.TryGetModuleInfo(moduleName, out FletModuleInfo? nativeInfo))
         {
+            // A module absent on the platform being checked is no error by itself; a use of it is (FLET4123, §15.4.7).
+            if (_platforms is not null && !_platforms.IsAvailable(nativeInfo!, alias))
+                return;
             foreach (NativeFunctionDescriptor function in _host.GetFunctionsForModule(moduleName)
                          .OrderBy(function => function.Name, StringComparer.Ordinal))
             {
@@ -475,7 +483,7 @@ internal sealed class SourceModuleGraphBuilder
 
             string[] includeSegments = include.PathSegments.Select(segment => segment.Text).ToArray();
             if (!TryLocateModule(module, includeSegments, include.Span, out string modulePath,
-                    out FletInstalledPackage? owner))
+                    out FletInstalledPackage? owner, PathSpan(include.PathSegments, includeSegments.Length)))
                 return;
             target = LoadIncludedModule(modulePath, module, include, owner);
         }
@@ -1337,19 +1345,24 @@ internal sealed class SourceModuleGraphBuilder
 
     private SyntaxTree ParseModuleTree(string source, string modulePath)
     {
+        // The program of the platform being checked (FROGLET_SPEC.md §15.4.3): the same text, its other platforms'
+        // declarations and arms blanked out, its lines the file's.
+        SourceText text = SourceText.From(source, modulePath);
+        if (_platforms is not null)
+            text = _platforms.Select(text, ParseForPlatforms);
         SyntaxTree tree = _extensions is null
-            ? SyntaxTree.Parse(source, modulePath)
-            : _extensions.ParseAndLower(SourceText.From(source, modulePath), _diagnostics);
+            ? SyntaxTree.Parse(text)
+            : _extensions.ParseAndLower(text, _diagnostics);
         // json.decode<T>: the module again, with the decoders it asks for appended (FletJsonDecodeSynthesis); and a
         // component file's variants by the device's form (FletFormVariants).
-        string? synthesized = FletSourceSynthesis.Generate(tree);
+        string? synthesized = FletSourceSynthesis.Generate(tree, _host.BuildTarget);
         string? forms = tree.Diagnostics.Count == 0 ? FletFormVariants.Generate(tree, _diagnostics) : null;
         if (synthesized is null && forms is null)
             return tree;
-        string augmented = source + "\n" + synthesized + forms;
+        SourceText augmented = text.Append("\n" + synthesized + forms);
         return _extensions is null
-            ? SyntaxTree.Parse(augmented, modulePath)
-            : _extensions.ParseAndLower(SourceText.From(augmented, modulePath), _diagnostics);
+            ? SyntaxTree.Parse(augmented)
+            : _extensions.ParseAndLower(augmented, _diagnostics);
     }
 
     private SourceModule? LoadIncludedModule(
@@ -1401,12 +1414,17 @@ internal sealed class SourceModuleGraphBuilder
         string[] segments,
         TextSpan span,
         out string path,
-        out FletInstalledPackage? owner)
+        out FletInstalledPackage? owner,
+        TextSpan pathSpan = default)
     {
         owner = module.Package;
         string root = owner?.RootDirectory ?? _sourceRoot!;
-        // A per-target file (name.web.flet) stands for the module when the host builds for that target (FROGLET_SPEC.md §15.3).
-        path = ResolveModuleFile(Path.GetFullPath(Path.Combine(root, Path.Combine(segments))));
+        // A per-platform file (name.ios.flet, name.phone.flet, name.native.flet, name.web.flet) stands for the module
+        // in the program of the platforms it covers (FROGLET_SPEC.md §15.4.4); a component file (name.fletx) when the
+        // module has no .flet file.
+        if (!TryResolvePlatformFile(ModuleBasePath(Path.GetFullPath(Path.Combine(root, Path.Combine(segments)))), module,
+                segments, pathSpan.Length > 0 ? pathSpan : span, out path))
+            return false;
         FletInstalledPackageSet installed = _projectSettings.InstalledPackages;
         if (File.Exists(path) || !installed.TryGet(segments[0], out FletInstalledPackage? target) || target is null ||
             ReferenceEquals(target, owner))
@@ -1429,22 +1447,103 @@ internal sealed class SourceModuleGraphBuilder
         }
 
         owner = target;
-        path = ResolveModuleFile(Path.GetFullPath(Path.Combine(target.RootDirectory, Path.Combine(segments))));
-        return true;
+        // A package's own 'platforms' line says where it works (FROGLET_SPEC.md §15.4.7): the program of a platform it
+        // excludes may not include or import it.
+        if (_platforms is not null && target.Manifest.Platforms.Targeted is { } works && !works.Contains(_platforms.Platform))
+        {
+            Report(
+                "FLET4123",
+                $"Package '{target.Name}' is not available here: it works on {(works.IsEmpty ? "no platform" : works.ToString())} " +
+                "('platforms' line of its manifest). Use it from a per-platform file, or a 'when platform' arm's code in one.",
+                module,
+                pathSpan.Length > 0 ? pathSpan : span);
+            path = string.Empty;
+            return false;
+        }
+        return TryResolvePlatformFile(
+            ModuleBasePath(Path.GetFullPath(Path.Combine(target.RootDirectory, Path.Combine(segments)))), module, segments,
+            pathSpan.Length > 0 ? pathSpan : span, out path);
     }
 
     /// <summary>
-    /// The file of the module at <paramref name="stem"/>: <c>stem.flet</c> (or its per-target file), else the
-    /// component file <c>stem.fletx</c> (or its per-target file) when only that one exists.
+    /// The base file of the module at <paramref name="stem"/>: <c>stem.flet</c> when it or one of its per-platform
+    /// files exists, else the component file <c>stem.fletx</c> (or its per-target file) when that one exists, else
+    /// <c>stem.flet</c> (reported missing as before).
     /// </summary>
-    private string ResolveModuleFile(string stem)
+    private string ModuleBasePath(string stem)
     {
-        string plain = FletBuildTargets.ResolveSourceFile(stem + ".flet", _host.BuildTarget);
-        if (File.Exists(plain))
+        string plain = stem + ".flet";
+        if (File.Exists(plain) || HasPerPlatformFiles(stem, ".flet"))
             return plain;
-        string markup = FletBuildTargets.ResolveSourceFile(stem + ".fletx", _host.BuildTarget);
-        return File.Exists(markup) ? markup : plain;
+        string markup = stem + ".fletx";
+        return File.Exists(markup) || HasPerPlatformFiles(stem, ".fletx") ? markup : plain;
     }
+
+    private static bool HasPerPlatformFiles(string stem, string extension)
+    {
+        string? directory = Path.GetDirectoryName(stem);
+        if (directory is null || !Directory.Exists(directory))
+            return false;
+        string name = Path.GetFileName(stem);
+        return Directory.EnumerateFiles(directory, name + ".*" + extension)
+            .Any(file => file.EndsWith(extension, StringComparison.OrdinalIgnoreCase) &&
+                Path.GetFileName(file)[(name.Length + 1)..^extension.Length].IndexOf('.') < 0);
+    }
+
+    /// <summary>
+    /// The file of the module <paramref name="basePath"/> for the platform being checked; false, after FLET4121, when
+    /// the module has files for other platforms only.
+    /// </summary>
+    private bool TryResolvePlatformFile(
+        string basePath,
+        SourceModule module,
+        string[] segments,
+        TextSpan pathSpan,
+        out string path)
+    {
+        // A component file (name.fletx) has per-target files only (name.native.fletx, FROGLET_SPEC.md §15.3).
+        if (_platforms is null || basePath.EndsWith(".fletx", StringComparison.OrdinalIgnoreCase))
+        {
+            path = FletBuildTargets.ResolveSourceFile(basePath, _host.BuildTarget);
+            return true;
+        }
+        string? resolved = _platforms.ResolveModuleFile(basePath, ParseForPlatforms, out (string First, string Second)? ambiguous);
+        if (ambiguous is { } files)
+        {
+            Report(
+                "FLET4128",
+                $"Module '{string.Join('.', segments)}' has two files for this platform and neither is more precise: " +
+                $"{files.First} and {files.Second}. Add {segments[^1]}.{_platforms.Platform}.flet, or remove one of them.",
+                module,
+                pathSpan);
+            path = basePath;
+            return false;
+        }
+        if (resolved is null)
+        {
+            string name = string.Join('.', segments);
+            string last = segments[^1];
+            Report(
+                "FLET4121",
+                $"Module '{name}' has no file for this platform: add {last}.{_platforms.Platform}.flet (or a file for " +
+                $"its family, {last}.native.flet, {last}.flet), or remove {_platforms.Platform} from 'platforms'.",
+                module,
+                pathSpan);
+            path = basePath;
+            return false;
+        }
+        path = resolved;
+        return true;
+    }
+
+    /// <summary>Parses a file with its own syntaxes, as platform selection reads it before selecting.</summary>
+    private SyntaxTree ParseForPlatforms(SourceText source) =>
+        _extensions is null ? SyntaxTree.Parse(source) : _extensions.ParseWithSyntaxes(source);
+
+    private static TextSpan PathSpan(IReadOnlyList<SyntaxToken> segments, int count) =>
+        segments.Count == 0 || count <= 0
+            ? default
+            : TextSpan.FromBounds(segments[0].Span.Start, segments[Math.Min(count, segments.Count) - 1].Span.End);
 
     /// <summary>A package module gets its own manifest's auto-includes; project modules the project's.</summary>
     private IEnumerable<string> AutoIncludesOf(SourceModule module) =>

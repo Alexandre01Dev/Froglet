@@ -1,0 +1,43 @@
+// frog.gpu: blur of a grayscale image, on the GPU if there is one, otherwise on all CPU cores.
+// The @gpu function keeps the meaning of a sequential program: without `use frog.gpu`, its body runs as is.
+use frog.gpu;
+
+@gpu
+fun boxBlur(src: List<Float32>, dst: List<Float32>, w: Int, h: Int, radius: Int) {
+    for (p in 0..w * h) {
+        var x = p % w;
+        var y = p / w;
+        Float32 sum = 0.0;
+        var count = 0;
+        for (dy in -radius..radius + 1) {
+            for (dx in -radius..radius + 1) {
+                var sx = clamp(x + dx, 0, w - 1);
+                var sy = clamp(y + dy, 0, h - 1);
+                sum += src[sy * w + sx];
+                count += 1;
+            }
+        }
+        dst[p] = sum / Float(count);
+    }
+}
+
+var w = 512;
+var h = 512;
+List<Float32> image = [];
+List<Float32> blurred = [];
+for (i in 0..w * h) {
+    var x = i % w;
+    var y = i / w;
+    // A checkerboard and a gradient: the blur shows on the edges of the squares.
+    var checker = ((x / 32) + (y / 32)) % 2;
+    image.add(Float(checker) * 0.8 + Float(x) / Float(w) * 0.2);
+    blurred.add(0.0);
+}
+boxBlur(image, blurred, w, h, 2);
+Float sum = 0.0;
+for (i in 0..w * h) {
+    sum += blurred[i];
+}
+print("tier", gpuLastTier());
+print("sum", sum);
+print("pixels", blurred[0], blurred[w * 16 + 31], blurred[w * h - 1]);

@@ -1,0 +1,2 @@
+# What frog writes into AndroidManifest.xml (a subset, compared as XML).
+generate android expected/AndroidManifest.xml

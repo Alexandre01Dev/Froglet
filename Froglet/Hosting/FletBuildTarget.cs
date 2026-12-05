@@ -35,12 +35,6 @@ public static class FletBuildTargets
         _ => null
     };
 
-    /// <summary>
-    /// The file a source module is read from for <paramref name="target"/>: <c>dir/name.&lt;target&gt;.flet</c>
-    /// (<c>name.web.flet</c>, <c>name.native.flet</c>) when that file exists, else <paramref name="path"/> itself
-    /// (<c>dir/name.flet</c>). A per-target file replaces the whole module for that target, so it declares everything
-    /// the module exports there.
-    /// </summary>
     /// <summary>True when <paramref name="path"/> is a per-target file (<c>name.web.flet</c>, <c>name.native.fletx</c>).</summary>
     public static bool IsTargetVariant(string path)
     {
@@ -50,6 +44,12 @@ public static class FletBuildTargets
             stem.EndsWith(".native", StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// The file a source module is read from for <paramref name="target"/>: <c>dir/name.&lt;target&gt;.flet</c>
+    /// (<c>name.web.flet</c>, <c>name.native.flet</c>) when that file exists, else <paramref name="path"/> itself
+    /// (<c>dir/name.flet</c>). A per-target file replaces the whole module for that target, so it declares everything
+    /// the module exports there.
+    /// </summary>
     public static string ResolveSourceFile(string path, FletBuildTarget target)
     {
         ArgumentNullException.ThrowIfNull(path);

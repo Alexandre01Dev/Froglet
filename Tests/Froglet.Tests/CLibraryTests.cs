@@ -1969,6 +1969,271 @@ public sealed partial class CLibraryTests(ITestOutputHelper output)
             BuildAndRun(compiler, library, CPrelude("page") + PageBoundsMain).ReplaceLineEndings("\n"));
     }
 
+    /// <summary>
+    /// A page script's listeners (FROGLET_DOM_MAX_LISTENERS, Docs/froglet/memory.md): each round adds a hundred
+    /// listeners whose closures and the objects they capture hold each other, and removes them; the host forgets every
+    /// index after the round (<c>_dom_forget</c>), as LilyFrame's does once nothing names it. The table's slots are
+    /// taken again, the cells alive do not grow from one round to the next, and the runtime's destruction leaves none.
+    /// A host that never forgets reaches the bound: FLET3306, not a crash, and destroy still frees everything.
+    /// </summary>
+    [Fact]
+    public void APageScriptsListenersDoNotLeak()
+    {
+        FletHost pageHost = new FletHostBuilder()
+            .AddStandardLoweringHandlers()
+            .AddModule(new Froglet.StandardLibrary.StandardFletModule(TextWriter.Null), exposeGlobally: true)
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardDomModule())
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardJsonModule())
+            .Build();
+        const string source = """
+            include std.dom;
+
+            class Panel { var clicks: Int = 0; var handlers: List<Any> = []; }
+
+            export fun start(count: Int): Int {
+                const button = document.getElementById("go");
+                Int index = 0;
+                while (index < count) {
+                    Panel panel = Panel();
+                    var listener = fun(e: Event) { panel.clicks += 1; };
+                    panel.handlers.add(listener);
+                    button.addEventListener("click", listener);
+                    button.removeEventListener("click", listener);
+                    index += 1;
+                }
+                return index;
+            }
+            """;
+        FletCLibraryResult library = FletCLibrary.CompileSource(source, "<memory>", "page", pageHost,
+            out FletCompilationResult compilation, "page.flet");
+        Assert.True(compilation.IsSuccess, string.Join("\n", compilation.Diagnostics));
+        Assert.True(library.IsSuccess, string.Join("\n", library.Diagnostics));
+        if (Need(CCompiler(), "C compiler") is not { } compiler)
+            return;
+        string output = BuildAndRun(compiler, library, CPrelude("page") + """
+            #include <stdint.h>
+            static int64_t handed[200];
+            static int handed_count = 0;
+            static void host(void *context, const FrogletDomCall *call, FrogletDomResult *result) {
+                (void)context;
+                memset(result, 0, sizeof *result);
+                if (call->op == 1) result->value = 1000; /* the document */
+                if (call->op == 10) result->value = 7;
+                if (call->op == 30 && handed_count < 200) handed[handed_count++] = call->other;
+            }
+            int main(void) {
+                if (page_runtime_create(&rt) != PAGE_OK || page_dom_attach(rt, host, NULL) != PAGE_OK)
+                    return 1;
+                uint64_t after_first = 0, after_last = 0;
+                for (int round = 0; round < 50; round++) {
+                    int64_t added = 0;
+                    handed_count = 0;
+                    if (page_start(rt, 100, &added) != PAGE_OK) { printf("round %d failed %s\n", round, page_error_code(rt)); return 1; }
+                    for (int index = 0; index < handed_count; index++)
+                        page_dom_forget(rt, handed[index]);
+                    if (round == 0) after_first = page_debug_live_cells();
+                    after_last = page_debug_live_cells();
+                }
+                printf("steady %d\n", after_last <= after_first);
+                /* A host that never forgets: the table fills, and the call fails at the bound. */
+                int64_t added = 0;
+                page_status status = PAGE_OK;
+                for (int round = 0; round < 700 && status == PAGE_OK; round++)
+                    status = page_start(rt, 100, &added);
+                printf("bound %s\n", status == PAGE_OK ? "never" : page_error_code(rt));
+                page_runtime_destroy(rt);
+                printf("live %llu\n", (unsigned long long)page_debug_live_cells());
+                return 0;
+            }
+            """);
+        Assert.Equal("steady 1\nbound FLET3306\nlive 0", output.ReplaceLineEndings("\n"));
+    }
+
+    /// <summary>
+    /// A library's world (Docs/froglet/memory.md): created with a quota and a pressure mark, read through
+    /// <c>_memory_stats</c>, collected by the host when idle (<c>_collect</c>), and told of the pressure between calls.
+    /// </summary>
+    [Fact]
+    public void ALibrarysWorldIsReadSetAndCollectedByItsHost()
+    {
+        const string source = """
+            class Node { var value: Int = 0; var next: Node? = null; }
+            var kept: List<String> = [];
+            export fun churn(count: Int): Int {
+                Int index = 0;
+                while (index < count) {
+                    Node a = Node();
+                    Node b = Node();
+                    a.next = b;
+                    b.next = a;
+                    index += 1;
+                }
+                return count;
+            }
+            export fun hold(count: Int): Int {
+                Int index = 0;
+                while (index < count) { kept.add("held " + str(index)); index += 1; }
+                return kept.length;
+            }
+            """;
+        FletCLibraryResult library = FletCLibrary.CompileSource(source, "<memory>", "world", Host,
+            out FletCompilationResult compilation, "world.flet");
+        Assert.True(compilation.IsSuccess, string.Join("\n", compilation.Diagnostics));
+        Assert.True(library.IsSuccess, string.Join("\n", library.Diagnostics));
+        Assert.Contains("world_memory_stats", library.Header);
+        Assert.Contains("FrogletWorldConfig", library.Header);
+        if (Need(CCompiler(), "C compiler") is not { } compiler)
+            return;
+        string output = BuildAndRun(compiler, library, CPrelude("world") + """
+            #include <stdint.h>
+            static int pressured = 0;
+            static void on_pressure(void *context, uint64_t bytes, uint64_t quota) {
+                (void)context;
+                pressured = bytes * 2 >= quota;
+            }
+            int main(void) {
+                FrogletWorldConfig config;
+                memset(&config, 0, sizeof config);
+                config.size = sizeof config;
+                config.quota_bytes = 2u * 1024u * 1024u;
+                config.pressure_percent = 50u;
+                config.gc_idle_only = 1u;
+                config.trim_threshold_bytes = 4096u;
+                if (world_runtime_create_with(&rt, &config) != WORLD_OK) return 1;
+                world_memory_on_pressure(rt, on_pressure, NULL);
+                int64_t answer = 0;
+                world_churn(rt, 1000, &answer);
+                FrogletMemoryStats stats;
+                stats.size = sizeof stats;
+                world_memory_stats(rt, &stats);
+                printf("quota %llu collections %llu trims %llu\n", (unsigned long long)stats.quota_bytes,
+                    (unsigned long long)stats.collections, (unsigned long long)stats.trims);
+                uint64_t waiting = world_memory_collect(rt, 0);
+                world_memory_stats(rt, &stats);
+                /* The collection freed far more than the 4 KiB threshold: the safe point that ends memory_collect gives it
+                 * back at once (the host calls it because the world is idle: no later call would). */
+                printf("waiting %llu freed %d trims %llu\n", (unsigned long long)waiting, stats.cycle_cells_freed >= 2000,
+                    (unsigned long long)stats.trims);
+                world_hold(rt, 20000, &answer);
+                printf("trim %d\n", world_memory_trim(rt, 0) != UINT64_MAX);
+                printf("pressured %d events %d\n", pressured, 1);
+                stats.size = 16; /* an older host: only the first fields */
+                world_memory_stats(rt, &stats);
+                printf("old size %u\n", stats.size);
+                printf("bad runtime %d\n", world_memory_stats(NULL, &stats));
+                world_runtime_destroy(rt);
+                printf("live %llu\n", (unsigned long long)world_debug_live_cells());
+                return 0;
+            }
+            """);
+        Assert.Equal("quota 2097152 collections 0 trims 0\nwaiting 0 freed 1 trims 1\ntrim 1\npressured 1 events 1\nold size 16\nbad runtime 3\nlive 0",
+            output.ReplaceLineEndings("\n"));
+    }
+
+    /// <summary>
+    /// The memory exports take what a host hands them and trust none of it (CONSIGNES §5, class A: the C ABI): a NULL or
+    /// foreign runtime, a NULL struct, a size too small to hold anything, and settings at their extremes — a one-byte
+    /// quota, every allocation failing, caps at UINT64_MAX — end in a status, never in a crash; AddressSanitizer and
+    /// UBSan watch every call.
+    /// </summary>
+    [Fact]
+    public void ALibrarysMemoryExportsRefuseWhatTheyAreNotGiven()
+    {
+        const string source = """
+            var names: List<String> = ["a", "b"];
+            export fun count(extra: Int): Int { names.add("n" + str(extra)); return names.length; }
+            """;
+        FletCLibraryResult library = FletCLibrary.CompileSource(source, "<memory>", "hostile", Host,
+            out FletCompilationResult compilation, "hostile.flet");
+        Assert.True(compilation.IsSuccess, string.Join("\n", compilation.Diagnostics));
+        Assert.True(library.IsSuccess, string.Join("\n", library.Diagnostics));
+        if (Need(CCompiler(), "C compiler") is not { } compiler)
+            return;
+        string output = BuildAndRun(compiler, library, CPrelude("hostile") + """
+            #include <stdint.h>
+            static void ignore(void *context, uint64_t bytes, uint64_t quota) { (void)context; (void)bytes; (void)quota; }
+            static void attempt(const char *label, FrogletWorldConfig *config) {
+                hostile_runtime *runtime = NULL;
+                hostile_status status = hostile_runtime_create_with(&runtime, config);
+                int64_t answer = 0;
+                hostile_status call = status == HOSTILE_OK ? hostile_count(runtime, 1, &answer) : status;
+                printf("%s: create %d call %d code %s\n", label, (int)status, (int)call,
+                    runtime != NULL ? hostile_error_code(runtime) : "-");
+                hostile_runtime_destroy(runtime);
+                printf("%s: live %llu\n", label, (unsigned long long)hostile_debug_live_cells());
+            }
+            int main(void) {
+                FrogletMemoryStats stats;
+                memset(&stats, 0, sizeof stats);
+                stats.size = sizeof stats;
+                printf("stats NULL runtime %d\n", (int)hostile_memory_stats(NULL, &stats));
+                printf("configure NULL runtime %d\n", (int)hostile_memory_configure(NULL, NULL));
+                printf("collect NULL runtime %d\n", hostile_memory_collect(NULL, 0) == UINT64_MAX);
+                printf("pressure NULL runtime %d\n", (int)hostile_memory_on_pressure(NULL, ignore, NULL));
+                printf("trim NULL runtime %d\n", hostile_memory_trim(NULL, 0) == UINT64_MAX);
+                printf("create NULL out %d\n", (int)hostile_runtime_create_with(NULL, NULL));
+                if (hostile_runtime_create(&rt) != HOSTILE_OK) return 1;
+                printf("stats NULL %d\n", (int)hostile_memory_stats(rt, NULL));
+                stats.size = 4;
+                printf("stats size 4 %d\n", (int)hostile_memory_stats(rt, &stats));
+                stats.size = 0xFFFFFFFFu;
+                printf("stats size max %d size %d\n", (int)hostile_memory_stats(rt, &stats), stats.size == sizeof stats);
+                printf("configure NULL %d\n", (int)hostile_memory_configure(rt, NULL));
+                FrogletWorldConfig tiny;
+                memset(&tiny, 0, sizeof tiny);
+                tiny.size = 1; /* too small to hold any field: nothing changes */
+                tiny.quota_bytes = 1;
+                printf("configure size 1 %d\n", (int)hostile_memory_configure(rt, &tiny));
+                int64_t answer = 0;
+                printf("still runs %d\n", (int)hostile_count(rt, 3, &answer));
+                hostile_runtime_destroy(rt);
+                rt = NULL;
+                FrogletWorldConfig config;
+                memset(&config, 0, sizeof config);
+                config.size = sizeof config;
+                config.quota_bytes = 1;
+                attempt("one byte", &config);
+                memset(&config, 0, sizeof config);
+                config.size = sizeof config;
+                config.fail_one_in = 1;
+                attempt("every allocation fails", &config);
+                memset(&config, 0, sizeof config);
+                config.size = sizeof config;
+                config.gc_threshold = UINT64_MAX;
+                config.pool_capacity = UINT64_MAX;
+                config.pressure_percent = 4000000000u;
+                config.slowdown_percent = 0;
+                config.gc_budget_ns = UINT64_MAX;
+                attempt("extremes", &config);
+                config.size = 0;
+                attempt("size 0", &config);
+                return 0;
+            }
+            """);
+        Assert.Equal("""
+            stats NULL runtime 3
+            configure NULL runtime 3
+            collect NULL runtime 1
+            pressure NULL runtime 3
+            trim NULL runtime 1
+            create NULL out 3
+            stats NULL 3
+            stats size 4 3
+            stats size max 0 size 1
+            configure NULL 3
+            configure size 1 0
+            still runs 0
+            one byte: create 2 call 2 code FLET9030
+            one byte: live 0
+            every allocation fails: create 2 call 2 code FLET9030
+            every allocation fails: live 0
+            extremes: create 0 call 0 code 
+            extremes: live 0
+            size 0: create 0 call 0 code 
+            size 0: live 0
+            """.ReplaceLineEndings("\n"), output.ReplaceLineEndings("\n"));
+    }
+
     internal const string PageBoundsMain = """
         #include <stdint.h>
         static int64_t listener = 0;
@@ -2118,6 +2383,165 @@ public sealed partial class CLibraryTests(ITestOutputHelper output)
             op 102 node 7 text 'on' other 0 number 1
             ok done
             unknown listener: status 3 FLETC1517
+            """.ReplaceLineEndings("\n"), BuildAndRun(compiler, library, main).ReplaceLineEndings("\n"));
+    }
+
+    private const string TracePageSource = """
+        include std.trace as trace;
+
+        export fun start() {
+            trace.mark("start");
+            trace.mark("loaded", "42 rows");
+            trace.measure("outer", fun() {
+                trace.mark("inside");
+                trace.measure("inner", fun() { trace.mark("deepest"); });
+            });
+        }
+
+        export fun early(skip: Bool) {
+            trace.measure("early", fun() {
+                if (skip) { return; }
+                trace.mark("worked");
+            });
+            trace.mark("after");
+        }
+
+        export fun fails(index: Int): Int {
+            var found = 0;
+            trace.measure("fails", fun() {
+                var items: List<Int> = [1, 2];
+                found = items[index];
+            });
+            return found;
+        }
+
+        export fun caught() {
+            try {
+                trace.measure("throws", fun() { throw Error("Boom", "it threw"); });
+            }
+            catch (error) {
+                trace.mark("caught", error.message);
+            }
+        }
+
+        export fun deep(levels: Int) {
+            if (levels > 0) {
+                trace.measure("level", fun() { deep(levels - 1); });
+            }
+        }
+
+        export fun ask(reason: String): Bool {
+            return trace.report(reason);
+        }
+        """;
+
+    /// <summary>
+    /// std.trace natively: trace.mark is the page host's operation 180 (the name in <c>text</c>, the detail in
+    /// <c>text2</c>), a measure's begin 181 and its end 182, trace.report 183 (its answer the host's <c>value</c>). The
+    /// end is sent on every way out of the measured block — its end, an early return, a failure that stops the call, an
+    /// error caught around it — and in order. Without a host nothing is sent and report answers false; a host that
+    /// refuses the operations (one older than the black box) fails nothing; of nested measures only the 64 innermost
+    /// reach the host, each end matching its begin. Compiled under ASan and UBSan, as the other libraries are.
+    /// </summary>
+    [Fact]
+    public void APageScriptTracesThroughItsHostAndEndsEveryMeasure()
+    {
+        FletHost pageHost = new FletHostBuilder()
+            .AddStandardLoweringHandlers()
+            .AddModule(new Froglet.StandardLibrary.StandardFletModule(TextWriter.Null), exposeGlobally: true)
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardDomModule())
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardJsonModule())
+            .AddModule(new Froglet.StandardLibrary.Trace.StandardTraceModule())
+            .Build();
+        FletCLibraryResult library = FletCLibrary.CompileSource(TracePageSource, "<memory>", "page", pageHost,
+            out FletCompilationResult compilation, "page.flet");
+        Assert.True(compilation.IsSuccess, string.Join("\n", compilation.Diagnostics));
+        Assert.True(library.IsSuccess, string.Join("\n", library.Diagnostics));
+        Assert.Contains("page_dom_attach", library.ExportedSymbols);
+        Assert.Contains("froglet_trace_send(180u", library.Source);
+        if (Need(CCompiler(), "C compiler") is not { } compiler)
+            return;
+        string main = CPrelude("page") + """
+            static int refusing = 0;
+            static int64_t answer = 1;
+            static int depth = 0;
+            static int deepest = 0;
+            static int quiet = 0;
+            static void host(void *context, const FrogletDomCall *call, FrogletDomResult *result) {
+                (void)context;
+                memset(result, 0, sizeof *result);
+                if (call->op == 181 && !refusing && ++depth > deepest) deepest = depth;
+                if (call->op == 182 && !refusing) depth--;
+                if (quiet)
+                    return;
+                printf("[%u", (unsigned)call->op);
+                if (call->text != NULL)
+                    printf(" '%.*s'", (int)call->text_length, call->text);
+                if (call->text2 != NULL)
+                    printf(" '%.*s'", (int)call->text2_length, call->text2);
+                printf("]");
+                if (refusing)
+                    result->status = 1;
+                if (call->op == 183)
+                    result->value = answer;
+            }
+            int main(void) {
+                if (page_runtime_create(&rt) != PAGE_OK)
+                    return 1;
+                line("no host");
+                if (report(page_start(rt), 1)) {
+                    bool asked = true;
+                    if (report(page_ask(rt, "why", 3, &asked), 1)) print_bool(asked);
+                }
+                if (!report(page_dom_attach(rt, host, NULL), 1)) return 1;
+                printf("\n");
+                line("start");
+                if (report(page_start(rt), 1)) printf("\n");
+                line("early return");
+                if (report(page_early(rt, true), 1)) printf("\n");
+                line("no early return");
+                if (report(page_early(rt, false), 1)) printf("\n");
+                line("failure");
+                int64_t found = 0;
+                report(page_fails(rt, 5, &found), 0);
+                line("no failure");
+                if (report(page_fails(rt, 1, &found), 1)) printf("%lld\n", (long long)found);
+                line("caught");
+                if (report(page_caught(rt), 1)) printf("\n");
+                line("report");
+                bool written = false;
+                if (report(page_ask(rt, "slow click", 10, &written), 1)) print_bool(written);
+                answer = 0;
+                line("report refused");
+                if (report(page_ask(rt, "again", 5, &written), 1)) print_bool(written);
+                refusing = 1;
+                answer = 1;
+                line("refusing host");
+                if (report(page_start(rt), 1)) printf("\n");
+                line("refusing report");
+                if (report(page_ask(rt, "no", 2, &written), 1)) print_bool(written);
+                refusing = 0;
+                quiet = 1;
+                line("100 levels");
+                if (report(page_deep(rt, 100), 1)) printf("deepest %d, open %d\n", deepest, depth);
+                page_runtime_destroy(rt);
+                return 0;
+            }
+            """;
+        Assert.Equal("""
+            no host: ok ok false
+            ok 
+            start: [180 'start'][180 'loaded' '42 rows'][181 'outer'][180 'inside'][181 'inner'][180 'deepest'][182][182]ok 
+            early return: [181 'early'][182][180 'after']ok 
+            no early return: [181 'early'][180 'worked'][182][180 'after']ok 
+            failure: [181 'fails'][182]status 2 FLET2501
+            no failure: [181 'fails'][182]ok 2
+            caught: [181 'throws'][182][180 'caught' 'it threw']ok 
+            report: [183 'slow click']ok true
+            report refused: [183 'again']ok false
+            refusing host: [180 'start'][180 'loaded' '42 rows'][181 'outer'][180 'inside'][181 'inner'][180 'deepest']ok 
+            refusing report: [183 'no']ok false
+            100 levels: ok deepest 64, open 0
             """.ReplaceLineEndings("\n"), BuildAndRun(compiler, library, main).ReplaceLineEndings("\n"));
     }
 

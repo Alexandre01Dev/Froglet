@@ -1,0 +1,7 @@
+// ios: Swift, through the C ABI shims Froglet generates (ios/FrogletHaptics.swift). 'as' names the Swift function.
+extern "swift:FrogletHaptics" fun swiftIsAvailable(): Bool as "isAvailable"
+extern "swift:FrogletHaptics" fun swiftVibrate(milliseconds: Int32): Bool as "vibrate"
+
+export fun isAvailable(): Bool { return swiftIsAvailable() }
+
+export fun vibrate(milliseconds: Int32): Bool { return swiftVibrate(milliseconds) }

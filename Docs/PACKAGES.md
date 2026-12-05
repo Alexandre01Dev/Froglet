@@ -80,7 +80,9 @@ feature each (publish, add, lock, yank), as commands with what they print, check
 
 The package lines extend the existing line-oriented manifest (§15.1 of `FROGLET_SPEC.md`); `#` starts a
 comment, a trailing `;` is allowed, and every other declaration (`include`, `feature`, `startup`, `edition`,
-`package`) keeps its meaning.
+`package`, `blackbox`) keeps its meaning. `blackbox on|off [hitch <ms>]` turns the engine's black box on or off
+(on without the line; `hitch` from 1 to 600000 ms, `50` or `50ms`); an invalid line is ignored with the warning
+`FLET1521` (`FROGLET_SPEC.md` §15.1.1).
 
 ```text
 # froglet.fletproj
@@ -524,6 +526,7 @@ natives".
 | `frog check [file.flet…]` | Compiles without running: the project's entry points (the file `frog run` starts, `<name>.flet`, every test file) and all they import, or the files given. Prints each diagnostic with its source line. |
 | `frog test [file\|folder…] [--max-instructions N]` | Runs the `*_test.flet` files. Each top-level function named `test…` without parameters is a test, run on a fresh VM after the file's top-level code; it fails by throwing (the standard library has no `assert` yet). What a test prints is shown when it fails. |
 | `frog explain [<code>] [--json]` | What a diagnostic code means and how to fix it; thirty common codes come with a failing and a fixed program. |
+| `frog trace [app] [--list]` | Prints the `resume.md` of the newest black box report the engine wrote (a slow frame, a crash, Ctrl+Alt+F12, `trace.report`), or of an app's newest; `--list` shows the five newest, name and time. Reads `FROG_TRACE_DIR`, else the engine's own folder (`%LOCALAPPDATA%\FrogEngine\traces`, `~/Library/Logs/FrogEngine/traces`, `$XDG_STATE_HOME` or `~/.local/state/FrogEngine/traces`); only folders holding `.frog-trace-report` count. |
 | `frog fmt` | Not available yet: Froglet has no formatter, and frog will reuse the language server's. |
 | `frog add <package>[@range]… \| git+<url>@<tag> \| github:<user>/<repo>@<tag> [--allow-new]` | Adds or replaces `dependency` lines, then installs. Without a range: `^<latest version>` — the latest outside the cooldown. Grants the packages it brings in the capabilities they declare, and prints them. The manifest edit is rolled back if the install fails. A Git source names the package by its own manifest. A native package's licence, upstream and native code are printed, and a Rust crate's cargo grant. |
 | `frog remove <package>…` | Removes the lines, then installs (which prunes what is no longer needed). |

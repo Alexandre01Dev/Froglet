@@ -167,7 +167,8 @@ public sealed class FrogletAnalyzer
             .AddStandardLoweringHandlers()
             .AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true)
             .AddModule(new Froglet.StandardLibrary.Dom.StandardDomModule())
-            .AddModule(new Froglet.StandardLibrary.Dom.StandardJsonModule());
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardJsonModule())
+            .AddModule(new Froglet.StandardLibrary.Trace.StandardTraceModule());
         TargetSupport?.Configure(builder, target);
         return builder;
     }
@@ -176,6 +177,7 @@ public sealed class FrogletAnalyzer
     private static readonly string[] RegisteredByEveryHost =
     [
         "std", Froglet.StandardLibrary.Dom.DomApi.ModuleName, Froglet.StandardLibrary.Dom.StandardJsonModule.ModuleName,
+        Froglet.StandardLibrary.Trace.TraceApi.ModuleName,
         Froglet.StandardLibrary.Platform.StandardPlatformModule.WebHostModule,
         Froglet.StandardLibrary.Platform.StandardPlatformModule.NativeHostModule,
     ];

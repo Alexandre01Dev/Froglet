@@ -1,0 +1,2 @@
+include testcamera;
+print(testcamera.open())

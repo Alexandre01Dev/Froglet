@@ -1,0 +1,2 @@
+# unix after apple covers macos and ios twice: FLET4141 at the later arm's name.
+diagnostic error FLET4141 main.flet:4:5 macos,ios

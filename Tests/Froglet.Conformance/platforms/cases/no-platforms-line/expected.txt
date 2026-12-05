@@ -1,0 +1,4 @@
+# Without a `platforms` line only the compilation platform is targeted: an ios variant is not compiled (FLET4110) and nothing is required for other platforms.
+diagnostic warning FLET4110 main.flet:3:1
+run linux
+  > base

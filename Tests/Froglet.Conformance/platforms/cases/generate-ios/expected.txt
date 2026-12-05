@@ -1,0 +1,2 @@
+# What frog writes into Info.plist (a subset, compared as a plist).
+generate ios expected/Info.plist

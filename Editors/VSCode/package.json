@@ -38,10 +38,11 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "In Restricted Mode, Froglet never starts a program the folder chose: workspace values of froglet.lsp.path and froglet.debug.adapterPath are ignored, a server or CLI built inside the folder is not used, and Run and Debug are disabled. The language server you installed still runs: it only reads files.",
+      "description": "In Restricted Mode, Froglet never starts a program the folder chose: workspace values of froglet.lsp.path, froglet.debug.adapterPath and froglet.cli.path are ignored, a server or CLI built inside the folder is not used, and Run and Debug are disabled. The language server you installed still runs: it only reads files.",
       "restrictedConfigurations": [
         "froglet.lsp.path",
-        "froglet.debug.adapterPath"
+        "froglet.debug.adapterPath",
+        "froglet.cli.path"
       ]
     }
   },
@@ -104,6 +105,12 @@
           "default": [],
           "scope": "resource",
           "description": "Installed Froglet feature manifests supplied by the host or package. JSON discovery is not automatic; each entry must provide a feature name and optional permissions, requiredIncludes, incompatibleFeatures, and editor metadata."
+        },
+        "froglet.cli.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "description": "Path to the Froglet CLI (`frog`) that Run uses when no Core/Core.csproj (the FrogEngine-Csharp engine) is above the file. A path ending in .dll runs with `dotnet`. Empty: in a froglet checkout, its build of Tools/FrogCli (else `dotnet run --project Tools/FrogCli`), in a trusted folder after you agree; then `frog` on the PATH. A value from the folder's own settings is ignored in Restricted Mode and asked about once otherwise."
         },
         "froglet.runner.defaultMode": {
           "type": "string",

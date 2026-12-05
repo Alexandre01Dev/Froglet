@@ -66,11 +66,23 @@ public sealed class FletHost
         Scheduler = null,
         Clock = Clock.IsVirtual ? new FletTestClock(Clock.Now) : Clock,
         BuildTarget = BuildTarget,
+        Platform = Platform,
+        HostCapabilities = HostCapabilities,
         WorkerTier = WorkerTier
     };
 
     /// <summary>The platform programs compiled on this host are built for (<see cref="FletHostBuilder.ForTarget"/>).</summary>
     public FletBuildTarget BuildTarget { get; internal set; } = FletBuildTarget.Native;
+
+    /// <summary>
+    /// The platform programs compiled on this host are for (<see cref="FletHostBuilder.ForPlatform"/>,
+    /// FROGLET_SPEC.md §15.4.2): code is generated for it, and the program of every platform the project targets is
+    /// checked.
+    /// </summary>
+    public string Platform { get; internal set; } = FletPlatforms.DefaultFor(FletBuildTarget.Native);
+
+    /// <summary>The host capabilities a project's <c>capability</c> lines may request (<see cref="FletHostBuilder.AddCapability"/>).</summary>
+    public IReadOnlyList<string> HostCapabilities { get; internal set; } = Array.Empty<string>();
 
     /// <summary>Where the functions of workers execute, given to <see cref="FletHostBuilder.RunWorkersOn"/>.</summary>
     public FletWorkerTier WorkerTier { get; internal set; } = FletWorkerTier.VirtualMachine;

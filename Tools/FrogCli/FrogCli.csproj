@@ -50,4 +50,9 @@
   <ItemGroup Condition="'$(FrogletMoss)' == 'true'">
     <ProjectReference Include="../../Froglet.Moss/Froglet.Moss.csproj" />
   </ItemGroup>
+  <!-- mimalloc's sources beside the tool (Froglet/Compilation/C/FletCMimalloc.cs): a native build compiles them next to
+       the runtime. 1.5 MB of C, MIT (ThirdParty/mimalloc/README-FROGLET.md). -->
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)..\..\ThirdParty\mimalloc\**\*" LinkBase="mimalloc" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
 </Project>

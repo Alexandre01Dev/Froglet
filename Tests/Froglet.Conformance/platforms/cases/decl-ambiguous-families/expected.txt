@@ -1,0 +1,2 @@
+# apple and mobile both cover ios and neither is more precise: FLET4128 at the later variant's @, on ios.
+diagnostic error FLET4128 main.flet:6:1 ios

@@ -21,6 +21,13 @@ public sealed record Diagnostic(
 
     public IReadOnlyList<FletDiagnosticFix> Fixes { get; init; } = Array.Empty<FletDiagnosticFix>();
 
+    /// <summary>
+    /// The platforms whose program the diagnostic holds on, when it holds on some of the targeted platforms only
+    /// (FROGLET_SPEC.md §15.4.3); empty when it does not depend on the platform. The message then ends with
+    /// <c>(on linux)</c>.
+    /// </summary>
+    public IReadOnlyList<string> Platforms { get; init; } = Array.Empty<string>();
+
     public override string ToString() =>
         $"{FilePath}:{Position.Line}:{Position.Column} {Code}: {Message}";
 }

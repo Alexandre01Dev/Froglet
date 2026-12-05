@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- A subset: the generated file contains at least these keys with these values. -->
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>com.example.notes</string>
+  <key>CFBundleDisplayName</key><string>Notes</string>
+  <key>CFBundleShortVersionString</key><string>1.4.0</string>
+  <key>CFBundleVersion</key><string>1004000</string>
+  <key>ITSAppUsesNonExemptEncryption</key><false/>
+  <key>UIStatusBarStyle</key><string>UIStatusBarStyleLightContent</string>
+  <key>NSCameraUsageDescription</key><string>Photograph the pages you keep.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Record voice notes.</string>
+  <key>NSLocationWhenInUseUsageDescription</key><string>Show the shops near you.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>Find printers.</string>
+  <key>NSBonjourServices</key><array><string>_ipp._tcp</string></array>
+</dict>
+</plist>
