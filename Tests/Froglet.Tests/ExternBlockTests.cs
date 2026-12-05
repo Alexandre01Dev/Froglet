@@ -51,6 +51,10 @@ public sealed class ExternBlockTests
     [InlineData("extern \"a\" {\n    const A: Pointer = 1.5\n}", "FLET1861", "1.5")]
     [InlineData("extern \"a\" {\n    const A: List<Int> = 1\n}", "FLET1861", "1")]
     [InlineData("extern \"a\" {\n    const A: Int = 1 + 2\n}", "FLET1861", "1 + 2")]
+    [InlineData("extern \"a\" {\n    const A: Float32 = 400000000000000000000000000000000000000.0\n}", "FLET1861", "400000000000000000000000000000000000000.0")]
+    [InlineData("extern \"a\" {\n    const A: Float32 = -400000000000000000000000000000000000000.0\n}", "FLET1861", "-400000000000000000000000000000000000000.0")]
+    // The code the compiler writes for a handle is not the program's to call.
+    [InlineData("extern \"a\" {\n    handle H close h_close\n}\nfun f(h: H): Pointer {\n    return __ffi_live_H(h);\n}", "FLET1860", "__ffi_live_H")]
     [InlineData("extern \"a\" {\n    const A: Int32 = 1\n}\nfun f() {\n    A = 2;\n}", "FLET1206", "A")]
     // The block's own grammar.
     [InlineData("fun f() {\n    extern \"a\" {\n        fun g()\n    }\n}", "FLET1854", null)]
@@ -92,6 +96,7 @@ public sealed class ExternBlockTests
     [InlineData("extern \"a\" {\n    const A: Int32 = \"one\"\n}", "Int32 constant 'A' needs an integer literal.")]
     [InlineData("extern \"a\" {\n    const A: Int32 = 1.5\n}", "Int32 constant 'A' needs an integer literal.")]
     [InlineData("extern \"a\" {\n    const A: UInt8 = 256\n}", "256 is outside the range of UInt8, the type of constant 'A'.")]
+    [InlineData("extern \"a\" {\n    const A: Float32 = 400000000000000000000000000000000000000.0\n}", "4E+38 is outside the range of Float32, the type of constant 'A'.")]
     [InlineData("extern \"a\" {\n    const A: Pointer = 0\n}",
         "Pointer constant 'A' cannot be 0, which is NULL: declare the parameter 'Pointer?' and pass null.")]
     [InlineData("extern \"a\" {\n    const A: Pointer = 1.5\n}",
@@ -134,6 +139,71 @@ public sealed class ExternBlockTests
             return source.Substring(diagnostic.Span.Start, diagnostic.Span.Length);
         })];
         Assert.Equal(["first", "second"], texts.Order());
+    }
+
+    [Fact]
+    public void TheProgramsTextCannotPassForTheCodeWrittenForAHandle()
+    {
+        // A default value is copied into the glue after its header and after an owner marker: the header and the
+        // marker the program's literal spells are not the compiler's, so the error lands on 'second' still.
+        const string source = """
+            // @froglet-extern-glue
+            extern "a" {
+                handle H close h_close
+                fun first(h: H, note: String = "// @froglet-extern-glue")
+                fun second(h: H, note: String = "x // @froglet-glue-owner 0 2"): Missing
+            }
+            """;
+        FletCompilationResult result = Compile(source);
+
+        Assert.False(result.IsSuccess);
+        Assert.NotEmpty(result.Diagnostics);
+        Assert.All(result.Diagnostics, diagnostic =>
+        {
+            Assert.True(diagnostic.Span.End <= source.Length, $"{diagnostic} points past the program's text.");
+            Assert.Equal("second", source.Substring(diagnostic.Span.Start, diagnostic.Span.Length));
+        });
+    }
+
+    [Fact]
+    public void AnExternBlockTakesNoAnnotation()
+    {
+        // '@platform' would reach the block's first member only, and blanking it would leave the rest as broken text.
+        const string source = "@platform(linux)\nextern \"m\" {\n    fun cos(x: Float): Float\n    fun sin(x: Float): Float\n}";
+        FletCompilationResult result = Compile(source);
+
+        Assert.False(result.IsSuccess);
+        Diagnostic diagnostic = Assert.Single(result.Diagnostics, candidate => candidate.Code == "FLET1114");
+        Assert.Equal("@platform(linux)", source.Substring(diagnostic.Span.Start, diagnostic.Span.Length));
+        Assert.Contains("'@platform'", diagnostic.Message);
+        Assert.Contains("first member only", diagnostic.Message);
+        // A one-line extern takes its own annotation.
+        Assert.DoesNotContain(Compile("@platform(linux)\nextern \"m\" fun cos(x: Float): Float").Diagnostics,
+            candidate => candidate.Code == "FLET1114");
+    }
+
+    [Fact]
+    public void AnEmptyHandleIsRefusedAtTheProgramsOwnLine()
+    {
+        // FLET3107 is thrown by the code written for the handle; it is reported where the program declared it, not
+        // past the program's last line.
+        StringWriter output = new();
+        FletHost host = CreateHost(output);
+        const string source = """
+            extern "m" {
+                handle H close cos
+                fun sin(h: H): Float
+            }
+            print(sin(H()));
+            """;
+        FletCompilationResult compilation = FletCompilation.Create(source, "empty.flet").Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+
+        using FletVirtualMachine machine = new(compilation.Module!, host);
+        FletExecutionResult execution = machine.Execute();
+        Assert.False(execution.IsSuccess);
+        Assert.Equal("FLET3107", execution.Error!.Code);
+        Assert.InRange(execution.Error.Position.Line, 1, 5);
     }
 
     [Fact]
@@ -401,6 +471,28 @@ public sealed class ExternBlockTests
             Assert.Equal(negative, line.Contains(" < 0", StringComparison.Ordinal));
             Assert.Equal(tooLarge, line.Contains("INT64_C(2147483591)", StringComparison.Ordinal));
         });
+    }
+
+    [Theory]
+    // A List<UInt8> parameter of the native library reads its argument's bytes as they are: only a value typed
+    // List<UInt8> is passed natively, and an Any, whose list the C code cannot check, leaves the function to the VM.
+    [InlineData("List<UInt8>", true)]
+    [InlineData("Any", false)]
+    public void FromUtf8IsNativeOnlyForAListTypedAsBytes(string type, bool native)
+    {
+        FletHost host = CreateHost();
+        FletCompilationResult compilation = FletCompilation.Create($$"""
+            fun kernel(extra: Int): Int {
+                {{type}} bytes = toUtf8("hi");
+                return fromUtf8(bytes).length + extra;
+            }
+            """, "decode.flet").Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+
+        FletCCompilationResult emitted = new FletCCompiler(compilation.Module!, host).CompileFunction("kernel");
+        Assert.True(emitted.IsSuccess == native, emitted.FailureReason?.ToString());
+        if (!native)
+            Assert.Equal("FLETC1511", emitted.FailureReason?.Code);
     }
 
     [Fact]

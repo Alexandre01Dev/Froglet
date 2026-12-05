@@ -176,8 +176,9 @@ public sealed class FletNativeLibraries
 
     /// <summary>
     /// The DLLs MinGW names after their ABI version, <c>lib{name}-{digits}.dll</c> (<c>libsqlite3-0.dll</c>,
-    /// <c>libcurl-4.dll</c>), found in <paramref name="directories"/> in that order, each directory's sorted by name.
-    /// The loader cannot search for a pattern, so the directories are listed.
+    /// <c>libcurl-4.dll</c>), found in <paramref name="directories"/> in that order, each directory's newest version
+    /// first (<c>libcurl-10.dll</c> before <c>libcurl-4.dll</c>). The loader cannot search for a pattern, so the
+    /// directories are listed.
     /// </summary>
     internal static IEnumerable<string> WindowsAbiNamedFiles(string library, IEnumerable<string> directories)
     {
@@ -193,25 +194,40 @@ public sealed class FletNativeLibraries
             {
                 continue;
             }
-            Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+            List<(string File, string Version)> versioned = [];
             foreach (string file in files)
             {
                 string name = Path.GetFileNameWithoutExtension(file);
                 string version = name.Length > prefix.Length ? name[prefix.Length..] : string.Empty;
                 if (name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && version.Length > 0 &&
                     version.All(char.IsAsciiDigit))
-                    yield return file;
+                    versioned.Add((file, version.TrimStart('0')));
             }
+            // Numerically, highest first: a longer digit string (leading zeros aside) is a larger number.
+            versioned.Sort((left, right) => left.Version.Length != right.Version.Length
+                ? right.Version.Length.CompareTo(left.Version.Length)
+                : string.CompareOrdinal(right.Version, left.Version));
+            foreach ((string file, _) in versioned)
+                yield return file;
         }
     }
 
     /// <summary>
     /// The name the Windows C runtime exports a POSIX function under — <c>_strdup</c> for <c>strdup</c>, as MSVC's
     /// oldnames.lib and MinGW's import library alias them for a linked program — for a symbol of <c>c</c> or
-    /// <c>m</c> that is not found as written; null for any other library or an already underscored name.
+    /// <c>m</c> that is not found as written; null for any other symbol or library. Only the aliases whose
+    /// underscored function has the POSIX signature are listed: <c>_read</c> takes an <c>unsigned</c> count and
+    /// <c>_mkdir</c> no mode, so <c>read</c> and <c>mkdir</c> are not found rather than called wrongly.
     /// </summary>
     internal static string? WindowsCrtName(string library, string symbol) =>
-        library is "c" or "m" && !symbol.StartsWith('_') ? "_" + symbol : null;
+        library is "c" or "m" && WindowsCrtAliases.Contains(symbol) ? "_" + symbol : null;
+
+    private static readonly HashSet<string> WindowsCrtAliases = new(StringComparer.Ordinal)
+    {
+        "access", "chdir", "close", "dup", "dup2", "fdopen", "fileno", "getpid", "isatty", "putenv", "rmdir",
+        "strdup", "stricmp", "strnicmp", "strlwr", "strupr", "umask", "unlink", "wcsdup",
+        "j0", "j1", "jn", "y0", "y1", "yn"
+    };
 
     /// <summary>A library's own Windows file name when it follows neither convention: zlib's is <c>zlib1.dll</c>.</summary>
     internal static string? WindowsOwnName(string library) => library == "z" ? "zlib1.dll" : null;

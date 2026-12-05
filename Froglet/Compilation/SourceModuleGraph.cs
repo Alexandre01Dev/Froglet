@@ -1482,8 +1482,15 @@ internal sealed class SourceModuleGraphBuilder
         }
     }
 
-    private void Report(string code, string message, SourceModule module, TextSpan span) =>
+    private void Report(string code, string message, SourceModule module, TextSpan span)
+    {
+        // A diagnostic about the handle code the compiler appended lands on the handle it was written for.
+        int glue = FletExternGlueSynthesis.GlueStart(module.SyntaxTree);
+        if (glue >= 0 && span.Start >= glue &&
+            FletExternGlueSynthesis.OwnerSpan(module.SyntaxTree.Text, glue, span.Start) is { } owner)
+            span = owner;
         _diagnostics.Report(code, message, module.SyntaxTree.Text, span);
+    }
 
     private static bool IsMemoryPath(string path) =>
         path.Length >= 2 && path[0] == '<' && path[^1] == '>';

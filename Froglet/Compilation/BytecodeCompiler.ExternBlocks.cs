@@ -1,3 +1,4 @@
+using System.Globalization;
 using Froglet.Bytecode;
 using Froglet.Runtime;
 using Froglet.Syntax;
@@ -28,6 +29,9 @@ internal sealed partial class BytecodeCompiler
     private readonly Dictionary<ModuleState, int> _glueStarts = [];
     private readonly Dictionary<ModuleState, Dictionary<string, ExternConstant>> _externConstants = [];
     private readonly Dictionary<ModuleState, Dictionary<string, ExternHandleDeclarationSyntax>> _externHandles = [];
+
+    /// <summary>Where the current module's glue starts, or -1: <see cref="SetCurrentModule"/> keeps it.</summary>
+    private int _currentGlueStart = -1;
 
     private sealed record ExternConstant(string Name, string TypeName, FletValue Value, TextSpan Span);
 
@@ -69,6 +73,32 @@ internal sealed partial class BytecodeCompiler
         if (function is null || field.DeclaringType is not { } owner || !ReferenceEquals(owner.Module, function.Module))
             return false;
         return IsInGlue(function.Module, function.DeclarationSpan.Start) && IsInGlue(owner.Module, owner.NameSpan.Start);
+    }
+
+    /// <summary>
+    /// A name of the program's own text that starts with <c>__ffi_</c>: the prefix is the handle glue's, whose
+    /// functions read a handle's pointer, wrap a pointer in a new handle and release it. A program that called them
+    /// could hold one pointer in two handles or release it twice, so it cannot name them (FLET1860).
+    /// </summary>
+    private void RefuseGlueNames(SourceModule module)
+    {
+        int glue = GlueStartOf(_currentModule);
+        foreach (StatementSyntax statement in module.SyntaxTree.Root.Statements)
+        {
+            if (glue >= 0 && statement.Span.Start >= glue)
+                break;
+            foreach (NameExpressionSyntax name in statement.DescendantsAndSelf().OfType<NameExpressionSyntax>())
+            {
+                if (name.IdentifierToken.Text.StartsWith(FletExternGlueSynthesis.ReservedPrefix, StringComparison.Ordinal))
+                {
+                    Report("FLET1860",
+                        $"'{name.IdentifierToken.Text}' is a name of the compiler's handle code: names starting with " +
+                        $"'{FletExternGlueSynthesis.ReservedPrefix}' are reserved, and a handle is used only through its " +
+                        "externs and dispose().",
+                        name.IdentifierToken.Span);
+                }
+            }
+        }
     }
 
     private Dictionary<string, ExternHandleDeclarationSyntax> HandlesOf(ModuleState module)
@@ -206,6 +236,12 @@ internal sealed partial class BytecodeCompiler
             if (real is null)
             {
                 problem = $"{typeName} constant '{name}' needs a number literal.";
+                return false;
+            }
+            if (!numeric.Contains(real.Value))
+            {
+                problem = $"{real.Value.ToString(CultureInfo.InvariantCulture)} is outside the range of {typeName}, " +
+                          $"the type of constant '{name}'.";
                 return false;
             }
             value = FletValue.FromFloat(real.Value);

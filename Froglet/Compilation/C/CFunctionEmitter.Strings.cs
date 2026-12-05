@@ -274,7 +274,11 @@ internal sealed partial class CFunctionEmitter
         {
             IlValueType source = Effective(state, first + argument);
             IlValueType target = native.Parameters[argument];
-            if (ConversionCanFail(source, target))
+            // A typed list shares FrogletValue with Any and with every other list layout, so no conversion would
+            // check it: the C implementation reads its items as that layout, and only that list may reach it.
+            bool uncheckedList = CValueModel.TryGetListElement(module, target.DynamicTypeName) is not null &&
+                                 source.DynamicTypeName != target.DynamicTypeName;
+            if (uncheckedList || ConversionCanFail(source, target))
             {
                 reason = UnsupportedText($"'{native.CFunction}' given a '{source.DisplayName}' it would have to check");
                 return false;

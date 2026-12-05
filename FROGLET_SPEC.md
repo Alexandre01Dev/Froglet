@@ -2448,7 +2448,8 @@ constantLiteral = ["-"], (INTEGER | FLOAT) | STRING | "true" | "false" ;
 - A `fun` in a block is the one-line extern of the block's library: `extern "m" { fun cos(x: Float): Float }` and
   `extern "m" fun cos(x: Float): Float` declare the same function, and declaring both is `FLET1207`. Members are
   separated by newlines or `;`. `export extern "lib" { ... }` exports every member; `export` before one exports it.
-  `handle`, `close` and `const` are keywords only inside a block. Anything else there is `FLET1103`.
+  `handle`, `close` and `const` are keywords only inside a block. Anything else there is `FLET1103`. A block takes
+  no annotation (`FLET1114`): `@platform` and the others go before one-line externs, each with its own.
 - `handle Name close release` declares an opaque handle type of the block's library (§14.6.2, "Handles").
 - `const NAME: Type = literal` names a constant of the library (§14.6.2, "Constants").
 
@@ -2536,7 +2537,7 @@ Froglet object around a `Pointer`, and the three backends call the same C signat
 **Constants.** `const SQLITE_ROW: Int32 = 100` in a block names a number the library defines. It is a literal written
 at every use — its type is the declared one, it is never a variable (assigning it is `FLET1206`), a local of the same
 name shadows it, and it exists in a module that cannot run top-level code, such as an included one. Its type is
-`Bool`, a number type or `String`, its value a literal of that type in range, a negated number included; anything
+`Bool`, a number type or `String`, its value a literal of that type in range (a `Float32` within ±3.4e38), a negated number included; anything
 else — an expression, an out-of-range value, an unsupported type, two constants of one name — is `FLET1861`.
 A `Pointer` constant is the one way to name a sentinel address, C's `((void *)-1)` for `SQLITE_TRANSIENT`: a non-zero
 integer literal, `0` being `NULL` (`Pointer?` and `null` say that). It is not arithmetic: no expression can compute a
