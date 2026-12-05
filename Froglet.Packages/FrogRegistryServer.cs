@@ -5,7 +5,7 @@ using Froglet.ProjectSystem;
 
 namespace Froglet.Packages;
 
-/// <summary>How a <see cref="FrogRegistryServer"/> guards publishing.</summary>
+/// <summary>How a <see cref="FrogRegistryServer"/> guards publishing and bounds what one request may cost it.</summary>
 public sealed class FrogRegistryServerOptions
 {
     /// <summary>Publish attempts — accepted, refused or unauthenticated — one client address may make per <see cref="Window"/>.</summary>
@@ -15,6 +15,47 @@ public sealed class FrogRegistryServerOptions
 
     /// <summary>The clock of the rate limiter.</summary>
     public Func<DateTimeOffset>? Clock { get; init; }
+
+    /// <summary>
+    /// The largest archive a publish may upload, refused with 413 before it is read when its length is announced,
+    /// and as soon as it is passed when it is not. At most <see cref="FrogArchive.MaxArchiveBytes"/>, which every
+    /// registry enforces anyway. Every other route takes no body at all.
+    /// </summary>
+    public long MaxPublishBytes { get; init; } = FrogArchive.MaxArchiveBytes;
+
+    /// <summary>The longest request target (path and query) served; longer ones get 414.</summary>
+    public int MaxUrlLength { get; init; } = 2048;
+
+    /// <summary>
+    /// How long one request may take, from its headers to the last byte of its response — reading an upload included.
+    /// Past it the connection is dropped, so a client that sends (or reads) a trickle cannot hold the server.
+    /// </summary>
+    public TimeSpan RequestTimeout { get; init; } = TimeSpan.FromMinutes(2);
+
+    /// <summary>
+    /// How long a client may take to send a request's headers. Applied by HTTP.sys on Windows; .NET's own listener
+    /// (Linux, macOS) has a fixed one instead: 90 s for a connection's first request, 15 s for the next ones.
+    /// </summary>
+    public TimeSpan HeaderTimeout { get; init; } = TimeSpan.FromSeconds(20);
+
+    /// <summary>How long an idle keep-alive connection is kept. Applied by HTTP.sys on Windows (see <see cref="HeaderTimeout"/>).</summary>
+    public TimeSpan IdleTimeout { get; init; } = TimeSpan.FromSeconds(60);
+
+    internal void Validate()
+    {
+        if (MaxPublishBytes is <= 0 or > FrogArchive.MaxArchiveBytes)
+            throw new ArgumentOutOfRangeException(nameof(MaxPublishBytes), MaxPublishBytes, $"Between 1 and {FrogArchive.MaxArchiveBytes} bytes.");
+        if (MaxUrlLength < 64)
+            throw new ArgumentOutOfRangeException(nameof(MaxUrlLength), MaxUrlLength, "At least 64 characters.");
+        foreach ((string name, TimeSpan value) in new[]
+                 {
+                     (nameof(RequestTimeout), RequestTimeout), (nameof(HeaderTimeout), HeaderTimeout), (nameof(IdleTimeout), IdleTimeout)
+                 })
+        {
+            if (value <= TimeSpan.Zero || value > TimeSpan.FromHours(1))
+                throw new ArgumentOutOfRangeException(name, value, "Between zero (excluded) and one hour.");
+        }
+    }
 }
 
 /// <summary>
@@ -34,6 +75,7 @@ public sealed class FrogRegistryServer : IAsyncDisposable
     private readonly FrogFolderRegistry _storage;
     private readonly FrogRegistryTokens? _sharedToken;
     private readonly FrogRateLimiter _publishLimiter;
+    private readonly FrogRegistryServerOptions _options;
     private HttpListener _listener = new();
     private readonly CancellationTokenSource _stopping = new();
     private readonly object _tokenGate = new();
@@ -47,6 +89,8 @@ public sealed class FrogRegistryServer : IAsyncDisposable
         // Hashed at once: the clear token is not kept, even in memory.
         _sharedToken = string.IsNullOrEmpty(token) ? null : FrogRegistryTokens.InMemory(token, owner: null);
         options ??= new FrogRegistryServerOptions();
+        options.Validate();
+        _options = options;
         _publishLimiter = new FrogRateLimiter(options.PublishAttemptsPerWindow, options.Window, options.Clock);
         FileTokens();
     }
@@ -123,11 +167,27 @@ public sealed class FrogRegistryServer : IAsyncDisposable
     {
         HttpListener listener = new();
         listener.Prefixes.Add($"http://{prefixHost}:{port}/");
+        ApplyTimeouts(listener.TimeoutManager);
         // A listener whose Start fails has already closed itself. It is not closed again here: in .NET's managed
         // HttpListener a close unregisters the prefixes, and to do so binds the port — the very one just refused.
         listener.Start();
         _listener.Close();
         _listener = listener;
+    }
+
+    /// <summary>
+    /// The connection timeouts HTTP.sys applies on Windows. .NET's managed listener (Linux, macOS) refuses most of them
+    /// and ignores the others; it has fixed ones of its own, and <see cref="FrogRegistryServerOptions.RequestTimeout"/>
+    /// bounds the rest on every platform.
+    /// </summary>
+    private void ApplyTimeouts(HttpListenerTimeoutManager timeouts)
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        timeouts.HeaderWait = _options.HeaderTimeout;
+        timeouts.IdleConnection = _options.IdleTimeout;
+        timeouts.EntityBody = _options.RequestTimeout;
+        timeouts.DrainEntityBody = _options.HeaderTimeout;
     }
 
     /// <summary>
@@ -189,9 +249,18 @@ public sealed class FrogRegistryServer : IAsyncDisposable
     private async Task HandleSafely(HttpListenerContext context)
     {
         int status = 500;
+        // Past the request's deadline its connection is dropped: that fails a read or write still waiting on a slow
+        // client, which nothing else would interrupt (the listener's streams ignore cancellation once started).
+        using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(_stopping.Token);
+        deadline.CancelAfter(_options.RequestTimeout);
+        await using CancellationTokenRegistration abort = deadline.Token.Register(() => Abort(context.Response));
         try
         {
-            status = await Handle(context).ConfigureAwait(false);
+            status = await Handle(context, deadline.Token).ConfigureAwait(false);
+        }
+        catch (Exception) when (deadline.IsCancellationRequested)
+        {
+            status = 408;
         }
         catch (FrogPackageException exception)
         {
@@ -230,16 +299,41 @@ public sealed class FrogRegistryServer : IAsyncDisposable
         }
     }
 
-    private async Task<int> Handle(HttpListenerContext context)
+    private static void Abort(HttpListenerResponse response)
+    {
+        try
+        {
+            response.Abort();
+        }
+        catch (Exception exception) when (exception is HttpListenerException or ObjectDisposedException or InvalidOperationException)
+        {
+            // Already closed.
+        }
+    }
+
+    private async Task<int> Handle(HttpListenerContext context, CancellationToken cancellation)
     {
         HttpListenerRequest request = context.Request;
         HttpListenerResponse response = context.Response;
+
+        // A request with a body never keeps its connection: closing it is the only way not to read (drain) whatever
+        // the client still sends after the answer — an unauthenticated upload, an oversized one, a body on a GET.
+        if (request.HasEntityBody)
+            response.KeepAlive = false;
+
+        if (request.RawUrl is { } raw && raw.Length > _options.MaxUrlLength)
+            return await WriteError(response, 414, $"The request target is over {_options.MaxUrlLength} characters.").ConfigureAwait(false);
+
         string path = request.Url?.AbsolutePath.TrimEnd('/') ?? "";
         string[] segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries).Select(Uri.UnescapeDataString).ToArray();
-        CancellationToken cancellation = _stopping.Token;
+        if (!segments.All(IsPlainSegment))
+            return await WriteError(response, 400, "Invalid path.").ConfigureAwait(false);
+
+        if (request.HasEntityBody && !(request.HttpMethod == "PUT" && segments is ["v1", "packages"]))
+            return await WriteError(response, 413, "This route takes no request body.").ConfigureAwait(false);
 
         if (request.HttpMethod == "GET" && segments.Length == 0)
-            return await WriteHome(response).ConfigureAwait(false);
+            return await WriteHome(response, cancellation).ConfigureAwait(false);
 
         if (segments.Length < 2 || segments[0] != "v1")
             return await WriteError(response, 404, "Unknown route.").ConfigureAwait(false);
@@ -291,9 +385,11 @@ public sealed class FrogRegistryServer : IAsyncDisposable
             string? publisher = null;
             if (RequiresToken && !TryAuthenticate(request.Headers["Authorization"], out publisher))
                 return await WriteError(response, 401, "Missing or invalid publish token.").ConfigureAwait(false);
-            if (request.ContentLength64 > FrogArchive.MaxArchiveBytes)
-                return await WriteError(response, 413, "Archive too large.").ConfigureAwait(false);
-            byte[] body = await ReadBody(request, cancellation).ConfigureAwait(false);
+            if (request.ContentLength64 > _options.MaxPublishBytes)
+                return await WriteError(response, 413, ArchiveTooLarge).ConfigureAwait(false);
+            byte[]? body = await ReadBody(request, _options.MaxPublishBytes, cancellation).ConfigureAwait(false);
+            if (body is null)
+                return await WriteError(response, 413, ArchiveTooLarge).ConfigureAwait(false);
             // A signature is kept when it is valid (the folder registry checks it); a malformed header is refused.
             string? signatureHeader = request.Headers[FrogSignatures.Header];
             FrogSignature? signature = signatureHeader is null ? null : FrogSignatures.FromHeader(signatureHeader) ??
@@ -326,23 +422,36 @@ public sealed class FrogRegistryServer : IAsyncDisposable
         return shared is not null;
     }
 
-    private static async Task<byte[]> ReadBody(HttpListenerRequest request, CancellationToken cancellation)
+    private string ArchiveTooLarge => $"The archive is over the registry limit of {FrogFormat.Bytes(_options.MaxPublishBytes)}.";
+
+    /// <summary>
+    /// A path segment, decoded, that can only ever name something inside the registry: no separator, no control
+    /// character, no drive (<c>:</c>; so nothing rooted either), not <c>.</c> or <c>..</c>. The routes then check
+    /// names and versions themselves, and the folder registry checks every path it builds stays under its root.
+    /// </summary>
+    internal static bool IsPlainSegment(string segment) =>
+        segment.Length is > 0 and <= 256 &&
+        segment is not ("." or "..") &&
+        !segment.Any(character => char.IsControl(character) || character is '/' or '\\' or ':');
+
+    /// <summary>The body, or null as soon as it passes <paramref name="limit"/> (a chunked upload announces no length).</summary>
+    private static async Task<byte[]?> ReadBody(HttpListenerRequest request, long limit, CancellationToken cancellation)
     {
         using MemoryStream buffer = new();
         byte[] chunk = new byte[81920];
         int read;
         while ((read = await request.InputStream.ReadAsync(chunk, cancellation).ConfigureAwait(false)) > 0)
         {
+            if (buffer.Length + read > limit)
+                return null;
             buffer.Write(chunk, 0, read);
-            if (buffer.Length > FrogArchive.MaxArchiveBytes)
-                throw new FrogPackageException("Archive too large.");
         }
         return buffer.ToArray();
     }
 
-    private async Task<int> WriteHome(HttpListenerResponse response)
+    private async Task<int> WriteHome(HttpListenerResponse response, CancellationToken cancellation)
     {
-        IReadOnlyList<FrogSearchHit> all = await _storage.SearchAsync("", _stopping.Token).ConfigureAwait(false);
+        IReadOnlyList<FrogSearchHit> all = await _storage.SearchAsync("", cancellation).ConfigureAwait(false);
         StringBuilder page = new();
         page.Append(FrogArt.RegistryBannerPlain);
         page.Append('\n');
