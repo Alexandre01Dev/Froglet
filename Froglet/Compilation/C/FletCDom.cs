@@ -103,6 +103,14 @@ internal static class FletCDom
                 ("underPressure", [], IlValueType.Boolean, "froglet_memory_under_pressure")])
             CNativeFunctions.Register(StandardLibrary.Memory.StandardMemoryModule.NativeHostModule + "." + function,
                 parameters.Length, new CNativeFunctions.Native(parameters, result, cFunction, TakesStatus: false));
+        // std.system's natives (StandardSystemModule.cs): operation 190 of the attached page host, which answers only a
+        // page granted `system`.
+        CNativeFunctions.Register(StandardLibrary.SystemInfo.SystemApi.NativeHostModule + ".ask", 2,
+            new CNativeFunctions.Native([text, text], IlValueType.String, "froglet_system_ask", TakesStatus: true,
+                Definition: Runtime + SystemRuntime));
+        CNativeFunctions.Register(StandardLibrary.SystemInfo.SystemApi.NativeHostModule + ".available", 0,
+            new CNativeFunctions.Native([], IlValueType.Boolean, "froglet_system_available", TakesStatus: false,
+                Definition: Runtime + SystemRuntime));
         // std.platform's natives (StandardPlatformModule.cs): what the attached page's root says, else the build's.
         foreach (string function in (string[])["name", "form"])
             CNativeFunctions.Register(StandardPlatformModule.NativeHostModule + "." + function, 0,
@@ -706,6 +714,84 @@ internal static class FletCDom
         FROGLET_MAYBE_UNUSED static bool froglet_trace_report(FrogletValue reason) {
             int64_t answer = 0;
             return froglet_trace_send(183u, reason, froglet_null(), &answer) && answer != 0;
+        }
+        #endif
+
+        """;
+
+    /// <summary>
+    /// std.system natively: every verb is operation 190 of the attached page host (<c>text</c> the verb, <c>text2</c>
+    /// its argument), its answer the text. A refusal — no host, a host that does not know the operation, a page not
+    /// granted <c>system</c> — fails with FLET3006 and the host's reason, kept in a buffer of its own (a status holds
+    /// only a message that outlives it) and cut to 480 bytes at a character's start. <c>available</c> asks the verb
+    /// of that name and never fails.
+    /// </summary>
+    internal static readonly string SystemRuntime = """
+        #ifndef FROGLET_SYSTEM_RT
+        #define FROGLET_SYSTEM_RT 1
+        FROGLET_MAYBE_UNUSED static FROGLET_RT_TLS char froglet_system_reason[481];
+        FROGLET_MAYBE_UNUSED static void froglet_system_refused(const FrogletDomResult *result, FrogletStatus *status) {
+            const char *said = "std.system: the page host refused (it is not granted `system`, or older than std.system).";
+            size_t length = strlen(said);
+            if (result != NULL && result->has_text && result->text != NULL && result->text_length > 0) {
+                said = result->text;
+                length = result->text_length;
+            }
+            if (length > 480) {
+                length = 480;
+                while (length > 0 && ((unsigned char)said[length] & 0xC0u) == 0x80u)
+                    length--;
+            }
+            memcpy(froglet_system_reason, said, length);
+            froglet_system_reason[length] = '\0';
+            froglet_fail(status, "FLET3006", froglet_system_reason);
+        }
+        /* Operation 190 with the verb and argument as UTF-8: whether the host answered (status 0). */
+        FROGLET_MAYBE_UNUSED static bool froglet_system_call(const char *verb, size_t verb_length, const char *argument,
+                size_t argument_length, FrogletDomResult *result) {
+            FrogletDomCall call;
+            memset(&call, 0, sizeof call);
+            call.op = 190u;
+            call.number = -1;
+            call.text = verb;
+            call.text_length = verb_length;
+            call.text2 = argument;
+            call.text2_length = argument_length;
+            memset(result, 0, sizeof *result);
+            froglet_dom_host(froglet_dom_context, &call, result);
+            return result->status == 0;
+        }
+        FROGLET_MAYBE_UNUSED static FrogletValue froglet_system_ask(FrogletValue verb, FrogletValue argument,
+                FrogletStatus *status) {
+            if (verb.kind != FROGLET_STRING || argument.kind != FROGLET_STRING) {
+                froglet_fail(status, "FLET2005", "std.system: a verb and its argument are Strings.");
+                return froglet_null();
+            }
+            if (froglet_dom_host == NULL) {
+                froglet_fail(status, "FLET3006", "std.system: this library is attached to no page host.");
+                return froglet_null();
+            }
+            size_t verb_length = 0, argument_length = 0;
+            char *owned_verb = froglet_lib_text_to_utf8(verb, &verb_length);
+            char *owned_argument = owned_verb == NULL ? NULL : froglet_lib_text_to_utf8(argument, &argument_length);
+            if (owned_argument == NULL) {
+                free(owned_verb);
+                froglet_fail(status, FROGLET_OUT_OF_MEMORY, "std.system: the verb or its argument could not be allocated.");
+                return froglet_null();
+            }
+            FrogletDomResult result;
+            bool answered = froglet_system_call(owned_verb, verb_length, owned_argument, argument_length, &result);
+            free(owned_verb);
+            free(owned_argument);
+            if (!answered) {
+                froglet_system_refused(&result, status);
+                return froglet_null();
+            }
+            return froglet_dom_result_text(&result, false, status);
+        }
+        FROGLET_MAYBE_UNUSED static bool froglet_system_available(void) {
+            FrogletDomResult result;
+            return froglet_dom_host != NULL && froglet_system_call("available", 9, "", 0, &result);
         }
         #endif
 

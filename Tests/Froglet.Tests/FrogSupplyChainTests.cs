@@ -336,6 +336,8 @@ public sealed class FrogSupplyChainTests : IDisposable
             [nameof(Froglet.StandardLibrary.Memory.NativeMemoryModule)] = null,
             // std.process starts the system's programs (FROGLET_SPEC.md §15.4.8).
             [nameof(Froglet.StandardLibrary.Process.StandardProcessModule)] = FletCapabilities.Process,
+            // std.system's natives read the machine's processes and their memory (never change them).
+            [nameof(Froglet.StandardLibrary.SystemInfo.NativeSystemModule)] = FletCapabilities.System,
         };
         string[] modules = typeof(StandardFletModule).Assembly.GetTypes()
             .Where(type => typeof(IFletModule).IsAssignableFrom(type) && type is { IsClass: true, IsAbstract: false })
@@ -347,6 +349,8 @@ public sealed class FrogSupplyChainTests : IDisposable
         Assert.Equal(expected[nameof(HttpFletModule)], http.Info.Capability);
         Assert.Equal(expected[nameof(Froglet.StandardLibrary.Process.StandardProcessModule)],
             new Froglet.StandardLibrary.Process.StandardProcessModule().Info.Capability);
+        Assert.Equal(expected[nameof(Froglet.StandardLibrary.SystemInfo.NativeSystemModule)],
+            new Froglet.StandardLibrary.SystemInfo.NativeSystemModule().Info.Capability);
     });
 
     // ───────────────────────────── cooldown ─────────────────────────────

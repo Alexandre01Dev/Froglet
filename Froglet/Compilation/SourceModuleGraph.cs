@@ -59,6 +59,12 @@ internal sealed class SourceModule
     /// <summary>The installed library package this module belongs to; null for the project's own modules.</summary>
     public FletInstalledPackage? Package { get; }
 
+    /// <summary>
+    /// The name a generated module is included by (<c>std.system</c>, <c>std.platform</c>…), its text written by the
+    /// compiler or a provider; null for a module someone wrote.
+    /// </summary>
+    public string? GeneratedName { get; set; }
+
     public SyntaxTree SyntaxTree { get; }
 
     public int SourceIndex { get; }
@@ -678,6 +684,7 @@ internal sealed class SourceModuleGraphBuilder
             SourceModule sourceModule = CreateModule(tree, isEntry: false);
             _generatedModules.Add(sourceModule);
             _generatedModuleNames[sourceModule] = include.ModuleQualifiedName;
+            sourceModule.GeneratedName = include.ModuleQualifiedName;
             string moduleKey = CanonicalKey(virtualPath + "#" + key);
             _modulesByPath[moduleKey] = sourceModule;
             VisitModule(sourceModule, moduleKey);
@@ -739,6 +746,7 @@ internal sealed class SourceModuleGraphBuilder
         SourceModule module = CreateModule(tree, isEntry: false);
         _generatedModules.Add(module);
         _generatedModuleNames[module] = moduleName;
+        module.GeneratedName = moduleName;
         _modulesByPath.Add(key, module);
         VisitModule(module, key);
         return module;
@@ -808,6 +816,7 @@ internal sealed class SourceModuleGraphBuilder
         SourceModule module = CreateModule(tree, isEntry: false);
         _generatedModules.Add(module);
         _generatedModuleNames[module] = provider.ModuleName;
+        module.GeneratedName = provider.ModuleName;
         _modulesByPath.Add(key, module);
         VisitModule(module, key);
         return module;
