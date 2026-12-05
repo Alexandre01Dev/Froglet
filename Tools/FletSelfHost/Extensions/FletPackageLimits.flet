@@ -1,0 +1,93 @@
+// Port of Froglet/Extensions/FletPackageLimits.cs: FletPackageLimits, FletPackageCodes and FletCoreKeywords. A C#
+// `const` becomes a static field (a Froglet class has no constant member, GAPS.md); FletPackageNames, used only by the
+// package reader, follows with it.
+import Syntax.SyntaxFacts.{SyntaxFacts};
+import Syntax.SyntaxKind.{SyntaxKind};
+
+/// The hard limits every `froglet-package.json` obeys.
+export class FletPackageLimits {
+    static var maxFileBytes: Int = 262144;
+    static var maxJsonDepth: Int = 32;
+    static var maxPatternNesting: Int = 4;
+    static var maxExpressionNesting: Int = 8;
+    static var maxFeatures: Int = 32;
+    static var maxSyntaxes: Int = 128;
+    static var maxAnnotations: Int = 128;
+    static var maxPatternElements: Int = 64;
+    static var maxRepeatCount: Int = 256;
+    static var maxLoweringDeclarations: Int = 16;
+    static var maxFields: Int = 64;
+    static var maxHandlers: Int = 8;
+    static var maxParameters: Int = 32;
+    static var maxMetadataEntries: Int = 32;
+    static var maxDependencies: Int = 64;
+    static var maxNameListEntries: Int = 64;
+    static var maxNameLength: Int = 128;
+    static var maxIdentifierLength: Int = 64;
+    static var maxTemplateLength: Int = 256;
+    static var maxTextLength: Int = 8192;
+    static var maxGeneratedNameLength: Int = 1024;
+    static var maxGeneratedStringLength: Int = 65536;
+    /// Deepest nesting of extension constructs inside one another, in the source and in lowering.
+    static var maxExpansionDepth: Int = 16;
+    static var baseExpansionBudget: Int = 100000;
+    static var expansionBudgetPerSourceCharacter: Int = 16;
+
+    /// The expansion budget of a module whose source has `sourceLength` characters.
+    static fun expansionBudgetFor(sourceLength: Int): Int {
+        Int length = if (sourceLength > 0) sourceLength else 0;
+        return FletPackageLimits.baseExpansionBudget + FletPackageLimits.expansionBudgetPerSourceCharacter * length;
+    }
+}
+
+/// The diagnostic codes of the package rules.
+export class FletPackageCodes {
+    static var fileTooLarge: String = "FLET1740";
+    static var tooDeep: String = "FLET1741";
+    static var tooMany: String = "FLET1742";
+    static var invalidIdentifier: String = "FLET1743";
+    static var coreKeyword: String = "FLET1744";
+    static var claimConflict: String = "FLET1745";
+    static var expansionBudget: String = "FLET1746";
+}
+
+/// The words a package may never take: every keyword of the Froglet lexer, every contextual word the parser reads by
+/// its text, and the names of the built-in annotations (FLET1744).
+export class FletCoreKeywords {
+    /// Words the parser recognises by their text rather than as lexer keywords.
+    static fun isContextual(word: String): Bool {
+        return match (word) {
+            "async" => true,
+            "await" => true,
+            "extern" => true,
+            "match" => true,
+            "record" => true,
+            "step" => true,
+            "strict" => true,
+            "type" => true,
+            "with" => true,
+            "native" => true,
+            "module" => true,
+            "package" => true,
+            "feature" => true,
+            "new" => true,
+            "let" => true,
+            "yield" => true,
+            "case" => true,
+            "default" => true,
+            "switch" => true,
+            "do" => true,
+            _ => false
+        };
+    }
+
+    /// True when `word` is a Froglet keyword, lexer or contextual.
+    static fun isKeyword(word: String): Bool {
+        return SyntaxFacts.getKeywordKind(word) != SyntaxKind.IdentifierToken || FletCoreKeywords.isContextual(word);
+    }
+
+    /// True when an annotation may not be named `name`.
+    static fun isReservedAnnotation(name: String): Bool {
+        return name == "allow" || name == "symbol" || name == "platform" || FletCoreKeywords.isKeyword(name);
+    }
+}

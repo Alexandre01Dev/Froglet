@@ -20,7 +20,9 @@ UndefinedBehaviorSanitizer and must end with no live Froglet cell.
 | a record argument or result | the struct of its fields, by value | — | — | — |
 | a `String` result, borrowed | `const char *` | the library | the library | until Froglet copies it, at once |
 | a `String` result with `free "release"` | `char *` | the library | Froglet, through `release(ptr)`, once | until that call |
-| a `Pointer` result (a handle) | `void *` | the library | the program, through the library's own function | until it is released |
+| a `Pointer` result | `void *` | the library | the program, through the library's own function | until it is released |
+| a handle result (`handle H close release`) | `T *` | the library | the handle's `dispose()`, through `release(ptr)`, once | until `dispose()` |
+| a handle argument | `T *` | — (the handle's own pointer) | never by the library | until `dispose()` |
 
 The short version: **Froglet never frees what the library allocated, except a string it was told to release with
 `free`; the library never frees, keeps or resizes what Froglet lent it.** A pointer Froglet lends — a string's
@@ -38,9 +40,12 @@ bytes, a list's elements, a `ref` cell — is valid only until the call returns.
   UTF-8 becomes one U+FFFD per maximal subpart — the rule of .NET's `Encoding.UTF8`, the Unicode standard and the
   WHATWG decoder — and the native decoder is checked against .NET's on 4 000 seeded random inputs.
 - **Pointer and length.** A function that takes `(const char *text, size_t length)` gets the copy and its byte
-  length. Froglet's standard library has no UTF-8 length yet, so the facade asks libc: `strlen(text)` measures the
-  very copy the next call receives (`Examples/Froglet/interop/rust/frogrs.flet`). A `std` UTF-8 length and
-  String↔bytes conversion are the follow-up that removes that detour.
+  length: `text.utf8Length` is the length of the very copy the call receives, a lone surrogate counted as the three
+  bytes of U+FFFD (`Examples/Froglet/interop/rust/frogrs.flet`).
+- **Bytes.** `toUtf8(text)` gives those bytes as a `List<UInt8>` — U+0000 included, as a zero byte — and
+  `fromUtf8(bytes)` decodes bytes a library wrote into a String with the same U+FFFD rule as a String result
+  (`Examples/Froglet/interop/zlib/zlib.flet`). A buffer is sized with `bytes.resize(n, 0)` before the call and cut to
+  what the library wrote with `bytes.truncate(written)` after it.
 - **Owned results.** `extern "lib" fun f(...): String free "release"` says the library allocated the string and the
   caller owns it. Each tier copies it, then calls `void release(void *)` from the same library with the pointer,
   exactly once; a `NULL` result is never passed to it. The release function is resolved with the extern, so a
@@ -55,18 +60,33 @@ a field or a collection, and handed back to the library. At runtime it is erased
 newtype is to its underlying type.
 
 - A `Pointer` result that is `NULL` is `FLET3105`; declare `Pointer?` when the library may return none.
-- A handle has one owner, the facade object that wraps it. The facade releases it with the library's own
-  destroy function in `dispose()`, and a class that is `Disposable` is released by `using` on every way out of its
-  block. Set the field to `null` after releasing, so a second `dispose` does nothing.
-- Never free a handle with another library's allocator, and never use it after its release: Froglet cannot see
-  inside the library, so a dangling handle is undefined behaviour in the library, not a Froglet error.
+- **Prefer a handle.** In an extern block, `handle Connection close sqlite3_close_v2` declares the owner a facade
+  used to write by hand: a `Disposable` class holding the pointer, private to it. Every extern of the same library
+  takes and returns `Connection` instead of `Pointer`; `dispose()` calls `sqlite3_close_v2` once and forgets the
+  pointer, so a second `dispose()` and `using` after an explicit `dispose()` do nothing; and passing a disposed
+  handle to the library is `FLET3107` before the call, on every tier — not a dangling pointer inside the library.
+  One library's handle cannot be passed where another's, or a `Pointer`, is expected (`FLET1860` across libraries, a
+  type error between two handles), and NULL follows the `Pointer`/`Pointer?` rules (`H` result: `FLET3105`; `H?`:
+  `null`).
+- **A handle result is a new owner.** Each `H` result is a new handle that will release the pointer, so declare a
+  function that returns a pointer it does not hand over — `memset`'s argument, `sqlite3_db_handle`'s connection — as
+  returning `Pointer` (or don't declare its result). Two handles holding one pointer release it twice.
+- With a hand-written facade over `Pointer`, the handle has one owner, the facade object that wraps it: it releases
+  it in `dispose()` and sets the field to `null`, so a second `dispose` does nothing.
+- Never free a pointer with another library's allocator, and never use a `Pointer` after its release: Froglet
+  cannot see inside the library, so a dangling `Pointer` is undefined behaviour in the library, not a Froglet error.
+  A handle closes that gap for the pointers it owns.
 
 ## Out-parameters (`ref`)
 
 A `ref` parameter is one C pointer to the argument's storage. For a scalar the native tier passes the variable's
 own address (its type is the parameter's, since refs are invariant); the VM and IL pass a cell holding the value.
 Either way, what the library wrote is what the variable holds once the call returns. `ref p: Pointer?` is the
-`sqlite3 **ppDb` of `sqlite3_open_v2`; `ref n: Int` is zlib's `uLongf *destLen`. A `UInt64` written back above
+`sqlite3 **ppDb` of `sqlite3_open_v2`; `ref n: CULong` is zlib's `uLongf *destLen`. `ref database: Connection`, a
+handle, is the same `sqlite3 **`: the call is given the handle (`sqlite3_open_v2(path, connection, flags, null)`),
+its pointer is passed by address, and the handle owns what the library writes there — even on failure, when SQLite
+may still return a connection, which `dispose()` then closes. What the handle held before is replaced, as in C, so
+pass one that holds nothing (`Connection()`). A `UInt64` written back above
 `Int64.MaxValue` is `FLET2003`, a `NULL` left in a `ref Pointer` is `FLET3105`.
 
 `ref bytes: List<UInt8>` is the list's elements **without** their count, for the functions that take the count
@@ -101,20 +121,46 @@ Each of these is a precise follow-up, not a workaround waiting to happen:
 - **`char **` out-parameters** (`sqlite3_exec`'s error message): a string written back has an owner a declaration
   cannot name yet. Receive it as a `Pointer?` and release it with the library's function — reading it as text is
   the gap.
-- **Platform-width C types.** C's `long` / `unsigned long` is 64 bits on macOS and Linux and 32 on 64-bit Windows,
-  so zlib's `uLong` is `Int` here and something else there. A `CLong`-style name, or per-platform declarations in a
-  package, is needed before such a facade is portable. `size_t` is `UInt64` (or `Int`, which every supported
-  64-bit ABI passes the same way) because Froglet targets 64-bit platforms only.
-- **Sentinel addresses.** `SQLITE_TRANSIENT` is the destructor address `-1`; the facade passes it as an `Int`,
-  which the C ABI carries exactly as the pointer. A way to name such constants as `Pointer` values would be cleaner.
+- **Exported constants.** An extern block's `const` is private to its module (`export const` is `FLET1861`); a
+  facade exports the functions that use them.
+- **Borrowed handles.** A handle result always owns its pointer; a function returning a pointer it keeps is declared
+  returning `Pointer`, which loses the handle's type. A `borrowed` marker for such results is the follow-up.
+
+Since the extern blocks (FROGLET_SPEC.md §14.6.1–14.6.2), these are expressible:
+
+- **Platform-width C types.** `CLong` and `CULong` are C's `long` and `unsigned long`: 64 bits on macOS and Linux, 32
+  on 64-bit Windows, so zlib's `uLong` is `CULong` everywhere. A value that needs 64 bits is `FLET2005` on Windows.
+  The native tier computes with a `UInt64` (Linux's `CULong`) only after converting it to `Int`, a checked conversion.
+  `size_t` is `UInt64` (or `Int`, which every supported 64-bit ABI passes the same way) because Froglet targets
+  64-bit platforms only.
+- **Sentinel addresses.** `const SQLITE_TRANSIENT: Pointer = -1` in the block names the destructor address `-1`; a
+  `Pointer` constant is a non-zero integer literal and nothing computes one, so `Pointer` still has no arithmetic.
+- **Named numbers.** `const SQLITE_ROW: Int32 = 100`, `const Z_BUF_ERROR: Int32 = -5`: the facades have no magic
+  numbers left.
 
 ## What a package author does
 
-1. Declare the C API word for word with `extern`, in one module that nothing else imports from directly.
-2. Wrap every handle in a `Disposable` class whose `dispose` releases it and forgets it.
+1. Declare the C API word for word in an `extern "lib" { ... }` block, in one module that nothing else imports from
+   directly, with the library's constants under their C names.
+2. Declare every owned pointer type as a `handle` with its release function; keep `Pointer` for borrowed ones.
 3. Turn the library's error convention into `Result` values with the library's own message.
 4. Mark every string result the library allocates with `free "its_release_function"`.
 5. List the library in the package manifest (`native sqlite3`); the project grants the `ffi` capability.
 
 The facades in `Examples/Froglet/interop/` — SQLite, zlib, curl, a C++ library and a Rust crate — follow exactly
 these steps.
+
+## Next steps
+
+Not started; each is its own piece of work.
+
+- **`frog bindgen`, run once, offline.** It reads a C header through `clang -Xclang -ast-dump=json` and writes a raw
+  `.flet`: one `extern "lib" { ... }` block with the functions, the `#define`d and `enum` constants, and `Pointer` for
+  every pointer type. Its output is committed and reviewed like any source; ownership stays written in Froglet — the
+  author turns the owned pointer types into `handle`s, marks owned strings with `free`, and writes the facade. A
+  compile-time `import c "x.h"` is deliberately not on the list: it would make every build depend on a header and a
+  clang on the building machine, change a program when a system header changes, and run a C preprocessor on
+  untrusted package input.
+- **Callbacks**, **structs by pointer** and **variadic functions**, as described above, in that order: callbacks
+  unlock `sqlite3_exec`, `qsort` and curl's write function; structs by pointer unlock `z_stream`; variadics are last
+  because the VM's `calli` cannot express them.
