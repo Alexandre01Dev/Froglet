@@ -33,12 +33,20 @@ public sealed class FrogRegistryServerOptions
     public TimeSpan RequestTimeout { get; init; } = TimeSpan.FromMinutes(2);
 
     /// <summary>
-    /// How long a client may take to send a request's headers. Applied by HTTP.sys on Windows; .NET's own listener
-    /// (Linux, macOS) has a fixed one instead: 90 s for a connection's first request, 15 s for the next ones.
+    /// How long a client may take to send a request's headers. Applied by HTTP.sys on Windows only. .NET's own listener
+    /// (Linux, macOS) refuses this setting (its HeaderWait throws PlatformNotSupportedException) and has a fixed
+    /// inactivity timer instead: a connection silent for 90 s before its first request, or 15 s before a later one, is
+    /// closed — but the timer restarts at every chunk received, so a client trickling its headers is bounded only by
+    /// the listener's 64 KiB limit on a request head (400, connection closed), not by time. To bound that time on
+    /// Linux or macOS, put the reverse proxy that serves TLS in front (its header timeout applies).
     /// </summary>
     public TimeSpan HeaderTimeout { get; init; } = TimeSpan.FromSeconds(20);
 
-    /// <summary>How long an idle keep-alive connection is kept. Applied by HTTP.sys on Windows (see <see cref="HeaderTimeout"/>).</summary>
+    /// <summary>
+    /// How long an idle keep-alive connection is kept. Applied by HTTP.sys on Windows only. .NET's own listener
+    /// (Linux, macOS) accepts the setting but never reads it; it closes a keep-alive connection idle for 15 s, a value
+    /// that cannot be changed.
+    /// </summary>
     public TimeSpan IdleTimeout { get; init; } = TimeSpan.FromSeconds(60);
 
     internal void Validate()
@@ -177,9 +185,11 @@ public sealed class FrogRegistryServer : IAsyncDisposable
     }
 
     /// <summary>
-    /// The connection timeouts HTTP.sys applies on Windows. .NET's managed listener (Linux, macOS) refuses most of them
-    /// and ignores the others; it has fixed ones of its own, and <see cref="FrogRegistryServerOptions.RequestTimeout"/>
-    /// bounds the rest on every platform.
+    /// The connection timeouts HTTP.sys applies on Windows. .NET's managed listener (Linux, macOS) cannot take them: its
+    /// HeaderWait and EntityBody throw PlatformNotSupportedException, and its IdleConnection and DrainEntityBody are
+    /// stored but never read. It has fixed bounds of its own instead (see <see cref="FrogRegistryServerOptions.HeaderTimeout"/>:
+    /// 90 s / 15 s of silence, 64 KiB per request head), and <see cref="FrogRegistryServerOptions.RequestTimeout"/>
+    /// bounds every request once its head is read, on every platform.
     /// </summary>
     private void ApplyTimeouts(HttpListenerTimeoutManager timeouts)
     {

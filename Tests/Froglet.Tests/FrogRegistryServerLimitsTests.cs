@@ -160,6 +160,42 @@ public sealed class FrogRegistryServerLimitsTests : IDisposable
         Assert.Equal(200, shorter.Status);
     }
 
+    [Fact(Timeout = Timeout)]
+    public async Task An_oversized_request_head_is_refused_before_any_handler_and_the_connection_closed()
+    {
+        // The listener bounds the head itself, on every platform: HTTP.sys (Windows) at 16 KiB by default, .NET's own
+        // listener (Linux, macOS) at 64 KiB in all, with a 400 and a closed connection. 65 KiB of complete header
+        // lines, without the blank line that would end the head, passes both.
+        List<string> handled = [];
+        await using FrogRegistryServer server = Start();
+        server.RequestLogged = (_, path, _) => { lock (handled) handled.Add(path); };
+        StringBuilder request = new("GET /v1/search?q=x HTTP/1.1\r\nHost: localhost\r\n");
+        for (int line = 0; request.Length < 65 * 1024; line++)
+            request.Append("X-Pad-").Append(line).Append(": ").Append('a', 1000).Append("\r\n");
+        using TcpClient client = await Connect(server);
+        NetworkStream stream = client.GetStream();
+        await Write(stream, request.ToString());
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(20));
+        Reply reply = await ReadReply(stream, timeout.Token);
+        Assert.InRange(reply.Status, 400, 431);
+        Assert.NotEqual(404, reply.Status);
+        byte[] rest = new byte[256];
+        int read;
+        try
+        {
+            while ((read = await stream.ReadAsync(rest, timeout.Token)) > 0)
+            {
+                // Whatever follows the refusal does not matter; the connection must end.
+            }
+        }
+        catch (IOException)
+        {
+            // Reset rather than closed: ended all the same.
+        }
+        lock (handled)
+            Assert.Empty(handled);
+    }
+
     // ───────────────────────────── time ─────────────────────────────
 
     [Fact(Timeout = Timeout)]
