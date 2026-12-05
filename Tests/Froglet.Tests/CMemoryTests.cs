@@ -173,7 +173,7 @@ public sealed class CMemoryTests
                     // Six keys whose .NET hash is the same: a collision node, its entries replaced in place.
                     byKey = byKey.set((index % 6 + 1) * 4294967297, name);
                     if (index % 7 == 0) { byKey = byKey.remove((index % 6 + 1) * 4294967297); }
-                    if (index % 100 == 0) { total += keySum(byKey); }
+                    if (index % 100 == 37) { total += keySum(byKey); }
                     if (index % 50 == 0) {
                         savedNames = names;
                         savedMap = byKey;
@@ -185,41 +185,45 @@ public sealed class CMemoryTests
                 }
                 return total;
             }
-            """, 5000, "ok 3863045"),
-        // Checked +, - and * overflowing, and MIN % -1, inside a try: the error is caught and the loop goes on, so the
-        // failing branch of every checked operation runs, and leaves nothing behind.
+            """, 5000, "ok 3863306"),
+        // Checked +, -, *, / and % failing inside a try: overflow, MIN % -1 and division by a zero variable, beside
+        // divisions by a variable that succeed. The catch reads the variable the failing operation was to write,
+        // so a failure noticed late (after the store) changes the answer, and the error leaves nothing behind.
         ("arithmetic overflow caught", """
-            fun step(a: Int, b: Int, op: Int): Int {
-                if (op == 0) { return a + b; }
-                if (op == 1) { return a - b; }
-                if (op == 2) { return a * b; }
-                return a % b;
-            }
             fun kernel(iterations: Int): Int {
                 Int caught = 0;
                 Int total = 0;
                 Int index = 0;
                 while (index < iterations) {
-                    Int op = index % 4;
+                    Int op = index % 6;
                     Int a = index;
-                    Int b = 7;
-                    if (index % 3 == 0) {
-                        a = 9223372036854775807 - index % 2;
-                        if (op == 1 || op == 3) { a = -9223372036854775807 - 1; }
+                    Int b = 7 + index % 5;
+                    if ((index / 6) % 3 == 0) {
+                        a = 9223372036854775807 - (index / 6) % 2;
+                        if (op == 1 || op == 3 || op == 5) { a = -9223372036854775807 - 1; }
                         b = 2;
-                        if (op == 3 && index % 24 == 3) { b = -1; }
-                        if (op == 3 && index % 24 != 3) { b = 3; }
+                        if (op == 3) { b = 3; }
+                        if (op == 3 && (index / 6) % 4 == 0) { b = -1; }
+                        if (op >= 4) { b = 0; }
                     }
+                    Int r = index;
                     try {
-                        total = (total + step(a, b, op) % 1000) % 1000000;
+                        if (op == 0) { r = a + b; }
+                        else if (op == 1) { r = a - b; }
+                        else if (op == 2) { r = a * b; }
+                        else if (op == 3) { r = a % b; }
+                        else if (op == 4) { r = a / b; }
+                        else { r = a % b; }
+                        total = (total + r % 1000) % 1000000;
                     } catch (e) {
                         caught += 1;
+                        total = (total + r % 1000) % 1000000;
                     }
                     index += 1;
                 }
                 return caught * 1000000 + total;
             }
-            """, 600, "ok 175106948"),
+            """, 600, "ok 179126067"),
     ];
 
     [Theory]

@@ -72,6 +72,21 @@ def function_lines(lines, names):
     return chosen
 
 
+def trapped(lines, names):
+    """The source with __builtin_trap() at the top of every named function's body: a program that crashes on it reaches
+    one of them, which is what --reaching selects."""
+    probed = list(lines)
+    body = function_lines(lines, names)
+    # The first code line of each definition: a name can have several (a macro's signed and unsigned ones).
+    pattern = re.compile(r"^(?:[A-Za-z]|\s+static\b).*\b(" + "|".join(map(re.escape, names)) + r")\(")
+    for start, line in enumerate(lines):
+        if pattern.match(line) and not line.rstrip().endswith(";"):
+            first = next((index for index in body if index > start), None)
+            if first is not None:
+                probed[first] = "__builtin_trap(); " + probed[first]
+    return probed
+
+
 def mutants(lines, indices):
     """Every (line, description, new text) a single operator or a deleted statement makes."""
     found = []
@@ -257,7 +272,12 @@ def main():
                         help="a regular expression the kept programs' folder names must match")
     parser.add_argument("--uses", default="",
                         help="only the kept programs whose generated unit contains this text (a runtime call)")
+    parser.add_argument("--reaching", action="store_true",
+                        help="with --functions: check each mutant only on kept programs that run one of those "
+                             "functions, found by building every candidate once with a trap at the top of each body")
     options = parser.parse_args()
+    if options.reaching and not options.functions:
+        sys.exit("--reaching needs --functions")
 
     with open(options.runtime) as handle:
         runtime_source = handle.read()
@@ -295,6 +315,18 @@ def main():
     rng.shuffle(candidates)
     work = tempfile.mkdtemp(prefix="froglet-mutants-")
     try:
+        if options.reaching:
+            probed = "\n".join(trapped(lines, names))
+            reaching = []
+            for entry in kept:
+                probe = Program(*entry, os.path.join(work, "probe"))
+                if not survives([probe], runtime_source if options.header else probed, work, options.timeout,
+                                probed if options.header else None):
+                    reaching.append(entry)
+            print(f"{len(reaching)} of {len(kept)} kept programs reach {', '.join(names)}")
+            if not reaching:
+                sys.exit("no kept program reaches the mutated functions")
+            kept = reaching
         chosen = rng.sample(kept, min(options.programs, len(kept)))
         programs = [Program(folder, arguments, runs, os.path.join(work, "programs")) for folder, arguments, runs in chosen]
         # The unmutated runtime must reproduce every recorded run: otherwise a "kill" would mean nothing.
