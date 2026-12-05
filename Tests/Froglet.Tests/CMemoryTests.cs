@@ -173,11 +173,23 @@ public sealed class CMemoryTests
                     // Six keys whose .NET hash is the same: a collision node, its entries replaced in place.
                     byKey = byKey.set((index % 6 + 1) * 4294967297, name);
                     if (index % 7 == 0) { byKey = byKey.remove((index % 6 + 1) * 4294967297); }
-                    if (index % 100 == 37) { total += keySum(byKey); }
+                    // Another of the six, present at any position or absent.
+                    if (index % 7 == 3) { byKey = byKey.remove(((index + 2) % 6 + 1) * 4294967297); }
+                    if (index % 100 == 37) {
+                        total += keySum(byKey);
+                        // A remove in place after a read by position must drop that order too.
+                        byKey = byKey.remove(index % 211);
+                        total += keySum(byKey);
+                    }
                     if (index % 50 == 0) {
                         savedNames = names;
                         savedMap = byKey;
                         savedNumbers = numbers;
+                    }
+                    // Just saved: the map is shared, so remove must leave the saved version whole.
+                    if (index % 100 == 50) {
+                        byKey = byKey.remove(index % 211);
+                        total += keySum(savedMap);
                     }
                     total += names[index % names.length].length + numbers[index % numbers.length] % 13 +
                         (byKey.get(index % 211) ?? "").length + savedNames.length + savedNumbers.length + savedMap.length;
@@ -185,7 +197,7 @@ public sealed class CMemoryTests
                 }
                 return total;
             }
-            """, 5000, "ok 3863306"),
+            """, 5000, "ok 3897063"),
         // Checked +, -, *, / and % failing inside a try: overflow, MIN % -1 and division by a zero variable, beside
         // divisions by a variable that succeed. The catch reads the variable the failing operation was to write,
         // so a failure noticed late (after the store) changes the answer, and the error leaves nothing behind.

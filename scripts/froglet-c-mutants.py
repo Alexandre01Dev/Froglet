@@ -72,19 +72,41 @@ def function_lines(lines, names):
     return chosen
 
 
-def trapped(lines, names):
-    """The source with __builtin_trap() at the top of every named function's body: a program that crashes on it reaches
-    one of them, which is what --reaching selects."""
-    probed = list(lines)
+PROBE = ("#ifndef FROGLET_PROBE_DEFINED\n#define FROGLET_PROBE_DEFINED\n#include <stdio.h>\n"
+         "__attribute__((unused)) static void froglet_probe(int point) {\n"
+         "    static unsigned char seen[4096];\n"
+         "    if (point >= 0 && point < 4096 && !seen[point]) { seen[point] = 1; fprintf(stderr, \"FROGLET-PROBE %d\\n\", point); }\n"
+         "}\n#endif")
+
+
+def probed(lines, names):
+    """The source with a froglet_probe(n) call at the top of every named function's body and of every block inside
+    it, and the line each probe stands on. A program's run prints the probes it passes on stderr, which is what
+    --reaching chooses programs by: reaching a function is not reaching its failure branch."""
     body = function_lines(lines, names)
-    # The first code line of each definition: a name can have several (a macro's signed and unsigned ones).
     pattern = re.compile(r"^(?:[A-Za-z]|\s+static\b).*\b(" + "|".join(map(re.escape, names)) + r")\(")
+    points = set()
+    # The first code line of each definition: a name can have several (a macro's signed and unsigned ones).
     for start, line in enumerate(lines):
         if pattern.match(line) and not line.rstrip().endswith(";"):
             first = next((index for index in body if index > start), None)
             if first is not None:
-                probed[first] = "__builtin_trap(); " + probed[first]
-    return probed
+                points.add(first)
+
+    def code(index):
+        return re.sub(r"/\*.*?\*/|//.*$", "", lines[index]).rstrip().rstrip("\\").rstrip()
+
+    # The first statement of every block: the line after one that opens a brace (not an initialiser's).
+    for position in range(1, len(body)):
+        opener, line = code(body[position - 1]), lines[body[position]].strip()
+        if (opener.endswith("{") and not opener.endswith("= {") and body[position] == body[position - 1] + 1
+                and not line.startswith(("case ", "default", "}", "else"))):
+            points.add(body[position])
+    ordered = sorted(points)
+    result = list(lines)
+    for number, index in enumerate(ordered):
+        result[index] = f"froglet_probe({number}); " + result[index]
+    return [PROBE] + result, ordered
 
 
 def mutants(lines, indices):
@@ -222,6 +244,27 @@ class Program:
                 return False
         return True
 
+    def reached(self, runtime_object, timeout):
+        """The probes the program's runs print, built with a probed runtime; None if it does not link."""
+        binary = os.path.join(self.work, "program")
+        if os.path.exists(binary):
+            os.remove(binary)
+        linked = subprocess.run([self.compiler, *self.flags, "unit.o", "main.o", runtime_object, *self.inputs,
+                                 "-o", "program", "-lm"], cwd=self.work, capture_output=True, text=True)
+        if linked.returncode != 0:
+            return None
+        points = set()
+        for argument, environment, _ in self.runs:
+            variables = dict(os.environ)
+            variables.update(environment)
+            try:
+                ran = subprocess.run([binary, argument], cwd=self.work, env=variables, capture_output=True,
+                                     text=True, timeout=timeout)
+            except subprocess.TimeoutExpired:
+                continue
+            points.update(int(point) for point in re.findall(r"FROGLET-PROBE (\d+)", ran.stderr))
+        return points
+
 
 def runtime_objects(programs, source, work):
     """The runtime compiled once per set of flags the programs use; None for a set it does not compile with."""
@@ -273,8 +316,9 @@ def main():
     parser.add_argument("--uses", default="",
                         help="only the kept programs whose generated unit contains this text (a runtime call)")
     parser.add_argument("--reaching", action="store_true",
-                        help="with --functions: check each mutant only on kept programs that run one of those "
-                             "functions, found by building every candidate once with a trap at the top of each body")
+                        help="with --functions: build every kept program once with a probe at the top of each block "
+                             "of those functions, check each mutant on the programs that pass the most probes, and "
+                             "list the blocks no kept program reaches")
     options = parser.parse_args()
     if options.reaching and not options.functions:
         sys.exit("--reaching needs --functions")
@@ -316,18 +360,39 @@ def main():
     work = tempfile.mkdtemp(prefix="froglet-mutants-")
     try:
         if options.reaching:
-            probed = "\n".join(trapped(lines, names))
-            reaching = []
+            source, points = probed(lines, names)
+            source = "\n".join(source)
+            reaches = []
             for entry in kept:
                 probe = Program(*entry, os.path.join(work, "probe"))
-                if not survives([probe], runtime_source if options.header else probed, work, options.timeout,
-                                probed if options.header else None):
-                    reaching.append(entry)
-            print(f"{len(reaching)} of {len(kept)} kept programs reach {', '.join(names)}")
-            if not reaching:
+                if options.header and not probe.rebuild(source):
+                    continue
+                objects = runtime_objects([probe], runtime_source if options.header else source, work)
+                hit = probe.reached(objects[probe.key], options.timeout) if objects[probe.key] else None
+                if hit:
+                    reaches.append((entry, hit))
+            # The programs that pass the most probes not yet passed, until every probe a kept program passes is.
+            covered, chosen = set(), []
+            while len(chosen) < options.programs and reaches:
+                # Between equals, a build with the sanitizers: it sees a read past the end that the others do not.
+                best = max(reaches, key=lambda pair: (len(pair[1] - covered),
+                                                      any("-fsanitize" in flag for flag in pair[0][1]), rng.random()))
+                if not best[1] - covered:
+                    break
+                chosen.append(best[0])
+                covered |= best[1]
+                reaches.remove(best)
+            rest = [pair[0] for pair in reaches]
+            chosen += rng.sample(rest, min(options.programs - len(chosen), len(rest)))
+            print(f"{len(chosen)} programs chosen of {len(kept)} kept; they pass {len(covered)} of {len(points)} probes")
+            for number, index in enumerate(points):
+                if number not in covered:
+                    print(f"  no kept program reaches {'froglet-rt.h (assembled)' if options.header else 'froglet-rt.c'}:"
+                          f"{index + 1}: {lines[index].strip()[:100]}")
+            if not chosen:
                 sys.exit("no kept program reaches the mutated functions")
-            kept = reaching
-        chosen = rng.sample(kept, min(options.programs, len(kept)))
+        else:
+            chosen = rng.sample(kept, min(options.programs, len(kept)))
         programs = [Program(folder, arguments, runs, os.path.join(work, "programs")) for folder, arguments, runs in chosen]
         # The unmutated runtime must reproduce every recorded run: otherwise a "kill" would mean nothing.
         header = original if options.header else None
