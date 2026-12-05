@@ -12,6 +12,15 @@
 import block_storage.{Storage};
 
 /// The limits of a cache.
+///
+/// ```froglet
+/// var options = CacheOptions();
+/// options.maxBytes = 100;
+/// options.maxAgeSeconds = 3600;
+/// options.keep = true;
+/// var cache = BoundedCache(MemoryStorage(), options);
+/// print(cache.open());   // 0
+/// ```
 export class CacheOptions {
     /// The most bytes the files may take together. 0 means no size limit.
     var maxBytes: Int = 67108864;
@@ -22,6 +31,20 @@ export class CacheOptions {
 }
 
 /// A bounded cache over one storage. Create it, `open` it, hand `storage` to whatever writes the files.
+///
+/// ```froglet
+/// var storage = MemoryStorage();
+/// var options = CacheOptions();
+/// options.maxBytes = 5;
+/// var cache = BoundedCache(storage, options);
+/// cache.open();
+/// List<UInt8> bytes = [1, 2, 3];
+/// storage.clock = 1;
+/// cache.put("a", bytes);
+/// storage.clock = 2;
+/// cache.put("b", bytes);
+/// print(storage.names(), cache.evicted);   // [b] 1
+/// ```
 export class BoundedCache {
     /// The storage the cache owns: hand it to whatever writes the cache's files.
     var storage: Storage;
@@ -39,6 +62,11 @@ export class BoundedCache {
     var protectedNames: Set<String>;
 
     /// A cache over every file of `storage`. Nothing is touched until `open`.
+    ///
+    /// ```froglet
+    /// var cache = BoundedCache(MemoryStorage(), CacheOptions());
+    /// print(cache.opened);   // false
+    /// ```
     init(storage: Storage, options: CacheOptions) {
         this.storage = storage;
         this.options = options;
@@ -47,12 +75,25 @@ export class BoundedCache {
 
     /// The name of the marker a keeping cache leaves in its folder. It is not a cache file: never counted,
     /// never evicted.
+    ///
+    /// ```froglet
+    /// var cache = BoundedCache(MemoryStorage(), CacheOptions());
+    /// print(cache.markerName());   // cache.keep
+    /// ```
     fun markerName(): String {
         return "cache.keep";
     }
 
     /// Opens the cache. Files found without the marker of a keeping run are leftovers and are removed; with the
     /// marker they are kept and the limits applied. Returns the number of files removed, or a negative code.
+    ///
+    /// ```froglet
+    /// var storage = MemoryStorage();
+    /// List<UInt8> bytes = [1, 2, 3];
+    /// storage.write("left-by-a-crash", 0, bytes);
+    /// var cache = BoundedCache(storage, CacheOptions());
+    /// print(cache.open(), storage.names());   // 1 []
+    /// ```
     fun open(): Int {
         if (this.closed) {
             return -4;
@@ -89,16 +130,57 @@ export class BoundedCache {
     }
 
     /// Marks a file as in use: `enforce` will not remove it, whatever its size or age.
+    ///
+    /// ```froglet
+    /// var storage = MemoryStorage();
+    /// var options = CacheOptions();
+    /// options.maxAgeSeconds = 60;
+    /// var cache = BoundedCache(storage, options);
+    /// cache.open();
+    /// List<UInt8> bytes = [1, 2, 3];
+    /// storage.clock = 1000;
+    /// cache.put("a", bytes);
+    /// cache.put("b", bytes);
+    /// cache.protect("a");
+    /// storage.clock = 2000;                        // both files are now too old
+    /// print(cache.enforce(), storage.names());   // 1 [a]
+    /// ```
     fun protect(name: String) {
         this.protectedNames.add(name);
     }
 
     /// Lets `enforce` remove the file again.
+    ///
+    /// ```froglet
+    /// var storage = MemoryStorage();
+    /// var options = CacheOptions();
+    /// options.maxAgeSeconds = 60;
+    /// var cache = BoundedCache(storage, options);
+    /// cache.open();
+    /// List<UInt8> bytes = [1, 2, 3];
+    /// storage.clock = 1000;
+    /// cache.put("a", bytes);
+    /// cache.put("b", bytes);
+    /// cache.protect("a");
+    /// storage.clock = 2000;                        // both files are now too old
+    /// print(cache.enforce(), storage.names());   // 1 [a]
+    /// cache.unprotect("a");
+    /// print(cache.enforce(), storage.names());   // 1 []
+    /// ```
     fun unprotect(name: String) {
         this.protectedNames.remove(name);
     }
 
     /// The bytes the cache's files take together.
+    ///
+    /// ```froglet
+    /// var cache = BoundedCache(MemoryStorage(), CacheOptions());
+    /// cache.open();
+    /// List<UInt8> bytes = [1, 2, 3];
+    /// cache.put("a", bytes);
+    /// cache.put("b", bytes);
+    /// print(cache.totalBytes());   // 6
+    /// ```
     fun totalBytes(): Int {
         Int total = 0;
         String marker = this.markerName();
@@ -115,6 +197,21 @@ export class BoundedCache {
 
     /// Applies the limits now: removes files older than the age limit, then the least recently written files
     /// until the total fits the size limit. Returns how many files it removed, or a negative code.
+    ///
+    /// ```froglet
+    /// var storage = MemoryStorage();
+    /// var options = CacheOptions();
+    /// options.maxAgeSeconds = 60;
+    /// var cache = BoundedCache(storage, options);
+    /// cache.open();
+    /// List<UInt8> bytes = [1, 2, 3];
+    /// storage.clock = 1000;
+    /// cache.put("a", bytes);
+    /// storage.clock = 1030;
+    /// print(cache.enforce(), storage.names());   // 0 [a]
+    /// storage.clock = 2000;
+    /// print(cache.enforce(), storage.names());   // 1 []
+    /// ```
     fun enforce(): Int {
         if (this.closed) {
             return -4;
@@ -181,6 +278,13 @@ export class BoundedCache {
 
     /// Stores `bytes` as the file `name`, replacing it, then applies the limits (the new file is the newest, so
     /// it is the last to go). Returns the bytes written, or a negative code.
+    ///
+    /// ```froglet
+    /// var cache = BoundedCache(MemoryStorage(), CacheOptions());
+    /// cache.open();
+    /// List<UInt8> bytes = [1, 2, 3];
+    /// print(cache.put("a", bytes));   // 3
+    /// ```
     fun put(name: String, bytes: List<UInt8>): Int {
         if (this.closed) {
             return -4;
@@ -208,6 +312,16 @@ export class BoundedCache {
 
     /// Appends the whole file `name` to `into`. Returns its size, or -1 when the cache does not hold it (never
     /// stored, or removed by a limit).
+    ///
+    /// ```froglet
+    /// var cache = BoundedCache(MemoryStorage(), CacheOptions());
+    /// cache.open();
+    /// List<UInt8> bytes = [1, 2, 3];
+    /// cache.put("a", bytes);
+    /// List<UInt8> into = [];
+    /// print(cache.get("a", into), into);   // 3 [1, 2, 3]
+    /// print(cache.get("missing", into));   // -1
+    /// ```
     fun get(name: String, into: List<UInt8>): Int {
         if (this.closed) {
             return -4;
@@ -221,6 +335,15 @@ export class BoundedCache {
 
     /// Closes the cache. A temporary cache deletes every file; a keeping one leaves them for the next run.
     /// Returns the number of files deleted, or a negative code. Closing twice is fine.
+    ///
+    /// ```froglet
+    /// var storage = MemoryStorage();
+    /// var cache = BoundedCache(storage, CacheOptions());
+    /// cache.open();
+    /// List<UInt8> bytes = [1, 2, 3];
+    /// cache.put("a", bytes);
+    /// print(cache.close(), storage.names());   // 1 []
+    /// ```
     fun close(): Int {
         if (this.closed) {
             return 0;

@@ -1,0 +1,4 @@
+# A settings line for a platform not targeted is FLET4110.
+diagnostic warning FLET4110 froglet.fletproj:4:1
+run windows
+  > ok

@@ -1,0 +1,2 @@
+include std.process as process;
+print(process.run("true"))

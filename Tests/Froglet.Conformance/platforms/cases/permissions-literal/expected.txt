@@ -1,0 +1,2 @@
+# `std.permissions` takes a literal requested capability: FLET4205 otherwise.
+diagnostic error FLET4205 main.flet:4:26

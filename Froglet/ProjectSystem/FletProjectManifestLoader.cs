@@ -60,6 +60,7 @@ internal static class FletProjectManifestLoader
         List<string> packageReferences = [];
         FletProjectStartup? startup = null;
         FletPackageMetadataBuilder package = new();
+        FletProjectPlatformsReader platforms = new(source);
         int lineStart = 0;
 
         while (lineStart <= text.Length)
@@ -82,6 +83,7 @@ internal static class FletProjectManifestLoader
                 ref blackbox,
                 warnings,
                 package,
+                platforms,
                 tolerateUnknownDirectives,
                 providersByKeyword,
                 claimed,
@@ -94,6 +96,7 @@ internal static class FletProjectManifestLoader
                 lineStart++;
         }
 
+        FletProjectPlatforms platformSettings = platforms.Finish(diagnostics);
         Dictionary<string, object?> directives = RunDirectiveProviders(
             source,
             providersByKeyword,
@@ -112,7 +115,8 @@ internal static class FletProjectManifestLoader
             edition ?? FletEdition.Gradual,
             directives,
             package.Build(),
-            blackbox);
+            blackbox,
+            platformSettings);
         return new FletProjectManifestResult(manifest, warnings.Count == 0 ? Array.Empty<Diagnostic>() : warnings.ToArray());
     }
 
@@ -142,7 +146,9 @@ internal static class FletProjectManifestLoader
     {
         "include", "feature", "package", "startup", "edition", "blackbox",
         "name", "version", "froglet", "description", "license", "author", "repository", "keywords",
-        "dependency", "native", "registry", "capabilities", "upstream"
+        "dependency", "native", "registry", "capabilities", "upstream",
+        // FROGLET_SPEC.md §15.4: the platforms, the application's capabilities and its settings.
+        "platforms", "capability", "app", "windows", "macos", "linux", "android", "ios"
     };
 
     private static Dictionary<string, object?> RunDirectiveProviders(
@@ -252,12 +258,21 @@ internal static class FletProjectManifestLoader
         ref FletBlackboxSetting? blackbox,
         List<Diagnostic> warnings,
         FletPackageMetadataBuilder package,
+        FletProjectPlatformsReader platforms,
         bool tolerateUnknownDirectives,
         Dictionary<string, IFletManifestDirectiveProvider> providersByKeyword,
         Dictionary<string, List<FletManifestDirective>> claimed,
         DiagnosticBag diagnostics)
     {
         string line = source.GetText(TextSpan.FromBounds(lineStart, lineEnd));
+        // The platform lines carry quoted words, which may hold '#': their own reader splits them (§15.4).
+        string firstWord = FirstWord(line);
+        if (FletProjectPlatformsReader.Keywords.Contains(firstWord))
+        {
+            platforms.AddLine(lineStart, lineEnd, diagnostics);
+            return;
+        }
+
         int commentIndex = line.IndexOf('#');
         if (commentIndex >= 0)
             line = line[..commentIndex];
@@ -393,6 +408,17 @@ internal static class FletProjectManifestLoader
             moduleName,
             source,
             new TextSpan(lineStart + Math.Max(0, moduleOffset), moduleName.Length)));
+    }
+
+    private static string FirstWord(string line)
+    {
+        int start = 0;
+        while (start < line.Length && char.IsWhiteSpace(line[start]))
+            start++;
+        int end = start;
+        while (end < line.Length && !char.IsWhiteSpace(line[end]) && line[end] is not '#' and not ';')
+            end++;
+        return line[start..end];
     }
 
     private static IReadOnlyList<FletManifestToken> Tokenize(string line, int lineStart)

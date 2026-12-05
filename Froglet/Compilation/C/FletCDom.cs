@@ -94,6 +94,15 @@ internal static class FletCDom
             CNativeFunctions.Register(TraceApi.ModuleName + "." + name, parameters.Length,
                 new CNativeFunctions.Native(parameters, result, function, TakesStatus: false,
                     Definition: Runtime + TraceRuntime));
+        // std.memory's natives (StandardMemoryModule.cs): the runtime's world and collector (froglet-rt-mem.h).
+        foreach ((string function, IlValueType[] parameters, IlValueType result, string cFunction) in
+            ((string, IlValueType[], IlValueType, string)[])[
+                ("collect", [], Il("Int"), "froglet_memory_collect"),
+                ("collectFor", [Il("Int")], Il("Int"), "froglet_memory_collect_for"),
+                ("bytes", [], Il("Int"), "froglet_memory_bytes"),
+                ("underPressure", [], IlValueType.Boolean, "froglet_memory_under_pressure")])
+            CNativeFunctions.Register(StandardLibrary.Memory.StandardMemoryModule.NativeHostModule + "." + function,
+                parameters.Length, new CNativeFunctions.Native(parameters, result, cFunction, TakesStatus: false));
         // std.platform's natives (StandardPlatformModule.cs): what the attached page's root says, else the build's.
         foreach (string function in (string[])["name", "form"])
             CNativeFunctions.Register(StandardPlatformModule.NativeHostModule + "." + function, 0,
@@ -439,7 +448,7 @@ internal static class FletCDom
             }
             if (froglet_dom_listener_count == froglet_dom_listener_capacity) {
                 int64_t grown = froglet_dom_listener_capacity < 16 ? 16 : froglet_dom_listener_capacity * 2;
-                FrogletValue *table = (FrogletValue *)realloc(froglet_dom_listeners, (size_t)grown * sizeof(FrogletValue));
+                FrogletValue *table = (FrogletValue *)froglet_mem_realloc(froglet_dom_listeners, (size_t)grown * sizeof(FrogletValue));
                 if (table == NULL) {
                     froglet_fail(status, FROGLET_OUT_OF_MEMORY, "The table of listeners could not grow.");
                     return -1;
@@ -530,7 +539,7 @@ internal static class FletCDom
         FROGLET_MAYBE_UNUSED static void froglet_dom_release(void) {
             for (int64_t index = 0; index < froglet_dom_listener_count; index++)
                 froglet_release(&froglet_dom_listeners[index]);
-            free(froglet_dom_listeners);
+            froglet_mem_free(froglet_dom_listeners);
             froglet_dom_listeners = NULL;
             froglet_dom_listener_count = froglet_dom_listener_capacity = froglet_dom_listener_live = 0;
             froglet_trace_depth = 0;
@@ -746,10 +755,10 @@ internal static class FletCDom
         }
 
         FROGLET_MAYBE_UNUSED static void froglet_json_free(void) {
-            free(froglet_json_nodes);
-            free(froglet_json_kids);
-            free(froglet_json_scratch);
-            free(froglet_json_bytes);
+            froglet_mem_free(froglet_json_nodes);
+            froglet_mem_free(froglet_json_kids);
+            froglet_mem_free(froglet_json_scratch);
+            froglet_mem_free(froglet_json_bytes);
             froglet_json_nodes = NULL;
             froglet_json_kids = froglet_json_scratch = NULL;
             froglet_json_bytes = NULL;
@@ -763,7 +772,7 @@ internal static class FletCDom
             uint32_t grown = *capacity < 64 ? 64 : *capacity;
             while (grown < needed)
                 grown = grown > UINT32_MAX / 2 ? needed : grown * 2;
-            void *next = realloc(*array, (size_t)grown * element);
+            void *next = froglet_mem_realloc(*array, (size_t)grown * element);
             if (next == NULL)
                 return false;
             *array = next;
@@ -1145,7 +1154,7 @@ internal static class FletCDom
          * it could not be allocated (the caller fails). */
         static bool *froglet_json_firsts(const FrogletJsonNode *node) {
             uint32_t count = node->count;
-            bool *first = (bool *)malloc(count > 0 ? count : 1);
+            bool *first = (bool *)froglet_mem_alloc(count > 0 ? count : 1);
             if (first == NULL || count == 0)
                 return first;
             if (count <= 8) {
@@ -1156,9 +1165,9 @@ internal static class FletCDom
             uint32_t size = 16;
             while (size < count * 2u)
                 size *= 2;
-            uint32_t *slots = (uint32_t *)calloc(size, sizeof(uint32_t));
+            uint32_t *slots = (uint32_t *)froglet_mem_calloc(size, sizeof(uint32_t));
             if (slots == NULL) {
-                free(first);
+                froglet_mem_free(first);
                 return NULL;
             }
             for (uint32_t index = 0; index < count; index++) {
@@ -1181,7 +1190,7 @@ internal static class FletCDom
                     }
                 }
             }
-            free(slots);
+            froglet_mem_free(slots);
             return first;
         }
 
@@ -1231,7 +1240,7 @@ internal static class FletCDom
                     break;
                 written++;
             }
-            free(firsts);
+            froglet_mem_free(firsts);
             froglet_as_list(list)->count = written;
             if (status->code != NULL) {
                 froglet_release(&list);
@@ -1272,7 +1281,7 @@ internal static class FletCDom
                 int64_t names = 0;
                 for (uint32_t index = 0; index < node->count; index++)
                     names += firsts[index] ? 1 : 0;
-                free(firsts);
+                froglet_mem_free(firsts);
                 return names;
             }
             if (node->kind == 3) {
@@ -1323,7 +1332,7 @@ internal static class FletCDom
                 long long value = strtoll(digits, NULL, 10);
                 return errno == ERANGE ? 0 : (int64_t)value;
             }
-            char *copy = (char *)malloc((size_t)node->length + 1);
+            char *copy = (char *)froglet_mem_alloc((size_t)node->length + 1);
             if (copy == NULL) {
                 froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A number could not be copied.");
                 return 0;
@@ -1331,7 +1340,7 @@ internal static class FletCDom
             memcpy(copy, text, node->length);
             copy[node->length] = '\0';
             double value = trunc(strtod(copy, NULL));
-            free(copy);
+            froglet_mem_free(copy);
             return value > -9223372036854775808.0 && value < 9223372036854775808.0 ? (int64_t)value : 0;
         }
 
@@ -1343,7 +1352,7 @@ internal static class FletCDom
                 return froglet_from_f64(0.0);
             char digits[64];
             const char *text = (const char *)froglet_json_bytes + node->text;
-            char *copy = node->length < sizeof digits ? digits : (char *)malloc((size_t)node->length + 1);
+            char *copy = node->length < sizeof digits ? digits : (char *)froglet_mem_alloc((size_t)node->length + 1);
             if (copy == NULL) {
                 froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A number could not be copied.");
                 return froglet_null();
@@ -1352,7 +1361,7 @@ internal static class FletCDom
             copy[node->length] = '\0';
             double value = strtod(copy, NULL);
             if (copy != digits)
-                free(copy);
+                froglet_mem_free(copy);
             return froglet_from_f64(value);
         }
 
@@ -1379,7 +1388,7 @@ internal static class FletCDom
             }
             size_t length = 0;
             char *utf8 = froglet_lib_text_to_utf8(text, &length);
-            char *out = utf8 == NULL || length > SIZE_MAX / 6 - 2 ? NULL : (char *)malloc(length * 6 + 2);
+            char *out = utf8 == NULL || length > SIZE_MAX / 6 - 2 ? NULL : (char *)froglet_mem_alloc(length * 6 + 2);
             if (out == NULL) {
                 free(utf8);
                 froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A quoted string could not be allocated.");
@@ -1412,7 +1421,7 @@ internal static class FletCDom
             free(utf8);
             FrogletValue result = froglet_null();
             froglet_lib_text_from_utf8(out, at, &result, status);
-            free(out);
+            froglet_mem_free(out);
             return result;
         }
         #endif

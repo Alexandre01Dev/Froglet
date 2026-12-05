@@ -10,6 +10,14 @@ import byte_buffer.{ByteWriter, ByteReader, adler32};
 import paged_list.{PagedList, PagedListOptions, PageCodec};
 
 /// A queue paged to storage. `options.name` names it in the storage; the other options are the list's.
+///
+/// ```froglet
+/// var queue = PagedQueue(MemoryStorage(), intCodec(), PagedListOptions());
+/// queue.pushBack(1);
+/// queue.pushBack(2);
+/// queue.pushBack(3);
+/// print(queue.length, queue.popFront(), queue.front(), queue.length);   // 3 1 2 2
+/// ```
 export class PagedQueue {
     /// How many elements wait in the queue.
     var length: Int = 0;
@@ -25,6 +33,19 @@ export class PagedQueue {
     var closed: Bool = false;
 
     /// Opens the queue named `options.name` in `storage`; an existing one continues where it was saved.
+    ///
+    /// ```froglet
+    /// var storage = MemoryStorage();
+    /// var options = PagedListOptions();
+    /// options.name = "jobs";
+    /// var queue = PagedQueue(storage, intCodec(), options);
+    /// queue.pushBack(1);
+    /// queue.pushBack(2);
+    /// queue.popFront();
+    /// queue.close();
+    /// var again = PagedQueue(storage, intCodec(), options);
+    /// print(again.length, again.front());   // 1 2
+    /// ```
     init(storage: Storage, codec: PageCodec, options: PagedListOptions) {
         this.storage = storage;
         this.headName = options.name + ".head";
@@ -70,11 +91,21 @@ export class PagedQueue {
     }
 
     /// 0, or the negative code that keeps the queue from working (`statusText`).
+    ///
+    /// ```froglet
+    /// var queue = PagedQueue(MemoryStorage(), intCodec(), PagedListOptions());
+    /// print(queue.status());   // 0
+    /// ```
     fun status(): Int {
         return this.list.status;
     }
 
     /// What a negative code of this collection means.
+    ///
+    /// ```froglet
+    /// var queue = PagedQueue(MemoryStorage(), intCodec(), PagedListOptions());
+    /// print(queue.statusText(-32));   // the queue is empty
+    /// ```
     fun statusText(code: Int): String {
         if (code == -32) {
             return "the queue is empty";
@@ -83,11 +114,23 @@ export class PagedQueue {
     }
 
     /// The `Error` this collection throws or returns for a negative code.
+    ///
+    /// ```froglet
+    /// var queue = PagedQueue(MemoryStorage(), intCodec(), PagedListOptions());
+    /// print(queue.failure(-32));   // Error(PagedQueueError): the queue is empty (-32)
+    /// ```
     fun failure(code: Int): Error {
         return Error("PagedQueueError", this.statusText(code) + " (" + str(code) + ")");
     }
 
     /// Adds an element at the back, like `Deque.pushBack`.
+    ///
+    /// ```froglet
+    /// var queue = PagedQueue(MemoryStorage(), intCodec(), PagedListOptions());
+    /// queue.pushBack(1);
+    /// queue.pushBack(2);
+    /// print(queue.length, queue.front());   // 2 1
+    /// ```
     fun pushBack(value: Any) {
         if (this.closed) {
             throw this.failure(-16);
@@ -108,6 +151,13 @@ export class PagedQueue {
     }
 
     /// The front element without removing it, like `Deque.front`. Throws on an empty queue or a failed read.
+    ///
+    /// ```froglet
+    /// var queue = PagedQueue(MemoryStorage(), intCodec(), PagedListOptions());
+    /// queue.pushBack(1);
+    /// queue.pushBack(2);
+    /// print(queue.front(), queue.length);   // 1 2
+    /// ```
     fun front(): Any {
         List into = [];
         Int code = this.peek(into);
@@ -119,6 +169,13 @@ export class PagedQueue {
 
     /// Removes and returns the front element, like `Deque.popFront`. Throws on an empty queue, or when the
     /// element cannot be read: it then stays at the front, and `skipFront` moves past it.
+    ///
+    /// ```froglet
+    /// var queue = PagedQueue(MemoryStorage(), intCodec(), PagedListOptions());
+    /// queue.pushBack(1);
+    /// queue.pushBack(2);
+    /// print(queue.popFront(), queue.popFront(), queue.length);   // 1 2 0
+    /// ```
     fun popFront(): Any {
         List into = [];
         Int code = this.peek(into);
@@ -130,6 +187,13 @@ export class PagedQueue {
     }
 
     /// `popFront`, as a Result: the element, or why there is none.
+    ///
+    /// ```froglet
+    /// var queue = PagedQueue(MemoryStorage(), intCodec(), PagedListOptions());
+    /// queue.pushBack(1);
+    /// print(queue.tryPopFront());   // Ok(1)
+    /// print(queue.tryPopFront());   // Err(Error(PagedQueueError): the queue is empty (-32))
+    /// ```
     fun tryPopFront(): Result<Any, Error> {
         List into = [];
         Int code = this.peek(into);
@@ -142,6 +206,13 @@ export class PagedQueue {
 
     /// Drops the front element without reading it: the way past an element whose page is damaged. Returns
     /// false on an empty queue.
+    ///
+    /// ```froglet
+    /// var queue = PagedQueue(MemoryStorage(), intCodec(), PagedListOptions());
+    /// queue.pushBack(1);
+    /// queue.pushBack(2);
+    /// print(queue.skipFront(), queue.front(), queue.length);   // true 2 1
+    /// ```
     fun skipFront(): Bool {
         if (this.closed || this.length == 0) {
             return false;
@@ -165,6 +236,16 @@ export class PagedQueue {
 
     /// Writes waiting elements and saves the position. Returns the number of waiting elements, or a negative
     /// code.
+    ///
+    /// ```froglet
+    /// var storage = MemoryStorage();
+    /// var options = PagedListOptions();
+    /// options.name = "jobs";
+    /// var queue = PagedQueue(storage, intCodec(), options);
+    /// queue.pushBack(1);
+    /// queue.pushBack(2);
+    /// print(queue.sync(), storage.size("jobs.head"));   // 2 12
+    /// ```
     fun sync(): Int {
         if (this.closed) {
             return -16;
@@ -182,6 +263,12 @@ export class PagedQueue {
     }
 
     /// `sync`, then closes the queue. Returns 0, or the code of the failure. Closing twice is fine.
+    ///
+    /// ```froglet
+    /// var queue = PagedQueue(MemoryStorage(), intCodec(), PagedListOptions());
+    /// queue.pushBack(1);
+    /// print(queue.close(), queue.closed);   // 0 true
+    /// ```
     fun close(): Int {
         if (this.closed) {
             return 0;

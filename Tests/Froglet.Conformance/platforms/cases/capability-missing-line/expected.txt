@@ -1,0 +1,2 @@
+# Using a module that stands for the camera without the line is FLET4202.
+diagnostic error FLET4202 main.flet:1:9

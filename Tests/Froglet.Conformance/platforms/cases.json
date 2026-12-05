@@ -1,0 +1,519 @@
+{
+  "formatVersion": 1,
+  "cases": [
+    {
+      "id": "manifest-unknown-names",
+      "kind": "check",
+      "spec": "\u00a715.4.1-2",
+      "path": "cases/manifest-unknown-names",
+      "compileFor": [
+        "windows"
+      ],
+      "expected": "cases/manifest-unknown-names/expected.txt"
+    },
+    {
+      "id": "manifest-second-line",
+      "kind": "check",
+      "spec": "\u00a715.4.2",
+      "path": "cases/manifest-second-line",
+      "compileFor": [
+        "windows"
+      ],
+      "expected": "cases/manifest-second-line/expected.txt"
+    },
+    {
+      "id": "manifest-empty-line",
+      "kind": "check",
+      "spec": "\u00a715.4.2",
+      "path": "cases/manifest-empty-line",
+      "compileFor": [
+        "windows"
+      ],
+      "expected": "cases/manifest-empty-line/expected.txt"
+    },
+    {
+      "id": "manifest-redundant-name",
+      "kind": "check",
+      "spec": "\u00a715.4.2",
+      "path": "cases/manifest-redundant-name",
+      "compileFor": "targeted",
+      "expected": "cases/manifest-redundant-name/expected.txt"
+    },
+    {
+      "id": "compile-for-untargeted",
+      "kind": "check",
+      "spec": "\u00a715.4.2",
+      "path": "cases/compile-for-untargeted",
+      "compileFor": [
+        "windows"
+      ],
+      "expected": "cases/compile-for-untargeted/expected.txt"
+    },
+    {
+      "id": "no-platforms-line",
+      "kind": "check",
+      "spec": "\u00a715.4.2-3",
+      "path": "cases/no-platforms-line",
+      "compileFor": [
+        "linux"
+      ],
+      "expected": "cases/no-platforms-line/expected.txt"
+    },
+    {
+      "id": "files-specificity",
+      "kind": "check",
+      "spec": "\u00a715.4.4",
+      "path": "cases/files-specificity",
+      "compileFor": "targeted",
+      "expected": "cases/files-specificity/expected.txt"
+    },
+    {
+      "id": "files-contract-mismatch",
+      "kind": "check",
+      "spec": "\u00a715.4.4",
+      "path": "cases/files-contract-mismatch",
+      "compileFor": "targeted",
+      "expected": "cases/files-contract-mismatch/expected.txt"
+    },
+    {
+      "id": "files-contract-missing-export",
+      "kind": "check",
+      "spec": "\u00a715.4.4",
+      "path": "cases/files-contract-missing-export",
+      "compileFor": "targeted",
+      "expected": "cases/files-contract-missing-export/expected.txt"
+    },
+    {
+      "id": "files-missing-for-platform",
+      "kind": "check",
+      "spec": "\u00a715.4.4",
+      "path": "cases/files-missing-for-platform",
+      "compileFor": "targeted",
+      "expected": "cases/files-missing-for-platform/expected.txt"
+    },
+    {
+      "id": "files-untargeted",
+      "kind": "check",
+      "spec": "\u00a715.4.4",
+      "path": "cases/files-untargeted",
+      "compileFor": "targeted",
+      "expected": "cases/files-untargeted/expected.txt"
+    },
+    {
+      "id": "files-form-suffix-not-platform",
+      "kind": "check",
+      "spec": "\u00a715.4.4",
+      "path": "cases/files-form-suffix-not-platform",
+      "compileFor": "targeted",
+      "expected": "cases/files-form-suffix-not-platform/expected.txt"
+    },
+    {
+      "id": "decl-kernel-families",
+      "kind": "check",
+      "spec": "\u00a715.4.1, \u00a715.4.5",
+      "path": "cases/decl-kernel-families",
+      "compileFor": "targeted",
+      "expected": "cases/decl-kernel-families/expected.txt"
+    },
+    {
+      "id": "decl-ambiguous-families",
+      "kind": "check",
+      "spec": "\u00a715.4.5",
+      "path": "cases/decl-ambiguous-families",
+      "compileFor": "targeted",
+      "expected": "cases/decl-ambiguous-families/expected.txt"
+    },
+    {
+      "id": "decl-ambiguity-resolved",
+      "kind": "check",
+      "spec": "\u00a715.4.5",
+      "path": "cases/decl-ambiguity-resolved",
+      "compileFor": "targeted",
+      "expected": "cases/decl-ambiguity-resolved/expected.txt"
+    },
+    {
+      "id": "files-kernel-families",
+      "kind": "check",
+      "spec": "\u00a715.4.4",
+      "path": "cases/files-kernel-families",
+      "compileFor": "targeted",
+      "expected": "cases/files-kernel-families/expected.txt"
+    },
+    {
+      "id": "files-ambiguous",
+      "kind": "check",
+      "spec": "\u00a715.4.4",
+      "path": "cases/files-ambiguous",
+      "compileFor": "targeted",
+      "expected": "cases/files-ambiguous/expected.txt"
+    },
+    {
+      "id": "when-kernel-arms",
+      "kind": "check",
+      "spec": "\u00a715.4.6",
+      "path": "cases/when-kernel-arms",
+      "compileFor": "targeted",
+      "expected": "cases/when-kernel-arms/expected.txt"
+    },
+    {
+      "id": "when-kernel-overlap",
+      "kind": "check",
+      "spec": "\u00a715.4.6",
+      "path": "cases/when-kernel-overlap",
+      "compileFor": "targeted",
+      "expected": "cases/when-kernel-overlap/expected.txt"
+    },
+    {
+      "id": "extern-kernel-variants",
+      "kind": "check",
+      "spec": "\u00a714.6, \u00a715.4.5",
+      "path": "cases/extern-kernel-variants",
+      "compileFor": "targeted",
+      "expected": "cases/extern-kernel-variants/expected.txt"
+    },
+    {
+      "id": "process-capability-missing",
+      "kind": "check",
+      "spec": "\u00a715.4.8",
+      "path": "cases/process-capability-missing",
+      "compileFor": "targeted",
+      "expected": "cases/process-capability-missing/expected.txt"
+    },
+    {
+      "id": "process-command-per-platform",
+      "kind": "check",
+      "spec": "\u00a715.4.6, \u00a715.4.8",
+      "path": "cases/process-command-per-platform",
+      "compileFor": "targeted",
+      "expected": "cases/process-command-per-platform/expected.txt"
+    },
+    {
+      "id": "process-unavailable-on-ios",
+      "kind": "check",
+      "spec": "\u00a715.4.7-8",
+      "path": "cases/process-unavailable-on-ios",
+      "compileFor": "targeted",
+      "expected": "cases/process-unavailable-on-ios/expected.txt"
+    },
+    {
+      "id": "decl-abstract-complete",
+      "kind": "check",
+      "spec": "\u00a715.4.5",
+      "path": "cases/decl-abstract-complete",
+      "compileFor": "targeted",
+      "expected": "cases/decl-abstract-complete/expected.txt"
+    },
+    {
+      "id": "decl-abstract-missing-linux",
+      "kind": "check",
+      "spec": "\u00a715.4.5",
+      "path": "cases/decl-abstract-missing-linux",
+      "compileFor": "targeted",
+      "expected": "cases/decl-abstract-missing-linux/expected.txt"
+    },
+    {
+      "id": "decl-default-and-specific",
+      "kind": "check",
+      "spec": "\u00a715.4.5",
+      "path": "cases/decl-default-and-specific",
+      "compileFor": "targeted",
+      "expected": "cases/decl-default-and-specific/expected.txt"
+    },
+    {
+      "id": "decl-precedence-levels",
+      "kind": "check",
+      "spec": "\u00a715.4.5",
+      "path": "cases/decl-precedence-levels",
+      "compileFor": "targeted",
+      "expected": "cases/decl-precedence-levels/expected.txt"
+    },
+    {
+      "id": "decl-same-level",
+      "kind": "check",
+      "spec": "\u00a715.4.5",
+      "path": "cases/decl-same-level",
+      "compileFor": "targeted",
+      "expected": "cases/decl-same-level/expected.txt"
+    },
+    {
+      "id": "decl-signature-mismatch",
+      "kind": "check",
+      "spec": "\u00a715.4.5",
+      "path": "cases/decl-signature-mismatch",
+      "compileFor": "targeted",
+      "expected": "cases/decl-signature-mismatch/expected.txt"
+    },
+    {
+      "id": "decl-availability",
+      "kind": "check",
+      "spec": "\u00a715.4.5",
+      "path": "cases/decl-availability",
+      "compileFor": "targeted",
+      "expected": "cases/decl-availability/expected.txt"
+    },
+    {
+      "id": "decl-availability-in-when",
+      "kind": "check",
+      "spec": "\u00a715.4.5-6",
+      "path": "cases/decl-availability-in-when",
+      "compileFor": "targeted",
+      "expected": "cases/decl-availability-in-when/expected.txt"
+    },
+    {
+      "id": "decl-annotation-misplaced",
+      "kind": "check",
+      "spec": "\u00a715.4.5",
+      "path": "cases/decl-annotation-misplaced",
+      "compileFor": "targeted",
+      "expected": "cases/decl-annotation-misplaced/expected.txt"
+    },
+    {
+      "id": "decl-annotation-form-name",
+      "kind": "check",
+      "spec": "\u00a715.4.1, \u00a715.4.5",
+      "path": "cases/decl-annotation-form-name",
+      "compileFor": "targeted",
+      "expected": "cases/decl-annotation-form-name/expected.txt"
+    },
+    {
+      "id": "decl-abstract-with-body",
+      "kind": "check",
+      "spec": "\u00a715.4.5",
+      "path": "cases/decl-abstract-with-body",
+      "compileFor": "targeted",
+      "expected": "cases/decl-abstract-with-body/expected.txt"
+    },
+    {
+      "id": "decl-type-restricted",
+      "kind": "check",
+      "spec": "\u00a715.4.5",
+      "path": "cases/decl-type-restricted",
+      "compileFor": "targeted",
+      "expected": "cases/decl-type-restricted/expected.txt"
+    },
+    {
+      "id": "decl-variable-variants",
+      "kind": "check",
+      "spec": "\u00a715.4.5",
+      "path": "cases/decl-variable-variants",
+      "compileFor": "targeted",
+      "expected": "cases/decl-variable-variants/expected.txt"
+    },
+    {
+      "id": "decl-untargeted-variant",
+      "kind": "check",
+      "spec": "\u00a715.4.3, \u00a715.4.5",
+      "path": "cases/decl-untargeted-variant",
+      "compileFor": "targeted",
+      "expected": "cases/decl-untargeted-variant/expected.txt"
+    },
+    {
+      "id": "decl-extern-variants",
+      "kind": "check",
+      "spec": "\u00a715.4.5",
+      "path": "cases/decl-extern-variants",
+      "compileFor": "targeted",
+      "expected": "cases/decl-extern-variants/expected.txt"
+    },
+    {
+      "id": "when-value",
+      "kind": "check",
+      "spec": "\u00a715.4.6",
+      "path": "cases/when-value",
+      "compileFor": "targeted",
+      "expected": "cases/when-value/expected.txt"
+    },
+    {
+      "id": "when-missing-platform",
+      "kind": "check",
+      "spec": "\u00a715.4.6",
+      "path": "cases/when-missing-platform",
+      "compileFor": "targeted",
+      "expected": "cases/when-missing-platform/expected.txt"
+    },
+    {
+      "id": "when-overlap",
+      "kind": "check",
+      "spec": "\u00a715.4.6",
+      "path": "cases/when-overlap",
+      "compileFor": "targeted",
+      "expected": "cases/when-overlap/expected.txt"
+    },
+    {
+      "id": "when-wildcard-unused",
+      "kind": "check",
+      "spec": "\u00a715.4.6",
+      "path": "cases/when-wildcard-unused",
+      "compileFor": "targeted",
+      "expected": "cases/when-wildcard-unused/expected.txt"
+    },
+    {
+      "id": "when-arm-untargeted",
+      "kind": "check",
+      "spec": "\u00a715.4.6",
+      "path": "cases/when-arm-untargeted",
+      "compileFor": "targeted",
+      "expected": "cases/when-arm-untargeted/expected.txt"
+    },
+    {
+      "id": "when-value-types",
+      "kind": "check",
+      "spec": "\u00a715.4.6",
+      "path": "cases/when-value-types",
+      "compileFor": "targeted",
+      "expected": "cases/when-value-types/expected.txt"
+    },
+    {
+      "id": "when-statement-scope",
+      "kind": "check",
+      "spec": "\u00a715.4.6",
+      "path": "cases/when-statement-scope",
+      "compileFor": "targeted",
+      "expected": "cases/when-statement-scope/expected.txt"
+    },
+    {
+      "id": "native-module-availability",
+      "kind": "check",
+      "spec": "\u00a715.4.7",
+      "path": "cases/native-module-availability",
+      "compileFor": "targeted",
+      "expected": "cases/native-module-availability/expected.txt"
+    },
+    {
+      "id": "native-module-guarded",
+      "kind": "check",
+      "spec": "\u00a715.4.6-7",
+      "path": "cases/native-module-guarded",
+      "compileFor": "targeted",
+      "expected": "cases/native-module-guarded/expected.txt"
+    },
+    {
+      "id": "capability-missing-reason",
+      "kind": "check",
+      "spec": "\u00a715.4.8",
+      "path": "cases/capability-missing-reason",
+      "compileFor": "targeted",
+      "expected": "cases/capability-missing-reason/expected.txt"
+    },
+    {
+      "id": "capability-reason-not-needed",
+      "kind": "check",
+      "spec": "\u00a715.4.8",
+      "path": "cases/capability-reason-not-needed",
+      "compileFor": "targeted",
+      "expected": "cases/capability-reason-not-needed/expected.txt"
+    },
+    {
+      "id": "capability-missing-line",
+      "kind": "check",
+      "spec": "\u00a715.4.8",
+      "path": "cases/capability-missing-line",
+      "compileFor": "targeted",
+      "expected": "cases/capability-missing-line/expected.txt"
+    },
+    {
+      "id": "capability-unused",
+      "kind": "check",
+      "spec": "\u00a715.4.8",
+      "path": "cases/capability-unused",
+      "compileFor": "targeted",
+      "expected": "cases/capability-unused/expected.txt"
+    },
+    {
+      "id": "capability-unknown",
+      "kind": "check",
+      "spec": "\u00a715.4.8",
+      "path": "cases/capability-unknown",
+      "compileFor": "targeted",
+      "expected": "cases/capability-unknown/expected.txt"
+    },
+    {
+      "id": "capability-host-name",
+      "kind": "check",
+      "spec": "\u00a715.4.8",
+      "path": "cases/capability-host-name",
+      "compileFor": "targeted",
+      "expected": "cases/capability-host-name/expected.txt"
+    },
+    {
+      "id": "capability-bad-option",
+      "kind": "check",
+      "spec": "\u00a715.4.8",
+      "path": "cases/capability-bad-option",
+      "compileFor": "targeted",
+      "expected": "cases/capability-bad-option/expected.txt"
+    },
+    {
+      "id": "capability-flatpak-contacts",
+      "kind": "check",
+      "spec": "\u00a715.4.8-9",
+      "path": "cases/capability-flatpak-contacts",
+      "compileFor": "targeted",
+      "expected": "cases/capability-flatpak-contacts/expected.txt"
+    },
+    {
+      "id": "permissions-literal",
+      "kind": "check",
+      "spec": "\u00a715.4.8",
+      "path": "cases/permissions-literal",
+      "compileFor": "targeted",
+      "expected": "cases/permissions-literal/expected.txt"
+    },
+    {
+      "id": "settings-unknown-key",
+      "kind": "check",
+      "spec": "\u00a715.4.9",
+      "path": "cases/settings-unknown-key",
+      "compileFor": "targeted",
+      "expected": "cases/settings-unknown-key/expected.txt"
+    },
+    {
+      "id": "settings-bad-value",
+      "kind": "check",
+      "spec": "\u00a715.4.9",
+      "path": "cases/settings-bad-value",
+      "compileFor": "targeted",
+      "expected": "cases/settings-bad-value/expected.txt"
+    },
+    {
+      "id": "settings-repeated-key",
+      "kind": "check",
+      "spec": "\u00a715.4.9",
+      "path": "cases/settings-repeated-key",
+      "compileFor": "targeted",
+      "expected": "cases/settings-repeated-key/expected.txt"
+    },
+    {
+      "id": "settings-untargeted",
+      "kind": "check",
+      "spec": "\u00a715.4.9",
+      "path": "cases/settings-untargeted",
+      "compileFor": "targeted",
+      "expected": "cases/settings-untargeted/expected.txt"
+    },
+    {
+      "id": "generate-ios",
+      "kind": "generate",
+      "spec": "\u00a715.4.8-9",
+      "path": "cases/generate-ios",
+      "compileFor": "targeted",
+      "expected": "cases/generate-ios/expected.txt"
+    },
+    {
+      "id": "generate-android",
+      "kind": "generate",
+      "spec": "\u00a715.4.8-9",
+      "path": "cases/generate-android",
+      "compileFor": "targeted",
+      "expected": "cases/generate-android/expected.txt"
+    },
+    {
+      "id": "generate-windows-exe",
+      "kind": "generate",
+      "spec": "\u00a715.4.9",
+      "path": "cases/generate-windows-exe",
+      "compileFor": "targeted",
+      "expected": "cases/generate-windows-exe/expected.txt"
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+export fun word(times: Int): String { return "ios" }

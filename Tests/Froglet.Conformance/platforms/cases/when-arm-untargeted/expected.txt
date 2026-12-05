@@ -1,0 +1,4 @@
+# An arm that covers no targeted platform is FLET4110 and is not checked.
+diagnostic warning FLET4110 main.flet:3:5
+run android
+  > 8

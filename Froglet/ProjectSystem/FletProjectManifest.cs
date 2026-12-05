@@ -17,7 +17,8 @@ public sealed class FletProjectManifest
         FletEdition edition = FletEdition.Gradual,
         IReadOnlyDictionary<string, object?>? directives = null,
         FletPackageMetadata? package = null,
-        FletBlackboxSetting? blackbox = null)
+        FletBlackboxSetting? blackbox = null,
+        FletProjectPlatforms? platforms = null)
     {
         FilePath = filePath;
         AutoIncludes = autoIncludes.Select(include => include.ModuleName).ToArray();
@@ -29,6 +30,7 @@ public sealed class FletProjectManifest
         Directives = directives ?? new Dictionary<string, object?>(StringComparer.Ordinal);
         Package = package ?? FletPackageMetadata.Empty;
         Blackbox = blackbox ?? FletBlackboxSetting.Default;
+        Platforms = platforms ?? FletProjectPlatforms.None(filePath);
     }
 
     /// <summary>
@@ -36,6 +38,12 @@ public sealed class FletProjectManifest
     /// threshold, without a line. The last valid line counts; an invalid one changes nothing (warning FLET1521).
     /// </summary>
     public FletBlackboxSetting Blackbox { get; }
+
+    /// <summary>
+    /// What the manifest says of platforms (FROGLET_SPEC.md §15.4): the <c>platforms</c> line, the application's
+    /// <c>capability</c> lines, its <c>app</c> lines and each platform's settings.
+    /// </summary>
+    public FletProjectPlatforms Platforms { get; }
 
     /// <summary>The library-package lines of the manifest: identity, metadata, dependencies and native libraries.</summary>
     public FletPackageMetadata Package { get; }

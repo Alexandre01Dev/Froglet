@@ -1,0 +1,5 @@
+include std
+startup main.flet root
+platforms linux
+capability pty
+capability net https://api.example.com

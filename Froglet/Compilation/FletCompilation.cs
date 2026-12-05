@@ -1,3 +1,4 @@
+using Froglet.Compilation.Platforms;
 using Froglet.Diagnostics;
 using Froglet.Extensions;
 using Froglet.Hosting;
@@ -9,6 +10,8 @@ namespace Froglet.Compilation;
 
 public sealed class FletCompilation
 {
+    private readonly Dictionary<string, SourceText?> _texts = new(StringComparer.Ordinal);
+
     private FletCompilation(SyntaxTree syntaxTree)
     {
         SyntaxTree = syntaxTree;
@@ -109,9 +112,105 @@ public sealed class FletCompilation
         if (SyntaxTree.Diagnostics.Count > 0 && packageSet.Features.Count == 0)
             return new FletCompilationResult(null, SyntaxTree.Diagnostics);
 
+        return CompilePlatforms(host, manifest, projectSettings, packageSet, ref providerModules);
+    }
+
+    /// <summary>
+    /// FROGLET_SPEC.md §15.4.3: the program selected for each targeted platform is checked, the compilation platform's
+    /// first, and code is generated for the compilation platform only. A diagnostic found in several programs is
+    /// reported once; one found in some of them only says on which.
+    /// </summary>
+    private FletCompilationResult CompilePlatforms(
+        FletHost host,
+        FletProjectManifest? manifest,
+        FletProjectSettings projectSettings,
+        FletPackageSet packageSet,
+        ref IReadOnlyList<FletProviderModuleInfo>? providerModules)
+    {
+        FletProjectPlatforms platforms = manifest?.Platforms ?? FletProjectPlatforms.None(SyntaxTree.Text.FilePath);
+        string compilationPlatform = host.Platform;
+        FletPlatformSet targeted = platforms.TargetedFor(compilationPlatform);
+        List<Diagnostic> manifestDiagnostics = [.. platforms.Warnings];
+        if (platforms.Targeted is { } listed && !listed.Contains(compilationPlatform))
+        {
+            DiagnosticBag untargeted = new();
+            untargeted.Report(
+                "FLET4103",
+                $"This compilation is for {compilationPlatform}, which the 'platforms' line does not list " +
+                $"({(listed.IsEmpty ? "no platform" : listed.ToString())}): add it, or build for a listed platform.",
+                platforms.Source,
+                platforms.PlatformsWord ?? new TextSpan(0, 0));
+            return new FletCompilationResult(null, [.. manifestDiagnostics, .. untargeted]);
+        }
+
+        manifestDiagnostics.AddRange(FletCapabilityChecks.CheckNames(platforms, host));
+
+        FletPlatformSelection selection = new(targeted, compilationPlatform, explicitTargets: platforms.Targeted is not null);
+        FletPlatformPassResults passes = new(targeted);
+        FletCompilationResult? primary = null;
+        IReadOnlyList<FletProviderModuleInfo>? primaryProviders = null;
+        string[] order = [compilationPlatform, .. targeted.Names.Where(name => name != compilationPlatform)];
+        foreach (string platform in order)
+        {
+            selection.BeginPass(platform);
+            IReadOnlyList<FletProviderModuleInfo>? passProviders = null;
+            FletCompilationResult pass = CompilePlatform(
+                host, manifest, projectSettings, packageSet, selection, passes, ref passProviders);
+            passes.Add(platform, selection.MapUses(pass.Diagnostics, TextOf));
+            if (primary is null)
+            {
+                primary = pass;
+                primaryProviders = passProviders;
+            }
+        }
+
+        providerModules = primaryProviders;
+        List<Diagnostic> diagnostics =
+        [
+            .. manifestDiagnostics,
+            .. selection.Diagnostics.Items,
+            .. passes.Merged(),
+            .. FletCapabilityChecks.CheckUses(platforms, passes, targeted),
+            .. passes.CheckArmTypes(selection)
+        ];
+        bool failed = diagnostics.Any(diagnostic => diagnostic.Severity == FletDiagnosticSeverity.Error);
+        return new FletCompilationResult(
+            failed ? null : primary!.Module,
+            diagnostics,
+            primary!.Features,
+            primary.ExtensionMetadata,
+            primary.AppliedSuppressions);
+    }
+
+    /// <summary>Compiles the program of the platform <paramref name="selection"/> is on.</summary>
+    private FletCompilationResult CompilePlatform(
+        FletHost host,
+        FletProjectManifest? manifest,
+        FletProjectSettings projectSettings,
+        FletPackageSet packageSet,
+        FletPlatformSelection selection,
+        FletPlatformPassResults passes,
+        ref IReadOnlyList<FletProviderModuleInfo>? providerModules)
+    {
         FletExtensionPipeline pipeline = new(packageSet, projectSettings, host.LoweringHandlers);
         DiagnosticBag loweringDiagnostics = new();
-        SyntaxTree entryTree = pipeline.ReparseAndLowerEntry(SyntaxTree, loweringDiagnostics);
+
+        // The entry of this platform's program: its per-platform file when it has one (§15.4.4), with the other
+        // platforms' declarations and arms blanked out.
+        SourceText entryText = SyntaxTree.Text;
+        string entryPath = entryText.FilePath;
+        // The compilation platform's program starts from the file given, as given (a language server passes the text
+        // of an unsaved buffer); another platform's starts from that platform's file of the entry's module.
+        if (selection.Platform != selection.CompilationPlatform && IsPhysicalSourceFile(entryPath))
+        {
+            string resolved = selection.ResolveEntryFile(Path.GetFullPath(entryPath), pipeline.ParseWithSyntaxes);
+            if (!string.Equals(resolved, Path.GetFullPath(entryPath), StringComparison.Ordinal) && File.Exists(resolved))
+                entryText = SourceText.From(File.ReadAllText(resolved, System.Text.Encoding.UTF8), resolved);
+        }
+        SourceText selectedEntry = selection.Select(entryText, pipeline.ParseWithSyntaxes);
+        SyntaxTree entryTree = ReferenceEquals(selectedEntry, SyntaxTree.Text)
+            ? pipeline.ReparseAndLowerEntry(SyntaxTree, loweringDiagnostics)
+            : pipeline.ParseAndLower(selectedEntry, loweringDiagnostics);
         if (entryTree.Diagnostics.Count > 0)
             return new FletCompilationResult(null, entryTree.Diagnostics);
         if (loweringDiagnostics.Count > 0)
@@ -120,8 +219,7 @@ public sealed class FletCompilation
         // json.decode<T>: the entry again, with the decoders it asks for appended (FletJsonDecodeSynthesis).
         if (FletSourceSynthesis.Generate(entryTree, host.BuildTarget) is { } decoders)
         {
-            entryTree = pipeline.ParseAndLower(
-                SourceText.From(entryTree.Text + "\n" + decoders, entryTree.Text.FilePath), loweringDiagnostics);
+            entryTree = pipeline.ParseAndLower(entryTree.Text.Append("\n" + decoders), loweringDiagnostics);
             if (loweringDiagnostics.Count > 0)
                 return new FletCompilationResult(null, loweringDiagnostics.ToArray());
         }
@@ -133,7 +231,8 @@ public sealed class FletCompilation
             entryTree,
             host,
             projectSettings,
-            pipeline);
+            pipeline,
+            selection);
         providerModules = graphResult.Graph?.ProviderModules ?? graphResult.ProviderModules;
         if (!graphResult.IsSuccess)
         {
@@ -154,8 +253,14 @@ public sealed class FletCompilation
             return failed.WithAnalyzerDiagnostics(availableAnalysis);
         }
 
-        BytecodeCompiler compiler = new(graphResult.Graph!, host, manifest?.Edition ?? FletEdition.Gradual);
+        passes.RecordUses(selection.Platform, graphResult.Graph!, host);
+        BytecodeCompiler compiler = new(graphResult.Graph!, host, manifest?.Edition ?? FletEdition.Gradual)
+        {
+            TypeProbes = passes.ArmProbes(selection),
+            SelectedPlatform = selection.Platform
+        };
         FletCompilationResult compiled = compiler.Compile();
+        passes.RecordTypes(compiler.ProbedTypes);
         FletCompilationResult result = new(
             compiled.Module,
             [.. compiled.Diagnostics, .. pipeline.AllowDiagnostics],
@@ -168,6 +273,27 @@ public sealed class FletCompilation
             tree => pipeline.CreateAnalyzerSnapshot(tree.Text),
             isLinkedSyntax: true);
         return result.WithAnalyzerDiagnostics(analysis);
+    }
+
+    /// <summary>The text of a file a diagnostic points into, for reading the name it names.</summary>
+    private SourceText? TextOf(string filePath)
+    {
+        if (string.Equals(filePath, SyntaxTree.Text.FilePath, StringComparison.Ordinal))
+            return SyntaxTree.Text;
+        if (_texts.TryGetValue(filePath, out SourceText? cached))
+            return cached;
+        SourceText? text = null;
+        try
+        {
+            if (File.Exists(filePath))
+                text = SourceText.From(File.ReadAllText(filePath, System.Text.Encoding.UTF8), filePath);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            text = null;
+        }
+        _texts[filePath] = text;
+        return text;
     }
 
     private static bool IsPhysicalSourceFile(string filePath)

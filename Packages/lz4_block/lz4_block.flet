@@ -16,6 +16,10 @@
 // bytes are literals and the last match starts at least twelve bytes before the end.
 
 /// The error codes of [`lz4_block.decompress`]. Zero is success.
+///
+/// ```froglet
+/// print(errorText(-4));   // a match offset is zero or reaches before the start of the output
+/// ```
 export fun errorText(code: Int): String {
     if (code == 0) {
         return "no error";
@@ -42,6 +46,15 @@ export fun errorText(code: Int): String {
 }
 
 /// Compresses `source` into one LZ4 block. Incompressible input grows by at most one byte per 255, plus 16.
+///
+/// ```froglet
+/// List<UInt8> source = [];
+/// for (i in 0..100) {
+///     source.add(7);
+/// }
+/// List<UInt8> block = compress(source);
+/// print(block.length < 20);   // true
+/// ```
 export fun compress(source: List<UInt8>): List<UInt8> {
     List<UInt8> output = [];
     Int length = source.length;
@@ -131,6 +144,16 @@ fun writeLength(output: List<UInt8>, extra: Int) {
 /// Returns 0, or a negative code ([`lz4_block.errorText`]) when the block is malformed, truncated, or does not
 /// decode to exactly `rawLength` bytes. On an error `output` may hold a partial result: discard it. The decoder
 /// never appends more than `rawLength` bytes, whatever the block claims.
+///
+/// ```froglet
+/// List<UInt8> source = [];
+/// for (i in 0..100) {
+///     source.add(7);
+/// }
+/// List<UInt8> block = compress(source);
+/// List<UInt8> back = [];
+/// print(decompress(block, 0, block.length, 100, back), back.length);   // 0 100
+/// ```
 export fun decompress(source: List<UInt8>, start: Int, end: Int, rawLength: Int, output: List<UInt8>): Int {
     if (start < 0 || end > source.length || start > end || rawLength < 0) {
         return -6;
@@ -219,6 +242,13 @@ export fun decompress(source: List<UInt8>, start: Int, end: Int, rawLength: Int,
 }
 
 /// [`lz4_block.decompress`] of a whole list, as a `Result`: the bytes, or an Error with code `Lz4Error`.
+///
+/// ```froglet
+/// List<UInt8> source = [1, 2, 3, 4, 5];
+/// List<UInt8> block = compress(source);
+/// print(tryDecompress(block, 5));   // Ok([1, 2, 3, 4, 5])
+/// print(tryDecompress(block, 9));   // Err(Error(Lz4Error): the output is shorter than the declared length)
+/// ```
 export fun tryDecompress(source: List<UInt8>, rawLength: Int): Result<List<UInt8>, Error> {
     List<UInt8> output = [];
     Int code = decompress(source, 0, source.length, rawLength, output);

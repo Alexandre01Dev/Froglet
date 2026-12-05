@@ -1,0 +1,2 @@
+# camera.apple.flet and camera.mobile.flet both cover ios: FLET4128 at the module path, on ios.
+diagnostic error FLET4128 main.flet:1:9 ios

@@ -1,0 +1,2 @@
+# An unknown key is FLET4210, with the nearest key (status-bar).
+diagnostic error FLET4210 froglet.fletproj:4:5

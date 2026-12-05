@@ -25,7 +25,9 @@ public sealed record FletCCompilationResult(string? Source, string? EntryPointNa
     /// library or symbol is then the linker's error, reported when the binary is built rather than when it runs.
     /// </summary>
     public IReadOnlyList<string> NativeLibraries =>
-        Externs.Select(declaration => declaration.Library).Distinct(StringComparer.Ordinal).ToArray();
+        // A Kotlin or Swift extern is no library to link: its glue is compiled into the library (FletForeignBindings).
+        Externs.Where(declaration => declaration.ForeignLanguage is null)
+            .Select(declaration => declaration.Library).Distinct(StringComparer.Ordinal).ToArray();
 
     /// <summary>
     /// For a program compiled with an entry function: that function's C name. It is static, like every
@@ -89,6 +91,7 @@ public sealed class FletCCompiler
     /// spliced in here, so every consumer still writes one header beside the unit.
     /// </remarks>
     public static string RuntimeHeaderSource { get; } = ReadEmbedded("Froglet.Native.froglet-rt.h").Replace(
+        "#include \"froglet-rt-mem.h\"", ReadEmbedded("Froglet.Native.froglet-rt-mem.h"), StringComparison.Ordinal).Replace(
         "#include \"froglet-rt-text.h\"",
         ReadEmbedded("Froglet.Native.froglet-rt-text.h").Replace(
             "#include \"froglet-rt-collections.h\"", ReadEmbedded("Froglet.Native.froglet-rt-collections.h"),
@@ -100,6 +103,9 @@ public sealed class FletCCompiler
     /// header, because a retain should not be a function call; this holds what must exist exactly once.
     /// </summary>
     public static string RuntimeSource { get; } = ReadEmbedded("Froglet.Native.froglet-rt.c");
+
+    /// <summary>froglet-rt-mem.h alone: what a world is, which a library's public header partly repeats.</summary>
+    internal static string RuntimeMemorySource { get; } = ReadEmbedded("Froglet.Native.froglet-rt-mem.h");
 
     /// <summary>
     /// The boundary of a library built by <c>frog build --lib</c>: its runtime handle, errors, opaque handles and
@@ -668,6 +674,12 @@ public sealed class FletCCompiler
                 builder.Append("void ").Append(CTypeNames.ExternName(release)).Append("(void *) FROGLET_EXTERN_SYMBOL(")
                     .Append(release).AppendLine(");");
             }
+        }
+
+        if (externs.Any(declaration => declaration.ForeignLanguage is not null))
+        {
+            builder.AppendLine("/* The generated Kotlin and Swift glue's error channel (FletForeignBindings). */");
+            builder.AppendLine("void fletforeign_raise(FrogletStatus *status);");
         }
 
         prototypes = builder.AppendLine().ToString();

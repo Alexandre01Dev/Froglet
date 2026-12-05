@@ -1,0 +1,2 @@
+# Two variants naming ios at the same level are FLET4124 at the later one, on ios only.
+diagnostic error FLET4124 main.flet:6:1 ios

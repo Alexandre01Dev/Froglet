@@ -1,0 +1,6 @@
+// Run with: frog run (after `frog add json`, see ../add.md)
+import json.{field};
+import json.format.{object};
+
+const report = object(field("city", "Lyon"), field("wind", "12 km/h"));
+print(report);

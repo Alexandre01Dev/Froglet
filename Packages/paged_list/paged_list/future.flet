@@ -5,6 +5,17 @@ import paged_list.{PagedList, RangeLoad};
 
 /// The elements from `start` (included) to `end` (excluded), as a `Future<List>`: `await loadRange(list, 0, 500)`.
 /// The Future fails with the list's error when a page cannot be read, or when the list is closed meanwhile.
+///
+/// ```froglet
+/// var list = PagedList(MemoryStorage(), intCodec(), PagedListOptions());
+/// list.add(10);
+/// list.add(20);
+/// fun show(list: PagedList) {
+///     var rows = await loadRange(list, 0, 2);     // an await makes the function asynchronous
+///     print(rows);   // [10, 20]
+/// }
+/// show(list);
+/// ```
 export fun loadRange(list: PagedList, start: Int, end: Int): List {
     var range = list.beginRange(start, end);
     Bool finished = false;
@@ -20,6 +31,15 @@ export fun loadRange(list: PagedList, start: Int, end: Int): List {
 
 /// The same with a callback: `done` is called once, later, with a `Result<List, Error>`. Never before this
 /// function returns.
+///
+/// ```froglet
+/// var list = PagedList(MemoryStorage(), intCodec(), PagedListOptions());
+/// list.add(10);
+/// list.add(20);
+/// loadRangeThen(list, 0, 2, fun(result: Result<List, Error>) {
+///     print(result);   // Ok([10, 20])
+/// });
+/// ```
 export fun loadRangeThen(list: PagedList, start: Int, end: Int, done: Any) {
     var range = list.beginRange(start, end);
     advance(range, done);

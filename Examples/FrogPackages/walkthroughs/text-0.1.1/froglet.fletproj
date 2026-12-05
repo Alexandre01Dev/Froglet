@@ -1,0 +1,9 @@
+# froglet.fletproj — text 0.1.1: the same library one patch later, published by lock.md.
+name        text
+version     0.1.1
+froglet     0.1
+description Small text helpers: bracket, repeat
+license     MIT
+keywords    text strings
+
+include std
