@@ -1427,6 +1427,20 @@ static void froglet_release_slot(FrogletValue *slot) {
 }
 
 static void froglet_finish_dead(void *cell, uint8_t type) {
+    /* A record or a list taken off the queue is released the ordinary way; whatever it holds that dies in turn
+     * comes back here through froglet_release_dead, queued behind it, so nesting never deepens the stack. */
+    switch (type) {
+        case FROGLET_RECORD:
+        case FROGLET_ENUM:
+        case FROGLET_ERROR:
+            froglet_release_cell((FrogletRecord *)cell);
+            return;
+        case FROGLET_LIST:
+            froglet_release_list((FrogletList *)cell);
+            return;
+        default:
+            break;
+    }
     switch (type) {
         case FROGLET_OBJECT: {
             FrogletObject *object = (FrogletObject *)cell;
@@ -1482,17 +1496,16 @@ static void froglet_queue_dead(void *cell, uint8_t type) {
 
 FROGLET_RT_API void froglet_release_dead(FrogletValue value) {
     switch (value.kind) {
+        /* Records and lists too: a dying cell's children reach here, and the queue is what keeps a long chain
+         * through any field (`record Node { next: Node?, value: Int }`), or lists nested in lists, from recursing
+         * once per link. */
         case FROGLET_OBJECT:
         case FROGLET_FUNCTION:
-            froglet_queue_dead(value.payload.reference, value.kind);
-            return;
         case FROGLET_LIST:
-            froglet_release_list(froglet_as_list(value));
-            return;
         case FROGLET_RECORD:
         case FROGLET_ENUM:
         case FROGLET_ERROR: /* a boxed Error is a record-layout cell */
-            froglet_release_cell(froglet_as_record(value));
+            froglet_queue_dead(value.payload.reference, value.kind);
             return;
         case FROGLET_STRING:
         case FROGLET_MAP:

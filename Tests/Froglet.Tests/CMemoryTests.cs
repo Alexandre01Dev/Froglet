@@ -157,6 +157,64 @@ public sealed class CMemoryTests
     [Theory]
     [InlineData(Allocator.SystemWithSanitizers)]
     [InlineData(Allocator.Mimalloc)]
+    public void ALongChainIsFreedWithoutRecursingOncePerLink(Allocator allocator)
+    {
+        // A chain of records through a field that is not the last one, and lists nested in lists, each 300 000 deep:
+        // freeing them once took a stack frame per link and overflowed the stack natively (the VM printed the answer).
+        // Dying children now go through the world's queue. Beside them, a chain through the last field (walked in a
+        // loop) whose links hold computed strings, and a tree whose records lose two record fields at once.
+        const string source = """
+            record Node { next: Node?, value: Int }
+            record Pair { left: Node?, right: Node? }
+            record Link { value: Int, label: String, rest: Link? }
+            record Tree { left: Tree?, right: Tree?, name: String }
+            fun build(depth: Int): Tree? {
+                if (depth == 0) { return null; }
+                return Tree(left: build(depth - 1), right: build(depth - 1), name: "t" + str(depth));
+            }
+            fun kernel(iterations: Int): Int {
+                Node? head = null;
+                Int index = 0;
+                while (index < iterations) {
+                    head = Node(next: head, value: index);
+                    index += 1;
+                }
+                Pair pair = Pair(left: head, right: head);
+                List<Any> nested = [];
+                index = 0;
+                while (index < iterations) {
+                    List<Any> outer = [nested, index];
+                    nested = outer;
+                    index += 1;
+                }
+                Link? chain = null;
+                index = 0;
+                while (index < iterations) {
+                    chain = Link(value: index, label: "l" + str(index % 1000), rest: chain);
+                    index += 1;
+                }
+                Tree? tree = build(14);
+                Int labels = 0;
+                if (chain != null) { labels = chain.label.length; }
+                Int names = 0;
+                if (tree != null) { names = tree.name.length; }
+                return (pair.left?.value ?? -1) + nested.length + (chain?.value ?? -1) + labels + names;
+            }
+            """;
+        if (Build(source, allocator, MainReporting) is not { } program)
+            return;
+        using (program)
+        {
+            Report report = program.Run(300000);
+            Assert.Equal("ok 600007", report.Answer);
+            Assert.Equal(0, report.Leaked);
+            Assert.True(report.Value("drained_live_blocks") == 0, report.Output);
+        }
+    }
+
+    [Theory]
+    [InlineData(Allocator.SystemWithSanitizers)]
+    [InlineData(Allocator.Mimalloc)]
     public void ALongRunningProgramsMemoryLevelsOff(Allocator allocator)
     {
         // A program that churns cycles, lists and strings for much longer than one collection: its peak must not
