@@ -234,7 +234,7 @@ mv -f "$BIN/.frog.new" "$BIN/frog"
 
 # The package registry, for every project, unless one is already chosen (frog reads ~/.frog/config).
 registry_written=no
-if [ "$write_registry" = yes ] && ! grep -Eq '^[[:space:]]*registry[[:space:]]*=' "$FROG_HOME/config" 2>/dev/null; then
+if [ "$write_registry" = yes ] && [ -z "${FROG_REGISTRY:-}" ] && ! grep -Eq '^[[:space:]]*registry[[:space:]]*=' "$FROG_HOME/config" 2>/dev/null; then
     printf 'registry = %s\n' "$REGISTRY_URL" >> "$FROG_HOME/config"
     registry_written=yes
 fi

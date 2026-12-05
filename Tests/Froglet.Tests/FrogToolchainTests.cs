@@ -66,6 +66,25 @@ public sealed class FrogToolchainTests : IDisposable
         Assert.Throws<FrogPackageException>(() => FrogRelease.Parse("""{"files": {}}""", "x"));
     }
 
+    [Theory]
+    [InlineData("http://192.168.0.81:8790", true)]
+    [InlineData("http://10.1.2.3/", true)]
+    [InlineData("http://172.16.0.1/", true)]
+    [InlineData("http://172.31.255.1/", true)]
+    [InlineData("http://172.32.0.1/", false)]
+    [InlineData("http://169.254.1.1/", true)]
+    [InlineData("http://[fd00::1]/", true)]
+    [InlineData("http://[fe80::1]/", true)]
+    [InlineData("http://nas/", true)]
+    [InlineData("http://registry.home/", true)]
+    [InlineData("http://frogpkg.local:8790/", true)]
+    [InlineData("http://127.0.0.1:8790/", false)]
+    [InlineData("http://localhost:8790/", false)]
+    [InlineData("https://packages.example.com/", false)]
+    [InlineData("http://8.8.8.8/", false)]
+    public void IsLocalNetworkHostRecognisesPrivateAddressesAndNames(string url, bool expected) =>
+        Assert.Equal(expected, FrogToolchain.IsLocalNetworkHost(new Uri(url)));
+
     [Fact]
     public void ArchiveNamesFollowThePlatform()
     {

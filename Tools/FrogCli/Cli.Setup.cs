@@ -124,28 +124,47 @@ internal sealed partial class Cli
                 $"none configured (packages come from the folder {DisplayPath(FrogPaths.DefaultRegistry)})",
                 "frog setup --only registry");
         string origin = string.IsNullOrWhiteSpace(environment) ? DisplayPath(FrogUserConfig.DefaultPath) : "FROG_REGISTRY";
-        if (!registry.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
-            !registry.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        // FROG_REGISTRY wins over the file: say so when they disagree, or the file's line looks ignored for no reason.
+        if (!string.IsNullOrWhiteSpace(environment) && configured is not null && configured != environment)
+            origin += $", which wins over {DisplayPath(FrogUserConfig.DefaultPath)}'s {configured}";
+        if (!Uri.TryCreate(registry, UriKind.Absolute, out Uri? uri) || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
             return new HealthCheck("registry", "registry", Health.Ok, $"{registry} ({origin})");
-        string? problem = await ProbeRegistry(registry);
-        return problem is null
-            ? new HealthCheck("registry", "registry", Health.Ok, $"{registry} ({origin}), answers")
-            : new HealthCheck("registry", "registry", Health.Optional, $"{registry} ({origin}): {problem}",
-                "the registry is on the local network: check the connection, or set another one in " +
-                DisplayPath(FrogUserConfig.DefaultPath));
+        string? problem = await ProbeRegistry(uri);
+        if (problem is null)
+            return new HealthCheck("registry", "registry", Health.Ok, $"{registry} ({origin}), answers");
+        // Unreachable is a warning, not a failure: a registry on the home network is out of reach off it, and frog
+        // still runs, builds and tests; only fetching packages waits for it.
+        string where = FrogToolchain.IsLocalNetworkHost(uri)
+            ? $"it is on a local network ({uri.Host}), reachable only from that network: off it, frog add, install, " +
+              "update and search cannot fetch packages; run, build and test still work"
+            : "frog add, install, update and search cannot fetch packages until it answers";
+        return new HealthCheck("registry", "registry", Health.Optional, $"{registry} ({origin}) is unreachable: {problem}",
+            where + ". Another registry for one command: --registry <url|folder>");
     }
 
-    private static async Task<string?> ProbeRegistry(string url)
+    /// <summary>Why a registry cannot be used, in words, or null when it answers.</summary>
+    private static async Task<string?> ProbeRegistry(Uri uri)
     {
+        const int seconds = 4;
         try
         {
-            using HttpClient client = new() { Timeout = TimeSpan.FromSeconds(4) };
-            using HttpResponseMessage response = await client.GetAsync(url);
-            return (int)response.StatusCode >= 500 ? $"answers {(int)response.StatusCode}" : null;
+            using HttpClient client = new() { Timeout = TimeSpan.FromSeconds(seconds) };
+            using HttpResponseMessage response = await client.GetAsync(uri);
+            return (int)response.StatusCode >= 500 ? $"it answers with an error ({(int)response.StatusCode})" : null;
         }
-        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
+        catch (TaskCanceledException)
         {
-            return "does not answer";
+            return $"no answer within {seconds} s";
+        }
+        catch (HttpRequestException exception)
+        {
+            return exception.HttpRequestError switch
+            {
+                HttpRequestError.NameResolutionError => $"the name {uri.Host} is not found",
+                HttpRequestError.ConnectionError => "the connection is refused or the machine is out of reach",
+                HttpRequestError.SecureConnectionError => "the secure connection failed",
+                _ => exception.Message
+            };
         }
     }
 
@@ -287,6 +306,13 @@ internal sealed partial class Cli
     private string? SetupRegistry(bool force)
     {
         FrogUserConfig config = FrogUserConfig.Load();
+        // A registry already chosen — FROG_REGISTRY or the file — is the user's: kept, unless --force.
+        string? environment = Environment.GetEnvironmentVariable("FROG_REGISTRY");
+        if (!string.IsNullOrWhiteSpace(environment) && !force)
+        {
+            Already("registry", environment + " (FROG_REGISTRY)");
+            return null;
+        }
         if (config.Registry is { } current && !force)
         {
             Already("registry", current);
@@ -295,6 +321,8 @@ internal sealed partial class Cli
         if (!Confirm($"Use the registry {FrogToolchain.RegistryUrl} for every project (written to {DisplayPath(config.Path)})?"))
             return null;
         config.Set("registry", FrogToolchain.RegistryUrl);
+        if (!string.IsNullOrWhiteSpace(environment) && environment != FrogToolchain.RegistryUrl)
+            Warn($"FROG_REGISTRY ({environment}) still wins over {DisplayPath(config.Path)}.");
         return $"registry: {FrogToolchain.RegistryUrl}";
     }
 

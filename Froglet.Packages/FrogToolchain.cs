@@ -123,6 +123,35 @@ public static class FrogToolchain
             element.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.True;
     }
 
+    /// <summary>
+    /// Whether a host is on a local network, so out of reach from elsewhere: a private or link-local IPv4 address
+    /// (10/8, 172.16/12, 192.168/16, 169.254/16), an IPv6 unique-local or link-local one, or a name without a dot or
+    /// ending in .local, .lan, .home or .internal. Loopback is not: it is this machine.
+    /// </summary>
+    public static bool IsLocalNetworkHost(Uri uri)
+    {
+        string host = uri.IdnHost;
+        if (System.Net.IPAddress.TryParse(host, out System.Net.IPAddress? address))
+        {
+            if (address.IsIPv4MappedToIPv6)
+                address = address.MapToIPv4();
+            if (address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6)
+                return address.IsIPv6LinkLocal || address.IsIPv6UniqueLocal || address.IsIPv6SiteLocal;
+            byte[] bytes = address.GetAddressBytes();
+            return bytes[0] == 10 ||
+                   (bytes[0] == 172 && bytes[1] is >= 16 and <= 31) ||
+                   (bytes[0] == 192 && bytes[1] == 168) ||
+                   (bytes[0] == 169 && bytes[1] == 254);
+        }
+        if (host.Equals("localhost", StringComparison.OrdinalIgnoreCase))
+            return false;
+        return !host.Contains('.') ||
+               host.EndsWith(".local", StringComparison.OrdinalIgnoreCase) ||
+               host.EndsWith(".lan", StringComparison.OrdinalIgnoreCase) ||
+               host.EndsWith(".home", StringComparison.OrdinalIgnoreCase) ||
+               host.EndsWith(".internal", StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>The SHA-256 of a file, lowercase hexadecimal, as the <c>.sha256</c> files hold it.</summary>
     public static string Sha256Of(string file)
     {

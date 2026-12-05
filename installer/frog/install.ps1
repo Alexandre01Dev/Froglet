@@ -203,10 +203,13 @@ try {
 
     # ---- registry ----
 
-    # The package registry, for every project, unless one is already chosen (frog reads ~\.frog\config).
+    # The package registry, for every project, unless one is already chosen: FROG_REGISTRY (which wins over the
+    # file, user variable included) or the file's line (frog reads ~\.frog\config).
     $config = Join-Path $FrogHome 'config'
     $registryWritten = $false
-    if (-not $NoRegistry) {
+    $chosen = $env:FROG_REGISTRY
+    if (-not $chosen) { $chosen = [Environment]::GetEnvironmentVariable('FROG_REGISTRY', 'User') }
+    if (-not $NoRegistry -and -not $chosen) {
         $existing = if (Test-Path -LiteralPath $config) { Get-Content -LiteralPath $config } else { @() }
         if (-not ($existing | Where-Object { $_ -match '^\s*registry\s*=' })) {
             $lines = @($existing) + "registry = $RegistryUrl"
