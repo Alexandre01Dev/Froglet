@@ -764,6 +764,36 @@ public sealed class ExternFunctionTests(ExternFunctionTests.TestLibrary library)
         Assert.Equal(Path.GetFullPath("/tmp/libx.so"), libraries.GetCandidates("libx.so", "/tmp")[0]);
     }
 
+    [Fact]
+    public void OnWindowsMinGWsVersionedDllsAndZlibsOwnNameAreProbedToo()
+    {
+        // MSYS2 ships libsqlite3-0.dll, libcurl-4.dll and zlib1.dll: not sqlite3.dll, curl.dll or z.dll.
+        DirectoryInfo first = Directory.CreateTempSubdirectory("froglet-dlls");
+        DirectoryInfo second = Directory.CreateTempSubdirectory("froglet-dlls");
+        try
+        {
+            foreach (string name in (string[])["libcurl-4.dll", "libcurl-3.dll", "libcurlx-1.dll", "libcurl-.dll",
+                         "libcurl-4a.dll", "curl.dll", "libsqlite3-0.dll"])
+                File.WriteAllText(Path.Combine(first.FullName, name), "");
+            File.WriteAllText(Path.Combine(second.FullName, "libcurl-5.dll"), "");
+
+            Assert.Equal(
+                [Path.Combine(first.FullName, "libcurl-3.dll"), Path.Combine(first.FullName, "libcurl-4.dll"),
+                    Path.Combine(second.FullName, "libcurl-5.dll")],
+                FletNativeLibraries.WindowsAbiNamedFiles("curl",
+                    [first.FullName, Path.Combine(first.FullName, "missing"), second.FullName, first.FullName]));
+            Assert.Equal([Path.Combine(first.FullName, "libsqlite3-0.dll")],
+                FletNativeLibraries.WindowsAbiNamedFiles("sqlite3", [first.FullName]));
+            Assert.Equal("zlib1.dll", FletNativeLibraries.WindowsOwnName("z"));
+            Assert.Null(FletNativeLibraries.WindowsOwnName("curl"));
+        }
+        finally
+        {
+            first.Delete(recursive: true);
+            second.Delete(recursive: true);
+        }
+    }
+
     private static int CountOccurrences(string text, string value)
     {
         int count = 0;

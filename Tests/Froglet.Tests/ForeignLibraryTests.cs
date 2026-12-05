@@ -534,6 +534,40 @@ public sealed class ForeignLibraryTests(ForeignLibraryTests.Libraries libraries)
             libraries.FixtureHarness().RunEverywhere(source, 2));
     }
 
+    [ForeignFact(ForeignRequirement.Sanitizers)]
+    public void NativeRunsAreUnderTheSanitizersWhereTheCompilerHasThem()
+    {
+        // Skipped, with the reason, where the C compiler has no ASan/UBSan (MinGW's gcc): the native runs then go
+        // without them, and this skip is how a test run says so. Where they exist, they catch a heap overflow.
+        string work = Directory.CreateTempSubdirectory("froglet-sanitized").FullName;
+        try
+        {
+            string source = Path.Combine(work, "overflow.c");
+            string binary = Path.Combine(work, "overflow");
+            File.WriteAllText(source, """
+                #include <stdlib.h>
+                int main(int argc, char **argv) {
+                    (void)argv;
+                    char *bytes = malloc(4);
+                    bytes[argc + 3] = 1;
+                    int first = bytes[0];
+                    free(bytes);
+                    return first;
+                }
+                """);
+            (int built, string _, string buildError) = BoundedProcess.Run(ForeignToolchains.CCompiler!,
+                [.. ForeignToolchains.SanitizerArguments, "-g", source, "-o", binary], work);
+            Assert.True(built == 0, buildError);
+            (int exitCode, string _, string error) = BoundedProcess.Run(binary, [], work);
+            Assert.NotEqual(0, exitCode);
+            Assert.Contains("heap-buffer-overflow", error);
+        }
+        finally
+        {
+            Directory.Delete(work, recursive: true);
+        }
+    }
+
     [ForeignFact]
     public void CLongIsTheWidthOfTheCompilersLong()
     {
@@ -1148,9 +1182,14 @@ public sealed class ForeignLibraryTests(ForeignLibraryTests.Libraries libraries)
             string target = Path.Combine(_directory, "rust-target");
             // The note naming the system libraries a staticlib needs comes from rustc itself; this also builds
             // both crate types the manifest asks for.
-            (int exitCode, string output, string error) = BoundedProcess.Run(ForeignToolchains.Cargo!,
-                ["rustc", "--offline", "--release", "--lib", "--target-dir", target, "--", "--print", "native-static-libs"],
-                crate, TimeSpan.FromMinutes(5));
+            // With a MinGW C compiler the crate is built for the GNU target, whose staticlib gcc can link.
+            string? triple = ForeignToolchains.RustTarget;
+            List<string> cargo = ["rustc", "--offline", "--release", "--lib", "--target-dir", target];
+            if (triple is not null)
+                cargo.AddRange(["--target", triple]);
+            cargo.AddRange(["--", "--print", "native-static-libs"]);
+            (int exitCode, string output, string error) = BoundedProcess.Run(ForeignToolchains.Cargo!, cargo, crate,
+                TimeSpan.FromMinutes(5));
             Assert.True(exitCode == 0, $"The Rust crate did not build:{Environment.NewLine}{output}{Environment.NewLine}{error}");
             string line = (output + "\n" + error).Split('\n')
                 .FirstOrDefault(text => text.Contains("native-static-libs:", StringComparison.Ordinal)) ?? string.Empty;
@@ -1158,15 +1197,16 @@ public sealed class ForeignLibraryTests(ForeignLibraryTests.Libraries libraries)
                 ? []
                 : line[(line.IndexOf("native-static-libs:", StringComparison.Ordinal) + "native-static-libs:".Length)..]
                     .Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            string release = Path.Combine(target, "release");
+            string release = triple is null ? Path.Combine(target, "release") : Path.Combine(target, triple, "release");
             string cdylib = Path.Combine(release, OperatingSystem.IsWindows() ? "frogrs.dll"
                 : OperatingSystem.IsMacOS() ? "libfrogrs.dylib" : "libfrogrs.so");
-            string staticlib = Path.Combine(release, OperatingSystem.IsWindows() ? "frogrs.lib" : "libfrogrs.a");
+            string staticlib = Path.Combine(release,
+                OperatingSystem.IsWindows() && triple is null ? "frogrs.lib" : "libfrogrs.a");
             Assert.True(File.Exists(cdylib) && File.Exists(staticlib), "cargo did not produce both crate types.");
             return new RustCrate(cdylib, staticlib, nativeLibraries);
         }
 
-        /// <summary>Builds a C program against the native runtime with the sanitizers and returns its output.</summary>
+        /// <summary>Builds a C program against the native runtime, with the sanitizers where the compiler has them.</summary>
         internal static string BuildAndRunC(string program)
         {
             string work = Directory.CreateTempSubdirectory("froglet-foreign-utf8").FullName;
@@ -1178,7 +1218,7 @@ public sealed class ForeignLibraryTests(ForeignLibraryTests.Libraries libraries)
                 string binary = Path.Combine(work, "decode");
                 (int built, string _, string buildError) = BoundedProcess.Run(ForeignToolchains.CCompiler!,
                     ["-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-overlength-strings", "-O1", "-g",
-                        "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-DFROGLET_TRACK_ALLOCATIONS",
+                        .. ForeignToolchains.SanitizerArguments, "-DFROGLET_TRACK_ALLOCATIONS",
                         "-I", work, Path.Combine(work, "main.c"), Path.Combine(work, "froglet-rt.c"), "-o", binary, "-lm"],
                     work);
                 Assert.True(built == 0, $"The decoder test did not compile:{Environment.NewLine}{buildError}");
