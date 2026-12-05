@@ -71,10 +71,11 @@ internal sealed class FletPlatformPassResults(FletPlatformSet targeted)
                     continue;
                 if (import.SourceModule is { GeneratedName: { } name } source)
                 {
-                    foreach ((string reachedModule, string capability) in Reached(source, host, reached))
+                    // (Said as the module the program wrote, std.system, not the host module the compiler's reaches.)
+                    foreach ((_, string capability) in Reached(source, host, reached))
                     {
-                        if (seen.Add(reachedModule))
-                            Uses.Add(new FletCapabilityUse(reachedModule, capability, text,
+                        if (seen.Add(name + "\n" + capability))
+                            Uses.Add(new FletCapabilityUse(name, capability, text,
                                 AnchorOf(text, import.Span, name), platform));
                     }
                     continue;

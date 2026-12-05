@@ -265,6 +265,7 @@ public sealed class SystemModuleTests : IDisposable
         Assert.Equal(("FLET4202", 1, 9), (refused.Code, refused.Position.Line, refused.Position.Column));
         Assert.Equal(entry, refused.FilePath);
         Assert.Contains("capability system", refused.Message, StringComparison.Ordinal);
+        Assert.StartsWith("'std.system' uses", refused.Message, StringComparison.Ordinal);
         entry = Entry();
         Assert.True(FletCompilation.Create(source, entry).Compile(host).IsSuccess);
     }
