@@ -182,6 +182,8 @@ public sealed class FrogModRunnerTests : IDisposable
             #include <fcntl.h>
             #include <sys/socket.h>
             #include <unistd.h>
+            /* Kept, so that the compiler cannot drop an allocation it would otherwise assume succeeds. */
+            static void *volatile sink;
             int main(void) {
                 FILE *before = fopen("/etc/hostname", "r");
                 printf("before: %s\n", before != NULL ? "opened" : "refused");
@@ -190,8 +192,10 @@ public sealed class FrogModRunnerTests : IDisposable
                 printf("create: %s\n", open("escape.txt", O_CREAT | O_WRONLY, 0600) >= 0 ? "opened" : "refused");
                 printf("socket: %s\n", socket(AF_INET, SOCK_STREAM, 0) >= 0 ? "opened" : "refused");
                 printf("fork: %s\n", fork() >= 0 ? "forked" : "refused");
-                printf("small: %s\n", malloc(1 << 20) != NULL ? "allocated" : "refused");
-                printf("large: %s\n", malloc((size_t)256 << 20) != NULL ? "allocated" : "refused");
+                sink = malloc(1 << 20);
+                printf("small: %s\n", sink != NULL ? "allocated" : "refused");
+                sink = malloc((size_t)256 << 20);
+                printf("large: %s\n", sink != NULL ? "allocated" : "refused");
                 return 0;
             }
             """;
