@@ -1,0 +1,199 @@
+using Froglet.Packages.Projects;
+using Xunit;
+
+namespace Froglet.Tests;
+
+/// <summary>
+/// The settings model behind <c>frog new</c>'s wizard, <c>frog config</c> and the project window: a change touches
+/// only the entries it owns, so comments, blank lines, alignment, order and line endings written by hand stay.
+/// </summary>
+public sealed class FrogProjectSettingsTests
+{
+    private const string Commented = """
+        // The manifest of 'pond', kept by hand.
+        project pond {
+            version     = "0.1.0"   // bumped at each release
+            description = "A pond"
+
+            // Nothing that talks to the network.
+            forbid net, process   // decided on 05/12
+
+            dependencies {
+                // JSON for the save files.
+                json = "^1.2.0"
+            }
+        }
+
+        """;
+
+    private static string Apply(string text, params FrogProjectChange[] changes) => FrogProjectSettings.Apply(text, changes);
+
+    [Fact]
+    public void SettingAValueChangesOnlyThatValue()
+    {
+        string after = Apply(Commented, FrogProjectChange.SetText("version", "0.2.0"));
+        Assert.Equal(Commented.Replace("\"0.1.0\"", "\"0.2.0\"", StringComparison.Ordinal), after);
+    }
+
+    [Fact]
+    public void ANewPropertyGoesAfterItsPredecessorAtItsNeighboursIndentation()
+    {
+        string after = Apply(Commented, FrogProjectChange.SetText("license", "MIT"));
+        Assert.Contains("    description = \"A pond\"\n    license = \"MIT\"\n\n    // Nothing", after);
+        Assert.Equal(Commented, Apply(after, FrogProjectChange.Unset("license")));
+    }
+
+    [Fact]
+    public void AStatementIsRewrittenInPlaceAndKeepsItsComment()
+    {
+        string after = Apply(Commented, FrogProjectChange.SetItems("forbid", ["net", "fs", "ffi"]));
+        Assert.Contains("    forbid net, fs, ffi   // decided on 05/12\n", after);
+        Assert.Contains("// Nothing that talks to the network.", after);
+        Assert.Equal(["net", "fs", "ffi"], FrogProjectSettings.Get(after, "forbid").Items);
+    }
+
+    [Fact]
+    public void ForbiddenModulesAreTheirOwnStatementBesideTheCapabilities()
+    {
+        string after = Apply(Commented, FrogProjectChange.Add("forbid.module", "std.process"));
+        Assert.Contains("    forbid net, process   // decided on 05/12\n    forbid module std.process\n", after);
+        Assert.Equal(["net", "process"], FrogProjectSettings.Get(after, "forbid").Items);
+        Assert.Equal(["std.process"], FrogProjectSettings.Get(after, "forbid.module").Items);
+        Assert.Equal(Commented, Apply(after, FrogProjectChange.Unset("forbid.module")));
+    }
+
+    [Fact]
+    public void ADependencyIsAddedBesideTheOthersAndTheCommentInsideTheBlockStays()
+    {
+        string after = Apply(Commented, FrogProjectChange.Add("dependencies", "text=^0.3.0"));
+        Assert.Contains("        // JSON for the save files.\n        json = \"^1.2.0\"\n        text = \"^0.3.0\"\n    }", after);
+
+        string removed = Apply(after, FrogProjectChange.Remove("dependencies", "json"), FrogProjectChange.Remove("dependencies", "text"));
+        // The block holds a comment: it stays, empty, rather than losing the comment.
+        Assert.Contains("    dependencies {\n        // JSON for the save files.\n    }", removed);
+    }
+
+    [Fact]
+    public void ABlockWithoutCommentGoesWithItsLastEntry()
+    {
+        const string text = "project a {\n    version = \"1.0.0\"\n    dependencies { json = \"^1.2.0\" }\n}\n";
+        Assert.Equal("project a {\n    version = \"1.0.0\"\n}\n", Apply(text, FrogProjectChange.Remove("dependencies", "json")));
+    }
+
+    [Fact]
+    public void AnInlineBlockStaysInline()
+    {
+        const string text = "project a {\n    dependencies { json = \"^1.2.0\" }\n}\n";
+        string after = Apply(text, FrogProjectChange.Add("dependencies", "text@^0.3.0"));
+        Assert.Equal("project a {\n    dependencies { json = \"^1.2.0\", text = \"^0.3.0\" }\n}\n", after);
+        Assert.Equal(text, Apply(after, FrogProjectChange.Remove("dependencies", "text")));
+    }
+
+    [Fact]
+    public void AMissingBlockIsCreatedForAnApplicationSetting()
+    {
+        string after = Apply("project a {\n    version = \"1.0.0\"\n}\n", FrogProjectChange.SetText("app.id", "dev.frog.pond"));
+        Assert.Equal("project a {\n    version = \"1.0.0\"\n    app {\n        id = \"dev.frog.pond\"\n    }\n}\n", after);
+        Assert.Equal("dev.frog.pond", FrogProjectSettings.Get(after, "app.id").Text);
+        Assert.Equal("project a {\n    version = \"1.0.0\"\n}\n", Apply(after, FrogProjectChange.Unset("app.id")));
+    }
+
+    [Fact]
+    public void AnEmptyProjectIsOpened()
+    {
+        Assert.Equal("project a {\n    version = \"1.0.0\"\n}\n", Apply("project a {}\n", FrogProjectChange.SetText("version", "1.0.0")));
+        Assert.Equal("project b {\n}\n", Apply("project {\n}\n", FrogProjectChange.SetText("name", "b")));
+    }
+
+    [Fact]
+    public void WindowsLineEndingsAreKept()
+    {
+        string crlf = Commented.Replace("\n", "\r\n", StringComparison.Ordinal);
+        string after = Apply(crlf, FrogProjectChange.SetText("license", "MIT"), FrogProjectChange.Add("dependencies", "text=^0.3.0"));
+        Assert.DoesNotContain("\r\r", after);
+        Assert.Equal(after.Split("\r\n").Length, after.Split('\n').Length);
+        Assert.Contains("    license = \"MIT\"\r\n", after);
+    }
+
+    [Fact]
+    public void ChoicesAreWrittenAsNamesAndTextsAsStrings()
+    {
+        string after = Apply("project a {\n}\n",
+            FrogProjectChange.SetItems("targets", ["vm", "native"]),
+            FrogProjectChange.SetItems("platforms", ["desktop", "web"]),
+            FrogProjectChange.SetText("edition", "strict"),
+            FrogProjectChange.SetItems("authors", ["Ada \"the first\" Lovelace"]),
+            FrogProjectChange.SetText("description", "Costs $5"));
+        Assert.Contains("    edition = strict\n", after);
+        Assert.Contains("    targets vm, native\n    platforms desktop, web\n", after);
+        Assert.Contains("    authors = [\"Ada \\\"the first\\\" Lovelace\"]\n", after);
+        Assert.Contains("    description = \"Costs \\$5\"\n", after);
+        Assert.Equal("Costs $5", FrogProjectSettings.Get(after, "description").Text);
+        Assert.Equal(["Ada \"the first\" Lovelace"], FrogProjectSettings.Get(after, "authors").Items);
+    }
+
+    [Fact]
+    public void GrantsAreOneStatementEach()
+    {
+        string after = Apply("project a {\n}\n",
+            FrogProjectChange.Add("grant", "net \"api.example.org:443\""), FrogProjectChange.Add("grant", "fs data"));
+        Assert.Contains("    grant net \"api.example.org:443\"\n    grant fs \"data\"\n", after);
+        Assert.Equal(["net \"api.example.org:443\"", "fs \"data\""], FrogProjectSettings.Get(after, "grant").Items);
+    }
+
+    [Theory]
+    [InlineData("version", "1.2")]
+    [InlineData("targets", "jvm")]
+    [InlineData("edition", "loose")]
+    [InlineData("repository", "ftp://example.org")]
+    [InlineData("license", "MIT; rm -rf")]
+    [InlineData("name", "Pond")]
+    public void AValueOutsideTheSettingIsRefusedAndNothingIsWritten(string id, string value)
+    {
+        FrogProjectSetting setting = FrogProjectSchema.Find(id)!;
+        FrogProjectValue candidate = setting.Kind is FrogProjectValueKind.List or FrogProjectValueKind.Choices
+            ? FrogProjectValue.OfItems([value])
+            : FrogProjectValue.OfText(value);
+        Assert.Throws<FrogProjectException>(() => Apply(Commented, FrogProjectChange.Set(id, candidate)));
+    }
+
+    [Fact]
+    public void ALicenseOutsideTheListIsTakenWhenItIsAnSpdxId()
+    {
+        string after = Apply(Commented, FrogProjectChange.SetText("license", "Zlib"));
+        Assert.Contains("license = \"Zlib\"", after);
+    }
+
+    [Fact]
+    public void TheOldLineFormatIsRefusedWithTheWayOut()
+    {
+        FrogProjectException error = Assert.Throws<FrogProjectException>(() =>
+            Apply("name pond\nversion 0.1.0\n", FrogProjectChange.SetText("version", "0.2.0")));
+        Assert.Contains("frog migrate", error.Help);
+    }
+
+    [Fact]
+    public void AnUnknownSettingNamesTheList()
+    {
+        FrogProjectException error = Assert.Throws<FrogProjectException>(() => Apply(Commented, FrogProjectChange.SetText("versions", "1.0.0")));
+        Assert.Contains("version", error.Help);
+    }
+
+    [Fact]
+    public void ReadingGivesEverySettingAndWritingWhatWasReadChangesNothing()
+    {
+        IReadOnlyDictionary<string, FrogProjectValue> values = FrogProjectSettings.Read(Commented);
+        Assert.Equal("pond", values["name"].Text);
+        Assert.Equal("A pond", values["description"].Text);
+        Assert.Equal(["net", "process"], values["forbid"].Items);
+        Assert.Equal([new KeyValuePair<string, string>("json", "^1.2.0")], values["dependencies"].Entries);
+        Assert.True(values["license"].IsEmpty);
+        Assert.Equal(FrogProjectSchema.All.Count, values.Count);
+
+        string same = FrogProjectSettings.Apply(Commented,
+            values.Where(pair => FrogProjectSchema.Find(pair.Key)!.Storage != FrogProjectStorage.Files)
+                .Select(pair => pair.Value.IsEmpty ? FrogProjectChange.Unset(pair.Key) : FrogProjectChange.Set(pair.Key, pair.Value))
+                .Where(change => change.Id != "name" || change.Operation != FrogProjectOperation.Unset));
+        Assert.Equal(Commented, same);
+    }
+}
