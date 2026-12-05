@@ -160,6 +160,8 @@ internal sealed class BindCommandLine
     /// <summary>A path inside the package folder relative to it; anything else absolute (a system header stays /usr/include/…).</summary>
     private static string Relative(string path, string folder)
     {
+        if (FrogBindSettings.IsSystemHeader(path))
+            return path;
         string full = Path.GetFullPath(path);
         string relative = Path.GetRelativePath(folder, full).Replace('\\', '/');
         return relative.StartsWith("../../", StringComparison.Ordinal) || Path.IsPathRooted(relative) ? full.Replace('\\', '/') : relative;

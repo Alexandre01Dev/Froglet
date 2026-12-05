@@ -88,7 +88,7 @@ public sealed partial class CppHeaderReader(ClangTool clang, FrogBindSettings se
             string probe = Path.Combine(work, "froglet_bind_probe.cpp");
             StringBuilder includes = new();
             foreach (string header in settings.Headers)
-                includes.Append("#include \"").Append(Path.GetFullPath(header, packageDirectory).Replace('\\', '/')).Append("\"\n");
+                includes.Append("#include ").Append(settings.ProbeInclude(header, packageDirectory)).Append('\n');
             await File.WriteAllTextAsync(probe, includes.ToString(), cancellationToken).ConfigureAwait(false);
             foreach (string space in namespaces)
             {
@@ -127,7 +127,7 @@ public sealed partial class CppHeaderReader(ClangTool clang, FrogBindSettings se
         SortedSet<string> found = new(StringComparer.Ordinal);
         foreach (string header in settings.Headers)
         {
-            string path = Path.GetFullPath(header, packageDirectory);
+            string path = settings.HeaderPath(header, packageDirectory);
             if (!File.Exists(path))
                 throw new FrogBindException($"The header '{header}' does not exist.");
             foreach (Match match in NamespacePattern().Matches(File.ReadAllText(path)))

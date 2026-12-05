@@ -16,7 +16,7 @@ public sealed partial class CHeaderReader(ClangTool clang, FrogBindSettings sett
     private const string ProbeName = "froglet_bind_probe";
 
     private readonly HashSet<string> _headers = settings.Headers
-        .Select(header => Normalize(Path.GetFullPath(header, packageDirectory)))
+        .Select(header => Normalize(settings.HeaderPath(header, packageDirectory)))
         .ToHashSet(StringComparer.Ordinal);
 
     public async Task<CHeaderModel> ReadAsync(CancellationToken cancellationToken)
@@ -67,7 +67,7 @@ public sealed partial class CHeaderReader(ClangTool clang, FrogBindSettings sett
     {
         StringBuilder text = new();
         foreach (string header in settings.Headers)
-            text.Append("#include \"").Append(Path.GetFullPath(header, packageDirectory).Replace('\\', '/')).Append("\"\n");
+            text.Append("#include ").Append(settings.ProbeInclude(header, packageDirectory)).Append('\n');
         return text.ToString();
     }
 

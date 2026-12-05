@@ -59,6 +59,8 @@ public sealed class FrogBind(string packageDirectory, ClangTool clang)
             ? rules.AuthorLines
             : FrogBindRules.WithSettings(rules.AuthorLines.Count == 0 ? DefaultRulesHeader() : rules.AuthorLines, settings);
         Validate(settings);
+        if (settings.Language != FrogBindLanguage.Rust)
+            await ResolveSystemHeadersAsync(settings, cancellationToken).ConfigureAwait(false);
 
         BindPlan plan;
         if (settings.Language == FrogBindLanguage.Rust)
@@ -243,6 +245,48 @@ public sealed class FrogBind(string packageDirectory, ClangTool clang)
         if (rules.Diagnostics.Count == 0)
             return;
         throw new FrogBindRulesException(rules.Diagnostics.OrderBy(d => d.Line).ThenBy(d => d.Column).ToList());
+    }
+
+    /// <summary>Asks clang where each <c>&lt;name.h&gt;</c> header is, with the binding's include folders and defines.</summary>
+    private async Task ResolveSystemHeadersAsync(FrogBindSettings settings, CancellationToken cancellationToken)
+    {
+        List<string> system = settings.Headers.Where(FrogBindSettings.IsSystemHeader).ToList();
+        if (system.Count == 0)
+            return;
+        bool cpp = settings.Language == FrogBindLanguage.Cpp;
+        string work = Directory.CreateTempSubdirectory("frog-bind-headers").FullName;
+        try
+        {
+            foreach (string header in system)
+            {
+                string probe = Path.Combine(work, cpp ? "find.cpp" : "find.c");
+                await File.WriteAllTextAsync(probe, $"#include {header}\n", cancellationToken).ConfigureAwait(false);
+                List<string> arguments = [.. cpp ? new[] { "-x", "c++", "-std=c++17" } : ["-x", "c", "-std=c11"], "-fsyntax-only", "-H"];
+                arguments.AddRange(settings.IncludeDirectories.Select(directory => "-I" + Path.GetFullPath(directory, PackageDirectory)));
+                arguments.AddRange(settings.Defines.Select(define => "-D" + define));
+                arguments.Add(probe);
+                FrogProcessResult result = await clang.RunAsync(cpp, arguments, work, cancellationToken, allowFailure: true).ConfigureAwait(false);
+                // -H prints every included file, one dot per level: the first top-level one is the header itself.
+                string? found = result.Error.Split('\n').FirstOrDefault(line => line.StartsWith(". ", StringComparison.Ordinal))?[2..].Trim();
+                if (result.ExitCode != 0 || found is null)
+                {
+                    throw new FrogBindException($"clang does not find {header} on its include path.",
+                        "Install the library's development headers, or name their folder with -I <folder> (an 'includedir' line).");
+                }
+                settings.SystemHeaderPaths[header] = Path.GetFullPath(found);
+            }
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(work, recursive: true);
+            }
+            catch (IOException)
+            {
+                // A temporary folder left behind is not a failure.
+            }
+        }
     }
 
     private static void Validate(FrogBindSettings settings)

@@ -1,0 +1,62 @@
+# bind.rules — SQLite's C API, read by frog bind from the sqlite3.h clang finds (libsqlite3-dev on Linux, the SDK on
+# macOS). Regenerate with 'frog bind --out .' in this folder; 'frog bind --check --out .' fails when the binding no
+# longer matches the installed header. sqlite.flet, the facade, is written by hand over sqlite3_raw.flet.
+lang c
+lib sqlite3
+header <sqlite3.h>
+# The two owned objects the facade uses; sqlite3 has three release-like functions, so frog bind asks.
+handle sqlite3 Connection close sqlite3_close_v2
+handle sqlite3_stmt Prepared close sqlite3_finalize
+# The destructor argument is SQLITE_TRANSIENT, a sentinel address, never a Froglet function.
+param sqlite3_bind_text arg5 Pointer
+# Strings SQLite allocates and the caller frees.
+free sqlite3_expanded_sql sqlite3_free
+
+# ─── frog bind's decisions (rewritten by every run; uncomment a line above the marker to change it) ───
+# handle sqlite3_backup Sqlite3Backup close <function>  # not applied: no function named like a release takes a sqlite3_backup *, so it stays a Pointer
+# handle sqlite3_blob Sqlite3Blob close sqlite3_blob_close  # default: the one function that takes a sqlite3_blob * and is named like a release
+# handle sqlite3_context Sqlite3Context close <function>  # not applied: no function named like a release takes a sqlite3_context *, so it stays a Pointer
+# handle sqlite3_mutex Sqlite3Mutex close sqlite3_mutex_free  # default: the one function that takes a sqlite3_mutex * and is named like a release
+# handle sqlite3_str Sqlite3Str close <function>  # not applied: no function named like a release takes a sqlite3_str *, so it stays a Pointer
+# handle sqlite3_value Sqlite3Value close sqlite3_value_free  # default: the one function that takes a sqlite3_value * and is named like a release
+# borrowed sqlite3_column_value  # default: not named like an owner, so its sqlite3_value * stays a Pointer (a handle would release it)
+# borrowed sqlite3_context_db_handle  # default: not named like an owner, so its sqlite3 * stays a Pointer (a handle would release it)
+# param sqlite3_create_filename azParam ref Pointer?  # default: a const char ** is an out-pointer the library fills
+# borrowed sqlite3_db_handle  # default: not named like an owner, so its sqlite3 * stays a Pointer (a handle would release it)
+# borrowed sqlite3_db_mutex  # default: not named like an owner, so its sqlite3_mutex * stays a Pointer (a handle would release it)
+# param sqlite3_db_status pCur ref Int32  # default: a int * is an out-parameter
+# param sqlite3_db_status pHiwtr ref Int32  # default: a int * is an out-parameter
+# param sqlite3_deserialize pData ref List<UInt8>  # default: a unsigned char * is a byte buffer whose size is given elsewhere
+# param sqlite3_drop_modules azKeep ref Pointer?  # default: a const char ** is an out-pointer the library fills
+# param sqlite3_free_table result ref Pointer?  # default: a char ** is an out-pointer the library fills
+# param sqlite3_get_table pazResult ref Pointer?  # default: a char *** is an out-pointer the library fills
+# param sqlite3_get_table pnRow ref Int32  # default: a int * is an out-parameter
+# param sqlite3_get_table pnColumn ref Int32  # default: a int * is an out-parameter
+# param sqlite3_get_table pzErrmsg ref Pointer?  # default: a char ** is an out-pointer the library fills
+# param sqlite3_keyword_name arg2 ref Pointer?  # default: a const char ** is an out-pointer the library fills
+# param sqlite3_keyword_name arg3 ref Int32  # default: a int * is an out-parameter
+# param sqlite3_load_extension pzErrMsg ref Pointer?  # default: a char ** is an out-pointer the library fills
+# owned sqlite3_mutex_alloc  # default: named like an owner ('alloc'), so its sqlite3_mutex is a new Sqlite3Mutex
+# borrowed sqlite3_next_stmt  # default: not named like an owner, so its sqlite3_stmt * stays a Pointer (a handle would release it)
+# param sqlite3_prepare pzTail ref Pointer?  # default: a const char ** is an out-pointer the library fills
+# param sqlite3_prepare16 pzTail ref Pointer?  # default: a const void ** is an out-pointer the library fills
+# param sqlite3_prepare16_v2 pzTail ref Pointer?  # default: a const void ** is an out-pointer the library fills
+# param sqlite3_prepare16_v3 pzTail ref Pointer?  # default: a const void ** is an out-pointer the library fills
+# param sqlite3_prepare_v2 pzTail ref Pointer?  # default: a const char ** is an out-pointer the library fills
+# param sqlite3_prepare_v3 pzTail ref Pointer?  # default: a const char ** is an out-pointer the library fills
+# param sqlite3_serialize piSize ref Int64  # default: a sqlite3_int64 * is an out-parameter
+# param sqlite3_snapshot_get ppSnapshot ref Pointer?  # default: a sqlite3_snapshot ** is an out-pointer the library fills
+# param sqlite3_status pCurrent ref Int32  # default: a int * is an out-parameter
+# param sqlite3_status pHighwater ref Int32  # default: a int * is an out-parameter
+# param sqlite3_status64 pCurrent ref Int64  # default: a sqlite3_int64 * is an out-parameter
+# param sqlite3_status64 pHighwater ref Int64  # default: a sqlite3_int64 * is an out-parameter
+# free sqlite3_str_finish <release function>  # not applied: a char * result is copied and left to the library unless a rule names its release
+# free sqlite3_str_value <release function>  # not applied: a char * result is copied and left to the library unless a rule names its release
+# param sqlite3_table_column_metadata pzDataType ref Pointer?  # default: a const char ** is an out-pointer the library fills
+# param sqlite3_table_column_metadata pzCollSeq ref Pointer?  # default: a const char ** is an out-pointer the library fills
+# param sqlite3_table_column_metadata pNotNull ref Int32  # default: a int * is an out-parameter
+# param sqlite3_table_column_metadata pPrimaryKey ref Int32  # default: a int * is an out-parameter
+# param sqlite3_table_column_metadata pAutoinc ref Int32  # default: a int * is an out-parameter
+# owned sqlite3_value_dup  # default: named like an owner ('dup'), so its sqlite3_value is a new Sqlite3Value
+# param sqlite3_wal_checkpoint_v2 pnLog ref Int32  # default: a int * is an out-parameter
+# param sqlite3_wal_checkpoint_v2 pnCkpt ref Int32  # default: a int * is an out-parameter

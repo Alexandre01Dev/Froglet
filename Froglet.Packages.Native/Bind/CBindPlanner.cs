@@ -247,7 +247,9 @@ public sealed class CBindPlanner(FrogBindSettings settings, FrogBindRules rules,
             CType? next = index + 1 < function.Parameters.Count ? model.Types.Resolve(function.Parameters[index + 1].TypeSpelling) : null;
             shimParameters.Add((spelling, name));
 
-            BindRule? param = rules.OfKind("param").FirstOrDefault(rule => rule[0] == function.Name && rule[1] == cName);
+            // An unnamed C parameter is named by the name frog bind gives it (argN, N from 1), as its decisions write it.
+            string ruleName = ParameterRuleName(cName, index);
+            BindRule? param = rules.OfKind("param").FirstOrDefault(rule => rule[0] == function.Name && rule[1] == ruleName);
             if (param is not null)
             {
                 param.Used = true;
@@ -278,7 +280,7 @@ public sealed class CBindPlanner(FrogBindSettings settings, FrogBindRules rules,
                     break;
                 case CTypeKind.Pointer:
                 {
-                    (string? text, string? why, bool consumesNext) = PointerParameter(function, cName, name, type, next, handlesAllowed);
+                    (string? text, string? why, bool consumesNext) = PointerParameter(function, ruleName, name, type, next, handlesAllowed);
                     if (text is null)
                     {
                         problem = why;
@@ -364,12 +366,15 @@ public sealed class CBindPlanner(FrogBindSettings settings, FrogBindRules rules,
     }
 
     /// <summary>A pointer parameter's Froglet form, or null and the reason it cannot cross.</summary>
-    private (string? Text, string? Why, bool ConsumesNext) PointerParameter(CFunction function, string cName, string name, CType type,
+    /// <summary>How a <c>param</c> rule names a parameter: its C name, or <c>argN</c> (N from 1) when the header gives none.</summary>
+    private static string ParameterRuleName(string cName, int index) => cName.Length > 0 ? cName : $"arg{index + 1}";
+
+    private (string? Text, string? Why, bool ConsumesNext) PointerParameter(CFunction function, string ruleName, string name, CType type,
         CType? next, bool handlesAllowed)
     {
         CType pointee = type.Pointee!;
         bool countFollows = next is { Kind: CTypeKind.Scalar, ScalarSpelling: "size_t" };
-        string paramRule = $"param {function.Name} {(cName.Length > 0 ? cName : name)}";
+        string paramRule = $"param {function.Name} {ruleName}";
         if (pointee.Kind == CTypeKind.Function)
             return (null, $"a callback parameter ({type.Spelling}): Froglet cannot pass a function to C yet", false);
         if (type.Innermost is { Kind: CTypeKind.Unsupported, Reason: "a va_list" })
@@ -429,7 +434,9 @@ public sealed class CBindPlanner(FrogBindSettings settings, FrogBindRules rules,
         BindRule? freeRule = rules.OfKind("free").FirstOrDefault(rule => rule[0] == function.Name);
         BindRule? borrowed = rules.OfKind("borrowed").FirstOrDefault(rule => rule[0] == function.Name);
         BindRule? owned = rules.OfKind("owned").FirstOrDefault(rule => rule[0] == function.Name);
-        if (type.Depth == 1 && pointee is { Kind: CTypeKind.Scalar, IsPlainChar: true })
+        // A char * result is text; so is a const unsigned char * (SQLite's column text, libxml2's xmlChar), while a
+        // mutable unsigned char * is a byte buffer (stb_image's pixels), which stays a Pointer.
+        if (type.Depth == 1 && pointee is { Kind: CTypeKind.Scalar, IsCharacter: true } && (pointee.IsPlainChar || pointee.IsConst))
         {
             if (freeRule is not null)
             {
@@ -601,7 +608,7 @@ public sealed class CBindPlanner(FrogBindSettings settings, FrogBindRules rules,
             }
             else if (rule.Kind == "param")
             {
-                string? close = FrogBindRules.Closest(rule[1], _functions[rule[0]].Parameters.Select(parameter => parameter.Name));
+                string? close = FrogBindRules.Closest(rule[1], _functions[rule[0]].Parameters.Select((parameter, index) => ParameterRuleName(parameter.Name, index)));
                 rules.Report(rule, 1, $"{rule[0]} has no parameter '{rule[1]}'" + (close is null ? "" : $"; did you mean '{close}'?"));
             }
             else if (_plan.Skipped.Any(skipped => skipped.Name == rule[0]))

@@ -1,40 +1,13 @@
-// A facade over the system's SQLite, in the shape a package would ship: the extern block is SQLite's own C API, word
-// for word, and nothing outside this file ever sees a pointer. A connection and a prepared statement are handles,
-// which the compiler makes Disposable; errors come back as Result values carrying SQLite's own message.
+// A facade over the system's SQLite, in the shape a package would ship. sqlite3_raw.flet is SQLite's C API as frog
+// bind read it from sqlite3.h: regenerated, never edited, with the choices in bind.rules (the two handles below, the
+// destructor argument of sqlite3_bind_text, the strings SQLite allocates). This file is written by hand, and nothing
+// outside it ever sees a pointer. A connection and a prepared statement are handles, which the compiler makes
+// Disposable; errors come back as Result values carrying SQLite's own message.
 
-extern "sqlite3" {
-    handle Connection close sqlite3_close_v2
-    handle Prepared close sqlite3_finalize
-
-    const SQLITE_OK: Int32 = 0
-    const SQLITE_ROW: Int32 = 100
-    const SQLITE_DONE: Int32 = 101
-    const SQLITE_OPEN_READWRITE: Int32 = 2
-    const SQLITE_OPEN_CREATE: Int32 = 4
-    // ((sqlite3_destructor_type)-1): SQLite copies the text before the call returns — Froglet's copy lives no longer.
-    const SQLITE_TRANSIENT: Pointer = -1
-    // A length of -1: the text runs to its terminating NUL.
-    const UNTIL_NUL: Int32 = -1
-
-    fun sqlite3_libversion(): String
-    fun sqlite3_errstr(code: Int32): String
-    fun sqlite3_errmsg(database: Connection): String
-    fun sqlite3_open_v2(filename: String, ref database: Connection, flags: Int32, vfs: String?): Int32
-    fun sqlite3_changes(database: Connection): Int32
-    fun sqlite3_prepare_v2(database: Connection, sql: String, length: Int32, ref statement: Prepared, tail: Pointer?): Int32
-    fun sqlite3_step(statement: Prepared): Int32
-    fun sqlite3_reset(statement: Prepared): Int32
-    fun sqlite3_bind_int64(statement: Prepared, index: Int32, value: Int): Int32
-    fun sqlite3_bind_double(statement: Prepared, index: Int32, value: Float): Int32
-    fun sqlite3_bind_text(statement: Prepared, index: Int32, text: String, length: Int32, destructor: Pointer): Int32
-    fun sqlite3_bind_null(statement: Prepared, index: Int32): Int32
-    fun sqlite3_column_int64(statement: Prepared, column: Int32): Int
-    fun sqlite3_column_double(statement: Prepared, column: Int32): Float
-    fun sqlite3_column_text(statement: Prepared, column: Int32): String?
-}
+import sqlite3_raw.*;
 
 export fun version(): String {
-    return sqlite3_libversion();
+    return sqlite3_libversion() ?? "";
 }
 
 /// Opens a database: a file path, or ":memory:" for one that lives as long as the handle.
@@ -44,7 +17,7 @@ export fun open(path: String): Result<Database, String> {
     if (code != SQLITE_OK) {
         // SQLite may hand back a connection even then; it is closed all the same.
         connection.dispose();
-        return Err(sqlite3_errstr(code));
+        return Err(sqlite3_errstr(code) ?? "SQLite error ${code}");
     }
     return Ok(Database(connection));
 }
@@ -59,8 +32,10 @@ export class Database : Disposable {
     /// Compiles one SQL statement, whose `?` parameters are bound before it runs: values never become SQL text.
     fun prepare(sql: String): Result<Statement, String> {
         Prepared prepared = Prepared();
-        if (sqlite3_prepare_v2(this.connection, sql, UNTIL_NUL, prepared, null) != SQLITE_OK) {
-            return Err(sqlite3_errmsg(this.connection));
+        // A length of -1: the SQL runs to its terminating NUL. The tail (what follows a first statement) is not read.
+        Pointer? tail = null;
+        if (sqlite3_prepare_v2(this.connection, sql, -1, prepared, ref tail) != SQLITE_OK) {
+            return Err(sqlite3_errmsg(this.connection) ?? "SQLite error");
         }
         return Ok(Statement(prepared, this.connection));
     }
@@ -97,7 +72,7 @@ export class Statement : Disposable {
 
     fun check(code: Int32): Result<Bool, String> {
         if (code != SQLITE_OK) {
-            return Err(sqlite3_errmsg(this.connection));
+            return Err(sqlite3_errmsg(this.connection) ?? "SQLite error");
         }
         return Ok(true);
     }
@@ -114,7 +89,8 @@ export class Statement : Disposable {
         if (value == null) {
             return this.check(sqlite3_bind_null(this.prepared, index));
         }
-        return this.check(sqlite3_bind_text(this.prepared, index, value ?? "", UNTIL_NUL, SQLITE_TRANSIENT));
+        // SQLITE_TRANSIENT: SQLite copies the text before the call returns, so Froglet's copy need not outlive it.
+        return this.check(sqlite3_bind_text(this.prepared, index, value ?? "", -1, SQLITE_TRANSIENT));
     }
 
     /// Runs the statement to its next row: Ok(true) with a row to read, Ok(false) once it is done.
@@ -126,7 +102,7 @@ export class Statement : Disposable {
         if (code == SQLITE_DONE) {
             return Ok(false);
         }
-        return Err(sqlite3_errmsg(this.connection));
+        return Err(sqlite3_errmsg(this.connection) ?? "SQLite error");
     }
 
     fun reset(): Result<Bool, String> {

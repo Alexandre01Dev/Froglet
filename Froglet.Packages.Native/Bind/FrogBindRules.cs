@@ -18,8 +18,30 @@ public sealed class FrogBindSettings
     /// <summary>The library's logical name: <c>extern "lib"</c>, <c>native lib</c>.</summary>
     public string Library { get; set; } = "";
 
-    /// <summary>The headers, as written: relative to the package folder, or absolute.</summary>
+    /// <summary>
+    /// The headers, as written: relative to the package folder, absolute, or <c>&lt;name.h&gt;</c> — a system header
+    /// clang finds on its include path, so the binding names no folder of the author's machine.
+    /// </summary>
     public List<string> Headers { get; } = [];
+
+    /// <summary>Where clang found each <c>&lt;name.h&gt;</c> header on this machine (<see cref="FrogBind"/> fills it).</summary>
+    public Dictionary<string, string> SystemHeaderPaths { get; } = new(StringComparer.Ordinal);
+
+    public static bool IsSystemHeader(string header) => header.Length > 2 && header[0] == '<' && header[^1] == '>';
+
+    /// <summary>The file a header is on this machine.</summary>
+    public string HeaderPath(string header, string packageDirectory) =>
+        IsSystemHeader(header)
+            ? SystemHeaderPaths.TryGetValue(header, out string? found) ? found
+                : throw new InvalidOperationException($"{header} was not resolved before it was read.")
+            : Path.GetFullPath(header, packageDirectory);
+
+    /// <summary>What a probe file's <c>#include</c> writes for a header.</summary>
+    public string ProbeInclude(string header, string packageDirectory) =>
+        IsSystemHeader(header) ? header : "\"" + Path.GetFullPath(header, packageDirectory).Replace('\\', '/') + "\"";
+
+    /// <summary>The header's file name, for comments: <c>sqlite3.h</c>.</summary>
+    public static string HeaderName(string header) => Path.GetFileName(IsSystemHeader(header) ? header[1..^1] : header);
 
     public List<string> Prefixes { get; } = [];
 
