@@ -935,6 +935,40 @@ public sealed class ExternFunctionTests(ExternFunctionTests.TestLibrary library)
         Assert.Equal(Path.GetFullPath("/tmp/libx.so"), libraries.GetCandidates("libx.so", "/tmp")[0]);
     }
 
+    [Fact]
+    public void OnWindowsMinGWsVersionedDllsZlibsOwnNameAndTheCrtsPosixNamesAreProbedToo()
+    {
+        // MSYS2 ships libsqlite3-0.dll, libcurl-4.dll and zlib1.dll: not sqlite3.dll, curl.dll or z.dll.
+        DirectoryInfo first = Directory.CreateTempSubdirectory("froglet-dlls");
+        DirectoryInfo second = Directory.CreateTempSubdirectory("froglet-dlls");
+        try
+        {
+            foreach (string name in (string[])["libcurl-4.dll", "libcurl-3.dll", "libcurlx-1.dll", "libcurl-.dll",
+                         "libcurl-4a.dll", "curl.dll", "libsqlite3-0.dll"])
+                File.WriteAllText(Path.Combine(first.FullName, name), "");
+            File.WriteAllText(Path.Combine(second.FullName, "libcurl-5.dll"), "");
+
+            Assert.Equal(
+                [Path.Combine(first.FullName, "libcurl-3.dll"), Path.Combine(first.FullName, "libcurl-4.dll"),
+                    Path.Combine(second.FullName, "libcurl-5.dll")],
+                FletNativeLibraries.WindowsAbiNamedFiles("curl",
+                    [first.FullName, Path.Combine(first.FullName, "missing"), second.FullName, first.FullName]));
+            Assert.Equal([Path.Combine(first.FullName, "libsqlite3-0.dll")],
+                FletNativeLibraries.WindowsAbiNamedFiles("sqlite3", [first.FullName]));
+            Assert.Equal("zlib1.dll", FletNativeLibraries.WindowsOwnName("z"));
+            // The C runtime's POSIX names, as a linked program sees them through its import library.
+            Assert.Equal("_strdup", FletNativeLibraries.WindowsCrtName("c", "strdup"));
+            Assert.Null(FletNativeLibraries.WindowsCrtName("c", "_strdup"));
+            Assert.Null(FletNativeLibraries.WindowsCrtName("sqlite3", "sqlite3_open"));
+            Assert.Null(FletNativeLibraries.WindowsOwnName("curl"));
+        }
+        finally
+        {
+            first.Delete(recursive: true);
+            second.Delete(recursive: true);
+        }
+    }
+
     private static int CountOccurrences(string text, string value)
     {
         int count = 0;
@@ -1047,18 +1081,20 @@ public sealed class ExternFunctionTests(ExternFunctionTests.TestLibrary library)
             List<string> arguments =
             [
                 "-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g",
-                "-fsanitize=address,undefined", "-DFROGLET_TRACK_ALLOCATIONS", "-I", work,
+                .. ForeignToolchains.SanitizersFor(library.Compiler!), "-DFROGLET_TRACK_ALLOCATIONS", "-I", work,
                 Path.Combine(work, "kernel.c"), Path.Combine(work, "froglet-rt.c"),
                 Path.Combine(work, "main.c"), "-o", binary
             ];
             // What the unit calls decides what it links: -lm for libm, the test library's own file.
-            arguments.AddRange(host.NativeLibraries!.GetLinkerArguments(emitted.NativeLibraries));
+            IReadOnlyList<string> linked = host.NativeLibraries!.GetLinkerArguments(emitted.NativeLibraries);
+            arguments.AddRange(linked);
             arguments.Add("-lm");
             (int exitCode, string _, string error) build = TestLibrary.Execute(library.Compiler!, arguments, work);
             Assert.True(build.exitCode == 0,
                 $"The emitted C did not compile:{Environment.NewLine}{build.error}{Environment.NewLine}{emitted.Source}");
 
-            (int exitCode, string output, string error) run = TestLibrary.Execute(binary, [argument.ToString()], work);
+            (int exitCode, string output, string error) run = BoundedProcess.Run(binary, [argument.ToString()], work,
+                environment: BoundedProcess.WindowsDllPath(linked));
             Assert.True(run.exitCode == 0, $"The native binary failed:{Environment.NewLine}{run.error}");
             return run.output.Trim();
         }

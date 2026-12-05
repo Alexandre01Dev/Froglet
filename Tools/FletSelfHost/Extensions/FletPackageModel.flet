@@ -1,0 +1,362 @@
+// Port of Froglet/Extensions/FletPackageModel.cs.
+//
+// - C# records become classes constructed positionally, as C# constructs them; they lose the records' structural
+//   equality (a Froglet record has no methods, no field defaults and is built with named fields only, GAPS.md).
+// - System.Version becomes the small Version class below.
+// - [Flags] enums (FletSyntaxContexts, FletAnnotationTargets, and FletFeaturePermission from
+//   Hosting/FletFeatureManifest.cs) become classes of Int constants with `has(value, flag)`: a Froglet enum has no
+//   underlying value and Froglet has no bitwise operator (GAPS.md).
+// - Left out: FletPackageFeature.ToManifest, which builds a Hosting.FletFeatureManifest (FletApiVersion and the
+//   activation pipeline are not ported).
+
+/// System.Version: major.minor[.build[.revision]], -1 for an absent component.
+export class Version {
+    var major: Int;
+    var minor: Int;
+    var build: Int;
+    var revision: Int;
+
+    init(major: Int, minor: Int, build: Int = -1, revision: Int = -1) {
+        this.major = major;
+        this.minor = minor;
+        this.build = build;
+        this.revision = revision;
+    }
+
+    /// Version.CompareTo: component by component, an absent component (-1) below any present one.
+    fun compareTo(other: Version): Int {
+        if (this.major != other.major) {
+            return if (this.major > other.major) 1 else -1;
+        }
+        if (this.minor != other.minor) {
+            return if (this.minor > other.minor) 1 else -1;
+        }
+        if (this.build != other.build) {
+            return if (this.build > other.build) 1 else -1;
+        }
+        if (this.revision != other.revision) {
+            return if (this.revision > other.revision) 1 else -1;
+        }
+        return 0;
+    }
+
+    fun toString(): String {
+        var text = "${this.major}.${this.minor}";
+        if (this.build >= 0) {
+            text = text + ".${this.build}";
+            if (this.revision >= 0) {
+                text = text + ".${this.revision}";
+            }
+        }
+        return text;
+    }
+}
+
+/// The Froglet language version used for package compatibility checks.
+export class FletLanguageVersion {
+    static fun current(): Version {
+        return Version(0, 1);
+    }
+
+    static fun supports(minimum: Version): Bool {
+        return FletLanguageVersion.normalize(minimum).compareTo(FletLanguageVersion.normalize(FletLanguageVersion.current())) <= 0;
+    }
+
+    static fun normalize(version: Version): Version {
+        return Version(version.major, version.minor, max(0, version.build), max(0, version.revision));
+    }
+}
+
+/// The grammar category a JSON-declared syntax extension plugs into.
+export enum FletSyntaxCategory { TopLevelDeclaration, TypeDeclaration, MemberDeclaration, Modifier, Statement, ExpressionHead, Annotation }
+
+/// The contexts a syntax extension may appear in; enforced during lowering. ([Flags] enum in C#.)
+export class FletSyntaxContexts {
+    static var None: Int = 0;
+    static var TopLevel: Int = 1;
+    static var ClassBody: Int = 2;
+    static var Block: Int = 4;
+    static var Expression: Int = 8;
+
+    /// `(value & flag) != 0` for a single-bit flag.
+    static fun has(value: Int, flag: Int): Bool {
+        return flag != 0 && (value / flag) % 2 == 1;
+    }
+}
+
+/// The safe, versioned pattern element kinds a manifest may combine.
+export enum FletPatternElementKind { Keyword, Punctuation, Identifier, QualifiedName, TypeReference, ParameterList, Expression, Statement, Block, ClassBody, MemberDeclaration, Optional, Repeat, Choice }
+
+/// One element of a compiled-from-JSON syntax pattern.
+export class FletPatternElement {
+    var kind: FletPatternElementKind;
+    var text: String?;
+    var capture: String?;
+    var elements: List<FletPatternElement>?;
+    var separator: String?;
+    var maxCount: Int;
+
+    init(kind: FletPatternElementKind, text: String? = null, capture: String? = null, elements: List<FletPatternElement>? = null, separator: String? = null, maxCount: Int = 0) {
+        this.kind = kind;
+        this.text = text;
+        this.capture = capture;
+        this.elements = elements;
+        this.separator = separator;
+        this.maxCount = maxCount;
+    }
+}
+
+/// A reference to an explicitly registered, versioned lowering handler.
+export class FletHandlerReference {
+    var id: String;
+    var version: Version;
+
+    init(id: String, version: Version) {
+        this.id = id;
+        this.version = version;
+    }
+}
+
+/// A name or type source inside a lowering template: a capture or a literal template.
+export class FletTemplateValue {
+    var capture: String?;
+    var template: String?;
+    var optional: Bool;
+
+    init(capture: String? = null, template: String? = null, optional: Bool = false) {
+        this.capture = capture;
+        this.template = template;
+        this.optional = optional;
+    }
+}
+
+/// The declarative expression templates a lowering may build.
+export class FletExpressionTemplate {
+    var kind: String;
+    var capture: String?;
+    var name: String?;
+    var operator: String?;
+    var integerValue: Int;
+    var stringTemplate: String?;
+    var arguments: List<FletExpressionTemplate>?;
+    var left: FletExpressionTemplate?;
+    var right: FletExpressionTemplate?;
+
+    init(kind: String, capture: String? = null, name: String? = null, operator: String? = null, integerValue: Int = 0, stringTemplate: String? = null, arguments: List<FletExpressionTemplate>? = null, left: FletExpressionTemplate? = null, right: FletExpressionTemplate? = null) {
+        this.kind = kind;
+        this.capture = capture;
+        this.name = name;
+        this.operator = operator;
+        this.integerValue = integerValue;
+        this.stringTemplate = stringTemplate;
+        this.arguments = arguments;
+        this.left = left;
+        this.right = right;
+    }
+}
+
+/// One generated field inside a lowered declaration.
+export class FletFieldTemplate {
+    var type: FletTemplateValue;
+    var name: FletTemplateValue;
+    var isStatic: Bool;
+    var isPrivate: Bool;
+    var defaultValue: FletExpressionTemplate?;
+
+    init(type: FletTemplateValue, name: FletTemplateValue, isStatic: Bool = false, isPrivate: Bool = false, defaultValue: FletExpressionTemplate? = null) {
+        this.type = type;
+        this.name = name;
+        this.isStatic = isStatic;
+        this.isPrivate = isPrivate;
+        this.defaultValue = defaultValue;
+    }
+}
+
+/// One declaration produced by a declarative lowering.
+export class FletDeclarationTemplate {
+    var kind: String;
+    var name: FletTemplateValue?;
+    var type: FletTemplateValue?;
+    var body: FletTemplateValue?;
+    var initializer: FletTemplateValue?;
+    var parameters: FletTemplateValue?;
+    var interfaces: List<String>?;
+    var fields: List<FletFieldTemplate>?;
+    var handlers: List<FletHandlerReference>?;
+    var expression: FletExpressionTemplate?;
+    var passthroughCapture: String?;
+    var metadata: Map<String, String>?;
+
+    init(kind: String, name: FletTemplateValue? = null, type: FletTemplateValue? = null, body: FletTemplateValue? = null, initializer: FletTemplateValue? = null, parameters: FletTemplateValue? = null, interfaces: List<String>? = null, fields: List<FletFieldTemplate>? = null, handlers: List<FletHandlerReference>? = null, expression: FletExpressionTemplate? = null, passthroughCapture: String? = null, metadata: Map<String, String>? = null) {
+        this.kind = kind;
+        this.name = name;
+        this.type = type;
+        this.body = body;
+        this.initializer = initializer;
+        this.parameters = parameters;
+        this.interfaces = interfaces;
+        this.fields = fields;
+        this.handlers = handlers;
+        this.expression = expression;
+        this.passthroughCapture = passthroughCapture;
+        this.metadata = metadata;
+    }
+}
+
+/// The complete declarative lowering of one syntax extension.
+export class FletLoweringTemplate {
+    var declarations: List<FletDeclarationTemplate>;
+
+    init(declarations: List<FletDeclarationTemplate>) {
+        this.declarations = declarations;
+    }
+}
+
+/// One JSON-declared syntax extension owned by a feature manifest.
+export class FletSyntaxExtension {
+    var id: String;
+    var category: FletSyntaxCategory;
+    var contexts: Int;
+    var pattern: List<FletPatternElement>;
+    var lowering: FletLoweringTemplate;
+    var documentation: String?;
+    var snippet: String?;
+
+    init(id: String, category: FletSyntaxCategory, contexts: Int, pattern: List<FletPatternElement>, lowering: FletLoweringTemplate, documentation: String? = null, snippet: String? = null) {
+        this.id = id;
+        this.category = category;
+        this.contexts = contexts;
+        this.pattern = pattern;
+        this.lowering = lowering;
+        this.documentation = documentation;
+        this.snippet = snippet;
+    }
+}
+
+/// One parameter of a JSON-declared annotation.
+export class FletAnnotationParameter {
+    var name: String;
+    var typeName: String;
+    var required: Bool;
+    var defaultValue: Any?;
+
+    init(name: String, typeName: String, required: Bool = false, defaultValue: Any? = null) {
+        this.name = name;
+        this.typeName = typeName;
+        this.required = required;
+        this.defaultValue = defaultValue;
+    }
+}
+
+/// The distinct annotation target kinds a manifest may declare. ([Flags] enum in C#.)
+export class FletAnnotationTargets {
+    static var None: Int = 0;
+    static var Class: Int = 1;
+    static var Struct: Int = 2;
+    static var Global: Int = 4;
+    static var Function: Int = 8;
+
+    /// `(value & flag) != 0` for a single-bit flag.
+    static fun has(value: Int, flag: Int): Bool {
+        return flag != 0 && (value / flag) % 2 == 1;
+    }
+}
+
+/// Hosting/FletFeatureManifest.cs's FletFeaturePermission ([Flags] enum), which FletPackageFeature names.
+export class FletFeaturePermission {
+    static var None: Int = 0;
+    static var Declarative: Int = 1;
+    static var Runtime: Int = 2;
+    static var Compiler: Int = 4;
+    static var Native: Int = 8;
+
+    /// `(value & flag) != 0` for a single-bit flag.
+    static fun has(value: Int, flag: Int): Bool {
+        return flag != 0 && (value / flag) % 2 == 1;
+    }
+}
+
+/// One JSON-declared annotation owned by a feature manifest.
+export class FletAnnotationExtension {
+    var name: String;
+    var targets: Int;
+    var parameters: List<FletAnnotationParameter>;
+    var repeatable: Bool;
+    var handler: FletHandlerReference?;
+    var metadata: Map<String, String>?;
+    var documentation: String?;
+
+    init(name: String, targets: Int, parameters: List<FletAnnotationParameter>, repeatable: Bool, handler: FletHandlerReference? = null, metadata: Map<String, String>? = null, documentation: String? = null) {
+        this.name = name;
+        this.targets = targets;
+        this.parameters = parameters;
+        this.repeatable = repeatable;
+        this.handler = handler;
+        this.metadata = metadata;
+        this.documentation = documentation;
+    }
+}
+
+/// One independently activatable feature declared by a package.
+export class FletPackageFeature {
+    var name: String;
+    var permissions: Int;
+    var requiredModules: List<String>;
+    var incompatibleFeatures: List<String>;
+    var syntaxes: List<FletSyntaxExtension>;
+    var annotations: List<FletAnnotationExtension>;
+    var documentation: String?;
+
+    init(name: String, permissions: Int, requiredModules: List<String>, incompatibleFeatures: List<String>, syntaxes: List<FletSyntaxExtension>, annotations: List<FletAnnotationExtension>, documentation: String? = null) {
+        this.name = name;
+        this.permissions = permissions;
+        this.requiredModules = requiredModules;
+        this.incompatibleFeatures = incompatibleFeatures;
+        this.syntaxes = syntaxes;
+        this.annotations = annotations;
+        this.documentation = documentation;
+    }
+}
+
+/// One declared dependency on another installed package.
+export class FletPackageDependency {
+    var id: String;
+    var minimumVersion: Version;
+    /// Optional SemVer constraint; absent means the legacy inclusive minimum.
+    var constraint: String? = null;
+
+    init(id: String, minimumVersion: Version) {
+        this.id = id;
+        this.minimumVersion = minimumVersion;
+    }
+
+    fun effectiveConstraint(): String {
+        return this.constraint ?? ">=${this.minimumVersion.toString()}";
+    }
+}
+
+/// One installed JSON language-extension package.
+export class FletPackage {
+    var id: String;
+    var version: Version;
+    var minimumFrogletVersion: Version;
+    var dependencies: List<FletPackageDependency>;
+    var features: List<FletPackageFeature>;
+    var sourcePath: String;
+    var contentHash: String;
+    var documentation: String?;
+    /// Full SemVer text; the existing Version property remains available to hosts.
+    var semanticVersion: String;
+
+    init(id: String, version: Version, minimumFrogletVersion: Version, dependencies: List<FletPackageDependency>, features: List<FletPackageFeature>, sourcePath: String, contentHash: String, documentation: String? = null) {
+        this.id = id;
+        this.version = version;
+        this.minimumFrogletVersion = minimumFrogletVersion;
+        this.dependencies = dependencies;
+        this.features = features;
+        this.sourcePath = sourcePath;
+        this.contentHash = contentHash;
+        this.documentation = documentation;
+        this.semanticVersion = version.toString();
+    }
+}

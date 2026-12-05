@@ -377,6 +377,22 @@ internal sealed class FletList : IReadOnlyList<FletValue>
         return value;
     }
 
+    /// <summary>
+    /// Removes the elements from <paramref name="length"/> on, moving the version once; false, changing nothing,
+    /// when the list is no longer than that.
+    /// </summary>
+    internal bool Truncate(int length)
+    {
+        if (length >= _count)
+            return false;
+        // Cleared rather than left behind, as RemoveAt does: a removed element must not keep what it referenced alive.
+        if (_form == FletListForm.General)
+            Array.Clear(_storage, length, _count - length);
+        _count = length;
+        Version++;
+        return true;
+    }
+
     public void Clear()
     {
         if (_count == 0)

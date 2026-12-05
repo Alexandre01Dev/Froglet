@@ -114,6 +114,12 @@ internal sealed partial class BytecodeCompiler
                     case NewtypeDeclarationSyntax newtypeDeclaration:
                         ValidateNewtypeDeclaration(newtypeDeclaration);
                         break;
+                    case ExternHandleDeclarationSyntax handle:
+                        ValidateExternHandle(handle);
+                        break;
+                    case ExternConstantDeclarationSyntax constant:
+                        DeclareExternConstant(constant, statement is ExportDeclarationSyntax);
+                        break;
                 }
             }
         }
@@ -418,6 +424,16 @@ internal sealed partial class BytecodeCompiler
             case NewtypeDeclarationSyntax newtypeDeclaration:
                 if (_currentFunction is not null || _scopes.Count != 1)
                     Report("FLET1288", "Newtype declarations are only allowed at module scope.", newtypeDeclaration.Span);
+                break;
+            case ExternHandleDeclarationSyntax:
+            case ExternConstantDeclarationSyntax:
+                // Declared with the module (BytecodeCompiler.ExternBlocks.cs); only a block at module scope has them.
+                break;
+            case ExternBlockSyntax block:
+                Report("FLET1854",
+                    $"An extern block (extern \"{block.LibraryName}\" {{ ... }}) must be declared at module scope, not " +
+                    "inside a function or block.",
+                    TextSpan.FromBounds(block.ExternKeyword.Span.Start, block.OpenBraceToken.Span.End));
                 break;
             case EventContractDeclarationSyntax eventContract:
                 CompileEventContractDeclaration(eventContract);
@@ -959,7 +975,8 @@ internal sealed partial class BytecodeCompiler
         }
         if (function.IsExtern)
         {
-            DeclareExternFunction(function, isExported);
+            if (!TryDeclareLoweredExtern(function, isExported))
+                DeclareExternFunction(function, isExported);
             return;
         }
         if (!function.HasBody)
@@ -3114,6 +3131,9 @@ internal sealed partial class BytecodeCompiler
             return;
         }
 
+        if (TryCompileExternConstant(name))
+            return;
+
         if (TryCompileConstantName(name))
             return;
 
@@ -3142,7 +3162,9 @@ internal sealed partial class BytecodeCompiler
         string name = assignment.IdentifierToken.Text;
         if (!TryLookupVariable(name, out VariableSymbol? symbol) || symbol is null)
         {
-            Report("FLET1202", $"Undefined name '{name}'.", assignment.IdentifierToken.Span);
+            Report(IsExternConstantName(name) ? "FLET1206" : "FLET1202",
+                IsExternConstantName(name) ? $"Cannot assign to constant '{name}'." : $"Undefined name '{name}'.",
+                assignment.IdentifierToken.Span);
             CompileExpression(assignment.Expression);
             if (!valueRequired)
                 Emit(OpCode.Pop, assignment.Span);
@@ -5703,10 +5725,12 @@ internal sealed partial class BytecodeCompiler
         CallExpressionSyntax call,
         MemberAccessExpressionSyntax memberAccess)
     {
-        if (memberAccess.NameToken.Text != "add" || call.Arguments.Count == 0)
+        // add's value and resize's fill become elements: what the element type takes.
+        int element = memberAccess.NameToken.Text switch { "add" => 0, "resize" => 1, _ => -1 };
+        if (element < 0 || call.Arguments.Count <= element)
             return;
 
-        ValidateListElementAssignment(memberAccess.Receiver, call.Arguments[0]);
+        ValidateListElementAssignment(memberAccess.Receiver, call.Arguments[element]);
     }
 
     private void ValidateTypedMapMemberArguments(
@@ -5761,6 +5785,8 @@ internal sealed partial class BytecodeCompiler
 
     private string InferExpressionType(ExpressionSyntax expression) => expression switch
     {
+        NameExpressionSyntax name when TryInferExternConstantType(name, out string externConstantType) =>
+            externConstantType,
         NameExpressionSyntax or MemberAccessExpressionSyntax
             when TryInferConstantType(expression, out string constantType) => constantType,
         LiteralExpressionSyntax literal => TypeAnalysisFacts.InferLiteralType(literal.Value),
@@ -6744,7 +6770,7 @@ internal sealed partial class BytecodeCompiler
     }
 
     private void Report(string code, string message, TextSpan span) =>
-        _diagnostics.Report(code, message, _currentModule.Source.SyntaxTree.Text, span);
+        _diagnostics.Report(code, message, _currentModule.Source.SyntaxTree.Text, MapGlueSpan(span));
 
     private enum VariableStorage : byte
     {
@@ -7280,7 +7306,7 @@ internal sealed partial class BytecodeCompiler
     }
 
     private bool CanAccessField(FieldBuilder field, ClassBuilder classBuilder) =>
-        !field.IsPrivate || ReferenceEquals(GetLexicalDeclaringClass(), field.DeclaringType);
+        !field.IsPrivate || ReferenceEquals(GetLexicalDeclaringClass(), field.DeclaringType) || IsGlueAccess(field);
 
     private bool CanWriteField(FieldBuilder field, ClassBuilder classBuilder) =>
         !field.IsReadOnly || ReferenceEquals(GetLexicalDeclaringClass(), field.DeclaringType);

@@ -1,0 +1,535 @@
+// Port of Froglet/Lexing/Lexer.cs.
+//
+// Characters are UTF-16 code units (Int); Froglet has no character literal (GAPS.md §1), so each comparison names
+// its character in a comment. `'\0'`, which C#'s Peek returns past the limit, is 0.
+import Text.TextSpan.{TextSpan};
+import Text.SourceText.{SourceText};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Syntax.SyntaxKind.{SyntaxKind};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Syntax.SyntaxFacts.{SyntaxFacts};
+import Lexing.UnitLiteralTokenValue.{UnitLiteralTokenValue, UnitLiteralDimension};
+import Lexing.InterpolatedStringTokenValue.{InterpolatedStringTokenValue, InterpolatedStringTokenPart, InterpolatedStringTextTokenPart, InterpolatedStringExpressionTokenPart};
+import Host.Chars.{isDigit, isLetter, isLetterOrDigit};
+import Host.Numbers.{tryParseInt, tryParseFloat, isFinite};
+import Host.StringBuilder.{StringBuilder};
+
+// The unit suffix TryGetUnitSuffix found: C#'s two out parameters.
+class UnitSuffix {
+    var unit: String;
+    var dimension: UnitLiteralDimension;
+    init(unit: String, dimension: UnitLiteralDimension) {
+        this.unit = unit;
+        this.dimension = dimension;
+    }
+}
+
+export class Lexer {
+    private var source: SourceText;
+    private var limit: Int;
+    private var position: Int;
+    var diagnostics: DiagnosticBag;
+
+    init(source: SourceText) {
+        this.diagnostics = DiagnosticBag();
+        this.source = source;
+        this.position = 0;
+        this.limit = source.length();
+    }
+
+    init range(source: SourceText, start: Int, limit: Int) {
+        this.diagnostics = DiagnosticBag();
+        this.source = source;
+        if (start < 0 || limit < start || limit > source.length()) {
+            throw Error("ArgumentOutOfRange", "Specified argument was out of the range of valid values. (Parameter 'start')");
+        }
+        this.position = start;
+        this.limit = limit;
+    }
+
+    fun current(): Int {
+        return this.peek(0);
+    }
+
+    fun peek(offset: Int): Int {
+        Int index = this.position + offset;
+        return if (index >= this.limit) 0 else this.source.charAt(index);
+    }
+
+    fun lex(): SyntaxToken {
+        this.skipTrivia();
+
+        Int start = this.position;
+
+        if (this.current() == 0) {
+            return SyntaxToken(SyntaxKind.EndOfFileToken, this.position, "");
+        }
+
+        if (this.current() == 13 || this.current() == 10) {                  // '\r', '\n'
+            if (this.current() == 13 && this.peek(1) == 10) {
+                this.position += 2;
+            } else {
+                this.position += 1;
+            }
+            return this.token(SyntaxKind.NewLineToken, start);
+        }
+
+        if (isDigit(this.current())) {
+            return this.lexNumber();
+        }
+
+        if (this.current() == 34) {                                          // '"'
+            return this.lexString();
+        }
+
+        if (isLetter(this.current()) || this.current() == 95) {              // '_'
+            while (isLetterOrDigit(this.current()) || this.current() == 95) {
+                this.position += 1;
+            }
+
+            String text = this.source.getText(TextSpan.fromBounds(start, this.position));
+            SyntaxKind kind = SyntaxFacts.getKeywordKind(text);
+            Any? value = null;
+            if (kind == SyntaxKind.TrueKeyword) {
+                value = true;
+            } else if (kind == SyntaxKind.FalseKeyword) {
+                value = false;
+            }
+            return SyntaxToken(kind, start, text, value);
+        }
+
+        return this.lexPunctuation(start);
+    }
+
+    fun lexAll(): List<SyntaxToken> {
+        List<SyntaxToken> tokens = [];
+        while (true) {
+            SyntaxToken token = this.lex();
+            tokens.add(token);
+            if (token.kind == SyntaxKind.EndOfFileToken) {
+                break;
+            }
+        }
+        return tokens;
+    }
+
+    fun lexNumber(): SyntaxToken {
+        Int start = this.position;
+        var hasDecimalPoint = false;
+
+        while (isDigit(this.current()) ||
+            (!hasDecimalPoint && this.current() == 46 && isDigit(this.peek(1)))) {   // '.'
+            if (this.current() == 46) {
+                hasDecimalPoint = true;
+            }
+            this.position += 1;
+        }
+
+        Int numericEnd = this.position;
+        String numberText = this.source.getText(TextSpan.fromBounds(start, numericEnd));
+        UnitSuffix? suffix = this.tryGetUnitSuffix();
+        if (suffix != null) {
+            this.position += suffix.unit.length;
+        }
+
+        if (hasDecimalPoint) {
+            Float? floatValue = tryParseFloat(numberText);
+            if (floatValue != null && isFinite(floatValue)) {
+                return this.createNumericToken(start, numberText, suffix, floatValue);
+            }
+        } else {
+            Int? integerValue = tryParseInt(numberText);
+            if (integerValue != null) {
+                return this.createNumericToken(start, numberText, suffix, Float(integerValue));
+            }
+        }
+
+        String text = this.source.getText(TextSpan.fromBounds(start, this.position));
+        this.diagnostics.report("FLET1002", "Invalid numeric literal '${text}'.", this.source,
+            TextSpan.fromBounds(start, this.position));
+        return SyntaxToken(SyntaxKind.NumberToken, start, text, 0);
+    }
+
+    fun createNumericToken(start: Int, numberText: String, suffix: UnitSuffix?, originalValue: Float): SyntaxToken {
+        if (suffix == null) {
+            if (numberText.indexOf(".") >= 0) {
+                return SyntaxToken(SyntaxKind.NumberToken, start, numberText, originalValue);
+            }
+
+            Int integerValue = tryParseInt(numberText) ?? 0;
+            return SyntaxToken(SyntaxKind.NumberToken, start, numberText, integerValue);
+        }
+
+        String unit = suffix.unit;
+        UnitLiteralDimension dimension = suffix.dimension;
+        var normalizedValue = originalValue;
+        if (dimension == UnitLiteralDimension.Duration) {
+            if (unit == "ms") {
+                normalizedValue = originalValue / 1000.0;
+            } else if (unit == "min") {
+                normalizedValue = originalValue * 60.0;
+            }
+        } else if (dimension == UnitLiteralDimension.Angle) {
+            if (unit == "deg") {
+                normalizedValue = originalValue * (3.141592653589793 / 180.0);
+            } else if (unit == "turn") {
+                normalizedValue = originalValue * (3.141592653589793 * 2.0);
+            }
+        }
+        String text = this.source.getText(TextSpan.fromBounds(start, this.position));
+        if (!isFinite(normalizedValue)) {
+            this.diagnostics.report("FLET1002", "Invalid numeric literal '${text}': normalized value is out of range.",
+                this.source, TextSpan.fromBounds(start, this.position));
+            normalizedValue = 0.0;
+        }
+
+        return SyntaxToken(
+            SyntaxKind.UnitNumberToken,
+            start,
+            text,
+            UnitLiteralTokenValue(originalValue: originalValue, unit: unit, normalizedValue: normalizedValue,
+                dimension: dimension));
+    }
+
+    fun tryGetUnitSuffix(): UnitSuffix? {
+        String? candidate = null;
+        Int c = this.current();
+        if (c == 116) {                                         // 't'
+            candidate = "turn";
+        } else if (c == 114 && this.peek(1) == 101) {           // 'r', 'e'
+            candidate = "rem";
+        } else if (c == 114) {                                  // 'r'
+            candidate = "rad";
+        } else if (c == 100) {                                  // 'd'
+            candidate = "deg";
+        } else if (c == 109 && this.peek(1) == 105) {           // 'm', 'i'
+            candidate = "min";
+        } else if (c == 109) {                                  // 'm'
+            candidate = "ms";
+        } else if (c == 118 && this.peek(1) == 119) {           // 'v', 'w'
+            candidate = "vw";
+        } else if (c == 118) {                                  // 'v'
+            candidate = "vh";
+        } else if (c == 112) {                                  // 'p'
+            candidate = "px";
+        } else if (c == 101) {                                  // 'e'
+            candidate = "em";
+        } else if (c == 102) {                                  // 'f'
+            candidate = "fr";
+        } else if (c == 115) {                                  // 's'
+            candidate = "s";
+        }
+        if (candidate != null && this.matchesAtPosition(candidate) &&
+            !Lexer.isIdentifierContinuation(this.peek(candidate.length))) {
+            UnitLiteralDimension dimension = UnitLiteralDimension.Length;
+            if (candidate == "ms" || candidate == "s" || candidate == "min") {
+                dimension = UnitLiteralDimension.Duration;
+            } else if (candidate == "deg" || candidate == "rad" || candidate == "turn") {
+                dimension = UnitLiteralDimension.Angle;
+            }
+            return UnitSuffix(candidate, dimension);
+        }
+
+        if (this.current() == 37) {                             // '%'
+            Int following = this.peek(1);
+            if (!isDigit(following) && !isLetter(following) && following != 95 && following != 40) {   // '_', '('
+                return UnitSuffix("%", UnitLiteralDimension.Length);
+            }
+        }
+
+        return null;
+    }
+
+    fun matchesAtPosition(text: String): Bool {
+        if (this.position + text.length > this.limit) {
+            return false;
+        }
+        return this.source.getText(TextSpan(this.position, text.length)) == text;
+    }
+
+    static fun isIdentifierContinuation(character: Int): Bool {
+        return isLetterOrDigit(character) || character == 95;   // '_'
+    }
+
+    fun lexString(): SyntaxToken {
+        Int start = this.position;
+        this.position += 1;
+        var textStart = this.position;
+        StringBuilder textValue = StringBuilder();
+        List<InterpolatedStringTokenPart> parts = [];
+        var isInterpolated = false;
+        var terminated = false;
+        var interpolationTerminated = true;
+
+        var flushTextPart = fun() {
+            if (textValue.length == 0) {
+                textStart = this.position;
+                return;
+            }
+
+            parts.add(InterpolatedStringTextTokenPart(
+                textValue.toString(),
+                TextSpan.fromBounds(textStart, this.position)));
+            textValue.clear();
+            textStart = this.position;
+        };
+
+        while (this.current() != 0 && this.current() != 13 && this.current() != 10) {
+            if (this.current() == 34) {                                   // '"'
+                if (isInterpolated) {
+                    flushTextPart();
+                }
+                this.position += 1;
+                terminated = true;
+                break;
+            }
+
+            if (this.current() == 36 && this.peek(1) == 123) {            // '$', '{'
+                isInterpolated = true;
+                flushTextPart();
+                Int interpolationStart = this.position;
+                this.position += 2;
+                Int expressionStart = this.position;
+                Int closeBrace = this.findInterpolationCloseBrace(expressionStart);
+                if (closeBrace < 0) {
+                    this.diagnostics.report(
+                        "FLET1006",
+                        "Unterminated string interpolation; expected '}'.",
+                        this.source,
+                        TextSpan(interpolationStart, 2));
+                    parts.add(InterpolatedStringExpressionTokenPart(
+                        [SyntaxToken(SyntaxKind.EndOfFileToken, this.limit, "")],
+                        TextSpan(expressionStart, 0),
+                        TextSpan.fromBounds(interpolationStart, expressionStart)));
+                    this.position = this.limit;
+                    interpolationTerminated = false;
+                    break;
+                }
+
+                Lexer expressionLexer = Lexer.range(this.source, expressionStart, closeBrace);
+                List<SyntaxToken> expressionTokens = expressionLexer.lexAll();
+                this.diagnostics.addRange(expressionLexer.diagnostics.items);
+                this.position = closeBrace + 1;
+                parts.add(InterpolatedStringExpressionTokenPart(
+                    expressionTokens,
+                    TextSpan.fromBounds(expressionStart, closeBrace),
+                    TextSpan.fromBounds(interpolationStart, this.position)));
+                textStart = this.position;
+                continue;
+            }
+
+            if (this.current() == 92) {                                   // '\\'
+                Int escapeStart = this.position;
+                this.position += 1;
+                if (this.current() == 36) {                               // '$'
+                    textValue.append("$");
+                    this.position += 1;
+                    continue;
+                }
+
+                String? escaped = null;
+                Int c = this.current();
+                if (c == 110) {                                           // 'n'
+                    escaped = "\n";
+                } else if (c == 114) {                                    // 'r'
+                    escaped = "\r";
+                } else if (c == 116) {                                    // 't'
+                    escaped = "\t";
+                } else if (c == 34) {                                     // '"'
+                    escaped = "\"";
+                } else if (c == 92) {                                     // '\\'
+                    escaped = "\\";
+                }
+
+                if (escaped == null) {
+                    Int escapeLength = if (this.current() == 0) 1 else 2;
+                    String message = if (this.current() == 0)
+                        "Unterminated escape sequence."
+                        else "Unknown escape sequence '\\${this.source.charText(this.position)}'.";
+                    this.diagnostics.report("FLET1003", message, this.source,
+                        TextSpan(escapeStart, escapeLength));
+                    if (this.current() != 0) {
+                        textValue.append(this.source.charText(this.position));
+                    }
+                } else {
+                    textValue.append(escaped);
+                }
+
+                if (this.current() != 0) {
+                    this.position += 1;
+                }
+                continue;
+            }
+
+            textValue.append(this.source.charText(this.position));
+            this.position += 1;
+        }
+
+        if (isInterpolated) {
+            flushTextPart();
+        }
+        if (!terminated && interpolationTerminated) {
+            this.diagnostics.report("FLET1004", "Unterminated string literal.", this.source,
+                TextSpan.fromBounds(start, this.position));
+        }
+
+        String tokenText = this.source.getText(TextSpan.fromBounds(start, this.position));
+        if (isInterpolated) {
+            return SyntaxToken(
+                SyntaxKind.InterpolatedStringToken,
+                start,
+                tokenText, InterpolatedStringTokenValue(parts));
+        }
+
+        return SyntaxToken(SyntaxKind.StringToken, start, tokenText, textValue.toString());
+    }
+
+    fun findInterpolationCloseBrace(expressionStart: Int): Int {
+        Lexer scanner = Lexer.range(this.source, expressionStart, this.limit);
+        var nestedBraces = 0;
+        while (true) {
+            SyntaxToken token = scanner.lex();
+            if (token.kind == SyntaxKind.EndOfFileToken || token.kind == SyntaxKind.NewLineToken) {
+                return -1;
+            }
+
+            if (token.kind == SyntaxKind.OpenBraceToken) {
+                nestedBraces += 1;
+            } else if (token.kind == SyntaxKind.CloseBraceToken) {
+                if (nestedBraces == 0) {
+                    return token.position;
+                }
+                nestedBraces -= 1;
+            }
+        }
+        return -1;
+    }
+
+    fun lexPunctuation(start: Int): SyntaxToken {
+        SyntaxKind kind = SyntaxKind.BadToken;
+        Int c = this.current();
+        Int next = this.peek(1);
+        if (c == 63 && next == 63 && this.peek(2) == 61) {          // '?' '?' '='
+            kind = SyntaxKind.QuestionQuestionEqualsToken;
+            this.position += 3;
+        } else if (c == 63 && next == 63) {                         // '?' '?'
+            kind = SyntaxKind.QuestionQuestionToken;
+            this.position += 2;
+        } else if (c == 63 && next == 46) {                         // '?' '.'
+            kind = SyntaxKind.QuestionDotToken;
+            this.position += 2;
+        } else if (c == 43 && next == 61) {                         // '+' '='
+            kind = SyntaxKind.PlusEqualsToken;
+            this.position += 2;
+        } else if (c == 45 && next == 61) {                         // '-' '='
+            kind = SyntaxKind.MinusEqualsToken;
+            this.position += 2;
+        } else if (c == 42 && next == 61) {                         // '*' '='
+            kind = SyntaxKind.StarEqualsToken;
+            this.position += 2;
+        } else if (c == 47 && next == 61) {                         // '/' '='
+            kind = SyntaxKind.SlashEqualsToken;
+            this.position += 2;
+        } else if (c == 37 && next == 61) {                         // '%' '='
+            kind = SyntaxKind.PercentEqualsToken;
+            this.position += 2;
+        } else if (c == 61 && next == 62) {                         // '=' '>'
+            kind = SyntaxKind.ArrowToken;
+            this.position += 2;
+        } else if (c == 61 && next == 61) {                         // '=' '='
+            kind = SyntaxKind.EqualsEqualsToken;
+            this.position += 2;
+        } else if (c == 33 && next == 61) {                         // '!' '='
+            kind = SyntaxKind.BangEqualsToken;
+            this.position += 2;
+        } else if (c == 60 && next == 61) {                         // '<' '='
+            kind = SyntaxKind.LessOrEqualsToken;
+            this.position += 2;
+        } else if (c == 62 && next == 61) {                         // '>' '='
+            kind = SyntaxKind.GreaterOrEqualsToken;
+            this.position += 2;
+        } else if (c == 38 && next == 38) {                         // '&' '&'
+            kind = SyntaxKind.AmpersandAmpersandToken;
+            this.position += 2;
+        } else if (c == 124 && next == 124) {                       // '|' '|'
+            kind = SyntaxKind.PipePipeToken;
+            this.position += 2;
+        } else if (c == 46 && next == 46) {                         // '.' '.'
+            kind = SyntaxKind.DotDotToken;
+            this.position += 2;
+        } else {
+            kind = match (c) {
+                43 => SyntaxKind.PlusToken,                         // '+'
+                45 => SyntaxKind.MinusToken,                        // '-'
+                42 => SyntaxKind.StarToken,                         // '*'
+                47 => SyntaxKind.SlashToken,                        // '/'
+                37 => SyntaxKind.PercentToken,                      // '%'
+                33 => SyntaxKind.BangToken,                         // '!'
+                63 => SyntaxKind.QuestionToken,                     // '?'
+                61 => SyntaxKind.EqualsToken,                       // '='
+                60 => SyntaxKind.LessToken,                         // '<'
+                62 => SyntaxKind.GreaterToken,                      // '>'
+                40 => SyntaxKind.OpenParenthesisToken,              // '('
+                41 => SyntaxKind.CloseParenthesisToken,             // ')'
+                123 => SyntaxKind.OpenBraceToken,                   // '{'
+                125 => SyntaxKind.CloseBraceToken,                  // '}'
+                91 => SyntaxKind.OpenBracketToken,                  // '['
+                93 => SyntaxKind.CloseBracketToken,                 // ']'
+                46 => SyntaxKind.DotToken,                          // '.'
+                58 => SyntaxKind.ColonToken,                        // ':'
+                44 => SyntaxKind.CommaToken,                        // ','
+                59 => SyntaxKind.SemicolonToken,                    // ';'
+                64 => SyntaxKind.AtToken,                           // '@'
+                _ => SyntaxKind.BadToken
+            };
+            this.position += 1;
+        }
+
+        SyntaxToken token = this.token(kind, start);
+        if (kind == SyntaxKind.BadToken) {
+            this.diagnostics.report("FLET1001", "Unexpected character '${token.text}'.", this.source, token.span());
+        }
+
+        return token;
+    }
+
+    fun token(kind: SyntaxKind, start: Int): SyntaxToken {
+        String text = this.source.getText(TextSpan.fromBounds(start, this.position));
+        return SyntaxToken(kind, start, text);
+    }
+
+    fun skipTrivia() {
+        while (true) {
+            while (this.current() == 32 || this.current() == 9 || this.current() == 12) {   // ' ', '\t', '\f'
+                this.position += 1;
+            }
+
+            if (this.current() == 47 && this.peek(1) == 47) {                             // '/' '/'
+                this.position += 2;
+                while (this.current() != 0 && this.current() != 13 && this.current() != 10) {
+                    this.position += 1;
+                }
+                continue;
+            }
+
+            if (this.current() == 47 && this.peek(1) == 42) {                             // '/' '*'
+                Int start = this.position;
+                this.position += 2;
+                while (this.current() != 0 && !(this.current() == 42 && this.peek(1) == 47)) {
+                    this.position += 1;
+                }
+
+                if (this.current() == 0) {
+                    this.diagnostics.report("FLET1005", "Unterminated multi-line comment.", this.source,
+                        TextSpan.fromBounds(start, this.position));
+                    return;
+                }
+
+                this.position += 2;
+                continue;
+            }
+
+            return;
+        }
+    }
+}
