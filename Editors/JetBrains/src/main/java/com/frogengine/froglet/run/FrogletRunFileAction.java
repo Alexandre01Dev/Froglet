@@ -1,5 +1,6 @@
 package com.frogengine.froglet.run;
 
+import com.frogengine.froglet.generated.FrogletGeneratedSyntax;
 import com.intellij.execution.ExecutionException;
 import com.intellij.execution.RunContentExecutor;
 import com.intellij.execution.configurations.GeneralCommandLine;
@@ -57,7 +58,8 @@ public final class FrogletRunFileAction extends AnAction {
         VirtualFile file = event.getData(CommonDataKeys.VIRTUAL_FILE);
         boolean available = file != null && file.isInLocalFileSystem() &&
             (file.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".flet") ||
-                file.getName().equalsIgnoreCase("froglet.fletproj"));
+                file.getName().equalsIgnoreCase(FrogletGeneratedSyntax.MODULES.projectManifest().fileName()) ||
+                file.getName().equalsIgnoreCase(FrogletGeneratedSyntax.MODULES.projectManifest().legacyFileName()));
         event.getPresentation().setEnabledAndVisible(available);
     }
 

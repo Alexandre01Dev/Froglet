@@ -6,7 +6,7 @@ using Froglet.ProjectSystem;
 namespace Froglet.Packages;
 
 /// <summary>
-/// The package archive: a zip of the package folder with <c>froglet.fletproj</c> at its root.
+/// The package archive: a zip of the package folder with <c>project.pad</c> at its root.
 /// Packing is deterministic — entries sorted ordinally, fixed timestamps, no directory entries — so
 /// the same tree always yields the same bytes and therefore the same integrity hash. Extraction
 /// treats the archive as hostile: no absolute or escaping paths, no duplicates, bounded size.
@@ -58,7 +58,7 @@ public static class FrogArchive
         }
     }
 
-    /// <summary>Packs a package folder. The folder must contain <c>froglet.fletproj</c>.</summary>
+    /// <summary>Packs a package folder. The folder must contain its manifest (<c>project.pad</c>, or the legacy name).</summary>
     public static byte[] Pack(string packageDirectory) => Pack(packageDirectory, null);
 
     /// <summary>
@@ -69,8 +69,15 @@ public static class FrogArchive
     public static byte[] Pack(string packageDirectory, IReadOnlyDictionary<string, byte[]>? generated)
     {
         string root = Path.GetFullPath(packageDirectory);
-        if (!File.Exists(Path.Combine(root, FletProjectManifest.DefaultFileName)))
+        if (!FletProjectManifest.ExistsIn(root))
             throw new FrogPackageException($"No {FletProjectManifest.DefaultFileName} in '{root}'.");
+        if (File.Exists(Path.Combine(root, FletProjectManifest.DefaultFileName)) &&
+            File.Exists(Path.Combine(root, FletProjectManifest.LegacyFileName)))
+        {
+            throw new FrogPackageException(
+                $"'{root}' holds both {FletProjectManifest.DefaultFileName} and {FletProjectManifest.LegacyFileName}.",
+                $"Delete {FletProjectManifest.LegacyFileName}: {FletProjectManifest.DefaultFileName} is the one read.");
+        }
 
         SortedSet<string> files = new(ListFiles(root), StringComparer.Ordinal);
         foreach (string path in generated?.Keys ?? [])
@@ -109,12 +116,34 @@ public static class FrogArchive
     /// <summary>The largest manifest an archive may carry.</summary>
     public const int MaxManifestBytes = 1024 * 1024;
 
-    /// <summary>Reads the root <c>froglet.fletproj</c> of an archive.</summary>
+    /// <summary>
+    /// The path of an archive's manifest among its entries: <see cref="FletProjectManifest.DefaultFileName"/> at the root,
+    /// else <see cref="FletProjectManifest.LegacyFileName"/> (a package packed before the rename); an archive holding
+    /// both, or neither, is refused.
+    /// </summary>
+    public static string ManifestEntryName(IEnumerable<string> entryNames)
+    {
+        bool current = false, legacy = false;
+        foreach (string name in entryNames)
+        {
+            current |= string.Equals(name, FletProjectManifest.DefaultFileName, StringComparison.Ordinal);
+            legacy |= string.Equals(name, FletProjectManifest.LegacyFileName, StringComparison.Ordinal);
+        }
+        if (current && legacy)
+        {
+            throw new FrogPackageException(
+                $"The archive holds both {FletProjectManifest.DefaultFileName} and {FletProjectManifest.LegacyFileName}: a package has one manifest.");
+        }
+        if (!current && !legacy)
+            throw new FrogPackageException($"The archive has no {FletProjectManifest.DefaultFileName} at its root.");
+        return current ? FletProjectManifest.DefaultFileName : FletProjectManifest.LegacyFileName;
+    }
+
+    /// <summary>Reads the root manifest of an archive (<see cref="ManifestEntryName"/>).</summary>
     public static string ReadManifestText(byte[] archive)
     {
         using ZipArchive zip = Open(archive);
-        ZipArchiveEntry? entry = zip.GetEntry(FletProjectManifest.DefaultFileName) ??
-            throw new FrogPackageException($"The archive has no {FletProjectManifest.DefaultFileName} at its root.");
+        ZipArchiveEntry entry = zip.GetEntry(ManifestEntryName(zip.Entries.Select(item => item.FullName)))!;
         if (entry.Length > MaxManifestBytes)
             throw new FrogPackageException("The archive's manifest is abnormally large.");
         return ReadText(entry, MaxManifestBytes);

@@ -1,0 +1,6 @@
+project {
+    include std
+    startup = "main.flet"
+    platforms desktop
+    capability process
+}

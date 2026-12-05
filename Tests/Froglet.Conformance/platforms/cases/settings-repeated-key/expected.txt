@@ -1,2 +1,2 @@
 # A key set twice is FLET4212 at the second line's key.
-diagnostic error FLET4212 froglet.fletproj:5:9
+diagnostic error FLET4212 project.pad:5:9

@@ -28,7 +28,7 @@ public sealed class PlatformProcessTests : IDisposable
         string manifest = "include std\nplatforms linux\ncapability process\n",
         FletProcessOptions? options = null)
     {
-        File.WriteAllText(Path.Combine(_root, "froglet.fletproj"), manifest);
+        File.WriteAllText(Path.Combine(_root, $"{FletProjectManifest.DefaultFileName}"), manifest);
         string entry = Path.Combine(_root, "main.flet");
         File.WriteAllText(entry, source);
         StringWriter output = new();
@@ -114,7 +114,7 @@ public sealed class PlatformProcessTests : IDisposable
     [Fact]
     public void AUseByAnyAliasOnASystemWithoutTheModule_IsFLET4123()
     {
-        File.WriteAllText(Path.Combine(_root, "froglet.fletproj"), "include std\nplatforms mobile\ncapability process\n");
+        File.WriteAllText(Path.Combine(_root, $"{FletProjectManifest.DefaultFileName}"), "include std\nplatforms mobile\ncapability process\n");
         string entry = Path.Combine(_root, "main.flet");
         const string source = "include std.process as sys;\nsys.run(\"true\")\n";
         File.WriteAllText(entry, source);
@@ -141,7 +141,7 @@ public sealed class PlatformProcessTests : IDisposable
     [Fact]
     public void AFlatpakTalksToTheHostToStartItsPrograms()
     {
-        string manifestPath = Path.Combine(_root, "froglet.fletproj");
+        string manifestPath = Path.Combine(_root, $"{FletProjectManifest.DefaultFileName}");
         const string text = "name tool\nversion 1.0.0\napp id com.example.tool\nplatforms linux\nlinux package flatpak\ncapability process\n";
         File.WriteAllText(manifestPath, text);
         FletProjectManifestResult manifest = FletProjectManifest.Parse(text, manifestPath);

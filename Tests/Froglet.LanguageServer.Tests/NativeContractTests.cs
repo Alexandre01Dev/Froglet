@@ -1,3 +1,4 @@
+using Froglet.ProjectSystem;
 using Froglet.Hosting;
 using Froglet.LanguageServer.Analysis;
 using Froglet.LanguageServer.Engine;
@@ -84,7 +85,7 @@ public sealed class NativeContractTests : IDisposable
     [Fact]
     public void A_module_registered_only_in_code_is_rendered_into_a_read_only_contract_under_obj()
     {
-        File.WriteAllText(Path.Combine(_project, "froglet.fletproj"), "include std\n");
+        File.WriteAllText(Path.Combine(_project, $"{FletProjectManifest.DefaultFileName}"), "include std\n");
         string source = Path.Combine(_project, "main.flet");
         File.WriteAllText(source, "probeValue()\n");
 
@@ -145,7 +146,7 @@ public sealed class NativeContractTests : IDisposable
     [Fact]
     public void A_contract_on_disk_wins_over_rendering_and_a_stale_one_falls_through()
     {
-        File.WriteAllText(Path.Combine(_project, "froglet.fletproj"), "include std\n");
+        File.WriteAllText(Path.Combine(_project, $"{FletProjectManifest.DefaultFileName}"), "include std\n");
         string generated = Path.Combine(_project, "obj", "Froglet", "interfaces", "probe.fleti");
         Directory.CreateDirectory(Path.GetDirectoryName(generated)!);
         // Declares the function but not the type: the type must come from the host's rendering.

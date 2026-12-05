@@ -24,7 +24,7 @@ internal sealed class CliArguments
         "plain", "no-color", "help", "version", "frozen", "dry-run", "lib", "showcase-frames", "vm", "il", "native", "ccmel", "force", "json",
         "allow-new", "allow-native", "static", "shared", "from-source", "prebuilt", "allow-network-build", "list",
         "no-sign", "undo", "allow-signer-change", "print-native-files",
-        "yes", "self"
+        "yes", "self", "recursive", "check"
     };
 
     private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal);

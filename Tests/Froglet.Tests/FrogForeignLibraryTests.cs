@@ -988,7 +988,7 @@ public sealed class FrogForeignLibraryTests : IDisposable
         if (Directory.Exists(directory))
             Directory.Delete(directory, recursive: true);
         Directory.CreateDirectory(directory);
-        File.WriteAllText(Path.Combine(directory, "froglet.fletproj"), manifest);
+        File.WriteAllText(Path.Combine(directory, $"{FletProjectManifest.DefaultFileName}"), manifest);
         foreach ((string path, string content) in files)
         {
             string full = Path.Combine(directory, path);

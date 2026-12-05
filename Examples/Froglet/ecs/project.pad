@@ -1,0 +1,10 @@
+// core.ecs: ecs.flet is the runtime (import ecs.*), core-ecs/ the syntax (feature core.ecs), main.flet the demo.
+project ecs {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "An entity-component-system in pure Froglet, with the core.ecs syntax (component, system, query)"
+    include std
+    extensions = ["core-ecs"]
+    features { core.ecs = [] }
+    startup = "main.flet"
+}

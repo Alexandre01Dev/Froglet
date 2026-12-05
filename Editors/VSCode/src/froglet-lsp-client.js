@@ -154,7 +154,7 @@ async function start(context, output) {
       // Scenes and the manifest change outside the buffers: the server must know, so entity and asset completion
       // stays right.
       fileEvents: vscode.workspace.createFileSystemWatcher(
-        "**/*.{frogproj,frogscene,frogview,fletproj,fleti}"),
+        "**/*.{frogproj,frogscene,frogview,pad,fletproj,fleti}"),
     },
   };
 

@@ -92,7 +92,7 @@ public sealed class LanguageServerRegistryTests : IDisposable
             .Select(pattern => pattern.GetString()));
 
         Assert.Equal("fletx", byId["fletx"].GetProperty("editorLanguage").GetString());
-        Assert.Equal("none", byId["froglet-project"].GetProperty("analyzer").GetString());
+        Assert.Equal("froglet-project", byId["froglet-project"].GetProperty("analyzer").GetString());
         Assert.Equal("builtin", byId["moss"].GetProperty("source").GetString());
 
         string[] legend = result.GetProperty("tokenTypes").EnumerateArray().Select(type => type.GetString()!).ToArray();
