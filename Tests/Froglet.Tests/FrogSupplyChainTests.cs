@@ -332,6 +332,8 @@ public sealed class FrogSupplyChainTests : IDisposable
             [nameof(Froglet.StandardLibrary.Platform.NativePlatformModule)] = null,
             // std.trace reaches only the sink its host installs (the engine's black box): marks, measures, a report.
             [nameof(Froglet.StandardLibrary.Trace.StandardTraceModule)] = null,
+            // std.memory's natives: the runtime's own collector and heap size, nothing outside the process.
+            [nameof(Froglet.StandardLibrary.Memory.NativeMemoryModule)] = null,
             // std.process starts the system's programs (FROGLET_SPEC.md §15.4.8).
             [nameof(Froglet.StandardLibrary.Process.StandardProcessModule)] = FletCapabilities.Process,
         };
@@ -340,6 +342,7 @@ public sealed class FrogSupplyChainTests : IDisposable
             .Select(type => type.Name).Order(StringComparer.Ordinal).ToArray();
         Assert.Equal(expected.Keys.Order(StringComparer.Ordinal), modules);
         Assert.Null(new StandardFletModule(TextWriter.Null).Info.Capability);
+        Assert.Null(new Froglet.StandardLibrary.Memory.NativeMemoryModule().Info.Capability);
         using HttpFletModule http = new(new FletEventLoop());
         Assert.Equal(expected[nameof(HttpFletModule)], http.Info.Capability);
         Assert.Equal(expected[nameof(Froglet.StandardLibrary.Process.StandardProcessModule)],
