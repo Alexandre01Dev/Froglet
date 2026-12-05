@@ -157,7 +157,18 @@ public sealed class CMemoryTests
                 PersistentList<String> savedNames = names;
                 PersistentMap<Int, String> savedMap = byKey;
                 PersistentList<Int> savedNumbers = numbers;
-                Int total = 0;
+                // Three keys whose .NET hash is the same, in a map nothing else holds: absent keys looked for in its
+                // collision node, set and removed in place, before and after that node shrinks.
+                PersistentMap<Int, String> clash = PersistentMap<Int, String>();
+                clash = clash.set(8 * 4294967297, "a");
+                clash = clash.set(9 * 4294967297, "b");
+                clash = clash.set(10 * 4294967297, "c");
+                clash = clash.remove(13 * 4294967297);
+                clash = clash.set(14 * 4294967297, "d");
+                clash = clash.remove(9 * 4294967297);
+                clash = clash.remove(15 * 4294967297);
+                clash = clash.set(10 * 4294967297, "e");
+                Int total = keySum(clash) + clash.length;
                 Int index = 0;
                 while (index < iterations) {
                     String name = "n" + str(index % 97);
@@ -170,11 +181,12 @@ public sealed class CMemoryTests
                     }
                     byKey = byKey.set(index % 211, name);
                     if (index % 3 == 0) { byKey = byKey.remove((index * 7) % 211); }
-                    // Six keys whose .NET hash is the same: a collision node, its entries replaced in place.
-                    byKey = byKey.set((index % 6 + 1) * 4294967297, name);
-                    if (index % 7 == 0) { byKey = byKey.remove((index % 6 + 1) * 4294967297); }
+                    // Six keys with one hash (an Int key hashes as .NET hashes its double, and 8 to 15 times 4294967297 meet): a
+                    // collision node, its entries replaced in place.
+                    byKey = byKey.set((index % 6 + 8) * 4294967297, name);
+                    if (index % 7 == 0) { byKey = byKey.remove((index % 6 + 8) * 4294967297); }
                     // Another of the six, present at any position or absent.
-                    if (index % 7 == 3) { byKey = byKey.remove(((index + 2) % 6 + 1) * 4294967297); }
+                    if (index % 7 == 3) { byKey = byKey.remove(((index + 2) % 6 + 8) * 4294967297); }
                     if (index % 100 == 37) {
                         total += keySum(byKey);
                         // A remove in place after a read by position must drop that order too.
@@ -197,7 +209,7 @@ public sealed class CMemoryTests
                 }
                 return total;
             }
-            """, 5000, "ok 3897063"),
+            """, 5000, "ok 3897072"),
         // Checked +, -, *, / and % failing inside a try: overflow, MIN % -1 and division by a zero variable, beside
         // divisions by a variable that succeed. The catch reads the variable the failing operation was to write,
         // so a failure noticed late (after the store) changes the answer, and the error leaves nothing behind.
@@ -217,6 +229,7 @@ public sealed class CMemoryTests
                         if (op == 3) { b = 3; }
                         if (op == 3 && (index / 6) % 4 == 0) { b = -1; }
                         if (op >= 4) { b = 0; }
+                        if (op == 4 && (index / 6) % 4 == 1) { a = -9223372036854775807 - 1; b = -1; }
                     }
                     Int r = index;
                     try {
@@ -231,11 +244,19 @@ public sealed class CMemoryTests
                         caught += 1;
                         total = (total + r % 1000) % 1000000;
                     }
+                    // Floating division and remainder by a zero held in a variable.
+                    if (index % 20 == 1) {
+                        Int k = (index / 20) % 2;
+                        Float f = index * 1.5;
+                        Float fz = k * 1.0;
+                        try { Float fq = f / fz; if (fq > 0.0) { total = (total + 3) % 1000000; } } catch (e) { caught += 1; }
+                        try { Float fr = f % fz; if (fr >= 0.0) { total = (total + 4) % 1000000; } } catch (e) { caught += 1; }
+                    }
                     index += 1;
                 }
                 return caught * 1000000 + total;
             }
-            """, 600, "ok 179126067"),
+            """, 600, "ok 209126172"),
     ];
 
     [Theory]

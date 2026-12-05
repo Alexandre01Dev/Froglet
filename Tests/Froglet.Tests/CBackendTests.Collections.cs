@@ -462,7 +462,7 @@ public sealed partial class CBackendTests
             Int i = 0;
             while (i < n) {
                 m = m.set(i * 33, "v" + str(i));
-                m = m.set((i % 4 + 1) * 4294967297, str(i));
+                m = m.set((i % 4 + 8) * 4294967297, str(i));
                 i += 1;
             }
             PersistentMap<Int, String> half = m;
@@ -470,15 +470,15 @@ public sealed partial class CBackendTests
             while (i < n) {
                 m = m.remove(i * 33);
                 m = m.remove(i * 33 + 1);
-                if (i % 3 == 0 && i < 6) { m = m.remove((i % 4 + 1) * 4294967297); }
+                if (i % 3 == 0 && i < 6) { m = m.remove((i % 4 + 8) * 4294967297); }
                 if (i == n / 2) { half = m; }
                 i += 1;
             }
             print(m.length, m, half.length);
-            m = m.remove(4294967297);
-            m = m.remove(2 * 4294967297);
-            m = m.remove(3 * 4294967297);
-            m = m.remove(4 * 4294967297);
+            m = m.remove(8 * 4294967297);
+            m = m.remove(9 * 4294967297);
+            m = m.remove(10 * 4294967297);
+            m = m.remove(11 * 4294967297);
             print(m.length, m);
             m = m.set(7, "back");
             PersistentMap<String, Int> s = PersistentMap<String, Int>();

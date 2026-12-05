@@ -96,16 +96,34 @@ def probed(lines, names):
     def code(index):
         return re.sub(r"/\*.*?\*/|//.*$", "", lines[index]).rstrip().rstrip("\\").rstrip()
 
-    # The first statement of every block: the line after one that opens a brace (not an initialiser's).
+    # The first statement of every block: the line after one that opens a brace (not an initialiser's), after a
+    # case label, or the one statement of an if, else, for or while written without braces (wrapped in some).
+    wrapped = set()
     for position in range(1, len(body)):
-        opener, line = code(body[position - 1]), lines[body[position]].strip()
-        if (opener.endswith("{") and not opener.endswith("= {") and body[position] == body[position - 1] + 1
-                and not line.startswith(("case ", "default", "}", "else"))):
+        if body[position] != body[position - 1] + 1:
+            continue
+        opener, line = code(body[position - 1]), code(body[position]).strip()
+        if line.startswith(("case ", "default", "}", "else")) or not line:
+            continue
+        if opener.endswith("{") and not opener.endswith("= {"):
             points.add(body[position])
+        elif re.match(r"^\s*(case\b.*|default\s*):$", opener):
+            points.add(body[position])
+        elif (re.match(r"^\s*(\}\s*)?(if|else if|for|while)\s*\(.*\)$", opener) or re.match(r"^\s*(\}\s*)?else$", opener)) \
+                and line.endswith(";") and opener.count("(") == opener.count(")"):
+            points.add(body[position])
+            wrapped.add(body[position])
     ordered = sorted(points)
     result = list(lines)
     for number, index in enumerate(ordered):
-        result[index] = f"froglet_probe({number}); " + result[index]
+        if index in wrapped:
+            text = result[index].rstrip()
+            continued = text.endswith("\\")
+            text = text[:-1].rstrip() if continued else text
+            indent = len(text) - len(text.lstrip())
+            result[index] = text[:indent] + f"{{ froglet_probe({number}); " + text[indent:] + " }" + (" \\" if continued else "")
+        else:
+            result[index] = f"froglet_probe({number}); " + result[index]
     return [PROBE] + result, ordered
 
 
