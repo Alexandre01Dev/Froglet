@@ -410,7 +410,23 @@ public sealed class FrogForbidTests : IDisposable
         Assert.Equal(["your project", "alpha 1.0.0", "mid 1.0.0"], FrogInstaller.ChainTo(graph, "mid"));
         Assert.Equal(["your project", "alpha 1.0.0"], FrogInstaller.ChainTo(graph, "alpha"));
         Assert.Equal(["your project"], FrogInstaller.ChainTo(graph, "absent"));
+
+        // Two ways as short: the roots, then each package's dependencies, in name order.
+        FletDependencyLock ties = new(
+            new Dictionary<string, string> { ["zeta"] = "^1.0.0", ["alpha"] = "^1.0.0", ["ghost"] = "^1.0.0" },
+            [Locked("zeta", "deep"), Locked("alpha", "b", "a"), Locked("a", "leaf"), Locked("b", "leaf"), Locked("deep"),
+             Locked("leaf", "bottom"), Locked("bottom")]);
+        Assert.Equal(["your project", "alpha 1.0.0", "a 1.0.0", "leaf 1.0.0"], FrogInstaller.ChainTo(ties, "leaf"));
+        // Four levels down, through every level of the queue; a root the lock does not hold is passed over.
+        Assert.Equal(["your project", "alpha 1.0.0", "a 1.0.0", "leaf 1.0.0", "bottom 1.0.0"], FrogInstaller.ChainTo(ties, "bottom"));
+        Assert.Equal(["your project", "ghost"], FrogInstaller.ChainTo(ties, "ghost"));
     });
+
+    [Theory(Timeout = Timeout)]
+    [InlineData("forbid module\n", "'forbid module' needs at least one module name.")]
+    [InlineData("forbid package\n", "'forbid package' needs at least one package name.")]
+    public Task AnEmptyModuleOrPackageForbidSaysWhichNameIsMissing(string line, string expected) => Run(() =>
+        Assert.Equal(expected, Assert.Single(FletProjectManifest.Parse("include std\n" + line).Diagnostics).Message));
 
     [Fact(Timeout = Timeout)]
     public async Task AModuleForbidAmongCapabilityForbidsStillScansTheArchive()
