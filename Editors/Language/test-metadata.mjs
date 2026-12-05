@@ -3,6 +3,10 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+// Every list here holds strings: ordered by UTF-16 code unit, as sort() with no compare function orders them, but
+// said explicitly. (localeCompare would interleave cases, and the lists compared must sort alike, not by locale.)
+const byCodeUnit = (left, right) => Number(left > right) - Number(left < right);
+
 const languageDirectory = path.dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = path.resolve(languageDirectory, "../..");
 const metadata = JSON.parse(await readFile(path.join(languageDirectory, "froglet-language.json"), "utf8"));
@@ -44,7 +48,7 @@ const foryModules = (await Promise.all(["ForyFletModule.cs", "Codecs/CodecFletMo
 const compilationDirectory = path.join(repositoryRoot, "Froglet/Compilation");
 const compiler = (await Promise.all((await readdir(compilationDirectory))
   .filter((fileName) => /^BytecodeCompiler(\.[A-Za-z]+)?\.cs$/u.test(fileName))
-  .sort()
+  .sort(byCodeUnit)
   .map((fileName) => readFile(path.join(compilationDirectory, fileName), "utf8")))).join("\n");
 const nativeGenerator = await readFile(
   path.join(repositoryRoot, "Froglet.Generators/FrogletNativeSourceGenerator.cs"),
@@ -99,17 +103,17 @@ const coreInterface = await readFile(
   "utf8"
 );
 
-const implementedKeywords = Object.values(metadata.keywords).flat().sort();
+const implementedKeywords = Object.values(metadata.keywords).flat().sort(byCodeUnit);
 const compilerKeywords = [...syntaxFacts.matchAll(/"([A-Za-z_][A-Za-z0-9_]*)"\s*=>\s*SyntaxKind\.\w+Keyword/gu)]
   .map((match) => match[1])
-  .sort();
+  .sort(byCodeUnit);
 const declarativeExtensionKeywords = [metadata.extensionArchitecture.use.keyword];
 assert.ok(
   implementedKeywords.every((keyword) => compilerKeywords.includes(keyword) || declarativeExtensionKeywords.includes(keyword)),
   "Shared keyword metadata advertises a keyword absent from SyntaxFacts.cs."
 );
 assert.deepEqual(
-  implementedKeywords.filter((keyword) => compilerKeywords.includes(keyword)).sort(),
+  implementedKeywords.filter((keyword) => compilerKeywords.includes(keyword)).sort(byCodeUnit),
   compilerKeywords,
   "Every compiler keyword must be classified as implemented editor syntax."
 );
@@ -302,11 +306,11 @@ assert.match(syntaxNodes, /class ContinueStatementSyntax/u);
 
 const runtimeBuiltInTypes = [...typeFacts.matchAll(/public const string \w+ = "([A-Za-z_][A-Za-z0-9_]*)";/gu)]
   .map((match) => match[1])
-  .sort();
+  .sort(byCodeUnit);
 const editorBuiltInTypes = metadata.types
   .filter((type) => type.kind === "builtin")
   .map((type) => type.name)
-  .sort();
+  .sort(byCodeUnit);
 assert.ok(
   editorBuiltInTypes.every((typeName) => runtimeBuiltInTypes.includes(typeName)),
   "Built-in type metadata advertises a type absent from FletTypeFacts.cs."
@@ -318,21 +322,21 @@ assert.ok(metadata.types.some((type) => type.name === "Sprite" && type.kind === 
 const nativeNames = metadata.nativeSymbols
   .filter((symbol) => symbol.module === "std")
   .map((symbol) => symbol.name)
-  .sort();
+  .sort(byCodeUnit);
 const standardNativeNames = [...standardLibrary.matchAll(/module\.NativeFunction\(\s*"([A-Za-z_][A-Za-z0-9_]*)"/gu)]
   .map((match) => match[1])
-  .sort();
+  .sort(byCodeUnit);
 assert.deepEqual(nativeNames, standardNativeNames, "Native completion metadata drifted from the standard library.");
 
 const coreNativeNames = metadata.nativeSymbols
   .filter((symbol) => symbol.module === "core")
   .map((symbol) => symbol.name)
-  .sort();
+  .sort(byCodeUnit);
 const registeredCoreNames = [...coreModule.matchAll(
   /module\.NativeFunction\(\s*"([A-Za-z_][A-Za-z0-9_]*)"/gu
 )]
   .map((match) => match[1])
-  .sort();
+  .sort(byCodeUnit);
 assert.deepEqual(coreNativeNames, registeredCoreNames, "Core global completion metadata drifted from CoreFletModule.");
 
 for (const symbol of metadata.nativeSymbols) {
@@ -536,9 +540,9 @@ const interfaceDeclarations = new Map([
 ]);
 for (const moduleName of ["std", "core"]) {
   assert.deepEqual(
-    [...interfaceDeclarations.get(moduleName).functions.keys()].sort(),
+    [...interfaceDeclarations.get(moduleName).functions.keys()].sort(byCodeUnit),
     metadata.nativeSymbols.filter((symbol) => symbol.module === moduleName)
-      .map((symbol) => symbol.name).sort(),
+      .map((symbol) => symbol.name).sort(byCodeUnit),
     `${moduleName} function metadata must cover every canonical .fleti declaration.`
   );
 }
@@ -551,9 +555,9 @@ for (const symbol of metadata.nativeSymbols) {
 }
 const builtinTypes = new Set(metadata.types.filter((type) => type.kind === "builtin").map((type) => type.name));
 assert.deepEqual(
-  [...interfaceDeclarations.get("std").members.keys()].sort(),
+  [...interfaceDeclarations.get("std").members.keys()].sort(byCodeUnit),
   metadata.typeMembers.filter((member) => builtinTypes.has(member.type))
-    .map((member) => `${member.type}.${member.name}`).sort(),
+    .map((member) => `${member.type}.${member.name}`).sort(byCodeUnit),
   "Standard member metadata must cover every canonical .fleti member."
 );
 for (const member of metadata.typeMembers) {
@@ -600,10 +604,10 @@ assert.ok(generatedLanguage.typeMembers.filter((member) => member.kind === "prop
 const editorStringMembers = metadata.typeMembers
   .filter((member) => member.type === "String")
   .map((member) => member.name)
-  .sort();
+  .sort(byCodeUnit);
 const registeredStringMembers = [...standardLibrary.matchAll(
   /module\.Native(?:Property|Method)\(FletTypeFacts\.String,\s*"([A-Za-z_][A-Za-z0-9_]*)"/gu
-)].map((match) => match[1]).sort();
+)].map((match) => match[1]).sort(byCodeUnit);
 assert.deepEqual(
   editorStringMembers,
   registeredStringMembers,
@@ -613,10 +617,10 @@ assert.deepEqual(
 const editorSpriteMembers = metadata.typeMembers
   .filter((member) => member.type === "Sprite")
   .map((member) => member.name)
-  .sort();
+  .sort(byCodeUnit);
 const registeredSpriteMembers = [...coreModule.matchAll(
   /module\.Native(?:Property|Method)\(SpriteTypeName,\s*"([A-Za-z_][A-Za-z0-9_]*)"/gu
-)].map((match) => match[1]).sort();
+)].map((match) => match[1]).sort(byCodeUnit);
 assert.deepEqual(editorSpriteMembers, registeredSpriteMembers, "Sprite member metadata drifted from CoreFletModule.");
 
 for (const typeName of ["Error", "List", "Map", "Set", "Deque", "PriorityQueue", "PersistentList", "PersistentMap",
@@ -624,11 +628,11 @@ for (const typeName of ["Error", "List", "Map", "Set", "Deque", "PriorityQueue",
   const editorMembers = metadata.typeMembers
     .filter((member) => member.type === typeName)
     .map((member) => member.name)
-    .sort();
+    .sort(byCodeUnit);
   const registeredMembers = [...standardLibrary.matchAll(new RegExp(
     `module\\.Native(?:Property|Method)\\(FletTypeFacts\\.${typeName},\\s*"([A-Za-z_][A-Za-z0-9_]*)"`,
     "gu"
-  ))].map((match) => match[1]).sort();
+  ))].map((match) => match[1]).sort(byCodeUnit);
   assert.deepEqual(editorMembers, registeredMembers, `${typeName} member metadata drifted from the standard library.`);
 }
 assert.deepEqual(metadata.collections.genericTypes,
@@ -699,11 +703,11 @@ assert.match(languageConfiguration.indentationRules.decreaseIndentPattern, /\\\]
 assert.equal(metadata.collections.literalMayAllocate, true);
 assert.equal(metadata.collections.mapIndexAssignmentRealTimeSafe, false);
 
-const editorEventNames = metadata.eventSymbols.map((symbol) => symbol.name).sort();
+const editorEventNames = metadata.eventSymbols.map((symbol) => symbol.name).sort(byCodeUnit);
 const runtimeEventNames = [...eventNames.matchAll(/=\s*"([A-Za-z_][A-Za-z0-9_.]*)"/gu)]
   .map((match) => match[1])
-  .sort();
-assert.deepEqual(editorEventNames, [...runtimeEventNames, "runtime.error"].sort(),
+  .sort(byCodeUnit);
+assert.deepEqual(editorEventNames, [...runtimeEventNames, "runtime.error"].sort(byCodeUnit),
   "Event completion metadata drifted from CoreFletEventNames.cs.");
 
 const diagnosticSources = parser + compiler + sourceModuleGraph + projectManifestLoader + virtualMachine +

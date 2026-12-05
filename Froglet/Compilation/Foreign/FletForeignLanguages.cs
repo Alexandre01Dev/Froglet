@@ -33,10 +33,10 @@ public static class FletForeignLanguages
     public const string FailureCode = "FLET3106";
 
     private static readonly Regex KotlinClass = new(
-        @"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_$]*)*$", RegexOptions.CultureInvariant);
+        @"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_$]*)*$", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
     private static readonly Regex SwiftType = new(
-        @"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$", RegexOptions.CultureInvariant);
+        @"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
     /// <summary>
     /// The foreign language a library string names (<c>kotlin:…</c>, <c>swift:…</c>) and the class or type after the

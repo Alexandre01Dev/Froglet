@@ -148,6 +148,19 @@ internal sealed class NativeBinary : IDisposable
         _counted = counted;
     }
 
+    /// <summary>What a native binary's runtime allocates with.</summary>
+    internal enum BenchAllocator
+    {
+        /// <summary>The C library's malloc, the default.</summary>
+        Malloc,
+
+        /// <summary>mimalloc, a heap per world (ThirdParty/mimalloc).</summary>
+        Mimalloc,
+
+        /// <summary>The C library's malloc in a process whose manifest asks for Windows' Segment Heap.</summary>
+        SegmentHeap
+    }
+
     /// <summary>The C the backend emits for a module's <c>kernel</c>, or why it refused.</summary>
     internal static FletCCompilationResult Emit(BytecodeModule module, FletHost host) =>
         // The host goes in because the typed lowering resolves native members through it: without one, a
@@ -189,17 +202,38 @@ internal sealed class NativeBinary : IDisposable
     }
 
     private static readonly Dictionary<string, string?> s_mimallocObjects = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, string> s_segmentHeapObjects = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// The runtime's allocator for a native column: the C library's malloc (the default, as frog build --lib's), or
-    /// mimalloc with FROGLET_BENCH_MALLOC=mimalloc. mimalloc is compiled once per
-    /// compiler and linked as an object, so the suite does not pay its 3.5 s per kernel. Hand-written C is given the
-    /// same arguments; it does not call the runtime's allocator, so they change nothing for it.
+    /// The runtime's allocator for a native column, from FROGLET_BENCH_MALLOC: the C library's malloc (unset,
+    /// <c>malloc</c> or <c>system</c>: the default, as frog build --lib's), <c>mimalloc</c>, or on Windows
+    /// <c>segment</c> — malloc in an executable whose manifest asks for the Segment Heap. mimalloc is compiled once
+    /// per compiler and linked as an object, so the suite does not pay its 3.5 s per kernel. Hand-written C is given
+    /// the same arguments: mimalloc changes nothing for it (it does not call the runtime's allocator), the Segment
+    /// Heap does (it is the process's heap, its malloc's included).
     /// </summary>
-    private static string[] AllocatorArguments(string compiler)
+    private static string[] AllocatorArguments(string compiler) =>
+        AllocatorArguments(compiler, ParseAllocator(Environment.GetEnvironmentVariable("FROGLET_BENCH_MALLOC")));
+
+    /// <summary>FROGLET_BENCH_MALLOC's value as an allocator; anything else stops the benchmark.</summary>
+    internal static BenchAllocator ParseAllocator(string? value) => value switch
     {
-        if (Environment.GetEnvironmentVariable("FROGLET_BENCH_MALLOC") != "mimalloc" || FletCMimalloc.SourceDirectory is not { } directory)
+        null or "" or "malloc" or "system" => BenchAllocator.Malloc,
+        "mimalloc" => BenchAllocator.Mimalloc,
+        "segment" when OperatingSystem.IsWindows() => BenchAllocator.SegmentHeap,
+        "segment" => throw new InvalidOperationException("FROGLET_BENCH_MALLOC=segment: the Segment Heap is Windows'."),
+        _ => throw new InvalidOperationException($"FROGLET_BENCH_MALLOC='{value}': malloc, mimalloc or segment.")
+    };
+
+    /// <summary>The arguments that build a native binary on the given allocator.</summary>
+    internal static string[] AllocatorArguments(string compiler, BenchAllocator allocator)
+    {
+        if (allocator == BenchAllocator.SegmentHeap)
+            return [SegmentHeapObject(compiler)];
+        if (allocator == BenchAllocator.Malloc)
             return [];
+        if (FletCMimalloc.SourceDirectory is not { } directory)
+            throw new InvalidOperationException("FROGLET_BENCH_MALLOC=mimalloc: mimalloc's sources were not found.");
         string? objectFile;
         lock (s_mimallocObjects)
         {
@@ -210,12 +244,49 @@ internal sealed class NativeBinary : IDisposable
                 (int exitCode, _, _) = NativeCRunner.Execute(compiler,
                     ["-std=c11", "-O2", "-DMI_BUILD_RELEASE", "-Dmi_decl_export=", "-I", Path.Combine(directory, "include"),
                         "-c", Path.Combine(directory, "src", "static.c"), "-o", objectFile], work);
+                // Asked for and not built: a malloc figure under mimalloc's name would be worse than stopping.
                 if (exitCode != 0)
-                    objectFile = null;
+                    throw new InvalidOperationException($"FROGLET_BENCH_MALLOC=mimalloc: mimalloc did not build with {compiler}.");
                 s_mimallocObjects[compiler] = objectFile;
             }
         }
         return objectFile is null ? [] : ["-DFROGLET_MIMALLOC", "-I", Path.Combine(directory, "include"), objectFile];
+    }
+
+    /// <summary>
+    /// A resource object holding the manifest that asks Windows for the Segment Heap (heapType, Windows 10 2004 and
+    /// later): the process heap and every heap the process creates, the C library's included, become segment heaps.
+    /// Built once per compiler with the windres beside it (MinGW).
+    /// </summary>
+    private static string SegmentHeapObject(string compiler)
+    {
+        lock (s_segmentHeapObjects)
+        {
+            if (s_segmentHeapObjects.TryGetValue(compiler, out string? cached))
+                return cached;
+            string work = Directory.CreateTempSubdirectory("froglet-segment-heap").FullName;
+            File.WriteAllText(Path.Combine(work, "segment-heap.manifest"), """
+                <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+                <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+                  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+                    <windowsSettings>
+                      <heapType xmlns="http://schemas.microsoft.com/SMI/2020/WindowsSettings">SegmentHeap</heapType>
+                    </windowsSettings>
+                  </application>
+                </assembly>
+                """);
+            File.WriteAllText(Path.Combine(work, "segment-heap.rc"), "1 24 \"segment-heap.manifest\"\n");
+            string windres = Path.GetDirectoryName(compiler) is { Length: > 0 } toolDirectory
+                ? Path.Combine(toolDirectory, "windres")
+                : "windres";
+            string objectFile = Path.Combine(work, "segment-heap.o");
+            (int exitCode, _, string error) = NativeCRunner.Execute(windres,
+                ["segment-heap.rc", "-O", "coff", "-o", objectFile], work);
+            if (exitCode != 0)
+                throw new InvalidOperationException($"FROGLET_BENCH_MALLOC=segment: windres failed: {error.Trim()}");
+            s_segmentHeapObjects[compiler] = objectFile;
+            return objectFile;
+        }
     }
 
     /// <summary>Runs the counted build once, after its warm-up, and reads the allocation counters.</summary>
@@ -255,7 +326,7 @@ internal sealed class NativeBinary : IDisposable
             }
             else if (parts[0] == "maxrss_kb" && Environment.GetEnvironmentVariable("FROGLET_BENCH_RSS_LOG") is { Length: > 0 } log)
             {
-                File.AppendAllText(log, $"{Label}\t{parts[1]}{Environment.NewLine}");
+                File.AppendAllText(log, $"{Label}\t{parts[1].Trim()}{Environment.NewLine}");
             }
             else if (parts[0] == "checksum" &&
                 long.TryParse(parts[1], CultureInfo.InvariantCulture, out long value))
@@ -281,7 +352,11 @@ internal sealed class NativeBinary : IDisposable
             #include <stdlib.h>
             #include <string.h>
             #include <time.h>
-            #if !defined(_WIN32) && !defined(__linux__)
+            #if defined(_WIN32)
+            #define WIN32_LEAN_AND_MEAN
+            #include <windows.h>
+            #include <psapi.h>
+            #elif !defined(__linux__)
             #include <sys/resource.h>
             #endif
 
@@ -338,7 +413,13 @@ internal sealed class NativeBinary : IDisposable
                         printf("maxrss_kb %ld\n", atol(status_line + 6));
                 if (status_file != NULL)
                     fclose(status_file);
-            #elif !defined(_WIN32)
+            #elif defined(_WIN32)
+                /* The peak working set, Windows' VmHWM. K32GetProcessMemoryInfo is in kernel32: no -lpsapi. */
+                PROCESS_MEMORY_COUNTERS memory_counters;
+                memset(&memory_counters, 0, sizeof memory_counters);
+                if (K32GetProcessMemoryInfo(GetCurrentProcess(), &memory_counters, sizeof memory_counters))
+                    printf("maxrss_kb %ld\n", (long)(memory_counters.PeakWorkingSetSize / 1024));
+            #else
                 struct rusage usage;
                 if (getrusage(RUSAGE_SELF, &usage) == 0)
             #if defined(__APPLE__)
