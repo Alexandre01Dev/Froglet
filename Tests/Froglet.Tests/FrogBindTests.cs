@@ -859,6 +859,75 @@ public sealed class FrogBindTests : IDisposable
             $"{type.Reason}|{(type.Pointee is { } pointee ? "-> " + Describe(pointee) : "")}";
     }
 
+    [Theory]
+    [InlineData("bool", "Scalar|Bool|bool||")]
+    [InlineData("char", "Scalar|Int8|char||")]
+    [InlineData("signed char", "Scalar|Int8|signed char||")]
+    [InlineData("unsigned char", "Scalar|UInt8|unsigned char||")]
+    [InlineData("short", "Scalar|Int16|short||")]
+    [InlineData("unsigned short", "Scalar|UInt16|unsigned short||")]
+    [InlineData("int", "Scalar|Int32|int||")]
+    [InlineData("unsigned int", "Scalar|UInt32|unsigned int||")]
+    [InlineData("unsigned", "Scalar|UInt32|unsigned||")]
+    [InlineData("long", "Scalar|CLong|long||")]
+    [InlineData("unsigned long", "Scalar|CULong|unsigned long||")]
+    [InlineData("long long", "Scalar|Int64|long long||")]
+    [InlineData("unsigned long long", "Scalar|UInt64|unsigned long long||")]
+    [InlineData("float", "Scalar|Float32|float||")]
+    [InlineData("double", "Scalar|Float|double||")]
+    [InlineData("std::int8_t", "Scalar|Int8|std::int8_t||")]
+    [InlineData("std::int16_t", "Scalar|Int16|std::int16_t||")]
+    [InlineData("std::int32_t", "Scalar|Int32|std::int32_t||")]
+    [InlineData("std::int64_t", "Scalar|Int64|std::int64_t||")]
+    [InlineData("std::uint8_t", "Scalar|UInt8|std::uint8_t||")]
+    [InlineData("std::uint16_t", "Scalar|UInt16|std::uint16_t||")]
+    [InlineData("std::uint32_t", "Scalar|UInt32|std::uint32_t||")]
+    [InlineData("std::uint64_t", "Scalar|UInt64|std::uint64_t||")]
+    [InlineData("std::size_t", "Scalar|UInt64|std::size_t||")]
+    [InlineData("std::ptrdiff_t", "Scalar|Int64|std::ptrdiff_t||")]
+    [InlineData("std::intptr_t", "Scalar|Int64|std::intptr_t||")]
+    [InlineData("std::uintptr_t", "Scalar|UInt64|std::uintptr_t||")]
+    [InlineData("const int &", "Scalar|Int32|int|ref const|")]
+    [InlineData("int &&", "Scalar|Int32|int||")]
+    [InlineData("int const", "Scalar|Int32|int|const|")]
+    [InlineData("void", "Void||||")]
+    [InlineData("const char *", "CString||||")]
+    [InlineData("char *", "Unsupported|||| a raw pointer")]
+    [InlineData("ns::Widget *", "ClassPointer|||| class ns::Widget")]
+    [InlineData("Widget *", "ClassPointer|||| class ns::Widget")]
+    [InlineData("const ns::Widget &", "Class|||ref const| class ns::Widget")]
+    [InlineData("ns::Widget &", "Class|||ref| class ns::Widget")]
+    [InlineData("class ns::Widget", "Class|||| class ns::Widget")]
+    [InlineData("std::string", "String||||")]
+    [InlineData("const std::string &", "String|||ref const|")]
+    [InlineData("std::string &", "Unsupported|||| a std::string the function may change")]
+    [InlineData("std::__cxx11::basic_string<char>", "String||||")]
+    [InlineData("std::basic_string<char, std::char_traits<char>, std::allocator<char>>", "String||||")]
+    [InlineData("std::__1::string_view", "StringView||||")]
+    [InlineData("std::basic_string_view<char, std::char_traits<char>>", "StringView||||")]
+    [InlineData("std::vector<std::int64_t>", "Vector|Int64|std::int64_t||")]
+    [InlineData("std::vector<double, std::allocator<double>>", "Vector|Float|double||")]
+    [InlineData("const std::vector<int> &", "Vector|Int32|int||")]
+    [InlineData("std::vector<int> &", "Unsupported|||| a std::vector the function may change")]
+    [InlineData("std::vector<bool>", "Unsupported|||| a vector of something other than numbers")]
+    [InlineData("std::span<const std::int64_t>", "Span|Int64|std::int64_t||")]
+    [InlineData("std::span<const double, 18446744073709551615UL>", "Span|Float|double||")]
+    [InlineData("std::span<std::int64_t>", "Unsupported|||| a span the function may write through, or of something other than numbers")]
+    [InlineData("std::span<const bool>", "Unsupported|||| a span the function may write through, or of something other than numbers")]
+    [InlineData("ns::Mode", "Enum|Int32|ns::Mode||")]
+    [InlineData("enum ns::Mode", "Enum|Int32|ns::Mode||")]
+    [InlineData("Mode", "Enum|Int32|ns::Mode||")]
+    [InlineData("std::map<int, int>", "Unsupported|||| a type frog bind cannot pass to C")]
+    public void ACppSpellingIsClassifiedAsTheShimPassesIt(string spelling, string expected)
+    {
+        CppModel model = new();
+        model.Classes.Add(new CppClass { Name = "Widget", QualifiedName = "ns::Widget" });
+        model.Enums.Add(("Mode", "ns::Mode", true, [("A", 0)]));
+        CppType type = new CppBindPlanner(new FrogBindSettings(), FrogBindRules.Parse(""), model).Classify(spelling);
+        Assert.Equal(expected, $"{type.Kind}|{type.Scalar}|{type.CppElement}|{(type.IsReference ? "ref" : "")}{(type.IsReference && type.IsConst ? " " : "")}" +
+            $"{(type.IsConst ? "const" : "")}|{(type.Class is { } found ? " class " + found.QualifiedName : "")}{(type.Reason is { } reason ? " " + reason : "")}");
+    }
+
     [Fact]
     public void ARecordIsSpelledAsCWritesItAndMatchesEveryNameOfIt()
     {

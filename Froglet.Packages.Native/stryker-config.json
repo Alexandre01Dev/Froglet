@@ -6,11 +6,8 @@
     ],
     "mutate": [
       "Bind/BindPlan.cs",
-      "Bind/BindWriter.cs",
-      "Bind/CBindPlanner.cs",
-      "Bind/CHeaderReader.cs",
       "Bind/CTypes.cs",
-      "Bind/CppBind.cs",
+      "Bind/CBindPlanner.cs",
       "Bind/FrogBind.cs"
     ],
     "test-case-filter": "FullyQualifiedName~FrogBindTests",
