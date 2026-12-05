@@ -60,6 +60,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             "mcp" => await Mcp(),
             "ai" => Ai(),
             "debug" => Debug(),
+            "trace" => Trace(),
             "doc" => Doc(),
             "key" => await Key(),
             "yank" => await Yank(),
@@ -77,7 +78,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     private static readonly string[] Commands =
     [
         "new", "init", "run", "build", "check", "test", "explain", "add", "remove", "install", "update", "publish", "search", "list",
-        "registry", "mcp", "ai", "debug", "doc", "key", "yank", "help"
+        "registry", "mcp", "ai", "debug", "trace", "doc", "key", "yank", "help"
     ];
 
     public static bool IsCommand(string name) => Commands.Contains(name) || name is "fmt" or "format";
@@ -706,6 +707,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             .AddModule(http)
             .AddModule(new Froglet.StandardLibrary.Dom.StandardDomModule())
             .AddModule(new Froglet.StandardLibrary.Dom.StandardJsonModule())
+            .AddModule(new Froglet.StandardLibrary.Trace.StandardTraceModule())
             // std.process: the system's programs; a project requests it with 'capability process' (FLET4202).
             .AddModule(new Froglet.StandardLibrary.Process.StandardProcessModule())
             .AddForyModules()

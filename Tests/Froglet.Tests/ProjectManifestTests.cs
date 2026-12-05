@@ -365,6 +365,120 @@ public sealed class ProjectManifestTests
         Assert.Equal("FLET1606", Assert.Single(duplicate.Diagnostics).Code);
     }
 
+    [Fact]
+    public void Blackbox_IsOnWithTheEnginesThresholdWithoutALine()
+    {
+        FletProjectManifestResult result = FletProjectManifest.Parse("include std");
+
+        Assert.True(result.IsSuccess, FormatDiagnostics(result.Diagnostics));
+        Assert.Empty(result.Diagnostics);
+        Assert.Equal(new FletBlackboxSetting(true, null), result.Manifest!.Blackbox);
+        Assert.Same(FletBlackboxSetting.Default, result.Manifest.Blackbox);
+    }
+
+    [Theory]
+    [InlineData("blackbox on", true, null)]
+    [InlineData("blackbox off", false, null)]
+    [InlineData("blackbox on hitch 50", true, 50.0)]
+    [InlineData("blackbox on hitch 33.4ms", true, 33.4)]
+    [InlineData("blackbox off hitch 1", false, 1.0)]
+    [InlineData("blackbox on hitch 600000ms", true, 600000.0)]
+    [InlineData("blackbox on hitch 2.5e1", true, 25.0)]
+    [InlineData("blackbox on hitch .5e1ms", true, 5.0)]
+    [InlineData("\tblackbox\ton  hitch\t16 ; # sixty frames a second", true, 16.0)]
+    [InlineData("blackbox on;", true, null)]
+    public void Blackbox_ReadsAValidLine(string line, bool enabled, double? hitchMs)
+    {
+        FletProjectManifestResult result = FletProjectManifest.Parse(line);
+
+        Assert.True(result.IsSuccess, FormatDiagnostics(result.Diagnostics));
+        Assert.Empty(result.Diagnostics);
+        Assert.Equal(new FletBlackboxSetting(enabled, hitchMs), result.Manifest!.Blackbox);
+    }
+
+    [Theory]
+    [InlineData("blackbox")]
+    [InlineData("blackbox yes")]
+    [InlineData("blackbox ON")]
+    [InlineData("blackbox on hitch")]
+    [InlineData("blackbox on hitch 50 ms")]
+    [InlineData("blackbox on threshold 50")]
+    [InlineData("blackbox on hitch 0")]
+    [InlineData("blackbox on hitch 0.5")]
+    [InlineData("blackbox on hitch -5")]
+    [InlineData("blackbox on hitch 600001")]
+    [InlineData("blackbox on hitch 1e400")]
+    [InlineData("blackbox on hitch inf")]
+    [InlineData("blackbox on hitch NaN")]
+    [InlineData("blackbox on hitch 50s")]
+    [InlineData("blackbox on hitch 5_0")]
+    [InlineData("blackbox on hitch 0x10")]
+    [InlineData("blackbox on hitch 1e")]
+    [InlineData("blackbox on hitch ms")]
+    [InlineData("blackbox on hitch 50 extra")]
+    public void Blackbox_IgnoresAnInvalidLineWithAWarningNamingIt(string line)
+    {
+        FletProjectManifestResult result = FletProjectManifest.Parse("blackbox off hitch 40\n" + line + "\n");
+
+        Assert.True(result.IsSuccess, FormatDiagnostics(result.Diagnostics));
+        Diagnostic warning = Assert.Single(result.Diagnostics);
+        Assert.Equal("FLET1521", warning.Code);
+        Assert.Equal(FletDiagnosticSeverity.Warning, warning.Severity);
+        Assert.Equal(2, warning.Position.Line);
+        Assert.Contains("Line 2", warning.Message, StringComparison.Ordinal);
+        // The invalid line changes nothing: the earlier valid one stands.
+        Assert.Equal(new FletBlackboxSetting(false, 40), result.Manifest!.Blackbox);
+    }
+
+    [Fact]
+    public void Blackbox_TheLastValidLineCounts()
+    {
+        FletProjectManifestResult result = FletProjectManifest.Parse("""
+            blackbox off
+            include std
+            blackbox on hitch 25
+            blackbox on hitch 0
+            """);
+
+        Assert.True(result.IsSuccess, FormatDiagnostics(result.Diagnostics));
+        Assert.Equal("FLET1521", Assert.Single(result.Diagnostics).Code);
+        Assert.Equal(new FletBlackboxSetting(true, 25), result.Manifest!.Blackbox);
+
+        FletProjectManifestResult reset = FletProjectManifest.Parse("blackbox on hitch 25\nblackbox off");
+        Assert.Equal(new FletBlackboxSetting(false, null), reset.Manifest!.Blackbox);
+    }
+
+    [Fact]
+    public void Blackbox_CannotBeClaimedByAHostDirectiveProvider()
+    {
+        Assert.False(FletProjectManifestLoader.IsClaimableKeyword("blackbox"));
+    }
+
+    [Fact]
+    public void Blackbox_AWarningKeepsTheErrorsOfAnInvalidManifest()
+    {
+        FletProjectManifestResult result = FletProjectManifest.Parse("blackbox maybe\nedition loose");
+
+        Assert.False(result.IsSuccess);
+        Assert.Null(result.Manifest);
+        Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Code == "FLET1509");
+        Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Code == "FLET1521");
+    }
+
+    [Fact]
+    public void Compile_KeepsTheManifestsBlackboxWarningAndSucceeds()
+    {
+        using TemporaryProject project = new();
+        project.Write(FletProjectManifest.DefaultFileName, "include std\nblackbox sometimes\n");
+        string entryPath = project.Write("main.flet", "print(\"ok\");");
+
+        FletCompilationResult compilation = CompileFile(entryPath, CreateHost());
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation.Diagnostics));
+        Assert.Equal("FLET1521", Assert.Single(compilation.Diagnostics).Code);
+        Assert.Equal(FletBlackboxSetting.Default, compilation.Manifest!.Blackbox);
+    }
+
     private static FletCompilationResult CompileFile(string filePath, FletHost host) =>
         FletCompilation.Create(File.ReadAllText(filePath), filePath).Compile(host);
 

@@ -1275,7 +1275,7 @@ internal sealed class SourceModuleGraphBuilder
             ? SyntaxTree.Parse(text)
             : _extensions.ParseAndLower(text, _diagnostics);
         // json.decode<T>: the module again, with the decoders it asks for appended (FletJsonDecodeSynthesis).
-        if (FletSourceSynthesis.Generate(tree) is not { } decoders)
+        if (FletSourceSynthesis.Generate(tree, _host.BuildTarget) is not { } decoders)
             return tree;
         SourceText augmented = text.Append("\n" + decoders);
         return _extensions is null

@@ -2386,6 +2386,165 @@ public sealed partial class CLibraryTests(ITestOutputHelper output)
             """.ReplaceLineEndings("\n"), BuildAndRun(compiler, library, main).ReplaceLineEndings("\n"));
     }
 
+    private const string TracePageSource = """
+        include std.trace as trace;
+
+        export fun start() {
+            trace.mark("start");
+            trace.mark("loaded", "42 rows");
+            trace.measure("outer", fun() {
+                trace.mark("inside");
+                trace.measure("inner", fun() { trace.mark("deepest"); });
+            });
+        }
+
+        export fun early(skip: Bool) {
+            trace.measure("early", fun() {
+                if (skip) { return; }
+                trace.mark("worked");
+            });
+            trace.mark("after");
+        }
+
+        export fun fails(index: Int): Int {
+            var found = 0;
+            trace.measure("fails", fun() {
+                var items: List<Int> = [1, 2];
+                found = items[index];
+            });
+            return found;
+        }
+
+        export fun caught() {
+            try {
+                trace.measure("throws", fun() { throw Error("Boom", "it threw"); });
+            }
+            catch (error) {
+                trace.mark("caught", error.message);
+            }
+        }
+
+        export fun deep(levels: Int) {
+            if (levels > 0) {
+                trace.measure("level", fun() { deep(levels - 1); });
+            }
+        }
+
+        export fun ask(reason: String): Bool {
+            return trace.report(reason);
+        }
+        """;
+
+    /// <summary>
+    /// std.trace natively: trace.mark is the page host's operation 180 (the name in <c>text</c>, the detail in
+    /// <c>text2</c>), a measure's begin 181 and its end 182, trace.report 183 (its answer the host's <c>value</c>). The
+    /// end is sent on every way out of the measured block — its end, an early return, a failure that stops the call, an
+    /// error caught around it — and in order. Without a host nothing is sent and report answers false; a host that
+    /// refuses the operations (one older than the black box) fails nothing; of nested measures only the 64 innermost
+    /// reach the host, each end matching its begin. Compiled under ASan and UBSan, as the other libraries are.
+    /// </summary>
+    [Fact]
+    public void APageScriptTracesThroughItsHostAndEndsEveryMeasure()
+    {
+        FletHost pageHost = new FletHostBuilder()
+            .AddStandardLoweringHandlers()
+            .AddModule(new Froglet.StandardLibrary.StandardFletModule(TextWriter.Null), exposeGlobally: true)
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardDomModule())
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardJsonModule())
+            .AddModule(new Froglet.StandardLibrary.Trace.StandardTraceModule())
+            .Build();
+        FletCLibraryResult library = FletCLibrary.CompileSource(TracePageSource, "<memory>", "page", pageHost,
+            out FletCompilationResult compilation, "page.flet");
+        Assert.True(compilation.IsSuccess, string.Join("\n", compilation.Diagnostics));
+        Assert.True(library.IsSuccess, string.Join("\n", library.Diagnostics));
+        Assert.Contains("page_dom_attach", library.ExportedSymbols);
+        Assert.Contains("froglet_trace_send(180u", library.Source);
+        if (Need(CCompiler(), "C compiler") is not { } compiler)
+            return;
+        string main = CPrelude("page") + """
+            static int refusing = 0;
+            static int64_t answer = 1;
+            static int depth = 0;
+            static int deepest = 0;
+            static int quiet = 0;
+            static void host(void *context, const FrogletDomCall *call, FrogletDomResult *result) {
+                (void)context;
+                memset(result, 0, sizeof *result);
+                if (call->op == 181 && !refusing && ++depth > deepest) deepest = depth;
+                if (call->op == 182 && !refusing) depth--;
+                if (quiet)
+                    return;
+                printf("[%u", (unsigned)call->op);
+                if (call->text != NULL)
+                    printf(" '%.*s'", (int)call->text_length, call->text);
+                if (call->text2 != NULL)
+                    printf(" '%.*s'", (int)call->text2_length, call->text2);
+                printf("]");
+                if (refusing)
+                    result->status = 1;
+                if (call->op == 183)
+                    result->value = answer;
+            }
+            int main(void) {
+                if (page_runtime_create(&rt) != PAGE_OK)
+                    return 1;
+                line("no host");
+                if (report(page_start(rt), 1)) {
+                    bool asked = true;
+                    if (report(page_ask(rt, "why", 3, &asked), 1)) print_bool(asked);
+                }
+                if (!report(page_dom_attach(rt, host, NULL), 1)) return 1;
+                printf("\n");
+                line("start");
+                if (report(page_start(rt), 1)) printf("\n");
+                line("early return");
+                if (report(page_early(rt, true), 1)) printf("\n");
+                line("no early return");
+                if (report(page_early(rt, false), 1)) printf("\n");
+                line("failure");
+                int64_t found = 0;
+                report(page_fails(rt, 5, &found), 0);
+                line("no failure");
+                if (report(page_fails(rt, 1, &found), 1)) printf("%lld\n", (long long)found);
+                line("caught");
+                if (report(page_caught(rt), 1)) printf("\n");
+                line("report");
+                bool written = false;
+                if (report(page_ask(rt, "slow click", 10, &written), 1)) print_bool(written);
+                answer = 0;
+                line("report refused");
+                if (report(page_ask(rt, "again", 5, &written), 1)) print_bool(written);
+                refusing = 1;
+                answer = 1;
+                line("refusing host");
+                if (report(page_start(rt), 1)) printf("\n");
+                line("refusing report");
+                if (report(page_ask(rt, "no", 2, &written), 1)) print_bool(written);
+                refusing = 0;
+                quiet = 1;
+                line("100 levels");
+                if (report(page_deep(rt, 100), 1)) printf("deepest %d, open %d\n", deepest, depth);
+                page_runtime_destroy(rt);
+                return 0;
+            }
+            """;
+        Assert.Equal("""
+            no host: ok ok false
+            ok 
+            start: [180 'start'][180 'loaded' '42 rows'][181 'outer'][180 'inside'][181 'inner'][180 'deepest'][182][182]ok 
+            early return: [181 'early'][182][180 'after']ok 
+            no early return: [181 'early'][180 'worked'][182][180 'after']ok 
+            failure: [181 'fails'][182]status 2 FLET2501
+            no failure: [181 'fails'][182]ok 2
+            caught: [181 'throws'][182][180 'caught' 'it threw']ok 
+            report: [183 'slow click']ok true
+            report refused: [183 'again']ok false
+            refusing host: [180 'start'][180 'loaded' '42 rows'][181 'outer'][180 'inside'][181 'inner'][180 'deepest']ok 
+            refusing report: [183 'no']ok false
+            100 levels: ok deepest 64, open 0
+            """.ReplaceLineEndings("\n"), BuildAndRun(compiler, library, main).ReplaceLineEndings("\n"));
+    }
+
     private const string TimersPageSource = """
         include std.dom;
 

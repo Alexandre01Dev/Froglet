@@ -17,6 +17,7 @@ public sealed class FletProjectManifest
         FletEdition edition = FletEdition.Gradual,
         IReadOnlyDictionary<string, object?>? directives = null,
         FletPackageMetadata? package = null,
+        FletBlackboxSetting? blackbox = null,
         FletProjectPlatforms? platforms = null)
     {
         FilePath = filePath;
@@ -28,8 +29,15 @@ public sealed class FletProjectManifest
         Edition = edition;
         Directives = directives ?? new Dictionary<string, object?>(StringComparer.Ordinal);
         Package = package ?? FletPackageMetadata.Empty;
+        Blackbox = blackbox ?? FletBlackboxSetting.Default;
         Platforms = platforms ?? FletProjectPlatforms.None(filePath);
     }
+
+    /// <summary>
+    /// The engine's black box from <c>blackbox on|off [hitch &lt;ms&gt;]</c>: on, at the engine's own slow-frame
+    /// threshold, without a line. The last valid line counts; an invalid one changes nothing (warning FLET1521).
+    /// </summary>
+    public FletBlackboxSetting Blackbox { get; }
 
     /// <summary>
     /// What the manifest says of platforms (FROGLET_SPEC.md §15.4): the <c>platforms</c> line, the application's
@@ -157,7 +165,31 @@ public sealed class FletProjectManifestResult
 
     public IReadOnlyList<Diagnostic> Diagnostics { get; }
 
-    public bool IsSuccess => Diagnostics.Count == 0;
+    /// <summary>
+    /// True when no diagnostic is an error. Warnings (an ignored <c>blackbox</c> line) leave the manifest usable and
+    /// are kept in <see cref="Diagnostics"/>.
+    /// </summary>
+    public bool IsSuccess => Diagnostics.All(diagnostic => diagnostic.Severity != FletDiagnosticSeverity.Error);
+}
+
+/// <summary>
+/// The <c>blackbox on|off [hitch &lt;ms&gt;]</c> line of a project manifest: whether the engine keeps its black box (the
+/// last 30 s of spans, markers, counters and logs, written as a report on a slow frame, a crash or on demand) and,
+/// when given, the frame time in milliseconds past which a frame counts as slow. The host applies it, natively with
+/// <c>frog_trace_configure(enabled, hitch_ms)</c>.
+/// </summary>
+/// <param name="Enabled">Whether the black box is on (the default).</param>
+/// <param name="HitchMs">The slow-frame threshold, from 1 to 600000 ms, or null to keep the engine's own.</param>
+public sealed record FletBlackboxSetting(bool Enabled, double? HitchMs)
+{
+    /// <summary>The setting without a <c>blackbox</c> line: on, with the engine's own threshold.</summary>
+    public static FletBlackboxSetting Default { get; } = new(true, null);
+
+    /// <summary>The smallest hitch threshold a line may give, in milliseconds.</summary>
+    public const double MinimumHitchMs = 1;
+
+    /// <summary>The largest hitch threshold a line may give, in milliseconds (ten minutes).</summary>
+    public const double MaximumHitchMs = 600_000;
 }
 
 internal sealed record FletAutoInclude(

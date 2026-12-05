@@ -362,7 +362,8 @@ configured with `gc_budget_ns` collects for at most that long and leaves the res
 ## Pages (ABI 2)
 
 ABI 2 adds what a page script needs ([dom.md](dom.md)); a library that does not include std.dom exports nothing more,
-its only change being the version. A library whose logic includes std.dom (or std.json) also exports:
+its only change being the version. A library whose logic includes std.dom (or std.json, or calls std.trace) also
+exports:
 
 ```c
 logic_status logic_dom_attach(logic_runtime *runtime, FrogletDomHostFn host, void *context);
@@ -393,6 +394,15 @@ every closure until then). A host that never forgets keeps them until `runtime_d
 that fails returns `<LIB>_FAILED` with the error, which the host reports and goes on, as a browser reports a
 listener's exception. std.json's documents are freed when the call from the host returns (FLET3302 for a value kept
 longer).
+
+std.trace reaches the engine's black box through the same function: `trace.mark(name, detail)` is `op` 180 (`text`
+the name, `text2` the detail, absent when the call gave none), a measure's begin 181 (`text` the name) and its end 182
+(nothing else), `trace.report(reason)` 183 (`text` the reason; `value` non-zero when a report is being written). The
+end of `trace.measure(name, fun() { … })` is sent on every way out of the block: its end, an early `return`, a
+failure, whether it stops the call or is caught around the measure. Tracing never fails a script: without a host, or
+when the host answers a non-zero `status` (one older than the black box), a call does nothing and `report` is
+false; nothing is sent for a measure nested deeper than 64, and an end only for a begin the host accepted. LilyFrame's
+host cuts names to 120 bytes and details to 1000, and ends the measures still open when a call into the logic returns.
 
 LilyFrame's host (`native/lilyframe-host/src/froglet/dom.rs`) implements the function on its copy of the page,
 checks every call as the web build does, and turns the changes into the page's mutation records.

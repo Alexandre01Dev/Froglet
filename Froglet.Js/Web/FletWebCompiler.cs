@@ -44,6 +44,7 @@ public static class FletWebCompiler
             .AddModule(new WebPlatformModule())
             .AddModule(new Froglet.StandardLibrary.Dom.StandardDomModule())
             .AddModule(new Froglet.StandardLibrary.Dom.StandardJsonModule())
+            .AddModule(new Froglet.StandardLibrary.Trace.StandardTraceModule())
             .Build();
 
     /// <summary>

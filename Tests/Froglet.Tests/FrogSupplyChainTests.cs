@@ -330,6 +330,8 @@ public sealed class FrogSupplyChainTests : IDisposable
             [nameof(Froglet.StandardLibrary.Dom.StandardJsonModule)] = null,
             // std.platform's natives: the operating system and the form, or what the attached page's root says.
             [nameof(Froglet.StandardLibrary.Platform.NativePlatformModule)] = null,
+            // std.trace reaches only the sink its host installs (the engine's black box): marks, measures, a report.
+            [nameof(Froglet.StandardLibrary.Trace.StandardTraceModule)] = null,
             // std.memory's natives: the runtime's own collector and heap size, nothing outside the process.
             [nameof(Froglet.StandardLibrary.Memory.NativeMemoryModule)] = null,
             // std.process starts the system's programs (FROGLET_SPEC.md §15.4.8).

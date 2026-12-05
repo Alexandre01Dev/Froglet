@@ -2155,6 +2155,38 @@ reporting, not for control flow. An uncaught one ends the program with that code
 Initial namespaces are `Math`, `File`, `Json`, and `Memory`. Initial native utility types are `Buffer` and `Pool`.
 Fallible file and JSON operations always return `Result`.
 
+### 13.6 Tracing: `std.trace`
+
+`include std.trace as trace;` names instants and phases in the engine's black box (the last 30 s of every thread,
+written as a report on a slow frame, a crash or on demand; §15.1.1 turns it on or off):
+
+```flet
+include std.trace as trace;
+
+trace.mark("level loaded", "42 rooms");          // a named instant, with an optional detail
+trace.measure("physics", fun() {                 // a named phase around a block
+    step(world);
+});
+if (trace.report("the player asked")) {          // a report now; true when one is being written
+    print("report written");
+}
+```
+
+`trace.measure(name, body)` takes the block as a function value, `fun() { … }`: Froglet's trailing blocks (§10) give a
+call a List of children, not a block to run later. The phase ends on every way out of the block — its end, an early
+`return`, a failure, caught around the measure or not — because the compiler writes the call as a function with a
+`defer` (`FletTraceSynthesis`). Only the block's synchronous part is measured. `trace.measure` reached other than by a
+direct call (as a function value) fails with `FLET3307`.
+
+Where the calls go depends on the backend:
+- **Virtual machine and typed IL**: the `IFletTraceSink` the host installs on `StandardTraceModule` (its constructor or
+  its `Sink` property): `Mark(name, detail)`, `BeginMeasure(name)`, `EndMeasure()`, `Report(reason)`. Without a sink
+  every call does nothing and `report` answers false; a sink's exception never fails the program.
+- **Native library** (`frog build --lib`): the page host's operations 180 to 183 (c-abi.md, Pages); without a host, or
+  with one that refuses them, nothing happens and `report` answers false. The 64 innermost nested measures are sent.
+- **Web build**: `performance.mark(name, { detail })`, and a mark plus `performance.measure` for a phase; `report`
+  answers false. Every call is guarded, so a page never throws because of tracing.
+
 ## 14. C# Bindings and Extension API
 
 Froglet lets `Core`, games, and external libraries register modules, functions, constants, controlled C# types,
@@ -2904,11 +2936,26 @@ reports `FLET1509`, a second declaration `FLET1510`), and a source file may star
 recorded on the compilation result and the syntax tree. Either form requires `Bool` conditions in `if` expressions
 (§9); the broader strict rule set is a separate phase.
 
+**Black box.** `blackbox on|off [hitch <ms>]` turns the engine's black box on or off for the project's program: the
+last 30 s of every thread's spans, markers, counters and logs, written as a report folder (`resume.md`, `logs.txt`,
+`trace.json`) on a slow frame, a crash, Ctrl+Alt+F12 or a `trace.report` call (`std.trace`, §13). Without a line the
+black box is on, at the engine's own slow-frame threshold. `hitch <ms>` sets that threshold: a decimal number,
+optionally followed by `ms` (`hitch 33.4ms`), finite and from 1 to 600000. Words are split by spaces and tabs, `#`
+starts a comment and a trailing `;` is allowed, as everywhere in the manifest. The last valid line counts; an invalid
+line changes nothing and reports the warning `FLET1521`, naming the line, without failing the build. The setting is
+`FletProjectManifest.Blackbox` (`FletBlackboxSetting { Enabled, HitchMs }`); the host applies it (natively,
+`frog_trace_configure(enabled, hitch_ms)`), and LilyFrame's host reads the same line with the same grammar.
+`frog trace` prints the newest report.
+
+```text
+blackbox on hitch 50     # a frame slower than 50 ms writes a report
+```
+
 **Manifest directives.** `AddManifestDirectiveProvider(IFletManifestDirectiveProvider)` claims the first word of
 manifest lines (for example `web`, `server`, `db`). All claimed lines of a manifest are passed, in order, to the
 provider, which returns diagnostics (mapped to the manifest) and a typed configuration object retrievable from the
 compilation result; a throwing provider reports `FLET1511`. Built-in words (`include`, `feature`, `package`,
-`startup`, `edition`, and the library-package words of §15.1.2: `name`, `version`, `froglet`, `description`,
+`startup`, `edition`, `blackbox`, and the library-package words of §15.1.2: `name`, `version`, `froglet`, `description`,
 `license`, `author`, `repository`, `keywords`, `dependency`, `native`, `registry`, `capabilities`, `upstream`, and
 those of §15.4: `platforms`, `capability`, `app`, `windows`, `macos`, `linux`, `android`, `ios`) cannot be claimed, and a first
 word no provider claims is still rejected with `FLET1501`, so existing manifests parse exactly as before.

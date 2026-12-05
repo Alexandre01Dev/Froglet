@@ -376,7 +376,9 @@ emit scored(7);</code></pre>
 include std
 include core
 edition gradual
+blackbox on hitch 50
 startup Scripts/Game.flet root</code></pre>
+        <p><code>blackbox on|off [hitch &lt;ms&gt;]</code> sets the engine's black box, which keeps the last 30 seconds of every thread and writes a report on a slow frame, a crash or Ctrl+Alt+F12 (<code>frog trace</code> prints the latest). It is on without the line; <code>hitch</code> is the slow-frame threshold, from 1 to 600000 ms. An invalid line is ignored with a warning.</p>
         <p>Startup can target a file, a function or an event. <code>include</code> makes an API visible; <code>feature</code> permits a host capability and <code>use</code> enables it, with no download and no further permission. Local JSON packages and controlled lowering are delivered; arbitrary executable plugins and an online registry are not. <code>edition strict</code> and the <code>strict;</code> header exist, but the <code>Bool</code> check covers only <code>if</code> expressions.</p>
       </section>
 
