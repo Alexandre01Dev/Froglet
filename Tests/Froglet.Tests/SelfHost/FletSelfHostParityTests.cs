@@ -203,54 +203,10 @@ public sealed class FletSelfHostParityTests
         }
     }
 
-    /// <summary>Compiles a call of Driver.flet's runList next to it and runs it on the virtual machine.</summary>
-    private static long RunSelfHost(string listPath, string mode, out string output)
-    {
-        string selfHost = Path.Combine(RepositoryRoot(), "Tools", "FletSelfHost");
-        string driverPath = Path.Combine(selfHost, "parity_driver.flet");
-        string source = "import Driver.{runList};\n\nfun parity(listPath: String, mode: String): Int {\n" +
-            "    return runList(listPath, mode);\n}\n";
-        StringWriter writer = new();
-        FletHost host = new FletHostBuilder()
-            .AddModule(new StandardFletModule(writer), exposeGlobally: true)
-            .AllowNativeLibraries()
-            .Build();
-        FletCompilationResult compilation = FletCompilation.Create(source, driverPath).Compile(host);
-        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
-        using FletVirtualMachine machine = new(compilation.Module!, host);
-        // No instruction budget, as `frog run` gives none: the corpus runs to hundreds of millions of instructions.
-        FletExecutionOptions unlimited = new() { InstructionBudget = long.MaxValue };
-        FletExecutionResult initialization = machine.Execute(unlimited);
-        Assert.True(initialization.IsSuccess, initialization.Error?.ToString());
-        FletExecutionResult call = machine.InvokeFunction(
-            "parity", [FletValue.FromString(listPath), FletValue.FromString(mode)], unlimited);
-        output = writer.ToString();
-        Assert.True(call.IsSuccess, call.Error?.ToString() + output);
-        return call.Value.AsInteger();
-    }
+    private static long RunSelfHost(string listPath, string mode, out string output) =>
+        FletSelfHostPaths.RunDriver("runList", [FletValue.FromString(listPath), FletValue.FromString(mode)], out output);
 
-    /// <summary>
-    /// Removes a temporary directory without letting a failure hide the test's own: a run that stopped between an
-    /// fopen and its fclose leaves a file open in this process.
-    /// </summary>
-    private static void DeleteDirectory(string directory)
-    {
-        try
-        {
-            Directory.Delete(directory, recursive: true);
-        }
-        catch (IOException)
-        {
-        }
-    }
+    private static void DeleteDirectory(string directory) => FletSelfHostPaths.DeleteDirectory(directory);
 
-    private static string RepositoryRoot()
-    {
-        for (DirectoryInfo? directory = new(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
-        {
-            if (File.Exists(Path.Combine(directory.FullName, "Froglet.sln")))
-                return directory.FullName;
-        }
-        throw new InvalidOperationException("The repository root was not found above the test assembly.");
-    }
+    private static string RepositoryRoot() => FletSelfHostPaths.RepositoryRoot();
 }

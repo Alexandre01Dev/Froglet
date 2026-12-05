@@ -1,0 +1,314 @@
+// Port of Froglet/Compilation/Semantics/GenericTypeNames.cs.
+// The parser walks the type name's UTF-16 code units (GAPS.md §1); `ref index: Int` stands for C#'s `ref int index`.
+// The C# record TypeShape is a class (GAPS.md §4): `with` becomes `withArguments`/`withNullable`, ToString is
+// `toString()`. IReadOnlyCollection<string> parameters are a List<String>, IReadOnlyDictionary a Map.
+import Runtime.FletTypeFacts.{FletTypeFacts};
+import Host.Chars.{codeUnitsOf, isLetter, isLetterOrDigit};
+
+/// The structure of a canonical Froglet type name, as the compiler writes it: `Name<A, B>?` or `fun(A, B): R`.
+/// A function type keeps its parameter types in `arguments` and its result in `functionReturn`; it is never nullable.
+export class TypeShape {
+    var name: String;
+    var arguments: List<TypeShape>;
+    var isNullable: Bool;
+    var functionReturn: TypeShape?;
+
+    init(name: String, arguments: List<TypeShape>, isNullable: Bool, functionReturn: TypeShape? = null) {
+        this.name = name;
+        this.arguments = arguments;
+        this.isNullable = isNullable;
+        this.functionReturn = functionReturn;
+    }
+
+    fun isFunction(): Bool {
+        return this.functionReturn != null;
+    }
+
+    fun isSimpleName(): Bool {
+        return !this.isFunction() && this.arguments.length == 0;
+    }
+
+    fun withNullable(nullable: Bool): TypeShape {
+        if (this.isFunction() || this.name == FletTypeFacts.nullType) {
+            return this;
+        }
+        return TypeShape(this.name, this.arguments, nullable, this.functionReturn);
+    }
+
+    /// `this with { Arguments = ..., FunctionReturn = ... }`.
+    fun withArguments(arguments: List<TypeShape>, functionReturn: TypeShape?): TypeShape {
+        return TypeShape(this.name, arguments, this.isNullable, functionReturn);
+    }
+
+    fun toString(): String {
+        List<String> builder = [];
+        this.append(builder);
+        var text = "";
+        for (part in builder) {
+            text = text + part;
+        }
+        return text;
+    }
+
+    fun append(builder: List<String>) {
+        TypeShape? functionReturn = this.functionReturn;
+        if (functionReturn != null) {
+            builder.add("fun(");
+            this.appendArguments(builder);
+            builder.add("): ");
+            functionReturn.append(builder);
+            return;
+        }
+        builder.add(this.name);
+        if (this.arguments.length > 0) {
+            builder.add("<");
+            this.appendArguments(builder);
+            builder.add(">");
+        }
+        if (this.isNullable) {
+            builder.add("?");
+        }
+    }
+
+    fun appendArguments(builder: List<String>) {
+        for (index in 0..this.arguments.length) {
+            if (index > 0) {
+                builder.add(", ");
+            }
+            this.arguments[index].append(builder);
+        }
+    }
+}
+
+/// Parsing, substitution and unification over canonical type names, for simple generics.
+export class GenericTypeNames {
+    /// Parses a canonical type name; returns null for text that is not one.
+    static fun tryParse(typeName: String): TypeShape? {
+        List<Int> codes = codeUnitsOf(typeName);
+        var index = 0;
+        TypeShape? shape = GenericTypeNames.parseType(typeName, codes, ref index);
+        GenericTypeNames.skipSpaces(codes, ref index);
+        if (shape != null && index == codes.length) {
+            return shape;
+        }
+        return null;
+    }
+
+    /// The name a generic instance is declared under, without its arguments or nullable suffix.
+    static fun getBaseName(typeName: String): String {
+        String nonNullable = FletTypeFacts.getNonNullableTypeName(typeName);
+        Int genericStart = nonNullable.indexOf("<");
+        return if (genericStart > 0) nonNullable.substring(0, genericStart) else nonNullable;
+    }
+
+    /// The type arguments written on a generic instance, or an empty list.
+    static fun getTypeArguments(typeName: String): List<String> {
+        List<String> result = [];
+        TypeShape? shape = GenericTypeNames.tryParse(typeName);
+        if (shape == null || shape.isFunction()) {
+            return result;
+        }
+        for (argument in shape.arguments) {
+            result.add(argument.toString());
+        }
+        return result;
+    }
+
+    /// Replaces every parameter named in `arguments` by its argument. A nullable use of a parameter bound to a
+    /// nullable argument stays singly nullable: `T?` with `T = Int?` is `Int?`, never `Int??`.
+    static fun substitute(typeName: String, arguments: Map<String, String>): String {
+        if (arguments.length == 0) {
+            return typeName;
+        }
+        TypeShape? shape = GenericTypeNames.tryParse(typeName);
+        if (shape == null) {
+            return typeName;
+        }
+        return GenericTypeNames.substituteShape(shape, arguments).toString();
+    }
+
+    static fun substituteShape(shape: TypeShape, arguments: Map<String, String>): TypeShape {
+        if (shape.isSimpleName() && arguments.containsKey(shape.name)) {
+            String replacement = arguments[shape.name];
+            TypeShape? replacementShape = GenericTypeNames.tryParse(replacement);
+            if (replacementShape == null) {
+                return shape;
+            }
+            return if (shape.isNullable) replacementShape.withNullable(true) else replacementShape;
+        }
+        if (shape.arguments.length == 0 && !shape.isFunction()) {
+            return shape;
+        }
+        List<TypeShape> substituted = [];
+        for (argument in shape.arguments) {
+            substituted.add(GenericTypeNames.substituteShape(argument, arguments));
+        }
+        TypeShape? functionReturn = shape.functionReturn;
+        TypeShape? newReturn = null;
+        if (functionReturn != null) {
+            newReturn = GenericTypeNames.substituteShape(functionReturn, arguments);
+        }
+        return shape.withArguments(substituted, newReturn);
+    }
+
+    /// Whether a type mentions any of the given parameter names.
+    static fun mentions(typeName: String, parameters: List<String>): Bool {
+        if (parameters.length == 0) {
+            return false;
+        }
+        TypeShape? shape = GenericTypeNames.tryParse(typeName);
+        return shape != null && GenericTypeNames.mentionsShape(shape, parameters);
+    }
+
+    /// The C# overload Mentions(TypeShape, IReadOnlyCollection<string>).
+    static fun mentionsShape(shape: TypeShape, parameters: List<String>): Bool {
+        if (shape.isSimpleName() && parameters.contains(shape.name)) {
+            return true;
+        }
+        for (argument in shape.arguments) {
+            if (GenericTypeNames.mentionsShape(argument, parameters)) {
+                return true;
+            }
+        }
+        TypeShape? functionReturn = shape.functionReturn;
+        return functionReturn != null && GenericTypeNames.mentionsShape(functionReturn, parameters);
+    }
+
+    /// Lines a declared type up against an actual one and records, for each parameter met, the actual type found in
+    /// its position. Nothing is recorded where the two shapes diverge.
+    static fun unify(declaredType: String, actualType: String, parameters: List<String>, observations: Map<String, List<String>>) {
+        TypeShape? declared = GenericTypeNames.tryParse(declaredType);
+        TypeShape? actual = GenericTypeNames.tryParse(actualType);
+        if (declared != null && actual != null) {
+            GenericTypeNames.unifyShapes(declared, actual, parameters, observations);
+        }
+    }
+
+    static fun unifyShapes(declared: TypeShape, actual: TypeShape, parameters: List<String>, observations: Map<String, List<String>>) {
+        if (declared.isSimpleName() && parameters.contains(declared.name)) {
+            if (declared.isNullable && actual.name == FletTypeFacts.nullType && actual.isSimpleName()) {
+                return;
+            }
+            TypeShape observed = if (declared.isNullable) actual.withNullable(false) else actual;
+            if (!observations.containsKey(declared.name)) {
+                List<String> fresh = [];
+                observations[declared.name] = fresh;
+            }
+            List<String> found = observations[declared.name];
+            found.add(observed.toString());
+            return;
+        }
+        if (declared.isFunction() != actual.isFunction() || declared.arguments.length != actual.arguments.length) {
+            return;
+        }
+        if (!declared.isFunction() && declared.name != actual.name) {
+            return;
+        }
+        for (index in 0..declared.arguments.length) {
+            GenericTypeNames.unifyShapes(declared.arguments[index], actual.arguments[index], parameters, observations);
+        }
+        TypeShape? declaredReturn = declared.functionReturn;
+        if (declaredReturn != null) {
+            GenericTypeNames.unifyShapes(declaredReturn, actual.functionReturn as TypeShape, parameters, observations);
+        }
+    }
+
+    static fun parseType(text: String, codes: List<Int>, ref index: Int): TypeShape? {
+        GenericTypeNames.skipSpaces(codes, ref index);
+        Int nameStart = index;
+        if (index >= codes.length || !GenericTypeNames.isNameStart(codes[index])) {
+            return null;
+        }
+        // '.' (46) between name parts.
+        while (index < codes.length && (GenericTypeNames.isNamePart(codes[index]) ||
+                codes[index] == 46 && index + 1 < codes.length && GenericTypeNames.isNameStart(codes[index + 1]))) {
+            index += 1;
+        }
+        String name = text.substring(nameStart, index - nameStart);
+        // '(' (40)
+        if (name == "fun" && index < codes.length && codes[index] == 40) {
+            index += 1;
+            // ')' (41)
+            List<TypeShape>? parameters = GenericTypeNames.parseList(text, codes, ref index, 41);
+            if (parameters == null) {
+                return null;
+            }
+            GenericTypeNames.skipSpaces(codes, ref index);
+            // ':' (58)
+            if (index >= codes.length || codes[index] != 58) {
+                return null;
+            }
+            index += 1;
+            TypeShape? result = GenericTypeNames.parseType(text, codes, ref index);
+            if (result == null) {
+                return null;
+            }
+            return TypeShape("fun", parameters, false, result);
+        }
+
+        List<TypeShape> arguments = [];
+        GenericTypeNames.skipSpaces(codes, ref index);
+        // '<' (60)
+        if (index < codes.length && codes[index] == 60) {
+            index += 1;
+            // '>' (62)
+            List<TypeShape>? parsed = GenericTypeNames.parseList(text, codes, ref index, 62);
+            if (parsed == null || parsed.length == 0) {
+                return null;
+            }
+            arguments = parsed;
+        }
+        GenericTypeNames.skipSpaces(codes, ref index);
+        var nullable = false;
+        // '?' (63)
+        if (index < codes.length && codes[index] == 63) {
+            nullable = true;
+            index += 1;
+        }
+        return TypeShape(name, arguments, nullable);
+    }
+
+    static fun parseList(text: String, codes: List<Int>, ref index: Int, close: Int): List<TypeShape>? {
+        List<TypeShape> items = [];
+        GenericTypeNames.skipSpaces(codes, ref index);
+        if (index < codes.length && codes[index] == close) {
+            index += 1;
+            return items;
+        }
+        while (true) {
+            TypeShape? item = GenericTypeNames.parseType(text, codes, ref index);
+            if (item == null) {
+                return null;
+            }
+            items.add(item);
+            GenericTypeNames.skipSpaces(codes, ref index);
+            // ',' (44)
+            if (index < codes.length && codes[index] == 44) {
+                index += 1;
+                continue;
+            }
+            if (index < codes.length && codes[index] == close) {
+                index += 1;
+                return items;
+            }
+            return null;
+        }
+        return null;
+    }
+
+    static fun skipSpaces(codes: List<Int>, ref index: Int) {
+        // ' ' (32)
+        while (index < codes.length && codes[index] == 32) {
+            index += 1;
+        }
+    }
+
+    // '_' (95)
+    static fun isNameStart(value: Int): Bool {
+        return isLetter(value) || value == 95;
+    }
+
+    static fun isNamePart(value: Int): Bool {
+        return isLetterOrDigit(value) || value == 95;
+    }
+}

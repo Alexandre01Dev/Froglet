@@ -1,0 +1,104 @@
+// The compiler's view of Froglet/ProjectSystem/FletProjectManifest.cs and FletPackageMetadata.cs: the members the
+// module graph (SourceModuleGraph) and the bytecode compiler read, with FletAutoInclude and
+// FletProjectFeatureAuthorization, which C# declares in FletProjectManifest.cs. They live here and not in
+// FletProjectSettings.flet because the settings hold a manifest and Froglet refuses an import cycle.
+//
+// Not ported: reading a manifest (FletProjectManifestLoader, Discover, Parse), the startup, the black box setting, the
+// directives of manifest directive providers, the manifest format, the dependencies with their version ranges, and
+// FletProjectPlatforms beyond the platform names of its 'platforms' line (`platformsTargeted`). A driver that reads a
+// manifest builds this view; the parity corpus compiles programs whose manifest has no dependency.
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import ProjectSystem.FletEdition.{FletEdition};
+
+/// A line `include <module>` of a manifest: an auto-included native module, and where the line is.
+export class FletAutoInclude {
+    var moduleName: String = "";
+    var source: SourceText;
+    var span: TextSpan;
+
+    init(moduleName: String, source: SourceText, span: TextSpan) {
+        this.moduleName = moduleName;
+        this.source = source;
+        this.span = span;
+    }
+}
+
+/// A line `feature <name> [permissions]` of a manifest. `permissions` holds FletFeaturePermission's flags
+/// (Hosting/FletHost.flet).
+export class FletProjectFeatureAuthorization {
+    var name: String = "";
+    var permissions: Int = 0;
+    var source: SourceText;
+    var span: TextSpan;
+
+    init(name: String, permissions: Int, source: SourceText, span: TextSpan) {
+        this.name = name;
+        this.permissions = permissions;
+        this.source = source;
+        this.span = span;
+    }
+}
+
+/// The library-package lines of a manifest, as far as the compiler reads them.
+export class FletPackageMetadata {
+    var name: String? = null;
+    /// FletSemanticVersion's text, or null.
+    var version: String? = null;
+    /// The capabilities its 'capabilities' line declares, in documented order.
+    var capabilities: List<String> = [];
+    /// Whether the manifest has a 'capabilities' line (even an empty one).
+    var declaresCapabilities: Bool = false;
+    /// Every library a 'native' line names.
+    var nativeLibraryNames: List<String> = [];
+
+    init(name: String?, version: String?, capabilities: List<String>, declaresCapabilities: Bool, nativeLibraryNames: List<String>) {
+        this.name = name;
+        this.version = version;
+        this.capabilities = capabilities;
+        this.declaresCapabilities = declaresCapabilities;
+        this.nativeLibraryNames = nativeLibraryNames;
+    }
+
+    /// FletPackageMetadata.Empty.
+    static fun empty(): FletPackageMetadata {
+        List<String> none = [];
+        List<String> noLibraries = [];
+        return FletPackageMetadata(null, null, none, false, noLibraries);
+    }
+}
+
+export class FletProjectManifest {
+    static var defaultFileName: String = "project.pad";
+
+    var filePath: String = "";
+    var autoIncludes: List<String> = [];
+    var includes: List<FletAutoInclude> = [];
+    var authorizedFeatures: List<FletProjectFeatureAuthorization> = [];
+    var packageReferences: List<String> = [];
+    var edition: FletEdition;
+    var package: FletPackageMetadata;
+    /// FletProjectPlatforms.Targeted's names (in FletPlatforms.Platforms order), or null without a 'platforms' line.
+    var platformsTargeted: List<String>? = null;
+    /// NativeLibraries (C#: `=> Package.NativeLibraryNames`): the native libraries this project's extern declarations
+    /// may load. A field, not a method, because the bytecode compiler's Externs part reads it as one; it is the same
+    /// list as package.nativeLibraryNames.
+    var nativeLibraries: List<String> = [];
+
+    init(filePath: String, autoIncludes: List<FletAutoInclude>, authorizedFeatures: List<FletProjectFeatureAuthorization>, packageReferences: List<String>?, edition: FletEdition, package: FletPackageMetadata?, platformsTargeted: List<String>?) {
+        this.filePath = filePath;
+        List<String> names = [];
+        for (autoInclude in autoIncludes) {
+            names.add(autoInclude.moduleName);
+        }
+        this.autoIncludes = names;
+        this.includes = autoIncludes;
+        this.authorizedFeatures = authorizedFeatures;
+        List<String> none = [];
+        this.packageReferences = packageReferences ?? none;
+        this.edition = edition;
+        this.package = package ?? FletPackageMetadata.empty();
+        this.platformsTargeted = platformsTargeted;
+        this.nativeLibraries = this.package.nativeLibraryNames;
+    }
+}

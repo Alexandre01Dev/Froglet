@@ -1,0 +1,62 @@
+// Port of the part of Froglet/ProjectSystem/FletInstalledPackages.cs the compiler reads: FletInstalledPackage and
+// the lookups of FletInstalledPackageSet. Not ported: FletInstalledPackageSet.Load (frog.lock, .frog/packages, the
+// diagnostics FLET1730 to FLET1733 and FLET1737) and FletInstalledPackage.NativeLibraries; the self-hosted compiler
+// compiles programs with no installed package (FletInstalledPackageSet.empty()).
+import ProjectSystem.FletProjectManifest.{FletProjectManifest};
+import ProjectSystem.FletCapabilities.{FletCapabilities};
+
+/// One library package installed in .frog/packages/<name>/: its folder is a source root that owns the `name`
+/// namespace.
+export class FletInstalledPackage {
+    var name: String = "";
+    var version: String = "";
+    /// The absolute package folder; its modules resolve relative to it.
+    var rootDirectory: String = "";
+    /// The packages this one may import: exactly the ones its manifest declares.
+    var dependencies: List<String> = [];
+    /// The package's own manifest; its include lines are the auto-includes of its modules.
+    var manifest: FletProjectManifest;
+    /// What the package's code may reach: the capabilities frog.lock grants it.
+    var grantedCapabilities: List<String> = [];
+
+    init(name: String, version: String, rootDirectory: String, dependencies: List<String>, manifest: FletProjectManifest, grantedCapabilities: List<String>? = null) {
+        this.name = name;
+        this.version = version;
+        this.rootDirectory = rootDirectory;
+        this.dependencies = dependencies;
+        this.manifest = manifest;
+        this.grantedCapabilities = FletCapabilities.normalize(grantedCapabilities);
+    }
+}
+
+/// The library packages one project compiles against.
+export class FletInstalledPackageSet {
+    /// Every installed package of the graph, ordered by name.
+    var packages: List<FletInstalledPackage> = [];
+    /// The packages the project itself may import: its manifest's dependencies.
+    var directDependencies: List<String> = [];
+    var byName: Map<String, FletInstalledPackage> = {};
+
+    init(packages: List<FletInstalledPackage>, directDependencies: List<String>) {
+        this.packages = packages;
+        this.directDependencies = directDependencies;
+        for (installed in packages) {
+            // ToDictionary: a duplicated name throws.
+            if (this.byName.containsKey(installed.name)) {
+                throw Error("Argument", "An item with the same key has already been added. Key: ${installed.name}");
+            }
+            this.byName[installed.name] = installed;
+        }
+    }
+
+    /// FletInstalledPackageSet.Empty.
+    static fun empty(): FletInstalledPackageSet {
+        List<FletInstalledPackage> none = [];
+        List<String> noDependencies = [];
+        return FletInstalledPackageSet(none, noDependencies);
+    }
+
+    fun tryGet(name: String): FletInstalledPackage? {
+        return this.byName.get(name);
+    }
+}

@@ -1,0 +1,256 @@
+// Port of Froglet/Compilation/Semantics/ControlFlowAnalyzer.cs.
+// HashSet<string> and IReadOnlySet<string> are Set<String>; the record ConstructorFlow is a class (GAPS.md §4).
+import Syntax.SyntaxKind.{SyntaxKind};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Syntax.SyntaxNodes.{SyntaxNode, StatementSyntax, ExpressionSyntax, BlockStatementSyntax, IfStatementSyntax, MatchStatementSyntax, MatchArmSyntax, ExpressionStatementSyntax, ReturnStatementSyntax, ThrowStatementSyntax, TryStatementSyntax, CatchClauseSyntax, FinallyClauseSyntax, WhileStatementSyntax, ForStatementSyntax, MemberAssignmentExpressionSyntax, MemberAccessExpressionSyntax, NameExpressionSyntax};
+
+/// The set of constructor exit states produced by definite-assignment analysis. Each state is the set of required
+/// field names initialized on that path; `continuing` states fall out of the analyzed statements normally while
+/// `returning` states exit through `return`.
+export class ConstructorFlow {
+    var continuing: List<Set<String>>;
+    var returning: List<Set<String>>;
+
+    init(continuing: List<Set<String>>, returning: List<Set<String>>) {
+        this.continuing = continuing;
+        this.returning = returning;
+    }
+}
+
+/// Backend-neutral control-flow analysis over the syntax tree: constructor definite-assignment flow and
+/// statement-termination facts. It reports no diagnostics and keeps no compiler state.
+export class ControlFlowAnalyzer {
+    static fun analyzeConstructorStatements(statements: List<StatementSyntax>, inputStates: List<Set<String>>, requiredFields: Set<String>): ConstructorFlow {
+        List<Set<String>> continuing = [];
+        for (state in inputStates) {
+            continuing.add(ControlFlowAnalyzer.cloneInitializedFields(state));
+        }
+        List<Set<String>> returning = [];
+        for (statement in statements) {
+            List<Set<String>> next = [];
+            for (state in continuing) {
+                ConstructorFlow statementFlow = ControlFlowAnalyzer.analyzeConstructorStatement(statement, state, requiredFields);
+                ControlFlowAnalyzer.addRange(next, statementFlow.continuing);
+                ControlFlowAnalyzer.addRange(returning, statementFlow.returning);
+            }
+            continuing = next;
+            if (continuing.length == 0) {
+                break;
+            }
+        }
+
+        return ConstructorFlow(continuing, returning);
+    }
+
+    static fun analyzeConstructorStatement(statement: StatementSyntax, inputState: Set<String>, requiredFields: Set<String>): ConstructorFlow {
+        if (statement is BlockStatementSyntax block) {
+            List<Set<String>> states = [inputState];
+            return ControlFlowAnalyzer.analyzeConstructorStatements(block.statements, states, requiredFields);
+        }
+        if (statement is IfStatementSyntax ifStatement) {
+            ConstructorFlow thenFlow = ControlFlowAnalyzer.analyzeConstructorStatement(ifStatement.thenStatement, inputState, requiredFields);
+            StatementSyntax? elseStatement = ifStatement.elseStatement;
+            ConstructorFlow elseFlow = ControlFlowAnalyzer.continuingOnly(inputState);
+            if (elseStatement != null) {
+                elseFlow = ControlFlowAnalyzer.analyzeConstructorStatement(elseStatement, inputState, requiredFields);
+            }
+            List<Set<String>> continuing = [];
+            ControlFlowAnalyzer.addRange(continuing, thenFlow.continuing);
+            ControlFlowAnalyzer.addRange(continuing, elseFlow.continuing);
+            List<Set<String>> returning = [];
+            ControlFlowAnalyzer.addRange(returning, thenFlow.returning);
+            ControlFlowAnalyzer.addRange(returning, elseFlow.returning);
+            return ConstructorFlow(continuing, returning);
+        }
+        if (statement is MatchStatementSyntax match) {
+            List<Set<String>> continuing = [];
+            List<Set<String>> returning = [];
+            for (arm in match.arms) {
+                BlockStatementSyntax? armBody = arm.body;
+                StatementSyntax? body = armBody;
+                if (armBody == null) {
+                    body = ExpressionStatementSyntax(arm.value as ExpressionSyntax);
+                }
+                ConstructorFlow flow = ControlFlowAnalyzer.analyzeConstructorStatement(body as StatementSyntax, inputState, requiredFields);
+                ControlFlowAnalyzer.addRange(continuing, flow.continuing);
+                ControlFlowAnalyzer.addRange(returning, flow.returning);
+            }
+            // The analyzer has no type context to prove Bool exhaustiveness.
+            if (!ControlFlowAnalyzer.hasWildcardArm(match.arms)) {
+                continuing.add(ControlFlowAnalyzer.cloneInitializedFields(inputState));
+            }
+            return ConstructorFlow(continuing, returning);
+        }
+        if (statement is ReturnStatementSyntax) {
+            List<Set<String>> none = [];
+            List<Set<String>> returning = [ControlFlowAnalyzer.cloneInitializedFields(inputState)];
+            return ConstructorFlow(none, returning);
+        }
+        if (statement is ThrowStatementSyntax) {
+            List<Set<String>> noContinuing = [];
+            List<Set<String>> noReturning = [];
+            return ConstructorFlow(noContinuing, noReturning);
+        }
+        if (statement is TryStatementSyntax tryStatement) {
+            return ControlFlowAnalyzer.analyzeConstructorTryStatement(tryStatement, inputState, requiredFields);
+        }
+        if (statement is WhileStatementSyntax whileStatement) {
+            ConstructorFlow bodyFlow = ControlFlowAnalyzer.analyzeConstructorStatement(whileStatement.body, inputState, requiredFields);
+            List<Set<String>> continuing = [ControlFlowAnalyzer.cloneInitializedFields(inputState)];
+            return ConstructorFlow(continuing, bodyFlow.returning);
+        }
+        if (statement is ForStatementSyntax forStatement) {
+            ConstructorFlow bodyFlow = ControlFlowAnalyzer.analyzeConstructorStatement(forStatement.body, inputState, requiredFields);
+            List<Set<String>> continuing = [ControlFlowAnalyzer.cloneInitializedFields(inputState)];
+            return ConstructorFlow(continuing, bodyFlow.returning);
+        }
+        if (statement is ExpressionStatementSyntax expressionStatement) {
+            if (expressionStatement.expression is MemberAssignmentExpressionSyntax assignment) {
+                if (assignment.operatorToken.kind == SyntaxKind.EqualsToken) {
+                    String? fieldName = ControlFlowAnalyzer.isRequiredThisField(assignment.target, requiredFields);
+                    if (fieldName != null) {
+                        Set<String> initialized = ControlFlowAnalyzer.cloneInitializedFields(inputState);
+                        initialized.add(fieldName);
+                        List<Set<String>> continuing = [initialized];
+                        List<Set<String>> none = [];
+                        return ConstructorFlow(continuing, none);
+                    }
+                }
+            }
+        }
+        return ControlFlowAnalyzer.continuingOnly(inputState);
+    }
+
+    static fun analyzeConstructorTryStatement(tryStatement: TryStatementSyntax, inputState: Set<String>, requiredFields: Set<String>): ConstructorFlow {
+        ConstructorFlow tryFlow = ControlFlowAnalyzer.analyzeConstructorStatement(tryStatement.tryBody, inputState, requiredFields);
+        List<Set<String>> continuing = [];
+        ControlFlowAnalyzer.addRange(continuing, tryFlow.continuing);
+        List<Set<String>> returning = [];
+        ControlFlowAnalyzer.addRange(returning, tryFlow.returning);
+
+        for (catchClause in tryStatement.catchClauses) {
+            // A throw can occur before any assignment in the try body.
+            ConstructorFlow catchFlow = ControlFlowAnalyzer.analyzeConstructorStatement(catchClause.body, inputState, requiredFields);
+            ControlFlowAnalyzer.addRange(continuing, catchFlow.continuing);
+            ControlFlowAnalyzer.addRange(returning, catchFlow.returning);
+        }
+
+        ConstructorFlow combined = ConstructorFlow(continuing, returning);
+        FinallyClauseSyntax? finallyClause = tryStatement.finallyClause;
+        if (finallyClause == null) {
+            return combined;
+        }
+        return ControlFlowAnalyzer.applyConstructorFinally(combined, finallyClause.body, requiredFields);
+    }
+
+    static fun applyConstructorFinally(input: ConstructorFlow, finallyBody: BlockStatementSyntax, requiredFields: Set<String>): ConstructorFlow {
+        List<Set<String>> continuing = [];
+        List<Set<String>> returning = [];
+        for (state in input.continuing) {
+            ConstructorFlow finallyFlow = ControlFlowAnalyzer.analyzeConstructorStatement(finallyBody, state, requiredFields);
+            ControlFlowAnalyzer.addRange(continuing, finallyFlow.continuing);
+            ControlFlowAnalyzer.addRange(returning, finallyFlow.returning);
+        }
+        for (state in input.returning) {
+            ConstructorFlow finallyFlow = ControlFlowAnalyzer.analyzeConstructorStatement(finallyBody, state, requiredFields);
+            ControlFlowAnalyzer.addRange(returning, finallyFlow.continuing);
+            ControlFlowAnalyzer.addRange(returning, finallyFlow.returning);
+        }
+        return ConstructorFlow(continuing, returning);
+    }
+
+    /// The field name when `target` is `this.<required field>` (C#'s out parameter), else null.
+    static fun isRequiredThisField(target: MemberAccessExpressionSyntax, requiredFields: Set<String>): String? {
+        if (target.receiver is NameExpressionSyntax name) {
+            if (name.identifierToken.kind == SyntaxKind.ThisKeyword && requiredFields.contains(target.nameToken.text)) {
+                return target.nameToken.text;
+            }
+        }
+        return null;
+    }
+
+    static fun cloneInitializedFields(source: Set<String>): Set<String> {
+        Set<String> clone = Set<String>();
+        for (field in source) {
+            clone.add(field);
+        }
+        return clone;
+    }
+
+    /// True when every path through the statement definitely exits with `return` or `throw`.
+    static fun definitelyTerminates(statement: StatementSyntax): Bool {
+        if (statement is ReturnStatementSyntax || statement is ThrowStatementSyntax) {
+            return true;
+        }
+        if (statement is BlockStatementSyntax block) {
+            for (inner in block.statements) {
+                if (ControlFlowAnalyzer.definitelyTerminates(inner)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (statement is IfStatementSyntax conditional) {
+            StatementSyntax? elseStatement = conditional.elseStatement;
+            if (elseStatement != null) {
+                return ControlFlowAnalyzer.definitelyTerminates(conditional.thenStatement) && ControlFlowAnalyzer.definitelyTerminates(elseStatement);
+            }
+            return false;
+        }
+        if (statement is MatchStatementSyntax match) {
+            if (ControlFlowAnalyzer.hasWildcardArm(match.arms)) {
+                for (arm in match.arms) {
+                    BlockStatementSyntax? body = arm.body;
+                    if (body == null || !ControlFlowAnalyzer.definitelyTerminates(body)) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            return false;
+        }
+        if (statement is TryStatementSyntax tryStatement) {
+            FinallyClauseSyntax? finallyClause = tryStatement.finallyClause;
+            if (finallyClause != null && ControlFlowAnalyzer.definitelyTerminates(finallyClause.body)) {
+                return true;
+            }
+            if (tryStatement.catchClauses.length > 0) {
+                if (!ControlFlowAnalyzer.definitelyTerminates(tryStatement.tryBody)) {
+                    return false;
+                }
+                for (clause in tryStatement.catchClauses) {
+                    if (!ControlFlowAnalyzer.definitelyTerminates(clause.body)) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            return false;
+        }
+        return false;
+    }
+
+    // Helpers of the port: List.AddRange, `arms.Any(arm => arm.Wildcard is not null)`, a flow that only continues.
+
+    static fun addRange(target: List<Set<String>>, items: List<Set<String>>) {
+        for (item in items) {
+            target.add(item);
+        }
+    }
+
+    static fun hasWildcardArm(arms: List<MatchArmSyntax>): Bool {
+        for (arm in arms) {
+            if (arm.wildcard != null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// `new ConstructorFlow([CloneInitializedFields(inputState)], [])`.
+    static fun continuingOnly(inputState: Set<String>): ConstructorFlow {
+        List<Set<String>> continuing = [ControlFlowAnalyzer.cloneInitializedFields(inputState)];
+        List<Set<String>> none = [];
+        return ConstructorFlow(continuing, none);
+    }
+}

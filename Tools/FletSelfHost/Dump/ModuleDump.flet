@@ -1,0 +1,309 @@
+// The canonical text of a compiled BytecodeModule and its diagnostics, as FletSelfHostModuleDump.Write writes it on
+// the C# side (Tests/Froglet.Tests/SelfHost/FletSelfHostModuleDump.cs, which also reads it back for the virtual
+// machine). Not a port of a C# file: every line here has its twin there.
+import Host.StringBuilder.{StringBuilder};
+import Dump.DumpWriter.{quote, formatFloat};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Text.TextPosition.{TextPosition};
+import Runtime.FletValue.{FletValue, FletValueKind};
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.Instruction.{Instruction};
+import Bytecode.FletFunction.{FletFunction, FletParameterInfo, FletCapture, FletExportedGlobal, FletEnumDefinition, FletEnumVariantDefinition, FletRecordDefinition, FletRecordFieldDefinition, FletEventHandler};
+import Bytecode.FletClass.{FletClass, FletField, FletStaticField, FletConstructor, FletMethod};
+import Bytecode.FletDebugInfo.{FletDebugInfo, FletSequencePoint, FletValuePoint, FletLocalVariableInfo};
+import Bytecode.FletExternFunction.{FletExternFunction, FletExternType, FletExternScalar};
+
+fun q(text: String?): String {
+    if (text == null) {
+        return "~";
+    }
+    return quote(text);
+}
+
+fun b(value: Bool): String {
+    return if (value) "1" else "0";
+}
+
+fun stringList(items: List<String>): String {
+    StringBuilder builder = StringBuilder();
+    builder.append("${items.length}");
+    for (item in items) {
+        builder.append(" ");
+        builder.append(quote(item));
+    }
+    return builder.toString();
+}
+
+fun nullableStringList(items: List<String?>): String {
+    StringBuilder builder = StringBuilder();
+    builder.append("${items.length}");
+    for (item in items) {
+        builder.append(" ");
+        builder.append(q(item));
+    }
+    return builder.toString();
+}
+
+fun intList(items: List<Int>): String {
+    StringBuilder builder = StringBuilder();
+    builder.append("${items.length}");
+    for (item in items) {
+        builder.append(" ${item}");
+    }
+    return builder.toString();
+}
+
+fun externType(type: FletExternType): String {
+    StringBuilder builder = StringBuilder();
+    builder.append("${str(type.scalar)} ${b(type.isList)} ${b(type.isNullable)} ${b(type.isReference)} ${type.recordSlot - 1} ");
+    builder.append(q(type.recordName));
+    List<FletExternScalar> none = [];
+    List<FletExternScalar> fields = type.recordFields ?? none;
+    builder.append(" ${fields.length}");
+    for (field in fields) {
+        builder.append(" ${str(field)}");
+    }
+    return builder.toString();
+}
+
+/// The constants a compiler puts in a module.
+fun value(value: FletValue): String {
+    if (value.kind == FletValueKind.Null) {
+        return "null";
+    }
+    if (value.kind == FletValueKind.Bool) {
+        return "bool " + b(value.boolValue);
+    }
+    if (value.kind == FletValueKind.Integer) {
+        return "int ${value.integerValue}";
+    }
+    if (value.kind == FletValueKind.Float) {
+        return "float " + formatFloat(value.floatValue);
+    }
+    if (value.kind == FletValueKind.String) {
+        return "string " + quote(value.stringValue);
+    }
+    if (value.kind == FletValueKind.Length) {
+        return "length " + formatFloat(value.floatValue) + " " + str(value.lengthUnit);
+    }
+    if (value.kind == FletValueKind.PersistentList) {
+        return "plist 0";
+    }
+    if (value.kind == FletValueKind.PersistentMap) {
+        return "pmap 0";
+    }
+    return "?" + str(value.kind);
+}
+
+class ModuleWriter {
+    var builder: StringBuilder;
+
+    init() {
+        this.builder = StringBuilder();
+    }
+
+    fun line(text: String) {
+        this.builder.append(text);
+        this.builder.append("\n");
+    }
+
+    fun module(module: BytecodeModule) {
+        this.line("module sources ${module.sources.length}");
+        for (source in module.sources) {
+            // Concatenated: interpolating a String longer than 16,370 characters truncates it (GAPS.md).
+            this.line("source " + q(source.filePath) + " " + q(source.toString()));
+        }
+
+        this.line("constants ${module.constants.length}");
+        for (constant in module.constants) {
+            this.line("const " + value(constant));
+        }
+
+        this.line("instructions ${module.instructions.length}");
+        for (instruction in module.instructions) {
+            this.line("i ${str(instruction.opCode)} ${instruction.operand} ${instruction.operand2} ${instruction.span.start} ${instruction.span.length} ${instruction.sourceIndex}");
+        }
+
+        this.line("globals ${module.globalNames.length}");
+        for (name in module.globalNames) {
+            this.line("global ${q(name)}");
+        }
+
+        this.line("exported ${module.exportedGlobals.length}");
+        for (exported in module.exportedGlobals) {
+            this.line("export ${q(exported.name)} ${exported.slot} ${q(exported.typeName)}");
+        }
+
+        this.line("functions ${module.functions.length}");
+        for (function in module.functions) {
+            this.function(function);
+        }
+
+        this.line("classes ${module.classes.length}");
+        for (type in module.classes) {
+            this.classOf(type);
+        }
+
+        this.line("enums ${module.enums.length}");
+        for (definition in module.enums) {
+            this.line("enum ${definition.id} ${q(definition.name)} ${definition.variants.length}");
+            for (variant in definition.variants) {
+                List<String>? runtime = variant.runtimePayloadTypes;
+                String runtimeText = if (runtime == null) "~" else stringList(runtime);
+                this.line("variant ${q(variant.name)} ${stringList(variant.payloadTypes)} " + runtimeText);
+            }
+        }
+
+        this.line("records ${module.records.length}");
+        for (record in module.records) {
+            this.line("record ${record.id} ${q(record.name)} ${q(record.runtimeTypeKey)} ${record.fields.length}");
+            for (field in record.fields) {
+                this.line("rfield ${q(field.name)} ${q(field.typeName)} ${q(field.runtimeTypeName)}");
+            }
+        }
+
+        this.line("handlers ${module.eventHandlers.length}");
+        for (handler in module.eventHandlers) {
+            this.line("handler ${q(handler.eventName)} ${handler.functionId} ${handler.parameterCount} ${handler.span.start} ${handler.span.length} ${handler.sourceIndex}");
+        }
+
+        this.line("externs ${module.externs.length}");
+        for (externFunction in module.externs) {
+            this.line("extern ${q(externFunction.name)} ${q(externFunction.library)} ${q(externFunction.symbol)} ${externFunction.sourceIndex} ${externFunction.span.start} ${externFunction.span.length} ${q(externFunction.freeSymbol)} ${q(externFunction.foreignLanguage)} ${q(externFunction.foreignOwner)} ${q(externFunction.foreignMethod)} ${stringList(externFunction.parameterNames)}");
+            this.line("ereturn " + externType(externFunction.returnType));
+            this.line("eparams ${externFunction.parameters.length}");
+            for (parameter in externFunction.parameters) {
+                this.line("eparam " + externType(parameter));
+            }
+        }
+
+        this.debug(module.debugInfo);
+    }
+
+    fun function(function: FletFunction) {
+        this.line("function ${q(function.name)} ${function.entryPoint} ${function.localCount} ${q(function.returnTypeName)} ${q(function.runtimeReturnTypeName)} ${function.parameters.length}");
+        for (parameter in function.parameters) {
+            this.parameter(parameter);
+        }
+        this.line("captured " + intList(function.capturedLocals));
+        this.line("captures ${function.captures.length}");
+        for (capture in function.captures) {
+            this.line("capture ${str(capture.source)} ${capture.slot}");
+        }
+        Map<Int, String>? cellTypes = function.cellTypeNames;
+        if (cellTypes == null) {
+            this.line("celltypes ~");
+        } else {
+            this.line("celltypes ${cellTypes.length}");
+            for (slot in cellTypes) {
+                this.line("celltype ${slot} ${q(cellTypes.get(slot))}");
+            }
+        }
+        List<String?>? captureTypes = function.captureTypeNames;
+        if (captureTypes == null) {
+            this.line("capturetypes ~");
+        } else {
+            this.line("capturetypes ${captureTypes.length}");
+            for (name in captureTypes) {
+                this.line("capturetype ${q(name)}");
+            }
+        }
+    }
+
+    fun parameter(parameter: FletParameterInfo) {
+        this.line("param ${q(parameter.name)} ${q(parameter.typeName)} ${b(parameter.isReference)} ${q(parameter.runtimeTypeName)}");
+    }
+
+    fun classOf(type: FletClass) {
+        Int? baseId = type.baseClassId;
+        String baseText = if (baseId == null) "~" else "${baseId}";
+        this.line("class ${type.id} ${q(type.name)} ${b(type.isAbstract)} ${b(type.isInterface)} ${b(type.isStruct)} " + baseText + " ${b(type.isExported)}");
+        this.line("interfaces " + stringList(type.interfaceNames));
+        this.line("compatible " + intList(type.compatibleClassIds));
+        this.line("assignable " + stringList(type.assignableTypeNames));
+        this.line("fields ${type.fields.length}");
+        for (field in type.fields) {
+            this.line("field ${q(field.name)} ${q(field.typeName)} ${b(field.isConst)} ${b(field.isReadOnly)} ${b(field.isPrivate)} ${str(field.defaultKind)} ${q(field.runtimeTypeName)} " + value(field.defaultValue));
+        }
+        this.line("staticfields ${type.staticFields.length}");
+        for (field in type.staticFields) {
+            this.line("sfield ${q(field.name)} ${q(field.typeName)} ${b(field.isConst)} ${b(field.isReadOnly)} ${b(field.isPrivate)} ${field.globalSlot} ${q(field.runtimeTypeName)}");
+        }
+        FletConstructor? constructor = type.constructor;
+        if (constructor == null) {
+            this.line("ctor ~");
+        } else {
+            this.constructorOf("ctor", constructor);
+        }
+        this.line("ctors ${type.constructors.length}");
+        for (each in type.constructors) {
+            this.constructorOf("constructor", each);
+        }
+        this.line("methods ${type.methods.length}");
+        for (method in type.methods) {
+            this.method("method", method);
+        }
+        this.line("staticmethods ${type.staticMethods.length}");
+        for (method in type.staticMethods) {
+            this.method("smethod", method);
+        }
+    }
+
+    fun constructorOf(tag: String, constructor: FletConstructor) {
+        this.line("${tag} ${constructor.functionId} ${q(constructor.name)} ${constructor.parameters.length}");
+        for (parameter in constructor.parameters) {
+            this.parameter(parameter);
+        }
+    }
+
+    fun method(tag: String, method: FletMethod) {
+        this.line("${tag} ${q(method.name)} ${method.functionId} ${method.parameterCount} ${q(method.returnTypeName)} ${b(method.isAbstract)} ${q(method.runtimeReturnTypeName)} ${q(method.sourceName)}");
+    }
+
+    fun debug(debug: FletDebugInfo) {
+        this.line("debug sequence ${debug.sequencePoints.length}");
+        for (point in debug.sequencePoints) {
+            this.line("seq ${point.instruction} ${point.sourceIndex} ${point.line} ${point.column}");
+        }
+        this.line("valuepoints ${debug.valuePoints.length}");
+        for (point in debug.valuePoints) {
+            this.line("vp ${point.instruction} ${point.sourceIndex} ${point.line} ${q(point.name)} ${str(point.kind)} ${point.resultInstruction}");
+        }
+        this.locals("modulelocals", debug.moduleLocals);
+        this.line("functionlocals ${debug.functionLocals.length}");
+        for (locals in debug.functionLocals) {
+            this.locals("locals", locals);
+        }
+        this.line("upvaluenames ${debug.upvalueNames.length}");
+        for (names in debug.upvalueNames) {
+            this.line("upvalues " + nullableStringList(names));
+        }
+        this.line("globaltypes " + nullableStringList(debug.globalTypeNames));
+        this.line("globaldeclarations " + intList(debug.globalDeclarations));
+        this.line("instructioncount ${debug.instructionCount}");
+    }
+
+    fun locals(tag: String, locals: List<FletLocalVariableInfo>) {
+        this.line("${tag} ${locals.length}");
+        for (local in locals) {
+            this.line("local ${q(local.name)} ${local.slot} ${b(local.isGlobalSlot)} ${q(local.typeName)} ${b(local.isParameter)} ${local.startInstruction} ${local.endInstruction}");
+        }
+    }
+}
+
+/// The module (or `nomodule`), then one line per diagnostic.
+export fun writeModuleDump(module: BytecodeModule?, diagnostics: List<Diagnostic>): String {
+    ModuleWriter writer = ModuleWriter();
+    if (module == null) {
+        writer.line("nomodule");
+    } else {
+        writer.module(module);
+    }
+    writer.line("diagnostics ${diagnostics.length}");
+    for (diagnostic in diagnostics) {
+        writer.line("diag ${diagnostic.code} ${str(diagnostic.severity)} ${diagnostic.span.start} ${diagnostic.span.length} ${diagnostic.position.line}:${diagnostic.position.column} ${q(diagnostic.filePath)} ${q(diagnostic.message)}");
+    }
+    return writer.builder.toString();
+}
