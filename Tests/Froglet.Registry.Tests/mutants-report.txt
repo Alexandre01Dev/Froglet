@@ -99,6 +99,6 @@ M106 killed by 4 test(s): json", kind: Invalid); json", kind: Invalid); OwnerAnd
 M107 killed by 1 test(s): ALockAliasPointsAtAnOwnerDotNamePackage — a lock's alias points anywhere (Froglet/ProjectSystem/FletDependencyLock.cs, 17 s)
 M109 killed by 1 test(s): AnAliasMustNameAPackageTheLockPins — a lock built with aliases it does not pin (Froglet/ProjectSystem/FletDependencyLock.cs, 12 s)
 M110 killed by 1 test(s): ANameMovesOnceNeverInAChain — frog follows a name that moved twice (Froglet.Packages/FrogResolver.cs, 15 s)
-M111 killed (does not compile) — a folder registry's token publishes under another owner (Froglet.Packages/FrogRegistry.cs, 4 s)
+M111 killed by 1 test(s): AFolderRegistryWithTokensKeepsEachOwnersNamesAndMovesOnce — a folder registry's token publishes under another owner (Froglet.Packages/FrogRegistry.cs, 32 s)
 M112 killed by 1 test(s): AFolderRegistryWithTokensKeepsEachOwnersNamesAndMovesOnce — a folder registry publishes under a moved name (Froglet.Packages/FrogRegistry.cs, 7 s)
 M113 killed by 1 test(s): AFolderRegistryWithTokensKeepsEachOwnersNamesAndMovesOnce — a folder registry moves a name to a name that moved (Froglet.Packages/FrogRegistry.cs, 6 s)
