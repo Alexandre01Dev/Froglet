@@ -7,10 +7,15 @@ using Froglet.Packages;
 namespace Froglet.Cli;
 
 /// <summary>
-/// How hard the C compiler optimises a native program: <c>dev</c> (<c>-O1</c>, the default of <c>frog run
-/// --native</c>) builds about a quarter faster than <c>release</c> (<c>-O2</c>, <c>--release</c>), whose code
-/// is what the benchmarks measure.
+/// How hard the C compiler optimises a native program: <c>release</c> (<c>-O2</c>, the default of <c>frog run
+/// --native</c>, as before parts and profiles) or <c>dev</c> (<c>-O1</c>, <c>--dev</c>).
 /// </summary>
+/// <remarks>
+/// Measured with MinGW gcc 13.1 (Ryzen 7 5700X3D): <c>dev</c> compiles a medium program's parts about 30 % faster,
+/// but its code ran up to 3.6 times slower on the benchmark suite's kernels (slices, structs, closures; 1.0 to 1.4
+/// on most), so it is not the default: one runs <c>--native</c> for speed. <c>release</c>'s code cut into parts
+/// ran as the whole unit's did (every kernel within the measure's noise, about 10 %).
+/// </remarks>
 internal sealed record NativeProfile(string Name, IReadOnlyList<string> Flags)
 {
     public static NativeProfile Dev { get; } = new("dev", ["-std=c11", "-O1"]);
@@ -49,11 +54,6 @@ internal sealed record NativeBuildReport(int ExitCode, string Error, int Units, 
 /// <c>FROGLET_NATIVE_JOBS=1</c> builds the unit whole, as before, in one process. <c>FROGLET_NATIVE_PART_KB</c>
 /// fixes the size of a part in kilobytes instead of the bounds <see cref="FletCUnitSplitter"/> derives from the
 /// unit and the jobs; it is for tests (1 gives about one function per part).
-/// </para>
-/// <para>
-/// <see cref="NativeProfile.Dev"/> (<c>-O1</c>) is the default: on a medium program gcc takes 15 s at <c>-O1</c>
-/// against 20 s at <c>-O2</c> in one unit, and the code it makes is within a few percent of <c>-O2</c>'s.
-/// <c>--release</c> builds with <c>-O2</c>, as <c>frog build --lib</c> does.
 /// </para>
 /// </remarks>
 internal static class NativeProgramBuild

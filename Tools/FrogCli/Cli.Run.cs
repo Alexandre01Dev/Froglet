@@ -438,8 +438,8 @@ internal sealed partial class Cli
         IReadOnlyList<string> allocator = Environment.GetEnvironmentVariable("FROGLET_MIMALLOC") == "1"
             ? FletCMimalloc.CompilerArguments()
             : [];
-        // dev (-O1) unless --release (-O2): NativeProfile says what each costs.
-        NativeProfile profile = _args.Flag("release") ? NativeProfile.Release : NativeProfile.Dev;
+        // release (-O2) unless --dev (-O1): NativeProfile says what each costs.
+        NativeProfile profile = _args.Flag("dev") ? NativeProfile.Dev : NativeProfile.Release;
         string[] flags = [.. profile.Flags, .. allocator.Take(Math.Max(0, allocator.Count - 1))];
         string[] extraSources = allocator.Count > 0 ? [allocator[^1]] : [];
         string key = NativeCacheKey(compiler, [.. flags, .. extraSources], linkerArguments, source);

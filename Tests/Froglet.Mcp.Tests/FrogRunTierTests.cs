@@ -64,7 +64,60 @@ public sealed class FrogRunTierTests : IDisposable
         Assert.Equal("42", output.ReplaceLineEndings("\n").Trim().Split('\n')[^1]);
     }
 
-    private async Task<(int ExitCode, string Output, string Error)> RunFrog(params string[] arguments)
+    [Fact]
+    public async Task ANativeProgramCutIntoPartsGivesTheAnswerAndAnEditCompilesOnlyItsPart()
+    {
+        // Five functions, each in a part of its own once parts are cut to a kilobyte (FROGLET_NATIVE_PART_KB).
+        static string Program(int step) =>
+            "Int base = 40\n" +
+            "fun one(n: Int): Int { return n + 1 }\n" +
+            $"fun two(n: Int): Int {{ return one(n) * {step} }}\n" +
+            "fun three(n: Int): Int { return two(n) - 3 }\n" +
+            "fun four(n: Int): Int { return three(n) + base }\n" +
+            "fun main(): Int { return four(2) }\n";
+        _folder.Write("parts.flet", Program(2));
+        Dictionary<string, string> whole = new() { ["FROGLET_NATIVE_JOBS"] = "1" };
+        Dictionary<string, string> cut = new() { ["FROGLET_NATIVE_JOBS"] = "4", ["FROGLET_NATIVE_PART_KB"] = "1" };
+
+        // Cut: every part and the runtime compiled, the VM's answer ((2 + 1) * 2 - 3 + 40).
+        (int exitCode, string output, string error) = await RunFrog(cut, "run", "--plain", "--native", "parts.flet");
+        if (exitCode != 0 && error.Contains("No C compiler", StringComparison.OrdinalIgnoreCase))
+            return;
+        Assert.True(exitCode == 0, output + error);
+        Assert.Equal("43", output.ReplaceLineEndings("\n").Trim().Split('\n')[^1]);
+        System.Text.RegularExpressions.Match first =
+            System.Text.RegularExpressions.Regex.Match(error, @"\(release, (\d+) units, (\d+) compiled\)");
+        Assert.True(first.Success, error);
+        int units = int.Parse(first.Groups[1].Value);
+        Assert.True(units >= 3, error);
+        Assert.Equal(units + 1, int.Parse(first.Groups[2].Value));
+
+        // Whole (one compiler at a time): one unit compiled, the runtime's object reused.
+        _folder.Write("parts.flet", Program(4));
+        (exitCode, output, error) = await RunFrog(whole, "run", "--plain", "--native", "parts.flet");
+        Assert.True(exitCode == 0, output + error);
+        Assert.Equal("49", output.ReplaceLineEndings("\n").Trim().Split('\n')[^1]);
+        Assert.Contains("(release, 1 unit, 1 compiled)", error);
+
+        // One function edited: one part compiled again, the others and the runtime reused.
+        _folder.Write("parts.flet", Program(3));
+        (exitCode, output, error) = await RunFrog(cut, "run", "--plain", "--native", "parts.flet");
+        Assert.True(exitCode == 0, output + error);
+        Assert.Equal("46", output.ReplaceLineEndings("\n").Trim().Split('\n')[^1]);
+        Assert.Contains($"(release, {units} units, 1 compiled)", error);
+
+        // --dev is another set of flags: nothing of the release objects is reused.
+        (exitCode, output, error) = await RunFrog(cut, "run", "--plain", "--native", "--dev", "parts.flet");
+        Assert.True(exitCode == 0, output + error);
+        Assert.Equal("46", output.ReplaceLineEndings("\n").Trim().Split('\n')[^1]);
+        Assert.Contains($"(dev, {units} units, {units + 1} compiled)", error);
+    }
+
+    private Task<(int ExitCode, string Output, string Error)> RunFrog(params string[] arguments) =>
+        RunFrog(new Dictionary<string, string>(), arguments);
+
+    private async Task<(int ExitCode, string Output, string Error)> RunFrog(IReadOnlyDictionary<string, string> environment,
+        params string[] arguments)
     {
         ProcessStartInfo start = new("dotnet")
         {
@@ -75,6 +128,8 @@ public sealed class FrogRunTierTests : IDisposable
         };
         // A home of its own, so the native cache of the user's ~/.frog is left alone.
         start.Environment["FROG_HOME"] = Path.Combine(_folder.Path, ".frog-home");
+        foreach ((string name, string value) in environment)
+            start.Environment[name] = value;
         start.ArgumentList.Add(RepositoryLayout.FrogAssemblyPath);
         foreach (string argument in arguments)
             start.ArgumentList.Add(argument);
