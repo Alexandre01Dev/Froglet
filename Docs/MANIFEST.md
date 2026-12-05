@@ -1,0 +1,175 @@
+# The project manifest: `froglet.fletproj`
+
+Status: design of 2026-12-05 (decision « le manifeste d'un projet Froglet devient un bloc en syntaxe Froglet »,
+`DECISIONS.md`), implemented on branch `feat/manifest-froglet-block`. It replaces the line format of
+`FROGLET_SPEC.md` §15.1, §15.1.1, §15.1.2 and §15.4 as the way a manifest is **written**; what each setting means
+does not change.
+
+```flet
+// froglet.fletproj
+project ecs {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "An entity-component-system in pure Froglet"
+    dependencies { json = "^1.2.0" }
+    forbid net, process
+}
+```
+
+## 1. Principles
+
+1. **Data only.** The block holds literals (strings, numbers, booleans, names), lists of literals and nested blocks.
+   There are no expressions, operators, calls, references, string interpolation (`"${…}"`) or anything that runs:
+   reading a package's manifest — on the registry, in `frog install`, in the editor — never executes its code. A
+   construct that is not data is a syntax error (`FLET1522`), not an extension point.
+2. **Froglet's tokens.** The file is read by the Froglet lexer (`Froglet.Lexing.Lexer`): the same strings and
+   escapes, the same `//` and `/* */` comments, the same numbers. Every node keeps its exact span, so a diagnostic
+   points at the value that is wrong, not at the whole line.
+3. **One meaning, two spellings during the transition.** Both formats are lowered to one list of *entries* (a keyword
+   and its arguments, each argument with its own span); the existing checks run on those entries. So `forbid`, the
+   platform settings, host directives and every future setting are checked once, whatever the file's format.
+4. **The file name stays `froglet.fletproj`.** Every tool, the LilyFrame host (`project.rs`, `grants.rs`), the
+   editors and the registry find a project by that name; a new name would break discovery everywhere for no gain.
+   The format is told apart by content (§5).
+
+## 2. Grammar
+
+```ebnf
+manifest   = { trivia }, project, { trivia } ;
+project    = "project", [ name ], "{", entries, "}" ;
+entries    = { separator }, [ entry, { separator, { separator }, entry } ], { separator } ;
+separator  = NEWLINE | ";" | "," ;
+entry      = key, ( "=", value                         (* property  *)
+                  | { argument }, "{", entries, "}"     (* block     *)
+                  | argument, { [","], argument }       (* statement *)
+                  | (* nothing *) ) ;                   (* statement without arguments *)
+value      = STRING | NUMBER | "true" | "false" | name | list ;
+list       = "[", { NEWLINE }, [ value, { (","|NEWLINE), { NEWLINE }, value }, [","] ], { NEWLINE }, "]" ;
+argument   = STRING | NUMBER | name ;
+key        = name | STRING ;
+name       = WORD, { ("-" | "." ), WORD } ;   (* written without spaces: osx-arm64, core.ecs, local-network *)
+WORD       = an identifier or a keyword token of the Froglet lexer, or a NUMBER token (inside a name only) ;
+```
+
+- `STRING` is a Froglet string literal without interpolation. `NUMBER` is a Froglet number (integer or decimal).
+- A **name** is a run of words joined by `-` or `.` with no space in between (`osx-arm64`, `core.ecs`,
+  `local-network`, `_ipp`): the joins are checked by position, so `osx - arm64` is not a name.
+- Inside a **statement**, arguments run to the end of the line, `;` or `}`; a comma between two arguments is allowed
+  and reads as a list (`forbid net, process`). Between entries, a newline, `;` or `,` separates
+  (`{ url = "…", sha256 = "…" }`).
+- Comments and blank lines may appear anywhere a token may; text after the closing `}` other than comments is an
+  error.
+- Versions, ranges, paths and URLs are **strings** (`"0.1.0"`, `"^1.2.0"`, `"csrc"`). An unquoted `1.2.0` is
+  `FLET1524` with the quoted form as its fix.
+- **Names are words, text is strings**: enumerations and identifiers are written bare (`edition = strict`,
+  `forbid net`), free text and paths in quotes.
+
+**Limits** (a manifest is untrusted input on the registry; failing closed, `FLET1525`): 1 MiB of text, blocks nested
+8 deep, 10 000 entries, 4 096 elements in a list, 64 KiB in a string. The lexer's own errors (`FLET1001`–`FLET1006`)
+are reported as they are.
+
+## 3. Where every setting goes
+
+Keys are those of the line format, except where a group reads better as a block or a list. *Shape*: P property,
+B block, S statement.
+
+| Line format | Block format | Shape | Notes |
+|---|---|---|---|
+| `name ecs` | `project ecs {` | header | optional: `project {` for an application without a package name |
+| `version 1.2.0` | `version = "1.2.0"` | P | |
+| `froglet 0.1` | `froglet = "0.1"` | P | a number (`0.1`) is refused: `0.10` ≠ `0.1` |
+| `description …`, `license …`, `repository …` | `description = "…"` … | P | |
+| `author A` (repeated) | `authors = ["A", "B"]` | P | |
+| `keywords a b` | `keywords = ["a", "b"]` | P | |
+| `registry <url>` | `registry = "<url>"` | P | |
+| `edition strict` | `edition = strict` | P | |
+| `capabilities net fs` | `capabilities net, fs` | S | |
+| `forbid …` (session froglet-caps-mods) | `forbid net, process` | S | semantics owned by that session |
+| `include std` | `include std, core` | S | repeatable |
+| `feature core.ecs runtime native` | `features { core.ecs = [runtime, native] }` | B | `[]` = declarative only |
+| `package ext/units` | `extensions = ["ext/units"]` | P | JSON language-extension packages |
+| `startup main.flet root` | `startup = "main.flet"` | P | |
+| `startup s.flet function main` | `startup { file = "s.flet", function = main }` | B | `event = app.ready` for an event |
+| `dependency json ^1.2.0` | `dependencies { json = "^1.2.0" }` | B | Git: `lib = "git+https://…@v1.0.0"` |
+| `upstream <url> <version>` | `upstream { url = "<url>", version = "3.46.0" }` | B | repeatable |
+| `native m` | `native m, kernel32` | S | the C FFI authorization; a quoted path is allowed |
+| `native lib <platform> <path>` | `native lib { osx-arm64 = "native/libx.dylib" }` | B | |
+| `native lib <platform> <url> sha256:<hex>` | `native lib { win-x64 { url = "https://…", sha256 = "<hex>" } }` | B | |
+| `native lib source <dir> a.c -DX=1` | `native lib { source = "dir", files = ["a.c"], defines = ["X=1"] }` | B | `files`, `defines` optional |
+| `native lib cargo <dir>` | `native lib { cargo = "dir" }` | B | |
+| `blackbox on hitch 50` | `blackbox { enabled = true, hitch = 50 }` | B | `hitch` in ms, optional |
+| `platforms desktop mobile` | `platforms desktop, mobile` | S | |
+| `capability camera "Why."` | `capability camera "Why."` | S | words exactly as §15.4.8: first string = reason, then options |
+| `app id dev.x.y` | `app { id = "dev.x.y", orientation = [portrait] }` | B | a repeatable key (`scheme`, `link`) takes a list: one setting per element |
+| `ios min-os 26.0` | `ios { min-os = "26.0", devices = [phone, tablet] }` | B | same for `android`, `macos`, `windows`, `linux` |
+| host word (`web route / index`) | `web route "/" index` or `web { target = x }` | S or B | see below |
+
+**Lowering.** Each entry becomes the line it replaces: a property `k = v` → `k v`; a list spreads into words; a
+property of a settings block (`app`, a platform, a host word) → `<owner> <key> <words…>`; a statement keeps its
+words (a string stays quoted, so `capability`'s reason is still "the first quoted word"). The arguments carry the
+spans of the tokens they come from.
+
+**Host directives** (`IFletManifestDirectiveProvider`, e.g. FrogWeb's `web`): a provider still receives
+`FletManifestDirective`s with their tokens. A statement `web route "/" index` gives the tokens `web route / index`; a
+block `web { target = static }` gives one directive per property (`web target static`). `project` becomes a built-in
+word no host may claim.
+
+**Reserved for the session froglet-caps-mods**: `forbid` (S) and the fine grants; they plug into the entry list and
+are written in this syntax (proposal: `grant net "api.example.org:443"` (S), one per grant).
+
+## 4. Diagnostics
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `FLET1522` | error | malformed block: unexpected token, missing `}` or `=`, interpolation, a value that is not data |
+| `FLET1523` | warning | the file uses the line format, read until its end of support; quick fix and `frog migrate` convert it |
+| `FLET1524` | error | a known key in the wrong shape (`dependencies = …`, `version = 1.2`), an unknown key in a nested block |
+| `FLET1525` | error | a limit of §2 exceeded |
+
+Every check of a setting keeps its code (`FLET1513` name, `FLET1516` dependency, `FLET4206` capability…), anchored at
+the value's span.
+
+## 5. The transition
+
+- **Telling the formats apart.** After comments (`#`, `//`, `/* */`) and blank lines, a file whose first word is
+  `project` followed by a name or `{` is a block; anything else is the line format. `project` was never a valid
+  first word of a line.
+- **Reading the line format.** Unchanged, plus the warning `FLET1523` once per file (at its first directive). The
+  language server offers the quick fix « Convert to the project block » (the text `frog migrate` would write).
+- **End of support: 2027-03-31** (proposed default, `QUESTIONS-OUVERTES.md`). From then on the line format is an
+  error whose message names `frog migrate`; the reader stays in `frog migrate` itself.
+- **Writers.** `frog new`, `frog init` and every template write the block. `frog add` / `frog remove` edit whichever
+  format the file has, keeping comments and layout.
+- **The registry** validates both formats in a published archive (`FletProjectManifest.ParsePackageManifest`); a
+  registry running an older build refuses a block manifest, so the registry is deployed from the merged main before
+  any package is published with one.
+
+## 6. `frog migrate`
+
+`frog migrate [folder] [--check] [--recursive]` rewrites `froglet.fletproj` from the line format to the block, and
+proves the result: the new text is parsed and must give the **same manifest** (every setting, in the same order) as
+the old one, or nothing is written. `--check` writes nothing and exits 1 when a file needs migrating.
+
+- Every comment is kept: a full-line `# text` becomes `// text` at the same place, a trailing `# text` becomes a
+  trailing `// text` on the line that replaces it. Blank lines are kept.
+- Comments above the first directive stay above `project`; the `name` line's own comment goes on the `project` line.
+- Consecutive lines of one group (dependencies, one native library, one settings owner, features) become one block;
+  comments between them move inside it. Lines of one group separated by another directive become two blocks, so
+  nothing is reordered across a directive.
+- The `=` of consecutive properties are aligned, as in the example above.
+- A file already in the block format is left alone; an invalid line-format file is not converted (its errors are
+  printed).
+
+## 7. The model and who owns what
+
+- **Syntax** (this branch): `FletManifestSyntax` (the parser and its tree), the line reader, the lowering to entries,
+  `frog migrate`, `FrogManifestEditor`, the language server's manifest support, the editors' grammars.
+- **Semantics**: `FletProjectManifest` and its parts (`FletPackageMetadata`, `FletProjectPlatforms`, …) keep their
+  public API; each setting's owner keeps its checks. `forbid` and grants: session froglet-caps-mods.
+
+## 8. Editor support
+
+The language server analyses `froglet.fletproj` itself: diagnostics with exact spans, completion of keys (by
+position: top level, `dependencies`, `native <lib>`, `app`, a platform), of values with a fixed set (`edition`,
+`capabilities`, `forbid`, platforms, capability names, settings choices), hover on keys (their meaning and the line
+they replace), and the quick fix of §5. The VS Code grammar `froglet-project.tmLanguage.json` highlights both formats.
