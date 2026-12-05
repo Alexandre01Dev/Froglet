@@ -20,8 +20,11 @@ namespace FrogletBenchmarks.Suite;
 /// <param name="Scale">Multiplies every kernel's iteration count.</param>
 /// <param name="IterationsOverride">An explicit iteration count, for a single kernel.</param>
 /// <param name="Compiler">The C compiler, or null to look for one.</param>
+/// <param name="Rustc">The rustc for the Rust columns, or null to look for one.</param>
+/// <param name="CppCompiler">The C++ compiler for the C++ column, or null to look for one.</param>
 internal sealed record SuiteSettings(
-    int Runs, int Warmups, int Repeats, double Scale, int? IterationsOverride, string? Compiler)
+    int Runs, int Warmups, int Repeats, double Scale, int? IterationsOverride, string? Compiler,
+    string? Rustc = null, string? CppCompiler = null)
 {
     public int IterationsFor(SuiteKernel kernel) =>
         IterationsOverride ?? Math.Max(1, (int)Math.Round(kernel.SuiteIterations * Scale));
@@ -67,6 +70,16 @@ internal sealed class SuiteRunner(SuiteSettings settings, TextWriter log)
     /// <summary>The C compiler the suite builds with, or null when the machine has none.</summary>
     public string? Compiler => _compiler;
 
+    // Found on first use: a run of kernels without a Rust or C++ counterpart never probes for a compiler.
+    private readonly Lazy<ForeignToolchain> _rust = new(() => ForeignToolchain.FindRust(settings.Rustc));
+    private readonly Lazy<ForeignToolchain> _cpp = new(() => ForeignToolchain.FindCpp(settings.CppCompiler));
+
+    /// <summary>The Rust toolchain, if a kernel of this run needed it.</summary>
+    public ForeignToolchain? Rust => _rust.IsValueCreated ? _rust.Value : null;
+
+    /// <summary>The C++ toolchain, if a kernel of this run needed it.</summary>
+    public ForeignToolchain? Cpp => _cpp.IsValueCreated ? _cpp.Value : null;
+
     /// <summary>Measures one kernel on every backend.</summary>
     public KernelResult Run(SuiteKernel kernel)
     {
@@ -94,6 +107,14 @@ internal sealed class SuiteRunner(SuiteSettings settings, TextWriter log)
             contenders.Add(PrepareIl(kernel, module, host, iterations));
             contenders.Add(PrepareNativeC(kernel, module, host));
             contenders.AddRange(kernel.HandWritten.Select(counterpart => PrepareHandWritten(kernel, counterpart)));
+            if (kernel.Rust is { } rust)
+            {
+                contenders.Add(PrepareForeign(kernel, _rust.Value, rust, BackendKind.RustChecked, overflowChecks: true));
+                contenders.Add(PrepareForeign(kernel, _rust.Value, rust, BackendKind.RustUnchecked, overflowChecks: false));
+            }
+
+            if (kernel.Cpp is { } cpp)
+                contenders.Add(PrepareForeign(kernel, _cpp.Value, cpp, BackendKind.CppStl, overflowChecks: true));
 
             for (int run = 0; run < settings.Runs; run++)
             {
@@ -227,6 +248,37 @@ internal sealed class SuiteRunner(SuiteSettings settings, TextWriter log)
         // Hand-written C allocates with malloc directly, which the runtime's counters never see, so its
         // allocation is reported as unmeasured rather than as a zero it has not earned.
         binary.Label = kernel.Name + "\t" + counterpart.Label;
+        return Contender.Native(measurement, binary, countsAllocation: false);
+    }
+
+    /// <summary>The column name of a Rust or C++ kind, as the report and the TSV print it.</summary>
+    internal static string ForeignLabel(BackendKind kind) => kind switch
+    {
+        BackendKind.RustChecked => "Rust (overflow-checks on)",
+        BackendKind.RustUnchecked => "Rust (overflow-checks off)",
+        BackendKind.CppStl => "C++ (STL)",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind))
+    };
+
+    private static Contender PrepareForeign(
+        SuiteKernel kernel, ForeignToolchain toolchain, string source, BackendKind kind, bool overflowChecks)
+    {
+        BackendMeasurement measurement = new(ForeignLabel(kind), kind);
+        if (toolchain.Unavailable is { } reason)
+        {
+            measurement.MarkUnavailable(reason);
+            return Contender.Declined(measurement);
+        }
+
+        NativeBinary? binary = toolchain.TryBuild(source, overflowChecks, out string? failure);
+        if (binary is null)
+        {
+            measurement.Fail(toolchain.Language == ForeignLanguage.Rust ? "RUSTC" : "CXX", FirstLine(failure!));
+            return Contender.Declined(measurement);
+        }
+
+        // Rust and C++ allocate through their own allocators, which no counter here sees: unmeasured, not zero.
+        binary.Label = kernel.Name + "\t" + measurement.Runtime;
         return Contender.Native(measurement, binary, countsAllocation: false);
     }
 

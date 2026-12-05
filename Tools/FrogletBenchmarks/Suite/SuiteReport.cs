@@ -25,6 +25,7 @@ internal sealed class SuiteReport(
         WriteHeader(markdown);
         WriteHowToRead(markdown);
         WriteSummary(markdown);
+        WriteForeign(markdown);
         WriteOverview(markdown);
         WriteRefusals(markdown);
         WriteKernels(markdown);
@@ -47,6 +48,8 @@ internal sealed class SuiteReport(
             .AppendLine($"| Operating system | {machine.OperatingSystem}, {machine.Architecture} |")
             .AppendLine($"| .NET | {machine.DotNet}, {machine.BuildConfiguration} build, {machine.GarbageCollector} |")
             .AppendLine($"| C compiler | {machine.CCompiler}, `-std=c11 -O2` |")
+            .Append(machine.RustCompiler is { } rust ? $"| Rust compiler | {rust} |{Environment.NewLine}" : "")
+            .Append(machine.CppCompiler is { } cpp ? $"| C++ compiler | {cpp} |{Environment.NewLine}" : "")
             .AppendLine($"| Commit | {machine.Commit} |")
             .AppendLine($"| Settings | {settings.Runs} runs × ({Plural(settings.Warmups, "warm-up")} + " +
                 $"{Plural(settings.Repeats, "sample")}), iteration scale {Format(settings.Scale)} |")
@@ -86,6 +89,13 @@ internal sealed class SuiteReport(
                 "programmer writes for this program. *Optimised* is the same program after a C programmer removed " +
                 "something it does not need, and is the floor. All of them use the runtime's checked arithmetic, " +
                 "so overflow is reported as Froglet reports it rather than wrapped.")
+            .AppendLine("- **Rust** counterparts, where a kernel has one, are idiomatic Rust — `Vec`, `HashMap`/`HashSet` " +
+                "with the default hasher, `Box<dyn Trait>`, `Rc` for the shared nodes of the persistent structures — " +
+                "built twice: with `-C overflow-checks=on`, so every `+`, `-` and `*` is checked as Froglet's are, and " +
+                "with `=off`, where they wrap. Indexing is bounds-checked in both, as in Froglet. **C++ (STL)** is on " +
+                "the collection and object kernels only: the standard library's containers, the arithmetic checked " +
+                "through `__builtin_*_overflow`. Both time themselves with the same protocol as the C binaries " +
+                "(warm-ups, then one sample per repeat, inside the program); their allocation is unmeasured.")
             .AppendLine("- The C# counterparts allocate where Froglet allocates — a record, a class instance, an enum " +
                 "value, a string — because a struct-only C# version would be a different program. They are " +
                 "otherwise idiomatic and untuned.")
@@ -163,7 +173,10 @@ internal sealed class SuiteReport(
         ("Froglet native C", result => result.Backend(BackendKind.FrogletNativeC)),
         ("C by hand, reference (optimised, else idiomatic)", result => result.ReferenceC),
         ("C by hand, idiomatic", result => BestOfStyle(result, CStyle.Idiomatic)),
-        ("C by hand, runtime-shaped", result => BestOfStyle(result, CStyle.RuntimeShaped))
+        ("C by hand, runtime-shaped", result => BestOfStyle(result, CStyle.RuntimeShaped)),
+        (SuiteRunner.ForeignLabel(BackendKind.RustChecked), result => result.BackendOrNull(BackendKind.RustChecked)),
+        (SuiteRunner.ForeignLabel(BackendKind.RustUnchecked), result => result.BackendOrNull(BackendKind.RustUnchecked)),
+        (SuiteRunner.ForeignLabel(BackendKind.CppStl), result => result.BackendOrNull(BackendKind.CppStl))
     ];
 
     private static BackendMeasurement? BestOfStyle(KernelResult result, CStyle style) => result.Backends
@@ -195,13 +208,20 @@ internal sealed class SuiteReport(
             $"| {label} |{count} {FormatGeometric(againstCSharp)} | {FormatGeometric(againstC)} |");
     }
 
-    private void WriteTierRatio(StringBuilder markdown, string label, BackendKind numerator, BackendKind denominator)
+    private void WriteTierRatio(StringBuilder markdown, string label, BackendKind numerator, BackendKind denominator) =>
+        WriteRatio(markdown, label, result => result.BackendOrNull(numerator), result => result.BackendOrNull(denominator));
+
+    private void WriteRatio(
+        StringBuilder markdown,
+        string label,
+        Func<KernelResult, BackendMeasurement?> numerator,
+        Func<KernelResult, BackendMeasurement?> denominator)
     {
         List<(string Kernel, double Ratio)> ratios = [];
         foreach (KernelResult result in results)
         {
-            if (result.Backend(numerator) is { IsMeasured: true } top &&
-                result.Backend(denominator) is { IsMeasured: true } bottom)
+            if (numerator(result) is { IsMeasured: true } top &&
+                denominator(result) is { IsMeasured: true } bottom)
             {
                 ratios.Add((result.Kernel.Name, Statistics.Ratio(top, bottom).Central));
             }
@@ -231,6 +251,70 @@ internal sealed class SuiteReport(
         string value = FormatRatio(Statistics.GeometricMean(ratios));
         return ratios.Length == inAspect.Count ? value : $"{value} ({ratios.Length})";
     }
+
+    /// <summary>
+    /// Native Froglet beside Rust, with and without its overflow checks, and the C++ standard library, on the
+    /// kernels that have those counterparts: the comparison with languages that pay, or can be made to pay, the
+    /// same price for checked arithmetic.
+    /// </summary>
+    private void WriteForeign(StringBuilder markdown)
+    {
+        BackendKind[] foreign = [BackendKind.RustChecked, BackendKind.RustUnchecked, BackendKind.CppStl];
+        KernelResult[] covered = Ordered()
+            .Where(result => foreign.Any(kind => result.BackendOrNull(kind) is not null))
+            .ToArray();
+        if (covered.Length == 0)
+            return;
+
+        markdown.AppendLine("## Against Rust and C++").AppendLine()
+            .AppendLine("Milliseconds per pass (median of the run medians) on the kernels with a Rust or C++ counterpart. " +
+                "The last column divides native Froglet by Rust with overflow checks on, run by run: below 1 is " +
+                "Froglet faster.")
+            .AppendLine()
+            .AppendLine("| Kernel | Froglet native C | Rust, checks on | Rust, checks off | C++ (STL) | C by hand (reference) | " +
+                "Native ÷ Rust on |")
+            .AppendLine("|---|---|---|---|---|---|---|");
+        foreach (KernelResult result in covered)
+        {
+            BackendMeasurement native = result.Backend(BackendKind.FrogletNativeC);
+            BackendMeasurement? rustChecked = result.BackendOrNull(BackendKind.RustChecked);
+            markdown.Append($"| [`{result.Kernel.Name}`](#{Anchor(result.Kernel.Name)}) | {TimeCell(native)}");
+            foreach (BackendKind kind in foreign)
+                markdown.Append($" | {TimeCell(result.BackendOrNull(kind))}");
+            markdown.Append($" | {TimeCell(result.ReferenceC)} | ")
+                .Append(native.IsMeasured && rustChecked is { IsMeasured: true }
+                    ? FormatRatioRange(Statistics.Ratio(native, rustChecked))
+                    : "—")
+                .AppendLine(" |");
+        }
+
+        markdown.AppendLine()
+            .AppendLine("| Ratio | Kernels | Geometric mean | Range of kernels |")
+            .AppendLine("|---|---|---|---|");
+        Func<KernelResult, BackendMeasurement?> nativeC = result => result.BackendOrNull(BackendKind.FrogletNativeC);
+        Func<KernelResult, BackendMeasurement?> rustOn = result => result.BackendOrNull(BackendKind.RustChecked);
+        Func<KernelResult, BackendMeasurement?> rustOff = result => result.BackendOrNull(BackendKind.RustUnchecked);
+        Func<KernelResult, BackendMeasurement?> cpp = result => result.BackendOrNull(BackendKind.CppStl);
+        Func<KernelResult, BackendMeasurement?> referenceC = result => result.ReferenceC;
+        WriteRatio(markdown, "Froglet native C ÷ Rust, checks on", nativeC, rustOn);
+        WriteRatio(markdown, "Froglet native C ÷ Rust, checks off", nativeC, rustOff);
+        WriteRatio(markdown, "Rust, checks on ÷ Rust, checks off (what Rust's checks cost)", rustOn, rustOff);
+        WriteRatio(markdown, "Rust, checks on ÷ C by hand (reference)", rustOn, referenceC);
+        WriteRatio(markdown, "Froglet native C ÷ C by hand (reference)", nativeC, referenceC);
+        WriteRatio(markdown, "Froglet native C ÷ C++ (STL)", nativeC, cpp);
+        WriteRatio(markdown, "C++ (STL) ÷ Rust, checks on", cpp, rustOn);
+        markdown.AppendLine()
+            .AppendLine("Each row covers the kernels where both of its columns have a figure, so rows with different " +
+                "counts cover different programs.")
+            .AppendLine();
+    }
+
+    private static string TimeCell(BackendMeasurement? row) => row switch
+    {
+        null => "—",
+        { IsMeasured: true } => FormatTime(row.Median),
+        _ => AbsentShort(row)
+    };
 
     private void WriteOverview(StringBuilder markdown)
     {
@@ -387,6 +471,11 @@ internal sealed class SuiteReport(
                 : $" ({StyleName(counterpart.Style)})";
             markdown.AppendLine($"- **{counterpart.Label}**{style}: {counterpart.Description}");
         }
+
+        if (kernel.Rust is { } rustSource)
+            markdown.AppendLine($"- **Rust** (checks on and off): {ForeignToolchain.SourceDescription(rustSource)}");
+        if (kernel.Cpp is { } cppSource)
+            markdown.AppendLine($"- **C++ (STL)**: {ForeignToolchain.SourceDescription(cppSource)}");
 
         if (result.Backend(BackendKind.FrogletVm) is { IsMeasured: true, Instructions: long instructions } vm &&
             instructions > 0)

@@ -75,6 +75,8 @@ they meant. The latest committed report is [`Reports/suite-2026-11-20.md`](Repor
 | `--scale X` | 1 | Multiplies every kernel's own iteration count; `--scale 0.05` is a quick smoke run. |
 | `--iterations N` | the kernel's own | Overrides every selected kernel's count. |
 | `--report PATH` | `froglet-suite-<date>.md` | Where the report goes. |
+| `--rustc PATH` | `FROGLET_RUSTC`, else `rustc` on the path or in `~/.cargo/bin` | The Rust compiler for the Rust columns. |
+| `--cxx PATH` | `FROGLET_CXX`, else `clang++`, `g++`, `c++` | The C++ compiler for the C++ (STL) column. |
 
 What it covers, by aspect: scalars and control flow (`integer`, `control`, `widths`, `float`, `units`),
 functions (`calls`, `closures`, `refs`), records (`record`, `state`, `step`, `nested`, `allocation`), collections
@@ -82,6 +84,20 @@ functions (`calls`, `closures`, `refs`), records (`record`, `state`, `step`, `ne
 `core.ecs` of `Examples/Froglet/ecs`), classes, interfaces and structs
 (`methods`, `objects`, `dispatch`, `structs`), sum types and errors (`enums`, `optional`, `result`,
 `exceptions`), and strings (`strings`, `string-build`, `text`).
+
+Thirteen kernels also have a Rust counterpart (`Suite/Kernels/<kernel>.rs`): `calls`, `set-int`, `slot-map`,
+`map-int`, `map-string`, `persistent-list`, `persistent-map`, `strings`, `sort`, `objects`, `dispatch`, `ecs` and
+`record-list`. Each is built twice with rustc (`--edition 2021 -C opt-level=3 -C codegen-units=1`), once with
+`-C overflow-checks=on` — every `+`, `-` and `*` checked, as Froglet's are — and once with `=off`, so the report
+shows native Froglet beside a language that pays the same price for checked arithmetic, and what that price is in
+Rust. They are idiomatic Rust: `Vec`, `HashMap`/`HashSet` with the default hasher, `Box<dyn Trait>`, and `Rc` for the
+nodes the persistent structures share (a small persistent trie and HAMT written for the kernels, as the hand-written
+C does; the `im` crate cannot be fetched by an offline build). Six of them also have a C++ counterpart on the
+standard library's containers (`<kernel>.cpp`: `set-int`, `map-int`, `map-string`, `sort`, `objects`, `dispatch`),
+built with `-std=c++20 -O2`, the arithmetic checked through `__builtin_*_overflow`. Both time themselves with the C
+binaries' protocol, must return C#'s checksum like every other column, and show as *unavailable*, with the reason,
+when the machine has no compiler that can build and run a probe program — rustc without a linker on Windows, say.
+The report's section "Against Rust and C++" puts them beside native Froglet and the hand-written C.
 
 The methodology is the one this README arrived at, applied to every kernel:
 

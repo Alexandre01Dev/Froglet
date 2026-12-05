@@ -11,10 +11,10 @@
     <ProjectReference Include="../../Froglet.Fory/Froglet.Fory.csproj" />
   </ItemGroup>
 
-  <!-- The suite's Froglet kernels and their hand-written C counterparts are real files, so they can be read,
+  <!-- The suite's Froglet kernels and their hand-written C, Rust and C++ counterparts are real files, so they can be read,
        highlighted and built on their own; they reach the program as resources named by file name. -->
   <ItemGroup>
-    <EmbeddedResource Include="Suite/Kernels/*.flet;Suite/Kernels/*.c" LogicalName="kernels/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Suite/Kernels/*.flet;Suite/Kernels/*.c;Suite/Kernels/*.rs;Suite/Kernels/*.cpp" LogicalName="kernels/%(Filename)%(Extension)" />
   </ItemGroup>
   <!-- mimalloc's sources beside the tool (Froglet/Compilation/C/FletCMimalloc.cs): a native build compiles them next to
        the runtime. 1.5 MB of C, MIT (ThirdParty/mimalloc/README-FROGLET.md). -->
