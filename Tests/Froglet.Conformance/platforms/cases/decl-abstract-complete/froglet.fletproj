@@ -1,3 +1,0 @@
-include std
-startup main.flet root
-platforms windows macos android ios

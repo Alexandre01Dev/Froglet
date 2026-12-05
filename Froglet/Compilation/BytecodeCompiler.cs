@@ -3973,64 +3973,7 @@ internal sealed partial class BytecodeCompiler
             return;
         }
 
-        if (TryResolveRecord(functionName, out RecordBuilder? recordBuilder) && recordBuilder is not null)
-        {
-            CompileRecordConstruction(call, recordBuilder, expectedType);
-            return;
-        }
-        if (TryResolveClass(functionName, out ClassBuilder? classBuilder) && classBuilder is not null)
-        {
-            CompileClassConstruction(call, functionName, classBuilder);
-            return;
-        }
-
-        if (TryResolveFunction(functionName, out FunctionBuilder? fletFunction) && fletFunction is not null)
-        {
-            CompileFunctionCallSite(call, fletFunction, functionName, expectedType);
-            return;
-        }
-
-        if (!TryResolveNativeFunction(functionName, out NativeFunctionDescriptor? function) || function is null)
-        {
-            Report("FLET1204", $"Undefined function '{functionName}'.", name.Span);
-            Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), call.Span);
-            return;
-        }
-        if (TryCompileDomHelperCall(call, function, expectedType))
-            return;
-        if (HasReifiedTypeParameters(function))
-        {
-            if (function.QualifiedName == JsonDecodeName)
-                ReportUntypedJsonDecode(call.Span);
-            CompileReifiedNativeCall(call, functionName, function, GetNativeTypeArguments(call, function, expectedType));
-            return;
-        }
-
-        call = RejectNamedArguments(call, "native functions take positional arguments only.");
-        int argumentCount = call.Arguments.Count;
-        if (argumentCount < function.MinimumArguments || argumentCount > function.MaximumArguments)
-        {
-            string expected = function.MinimumArguments == function.MaximumArguments
-                ? function.MinimumArguments.ToString()
-                : $"between {function.MinimumArguments} and {function.MaximumArguments}";
-            Report("FLET1205",
-                $"Function '{functionName}' expects {expected} argument(s), but received {argumentCount}.",
-                call.Span);
-        }
-
-        if (TryCompileStandardFunctionCall(call, function))
-            return;
-
-        CompileNativeArguments(call, function.Interface);
-
-        ValidateNativeFunctionArguments(call, function);
-
-        _instructions.Add(new Instruction(
-            OpCode.CallNative,
-            function.Id,
-            argumentCount,
-            call.Span,
-            _currentModule.Source.SourceIndex));
+        CompileResolvedCall(call, functionName, name.Span, expectedType);
     }
 
     private void CompileQualifiedModuleCall(CallExpressionSyntax call, string functionName, TextSpan nameSpan,
@@ -4041,6 +3984,16 @@ internal sealed partial class BytecodeCompiler
             CompileNewtypeConstruction(call, newtypeBuilder);
             return;
         }
+        CompileResolvedCall(call, functionName, nameSpan, expectedType);
+    }
+
+    /// <summary>
+    /// A call by name once newtypes (and, unqualified, Result's constructors) are ruled out: a record or a class
+    /// constructed, a Froglet function, else a native function — FLET1204 when there is none.
+    /// </summary>
+    private void CompileResolvedCall(CallExpressionSyntax call, string functionName, TextSpan nameSpan,
+        string? expectedType)
+    {
         if (TryResolveRecord(functionName, out RecordBuilder? recordBuilder) && recordBuilder is not null)
         {
             CompileRecordConstruction(call, recordBuilder, expectedType);

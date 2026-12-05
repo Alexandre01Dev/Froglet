@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Froglet.Diagnostics;
 using Froglet.LanguageServer.Mcp.Engine;
 using Froglet.LanguageServer.Mcp.Protocol;
+using Froglet.ProjectSystem;
 using Froglet.Runtime;
 using Froglet.Text;
 
@@ -96,7 +97,7 @@ internal sealed partial class FrogletToolset
         if (File.Exists(target))
             files = [workspace.ResolveSourceFile(target)];
         else if (Directory.Exists(target))
-            files = workspace.SourceFiles(target, FileLimit).Where(ProjectTests.IsTestFile).ToArray();
+            files = workspace.SourceFiles(target, FileLimit).Where(FletTestConventions.IsTestFile).ToArray();
         else
             throw new McpToolException($"'{target}' is neither a file nor a folder.");
 
@@ -184,7 +185,7 @@ internal sealed partial class FrogletToolset
 
     private static string PathOf(Diagnostic diagnostic, string fallback) =>
         string.IsNullOrEmpty(diagnostic.FilePath) || diagnostic.FilePath is ['<', .., '>'] ||
-        diagnostic.FilePath.EndsWith(".fletproj", StringComparison.OrdinalIgnoreCase)
+        FletProjectManifest.IsManifestFileName(diagnostic.FilePath)
             ? fallback
             : Path.GetFullPath(diagnostic.FilePath);
 

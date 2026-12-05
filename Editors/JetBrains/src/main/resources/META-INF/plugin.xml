@@ -44,7 +44,7 @@
             language="FrogletProject"
             implementationClass="com.frogengine.froglet.project.FrogletProjectFileType"
             fieldName="INSTANCE"
-            fileNames="froglet.fletproj"/>
+            extensions="pad" fileNames="project.pad;froglet.fletproj"/>
         <fileType
             name="MOSS"
             language="MOSS"

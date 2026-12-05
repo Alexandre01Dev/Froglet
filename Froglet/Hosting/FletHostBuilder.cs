@@ -67,7 +67,7 @@ public sealed class FletHostBuilder
     /// <remarks>
     /// This is the host half of a two-part opt-in, and it is off by default because native code runs with the
     /// host's privileges and outside every guarantee Froglet makes: a wrong signature or a bad pointer in the
-    /// library crashes the process. A project governed by <c>froglet.fletproj</c> must also list each library
+    /// library crashes the process. A project governed by <c>project.pad</c> must also list each library
     /// it loads with a <c>native &lt;name&gt;</c> line. Calling this again adds to the same options.
     /// </remarks>
     /// <param name="configure">Maps logical library names to files and adds search directories.</param>

@@ -324,7 +324,8 @@ internal sealed class ForyScalar : ForyType
 
     public override string Fingerprint(HashSet<ForyType> visiting) => ((int)TypeId).ToString();
 
-    private bool Fits(long value) => Kind switch
+    /// <summary>Whether an integer is in this scalar's range (the wire reader and the JSON reader both ask).</summary>
+    public bool Fits(long value) => Kind switch
     {
         ForyScalarKind.Int8 => value is >= sbyte.MinValue and <= sbyte.MaxValue,
         ForyScalarKind.Int16 => value is >= short.MinValue and <= short.MaxValue,

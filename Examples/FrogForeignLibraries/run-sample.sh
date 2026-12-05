@@ -64,8 +64,8 @@ for _ in $(seq 1 50); do
     sleep 0.1
 done
 # A local mirror may use plain http on localhost; a published package must use https.
-echo "native adler $PLATFORM http://localhost:$PORT/$FILE sha256:$SHA" >> "$WORK/app/froglet.fletproj"
-cat "$WORK/app/froglet.fletproj"
+echo "native adler $PLATFORM http://localhost:$PORT/$FILE sha256:$SHA" >> "$WORK/app/project.pad"
+cat "$WORK/app/project.pad"
 
 cd "$WORK/app"
 echo

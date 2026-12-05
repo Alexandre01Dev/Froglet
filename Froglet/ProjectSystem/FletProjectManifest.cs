@@ -6,7 +6,49 @@ namespace Froglet.ProjectSystem;
 
 public sealed class FletProjectManifest
 {
-    public const string DefaultFileName = "froglet.fletproj";
+    /// <summary>
+    /// The manifest's file name (Docs/MANIFEST.md §2). It is written here and nowhere else: readers, writers, messages
+    /// and editors take it from this constant (the editors' registry from Editors/Languages/froglet-project).
+    /// </summary>
+    public const string DefaultFileName = "project.pad";
+
+    /// <summary>
+    /// The manifest's name before <see cref="DefaultFileName"/>: still found when a folder has no
+    /// <see cref="DefaultFileName"/>, with warning FLET1523, until the line format's end of support.
+    /// </summary>
+    public const string LegacyFileName = "froglet.fletproj";
+
+    /// <summary>The extension of <see cref="DefaultFileName"/>, never a module's (<c>.flet</c>).</summary>
+    public static string FileExtension => Path.GetExtension(DefaultFileName);
+
+    /// <summary>
+    /// The manifest of <paramref name="directory"/>: <see cref="DefaultFileName"/> when it exists, else
+    /// <see cref="LegacyFileName"/> when it exists, else null.
+    /// </summary>
+    public static string? FindIn(string directory)
+    {
+        ArgumentNullException.ThrowIfNull(directory);
+        string current = Path.Combine(directory, DefaultFileName);
+        if (File.Exists(current))
+            return current;
+        string legacy = Path.Combine(directory, LegacyFileName);
+        return File.Exists(legacy) ? legacy : null;
+    }
+
+    /// <summary>The manifest <paramref name="directory"/> has, or where a new one goes (<see cref="DefaultFileName"/>).</summary>
+    public static string PathIn(string directory) => FindIn(directory) ?? Path.Combine(directory, DefaultFileName);
+
+    /// <summary>Whether <paramref name="directory"/> holds a manifest under either name.</summary>
+    public static bool ExistsIn(string directory) => FindIn(directory) is not null;
+
+    /// <summary>Whether <paramref name="path"/>'s file name is a manifest's, current or legacy.</summary>
+    public static bool IsManifestFileName(string path) =>
+        string.Equals(Path.GetFileName(path), DefaultFileName, StringComparison.OrdinalIgnoreCase) ||
+        IsLegacyFileName(path);
+
+    /// <summary>Whether <paramref name="path"/>'s file name is <see cref="LegacyFileName"/>.</summary>
+    public static bool IsLegacyFileName(string path) =>
+        string.Equals(Path.GetFileName(path), LegacyFileName, StringComparison.OrdinalIgnoreCase);
 
     internal FletProjectManifest(
         string filePath,
@@ -44,6 +86,12 @@ public sealed class FletProjectManifest
     /// <c>capability</c> lines, its <c>app</c> lines and each platform's settings.
     /// </summary>
     public FletProjectPlatforms Platforms { get; }
+
+    /// <summary>
+    /// How the file is written: the project block, or the line format read until its end of support
+    /// (Docs/MANIFEST.md §5). Tools warn about the line format with <see cref="FletManifestMigration.LineFormatWarning"/>.
+    /// </summary>
+    public FletManifestFormat Format { get; init; } = FletManifestFormat.Lines;
 
     /// <summary>The library-package lines of the manifest: identity, metadata, dependencies and native libraries.</summary>
     public FletPackageMetadata Package { get; }
@@ -155,13 +203,18 @@ public sealed class FletProjectManifestResult
 {
     internal FletProjectManifestResult(
         FletProjectManifest? manifest,
-        IReadOnlyList<Diagnostic> diagnostics)
+        IReadOnlyList<Diagnostic> diagnostics,
+        FletManifestFormat format = FletManifestFormat.Lines)
     {
         Manifest = manifest;
         Diagnostics = diagnostics;
+        Format = format;
     }
 
     public FletProjectManifest? Manifest { get; }
+
+    /// <summary>How the file is written, also when it is invalid.</summary>
+    public FletManifestFormat Format { get; }
 
     public IReadOnlyList<Diagnostic> Diagnostics { get; }
 

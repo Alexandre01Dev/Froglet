@@ -1838,15 +1838,50 @@ internal sealed partial class DynamicMethodEmitter(
         for (int index = argumentCount - 1; index >= 0; index--)
         {
             IlValueType argumentType = state.Stack[argumentStart + index];
-            LocalBuilder boxedArgument = il.DeclareLocal(typeof(object));
-            if (argumentType.ClrType.IsValueType)
-                il.Emit(OpCodes.Box, argumentType.ClrType);
-            il.Emit(OpCodes.Stloc, boxedArgument);
-            arguments[index] = boxedArgument;
+            arguments[index] = EmitBoxedArgument(il, argumentType);
         }
 
+        EmitBoxedNativeInvoke(il, instruction, hostField, descriptor, arguments);
+
+        TypedBytecodeLowerer.TryMapType(descriptor.ReturnTypeName, out IlValueType returnType);
+        if (returnType.IsVoid)
+        {
+            il.Emit(OpCodes.Pop);
+            il.Emit(OpCodes.Ldnull);
+        }
+        else if (returnType.ClrType.IsValueType)
+        {
+            il.Emit(OpCodes.Unbox_Any, returnType.ClrType);
+        }
+        else
+        {
+            il.Emit(OpCodes.Castclass, returnType.ClrType);
+        }
+    }
+
+    /// <summary>The value on top of the stack, boxed into a new object local.</summary>
+    private static LocalBuilder EmitBoxedArgument(ILGenerator il, IlValueType argumentType)
+    {
+        LocalBuilder boxedArgument = il.DeclareLocal(typeof(object));
+        if (argumentType.ClrType.IsValueType)
+            il.Emit(OpCodes.Box, argumentType.ClrType);
+        il.Emit(OpCodes.Stloc, boxedArgument);
+        return boxedArgument;
+    }
+
+    /// <summary>
+    /// A call through <see cref="IlNativeCallOperations.Invoke"/>: the boxed <paramref name="arguments"/> in an
+    /// object array, the call site, and the result as an object left on the stack.
+    /// </summary>
+    private void EmitBoxedNativeInvoke(
+        ILGenerator il,
+        Instruction instruction,
+        FieldBuilder hostField,
+        NativeFunctionDescriptor descriptor,
+        LocalBuilder[] arguments)
+    {
         LocalBuilder argumentArray = il.DeclareLocal(typeof(object[]));
-        il.Emit(OpCodes.Ldc_I4, argumentCount);
+        il.Emit(OpCodes.Ldc_I4, arguments.Length);
         il.Emit(OpCodes.Newarr, typeof(object));
         il.Emit(OpCodes.Stloc, argumentArray);
         for (int index = 0; index < arguments.Length; index++)
@@ -1866,21 +1901,6 @@ internal sealed partial class DynamicMethodEmitter(
         il.Emit(OpCodes.Ldloc, argumentArray);
         il.Emit(OpCodes.Ldsfld, _contextObjectField!);
         il.Emit(OpCodes.Call, typeof(IlNativeCallOperations).GetMethod(nameof(IlNativeCallOperations.Invoke))!);
-
-        TypedBytecodeLowerer.TryMapType(descriptor.ReturnTypeName, out IlValueType returnType);
-        if (returnType.IsVoid)
-        {
-            il.Emit(OpCodes.Pop);
-            il.Emit(OpCodes.Ldnull);
-        }
-        else if (returnType.ClrType.IsValueType)
-        {
-            il.Emit(OpCodes.Unbox_Any, returnType.ClrType);
-        }
-        else
-        {
-            il.Emit(OpCodes.Castclass, returnType.ClrType);
-        }
     }
 
     /// <summary>
@@ -1945,11 +1965,7 @@ internal sealed partial class DynamicMethodEmitter(
             bool isReference = index < descriptor.Parameters.Count && descriptor.Parameters[index].IsReference;
             if (!isReference)
             {
-                LocalBuilder boxedArgument = il.DeclareLocal(typeof(object));
-                if (argumentType.ClrType.IsValueType)
-                    il.Emit(OpCodes.Box, argumentType.ClrType);
-                il.Emit(OpCodes.Stloc, boxedArgument);
-                arguments[index] = boxedArgument;
+                arguments[index] = EmitBoxedArgument(il, argumentType);
                 continue;
             }
 
@@ -2020,27 +2036,7 @@ internal sealed partial class DynamicMethodEmitter(
                 ownsCell));
         }
 
-        LocalBuilder argumentArray = il.DeclareLocal(typeof(object[]));
-        il.Emit(OpCodes.Ldc_I4, argumentCount);
-        il.Emit(OpCodes.Newarr, typeof(object));
-        il.Emit(OpCodes.Stloc, argumentArray);
-        for (int index = 0; index < arguments.Length; index++)
-        {
-            il.Emit(OpCodes.Ldloc, argumentArray);
-            il.Emit(OpCodes.Ldc_I4, index);
-            il.Emit(OpCodes.Ldloc, arguments[index]);
-            il.Emit(OpCodes.Stelem_Ref);
-        }
-
-        il.Emit(OpCodes.Ldsfld, hostField);
-        il.Emit(OpCodes.Ldc_I4, instruction.Operand);
-        il.Emit(OpCodes.Ldstr, module.Sources[instruction.SourceIndex].FilePath);
-        il.Emit(OpCodes.Ldc_I4, instruction.Span.Start);
-        il.Emit(OpCodes.Ldc_I4, instruction.Span.Length);
-        il.Emit(OpCodes.Ldstr, descriptor.ReturnTypeName ?? FletTypeFacts.Any);
-        il.Emit(OpCodes.Ldloc, argumentArray);
-        il.Emit(OpCodes.Ldsfld, _contextObjectField!);
-        il.Emit(OpCodes.Call, typeof(IlNativeCallOperations).GetMethod(nameof(IlNativeCallOperations.Invoke))!);
+        EmitBoxedNativeInvoke(il, instruction, hostField, descriptor, arguments);
         LocalBuilder result = il.DeclareLocal(typeof(object));
         il.Emit(OpCodes.Stloc, result);
 

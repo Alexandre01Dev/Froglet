@@ -78,13 +78,16 @@ public sealed record FrogDocModel(
     }
 
     private static bool IsWanted(string relative) =>
-        relative == FletProjectManifest.DefaultFileName || IsReadme(relative) ||
+        IsRootManifest(relative) || IsReadme(relative) ||
         (relative.EndsWith(".flet", StringComparison.Ordinal) && !relative.EndsWith("_test.flet", StringComparison.Ordinal));
 
     private static long Limit(string relative) =>
-        relative == FletProjectManifest.DefaultFileName ? FrogArchive.MaxManifestBytes
+        IsRootManifest(relative) ? FrogArchive.MaxManifestBytes
         : IsReadme(relative) ? MaxReadmeBytes
         : MaxModuleBytes;
+
+    private static bool IsRootManifest(string relative) =>
+        relative is FletProjectManifest.DefaultFileName or FletProjectManifest.LegacyFileName;
 
     private static bool IsReadme(string relative) =>
         !relative.Contains('/') && relative.StartsWith("README", StringComparison.OrdinalIgnoreCase) &&
@@ -93,8 +96,7 @@ public sealed record FrogDocModel(
     /// <summary>The model from a package's files: '/'-separated relative paths to their text.</summary>
     public static FrogDocModel FromFiles(IReadOnlyDictionary<string, string> files)
     {
-        if (!files.TryGetValue(FletProjectManifest.DefaultFileName, out string? manifestText))
-            throw new FrogPackageException($"The package has no {FletProjectManifest.DefaultFileName}.");
+        string manifestText = files[FrogArchive.ManifestEntryName(files.Keys)];
         FletProjectManifestResult manifest = FletProjectManifest.ParsePackageManifest(manifestText);
         if (!manifest.IsSuccess || manifest.Manifest!.Package.Name is null || manifest.Manifest.Package.Version is null)
             throw new FrogPackageException("The package manifest is invalid or has no name and version.");

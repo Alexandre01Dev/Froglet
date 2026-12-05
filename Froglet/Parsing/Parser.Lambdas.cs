@@ -55,22 +55,9 @@ internal sealed partial class Parser
     {
         SyntaxToken keyword = MatchToken(SyntaxKind.FunKeyword);
         SyntaxToken open = MatchToken(SyntaxKind.OpenParenthesisToken);
-        List<ParameterSyntax> parameters = [];
-        while (Current.Kind is not SyntaxKind.CloseParenthesisToken and not SyntaxKind.EndOfFileToken)
-        {
-            parameters.Add(ParseParameter());
-            if (Current.Kind != SyntaxKind.CommaToken)
-                break;
-            NextToken();
-        }
+        List<ParameterSyntax> parameters = ParseParameterList();
         SyntaxToken close = MatchToken(SyntaxKind.CloseParenthesisToken);
-        SyntaxToken? colon = null;
-        TypeReferenceSyntax? returnType = null;
-        if (Current.Kind == SyntaxKind.ColonToken)
-        {
-            colon = NextToken();
-            returnType = ParseTypeReference();
-        }
+        TypeReferenceSyntax? returnType = ParseOptionalReturnType(out SyntaxToken? colon);
         if (Current.Kind == SyntaxKind.ArrowToken)
         {
             SyntaxToken arrow = NextToken();

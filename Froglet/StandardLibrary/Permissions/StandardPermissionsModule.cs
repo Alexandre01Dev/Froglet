@@ -17,7 +17,7 @@ namespace Froglet.StandardLibrary.Permissions;
 /// <c>async</c> (§10.1).
 /// </remarks>
 /// <example>
-/// With <c>capability location "Shows the weather where you are."</c> in <c>froglet.fletproj</c>:
+/// With <c>capability location "Shows the weather where you are."</c> in <c>project.pad</c>:
 /// <code>
 /// include std.permissions as permissions;
 ///

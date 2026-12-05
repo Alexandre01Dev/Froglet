@@ -1,4 +1,5 @@
 using System.Text;
+using Froglet.Diagnostics;
 using Froglet.ProjectSystem;
 
 namespace Froglet.Packages;
@@ -6,16 +7,24 @@ namespace Froglet.Packages;
 /// <summary>A project folder seen by the package manager: its manifest, lock and install state.</summary>
 public sealed class FrogProject
 {
-    private FrogProject(string directory, string manifestText, FletProjectManifest manifest)
+    private FrogProject(string directory, string manifestPath, string manifestText, FletProjectManifest manifest)
     {
         Directory = directory;
+        ManifestPath = manifestPath;
         ManifestText = manifestText;
         Manifest = manifest;
     }
 
+    /// <summary>
+    /// FLET1523 when the manifest is of the old kind — the line format or the old file name, read until their end of
+    /// support (Docs/MANIFEST.md) — else null. frog prints it once per command.
+    /// </summary>
+    public Diagnostic? LegacyWarning => FletManifestMigration.LegacyWarning(ManifestText, ManifestPath);
+
     public string Directory { get; }
 
-    public string ManifestPath => Path.Combine(Directory, FletProjectManifest.DefaultFileName);
+    /// <summary>The manifest's path: <see cref="FletProjectManifest.DefaultFileName"/>, or the legacy name while it is read.</summary>
+    public string ManifestPath { get; }
 
     public string LockPath => FletPackageLayout.LockPath(Directory);
 
@@ -27,13 +36,13 @@ public sealed class FrogProject
 
     public FletPackageMetadata Package => Manifest.Package;
 
-    /// <summary>The nearest folder at or above <paramref name="start"/> holding a <c>froglet.fletproj</c>.</summary>
+    /// <summary>The nearest folder at or above <paramref name="start"/> holding a manifest, under either name.</summary>
     public static string? FindRoot(string start)
     {
         string? directory = Path.GetFullPath(start);
         while (directory is not null)
         {
-            if (File.Exists(Path.Combine(directory, FletProjectManifest.DefaultFileName)))
+            if (FletProjectManifest.ExistsIn(directory))
                 return directory;
             directory = Path.GetDirectoryName(directory);
         }
@@ -53,7 +62,7 @@ public sealed class FrogProject
     public static FrogProject LoadExact(string directory)
     {
         string root = Path.GetFullPath(directory);
-        string path = Path.Combine(root, FletProjectManifest.DefaultFileName);
+        string path = FletProjectManifest.PathIn(root);
         string text;
         try
         {
@@ -70,9 +79,9 @@ public sealed class FrogProject
         {
             string details = string.Join("\n", result.Diagnostics.Select(diagnostic =>
                 $"  {Path.GetFileName(diagnostic.FilePath)}:{diagnostic.Position.Line} {diagnostic.Message}"));
-            throw new FrogPackageException($"The {FletProjectManifest.DefaultFileName} manifest is invalid:\n{details}");
+            throw new FrogPackageException($"The {Path.GetFileName(path)} manifest is invalid:\n{details}");
         }
-        return new FrogProject(root, text, result.Manifest!);
+        return new FrogProject(root, path, text, result.Manifest!);
     }
 
     /// <summary>The current lock, or null when there is none. A malformed lock is an error.</summary>
@@ -96,7 +105,7 @@ public sealed class FrogProject
                 string.Join(" ; ", result.Diagnostics.Select(diagnostic => diagnostic.Message)));
         }
         File.WriteAllText(ManifestPath, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-        return new FrogProject(Directory, text, result.Manifest!);
+        return new FrogProject(Directory, ManifestPath, text, result.Manifest!);
     }
 }
 
@@ -186,7 +195,7 @@ public sealed class FrogCache(string directory)
 }
 
 /// <summary>
-/// Line-level edits of <c>froglet.fletproj</c> that keep everything else — comments, order, blank
+/// Line-level edits of <c>project.pad</c> that keep everything else — comments, order, blank
 /// lines, line endings — exactly as the user wrote it.
 /// </summary>
 public static class FrogManifestEditor
@@ -194,6 +203,8 @@ public static class FrogManifestEditor
     /// <summary>Adds <c>dependency name range</c>, or replaces the range of an existing line.</summary>
     public static string SetDependency(string text, string name, string range)
     {
+        if (FletManifestSyntax.IsBlock(text))
+            return FrogManifestBlockEditor.SetDependency(text, name, range);
         string newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
         List<string> lines = SplitLines(text);
         int lastDependency = -1;
@@ -234,6 +245,8 @@ public static class FrogManifestEditor
     /// <summary>Removes the <c>dependency name …</c> line; <paramref name="removed"/> says whether one existed.</summary>
     public static string RemoveDependency(string text, string name, out bool removed)
     {
+        if (FletManifestSyntax.IsBlock(text))
+            return FrogManifestBlockEditor.RemoveDependency(text, name, out removed);
         string newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
         List<string> lines = SplitLines(text);
         int before = lines.Count;

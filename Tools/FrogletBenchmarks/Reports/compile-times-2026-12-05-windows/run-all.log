@@ -1,0 +1,1205 @@
+2026-12-05T18:58:35+01:00
+== begin startup 2026-12-05T18:58:35+01:00 load: 0.00 0.00 0.00
+   startup  froglet frog --version      startup #0:    0.134 s wall    0.125 s cpu  load   1.5 ok
+   startup  froglet frog --version      startup #1:    0.129 s wall    0.109 s cpu  load   1.1 ok
+   startup  froglet frog --version      startup #2:    0.142 s wall    0.141 s cpu  load   5.5 ok
+   startup  froglet frog --version      startup #3:    0.139 s wall    0.141 s cpu  load   3.6 ok
+   startup  froglet frog --version      startup #4:    0.130 s wall    0.125 s cpu  load   2.2 ok
+   startup  froglet     frog check   empty file #0:    0.295 s wall    0.281 s cpu  load   1.4 ok
+   startup  froglet     frog check   empty file #1:    0.272 s wall    0.266 s cpu  load   0.9 ok
+   startup  froglet     frog check   empty file #2:    0.290 s wall    0.281 s cpu  load   2.2 ok
+   startup  froglet     frog check   empty file #3:    0.280 s wall    0.281 s cpu  load   1.7 ok
+   startup  froglet     frog check   empty file #4:    0.274 s wall    0.281 s cpu  load   1.4 ok
+   startup  froglet frog-r2r --version      startup #0:    0.301 s wall    0.266 s cpu  load   1.5 ok
+   startup  froglet frog-r2r --version      startup #1:    0.265 s wall    0.266 s cpu  load   2.1 ok
+   startup  froglet frog-r2r --version      startup #2:    0.273 s wall    0.266 s cpu  load   3.0 ok
+   startup  froglet frog-r2r --version      startup #3:    0.264 s wall    0.250 s cpu  load   1.6 ok
+   startup  froglet frog-r2r --version      startup #4:    0.265 s wall    0.266 s cpu  load   2.5 ok
+   startup  froglet frog-r2r check   empty file #0:    0.296 s wall    0.281 s cpu  load   1.8 ok
+   startup  froglet frog-r2r check   empty file #1:    0.312 s wall    0.312 s cpu  load   0.9 ok
+   startup  froglet frog-r2r check   empty file #2:    0.299 s wall    0.312 s cpu  load   2.2 ok
+   startup  froglet frog-r2r check   empty file #3:    0.311 s wall    0.297 s cpu  load   3.3 ok
+   startup  froglet frog-r2r check   empty file #4:    0.300 s wall    0.297 s cpu  load   0.6 ok
+   startup  froglet          bench   empty file #0:    0.316 s wall    0.297 s cpu  load   1.3 ok
+   startup  froglet          bench   empty file #1:    0.323 s wall    0.328 s cpu  load   1.6 ok
+   startup  froglet          bench   empty file #2:    0.324 s wall    0.328 s cpu  load   3.3 ok
+   startup  froglet          bench   empty file #3:    0.318 s wall    0.297 s cpu  load   1.3 ok
+   startup  froglet          bench   empty file #4:    0.317 s wall    0.312 s cpu  load   1.7 ok
+   startup     rust          rustc    --version #0:    0.079 s wall    0.047 s cpu  load   4.0 ok
+   startup     rust          rustc    --version #1:    0.053 s wall    0.047 s cpu  load   1.8 ok
+   startup     rust          rustc    --version #2:    0.054 s wall    0.078 s cpu  load   2.0 ok
+   startup     rust          rustc    --version #3:    0.053 s wall    0.031 s cpu  load   2.4 ok
+   startup     rust          rustc    --version #4:    0.054 s wall    0.031 s cpu  load   2.3 ok
+   startup       go             go      version #0:    0.075 s wall    0.031 s cpu  load   1.9 ok
+   startup       go             go      version #1:    0.054 s wall    0.047 s cpu  load   2.3 ok
+   startup       go             go      version #2:    0.054 s wall    0.031 s cpu  load   1.4 ok
+   startup       go             go      version #3:    0.054 s wall    0.047 s cpu  load   1.4 ok
+   startup       go             go      version #4:    0.051 s wall    0.031 s cpu  load   4.6 ok
+   startup   csharp         dotnet    --version #0:    0.150 s wall    0.109 s cpu  load   1.6 ok
+   startup   csharp         dotnet    --version #1:    0.140 s wall    0.125 s cpu  load   4.5 ok
+   startup   csharp         dotnet    --version #2:    0.139 s wall    0.141 s cpu  load   1.7 ok
+   startup   csharp         dotnet    --version #3:    0.145 s wall    0.125 s cpu  load   2.3 ok
+   startup   csharp         dotnet    --version #4:    0.139 s wall    0.125 s cpu  load   1.1 ok
+== end startup 2026-12-05T18:58:44+01:00 load: 0.00 0.00 0.00
+== begin kernels 2026-12-05T18:58:45+01:00 load: 0.00 0.00 0.00
+kernel-calls  froglet      inprocess official-first #0:    0.501 s wall    0.500 s cpu  load   2.4 ok
+kernel-calls  froglet      inprocess official-first #1:    0.493 s wall    0.469 s cpu  load   1.8 ok
+kernel-calls  froglet      inprocess official-first #2:    0.483 s wall    0.484 s cpu  load   1.6 ok
+kernel-calls  froglet      inprocess official-first #3:    0.482 s wall    0.484 s cpu  load   2.1 ok
+kernel-calls  froglet      inprocess official-first #4:    0.482 s wall    0.484 s cpu  load   1.1 ok
+kernel-calls  froglet      inprocess phases-first #0:    0.490 s wall    0.484 s cpu  load   1.9 ok
+kernel-calls  froglet      inprocess phases-first #1:    0.490 s wall    0.500 s cpu  load   2.0 ok
+kernel-calls  froglet      inprocess phases-first #2:    0.491 s wall    0.484 s cpu  load   1.5 ok
+kernel-calls  froglet      inprocess phases-first #3:    0.477 s wall    0.469 s cpu  load   1.1 ok
+kernel-calls  froglet      inprocess phases-first #4:    0.476 s wall    0.469 s cpu  load   1.2 ok
+kernel-calls  froglet         cc -O0    program.c #0:    0.391 s wall    0.375 s cpu  load   1.6 ok
+kernel-calls  froglet         cc -O0    program.c #1:    0.391 s wall    0.406 s cpu  load   3.4 ok
+kernel-calls  froglet         cc -O0    program.c #2:    0.379 s wall    0.359 s cpu  load   2.8 ok
+kernel-calls  froglet         cc -O0    program.c #3:    0.371 s wall    0.359 s cpu  load   1.4 ok
+kernel-calls  froglet         cc -O0    program.c #4:    0.383 s wall    0.406 s cpu  load   1.7 ok
+kernel-calls  froglet         cc -O0 froglet-rt.c #0:    0.873 s wall    0.875 s cpu  load   1.5 ok
+kernel-calls  froglet         cc -O0 froglet-rt.c #1:    0.875 s wall    0.875 s cpu  load   1.6 ok
+kernel-calls  froglet         cc -O0 froglet-rt.c #2:    0.894 s wall    0.812 s cpu  load   2.4 ok
+kernel-calls  froglet         cc -O0 froglet-rt.c #3:    0.854 s wall    0.797 s cpu  load   2.6 ok
+kernel-calls  froglet         cc -O0 froglet-rt.c #4:    0.866 s wall    0.812 s cpu  load   1.9 ok
+kernel-calls  froglet         cc -O2    program.c #0:    0.240 s wall    0.219 s cpu  load   1.4 ok
+kernel-calls  froglet         cc -O2    program.c #1:    0.239 s wall    0.234 s cpu  load   2.2 ok
+kernel-calls  froglet         cc -O2    program.c #2:    0.241 s wall    0.250 s cpu  load   3.0 ok
+kernel-calls  froglet         cc -O2    program.c #3:    0.246 s wall    0.219 s cpu  load   1.8 ok
+kernel-calls  froglet         cc -O2    program.c #4:    0.255 s wall    0.234 s cpu  load   1.1 ok
+kernel-calls  froglet         cc -O2 froglet-rt.c #0:    1.175 s wall    1.141 s cpu  load   1.6 ok
+kernel-calls  froglet         cc -O2 froglet-rt.c #1:    1.176 s wall    1.172 s cpu  load   1.6 ok
+kernel-calls  froglet         cc -O2 froglet-rt.c #2:    1.172 s wall    1.172 s cpu  load   1.6 ok
+kernel-calls  froglet         cc -O2 froglet-rt.c #3:    1.148 s wall    1.094 s cpu  load   1.5 ok
+kernel-calls  froglet         cc -O2 froglet-rt.c #4:    1.147 s wall    1.156 s cpu  load   1.4 ok
+kernel-calls  froglet             vm         cold #0:    0.360 s wall    0.375 s cpu  load   1.2 ok
+kernel-calls  froglet             vm         cold #1:    0.360 s wall    0.359 s cpu  load   1.3 ok
+kernel-calls  froglet             vm         cold #2:    0.359 s wall    0.375 s cpu  load   1.4 ok
+kernel-calls  froglet             vm         cold #3:    0.355 s wall    0.359 s cpu  load   1.4 ok
+kernel-calls  froglet             vm         cold #4:    0.355 s wall    0.359 s cpu  load   1.9 ok
+kernel-calls        c         cc -O0         cold #0:    0.373 s wall    0.344 s cpu  load   1.5 ok
+kernel-calls        c         cc -O0         cold #1:    0.366 s wall    0.359 s cpu  load   1.6 ok
+kernel-calls        c         cc -O0         cold #2:    0.369 s wall    0.312 s cpu  load   2.2 ok
+kernel-calls        c         cc -O0         cold #3:    0.361 s wall    0.359 s cpu  load   1.7 ok
+kernel-calls        c         cc -O0         cold #4:    0.371 s wall    0.312 s cpu  load   3.2 ok
+kernel-calls        c         cc -O2         cold #0:    0.156 s wall    0.203 s cpu  load   2.3 ok
+kernel-calls        c         cc -O2         cold #1:    0.156 s wall    0.156 s cpu  load   0.9 ok
+kernel-calls        c         cc -O2         cold #2:    0.156 s wall    0.172 s cpu  load   1.5 ok
+kernel-calls        c         cc -O2         cold #3:    0.149 s wall    0.141 s cpu  load   1.8 ok
+kernel-calls        c         cc -O2         cold #4:    0.152 s wall    0.141 s cpu  load   2.5 ok
+kernel-dispatch  froglet      inprocess official-first #0:    0.662 s wall    0.594 s cpu  load   2.3 ok
+kernel-dispatch  froglet      inprocess official-first #1:    0.646 s wall    0.641 s cpu  load   2.6 ok
+kernel-dispatch  froglet      inprocess official-first #2:    0.625 s wall    0.625 s cpu  load   1.1 ok
+kernel-dispatch  froglet      inprocess official-first #3:    0.626 s wall    0.625 s cpu  load   1.9 ok
+kernel-dispatch  froglet      inprocess official-first #4:    0.652 s wall    0.641 s cpu  load   1.8 ok
+kernel-dispatch  froglet      inprocess phases-first #0:    0.641 s wall    0.641 s cpu  load   1.6 ok
+kernel-dispatch  froglet      inprocess phases-first #1:    0.635 s wall    0.641 s cpu  load   1.7 ok
+kernel-dispatch  froglet      inprocess phases-first #2:    0.639 s wall    0.641 s cpu  load   2.2 ok
+kernel-dispatch  froglet      inprocess phases-first #3:    0.618 s wall    0.609 s cpu  load   1.6 ok
+kernel-dispatch  froglet      inprocess phases-first #4:    0.632 s wall    0.641 s cpu  load   1.5 ok
+kernel-dispatch  froglet         cc -O0    program.c #0:    0.401 s wall    0.406 s cpu  load   1.8 ok
+kernel-dispatch  froglet         cc -O0    program.c #1:    0.412 s wall    0.375 s cpu  load   1.9 ok
+kernel-dispatch  froglet         cc -O0    program.c #2:    0.409 s wall    0.406 s cpu  load   1.1 ok
+kernel-dispatch  froglet         cc -O0    program.c #3:    0.409 s wall    0.406 s cpu  load   1.8 ok
+kernel-dispatch  froglet         cc -O0    program.c #4:    0.410 s wall    0.359 s cpu  load   1.5 ok
+kernel-dispatch  froglet         cc -O0 froglet-rt.c #0:    0.881 s wall    0.844 s cpu  load   1.9 ok
+kernel-dispatch  froglet         cc -O0 froglet-rt.c #1:    0.865 s wall    0.844 s cpu  load   1.6 ok
+kernel-dispatch  froglet         cc -O0 froglet-rt.c #2:    0.881 s wall    0.828 s cpu  load   2.2 ok
+kernel-dispatch  froglet         cc -O0 froglet-rt.c #3:    0.860 s wall    0.844 s cpu  load   1.7 ok
+kernel-dispatch  froglet         cc -O0 froglet-rt.c #4:    0.883 s wall    0.859 s cpu  load   1.5 ok
+kernel-dispatch  froglet         cc -O2    program.c #0:    0.325 s wall    0.281 s cpu  load   2.1 ok
+kernel-dispatch  froglet         cc -O2    program.c #1:    0.328 s wall    0.312 s cpu  load   2.3 ok
+kernel-dispatch  froglet         cc -O2    program.c #2:    0.339 s wall    0.328 s cpu  load   2.6 ok
+kernel-dispatch  froglet         cc -O2    program.c #3:    0.325 s wall    0.312 s cpu  load   2.7 ok
+kernel-dispatch  froglet         cc -O2    program.c #4:    0.350 s wall    0.344 s cpu  load   2.2 ok
+kernel-dispatch  froglet         cc -O2 froglet-rt.c #0:    1.236 s wall    1.219 s cpu  load   3.3 ok
+kernel-dispatch  froglet         cc -O2 froglet-rt.c #1:    1.267 s wall    1.266 s cpu  load   2.6 ok
+kernel-dispatch  froglet         cc -O2 froglet-rt.c #2:    1.174 s wall    1.156 s cpu  load   1.6 ok
+kernel-dispatch  froglet         cc -O2 froglet-rt.c #3:    1.167 s wall    1.172 s cpu  load   1.2 ok
+kernel-dispatch  froglet         cc -O2 froglet-rt.c #4:    1.178 s wall    1.141 s cpu  load   1.8 ok
+kernel-dispatch  froglet             vm         cold #0:    0.426 s wall    0.406 s cpu  load   3.1 ok
+kernel-dispatch  froglet             vm         cold #1:    0.434 s wall    0.391 s cpu  load   4.1 ok
+kernel-dispatch  froglet             vm         cold #2:    0.421 s wall    0.406 s cpu  load   3.5 ok
+kernel-dispatch  froglet             vm         cold #3:    0.428 s wall    0.469 s cpu  load   4.3 ok
+kernel-dispatch  froglet             vm         cold #4:    0.538 s wall    0.438 s cpu  load   9.6 ok
+kernel-dispatch        c         cc -O0         cold #0:    0.771 s wall    0.469 s cpu  load  12.8 ok
+kernel-dispatch        c         cc -O0         cold #1:    0.390 s wall    0.359 s cpu  load   5.2 ok
+kernel-dispatch        c         cc -O0         cold #2:    0.422 s wall    0.406 s cpu  load   5.3 ok
+kernel-dispatch        c         cc -O0         cold #3:    0.386 s wall    0.375 s cpu  load   3.3 ok
+kernel-dispatch        c         cc -O0         cold #4:    0.383 s wall    0.375 s cpu  load   2.5 ok
+kernel-dispatch        c         cc -O2         cold #0:    0.185 s wall    0.188 s cpu  load   5.7 ok
+kernel-dispatch        c         cc -O2         cold #1:    0.171 s wall    0.141 s cpu  load   3.2 ok
+kernel-dispatch        c         cc -O2         cold #2:    0.206 s wall    0.141 s cpu  load   5.9 ok
+kernel-dispatch        c         cc -O2         cold #3:    0.177 s wall    0.172 s cpu  load   4.1 ok
+kernel-dispatch        c         cc -O2         cold #4:    0.184 s wall    0.156 s cpu  load   5.0 ok
+kernel-ecs  froglet      inprocess official-first #0:    2.065 s wall    2.172 s cpu  load   2.5 ok
+kernel-ecs  froglet      inprocess official-first #1:    1.992 s wall    2.125 s cpu  load   1.9 ok
+kernel-ecs  froglet      inprocess official-first #2:    2.042 s wall    2.047 s cpu  load   1.8 ok
+kernel-ecs  froglet      inprocess official-first #3:    1.980 s wall    2.062 s cpu  load   1.9 ok
+kernel-ecs  froglet      inprocess official-first #4:    2.036 s wall    2.109 s cpu  load   1.8 ok
+kernel-ecs  froglet      inprocess phases-first #0:    1.943 s wall    2.047 s cpu  load   1.3 ok
+kernel-ecs  froglet      inprocess phases-first #1:    2.064 s wall    2.250 s cpu  load   1.3 ok
+kernel-ecs  froglet      inprocess phases-first #2:    1.948 s wall    2.062 s cpu  load   2.0 ok
+kernel-ecs  froglet      inprocess phases-first #3:    1.963 s wall    2.031 s cpu  load   1.0 ok
+kernel-ecs  froglet      inprocess phases-first #4:    2.010 s wall    2.062 s cpu  load   1.5 ok
+kernel-ecs  froglet         cc -O0    program.c #0:    0.909 s wall    0.875 s cpu  load   1.1 ok
+kernel-ecs  froglet         cc -O0    program.c #1:    0.940 s wall    0.922 s cpu  load   2.3 ok
+kernel-ecs  froglet         cc -O0    program.c #2:    0.923 s wall    0.906 s cpu  load   2.1 ok
+kernel-ecs  froglet         cc -O0    program.c #3:    0.892 s wall    0.906 s cpu  load   1.6 ok
+kernel-ecs  froglet         cc -O0    program.c #4:    0.927 s wall    0.906 s cpu  load   1.6 ok
+kernel-ecs  froglet         cc -O0 froglet-rt.c #0:    0.881 s wall    0.891 s cpu  load   1.6 ok
+kernel-ecs  froglet         cc -O0 froglet-rt.c #1:    0.879 s wall    0.875 s cpu  load   1.7 ok
+kernel-ecs  froglet         cc -O0 froglet-rt.c #2:    0.861 s wall    0.828 s cpu  load   1.5 ok
+kernel-ecs  froglet         cc -O0 froglet-rt.c #3:    0.868 s wall    0.891 s cpu  load   1.8 ok
+kernel-ecs  froglet         cc -O0 froglet-rt.c #4:    0.879 s wall    0.922 s cpu  load   1.0 ok
+kernel-ecs  froglet         cc -O2    program.c #0:    2.211 s wall    2.047 s cpu  load   1.6 ok
+kernel-ecs  froglet         cc -O2    program.c #1:    2.224 s wall    2.125 s cpu  load   1.8 ok
+kernel-ecs  froglet         cc -O2    program.c #2:    2.205 s wall    2.156 s cpu  load   2.0 ok
+kernel-ecs  froglet         cc -O2    program.c #3:    2.201 s wall    2.188 s cpu  load   1.6 ok
+kernel-ecs  froglet         cc -O2    program.c #4:    2.182 s wall    2.188 s cpu  load   1.6 ok
+kernel-ecs  froglet         cc -O2 froglet-rt.c #0:    1.183 s wall    1.141 s cpu  load   1.5 ok
+kernel-ecs  froglet         cc -O2 froglet-rt.c #1:    1.190 s wall    1.125 s cpu  load   1.5 ok
+kernel-ecs  froglet         cc -O2 froglet-rt.c #2:    1.190 s wall    1.141 s cpu  load   1.8 ok
+kernel-ecs  froglet         cc -O2 froglet-rt.c #3:    1.162 s wall    1.125 s cpu  load   1.6 ok
+kernel-ecs  froglet         cc -O2 froglet-rt.c #4:    1.156 s wall    1.125 s cpu  load   1.9 ok
+kernel-ecs  froglet             vm         cold #0:    0.456 s wall    0.422 s cpu  load   1.2 ok
+kernel-ecs  froglet             vm         cold #1:    0.447 s wall    0.438 s cpu  load   2.2 ok
+kernel-ecs  froglet             vm         cold #2:    0.460 s wall    0.469 s cpu  load   1.5 ok
+kernel-ecs  froglet             vm         cold #3:    0.451 s wall    0.453 s cpu  load   2.5 ok
+kernel-ecs  froglet             vm         cold #4:    0.442 s wall    0.453 s cpu  load   0.8 ok
+kernel-ecs        c         cc -O0         cold #0:    0.384 s wall    0.375 s cpu  load   1.4 ok
+kernel-ecs        c         cc -O0         cold #1:    0.390 s wall    0.359 s cpu  load   2.0 ok
+kernel-ecs        c         cc -O0         cold #2:    0.375 s wall    0.359 s cpu  load   1.4 ok
+kernel-ecs        c         cc -O0         cold #3:    0.384 s wall    0.344 s cpu  load   1.9 ok
+kernel-ecs        c         cc -O0         cold #4:    0.410 s wall    0.422 s cpu  load   3.1 ok
+kernel-ecs        c         cc -O2         cold #0:    0.266 s wall    0.281 s cpu  load   2.9 ok
+kernel-ecs        c         cc -O2         cold #1:    0.259 s wall    0.250 s cpu  load   2.6 ok
+kernel-ecs        c         cc -O2         cold #2:    0.251 s wall    0.234 s cpu  load   2.5 ok
+kernel-ecs        c         cc -O2         cold #3:    0.270 s wall    0.266 s cpu  load   2.5 ok
+kernel-ecs        c         cc -O2         cold #4:    0.257 s wall    0.250 s cpu  load   3.2 ok
+kernel-map-int  froglet      inprocess official-first #0:    0.616 s wall    0.594 s cpu  load   3.4 ok
+kernel-map-int  froglet      inprocess official-first #1:    0.586 s wall    0.578 s cpu  load   3.0 ok
+kernel-map-int  froglet      inprocess official-first #2:    0.579 s wall    0.609 s cpu  load   2.6 ok
+kernel-map-int  froglet      inprocess official-first #3:    0.552 s wall    0.531 s cpu  load   1.5 ok
+kernel-map-int  froglet      inprocess official-first #4:    0.570 s wall    0.531 s cpu  load   2.6 ok
+kernel-map-int  froglet      inprocess phases-first #0:    0.555 s wall    0.547 s cpu  load   1.6 ok
+kernel-map-int  froglet      inprocess phases-first #1:    0.563 s wall    0.500 s cpu  load   1.7 ok
+kernel-map-int  froglet      inprocess phases-first #2:    0.541 s wall    0.531 s cpu  load   1.6 ok
+kernel-map-int  froglet      inprocess phases-first #3:    0.564 s wall    0.531 s cpu  load   1.3 ok
+kernel-map-int  froglet      inprocess phases-first #4:    0.556 s wall    0.516 s cpu  load   1.4 ok
+kernel-map-int  froglet         cc -O0    program.c #0:    0.405 s wall    0.359 s cpu  load   1.6 ok
+kernel-map-int  froglet         cc -O0    program.c #1:    0.400 s wall    0.469 s cpu  load   1.6 ok
+kernel-map-int  froglet         cc -O0    program.c #2:    0.410 s wall    0.406 s cpu  load   2.3 ok
+kernel-map-int  froglet         cc -O0    program.c #3:    0.407 s wall    0.391 s cpu  load   1.1 ok
+kernel-map-int  froglet         cc -O0    program.c #4:    0.404 s wall    0.375 s cpu  load   2.5 ok
+kernel-map-int  froglet         cc -O0 froglet-rt.c #0:    0.913 s wall    0.906 s cpu  load   2.7 ok
+kernel-map-int  froglet         cc -O0 froglet-rt.c #1:    0.858 s wall    0.844 s cpu  load   1.1 ok
+kernel-map-int  froglet         cc -O0 froglet-rt.c #2:    0.873 s wall    0.828 s cpu  load   1.7 ok
+kernel-map-int  froglet         cc -O0 froglet-rt.c #3:    0.876 s wall    0.859 s cpu  load   1.9 ok
+kernel-map-int  froglet         cc -O0 froglet-rt.c #4:    0.896 s wall    0.891 s cpu  load   1.6 ok
+kernel-map-int  froglet         cc -O2    program.c #0:    0.359 s wall    0.359 s cpu  load   1.4 ok
+kernel-map-int  froglet         cc -O2    program.c #1:    0.363 s wall    0.344 s cpu  load   1.9 ok
+kernel-map-int  froglet         cc -O2    program.c #2:    0.370 s wall    0.328 s cpu  load   3.8 ok
+kernel-map-int  froglet         cc -O2    program.c #3:    0.354 s wall    0.312 s cpu  load   1.9 ok
+kernel-map-int  froglet         cc -O2    program.c #4:    0.365 s wall    0.344 s cpu  load   2.3 ok
+kernel-map-int  froglet         cc -O2 froglet-rt.c #0:    1.203 s wall    1.141 s cpu  load   2.4 ok
+kernel-map-int  froglet         cc -O2 froglet-rt.c #1:    1.190 s wall    1.094 s cpu  load   2.1 ok
+kernel-map-int  froglet         cc -O2 froglet-rt.c #2:    1.188 s wall    1.141 s cpu  load   1.8 ok
+kernel-map-int  froglet         cc -O2 froglet-rt.c #3:    1.175 s wall    1.156 s cpu  load   1.2 ok
+kernel-map-int  froglet         cc -O2 froglet-rt.c #4:    1.194 s wall    1.141 s cpu  load   1.4 ok
+kernel-map-int  froglet             vm         cold #0:    0.375 s wall    0.359 s cpu  load   1.4 ok
+kernel-map-int  froglet             vm         cold #1:    0.378 s wall    0.375 s cpu  load   2.2 ok
+kernel-map-int  froglet             vm         cold #2:    0.378 s wall    0.375 s cpu  load   1.5 ok
+kernel-map-int  froglet             vm         cold #3:    0.378 s wall    0.375 s cpu  load   1.2 ok
+kernel-map-int  froglet             vm         cold #4:    0.377 s wall    0.391 s cpu  load   1.7 ok
+kernel-map-int        c         cc -O0         cold #0:    0.368 s wall    0.344 s cpu  load   1.7 ok
+kernel-map-int        c         cc -O0         cold #1:    0.375 s wall    0.328 s cpu  load   1.6 ok
+kernel-map-int        c         cc -O0         cold #2:    0.365 s wall    0.391 s cpu  load   1.8 ok
+kernel-map-int        c         cc -O0         cold #3:    0.379 s wall    0.375 s cpu  load   2.6 ok
+kernel-map-int        c         cc -O0         cold #4:    0.366 s wall    0.328 s cpu  load   1.7 ok
+kernel-map-int        c         cc -O2         cold #0:    0.188 s wall    0.172 s cpu  load   1.7 ok
+kernel-map-int        c         cc -O2         cold #1:    0.179 s wall    0.156 s cpu  load   2.3 ok
+kernel-map-int        c         cc -O2         cold #2:    0.177 s wall    0.172 s cpu  load   1.5 ok
+kernel-map-int        c         cc -O2         cold #3:    0.175 s wall    0.172 s cpu  load   2.8 ok
+kernel-map-int        c         cc -O2         cold #4:    0.178 s wall    0.156 s cpu  load   1.6 ok
+kernel-map-string  froglet      inprocess official-first #0:    0.579 s wall    0.562 s cpu  load   1.6 ok
+kernel-map-string  froglet      inprocess official-first #1:    0.581 s wall    0.531 s cpu  load   1.4 ok
+kernel-map-string  froglet      inprocess official-first #2:    0.576 s wall    0.547 s cpu  load   2.1 ok
+kernel-map-string  froglet      inprocess official-first #3:    0.569 s wall    0.547 s cpu  load   2.1 ok
+kernel-map-string  froglet      inprocess official-first #4:    0.568 s wall    0.547 s cpu  load   2.1 ok
+kernel-map-string  froglet      inprocess phases-first #0:    0.592 s wall    0.547 s cpu  load   2.0 ok
+kernel-map-string  froglet      inprocess phases-first #1:    0.572 s wall    0.516 s cpu  load   1.5 ok
+kernel-map-string  froglet      inprocess phases-first #2:    0.582 s wall    0.531 s cpu  load   1.5 ok
+kernel-map-string  froglet      inprocess phases-first #3:    0.568 s wall    0.594 s cpu  load   1.6 ok
+kernel-map-string  froglet      inprocess phases-first #4:    0.559 s wall    0.562 s cpu  load   1.8 ok
+kernel-map-string  froglet         cc -O0    program.c #0:    0.427 s wall    0.422 s cpu  load   1.0 ok
+kernel-map-string  froglet         cc -O0    program.c #1:    0.433 s wall    0.391 s cpu  load   2.2 ok
+kernel-map-string  froglet         cc -O0    program.c #2:    0.421 s wall    0.453 s cpu  load   1.5 ok
+kernel-map-string  froglet         cc -O0    program.c #3:    0.435 s wall    0.438 s cpu  load   2.2 ok
+kernel-map-string  froglet         cc -O0    program.c #4:    0.417 s wall    0.391 s cpu  load   1.3 ok
+kernel-map-string  froglet         cc -O0 froglet-rt.c #0:    0.892 s wall    0.891 s cpu  load   2.3 ok
+kernel-map-string  froglet         cc -O0 froglet-rt.c #1:    0.880 s wall    0.844 s cpu  load   1.7 ok
+kernel-map-string  froglet         cc -O0 froglet-rt.c #2:    0.873 s wall    0.906 s cpu  load   2.0 ok
+kernel-map-string  froglet         cc -O0 froglet-rt.c #3:    0.896 s wall    0.891 s cpu  load   2.3 ok
+kernel-map-string  froglet         cc -O0 froglet-rt.c #4:    0.869 s wall    0.875 s cpu  load   1.4 ok
+kernel-map-string  froglet         cc -O2    program.c #0:    0.514 s wall    0.469 s cpu  load   1.7 ok
+kernel-map-string  froglet         cc -O2    program.c #1:    0.520 s wall    0.516 s cpu  load   2.1 ok
+kernel-map-string  froglet         cc -O2    program.c #2:    0.516 s wall    0.484 s cpu  load   2.2 ok
+kernel-map-string  froglet         cc -O2    program.c #3:    0.520 s wall    0.469 s cpu  load   2.8 ok
+kernel-map-string  froglet         cc -O2    program.c #4:    0.508 s wall    0.547 s cpu  load   2.0 ok
+kernel-map-string  froglet         cc -O2 froglet-rt.c #0:    1.187 s wall    1.141 s cpu  load   1.7 ok
+kernel-map-string  froglet         cc -O2 froglet-rt.c #1:    1.159 s wall    1.156 s cpu  load   1.6 ok
+kernel-map-string  froglet         cc -O2 froglet-rt.c #2:    1.239 s wall    1.188 s cpu  load   2.4 ok
+kernel-map-string  froglet         cc -O2 froglet-rt.c #3:    1.210 s wall    1.219 s cpu  load   2.2 ok
+kernel-map-string  froglet         cc -O2 froglet-rt.c #4:    1.194 s wall    1.156 s cpu  load   1.7 ok
+kernel-map-string  froglet             vm         cold #0:    0.397 s wall    0.391 s cpu  load   1.9 ok
+kernel-map-string  froglet             vm         cold #1:    0.384 s wall    0.344 s cpu  load   2.6 ok
+kernel-map-string  froglet             vm         cold #2:    0.379 s wall    0.375 s cpu  load   1.5 ok
+kernel-map-string  froglet             vm         cold #3:    0.391 s wall    0.391 s cpu  load   2.2 ok
+kernel-map-string  froglet             vm         cold #4:    0.388 s wall    0.375 s cpu  load   2.1 ok
+kernel-map-string        c         cc -O0         cold #0:    0.377 s wall    0.406 s cpu  load   1.4 ok
+kernel-map-string        c         cc -O0         cold #1:    0.367 s wall    0.328 s cpu  load   2.3 ok
+kernel-map-string        c         cc -O0         cold #2:    0.401 s wall    0.391 s cpu  load   4.8 ok
+kernel-map-string        c         cc -O0         cold #3:    0.369 s wall    0.344 s cpu  load   1.7 ok
+kernel-map-string        c         cc -O0         cold #4:    0.380 s wall    0.344 s cpu  load   1.7 ok
+kernel-map-string        c         cc -O2         cold #0:    0.182 s wall    0.172 s cpu  load   1.6 ok
+kernel-map-string        c         cc -O2         cold #1:    0.186 s wall    0.234 s cpu  load   1.3 ok
+kernel-map-string        c         cc -O2         cold #2:    0.183 s wall    0.156 s cpu  load   5.1 ok
+kernel-map-string        c         cc -O2         cold #3:    0.178 s wall    0.172 s cpu  load   2.5 ok
+kernel-map-string        c         cc -O2         cold #4:    0.175 s wall    0.125 s cpu  load   1.2 ok
+kernel-objects  froglet      inprocess official-first #0:    0.574 s wall    0.547 s cpu  load   2.1 ok
+kernel-objects  froglet      inprocess official-first #1:    0.557 s wall    0.531 s cpu  load   1.7 ok
+kernel-objects  froglet      inprocess official-first #2:    0.563 s wall    0.562 s cpu  load   2.2 ok
+kernel-objects  froglet      inprocess official-first #3:    0.554 s wall    0.547 s cpu  load   1.6 ok
+kernel-objects  froglet      inprocess official-first #4:    0.564 s wall    0.562 s cpu  load   1.7 ok
+kernel-objects  froglet      inprocess phases-first #0:    0.554 s wall    0.547 s cpu  load   1.8 ok
+kernel-objects  froglet      inprocess phases-first #1:    0.563 s wall    0.516 s cpu  load   1.7 ok
+kernel-objects  froglet      inprocess phases-first #2:    0.547 s wall    0.531 s cpu  load   1.5 ok
+kernel-objects  froglet      inprocess phases-first #3:    0.562 s wall    0.578 s cpu  load   1.3 ok
+kernel-objects  froglet      inprocess phases-first #4:    0.569 s wall    0.562 s cpu  load   1.4 ok
+kernel-objects  froglet         cc -O0    program.c #0:    0.393 s wall    0.391 s cpu  load   1.6 ok
+kernel-objects  froglet         cc -O0    program.c #1:    0.383 s wall    0.391 s cpu  load   1.5 ok
+kernel-objects  froglet         cc -O0    program.c #2:    0.381 s wall    0.375 s cpu  load   2.0 ok
+kernel-objects  froglet         cc -O0    program.c #3:    0.386 s wall    0.359 s cpu  load   1.2 ok
+kernel-objects  froglet         cc -O0    program.c #4:    0.395 s wall    0.375 s cpu  load   1.7 ok
+kernel-objects  froglet         cc -O0 froglet-rt.c #0:    0.883 s wall    0.859 s cpu  load   1.6 ok
+kernel-objects  froglet         cc -O0 froglet-rt.c #1:    0.880 s wall    0.875 s cpu  load   1.7 ok
+kernel-objects  froglet         cc -O0 froglet-rt.c #2:    0.895 s wall    0.844 s cpu  load   1.7 ok
+kernel-objects  froglet         cc -O0 froglet-rt.c #3:    0.943 s wall    0.906 s cpu  load   2.2 ok
+kernel-objects  froglet         cc -O0 froglet-rt.c #4:    0.916 s wall    0.828 s cpu  load   2.9 ok
+kernel-objects  froglet         cc -O2    program.c #0:    0.280 s wall    0.266 s cpu  load   3.5 ok
+kernel-objects  froglet         cc -O2    program.c #1:    0.290 s wall    0.266 s cpu  load   4.7 ok
+kernel-objects  froglet         cc -O2    program.c #2:    0.288 s wall    0.266 s cpu  load   2.4 ok
+kernel-objects  froglet         cc -O2    program.c #3:    0.284 s wall    0.312 s cpu  load   3.5 ok
+kernel-objects  froglet         cc -O2    program.c #4:    0.281 s wall    0.266 s cpu  load   3.1 ok
+kernel-objects  froglet         cc -O2 froglet-rt.c #0:    1.215 s wall    1.172 s cpu  load   2.4 ok
+kernel-objects  froglet         cc -O2 froglet-rt.c #1:    1.199 s wall    1.188 s cpu  load   2.5 ok
+kernel-objects  froglet         cc -O2 froglet-rt.c #2:    1.176 s wall    1.156 s cpu  load   2.2 ok
+kernel-objects  froglet         cc -O2 froglet-rt.c #3:    1.172 s wall    1.141 s cpu  load   2.1 ok
+kernel-objects  froglet         cc -O2 froglet-rt.c #4:    1.154 s wall    1.141 s cpu  load   1.7 ok
+kernel-objects  froglet             vm         cold #0:    0.389 s wall    0.391 s cpu  load   1.5 ok
+kernel-objects  froglet             vm         cold #1:    0.385 s wall    0.375 s cpu  load   1.7 ok
+kernel-objects  froglet             vm         cold #2:    0.383 s wall    0.375 s cpu  load   2.2 ok
+kernel-objects  froglet             vm         cold #3:    0.380 s wall    0.375 s cpu  load   1.2 ok
+kernel-objects  froglet             vm         cold #4:    0.384 s wall    0.359 s cpu  load   1.2 ok
+kernel-objects        c         cc -O0         cold #0:    0.362 s wall    0.344 s cpu  load   1.9 ok
+kernel-objects        c         cc -O0         cold #1:    0.362 s wall    0.344 s cpu  load   1.7 ok
+kernel-objects        c         cc -O0         cold #2:    0.365 s wall    0.375 s cpu  load   1.9 ok
+kernel-objects        c         cc -O0         cold #3:    0.367 s wall    0.359 s cpu  load   2.9 ok
+kernel-objects        c         cc -O0         cold #4:    0.365 s wall    0.328 s cpu  load   2.7 ok
+kernel-objects        c         cc -O2         cold #0:    0.159 s wall    0.094 s cpu  load   1.7 ok
+kernel-objects        c         cc -O2         cold #1:    0.153 s wall    0.125 s cpu  load   1.5 ok
+kernel-objects        c         cc -O2         cold #2:    0.156 s wall    0.141 s cpu  load   2.5 ok
+kernel-objects        c         cc -O2         cold #3:    0.155 s wall    0.125 s cpu  load   1.1 ok
+kernel-objects        c         cc -O2         cold #4:    0.163 s wall    0.156 s cpu  load   3.5 ok
+kernel-persistent-list  froglet      inprocess official-first #0:    0.557 s wall    0.531 s cpu  load   1.4 ok
+kernel-persistent-list  froglet      inprocess official-first #1:    0.572 s wall    0.516 s cpu  load   2.7 ok
+kernel-persistent-list  froglet      inprocess official-first #2:    0.543 s wall    0.516 s cpu  load   1.7 ok
+kernel-persistent-list  froglet      inprocess official-first #3:    0.542 s wall    0.547 s cpu  load   1.4 ok
+kernel-persistent-list  froglet      inprocess official-first #4:    0.529 s wall    0.547 s cpu  load   1.3 ok
+kernel-persistent-list  froglet      inprocess phases-first #0:    0.547 s wall    0.531 s cpu  load   1.1 ok
+kernel-persistent-list  froglet      inprocess phases-first #1:    0.555 s wall    0.547 s cpu  load   1.4 ok
+kernel-persistent-list  froglet      inprocess phases-first #2:    0.550 s wall    0.547 s cpu  load   0.8 ok
+kernel-persistent-list  froglet      inprocess phases-first #3:    0.553 s wall    0.516 s cpu  load   1.8 ok
+kernel-persistent-list  froglet      inprocess phases-first #4:    0.539 s wall    0.516 s cpu  load   2.7 ok
+kernel-persistent-list  froglet         cc -O0    program.c #0:    0.411 s wall    0.375 s cpu  load   2.7 ok
+kernel-persistent-list  froglet         cc -O0    program.c #1:    0.398 s wall    0.406 s cpu  load   1.6 ok
+kernel-persistent-list  froglet         cc -O0    program.c #2:    0.398 s wall    0.391 s cpu  load   1.8 ok
+kernel-persistent-list  froglet         cc -O0    program.c #3:    0.411 s wall    0.391 s cpu  load   2.5 ok
+kernel-persistent-list  froglet         cc -O0    program.c #4:    0.401 s wall    0.391 s cpu  load   1.7 ok
+kernel-persistent-list  froglet         cc -O0 froglet-rt.c #0:    0.884 s wall    0.875 s cpu  load   1.5 ok
+kernel-persistent-list  froglet         cc -O0 froglet-rt.c #1:    0.885 s wall    0.875 s cpu  load   1.6 ok
+kernel-persistent-list  froglet         cc -O0 froglet-rt.c #2:    0.877 s wall    0.844 s cpu  load   2.0 ok
+kernel-persistent-list  froglet         cc -O0 froglet-rt.c #3:    0.872 s wall    0.828 s cpu  load   2.0 ok
+kernel-persistent-list  froglet         cc -O0 froglet-rt.c #4:    0.867 s wall    0.797 s cpu  load   1.9 ok
+kernel-persistent-list  froglet         cc -O2    program.c #0:    0.377 s wall    0.359 s cpu  load   1.1 ok
+kernel-persistent-list  froglet         cc -O2    program.c #1:    0.386 s wall    0.359 s cpu  load   1.7 ok
+kernel-persistent-list  froglet         cc -O2    program.c #2:    0.385 s wall    0.375 s cpu  load   2.4 ok
+kernel-persistent-list  froglet         cc -O2    program.c #3:    0.389 s wall    0.375 s cpu  load   1.0 ok
+kernel-persistent-list  froglet         cc -O2    program.c #4:    0.382 s wall    0.359 s cpu  load   3.2 ok
+kernel-persistent-list  froglet         cc -O2 froglet-rt.c #0:    1.181 s wall    1.156 s cpu  load   1.7 ok
+kernel-persistent-list  froglet         cc -O2 froglet-rt.c #1:    1.172 s wall    1.172 s cpu  load   1.3 ok
+kernel-persistent-list  froglet         cc -O2 froglet-rt.c #2:    1.160 s wall    1.141 s cpu  load   1.7 ok
+kernel-persistent-list  froglet         cc -O2 froglet-rt.c #3:    1.198 s wall    1.156 s cpu  load   1.7 ok
+kernel-persistent-list  froglet         cc -O2 froglet-rt.c #4:    1.207 s wall    1.188 s cpu  load   1.7 ok
+kernel-persistent-list  froglet             vm         cold #0:    0.381 s wall    0.375 s cpu  load   1.6 ok
+kernel-persistent-list  froglet             vm         cold #1:    0.375 s wall    0.359 s cpu  load   1.2 ok
+kernel-persistent-list  froglet             vm         cold #2:    0.398 s wall    0.391 s cpu  load   4.1 ok
+kernel-persistent-list  froglet             vm         cold #3:    0.379 s wall    0.375 s cpu  load   2.9 ok
+kernel-persistent-list  froglet             vm         cold #4:    0.381 s wall    0.375 s cpu  load   3.7 ok
+kernel-persistent-list        c         cc -O0         cold #0:    0.433 s wall    0.391 s cpu  load   6.1 ok
+kernel-persistent-list        c         cc -O0         cold #1:    0.369 s wall    0.375 s cpu  load   2.8 ok
+kernel-persistent-list        c         cc -O0         cold #2:    0.398 s wall    0.375 s cpu  load   2.9 ok
+kernel-persistent-list        c         cc -O0         cold #3:    0.390 s wall    0.312 s cpu  load   3.0 ok
+kernel-persistent-list        c         cc -O0         cold #4:    0.369 s wall    0.328 s cpu  load   3.3 ok
+kernel-persistent-list        c         cc -O2         cold #0:    0.204 s wall    0.188 s cpu  load   2.8 ok
+kernel-persistent-list        c         cc -O2         cold #1:    0.196 s wall    0.203 s cpu  load   3.3 ok
+kernel-persistent-list        c         cc -O2         cold #2:    0.194 s wall    0.172 s cpu  load   2.6 ok
+kernel-persistent-list        c         cc -O2         cold #3:    0.192 s wall    0.203 s cpu  load   2.6 ok
+kernel-persistent-list        c         cc -O2         cold #4:    0.197 s wall    0.188 s cpu  load   3.2 ok
+kernel-persistent-map  froglet      inprocess official-first #0:    0.576 s wall    0.531 s cpu  load   2.5 ok
+kernel-persistent-map  froglet      inprocess official-first #1:    0.582 s wall    0.562 s cpu  load   2.9 ok
+kernel-persistent-map  froglet      inprocess official-first #2:    0.566 s wall    0.562 s cpu  load   3.5 ok
+kernel-persistent-map  froglet      inprocess official-first #3:    0.560 s wall    0.547 s cpu  load   3.5 ok
+kernel-persistent-map  froglet      inprocess official-first #4:    0.574 s wall    0.562 s cpu  load   3.4 ok
+kernel-persistent-map  froglet      inprocess phases-first #0:    0.579 s wall    0.578 s cpu  load   3.3 ok
+kernel-persistent-map  froglet      inprocess phases-first #1:    0.589 s wall    0.578 s cpu  load   3.8 ok
+kernel-persistent-map  froglet      inprocess phases-first #2:    0.569 s wall    0.547 s cpu  load   2.8 ok
+kernel-persistent-map  froglet      inprocess phases-first #3:    0.583 s wall    0.562 s cpu  load   2.5 ok
+kernel-persistent-map  froglet      inprocess phases-first #4:    0.568 s wall    0.562 s cpu  load   3.2 ok
+kernel-persistent-map  froglet         cc -O0    program.c #0:    0.413 s wall    0.375 s cpu  load   1.6 ok
+kernel-persistent-map  froglet         cc -O0    program.c #1:    0.415 s wall    0.438 s cpu  load   1.9 ok
+kernel-persistent-map  froglet         cc -O0    program.c #2:    0.419 s wall    0.438 s cpu  load   1.9 ok
+kernel-persistent-map  froglet         cc -O0    program.c #3:    0.428 s wall    0.406 s cpu  load   4.0 ok
+kernel-persistent-map  froglet         cc -O0    program.c #4:    0.433 s wall    0.453 s cpu  load   2.7 ok
+kernel-persistent-map  froglet         cc -O0 froglet-rt.c #0:    0.899 s wall    0.875 s cpu  load   2.5 ok
+kernel-persistent-map  froglet         cc -O0 froglet-rt.c #1:    0.913 s wall    0.859 s cpu  load   2.9 ok
+kernel-persistent-map  froglet         cc -O0 froglet-rt.c #2:    0.896 s wall    0.797 s cpu  load   3.1 ok
+kernel-persistent-map  froglet         cc -O0 froglet-rt.c #3:    0.905 s wall    0.859 s cpu  load   3.2 ok
+kernel-persistent-map  froglet         cc -O0 froglet-rt.c #4:    0.916 s wall    0.859 s cpu  load   3.0 ok
+kernel-persistent-map  froglet         cc -O2    program.c #0:    0.420 s wall    0.375 s cpu  load   3.2 ok
+kernel-persistent-map  froglet         cc -O2    program.c #1:    0.421 s wall    0.375 s cpu  load   2.8 ok
+kernel-persistent-map  froglet         cc -O2    program.c #2:    0.420 s wall    0.406 s cpu  load   3.3 ok
+kernel-persistent-map  froglet         cc -O2    program.c #3:    0.429 s wall    0.406 s cpu  load   3.7 ok
+kernel-persistent-map  froglet         cc -O2    program.c #4:    0.414 s wall    0.422 s cpu  load   1.7 ok
+kernel-persistent-map  froglet         cc -O2 froglet-rt.c #0:    1.211 s wall    1.203 s cpu  load   3.3 ok
+kernel-persistent-map  froglet         cc -O2 froglet-rt.c #1:    1.204 s wall    1.203 s cpu  load   2.9 ok
+kernel-persistent-map  froglet         cc -O2 froglet-rt.c #2:    1.199 s wall    1.172 s cpu  load   2.1 ok
+kernel-persistent-map  froglet         cc -O2 froglet-rt.c #3:    1.172 s wall    1.172 s cpu  load   1.5 ok
+kernel-persistent-map  froglet         cc -O2 froglet-rt.c #4:    1.172 s wall    1.141 s cpu  load   1.6 ok
+kernel-persistent-map  froglet             vm         cold #0:    0.387 s wall    0.391 s cpu  load   2.1 ok
+kernel-persistent-map  froglet             vm         cold #1:    0.387 s wall    0.344 s cpu  load   1.7 ok
+kernel-persistent-map  froglet             vm         cold #2:    0.382 s wall    0.359 s cpu  load   2.0 ok
+kernel-persistent-map  froglet             vm         cold #3:    0.381 s wall    0.359 s cpu  load   1.3 ok
+kernel-persistent-map  froglet             vm         cold #4:    0.384 s wall    0.359 s cpu  load   2.4 ok
+kernel-persistent-map        c         cc -O0         cold #0:    0.379 s wall    0.344 s cpu  load   2.7 ok
+kernel-persistent-map        c         cc -O0         cold #1:    0.371 s wall    0.359 s cpu  load   1.3 ok
+kernel-persistent-map        c         cc -O0         cold #2:    0.393 s wall    0.359 s cpu  load   1.4 ok
+kernel-persistent-map        c         cc -O0         cold #3:    0.382 s wall    0.391 s cpu  load   3.0 ok
+kernel-persistent-map        c         cc -O0         cold #4:    0.389 s wall    0.344 s cpu  load   2.5 ok
+kernel-persistent-map        c         cc -O2         cold #0:    0.271 s wall    0.266 s cpu  load   3.4 ok
+kernel-persistent-map        c         cc -O2         cold #1:    0.288 s wall    0.266 s cpu  load   5.4 ok
+kernel-persistent-map        c         cc -O2         cold #2:    0.263 s wall    0.234 s cpu  load   2.6 ok
+kernel-persistent-map        c         cc -O2         cold #3:    0.259 s wall    0.250 s cpu  load   4.4 ok
+kernel-persistent-map        c         cc -O2         cold #4:    0.278 s wall    0.281 s cpu  load   3.1 ok
+kernel-record-list  froglet      inprocess official-first #0:    0.698 s wall    0.672 s cpu  load   3.2 ok
+kernel-record-list  froglet      inprocess official-first #1:    0.745 s wall    0.734 s cpu  load   4.0 ok
+kernel-record-list  froglet      inprocess official-first #2:    0.669 s wall    0.641 s cpu  load   2.5 ok
+kernel-record-list  froglet      inprocess official-first #3:    0.667 s wall    0.656 s cpu  load   2.1 ok
+kernel-record-list  froglet      inprocess official-first #4:    0.655 s wall    0.641 s cpu  load   1.8 ok
+kernel-record-list  froglet      inprocess phases-first #0:    0.660 s wall    0.641 s cpu  load   1.3 ok
+kernel-record-list  froglet      inprocess phases-first #1:    0.649 s wall    0.641 s cpu  load   2.2 ok
+kernel-record-list  froglet      inprocess phases-first #2:    0.636 s wall    0.641 s cpu  load   1.4 ok
+kernel-record-list  froglet      inprocess phases-first #3:    0.650 s wall    0.656 s cpu  load   2.0 ok
+kernel-record-list  froglet      inprocess phases-first #4:    0.649 s wall    0.641 s cpu  load   1.8 ok
+kernel-record-list  froglet         cc -O0    program.c #0:    0.394 s wall    0.344 s cpu  load   1.9 ok
+kernel-record-list  froglet         cc -O0    program.c #1:    0.393 s wall    0.375 s cpu  load   2.1 ok
+kernel-record-list  froglet         cc -O0    program.c #2:    0.399 s wall    0.359 s cpu  load   3.5 ok
+kernel-record-list  froglet         cc -O0    program.c #3:    0.393 s wall    0.391 s cpu  load   2.8 ok
+kernel-record-list  froglet         cc -O0    program.c #4:    0.394 s wall    0.375 s cpu  load   2.5 ok
+kernel-record-list  froglet         cc -O0 froglet-rt.c #0:    0.878 s wall    0.812 s cpu  load   1.7 ok
+kernel-record-list  froglet         cc -O0 froglet-rt.c #1:    0.885 s wall    0.844 s cpu  load   1.7 ok
+kernel-record-list  froglet         cc -O0 froglet-rt.c #2:    0.894 s wall    0.844 s cpu  load   1.9 ok
+kernel-record-list  froglet         cc -O0 froglet-rt.c #3:    0.879 s wall    0.859 s cpu  load   1.7 ok
+kernel-record-list  froglet         cc -O0 froglet-rt.c #4:    0.882 s wall    0.875 s cpu  load   1.3 ok
+kernel-record-list  froglet         cc -O2    program.c #0:    0.263 s wall    0.234 s cpu  load   1.7 ok
+kernel-record-list  froglet         cc -O2    program.c #1:    0.258 s wall    0.234 s cpu  load   3.6 ok
+kernel-record-list  froglet         cc -O2    program.c #2:    0.254 s wall    0.250 s cpu  load   1.5 ok
+kernel-record-list  froglet         cc -O2    program.c #3:    0.264 s wall    0.266 s cpu  load   1.1 ok
+kernel-record-list  froglet         cc -O2    program.c #4:    0.257 s wall    0.234 s cpu  load   1.9 ok
+kernel-record-list  froglet         cc -O2 froglet-rt.c #0:    1.179 s wall    1.156 s cpu  load   1.2 ok
+kernel-record-list  froglet         cc -O2 froglet-rt.c #1:    1.172 s wall    1.172 s cpu  load   1.3 ok
+kernel-record-list  froglet         cc -O2 froglet-rt.c #2:    1.184 s wall    1.141 s cpu  load   1.7 ok
+kernel-record-list  froglet         cc -O2 froglet-rt.c #3:    1.202 s wall    1.156 s cpu  load   2.2 ok
+kernel-record-list  froglet         cc -O2 froglet-rt.c #4:    1.194 s wall    1.141 s cpu  load   2.6 ok
+kernel-record-list  froglet             vm         cold #0:    0.397 s wall    0.391 s cpu  load   2.4 ok
+kernel-record-list  froglet             vm         cold #1:    0.382 s wall    0.359 s cpu  load   2.9 ok
+kernel-record-list  froglet             vm         cold #2:    0.400 s wall    0.359 s cpu  load   3.0 ok
+kernel-record-list  froglet             vm         cold #3:    0.415 s wall    0.391 s cpu  load   3.2 ok
+kernel-record-list  froglet             vm         cold #4:    0.396 s wall    0.375 s cpu  load   3.8 ok
+kernel-record-list        c         cc -O0         cold #0:    0.374 s wall    0.359 s cpu  load   2.2 ok
+kernel-record-list        c         cc -O0         cold #1:    0.371 s wall    0.344 s cpu  load   3.0 ok
+kernel-record-list        c         cc -O0         cold #2:    0.376 s wall    0.344 s cpu  load   2.7 ok
+kernel-record-list        c         cc -O0         cold #3:    0.368 s wall    0.344 s cpu  load   2.5 ok
+kernel-record-list        c         cc -O0         cold #4:    0.405 s wall    0.375 s cpu  load   3.4 ok
+kernel-record-list        c         cc -O2         cold #0:    0.176 s wall    0.172 s cpu  load   3.2 ok
+kernel-record-list        c         cc -O2         cold #1:    0.169 s wall    0.156 s cpu  load   2.7 ok
+kernel-record-list        c         cc -O2         cold #2:    0.181 s wall    0.172 s cpu  load   3.2 ok
+kernel-record-list        c         cc -O2         cold #3:    0.188 s wall    0.188 s cpu  load   5.3 ok
+kernel-record-list        c         cc -O2         cold #4:    0.179 s wall    0.156 s cpu  load   4.3 ok
+kernel-set-int  froglet      inprocess official-first #0:    0.575 s wall    0.578 s cpu  load   2.3 ok
+kernel-set-int  froglet      inprocess official-first #1:    0.584 s wall    0.578 s cpu  load   2.4 ok
+kernel-set-int  froglet      inprocess official-first #2:    0.582 s wall    0.594 s cpu  load   3.1 ok
+kernel-set-int  froglet      inprocess official-first #3:    0.569 s wall    0.547 s cpu  load   2.4 ok
+kernel-set-int  froglet      inprocess official-first #4:    0.582 s wall    0.547 s cpu  load   3.1 ok
+kernel-set-int  froglet      inprocess phases-first #0:    0.600 s wall    0.609 s cpu  load   3.6 ok
+kernel-set-int  froglet      inprocess phases-first #1:    0.571 s wall    0.562 s cpu  load   2.7 ok
+kernel-set-int  froglet      inprocess phases-first #2:    0.573 s wall    0.547 s cpu  load   2.8 ok
+kernel-set-int  froglet      inprocess phases-first #3:    0.593 s wall    0.578 s cpu  load   2.9 ok
+kernel-set-int  froglet      inprocess phases-first #4:    0.586 s wall    0.578 s cpu  load   3.8 ok
+kernel-set-int  froglet         cc -O0    program.c #0:    0.442 s wall    0.391 s cpu  load   2.3 ok
+kernel-set-int  froglet         cc -O0    program.c #1:    0.431 s wall    0.438 s cpu  load   3.2 ok
+kernel-set-int  froglet         cc -O0    program.c #2:    0.427 s wall    0.375 s cpu  load   2.2 ok
+kernel-set-int  froglet         cc -O0    program.c #3:    0.409 s wall    0.391 s cpu  load   2.9 ok
+kernel-set-int  froglet         cc -O0    program.c #4:    0.412 s wall    0.406 s cpu  load   2.9 ok
+kernel-set-int  froglet         cc -O0 froglet-rt.c #0:    0.924 s wall    0.906 s cpu  load   2.5 ok
+kernel-set-int  froglet         cc -O0 froglet-rt.c #1:    0.911 s wall    0.859 s cpu  load   2.5 ok
+kernel-set-int  froglet         cc -O0 froglet-rt.c #2:    0.893 s wall    0.844 s cpu  load   2.9 ok
+kernel-set-int  froglet         cc -O0 froglet-rt.c #3:    0.900 s wall    0.859 s cpu  load   3.0 ok
+kernel-set-int  froglet         cc -O0 froglet-rt.c #4:    0.896 s wall    0.875 s cpu  load   2.7 ok
+kernel-set-int  froglet         cc -O2    program.c #0:    0.433 s wall    0.438 s cpu  load   3.9 ok
+kernel-set-int  froglet         cc -O2    program.c #1:    0.421 s wall    0.406 s cpu  load   2.3 ok
+kernel-set-int  froglet         cc -O2    program.c #2:    0.431 s wall    0.391 s cpu  load   3.0 ok
+kernel-set-int  froglet         cc -O2    program.c #3:    0.421 s wall    0.422 s cpu  load   3.1 ok
+kernel-set-int  froglet         cc -O2    program.c #4:    0.437 s wall    0.438 s cpu  load   3.4 ok
+kernel-set-int  froglet         cc -O2 froglet-rt.c #0:    1.195 s wall    1.203 s cpu  load   2.6 ok
+kernel-set-int  froglet         cc -O2 froglet-rt.c #1:    1.203 s wall    1.188 s cpu  load   2.3 ok
+kernel-set-int  froglet         cc -O2 froglet-rt.c #2:    1.212 s wall    1.109 s cpu  load   3.0 ok
+kernel-set-int  froglet         cc -O2 froglet-rt.c #3:    1.222 s wall    1.156 s cpu  load   2.5 ok
+kernel-set-int  froglet         cc -O2 froglet-rt.c #4:    1.233 s wall    1.234 s cpu  load   2.6 ok
+kernel-set-int  froglet             vm         cold #0:    0.388 s wall    0.406 s cpu  load   2.4 ok
+kernel-set-int  froglet             vm         cold #1:    0.390 s wall    0.406 s cpu  load   3.2 ok
+kernel-set-int  froglet             vm         cold #2:    0.400 s wall    0.359 s cpu  load   2.4 ok
+kernel-set-int  froglet             vm         cold #3:    0.384 s wall    0.391 s cpu  load   2.4 ok
+kernel-set-int  froglet             vm         cold #4:    0.384 s wall    0.391 s cpu  load   3.0 ok
+kernel-set-int        c         cc -O0         cold #0:    0.374 s wall    0.359 s cpu  load   2.5 ok
+kernel-set-int        c         cc -O0         cold #1:    0.381 s wall    0.359 s cpu  load   2.9 ok
+kernel-set-int        c         cc -O0         cold #2:    0.376 s wall    0.344 s cpu  load   2.8 ok
+kernel-set-int        c         cc -O0         cold #3:    0.369 s wall    0.375 s cpu  load   2.2 ok
+kernel-set-int        c         cc -O0         cold #4:    0.385 s wall    0.375 s cpu  load   2.5 ok
+kernel-set-int        c         cc -O2         cold #0:    0.201 s wall    0.172 s cpu  load   3.4 ok
+kernel-set-int        c         cc -O2         cold #1:    0.202 s wall    0.172 s cpu  load   2.2 ok
+kernel-set-int        c         cc -O2         cold #2:    0.196 s wall    0.188 s cpu  load   1.8 ok
+kernel-set-int        c         cc -O2         cold #3:    0.212 s wall    0.203 s cpu  load   3.3 ok
+kernel-set-int        c         cc -O2         cold #4:    0.205 s wall    0.203 s cpu  load   2.5 ok
+kernel-slot-map  froglet      inprocess official-first #0:    0.624 s wall    0.641 s cpu  load   2.6 ok
+kernel-slot-map  froglet      inprocess official-first #1:    0.638 s wall    0.641 s cpu  load   4.1 ok
+kernel-slot-map  froglet      inprocess official-first #2:    0.638 s wall    0.594 s cpu  load   3.8 ok
+kernel-slot-map  froglet      inprocess official-first #3:    0.615 s wall    0.625 s cpu  load   3.3 ok
+kernel-slot-map  froglet      inprocess official-first #4:    0.610 s wall    0.531 s cpu  load   2.7 ok
+kernel-slot-map  froglet      inprocess phases-first #0:    0.602 s wall    0.594 s cpu  load   2.7 ok
+kernel-slot-map  froglet      inprocess phases-first #1:    0.604 s wall    0.578 s cpu  load   2.7 ok
+kernel-slot-map  froglet      inprocess phases-first #2:    0.604 s wall    0.594 s cpu  load   3.2 ok
+kernel-slot-map  froglet      inprocess phases-first #3:    0.626 s wall    0.594 s cpu  load   2.3 ok
+kernel-slot-map  froglet      inprocess phases-first #4:    0.617 s wall    0.625 s cpu  load   2.3 ok
+kernel-slot-map  froglet         cc -O0    program.c #0:    0.418 s wall    0.391 s cpu  load   3.2 ok
+kernel-slot-map  froglet         cc -O0    program.c #1:    0.441 s wall    0.406 s cpu  load   4.2 ok
+kernel-slot-map  froglet         cc -O0    program.c #2:    0.436 s wall    0.422 s cpu  load   4.0 ok
+kernel-slot-map  froglet         cc -O0    program.c #3:    0.416 s wall    0.391 s cpu  load   3.1 ok
+kernel-slot-map  froglet         cc -O0    program.c #4:    0.427 s wall    0.406 s cpu  load   2.3 ok
+kernel-slot-map  froglet         cc -O0 froglet-rt.c #0:    0.955 s wall    0.953 s cpu  load   3.3 ok
+kernel-slot-map  froglet         cc -O0 froglet-rt.c #1:    0.932 s wall    0.922 s cpu  load   3.3 ok
+kernel-slot-map  froglet         cc -O0 froglet-rt.c #2:    0.982 s wall    0.953 s cpu  load   3.9 ok
+kernel-slot-map  froglet         cc -O0 froglet-rt.c #3:    1.083 s wall    1.016 s cpu  load   5.1 ok
+kernel-slot-map  froglet         cc -O0 froglet-rt.c #4:    0.979 s wall    0.953 s cpu  load   3.7 ok
+kernel-slot-map  froglet         cc -O2    program.c #0:    0.368 s wall    0.328 s cpu  load   4.1 ok
+kernel-slot-map  froglet         cc -O2    program.c #1:    0.352 s wall    0.312 s cpu  load   3.6 ok
+kernel-slot-map  froglet         cc -O2    program.c #2:    0.361 s wall    0.328 s cpu  load   4.5 ok
+kernel-slot-map  froglet         cc -O2    program.c #3:    0.363 s wall    0.359 s cpu  load   4.8 ok
+kernel-slot-map  froglet         cc -O2    program.c #4:    0.380 s wall    0.344 s cpu  load   5.6 ok
+kernel-slot-map  froglet         cc -O2 froglet-rt.c #0:    1.323 s wall    1.172 s cpu  load   3.7 ok
+kernel-slot-map  froglet         cc -O2 froglet-rt.c #1:    1.267 s wall    1.188 s cpu  load   4.2 ok
+kernel-slot-map  froglet         cc -O2 froglet-rt.c #2:    1.257 s wall    1.219 s cpu  load   3.0 ok
+kernel-slot-map  froglet         cc -O2 froglet-rt.c #3:    1.223 s wall    1.188 s cpu  load   3.1 ok
+kernel-slot-map  froglet         cc -O2 froglet-rt.c #4:    1.255 s wall    1.234 s cpu  load   3.3 ok
+kernel-slot-map  froglet             vm         cold #0:    0.462 s wall    0.422 s cpu  load   3.1 ok
+kernel-slot-map  froglet             vm         cold #1:    0.412 s wall    0.406 s cpu  load   3.6 ok
+kernel-slot-map  froglet             vm         cold #2:    0.413 s wall    0.406 s cpu  load   3.2 ok
+kernel-slot-map  froglet             vm         cold #3:    0.398 s wall    0.391 s cpu  load   2.9 ok
+kernel-slot-map  froglet             vm         cold #4:    0.407 s wall    0.391 s cpu  load   2.5 ok
+kernel-slot-map        c         cc -O0         cold #0:    0.397 s wall    0.375 s cpu  load   2.6 ok
+kernel-slot-map        c         cc -O0         cold #1:    0.370 s wall    0.344 s cpu  load   2.3 ok
+kernel-slot-map        c         cc -O0         cold #2:    0.370 s wall    0.344 s cpu  load   3.5 ok
+kernel-slot-map        c         cc -O0         cold #3:    0.384 s wall    0.375 s cpu  load   2.2 ok
+kernel-slot-map        c         cc -O0         cold #4:    0.382 s wall    0.359 s cpu  load   2.9 ok
+kernel-slot-map        c         cc -O2         cold #0:    0.204 s wall    0.203 s cpu  load   1.9 ok
+kernel-slot-map        c         cc -O2         cold #1:    0.192 s wall    0.219 s cpu  load   2.7 ok
+kernel-slot-map        c         cc -O2         cold #2:    0.187 s wall    0.172 s cpu  load   3.9 ok
+kernel-slot-map        c         cc -O2         cold #3:    0.191 s wall    0.172 s cpu  load   3.4 ok
+kernel-slot-map        c         cc -O2         cold #4:    0.187 s wall    0.188 s cpu  load   2.8 ok
+kernel-sort  froglet      inprocess official-first #0:    0.706 s wall    0.609 s cpu  load   3.6 ok
+kernel-sort  froglet      inprocess official-first #1:    0.664 s wall    0.641 s cpu  load   3.8 ok
+kernel-sort  froglet      inprocess official-first #2:    0.641 s wall    0.594 s cpu  load   4.0 ok
+kernel-sort  froglet      inprocess official-first #3:    0.631 s wall    0.594 s cpu  load   2.8 ok
+kernel-sort  froglet      inprocess official-first #4:    0.656 s wall    0.609 s cpu  load   3.1 ok
+kernel-sort  froglet      inprocess phases-first #0:    0.635 s wall    0.625 s cpu  load   3.1 ok
+kernel-sort  froglet      inprocess phases-first #1:    0.623 s wall    0.609 s cpu  load   2.8 ok
+kernel-sort  froglet      inprocess phases-first #2:    0.623 s wall    0.594 s cpu  load   2.6 ok
+kernel-sort  froglet      inprocess phases-first #3:    0.638 s wall    0.625 s cpu  load   2.5 ok
+kernel-sort  froglet      inprocess phases-first #4:    0.652 s wall    0.656 s cpu  load   3.6 ok
+kernel-sort  froglet         cc -O0    program.c #0:    0.440 s wall    0.391 s cpu  load   2.7 ok
+kernel-sort  froglet         cc -O0    program.c #1:    0.412 s wall    0.438 s cpu  load   3.8 ok
+kernel-sort  froglet         cc -O0    program.c #2:    0.418 s wall    0.406 s cpu  load   2.1 ok
+kernel-sort  froglet         cc -O0    program.c #3:    0.436 s wall    0.406 s cpu  load   2.9 ok
+kernel-sort  froglet         cc -O0    program.c #4:    0.406 s wall    0.391 s cpu  load   3.1 ok
+kernel-sort  froglet         cc -O0 froglet-rt.c #0:    0.917 s wall    0.875 s cpu  load   2.5 ok
+kernel-sort  froglet         cc -O0 froglet-rt.c #1:    0.936 s wall    0.891 s cpu  load   3.0 ok
+kernel-sort  froglet         cc -O0 froglet-rt.c #2:    0.891 s wall    0.859 s cpu  load   2.4 ok
+kernel-sort  froglet         cc -O0 froglet-rt.c #3:    0.883 s wall    0.859 s cpu  load   2.5 ok
+kernel-sort  froglet         cc -O0 froglet-rt.c #4:    0.899 s wall    0.844 s cpu  load   2.9 ok
+kernel-sort  froglet         cc -O2    program.c #0:    0.325 s wall    0.328 s cpu  load   3.9 ok
+kernel-sort  froglet         cc -O2    program.c #1:    0.311 s wall    0.281 s cpu  load   2.9 ok
+kernel-sort  froglet         cc -O2    program.c #2:    0.312 s wall    0.344 s cpu  load   2.6 ok
+kernel-sort  froglet         cc -O2    program.c #3:    0.310 s wall    0.312 s cpu  load   3.1 ok
+kernel-sort  froglet         cc -O2    program.c #4:    0.320 s wall    0.328 s cpu  load   2.4 ok
+kernel-sort  froglet         cc -O2 froglet-rt.c #0:    1.187 s wall    1.141 s cpu  load   2.5 ok
+kernel-sort  froglet         cc -O2 froglet-rt.c #1:    1.189 s wall    1.156 s cpu  load   2.8 ok
+kernel-sort  froglet         cc -O2 froglet-rt.c #2:    1.211 s wall    1.156 s cpu  load   2.7 ok
+kernel-sort  froglet         cc -O2 froglet-rt.c #3:    1.231 s wall    1.219 s cpu  load   2.6 ok
+kernel-sort  froglet         cc -O2 froglet-rt.c #4:    1.207 s wall    1.188 s cpu  load   3.0 ok
+kernel-sort  froglet             vm         cold #0:    0.391 s wall    0.391 s cpu  load   2.2 ok
+kernel-sort  froglet             vm         cold #1:    0.404 s wall    0.406 s cpu  load   3.0 ok
+kernel-sort  froglet             vm         cold #2:    0.387 s wall    0.375 s cpu  load   2.1 ok
+kernel-sort  froglet             vm         cold #3:    0.398 s wall    0.391 s cpu  load   2.1 ok
+kernel-sort  froglet             vm         cold #4:    0.390 s wall    0.391 s cpu  load   2.7 ok
+kernel-sort        c         cc -O0         cold #0:    0.371 s wall    0.328 s cpu  load   2.3 ok
+kernel-sort        c         cc -O0         cold #1:    0.387 s wall    0.328 s cpu  load   2.9 ok
+kernel-sort        c         cc -O0         cold #2:    0.366 s wall    0.359 s cpu  load   2.5 ok
+kernel-sort        c         cc -O0         cold #3:    0.360 s wall    0.344 s cpu  load   2.6 ok
+kernel-sort        c         cc -O0         cold #4:    0.380 s wall    0.312 s cpu  load   2.3 ok
+kernel-sort        c         cc -O2         cold #0:    0.175 s wall    0.172 s cpu  load   4.2 ok
+kernel-sort        c         cc -O2         cold #1:    0.170 s wall    0.141 s cpu  load   3.5 ok
+kernel-sort        c         cc -O2         cold #2:    0.169 s wall    0.141 s cpu  load   3.4 ok
+kernel-sort        c         cc -O2         cold #3:    0.171 s wall    0.172 s cpu  load   2.6 ok
+kernel-sort        c         cc -O2         cold #4:    0.176 s wall    0.156 s cpu  load   2.1 ok
+kernel-strings  froglet      inprocess official-first #0:    0.558 s wall    0.531 s cpu  load   2.9 ok
+kernel-strings  froglet      inprocess official-first #1:    0.543 s wall    0.500 s cpu  load   3.5 ok
+kernel-strings  froglet      inprocess official-first #2:    0.543 s wall    0.516 s cpu  load   2.7 ok
+kernel-strings  froglet      inprocess official-first #3:    0.509 s wall    0.500 s cpu  load   2.0 ok
+kernel-strings  froglet      inprocess official-first #4:    0.527 s wall    0.531 s cpu  load   2.7 ok
+kernel-strings  froglet      inprocess phases-first #0:    0.518 s wall    0.516 s cpu  load   2.9 ok
+kernel-strings  froglet      inprocess phases-first #1:    0.554 s wall    0.562 s cpu  load   2.2 ok
+kernel-strings  froglet      inprocess phases-first #2:    0.533 s wall    0.547 s cpu  load   2.4 ok
+kernel-strings  froglet      inprocess phases-first #3:    0.552 s wall    0.531 s cpu  load   3.2 ok
+kernel-strings  froglet      inprocess phases-first #4:    0.534 s wall    0.531 s cpu  load   3.0 ok
+kernel-strings  froglet         cc -O0    program.c #0:    0.430 s wall    0.406 s cpu  load   3.5 ok
+kernel-strings  froglet         cc -O0    program.c #1:    0.420 s wall    0.406 s cpu  load   3.0 ok
+kernel-strings  froglet         cc -O0    program.c #2:    0.413 s wall    0.391 s cpu  load   2.4 ok
+kernel-strings  froglet         cc -O0    program.c #3:    0.449 s wall    0.422 s cpu  load   2.7 ok
+kernel-strings  froglet         cc -O0    program.c #4:    0.437 s wall    0.406 s cpu  load   2.8 ok
+kernel-strings  froglet         cc -O0 froglet-rt.c #0:    0.931 s wall    0.875 s cpu  load   2.7 ok
+kernel-strings  froglet         cc -O0 froglet-rt.c #1:    0.885 s wall    0.844 s cpu  load   2.5 ok
+kernel-strings  froglet         cc -O0 froglet-rt.c #2:    0.892 s wall    0.891 s cpu  load   2.7 ok
+kernel-strings  froglet         cc -O0 froglet-rt.c #3:    0.880 s wall    0.828 s cpu  load   2.5 ok
+kernel-strings  froglet         cc -O0 froglet-rt.c #4:    0.923 s wall    0.891 s cpu  load   2.7 ok
+kernel-strings  froglet         cc -O2    program.c #0:    0.537 s wall    0.500 s cpu  load   3.2 ok
+kernel-strings  froglet         cc -O2    program.c #1:    0.526 s wall    0.516 s cpu  load   2.3 ok
+kernel-strings  froglet         cc -O2    program.c #2:    0.559 s wall    0.531 s cpu  load   2.8 ok
+kernel-strings  froglet         cc -O2    program.c #3:    0.520 s wall    0.500 s cpu  load   2.5 ok
+kernel-strings  froglet         cc -O2    program.c #4:    0.521 s wall    0.484 s cpu  load   2.4 ok
+kernel-strings  froglet         cc -O2 froglet-rt.c #0:    1.258 s wall    1.219 s cpu  load   4.0 ok
+kernel-strings  froglet         cc -O2 froglet-rt.c #1:    1.225 s wall    1.203 s cpu  load   2.9 ok
+kernel-strings  froglet         cc -O2 froglet-rt.c #2:    1.200 s wall    1.172 s cpu  load   2.6 ok
+kernel-strings  froglet         cc -O2 froglet-rt.c #3:    1.179 s wall    1.172 s cpu  load   2.4 ok
+kernel-strings  froglet         cc -O2 froglet-rt.c #4:    1.213 s wall    1.203 s cpu  load   2.5 ok
+kernel-strings  froglet             vm         cold #0:    0.382 s wall    0.375 s cpu  load   2.7 ok
+kernel-strings  froglet             vm         cold #1:    0.404 s wall    0.391 s cpu  load   2.9 ok
+kernel-strings  froglet             vm         cold #2:    0.387 s wall    0.406 s cpu  load   3.2 ok
+kernel-strings  froglet             vm         cold #3:    0.380 s wall    0.359 s cpu  load   2.9 ok
+kernel-strings  froglet             vm         cold #4:    0.405 s wall    0.422 s cpu  load   4.0 ok
+kernel-strings        c         cc -O0         cold #0:    0.399 s wall    0.328 s cpu  load   3.8 ok
+kernel-strings        c         cc -O0         cold #1:    0.380 s wall    0.359 s cpu  load   4.0 ok
+kernel-strings        c         cc -O0         cold #2:    0.392 s wall    0.344 s cpu  load   3.4 ok
+kernel-strings        c         cc -O0         cold #3:    0.401 s wall    0.375 s cpu  load   4.5 ok
+kernel-strings        c         cc -O0         cold #4:    0.392 s wall    0.375 s cpu  load   3.8 ok
+kernel-strings        c         cc -O2         cold #0:    0.181 s wall    0.141 s cpu  load   6.1 ok
+kernel-strings        c         cc -O2         cold #1:    0.185 s wall    0.172 s cpu  load   4.7 ok
+kernel-strings        c         cc -O2         cold #2:    0.177 s wall    0.141 s cpu  load   4.6 ok
+kernel-strings        c         cc -O2         cold #3:    0.164 s wall    0.156 s cpu  load   3.9 ok
+kernel-strings        c         cc -O2         cold #4:    0.172 s wall    0.156 s cpu  load   3.4 ok
+kernel-calls       go       go build         cold #0:    1.532 s wall    1.422 s cpu  load   4.0 ok
+kernel-calls       go       go build         cold #1:    0.894 s wall    0.906 s cpu  load   5.6 ok
+kernel-calls       go       go build         cold #2:    0.830 s wall    0.719 s cpu  load   3.8 ok
+kernel-calls       go       go build         cold #3:    0.842 s wall    1.203 s cpu  load   4.5 ok
+kernel-calls       go       go build         cold #4:    0.871 s wall    0.703 s cpu  load   5.1 ok
+kernel-sort       go       go build         cold #0:    0.846 s wall    0.656 s cpu  load   5.1 ok
+kernel-sort       go       go build         cold #1:    0.832 s wall    0.891 s cpu  load   4.4 ok
+kernel-sort       go       go build         cold #2:    0.821 s wall    0.766 s cpu  load   4.2 ok
+kernel-sort       go       go build         cold #3:    0.812 s wall    1.062 s cpu  load   4.0 ok
+kernel-sort       go       go build         cold #4:    0.849 s wall    0.828 s cpu  load   4.2 ok
+kernel-map-int       go       go build         cold #0:    0.822 s wall    0.922 s cpu  load   4.6 ok
+kernel-map-int       go       go build         cold #1:    0.834 s wall    0.734 s cpu  load   3.7 ok
+kernel-map-int       go       go build         cold #2:    0.821 s wall    1.047 s cpu  load   4.8 ok
+kernel-map-int       go       go build         cold #3:    0.828 s wall    0.703 s cpu  load   4.0 ok
+kernel-map-int       go       go build         cold #4:    0.814 s wall    0.828 s cpu  load   4.1 ok
+== end kernels 2026-12-05T19:05:09+01:00 load: 0.00 0.00 0.00
+== begin projects 2026-12-05T19:05:10+01:00 load: 0.00 0.00 0.00
+     hello  froglet      inprocess official-first #0:    0.537 s wall    0.516 s cpu  load   3.0 ok
+     hello  froglet      inprocess official-first #1:    0.530 s wall    0.516 s cpu  load   3.1 ok
+     hello  froglet      inprocess official-first #2:    0.510 s wall    0.500 s cpu  load   2.7 ok
+     hello  froglet      inprocess official-first #3:    0.507 s wall    0.516 s cpu  load   3.2 ok
+     hello  froglet      inprocess official-first #4:    0.589 s wall    0.578 s cpu  load   5.1 ok
+     hello  froglet      inprocess phases-first #0:    0.551 s wall    0.547 s cpu  load   4.2 ok
+     hello  froglet      inprocess phases-first #1:    0.550 s wall    0.547 s cpu  load   3.1 ok
+     hello  froglet      inprocess phases-first #2:    0.548 s wall    0.531 s cpu  load   3.9 ok
+     hello  froglet      inprocess phases-first #3:    0.530 s wall    0.516 s cpu  load   3.2 ok
+     hello  froglet      inprocess phases-first #4:    0.598 s wall    0.562 s cpu  load   7.3 ok
+     hello  froglet             vm         cold #0:    0.387 s wall    0.375 s cpu  load   3.4 ok
+     hello  froglet             vm         cold #1:    0.394 s wall    0.359 s cpu  load   3.1 ok
+     hello  froglet             vm         cold #2:    0.391 s wall    0.391 s cpu  load   3.6 ok
+     hello  froglet             vm         cold #3:    0.383 s wall    0.391 s cpu  load   2.2 ok
+     hello  froglet             vm         cold #4:    0.386 s wall    0.375 s cpu  load   4.2 ok
+     hello  froglet       run --vm         cold #0:    0.446 s wall    0.469 s cpu  load   4.5 ok
+     hello  froglet       run --vm         cold #1:    0.428 s wall    0.406 s cpu  load   2.8 ok
+     hello  froglet       run --vm         cold #2:    0.412 s wall    0.375 s cpu  load   2.7 ok
+     hello  froglet       run --vm         cold #3:    0.414 s wall    0.359 s cpu  load   2.1 ok
+     hello  froglet       run --vm         cold #4:    0.439 s wall    0.406 s cpu  load   4.0 ok
+     hello  froglet       run --il         cold #0:    0.511 s wall    0.500 s cpu  load   4.3 ok
+     hello  froglet       run --il         cold #1:    0.504 s wall    0.484 s cpu  load   4.2 ok
+     hello  froglet       run --il         cold #2:    0.497 s wall    0.469 s cpu  load   3.0 ok
+     hello  froglet       run --il         cold #3:    0.494 s wall    0.469 s cpu  load   3.9 ok
+     hello  froglet       run --il         cold #4:    0.471 s wall    0.453 s cpu  load   2.9 ok
+     hello  froglet   run --native         cold #0:    0.535 s wall    0.531 s cpu  load   3.2 rc=1
+Traceback (most recent call last):
+  File "C:\lf-build\froglet-compile-times\Tools\FrogletBenchmarks\CompileTimes\measure.py", line 541, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "C:\lf-build\froglet-compile-times\Tools\FrogletBenchmarks\CompileTimes\measure.py", line 536, in main
+    {"gen": command_gen, "froglet": command_froglet, "rustc": command_rustc, "cc": command_cc,
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     "go": command_go, "startup": command_startup}[args.command](args)
+     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "C:\lf-build\froglet-compile-times\Tools\FrogletBenchmarks\CompileTimes\measure.py", line 438, in command_froglet
+    froglet_process(entry, run_tiers=not args.no_run, entry_function=args.entry_function)
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\lf-build\froglet-compile-times\Tools\FrogletBenchmarks\CompileTimes\measure.py", line 297, in froglet_process
+    sample("froglet", "run --native", "cold", [FROG, "run", entry, "--native", *entry_args], cwd, run,
+    ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+           before=lambda: rm(native_cache), keep_output=run == 0)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\lf-build\froglet-compile-times\Tools\FrogletBenchmarks\CompileTimes\measure.py", line 200, in sample
+    print(text[-1500:], flush=True)
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Alexandre\AppData\Local\Programs\Python\Python314\Lib\encodings\cp1252.py", line 19, in encode
+    return codecs.charmap_encode(input,self.errors,encoding_table)[0]
+           ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+UnicodeEncodeError: 'charmap' codec can't encode character '\u2192' in position 255: character maps to <undefined>
+exit 1
+2026-12-05T19:05:23+01:00
+2026-12-05T19:05:50+01:00
+== begin projects 2026-12-05T19:05:50+01:00
+     hello  froglet      inprocess official-first #0:    0.567 s wall    0.562 s cpu  load   4.3 ok
+     hello  froglet      inprocess official-first #1:    0.536 s wall    0.531 s cpu  load   3.0 ok
+     hello  froglet      inprocess official-first #2:    0.525 s wall    0.531 s cpu  load   3.0 ok
+     hello  froglet      inprocess official-first #3:    0.546 s wall    0.562 s cpu  load   4.4 ok
+     hello  froglet      inprocess official-first #4:    0.539 s wall    0.547 s cpu  load   3.0 ok
+     hello  froglet      inprocess phases-first #0:    0.530 s wall    0.516 s cpu  load   2.7 ok
+     hello  froglet      inprocess phases-first #1:    0.553 s wall    0.547 s cpu  load   3.5 ok
+     hello  froglet      inprocess phases-first #2:    0.536 s wall    0.531 s cpu  load   3.0 ok
+     hello  froglet      inprocess phases-first #3:    0.543 s wall    0.516 s cpu  load   3.4 ok
+     hello  froglet      inprocess phases-first #4:    0.546 s wall    0.469 s cpu  load   3.0 ok
+     hello  froglet             vm         cold #0:    0.409 s wall    0.406 s cpu  load   4.3 ok
+     hello  froglet             vm         cold #1:    0.394 s wall    0.391 s cpu  load   2.6 ok
+     hello  froglet             vm         cold #2:    0.403 s wall    0.375 s cpu  load   4.2 ok
+     hello  froglet             vm         cold #3:    0.423 s wall    0.453 s cpu  load   5.3 ok
+     hello  froglet             vm         cold #4:    0.390 s wall    0.375 s cpu  load   3.0 ok
+     hello  froglet       run --vm         cold #0:    0.433 s wall    0.406 s cpu  load   2.9 ok
+     hello  froglet       run --vm         cold #1:    0.412 s wall    0.391 s cpu  load   2.5 ok
+     hello  froglet       run --vm         cold #2:    0.423 s wall    0.422 s cpu  load   2.7 ok
+     hello  froglet       run --vm         cold #3:    0.425 s wall    0.422 s cpu  load   1.9 ok
+     hello  froglet       run --vm         cold #4:    0.435 s wall    0.422 s cpu  load   4.8 ok
+     hello  froglet       run --il         cold #0:    0.506 s wall    0.484 s cpu  load   3.6 ok
+     hello  froglet       run --il         cold #1:    0.487 s wall    0.484 s cpu  load   3.1 ok
+     hello  froglet       run --il         cold #2:    0.488 s wall    0.469 s cpu  load   2.7 ok
+     hello  froglet       run --il         cold #3:    0.479 s wall    0.453 s cpu  load   3.4 ok
+     hello  froglet       run --il         cold #4:    0.472 s wall    0.438 s cpu  load   2.7 ok
+     hello  froglet   run --native         cold #0:    0.513 s wall    0.500 s cpu  load   2.1 rc=1
+error: FLETC1511: The C backend does not emit a ref to a global passed as a value or to a function yet.
+  The native backend does not compile this program yet at line 16; the VM
+  runs it as written. frog explain FLETC1511 says what the code covers.
+  → The VM runs every Froglet program: frog run hello.flet --vm
+
+hello: the native tier refuses this program, skipped
+       ecs  froglet      inprocess official-first #0:    1.975 s wall    2.172 s cpu  load   2.9 ok
+       ecs  froglet      inprocess official-first #1:    2.422 s wall    2.531 s cpu  load   3.2 ok
+       ecs  froglet      inprocess official-first #2:    2.533 s wall    2.672 s cpu  load   2.9 ok
+       ecs  froglet      inprocess official-first #3:    2.814 s wall    3.156 s cpu  load   2.8 ok
+       ecs  froglet      inprocess official-first #4:    2.529 s wall    2.609 s cpu  load   2.7 ok
+       ecs  froglet      inprocess phases-first #0:    2.208 s wall    2.375 s cpu  load   2.9 ok
+       ecs  froglet      inprocess phases-first #1:    1.972 s wall    2.078 s cpu  load   2.3 ok
+       ecs  froglet      inprocess phases-first #2:    2.500 s wall    2.750 s cpu  load   2.6 ok
+       ecs  froglet      inprocess phases-first #3:    2.668 s wall    2.781 s cpu  load   2.5 ok
+       ecs  froglet      inprocess phases-first #4:    2.425 s wall    2.625 s cpu  load   2.3 ok
+       ecs  froglet         cc -O0    program.c #0:    1.090 s wall    1.094 s cpu  load   3.1 ok
+       ecs  froglet         cc -O0    program.c #1:    1.089 s wall    1.031 s cpu  load   2.9 ok
+       ecs  froglet         cc -O0    program.c #2:    1.067 s wall    1.031 s cpu  load   2.5 ok
+       ecs  froglet         cc -O0    program.c #3:    1.082 s wall    0.984 s cpu  load   2.6 ok
+       ecs  froglet         cc -O0    program.c #4:    1.067 s wall    1.016 s cpu  load   2.7 ok
+       ecs  froglet         cc -O0 froglet-rt.c #0:    0.915 s wall    0.859 s cpu  load   3.0 ok
+       ecs  froglet         cc -O0 froglet-rt.c #1:    0.905 s wall    0.875 s cpu  load   2.5 ok
+       ecs  froglet         cc -O0 froglet-rt.c #2:    0.902 s wall    0.859 s cpu  load   2.4 ok
+       ecs  froglet         cc -O0 froglet-rt.c #3:    0.928 s wall    0.922 s cpu  load   2.6 ok
+       ecs  froglet         cc -O0 froglet-rt.c #4:    0.947 s wall    0.922 s cpu  load   4.0 ok
+       ecs  froglet         cc -O2    program.c #0:    3.069 s wall    3.031 s cpu  load   2.4 ok
+       ecs  froglet         cc -O2    program.c #1:    3.131 s wall    3.062 s cpu  load   2.5 ok
+       ecs  froglet         cc -O2    program.c #2:    3.077 s wall    3.047 s cpu  load   2.6 ok
+       ecs  froglet         cc -O2    program.c #3:    3.086 s wall    3.047 s cpu  load   2.7 ok
+       ecs  froglet         cc -O2    program.c #4:    3.111 s wall    3.062 s cpu  load   2.8 ok
+       ecs  froglet         cc -O2 froglet-rt.c #0:    1.270 s wall    1.234 s cpu  load   3.4 ok
+       ecs  froglet         cc -O2 froglet-rt.c #1:    1.245 s wall    1.203 s cpu  load   3.5 ok
+       ecs  froglet         cc -O2 froglet-rt.c #2:    1.190 s wall    1.109 s cpu  load   2.7 ok
+       ecs  froglet         cc -O2 froglet-rt.c #3:    1.214 s wall    1.172 s cpu  load   2.7 ok
+       ecs  froglet         cc -O2 froglet-rt.c #4:    1.201 s wall    1.172 s cpu  load   2.9 ok
+       ecs  froglet             vm         cold #0:    0.589 s wall    0.578 s cpu  load   2.3 ok
+       ecs  froglet             vm         cold #1:    0.591 s wall    0.562 s cpu  load   2.5 ok
+       ecs  froglet             vm         cold #2:    0.602 s wall    0.562 s cpu  load   2.1 ok
+       ecs  froglet             vm         cold #3:    0.599 s wall    0.594 s cpu  load   3.2 ok
+       ecs  froglet             vm         cold #4:    0.594 s wall    0.562 s cpu  load   3.3 ok
+paged packages in C:/lf-build/compile-times-out/paged/paged-packages.AeiyFW
+paged_list  froglet      inprocess official-first #0:    4.815 s wall    5.719 s cpu  load   2.8 ok
+paged_list  froglet      inprocess official-first #1:    5.266 s wall    6.625 s cpu  load   2.6 ok
+paged_list  froglet      inprocess official-first #2:    5.510 s wall    6.875 s cpu  load   2.6 ok
+paged_list  froglet      inprocess official-first #3:    4.897 s wall    5.797 s cpu  load   2.3 ok
+paged_list  froglet      inprocess official-first #4:    5.165 s wall    6.406 s cpu  load   3.3 ok
+paged_list  froglet      inprocess phases-first #0:    4.844 s wall    5.844 s cpu  load   2.4 ok
+paged_list  froglet      inprocess phases-first #1:    5.762 s wall    7.312 s cpu  load   2.4 ok
+paged_list  froglet      inprocess phases-first #2:    4.939 s wall    5.922 s cpu  load   2.5 ok
+paged_list  froglet      inprocess phases-first #3:    5.199 s wall    6.062 s cpu  load   2.5 ok
+paged_list  froglet      inprocess phases-first #4:    5.691 s wall    6.844 s cpu  load   2.3 ok
+paged_list  froglet         cc -O0    program.c #0:    0.375 s wall    0.359 s cpu  load   2.4 ok
+paged_list  froglet         cc -O0    program.c #1:    0.377 s wall    0.359 s cpu  load   2.9 ok
+paged_list  froglet         cc -O0    program.c #2:    0.365 s wall    0.344 s cpu  load   2.1 ok
+paged_list  froglet         cc -O0    program.c #3:    0.378 s wall    0.391 s cpu  load   2.4 ok
+paged_list  froglet         cc -O0    program.c #4:    0.377 s wall    0.359 s cpu  load   2.4 ok
+paged_list  froglet         cc -O0 froglet-rt.c #0:    0.935 s wall    0.891 s cpu  load   3.2 ok
+paged_list  froglet         cc -O0 froglet-rt.c #1:    0.921 s wall    0.828 s cpu  load   2.2 ok
+paged_list  froglet         cc -O0 froglet-rt.c #2:    0.916 s wall    0.859 s cpu  load   3.1 ok
+paged_list  froglet         cc -O0 froglet-rt.c #3:    0.902 s wall    0.844 s cpu  load   3.0 ok
+paged_list  froglet         cc -O0 froglet-rt.c #4:    0.914 s wall    0.844 s cpu  load   2.7 ok
+paged_list  froglet         cc -O2    program.c #0:    0.226 s wall    0.203 s cpu  load   3.5 ok
+paged_list  froglet         cc -O2    program.c #1:    0.218 s wall    0.219 s cpu  load   2.5 ok
+paged_list  froglet         cc -O2    program.c #2:    0.218 s wall    0.188 s cpu  load   3.8 ok
+paged_list  froglet         cc -O2    program.c #3:    0.211 s wall    0.188 s cpu  load   2.4 ok
+paged_list  froglet         cc -O2    program.c #4:    0.218 s wall    0.188 s cpu  load   3.6 ok
+paged_list  froglet         cc -O2 froglet-rt.c #0:    1.205 s wall    1.172 s cpu  load   2.5 ok
+paged_list  froglet         cc -O2 froglet-rt.c #1:    1.258 s wall    1.250 s cpu  load   3.3 ok
+paged_list  froglet         cc -O2 froglet-rt.c #2:    1.236 s wall    1.219 s cpu  load   2.7 ok
+paged_list  froglet         cc -O2 froglet-rt.c #3:    1.214 s wall    1.156 s cpu  load   2.2 ok
+paged_list  froglet         cc -O2 froglet-rt.c #4:    1.228 s wall    1.219 s cpu  load   2.9 ok
+paged_list  froglet             vm         cold #0:    0.798 s wall    0.734 s cpu  load   2.5 ok
+paged_list  froglet             vm         cold #1:    0.787 s wall    0.781 s cpu  load   2.7 ok
+paged_list  froglet             vm         cold #2:    0.791 s wall    0.703 s cpu  load   2.8 ok
+paged_list  froglet             vm         cold #3:    0.776 s wall    0.781 s cpu  load   2.5 ok
+paged_list  froglet             vm         cold #4:    0.782 s wall    0.719 s cpu  load   2.9 ok
+== end projects 2026-12-05T19:08:44+01:00
+== begin small 2026-12-05T19:08:44+01:00
+gen-small: copied to C:/lf-build/compile-times-out\work\gen-small
+ gen-small  froglet      inprocess official-first #0:    2.916 s wall    3.141 s cpu  load   2.8 ok
+ gen-small  froglet      inprocess official-first #1:    3.201 s wall    3.609 s cpu  load   3.1 ok
+ gen-small  froglet      inprocess official-first #2:    2.986 s wall    3.438 s cpu  load   3.0 ok
+ gen-small  froglet      inprocess official-first #3:    3.205 s wall    3.516 s cpu  load   2.5 ok
+ gen-small  froglet      inprocess official-first #4:    3.266 s wall    3.688 s cpu  load   2.9 ok
+ gen-small  froglet      inprocess phases-first #0:    3.216 s wall    3.641 s cpu  load   3.4 ok
+ gen-small  froglet      inprocess phases-first #1:    2.958 s wall    3.312 s cpu  load   2.3 ok
+ gen-small  froglet      inprocess phases-first #2:    2.873 s wall    3.062 s cpu  load   2.6 ok
+ gen-small  froglet      inprocess phases-first #3:    2.899 s wall    3.281 s cpu  load   2.6 ok
+ gen-small  froglet      inprocess phases-first #4:    3.049 s wall    3.531 s cpu  load   2.6 ok
+ gen-small  froglet         cc -O0    program.c #0:    1.198 s wall    1.172 s cpu  load   2.7 ok
+ gen-small  froglet         cc -O0    program.c #1:    1.165 s wall    1.156 s cpu  load   2.4 ok
+ gen-small  froglet         cc -O0    program.c #2:    1.191 s wall    1.109 s cpu  load   2.4 ok
+ gen-small  froglet         cc -O0    program.c #3:    1.193 s wall    1.156 s cpu  load   2.8 ok
+ gen-small  froglet         cc -O0    program.c #4:    1.158 s wall    1.094 s cpu  load   2.6 ok
+ gen-small  froglet         cc -O0 froglet-rt.c #0:    0.898 s wall    0.891 s cpu  load   2.7 ok
+ gen-small  froglet         cc -O0 froglet-rt.c #1:    0.879 s wall    0.844 s cpu  load   2.5 ok
+ gen-small  froglet         cc -O0 froglet-rt.c #2:    0.872 s wall    0.875 s cpu  load   2.5 ok
+ gen-small  froglet         cc -O0 froglet-rt.c #3:    0.914 s wall    0.875 s cpu  load   3.5 ok
+ gen-small  froglet         cc -O0 froglet-rt.c #4:    0.913 s wall    0.922 s cpu  load   2.3 ok
+ gen-small  froglet         cc -O2    program.c #0:    0.256 s wall    0.234 s cpu  load   2.1 ok
+ gen-small  froglet         cc -O2    program.c #1:    0.245 s wall    0.234 s cpu  load   3.3 ok
+ gen-small  froglet         cc -O2    program.c #2:    0.237 s wall    0.234 s cpu  load   1.9 ok
+ gen-small  froglet         cc -O2    program.c #3:    0.248 s wall    0.250 s cpu  load   3.1 ok
+ gen-small  froglet         cc -O2    program.c #4:    0.241 s wall    0.234 s cpu  load   1.9 ok
+ gen-small  froglet         cc -O2 froglet-rt.c #0:    1.190 s wall    1.188 s cpu  load   2.2 ok
+ gen-small  froglet         cc -O2 froglet-rt.c #1:    1.187 s wall    1.203 s cpu  load   2.7 ok
+ gen-small  froglet         cc -O2 froglet-rt.c #2:    1.227 s wall    1.156 s cpu  load   2.6 ok
+ gen-small  froglet         cc -O2 froglet-rt.c #3:    1.214 s wall    1.172 s cpu  load   2.6 ok
+ gen-small  froglet         cc -O2 froglet-rt.c #4:    1.201 s wall    1.109 s cpu  load   2.6 ok
+ gen-small  froglet             vm         cold #0:    0.492 s wall    0.500 s cpu  load   2.0 ok
+ gen-small  froglet             vm         cold #1:    0.464 s wall    0.453 s cpu  load   2.8 ok
+ gen-small  froglet             vm         cold #2:    0.493 s wall    0.469 s cpu  load   2.6 ok
+ gen-small  froglet             vm         cold #3:    0.475 s wall    0.438 s cpu  load   3.1 ok
+ gen-small  froglet             vm         cold #4:    0.464 s wall    0.453 s cpu  load   2.1 ok
+ gen-small  froglet       run --vm         cold #0:    0.506 s wall    0.500 s cpu  load   2.8 ok
+ gen-small  froglet       run --vm         cold #1:    0.530 s wall    0.531 s cpu  load   3.3 ok
+ gen-small  froglet       run --vm         cold #2:    0.542 s wall    0.531 s cpu  load   3.8 ok
+ gen-small  froglet       run --vm         cold #3:    0.528 s wall    0.516 s cpu  load   2.8 ok
+ gen-small  froglet       run --vm         cold #4:    0.533 s wall    0.500 s cpu  load   2.1 ok
+ gen-small  froglet       run --il         cold #0:    0.717 s wall    0.688 s cpu  load   2.5 ok
+ gen-small  froglet       run --il         cold #1:    0.704 s wall    0.703 s cpu  load   2.2 ok
+ gen-small  froglet       run --il         cold #2:    0.721 s wall    0.719 s cpu  load   2.4 ok
+ gen-small  froglet       run --il         cold #3:    0.727 s wall    0.703 s cpu  load   3.1 ok
+ gen-small  froglet       run --il         cold #4:    0.696 s wall    0.672 s cpu  load   2.2 ok
+ gen-small  froglet   run --native         cold #0:    4.212 s wall    3.891 s cpu  load   2.9 ok
+ gen-small  froglet   run --native         cold #1:    4.227 s wall    4.078 s cpu  load   2.5 ok
+ gen-small  froglet   run --native         cold #2:    4.193 s wall    4.125 s cpu  load   2.7 ok
+ gen-small  froglet   run --native         cold #3:    4.174 s wall    3.891 s cpu  load   2.7 ok
+ gen-small  froglet   run --native         cold #4:    4.265 s wall    4.188 s cpu  load   2.8 ok
+ gen-small  froglet   run --native       cached #0:    0.793 s wall    0.812 s cpu  load   2.8 ok
+ gen-small  froglet   run --native       cached #1:    0.821 s wall    0.859 s cpu  load   3.4 ok
+ gen-small  froglet   run --native       cached #2:    0.827 s wall    0.844 s cpu  load   3.7 ok
+ gen-small  froglet   run --native       cached #3:    0.838 s wall    0.828 s cpu  load   3.9 ok
+ gen-small  froglet   run --native       cached #4:    0.828 s wall    0.828 s cpu  load   3.4 ok
+ gen-small  froglet             vm  incremental #0:    0.509 s wall    0.469 s cpu  load   3.8 ok
+ gen-small  froglet             vm  incremental #1:    0.500 s wall    0.469 s cpu  load   2.6 ok
+ gen-small  froglet             vm  incremental #2:    0.484 s wall    0.438 s cpu  load   2.8 ok
+ gen-small  froglet             vm  incremental #3:    0.501 s wall    0.500 s cpu  load   2.1 ok
+ gen-small  froglet             vm  incremental #4:    0.496 s wall    0.484 s cpu  load   2.8 ok
+ gen-small  froglet   run --native  incremental #0:    4.276 s wall    4.188 s cpu  load   2.8 ok
+ gen-small  froglet   run --native  incremental #1:    4.243 s wall    4.203 s cpu  load   2.6 ok
+ gen-small  froglet   run --native  incremental #2:    4.236 s wall    3.984 s cpu  load   2.7 ok
+ gen-small  froglet   run --native  incremental #3:    4.217 s wall    4.125 s cpu  load   2.6 ok
+ gen-small  froglet   run --native  incremental #4:    4.188 s wall    4.000 s cpu  load   2.5 ok
+ gen-small     rust    cargo debug         cold #0:    1.195 s wall    1.203 s cpu  load   4.2 ok
+ gen-small     rust    cargo debug         cold #1:    0.556 s wall    0.672 s cpu  load   4.0 ok
+ gen-small     rust    cargo debug         cold #2:    0.603 s wall    0.703 s cpu  load   5.2 ok
+ gen-small     rust    cargo debug         cold #3:    0.560 s wall    0.594 s cpu  load   3.8 ok
+ gen-small     rust    cargo debug         cold #4:    0.580 s wall    0.750 s cpu  load   3.9 ok
+ gen-small     rust    cargo debug  incremental #0:    0.550 s wall    0.391 s cpu  load   5.1 ok
+ gen-small     rust    cargo debug  incremental #1:    0.523 s wall    0.250 s cpu  load   4.5 ok
+ gen-small     rust    cargo debug  incremental #2:    0.497 s wall    0.391 s cpu  load   3.3 ok
+ gen-small     rust    cargo debug  incremental #3:    0.466 s wall    0.297 s cpu  load   3.3 ok
+ gen-small     rust    cargo debug  incremental #4:    0.559 s wall    0.578 s cpu  load   5.3 ok
+ gen-small     rust  cargo release         cold #0:    0.789 s wall    0.688 s cpu  load   3.9 ok
+ gen-small     rust  cargo release         cold #1:    0.725 s wall    0.734 s cpu  load   3.5 ok
+ gen-small     rust  cargo release         cold #2:    0.703 s wall    0.797 s cpu  load   3.0 ok
+ gen-small     rust  cargo release         cold #3:    0.745 s wall    0.828 s cpu  load   4.1 ok
+ gen-small     rust  cargo release         cold #4:    0.728 s wall    0.781 s cpu  load   3.8 ok
+ gen-small     rust  cargo release  incremental #0:    0.568 s wall    0.562 s cpu  load   2.9 ok
+ gen-small     rust  cargo release  incremental #1:    0.569 s wall    0.547 s cpu  load   3.1 ok
+ gen-small     rust  cargo release  incremental #2:    0.565 s wall    0.516 s cpu  load   3.2 ok
+ gen-small     rust  cargo release  incremental #3:    0.567 s wall    0.516 s cpu  load   3.4 ok
+ gen-small     rust  cargo release  incremental #4:    0.569 s wall    0.547 s cpu  load   2.9 ok
+ gen-small   csharp   dotnet build         cold #0:    3.435 s wall    4.203 s cpu  load   3.0 ok
+ gen-small   csharp   dotnet build         cold #1:    3.245 s wall    4.391 s cpu  load   2.5 ok
+ gen-small   csharp   dotnet build         cold #2:    3.266 s wall    3.984 s cpu  load   2.7 ok
+ gen-small   csharp   dotnet build         cold #3:    3.270 s wall    4.234 s cpu  load   2.6 ok
+ gen-small   csharp   dotnet build         cold #4:    3.304 s wall    4.422 s cpu  load   2.7 ok
+ gen-small   csharp   dotnet build  warm-server #0:    3.316 s wall    4.047 s cpu  load   2.4 ok
+ gen-small   csharp   dotnet build  warm-server #1:    1.394 s wall    1.266 s cpu  load   2.7 ok
+ gen-small   csharp   dotnet build  warm-server #2:    1.424 s wall    1.250 s cpu  load   3.5 ok
+ gen-small   csharp   dotnet build  warm-server #3:    1.418 s wall    1.422 s cpu  load   3.9 ok
+ gen-small   csharp   dotnet build  warm-server #4:    1.440 s wall    1.250 s cpu  load   4.0 ok
+ gen-small   csharp   dotnet build  incremental #0:    1.262 s wall    1.203 s cpu  load   3.6 ok
+ gen-small   csharp   dotnet build  incremental #1:    1.247 s wall    1.141 s cpu  load   3.1 ok
+ gen-small   csharp   dotnet build  incremental #2:    1.234 s wall    1.141 s cpu  load   2.8 ok
+ gen-small   csharp   dotnet build  incremental #3:    1.268 s wall    1.250 s cpu  load   3.1 ok
+ gen-small   csharp   dotnet build  incremental #4:    1.272 s wall    1.250 s cpu  load   2.9 ok
+ gen-small       go       go build         cold #0:    0.892 s wall    1.000 s cpu  load   4.8 ok
+ gen-small       go       go build         cold #1:    0.484 s wall    0.812 s cpu  load   5.9 ok
+ gen-small       go       go build         cold #2:    0.486 s wall    0.750 s cpu  load   5.8 ok
+ gen-small       go       go build         cold #3:    0.484 s wall    0.828 s cpu  load   6.0 ok
+ gen-small       go       go build         cold #4:    0.475 s wall    1.094 s cpu  load   5.8 ok
+ gen-small       go       go build  incremental #0:    0.747 s wall    0.844 s cpu  load   3.3 ok
+ gen-small       go       go build  incremental #1:    0.679 s wall    1.016 s cpu  load   3.2 ok
+ gen-small       go       go build  incremental #2:    0.681 s wall    1.031 s cpu  load   3.6 ok
+ gen-small       go       go build  incremental #3:    0.695 s wall    0.906 s cpu  load   4.1 ok
+ gen-small       go       go build  incremental #4:    0.680 s wall    1.141 s cpu  load   3.5 ok
+ gen-small        c       make -O0         cold #0:    0.324 s wall    0.859 s cpu  load   6.2 ok
+ gen-small        c       make -O0         cold #1:    0.287 s wall    0.688 s cpu  load   4.2 ok
+ gen-small        c       make -O0         cold #2:    0.288 s wall    0.672 s cpu  load   4.7 ok
+ gen-small        c       make -O0         cold #3:    0.311 s wall    0.750 s cpu  load   6.2 ok
+ gen-small        c       make -O0         cold #4:    0.304 s wall    0.656 s cpu  load   4.0 ok
+ gen-small        c       make -O0  incremental #0:    0.153 s wall    0.156 s cpu  load   3.9 ok
+ gen-small        c       make -O0  incremental #1:    0.157 s wall    0.172 s cpu  load   4.5 ok
+ gen-small        c       make -O0  incremental #2:    0.162 s wall    0.156 s cpu  load   2.6 ok
+ gen-small        c       make -O0  incremental #3:    0.256 s wall    0.188 s cpu  load   4.2 ok
+ gen-small        c       make -O0  incremental #4:    0.150 s wall    0.141 s cpu  load   2.6 ok
+ gen-small        c       make -O2         cold #0:    0.307 s wall    0.953 s cpu  load   3.4 ok
+ gen-small        c       make -O2         cold #1:    0.315 s wall    0.750 s cpu  load   4.6 ok
+ gen-small        c       make -O2         cold #2:    0.327 s wall    0.750 s cpu  load   4.6 ok
+ gen-small        c       make -O2         cold #3:    0.316 s wall    0.953 s cpu  load   5.3 ok
+ gen-small        c       make -O2         cold #4:    0.319 s wall    0.828 s cpu  load   4.4 ok
+ gen-small        c       make -O2  incremental #0:    0.290 s wall    0.250 s cpu  load   5.7 ok
+ gen-small        c       make -O2  incremental #1:    0.167 s wall    0.156 s cpu  load   3.8 ok
+ gen-small        c       make -O2  incremental #2:    0.151 s wall    0.125 s cpu  load   2.5 ok
+ gen-small        c       make -O2  incremental #3:    0.154 s wall    0.109 s cpu  load   6.2 ok
+ gen-small        c       make -O2  incremental #4:    0.150 s wall    0.125 s cpu  load   3.1 ok
+== end small 2026-12-05T19:11:32+01:00
+== begin medium 2026-12-05T19:11:32+01:00
+gen-medium: copied to C:/lf-build/compile-times-out\work\gen-medium
+gen-medium  froglet      inprocess official-first #0:   14.608 s wall   17.156 s cpu  load   3.0 ok
+gen-medium  froglet      inprocess official-first #1:   14.216 s wall   17.156 s cpu  load   2.6 ok
+gen-medium  froglet      inprocess official-first #2:   14.628 s wall   17.594 s cpu  load   2.9 ok
+gen-medium  froglet      inprocess official-first #3:   14.648 s wall   17.656 s cpu  load   2.7 ok
+gen-medium  froglet      inprocess official-first #4:   14.440 s wall   17.547 s cpu  load   3.7 ok
+gen-medium  froglet      inprocess phases-first #0:   13.729 s wall   16.875 s cpu  load   2.9 ok
+gen-medium  froglet      inprocess phases-first #1:   13.621 s wall   16.422 s cpu  load   2.9 ok
+gen-medium  froglet      inprocess phases-first #2:   13.857 s wall   16.750 s cpu  load   3.3 ok
+gen-medium  froglet      inprocess phases-first #3:   14.014 s wall   16.875 s cpu  load   3.2 ok
+gen-medium  froglet      inprocess phases-first #4:   13.556 s wall   16.250 s cpu  load   3.0 ok
+gen-medium  froglet         cc -O0    program.c #0:    8.474 s wall    8.312 s cpu  load   3.1 ok
+gen-medium  froglet         cc -O0    program.c #1:    8.279 s wall    8.094 s cpu  load   2.8 ok
+gen-medium  froglet         cc -O0    program.c #2:    8.384 s wall    8.297 s cpu  load   2.9 ok
+gen-medium  froglet         cc -O0    program.c #3:    8.515 s wall    8.406 s cpu  load   3.3 ok
+gen-medium  froglet         cc -O0    program.c #4:    8.389 s wall    8.234 s cpu  load   2.9 ok
+gen-medium  froglet         cc -O0 froglet-rt.c #0:    0.925 s wall    0.906 s cpu  load   3.9 ok
+gen-medium  froglet         cc -O0 froglet-rt.c #1:    0.915 s wall    0.844 s cpu  load   3.5 ok
+gen-medium  froglet         cc -O0 froglet-rt.c #2:    0.874 s wall    0.859 s cpu  load   3.1 ok
+gen-medium  froglet         cc -O0 froglet-rt.c #3:    0.852 s wall    0.844 s cpu  load   2.8 ok
+gen-medium  froglet         cc -O0 froglet-rt.c #4:    0.888 s wall    0.891 s cpu  load   2.9 ok
+gen-medium  froglet         cc -O2    program.c #0:    0.438 s wall    0.453 s cpu  load   2.6 ok
+gen-medium  froglet         cc -O2    program.c #1:    0.425 s wall    0.438 s cpu  load   3.5 ok
+gen-medium  froglet         cc -O2    program.c #2:    0.423 s wall    0.422 s cpu  load   2.8 ok
+gen-medium  froglet         cc -O2    program.c #3:    0.437 s wall    0.453 s cpu  load   3.1 ok
+gen-medium  froglet         cc -O2    program.c #4:    0.422 s wall    0.406 s cpu  load   3.3 ok
+gen-medium  froglet         cc -O2 froglet-rt.c #0:    1.177 s wall    1.094 s cpu  load   2.9 ok
+gen-medium  froglet         cc -O2 froglet-rt.c #1:    1.181 s wall    1.109 s cpu  load   3.1 ok
+gen-medium  froglet         cc -O2 froglet-rt.c #2:    1.164 s wall    1.141 s cpu  load   3.5 ok
+gen-medium  froglet         cc -O2 froglet-rt.c #3:    1.189 s wall    1.125 s cpu  load   3.0 ok
+gen-medium  froglet         cc -O2 froglet-rt.c #4:    1.167 s wall    1.125 s cpu  load   3.4 ok
+gen-medium  froglet             vm         cold #0:    0.960 s wall    0.969 s cpu  load   3.1 ok
+gen-medium  froglet             vm         cold #1:    0.962 s wall    0.969 s cpu  load   3.1 ok
+gen-medium  froglet             vm         cold #2:    0.963 s wall    0.984 s cpu  load   3.3 ok
+gen-medium  froglet             vm         cold #3:    1.491 s wall    1.391 s cpu  load  10.9 ok
+gen-medium  froglet             vm         cold #4:    1.398 s wall    1.391 s cpu  load   9.9 ok
+gen-medium  froglet       run --vm         cold #0:    1.030 s wall    1.016 s cpu  load   2.4 ok
+gen-medium  froglet       run --vm         cold #1:    1.068 s wall    1.000 s cpu  load   3.5 ok
+gen-medium  froglet       run --vm         cold #2:    1.285 s wall    1.203 s cpu  load   7.6 ok
+gen-medium  froglet       run --vm         cold #3:    1.030 s wall    1.062 s cpu  load   2.1 ok
+gen-medium  froglet       run --vm         cold #4:    1.078 s wall    1.000 s cpu  load   2.4 ok
+gen-medium  froglet       run --il         cold #0:    2.148 s wall    2.188 s cpu  load   1.9 ok
+gen-medium  froglet       run --il         cold #1:    2.164 s wall    2.219 s cpu  load   2.0 ok
+gen-medium  froglet       run --il         cold #2:    2.171 s wall    2.219 s cpu  load   1.8 ok
+gen-medium  froglet       run --il         cold #3:    2.163 s wall    2.297 s cpu  load   2.2 ok
+gen-medium  froglet       run --il         cold #4:    2.136 s wall    2.156 s cpu  load   1.7 ok
+gen-medium  froglet   run --native         cold #0:   23.169 s wall   22.875 s cpu  load   2.4 ok
+gen-medium  froglet   run --native         cold #1:   25.295 s wall   24.891 s cpu  load   2.8 ok
+gen-medium  froglet   run --native         cold #2:   24.503 s wall   23.969 s cpu  load   2.2 ok
+gen-medium  froglet   run --native         cold #3:   24.921 s wall   24.141 s cpu  load   2.4 ok
+gen-medium  froglet   run --native         cold #4:   24.414 s wall   23.922 s cpu  load   2.0 ok
+gen-medium  froglet   run --native       cached #0:    2.431 s wall    2.531 s cpu  load   2.3 ok
+gen-medium  froglet   run --native       cached #1:    2.446 s wall    2.500 s cpu  load   2.1 ok
+gen-medium  froglet   run --native       cached #2:    2.385 s wall    2.422 s cpu  load   2.2 ok
+gen-medium  froglet   run --native       cached #3:    2.403 s wall    2.469 s cpu  load   2.1 ok
+gen-medium  froglet   run --native       cached #4:    2.407 s wall    2.438 s cpu  load   2.1 ok
+gen-medium  froglet             vm  incremental #0:    0.967 s wall    0.938 s cpu  load   1.7 ok
+gen-medium  froglet             vm  incremental #1:    0.979 s wall    0.969 s cpu  load   2.0 ok
+gen-medium  froglet             vm  incremental #2:    0.989 s wall    1.000 s cpu  load   2.0 ok
+gen-medium  froglet             vm  incremental #3:    0.964 s wall    0.984 s cpu  load   1.8 ok
+gen-medium  froglet             vm  incremental #4:    0.979 s wall    0.953 s cpu  load   1.9 ok
+gen-medium  froglet   run --native  incremental #0:   24.831 s wall   24.234 s cpu  load   2.2 ok
+gen-medium  froglet   run --native  incremental #1:   24.468 s wall   24.125 s cpu  load   2.1 ok
+gen-medium  froglet   run --native  incremental #2:   24.761 s wall   24.500 s cpu  load   2.3 ok
+gen-medium  froglet   run --native  incremental #3:   24.845 s wall   24.172 s cpu  load   2.2 ok
+gen-medium  froglet   run --native  incremental #4:   24.731 s wall   24.156 s cpu  load   2.1 ok
+gen-medium     rust    cargo debug         cold #0:    1.451 s wall    1.656 s cpu  load   3.1 ok
+gen-medium     rust    cargo debug         cold #1:    1.237 s wall    1.594 s cpu  load   3.5 ok
+gen-medium     rust    cargo debug         cold #2:    1.274 s wall    1.828 s cpu  load   3.8 ok
+gen-medium     rust    cargo debug         cold #3:    1.252 s wall    1.781 s cpu  load   2.4 ok
+gen-medium     rust    cargo debug         cold #4:    1.285 s wall    1.688 s cpu  load   3.4 ok
+gen-medium     rust    cargo debug  incremental #0:    0.713 s wall    0.609 s cpu  load   2.7 ok
+gen-medium     rust    cargo debug  incremental #1:    0.719 s wall    0.594 s cpu  load   4.5 ok
+gen-medium     rust    cargo debug  incremental #2:    0.732 s wall    0.594 s cpu  load   4.0 ok
+gen-medium     rust    cargo debug  incremental #3:    0.705 s wall    0.562 s cpu  load   3.5 ok
+gen-medium     rust    cargo debug  incremental #4:    0.724 s wall    0.422 s cpu  load   4.1 ok
+gen-medium     rust  cargo release         cold #0:    2.068 s wall   10.125 s cpu  load   3.0 ok
+gen-medium     rust  cargo release         cold #1:    2.103 s wall   10.516 s cpu  load   2.9 ok
+gen-medium     rust  cargo release         cold #2:    2.095 s wall   10.266 s cpu  load   3.1 ok
+gen-medium     rust  cargo release         cold #3:    2.080 s wall   10.516 s cpu  load   2.7 ok
+gen-medium     rust  cargo release         cold #4:    2.076 s wall   10.141 s cpu  load   2.4 ok
+gen-medium     rust  cargo release  incremental #0:    1.905 s wall   10.219 s cpu  load   2.5 ok
+gen-medium     rust  cargo release  incremental #1:    1.899 s wall   10.109 s cpu  load   2.4 ok
+gen-medium     rust  cargo release  incremental #2:    1.952 s wall   10.328 s cpu  load   2.8 ok
+gen-medium     rust  cargo release  incremental #3:    2.009 s wall   10.328 s cpu  load   3.2 ok
+gen-medium     rust  cargo release  incremental #4:    1.911 s wall   10.125 s cpu  load   2.2 ok
+gen-medium   csharp   dotnet build         cold #0:    3.672 s wall    6.531 s cpu  load   2.3 ok
+gen-medium   csharp   dotnet build         cold #1:    3.598 s wall    6.734 s cpu  load   2.3 ok
+gen-medium   csharp   dotnet build         cold #2:    3.602 s wall    6.375 s cpu  load   2.2 ok
+gen-medium   csharp   dotnet build         cold #3:    3.594 s wall    6.344 s cpu  load   2.1 ok
+gen-medium   csharp   dotnet build         cold #4:    3.579 s wall    6.656 s cpu  load   2.3 ok
+gen-medium   csharp   dotnet build  warm-server #0:    1.713 s wall    1.438 s cpu  load   3.8 ok
+gen-medium   csharp   dotnet build  warm-server #1:    1.577 s wall    1.328 s cpu  load   3.4 ok
+gen-medium   csharp   dotnet build  warm-server #2:    1.700 s wall    1.281 s cpu  load   3.3 ok
+gen-medium   csharp   dotnet build  warm-server #3:    1.631 s wall    1.234 s cpu  load   4.3 ok
+gen-medium   csharp   dotnet build  warm-server #4:    1.638 s wall    1.391 s cpu  load   3.4 ok
+gen-medium   csharp   dotnet build  incremental #0:    1.515 s wall    1.172 s cpu  load   3.6 ok
+gen-medium   csharp   dotnet build  incremental #1:    1.514 s wall    1.156 s cpu  load   4.2 ok
+gen-medium   csharp   dotnet build  incremental #2:    1.469 s wall    1.203 s cpu  load   4.1 ok
+gen-medium   csharp   dotnet build  incremental #3:    1.493 s wall    1.156 s cpu  load   3.7 ok
+gen-medium   csharp   dotnet build  incremental #4:    1.480 s wall    1.203 s cpu  load   4.2 ok
+gen-medium       go       go build         cold #0:    1.817 s wall    2.625 s cpu  load   4.6 ok
+gen-medium       go       go build         cold #1:    1.412 s wall    2.109 s cpu  load   5.5 ok
+gen-medium       go       go build         cold #2:    1.432 s wall    2.578 s cpu  load   5.7 ok
+gen-medium       go       go build         cold #3:    1.419 s wall    1.859 s cpu  load   5.4 ok
+gen-medium       go       go build         cold #4:    1.347 s wall    1.938 s cpu  load   4.5 ok
+gen-medium       go       go build  incremental #0:    0.750 s wall    1.078 s cpu  load   4.0 ok
+gen-medium       go       go build  incremental #1:    0.716 s wall    0.922 s cpu  load   3.5 ok
+gen-medium       go       go build  incremental #2:    0.730 s wall    0.859 s cpu  load   3.3 ok
+gen-medium       go       go build  incremental #3:    0.742 s wall    1.406 s cpu  load   3.9 ok
+gen-medium       go       go build  incremental #4:    0.732 s wall    0.891 s cpu  load   2.7 ok
+gen-medium        c       make -O0         cold #0:    0.698 s wall    3.750 s cpu  load   6.8 ok
+gen-medium        c       make -O0         cold #1:    0.791 s wall    3.562 s cpu  load   6.6 ok
+gen-medium        c       make -O0         cold #2:    0.727 s wall    3.734 s cpu  load   7.2 ok
+gen-medium        c       make -O0         cold #3:    0.678 s wall    3.453 s cpu  load   7.2 ok
+gen-medium        c       make -O0         cold #4:    0.710 s wall    3.688 s cpu  load   7.3 ok
+gen-medium        c       make -O0  incremental #0:    0.198 s wall    0.188 s cpu  load   2.9 ok
+gen-medium        c       make -O0  incremental #1:    0.210 s wall    0.188 s cpu  load   6.2 ok
+gen-medium        c       make -O0  incremental #2:    0.287 s wall    0.234 s cpu  load   3.0 ok
+gen-medium        c       make -O0  incremental #3:    0.197 s wall    0.188 s cpu  load   2.6 ok
+gen-medium        c       make -O0  incremental #4:    0.197 s wall    0.188 s cpu  load   3.0 ok
+gen-medium        c       make -O2         cold #0:    0.932 s wall    5.547 s cpu  load   6.2 ok
+gen-medium        c       make -O2         cold #1:    0.957 s wall    5.188 s cpu  load   6.2 ok
+gen-medium        c       make -O2         cold #2:    0.963 s wall    5.078 s cpu  load   5.5 ok
+gen-medium        c       make -O2         cold #3:    0.850 s wall    5.375 s cpu  load   5.6 ok
+gen-medium        c       make -O2         cold #4:    0.922 s wall    5.438 s cpu  load   6.4 ok
+gen-medium        c       make -O2  incremental #0:    0.333 s wall    0.375 s cpu  load   4.1 ok
+gen-medium        c       make -O2  incremental #1:    0.208 s wall    0.141 s cpu  load   4.4 ok
+gen-medium        c       make -O2  incremental #2:    0.320 s wall    0.328 s cpu  load   4.6 ok
+gen-medium        c       make -O2  incremental #3:    0.195 s wall    0.219 s cpu  load   3.0 ok
+gen-medium        c       make -O2  incremental #4:    0.200 s wall    0.156 s cpu  load   2.2 ok
+== end medium 2026-12-05T19:21:06+01:00
+== begin large 2026-12-05T19:21:06+01:00
+gen-large: copied to C:/lf-build/compile-times-out\work\gen-large
+ gen-large  froglet      inprocess official-first #0:   86.434 s wall   87.281 s cpu  load   2.8 ok
+ gen-large  froglet      inprocess official-first #1:   81.259 s wall   82.891 s cpu  load   2.3 ok
+ gen-large  froglet      inprocess official-first #2:   80.231 s wall   82.547 s cpu  load   2.4 ok
+ gen-large  froglet      inprocess official-first #3:   82.921 s wall   83.984 s cpu  load   3.1 ok
+ gen-large  froglet      inprocess official-first #4:   73.593 s wall   75.516 s cpu  load   2.2 ok
+ gen-large  froglet      inprocess phases-first #0:   75.848 s wall   77.188 s cpu  load   2.8 ok
+ gen-large  froglet      inprocess phases-first #1:   76.079 s wall   77.938 s cpu  load   2.5 ok
+ gen-large  froglet      inprocess phases-first #2:   75.585 s wall   77.219 s cpu  load   2.5 ok
+ gen-large  froglet      inprocess phases-first #3:   74.155 s wall   75.688 s cpu  load   1.9 ok
+ gen-large  froglet      inprocess phases-first #4:   74.752 s wall   76.188 s cpu  load   2.2 ok
+ gen-large  froglet         cc -O0    program.c #0:  125.408 s wall  122.344 s cpu  load   2.9 ok
+ gen-large  froglet         cc -O0    program.c #1:  136.950 s wall  131.062 s cpu  load   6.0 ok
+ gen-large  froglet         cc -O0    program.c #2:  150.775 s wall  135.156 s cpu  load   7.5 ok
+ gen-large  froglet         cc -O0    program.c #3:  115.294 s wall  111.625 s cpu  load   2.8 ok
+ gen-large  froglet         cc -O0    program.c #4:  122.621 s wall  119.859 s cpu  load   3.3 ok
+ gen-large  froglet         cc -O0 froglet-rt.c #0:    0.915 s wall    0.891 s cpu  load   2.0 ok
+ gen-large  froglet         cc -O0 froglet-rt.c #1:    0.872 s wall    0.844 s cpu  load   1.5 ok
+ gen-large  froglet         cc -O0 froglet-rt.c #2:    0.929 s wall    0.906 s cpu  load   2.2 ok
+ gen-large  froglet         cc -O0 froglet-rt.c #3:    0.983 s wall    0.969 s cpu  load   5.4 ok
+ gen-large  froglet         cc -O0 froglet-rt.c #4:    0.893 s wall    0.875 s cpu  load   2.7 ok
+ gen-large  froglet         cc -O2    program.c #0:    2.977 s wall    2.828 s cpu  load   2.2 ok
+ gen-large  froglet         cc -O2    program.c #1:    3.346 s wall    3.172 s cpu  load   4.5 ok
+ gen-large  froglet         cc -O2    program.c #2:    3.231 s wall    3.156 s cpu  load   3.5 ok
+ gen-large  froglet         cc -O2    program.c #3:    3.679 s wall    3.531 s cpu  load   6.3 ok
+ gen-large  froglet         cc -O2    program.c #4:    3.825 s wall    3.609 s cpu  load   6.9 ok
+ gen-large  froglet         cc -O2 froglet-rt.c #0:    1.293 s wall    1.234 s cpu  load   3.9 ok
+ gen-large  froglet         cc -O2 froglet-rt.c #1:    1.333 s wall    1.312 s cpu  load   4.5 ok
+ gen-large  froglet         cc -O2 froglet-rt.c #2:    1.224 s wall    1.203 s cpu  load   3.3 ok
+ gen-large  froglet         cc -O2 froglet-rt.c #3:    1.299 s wall    1.312 s cpu  load   4.6 ok
+ gen-large  froglet         cc -O2 froglet-rt.c #4:    1.315 s wall    1.312 s cpu  load   5.1 ok
+ gen-large  froglet             vm         cold #0:    5.481 s wall    6.406 s cpu  load   4.0 ok
+ gen-large  froglet             vm         cold #1:    5.599 s wall    6.688 s cpu  load   3.4 ok
+ gen-large  froglet             vm         cold #2:    5.760 s wall    6.688 s cpu  load   5.2 ok
+ gen-large  froglet             vm         cold #3:    6.222 s wall    7.359 s cpu  load   4.9 ok
+ gen-large  froglet             vm         cold #4:    5.410 s wall    6.234 s cpu  load   3.6 ok
+ gen-large  froglet       run --vm         cold #0:    5.934 s wall    7.031 s cpu  load   4.1 ok
+ gen-large  froglet       run --vm         cold #1:    5.984 s wall    6.953 s cpu  load   3.7 ok
+ gen-large  froglet       run --vm         cold #2:    5.908 s wall    7.000 s cpu  load   4.2 ok
+ gen-large  froglet       run --vm         cold #3:    5.964 s wall    6.984 s cpu  load   4.5 ok
+ gen-large  froglet       run --vm         cold #4:    5.970 s wall    7.094 s cpu  load   3.9 ok
+ gen-large  froglet       run --il         cold #0:   18.107 s wall   19.781 s cpu  load   3.6 ok
+ gen-large  froglet       run --il         cold #1:   18.404 s wall   19.922 s cpu  load   3.8 ok
+ gen-large  froglet       run --il         cold #2:   17.104 s wall   18.625 s cpu  load   2.0 ok
+ gen-large  froglet       run --il         cold #3:   19.093 s wall   20.906 s cpu  load   2.9 ok
+ gen-large  froglet       run --il         cold #4:   19.105 s wall   20.531 s cpu  load   2.9 ok
+ gen-large  froglet   run --native         cold #0:  298.227 s wall  291.719 s cpu  load   2.9 ok
+ gen-large  froglet   run --native         cold #1:  278.495 s wall  273.281 s cpu  load   2.8 ok
+ gen-large  froglet   run --native         cold #2:  255.011 s wall  249.500 s cpu  load   2.7 ok
+ gen-large  froglet   run --native         cold #3:  261.547 s wall  253.922 s cpu  load   2.5 ok
+ gen-large  froglet   run --native         cold #4:  266.697 s wall  262.484 s cpu  load   2.4 ok
+ gen-large  froglet   run --native       cached #0:   14.344 s wall   16.875 s cpu  load   2.0 ok
+ gen-large  froglet   run --native       cached #1:   12.954 s wall   14.891 s cpu  load   2.1 ok
+ gen-large  froglet   run --native       cached #2:   13.137 s wall   15.266 s cpu  load   1.6 ok
+ gen-large  froglet   run --native       cached #3:   13.144 s wall   15.109 s cpu  load   1.5 ok
+ gen-large  froglet   run --native       cached #4:   13.331 s wall   15.281 s cpu  load   2.2 ok
+ gen-large  froglet             vm  incremental #0:    5.661 s wall    6.578 s cpu  load   2.6 ok
+ gen-large  froglet             vm  incremental #1:    5.712 s wall    6.578 s cpu  load   3.4 ok
+ gen-large  froglet             vm  incremental #2:    5.423 s wall    6.484 s cpu  load   2.6 ok
+ gen-large  froglet             vm  incremental #3:    5.218 s wall    6.062 s cpu  load   2.1 ok
+ gen-large  froglet             vm  incremental #4:    5.318 s wall    6.344 s cpu  load   2.2 ok
+ gen-large  froglet   run --native  incremental #0:  280.156 s wall  273.578 s cpu  load   3.0 ok
+ gen-large  froglet   run --native  incremental #1:  269.388 s wall  266.203 s cpu  load   2.7 ok
+ gen-large  froglet   run --native  incremental #2:  262.435 s wall  260.484 s cpu  load   2.9 ok
+ gen-large  froglet   run --native  incremental #3:  277.137 s wall  270.750 s cpu  load   2.8 ok
+ gen-large  froglet   run --native  incremental #4:  239.424 s wall  235.328 s cpu  load   2.1 ok
+ gen-large     rust    cargo debug         cold #0:    9.877 s wall   12.594 s cpu  load   1.9 ok
+ gen-large     rust    cargo debug         cold #1:    7.936 s wall   12.484 s cpu  load   2.8 ok
+ gen-large     rust    cargo debug         cold #2:    7.818 s wall   11.609 s cpu  load   2.3 ok
+ gen-large     rust    cargo debug         cold #3:    7.954 s wall   12.562 s cpu  load   3.0 ok
+ gen-large     rust    cargo debug         cold #4:    7.907 s wall   12.375 s cpu  load   3.0 ok
+ gen-large     rust    cargo debug  incremental #0:    2.666 s wall    2.078 s cpu  load   3.0 ok
+ gen-large     rust    cargo debug  incremental #1:    2.674 s wall    2.000 s cpu  load   3.3 ok
+ gen-large     rust    cargo debug  incremental #2:    2.795 s wall    2.031 s cpu  load   3.4 ok
+ gen-large     rust    cargo debug  incremental #3:    2.757 s wall    2.188 s cpu  load   3.3 ok
+ gen-large     rust    cargo debug  incremental #4:    2.754 s wall    2.047 s cpu  load   3.1 ok
+ gen-large     rust  cargo release         cold #0:   16.639 s wall  128.469 s cpu  load   3.5 ok
+ gen-large     rust  cargo release         cold #1:   16.600 s wall  128.766 s cpu  load   3.1 ok
+ gen-large     rust  cargo release         cold #2:   16.827 s wall  127.000 s cpu  load   3.1 ok
+ gen-large     rust  cargo release         cold #3:   16.453 s wall  128.312 s cpu  load   3.0 ok
+ gen-large     rust  cargo release         cold #4:   16.423 s wall  128.531 s cpu  load   3.2 ok
+ gen-large     rust  cargo release  incremental #0:   16.232 s wall  128.234 s cpu  load   2.8 ok
+ gen-large     rust  cargo release  incremental #1:   15.949 s wall  128.484 s cpu  load   2.6 ok
+ gen-large     rust  cargo release  incremental #2:   16.017 s wall  128.141 s cpu  load   2.7 ok
+ gen-large     rust  cargo release  incremental #3:   16.156 s wall  127.672 s cpu  load   3.1 ok
+ gen-large     rust  cargo release  incremental #4:   15.953 s wall  128.359 s cpu  load   2.7 ok
+ gen-large   csharp   dotnet build         cold #0:    5.590 s wall   24.516 s cpu  load   2.9 ok
+ gen-large   csharp   dotnet build         cold #1:    5.550 s wall   25.594 s cpu  load   3.3 ok
+ gen-large   csharp   dotnet build         cold #2:    5.391 s wall   23.969 s cpu  load   3.1 ok
+ gen-large   csharp   dotnet build         cold #3:    5.577 s wall   25.266 s cpu  load   3.9 ok
+ gen-large   csharp   dotnet build         cold #4:    5.394 s wall   23.359 s cpu  load   2.7 ok
+ gen-large   csharp   dotnet build  warm-server #0:    3.333 s wall    1.344 s cpu  load   9.1 ok
+ gen-large   csharp   dotnet build  warm-server #1:    3.248 s wall    1.297 s cpu  load   9.2 ok
+ gen-large   csharp   dotnet build  warm-server #2:    3.336 s wall    1.312 s cpu  load   9.1 ok
+ gen-large   csharp   dotnet build  warm-server #3:    3.253 s wall    1.281 s cpu  load   8.9 ok
+ gen-large   csharp   dotnet build  warm-server #4:    3.433 s wall    2.672 s cpu  load   8.5 ok
+ gen-large   csharp   dotnet build  incremental #0:    3.132 s wall    1.125 s cpu  load   9.0 ok
+ gen-large   csharp   dotnet build  incremental #1:    3.055 s wall    1.141 s cpu  load   9.4 ok
+ gen-large   csharp   dotnet build  incremental #2:    3.055 s wall    1.219 s cpu  load   9.2 ok
+ gen-large   csharp   dotnet build  incremental #3:    3.076 s wall    1.141 s cpu  load   9.2 ok
+ gen-large   csharp   dotnet build  incremental #4:    3.213 s wall    1.250 s cpu  load   9.2 ok
+ gen-large       go       go build         cold #0:   13.941 s wall   14.562 s cpu  load   5.1 ok
+ gen-large       go       go build         cold #1:    9.395 s wall   15.078 s cpu  load   5.4 ok
+ gen-large       go       go build         cold #2:    9.294 s wall   15.938 s cpu  load   5.2 ok
+ gen-large       go       go build         cold #3:    9.112 s wall   14.750 s cpu  load   4.8 ok
+ gen-large       go       go build         cold #4:    9.269 s wall   13.703 s cpu  load   4.8 ok
+ gen-large       go       go build  incremental #0:    1.256 s wall    1.781 s cpu  load   4.5 ok
+ gen-large       go       go build  incremental #1:    1.228 s wall    1.703 s cpu  load   5.2 ok
+ gen-large       go       go build  incremental #2:    1.176 s wall    1.484 s cpu  load   4.2 ok
+ gen-large       go       go build  incremental #3:    1.165 s wall    1.797 s cpu  load   3.6 ok
+ gen-large       go       go build  incremental #4:    1.134 s wall    1.922 s cpu  load   3.4 ok
+ gen-large        c       make -O0         cold #0:    4.888 s wall   29.328 s cpu  load   8.5 ok
+ gen-large        c       make -O0         cold #1:    4.359 s wall   29.844 s cpu  load   8.1 ok
+ gen-large        c       make -O0         cold #2:    4.377 s wall   29.078 s cpu  load   8.3 ok
+ gen-large        c       make -O0         cold #3:    4.341 s wall   30.328 s cpu  load   7.9 ok
+ gen-large        c       make -O0         cold #4:    4.437 s wall   29.344 s cpu  load   7.9 ok
+ gen-large        c       make -O0  incremental #0:    0.557 s wall    0.625 s cpu  load   3.9 ok
+ gen-large        c       make -O0  incremental #1:    0.548 s wall    0.500 s cpu  load   2.9 ok
+ gen-large        c       make -O0  incremental #2:    0.601 s wall    0.641 s cpu  load   4.7 ok
+ gen-large        c       make -O0  incremental #3:    0.545 s wall    0.516 s cpu  load   2.9 ok
+ gen-large        c       make -O0  incremental #4:    0.547 s wall    0.656 s cpu  load   3.6 ok
+ gen-large        c       make -O2         cold #0:    6.252 s wall   46.656 s cpu  load   7.8 ok
+ gen-large        c       make -O2         cold #1:    6.318 s wall   47.094 s cpu  load   7.8 ok
+ gen-large        c       make -O2         cold #2:    5.667 s wall   47.297 s cpu  load   6.7 ok
+ gen-large        c       make -O2         cold #3:    5.698 s wall   47.469 s cpu  load   6.6 ok
+ gen-large        c       make -O2         cold #4:    6.039 s wall   46.859 s cpu  load   7.1 ok
+ gen-large        c       make -O2  incremental #0:    0.534 s wall    0.688 s cpu  load   3.5 ok
+ gen-large        c       make -O2  incremental #1:    0.533 s wall    0.500 s cpu  load   4.4 ok
+ gen-large        c       make -O2  incremental #2:    0.541 s wall    0.656 s cpu  load   4.2 ok
+ gen-large        c       make -O2  incremental #3:    0.561 s wall    0.516 s cpu  load   3.4 ok
+ gen-large        c       make -O2  incremental #4:    0.563 s wall    0.672 s cpu  load   4.6 ok
+== end large 2026-12-05T20:41:21+01:00
+exit 0
+2026-12-05T20:41:21+01:00

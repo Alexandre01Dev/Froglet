@@ -220,7 +220,7 @@ internal static class FletCapabilityChecks
             Diagnostic diagnostic = new(
                 "FLET4202",
                 $"'{use.Module}' uses {FletDeviceCapabilities.Find(use.Capability)?.Summary ?? use.Capability}: add " +
-                $"'capability {use.Capability} \"<why your app uses it>\"' to froglet.fletproj.",
+                $"'capability {use.Capability} \"<why your app uses it>\"' to {FletProjectManifest.DefaultFileName}.",
                 use.Text.FilePath,
                 use.Anchor,
                 position);
@@ -257,7 +257,7 @@ internal static class FletCapabilityChecks
                 ? "A std.permissions call names its capability with a string literal, so that what the program may ask " +
                   "is written in its manifest."
                 : FletDeviceCapabilities.IsDeviceCapability(literal)
-                    ? $"'{literal}' is not requested by froglet.fletproj: add 'capability {literal} \"<why your app uses it>\"'."
+                    ? $"'{literal}' is not requested by {FletProjectManifest.DefaultFileName}: add 'capability {literal} \"<why your app uses it>\"'."
                     : $"'{literal}' is not a device capability.";
             diagnostics.Add(new Diagnostic("FLET4205", message, call.Text.FilePath, span, call.Text.GetPosition(span.Start)));
         }
