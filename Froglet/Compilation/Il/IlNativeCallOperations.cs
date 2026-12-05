@@ -31,28 +31,8 @@ public static class IlNativeCallOperations
     {
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(arguments);
-        NativeFunctionDescriptor descriptor = host.GetFunction(functionId);
         FletValue[] values = arguments.Select(ToFletValue).ToArray();
-        FletCallContext context = new(host, filePath, new TextSpan(spanStart, spanLength),
-            runtime as IFletObjectRuntime);
-        FletCallResult result;
-        try
-        {
-            result = descriptor.Implementation(ref context, values);
-        }
-        catch (Exception exception) when (IlDynamicOperations.IsCatchableByScript(exception))
-        {
-            throw new InvalidOperationException(
-                $"Native function '{descriptor.QualifiedName}' failed: {exception.Message}",
-                exception);
-        }
-        if (!result.IsSuccess)
-        {
-            throw new InvalidOperationException(
-                $"{result.Error!.Code}: Native function '{descriptor.QualifiedName}' failed: " +
-                result.Error.Message);
-        }
-        return ToClrValue(result.Value, returnTypeName);
+        return ToClrValue(InvokeDirect(host, functionId, filePath, spanStart, spanLength, values, runtime), returnTypeName);
     }
 
     // Direct calls of a native function with up to eight arguments and no ref parameter: the arguments sit in

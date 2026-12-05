@@ -176,25 +176,8 @@ internal sealed partial class CFunctionEmitter
             }
 
             case ("get", 1 or 2):
-            {
-                if (TrySortedKey(index, state, receiver + 1, keys, out reason) is not { } key)
-                    return false;
-                string fallback = "froglet_null()";
-                if (arguments == 2)
-                {
-                    if (!TryPeek(state, receiver + 2, out string? raw, out reason) ||
-                        !TryConvert(raw!, Effective(state, receiver + 2), IlValueType.Dynamic, out string? boxed,
-                            out reason))
-                        return false;
-                    fallback = boxed!;
-                }
-                string address = DeclareAddress(index);
-                _body.Append("    ").Append(address).Append(" = froglet_champ_find(").Append(cell).Append(", ")
-                    .Append(definition).Append(", &").Append(key).AppendLine(");");
-                ForgetSlot(receiver);
-                return TryStoreLookupResult(index, state, receiver, arguments, address, EntryValueAt(address, layout),
-                    keys, fallback, out reason);
-            }
+                return TryEmitKeyedGet(index, state, receiver, arguments, keys, "froglet_champ_find", cell, definition,
+                    address => EntryValueAt(address, layout), out reason);
 
             case ("set", 2):
             {
