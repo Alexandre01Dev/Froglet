@@ -6,7 +6,8 @@ namespace Froglet.Compilation;
 
 /// <summary>
 /// What the compiler writes into a module before compiling it: json.decode's decoders
-/// (<see cref="FletJsonDecodeSynthesis"/>), std.dom's <c>bind</c> and <c>list</c> (<see cref="FletDomSynthesis"/>) and
+/// (<see cref="FletJsonDecodeSynthesis"/>), json.encode's encoders (<see cref="FletJsonEncodeSynthesis"/>), std.dom's
+/// <c>bind</c> and <c>list</c> (<see cref="FletDomSynthesis"/>) and
 /// std.trace's <c>measure</c> (<see cref="FletTraceSynthesis"/>).
 /// </summary>
 internal static class FletSourceSynthesis
@@ -17,6 +18,7 @@ internal static class FletSourceSynthesis
         string?[] parts =
         [
             FletJsonDecodeSynthesis.Generate(tree),
+            FletJsonEncodeSynthesis.Generate(tree),
             FletDomSynthesis.Generate(tree),
             target == FletBuildTarget.Web ? null : FletTraceSynthesis.Generate(tree)
         ];

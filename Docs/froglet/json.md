@@ -102,3 +102,53 @@ and fail with the same messages: `JsonDecode_ReadsTypedValuesAsTheVirtualMachine
 `JsonDecode_FailsAsTheVirtualMachineNamingWhere` (Froglet.Js.Tests) compare the web build with the virtual machine,
 `JsonDecodeReadsTypedRecordsAndNamesWhereItFails` (Froglet.Tests, `CLibraryTests`) the C library with the same
 messages. The names starting with `__jd` are the compiler's: a module should not declare its own.
+
+## Typed encoding: `json.encode<T>(value)`
+
+`json.encode<Order>(order)` is decode's mirror: it writes a Froglet value of the type written between the brackets as
+JSON text, which `json.decode<Order>` reads back to an equal value and any JSON reader (`JSON.parse`) accepts.
+`json.encode(order)` without the type takes the argument's static type, when it is Int, Float, Bool, String, Json or
+a record the file declares; write the type for anything else (`json.encode<List<Row>>(rows)`).
+
+```froglet
+include std.json as json;
+
+record Spark { values: List<Float?>, label: String? }
+record Row { name: String, sparks: List<Spark>, tags: Map<String, String>, raw: Json?, next: Row? }
+
+fun publish(row: Row) {
+    send("view", json.encode(row));          // {"name":"a","sparks":[{"values":[1.5,null],"label":null}],...}
+    send("rows", json.encode<List<Row>>([row]));
+}
+```
+
+It writes:
+
+| Type | As |
+|---|---|
+| `Int` | its digits |
+| `Float` | the shortest decimal that reads back as the same Float (`2`, `0.1`, `-0`, `1E+20`, `5E-324`: Float's `str`, .NET's "G", the same text on every runtime); NaN, Infinity and -Infinity as `null` |
+| `Bool`, `String` | `true`/`false`; `quote`'s string (escapes, control characters as `\u00XX`, non-BMP characters as they are) |
+| `Json` | the value as it is: a number by its text, exact (`9007199254740993` stays itself), an object's names each once with its last value, in the text's order, without the text's spaces |
+| `T?` | `null`, or what `T` writes |
+| `List<T>` | an array |
+| `Map<String, T>` | an object, in the map's order |
+| a record | an object with every field by its name, in declaration order; an optional field that is null is written `null` (decode reads it back as null) |
+
+The types are decode's: the non-generic records declared in the same file, reached transitively; anything else is
+FLET3306 when compiled. `encode(decode(text))` gives the text back when it is written as encode writes (no spaces,
+fields in order, Floats in their shortest form), and `decode(encode(value))` gives the value back, NaN and the
+infinities excepted (they come back null).
+
+Depth is bounded as `parse` bounds it natively and on the web, every value counting one level from the root: a value
+that would put anything past level 256 (255 nested containers may hold a scalar; the 256th must be empty) fails with
+FLET2010, `json.encode: the value is nested deeper than 256 levels.`, so that what encode writes, `parse` reads on
+every runtime. That is also what stops a cycle (a list that holds the record that holds it).
+
+How it works: as for decode, the compiler writes Froglet encoders into the module (`FletJsonEncodeSynthesis`,
+`__jw_<type>` per type met, `__jwe_<type>` per entry) and turns the call into a call to the entry, so the virtual
+machine, the typed IL tier, the C backend and the web build write the same text. `JsonEncodeTests` (Froglet.Tests)
+pins that text on the virtual machine, checks it with System.Text.Json and runs it on the IL tier;
+`CLibraryTests.JsonEncodeWritesAsTheVirtualMachine` runs it in the C library and `JsonEncode_WritesAsTheVirtualMachine`
+and `JsonEncode_FailsPastTheDepthBoundAsTheVirtualMachine` (Froglet.Js.Tests) on the web build. The names starting
+with `__jw` are the compiler's: a module should not declare its own.

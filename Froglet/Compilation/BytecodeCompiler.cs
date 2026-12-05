@@ -4050,6 +4050,8 @@ internal sealed partial class BytecodeCompiler
         }
         if (TryCompileDomHelperCall(call, function, expectedType))
             return;
+        if (TryCompileUntypedJsonEncode(call, function, expectedType))
+            return;
         if (HasReifiedTypeParameters(function))
         {
             if (function.QualifiedName == JsonDecodeName)
@@ -4117,6 +4119,8 @@ internal sealed partial class BytecodeCompiler
             return;
         }
         if (TryCompileDomHelperCall(call, function, expectedType))
+            return;
+        if (TryCompileUntypedJsonEncode(call, function, expectedType))
             return;
         if (HasReifiedTypeParameters(function))
         {

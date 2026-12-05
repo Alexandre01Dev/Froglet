@@ -1032,7 +1032,9 @@ internal static class FletCDom
             uint32_t count = froglet_json_scratch_count - mark;
             if (!froglet_json_grow((void **)&froglet_json_kids, &froglet_json_kid_capacity, froglet_json_kid_count + count,
                     sizeof(uint32_t))) { reader->error = "out of memory"; return false; }
-            memcpy(froglet_json_kids + froglet_json_kid_count, froglet_json_scratch + mark, (size_t)count * sizeof(uint32_t));
+            /* (An empty container moves nothing: the stores may not exist yet, and a null pointer takes no offset.) */
+            if (count > 0)
+                memcpy(froglet_json_kids + froglet_json_kid_count, froglet_json_scratch + mark, (size_t)count * sizeof(uint32_t));
             froglet_json_nodes[node].first = froglet_json_kid_count;
             froglet_json_nodes[node].count = count;
             froglet_json_kid_count += count;

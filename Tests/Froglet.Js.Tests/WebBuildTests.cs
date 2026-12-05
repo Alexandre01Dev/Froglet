@@ -882,6 +882,154 @@ public sealed class WebBuildTests
         }
     }
 
+    /// <summary>
+    /// json.encode&lt;T&gt;'s program (a copy of Froglet.Tests' <c>JsonEncodeTests.Program</c>, which pins what the
+    /// virtual machine answers and runs it on the IL tier and the C library), without its <c>main</c>.
+    /// </summary>
+    private const string EncodeProgram = """
+        include std.json as json;
+
+        record Spark { values: List<Float?>, label: String? }
+        record Row { name: String, count: Int, ok: Bool, ratio: Float, sparks: List<Spark>, tags: Map<String, String>, raw: Json?, next: Row? }
+        record Nest { inner: Nest? }
+        record Node { name: String, children: List<Node> }
+
+        fun same(a: String, b: String): String {
+            if (a == b) { return "same"; }
+            return "differs: " + a + " / " + b;
+        }
+
+        fun nextName(r: Row): String {
+            const n = r.next;
+            if (n == null) { return "-"; }
+            const known: Row = n;
+            return known.name;
+        }
+
+        fun power(halvings: Int): Float {
+            var x = 1.0;
+            var i = 0;
+            while (i < halvings) { x = x / 2.0; i += 1; }
+            return x;
+        }
+
+        export fun nest(levels: Int): String {
+            var n: Nest? = null;
+            var i = 0;
+            while (i < levels) { n = Nest(inner: n); i += 1; }
+            const text = json.encode<Nest?>(n);
+            return str(text.length) + " " + same(text, json.encode<Nest?>(json.decode<Nest?>(text)));
+        }
+
+        export fun cycle(): String {
+            const none: List<Node> = [];
+            const kids: List<Node> = [];
+            const a = Node(name: "a", children: kids);
+            a.children.add(Node(name: "b", children: none));
+            a.children.add(a);
+            return json.encode<Node>(a);
+        }
+
+        export fun report(): String {
+            var out: List<String> = [];
+            var huge = 1.0;
+            var k = 0;
+            while (k < 400) { huge = huge * 10.0; k += 1; }
+            const nan = huge - huge;
+            const odd = json.decode<String>("\"tab\\tnew\\nline \\\\ \\\"q\\\" \\u0001\\u001f \\u00e9\\ud83d\\ude00 \\u2028\"");
+            var tags: Map<String, String> = {};
+            tags["z"] = odd;
+            tags["a"] = "plain";
+            tags[odd] = "key";
+            const noSparks: List<Spark> = [];
+            const noTags: Map<String, String> = {};
+            const inner = Row(name: "inner", count: -5, ok: false, ratio: 0.1, sparks: noSparks, tags: noTags, raw: null, next: null);
+            const values: List<Float?> = [1.5, null, 0.1, -0.0, huge, -huge, nan, 100000000000000000000.0, 0.00001, 123456789.125];
+            const noValues: List<Float?> = [];
+            const sparks: List<Spark> = [Spark(values: values, label: null), Spark(values: noValues, label: "s")];
+            const row = Row(name: "row", count: 9223372036854775807, ok: true, ratio: 2.0, sparks: sparks, tags: tags,
+                raw: json.parse(" [1, 2.50, -12.5e1, 9007199254740993, 1e400, {\"k\": null, \"k\": true, \"e\": {}}, \"\\u00e9\", false] "),
+                next: inner);
+            const text = json.encode<Row>(row);
+            out.add(text);
+            out.add(same(text, json.encode(row)));
+            const back = json.decode<Row>(text);
+            out.add(same(text, json.encode<Row>(back)));
+            out.add(str(back.count) + " " + str(back.ratio) + " " + back.tags[odd] + " " + nextName(back) + " " +
+                str(back.sparks[0].values.length));
+            out.add(json.encode<Int>(-5) + " " + json.encode(42) + " " + json.encode<Float>(2.0) + " " + json.encode(-0.0) +
+                " " + json.encode<Float>(nan) + " " + json.encode<Float>(huge));
+            out.add(json.encode<Bool>(true) + " " + json.encode(false) + " " + json.encode<String?>(null) + " " +
+                json.encode<Int?>(7));
+            const optionals: List<Float?> = [null, 1.25];
+            const ints: List<Int> = [];
+            const counts: Map<String, Int> = {};
+            out.add(json.encode<List<Float?>>(optionals) + " " + json.encode<List<Int>>(ints) + " " +
+                json.encode<Map<String, Int>>(counts));
+            const one: List<Int> = [1, 2];
+            const three: List<Int> = [3];
+            const nested: List<List<Int>> = [one, ints, three];
+            const holes: List<Int?> = [null, 1];
+            var byName: Map<String, List<Int?>> = {};
+            byName["x"] = holes;
+            out.add(json.encode<List<List<Int>>>(nested) + " " + json.encode<Map<String, List<Int?>>>(byName));
+            out.add(json.encode(odd));
+            out.add(json.encode(json.parse("{\"b\": [true, null, 1e400, \"x\"], \"a\": {}, \"b\": 0.5}")));
+            out.add(json.encode<Json>(json.parse("  \"s\"  ")) + " " + json.encode<Json?>(null));
+            const small = power(25);
+            const tiny = power(958);
+            const powers: List<Float> = [small, -small, tiny, -tiny, power(1074), power(1022)];
+            out.add(json.encode<List<Float>>(powers));
+            var mismatches = 0;
+            var x: Float = 0.1;
+            var i = 0;
+            while (i < 2000) {
+                x = x * 1.37 + 0.0001;
+                if (x > 1000000000000.0) { x = x / 3333333333333.7; }
+                const y: Float = 0.0 - x / (i + 1);
+                if (json.decode<Float>(json.encode(x)) != x) { mismatches += 1; }
+                if (json.decode<Float>(json.encode(y)) != y) { mismatches += 1; }
+                i += 1;
+            }
+            for (p in [25, 958, 1074, 1022, 1000, 3]) {
+                if (json.decode<Float>(json.encode(power(p))) != power(p)) { mismatches += 1; }
+                if (json.decode<Float>(json.encode(0.0 - power(p))) != 0.0 - power(p)) { mismatches += 1; }
+            }
+            out.add("float mismatches " + str(mismatches));
+            const canonical = "{\"name\":\"n\",\"count\":1,\"ok\":false,\"ratio\":1E+20,\"sparks\":[{\"values\":[null,0.5],\"label\":null}],\"tags\":{\"k\":\"v\"},\"raw\":{\"a\":[1,2]},\"next\":null}";
+            out.add(same(canonical, json.encode(json.decode<Row>(canonical))));
+            out.add(nest(255));
+            var joined = "";
+            for (line in out) { joined = joined + line + "\n"; }
+            return joined;
+        }
+
+        """;
+
+    /// <summary>
+    /// json.encode&lt;T&gt; writes records, optional fields, lists of optional Floats, maps in their order, Json as it
+    /// is, escaped Strings, NaN and the infinities as null, Floats that read back, the same text on both runtimes.
+    /// </summary>
+    [Fact]
+    public async Task JsonEncode_WritesAsTheVirtualMachine() =>
+        await AssertSamePrints(EncodeProgram + "export fun main() {\n    print(report());\n}\n");
+
+    /// <summary>Past 256 levels, a cycle included, both runtimes fail with the same FLET2010.</summary>
+    [Theory]
+    [InlineData("nest(256)")]
+    [InlineData("cycle()")]
+    public async Task JsonEncode_FailsPastTheDepthBoundAsTheVirtualMachine(string call)
+    {
+        string source = EncodeProgram + "export fun main() {\n    print(nest(255));\n    print(" + call + ");\n}\n";
+        VmRun vm = RunVmPrints(source);
+        Assert.Equal("FLET2010", vm.Error?.Code);
+        Assert.Equal("json.encode: the value is nested deeper than 256 levels.", vm.Error!.Message);
+        NodeRun js = await RunJsMain(Compile(source));
+        Assert.Equal("2554 same\n", vm.Output);
+        Assert.Equal(vm.Output, js.Output);
+        Assert.Equal(vm.Error.Code + ": " + vm.Error.Message, js.Error.TrimEnd('\n', '\r'));
+    }
+
     [Fact]
     public async Task Json_ReadsAsTheNativeRuntimeDoes() => await AssertSamePrintsJs(
         """
