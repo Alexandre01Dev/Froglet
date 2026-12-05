@@ -110,7 +110,7 @@ public sealed class FletServerPage
             throw new FletServerPageException($"{function} failed: {result.Error}");
         FletServerNode node = document.NodeOf(result.Value)
             ?? throw new FletServerPageException($"{function} answered no node of the page ({result.Value.Kind}).");
-        return new FletServerRender(node.ToHtml(), document.Title, result.ExecutedInstructionCount);
+        return new FletServerRender(node.ToHtml(), document.Title, result.ExecutedInstructionCount) { Root = node };
     }
 
     /// <summary>
@@ -174,7 +174,14 @@ public sealed record FletServerHeadElement(string Tag, IReadOnlyList<KeyValuePai
 public sealed record FletServerHead(string Lang, IReadOnlyList<FletServerHeadElement> Elements);
 
 /// <summary>A render: the node's HTML, the title the page set (if any), the instructions it ran.</summary>
-public sealed record FletServerRender(string Html, string? Title, long Instructions);
+public sealed record FletServerRender(string Html, string? Title, long Instructions)
+{
+    /// <summary>The node the function answered (its <see cref="FletServerNode.InnerHtml"/> is its children's HTML).</summary>
+    public FletServerNode? Root { get; init; }
+
+    /// <summary>The children of the node the function answered, as HTML.</summary>
+    public string InnerHtml => Root?.InnerHtml() ?? "";
+}
 
 /// <summary>A page that does not compile, or a render that failed.</summary>
 public sealed class FletServerPageException(string message) : Exception(message);

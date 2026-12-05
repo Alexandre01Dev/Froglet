@@ -197,17 +197,18 @@ public sealed class RunnableTests
             await registry.PublishAsync(token, registry.Archive("netty", source: "include http;\nexport fun f(): Int { return 1; }\n",
                 manifestExtra: "capabilities net\ninclude http", files: new Dictionary<string, string> { ["README.md"] = Readme }));
 
-            string page = await registry.Http.GetStringAsync("/packages/greet");
-            Assert.Contains("data-froglet-run data-package=\"greet\" data-version=\"1.0.0\" data-surface=\"console\"", page);
-            Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(page, "data-froglet-run ").Count);
+            string page = Markup.Readable(await registry.Http.GetStringAsync("/packages/greet"));
+            Assert.True(page.Contains("data-froglet-run=\"\" data-surface=\"console\" data-package=\"greet\" data-version=\"1.0.0\"", StringComparison.Ordinal),
+                Markup.Around(page, "data-froglet-run"));
+            Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(page, "data-froglet-run=").Count);
             // values=off on a fence: that example shows no values after a run; the others do (no attribute).
             Assert.Single(System.Text.RegularExpressions.Regex.Matches(page, "data-values=\"off\""));
-            Assert.Contains("data-surface=\"console\" data-values=\"off\"><pre><code class=\"language-froglet\"><span class=\"tok-fn\">print</span>", page);
-            Assert.Contains("<div class=\"run-bar\" hidden>", page);                 // revealed by the script only
-            Assert.Contains("data-run>Run</button>", page);
-            Assert.Contains("data-edit>Edit</button>", page);
+            Assert.Contains("data-version=\"1.0.0\" data-values=\"off\"><pre><code><span class=\"tok-fn\">print</span>", page);
+            Assert.Matches("<div data-run-bar=\"\" hidden(=\"\")?>", page);      // revealed by the script only
+            Assert.Contains("data-run=\"\">Run</button>", page);
+            Assert.Contains("data-edit=\"\">Edit</button>", page);
             Assert.Contains("<span class=\"tok-kw\">import</span>", page);            // still coloured
-            Assert.Contains("<div class=\"label\">Expected output</div>", page);
+            Assert.Contains("<div>Expected output</div>", page);
             Assert.Contains("This example needs an output this site cannot show yet.", page);   // surface=preview
             // A page view costs no request more: the playground is named in a meta tag, nothing from /run/ is loaded.
             RunHost run = RunHost.Of(playground)!;
@@ -610,7 +611,7 @@ public sealed class RunnableTests
         for (int index = 0; index < sources.Count; index++)
         {
             string source = sources[index];
-            string server = ServerClasses(Web.FrogletHighlighter.Highlight(source).ToString());
+            string server = ServerClasses(Web.FrogletHighlighter.Tokens(source));
             Assert.Equal(source.Length, server.Length);
             for (int position = 0; position < source.Length; position++)
             {
@@ -626,36 +627,18 @@ public sealed class RunnableTests
         }
     }
 
-    /// <summary>One letter per UTF-16 unit of the highlighted HTML's text: the class of the span it is in.</summary>
-    private static string ServerClasses(string html)
+    /// <summary>One letter per UTF-16 unit of the code: the class froglet-code.js would give its piece's kind.</summary>
+    private static string ServerClasses(IReadOnlyList<Web.SiteModels.Token> tokens)
     {
         System.Text.StringBuilder classes = new();
-        char current = '.';
-        int index = 0;
-        while (index < html.Length)
+        foreach (Web.SiteModels.Token token in tokens)
         {
-            if (html.AsSpan(index).StartsWith("<span class=\""))
+            char letter = token.K.Length == 0 ? '.' : Web.FrogletHighlighter.ClassOfKind(token.K) switch
             {
-                int quote = html.IndexOf('"', index + 13);
-                current = html[(index + 13)..quote] switch
-                {
-                    "tok-kw" => 'k', "tok-str" => 's', "tok-num" => 'n', "tok-com" => 'c', "tok-type" => 't', "tok-fn" => 'f',
-                    "tok-punct" => 'p', _ => '?',
-                };
-                index = html.IndexOf('>', quote) + 1;
-                continue;
-            }
-            if (html.AsSpan(index).StartsWith("</span>"))
-            {
-                current = '.';
-                index += 7;
-                continue;
-            }
-            int next = html.IndexOf('<', index);
-            if (next < 0)
-                next = html.Length;
-            classes.Append(current, System.Net.WebUtility.HtmlDecode(html[index..next]).Length);
-            index = next;
+                "tok-kw" => 'k', "tok-str" => 's', "tok-num" => 'n', "tok-com" => 'c', "tok-type" => 't', "tok-fn" => 'f',
+                "tok-punct" => 'p', _ => '?',
+            };
+            classes.Append(letter, token.T.Length);
         }
         return classes.ToString();
     }

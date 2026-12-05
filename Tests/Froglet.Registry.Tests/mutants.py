@@ -20,7 +20,9 @@ ROOT = pathlib.Path.cwd()
 TESTS = "Tests/Froglet.Registry.Tests/Froglet.Registry.Tests.csproj"
 # The component's protocol is tested in Node too: a mutant of a script is first tried against these (no build).
 NODE_TESTS = ["Web/Froglet.Playground.Wasm/test/embed-protocol.mjs", "Web/Froglet.Playground.Wasm/test/froglet-code.mjs"]
-# A mutant of Froglet itself (the trace of values) is judged by Froglet's own tests of it.
+# A mutant of Froglet itself (the trace of values) is judged by Froglet's own tests of it; one of the server renderer
+# the registry's pages go through (SERVER), by the registry's tests.
+SERVER = "Froglet/StandardLibrary/Dom/Server/"
 CORE = ("Froglet/", "Tests/Froglet.Tests/Froglet.Tests.csproj", "FullyQualifiedName~ValueTraceTests|FullyQualifiedName~DebuggerTests")
 # A mutant of the resolver is judged by Froglet's package tests (resolver, end to end).
 RESOLVER = ("Froglet.Packages/FrogResolver.cs", "Tests/Froglet.Tests/Froglet.Tests.csproj",
@@ -47,8 +49,9 @@ MUTANTS = [
     ("M9", "Froglet.Packages/FrogArchive.cs", ' || !IsPortableSegment(segment)', "", "unportable entry names accepted"),
     ("M10", "Froglet.Packages/FrogArchive.cs", "_ = zip.Entries.Count;", "", "central directory read outside the guard"),
     ("M11", "Froglet.Registry/Security/SafeMarkdown.cs", 'link.Url = links?.Relative?.Invoke(link.Url ?? "") ?? Allowed(link.Url);', 'link.Url = links?.Relative?.Invoke(link.Url ?? "") ?? link.Url;', "Markdown link URLs not filtered"),
-    ("M12", "Froglet.Registry/Security/SafeMarkdown.cs", "        .DisableHtml()\n", "", "raw HTML allowed in Markdown"),
-    ("M13", "Froglet.Registry/Security/Html.cs", 'public void AppendFormatted(string? text) => _text.Append(Encoder.Encode(text ?? ""));', 'public void AppendFormatted(string? text) => _text.Append(text ?? "");', "page holes not encoded"),
+    # M12 (raw HTML allowed in the parser) is equivalent and left out: SafeMarkdown.Model maps raw HTML, a block or
+    # inline, to text as well, and the components write every text as text (M13).
+    ("M13", "Froglet/StandardLibrary/Dom/Server/FletServerNode.cs", "internal static void EscapeText(StringBuilder html, string text)\n    {\n        foreach (char character in text)\n        {\n            switch (character)\n            {\n                case '&': html.Append(\"&amp;\"); break;\n                case '<': html.Append(\"&lt;\"); break;\n", "internal static void EscapeText(StringBuilder html, string text)\n    {\n        foreach (char character in text)\n        {\n            switch (character)\n            {\n                case '&': html.Append(\"&amp;\"); break;\n", "the pages' texts not escaped"),
     ("M14", "Froglet.Registry/RegistryService.cs", "if (builtIn && !user.IsAdmin)", "if (false)", "reserved names free"),
     ("M15", "Froglet.Registry/RegistryService.cs", "if (!FrogNames.AreConfusable(name, other))", "if (true)", "typosquatting not checked"),
     ("M16", "Froglet.Registry/Store/Repository.cs", "if (count <= 1)", "if (false)", "last owner removable"),
@@ -63,7 +66,7 @@ MUTANTS = [
     ("M23", "Froglet.Registry/Web/WebAuth.cs", "found.ExpiresAt > RegistryDb.Now() &&", "", "expired sessions accepted"),
     ("M24", "Froglet.Packages/FrogInstaller.cs", "!FrogSignatures.Verify(signature, package.Name, package.Version, package.Integrity, out string? reason)", "false && !FrogSignatures.Verify(signature, package.Name, package.Version, package.Integrity, out string? reason)", "frog install ignores invalid signatures"),
     ("M26", "Froglet.Registry/Docs/DocBuilder.cs", "return null; // above docs/", "continue;", "relative links may climb above docs/"),
-    ("M27", "Froglet.Registry/Security/SafeMarkdown.cs", 'if (!attributes.StartsWith(" src=\\"" + imagePrefix, StringComparison.Ordinal) ||', "if (false ||", "images from anywhere in docs pages"),
+    ("M27", "Froglet.Registry/Security/SafeMarkdownModel.cs", "if (links?.ImagePrefix is { } prefix && url.StartsWith(prefix, StringComparison.Ordinal))", "if (true)", "images from anywhere in docs pages"),
     ("M28", "Froglet.Registry/Docs/DocBuilder.cs", '        return "#";\n    }\n\n    private static (string Path', '        return null;\n    }\n\n    private static (string Path', "unresolved relative links leave the package"),
     ("M29", "Froglet.Registry/RegistryService.cs", "if (FrogDocPackage.FromArchive(archive) is { } docs &&", "if (false && FrogDocPackage.FromArchive(archive) is { } docs &&", "doc package not validated at publish"),
     ("M30", "Froglet.Packages/FrogDocPackage.cs", 'if (bytes.Length > MaxPageBytes)\n                    throw new FrogDocPackageException("FD005", $"docs/{path} is over {MaxPageBytes / 1024} KiB.");', "", "doc pages unbounded"),
@@ -81,7 +84,7 @@ MUTANTS = [
     ("M43", "Web/Froglet.Playground.Wasm/wwwroot/froglet-embed.js", "return isObject(data) && data.protocol === PROTOCOL && typeof data.type === \"string\";", "return isObject(data) && typeof data.type === \"string\";", "messages of another protocol accepted"),
     ("M44", "Froglet.Registry/Web/Assets/app.js", "framesOrigin && framesOrigin[0] !== location.origin", "framesOrigin", "the page loads frames from its own origin"),
     ("M45", "Froglet.Registry/RegistryApp.cs", "registry.Run is { } run && build == run.Build ? ", "registry.Run is { } run ? ", "any build id served as immutable"),
-    ("M46", "Froglet.Registry/Web/Layout.cs", '<meta name=\\"froglet-run\\" content=', '<script type=\\"module\\" src=\\"/run/froglet-runnable.js\\"></script><meta name=\\"froglet-run\\" content=', "a page view loads the component"),
+    ("M46", "Froglet.Registry/Web/SiteUi.cs", 'head.Add(FletServerHeadElement.Of("meta", ("name", "froglet-run")', 'head.Add(FletServerHeadElement.Of("script", ("type", "module"), ("src", "/run/froglet-runnable.js"))); head.Add(FletServerHeadElement.Of("meta", ("name", "froglet-run")', "a page view loads the component"),
     ("M38", "Froglet.Registry/RegistryService.cs", "string? reason = resolution.Packages.Select(", "string? reason = null; _ = resolution.Packages.Select(", "the runnable API ignores why a package cannot run"),
     ("M47", "Web/Froglet.Playground.Wasm/wwwroot/runtime-frame.js", 'else if (hostOrigin === null || (event.origin !== hostOrigin && hostOrigin !== "*")) {', "else if (false) {", "the runtime frame obeys any origin after init"),
     ("M48", "Web/Froglet.Playground.Wasm/wwwroot/runtime-frame.js", ' || !/^\\/v1\\/packages\\/[a-z][a-z0-9_-]*\\/[0-9A-Za-z.+-]+\\.zip$/.test(item.url)', "", "the runtime frame fetches archives wherever the answer says"),
@@ -108,8 +111,9 @@ MUTANTS = [
     ("M69", "Web/Froglet.Playground.Wasm/wwwroot/froglet-code.js", "? path : null;\n}", "? path : path;\n}", "the definition link goes wherever the worker says"),
     ("M70", "Web/Froglet.Playground.Wasm/wwwroot/froglet-code.js", "element.textContent = String(part.text).slice(0, 2000);", "element.innerHTML = String(part.text);", "hover text put in the page as markup"),
     ("M71", "Web/Froglet.Playground.Wasm/wwwroot/froglet-code.js", 'element.rel = "noopener noreferrer";', 'element.rel = "";', "the documentation link keeps the opener"),
-    ("M72", "Froglet.Registry/Web/Pages.cs", "string? chosen = files.Any(file => file.Path == asked) ? asked", "string? chosen = asked.Length > 0 ? asked", "the Code tab shows any path asked for"),
-    ("M73", "Froglet.Registry/Web/Pages.cs", ': Html.Of($"<code>{content}</code>");', ': Html.Raw($"<code>{content}</code>");', "the Code tab puts a file's text in the page as markup"),
+    ("M72", "Froglet.Registry/Web/Pages.cs", "string chosen = files.Any(file => file.Path == asked) ? asked", "string chosen = asked.Length > 0 ? asked", "the Code tab shows any path asked for"),
+    # M73 (the Code tab's text put in the page as markup) has no counterpart any more: the components cannot write a
+    # string as markup, and the one place a text is escaped is M13's.
     ("M74", "Web/Froglet.Playground.Wasm/Lsp/WebLanguageServer.cs", "packaged is { Exclusive: true } ? Array.Empty<CompletionEntry>() :", "false ? Array.Empty<CompletionEntry>() :", "after json. the standard library's generic members drown the package's names"),
     ("M75", "Web/Froglet.Playground.Wasm/Lsp/PackageSymbols.cs", "            return (Exports(module).ToArray(), [], true);", "            return null;", "no completion of a package's names after m."),
     ("M76", "Froglet.Packages/FrogResolver.cs", "Available(index),\n                    Yanked: Yanked(index)));", "Available(index)));", "a failed range does not name its yanked versions"),
@@ -126,6 +130,9 @@ MUTANTS = [
     ("M86", "Froglet.Registry/Store/Repository.cs", "                if (row.Name == name)\n                    return row;\n", "", "an exact reservation loses to a prefix"),
     ("M87", "Froglet.Registry/Program.cs", "return stem.Length is > 0 and <= 64 && stem[0] is >= 'a' and <= 'z' &&", "return stem.Length <= 64 &&", "'*' alone (every name) reservable"),
     ("M88", "Froglet.Registry/Program.cs", "string stem = name.EndsWith('*') ? name[..^1] : name;", "string stem = name.TrimEnd('*');", "'frog**' reservable"),
+    ("M89", "Froglet.Registry/Security/SafeMarkdownModel.cs", "            if (_depth >= MaxModelDepth)\n                return Text(\"…\");", "            if (false)\n                return Text(\"…\");", "a Markdown model nested without bound"),
+    ("M90", "Froglet.Registry/Security/SafeMarkdownModel.cs", "        catch (ArgumentException)\n", "        catch (ArgumentException) when (false)\n", "Markdown nested past Markdig's limit fails the page"),
+    ("M91", "Froglet.Registry/Security/SafeMarkdownModel.cs", "private bool Full => _nodes > MaxModelNodes;", "private bool Full => false;", "a Markdown model of any size"),
 ]
 
 
@@ -165,7 +172,7 @@ def main():
                 shutil.copyfile(file, pathlib.Path(WWWROOT) / file.name)
                 if run(["node", FRAME_TEST, "Debug"]).returncode != 0:
                     node.append(FRAME_TEST)
-            route = next((r for r in (CORE, RESOLVER) if path.startswith(r[0])), None)
+            route = next((r for r in (CORE, RESOLVER) if path.startswith(r[0]) and not path.startswith(SERVER)), None)
             tests, test_filter = (route[1], ["--filter", route[2]]) if route else (TESTS, [])
             build = None if node else run(["dotnet", "build", tests, "-nologo", "-v", "q", "-m:2"])
             if node:

@@ -1,0 +1,289 @@
+/// A package's page: its name, its version menu and status, the install command, the tabs (Readme, Code, Versions,
+/// Dependencies, Dependents, Docs) and the side card (install, signature, publisher, downloads, licence,
+/// capabilities, size, hash, docs, owners, keywords).
+include std.dom;
+include std.ui;
+include "site.moss" as s;
+include model as m;
+import parts.{Icon, Install, Hash, Empty, PillOf};
+import markdown.{Prose, Tokens};
+
+fun VersionMenu(model: m.PackageModel): Node {
+    return <details class={s.menu}><summary class={s.btn(sm: true, summary: true)}><Icon name="tag" cls={s.icon}/>{model.shown}<Icon name="chevron" cls={s.icon}/></summary>
+        <ul class={s.menuList}>{for (v in model.versions) <li><a class={s.menuLink} href={v.href}><span>{v.version}</span>{if (v.yanked) <span class={s.pill(tone: PillTone.bad)}>yanked</span>}</a></li>}</ul>
+    </details>;
+}
+
+fun TabLink(t: m.Tab): Node {
+    if (t.count == "") {
+        return <a class={s.tab(current: t.current)} href={t.href} aria-current={if (t.current) "page" else null}><Icon name={t.icon} cls={s.icon(tab: true)}/>{t.label}</a>;
+    }
+    return <a class={s.tab(current: t.current)} href={t.href} aria-current={if (t.current) "page" else null}><Icon name={t.icon} cls={s.icon(tab: true)}/>{t.label} <span class={s.tabCount}>{t.count}</span></a>;
+}
+
+fun Tabs(model: m.PackageModel): Node {
+    var links: List<Node> = [];
+    for (t in model.tabs) { links.add(TabLink(t)); }
+    links.add(<a class={s.tab} href={model.docsHref}><Icon name="book" cls={s.icon(tab: true)}/>Docs</a>);
+    if (model.settingsHref != "") {
+        links.add(<a class={s.tab} href={model.settingsHref}>Settings</a>);
+    }
+    return <nav class={s.tabs} aria-label="Package">{links}</nav>;
+}
+
+// ───────── Readme: what changed, then the README ─────────
+
+fun ChangeLine(c: m.Change): Node {
+    if (c.kind == "capability-gained") {
+        return <li class={s.changesItem}><span class={s.pill(tone: PillTone.warn)}>capability</span> asks for <code>{c.a}</code>: {c.b}</li>;
+    }
+    if (c.kind == "capability-dropped") {
+        return <li class={s.changesItem}><span class={s.pill}>capability</span> no longer asks for <code>{c.a}</code></li>;
+    }
+    if (c.kind == "dependency-new") {
+        return <li class={s.changesItem}><span class={s.pill}>dependency</span> new dependency <code>{c.a} {c.b}</code></li>;
+    }
+    if (c.kind == "dependency-changed") {
+        return <li class={s.changesItem}><span class={s.pill}>dependency</span> <code>{c.a}</code>: {c.b} → {c.c}</li>;
+    }
+    if (c.kind == "dependency-removed") {
+        return <li class={s.changesItem}><span class={s.pill}>dependency</span> <code>{c.a}</code> removed</li>;
+    }
+    if (c.kind == "publisher") {
+        return <li class={s.changesItem}><span class={s.pill(tone: PillTone.warn)}>publisher</span> published by {c.a}, the previous version by {c.b}</li>;
+    }
+    return <li class={s.changesItem}><span class={s.pill(tone: PillTone.warn)}>signing key</span> {c.a} → {c.b}</li>;
+}
+
+fun Changes(model: m.PackageModel): Node? {
+    if (!model.showChanges) { return null; }
+    if (model.changes.length == 0) {
+        return <section class={s.panel}><h2 class={s.panelTitle}>{model.changesTitle}</h2><p class={s.muted}>No capability and no dependency.</p></section>;
+    }
+    return <section class={s.panel}><h2 class={s.panelTitle}>{model.changesTitle}</h2><ul class={s.changes}>{for (c in model.changes) ChangeLine(c)}</ul></section>;
+}
+
+fun Readme(model: m.PackageModel): List<Node> {
+    var out: List<Node> = [];
+    const changes = Changes(model);
+    if (changes != null) { out.add(changes); }
+    const readme = model.readme;
+    if (readme == null) {
+        out.add(<article class={s.prose}><Empty title="No README" text="This version ships no README. Its API reference is in the docs."/></article>);
+    } else {
+        out.add(<article class={s.prose}>{Prose(readme ?? m.Md(k: "doc", text: null, level: null, id: null, href: null, title: null, rel: null, broken: null, ordered: null, start: null, tight: null, task: null, checked: null, header: null, align: null, lang: null, tokens: null, runnable: null, children: null))}</article>);
+    }
+    return out;
+}
+
+// ───────── Code: the version's files, one of them shown ─────────
+
+fun FileList(model: m.PackageModel): Node {
+    var items: List<Node> = [];
+    var i = 0;
+    while (i < model.files.length) {
+        const f = model.files[i];
+        items.add(<li><a class={s.codeFileLink(rest: i > 0, current: f.current)} href={f.href} aria-current={if (f.current) "page" else null}><span class={s.codeFileName}>{f.path}</span><span class={s.muted}>{f.size}</span></a></li>);
+        i += 1;
+    }
+    return <ul class={s.codeFiles}>{items}</ul>;
+}
+
+fun Shown(code: m.CodeView): List<Node> {
+    var out: List<Node> = [];
+    if (code.state == "binary") {
+        out.add(Empty("Not shown", "This file is not text; it is in the archive."));
+        return out;
+    }
+    out.add(<div class={s.codeHead}><span class={s.mono}>{code.path}</span><span class={s.muted}>{code.lines} lines · {code.size}</span></div>);
+    if (code.froglet) {
+        out.add(<div class={s.codeFile}><pre class={s.codeFilePre(gutter: true)} aria-hidden="true">{code.numbers}</pre><pre class={s.codeFilePre(text: true)}><code class={s.preCode}>{Tokens(code.tokens)}</code></pre></div>);
+    } else {
+        out.add(<div class={s.codeFile}><pre class={s.codeFilePre(gutter: true)} aria-hidden="true">{code.numbers}</pre><pre class={s.codeFilePre(text: true)}><code class={s.preCode}>{code.text}</code></pre></div>);
+    }
+    if (code.cut != "") {
+        out.add(<p class={s.muted}>Cut after {code.cut}: the whole file is in the archive.</p>);
+    }
+    return out;
+}
+
+fun CodeTab(model: m.PackageModel): Node {
+    const code = model.code;
+    if (code == null) {
+        return Empty("No file to show", "The archive of this version could not be read.");
+    }
+    if (model.files.length == 0) {
+        return Empty("No file to show", "The archive of this version could not be read.");
+    }
+    return <div class={s.codeTab}><nav aria-label="Files">{FileList(model)}</nav><div>{Shown(code)}</div></div>;
+}
+
+// ───────── Versions, Dependencies, Dependents ─────────
+
+fun VersionName(v: m.VersionRow): Node {
+    if (v.current) { return <strong class={s.mono}>{v.version}</strong>; }
+    return <a class={s.listName} href={v.href}>{v.version}</a>;
+}
+
+fun VersionsTab(model: m.PackageModel): Node {
+    return <ul class={s.list}>{for (v in model.versionRows) <li class={s.listItem}>
+        <span><VersionName v={v}/> {if (v.yanked) <span class={s.pill(tone: PillTone.bad)}>yanked</span>}{if (v.signed) " "}{if (v.signed) <span class={s.pill(tone: PillTone.ok)}><Icon name="shield" cls={s.icon(pill: true)}/>signed</span>}</span>
+        <span class={s.muted}>{v.day} · {v.downloads} downloads</span>
+    </li>}</ul>;
+}
+
+fun DependenciesTab(model: m.PackageModel): Node {
+    if (model.dependencies.length == 0) {
+        return Empty("No dependency", "This version needs nothing but Froglet itself.");
+    }
+    return <ul class={s.list}>{for (d in model.dependencies) <li class={s.listItem}><a class={s.listName} href={d.href}>{d.name}</a><code>{d.range}</code></li>}</ul>;
+}
+
+fun DependentsTab(model: m.PackageModel): Node {
+    if (model.dependents.length == 0) {
+        return Empty("No dependent yet", "No published package depends on this one.");
+    }
+    return <ul class={s.list}>{for (d in model.dependents) <li class={s.listItem}><a class={s.listName} href={d.href}>{d.name}</a><span class={s.muted}>{d.version} needs <code>{d.range}</code></span></li>}</ul>;
+}
+
+fun Content(model: m.PackageModel): List<Node> {
+    if (model.tab == "code") { const out: List<Node> = [CodeTab(model)]; return out; }
+    if (model.tab == "versions") { const out: List<Node> = [VersionsTab(model)]; return out; }
+    if (model.tab == "dependencies") { const out: List<Node> = [DependenciesTab(model)]; return out; }
+    if (model.tab == "dependents") { const out: List<Node> = [DependentsTab(model)]; return out; }
+    return Readme(model);
+}
+
+// ───────── the side card ─────────
+
+fun SignatureOf(sig: m.Signature): Node {
+    if (!sig.signed) {
+        return <div class={s.signedBy}><Icon name="shieldOff" cls={s.icon(signed: IconSigned.unsigned)}/><span>Unsigned <span class={s.pill(tone: PillTone.warn)}>unsigned</span></span></div>;
+    }
+    var by: List<Node> = [];
+    if (sig.signer == "") {
+        by.add(document.createTextNode("Signed by an unregistered key"));
+    } else {
+        by.add(document.createTextNode("Signed by "));
+        by.add(<a href={sig.signerHref}>{sig.signer}</a>);
+    }
+    var after: List<Node> = [];
+    if (sig.keyRevoked) {
+        after.add(document.createTextNode(" "));
+        after.add(<span class={s.pill(tone: PillTone.bad)}>key revoked</span>);
+    }
+    if (!sig.keyRegistered) {
+        after.add(document.createTextNode(" "));
+        after.add(<span class={s.pill(tone: PillTone.bad)}>key not registered</span>);
+    }
+    return <div class={s.signedBy}><Icon name={if (sig.valid) "shield" else "shieldOff"} cls={s.icon(signed: IconSigned.valid)}/><span>
+        {by}<br/><Hash value={sig.keyId} short={sig.keyShort} label="Copy the key id" signed={true}/><br/><span class={s.pill(tone: if (sig.valid) PillTone.ok else PillTone.bad)}>{if (sig.valid) "signature valid" else "signature INVALID"}</span>{after}
+    </span></div>;
+}
+
+fun Section(title: String, children: List<Node>): Node {
+    return <section class={s.metaSection}><h3 class={s.metaTitle}>{title}</h3>{children}</section>;
+}
+
+fun Value(children: List<Node>): Node {
+    return <div class={s.metaValue}>{children}</div>;
+}
+
+fun Published(meta: m.Meta): Node {
+    if (meta.publisherHref == "") {
+        return <div class={s.metaValue}>{meta.published} by {meta.publisher}</div>;
+    }
+    if (meta.publisherVerified) {
+        return <div class={s.metaValue}>{meta.published} by <a href={meta.publisherHref}>{meta.publisher}</a> <span class={s.pill(tone: PillTone.ok)} title="Identity checked by the registry"><Icon name="shield" cls={s.icon(pill: true)}/>verified</span></div>;
+    }
+    return <div class={s.metaValue}>{meta.published} by <a href={meta.publisherHref}>{meta.publisher}</a></div>;
+}
+
+fun Capabilities(meta: m.Meta): Node {
+    if (meta.capabilities.length == 0) {
+        return <div class={s.metaValue}>none: computation only</div>;
+    }
+    var out: List<Node> = [];
+    for (c in meta.capabilities) {
+        out.add(<span class={s.pill(tone: PillTone.warn)} title={c.description}>{c.name}</span>);
+        out.add(document.createTextNode(" "));
+    }
+    return <div class={s.metaValue}>{out}</div>;
+}
+
+fun Upstreams(meta: m.Meta): Node? {
+    if (meta.upstreams.length == 0) { return null; }
+    var out: List<Node> = [];
+    for (u in meta.upstreams) {
+        if (u.href != "") {
+            out.add(<a href={u.href} rel="nofollow noopener noreferrer">{u.url}</a>);
+            out.add(document.createTextNode(" " + u.version));
+        } else {
+            out.add(document.createTextNode(u.url + " " + u.version));
+        }
+        out.add(<br/>);
+    }
+    return <section class={s.metaSection}><h3 class={s.metaTitle}>Upstream</h3><div class={s.metaValue}>{out}</div></section>;
+}
+
+fun Docs(meta: m.Meta): Node {
+    if (meta.docs == "pending") { return <div class={s.metaValue}>being built</div>; }
+    if (meta.docs == "failed") { return <div class={s.metaValue}>failed to build</div>; }
+    var out: List<Node> = [];
+    var i = 0;
+    while (i < meta.docLinks.length) {
+        if (i > 0) { out.add(document.createTextNode(" · ")); }
+        out.add(<a href={meta.docLinks[i].href}>{meta.docLinks[i].text}</a>);
+        i += 1;
+    }
+    return <div class={s.metaValue}>{out}</div>;
+}
+
+fun Links(links: List<m.Link>, pill: Bool): Node {
+    var out: List<Node> = [];
+    for (l in links) {
+        if (pill) { out.add(<a class={s.pill} href={l.href}>{l.text}</a>); } else { out.add(<a href={l.href}>{l.text}</a>); }
+        out.add(document.createTextNode(" "));
+    }
+    return <div class={s.metaValue}>{out}</div>;
+}
+
+fun MetaCard(model: m.PackageModel): Node {
+    const meta = model.meta;
+    var sections: List<Node> = [
+        <section class={s.metaSection}><h3 class={s.metaTitle}>Install</h3><Install command={meta.install} hero={false}/></section>,
+        <section class={s.metaSection}><h3 class={s.metaTitle}>Signature</h3>{SignatureOf(meta.signature)}</section>,
+        <section class={s.metaSection}><h3 class={s.metaTitle}>Published</h3>{Published(meta)}</section>,
+        <section class={s.metaSection}><h3 class={s.metaTitle}>Downloads</h3><div class={s.metaValue}>{meta.downloads}</div></section>,
+        <section class={s.metaSection}><h3 class={s.metaTitle}>Licence</h3><div class={s.metaValue}>{meta.license}</div></section>,
+        <section class={s.metaSection}><h3 class={s.metaTitle}>Capabilities</h3>{Capabilities(meta)}</section>
+    ];
+    const upstreams = Upstreams(meta);
+    if (upstreams != null) { sections.add(upstreams); }
+    sections.add(<section class={s.metaSection}><h3 class={s.metaTitle}>Size</h3><div class={s.metaValue}>{meta.size}</div></section>);
+    sections.add(<section class={s.metaSection}><h3 class={s.metaTitle}>SHA-256</h3><Hash value={meta.integrity} short={meta.integrityShort} label="Copy the SHA-256" signed={false}/></section>);
+    sections.add(<section class={s.metaSection}><h3 class={s.metaTitle}>Docs</h3>{Docs(meta)}</section>);
+    sections.add(<section class={s.metaSection}><h3 class={s.metaTitle}>Owners</h3>{Links(meta.owners, false)}</section>);
+    if (meta.keywords.length > 0) {
+        sections.add(<section class={s.metaSection}><h3 class={s.metaTitle}>Keywords</h3>{Links(meta.keywords, true)}</section>);
+    }
+    return <div class={s.card(meta: true)}>{sections}</div>;
+}
+
+// ───────── the page ─────────
+
+export fun PackageBody(model: m.PackageModel): List<Node> {
+    var pills: List<Node> = [];
+    for (p in model.pills) { pills.add(PillOf(p)); }
+    var out: List<Node> = [
+        <div class={s.pkgHeader}><h1 class={s.pkgTitle}>{model.name}</h1>{VersionMenu(model)}{pills}</div>,
+        <p class={s.pkgLead}>{model.description}</p>,
+        Install(model.install, false)
+    ];
+    if (model.yanked) {
+        out.add(<p class={s.notice(yanked: true)}><Icon name="alert" cls={s.icon}/><span>{model.shown} is yanked: <code>frog add</code> and version ranges no longer pick it; projects whose lock holds it still install it.</span></p>);
+    }
+    out.add(Tabs(model));
+    out.add(<div class={s.pkgLayout}><div>{Content(model)}</div><aside>{MetaCard(model)}</aside></div>);
+    return out;
+}

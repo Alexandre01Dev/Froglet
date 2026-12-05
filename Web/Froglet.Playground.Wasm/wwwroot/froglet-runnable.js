@@ -15,7 +15,7 @@
 //               worker, the frame stays
 //
 // Blocks: an element with data-froglet-run, data-package and data-version (optional: data-surface, default
-// "console"; data-run-on-edit; data-values="off" to show no values) holding a <pre><code> and a .run-bar with
+// "console"; data-run-on-edit; data-values="off" to show no values) holding a <pre><code> and a .run-bar (or [data-run-bar]) with
 // [data-run] and [data-edit] buttons. After a run, each line shows the values it computed (the runtime's trace).
 // Elements are created and filled with textContent: nothing a frame sends becomes markup.
 
@@ -330,9 +330,12 @@ async function stateOf(block, frames) {
                 },
             });
         }
-        const bar = block.querySelector(".run-bar");
-        state.stopButton = button("Stop", "data-stop");
-        state.resetButton = button("Reset", "data-reset");
+        // The bar is [data-run-bar] (frogpkg's pages, whose classes are MOSS's) or .run-bar; Stop and Reset take the
+        // look of the bar's own buttons.
+        const bar = block.querySelector("[data-run-bar], .run-bar");
+        const like = state.editButton ?? state.runButton;
+        state.stopButton = button("Stop", "data-stop", like);
+        state.resetButton = button("Reset", "data-reset", like);
         state.stopButton.hidden = true;
         state.resetButton.hidden = true;
         if (state.editButton) state.editButton.after(state.stopButton, state.resetButton);
@@ -350,10 +353,10 @@ async function stateOf(block, frames) {
     return state.ready;
 }
 
-function button(text, attribute) {
+function button(text, attribute, like) {
     const element = document.createElement("button");
     element.type = "button";
-    element.className = "btn btn-sm";
+    element.className = like?.className || "btn btn-sm";
     element.setAttribute(attribute, "");
     element.textContent = text;
     return element;
@@ -478,7 +481,7 @@ export async function activate(block, action, options = {}) {
  */
 export function enhance(root = document, options = {}) {
     for (const block of root.querySelectorAll("[data-froglet-run]")) {
-        const bar = block.querySelector(".run-bar");
+        const bar = block.querySelector("[data-run-bar], .run-bar");
         if (!bar || !block.dataset.package || !block.dataset.version) continue;
         bar.hidden = false;
         block.querySelector("[data-run]")?.addEventListener("click", () => activate(block, "run", options));

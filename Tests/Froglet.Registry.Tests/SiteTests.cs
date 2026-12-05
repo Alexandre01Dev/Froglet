@@ -64,29 +64,29 @@ public sealed class SiteTests
             ["greet/format.flet"] = "/// Formats.\nexport fun shout(text: String): String {\n    return text + \"!\";\n}\n",
         }));
 
-        string code = await registry.Http.GetStringAsync("/packages/greet?tab=code");
+        string code = Markup.Readable(await registry.Http.GetStringAsync("/packages/greet?tab=code"));
         Assert.Contains("aria-current=\"page\">", code);
-        Assert.Contains(">Code <span class=\"count\">", code);
+        Assert.Contains(">Code <span>", code);
         // Every file of the archive, the package's own module shown first, coloured by the compiler's lexer.
         foreach (string file in new[] { "froglet.fletproj", "greet.flet", "README.md", "greet/format.flet" })
             Assert.Contains($"?tab=code&amp;file={Uri.EscapeDataString(file)}", code);
-        Assert.Contains("<div class=\"code-head\"><span class=\"mono\">greet.flet</span>", code);
+        Assert.Contains("<div><span>greet.flet</span>", code);
         Assert.Contains("<span class=\"tok-kw\">export</span>", code);
-        Assert.Contains("<pre class=\"code-gutter\" aria-hidden=\"true\">1\n2\n3", code);
+        Assert.Contains("<pre aria-hidden=\"true\">1\n2\n3", code);
 
         // A file by its exact name; its text encoded, never markup.
-        string readme = await registry.Http.GetStringAsync("/packages/greet/1.0.0?tab=code&file=README.md");
-        Assert.Contains("<div class=\"code-head\"><span class=\"mono\">README.md</span>", readme);
+        string readme = Markup.Readable(await registry.Http.GetStringAsync("/packages/greet/1.0.0?tab=code&file=README.md"));
+        Assert.Contains("<div><span>README.md</span>", readme);
         Assert.Contains("&lt;script&gt;alert(1)&lt;/script&gt;", readme);
         Assert.DoesNotContain("<script>alert(1)</script>", readme);
-        string nested = await registry.Http.GetStringAsync("/packages/greet?tab=code&file=greet%2Fformat.flet");
+        string nested = Markup.Readable(await registry.Http.GetStringAsync("/packages/greet?tab=code&file=greet%2Fformat.flet"));
         Assert.Contains("<span class=\"tok-fn\">shout</span>", nested);
 
         // Anything that is not one of the archive's entries shows the default file, not something else.
         foreach (string asked in new[] { "../greet.flet", "/etc/passwd", "greet/../greet.flet", "GREET.FLET", "" })
         {
-            string page = await registry.Http.GetStringAsync("/packages/greet?tab=code&file=" + Uri.EscapeDataString(asked));
-            Assert.Contains("<div class=\"code-head\"><span class=\"mono\">greet.flet</span>", page);
+            string page = Markup.Readable(await registry.Http.GetStringAsync("/packages/greet?tab=code&file=" + Uri.EscapeDataString(asked)));
+            Assert.Contains("<div><span>greet.flet</span>", page);
         }
     }
 
@@ -119,7 +119,7 @@ public sealed class SiteTests
         Assert.Equal(2, await registry.RunJobsAsync()); // docs and mirror
         string index = await registry.Http.GetStringAsync("/docs/greet/1.0.0/");
         Assert.Contains("href=\"/docs/greet/1.0.0/api/greet#sym-greet.hello\"", index);
-        string module = await registry.Http.GetStringAsync("/docs/greet/1.0.0/api/greet");
+        string module = Markup.Readable(await registry.Http.GetStringAsync("/docs/greet/1.0.0/api/greet"));
         Assert.Contains("<span class=\"tok-kw\">fun</span> <span class=\"tok-fn\">hello</span>", module); // coloured by the lexer
         Assert.Contains("id=\"sym-greet.hello\"", module);
     }

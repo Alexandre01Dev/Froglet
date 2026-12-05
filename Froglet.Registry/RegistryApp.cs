@@ -591,9 +591,6 @@ public static partial class RegistryApp
 
     // ───────────────────────────── site ─────────────────────────────
 
-    [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")]
-    private static partial Regex ThemeFileName();
-
     private static void MapSite(WebApplication app, RegistryService registry)
     {
         Pages pages = app.Services.GetRequiredService<Pages>();
@@ -619,33 +616,19 @@ public static partial class RegistryApp
         app.MapPost("/account/keys/revoke", Run(pages.RevokeKey));
         app.MapPost("/account/password", Run(pages.ChangePassword));
 
-        // The site's own theme and scripts (embedded; versioned URLs, cached a year). /static/theme/theme.css is the
-        // theme frog-docs ships when --theme names its folder, else this one.
+        // The site's scripts (embedded; versioned URLs, cached a year).
         foreach (string asset in new[] { "theme-init.js", "app.js" })
         {
             string name = asset;
             app.MapGet("/static/" + name, (HttpContext context) => Asset(context, name));
         }
-        app.MapGet("/static/registry.css", (HttpContext context) => Asset(context, "theme.css"));
-        app.MapGet("/static/theme/{file}", (HttpContext context, string file) =>
+        // The pages' style sheet, compiled by MOSS from ui/site.moss when the registry starts.
+        app.MapGet("/static/site.css", (HttpContext context) =>
         {
-            if (registry.Options.ThemeDirectory is not { } directory)
-                return file == "theme.css" ? Asset(context, "theme.css") : Results.NotFound();
-            if (!ThemeFileName().IsMatch(file))
-                return Results.NotFound();
-            string? type = Path.GetExtension(file) switch
-            {
-                ".css" => "text/css; charset=utf-8",
-                ".woff2" => "font/woff2",
-                ".png" => "image/png",
-                _ => null
-            };
-            string root = Path.GetFullPath(directory);
-            string path = Path.GetFullPath(Path.Combine(root, file));
-            if (type is null || !path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal) || !File.Exists(path) ||
-                new FileInfo(path).LinkTarget is not null)
-                return Results.NotFound();
-            return Results.File(path, type);
+            context.Response.Headers.CacheControl = context.Request.Query["v"] == SiteUi.Default.CssVersion
+                ? BlobKeys.CacheControl(BlobCache.Immutable)
+                : "public, max-age=300";
+            return Results.Bytes(SiteUi.Default.CssBytes, "text/css; charset=utf-8");
         });
 
         app.MapFallback(async (HttpContext context) =>
@@ -665,6 +648,8 @@ public static partial class RegistryApp
     private static void MapDocs(WebApplication app, RegistryService registry)
     {
         Pages pages = app.Services.GetRequiredService<Pages>();
+        // One build of old docs at a time (see below): a reader cannot start many.
+        SemaphoreSlim docBuilds = new(1, 1);
 
         app.MapGet("/llms.txt", Run(async context =>
         {
@@ -709,8 +694,12 @@ public static partial class RegistryApp
             string name = (string)context.Request.RouteValues["name"]!;
             if (await VersionsOf(context, name) is not { } found)
                 return await pages.NotFound(context, "No such package.");
-            return await pages.DocsPage(context, name, found.Versions.FirstOrDefault() ?? "", "Versions", Html.Empty, Html.Of(
-                $"<h1>{name}: every version</h1><ul>{Html.Join(found.Versions.Select(v => Html.Of($"<li><a href=\"{SafeUrl.Path("docs", name, v)}/\">{v}</a></li>")))}</ul>"));
+            return await pages.DocsPage(context, name, found.Versions.FirstOrDefault() ?? "", "Versions", null,
+                new SiteModels.DocBody("versions", "")
+                {
+                    Name = name,
+                    Versions = found.Versions.Select(v => new SiteModels.Link(v, SafeUrl.Path("docs", name, v) + "/")).ToList(),
+                });
         }));
         app.MapGet("/docs/{name}/{version}/{**path}", async Task<IResult> (HttpContext context, string name, string version, string? path) =>
         {
@@ -738,36 +727,57 @@ public static partial class RegistryApp
                     : await pages.NotFound(context, $"{name} has no version {version}.");
             }
             DocListing listing = DocListing.Read(listingBytes);
+            if (listing.Format < DocListing.CurrentFormat)
+            {
+                // Built by a registry that stored HTML: built again, once, as models.
+                await docBuilds.WaitAsync(context.RequestAborted);
+                try
+                {
+                    listingBytes = await registry.Blobs.GetAsync(BlobKeys.Doc(name, version, "_files.json"), context.RequestAborted);
+                    if (listingBytes is null || DocListing.Read(listingBytes).Format < DocListing.CurrentFormat)
+                    {
+                        await app.Services.GetRequiredService<DocBuilder>().BuildAsync(name, version, context.RequestAborted);
+                        listingBytes = await registry.Blobs.GetAsync(BlobKeys.Doc(name, version, "_files.json"), context.RequestAborted);
+                    }
+                }
+                finally
+                {
+                    docBuilds.Release();
+                }
+                listing = DocListing.Read(listingBytes!);
+            }
             path = (path ?? "").TrimEnd('/');
+
+            async Task<SiteModels.DocNav?> NavigationAsync()
+            {
+                byte[]? nav = await registry.Blobs.GetAsync(BlobKeys.Doc(name, version, "_nav.json"), context.RequestAborted);
+                return nav is null ? null : JsonSerializer.Deserialize<SiteModels.DocNav>(nav, DocBuilder.ModelJson);
+            }
 
             async Task<IResult> Framed(string key, string title)
             {
-                byte[]? body = await registry.Blobs.GetAsync(BlobKeys.Doc(name, version, key), context.RequestAborted);
-                byte[]? nav = await registry.Blobs.GetAsync(BlobKeys.Doc(name, version, "_nav/" + key[1..]), context.RequestAborted) ??
-                              await registry.Blobs.GetAsync(BlobKeys.Doc(name, version, "_nav.html"), context.RequestAborted);
-                if (body is null)
+                byte[]? stored = await registry.Blobs.GetAsync(BlobKeys.Doc(name, version, key), context.RequestAborted);
+                if (stored is null || JsonSerializer.Deserialize<SiteModels.DocBody>(stored, DocBuilder.ModelJson) is not { } body)
                     return await pages.NotFound(context, "No such page.");
-                // Both are the registry's own rendering (Html.Of and SafeMarkdown), stored by DocBuilder.
-                return await pages.DocsPage(context, name, version, title, Html.Raw(Encoding.UTF8.GetString(nav ?? [])),
-                    Html.Raw(Encoding.UTF8.GetString(body)));
+                // The registry's own models (SafeMarkdown.Model for the Markdown), stored by DocBuilder.
+                return await pages.DocsPage(context, name, version, title, (await NavigationAsync())?.Marking(body.Url), body);
             }
 
             if (path.Length == 0)
-                return listing.First is { } first ? await Framed("_page/" + first + ".html", name) : await Framed("_api/index.html", "API");
+                return listing.First is { } first ? await Framed("_page/" + first + ".json", name) : await Framed("_api/index.json", "API");
             if (path == "api")
-                return await Framed("_api/index.html", "API");
+                return await Framed("_api/index.json", "API");
             if (path.StartsWith("api/", StringComparison.Ordinal) && listing.Modules.Contains(path[4..]))
-                return await Framed("_api/" + path[4..] + ".html", path[4..]);
+                return await Framed("_api/" + path[4..] + ".json", path[4..]);
             if (path == "examples")
-                return await Framed("_examples.html", "Examples");
+                return await Framed("_examples.json", "Examples");
             if (path == "search")
             {
                 string query = context.Request.Query["q"].ToString();
                 byte[]? index = await registry.Blobs.GetAsync(BlobKeys.Doc(name, version, "_search.json"), context.RequestAborted);
                 List<SearchEntry> entries = index is null ? [] : JsonSerializer.Deserialize<List<SearchEntry>>(index) ?? [];
-                byte[]? nav = await registry.Blobs.GetAsync(BlobKeys.Doc(name, version, "_nav.html"), context.RequestAborted);
-                return await pages.DocsPage(context, name, version, "Search", Html.Raw(Encoding.UTF8.GetString(nav ?? [])),
-                    DocSearch.Render(entries, query.Length > 100 ? query[..100] : query));
+                return await pages.DocsPage(context, name, version, "Search", await NavigationAsync(),
+                    DocSearch.Model(entries, query.Length > 100 ? query[..100] : query));
             }
             if (listing.Files.Contains(path) && DocBuilder.ContentTypeOf(path) is { } type)
             {
@@ -778,7 +788,7 @@ public static partial class RegistryApp
                 return Results.Bytes(content, type);
             }
             if (listing.Files.Contains(path + ".md"))
-                return await Framed("_page/" + path + ".md.html", path);
+                return await Framed("_page/" + path + ".md.json", path);
             return await pages.NotFound(context, "No such page.");
         });
     }

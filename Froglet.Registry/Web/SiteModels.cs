@@ -1,0 +1,168 @@
+namespace Froglet.Registry.Web;
+
+/// <summary>
+/// The models the pages read, as JSON (<see cref="SiteUi.ToJson{T}"/>): the same shapes as <c>ui/model.flet</c>'s
+/// records, member for member. Everything is formatted here (counts, dates, sizes) and every address built with
+/// <see cref="Security.SafeUrl"/>; the components only lay it out. A member the record makes optional may be null.
+/// </summary>
+public static class SiteModels
+{
+    public sealed record Session(string Name, string Href, string Csrf);
+
+    public sealed record Chrome(string Query, Session? Session);
+
+    public sealed record Notice(string Text, bool Error);
+
+    public sealed record Card(string Name, string Href, string Latest, string Description, string Downloads, string Ago);
+
+    public sealed record HomeModel(Chrome Chrome, IReadOnlyList<Card> Recent, IReadOnlyList<Card> Popular, string Packages,
+        string Versions, string Downloads);
+
+    public sealed record SearchModel(Chrome Chrome, string Query, string Count, IReadOnlyList<Card> Hits);
+
+    public sealed record KeyRow(string KeyId, string Short, string Label, string Created, string? Revoked, string Csrf);
+
+    public sealed record PublisherModel(Chrome Chrome, string Name, bool Verified, string Since, string VerifiedOn,
+        IReadOnlyList<Card> Packages, IReadOnlyList<KeyRow> Keys);
+
+    public sealed record Token(string K, string T);
+
+    public sealed record Runnable(string State, string Package, string Version, bool ValuesOff, string Reason);
+
+    /// <summary>A node of a Markdown document (<see cref="Security.SafeMarkdown.Model"/>); the null members are left out of the JSON.</summary>
+    public sealed record Md(string K)
+    {
+        public string? Text { get; init; }
+        public int? Level { get; init; }
+        public string? Id { get; init; }
+        public string? Href { get; init; }
+        public string? Title { get; init; }
+        public string? Rel { get; init; }
+        public bool? Broken { get; init; }
+        public bool? Ordered { get; init; }
+        public int? Start { get; init; }
+        public bool? Tight { get; init; }
+        public bool? Task { get; init; }
+        public bool? Checked { get; init; }
+        public bool? Header { get; init; }
+        public string? Align { get; init; }
+        public string? Lang { get; init; }
+        public IReadOnlyList<Token>? Tokens { get; init; }
+        public Runnable? Runnable { get; init; }
+        public List<Md>? Children { get; init; }
+    }
+
+    public sealed record VersionLink(string Version, string Href, bool Yanked);
+
+    public sealed record Pill(string Text, string Tone, string Icon = "", string Title = "");
+
+    public sealed record Change(string Kind, string A, string B = "", string C = "");
+
+    public sealed record Tab(string Key, string Label, string Icon, string Count, string Href, bool Current);
+
+    public sealed record Signature(bool Signed, bool Valid, string Signer, string SignerHref, string KeyId, string KeyShort,
+        bool KeyRevoked, bool KeyRegistered);
+
+    public sealed record Capability(string Name, string Description);
+
+    public sealed record Upstream(string Url, string Href, string Version);
+
+    public sealed record Link(string Text, string Href);
+
+    public sealed record Meta(string Install, Signature Signature, string Published, string Publisher, string PublisherHref,
+        bool PublisherVerified, string Downloads, string License, IReadOnlyList<Capability> Capabilities,
+        IReadOnlyList<Upstream> Upstreams, string Size, string Integrity, string IntegrityShort, string Docs, IReadOnlyList<Link> DocLinks,
+        IReadOnlyList<Link> Owners, IReadOnlyList<Link> Keywords);
+
+    public sealed record FileLink(string Path, string Size, string Href, bool Current);
+
+    public sealed record CodeView(string State, string Path, string Lines, string Size, string Numbers, bool Froglet,
+        IReadOnlyList<Token> Tokens, string Text, string Cut);
+
+    public sealed record VersionRow(string Version, string Href, bool Current, bool Yanked, bool Signed, string Day,
+        string Downloads);
+
+    public sealed record Dependency(string Name, string Href, string Range, string Version);
+
+    public sealed record PackageModel(Chrome Chrome, string Name, string Shown, IReadOnlyList<VersionLink> Versions,
+        IReadOnlyList<Pill> Pills, string Description, string Install, bool Yanked, IReadOnlyList<Tab> Tabs, string DocsHref,
+        string SettingsHref, string Tab, string ChangesTitle, IReadOnlyList<Change> Changes, bool ShowChanges, Md? Readme,
+        IReadOnlyList<FileLink> Files, CodeView? Code, IReadOnlyList<VersionRow> VersionRows,
+        IReadOnlyList<Dependency> Dependencies, IReadOnlyList<Dependency> Dependents, Meta Meta);
+
+    public sealed record FormModel(Chrome Chrome, Notice? Notice, string Csrf, bool OpenRegistration);
+
+    public sealed record TokenRow(string Label, IReadOnlyList<string> Scopes, string Packages, string Expires, string LastUsed,
+        bool Active, string Id);
+
+    public sealed record AccountModel(Chrome Chrome, string Name, Notice? Notice, string NewToken, string Csrf,
+        IReadOnlyList<TokenRow> Tokens, IReadOnlyList<KeyRow> Keys);
+
+    public sealed record OwnerRow(string Name, string Href);
+
+    public sealed record YankRow(string Version, bool Yanked, string Action);
+
+    public sealed record SettingsModel(Chrome Chrome, string Name, string PackageHref, Notice? Notice, string Csrf,
+        IReadOnlyList<OwnerRow> Owners, string RemoveAction, string AddAction, IReadOnlyList<YankRow> Versions);
+
+    public sealed record MessageModel(Chrome Chrome, string Title, string Text);
+
+    // ───────── a version's docs ─────────
+
+    /// <summary>A link of the docs' navigation; <see cref="Code"/> shows its text as code (a module's name).</summary>
+    public sealed record NavItem(string Text, string Href, bool Current, bool Code);
+
+    /// <summary>The navigation of a version's docs: its search, its guide pages, its API, its examples, the AI files.</summary>
+    public sealed record DocNav(string Search, IReadOnlyList<NavItem> Guide, IReadOnlyList<NavItem> Api, IReadOnlyList<NavItem> More,
+        IReadOnlyList<Link> Agents)
+    {
+        /// <summary>The same navigation with the link to <paramref name="url"/> marked as the page being read.</summary>
+        public DocNav Marking(string? url) => this with
+        {
+            Guide = Guide.Select(item => item with { Current = item.Href == url }).ToList(),
+            Api = Api.Select(item => item with { Current = item.Href == url }).ToList(),
+            More = More.Select(item => item with { Current = item.Href == url }).ToList(),
+        };
+    }
+
+    /// <summary>An entry of "On this page": a heading (depth 2 or 3) or a top-level symbol, by its id.</summary>
+    public sealed record TocEntry(int Depth, string Id, string Text);
+
+    public sealed record ModuleRow(string Name, string Href, string Summary);
+
+    /// <summary>A parameter of a symbol; <see cref="HasType"/> false when the documentation gives none.</summary>
+    public sealed record DocParam(string Name, bool HasType, IReadOnlyList<Token> Type, Md? Doc);
+
+    /// <summary>A symbol of the API reference and its members (<see cref="Level"/> 2 at the top, its heading's level).</summary>
+    public sealed record DocSymbol(string Anchor, string Kind, string Name, string QualifiedName, int Level, bool HasSignature,
+        IReadOnlyList<Token> Signature, Md? Doc, IReadOnlyList<DocParam> Params, bool HasReturns, IReadOnlyList<Token> Returns,
+        string Source, IReadOnlyList<DocSymbol> Children);
+
+    public sealed record DocExample(string Id, string Title, string Href, string Path, IReadOnlyList<Token> Code);
+
+    public sealed record SearchHit(string Kind, string Title, string Href, string Text);
+
+    /// <summary>
+    /// The content of a docs page, by <see cref="Kind"/>: <c>page</c> (a guide page, <see cref="Doc"/>), <c>api</c> (the
+    /// modules), <c>module</c> (a module's documentation and symbols), <c>examples</c>, <c>search</c> (its results) or
+    /// <c>versions</c> (every version). <see cref="Url"/> is the page's own address, marked in the navigation. Stored by
+    /// <see cref="Docs.DocBuilder"/> as JSON beside the version's files; the members a kind does not use stay empty.
+    /// </summary>
+    public sealed record DocBody(string Kind, string Url)
+    {
+        public Md? Doc { get; init; }
+        public string Name { get; init; } = "";
+        public string Version { get; init; } = "";
+        public IReadOnlyList<ModuleRow> Modules { get; init; } = [];
+        public IReadOnlyList<DocSymbol> Symbols { get; init; } = [];
+        public IReadOnlyList<DocExample> Examples { get; init; } = [];
+        public string Query { get; init; } = "";
+        public string Count { get; init; } = "";
+        public IReadOnlyList<SearchHit> Hits { get; init; } = [];
+        public IReadOnlyList<Link> Versions { get; init; } = [];
+    }
+
+    /// <summary>A docs page: the version's navigation (none on the page of every version), the content, "On this page".</summary>
+    public sealed record DocsModel(Chrome Chrome, string Name, string Version, string PackageHref, string VersionsHref, DocNav? Nav,
+        DocBody Body, IReadOnlyList<TocEntry> Toc);
+}

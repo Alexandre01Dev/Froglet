@@ -204,6 +204,18 @@ public sealed class FletServerNode
     }
 
     /// <summary>
+    /// The node's children as HTML, without the node itself: what a page puts in <c>&lt;body&gt;</c> when a
+    /// component's root element stands for the body (markup has no fragment).
+    /// </summary>
+    public string InnerHtml(bool keepMarks = false)
+    {
+        StringBuilder html = new();
+        foreach (FletServerNode child in Children)
+            child.WriteHtml(html, keepMarks);
+        return html.ToString();
+    }
+
+    /// <summary>
     /// Writes the node as HTML, as the HTML standard serialises a tree: text and attribute values escaped, no end
     /// tag for a void element, a template's content inside it, the line break a <c>pre</c> would lose kept. std.ui's
     /// marks (<c>data-fx</c>) are left out unless <paramref name="keepMarks"/>: they only matter to a browser's script.

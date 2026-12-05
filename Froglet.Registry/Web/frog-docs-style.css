@@ -1,5 +1,5 @@
 /* frog-docs theme — proposal from frogpkg (thread docs-frogpkg, 03/12/2026), for assets/style.css as is.
-   The same design tokens as the registry's theme (Froglet.Registry/Web/Assets/theme.css) and frog-site's, then every
+   The same design tokens as the registry's theme (Froglet.Registry/Web/Ui/site.moss) and frog-site's, then every
    selector of frog-docs' pages (frog-docs 27ebdb3) in that language: zinc neutrals, frog green as the accent only,
    light by default, dark by prefers-color-scheme or [data-theme], AA contrast, 360 px wide, reduced motion respected.
    No external font, image or request. */

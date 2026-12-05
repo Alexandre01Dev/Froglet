@@ -3,31 +3,34 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Froglet.Registry.Security;
 using Froglet.Registry.Web;
+using static Froglet.Registry.Web.SiteModels;
 using Xunit;
 
 namespace Froglet.Registry.Tests;
 
-/// <summary>The pieces of the redesign: the Froglet highlighter, short hashes, "On this page", the theme and scripts.</summary>
+/// <summary>The pieces of the site: the Froglet highlighter, short hashes, "On this page", the style sheet and scripts.</summary>
 public sealed partial class UiTests
 {
+    private static Token T(string kind, string text) => new(kind, text);
+
     [Fact]
     public void TheHighlighterColoursWithTheCompilersLexer()
     {
-        string html = FrogletHighlighter.Highlight("export fun area(side: Float): Float { return side * 2.5; } // area\nvar s = \"hi\"; /* note */").ToString();
-        Assert.Contains("<span class=\"tok-kw\">export</span> <span class=\"tok-kw\">fun</span> <span class=\"tok-fn\">area</span>", html);
-        Assert.Contains("<span class=\"tok-type\">Float</span>", html);
-        Assert.Contains("<span class=\"tok-num\">2.5</span>", html);
+        const string Code = "export fun area(side: Float): Float { return side * 2.5; } // area\nvar s = \"hi\"; /* note */";
+        IReadOnlyList<Token> tokens = FrogletHighlighter.Tokens(Code);
+        Assert.Equal([T("keyword", "export"), T("", " "), T("keyword", "fun"), T("", " "), T("function", "area"), T("punct", "(")], tokens.Take(6));
+        Assert.Contains(T("type", "Float"), tokens);
+        Assert.Contains(T("number", "2.5"), tokens);
         // Regression: a number with a unit (a UnitNumberToken) was coloured as punctuation; found by
         // RunnableTests.TheEditorColoursCodeAsTheServerDoes.
-        Assert.Contains("<span class=\"tok-num\">1s</span>", FrogletHighlighter.Highlight("wait(1s, 12px)").ToString());
-        Assert.Contains("<span class=\"tok-num\">12px</span>", FrogletHighlighter.Highlight("wait(1s, 12px)").ToString());
-        Assert.Contains("<span class=\"tok-com\">// area</span>", html);
-        Assert.Contains("<span class=\"tok-com\">/* note */</span>", html);
-        Assert.Contains("<span class=\"tok-str\">&quot;hi&quot;</span>", html);
-        Assert.Contains("<span class=\"tok-punct\">(</span>", html);
-        // Nothing but whitespace is lost or added: the text of the output is the input.
-        Assert.Equal("export fun area(side: Float): Float { return side * 2.5; } // area\nvar s = \"hi\"; /* note */",
-            WebUtility.HtmlDecode(Regex.Replace(html, "<[^>]+>", "")));
+        Assert.Contains(T("number", "1s"), FrogletHighlighter.Tokens("wait(1s, 12px)"));
+        Assert.Contains(T("number", "12px"), FrogletHighlighter.Tokens("wait(1s, 12px)"));
+        Assert.Contains(T("comment", "// area"), tokens);
+        Assert.Contains(T("comment", "/* note */"), tokens);
+        Assert.Contains(T("string", "\"hi\""), tokens);
+        // Nothing is lost or added: the pieces put back together are the input, and no two plain pieces touch.
+        Assert.Equal(Code, string.Concat(tokens.Select(token => token.T)));
+        Assert.DoesNotContain(tokens.Zip(tokens.Skip(1)), pair => pair.First.K == "" && pair.Second.K == "");
     }
 
     [Theory]
@@ -40,10 +43,13 @@ public sealed partial class UiTests
     [InlineData("\u0000\u0001 fun")]
     public void TheHighlighterNeverLetsMarkupThrough(string code)
     {
-        string html = FrogletHighlighter.Highlight(code).ToString();
-        string withoutSpans = Regex.Replace(html, "</?span( class=\"tok-[a-z]+\")?>", "");
-        Assert.DoesNotContain("<", withoutSpans);
-        Assert.Equal(code, WebUtility.HtmlDecode(Regex.Replace(html, "<[^>]+>", "")));
+        Assert.Equal(code, string.Concat(FrogletHighlighter.Tokens(code).Select(token => token.T)));
+        // As the page draws it: the pieces are text, in spans, whatever they hold.
+        string page = Markup.Markdown("```froglet\n" + code + "\n```");
+        Assert.True(Markup.IsInert(page), page);
+        Assert.DoesNotContain("<script", page);
+        Assert.DoesNotContain("<img", page);
+        Assert.DoesNotContain("<b>", page);
     }
 
     [Fact]
@@ -52,12 +58,13 @@ public sealed partial class UiTests
         const int Seed = 404;
         Random random = new(Seed);
         const string Alphabet = "fun var if \"'`${}()[]<>&;:,.0123456789abcXYZ/*\n\t\\#@!~^%";
+        string[] kinds = ["", "keyword", "string", "number", "comment", "type", "function", "punct"];
         for (int iteration = 0; iteration < 2000; iteration++)
         {
             string code = new(Enumerable.Range(0, random.Next(120)).Select(_ => Alphabet[random.Next(Alphabet.Length)]).ToArray());
-            string html = FrogletHighlighter.Highlight(code).ToString();
-            Assert.True(code == WebUtility.HtmlDecode(Regex.Replace(html, "<[^>]+>", "")), $"seed {Seed}, iteration {iteration}: {code}");
-            Assert.DoesNotContain("<", Regex.Replace(html, "</?span( class=\"tok-[a-z]+\")?>", ""));
+            IReadOnlyList<Token> tokens = FrogletHighlighter.Tokens(code);
+            Assert.True(code == string.Concat(tokens.Select(token => token.T)), $"seed {Seed}, iteration {iteration}: {code}");
+            Assert.All(tokens, token => Assert.Contains(token.K, kinds));
         }
     }
 
@@ -71,60 +78,66 @@ public sealed partial class UiTests
         Assert.Equal(expected, Truncate.Middle(value, head, tail));
 
     [Fact]
-    public void AShortHashKeepsItsWholeValueToCopy()
+    public async Task AShortHashKeepsItsWholeValueToCopy()
     {
-        string value = "sha256:" + new string('a', 64);
-        string html = Truncate.Hash(value).ToString();
-        Assert.Contains($"data-copy=\"{value}\"", html);
-        Assert.Contains($"title=\"{value}\"", html);
-        Assert.Contains("sha256:aaaaaaaa…aaaaaa", WebUtility.HtmlDecode(html));
-        Assert.Contains("data-copy=\"&lt;x&gt;\"", Truncate.Hash("<x>").ToString()); // encoded like any hole
         Assert.Throws<ArgumentOutOfRangeException>(() => Truncate.Middle("x", -1));
+        await using RegistryFixture registry = await RegistryFixture.StartAsync();
+        string token = await registry.TokenAsync(await registry.UserAsync("alice"));
+        await registry.PublishAsync(token, registry.Archive("greet"));
+        string page = await registry.Http.GetStringAsync("/packages/greet");
+        Match integrity = Regex.Match(Markup.Bare(page), "<code title=\"(sha256:[0-9a-f]{64})\">(sha256:[0-9a-f]{8}…[0-9a-f]{6})</code><button[^>]* data-copy=\"(sha256:[0-9a-f]{64})\"");
+        Assert.True(integrity.Success, Markup.Bare(page));
+        Assert.Equal(integrity.Groups[1].Value, integrity.Groups[3].Value);
+        Assert.Equal(Truncate.Middle(integrity.Groups[1].Value), integrity.Groups[2].Value);
     }
+
+    private static Md Heading(int level, string? id, params Md[] children) => new("heading") { Level = level, Id = id, Children = [.. children] };
+
+    private static Md Text(string text) => new("text") { Text = text };
+
+    private static DocSymbol Symbol(string anchor, string name, int level, params DocSymbol[] children) =>
+        new(anchor, "function", name, name, level, false, [], null, [], false, [], "", children);
 
     [Fact]
     public void OnThisPageListsHeadingsAndTopSymbolsOnly()
     {
-        Html body = Html.Raw("""
-            <h2 id="install">Install</h2><p>x</p><h3 id="from-git">From <code>git</code></h3>
-            <h2>No id</h2><h4 id="deep">Too deep</h4><h2 id="bad id">Bad id</h2>
-            <article class="symbol" id="sym-json.quote" data-toc="quote"><article class="symbol" id="sym-json.quote.x">
-            """);
-        string toc = Pages.OnThisPage(body).ToString();
-        Assert.Contains("<li class=\"depth-2\"><a href=\"#install\">Install</a></li>", toc);
-        Assert.Contains("<li class=\"depth-3\"><a href=\"#from-git\">From git</a></li>", toc);
-        Assert.Contains("<a href=\"#sym-json.quote\">quote</a>", toc);
-        Assert.DoesNotContain("deep", toc);
-        Assert.DoesNotContain("No id", toc);
-        Assert.DoesNotContain("Bad id", toc);
-        Assert.DoesNotContain("quote.x", toc);
-        Assert.Equal("", Pages.OnThisPage(Html.Raw("<p>nothing</p>")).ToString());
+        DocBody body = new("module", "/docs/p/1.0.0/api/json.html")
+        {
+            Doc = new Md("doc")
+            {
+                Children =
+                [
+                    Heading(2, "install", Text("Install")), new Md("para") { Children = [Text("x")] },
+                    Heading(3, "from-git", Text("From "), new Md("code-inline") { Text = "git" }),
+                    Heading(2, null, Text("No id")), Heading(4, "deep", Text("Too deep")), Heading(2, "bad id", Text("Bad id")),
+                ],
+            },
+            Symbols = [Symbol("sym-json.quote", "quote", 2, Symbol("sym-json.quote.x", "x", 3)), Symbol("bad anchor", "bad", 2)],
+        };
+        List<TocEntry> toc = Pages.OnThisPage(body);
+        Assert.Equal([new TocEntry(2, "install", "Install"), new TocEntry(3, "from-git", "From git"), new TocEntry(2, "sym-json.quote", "quote")], toc);
+        Assert.Empty(Pages.OnThisPage(new DocBody("page", "") { Doc = new Md("doc") { Children = [new Md("para") { Children = [Text("nothing")] }] } }));
     }
 
     [Fact]
-    public void OnThisPageStripsHeadingMarkupInLinearTime()
+    public void OnThisPageIsBounded()
     {
-        // A heading of a package's documentation full of unclosed '<': quadratic for a backtracking "<[^>]+>".
-        Regex tag = (Regex)typeof(Pages).GetField("MarkupTag", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!
-            .GetValue(null)!;
-        Assert.Equal(RegexOptions.NonBacktracking, tag.Options & RegexOptions.NonBacktracking);
-        string toc = Pages.OnThisPage(Html.Raw("<h2 id=\"x\">a<b>c</b>" + new string('<', 5000) + "</h2>")).ToString();
-        Assert.Contains("<a href=\"#x\">ac", toc);
+        List<Md> headings = Enumerable.Range(0, 500).Select(index => Heading(2, "h" + index, Text("H" + index))).ToList();
+        Assert.Equal(80, Pages.OnThisPage(new DocBody("page", "") { Doc = new Md("doc") { Children = headings } }).Count);
     }
 
     [Fact]
-    public async Task TheThemeAndScriptsAreServedFromTheBinaryAndCachedByVersion()
+    public async Task TheStyleSheetAndScriptsAreCachedByVersion()
     {
         await using RegistryFixture registry = await RegistryFixture.StartAsync();
         string page = await registry.Http.GetStringAsync("/");
-        Match theme = Regex.Match(page, "href=\"(/static/theme/theme\\.css\\?v=[0-9a-f]{12})\"");
+        Match theme = Regex.Match(page, "href=\"(/static/site\\.css\\?v=[0-9a-f]{12})\"");
         Assert.True(theme.Success);
         HttpResponseMessage css = await registry.Http.GetAsync(theme.Groups[1].Value);
         Assert.Equal("text/css", css.Content.Headers.ContentType!.MediaType);
         Assert.Contains("immutable", css.Headers.CacheControl!.ToString());
         string text = await css.Content.ReadAsStringAsync();
-        Assert.Contains("--accent:", text);
-        Assert.Contains("prefers-color-scheme: dark", text);
+        Assert.Contains("prefers-color-scheme:dark", text);
         Assert.Contains("prefers-reduced-motion", text);
         foreach (Match script in Regex.Matches(page, "src=\"(/static/[a-z-]+\\.js\\?v=[0-9a-f]{12})\""))
         {
@@ -154,7 +167,7 @@ public sealed partial class UiTests
         await registry.Registry.FlushDownloadsAsync();
         string home = await registry.Http.GetStringAsync("/");
         string page = await registry.Http.GetStringAsync("/packages/greet");
-        Assert.Contains("<dt>Downloads</dt><dd>3</dd>", home);
+        Assert.Contains("<dt>Downloads</dt><dd>3</dd>", Markup.Bare(home));
         Assert.Contains("3 in all · 3 for 1.0.0", page);
     }
 }
