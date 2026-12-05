@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The manifest is `project.pad` (Docs/MANIFEST.md): the language `froglet-project` covers `project.pad`, any `*.pad`
+  file and the legacy `froglet.fletproj`, with the frog icon of `.flet` files; its grammar colours the project block.
+  A valid project block no longer shows `FLET1501` on every line: the extension's own line-format reader now speaks
+  only while the language server is down, and never on a block. The server offers the quick fix « Rename to
+  project.pad and convert to the project block » on an old manifest.
 - The `.vsix` carries the language server (`server/`, a portable build run with `dotnet`; `npm run package` publishes
   it), used when nothing else is found: the extension works in any folder with only the .NET 10 runtime installed,
   instead of failing with `spawn froglet-lsp ENOENT`. `FrogletLanguageServer`, the name `dotnet publish` gives the

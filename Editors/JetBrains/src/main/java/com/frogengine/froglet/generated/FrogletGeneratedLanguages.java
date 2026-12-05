@@ -36,6 +36,7 @@ public final class FrogletGeneratedLanguages {
     }
 
     public static final List<Rule> SERVED = List.of(
+        new Rule(Kind.SUFFIX, ".dlg", "dialogue", true),
         new Rule(Kind.SUFFIX, ".fletx", "fletx", true),
         new Rule(Kind.SUFFIX, ".flet", "froglet", true),
         new Rule(Kind.PATTERN, "*.desktop.flet", "froglet", false),
@@ -45,6 +46,9 @@ public final class FrogletGeneratedLanguages {
         new Rule(Kind.PATTERN, "*.mobile.fletx", "froglet", false),
         new Rule(Kind.PATTERN, "*.native.flet", "froglet", false),
         new Rule(Kind.PATTERN, "*.native.fletx", "froglet", false),
+        new Rule(Kind.SUFFIX, ".pad", "froglet-project", true),
+        new Rule(Kind.NAME, "project.pad", "froglet-project", true),
+        new Rule(Kind.NAME, "froglet.fletproj", "froglet-project", true),
         new Rule(Kind.PATTERN, "*.tablet.flet", "froglet", false),
         new Rule(Kind.PATTERN, "*.tablet.fletx", "froglet", false),
         new Rule(Kind.PATTERN, "*.web.flet", "froglet", false),

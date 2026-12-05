@@ -1,2 +1,2 @@
 # An option the table does not list is FLET4206 at it.
-diagnostic error FLET4206 froglet.fletproj:4:39
+diagnostic error FLET4206 project.pad:4:39

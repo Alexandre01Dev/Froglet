@@ -113,13 +113,7 @@ internal sealed partial class BytecodeCompiler
             Report("FLET1860", $"Handle '{name}' is already declared in this module.", handle.Identifier.Span);
         if (FletTypeFacts.IsBuiltIn(name))
             Report("FLET1860", $"'{name}' is a built-in type and cannot name a handle.", handle.Identifier.Span);
-        string symbol = handle.CloseSymbol.Text;
-        if (symbol.Length > 0 && !IsCIdentifier(symbol))
-        {
-            Report("FLET1853",
-                $"'{symbol}' is not a C symbol name; 'close' names a function of letters, digits and underscores.",
-                handle.CloseSymbol.Span);
-        }
+        // A close symbol that is not a C name is FLET1853 once, from the release extern the glue writes for it.
     }
 
     // ------------------------------------------------------------------------------------------------- constants

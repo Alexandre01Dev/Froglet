@@ -64,7 +64,8 @@ ServerLog.Information(
 DocumentStore documents = new();
 DocumentChangeBroker broker = new();
 LanguageAnalyzers? languages = null;
-FrogletAnalyzer analyzer = new()
+// include "tavern.dlg" as tavern; in a Froglet file: the registry's workbench languages, as frog registers them.
+FrogletAnalyzer analyzer = new(builder => WorkbenchDocumentAnalyzer.Configure(builder, ServedLanguages.Registry))
 {
     // Each file is compiled for what its name says (name.web.flet for the web target, ...), from the registry.
     OptionsFor = path => languages!.FrogletOptionsFor(path),
@@ -109,7 +110,9 @@ try
         .WithHandler<SemanticTokensRequestHandler>()
         .WithHandler<ReferencesRequestHandler>()
         .WithHandler<RenameRequestHandler>()
+        .WithHandler<FoldingRangeRequestHandler>()
         .WithHandler<SignatureHelpRequestHandler>()
+        .WithHandler<CodeActionRequestHandler>()
         .OnRequest<IntrospectDocumentParams, IntrospectDocumentResult>(
             IntrospectionEndpoints.DocumentMethod,
             request => Task.FromResult(introspection.Describe(request)))

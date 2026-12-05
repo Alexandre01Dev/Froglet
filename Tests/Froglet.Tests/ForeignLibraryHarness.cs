@@ -18,8 +18,9 @@ namespace Froglet.Tests;
 /// asserts the three transcripts are one.
 /// </summary>
 /// <remarks>
-/// The native binary is built with AddressSanitizer and UndefinedBehaviorSanitizer, UB aborting rather than
-/// being reported and carried on from, and with the runtime's allocation tracking: a Froglet cell still alive
+/// The native binary is built with AddressSanitizer and UndefinedBehaviorSanitizer where the C compiler has them
+/// (<see cref="ForeignToolchains.SanitizerArguments"/>; MinGW's gcc has neither), UB aborting rather than being
+/// reported and carried on from, and always with the runtime's allocation tracking: a Froglet cell still alive
 /// once the entry point has returned is a failure (<c>leaked N</c>), as is any sanitizer report. On Linux ASan
 /// includes LeakSanitizer, so a C string the emitted code forgot to free fails the run too; macOS has no
 /// LeakSanitizer.
@@ -63,7 +64,7 @@ internal sealed class ForeignLibraryHarness
 
     /// <summary>
     /// <see cref="RunEverywhere"/> for a program compiled as if it were the file <paramref name="path"/>, so its
-    /// <c>include</c> lines and the folder's <c>froglet.fletproj</c> apply; nothing is written there.
+    /// <c>include</c> lines and the folder's <c>project.pad</c> apply; nothing is written there.
     /// </summary>
     public string RunEverywhereIn(string source, string path, long argument = 1)
     {
@@ -160,18 +161,20 @@ internal sealed class ForeignLibraryHarness
             List<string> arguments =
             [
                 "-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g",
-                "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-DFROGLET_TRACK_ALLOCATIONS",
+                .. ForeignToolchains.SanitizerArguments, "-DFROGLET_TRACK_ALLOCATIONS",
                 "-I", work,
                 Path.Combine(work, "kernel.c"), Path.Combine(work, "froglet-rt.c"), Path.Combine(work, "main.c"),
                 "-o", binary
             ];
-            arguments.AddRange(NativeLinkArguments ?? Host.NativeLibraries!.GetLinkerArguments(emitted.NativeLibraries));
+            IReadOnlyList<string> linked = NativeLinkArguments ?? Host.NativeLibraries!.GetLinkerArguments(emitted.NativeLibraries);
+            arguments.AddRange(linked);
             arguments.Add("-lm");
             (int exitCode, string _, string error) build = BoundedProcess.Run(compiler, arguments, work);
             Assert.True(build.exitCode == 0,
                 $"The emitted C did not compile:{Environment.NewLine}{build.error}{Environment.NewLine}{emitted.Source}");
 
-            (int exitCode, string output, string error) run = BoundedProcess.Run(binary, [argument.ToString()], work);
+            (int exitCode, string output, string error) run = BoundedProcess.Run(binary, [argument.ToString()], work,
+                environment: BoundedProcess.WindowsDllPath(linked));
             Assert.True(run.exitCode == 0,
                 $"The native binary failed ({run.exitCode}):{Environment.NewLine}{run.output}{Environment.NewLine}{run.error}");
             Assert.DoesNotContain("runtime error", run.error);
@@ -221,6 +224,100 @@ internal static class ForeignToolchains
 
     public static string? Cargo => CargoPath.Value;
 
+    private static readonly Lazy<string?> RustTargetValue = new(ProbeRustTarget);
+    private static readonly Lazy<bool> RustTargetInstalledValue = new(ProbeRustTargetInstalled);
+
+    /// <summary>
+    /// The target cargo builds the Rust crate for: the host's (null), except on Windows with a MinGW C compiler,
+    /// whose linker cannot take the inputs an MSVC staticlib asks for (<c>kernel32.lib</c>,
+    /// <c>/defaultlib:msvcrt</c>): there it is the GNU target of the same architecture.
+    /// </summary>
+    public static string? RustTarget => RustTargetValue.Value;
+
+    private static string? ProbeRustTarget()
+    {
+        if (!OperatingSystem.IsWindows() || CCompiler is not { } compiler)
+            return null;
+        try
+        {
+            (int exitCode, string output, string _) = BoundedProcess.Run(compiler, ["-dumpmachine"], Path.GetTempPath(),
+                TimeSpan.FromSeconds(30));
+            if (exitCode != 0 || !output.Contains("mingw", StringComparison.OrdinalIgnoreCase))
+                return null;
+        }
+        catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            return null;
+        }
+        return RuntimeInformation.ProcessArchitecture == Architecture.Arm64
+            ? "aarch64-pc-windows-gnullvm"
+            : "x86_64-pc-windows-gnu";
+    }
+
+    private static bool ProbeRustTargetInstalled()
+    {
+        if (RustTarget is not { } target)
+            return true;
+        if (FindTool(["rustc"]) is not { } rustc)
+            return false;
+        try
+        {
+            (int exitCode, string output, string _) = BoundedProcess.Run(rustc,
+                ["--print", "target-libdir", "--target", target], Path.GetTempPath(), TimeSpan.FromSeconds(30));
+            string directory = output.Trim();
+            return exitCode == 0 && Directory.Exists(directory) && Directory.EnumerateFiles(directory).Any();
+        }
+        catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlyList<string>> Sanitizers =
+        new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The sanitizers of the native runs: ASan and UBSan, UB aborting, where the C compiler builds and runs a
+    /// program with them; none where it cannot (MinGW's gcc ships neither). The runtime's allocation tracking
+    /// still fails a run that leaks a Froglet cell, and the test <c>NativeRunsAreUnderTheSanitizers…</c> is
+    /// skipped with the reason, so a run without them says so.
+    /// </summary>
+    public static IReadOnlyList<string> SanitizerArguments => CCompiler is { } compiler ? SanitizersFor(compiler) : [];
+
+    /// <summary>The sanitizer flags <paramref name="compiler"/> can build and run with, probed once per compiler.</summary>
+    public static IReadOnlyList<string> SanitizersFor(string compiler) => Sanitizers.GetOrAdd(compiler, ProbeSanitizers);
+
+    private static IReadOnlyList<string> ProbeSanitizers(string compiler)
+    {
+        string[] flags = ["-fsanitize=address,undefined", "-fno-sanitize-recover=all"];
+        string work = Directory.CreateTempSubdirectory("froglet-sanitizers").FullName;
+        try
+        {
+            string source = Path.Combine(work, "probe.c");
+            string binary = Path.Combine(work, "probe");
+            File.WriteAllText(source, "int main(void) { return 0; }\n");
+            if (BoundedProcess.Run(compiler, [.. flags, source, "-o", binary], work, TimeSpan.FromSeconds(60)).ExitCode != 0)
+                return [];
+            return BoundedProcess.Run(binary, [], work, TimeSpan.FromSeconds(60)).ExitCode == 0 ? flags : [];
+        }
+        catch (Exception exception) when (
+            exception is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+        {
+            return [];
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(work, recursive: true);
+            }
+            catch (IOException)
+            {
+                // A leftover temporary directory is not a test failure.
+            }
+        }
+    }
+
     /// <summary>Why a test that needs these cannot run here, or null when it can.</summary>
     public static string? MissingReason(ForeignRequirement requirement)
     {
@@ -231,10 +328,16 @@ internal static class ForeignToolchains
             missing.Add("a C++ compiler (clang++ or g++)");
         if (requirement.HasFlag(ForeignRequirement.Cargo) && Cargo is null)
             missing.Add("cargo");
+        else if (requirement.HasFlag(ForeignRequirement.Cargo) && !RustTargetInstalledValue.Value)
+            missing.Add($"the Rust standard library for {RustTarget} (rustup target add {RustTarget}), the target a MinGW C compiler links");
+        if (requirement.HasFlag(ForeignRequirement.Sanitizers) && CCompiler is not null && SanitizerArguments.Count == 0)
+            missing.Add($"ASan and UBSan in the C compiler ({CCompiler} builds or runs nothing with them, so the native runs go without them)");
         foreach ((ForeignRequirement flag, string library) in SystemLibraries)
         {
             if (requirement.HasFlag(flag) && !CanLoad(library))
                 missing.Add($"the system library '{library}'");
+            else if (requirement.HasFlag(flag) && CCompiler is not null && !CanLink(library))
+                missing.Add($"a library the C compiler links for '{library}' (-l{library}; with MinGW, lib{library}.dll.a), which the native tier needs");
         }
         return missing.Count == 0 ? null : $"Needs {string.Join(", ", missing)}, not found on this machine.";
     }
@@ -245,6 +348,38 @@ internal static class ForeignToolchains
         (ForeignRequirement.Zlib, "z"),
         (ForeignRequirement.Curl, "curl")
     ];
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> Linkable = new(StringComparer.Ordinal);
+
+    /// <summary>Whether the C compiler links a program against <paramref name="logicalName"/>, probed once.</summary>
+    private static bool CanLink(string logicalName) => Linkable.GetOrAdd(logicalName, library =>
+    {
+        string work = Directory.CreateTempSubdirectory("froglet-link").FullName;
+        try
+        {
+            string source = Path.Combine(work, "probe.c");
+            File.WriteAllText(source, "int main(void) { return 0; }\n");
+            FletNativeLibraries libraries = new FletHostBuilder().AllowNativeLibraries().Build().NativeLibraries!;
+            return BoundedProcess.Run(CCompiler!, [source, "-o", Path.Combine(work, "probe"),
+                .. libraries.GetLinkerArguments([library])], work, TimeSpan.FromSeconds(60)).ExitCode == 0;
+        }
+        catch (Exception exception) when (
+            exception is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+        {
+            return false;
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(work, recursive: true);
+            }
+            catch (IOException)
+            {
+                // A leftover temporary directory is not a test failure.
+            }
+        }
+    });
 
     private static bool CanLoad(string logicalName)
     {
@@ -285,7 +420,8 @@ internal enum ForeignRequirement
     Cargo = 2,
     Sqlite = 4,
     Zlib = 8,
-    Curl = 16
+    Curl = 16,
+    Sanitizers = 32
 }
 
 /// <summary>

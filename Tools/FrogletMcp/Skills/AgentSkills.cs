@@ -9,7 +9,7 @@ namespace Froglet.LanguageServer.Mcp.Skills;
 /// <summary>How <c>frog ai skills</c> runs.</summary>
 public sealed class AgentSkillsOptions
 {
-    /// <summary>The project folder (the one holding froglet.fletproj, or any folder).</summary>
+    /// <summary>The project folder (the one holding project.pad, or any folder).</summary>
     public required string ProjectDirectory { get; init; }
 
     /// <summary>The command a client runs to start the MCP server, such as <c>frog</c>.</summary>
@@ -104,7 +104,7 @@ public static class AgentSkills
         "name: froglet\n" +
         $"description: How to write, check and test Froglet (.flet) code in {Yaml(facts.Name)} — the language " +
         "essentials, this project's edition and rules, its installed modules, and the frog tools that check, " +
-        "explain and test code. Use it whenever you read, write or fix .flet files or froglet.fletproj.\n" +
+        $"explain and test code. Use it whenever you read, write or fix .flet files or {FletProjectManifest.DefaultFileName}.\n" +
         "---\n";
 
     /// <summary>A project name inside a YAML plain scalar: only the characters that cannot break it.</summary>
@@ -123,12 +123,12 @@ public static class AgentSkills
     /// The language essentials. Every <c>froglet</c> block is a complete program, compiled and run by the test
     /// suite (AgentSkillsTests), so the skill never teaches syntax the compiler refuses.
     /// </summary>
-    public const string Language = """
+    public const string Language = $$"""
         # Froglet
 
         Froglet is FrogEngine's language: Java/Haxe-shaped syntax, gradual typing (annotations are checked
         statically when the types are known, and at run time where a dynamic value crosses them), no garbage
-        collector pauses. Source files end in `.flet`; a project is the folder holding `froglet.fletproj`.
+        collector pauses. Source files end in `.flet`; a project is the folder holding `{{FletProjectManifest.DefaultFileName}}`.
         Statements end at the end of the line (a `;` is allowed). Comments are `//`. The standard library
         (`print`, `str`, string and collection members) is available everywhere.
 
@@ -261,7 +261,7 @@ public static class AgentSkills
         text.Append("## This project\n\n");
         if (facts.ManifestPath is null)
         {
-            text.Append("No `froglet.fletproj` here: every `.flet` file is a loose file that sees the standard library. ")
+            text.Append($"No `{FletProjectManifest.DefaultFileName}` here: every `.flet` file is a loose file that sees the standard library. ")
                 .Append("`frog init` turns the folder into a project.\n");
         }
         else
@@ -319,7 +319,7 @@ public static class AgentSkills
         text.Append("- Every diagnostic has a stable code (`FLET1202`); errors stop compilation, warnings do not.\n");
         text.Append("- `@allow(CODE, reason: \"…\")` before a declaration silences an *analyzer* diagnostic with that code, " +
                     "never a compiler error; an `@allow` that silences nothing is itself reported.\n");
-        text.Append("- No analyzer rule is configured in `froglet.fletproj`: the project's profile lines (`var_style`, " +
+        text.Append($"- No analyzer rule is configured in `{FletProjectManifest.DefaultFileName}`: the project's profile lines (`var_style`, " +
                     "`prefer_const`, naming…) are not part of the language yet, so the compiler's own rules are the rules.\n");
         return text.ToString();
     }
@@ -401,7 +401,7 @@ public static class AgentSkills
         if (cliExplain)
             text.Append("- `frog explain CODE` explains a diagnostic.\n");
         if (facts.Manifest?.Dependencies.Count > 0)
-            text.Append("- `frog install` installs the dependencies after `froglet.fletproj` or `frog.lock` changes.\n");
+            text.Append($"- `frog install` installs the dependencies after `{FletProjectManifest.DefaultFileName}` or `frog.lock` changes.\n");
         text.Append("- `frog ai skills` regenerates this file and `.mcp.json`.\n");
 
         text.Append("\nTests: files named `*_test.flet`; each top-level function `test`, `testSomething` or `test_something` " +

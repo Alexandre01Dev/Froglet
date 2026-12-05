@@ -1,0 +1,181 @@
+using Froglet.Diagnostics;
+using Froglet.ProjectSystem;
+using Froglet.Text;
+
+namespace Froglet.Packages;
+
+/// <summary>
+/// The edits of <see cref="FrogManifestEditor"/> on a project block (Docs/MANIFEST.md): each one replaces, inserts or
+/// removes a span of the text, so comments, order, blank lines and line endings stay as the user wrote them.
+/// </summary>
+internal static class FrogManifestBlockEditor
+{
+    private const string Indent = "    ";
+
+    private static FletManifestDocument Parse(string text)
+    {
+        DiagnosticBag diagnostics = new();
+        FletManifestDocument? document = FletManifestSyntax.Parse(SourceText.From(text, FletProjectManifest.DefaultFileName), diagnostics);
+        if (document is null || document.CloseBrace is null || diagnostics.Count > 0)
+        {
+            throw new FrogPackageException($"{FletProjectManifest.DefaultFileName} cannot be edited while its project block has errors: " +
+                string.Join(" ; ", diagnostics.Select(diagnostic => $"line {diagnostic.Position.Line}: {diagnostic.Message}")));
+        }
+        return document;
+    }
+
+    private static IEnumerable<FletManifestEntrySyntax> DependencyBlocks(FletManifestDocument document) =>
+        document.Entries.Where(entry => entry.Key.Text == "dependencies" && entry.Shape == FletManifestEntryShape.Block);
+
+    public static string SetDependency(string text, string name, string range)
+    {
+        FletManifestDocument document = Parse(text);
+        string value = FletManifestMigration.Quote(range);
+        foreach (FletManifestEntrySyntax block in DependencyBlocks(document))
+        {
+            foreach (FletManifestEntrySyntax child in block.Entries)
+            {
+                if (child.Key.Text == name && child.Value is not null)
+                    return Replace(text, child.Value.Span, value);
+            }
+        }
+
+        string newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        string entry = $"{Key(name)} = {value}";
+        FletManifestEntrySyntax? last = DependencyBlocks(document).LastOrDefault();
+        if (last is { CloseBrace: { } close })
+        {
+            if (SameLine(text, last.OpenBrace!.Value.Start, close.Start))
+            {
+                // dependencies { json = "^1.2.0" }  ->  dependencies { json = "^1.2.0", text = "1.0.0" }
+                int insertAt = TrimBackwards(text, close.Start);
+                string separator = last.Entries.Count == 0 ? " " : ", ";
+                return text.Insert(insertAt, separator + entry + (insertAt == close.Start ? " " : ""));
+            }
+            // A block over several lines: a new line before the closing brace, indented like the entry above it.
+            string indent = last.Entries.Count > 0
+                ? IndentOf(text, last.Entries[^1].Span.Start)
+                : IndentOf(text, last.Span.Start) + Indent;
+            int lineStart = LineStart(text, close.Start);
+            if (IsBlank(text, lineStart, close.Start))
+                return text.Insert(lineStart, indent + entry + newline);
+            return text.Insert(close.Start, newline + indent + entry + newline + IndentOf(text, last.Span.Start));
+        }
+
+        // No dependencies yet: a one-line block at the end of the project.
+        int projectClose = document.CloseBrace!.Value.Start;
+        int closeLine = LineStart(text, projectClose);
+        string added = $"dependencies {{ {entry} }}";
+        if (IsBlank(text, closeLine, projectClose) && closeLine > 0)
+            return text.Insert(closeLine, Indent + added + newline);
+        int end = TrimBackwards(text, projectClose);
+        return text[..end] + newline + Indent + added + newline + text[projectClose..];
+    }
+
+    public static string RemoveDependency(string text, string name, out bool removed)
+    {
+        removed = false;
+        FletManifestDocument document = Parse(text);
+        foreach (FletManifestEntrySyntax block in DependencyBlocks(document))
+        {
+            for (int index = 0; index < block.Entries.Count; index++)
+            {
+                FletManifestEntrySyntax child = block.Entries[index];
+                if (child.Key.Text != name)
+                    continue;
+                removed = true;
+                int open = block.OpenBrace!.Value.End, close = block.CloseBrace!.Value.Start;
+                if (block.Entries.Count == 1 && SameLine(text, open, close) && !HasComment(text, open, close))
+                {
+                    // dependencies { json = "^1.2.0" }  ->  dependencies { }: the block stays, as frog new writes it.
+                    return text[..open] + " " + text[close..];
+                }
+                return RemoveSpan(text, child.Span);
+            }
+        }
+        return text;
+    }
+
+    /// <summary>Removes an entry: its whole line (with its trailing comment) when it is alone on it, else the entry
+    /// and one separator beside it.</summary>
+    private static string RemoveSpan(string text, TextSpan span)
+    {
+        int lineStart = LineStart(text, span.Start);
+        int lineEnd = LineEnd(text, span.End);
+        string after = text[span.End..lineEnd].Trim();
+        if (IsBlank(text, lineStart, span.Start) && (after.Length == 0 || after.StartsWith("//", StringComparison.Ordinal)))
+        {
+            int next = lineEnd;
+            if (next < text.Length && text[next] == '\r')
+                next++;
+            if (next < text.Length && text[next] == '\n')
+                next++;
+            return text.Remove(lineStart, next - lineStart);
+        }
+
+        int end = span.End;
+        int skip = end;
+        while (skip < text.Length && text[skip] is ' ' or '\t')
+            skip++;
+        if (skip < text.Length && text[skip] is ',' or ';')
+        {
+            end = skip + 1;
+            while (end < text.Length && text[end] is ' ' or '\t')
+                end++;
+            return text.Remove(span.Start, end - span.Start);
+        }
+        int start = span.Start;
+        int back = TrimBackwards(text, start);
+        if (back > 0 && text[back - 1] is ',' or ';')
+            start = back - 1;
+        return text.Remove(start, span.End - start);
+    }
+
+    private static string Key(string name) =>
+        FletManifestMigration.IsBareName(name) ? name : FletManifestMigration.Quote(name);
+
+    private static string Replace(string text, TextSpan span, string value) =>
+        text[..span.Start] + value + text[span.End..];
+
+    private static bool SameLine(string text, int first, int second) =>
+        text.IndexOfAny(['\r', '\n'], first, second - first) < 0;
+
+    private static int LineStart(string text, int position)
+    {
+        int index = position;
+        while (index > 0 && text[index - 1] is not '\n' and not '\r')
+            index--;
+        return index;
+    }
+
+    private static int LineEnd(string text, int position)
+    {
+        int index = text.IndexOfAny(['\r', '\n'], position);
+        return index < 0 ? text.Length : index;
+    }
+
+    private static bool IsBlank(string text, int start, int end) =>
+        text.AsSpan(start, end - start).IsWhiteSpace();
+
+    private static string IndentOf(string text, int position)
+    {
+        int start = LineStart(text, position);
+        int end = start;
+        while (end < text.Length && text[end] is ' ' or '\t')
+            end++;
+        return text[start..end];
+    }
+
+    private static int TrimBackwards(string text, int position)
+    {
+        while (position > 0 && text[position - 1] is ' ' or '\t')
+            position--;
+        return position;
+    }
+
+    private static bool HasComment(string text, int start, int end)
+    {
+        string inner = text[start..end];
+        return inner.Contains("//", StringComparison.Ordinal) || inner.Contains("/*", StringComparison.Ordinal);
+    }
+}

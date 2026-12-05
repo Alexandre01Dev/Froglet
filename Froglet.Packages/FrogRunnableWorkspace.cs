@@ -90,18 +90,19 @@ public static class FrogRunnableWorkspace
             Directory.Delete(folder, recursive: true);
         Directory.CreateDirectory(folder);
         // The standard library, as any project includes it (a project-governed build reaches nothing it does not include).
-        StringBuilder manifest = new("name example\nversion 0.0.0\ninclude std\n");
+        StringBuilder manifest = new("project example {\n    version = \"0.0.0\"\n    include std\n    dependencies {\n");
         List<FletLockedLibrary> locked = [];
         Dictionary<string, string> requires = new(StringComparer.Ordinal);
         foreach ((string name, (FrogRunnablePackage package, FrogPublishedVersion described)) in verified.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
             // Every package of the closure is a direct dependency: an example may import any of them.
-            manifest.Append("dependency ").Append(name).Append(' ').Append(package.Version).Append('\n');
+            manifest.Append("        ").Append(name).Append(" = ").Append(FletManifestMigration.Quote(package.Version)).Append('\n');
             requires[name] = package.Version;
             locked.Add(new FletLockedLibrary(name, package.Version, package.Integrity, described.Froglet,
                 described.Dependencies.ToDictionary(pair => pair.Key, pair => verified[pair.Key].Package.Version, StringComparer.Ordinal)));
             FrogArchive.ExtractTo(package.Archive, FletPackageLayout.PackageDirectory(folder, name));
         }
+        manifest.Append("    }\n}\n");
         File.WriteAllText(Path.Combine(folder, FletProjectManifest.DefaultFileName), manifest.ToString());
         File.WriteAllBytes(FletPackageLayout.LockPath(folder), new FletDependencyLock(requires, locked).ToBytes());
         string entry = Path.Combine(folder, EntryFileName);

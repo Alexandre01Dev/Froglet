@@ -499,6 +499,26 @@ function parseModulePathDeclaration(tokens, startIndex) {
   };
 }
 
+/**
+ * Is the manifest a project block (Docs/MANIFEST.md) rather than the line format? Its first word, past blank lines
+ * and comments ("//", "/* *\/", "#"), is "project" — the server's FletManifestSyntax.IsBlock.
+ */
+function isProjectBlock(text) {
+  let rest = text.replace(/^\uFEFF/u, "");
+  while (true) {
+    const trimmed = rest.replace(/^\s+/u, "");
+    if (trimmed.startsWith("//") || trimmed.startsWith("#")) {
+      const end = trimmed.indexOf("\n");
+      rest = end < 0 ? "" : trimmed.slice(end + 1);
+    } else if (trimmed.startsWith("/*")) {
+      const end = trimmed.indexOf("*/", 2);
+      rest = end < 0 ? "" : trimmed.slice(end + 2);
+    } else {
+      return /^project(?:$|[ \t{\r\n/])/u.test(trimmed);
+    }
+  }
+}
+
 function parseProjectManifest(source, filePath, registeredModules = new Set(), startupTargets = undefined) {
   const autoIncludes = [];
   const featureAuthorizations = [];
@@ -2855,7 +2875,8 @@ function findConventionalEntryRoot(filePath, workspaceRoot, fileExists) {
   let current = path.dirname(normalizePath(filePath));
   while (current === boundary || current.startsWith(`${boundary}${path.sep}`)) {
     if (fileExists(path.join(current, "main.flet")) ||
-        fileExists(path.join(current, language.modules.projectManifest.fileName))) {
+        fileExists(path.join(current, language.modules.projectManifest.fileName)) ||
+        fileExists(path.join(current, language.modules.projectManifest.legacyFileName))) {
       return current;
     }
     if (current === boundary) {
@@ -2878,6 +2899,7 @@ module.exports = {
   getAvailableEvents,
   getIncludedSymbols,
   getImportedSymbols,
+  isProjectBlock,
   parseProjectManifest,
   validateStartupTarget,
   parseFeatureManifest,

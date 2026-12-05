@@ -14,7 +14,7 @@ public final class FrogletProjectFileType extends LanguageFileType {
     }
 
     @Override public @NotNull String getName() { return "Froglet Project"; }
-    @Override public @NotNull String getDescription() { return "Froglet project auto-include manifest"; }
-    @Override public @NotNull String getDefaultExtension() { return "fletproj"; }
+    @Override public @NotNull String getDescription() { return "Froglet project manifest"; }
+    @Override public @NotNull String getDefaultExtension() { return "pad"; }
     @Override public Icon getIcon() { return FrogletIcons.FILE; }
 }

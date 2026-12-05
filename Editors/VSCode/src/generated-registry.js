@@ -4,6 +4,7 @@
 module.exports = {
   "schemaVersion": 1,
   "knownLanguages": [
+    "dialogue",
     "fletx",
     "froglet",
     "froglet-interface",
@@ -11,12 +12,18 @@ module.exports = {
     "moss"
   ],
   "servedLanguages": [
+    "dialogue",
     "fletx",
     "froglet",
     "froglet-interface",
+    "froglet-project",
     "moss"
   ],
   "documentSelector": [
+    {
+      "scheme": "file",
+      "language": "dialogue"
+    },
     {
       "scheme": "file",
       "language": "fletx"
@@ -28,6 +35,10 @@ module.exports = {
     {
       "scheme": "file",
       "language": "froglet-interface"
+    },
+    {
+      "scheme": "file",
+      "language": "froglet-project"
     },
     {
       "scheme": "file",

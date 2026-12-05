@@ -1,5 +1,0 @@
-include std
-startup main.flet root
-platforms linux
-linux package flatpak
-capability contacts "Invite friends."

@@ -1,3 +1,4 @@
+using Froglet.ProjectSystem;
 using System.Text;
 using System.Text.RegularExpressions;
 using Froglet.LanguageServer.Language;
@@ -706,7 +707,7 @@ public static class InterfaceFileReader
         string.Equals(Path.GetExtension(path), ".fleti", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// The project a file belongs to: the folder of the nearest <c>froglet.fletproj</c> or <c>*.frogproj</c>
+    /// The project a file belongs to: the folder of the nearest <c>project.pad</c> or <c>*.frogproj</c>
     /// above it — and, for a file inside an installed package (<c>.frog/packages/&lt;name&gt;/</c>), the project
     /// that installed it, not the package's own manifest. <see langword="null"/> for a loose file.
     /// </summary>
@@ -722,7 +723,7 @@ public static class InterfaceFileReader
 
             for (DirectoryInfo? directory = new FileInfo(full).Directory; directory is not null; directory = directory.Parent)
             {
-                if (File.Exists(Path.Combine(directory.FullName, "froglet.fletproj")) ||
+                if (FletProjectManifest.ExistsIn(directory.FullName) ||
                     directory.EnumerateFiles("*.frogproj").Any())
                 {
                     return directory.FullName;

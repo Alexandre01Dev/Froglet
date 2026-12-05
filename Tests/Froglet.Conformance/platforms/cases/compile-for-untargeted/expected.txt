@@ -1,2 +1,2 @@
 # Compiling for a platform the `platforms` line does not list is FLET4103.
-diagnostic error FLET4103 froglet.fletproj:3:1
+diagnostic error FLET4103 project.pad:4:5

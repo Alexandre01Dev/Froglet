@@ -132,7 +132,7 @@ end
 
 --- The project root for a Froglet file.
 ---
---- A Studio project (`*.frogproj`) is preferred over a Froglet one (`froglet.fletproj`):
+--- A Studio project (`*.frogproj`) is preferred over a Froglet one (`project.pad`, or its legacy name):
 --- when both exist the Studio project is the outer one, and rooting there is what lets the
 --- server see the scenes and assets that make its engine-aware features work.
 --- @param start_path string
@@ -146,7 +146,7 @@ function M.find_root(start_path)
     return vim.fn.fnamemodify(found, ":h")
   end
 
-  found = vim.fs.find({ "froglet.fletproj" }, {
+  found = vim.fs.find({ "project.pad", "froglet.fletproj" }, {
     path = vim.fn.fnamemodify(start_path, ":p:h"),
     upward = true,
     type = "file",

@@ -1,0 +1,9 @@
+dialogue unresolved()
+
+scene intro
+    choice "Leave" -> outsde
+end
+
+scene outside
+    Narrator: "Cold."
+end

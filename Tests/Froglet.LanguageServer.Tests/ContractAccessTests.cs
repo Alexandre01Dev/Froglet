@@ -1,3 +1,4 @@
+using Froglet.ProjectSystem;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Froglet.LanguageServer.Engine;
@@ -17,7 +18,7 @@ public sealed class ContractAccessTests : IDisposable
 
     public ContractAccessTests()
     {
-        File.WriteAllText(Path.Combine(_project, "froglet.fletproj"), "include std\n");
+        File.WriteAllText(Path.Combine(_project, $"{FletProjectManifest.DefaultFileName}"), "include std\n");
     }
 
     public void Dispose()
@@ -170,7 +171,7 @@ public sealed class ContractAccessTests : IDisposable
         const string source = "HttpServer server = HttpServer()\nserver.listen(8080)\n";
         string main = Path.Combine(_project, "main.flet");
         File.WriteAllText(main, source);
-        File.WriteAllText(Path.Combine(_project, "froglet.fletproj"), "include std\ninclude http\n");
+        File.WriteAllText(Path.Combine(_project, $"{FletProjectManifest.DefaultFileName}"), "include std\ninclude http\n");
 
         await using LspTestClient client = LspTestClient.Start();
         await client.InitializeAsync(_project);

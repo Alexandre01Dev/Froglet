@@ -1,3 +1,4 @@
+using Froglet.ProjectSystem;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Froglet.Hosting;
@@ -259,7 +260,7 @@ public sealed class InterfaceFileTests : IDisposable
         Directory.CreateDirectory(interfaces);
 
         File.Copy(CoreInterfacePath, Path.Combine(interfaces, "core.fleti"));
-        await File.WriteAllTextAsync(Path.Combine(scripts, "froglet.fletproj"), "include std\ninclude core\n");
+        await File.WriteAllTextAsync(Path.Combine(scripts, $"{FletProjectManifest.DefaultFileName}"), "include std\ninclude core\n");
 
         const string script = """
             Sprite player = createSprite(100, 100);

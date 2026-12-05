@@ -1,3 +1,4 @@
+using Froglet.ProjectSystem;
 using System.Text.Json.Nodes;
 using Froglet.Diagnostics;
 using Froglet.Hosting;
@@ -62,7 +63,7 @@ public sealed class CheckToolTests : IDisposable
     [Fact]
     public async Task AProjectIsCheckedFileByFileWithImportsResolvedAndNoDuplicates()
     {
-        _folder.Write("froglet.fletproj", "include std\n");
+        _folder.Write($"{FletProjectManifest.DefaultFileName}", "include std\n");
         _folder.Write("game/math.flet", "export fun isOdd(value: Int): Bool {\n    return value % 2 != 0\n}\n");
         _folder.Write("main.flet", "import game.math.isOdd\nprint(isOdd(3))\nprint(missing)\n");
         _folder.Write("other.flet", "Int total = \"three\"\n");

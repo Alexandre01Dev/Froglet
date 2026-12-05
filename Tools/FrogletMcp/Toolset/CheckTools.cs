@@ -1,3 +1,4 @@
+using Froglet.ProjectSystem;
 using System.Text;
 using System.Text.Json.Nodes;
 using Froglet.Diagnostics;
@@ -16,7 +17,7 @@ internal sealed partial class FrogletToolset
         "Check Froglet code",
         "Compiles Froglet code with the language server's engine (the compiler the editors and frog use) and " +
         "returns every diagnostic: code, severity, message, exact span, help, notes and mechanical fixes. Give a " +
-        ".flet file or a folder (every .flet under it, a project when it holds froglet.fletproj); with 'source', " +
+        $".flet file or a folder (every .flet under it, a project when it holds {FletProjectManifest.DefaultFileName}); with 'source', " +
         "checks that text as the content of 'path' without writing it. Nothing is run. Call it after every edit " +
         "of .flet files; an empty diagnostics list with ok=true means the code compiles. " + PositionNote,
         McpSchema.Object(new JsonObject

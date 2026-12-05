@@ -88,8 +88,11 @@ public static class FletWebCompiler
                 return Failed();
             }
             int initializerEnd = lowered.GetExtentEnd(0);
+            // The functions are lowered against the global types the C backend decides: a global keeps the type
+            // the top-level code gave it only when stored before anything could read it.
             TypedBytecodeLowerer functionLowerer = new(lowered, host,
-                GlobalTypesForFunctions(typedInitializer!.GlobalTypes, initializerEnd), typedMaps: true, typedCells: true);
+                FletCCompiler.GlobalTypesForFunctions(module, typedInitializer!.GlobalTypes, initializerEnd),
+                typedMaps: true, typedCells: true);
             HashSet<int> reachable = lowered.CollectReachableFunctionIds(initializer);
             foreach ((_, int id) in exports)
                 reachable.UnionWith(lowered.CollectReachableFunctionIds(id));
@@ -299,38 +302,6 @@ public static class FletWebCompiler
                 found.Add((name, id));
             }
             return found;
-        }
-
-        /// <summary>
-        /// The global types the functions are lowered against, as the C backend decides them: a global keeps the
-        /// type the top-level code gave it only when stored before anything could read it.
-        /// </summary>
-        private IlValueType?[] GlobalTypesForFunctions(IlValueType?[] established, int initializerEnd)
-        {
-            IlValueType?[] types = (IlValueType?[])established.Clone();
-            HashSet<int> initialisedEarly = [];
-            HashSet<int> targets = [];
-            for (int index = 0; index < initializerEnd; index++)
-            {
-                if (module.Instructions[index] is { OpCode: OpCode.Jump or OpCode.JumpIfFalse } jump)
-                    targets.Add(jump.Operand);
-            }
-            for (int index = 0; index < initializerEnd; index++)
-            {
-                Instruction instruction = module.Instructions[index];
-                if (targets.Contains(index) ||
-                    instruction.OpCode is OpCode.Jump or OpCode.JumpIfFalse or OpCode.CallFlet or OpCode.CallValue
-                        or OpCode.CallObjectMethod or OpCode.EnterTry)
-                    break;
-                if (instruction.OpCode == OpCode.StoreGlobal)
-                    initialisedEarly.Add(instruction.Operand);
-            }
-            for (int global = 0; global < types.Length; global++)
-            {
-                if (!initialisedEarly.Contains(global))
-                    types[global] = IlValueType.Dynamic;
-            }
-            return types;
         }
 
         private void Report(string code, string message, int sourceIndex, int start, int length = 0)

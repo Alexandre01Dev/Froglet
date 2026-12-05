@@ -253,7 +253,7 @@ public sealed class FletCCompiler
         int initializerId = _module.Functions.Count;
         Dictionary<int, TypedFunction> typedFunctions = new() { [initializerId] = typedInitializer! };
         TypedBytecodeLowerer functionLowerer = new(_loweredModule, _host,
-            GlobalTypesForFunctions(typedInitializer!.GlobalTypes, _loweredModule.GetExtentEnd(0)), typedMaps: true, typedCells: true);
+            GlobalTypesForFunctions(_module, typedInitializer!.GlobalTypes, _loweredModule.GetExtentEnd(0)), typedMaps: true, typedCells: true);
         // native-objects: the `runtime.error` handlers the virtual machine runs after an unhandled failure,
         // and what they call; the program's entry point dispatches to them (CFunctionEmitter.Closures).
         HashSet<int> programFunctions = _loweredModule.CollectReachableFunctionIds(initializer);
@@ -331,19 +331,21 @@ public sealed class FletCCompiler
     /// initialised fails in the runtime's dynamic arithmetic with the interpreter's own FLET2001, instead of
     /// failing an unbox with a code the interpreter never reports.
     /// </summary>
-    private IlValueType?[] GlobalTypesForFunctions(IlValueType?[] established, int initializerEnd)
+    /// <remarks>The web build lowers its functions against the same globals (<c>FletWebCompiler</c>).</remarks>
+    internal static IlValueType?[] GlobalTypesForFunctions(
+        BytecodeModule module, IlValueType?[] established, int initializerEnd)
     {
         IlValueType?[] types = (IlValueType?[])established.Clone();
         HashSet<int> initialisedEarly = [];
         HashSet<int> targets = [];
         for (int index = 0; index < initializerEnd; index++)
         {
-            if (_module.Instructions[index] is { OpCode: OpCode.Jump or OpCode.JumpIfFalse } jump)
+            if (module.Instructions[index] is { OpCode: OpCode.Jump or OpCode.JumpIfFalse } jump)
                 targets.Add(jump.Operand);
         }
         for (int index = 0; index < initializerEnd; index++)
         {
-            Instruction instruction = _module.Instructions[index];
+            Instruction instruction = module.Instructions[index];
             if (targets.Contains(index) ||
                 instruction.OpCode is OpCode.Jump or OpCode.JumpIfFalse or OpCode.CallFlet or OpCode.CallValue
                     or OpCode.CallObjectMethod or OpCode.EnterTry)

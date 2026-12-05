@@ -67,21 +67,21 @@ internal sealed partial class Cli
                 throw new CliUsageException($"'{file}' is not a Froglet file (.flet).");
             // The project is the one governing the file, wherever frog is launched from — or none at all.
             string? root = FrogProject.FindRoot(Path.GetDirectoryName(entry)!);
-            project = root is null ? null : FrogProject.LoadExact(root);
+            project = root is null ? null : LoadProjectExact(root);
         }
         else
         {
             string root = FrogProject.FindRoot(Environment.CurrentDirectory) ?? throw new FrogPackageException(
                 "Nothing to run here: no file given and no Froglet project in this folder.",
                 "Run a file directly (frog run hello.flet), or create a project: frog init");
-            project = FrogProject.LoadExact(root);
+            project = LoadProjectExact(root);
             entry = project.Manifest.Startup is { } startup
                 ? Path.Combine(project.Directory, startup.FilePath)
                 : Path.Combine(project.Directory, "main.flet");
             if (!File.Exists(entry))
             {
                 throw new FrogPackageException($"Nothing to run: '{DisplayPath(entry)}' does not exist.",
-                    "Give a file (frog run game.flet) or add a 'startup' line to froglet.fletproj.");
+                    $"Give a file (frog run game.flet) or add startup = \"game.flet\" to {FletProjectManifest.DefaultFileName}.");
             }
         }
 
@@ -104,7 +104,7 @@ internal sealed partial class Cli
         // request to this loop, which Serve drains for as long as a server listens.
         FletEventLoop loop = new();
         using HttpFletModule http = new(loop, Console.Out) { PortOverride = port, LogRequests = true };
-        FletHost host = CreateHost(Console.Out, InstalledNativeLibraries(project), http);
+        FletHost host = CreateHost(Console.Out, InstalledNativeLibraries(project), http, projectRoot: project?.Directory ?? ProjectRootOf(entry));
         FletCompilationResult compilation = FletCompilation.Create(File.ReadAllText(entry, Encoding.UTF8), entry).Compile(host);
         if (!compilation.IsSuccess)
         {
@@ -375,7 +375,7 @@ internal sealed partial class Cli
             if (declared is null)
             {
                 return RefusedTier(run, $"There is no function '{function}' to start from",
-                    $"--entry or the manifest's 'startup … function' line names '{function}', which this program " +
+                    $"--entry or the manifest's 'startup' function names '{function}', which this program " +
                     "does not declare.");
             }
             if (declared.ParameterCount != 0)

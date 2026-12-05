@@ -1,0 +1,10 @@
+// project.pad — a tiny text library, the leaf of the sample graph.
+project text {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "Small text helpers: bracket, repeat"
+    license     = "MIT"
+    keywords    = ["text", "strings"]
+
+    include std
+}
