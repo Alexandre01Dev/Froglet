@@ -173,3 +173,22 @@ The language server analyses `froglet.fletproj` itself: diagnostics with exact s
 position: top level, `dependencies`, `native <lib>`, `app`, a platform), of values with a fixed set (`edition`,
 `capabilities`, `forbid`, platforms, capability names, settings choices), hover on keys (their meaning and the line
 they replace), and the quick fix of §5. The VS Code grammar `froglet-project.tmLanguage.json` highlights both formats.
+
+## 9. Migration status (2026-12-05)
+
+**This repository.** `frog migrate --recursive` converted 89 manifests: the examples (`Examples/`, 21), the packages
+(`Packages/`, 11), the conformance cases (55), the language server's fixture and the VS Code end-to-end fixture.
+Every conversion was proved (same manifest before and after) and every comment kept. Eight conformance cases hold an
+invalid manifest on purpose (`capability-bad-option`, `capability-missing-reason`, `manifest-empty-line`,
+`manifest-second-line`, `manifest-unknown-names`, `settings-bad-value`, `settings-repeated-key`,
+`settings-unknown-key`); `frog migrate` refuses an invalid file, so they stay in the line format until they are
+rewritten as blocks with the same fault, before the end of support.
+
+**Other repositories** (to convert in their own commits, with `frog migrate --recursive` from a build of this branch):
+
+| Repository | Manifests | Note |
+|---|---|---|
+| FrogEngine-Csharp | `Examples/FrogWeb/froglet.fletproj`, `Examples/FrogWeb/event-site/…`, `Examples/Froglet/core/…`, `Examples/StudioProjects/{defilement-2d,monde-de-blocs,premier-jeu}/Scripts/…`, `LilyFrame.JsBridge/package/…`, `LilyFrame.WebView/package/…` | the Studio's and FrogWeb's host words (`web …`) become statements or blocks (§3); its C# host (`LilyModules.LoadProject`) reads `include lilyframe_*` through `FletProjectManifest`, so it follows |
+| frog-graph | `tadpole/Tadpole.Web/wwwroot/projects/{library,packages}/froglet.fletproj`, and an installed copy under `.frog/packages/text/` | the installed copy is a package's own manifest: convert it by reinstalling once the package is republished |
+| lilyframe | none committed | its Rust host reads `froglet.fletproj` itself, line by line: `native/lilyframe-host/src/project.rs` (`blackbox`), `grants.rs` and `native/lilyframe-jsbridge/src/caps.rs` (`capability` lines), `native/froglight/src/main.rs` (`capability`, the optional modules). Those readers must learn the block (`blackbox { … }`, `include a, b`, `//` comments, indented statements) before a LilyFrame application converts its manifest; until then such projects keep the line format |
+| frog-gpu, FrogEngine-CPP, EcoleAce, frog-docs, frog-memory, frog-site, frog-work | none | |
