@@ -27,6 +27,10 @@ public sealed class CFunction
     {
         get
         {
+            // A function returning a function pointer: clang prints void (*(int))(char), C writes void (*name(int))(char).
+            int returnsPointer = TypeSpelling.IndexOf("(*(", StringComparison.Ordinal);
+            if (returnsPointer >= 0)
+                return $"{TypeSpelling[..(returnsPointer + 2)]}{Name}{TypeSpelling[(returnsPointer + 2)..]}";
             int open = ParameterListStart(TypeSpelling);
             return open < 0
                 ? $"{TypeSpelling} {Name}"

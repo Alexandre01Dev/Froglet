@@ -778,6 +778,364 @@ public sealed class FrogBindTests : IDisposable
         Assert.Equal("String_", BindNames.Parameter("String", 5, taken));
     }
 
+    // ───────────────────────────── C types, one spelling at a time ─────────────────────────────
+
+    [Theory]
+    [InlineData("short", "Scalar|Int16|short||")]
+    [InlineData("unsigned short int", "Scalar|UInt16|unsigned short||")]
+    [InlineData("long long", "Scalar|Int64|long long||")]
+    [InlineData("unsigned long long int", "Scalar|UInt64|unsigned long long||")]
+    [InlineData("long", "Scalar|CLong|long||")]
+    [InlineData("unsigned long", "Scalar|CULong|unsigned long||")]
+    [InlineData("unsigned", "Scalar|UInt32|unsigned||")]
+    [InlineData("signed", "Scalar|Int32|signed||")]
+    [InlineData("int", "Scalar|Int32|int||")]
+    [InlineData("const int", "Scalar|Int32|int|const|")]
+    [InlineData("volatile int", "Scalar|Int32|int||")]
+    [InlineData("int __attribute__((aligned(8)))", "Scalar|Int32|int||")]
+    [InlineData("char", "Scalar|Int8|char| char plain|")]
+    [InlineData("signed char", "Scalar|Int8|signed char| char|")]
+    [InlineData("unsigned char", "Scalar|UInt8|unsigned char| char|")]
+    [InlineData("float", "Scalar|Float32|float||")]
+    [InlineData("double", "Scalar|Float|double||")]
+    [InlineData("long double", "Unsupported|||long double has no Froglet type|")]
+    [InlineData("_Atomic int", "Unsupported|||an atomic type|")]
+    [InlineData("volatile", "Unsupported|||no type|")]
+    [InlineData("frob", "Unsupported|||'frob' is not a type frog bind knows|")]
+    [InlineData("int[4]", "Array|||an array|")]
+    [InlineData("void (*)(int)", "Function||||")]
+    [InlineData("va_list", "Unsupported|||a va_list|")]
+    [InlineData("struct nope", "Unsupported|||a struct the headers never declare|")]
+    [InlineData("struct point", "Record||| record point_t|")]
+    [InlineData("point_t", "Record||| record point_t|")]
+    [InlineData("enum mode", "Scalar|Int32|enum mode| enum|")]
+    [InlineData("mode_t2", "Scalar|Int32|mode_t2| enum|")]
+    [InlineData("my_int", "Scalar|Int32|my_int||")]
+    [InlineData("const my_int", "Scalar|Int32|my_int|const|")]
+    [InlineData("loop_a", "Unsupported|||typedefs nest too deeply|")]
+    [InlineData("int8_t", "Scalar|Int8|int8_t||")]
+    [InlineData("int16_t", "Scalar|Int16|int16_t||")]
+    [InlineData("int32_t", "Scalar|Int32|int32_t||")]
+    [InlineData("int64_t", "Scalar|Int64|int64_t||")]
+    [InlineData("std::int64_t", "Scalar|Int64|int64_t||")]
+    [InlineData("uint8_t", "Scalar|UInt8|uint8_t||")]
+    [InlineData("uint16_t", "Scalar|UInt16|uint16_t||")]
+    [InlineData("uint32_t", "Scalar|UInt32|uint32_t||")]
+    [InlineData("uint64_t", "Scalar|UInt64|uint64_t||")]
+    [InlineData("size_t", "Scalar|UInt64|size_t||")]
+    [InlineData("ssize_t", "Scalar|Int64|ssize_t||")]
+    [InlineData("ptrdiff_t", "Scalar|Int64|ptrdiff_t||")]
+    [InlineData("intptr_t", "Scalar|Int64|intptr_t||")]
+    [InlineData("uintptr_t", "Scalar|UInt64|uintptr_t||")]
+    [InlineData("bool", "Scalar|Bool|bool||")]
+    [InlineData("_Bool", "Scalar|Bool|_Bool||")]
+    [InlineData("char *", "Pointer||||-> Scalar|Int8|char| char plain|")]
+    [InlineData("const char *", "Pointer||||-> Scalar|Int8|char|const char plain|")]
+    [InlineData("char *const", "Pointer|||const|-> Scalar|Int8|char| char plain|")]
+    [InlineData("char *restrict", "Pointer||||-> Scalar|Int8|char| char plain|")]
+    [InlineData("char *__restrict", "Pointer||||-> Scalar|Int8|char| char plain|")]
+    [InlineData("char *__restrict__", "Pointer||||-> Scalar|Int8|char| char plain|")]
+    [InlineData("char * _Nonnull", "Pointer||||-> Scalar|Int8|char| char plain|")]
+    [InlineData("char * _Nullable", "Pointer||||-> Scalar|Int8|char| char plain|")]
+    [InlineData("char * _Null_unspecified", "Pointer||||-> Scalar|Int8|char| char plain|")]
+    [InlineData("char *volatile", "Pointer||||-> Scalar|Int8|char| char plain|")]
+    [InlineData("char *__unaligned", "Pointer||||-> Scalar|Int8|char| char plain|")]
+    [InlineData("int **", "Pointer||||-> Pointer||||-> Scalar|Int32|int||")]
+    [InlineData("text_t", "Pointer||||-> Scalar|Int8|char|const char plain|")]
+    [InlineData("const text_t", "Pointer|||const|-> Scalar|Int8|char|const char plain|")]
+    public void ACSpellingResolvesToItsFrogletTypeOrItsReason(string spelling, string expected)
+    {
+        CRecord point = new() { Id = "1", Tag = "point", TypedefName = "point_t", IsComplete = true };
+        CTypeResolver resolver = new(
+            new Dictionary<string, string> { ["my_int"] = "int", ["loop_a"] = "loop_b", ["loop_b"] = "loop_a", ["text_t"] = "const char *" },
+            new Dictionary<string, CRecord> { ["point_t"] = point },
+            new Dictionary<string, CRecord> { ["point"] = point },
+            ["mode"], ["mode_t2"]);
+        Assert.Equal(expected, Describe(resolver.Resolve(spelling)));
+
+        static string Describe(CType type) =>
+            $"{type.Kind}|{type.Scalar}|{type.ScalarSpelling}|{(type.IsConst ? "const" : "")}{(type.IsCharacter ? " char" : "")}" +
+            $"{(type.IsPlainChar ? " plain" : "")}{(type.IsEnum ? " enum" : "")}{(type.Record is { } record ? " record " + record.Name : "")}" +
+            $"{type.Reason}|{(type.Pointee is { } pointee ? "-> " + Describe(pointee) : "")}";
+    }
+
+    [Fact]
+    public void ARecordIsSpelledAsCWritesItAndMatchesEveryNameOfIt()
+    {
+        CRecord union = new() { Id = "1", Tag = "number", IsUnion = true };
+        CRecord tagged = new() { Id = "2", Tag = "point" };
+        CRecord named = new() { Id = "3", Tag = "point_s", TypedefName = "point_t" };
+        Assert.Equal("union number", union.CSpelling);
+        Assert.Equal("struct point", tagged.CSpelling);
+        Assert.Equal("point_t", named.CSpelling);
+        Assert.True(tagged.Matches("point"));
+        Assert.True(tagged.Matches("struct point"));
+        Assert.True(named.Matches("point_t"));
+        Assert.True(named.Matches("point_s"));
+        Assert.False(named.Matches("point"));
+        Assert.False(tagged.Matches("struct other"));
+    }
+
+    // ───────────────────────────── names ─────────────────────────────
+
+    [Theory]
+    [InlineData("sqlite3_close_v2", "sqlite3", "close")]
+    [InlineData("sqlite3_db_release_memory", "sqlite3", null)]
+    [InlineData("SDL_DestroyWindow", "SDL_Window", "destroy")]
+    [InlineData("xmlFreeDoc", "xmlDoc", "free")]
+    [InlineData("gzclose", "gzFile_s", "close")]
+    [InlineData("close", "file", "close")]
+    [InlineData("tally_close_now", "tally", null)]
+    [InlineData("tally_sum", "tally", null)]
+    public void AReleaseOfARecordEndsWithItsCloseWordAndOnlyItsOwnWordsOrAVersion(string function, string record, string? expected) =>
+        Assert.Equal(expected, BindNames.ReleaseWord(function, record));
+
+    [Theory]
+    [InlineData("sqlite3_", new[] { "sqlite3_" }, "Sqlite3")]
+    [InlineData("a_b_c", new[] { "a_", "b_" }, "BC")]
+    [InlineData("__", new string[0], "C")]
+    [InlineData("_9lives", new string[0], "C9lives")]
+    [InlineData("error", new string[0], "ErrorHandle")]
+    [InlineData("result", new string[0], "ResultHandle")]
+    [InlineData("option", new string[0], "OptionHandle")]
+    [InlineData("object", new string[0], "ObjectHandle")]
+    [InlineData("any", new string[0], "AnyHandle")]
+    [InlineData("disposable", new string[0], "DisposableHandle")]
+    public void ATypeNameDropsOnlyTheFirstPrefixThatLeavesSomething(string cName, string[] prefixes, string expected) =>
+        Assert.Equal(expected, BindNames.TypeName(cName, prefixes));
+
+    [Theory]
+    [InlineData("handle")] [InlineData("close")] [InlineData("free")] [InlineData("record")] [InlineData("match")]
+    [InlineData("newtype")] [InlineData("extern")] [InlineData("async")] [InlineData("await")] [InlineData("yield")]
+    [InlineData("type")] [InlineData("with")] [InlineData("when")] [InlineData("where")] [InlineData("spawn")]
+    [InlineData("worker")] [InlineData("it")] [InlineData("self")] [InlineData("default")] [InlineData("new")]
+    [InlineData("operator")] [InlineData("unit")] [InlineData("platform")]
+    public void AContextualKeywordIsNeverAParameterName(string word) =>
+        Assert.Equal(word + "_", BindNames.Parameter(word, 0, new HashSet<string>()));
+
+    [Fact]
+    public void ARepeatedParameterNameIsNumberedFromTwo()
+    {
+        HashSet<string> taken = [];
+        Assert.Equal(["x", "x2", "x3"], new[] { BindNames.Parameter("x", 0, taken), BindNames.Parameter("x", 1, taken), BindNames.Parameter("x", 2, taken) });
+        Assert.Equal(["tally", "open"], BindNames.Words("_tally__open"));
+    }
+
+    [Theory]
+    [InlineData("gzclose", "close")]
+    [InlineData("tally_initialize", null)]
+    public void ACloseWordMayEndAWord(string function, string? expected) => Assert.Equal(expected, BindNames.CloseWord(function));
+
+    [Theory]
+    [InlineData("tally_initialize", "init")]
+    [InlineData("gz_dopen", "open")]
+    [InlineData("xmlNewDoc", "new")]
+    public void AnOwnerWordMayStartOrEndAWord(string function, string expected) => Assert.Equal(expected, BindNames.OwnerWord(function));
+
+    [Theory]
+    [InlineData("Bool", "bool")] [InlineData("Int8", "int8_t")] [InlineData("Int16", "int16_t")] [InlineData("Int32", "int32_t")]
+    [InlineData("Int64", "int64_t")] [InlineData("Int", "int64_t")] [InlineData("UInt8", "uint8_t")] [InlineData("Byte", "uint8_t")]
+    [InlineData("UInt16", "uint16_t")] [InlineData("UInt32", "uint32_t")] [InlineData("UInt64", "uint64_t")] [InlineData("CLong", "long")]
+    [InlineData("CULong", "unsigned long")] [InlineData("Float32", "float")] [InlineData("Float", "double")]
+    public void AScalarHasTheCTypeFrogletsBackendsUse(string scalar, string expected) => Assert.Equal(expected, BindNames.CTypeOf(scalar));
+
+    // ───────────────────────────── what frog bind writes and checks ─────────────────────────────
+
+    [BindFact]
+    public async Task EachFileSaysWhetherItWasWrittenUpdatedUnchangedKeptOrRemoved()
+    {
+        string package = Package("tally", "tally/tally.h");
+        await File.WriteAllTextAsync(Path.Combine(package, FrogBindRules.FileName), TallyRules + "\n");
+        FrogBind bind = new(package, ClangTool.Find(null));
+        Dictionary<string, string> first = (await bind.WriteAsync(await bind.GenerateAsync(null, null, CancellationToken.None), CancellationToken.None)).ToDictionary();
+        Assert.All(first.Where(entry => entry.Key != FrogBindRules.FileName), entry => Assert.Equal("written", entry.Value));
+        Assert.Equal("updated", first[FrogBindRules.FileName]);
+        Assert.Contains("shim/shim.c", first.Keys);
+
+        Dictionary<string, string> second = (await bind.WriteAsync(await bind.GenerateAsync(null, null, CancellationToken.None), CancellationToken.None)).ToDictionary();
+        Assert.Equal("unchanged", second["tally_raw.flet"]);
+        Assert.Equal("unchanged", second["shim/shim.c"]);
+        Assert.Equal("kept (yours)", second["tally.flet"]);
+
+        // Without the macro rule and the static inline function, nothing needs a shim: frog bind's own shim goes.
+        string header = Path.Combine(package, "vendor", "tally.h");
+        File.WriteAllText(header, File.ReadAllText(header).Replace("static inline int64_t tally_twice(int64_t value) { return value * 2; }", ""));
+        string rules = TallyRules.Replace("macro TALLY_SQUARE(x: int64_t): int64_t", "");
+        Dictionary<string, string> third = (await bind.WriteAsync(await bind.GenerateAsync(rules, null, CancellationToken.None), CancellationToken.None)).ToDictionary();
+        Assert.Equal("updated", third["tally_raw.flet"]);
+        Assert.Equal("removed", third["shim/shim.c"]);
+        Assert.False(File.Exists(Path.Combine(package, "shim", "shim.c")));
+
+        // A shim/shim.c the author wrote is never removed.
+        File.WriteAllText(Path.Combine(package, "shim", "shim.c"), "/* mine */\n");
+        Dictionary<string, string> fourth = (await bind.WriteAsync(await bind.GenerateAsync(rules, null, CancellationToken.None), CancellationToken.None)).ToDictionary();
+        Assert.DoesNotContain("shim/shim.c", fourth.Keys);
+        Assert.Equal("/* mine */\n", Read(package, "shim/shim.c"));
+    }
+
+    [BindFact]
+    public async Task AStaleFileIsReportedWithItsFirstDifferingLine()
+    {
+        string package = Package("tally", "tally/tally.h");
+        await Bind(package, TallyRules);
+        string raw = Path.Combine(package, "tally_raw.flet");
+        string[] lines = File.ReadAllLines(raw);
+        int changed = Array.FindIndex(lines, line => line.Contains("fun tally_sum(", StringComparison.Ordinal));
+        string original = lines[changed];
+        lines[changed] = original + " // " + new string('x', 120);
+        File.WriteAllLines(raw, lines);
+        File.WriteAllText(Path.Combine(package, "abi_check.c"), string.Join("\n", Read(package, "abi_check.c").Split('\n').Take(3)));
+        File.Delete(Path.Combine(package, "shim", "shim.c"));
+
+        BindCheckReport report = await new FrogBind(package, ClangTool.Find(null)).CheckAsync(CancellationToken.None);
+
+        Assert.False(report.Passed);
+        string committed = (original + " // " + new string('x', 120))[..107] + "...";
+        Assert.Contains(($"tally_raw.flet", $"line {changed + 1}: committed '{committed}', the headers now give '{original}'"), report.Stale);
+        // abi_check.c cut after its third line: the fourth is missing from what is committed.
+        Assert.Contains(report.Stale, stale => stale.Path == "abi_check.c" && stale.Difference.StartsWith("line 4: committed '(end of file)', the headers now give '", StringComparison.Ordinal));
+        Assert.Contains(("shim/shim.c", "missing"), report.Stale);
+        Assert.Empty(report.ManifestProblems);
+    }
+
+    [BindFact]
+    public async Task OnlyAStaleFileFailsTheCheck()
+    {
+        string package = Package("tally", "tally/tally.h");
+        await Bind(package, TallyRules);
+        int lines = Read(package, "tally_raw.flet").Split('\n').Length;
+        File.AppendAllText(Path.Combine(package, "tally_raw.flet"), "// an edit\n");
+        BindCheckReport report = await new FrogBind(package, ClangTool.Find(null)).CheckAsync(CancellationToken.None);
+        Assert.Equal([("tally_raw.flet", $"line {lines}: committed '// an edit', the headers now give ''")], report.Stale);
+        Assert.Empty(report.AbiFailures);
+        Assert.Empty(report.ManifestProblems);
+        Assert.False(report.Passed);
+    }
+
+    [BindFact]
+    public async Task AManifestThatIsMissingOrDeclaresOtherCapabilitiesFailsTheCheck()
+    {
+        string package = Package("tally", "tally/tally.h");
+        await Bind(package, TallyRules);
+        string manifest = Path.Combine(package, "froglet.fletproj");
+        File.WriteAllText(manifest, File.ReadAllText(manifest).Replace("capabilities ffi", "capabilities net"));
+        FrogBind bind = new(package, ClangTool.Find(null));
+        Assert.Equal(["froglet.fletproj does not declare 'capabilities ffi'"], (await bind.CheckAsync(CancellationToken.None)).ManifestProblems);
+        File.Delete(manifest);
+        Assert.Equal(["froglet.fletproj is missing"], (await bind.CheckAsync(CancellationToken.None)).ManifestProblems);
+    }
+
+    [BindFact]
+    public async Task AFolderWithoutRulesOrWithoutALibraryOrAHeaderIsRefused()
+    {
+        string package = Package("tally", "tally/tally.h");
+        FrogBind bind = new(package, ClangTool.Find(null));
+        FrogBindException noRules = await Assert.ThrowsAsync<FrogBindException>(() => bind.CheckAsync(CancellationToken.None));
+        Assert.EndsWith("bind.rules does not exist: this folder was not made by frog bind.", noRules.Message);
+
+        FrogBindException noLibrary = await Assert.ThrowsAsync<FrogBindException>(() => bind.GenerateAsync("lang c\nheader vendor/tally.h\n", null, CancellationToken.None));
+        Assert.Equal("No library name: frog bind needs --lib <name> (or a 'lib' line in bind.rules).", noLibrary.Message);
+        FrogBindException noHeader = await Assert.ThrowsAsync<FrogBindException>(() => bind.GenerateAsync("lang c\nlib tally\n", null, CancellationToken.None));
+        Assert.StartsWith("No header to read", noHeader.Message);
+        FrogBindSettings badName = new() { Library = "my-lib" };
+        badName.Headers.Add("vendor/tally.h");
+        FrogBindException badLibrary = await Assert.ThrowsAsync<FrogBindException>(() => bind.GenerateAsync(null, badName, CancellationToken.None));
+        Assert.Equal("'my-lib' is not a library name: letters, digits and underscores.", badLibrary.Message);
+    }
+
+    [BindFact]
+    public async Task TheCommandLineSettingsWriteTheDefaultRulesHeaderWhenThereAreNoRules()
+    {
+        string package = Package("tally", "tally/tally.h");
+        FrogBindSettings given = new() { Library = "tally" };
+        given.Headers.Add("vendor/tally.h");
+        BindOutput output = await new FrogBind(package, ClangTool.Find(null)).GenerateAsync(null, given, CancellationToken.None);
+        string rules = output.Files.Single(file => file.Path == FrogBindRules.FileName).Text;
+        Assert.StartsWith("# bind.rules — what frog bind reads to write this package, and the author's overrides of its defaults.\n", rules);
+        Assert.Contains("\nlib tally\n", rules);
+        Assert.Contains("\nheader vendor/tally.h\n", rules);
+    }
+
+    [BindFact]
+    public async Task ASystemHeaderIsFoundThroughTheIncludeFoldersOfTheRules()
+    {
+        string package = Package("tally", "tally/tally.h");
+        await Bind(package, "lang c\nlib tally\nheader <tally.h>\nincludedir vendor\n");
+        Assert.Contains("fun tally_sum(t: Tally): Int64", Read(package, "tally_raw.flet"));
+        Assert.Contains("#include <tally.h>", Read(package, "abi_check.c"));
+    }
+
+    // ───────────────────────────── what a C header can hold that cannot cross ─────────────────────────────
+
+    private const string ProbeHeader = """
+        #include <stddef.h>
+        #include <stdint.h>
+        typedef struct probe probe;
+        probe *probe_open(void);
+        void probe_close(probe *p);
+        const char *probe_name(probe *p);
+        int *probe_counts(probe *p);
+        void (*probe_handler(void))(int);
+        long double probe_precise(void);
+        typedef struct { union { int32_t a; float b; }; } probe_mixed;
+        probe_mixed probe_mixed_get(void);
+        short probe_short(unsigned short a, long long b, unsigned long long c, signed char d, unsigned char e, unsigned f);
+        int probe_log(const char *format, ...);
+        enum { PROBE_ANON = 2, PROBE_HUGE_ANON = 0xFFFFFFFFFFFFFFFFull };
+        enum probe_big { PROBE_BIG = 0xFFFFFFFFFFFFFFFFull, PROBE_WIDE = 0x100000000ull };
+        typedef enum { PROBE_NEG = -3000000000LL, PROBE_HUGE_T = 0xFFFFFFFFFFFFFFFFull } probe_neg;
+        """;
+
+    [BindFact]
+    public async Task WhatCannotCrossIsSkippedWithAReasonThatHoldsNoPathOfThisMachine()
+    {
+        string package = Path.Combine(_root, "probe");
+        Directory.CreateDirectory(Path.Combine(package, "vendor"));
+        File.WriteAllText(Path.Combine(package, "vendor", "probe.h"), ProbeHeader + "\n");
+        await Bind(package, "lang c\nlib probe\nheader vendor/probe.h\n");
+
+        string raw = Read(package, "probe_raw.flet");
+        Assert.DoesNotContain(_root, raw);
+        Assert.Contains("    fun probe_short(a: UInt16, b: Int64, c: UInt64, d: Int8, e: UInt8, f: UInt32): Int16\n", raw);
+        Assert.Contains("    const PROBE_NEG: Int64 = -3000000000\n", raw);
+        Assert.Contains("    const PROBE_WIDE: Int64 = 4294967296\n", raw);
+        Assert.Contains("    const PROBE_ANON: Int32 = 2\n", raw);
+        Assert.Contains("    // skipped: void (*probe_handler(void))(int): returns a function pointer\n", raw);
+        Assert.Contains("    // skipped: long double probe_precise(void): the result type 'long double': long double has no Froglet type\n", raw);
+        Assert.Contains("    // skipped: probe_mixed: it has an anonymous member (a record holds scalars only)\n", raw);
+        Assert.Contains("    // skipped: probe_mixed probe_mixed_get(void): returns probe_mixed by value: it has an anonymous member\n", raw);
+        Assert.Contains("    // skipped: enum probe_big: PROBE_BIG: a value above Int64.MaxValue, which a Froglet literal cannot write\n", raw);
+        Assert.Contains("    // skipped: probe_neg: PROBE_HUGE_T: a value above Int64.MaxValue, which a Froglet literal cannot write\n", raw);
+        Assert.Contains("    // skipped: anonymous enum: PROBE_HUGE_ANON: a value above Int64.MaxValue, which a Froglet literal cannot write\n", raw);
+        Assert.True((await new FrogBind(package, ClangTool.Find(null)).CheckAsync(CancellationToken.None)).Passed);
+    }
+
+    [BindFact]
+    public async Task ARuleOnWhatTheHeadersDoNotHaveOrOnWhatIsSkippedIsAnError()
+    {
+        string package = Path.Combine(_root, "probe");
+        Directory.CreateDirectory(Path.Combine(package, "vendor"));
+        File.WriteAllText(Path.Combine(package, "vendor", "probe.h"), ProbeHeader + "\n");
+        FrogBindRulesException error = await Assert.ThrowsAsync<FrogBindRulesException>(() => Bind(package, """
+            lang c
+            lib probe
+            header vendor/probe.h
+            handle prob P close probe_close
+            free probe_name probe_release
+            free probe_counts probe_close
+            owned probe_counts
+            param probe_log format String?
+            skip probe_precise
+            """));
+        Assert.Equal([
+            "bind.rules:4:8: 'prob' is not a struct of the headers; did you mean 'probe'?",
+            "bind.rules:5:17: 'probe_release' is not a function of the headers; did you mean 'probe_close'?",
+            "bind.rules:6:6: probe_counts does not return a string (int *): 'free' applies to char * results",
+            "bind.rules:7:7: probe_counts does not return a handle (int *): 'owned' applies to results of a handle's type",
+            "bind.rules:8:7: probe_log is skipped (variadic (Froglet cannot pass '...' yet)), so this rule changes nothing",
+        ], error.Diagnostics.Select(diagnostic => diagnostic.ToString()));
+    }
+
     // ───────────────────────────── helpers ─────────────────────────────
 
     private static string Fixtures { get; } = FixturesFolder();

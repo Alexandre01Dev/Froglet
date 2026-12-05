@@ -295,7 +295,8 @@ public sealed partial class CTypeResolver
 
     private static string StripAttributes(string text) => AttributePattern().Replace(text, "");
 
-    [GeneratedRegex(@"__attribute__\s*\(\(.*?\)\)")]
+    // One level of parentheses inside: __attribute__((aligned(8))).
+    [GeneratedRegex(@"__attribute__\s*\(\((?:[^()]|\([^()]*\))*\)\)")]
     private static partial Regex AttributePattern();
 
     /// <summary>The C width, in bytes, frog bind asserts for a Froglet scalar; 0 for <c>CLong</c>/<c>CULong</c>.</summary>

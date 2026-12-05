@@ -96,7 +96,7 @@ public sealed class BindWriter(FrogBindSettings settings, BindPlan plan, string 
                 if (any)
                     text.Append('\n');
                 foreach (CSkipped skipped in plan.Skipped.OrderBy(skipped => skipped.Name, StringComparer.Ordinal).ThenBy(skipped => skipped.Declaration, StringComparer.Ordinal))
-                    text.Append("    // skipped: ").Append(OneLine(skipped.Declaration)).Append(": ").Append(skipped.Reason).Append('\n');
+                    text.Append("    // skipped: ").Append(OneLine(skipped.Declaration)).Append(": ").Append(OneLine(skipped.Reason)).Append('\n');
                 if (plan.EmptyMacros > 0)
                     text.Append("    // ").Append(plan.EmptyMacros).Append(plan.EmptyMacros == 1 ? " macro has" : " macros have")
                         .Append(" no body (include guards and flags): nothing to bind.\n");
@@ -106,7 +106,15 @@ public sealed class BindWriter(FrogBindSettings settings, BindPlan plan, string 
         return text.ToString();
     }
 
-    private static string OneLine(string text) => string.Join(' ', text.Split(['\n', '\r', '\t'], StringSplitOptions.RemoveEmptyEntries)).Trim();
+    /// <summary>
+    /// The text on one line, with clang's names for anonymous types ("(anonymous struct at /path/x.h:3:9)") shortened to
+    /// "(anonymous struct)": a committed file holds no path of the machine that wrote it.
+    /// </summary>
+    private static string OneLine(string text) =>
+        AnonymousAt.Replace(string.Join(' ', text.Split(['\n', '\r', '\t'], StringSplitOptions.RemoveEmptyEntries)).Trim(), "($1)");
+
+    private static readonly System.Text.RegularExpressions.Regex AnonymousAt =
+        new(@"\(((?:anonymous|unnamed)(?: struct| union| enum)?) at [^)]*\)", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     // ───────────────────────────── shim ─────────────────────────────
 

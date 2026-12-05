@@ -142,15 +142,15 @@ public sealed class CBindPlanner(FrogBindSettings settings, FrogBindRules rules,
             {
                 if (skipped.Contains(name) || !taken.Add(name))
                     continue;
-                string type = unsigned ? (value is >= 0 and <= uint.MaxValue ? "UInt32" : "UInt64")
-                    : value is >= int.MinValue and <= int.MaxValue ? "Int32" : "Int64";
-                if (type == "UInt64" && value < 0)
+                // The reader marks a constant unsigned only when it is above Int64.MaxValue (it reads the rest as a long).
+                if (unsigned)
                 {
                     _plan.Skipped.Add(new CSkipped(name, $"{origin}: {name}", "a value above Int64.MaxValue, which a Froglet literal cannot write"));
                     continue;
                 }
-                string literal = unsigned ? ((ulong)value).ToString(CultureInfo.InvariantCulture) : value.ToString(CultureInfo.InvariantCulture);
-                constants.Add(new PlannedConstant(name, type, literal, $"({name}) == {literal}{(unsigned ? "ULL" : "LL")}", null));
+                string type = value is >= int.MinValue and <= int.MaxValue ? "Int32" : "Int64";
+                string literal = value.ToString(CultureInfo.InvariantCulture);
+                constants.Add(new PlannedConstant(name, type, literal, $"({name}) == {literal}LL", null));
             }
         }
         foreach (CConstant constant in model.Constants)
@@ -474,7 +474,10 @@ public sealed class CBindPlanner(FrogBindSettings settings, FrogBindRules rules,
             return ("String?", null, null);
         }
         if (freeRule is not null)
+        {
+            freeRule.Used = true;
             rules.Report(freeRule, 0, $"{function.Name} does not return a string ({function.ResultSpelling}): 'free' applies to char * results");
+        }
         if (type.Depth == 1 && HandleOf(pointee) is { } handle && handlesAllowed)
         {
             string? word = BindNames.OwnerWord(function.Name);
@@ -495,7 +498,10 @@ public sealed class CBindPlanner(FrogBindSettings settings, FrogBindRules rules,
             return ("Pointer?", null, $"borrowed? a {handle.Name} pointer: an owned rule makes it a new {handle.Name}");
         }
         if (owned is not null)
+        {
+            owned.Used = true;
             rules.Report(owned, 0, $"{function.Name} does not return a handle ({function.ResultSpelling}): 'owned' applies to results of a handle's type");
+        }
         if (borrowed is not null)
             borrowed.Used = true;
         return ("Pointer?", null, pointee.Kind == CTypeKind.Void || borrowed is not null ? null : "borrowed?");
@@ -543,12 +549,13 @@ public sealed class CBindPlanner(FrogBindSettings settings, FrogBindRules rules,
             return "it has bit-fields";
         if (record.Fields.Count == 0)
             return "it has no fields";
+        // An anonymous member first: clang spells its type with the header's path, which a committed file must not hold.
+        if (record.Fields.Any(field => field.Name.Length == 0))
+            return "it has an anonymous member";
         foreach ((string name, CType type) in record.Fields)
         {
             if (type.Kind != CTypeKind.Scalar)
                 return $"its field '{name}' is of type '{type.Spelling}', not a number or a bool";
-            if (name.Length == 0)
-                return "it has an anonymous member";
         }
         return null;
     }
@@ -620,14 +627,14 @@ public sealed class CBindPlanner(FrogBindSettings settings, FrogBindRules rules,
                 string? close = FrogBindRules.Closest(rule[0], declared);
                 rules.Report(rule, 0, $"'{rule[0]}' is not declared by the headers" + (close is null ? "" : $"; did you mean '{close}'?"));
             }
+            else if (_plan.Skipped.Any(skipped => skipped.Name == rule[0]))
+            {
+                rules.Report(rule, 0, $"{rule[0]} is skipped ({_plan.Skipped.First(skipped => skipped.Name == rule[0]).Reason}), so this rule changes nothing");
+            }
             else if (rule.Kind == "param")
             {
                 string? close = FrogBindRules.Closest(rule[1], _functions[rule[0]].Parameters.Select((parameter, index) => ParameterRuleName(parameter.Name, index)));
                 rules.Report(rule, 1, $"{rule[0]} has no parameter '{rule[1]}'" + (close is null ? "" : $"; did you mean '{close}'?"));
-            }
-            else if (_plan.Skipped.Any(skipped => skipped.Name == rule[0]))
-            {
-                rules.Report(rule, 0, $"{rule[0]} is skipped ({_plan.Skipped.First(skipped => skipped.Name == rule[0]).Reason}), so this rule changes nothing");
             }
             else if (rule.Kind is "free" or "owned" or "borrowed")
             {
