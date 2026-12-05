@@ -495,7 +495,7 @@ public readonly partial struct FletValue : IEquatable<FletValue>
         {
             if (Kind == other.Kind)
                 return EqualsNonStructural(other);
-            return IsNumber(Kind) && IsNumber(other.Kind) && AsFloat().Equals(other.AsFloat());
+            return IsNumber(Kind) && IsNumber(other.Kind) && AsFloat().Equals(other.AsFloat()); // NOSONAR: value equality of the language: exact, Int and Float compared as Float
         }
         if (Kind != other.Kind)
             return false;
@@ -511,7 +511,7 @@ public readonly partial struct FletValue : IEquatable<FletValue>
             FletValue right = pair.Right;
             if (left.Kind != right.Kind)
             {
-                if (!IsNumber(left.Kind) || !IsNumber(right.Kind) || !left.AsFloat().Equals(right.AsFloat()))
+                if (!IsNumber(left.Kind) || !IsNumber(right.Kind) || !left.AsFloat().Equals(right.AsFloat())) // NOSONAR: value equality of the language: exact, Int and Float compared as Float
                     return false;
                 continue;
             }
@@ -592,8 +592,8 @@ public readonly partial struct FletValue : IEquatable<FletValue>
     {
         FletValueKind.Null => true,
         FletValueKind.Bool or FletValueKind.Integer => _bits == other._bits,
-        FletValueKind.Float => FloatBits.Equals(other.FloatBits),
-        FletValueKind.Length => _auxiliary == other._auxiliary && FloatBits.Equals(other.FloatBits),
+        FletValueKind.Float => FloatBits.Equals(other.FloatBits), // NOSONAR: value equality of the language is exact (and hashes alike)
+        FletValueKind.Length => _auxiliary == other._auxiliary && FloatBits.Equals(other.FloatBits), // NOSONAR: value equality of the language is exact
         FletValueKind.LengthUnit => _bits == other._bits,
         FletValueKind.String => string.Equals(ReferenceText, other.ReferenceText, StringComparison.Ordinal),
         FletValueKind.NativeObject =>
@@ -941,40 +941,8 @@ public readonly partial struct FletValue : IEquatable<FletValue>
         }
     }
 
-    private static string FormatMap(FletMap value, FletValueDisplayContext context, int depth)
-    {
-        if (!context.EnterComposite(value))
-            return context.Append("{...}");
-        try
-        {
-            StringBuilder result = new();
-            result.Append(context.Append("{"));
-            bool first = true;
-            foreach (KeyValuePair<FletValue, FletValue> entry in value.Entries)
-            {
-                if (context.IsLimited)
-                    break;
-                if (!first)
-                    result.Append(context.Append(", "));
-                first = false;
-                if (context.IsLimited)
-                    break;
-                result.Append(entry.Key.ToDisplayString(context, depth + 1));
-                if (context.IsLimited)
-                    break;
-                result.Append(context.Append(": "));
-                if (!context.IsLimited)
-                    result.Append(entry.Value.ToDisplayString(context, depth + 1));
-            }
-            if (!context.IsLimited)
-                result.Append(context.Append("}"));
-            return result.ToString();
-        }
-        finally
-        {
-            context.LeaveComposite(value);
-        }
-    }
+    private static string FormatMap(FletMap value, FletValueDisplayContext context, int depth) =>
+        FormatEntries(value, "{", value.Entries, context, depth);
 
     private static string FormatSequence(
         object identity,

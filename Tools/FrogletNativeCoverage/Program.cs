@@ -40,8 +40,8 @@ foreach (string file in Directory.EnumerateFiles(root, "*.flet", SearchOption.Al
     if (emitted.IsSuccess) { native++; fullyNative++; continue; }
     string reason = emitted.FailureReason!.ToString();
     if (!reason.Contains("FLETC1501") && !reason.Contains("FLETC1502"))
-        reason = Regex.Replace(reason, "'[^']*'", "'…'");
-    reason = Regex.Replace(reason, "\\(return type\\)|\\(parameter \\d+\\)|\\(stack slot \\d+\\)", "(signature or slot)");
+        reason = Regex.Replace(reason, "'[^']*'", "'…'", RegexOptions.NonBacktracking);
+    reason = Regex.Replace(reason, "\\(return type\\)|\\(parameter \\d+\\)|\\(stack slot \\d+\\)", "(signature or slot)", RegexOptions.NonBacktracking);
     Note(reason, file);
 }
 Console.WriteLine($"programs {programs}, compile for the VM {compiled}, fully native {fullyNative}");

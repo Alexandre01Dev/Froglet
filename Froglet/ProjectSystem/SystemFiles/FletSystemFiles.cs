@@ -29,7 +29,7 @@ public sealed class FletSystemFilesResult(IReadOnlyList<FletSystemFile> files, I
 /// The systems' own files (FROGLET_SPEC.md §15.4.9) — <c>Info.plist</c> and the entitlements on Apple systems,
 /// <c>AndroidManifest.xml</c>, a Windows executable's application manifest or an MSIX package's
 /// <c>AppxManifest.xml</c>, a <c>.desktop</c> file, a Flatpak manifest, an AppStream metainfo file — made from
-/// <c>froglet.fletproj</c> and the fragments of <c>platforms/&lt;platform&gt;/</c>. They are products of the build: the
+/// <c>project.pad</c> and the fragments of <c>platforms/&lt;platform&gt;/</c>. They are products of the build: the
 /// same inputs give the same bytes, and nobody edits them.
 /// </summary>
 /// <example>
@@ -68,14 +68,14 @@ public static class FletSystemFiles
         {
             diagnostics.Report("FLET4214",
                 $"Packaging for {platform} needs the application's identifier: add 'app id com.example.{SafeName(identity.Name)}' " +
-                "to froglet.fletproj.",
+                $"to {FletProjectManifest.DefaultFileName}.",
                 platforms.Source, anchor);
         }
         bool msix = platform == "windows" && Setting(platforms, "windows", "package") == "msix";
         if (msix && platforms.Setting("windows", "publisher") is null)
         {
             diagnostics.Report("FLET4214",
-                "An MSIX package needs its publisher: add 'windows publisher \"CN=…\"' to froglet.fletproj.",
+                $"An MSIX package needs its publisher: add 'windows publisher \"CN=…\"' to {FletProjectManifest.DefaultFileName}.",
                 platforms.Source, anchor);
         }
         if (diagnostics.Count > 0)

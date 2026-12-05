@@ -7,9 +7,9 @@ natively, the way Kotlin Multiplatform does with `expect`/`actual` and cinterop:
   `windows`, to Apple's Mach (`mach_absolute_time`) on `apple`, and to the C library (`clock`) on the other `unix`
   systems. `apple` is more precise than `unix`, so macOS and iOS take the Apple variant;
 - **native commands**: `systemName()` runs one command per system, chosen by `when platform`, through `std.process`.
-  `froglet.fletproj` requests it with `capability process`: without that line, `include std.process` is FLET4202.
+  `project.pad` requests it with `capability process`: without that line, `include std.process` is FLET4202.
   iOS starts no other program, so its arm answers without one;
-- **device capabilities**: `locationStatus()` asks `std.permissions` about the position, which `froglet.fletproj`
+- **device capabilities**: `locationStatus()` asks `std.permissions` about the position, which `project.pad`
   requests with a reason; `frog build --print-native-files` writes that reason into each system's files;
 - **every platform is checked at every compilation**: building on Linux also checks the Windows, macOS, Android and
   iOS programs, so a missing variant is an error on any machine.
@@ -53,7 +53,7 @@ Linux
 
 ## Asking for a device capability
 
-`froglet.fletproj` asks for the position with `capability location "Shows the weather where you are."`. At run time,
+`project.pad` asks for the position with `capability location "Shows the weather where you are."`. At run time,
 `std.permissions` says what the system answers:
 - on a desktop, which asks nothing, `"granted"`;
 - on a phone, `"prompt"` until the user has been asked, then `"granted"` or `"denied"`.
@@ -89,11 +89,11 @@ identity and the reason the user is shown:
 
 ## Requesting what the code uses
 
-Remove `capability process` from `froglet.fletproj` and `frog check` says, at the include:
+Remove `capability process` from `project.pad` and `frog check` says, at the include:
 
 ```text
 system.flet:1:9 FLET4202: 'std.process' uses the system's programs, started by std.process: add
-'capability process "<why your app uses it>"' to froglet.fletproj.
+'capability process "<why your app uses it>"' to project.pad.
 ```
 
 Remove the `ios` arm of `systemName()`: `frog check` says that the `when platform` misses ios (FLET4140), on a Linux

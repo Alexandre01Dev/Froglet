@@ -113,6 +113,13 @@ public sealed class FrogHttpRegistry : IFrogRegistry, IDisposable
         await Read(response, cancellationToken);
     }
 
+    /// <summary>What to do when the registry is out of reach; a registry on a local network is so off that network.</summary>
+    private string UnreachableHint() =>
+        FrogToolchain.IsLocalNetworkHost(_base)
+            ? $"{_base.Host} is on a local network: connect to that network, or use another registry for this command " +
+              "(--registry <url|folder>). frog doctor shows which registry is configured."
+            : "Check the registry address, or run one locally: frog registry serve";
+
     private async Task<HttpResponseMessage> Send(
         HttpMethod method, string relative, HttpContent? content, string? token, CancellationToken cancellationToken,
         string? signatureHeader = null)
@@ -129,11 +136,11 @@ public sealed class FrogHttpRegistry : IFrogRegistry, IDisposable
         catch (HttpRequestException exception)
         {
             throw new FrogPackageException($"The registry {Location} is unreachable: {exception.Message}", exception,
-                "Check the registry address, or run one locally: frog registry serve");
+                UnreachableHint());
         }
         catch (TaskCanceledException exception) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new FrogPackageException($"The registry {Location} does not answer.", exception);
+            throw new FrogPackageException($"The registry {Location} does not answer.", exception, UnreachableHint());
         }
     }
 

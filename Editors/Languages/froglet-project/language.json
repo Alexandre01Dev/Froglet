@@ -8,9 +8,13 @@
     "Froglet Project",
     "froglet-project"
   ],
-  "description": "froglet.fletproj, a project's manifest (includes, startup, features).",
+  "description": "project.pad, a project's manifest (Docs/MANIFEST.md): the project block; froglet.fletproj, its old name, and the line format are read until their end of support.",
   "match": {
+    "extensions": [
+      ".pad"
+    ],
     "filenames": [
+      "project.pad",
       "froglet.fletproj"
     ]
   },
@@ -32,7 +36,7 @@
     },
     "neovim": {
       "detect": "generated",
-      "filetype": "json"
+      "filetype": "fletproj"
     }
   }
 }

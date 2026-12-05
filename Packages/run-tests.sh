@@ -35,11 +35,11 @@ fi
 
 failed=0
 for name in "${ORDER[@]}"; do
-    [[ -d "$HERE/$name" && -f "$HERE/$name/froglet.fletproj" ]] || continue
+    [[ -d "$HERE/$name" && -f "$HERE/$name/project.pad" ]] || continue
     cp -R "$HERE/$name" "$WORK/$name"
     cd "$WORK/$name"
     rm -rf .frog frog.lock
-    if grep -q '^dependency\|^native .* source' froglet.fletproj; then
+    if grep -q '^dependency\|^native .* source' project.pad; then
         "$FROG" install --plain --allow-capability ffi >"$WORK/$name.install.log" 2>&1 \
             || { cat "$WORK/$name.install.log"; echo "FAILED install: $name"; failed=1; continue; }
     fi

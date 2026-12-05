@@ -255,9 +255,12 @@ internal sealed class FletPriorityQueue
     internal static string FormatPriority(double priority) =>
         priority.ToString("G", CultureInfo.InvariantCulture);
 
-    private static bool Precedes(in Entry left, in Entry right) =>
-        left.Priority < right.Priority ||
-        (left.Priority == right.Priority && left.Sequence < right.Sequence);
+    // Push refuses NaN, so CompareTo orders exactly as < and == would; equal priorities pop in push order.
+    private static bool Precedes(in Entry left, in Entry right)
+    {
+        int order = left.Priority.CompareTo(right.Priority);
+        return order < 0 || (order == 0 && left.Sequence < right.Sequence);
+    }
 
     private readonly record struct Entry(FletValue Item, double Priority, long Sequence);
 }

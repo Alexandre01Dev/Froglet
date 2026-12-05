@@ -329,7 +329,8 @@
             "maxStartupDeclarations", "runnerOverrides", "featureKeyword", "featurePermissions"
           ],
           "properties": {
-            "fileName": { "const": "froglet.fletproj" },
+            "fileName": { "const": "project.pad" },
+            "legacyFileName": { "const": "froglet.fletproj" },
             "declarationKeyword": { "const": "include" },
             "commentPrefix": { "const": "#" },
             "optionalSemicolon": { "const": true },

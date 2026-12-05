@@ -123,7 +123,7 @@ const messages = () => sent.map(item => item.message);
 async function until(predicate, ms = 60_000) {
     const deadline = Date.now() + ms;
     while (Date.now() < deadline) {
-        const found = messages().find(predicate);
+        const found = messages().find(message => predicate(message));
         if (found) return found;
         await new Promise(resolve => setTimeout(resolve, 20));
     }

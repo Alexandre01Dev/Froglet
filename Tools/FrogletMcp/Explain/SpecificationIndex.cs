@@ -57,7 +57,7 @@ public static partial class SpecificationIndex
                 continue;
             }
             // A list item starts a paragraph of its own: one item usually explains one rule.
-            if (paragraph.Length > 0 && Regex.IsMatch(line, @"^\s*([-*]|\d+\.)\s"))
+            if (paragraph.Length > 0 && Regex.IsMatch(line, @"^\s*([-*]|\d+\.)\s", RegexOptions.NonBacktracking))
                 Flush();
             if (paragraph.Length > 0)
                 paragraph.Append(' ');

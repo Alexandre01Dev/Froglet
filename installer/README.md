@@ -1,0 +1,85 @@
+# Installing frog
+
+| Where | How | What it installs |
+|---|---|---|
+| Windows | `frog-setup-<version>-win-x64.exe` | frog, and the parts ticked: language server, VS Code extension, FrogLight, registry |
+| Windows | `irm <release>/install.ps1 \| iex` | frog, the registry; then offers `frog setup` |
+| macOS, Linux | `curl -fsSL <release>/install.sh \| sh` | frog, the registry; then offers `frog setup` |
+| macOS, Linux | `brew install alexandre/frog/frog` ([homebrew/](homebrew/README.md)) | frog and the language server |
+
+`<release>` is `https://forge.home.taillet.net/alexandre/froglet/releases/download/frog-v<version>`. The scripts
+find the newest `frog-v*` release themselves.
+
+Everything goes to `~/.frog` (`%USERPROFILE%\.frog`, or `FROG_HOME`): programs in `bin/`, the registry in `config`.
+Then:
+
+- `frog doctor` lists each part — frog on the PATH, the registry, the language server, the VS Code extension,
+  FrogLight, a C compiler for `--native` — and the command that fixes what is missing.
+- `frog setup` installs what is missing, asking first (`--yes`, `--only registry,lsp,vscode,froglight`).
+- `frog update --self` (or `frog update` outside a project) updates frog and what `frog setup` installed.
+
+## The parts
+
+- **frog**: one file that embeds the .NET runtime (`Tools/FrogCli`).
+- **Language server**: `froglet-lsp`, also one file with the runtime inside, so editors need no .NET. The VS Code
+  extension finds it on the PATH first; the extension also carries a portable server for machines with the .NET 10
+  runtime (`Editors/VSCode/scripts/bundle-server.js`).
+- **VS Code extension**: `froglet-language-<version>.vsix`, installed with `code --install-extension`.
+- **FrogLight**: built from the lilyframe repository (`native/froglight`); a release carries it for the platforms it
+  was given (`build-release.sh --froglight <rid>=<file>`).
+- **Registry**: `registry = <url>` in `~/.frog/config`, used when neither `--registry`, `FROG_REGISTRY` nor the
+  manifest names one. The URL is `FrogToolchain.RegistryUrl`, repeated in `install.ps1`, `install.sh` and
+  `windows/frog.iss`.
+
+## Making a release
+
+1. Bump `FrogVersion.Text` (`Froglet.Packages/FrogHttpRegistry.cs`); a published release is never replaced.
+2. Build every platform into one folder (Git Bash on the PC, or the agents VM; the Windows setup is built only on
+   Windows):
+
+   ```sh
+   bash installer/release/build-release.sh --froglight win-x64=<path>/froglight.exe
+   ```
+
+3. Publish it as the Forgejo release `frog-v<version>`, on the PC that holds the token:
+
+   ```powershell
+   .\installer\release\publish-release.ps1 -Dir artifacts\release\<version>
+   ```
+
+4. Update the Homebrew tap: `bash installer/homebrew/update-tap.sh artifacts/release/<version>/frog.rb`.
+
+A release folder can also be used as it is, without the forge: `FROG_DOWNLOAD_BASE=<folder or https URL>` for the
+scripts and frog, or `frog setup --from <folder>`.
+
+## The forge asks for a token
+
+The forge is behind an authenticating proxy that lets through LAN requests carrying a Forgejo token. Until releases
+are public somewhere, the installers and frog send `FROG_DOWNLOAD_TOKEN` (Homebrew: `HOMEBREW_FROG_DOWNLOAD_TOKEN`)
+with their requests to the forge, and only to it. The Windows setup needs nothing: it carries its parts.
+
+## Windows setup: why Inno Setup
+
+[`windows/frog.iss`](windows/frog.iss), compiled by Inno Setup 6 (`ISCC.exe`; `winget install JRSoftware.InnoSetup`).
+
+- It makes the single `.exe` asked for; WiX makes an `.msi` and needs its Burn bundler on top for an `.exe`.
+- Per-user without administrator rights (`PrivilegesRequired=lowest`), a components page, an uninstall entry in
+  Settings > Apps, and upgrades in place by its fixed `AppId`: all built in, in one script file.
+- Licence: Inno Setup is free; since 6.5 its authors ask commercial users to buy a licence, which its licence text
+  does not require. WiX v6 and later ask organisations that make money with it for the Open Source Maintenance Fee.
+  Both are worth a look before frog is sold.
+- The setup copies the ticked parts to `~\.frog\share` and runs `frog setup --yes --only <parts>`, so the setup and
+  the command line install them the same way; its log is `~\.frog\setup.log`.
+
+## Signing (not done yet)
+
+- **Windows**: the setup and `frog.exe` are unsigned, so SmartScreen warns ("Windows protected your PC" → More info →
+  Run anyway). Signing needs a code-signing certificate — an OV or EV certificate from a CA (EV removes the
+  SmartScreen warning at once; OV builds reputation over downloads), or Azure Trusted Signing — and `signtool sign
+  /fd sha256 /tr <timestamp URL> /td sha256` on `frog.exe`, `froglet-lsp.exe` and the setup (Inno Setup's `SignTool=`
+  setting signs the setup and its uninstaller).
+- **macOS**: the programs are built off a Mac and unsigned; the installers sign them ad hoc on the machine, which is
+  enough for a program the user installed themself. Distribution without that step needs an Apple Developer ID
+  certificate, a hardened-runtime signature and notarization (`xcrun notarytool`).
+- **Linux**: the `.sha256` files and `release.json` are checked by every installer; a detached signature (minisign or
+  GPG) of `release.json` would let them check who made the release, not only that it arrived whole.

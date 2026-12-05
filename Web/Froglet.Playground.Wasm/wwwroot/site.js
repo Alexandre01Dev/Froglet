@@ -224,21 +224,27 @@ async function run() {
 
     const source = state.editor.getValue();
     const stdin = ui.stdin.value;
-    const result = await runner.run(source, { stdin: stdin === "" ? null : stdin, timeoutMs: Number(ui.timeout.value) });
-    state.lastResult = result;
-    state.runDiagnostics = result.diagnostics;
-    state.editor.setRunMarkers(result.diagnostics.filter(d => d.phase === "runtime"));
-    renderOutput(result);
-    renderProblems();
-
-    state.running = false;
-    ui.stop.hidden = true;
-    ui.run.disabled = false;
-    setEngine("ready", "Ready");
-    state.runs = (state.runs ?? 0) + 1;
+    try {
+        const result = await runner.run(source, { stdin: stdin === "" ? null : stdin, timeoutMs: Number(ui.timeout.value) });
+        state.lastResult = result;
+        state.runDiagnostics = result.diagnostics;
+        state.editor.setRunMarkers(result.diagnostics.filter(d => d.phase === "runtime"));
+        renderOutput(result);
+        renderProblems();
+        setEngine("ready", "Ready");
+        state.runs = (state.runs ?? 0) + 1;
+    } catch (error) {
+        // A runner that fails (its worker gone) must not leave Run disabled for good.
+        ui.output.replaceChildren(Object.assign(document.createElement("span"), { className: "placeholder", textContent: `The run failed: ${error?.message ?? error}` }));
+        setEngine("error", "Run failed");
+    } finally {
+        state.running = false;
+        ui.stop.hidden = true;
+        ui.run.disabled = false;
+    }
 }
 
-ui.run.addEventListener("click", run);
+ui.run.addEventListener("click", () => void run()); // run settles on its own: a failure is shown in the output
 ui.stop.addEventListener("click", () => runner.stop());
 function clearOutput() {
     ui.output.replaceChildren(Object.assign(document.createElement("span"), { className: "placeholder", textContent: "The program's output will appear here." }));
@@ -251,7 +257,7 @@ ui.clear.addEventListener("click", clearOutput);
 document.addEventListener("keydown", event => {
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
         event.preventDefault();
-        run();
+        void run();
     }
 });
 
@@ -379,7 +385,13 @@ function textareaEditor(source) {
     ui.editor.replaceChildren(area);
     let timer;
     const analyse = async () => {
-        const result = await language.compile(area.value);
+        let result;
+        try {
+            result = await language.compile(area.value);
+        } catch (error) {
+            console.warn("[playground] analysis failed:", error);
+            return;
+        }
         state.lspDiagnostics = result.diagnostics.map(d => ({
             severity: { error: 1, warning: 2, information: 3, hint: 4 }[d.severity] ?? 1,
             code: d.code, message: d.message,
@@ -399,11 +411,11 @@ function textareaEditor(source) {
             area.setRangeText("    ", area.selectionStart, area.selectionEnd, "end");
         }
     });
-    analyse();
+    void analyse(); // settles on its own: a failed analysis is logged
     return {
         kind: "textarea",
         getValue: () => area.value,
-        setValue: text => { area.value = text; analyse(); },
+        setValue: text => { area.value = text; void analyse(); },
         focus: () => area.focus(),
         reveal(line, column) {
             const lines = area.value.split("\n");
@@ -446,4 +458,4 @@ async function start() {
     state.editorReady = true;
 }
 
-start();
+start().catch(error => console.error("[playground] could not start:", error));

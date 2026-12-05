@@ -1,7 +1,0 @@
-name notes
-version 1.4.0
-include std
-startup main.flet root
-platforms windows
-app id com.example.notes
-capability camera

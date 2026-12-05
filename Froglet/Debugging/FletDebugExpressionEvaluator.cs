@@ -411,7 +411,7 @@ internal static class FletDebugExpressionEvaluator
         {
             return left.Kind == FletValueKind.Integer && right.Kind == FletValueKind.Integer
                 ? left.AsInteger() == right.AsInteger()
-                : left.AsFloat() == right.AsFloat();
+                : left.AsFloat() == right.AsFloat(); // NOSONAR: the debugger evaluates the language's exact ==, no tolerance
         }
 
         if (left.Kind != right.Kind)

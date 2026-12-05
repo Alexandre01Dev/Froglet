@@ -1,2 +1,4 @@
 *.vsix
 node_modules/
+# Published by scripts/bundle-server.js for the .vsix.
+server/

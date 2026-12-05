@@ -46,5 +46,5 @@ public static class FrogForbidMessages
             ? $"Choose a package that does not need '{forbid.Name}' (frog search hides the ones that do), or one that " +
               $"declares it optional. "
             : "Choose another package. ") +
-        $"Only editing line {forbid.Line} of {FletProjectManifest.DefaultFileName} lifts the ban; no option does.";
+        $"Only editing line {forbid.Line} of {forbid.FileName} lifts the ban; no option does.";
 }

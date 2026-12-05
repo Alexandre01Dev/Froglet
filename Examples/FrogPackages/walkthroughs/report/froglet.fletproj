@@ -1,8 +1,0 @@
-# froglet.fletproj — an application with no dependency yet: add.md and yank.md add json to it.
-name        report
-version     0.1.0
-froglet     0.1
-description A city report in JSON, for the package walkthroughs
-
-include std
-startup main.flet root

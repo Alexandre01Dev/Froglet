@@ -198,7 +198,7 @@ public sealed class FrogNativeInstaller
                     $"{package.Name} {package.Version} downloads or builds native code but does not declare " +
                     $"'capabilities {FletCapabilities.Ffi}': frog fetches or builds native code only for a package that " +
                     "says it calls it.",
-                    "Ask the package's author to add the line; registries refuse such a package.");
+                    "Ask the package's author to declare it; registries refuse such a package.");
             }
 
             string folder = FletPackageLayout.PackageDirectory(_project.Directory, package.Name);
@@ -604,7 +604,7 @@ public sealed class FrogNativeInstaller
         }
         else
         {
-            path = Path.Combine(FletPackageLayout.PackageDirectory(_project.Directory, package.Name), FletProjectManifest.DefaultFileName);
+            path = FletProjectManifest.PathIn(FletPackageLayout.PackageDirectory(_project.Directory, package.Name));
             text = File.Exists(path) ? File.ReadAllText(path) : "";
         }
         return FletProjectManifest.ParsePackageManifest(text, path).Manifest?.Package ?? FletPackageMetadata.Empty;
@@ -661,8 +661,7 @@ public sealed class FrogNativeInstaller
             owners.Add((ProjectOwner, project.Package, ProjectInputs(project, project.Package)));
         foreach (FletLockedLibrary package in packageLock?.Packages ?? [])
         {
-            string manifest = Path.Combine(FletPackageLayout.PackageDirectory(project.Directory, package.Name),
-                FletProjectManifest.DefaultFileName);
+            string manifest = FletProjectManifest.PathIn(FletPackageLayout.PackageDirectory(project.Directory, package.Name));
             if (!File.Exists(manifest))
                 continue;
             FletPackageMetadata? metadata = FletProjectManifest.ParsePackageManifest(File.ReadAllText(manifest), manifest)

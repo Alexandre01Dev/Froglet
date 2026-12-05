@@ -1,3 +1,4 @@
+using Froglet.ProjectSystem;
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 using Froglet.Mcp.Tests.Harness;
@@ -48,7 +49,7 @@ public sealed class EndToEndTests : IDisposable
     [Fact]
     public async Task TheMcpJsonThatFrogAiSkillsWritesStartsAWorkingServer()
     {
-        _folder.Write("froglet.fletproj", "include std\n");
+        _folder.Write($"{FletProjectManifest.DefaultFileName}", "include std\n");
         _folder.Write("main.flet", "print(missing)\n");
 
         ProcessStartInfo start = new("dotnet")

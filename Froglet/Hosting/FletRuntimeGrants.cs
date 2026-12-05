@@ -9,15 +9,20 @@ namespace Froglet.Hosting;
 /// </summary>
 /// <remarks>
 /// <para>
-/// An application grants with the <c>capability</c> lines LilyFrame's hosts already read (FROGLET_SPEC.md §15.4.8),
-/// relative folders taken from the manifest's folder:
+/// An application grants with the <c>capability</c> statements LilyFrame's hosts already read (FROGLET_SPEC.md
+/// §15.4.8), relative folders taken from the manifest's folder:
 /// </para>
 /// <code>
-/// capability net localhost:8080 api.example.com:443   # endpoints: host:port, host (any port), *:port, *.domain
-/// capability fs ./saves                               # read and write, in that folder and below
-/// capability fs-read ./assets ./config                # read only
-/// capability env HOME FROG_*                          # these variables (a trailing * is a prefix)
+/// project app {
+///     capability net "localhost:8080", "api.example.com:443"  // endpoints: host:port, host (any port), *:port, *.domain
+///     capability fs "saves"                                    // read and write, in that folder and below
+///     capability fs-read "assets", "config"                    // read only
+///     capability env HOME, "FROG_*"                            // these variables (a trailing * is a prefix)
+/// }
 /// </code>
+/// <para>
+/// A manifest still in the line format writes them as lines, unquoted (<c>capability net localhost:8080</c>).
+/// </para>
 /// <para>
 /// <c>capability net</c> without words grants every endpoint, <c>capability fs</c> and <c>fs-read</c> without words the
 /// manifest's folder, <c>capability env</c> without words every variable. A capability without a line is refused:
@@ -85,8 +90,12 @@ public sealed class FletRuntimeGrants
     /// <summary>The variable names granted (a trailing <c>*</c> is a prefix), or null when none is (empty: every one).</summary>
     public IReadOnlyList<string>? Env => _unrestricted ? [] : _env;
 
+    /// <summary>The manifest's file name, which the refusals tell to edit: <c>project.pad</c>, or the old name it still has.</summary>
+    public string ManifestName { get; private init; } = FletProjectManifest.DefaultFileName;
+
     /// <summary>
-    /// The grants of a manifest's <c>capability net|fs|fs-read|env</c> lines; a capability without a line is refused.
+    /// The grants of a manifest's <c>capability net|fs|fs-read|env</c> statements (<c>capability net "localhost:8080"</c>
+    /// in the project block, <c>capability net localhost:8080</c> in a line); a capability without one is refused.
     /// Errors (a malformed endpoint, a folder that is a device or a share) are given with their line.
     /// </summary>
     public static FletRuntimeGrants FromManifest(FletProjectManifest manifest, out IReadOnlyList<string> errors)
@@ -139,7 +148,12 @@ public sealed class FletRuntimeGrants
             }
         }
         errors = problems;
-        return new FletRuntimeGrants(false, net, write, read, env, baseDirectory);
+        return new FletRuntimeGrants(false, net, write, read, env, baseDirectory)
+        {
+            ManifestName = Path.GetFileName(manifest.FilePath) is { Length: > 0 } name && name[0] != '<'
+                ? name
+                : FletProjectManifest.DefaultFileName
+        };
     }
 
     /// <summary>Grants built in code, for an embedder or a test: the same rules as <see cref="FromManifest"/>.</summary>
@@ -169,12 +183,12 @@ public sealed class FletRuntimeGrants
             return null;
         if (_net is null)
             return $"the network ({host}{(port is null ? "" : ":" + port)}) is not granted: add " +
-                $"'capability net {host}{(port is null ? "" : ":" + port)}' to froglet.fletproj.";
+                $"'capability net {Quote(host + (port is null ? "" : ":" + port))}' to {ManifestName}.";
         if (_net.Count == 0 || _net.Any(grant => grant.Matches(host, port)))
             return null;
         string endpoint = port is null ? host : $"{host}:{port}";
         return $"{endpoint} is not among the endpoints granted ({string.Join(", ", _net)}): add it to the " +
-            "'capability net' line of froglet.fletproj.";
+            $"'capability net' line of {ManifestName}.";
     }
 
     /// <summary>Null when the program may read <paramref name="path"/>, else why not.</summary>
@@ -189,14 +203,21 @@ public sealed class FletRuntimeGrants
         if (_unrestricted)
             return null;
         if (_env is null)
-            return $"the environment ({name}) is not granted: add 'capability env {name}' to froglet.fletproj.";
+            return $"the environment ({name}) is not granted: add 'capability env {name}' to {ManifestName}.";
         if (_env.Count == 0 || _env.Any(pattern => pattern.EndsWith('*')
                 ? name.StartsWith(pattern[..^1], StringComparison.Ordinal)
                 : string.Equals(name, pattern, StringComparison.Ordinal)))
             return null;
         return $"the variable '{name}' is not among those granted ({string.Join(", ", _env)}): add it to the " +
-            "'capability env' line of froglet.fletproj.";
+            $"'capability env' line of {ManifestName}.";
     }
+
+    /// <summary>
+    /// A value as the manifest writes it: quoted in the project block of <c>project.pad</c>, bare in a line of the
+    /// legacy <c>froglet.fletproj</c>.
+    /// </summary>
+    private string Quote(string value) =>
+        FletProjectManifest.IsLegacyFileName(ManifestName) ? value : $"\"{value}\"";
 
     /// <summary>The program's path made absolute against <see cref="BaseDirectory"/>.</summary>
     public string FullPath(string path) =>
@@ -226,12 +247,13 @@ public sealed class FletRuntimeGrants
         List<string> folders = write ? [.. _writeFolders] : [.. _writeFolders, .. _readFolders];
         if (folders.Any(folder => IsUnder(resolved, folder)))
             return null;
-        string line = write ? "capability fs <folder>" : "capability fs-read <folder> (or capability fs <folder>)";
+        string folder = Quote("<folder>");
+        string line = write ? $"capability fs {folder}" : $"capability fs-read {folder} (or capability fs {folder})";
         if (write && _readFolders.Any(folder => IsUnder(resolved, folder)))
-            return $"'{path}' may only be read: it is in a 'capability fs-read' folder; add '{line}' to froglet.fletproj to change it.";
+            return $"'{path}' may only be read: it is in a 'capability fs-read' folder; add '{line}' to {ManifestName} to change it.";
         if (folders.Count == 0)
-            return $"files are not granted: '{path}' cannot be {(write ? "written" : "read")}; add '{line}' to froglet.fletproj.";
-        return $"'{path}' is outside the folders granted to {verb} ({string.Join(", ", folders)}); add '{line}' to froglet.fletproj.";
+            return $"files are not granted: '{path}' cannot be {(write ? "written" : "read")}; add '{line}' to {ManifestName}.";
+        return $"'{path}' is outside the folders granted to {verb} ({string.Join(", ", folders)}); add '{line}' to {ManifestName}.";
     }
 
     private static bool TryResolveFolder(string word, string baseDirectory, out string? folder, out string? error)

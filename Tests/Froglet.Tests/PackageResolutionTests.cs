@@ -53,6 +53,9 @@ public sealed class PackageResolutionTests
     [InlineData("1.0.0-01")]
     [InlineData("1.2.3.4")]
     [InlineData("1.0.0+")]
+    [InlineData("1.2.3\n")]
+    [InlineData("1.2.3-beta\n")]
+    [InlineData("1.2.3+build\n")]
     public void InvalidVersionsAreRejected(string value) => Assert.False(FletSemanticVersion.TryParse(value, out _));
 
     [Theory]
