@@ -467,7 +467,8 @@ static void expire_jobs(fm_pass *p) {
             a->underflows_seen = uf;
         }
         if (a->job_state != FM_JOB_POSTED && a->job_state != FM_JOB_BEGUN) continue;
-        if (p->now - a->job_since < g->job_timeout_ms) continue;
+        /* A job begun on another thread after this pass read its clock is younger than the pass: not expired. */
+        if (p->now < a->job_since || p->now - a->job_since < g->job_timeout_ms) continue;
         a->job_state = FM_JOB_NONE;
         a->ticket = ++g->next_ticket;
         ev_push(p, FM_EV_JOB_LOST, a->job_node, fm_acc_handle(g, i), 0, a->job_ask, 0, a->name);
@@ -690,7 +691,8 @@ int32_t fm_govern(fm_gov h) {
 /* A job in two steps, so that a host without C callbacks can run the work itself between them (fm_job_begin,
  * fm_job_end); fm_job_run is the two steps around the registered callback. begin takes the job (it is no longer
  * posted), so a second begin of the same job is stale. */
-static int32_t job_begin(fm_job job, fm_job_info *info, fm_release_fn *rel, fm_stop_fn *stop, void **user) {
+static int32_t job_begin(fm_job job, fm_job_info *info, fm_release_fn *rel, fm_stop_fn *stop, void **user,
+                         int two_steps) {
     uint32_t kind = fm_h_kind(job.target);
     if (kind != FM_K_ACC && kind != FM_K_NODE) return FM_E_HANDLE;
     if (!fm_h_wellformed(job.target, kind)) return FM_E_HANDLE;
@@ -725,20 +727,24 @@ static int32_t job_begin(fm_job job, fm_job_info *info, fm_release_fn *rel, fm_s
         fm_mutex_unlock(&g->mu);
         return FM_E_HANDLE;
     }
-    /* The begin time, for the expiry: the host clock is called with no lock held, then the job is checked again
-     * (another begin, a pass that expired it or the account's destruction may have come in between). */
-    fm_clock_fn clk = g->clock;
-    void *clk_user = g->clock_user;
-    fm_mutex_unlock(&g->mu);
-    uint64_t now = fm_clock_now(clk, clk_user);
-    fm_mutex_lock(&g->mu);
-    a = g->gen == gen ? fm_acc_get_locked(g, job.target) : NULL;
-    if (!a || a->job_state != FM_JOB_POSTED || a->ticket != job.ticket) {
+    if (two_steps) {
+        /* The begin time, for the expiry: the host clock is called with no lock held, then the job is checked again
+         * (another begin, a pass that expired it or the account's destruction may have come in between). */
+        fm_clock_fn clk = g->clock;
+        void *clk_user = g->clock_user;
         fm_mutex_unlock(&g->mu);
-        return FM_E_HANDLE;
+        uint64_t now = fm_clock_now(clk, clk_user);
+        fm_mutex_lock(&g->mu);
+        a = g->gen == gen ? fm_acc_get_locked(g, job.target) : NULL;
+        if (!a || a->job_state != FM_JOB_POSTED || a->ticket != job.ticket) {
+            fm_mutex_unlock(&g->mu);
+            return FM_E_HANDLE;
+        }
+        a->job_state = FM_JOB_BEGUN;
+        a->job_since = now;
+    } else {
+        a->job_state = FM_JOB_RUNNING; /* fm_job_run: the releaser runs now, as on a pass; it does not expire */
     }
-    a->job_state = FM_JOB_BEGUN;
-    a->job_since = now;
     a->job_before = fm_acc_usage(a);
     info->kind = FM_JOB_RELEASE;
     info->target = job.target;
@@ -753,16 +759,17 @@ static int32_t job_begin(fm_job job, fm_job_info *info, fm_release_fn *rel, fm_s
 }
 
 /* The second step of a release: counts what came back (the answer, at most the usage at begin, or the measured
- * drop if larger), emits FM_EV_RELEASE and wakes the governor. Only a job begun by job_begin ends here: a releaser
- * called in place (RUNNING) is counted by release_inline. */
-static int32_t job_end_release(fm_job job, int64_t r) {
+ * drop if larger), emits FM_EV_RELEASE and wakes the governor. `state` is the one its begin set: BEGUN for
+ * fm_job_end, RUNNING for fm_job_run. fm_job_end cannot end a running job, so a releaser called in place by a pass
+ * (release_inline, RUNNING too) cannot be ended by a guessed ticket. */
+static int32_t job_end_release(fm_job job, int64_t r, uint32_t state) {
     fm_g *g = &fm_govs[fm_h_gi(job.target)];
     uint32_t gen = fm_ld32(&g->gen);
     if (!gen) return FM_E_HANDLE;
     fm_mutex_lock(&g->mu);
     int alive = g->gen == gen;
     fm_acc *a = alive ? fm_acc_get_locked(g, job.target) : NULL;
-    if (!a || a->ticket != job.ticket || a->job_state != FM_JOB_BEGUN) {
+    if (!a || a->ticket != job.ticket || a->job_state != state) {
         fm_mutex_unlock(&g->mu);
         /* An account destroyed during its job (by its own releaser, say) took its usage away, which no destroy
          * wakes the governor for: a pass re-evaluates the deficit, as after a release. */
@@ -808,14 +815,14 @@ int32_t fm_job_begin(fm_job job, fm_job_info *info) {
     fm_release_fn rel = NULL;
     fm_stop_fn stop = NULL;
     void *user = NULL;
-    return job_begin(job, info, &rel, &stop, &user);
+    return job_begin(job, info, &rel, &stop, &user, 1);
 }
 
 int32_t fm_job_end(fm_job job, int64_t released) {
     uint32_t kind = fm_h_kind(job.target);
     if (kind == FM_K_NODE && fm_h_wellformed(job.target, kind)) return FM_OK; /* a stop has nothing to count */
     if (kind != FM_K_ACC || !fm_h_wellformed(job.target, kind)) return FM_E_HANDLE;
-    return job_end_release(job, released);
+    return job_end_release(job, released, FM_JOB_BEGUN);
 }
 
 int32_t fm_job_run(fm_job job) {
@@ -825,13 +832,13 @@ int32_t fm_job_run(fm_job job) {
     fm_release_fn rel = NULL;
     fm_stop_fn stop = NULL;
     void *user = NULL;
-    int32_t r = job_begin(job, &info, &rel, &stop, &user);
+    int32_t r = job_begin(job, &info, &rel, &stop, &user, 0);
     if (r != FM_OK) return r;
     if (info.kind == FM_JOB_STOP) {
         if (stop) stop(user, job.target, info.usage, info.hard_limit);
         return FM_OK;
     }
     int64_t got = rel ? rel(user, job.target, info.max_bytes) : 0;
-    job_end_release(job, got); /* the account or the governor may be gone: the job is over either way */
+    job_end_release(job, got, FM_JOB_RUNNING); /* the account or the governor may be gone: the job is over either way */
     return FM_OK;
 }

@@ -35,8 +35,8 @@ static inline int fm_h_wellformed(uint64_t h, uint32_t kind) {
     return fm_h_gen(h) != 0 && fm_h_kind(h) == kind && ((h >> 22) & 0x3FFu) == 0;
 }
 
-/* RUNNING: a releaser called in place, during a pass (release_inline). BEGUN: a job taken by fm_job_begin (or
- * fm_job_run), until fm_job_end; it expires like a posted job, from its begin. */
+/* RUNNING: a releaser being called, in place during a pass (release_inline) or by fm_job_run; it does not expire.
+ * BEGUN: a job taken by fm_job_begin, until fm_job_end; it expires like a posted job, from its begin. */
 enum { FM_JOB_NONE = 0, FM_JOB_POSTED = 1, FM_JOB_RUNNING = 2, FM_JOB_BEGUN = 3 };
 
 #if defined(_MSC_VER) && !defined(__clang__)
