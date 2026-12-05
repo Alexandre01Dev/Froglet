@@ -7,7 +7,7 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 
 export const SCHEMA_VERSION = 1;
-export const KNOWN_ANALYZERS = ["froglet", "moss", "declarative", "none"];
+export const KNOWN_ANALYZERS = ["froglet", "moss", "declarative", "workbench", "none"];
 export const KNOWN_OPTIONS = {
   target: ["web", "native"],
   formFactor: ["mobile", "tablet", "desktop"],
@@ -26,6 +26,7 @@ const EXTENSION = /^\.[A-Za-z0-9][A-Za-z0-9_-]*$/u;
 const FILENAME = /^(?!.*\.\.)(?!\.$)[A-Za-z0-9._+-]{1,128}$/u;
 const PATTERN = /^(?!.*\.\.)(?=.{2,128}$)[A-Za-z0-9._+-]*\*[A-Za-z0-9._+-]*$/u;
 const TOKEN_TYPE = /^[a-z][A-Za-z0-9]*$/u;
+const WORKBENCH_GRAMMAR = /^[A-Za-z0-9._-]+\.fgram$/u;
 
 /**
  * Loads every <folder>/<id>/language.json. Throws on the first problem: the shipped registry must be clean (froglet-lsp
@@ -82,6 +83,16 @@ export function validateManifest(value, where = "manifest") {
 
   if (value.analyzer !== undefined && !KNOWN_ANALYZERS.includes(value.analyzer)) {
     fail(`analyzer '${value.analyzer}' is not one of ${KNOWN_ANALYZERS.join(", ")} (a manifest cannot bring code)`);
+  }
+  // As LanguageManifest.ReadWorkbench: the declaration is a plain .fgram name beside the manifest, and only the
+  // workbench analyzer reads one.
+  if (value.workbench !== undefined) {
+    if (value.analyzer !== "workbench") fail("workbench belongs to the workbench analyzer");
+    if (typeof value.workbench?.grammar !== "string" || !WORKBENCH_GRAMMAR.test(value.workbench.grammar)) {
+      fail("workbench.grammar must name a .fgram file beside the manifest");
+    }
+  } else if (value.analyzer === "workbench") {
+    fail("the workbench analyzer needs workbench.grammar");
   }
   const options = {};
   for (const [name, option] of Object.entries(value.options ?? {})) {

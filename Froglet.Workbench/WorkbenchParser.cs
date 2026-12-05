@@ -69,12 +69,14 @@ public sealed class WorkbenchParser
     private HashSet<string> _farthestExpected = new(StringComparer.Ordinal);
     private int _depth;
     private bool _tooDeep;
+    private readonly bool _recover;
 
-    private WorkbenchParser(LanguageDeclaration language, IReadOnlyList<WorkbenchToken> tokens, List<WorkbenchDiagnostic> diagnostics)
+    private WorkbenchParser(LanguageDeclaration language, IReadOnlyList<WorkbenchToken> tokens, List<WorkbenchDiagnostic> diagnostics, bool recover)
     {
         _language = language;
         _tokens = tokens;
         _diagnostics = diagnostics;
+        _recover = recover;
         _tried = new List<ExpectedTerminal>?[tokens.Count];
     }
 
@@ -82,11 +84,16 @@ public sealed class WorkbenchParser
     public IReadOnlyList<IReadOnlyList<ExpectedTerminal>> Tried =>
         _tried.Select(list => (IReadOnlyList<ExpectedTerminal>)(list ?? [])).ToArray();
 
-    /// <summary>Parses the tokens from the start rule; the root is null when the text does not match.</summary>
+    /// <summary>
+    /// Parses the tokens from the start rule; the root is null when the text does not match. Without
+    /// <paramref name="recover"/> a failed repetition ends there, as completion wants: recovery looks for what follows
+    /// at every token it skips, so it would try the repetition's follower at the cursor too.
+    /// </summary>
     public static (CstNode? Root, IReadOnlyList<IReadOnlyList<ExpectedTerminal>> Tried) Parse(
-        LanguageDeclaration language, IReadOnlyList<WorkbenchToken> tokens, List<WorkbenchDiagnostic> diagnostics)
+        LanguageDeclaration language, IReadOnlyList<WorkbenchToken> tokens, List<WorkbenchDiagnostic> diagnostics,
+        bool recover = true)
     {
-        WorkbenchParser parser = new(language, tokens, diagnostics);
+        WorkbenchParser parser = new(language, tokens, diagnostics, recover);
         (int end, CstNode? root) = parser.ParseRule(language.Start, 0, null);
         if (parser._tooDeep)
         {
@@ -283,7 +290,7 @@ public sealed class WorkbenchParser
                 break;
 
             string? until = RecoveryFor(repeat.Item);
-            if (until is null || follow is null || _tokens[current].Kind == WorkbenchTokenKind.EndOfFile ||
+            if (!_recover || until is null || follow is null || _tokens[current].Kind == WorkbenchTokenKind.EndOfFile ||
                 Evaluate(follow, current, [], rule, label) >= 0)
             {
                 break;

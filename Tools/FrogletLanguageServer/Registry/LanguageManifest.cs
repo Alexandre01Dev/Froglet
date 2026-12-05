@@ -52,7 +52,7 @@ public sealed record LanguageManifest
     public const int MaximumBytes = 256 * 1024;
 
     /// <summary>The analyzers compiled into the server.</summary>
-    public static IReadOnlyList<string> KnownAnalyzers { get; } = ["froglet", "moss", "declarative", "none"];
+    public static IReadOnlyList<string> KnownAnalyzers { get; } = ["froglet", "moss", "declarative", "workbench", "none"];
 
     /// <summary>The token types every LSP client knows (LSP 3.17 §semanticTokens).</summary>
     public static IReadOnlySet<string> StandardTokenTypes { get; } = new HashSet<string>(StringComparer.Ordinal)
@@ -97,6 +97,12 @@ public sealed record LanguageManifest
     public IReadOnlyDictionary<string, string> Options { get; init; } = new Dictionary<string, string>();
 
     public LexicalRules Lexical { get; init; } = LexicalRules.Empty;
+
+    /// <summary>
+    /// For the workbench analyzer: the file name of the language's declaration beside the manifest (a .fgram file,
+    /// Docs/DESIGN-LANG-WORKBENCH.md §3). The declaration is data the workbench interprets, never code.
+    /// </summary>
+    public string? WorkbenchGrammar { get; init; }
     public LanguageSource Source { get; init; }
 
     /// <summary>The manifest's file, or null for one built in memory (tests).</summary>
@@ -278,9 +284,31 @@ public sealed record LanguageManifest
             Analyzer = analyzer,
             Options = ReadOptions(root),
             Lexical = ReadLexical(root),
+            WorkbenchGrammar = ReadWorkbench(root, analyzer),
             Source = source,
             ManifestPath = path,
         };
+    }
+
+    /// <summary>
+    /// <c>"workbench": { "grammar": "dialogue.fgram" }</c>: required by the workbench analyzer, refused with any other;
+    /// a plain file name, so a manifest cannot point the server outside its own folder.
+    /// </summary>
+    private static string? ReadWorkbench(JsonElement root, string? analyzer)
+    {
+        bool present = root.TryGetProperty("workbench", out JsonElement workbench);
+        if (analyzer != "workbench")
+        {
+            if (present)
+                throw new ManifestException("workbench is read with \"analyzer\": \"workbench\" only");
+            return null;
+        }
+        if (!present || workbench.ValueKind != JsonValueKind.Object)
+            throw new ManifestException("the workbench analyzer needs \"workbench\": { \"grammar\": \"<name>.fgram\" }");
+        string grammar = RequiredString(workbench, "grammar");
+        if (!FileNamePattern.IsPlainName(grammar) || !grammar.EndsWith(".fgram", StringComparison.Ordinal))
+            throw new ManifestException($"workbench grammar '{grammar}' must be a .fgram file beside the manifest");
+        return grammar;
     }
 
     /// <summary>

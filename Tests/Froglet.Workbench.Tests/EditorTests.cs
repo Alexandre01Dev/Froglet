@@ -74,6 +74,8 @@ public sealed class EditorTests
 
         Assert.Equal(["intro", "bar", "outside"], completions.Where(completion => completion.IsName).Select(completion => completion.Label));
         Assert.All(completions.Where(completion => completion.IsName), completion => Assert.Equal("scene", completion.Detail));
+        // Only a scene's name may follow an arrow: not the "end" a recovering parse would look for at the cursor.
+        Assert.DoesNotContain(completions, completion => !completion.IsName);
     }
 
     [Fact]

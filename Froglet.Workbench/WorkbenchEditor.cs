@@ -138,7 +138,7 @@ public static class WorkbenchEditor
         List<WorkbenchToken> prefix = [.. document.Tokens.Take(index)];
         prefix.Add(new WorkbenchToken(CursorToken, WorkbenchTokenKind.Declared, new TextSpan(offset, 0), CursorToken, null));
         prefix.Add(new WorkbenchToken("EOF", WorkbenchTokenKind.EndOfFile, new TextSpan(offset, 0), "", null));
-        (_, IReadOnlyList<IReadOnlyList<ExpectedTerminal>> tried) = WorkbenchParser.Parse(document.Language, prefix, []);
+        (_, IReadOnlyList<IReadOnlyList<ExpectedTerminal>> tried) = WorkbenchParser.Parse(document.Language, prefix, [], recover: false);
         if (index >= tried.Count)
             return [];
         List<WorkbenchCompletion> result = [];
