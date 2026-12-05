@@ -67,14 +67,14 @@ internal sealed partial class Cli
                 throw new CliUsageException($"'{file}' is not a Froglet file (.flet).");
             // The project is the one governing the file, wherever frog is launched from — or none at all.
             string? root = FrogProject.FindRoot(Path.GetDirectoryName(entry)!);
-            project = root is null ? null : FrogProject.LoadExact(root);
+            project = root is null ? null : LoadProjectExact(root);
         }
         else
         {
             string root = FrogProject.FindRoot(Environment.CurrentDirectory) ?? throw new FrogPackageException(
                 "Nothing to run here: no file given and no Froglet project in this folder.",
                 "Run a file directly (frog run hello.flet), or create a project: frog init");
-            project = FrogProject.LoadExact(root);
+            project = LoadProjectExact(root);
             entry = project.Manifest.Startup is { } startup
                 ? Path.Combine(project.Directory, startup.FilePath)
                 : Path.Combine(project.Directory, "main.flet");

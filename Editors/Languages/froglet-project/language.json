@@ -8,7 +8,7 @@
     "Froglet Project",
     "froglet-project"
   ],
-  "description": "froglet.fletproj, a project's manifest (includes, startup, features).",
+  "description": "froglet.fletproj, a project's manifest: the project block (Docs/MANIFEST.md), or the line format until its end of support.",
   "match": {
     "filenames": [
       "froglet.fletproj"
@@ -20,7 +20,7 @@
     "scopeName": "source.froglet.project"
   },
   "icon": "frog",
-  "analyzer": "none",
+  "analyzer": "froglet-project",
   "editors": {
     "vscode": {
       "grammarPath": "froglet-project.tmLanguage.json"
@@ -32,7 +32,7 @@
     },
     "neovim": {
       "detect": "generated",
-      "filetype": "json"
+      "filetype": "fletproj"
     }
   }
 }

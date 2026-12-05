@@ -202,13 +202,13 @@ internal sealed partial class Cli
             if (!entry.EndsWith(".flet", StringComparison.OrdinalIgnoreCase))
                 throw new CliUsageException($"'{file}' is not a Froglet file (.flet).");
             string? root = FrogProject.FindRoot(Path.GetDirectoryName(entry)!);
-            return (entry, root is null ? null : FrogProject.LoadExact(root));
+            return (entry, root is null ? null : LoadProjectExact(root));
         }
 
         string projectRoot = FrogProject.FindRoot(Environment.CurrentDirectory) ?? throw new FrogPackageException(
             "Nothing to build here: no file given and no Froglet project in this folder.",
             "Build a file directly (frog build --lib scoring.flet), or create a library: frog new mylib --lib");
-        FrogProject project = FrogProject.LoadExact(projectRoot);
+        FrogProject project = LoadProjectExact(projectRoot);
         string library = Path.Combine(project.Directory, (project.Package.Name ?? "") + ".flet");
         if (project.Package.Name is null || !File.Exists(library))
         {

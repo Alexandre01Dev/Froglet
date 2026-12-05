@@ -44,6 +44,7 @@ internal sealed partial class Cli
         [
             ("new <name>", "create a project in a new folder (--template app|lib|game|web)"),
             ("init [folder]", "make a project of an existing folder"),
+            ("migrate [folder]", "rewrite froglet.fletproj as a project block (--recursive, --check)"),
         ]);
         Section("Develop",
         [
@@ -123,6 +124,15 @@ internal sealed partial class Cli
             "Makes a project of a folder: the current one, or the one named.",
             "A folder that already holds .flet files only gains a manifest and a .gitignore;",
             "an empty one gets the whole template, as frog new would write it.",
+        ]),
+        ["migrate"] = ("migrate [folder] [--recursive] [--check]",
+        [
+            "Rewrites froglet.fletproj from the line format (name ecs, version 0.1.0…) to the",
+            "project block (project ecs { version = \"0.1.0\" … }), keeping every comment.",
+            "The new text is read back and must say exactly what the old one said, or",
+            $"nothing is written. The line format is read until {FletManifestMigration.EndOfSupport:yyyy-MM-dd}.",
+            "--recursive converts every project below the folder; --check writes nothing",
+            "and exits with 1 when a manifest is still in the line format.",
         ]),
         ["check"] = ("check [file.flet…]",
         [

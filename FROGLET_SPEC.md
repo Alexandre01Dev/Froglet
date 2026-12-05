@@ -2745,7 +2745,23 @@ dependencies, and native module type imports remain future work.
 ### 15.1 Project Manifest, Auto-Includes, and Startup
 
 A physical Froglet entry file discovers the nearest `froglet.fletproj` file in its directory or a parent directory.
-The manifest is line-oriented:
+The manifest is one declarative block in Froglet's syntax, data only (`Docs/MANIFEST.md` gives its grammar, its
+limits and where every declaration of this section goes):
+
+```froglet
+project game {
+    // Native modules made visible in every source module.
+    include std, core
+    features { core.ecs = [runtime] }
+    startup { file = "Scripts/Game.flet", function = main }
+}
+```
+
+Each entry of the block is the declaration of the line format below that it replaces: a property `key = value`, a
+nested block `key { … }`, or a statement `key a, b`. A malformed block is `FLET1522`, a known key in the wrong shape
+`FLET1524`, a limit exceeded `FLET1525`; every other check is the declaration's own, reported at the value. The
+**line format** that follows is still read, with the warning `FLET1523`, until **2027-03-31**; `frog migrate`
+converts a manifest, comments included. Its grammar is kept here as the meaning of each declaration:
 
 ```text
 # Native modules made visible in every source module.
@@ -2994,7 +3010,9 @@ reads the names, which authorize the library for `extern` (§14.6), and nothing 
 `Docs/PACKAGES.md` (Native libraries) has the rules. Diagnostics: `FLET1513` name, `FLET1514`
 version, `FLET1515` language version, `FLET1516` dependency, `FLET1512` native line (shared with the `native
 <library>` authorization form of the C FFI), `FLET1517` repeated or empty metadata line, `FLET1518` registry,
-`FLET1519` capabilities, `FLET1520` upstream (an http(s), git or ssh URL and a version; repeatable).
+`FLET1519` capabilities, `FLET1520` upstream (an http(s), git or ssh URL and a version; repeatable); for the
+project block (`Docs/MANIFEST.md`), `FLET1522` syntax, `FLET1523` the line format (a warning until 2027-03-31),
+`FLET1524` a key in the wrong shape, `FLET1525` a limit exceeded.
 `FletProjectManifest.ParsePackageManifest` reads a dependency's manifest tolerantly, skipping host-claimed
 directive lines.
 

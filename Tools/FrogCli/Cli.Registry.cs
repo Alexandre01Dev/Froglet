@@ -236,7 +236,7 @@ internal sealed partial class Cli
     {
         try
         {
-            return FrogProject.Load(Environment.CurrentDirectory);
+            return LoadProject(Environment.CurrentDirectory);
         }
         catch (FrogPackageException)
         {

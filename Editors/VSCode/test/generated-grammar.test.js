@@ -369,3 +369,42 @@ test("generated completion metadata contains exact types, members, globals, and 
   assert.equal(language.diagnostics.find((diagnostic) => diagnostic.code === "FLET1232").summary,
     "A call cannot receive two references that may alias.");
 });
+
+test("the project grammar reads both formats of froglet.fletproj", () => {
+  const grammar = JSON.parse(readFileSync(
+    path.join(extensionRoot, "syntaxes/froglet-project.tmLanguage.json"),
+    "utf8"
+  ));
+  // The first pattern that matches a line, at the earliest position, as TextMate picks it.
+  const first = (line) => {
+    let best = null;
+    for (const pattern of grammar.patterns) {
+      const source = pattern.match ?? pattern.begin;
+      const found = new RegExp(source, "u").exec(line);
+      if (found && (best === null || found.index < best.found.index)) best = { pattern, found };
+    }
+    return best;
+  };
+  const scopeOf = (line, group) => {
+    const best = first(line);
+    return group === undefined ? best.pattern.name : best.pattern.captures[String(group)].name;
+  };
+
+  assert.equal(JSON.stringify(grammar).includes("invalid.illegal"), false);
+  assert.match(scopeOf("project ecs {", 1), /keyword\.declaration\.project/u);
+  assert.equal(first("project ecs {").found[2], "ecs");
+  assert.match(scopeOf("    version     = \"0.1.0\"", 1), /variable\.other\.property/u);
+  assert.match(scopeOf("    core.ecs = [runtime]", 1), /variable\.other\.property/u);
+  assert.match(scopeOf("    dependencies { json = \"^1.2.0\" }", 1), /keyword\.other\.block/u);
+  assert.match(scopeOf("    native sqlite {", 2), /entity\.name\.section/u);
+  assert.match(scopeOf("    include std, core", 1), /keyword\.declaration\.include/u);
+  assert.match(scopeOf("    startup = \"main.flet\"", 1), /variable\.other\.property/u);
+  assert.match(scopeOf("    forbid net, process", 1), /keyword\.other\.directive/u);
+  assert.match(scopeOf("// a comment"), /comment\.line\.double-slash/u);
+  // The line format, read until its end of support.
+  assert.match(scopeOf("# a comment"), /comment\.line\.number-sign/u);
+  assert.match(scopeOf("name ecs", 1), /keyword\.other\.directive/u);
+  assert.match(scopeOf("dependency json ^1.2.0", 1), /keyword\.other\.directive/u);
+  assert.match(scopeOf("startup main.flet function main", 4), /keyword\.control\.startup-target/u);
+  assert.match(scopeOf("feature core.ecs runtime", 1), /keyword\.declaration\.feature/u);
+});

@@ -1622,16 +1622,35 @@ function generateInterfaceTextMateGrammar(value) {
   };
 }
 
+// froglet.fletproj in both of its formats (Docs/MANIFEST.md): the project block, written in Froglet's syntax
+// (`project ecs { version = "0.1.0" … }`), and the line format read until its end of support (`name ecs`, `# comment`).
 function generateProjectTextMateGrammar(value) {
   const manifest = value.modules.projectManifest;
   const startupTargets = manifest.startupTargets.join("|");
+  // A name of the manifest: words joined by '-' or '.', as `core.ecs` or `osx-arm64`.
+  const name = "[\\p{L}_][\\p{L}\\p{Nd}_]*(?:[-.][\\p{L}\\p{Nd}_]+)*";
   return {
     $schema: "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
     name: "Froglet Project",
     scopeName: "source.froglet.project",
     fileTypes: ["fletproj"],
     patterns: [
+      { name: "comment.line.double-slash.froglet.project", begin: "//", end: "$" },
+      { name: "comment.block.froglet.project", begin: "/\\*", end: "\\*/" },
       { name: "comment.line.number-sign.froglet.project", begin: "#", end: "$" },
+      {
+        name: "string.quoted.double.froglet.project",
+        begin: "\"",
+        end: "\"|$",
+        patterns: [{ name: "constant.character.escape.froglet.project", match: "\\\\." }]
+      },
+      {
+        match: `^\\s*(project)\\b(?:\\s+(${name}))?`,
+        captures: {
+          "1": { name: "keyword.declaration.project.froglet.project" },
+          "2": { name: "entity.name.namespace.froglet.project" }
+        }
+      },
       {
         match: `^\\s*(${manifest.declarationKeyword})(\\s+)([\\p{L}_][\\p{L}\\p{Nd}_]*(?:\\.[\\p{L}_][\\p{L}\\p{Nd}_]*)*)(?:\\s+(as)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*))?(;?)`,
         captures: {
@@ -1643,7 +1662,7 @@ function generateProjectTextMateGrammar(value) {
         }
       },
       {
-        match: `^\\s*(${manifest.startupKeyword})(\\s+)([^\\s;]+)(?:\\s+(${startupTargets})(?:\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*(?:\\.[\\p{L}_][\\p{L}\\p{Nd}_]*)*)))?(;?)`,
+        match: `^\\s*(${manifest.startupKeyword})(?!\\s*[={])(\\s+)([^\\s;]+)(?:\\s+(${startupTargets})(?:\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*(?:\\.[\\p{L}_][\\p{L}\\p{Nd}_]*)*)))?(;?)`,
         captures: {
           "1": { name: "keyword.declaration.startup.froglet.project" },
           "3": { name: "string.unquoted.path.froglet.project" },
@@ -1661,7 +1680,32 @@ function generateProjectTextMateGrammar(value) {
           "5": { name: "punctuation.terminator.statement.froglet.project" }
         }
       },
-      { name: "invalid.illegal.froglet.project", match: "\\S+" }
+      {
+        // A property of the block: `version = "0.1.0"`, `core.ecs = [runtime]`.
+        match: `(${name})\\s*(=)`,
+        captures: {
+          "1": { name: "variable.other.property.froglet.project" },
+          "2": { name: "keyword.operator.assignment.froglet.project" }
+        }
+      },
+      {
+        // A block: `dependencies {`, `native sqlite {`, `win-x64 {`.
+        match: `(${name})((?:\\s+${name})*)(?=\\s*\\{)`,
+        captures: {
+          "1": { name: "keyword.other.block.froglet.project" },
+          "2": { name: "entity.name.section.froglet.project" }
+        }
+      },
+      {
+        // A statement of the block or a line of the line format: `include std, core`, `name ecs`, `dependency json ^1`.
+        match: `^\\s*(${name})(?=[ \\t]+[^\\s={])(?![^{]*\\{)`,
+        captures: { "1": { name: "keyword.other.directive.froglet.project" } }
+      },
+      { name: "constant.language.boolean.froglet.project", match: "\\b(?:true|false)\\b" },
+      { name: "constant.numeric.froglet.project", match: "\\b\\d+(?:\\.\\d+)*\\b" },
+      { name: "punctuation.section.block.froglet.project", match: "[{}]" },
+      { name: "punctuation.section.list.froglet.project", match: "[\\[\\]]" },
+      { name: "punctuation.separator.froglet.project", match: "[,;]" }
     ]
   };
 }

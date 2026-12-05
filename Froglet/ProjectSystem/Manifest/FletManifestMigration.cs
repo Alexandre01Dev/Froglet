@@ -548,7 +548,7 @@ public static class FletManifestMigration
     private static readonly Regex Integer = new(@"^[0-9]+$", RegexOptions.CultureInvariant);
 
     /// <summary>Whether <paramref name="text"/> reads back as one name of the block (Docs/MANIFEST.md §2).</summary>
-    internal static bool IsBareName(string text)
+    public static bool IsBareName(string text)
     {
         if (text.Length == 0 || text is "true" or "false")
             return false;

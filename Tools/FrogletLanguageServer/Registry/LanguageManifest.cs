@@ -52,7 +52,7 @@ public sealed record LanguageManifest
     public const int MaximumBytes = 256 * 1024;
 
     /// <summary>The analyzers compiled into the server.</summary>
-    public static IReadOnlyList<string> KnownAnalyzers { get; } = ["froglet", "moss", "declarative", "none"];
+    public static IReadOnlyList<string> KnownAnalyzers { get; } = ["froglet", "froglet-project", "moss", "declarative", "none"];
 
     /// <summary>The token types every LSP client knows (LSP 3.17 §semanticTokens).</summary>
     public static IReadOnlySet<string> StandardTokenTypes { get; } = new HashSet<string>(StringComparer.Ordinal)

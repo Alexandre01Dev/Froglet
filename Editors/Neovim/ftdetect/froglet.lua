@@ -7,7 +7,7 @@ vim.filetype.add({
     fleti = "froglet",
   },
   filename = {
-    ["froglet.fletproj"] = "json",
+    ["froglet.fletproj"] = "fletproj",
   },
   pattern = {
     [".*%.frogproj"] = "json",

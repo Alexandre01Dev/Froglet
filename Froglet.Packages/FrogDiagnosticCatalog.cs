@@ -640,7 +640,8 @@ public static class FrogDiagnosticCatalog
                 ("first-package.json", TwicePackage("acme.twice", "acme.twice", "twice", ValueCapture, TimesTwo)),
                 ("second-package.json", TwicePackage("other.twice", "other.twice", "twice", ValueCapture, TimesTwo)),
                 ("froglet.fletproj",
-                    "include std\npackage first-package.json\npackage second-package.json\nfeature acme.twice\nfeature other.twice\n"),
+                    "project {\n    include std\n    extensions = [\"first-package.json\", \"second-package.json\"]\n" +
+                    "    features { acme.twice = [], other.twice = [] }\n}\n"),
                 ("main.flet", "use acme.twice;\nprint(twice 21);\n")),
             TwiceExample());
         yield return Compile("FLET1746", Families.Packages,
@@ -679,7 +680,8 @@ public static class FrogDiagnosticCatalog
         string expression = TimesTwo,
         string? use = null) => Files(
             ("froglet-package.json", TwicePackage("acme.twice", feature, keyword, pattern, expression)),
-            ("froglet.fletproj", $"include std\npackage froglet-package.json\nfeature {feature}\n"),
+            ("froglet.fletproj",
+                $"project {{\n    include std\n    extensions = [\"froglet-package.json\"]\n    features {{ {feature} = [] }}\n}}\n"),
             ("main.flet", $"use {feature};\n" + (use ?? $"print({keyword} 21);\n")));
 
     private static string TwicePackage(string id, string feature, string keyword, string pattern, string expression) =>

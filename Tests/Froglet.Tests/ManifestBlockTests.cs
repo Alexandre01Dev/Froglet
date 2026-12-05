@@ -427,11 +427,86 @@ public sealed class ManifestBlockTests
         Assert.True(converted > 20, $"only {converted} manifests found under {root}");
     }
 
+    // ───────────────────────────── frog add / frog remove on the block ─────────────────────────────
+
+    [Theory]
+    [InlineData("project app {\n    dependencies { }\n}\n", "project app {\n    dependencies { json = \"^1.2.0\" }\n}\n")]
+    [InlineData("project app {\n    dependencies {}\n}\n", "project app {\n    dependencies { json = \"^1.2.0\" }\n}\n")]
+    [InlineData("project app {\n    dependencies { text = \"1.0.0\" }\n}\n",
+        "project app {\n    dependencies { text = \"1.0.0\", json = \"^1.2.0\" }\n}\n")]
+    [InlineData("project app {\n    dependencies {\n        text = \"1.0.0\"  // ui\n    }\n}\n",
+        "project app {\n    dependencies {\n        text = \"1.0.0\"  // ui\n        json = \"^1.2.0\"\n    }\n}\n")]
+    [InlineData("project app {\n    version = \"1.0.0\"\n}\n",
+        "project app {\n    version = \"1.0.0\"\n    dependencies { json = \"^1.2.0\" }\n}\n")]
+    [InlineData("project app { version = \"1.0.0\" }", "project app { version = \"1.0.0\"\n    dependencies { json = \"^1.2.0\" }\n}")]
+    [InlineData("project app {\r\n    dependencies {\r\n        json = \"^1.0.0\" // parser\r\n    }\r\n}\r\n",
+        "project app {\r\n    dependencies {\r\n        json = \"^1.2.0\" // parser\r\n    }\r\n}\r\n")]
+    public void AddingADependencyEditsTheBlockInPlace(string before, string after)
+    {
+        string edited = Packages.FrogManifestEditor.SetDependency(before, "json", "^1.2.0");
+        Assert.Equal(after, edited);
+        Assert.Equal("^1.2.0", ParseOk(edited).Package.Dependencies.Single(dependency => dependency.Name == "json").Range.ToString());
+    }
+
+    [Theory]
+    [InlineData("project app {\n    dependencies { json = \"^1.2.0\" }\n}\n", "project app {\n    dependencies { }\n}\n")]
+    [InlineData("project app {\n    dependencies { json = \"^1.2.0\", text = \"1.0.0\" }\n}\n",
+        "project app {\n    dependencies { text = \"1.0.0\" }\n}\n")]
+    [InlineData("project app {\n    dependencies { text = \"1.0.0\", json = \"^1.2.0\" }\n}\n",
+        "project app {\n    dependencies { text = \"1.0.0\" }\n}\n")]
+    [InlineData("project app {\n    dependencies {\n        json = \"^1.2.0\"  // parser\n        text = \"1.0.0\"\n    }\n}\n",
+        "project app {\n    dependencies {\n        text = \"1.0.0\"\n    }\n}\n")]
+    public void RemovingADependencyKeepsTheRest(string before, string after)
+    {
+        string edited = Packages.FrogManifestEditor.RemoveDependency(before, "json", out bool removed);
+        Assert.True(removed);
+        Assert.Equal(after, edited);
+        ParseOk(edited);
+        Assert.Equal(edited, Packages.FrogManifestEditor.RemoveDependency(edited, "json", out bool again));
+        Assert.False(again);
+    }
+
+    [Fact]
+    public void ABlockWithErrorsIsNotEdited() =>
+        Assert.Throws<Packages.FrogPackageException>(() =>
+            Packages.FrogManifestEditor.SetDependency("project app {\n    dependencies { json = }\n", "json", "1.0.0"));
+
     internal static string RepositoryRoot()
     {
         DirectoryInfo? directory = new(AppContext.BaseDirectory);
         while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Froglet.sln")))
             directory = directory.Parent;
         return directory?.FullName ?? throw new InvalidOperationException("Froglet.sln not found above the tests.");
+    }
+
+    /// <summary>
+    /// Every manifest the documentation shows in a <c>froglet</c> fence reads as a project block: a whole manifest as it
+    /// is, a fragment inside <c>project {</c> … <c>}</c>. Only the block's own codes are checked: the examples abridge
+    /// hashes and URLs on purpose.
+    /// </summary>
+    [Theory]
+    [InlineData("Docs/PACKAGES.md")]
+    [InlineData("Docs/MANIFEST.md")]
+    [InlineData("FROGLET_SPEC.md")]
+    public void TheManifestsOfTheDocumentationAreProjectBlocks(string document)
+    {
+        string text = File.ReadAllText(Path.Combine(RepositoryRoot(), document)).Replace("\r\n", "\n", StringComparison.Ordinal);
+        int examples = 0;
+        foreach (System.Text.RegularExpressions.Match fence in System.Text.RegularExpressions.Regex.Matches(
+                     text, "^```froglet\n(.*?)^```", System.Text.RegularExpressions.RegexOptions.Multiline | System.Text.RegularExpressions.RegexOptions.Singleline))
+        {
+            string example = fence.Groups[1].Value;
+            if (example.Contains("fun ", StringComparison.Ordinal))
+                continue;
+            string manifest = FletManifestSyntax.IsBlock(example) ? example : "project {\n" + example + "}\n";
+            FletProjectManifestResult result = FletProjectManifest.ParsePackageManifest(manifest);
+            Assert.Equal(FletManifestFormat.Block, result.Format);
+            Diagnostic[] block = result.Diagnostics
+                .Where(diagnostic => diagnostic.Code is FletManifestSyntax.SyntaxCode or FletManifestSyntax.ShapeCode or FletManifestSyntax.LimitCode)
+                .ToArray();
+            Assert.True(block.Length == 0, $"{document}:\n{example}\n{Format(block)}");
+            examples++;
+        }
+        Assert.True(examples > 0, $"no froglet.fletproj example in {document}");
     }
 }

@@ -5,7 +5,7 @@ Status: design of 2026-12-05 (decision « le manifeste d'un projet Froglet devie
 `FROGLET_SPEC.md` §15.1, §15.1.1, §15.1.2 and §15.4 as the way a manifest is **written**; what each setting means
 does not change.
 
-```flet
+```froglet
 // froglet.fletproj
 project ecs {
     version     = "0.1.0"

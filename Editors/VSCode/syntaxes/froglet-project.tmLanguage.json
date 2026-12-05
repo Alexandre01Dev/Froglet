@@ -7,9 +7,41 @@
   ],
   "patterns": [
     {
+      "name": "comment.line.double-slash.froglet.project",
+      "begin": "//",
+      "end": "$"
+    },
+    {
+      "name": "comment.block.froglet.project",
+      "begin": "/\\*",
+      "end": "\\*/"
+    },
+    {
       "name": "comment.line.number-sign.froglet.project",
       "begin": "#",
       "end": "$"
+    },
+    {
+      "name": "string.quoted.double.froglet.project",
+      "begin": "\"",
+      "end": "\"|$",
+      "patterns": [
+        {
+          "name": "constant.character.escape.froglet.project",
+          "match": "\\\\."
+        }
+      ]
+    },
+    {
+      "match": "^\\s*(project)\\b(?:\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*(?:[-.][\\p{L}\\p{Nd}_]+)*))?",
+      "captures": {
+        "1": {
+          "name": "keyword.declaration.project.froglet.project"
+        },
+        "2": {
+          "name": "entity.name.namespace.froglet.project"
+        }
+      }
     },
     {
       "match": "^\\s*(include)(\\s+)([\\p{L}_][\\p{L}\\p{Nd}_]*(?:\\.[\\p{L}_][\\p{L}\\p{Nd}_]*)*)(?:\\s+(as)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*))?(;?)",
@@ -32,7 +64,7 @@
       }
     },
     {
-      "match": "^\\s*(startup)(\\s+)([^\\s;]+)(?:\\s+(root|function|event)(?:\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*(?:\\.[\\p{L}_][\\p{L}\\p{Nd}_]*)*)))?(;?)",
+      "match": "^\\s*(startup)(?!\\s*[={])(\\s+)([^\\s;]+)(?:\\s+(root|function|event)(?:\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*(?:\\.[\\p{L}_][\\p{L}\\p{Nd}_]*)*)))?(;?)",
       "captures": {
         "1": {
           "name": "keyword.declaration.startup.froglet.project"
@@ -69,8 +101,54 @@
       }
     },
     {
-      "name": "invalid.illegal.froglet.project",
-      "match": "\\S+"
+      "match": "([\\p{L}_][\\p{L}\\p{Nd}_]*(?:[-.][\\p{L}\\p{Nd}_]+)*)\\s*(=)",
+      "captures": {
+        "1": {
+          "name": "variable.other.property.froglet.project"
+        },
+        "2": {
+          "name": "keyword.operator.assignment.froglet.project"
+        }
+      }
+    },
+    {
+      "match": "([\\p{L}_][\\p{L}\\p{Nd}_]*(?:[-.][\\p{L}\\p{Nd}_]+)*)((?:\\s+[\\p{L}_][\\p{L}\\p{Nd}_]*(?:[-.][\\p{L}\\p{Nd}_]+)*)*)(?=\\s*\\{)",
+      "captures": {
+        "1": {
+          "name": "keyword.other.block.froglet.project"
+        },
+        "2": {
+          "name": "entity.name.section.froglet.project"
+        }
+      }
+    },
+    {
+      "match": "^\\s*([\\p{L}_][\\p{L}\\p{Nd}_]*(?:[-.][\\p{L}\\p{Nd}_]+)*)(?=[ \\t]+[^\\s={])(?![^{]*\\{)",
+      "captures": {
+        "1": {
+          "name": "keyword.other.directive.froglet.project"
+        }
+      }
+    },
+    {
+      "name": "constant.language.boolean.froglet.project",
+      "match": "\\b(?:true|false)\\b"
+    },
+    {
+      "name": "constant.numeric.froglet.project",
+      "match": "\\b\\d+(?:\\.\\d+)*\\b"
+    },
+    {
+      "name": "punctuation.section.block.froglet.project",
+      "match": "[{}]"
+    },
+    {
+      "name": "punctuation.section.list.froglet.project",
+      "match": "[\\[\\]]"
+    },
+    {
+      "name": "punctuation.separator.froglet.project",
+      "match": "[,;]"
     }
   ]
 }

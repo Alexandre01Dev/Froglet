@@ -1,4 +1,5 @@
 using System.Text;
+using Froglet.Diagnostics;
 using Froglet.ProjectSystem;
 
 namespace Froglet.Packages;
@@ -12,6 +13,14 @@ public sealed class FrogProject
         ManifestText = manifestText;
         Manifest = manifest;
     }
+
+    /// <summary>
+    /// FLET1523 when the manifest is written in the line format (read until its end of support, Docs/MANIFEST.md),
+    /// else null. frog prints it once per command.
+    /// </summary>
+    public Diagnostic? LineFormatWarning => Manifest.Format == FletManifestFormat.Lines
+        ? FletManifestMigration.LineFormatWarning(ManifestText, ManifestPath)
+        : null;
 
     public string Directory { get; }
 
@@ -194,6 +203,8 @@ public static class FrogManifestEditor
     /// <summary>Adds <c>dependency name range</c>, or replaces the range of an existing line.</summary>
     public static string SetDependency(string text, string name, string range)
     {
+        if (FletManifestSyntax.IsBlock(text))
+            return FrogManifestBlockEditor.SetDependency(text, name, range);
         string newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
         List<string> lines = SplitLines(text);
         int lastDependency = -1;
@@ -234,6 +245,8 @@ public static class FrogManifestEditor
     /// <summary>Removes the <c>dependency name …</c> line; <paramref name="removed"/> says whether one existed.</summary>
     public static string RemoveDependency(string text, string name, out bool removed)
     {
+        if (FletManifestSyntax.IsBlock(text))
+            return FrogManifestBlockEditor.RemoveDependency(text, name, out removed);
         string newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
         List<string> lines = SplitLines(text);
         int before = lines.Count;
