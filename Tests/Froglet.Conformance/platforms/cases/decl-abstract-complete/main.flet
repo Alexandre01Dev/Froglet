@@ -1,0 +1,9 @@
+abstract fun shape(): String
+
+@platform(mobile)
+fun shape(): String { return "mobile" }
+
+@platform(windows, macos)
+fun shape(): String { return "desk" }
+
+print(shape())

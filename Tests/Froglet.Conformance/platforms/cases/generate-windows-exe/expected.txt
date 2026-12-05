@@ -1,0 +1,2 @@
+# A Windows executable's application manifest always declares Common Controls 6.
+generate windows expected/app.manifest

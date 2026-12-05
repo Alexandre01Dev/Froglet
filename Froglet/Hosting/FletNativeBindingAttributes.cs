@@ -11,6 +11,12 @@ public sealed class FletModuleAttribute(string name) : Attribute
     public FletApiVersion ApiVersion { get; set; } = FletApiVersion.V1;
 
     public string? InterfaceFileName { get; set; }
+
+    /// <summary>
+    /// Where the module exists (FROGLET_SPEC.md §15.4.7): platform names of §15.4.1 separated by commas or blanks
+    /// (<c>"phone"</c>, <c>"windows, macos"</c>), or null for everywhere. It becomes <see cref="FletModuleInfo.Platforms"/>.
+    /// </summary>
+    public string? Platforms { get; set; }
 }
 
 /// <summary>Exposes a static C# method, including invariant ref parameters, as a native function.</summary>

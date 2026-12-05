@@ -1,0 +1,6 @@
+# `_` that covers no targeted platform is the warning FLET4142.
+diagnostic warning FLET4142 main.flet:4:5
+run android
+  > 8
+run ios
+  > 12

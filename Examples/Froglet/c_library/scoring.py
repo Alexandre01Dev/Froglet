@@ -69,8 +69,8 @@ class Scoring:
 
     def __init__(self, path):
         self.library = load(path)
-        if self.library.scoring_abi_version() != 1:
-            raise RuntimeError("this script was written for ABI version 1")
+        if self.library.scoring_abi_version() != 2:
+            raise RuntimeError("this script was written for ABI version 2")
         self.runtime = ctypes.c_void_p()
         status = self.library.scoring_runtime_create(ctypes.byref(self.runtime))
         if status != OK:

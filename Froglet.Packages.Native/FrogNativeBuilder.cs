@@ -240,6 +240,10 @@ public sealed class FrogNativeBuilder(FrogNativeBuildOptions options) : IFrogNat
             link.Add("-stdlib=libc++");
         if (OperatingSystem.IsLinux())
             link.Add("-lm");
+        // A MinGW toolchain's runtime (libgcc, winpthread, libstdc++) is linked in, so the library loads without MinGW
+        // on PATH (FrogNativeTools.LinkArguments).
+        link.AddRange(FrogNativeTools.LinkArguments(
+            await FrogNativeTools.TargetAsync((cpp ? cxx! : c).Path, cancellationToken).ConfigureAwait(false), []));
         steps.Add(new FrogNativeBuildStep(cpp ? cxx! : c, link));
 
         string stamp = Stamp(request, steps, staging,

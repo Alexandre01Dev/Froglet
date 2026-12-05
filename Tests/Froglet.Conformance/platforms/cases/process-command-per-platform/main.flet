@@ -1,0 +1,7 @@
+include std.process as process;
+
+var system = when platform {
+    windows => process.output("cmd", ["/c", "echo Windows"])
+    macos, linux => process.output("uname", ["-s"])
+}
+print(system.trim())

@@ -1,0 +1,6 @@
+@platform(windows)
+class Tray {
+    fun name(): String { return "tray" }
+}
+
+print(Tray().name())

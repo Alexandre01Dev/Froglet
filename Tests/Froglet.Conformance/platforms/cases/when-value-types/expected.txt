@@ -1,0 +1,2 @@
+# The arms of a value share one type: FLET1299 at the first arm whose type differs.
+diagnostic error FLET1299 main.flet:3:12

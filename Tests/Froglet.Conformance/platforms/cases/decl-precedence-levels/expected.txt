@@ -1,0 +1,11 @@
+# platform (ios) beats family (mobile) beats target (native) beats the base, whatever the source order.
+run windows
+  > target
+run linux
+  > target
+run android
+  > family
+run ios
+  > platform
+run web
+  > base

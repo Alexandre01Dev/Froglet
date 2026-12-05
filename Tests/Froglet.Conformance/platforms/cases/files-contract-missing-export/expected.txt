@@ -1,0 +1,2 @@
+# A per-platform file that does not export everything the base file exports is FLET4120 at its first character.
+diagnostic error FLET4120 greeting.android.flet:1:1

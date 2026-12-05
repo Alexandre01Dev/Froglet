@@ -690,13 +690,24 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     /// mapped to their logical names.
     /// </summary>
     private static FletHost CreateHost(TextWriter output, IReadOnlyList<FletNativeLibrary>? packageLibraries,
-        HttpFletModule http) =>
-        new FletHostBuilder()
+        HttpFletModule http, string? platform = null)
+    {
+        FletHostBuilder builder = new();
+        // The platform code is generated for (FROGLET_SPEC.md §15.4.2): --target, else the machine's. Every
+        // compilation still checks each platform the project's 'platforms' line targets.
+        if (platform is not null)
+            builder.ForPlatform(platform);
+        // LilyFrame's hosts read these capability lines (lilyframe-host/src/grants.rs); frog knows their names.
+        foreach (string capability in Froglet.ProjectSystem.FletDeviceCapabilities.LilyFrameHostCapabilities)
+            builder.AddCapability(capability);
+        return builder
             .AddStandardLoweringHandlers()
             .AddModule(new StandardFletModule(output), exposeGlobally: true)
             .AddModule(http)
             .AddModule(new Froglet.StandardLibrary.Dom.StandardDomModule())
             .AddModule(new Froglet.StandardLibrary.Dom.StandardJsonModule())
+            // std.process: the system's programs; a project requests it with 'capability process' (FLET4202).
+            .AddModule(new Froglet.StandardLibrary.Process.StandardProcessModule())
             .AddForyModules()
             .AllowNativeLibraries(options =>
             {
@@ -707,6 +718,26 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                 }
             })
             .Build();
+    }
+
+    /// <summary>
+    /// The platform <c>--target</c> names (FROGLET_SPEC.md §15.4.2): a platform of §15.4.1, <c>native</c> for the
+    /// machine's own, or null without the option.
+    /// </summary>
+    private string? TargetPlatform()
+    {
+        string? target = _args.Value("target");
+        if (target is null)
+            return null;
+        if (target == "native")
+            return FletPlatforms.DefaultFor(FletBuildTarget.Native);
+        if (FletPlatforms.IsPlatform(target))
+            return target;
+        string? suggestion = FletPlatforms.Suggest(target);
+        throw new CliUsageException(
+            $"--target '{target}' is not a target: native, web, windows, macos, linux, android or ios" +
+            (suggestion is not null && FletPlatforms.IsPlatform(suggestion) ? $" (did you mean '{suggestion}'?)." : "."));
+    }
 }
 
 /// <summary>Disposes HTTP registries at the end of a command.</summary>

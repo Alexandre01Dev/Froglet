@@ -1,0 +1,9 @@
+abstract fun scale(value: Int): String
+
+@platform(android)
+fun scale(value: Int): String { return "a" }
+
+@platform(ios)
+fun scale(value: Float): String { return "i" }
+
+print(scale(2))

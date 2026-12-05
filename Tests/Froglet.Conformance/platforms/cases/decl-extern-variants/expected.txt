@@ -1,0 +1,1 @@
+# Externs take `@platform`: the windows variant's extern is absent from the other programs, and nothing loads it.

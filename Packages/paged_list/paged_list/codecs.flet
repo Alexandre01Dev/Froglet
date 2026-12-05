@@ -5,6 +5,13 @@ import paged_list.{PageCodec, DeltaTransform};
 import byte_buffer.{ByteWriter, ByteReader};
 
 /// A codec for `Int` elements: each takes one to nine bytes, values near zero the fewest.
+///
+/// ```froglet
+/// var list = PagedList(MemoryStorage(), intCodec(), PagedListOptions());
+/// list.add(-5);
+/// list.sync();
+/// print(list.get(0));   // -5
+/// ```
 export fun intCodec(): PageCodec {
     return PageCodec(
         fun(items: List): List<UInt8> {
@@ -28,6 +35,13 @@ export fun intCodec(): PageCodec {
 }
 
 /// A codec for `Float` elements: eight bytes each, the IEEE 754 form.
+///
+/// ```froglet
+/// var list = PagedList(MemoryStorage(), floatCodec(), PagedListOptions());
+/// list.add(1.5);
+/// list.sync();
+/// print(list.get(0));   // 1.5
+/// ```
 export fun floatCodec(): PageCodec {
     return PageCodec(
         fun(items: List): List<UInt8> {
@@ -51,6 +65,14 @@ export fun floatCodec(): PageCodec {
 }
 
 /// A codec for `List<UInt8>` elements (already-encoded values): each is its length, then its bytes.
+///
+/// ```froglet
+/// var list = PagedList(MemoryStorage(), bytesCodec(), PagedListOptions());
+/// List<UInt8> value = [1, 2, 3];
+/// list.add(value);
+/// list.sync();
+/// print(list.get(0));   // [1, 2, 3]
+/// ```
 export fun bytesCodec(): PageCodec {
     return PageCodec(
         fun(items: List): List<UInt8> {
@@ -75,6 +97,18 @@ export fun bytesCodec(): PageCodec {
 
 /// The delta transform for `Int` elements: each is stored as its difference from the previous one. A counter or
 /// a timestamp that moves by small steps then takes one byte per element.
+///
+/// ```froglet
+/// var storage = MemoryStorage();
+/// var options = PagedListOptions();
+/// options.delta = intDelta();
+/// var list = PagedList(storage, intCodec(), options);
+/// for (second in 0..256) {
+///     list.add(1764763200 + second * 5);
+/// }
+/// list.sync();
+/// print(list.get(255), storage.totalBytes() < 256);   // 1764764475 true
+/// ```
 export fun intDelta(): DeltaTransform {
     return DeltaTransform(
         fun(previous: Int, current: Int): Int { return current - previous; },

@@ -1,0 +1,2 @@
+# A per-platform file whose export differs from the base file's is FLET4120 at the differing declaration.
+diagnostic error FLET4120 greeting.ios.flet:1:12
