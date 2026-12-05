@@ -1223,7 +1223,7 @@ internal static class CSharpCounterparts
                         dy = -dy;
                     }
                     swarm.Positions[row] = new Position(x, y);
-                    if (dx != v.Dx || dy != v.Dy)
+                    if (dx != v.Dx || dy != v.Dy) // NOSONAR: a bounce negates the velocity exactly; only then is it written back
                         swarm.Velocities[row] = new Velocity(dx, dy);
                 }
             }

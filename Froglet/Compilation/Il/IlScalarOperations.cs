@@ -2,9 +2,9 @@ namespace Froglet.Compilation.Il;
 
 public static class IlScalarOperations
 {
-    public static bool Float32Equals(float left, float right) => left.Equals(right);
+    public static bool Float32Equals(float left, float right) => left.Equals(right); // NOSONAR: Froglet's == on Float is exact, NaN equal to itself, as the VM
 
-    public static bool Float64Equals(double left, double right) => left.Equals(right);
+    public static bool Float64Equals(double left, double right) => left.Equals(right); // NOSONAR: Froglet's == on Float is exact, NaN equal to itself, as the VM
 
     public static bool StringEquals(string? left, string? right) =>
         string.Equals(left, right, StringComparison.Ordinal);
