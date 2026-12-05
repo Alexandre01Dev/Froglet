@@ -86,7 +86,7 @@ public static class WorkbenchEngine
         }
 
         (IReadOnlyList<WorkbenchDefinition> definitions, IReadOnlyList<WorkbenchReference> references,
-            IReadOnlyDictionary<CstNode, WorkbenchScope> scopes) = WorkbenchBinder.Bind(language, root, tokens, diagnostics);
+            IReadOnlyDictionary<CstNode, WorkbenchScope> scopes) = WorkbenchBinder.Bind(language, source, root, tokens, diagnostics);
 
         string fileName = Path.GetFileNameWithoutExtension(source.FilePath.Trim('<', '>'));
         string? runtimeInclude = language.RuntimePath is null

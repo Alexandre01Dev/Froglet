@@ -133,6 +133,8 @@ public sealed class EditorTests
     [Theory]
     [InlineData("Street", "is not a IDENT of this language")]
     [InlineData("two words", "is not a IDENT of this language")]
+    [InlineData("end", "is not a IDENT of this language")]
+    [InlineData("choice", "is not a IDENT of this language")]
     [InlineData("while", "Froglet reserves it")]
     [InlineData("__hidden", "Froglet reserves it")]
     [InlineData("bar", "a scene is already named 'bar'")]

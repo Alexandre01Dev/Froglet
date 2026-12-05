@@ -131,6 +131,11 @@ internal sealed class WorkbenchLowerer
         if (token.Kind == WorkbenchTokenKind.Froglet)
         {
             Verbatim(token.Text, token.Span.Start);
+            // A hole whose last line holds a // comment would comment out the glue after it: end that line. A newline
+            // is only whitespace to Froglet, so one written for a "//" inside a string does no harm.
+            int lastLine = token.Text.LastIndexOf('\n') + 1;
+            if (token.Text.IndexOf("//", lastLine, StringComparison.Ordinal) >= 0)
+                Glue("\n", token.Span);
             return;
         }
         if (_language.Lowerings.TryGetValue(token.Name, out Template? template))
