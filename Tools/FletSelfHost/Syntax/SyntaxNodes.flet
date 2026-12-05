@@ -950,6 +950,34 @@ export class FunctionDeclarationSyntax extends StatementSyntax {
     /// Whether this declares a function implemented by a native library rather than by a body.
     fun isExtern(): Bool { return this.externKeyword != null; }
 
+    /// Whether this extern is a member of an `extern "library" { ... }` block: its library literal is the block's,
+    /// written before it, and its extern keyword an empty token where its `fun` starts.
+    fun isExternBlockMember(): Bool {
+        SyntaxToken? keyword = this.externKeyword;
+        SyntaxToken? library = this.externLibrary;
+        if (keyword == null || library == null) {
+            return false;
+        }
+        return library.span().start < keyword.span().start;
+    }
+
+    /// Where a diagnostic about the extern's library points: `extern "library"` of a one-line extern, the block's
+    /// library literal for a block member.
+    fun externHeaderSpan(): TextSpan {
+        SyntaxToken? keyword = this.externKeyword;
+        if (keyword == null) {
+            return this.identifier.span();
+        }
+        SyntaxToken? library = this.externLibrary;
+        if (library == null) {
+            return keyword.span();
+        }
+        if (this.isExternBlockMember()) {
+            return library.span();
+        }
+        return TextSpan.fromBounds(keyword.span().start, library.span().end());
+    }
+
     /// The decoded library name of an extern function.
     fun externLibraryName(): String? { return tokenString(this.externLibrary); }
 
@@ -976,7 +1004,7 @@ export class FunctionDeclarationSyntax extends StatementSyntax {
     }
 
     override fun properties(): List<SyntaxProperty> {
-        return [property("AsyncKeyword", this.asyncKeyword), property("IsAsync", this.isAsync()), property("ExternKeyword", this.externKeyword), property("ExternLibrary", this.externLibrary), property("ExternAsKeyword", this.externAsKeyword), property("ExternSymbol", this.externSymbol), property("ExternFreeKeyword", this.externFreeKeyword), property("ExternFreeSymbol", this.externFreeSymbol), property("ExternFreeSymbolName", this.externFreeSymbolName()), property("IsExtern", this.isExtern()), property("ExternLibraryName", this.externLibraryName()), property("ExternSymbolName", this.externSymbolName()), property("OverrideKeyword", this.overrideKeyword), property("IsOverride", this.isOverride()), property("AbstractKeyword", this.abstractKeyword), property("IsAbstract", this.isAbstract()), property("StaticKeyword", this.staticKeyword), property("IsStatic", this.isStatic()), property("FunKeyword", this.funKeyword), property("Identifier", this.identifier), property("TypeParameters", this.typeParameters), property("OpenParenthesisToken", this.openParenthesisToken), property("Parameters", this.parameters), property("CloseParenthesisToken", this.closeParenthesisToken), property("ReturnTypeColonToken", this.returnTypeColonToken), property("ReturnType", this.returnType), property("Body", this.body), property("HasBody", this.hasBody())];
+        return [property("AsyncKeyword", this.asyncKeyword), property("IsAsync", this.isAsync()), property("ExternKeyword", this.externKeyword), property("ExternLibrary", this.externLibrary), property("ExternAsKeyword", this.externAsKeyword), property("ExternSymbol", this.externSymbol), property("ExternFreeKeyword", this.externFreeKeyword), property("ExternFreeSymbol", this.externFreeSymbol), property("ExternFreeSymbolName", this.externFreeSymbolName()), property("IsExtern", this.isExtern()), property("IsExternBlockMember", this.isExternBlockMember()), property("ExternHeaderSpan", this.externHeaderSpan()), property("ExternLibraryName", this.externLibraryName()), property("ExternSymbolName", this.externSymbolName()), property("OverrideKeyword", this.overrideKeyword), property("IsOverride", this.isOverride()), property("AbstractKeyword", this.abstractKeyword), property("IsAbstract", this.isAbstract()), property("StaticKeyword", this.staticKeyword), property("IsStatic", this.isStatic()), property("FunKeyword", this.funKeyword), property("Identifier", this.identifier), property("TypeParameters", this.typeParameters), property("OpenParenthesisToken", this.openParenthesisToken), property("Parameters", this.parameters), property("CloseParenthesisToken", this.closeParenthesisToken), property("ReturnTypeColonToken", this.returnTypeColonToken), property("ReturnType", this.returnType), property("Body", this.body), property("HasBody", this.hasBody())];
     }
 }
 
@@ -2305,6 +2333,103 @@ export class AnnotationStatementSyntax extends StatementSyntax {
 
     override fun properties(): List<SyntaxProperty> {
         return [property("AtToken", this.atToken), property("PathSegments", this.pathSegments), property("OpenParenthesisToken", this.openParenthesisToken), property("Arguments", this.arguments), property("CloseParenthesisToken", this.closeParenthesisToken), property("QualifiedName", this.qualifiedName())];
+    }
+}
+
+// ==== Froglet/Syntax/ExternBlockSyntax.cs ====
+
+/// `extern "sqlite3" { handle ...; const ...; fun ...; }`: declarations of one native library written once
+/// (FROGLET_SPEC.md §14.6.1). At module scope the parser replaces the block by its members, so this node reaches the
+/// compiler only where an extern is refused anyway: inside a function or a block (FLET1854).
+export class ExternBlockSyntax extends StatementSyntax {
+    var externKeyword: SyntaxToken;
+    var library: SyntaxToken;
+    var openBraceToken: SyntaxToken;
+    var members: List<StatementSyntax>;
+    var closeBraceToken: SyntaxToken;
+
+    init(externKeyword: SyntaxToken, library: SyntaxToken, openBraceToken: SyntaxToken, members: List<StatementSyntax>, closeBraceToken: SyntaxToken) {
+        this.externKeyword = externKeyword;
+        this.library = library;
+        this.openBraceToken = openBraceToken;
+        this.members = members;
+        this.closeBraceToken = closeBraceToken;
+    }
+
+    override fun kind(): SyntaxKind { return SyntaxKind.ExternBlock; }
+
+    /// The decoded library name.
+    fun libraryName(): String? { return tokenString(this.library); }
+
+    override fun span(): TextSpan {
+        return TextSpan.fromBounds(this.externKeyword.span().start, this.closeBraceToken.span().end());
+    }
+
+    override fun properties(): List<SyntaxProperty> {
+        return [property("ExternKeyword", this.externKeyword), property("Library", this.library), property("OpenBraceToken", this.openBraceToken), property("Members", this.members), property("CloseBraceToken", this.closeBraceToken), property("LibraryName", this.libraryName())];
+    }
+}
+
+/// `handle Database close sqlite3_close_v2`, inside an extern block: an opaque handle type the compiler makes a
+/// `Disposable` class (FROGLET_SPEC.md §14.6.2, "Handles").
+export class ExternHandleDeclarationSyntax extends StatementSyntax {
+    var handleKeyword: SyntaxToken;
+    var identifier: SyntaxToken;
+    var closeKeyword: SyntaxToken;
+    var closeSymbol: SyntaxToken;
+    var library: SyntaxToken;
+
+    init(handleKeyword: SyntaxToken, identifier: SyntaxToken, closeKeyword: SyntaxToken, closeSymbol: SyntaxToken, library: SyntaxToken) {
+        this.handleKeyword = handleKeyword;
+        this.identifier = identifier;
+        this.closeKeyword = closeKeyword;
+        this.closeSymbol = closeSymbol;
+        this.library = library;
+    }
+
+    override fun kind(): SyntaxKind { return SyntaxKind.ExternHandleDeclaration; }
+
+    /// The decoded library name.
+    fun libraryName(): String? { return tokenString(this.library); }
+
+    override fun span(): TextSpan {
+        return TextSpan.fromBounds(this.handleKeyword.span().start, this.closeSymbol.span().end());
+    }
+
+    override fun properties(): List<SyntaxProperty> {
+        return [property("HandleKeyword", this.handleKeyword), property("Identifier", this.identifier), property("CloseKeyword", this.closeKeyword), property("CloseSymbol", this.closeSymbol), property("Library", this.library), property("LibraryName", this.libraryName())];
+    }
+}
+
+/// `const SQLITE_ROW: Int32 = 100` or `const SQLITE_TRANSIENT: Pointer = -1`, inside an extern block: a named
+/// constant of the library, a literal the compiler writes at every use.
+export class ExternConstantDeclarationSyntax extends StatementSyntax {
+    var constKeyword: SyntaxToken;
+    var identifier: SyntaxToken;
+    var colonToken: SyntaxToken;
+    var type: TypeReferenceSyntax;
+    var equalsToken: SyntaxToken;
+    var value: ExpressionSyntax;
+    var library: SyntaxToken;
+
+    init(constKeyword: SyntaxToken, identifier: SyntaxToken, colonToken: SyntaxToken, type: TypeReferenceSyntax, equalsToken: SyntaxToken, value: ExpressionSyntax, library: SyntaxToken) {
+        this.constKeyword = constKeyword;
+        this.identifier = identifier;
+        this.colonToken = colonToken;
+        this.type = type;
+        this.equalsToken = equalsToken;
+        this.value = value;
+        this.library = library;
+    }
+
+    override fun kind(): SyntaxKind { return SyntaxKind.ExternConstantDeclaration; }
+
+    override fun span(): TextSpan {
+        return TextSpan.fromBounds(this.constKeyword.span().start, this.value.span().end());
+    }
+
+    override fun properties(): List<SyntaxProperty> {
+        return [property("ConstKeyword", this.constKeyword), property("Identifier", this.identifier), property("ColonToken", this.colonToken), property("Type", this.type), property("EqualsToken", this.equalsToken), property("Value", this.value), property("Library", this.library)];
     }
 }
 

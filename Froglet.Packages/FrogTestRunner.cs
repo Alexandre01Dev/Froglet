@@ -4,6 +4,7 @@ using Froglet.Bytecode;
 using Froglet.Compilation;
 using Froglet.Diagnostics;
 using Froglet.Hosting;
+using Froglet.ProjectSystem;
 using Froglet.Runtime;
 
 namespace Froglet.Packages;
@@ -62,27 +63,15 @@ public sealed class FrogTestOptions
 /// </summary>
 public static class FrogTestRunner
 {
-    public const string FileSuffix = "_test.flet";
+    public const string FileSuffix = FletTestConventions.FileSuffix;
 
     /// <summary>Folders never searched for tests: installed packages, build output, version control.</summary>
     private static readonly HashSet<string> IgnoredFolders = new(StringComparer.OrdinalIgnoreCase) { "bin", "obj", "node_modules" };
 
-    public static bool IsTestFile(string path) =>
-        Path.GetFileName(path).EndsWith(FileSuffix, StringComparison.OrdinalIgnoreCase) &&
-        Path.GetFileName(path).Length > FileSuffix.Length;
+    public static bool IsTestFile(string path) => FletTestConventions.IsTestFile(path);
 
-    /// <summary>
-    /// <c>test</c>, <c>testGreet</c>, <c>test_greet</c>, <c>test2</c> are test names; <c>testament</c> is not.
-    /// </summary>
-    public static bool IsTestFunctionName(string name)
-    {
-        if (!name.StartsWith("test", StringComparison.Ordinal))
-            return false;
-        if (name.Length == 4)
-            return true;
-        char next = name[4];
-        return char.IsAsciiLetterUpper(next) || char.IsAsciiDigit(next) || next == '_';
-    }
+    /// <inheritdoc cref="FletTestConventions.IsTestFunctionName"/>
+    public static bool IsTestFunctionName(string name) => FletTestConventions.IsTestFunctionName(name);
 
     /// <summary>
     /// Every test file under <paramref name="root"/>, sorted by relative path. Hidden folders
@@ -114,34 +103,9 @@ public static class FrogTestRunner
         }
     }
 
-    /// <summary>
-    /// The test functions declared by the entry file of <paramref name="module"/> itself, in declaration
-    /// order — functions imported from other modules are linked into the same module and are not tests.
-    /// </summary>
-    public static IReadOnlyList<FletFunction> TestFunctions(BytecodeModule module, out IReadOnlyList<string> skipped)
-    {
-        List<FletFunction> tests = [];
-        List<string> refused = [];
-        HashSet<string> seen = new(StringComparer.Ordinal);
-        foreach (FletFunction function in module.Functions.OrderBy(function => function.EntryPoint))
-        {
-            if (!IsTestFunctionName(function.Name) || !seen.Add(function.Name))
-                continue;
-            if (function.EntryPoint < 0 || function.EntryPoint >= module.Instructions.Count ||
-                module.Instructions[function.EntryPoint].SourceIndex != 0)
-            {
-                continue;
-            }
-            if (function.ParameterCount != 0)
-            {
-                refused.Add(function.Name);
-                continue;
-            }
-            tests.Add(function);
-        }
-        skipped = refused;
-        return tests;
-    }
+    /// <inheritdoc cref="FletTestConventions.TestFunctions"/>
+    public static IReadOnlyList<FletFunction> TestFunctions(BytecodeModule module, out IReadOnlyList<string> skipped) =>
+        FletTestConventions.TestFunctions(module, out skipped);
 
     /// <summary>
     /// Compiles <paramref name="path"/> with <paramref name="host"/> and runs its tests. The host's output

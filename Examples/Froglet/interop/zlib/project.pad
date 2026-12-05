@@ -1,6 +1,5 @@
-// The zlib facade binds the system zlib, and libc for the UTF-8 length and copy of a String.
+// The zlib facade binds the system zlib.
 project {
     include std
     native z
-    native c
 }

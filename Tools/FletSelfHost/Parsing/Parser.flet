@@ -19,7 +19,7 @@ import Lexing.InterpolatedStringTokenValue.{InterpolatedStringTokenValue, Interp
 import Syntax.SyntaxKind.{SyntaxKind};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxFacts.{SyntaxFacts};
-import Syntax.SyntaxNodes.{AnnotationArgumentSyntax, AnnotationStatementSyntax, AnonymousFunctionExpressionSyntax, AssignmentExpressionSyntax, AwaitExpressionSyntax, BinaryExpressionSyntax, BlockStatementSyntax, BreakStatementSyntax, CallExpressionSyntax, CastExpressionSyntax, CatchClauseSyntax, ChildBlockSyntax, ClassDeclarationSyntax, CompilationUnitSyntax, ConstructorDeclarationSyntax, ContextualMemberAccessExpressionSyntax, ContinueStatementSyntax, DeferStatementSyntax, EmitStatementSyntax, EnumDeclarationSyntax, EnumVariantPatternSyntax, EnumVariantSyntax, EventContractDeclarationSyntax, EventDeclarationSyntax, ExcludeDeclarationSyntax, ExportDeclarationSyntax, ExpressionStatementSyntax, ExpressionSyntax, ExtensionClassBodyCapture, ExtensionDeclarationSyntax, ExtensionExpressionSyntax, FinallyClauseSyntax, FletSyntaxCapture, ForStatementSyntax, FunctionDeclarationSyntax, GenericConstructionExpressionSyntax, IfExpressionSyntax, IfStatementSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, IndexAssignmentExpressionSyntax, IndexExpressionSyntax, InterfaceDeclarationSyntax, InterpolatedStringExpressionPartSyntax, InterpolatedStringExpressionSyntax, InterpolatedStringPartSyntax, InterpolatedStringTextPartSyntax, IsExpressionSyntax, ListExpressionSyntax, LiteralExpressionSyntax, MapEntrySyntax, MapExpressionSyntax, MatchArmSyntax, MatchBindingPatternSyntax, MatchExpressionSyntax, MatchLiteralPatternSyntax, MatchPatternSyntax, MatchStatementSyntax, MatchWildcardPatternSyntax, MemberAccessExpressionSyntax, MemberAssignmentExpressionSyntax, MoveExpressionSyntax, NameExpressionSyntax, NamedArgumentSyntax, NewtypeDeclarationSyntax, ParameterSyntax, ParenthesizedExpressionSyntax, RangeExpressionSyntax, RecordDeclarationSyntax, RecordFieldPatternSyntax, RecordFieldSyntax, RecordPatternSyntax, RecordWithExpressionSyntax, ReferenceExpressionSyntax, ResultPropagationExpressionSyntax, ReturnStatementSyntax, SliceExpressionSyntax, StatementSyntax, ThrowExpressionSyntax, ThrowStatementSyntax, TryStatementSyntax, TypeParameterListSyntax, TypePatternSyntax, TypeReferenceSyntax, UnaryExpressionSyntax, UseDeclarationSyntax, UsingStatementSyntax, VariableDeclarationSyntax, WhenPlatformArmSyntax, WhenPlatformExpressionSyntax, WhenPlatformStatementSyntax, WhileStatementSyntax};
+import Syntax.SyntaxNodes.{ExternBlockSyntax, ExternHandleDeclarationSyntax, ExternConstantDeclarationSyntax, AnnotationArgumentSyntax, AnnotationStatementSyntax, AnonymousFunctionExpressionSyntax, AssignmentExpressionSyntax, AwaitExpressionSyntax, BinaryExpressionSyntax, BlockStatementSyntax, BreakStatementSyntax, CallExpressionSyntax, CastExpressionSyntax, CatchClauseSyntax, ChildBlockSyntax, ClassDeclarationSyntax, CompilationUnitSyntax, ConstructorDeclarationSyntax, ContextualMemberAccessExpressionSyntax, ContinueStatementSyntax, DeferStatementSyntax, EmitStatementSyntax, EnumDeclarationSyntax, EnumVariantPatternSyntax, EnumVariantSyntax, EventContractDeclarationSyntax, EventDeclarationSyntax, ExcludeDeclarationSyntax, ExportDeclarationSyntax, ExpressionStatementSyntax, ExpressionSyntax, ExtensionClassBodyCapture, ExtensionDeclarationSyntax, ExtensionExpressionSyntax, FinallyClauseSyntax, FletSyntaxCapture, ForStatementSyntax, FunctionDeclarationSyntax, GenericConstructionExpressionSyntax, IfExpressionSyntax, IfStatementSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, IndexAssignmentExpressionSyntax, IndexExpressionSyntax, InterfaceDeclarationSyntax, InterpolatedStringExpressionPartSyntax, InterpolatedStringExpressionSyntax, InterpolatedStringPartSyntax, InterpolatedStringTextPartSyntax, IsExpressionSyntax, ListExpressionSyntax, LiteralExpressionSyntax, MapEntrySyntax, MapExpressionSyntax, MatchArmSyntax, MatchBindingPatternSyntax, MatchExpressionSyntax, MatchLiteralPatternSyntax, MatchPatternSyntax, MatchStatementSyntax, MatchWildcardPatternSyntax, MemberAccessExpressionSyntax, MemberAssignmentExpressionSyntax, MoveExpressionSyntax, NameExpressionSyntax, NamedArgumentSyntax, NewtypeDeclarationSyntax, ParameterSyntax, ParenthesizedExpressionSyntax, RangeExpressionSyntax, RecordDeclarationSyntax, RecordFieldPatternSyntax, RecordFieldSyntax, RecordPatternSyntax, RecordWithExpressionSyntax, ReferenceExpressionSyntax, ResultPropagationExpressionSyntax, ReturnStatementSyntax, SliceExpressionSyntax, StatementSyntax, ThrowExpressionSyntax, ThrowStatementSyntax, TryStatementSyntax, TypeParameterListSyntax, TypePatternSyntax, TypeReferenceSyntax, UnaryExpressionSyntax, UseDeclarationSyntax, UsingStatementSyntax, VariableDeclarationSyntax, WhenPlatformArmSyntax, WhenPlatformExpressionSyntax, WhenPlatformStatementSyntax, WhileStatementSyntax};
 import Extensions.FletActiveSyntaxSet.{FletActiveSyntaxSet, FletActiveSyntax};
 import Extensions.FletPackageModel.{FletSyntaxExtension, FletPatternElement, FletPatternElementKind, FletSyntaxCategory, FletSyntaxContexts};
 import Extensions.FletPackageLimits.{FletPackageLimits};
@@ -27,6 +27,12 @@ import Runtime.FletTypeFacts.{FletTypeFacts};
 import Host.StringBuilder.{join};
 
 /// ParseMatchParts' named tuple.
+/// ParseOptionalReturnType's result and its out colon.
+class ReturnTypeClause {
+    var colon: SyntaxToken? = null;
+    var returnType: TypeReferenceSyntax? = null;
+}
+
 class MatchParts {
     var keyword: SyntaxToken;
     var open: SyntaxToken;
@@ -125,7 +131,7 @@ export class Parser {
 
         while (this.current().kind != SyntaxKind.EndOfFileToken) {
             Int start = this.current().position;
-            statements.add(this.parseStatement());
+            Parser.addModuleStatement(statements, this.parseStatement());
 
             if (this.current().kind == SyntaxKind.NewLineToken || this.current().kind == SyntaxKind.SemicolonToken) {
                 this.skipSeparators();
@@ -161,6 +167,10 @@ export class Parser {
 
         if (this.current().kind == SyntaxKind.ExportKeyword) {
             return this.parseExportDeclaration();
+        }
+
+        if (this.isExternBlockStart()) {
+            return this.parseExternBlock();
         }
 
         if (this.isExternDeclarationStart()) {
@@ -873,23 +883,11 @@ export class Parser {
         SyntaxToken identifier = this.matchToken(SyntaxKind.IdentifierToken);
         TypeParameterListSyntax? typeParameters = this.parseOptionalTypeParameterList();
         SyntaxToken openParenthesis = this.matchToken(SyntaxKind.OpenParenthesisToken);
-        List<ParameterSyntax> parameters = [];
-
-        while (this.current().kind != SyntaxKind.CloseParenthesisToken && this.current().kind != SyntaxKind.EndOfFileToken) {
-            parameters.add(this.parseParameter());
-            if (this.current().kind != SyntaxKind.CommaToken) {
-                break;
-            }
-            this.nextToken();
-        }
-
+        List<ParameterSyntax> parameters = this.parseParameterList();
         SyntaxToken closeParenthesis = this.matchToken(SyntaxKind.CloseParenthesisToken);
-        SyntaxToken? returnTypeColon = null;
-        TypeReferenceSyntax? returnType = null;
-        if (this.current().kind == SyntaxKind.ColonToken) {
-            returnTypeColon = this.nextToken();
-            returnType = this.parseTypeReference();
-        }
+        ReturnTypeClause returnClause = this.parseOptionalReturnType();
+        SyntaxToken? returnTypeColon = returnClause.colon;
+        TypeReferenceSyntax? returnType = returnClause.returnType;
         BlockStatementSyntax? body = null;
         if (this.current().kind == SyntaxKind.OpenBraceToken) {
             body = this.parseBlockStatement();
@@ -938,25 +936,139 @@ export class Parser {
         SyntaxToken externKeyword = SyntaxToken(
             SyntaxKind.ExternKeyword, sourceKeyword.position, sourceKeyword.text, sourceKeyword.value);
         SyntaxToken library = this.matchToken(SyntaxKind.StringToken);
+        return this.parseExternFunctionSignature(externKeyword, library);
+    }
+
+    /// `extern "library" {`: a block of the library's declarations.
+    fun isExternBlockStart(): Bool {
+        return this.isExternDeclarationStart() && this.peek(2).kind == SyntaxKind.OpenBraceToken;
+    }
+
+    /// A module-scope statement, with an extern block replaced by its members (an exported block exports each of
+    /// them), so that everything which reads a module's declarations sees the block's functions as the extern
+    /// functions they are.
+    static fun addModuleStatement(statements: List<StatementSyntax>, statement: StatementSyntax) {
+        if (statement is ExternBlockSyntax block) {
+            for (member in block.members) {
+                statements.add(member);
+            }
+            return;
+        }
+        if (statement is ExportDeclarationSyntax exportDeclaration) {
+            if (exportDeclaration.declaration is ExternBlockSyntax exported) {
+                for (member in exported.members) {
+                    if (member is ExportDeclarationSyntax) {
+                        statements.add(member);
+                    } else {
+                        statements.add(ExportDeclarationSyntax(exportDeclaration.exportKeyword, member));
+                    }
+                }
+                return;
+            }
+        }
+        statements.add(statement);
+    }
+
+    /// Parses `extern "library" { member; ... }`, where a member is `fun ...` (an extern function of the library,
+    /// written without `extern "library"`), `handle Name close release` or `const NAME: Type = literal`, each possibly
+    /// preceded by `export`. `handle` and `close` are contextual, like `extern`.
+    fun parseExternBlock(): ExternBlockSyntax {
+        SyntaxToken sourceKeyword = this.nextToken();
+        SyntaxToken externKeyword = SyntaxToken(
+            SyntaxKind.ExternKeyword, sourceKeyword.position, sourceKeyword.text, sourceKeyword.value);
+        SyntaxToken library = this.matchToken(SyntaxKind.StringToken);
+        SyntaxToken openBrace = this.matchToken(SyntaxKind.OpenBraceToken);
+        List<StatementSyntax> members = [];
+        this.skipSeparators();
+        while (this.current().kind != SyntaxKind.CloseBraceToken && this.current().kind != SyntaxKind.EndOfFileToken) {
+            Int start = this.current().position;
+            StatementSyntax? member = this.parseExternBlockMember(library);
+            if (member != null) {
+                members.add(member);
+            }
+
+            if (this.current().kind == SyntaxKind.NewLineToken || this.current().kind == SyntaxKind.SemicolonToken) {
+                this.skipSeparators();
+            } else if (this.current().kind != SyntaxKind.CloseBraceToken) {
+                this.diagnostics.report("FLET1101", "Expected ';' or a line break between declarations.",
+                    this.source, this.current().span());
+                if (this.current().position == start) {
+                    this.nextToken();
+                }
+            }
+        }
+
+        SyntaxToken closeBrace = this.matchToken(SyntaxKind.CloseBraceToken);
+        return ExternBlockSyntax(externKeyword, library, openBrace, members, closeBrace);
+    }
+
+    fun parseExternBlockMember(library: SyntaxToken): StatementSyntax? {
+        if (this.current().kind == SyntaxKind.ExportKeyword) {
+            SyntaxToken exportKeyword = this.nextToken();
+            StatementSyntax? exported = this.parseExternBlockMember(library);
+            if (exported == null) {
+                return null;
+            }
+            return ExportDeclarationSyntax(exportKeyword, exported);
+        }
+
+        if (this.current().kind == SyntaxKind.FunKeyword) {
+            // The member's own extern keyword is an empty token where its `fun` starts, so that the function's span
+            // is its own line; the library literal is the block's.
+            SyntaxToken externKeyword = SyntaxToken(SyntaxKind.ExternKeyword, this.current().position, "", null);
+            return this.parseExternFunctionSignature(externKeyword, library);
+        }
+
+        if (this.current().kind == SyntaxKind.IdentifierToken && this.current().text == "handle" &&
+            this.peek(1).kind == SyntaxKind.IdentifierToken) {
+            SyntaxToken handleKeyword = this.nextToken();
+            SyntaxToken identifier = this.nextToken();
+            SyntaxToken? closeKeyword = null;
+            if (this.current().kind == SyntaxKind.IdentifierToken && this.current().text == "close") {
+                closeKeyword = this.nextToken();
+            } else {
+                this.diagnostics.report("FLET1103",
+                    "Expected 'close' and the release function after 'handle ${identifier.text}': " +
+                    "handle ${identifier.text} close library_release_function.",
+                    this.source, this.current().span());
+                closeKeyword = SyntaxToken(SyntaxKind.IdentifierToken, this.current().position, "");
+            }
+            SyntaxToken closeSymbol = this.matchToken(SyntaxKind.IdentifierToken);
+            return ExternHandleDeclarationSyntax(handleKeyword, identifier, closeKeyword as SyntaxToken, closeSymbol, library);
+        }
+
+        if (this.current().kind == SyntaxKind.ConstKeyword) {
+            SyntaxToken constKeyword = this.nextToken();
+            SyntaxToken identifier = this.matchToken(SyntaxKind.IdentifierToken);
+            SyntaxToken colon = this.matchToken(SyntaxKind.ColonToken);
+            TypeReferenceSyntax type = this.parseTypeReference();
+            SyntaxToken equals = this.matchToken(SyntaxKind.EqualsToken);
+            ExpressionSyntax value = this.parseExpression();
+            return ExternConstantDeclarationSyntax(constKeyword, identifier, colon, type, equals, value, library);
+        }
+
+        this.diagnostics.report("FLET1103",
+            "Expected 'fun', 'handle' or 'const' in an extern block, found '${this.current().text}'. A member is " +
+            "written without 'extern \"library\"': the block gives every member its library.",
+            this.source, this.current().span());
+        // Skip to the end of the line, so one stray member is one error.
+        while (this.current().kind != SyntaxKind.NewLineToken && this.current().kind != SyntaxKind.SemicolonToken &&
+               this.current().kind != SyntaxKind.CloseBraceToken && this.current().kind != SyntaxKind.EndOfFileToken) {
+            this.nextToken();
+        }
+        return null;
+    }
+
+    /// The part of an extern function after its library: `fun name(parameters): Return as "symbol" free "release"`.
+    fun parseExternFunctionSignature(externKeyword: SyntaxToken, library: SyntaxToken): FunctionDeclarationSyntax {
         SyntaxToken funKeyword = this.matchToken(SyntaxKind.FunKeyword);
         SyntaxToken identifier = this.matchToken(SyntaxKind.IdentifierToken);
         SyntaxToken openParenthesis = this.matchToken(SyntaxKind.OpenParenthesisToken);
-        List<ParameterSyntax> parameters = [];
-        while (this.current().kind != SyntaxKind.CloseParenthesisToken && this.current().kind != SyntaxKind.EndOfFileToken) {
-            parameters.add(this.parseParameter());
-            if (this.current().kind != SyntaxKind.CommaToken) {
-                break;
-            }
-            this.nextToken();
-        }
-
+        List<ParameterSyntax> parameters = this.parseParameterList();
         SyntaxToken closeParenthesis = this.matchToken(SyntaxKind.CloseParenthesisToken);
-        SyntaxToken? returnTypeColon = null;
-        TypeReferenceSyntax? returnType = null;
-        if (this.current().kind == SyntaxKind.ColonToken) {
-            returnTypeColon = this.nextToken();
-            returnType = this.parseTypeReference();
-        }
+        ReturnTypeClause returnClause = this.parseOptionalReturnType();
+        SyntaxToken? returnTypeColon = returnClause.colon;
+        TypeReferenceSyntax? returnType = returnClause.returnType;
 
         SyntaxToken? asKeyword = null;
         SyntaxToken? symbol = null;
@@ -1013,16 +1125,7 @@ export class Parser {
         SyntaxToken initKeyword = this.matchToken(SyntaxKind.InitKeyword);
         SyntaxToken? name = if (this.current().kind == SyntaxKind.IdentifierToken) this.nextToken() else null;
         SyntaxToken openParenthesis = this.matchToken(SyntaxKind.OpenParenthesisToken);
-        List<ParameterSyntax> parameters = [];
-
-        while (this.current().kind != SyntaxKind.CloseParenthesisToken && this.current().kind != SyntaxKind.EndOfFileToken) {
-            parameters.add(this.parseParameter());
-            if (this.current().kind != SyntaxKind.CommaToken) {
-                break;
-            }
-            this.nextToken();
-        }
-
+        List<ParameterSyntax> parameters = this.parseParameterList();
         SyntaxToken closeParenthesis = this.matchToken(SyntaxKind.CloseParenthesisToken);
         this.skipSeparators();
         BlockStatementSyntax body = this.parseRequiredBlock("constructor declaration");
@@ -1055,15 +1158,7 @@ export class Parser {
         }
 
         this.matchToken(SyntaxKind.OpenParenthesisToken);
-        List<ParameterSyntax> parameters = [];
-        while (this.current().kind != SyntaxKind.CloseParenthesisToken && this.current().kind != SyntaxKind.EndOfFileToken) {
-            parameters.add(this.parseParameter());
-            if (this.current().kind != SyntaxKind.CommaToken) {
-                break;
-            }
-            this.nextToken();
-        }
-
+        List<ParameterSyntax> parameters = this.parseParameterList();
         this.matchToken(SyntaxKind.CloseParenthesisToken);
         SyntaxToken? asyncKeyword = if (this.isAsyncModifier(0)) this.nextToken() else null;
         this.skipSeparators();
@@ -1116,6 +1211,17 @@ export class Parser {
         return parameters;
     }
 
+    /// The `: Type` after a parameter list, when there is one (C#'s out colon is the clause's field).
+    fun parseOptionalReturnType(): ReturnTypeClause {
+        ReturnTypeClause clause = ReturnTypeClause();
+        if (this.current().kind != SyntaxKind.ColonToken) {
+            return clause;
+        }
+        clause.colon = this.nextToken();
+        clause.returnType = this.parseTypeReference();
+        return clause;
+    }
+
     fun parseRequiredBlock(construct: String): BlockStatementSyntax {
         if (this.current().kind == SyntaxKind.OpenBraceToken) {
             return this.parseBlockStatement();
@@ -1130,6 +1236,13 @@ export class Parser {
 
     fun parseVariableDeclaration(): VariableDeclarationSyntax {
         SyntaxToken? refKeyword = if (this.current().kind == SyntaxKind.RefKeyword) this.nextToken() else null;
+        return this.parseVariableDeclarator(refKeyword);
+    }
+
+    /// A declaration from its `var` or `const` on (both optional): the name and its type, written either first
+    /// (`Int count`) or after a colon, then the initializer. The modifiers before it are already read; the declaration
+    /// carries them.
+    fun parseVariableDeclarator(refKeyword: SyntaxToken? = null, privateKeyword: SyntaxToken? = null, readonlyKeyword: SyntaxToken? = null, staticKeyword: SyntaxToken? = null): VariableDeclarationSyntax {
         Bool hasKeyword = this.current().kind == SyntaxKind.VarKeyword || this.current().kind == SyntaxKind.ConstKeyword;
         SyntaxToken? keyword = if (hasKeyword) this.nextToken() else null;
         SyntaxToken? identifier = null;
@@ -1158,7 +1271,10 @@ export class Parser {
             type,
             equalsToken,
             initializer,
-            refKeyword);
+            refKeyword,
+            privateKeyword,
+            readonlyKeyword,
+            staticKeyword);
     }
 
     fun parseClassFieldDeclaration(): VariableDeclarationSyntax {
@@ -1182,37 +1298,7 @@ export class Parser {
             break;
         }
 
-        Bool hasKeyword = this.current().kind == SyntaxKind.VarKeyword || this.current().kind == SyntaxKind.ConstKeyword;
-        SyntaxToken? keyword = if (hasKeyword) this.nextToken() else null;
-        SyntaxToken? identifier = null;
-        SyntaxToken? colonToken = null;
-        TypeReferenceSyntax? type = null;
-        if (this.isTypeFirstVariableDeclarationStart()) {
-            type = this.parseTypeReference();
-            identifier = this.matchToken(SyntaxKind.IdentifierToken);
-        } else {
-            identifier = this.matchToken(SyntaxKind.IdentifierToken);
-            if (this.current().kind == SyntaxKind.ColonToken) {
-                colonToken = this.nextToken();
-                type = this.parseTypeReference();
-            }
-        }
-        SyntaxToken? equalsToken = null;
-        ExpressionSyntax? initializer = null;
-        if (this.current().kind == SyntaxKind.EqualsToken) {
-            equalsToken = this.nextToken();
-            initializer = this.parseExpression();
-        }
-        return VariableDeclarationSyntax(
-            keyword,
-            identifier as SyntaxToken,
-            colonToken,
-            type,
-            equalsToken,
-            initializer,
-            privateKeyword: privateKeyword,
-            readonlyKeyword: readonlyKeyword,
-            staticKeyword: staticKeyword);
+        return this.parseVariableDeclarator(privateKeyword: privateKeyword, readonlyKeyword: readonlyKeyword, staticKeyword: staticKeyword);
     }
 
     fun isTypeFirstVariableDeclarationStart(): Bool {
@@ -2246,21 +2332,11 @@ export class Parser {
     fun parseAnonymousFunction(asyncKeyword: SyntaxToken? = null): AnonymousFunctionExpressionSyntax {
         SyntaxToken keyword = this.matchToken(SyntaxKind.FunKeyword);
         SyntaxToken open = this.matchToken(SyntaxKind.OpenParenthesisToken);
-        List<ParameterSyntax> parameters = [];
-        while (this.current().kind != SyntaxKind.CloseParenthesisToken && this.current().kind != SyntaxKind.EndOfFileToken) {
-            parameters.add(this.parseParameter());
-            if (this.current().kind != SyntaxKind.CommaToken) {
-                break;
-            }
-            this.nextToken();
-        }
+        List<ParameterSyntax> parameters = this.parseParameterList();
         SyntaxToken close = this.matchToken(SyntaxKind.CloseParenthesisToken);
-        SyntaxToken? colon = null;
-        TypeReferenceSyntax? returnType = null;
-        if (this.current().kind == SyntaxKind.ColonToken) {
-            colon = this.nextToken();
-            returnType = this.parseTypeReference();
-        }
+        ReturnTypeClause returnClause = this.parseOptionalReturnType();
+        SyntaxToken? colon = returnClause.colon;
+        TypeReferenceSyntax? returnType = returnClause.returnType;
         if (this.current().kind == SyntaxKind.ArrowToken) {
             SyntaxToken arrow = this.nextToken();
             return AnonymousFunctionExpressionSyntax(keyword, open, parameters, close, colon, returnType,
