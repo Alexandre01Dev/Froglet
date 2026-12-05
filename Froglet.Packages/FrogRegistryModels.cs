@@ -11,10 +11,17 @@ namespace Froglet.Packages;
 /// The publishers allowed to publish new versions, recorded by a registry with tokens when the name is first
 /// published; null or empty on an open registry, where anyone may.
 /// </param>
+/// <param name="MovedTo">
+/// For an old name, the <c>owner.name</c> package that replaces it (<c>paged_map</c> → <c>frogengine.paged_map</c>):
+/// frog resolves and installs that package instead, says the old name is deprecated, and records the canonical name
+/// in <c>frog.lock</c>. The old name's own versions stay listed, so a frog from before owners, which ignores this
+/// field, keeps installing them. Null for a package that has not moved.
+/// </param>
 public sealed record FrogPackageIndex(
     string Name,
     IReadOnlyList<FrogPublishedVersion> Versions,
-    IReadOnlyList<string>? Owners = null)
+    IReadOnlyList<string>? Owners = null,
+    string? MovedTo = null)
 {
     /// <summary>The highest non-yanked release version, or the highest version at all.</summary>
     public FrogPublishedVersion? Latest =>
@@ -128,6 +135,8 @@ internal static class FrogJson
     {
         if (!FletPackageMetadata.IsValidName(index.Name) || index.Versions is null)
             throw new FrogPackageException("A package index from the registry is malformed: no valid name or version list.");
+        if (index.MovedTo is not null && (!FletPackageNaming.IsQualified(index.MovedTo) || index.MovedTo == index.Name))
+            throw new FrogPackageException($"The index of '{index.Name}' from the registry is malformed: it moves to an invalid name.");
         HashSet<string> seen = new(StringComparer.Ordinal);
         foreach (FrogPublishedVersion? version in index.Versions)
         {

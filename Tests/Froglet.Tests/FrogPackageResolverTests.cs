@@ -509,9 +509,22 @@ public sealed class FrogPackageResolverTests
             return this;
         }
 
-        public Task<FrogPackageIndex?> GetIndexAsync(string name, CancellationToken cancellationToken = default) =>
-            Task.FromResult(_packages.TryGetValue(name, out List<FrogPublishedVersion>? versions)
-                ? new FrogPackageIndex(name, versions)
+        private readonly Dictionary<string, string> _moved = new(StringComparer.Ordinal);
+
+        /// <summary>Marks <paramref name="name"/> as moved to <paramref name="target"/>, as a registry alias does.</summary>
+        public MemoryRegistry Move(string name, string target)
+        {
+            _moved[name] = target;
+            return this;
+        }
+
+        public Task<FrogPackageIndex?> GetIndexAsync(string name, CancellationToken cancellationToken = default)
+        {
+            bool known = _packages.TryGetValue(name, out List<FrogPublishedVersion>? versions);
+            string? moved = _moved.GetValueOrDefault(name);
+            return Task.FromResult(known || moved is not null
+                ? new FrogPackageIndex(name, versions ?? [], MovedTo: moved)
                 : null);
+        }
     }
 }

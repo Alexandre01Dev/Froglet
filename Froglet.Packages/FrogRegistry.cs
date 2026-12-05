@@ -242,11 +242,26 @@ public sealed class FrogFolderRegistry : IFrogRegistry
                     "Raise the version in froglet.fletproj (the 'version' line), then publish again.");
             }
 
+            if (index?.MovedTo is { } moved)
+            {
+                throw new FrogPublishForbiddenException($"'{name}' moved to '{moved}': publish its new versions there.",
+                    $"Write 'name {moved}' in the manifest (frog migrate --owner does it).");
+            }
+
             if (index is { Owners.Count: > 0 } && (publisher is null || !index.Owners.Contains(publisher, StringComparer.Ordinal)))
             {
                 throw new FrogPublishForbiddenException(
                     $"'{name}' belongs to {string.Join(", ", index.Owners)}: only its owners publish new versions.",
                     "Publish under another name, or ask an owner of the package.");
+            }
+
+            // With tokens, an owner.name package is published by its owner only (a self-hosted registry has accounts,
+            // not organisations): 'alice' publishes alice.*.
+            if (publisher is not null && FletPackageNaming.OwnerOf(name) is { } owner && owner != publisher)
+            {
+                throw new FrogPublishForbiddenException(
+                    $"'{name}' is published under '{owner}', and this token belongs to '{publisher}'.",
+                    $"Name the package {publisher}.{FletPackageNaming.ShortName(name)}, or publish with a token of '{owner}'.");
             }
 
             if (index is null)
@@ -269,6 +284,32 @@ public sealed class FrogFolderRegistry : IFrogRegistry
             IReadOnlyList<string>? owners = index?.Owners ?? (publisher is null ? null : [publisher]);
             WriteAtomically(IndexPath(name), FrogJson.Serialize(new FrogPackageIndex(name, versions, owners)));
             return published;
+        }
+        finally
+        {
+            WriteGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Makes <paramref name="name"/> an old name of <paramref name="target"/> (an existing <c>owner.name</c> package that
+    /// has not moved itself): its index gains <see cref="FrogPackageIndex.MovedTo"/>, its versions stay for frogs from
+    /// before owners, and nothing more is published under it.
+    /// </summary>
+    public async Task MoveAsync(string name, string target, CancellationToken cancellationToken = default)
+    {
+        if (!FletPackageMetadata.IsValidName(name) || !FletPackageNaming.IsQualified(target) || name == target)
+            throw new FrogPackageException($"'{name}' can only move to a different owner.name package.");
+        await WriteGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            FrogPackageIndex moved = await GetIndexAsync(target, cancellationToken).ConfigureAwait(false) ??
+                throw new FrogPackageException($"'{target}' is not in {Root}: publish it before moving '{name}' to it.");
+            if (moved.MovedTo is not null)
+                throw new FrogPackageException($"'{target}' itself moved to '{moved.MovedTo}'.");
+            FrogPackageIndex index = await GetIndexAsync(name, cancellationToken).ConfigureAwait(false) ?? new FrogPackageIndex(name, []);
+            Directory.CreateDirectory(PackageFolder(name));
+            WriteAtomically(IndexPath(name), FrogJson.Serialize(index with { MovedTo = target }));
         }
         finally
         {

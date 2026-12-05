@@ -63,6 +63,7 @@ internal sealed partial class Cli
             ("install [--frozen]", "install what frog.lock pins, or create it"),
             ("update [package[@version]…]", "move to the newest allowed versions"),
             ("list", "show the dependency tree"),
+            ("migrate [--owner <o>] [--check]", "rewrite old package names to owner.name"),
         ]);
         Section("Registry",
         [
@@ -190,6 +191,18 @@ internal sealed partial class Cli
             "compiler refuses package code that reaches more.",
             "Versions published less than 24 hours ago are passed over (from an HTTP registry)",
             "unless you name the version (json@1.4.0) or pass --allow-new.",
+        ]),
+        ["migrate"] = ("migrate [--owner <owner>] [--check] [--no-install] [--offline]",
+        [
+            "Rewrites a project from the package names used before owners (paged_map) to owner.name",
+            "(frogengine.paged_map): the dependency lines of the manifest, and the first segment of every",
+            "import and include in the project's .flet files and in the froglet code blocks of its Markdown.",
+            "What moved comes from frog.lock's aliases and from the registry; --offline asks only frog.lock.",
+            "",
+            "--owner <owner> also renames the project's own package, when its name has no owner yet",
+            "(name paged_list → name frogengine.paged_list). A package's files keep their layout.",
+            "--check changes nothing and fails when a name is old (for CI).",
+            "Then installs, so that frog.lock records the new names; --no-install skips that.",
         ]),
         ["remove"] = ("remove <package>…", ["Removes the dependency from the manifest and uninstalls what is no longer needed."]),
         ["install"] = ("install [--frozen] [--allow-capability <c>]… [--allow-new] [--from-source | --prebuilt]",
@@ -372,6 +385,28 @@ internal sealed partial class Cli
         ]),
     };
 
+    // ───────────────────────────── registry move ─────────────────────────────
+
+    /// <summary>
+    /// <c>frog registry move &lt;old&gt; &lt;new&gt;</c>: in a folder registry (<c>--root</c>), marks an old name as moved
+    /// to <c>owner.name</c>. Its versions stay installable; clients resolve it to the new name and <c>frog migrate</c>
+    /// rewrites projects. frogpkg has its own: <c>frogpkg admin alias</c>.
+    /// </summary>
+    private async Task<int> RegistryMove()
+    {
+        if (_args.Positionals.Count != 3)
+            throw new CliUsageException("expected 'frog registry move <old> <owner.name> [--root <folder>]'.");
+        string root = Path.GetFullPath(_args.Value("root") ?? FrogPaths.DefaultRegistry);
+        if (!Directory.Exists(root))
+            throw new FrogPackageException($"There is no registry at {DisplayPath(root)}.");
+        string from = _args.Positionals[1];
+        string to = _args.Positionals[2];
+        await new FrogFolderRegistry(root).MoveAsync(from, to);
+        Succeed($"Moved {from} to {to}", [_out.Dim($"in {DisplayPath(root)}: '{from}' resolves to '{to}' and installs " +
+            "with a deprecation note; frog migrate rewrites projects.")]);
+        return 0;
+    }
+
     // ───────────────────────────── registry serve ─────────────────────────────
 
     private async Task<int> RegistryCommand()
@@ -379,8 +414,10 @@ internal sealed partial class Cli
         string? sub = _args.Positionals.FirstOrDefault();
         if (sub is "token")
             return RegistryToken();
+        if (sub is "move")
+            return await RegistryMove();
         if (sub is not "serve")
-            throw new CliUsageException("expected 'frog registry serve' or 'frog registry token add|list|remove'.");
+            throw new CliUsageException("expected 'frog registry serve', 'frog registry token add|list|remove' or 'frog registry move <old> <new>'.");
 
         string root = Path.GetFullPath(_args.Value("root") ?? FrogPaths.DefaultRegistry);
         string host = _args.Value("host") ?? "localhost";

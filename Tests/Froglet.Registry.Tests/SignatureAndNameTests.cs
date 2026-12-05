@@ -206,8 +206,10 @@ public sealed class SignatureAndNameTests
         await using RegistryFixture registry = await RegistryFixture.StartAsync(options => options.PublishPerMinute = 100);
         User alice = await registry.UserAsync("alice");
         string token = await registry.TokenAsync(alice);
-        foreach (string name in new[] { "lilyframe", "lilyframe_auth", "frog_tools", "froglet_std", "std", "frogpkg" })
+        foreach (string name in new[] { "lilyframe", "lilyframe_auth", "frog_tools", "froglet_std", "frogpkg" })
             Assert.Equal(HttpStatusCode.Forbidden, (await registry.PublishAsync(token, registry.Archive(name))).StatusCode);
+        // 'std' is the language's own owner: not a package name at all, so the archive itself is refused.
+        Assert.Equal(HttpStatusCode.BadRequest, (await registry.PublishAsync(token, registry.Archive("std", docs: false))).StatusCode);
         await registry.Store.ReserveAsync("lilyframe_auth", alice.Id, "D21: official plugin");
         Assert.Equal(HttpStatusCode.Created, (await registry.PublishAsync(token, registry.Archive("lilyframe_auth"))).StatusCode);
         await registry.Store.ReserveAsync("brand", null, "trademark");

@@ -194,9 +194,12 @@ public static class FrogInstaller
             Dictionary<string, string> preferred = new(StringComparer.Ordinal);
             if (current is not null && request.Update is not { Count: 0 })
             {
+                // 'frog update paged_map' updates what the lock pins for that old name.
+                HashSet<string> updating = (request.Update ?? []).Select(current.Canonical).ToHashSet(StringComparer.Ordinal);
+                HashSet<string> named = (request.Exact?.Keys ?? []).Select(current.Canonical).ToHashSet(StringComparer.Ordinal);
                 foreach (FletLockedLibrary locked in current.Packages)
                 {
-                    if (request.Update?.Contains(locked.Name) != true && request.Exact?.ContainsKey(locked.Name) != true)
+                    if (!updating.Contains(locked.Name) && !named.Contains(locked.Name))
                         preferred[locked.Name] = locked.Version;
                 }
             }
@@ -329,6 +332,7 @@ public static class FrogInstaller
 
         warnings.AddRange(natives.Warnings);
         notices.AddRange(natives.Notices);
+        notices.AddRange(OldNames(target));
 
         List<FrogInstallChange> changes = Diff(current, target);
         return new FrogInstallReport(
@@ -403,7 +407,7 @@ public static class FrogInstaller
                 "Check with the publisher (their page on the registry lists their keys), then run the same command again " +
                 "with --allow-signer-change.");
         }
-        return new FletDependencyLock(target.Requires, packages);
+        return new FletDependencyLock(target.Requires, packages, target.Aliases);
     }
 
     private static bool SameVersions(FletDependencyLock left, FletDependencyLock right) =>
@@ -457,10 +461,19 @@ public static class FrogInstaller
 
         if (asks.Count > 0 && request.ConfirmCapabilities?.Invoke(asks) != true)
             throw new FrogCapabilityException(asks);
-        return (new FletDependencyLock(resolved.Requires, packages), granted);
+        return (new FletDependencyLock(resolved.Requires, packages, resolved.Aliases), granted);
     }
 
     /// <summary>The packages of <paramref name="graph"/> reachable from <paramref name="roots"/>, roots included.</summary>
+    /// <summary>
+    /// One deprecation note per old name the lock still resolves through an alias: the package moved to an owner, the
+    /// old name keeps working for now, and <c>frog migrate</c> rewrites the manifest and the imports.
+    /// </summary>
+    internal static IEnumerable<string> OldNames(FletDependencyLock target) =>
+        target.Aliases.Select(pair =>
+            $"'{pair.Key}' is an old name of '{pair.Value}' and is deprecated: it still installs, but run 'frog migrate' " +
+            $"to write '{pair.Value}' in the manifest and the imports.");
+
     private static HashSet<string> Reachable(FletDependencyLock graph, IReadOnlyCollection<string> roots)
     {
         HashSet<string> seen = new(StringComparer.Ordinal);
@@ -468,7 +481,7 @@ public static class FrogInstaller
         while (pending.Count > 0)
         {
             string name = pending.Pop();
-            if (graph.Find(name) is not { } package || !seen.Add(name))
+            if (graph.Find(name) is not { } package || !seen.Add(package.Name))
                 continue;
             foreach (string dependency in package.Dependencies.Keys)
                 pending.Push(dependency);
@@ -654,17 +667,22 @@ public static class FrogPublisher
                 "Add for example the lines 'name my_package' and 'version 0.1.0'.");
         }
 
-        bool rootModule = File.Exists(Path.Combine(project.Directory, package.Name + ".flet"));
-        bool rootFolder = Directory.Exists(Path.Combine(project.Directory, package.Name));
+        // A package's files sit under its short name, whatever its owner: frogengine.paged_map has paged_map.flet.
+        string shortName = FletPackageNaming.ShortName(package.Name);
+        bool rootModule = File.Exists(Path.Combine(project.Directory, shortName + ".flet"));
+        bool rootFolder = Directory.Exists(Path.Combine(project.Directory, shortName));
         if (!rootModule && !rootFolder)
         {
             throw new FrogPackageException(
-                $"A package named '{package.Name}' exposes its modules under its name: it needs {package.Name}.flet " +
-                $"or a {package.Name}/ folder at the project root.",
-                $"Users will write 'import {package.Name}.{{…}}': create {package.Name}.flet with your exports.");
+                $"A package named '{package.Name}' exposes its modules under its name: it needs {shortName}.flet " +
+                $"or a {shortName}/ folder at the project root.",
+                $"Users will write 'import {package.Name}.{{…}}': create {shortName}.flet with your exports.");
         }
 
         List<string> warnings = [];
+        if (FletPackageNaming.IsLegacy(package.Name))
+            warnings.Add($"'{package.Name}' has no owner: frogpkg only takes new packages named owner.name " +
+                $"(for example 'yourname.{package.Name}'); a folder registry or 'frog registry serve' still takes it.");
         if (package.FrogletVersion is null)
             warnings.Add("No 'froglet' line: add for example 'froglet 0.1' to state the language version the package targets.");
         if (package.Description is null)

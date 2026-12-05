@@ -55,12 +55,11 @@ internal sealed partial class FletPackageMetadataBuilder
                 NativeSources = _sources.ToArray()
             };
 
-    /// <summary>Whether <paramref name="name"/> can name a package: a lowercase Froglet identifier.</summary>
-    public static bool IsValidPackageName(string? name) =>
-        name is { Length: > 0 and <= MaxNameLength } &&
-        name[0] is >= 'a' and <= 'z' &&
-        name.All(character => character is >= 'a' and <= 'z' or >= '0' and <= '9' or '_') &&
-        SyntaxFacts.GetKeywordKind(name) == SyntaxKind.IdentifierToken;
+    /// <summary>
+    /// Whether <paramref name="name"/> can name a package: <c>owner.name</c>, or a legacy single segment
+    /// (<see cref="FletPackageNaming"/>).
+    /// </summary>
+    public static bool IsValidPackageName(string? name) => FletPackageNaming.IsValid(name);
 
     /// <summary>Parses a <c>froglet</c> line value: <c>major.minor</c>.</summary>
     public static bool TryParseLanguageVersion(string text, out Version version)
@@ -117,8 +116,10 @@ internal sealed partial class FletPackageMetadataBuilder
                 if (parts.Length != 2 || !IsValidPackageName(parts[1]))
                 {
                     diagnostics.Report("FLET1513",
-                        $"Invalid package name '{rest}': use lowercase letters, digits and '_', starting with a letter " +
-                        $"(at most {MaxNameLength} characters), and not a Froglet keyword.", source, span);
+                        $"Invalid package name '{rest}': " + (parts.Length == 2
+                            ? FletPackageNaming.Refusal(parts[1])
+                            : "a name is one word, written owner.name (for example 'frogengine.paged_map')."),
+                        source, span);
                     return;
                 }
                 _name = parts[1];
@@ -260,7 +261,7 @@ internal sealed partial class FletPackageMetadataBuilder
         string name = parts[1];
         if (!IsValidPackageName(name))
         {
-            diagnostics.Report("FLET1516", $"Invalid dependency name '{name}'.", source, span);
+            diagnostics.Report("FLET1516", $"Invalid dependency name '{name}': {FletPackageNaming.Refusal(name)}", source, span);
             return;
         }
         if (_name is not null && string.Equals(_name, name, StringComparison.Ordinal))

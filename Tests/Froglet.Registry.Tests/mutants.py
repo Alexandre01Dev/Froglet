@@ -24,7 +24,10 @@ NODE_TESTS = ["Web/Froglet.Playground.Wasm/test/embed-protocol.mjs", "Web/Frogle
 CORE = ("Froglet/", "Tests/Froglet.Tests/Froglet.Tests.csproj", "FullyQualifiedName~ValueTraceTests|FullyQualifiedName~DebuggerTests")
 # A mutant of the resolver is judged by Froglet's package tests (resolver, end to end).
 RESOLVER = ("Froglet.Packages/FrogResolver.cs", "Tests/Froglet.Tests/Froglet.Tests.csproj",
-            "FullyQualifiedName~FrogPackageResolverTests|FullyQualifiedName~FrogPackageEndToEndTests")
+            "FullyQualifiedName~FrogPackageResolverTests|FullyQualifiedName~FrogPackageEndToEndTests|FullyQualifiedName~FrogOwnerNameTests")
+# A mutant of package names, of frog.lock's aliases or of the folder registry is judged by the same package tests.
+NAMES = (("Froglet/ProjectSystem/FletPackageNaming.cs", "Froglet/ProjectSystem/FletDependencyLock.cs", "Froglet.Packages/FrogRegistry.cs"),
+         RESOLVER[1], RESOLVER[2])
 # With FROGLET_WWWROOT naming a built playground (see runtime-frame.mjs), a mutant of the frame's scripts is copied
 # there too and the runtime frame is exercised for real.
 WWWROOT = os.environ.get("FROGLET_WWWROOT")
@@ -126,6 +129,32 @@ MUTANTS = [
     ("M86", "Froglet.Registry/Store/Repository.cs", "                if (row.Name == name)\n                    return row;\n", "", "an exact reservation loses to a prefix"),
     ("M87", "Froglet.Registry/Program.cs", "return stem.Length is > 0 and <= 64 && stem[0] is >= 'a' and <= 'z' &&", "return stem.Length <= 64 &&", "'*' alone (every name) reservable"),
     ("M88", "Froglet.Registry/Program.cs", "string stem = name.EndsWith('*') ? name[..^1] : name;", "string stem = name.TrimEnd('*');", "'frog**' reservable"),
+    # owner.name (owners, organisations, aliases, verified domains)
+    ("M89", "Froglet.Registry/RegistryService.cs", "requireOwner: !options.LegacyNames", "requireOwner: false", "new names without an owner accepted"),
+    ("M90", "Froglet.Registry/RegistryService.cs", "if (!await MayPublishUnderAsync(user, owner, cancellation).ConfigureAwait(false))\n                return $\"'{name}' is published under", "if (false)\n                return $\"'{name}' is published under", "a new name under someone else's owner"),
+    ("M91", "Froglet.Registry/RegistryService.cs", "if (!await MayPublishUnderAsync(caller.User, owner, cancellation).ConfigureAwait(false))", "if (false)", "new versions under someone else's owner"),
+    ("M92", "Froglet.Registry/RegistryService.cs", "string.Equals(user.Name, owner, StringComparison.Ordinal) ||", "true ||", "anyone publishes under any owner"),
+    ("M93", "Froglet.Registry/RegistryService.cs", "if (FletPackageNaming.IsLanguageOwner(name))", "if (false)", "the language's owners free to accounts"),
+    ("M94", "Froglet.Registry/RegistryService.cs", "if (options.ReservedOwners.Contains(name, StringComparer.Ordinal) && !byAdmin)", "if (false)", "reserved owners free"),
+    ("M95", "Froglet.Registry/RegistryService.cs", "if (FrogNames.AreConfusable(name, other))", "if (false)", "look-alike owners accepted"),
+    ("M96", "Froglet.Registry/RegistryService.cs", "\n            .Concat(byAdmin ? [] : options.ReservedOwners)", "", "look-alikes of reserved owners accepted"),
+    ("M97", "Froglet.Registry/RegistryService.cs", "if (await repository.PackageAsync(name, cancellation).ConfigureAwait(false) is not null ||", "if (false ||", "an old package's name becomes an owner"),
+    ("M98", "Froglet.Registry/RegistryService.cs", "if (await repository.AliasAsync(name, cancellation).ConfigureAwait(false) is { } moved)", "if (await repository.AliasAsync(name, cancellation).ConfigureAwait(false) is { } moved && false)", "publishing under a moved name"),
+    ("M99", "Froglet.Registry/RegistryService.cs", "if (await repository.AliasAsync(dependency, cancellation).ConfigureAwait(false) is { } old)", "if (await repository.AliasAsync(dependency, cancellation).ConfigureAwait(false) is { } old && false)", "new versions depend on old names"),
+    ("M100", "Froglet.Registry/RegistryService.cs", "if (await repository.AliasAsync(target, cancellation).ConfigureAwait(false) is { } moved)", "if (await repository.AliasAsync(target, cancellation).ConfigureAwait(false) is { } moved && false)", "an alias to a name that moved (a chain)"),
+    ("M101", "Froglet.Registry/RegistryService.cs", "if ((await repository.AliasesOfAsync(alias, cancellation).ConfigureAwait(false)).Count > 0)", "if (false)", "a name others point at moves (a chain)"),
+    ("M102", "Froglet.Registry/RegistryService.cs", "string.Equals(value.Trim().Trim('\"'), claim.RecordValue, StringComparison.Ordinal)", "value.Contains(claim.Challenge, StringComparison.Ordinal)", "a TXT record for another owner proves a domain"),
+    ("M103", "Froglet.Registry/RegistryService.cs", "domain is { IsVerified: true } ? domain : null", "domain", "an unverified domain shows as a badge"),
+    ("M104", "Froglet.Registry/Store/Repository.Owners.cs", "if (role == RoleAdmin && Convert.ToInt64(", "if (false && Convert.ToInt64(", "an organisation's last admin removable"),
+    ("M105", "Froglet.Registry/Store/Repository.Owners.cs", "if (current == RoleAdmin && role != RoleAdmin && Convert.ToInt64(", "if (false && Convert.ToInt64(", "an organisation's last admin demotable"),
+    ("M106", "Froglet/ProjectSystem/FletPackageNaming.cs", "IsSegment(owner, MaxOwnerLength) && !IsLanguageOwner(owner!)", "IsSegment(owner, MaxOwnerLength)", "std.x and froglet.x valid names"),
+    ("M107", "Froglet/ProjectSystem/FletDependencyLock.cs", "Expect(FletPackageNaming.IsQualified(target) && target != alias && names.Contains(target!),", "Expect(target is not null,", "a lock's alias points anywhere"),
+    ("M108", "Froglet/ProjectSystem/FletDependencyLock.cs", "Expect(!names.Contains(alias), ", "Expect(true, ", "a lock's alias also pinned"),
+    ("M109", "Froglet/ProjectSystem/FletDependencyLock.cs", "if (IsPinned(alias) || !IsPinned(target))", "if (false)", "a lock built with aliases it does not pin"),
+    ("M110", "Froglet.Packages/FrogResolver.cs", "if (moved?.MovedTo is not null)", "if (false)", "frog follows a name that moved twice"),
+    ("M111", "Froglet.Packages/FrogRegistry.cs", "if (publisher is not null && FletPackageNaming.OwnerOf(name) is { } owner && owner != publisher)", "if (false)", "a folder registry's token publishes under another owner"),
+    ("M112", "Froglet.Packages/FrogRegistry.cs", "if (index?.MovedTo is { } moved)", "if (index?.MovedTo is { } moved && false)", "a folder registry publishes under a moved name"),
+    ("M113", "Froglet.Packages/FrogRegistry.cs", "if (moved.MovedTo is not null)", "if (false)", "a folder registry moves a name to a name that moved"),
 ]
 
 
@@ -165,7 +194,7 @@ def main():
                 shutil.copyfile(file, pathlib.Path(WWWROOT) / file.name)
                 if run(["node", FRAME_TEST, "Debug"]).returncode != 0:
                     node.append(FRAME_TEST)
-            route = next((r for r in (CORE, RESOLVER) if path.startswith(r[0])), None)
+            route = next((r for r in (NAMES, CORE, RESOLVER) if path.startswith(r[0])), None)
             tests, test_filter = (route[1], ["--filter", route[2]]) if route else (TESTS, [])
             build = None if node else run(["dotnet", "build", tests, "-nologo", "-v", "q", "-m:2"])
             if node:
@@ -185,7 +214,7 @@ def main():
         report.append(f"{name} {verdict} — {what} ({path}, {time.time() - started:.0f} s)")
         print(report[-1], flush=True)
     run(["dotnet", "build", TESTS, "-nologo", "-v", "q", "-m:2"])  # leave the tree built from the real sources
-    if any(path.startswith((CORE[0], RESOLVER[0])) for name, path, *_ in MUTANTS if not wanted or name in wanted):
+    if any(path.startswith((CORE[0], RESOLVER[0], *NAMES[0])) for name, path, *_ in MUTANTS if not wanted or name in wanted):
         run(["dotnet", "build", CORE[1], "-nologo", "-v", "q", "-m:2"])
     (ROOT / "Tests/Froglet.Registry.Tests/mutants-report.txt").write_text("\n".join(report) + "\n", encoding="utf-8")
     survivors = [line for line in report if "SURVIVED" in line or "NOT APPLIED" in line]
