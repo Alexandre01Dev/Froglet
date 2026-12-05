@@ -1,0 +1,37 @@
+// frog.gpu: GpuArray keeps Float32 values in GPU memory from one @gpu call to the next. A simulation that runs ten
+// steps copies its data to the GPU once, not ten times, and reads it back only when the program asks for a value.
+use frog.gpu;
+
+// Each particle moves by vel * dt and bounces off the wall at 10 (there is no wall at 0). GpuArray parameters are
+// indexed like lists.
+@gpu(minItems: 0)
+fun step(pos: GpuArray, vel: GpuArray, dt: Float32) {
+    for (i in 0..pos.length) {
+        var p = pos[i] + vel[i] * dt;
+        if (p > 10.0) {
+            p = 20.0 - p;
+            vel[i] = -vel[i];
+        }
+        pos[i] = p;
+    }
+}
+
+List<Float32> p0 = [0.0, 2.0, 4.0, 6.0];
+List<Float32> v0 = [1.0, 2.0, 3.0, 4.0];
+var pos = GpuArray(p0); // the values are copied: p0 itself does not change
+var vel = GpuArray(v0);
+for (t in 0..10) {
+    step(pos, vel, 0.5);
+}
+// get, toList and length read the values, from the GPU if the GPU wrote them last.
+print(pos.length, pos.get(0), pos.get(3)); // 4 5 -6
+print(pos.toList(), vel.toList()); // [5, 8, 1, -6] [1, -2, -3, -4]
+
+// A write on the CPU side is uploaded before the next call.
+pos.set(0, 9.5);
+step(pos, vel, 0.5);
+print(pos.get(0)); // 10
+
+// release frees the GPU memory; the values stay readable, and the next call uploads them again.
+pos.release();
+print(pos.get(1), p0[1]); // 7 2

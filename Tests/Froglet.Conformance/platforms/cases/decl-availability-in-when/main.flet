@@ -1,0 +1,7 @@
+@platform(mobile)
+fun vibrate(): Void { print("bzz") }
+
+when platform {
+    mobile => { vibrate() }
+    _ => { print("still") }
+}

@@ -1,0 +1,2 @@
+# A targeted platform no arm covers is FLET4140 at `when`.
+diagnostic error FLET4140 main.flet:1:14 macos,linux

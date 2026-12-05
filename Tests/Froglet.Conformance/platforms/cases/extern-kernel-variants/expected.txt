@@ -1,0 +1,5 @@
+# One Froglet function bound to Win32 on windows, to Apple's Mach on apple, to libc on the other unix systems.
+run linux
+  > true
+run android
+  > true

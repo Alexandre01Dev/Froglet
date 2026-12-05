@@ -1,0 +1,9 @@
+# A base with a body is the default; a variant naming ios wins on ios.
+run windows
+  > 4
+run linux
+  > 4
+run android
+  > 4
+run ios
+  > 12

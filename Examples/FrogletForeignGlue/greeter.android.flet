@@ -1,0 +1,8 @@
+// android: the JVM class android/Greeter.java (Kotlin would be `object Greeter` with @JvmStatic functions), called
+// through the JNI glue Froglet generates. 'as' names the method when the Froglet name differs.
+extern "kotlin:dev.froglet.greeting.Greeter" fun jvmGreet(name: String): String as "greet"
+extern "kotlin:dev.froglet.greeting.Greeter" fun jvmIsQuiet(hour: Int32): Bool as "isQuiet"
+
+export fun greet(name: String): String { return jvmGreet(name) }
+
+export fun isQuiet(hour: Int32): Bool { return jvmIsQuiet(hour) }

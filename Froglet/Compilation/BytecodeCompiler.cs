@@ -2964,8 +2964,32 @@ internal sealed partial class BytecodeCompiler
         Report("FLET1220", $"A range {role} must be an Int, but this expression is '{typeName}'.", expression.Span);
     }
 
+    /// <summary>
+    /// Expressions whose type the caller wants to know, by file and start: the arms of a <c>when platform</c> value,
+    /// which each platform's program holds one of and which must share one type (FROGLET_SPEC.md §15.4.6).
+    /// </summary>
+    internal IReadOnlySet<(string File, int Start)>? TypeProbes { get; init; }
+
+    /// <summary>
+    /// The platform whose program this compilation checks (FROGLET_SPEC.md §15.4.3): a Kotlin extern belongs to the
+    /// android program, a Swift one to the apple programs (FLET1859). Null outside a platform pass.
+    /// </summary>
+    internal string? SelectedPlatform { get; init; }
+
+    /// <summary>The type inferred for each expression of <see cref="TypeProbes"/> this compilation met.</summary>
+    internal Dictionary<(string File, int Start), string> ProbedTypes { get; } = [];
+
+    private void ProbeType(ExpressionSyntax expression)
+    {
+        (string, int) key = (_currentModule.Source.SyntaxTree.Text.FilePath, expression.Span.Start);
+        if (TypeProbes!.Contains(key) && !ProbedTypes.ContainsKey(key))
+            ProbedTypes[key] = InferExpressionType(expression);
+    }
+
     private void CompileExpression(ExpressionSyntax expression, string? expectedType = null)
     {
+        if (TypeProbes is not null)
+            ProbeType(expression);
         NoteExpectedType(expression, expectedType);
         switch (expression)
         {
@@ -6958,10 +6982,21 @@ internal sealed partial class BytecodeCompiler
                 RuntimeReturnTypeName = runtimeReturnType == returnType ? null : runtimeReturnType,
                 CapturedLocals = CapturedLocals.Order().ToArray(),
                 Captures = Captures.ToArray(),
-                CellTypeNames = CellTypeNames.Count == 0 ? null : new Dictionary<int, string>(CellTypeNames),
+                // Runtime names, as a parameter's: an alias-qualified `m.R` names nothing once the module is linked,
+                // so a typed reader of the cell (the C and web builds) could not resolve it. For example, with
+                // `include a as m;` and `fun len(r: m.R): Int { return run(fun(): Int => r.name.length); }`,
+                // CellTypeNames[0] of len and CaptureTypeNames[0] of its closure were "m.R"; they are now the string
+                // r's RuntimeTypeName holds (the record's runtime key, U+001E, "R").
+                CellTypeNames = CellTypeNames.Count == 0
+                    ? null
+                    : CellTypeNames.ToDictionary(cell => cell.Key, cell => normalizeTypeName(Module, cell.Value)),
                 CaptureTypeNames = CaptureTypeNames.Count == 0
                     ? null
-                    : Enumerable.Range(0, Captures.Count).Select(index => CaptureTypeNames.GetValueOrDefault(index)).ToArray()
+                    : Enumerable.Range(0, Captures.Count)
+                        .Select(index => CaptureTypeNames.TryGetValue(index, out string? captureType)
+                            ? normalizeTypeName(Module, captureType)
+                            : null)
+                        .ToArray()
             };
         }
 

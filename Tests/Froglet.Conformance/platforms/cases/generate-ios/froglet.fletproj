@@ -1,0 +1,13 @@
+name notes
+version 1.4.0
+include std
+startup main.flet root
+platforms ios
+app id com.example.notes
+app title "Notes"
+ios encryption exempt
+ios status-bar light
+capability camera "Photograph the pages you keep."
+capability microphone "Record voice notes."
+capability location "Show the shops near you." approximate
+capability local-network "Find printers." _ipp._tcp

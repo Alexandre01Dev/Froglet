@@ -1,0 +1,4 @@
+# A device capability no used module stands for is the warning FLET4203.
+diagnostic warning FLET4203 froglet.fletproj:4:12
+run android
+  > no camera here

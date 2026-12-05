@@ -1,0 +1,2 @@
+# A module-scope abstract function with a body is FLET4127.
+diagnostic error FLET4127 main.flet:1:1

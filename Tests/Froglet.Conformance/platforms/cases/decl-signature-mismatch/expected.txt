@@ -1,0 +1,2 @@
+# A variant whose parameter type differs from the base's is FLET4125.
+diagnostic error FLET4125 main.flet:7:5

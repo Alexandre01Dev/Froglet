@@ -14,3 +14,7 @@ using System.Runtime.CompilerServices;
 // The JavaScript backend (Froglet.Js) lowers a module with the same typed lowering as the C backend
 // (TypedBytecodeLowerer, FletCLibraryExports), so both builds of one source accept the same programs.
 [assembly: InternalsVisibleTo("Froglet.Js")]
+
+// frog.gpu (Froglet.Gpu) reads and writes the lists passed to a @gpu function, and builds the one returned by
+// GpuArray.toList, through the same internal types as the backends (FletList, IFletObjectRuntime).
+[assembly: InternalsVisibleTo("Froglet.Gpu")]

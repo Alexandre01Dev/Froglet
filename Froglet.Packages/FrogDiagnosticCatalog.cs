@@ -129,6 +129,8 @@ public static class FrogDiagnosticCatalog
         public const string Il = "The IL tier (frog run --il)";
         public const string C = "The C backend (frog run --native)";
         public const string Workers = "Workers and move";
+        public const string Platforms = "Platforms";
+        public const string Capabilities = "Capabilities and application settings";
     }
 
     private static (string Family, string Reason, string Help, FrogDiagnosticStage Stage) FamilyOf(string code)
@@ -236,6 +238,17 @@ public static class FrogDiagnosticCatalog
             "40" => (Families.Errors, "The program raised an error and nothing caught it: a throw, an Error value, or a " +
                 "call made before the module finished initializing.",
                 "Catch it with try { … } catch (error) { … }, or fix what made it throw.", runtime),
+            "41" => (Families.Platforms, "Code that differs from one platform to another is written or checked wrongly " +
+                "(FROGLET_SPEC.md §15.4): an unknown platform name, an implementation missing for a targeted platform, " +
+                "two variants or arms for one platform, a signature that differs, or a declaration used where it is not " +
+                "available.",
+                "The message names the platforms: add the missing variant (@platform(linux)), file (name.linux.flet) " +
+                "or arm, or remove the platform from the 'platforms' line of froglet.fletproj.", compile),
+            "42" => (Families.Capabilities, "A 'capability', 'app' or platform settings line of froglet.fletproj, a " +
+                "fragment of platforms/<platform>/, or a std.permissions call is wrong (FROGLET_SPEC.md §15.4.8-9): an " +
+                "unknown name or key, a missing reason, a module used without its capability line.",
+                "Fix the line the message points at: capability camera \"<why your app uses it>\", app id com.example.app, " +
+                "ios status-bar light.", compile),
             "50" => (Families.Budgets, "A budget or a real-time rule was broken: too many instructions, or an operation " +
                 "that is not allowed in a real-time callback.",
                 "Raise or drop --max-instructions, or move the operation out of the real-time callback.", runtime),
