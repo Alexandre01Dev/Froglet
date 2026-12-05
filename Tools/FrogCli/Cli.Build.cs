@@ -41,7 +41,7 @@ internal sealed partial class Cli
         bool wantStatic = _args.Flag("static") || !_args.Flag("shared");
         bool wantShared = _args.Flag("shared") || !_args.Flag("static");
         // The runtime's allocator (Docs/froglet/memory.md): the C library's malloc by default — measured smaller at
-        // rest and no slower than mimalloc — or mimalloc, one heap per world, when asked for.
+        // rest than mimalloc on Linux and Windows, though slower on Windows — or mimalloc, one heap per world, when asked for.
         bool mimalloc = _args.Value("malloc") switch
         {
             null => false,
