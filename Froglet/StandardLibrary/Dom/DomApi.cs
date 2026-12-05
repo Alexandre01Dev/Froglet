@@ -371,12 +371,35 @@ public static class DomApi
 /// listens to events with function values, as JavaScript does, under the web's names (Docs/froglet/dom.md). The
 /// members are those of <see cref="DomApi"/>. A native build calls the page's host through the table it attaches
 /// (<c>&lt;lib&gt;_dom_attach</c>, c-abi.md); a web build calls the browser's DOM. The virtual machine has no page:
-/// its calls fail with FLET3301.
+/// its calls fail with FLET3301, unless the module is given an implementation of its members: the server page
+/// (<see cref="Froglet.StandardLibrary.Dom.Server.FletServerDom"/>) gives one that builds a document in memory.
 /// </summary>
 public sealed class StandardDomModule : IFletModule
 {
+    private readonly Func<DomMember, FletNativeFunction?>? _implementation;
+
+    /// <summary>std.dom without a page: every call fails with FLET3301 (the compiler only needs its shapes).</summary>
+    public StandardDomModule()
+    {
+    }
+
+    /// <summary>
+    /// std.dom whose members run <paramref name="implementation"/>'s function for each (called with the receiver
+    /// first, then the arguments, as the flat natives are); a member it answers null for fails with FLET3301.
+    /// </summary>
+    public StandardDomModule(Func<DomMember, FletNativeFunction?> implementation)
+    {
+        _implementation = implementation;
+    }
+
     /// <inheritdoc />
     public FletModuleInfo Info { get; } = new(DomApi.ModuleName, new Version(1, 0, 0), FletApiVersion.V1);
+
+    private FletNativeFunction Implementation(DomMember member) => _implementation?.Invoke(member) ?? NoPage;
+
+    private FletNativeFunction? Setter(DomMember member) =>
+        DomApi.Members.FirstOrDefault(other => other.Kind == DomMemberKind.Set && other.Type == member.Type && other.Name == member.Name)
+            is { } setter ? Implementation(setter) : null;
 
     /// <summary>The failure of every call on a host without a page.</summary>
     public const string NoPageCode = "FLET3301";
@@ -404,30 +427,28 @@ public sealed class StandardDomModule : IFletModule
             switch (member.Kind)
             {
                 case DomMemberKind.Global:
-                    module.NativeGlobal(member.Name, member.Return, NoPage, member.Summary);
+                    module.NativeGlobal(member.Name, member.Return, Implementation(member), member.Summary);
                     continue;
                 case DomMemberKind.Function:
-                    module.NativeFunction(member.Name, required, parameters.Length, NoPage, false, true,
+                    module.NativeFunction(member.Name, required, parameters.Length, Implementation(member), false, true,
                         new FletNativeFunctionInterface(member.Summary, member.Return, parameters));
                     continue;
                 case DomMemberKind.Get:
                 {
-                    bool writable = DomApi.Members.Any(other => other.Kind == DomMemberKind.Set &&
-                        other.Type == member.Type && other.Name == member.Name);
                     if (properties.Add((member.Type, member.Name)))
-                        module.NativeProperty(member.Type, member.Name, NoPage, false, true,
-                            new FletNativeMemberInterface(member.Summary, member.Return), writable ? NoPage : null);
+                        module.NativeProperty(member.Type, member.Name, Implementation(member), false, true,
+                            new FletNativeMemberInterface(member.Summary, member.Return), Setter(member));
                     break;
                 }
                 case DomMemberKind.Method:
-                    module.NativeMethod(member.Type, member.Name, required, parameters.Length, NoPage, false, true,
+                    module.NativeMethod(member.Type, member.Name, required, parameters.Length, Implementation(member), false, true,
                         new FletNativeMemberInterface(member.Summary, member.Return, parameters));
                     break;
             }
             // The flat native the compiler calls: the receiver, then the arguments (BytecodeCompiler.TryGetFlatNative).
             FletNativeParameterInfo[] flat =
                 [new FletNativeParameterInfo("receiver", member.Type), .. parameters];
-            module.NativeFunction(member.FlatName, required + 1, flat.Length, NoPage, false, true,
+            module.NativeFunction(member.FlatName, required + 1, flat.Length, Implementation(member), false, true,
                 new FletNativeFunctionInterface(member.Summary, member.Kind == DomMemberKind.Set ? member.Parameters[0].Type : member.Return, flat));
         }
     }
