@@ -35,7 +35,7 @@ public sealed class WebAuth(RegistryService registry)
     private CookieOptions Cookie(HttpContext context, TimeSpan? lifetime) => new()
     {
         HttpOnly = true,
-        Secure = IsServedOverHttps(context, registry.Options.PublicUrl),
+        Secure = IsServedOverHttps(context, registry.Options.PublicUrl), // NOSONAR: Secure whenever browsers reach the registry over HTTPS; a plain-HTTP LAN registry must omit it or its session cookie is never sent back
         SameSite = SameSiteMode.Strict,
         Path = "/",
         // No Domain, ever: host-only cookies never reach the run origin (RunOrigins), even on a subdomain.

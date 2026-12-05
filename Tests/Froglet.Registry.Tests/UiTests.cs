@@ -107,7 +107,7 @@ public sealed partial class UiTests
         // A heading of a package's documentation full of unclosed '<': quadratic for a backtracking "<[^>]+>".
         Regex tag = (Regex)typeof(Pages).GetField("MarkupTag", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!
             .GetValue(null)!;
-        Assert.True((tag.Options & RegexOptions.NonBacktracking) != 0);
+        Assert.Equal(RegexOptions.NonBacktracking, tag.Options & RegexOptions.NonBacktracking);
         string toc = Pages.OnThisPage(Html.Raw("<h2 id=\"x\">a<b>c</b>" + new string('<', 5000) + "</h2>")).ToString();
         Assert.Contains("<a href=\"#x\">ac", toc);
     }
