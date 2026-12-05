@@ -142,6 +142,13 @@ internal sealed class FletProjectPlatformsReader
         List<FletManifestWord>? words = Tokenize(lineStart, lineEnd, diagnostics);
         if (words is null || words.Count == 0)
             return;
+        AddWords(words);
+    }
+
+    /// <summary>Takes one setting already split into words (the project block's, Docs/MANIFEST.md).</summary>
+    public void AddWords(IReadOnlyList<FletManifestWord> line)
+    {
+        List<FletManifestWord> words = [.. line];
         switch (words[0].Text)
         {
             case "platforms":
