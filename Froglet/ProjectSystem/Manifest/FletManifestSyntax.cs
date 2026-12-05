@@ -324,7 +324,10 @@ public static class FletManifestSyntax
             if (IsWord(Current))
                 name = ParseName();
             else if (Current.Kind == SyntaxKind.StringToken)
-                Report(Current.Span, "The project's name is written without quotes: project weather { … }.");
+            {
+                // Reported once: the string is skipped, so the '{' that follows is not reported missing too.
+                Report(Next().Span, "The project's name is written without quotes: project weather { … }.");
+            }
 
             SkipNewLines();
             if (Current.Kind != SyntaxKind.OpenBraceToken)
