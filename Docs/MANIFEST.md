@@ -99,6 +99,7 @@ B block, S statement.
 | `native lib cargo <dir>` | `native lib { cargo = "dir" }` | B | |
 | `blackbox on hitch 50` | `blackbox { enabled = true, hitch = 50 }` | B | `hitch` in ms, optional |
 | `platforms desktop mobile` | `platforms desktop, mobile` | S | |
+| `targets vm native` | `targets vm, native` | S | where the project runs: `vm`, `il`, `native`, `web`, each once; `vm` without it. Read by tools (`frog new`, `frog config`); a build still takes its target from the command line |
 | `capability camera "Why."` | `capability camera "Why."` | S | words exactly as §15.4.8: first string = reason, then options |
 | `app id dev.x.y` | `app { id = "dev.x.y", orientation = [portrait] }` | B | a repeatable key (`scheme`, `link`) takes a list: one setting per element |
 | `ios min-os 26.0` | `ios { min-os = "26.0", devices = [phone, tablet] }` | B | same for `android`, `macos`, `windows`, `linux` |

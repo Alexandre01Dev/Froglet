@@ -131,7 +131,7 @@ internal sealed partial class Cli
         foreach (FrogProjectSection section in Enum.GetValues<FrogProjectSection>())
         {
             List<FrogProjectSetting> shown = FrogProjectSchema.In(section)
-                .Where(setting => advanced || !setting.Advanced || !values[setting.Id].IsEmpty).ToList();
+                .Where(setting => setting.IsAvailable && (advanced || !setting.Advanced || !values[setting.Id].IsEmpty)).ToList();
             if (shown.Count == 0)
                 continue;
             _out.Line();
@@ -330,7 +330,7 @@ internal sealed partial class Cli
             _out.Line(_out.Bold($"Project {values["name"].Text}") + _out.Dim("  " + DisplayPath(manifestPath)));
             foreach (FrogProjectSection section in Enum.GetValues<FrogProjectSection>())
             {
-                List<FrogProjectSetting> settings = FrogProjectSchema.In(section).Where(setting => advanced || !setting.Advanced).ToList();
+                List<FrogProjectSetting> settings = FrogProjectSchema.In(section).Where(setting => setting.IsAvailable && (advanced || !setting.Advanced)).ToList();
                 if (settings.Count == 0)
                     continue;
                 _out.Line(_out.Bold(" " + SectionTitle(section)));

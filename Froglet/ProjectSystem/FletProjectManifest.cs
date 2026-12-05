@@ -45,6 +45,21 @@ public sealed class FletProjectManifest
     /// </summary>
     public FletProjectForbids Forbids { get; internal init; } = FletProjectForbids.None;
 
+    /// <summary>Every target the <c>targets</c> setting allows: the VM, .NET IL, native code (C), the web (JavaScript).</summary>
+    public static IReadOnlyList<string> AllTargets { get; } = ["vm", "il", "native", "web"];
+
+    /// <summary>
+    /// Where the project is meant to run, from <c>targets vm, native</c>: what <c>frog new</c> and <c>frog config</c>
+    /// chose, read by tools (a build still takes its target from the command line). <c>vm</c> without the setting.
+    /// </summary>
+    public IReadOnlyList<string> Targets { get; internal init; } = ["vm"];
+
+    /// <summary>
+    /// Whether this reader knows <paramref name="key"/> as a first word or top-level key of a manifest, so that a tool
+    /// writing it (<c>frog config</c>) does not write a setting the compiler would refuse.
+    /// </summary>
+    public static bool IsKnownSetting(string key) => FletProjectManifestLoader.IsBuiltInKeyword(key);
+
     /// <summary>
     /// What the manifest says of platforms (FROGLET_SPEC.md §15.4): the <c>platforms</c> line, the application's
     /// <c>capability</c> lines, its <c>app</c> lines and each platform's settings.

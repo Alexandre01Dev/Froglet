@@ -88,7 +88,8 @@ internal static class FletProjectManifestLoader
             platformSettings)
         {
             Format = format,
-            Forbids = state.Forbids.Count == 0 ? FletProjectForbids.None : new FletProjectForbids(state.Forbids)
+            Forbids = state.Forbids.Count == 0 ? FletProjectForbids.None : new FletProjectForbids(state.Forbids),
+            Targets = state.Targets ?? (IReadOnlyList<string>)["vm"]
         };
         return new FletProjectManifestResult(
             manifest,
@@ -136,6 +137,7 @@ internal static class FletProjectManifestLoader
         public FletPackageMetadataBuilder Package { get; } = new();
         public FletProjectPlatformsReader Platforms { get; } = new(source);
         public List<FletForbid> Forbids { get; } = [];
+        public List<string>? Targets;
         public FletEdition? Edition;
         public FletBlackboxSetting? Blackbox;
         public FletProjectStartup? Startup;
@@ -163,13 +165,16 @@ internal static class FletProjectManifestLoader
     internal static bool IsClaimableKeyword(string keyword) =>
         IsIdentifier(keyword) && !BuiltInKeywords.Contains(keyword);
 
+    /// <summary>Whether <paramref name="keyword"/> is one of the manifest's own words.</summary>
+    internal static bool IsBuiltInKeyword(string keyword) => BuiltInKeywords.Contains(keyword);
+
     private static readonly HashSet<string> BuiltInKeywords = new(StringComparer.Ordinal)
     {
         // "project" opens the project block (Docs/MANIFEST.md); the rest are the line format's words.
         "project", "dependencies", "features", "extensions", "authors",
         "include", "feature", "package", "startup", "edition", "blackbox",
         "name", "version", "froglet", "description", "license", "author", "repository", "keywords",
-        "dependency", "native", "registry", "capabilities", "upstream", "forbid",
+        "dependency", "native", "registry", "capabilities", "upstream", "forbid", "targets",
         // FROGLET_SPEC.md §15.4: the platforms, the application's capabilities and its settings.
         "platforms", "capability", "app", "windows", "macos", "linux", "android", "ios"
     };
@@ -353,6 +358,12 @@ internal static class FletProjectManifestLoader
             {
                 Severity = FletDiagnosticSeverity.Warning
             });
+            return;
+        }
+
+        if (string.Equals(keyword, "targets", StringComparison.Ordinal))
+        {
+            ParseTargets(state, entry);
             return;
         }
 
@@ -550,6 +561,41 @@ internal static class FletProjectManifestLoader
                 return false;
         }
         return index == text.Length;
+    }
+
+    /// <summary><c>targets vm, native</c> (or the line <c>targets vm native</c>): one line, known targets, each once.</summary>
+    private static void ParseTargets(ManifestState state, FletManifestEntry entry)
+    {
+        TextSpan where = entry.FromBlock ? entry.Words[0].Span : entry.Span;
+        if (state.Targets is not null)
+        {
+            state.Diagnostics.Report("FLET1501", "The project's targets are already given: one 'targets' setting.",
+                state.Source, where);
+            return;
+        }
+        if (entry.Words.Count < 2)
+        {
+            state.Diagnostics.Report("FLET1501",
+                $"'targets' needs at least one target: {string.Join(", ", FletProjectManifest.AllTargets)}.", state.Source, where);
+            return;
+        }
+        List<string> targets = [];
+        foreach (FletManifestWord word in entry.Words.Skip(1))
+        {
+            if (!FletProjectManifest.AllTargets.Contains(word.Text, StringComparer.Ordinal))
+            {
+                state.Diagnostics.Report("FLET1501",
+                    $"Unknown target '{word.Text}': {string.Join(", ", FletProjectManifest.AllTargets)}.", state.Source, word.Span);
+                return;
+            }
+            if (targets.Contains(word.Text, StringComparer.Ordinal))
+            {
+                state.Diagnostics.Report("FLET1501", $"Target '{word.Text}' is given twice.", state.Source, word.Span);
+                return;
+            }
+            targets.Add(word.Text);
+        }
+        state.Targets = targets;
     }
 
     private static void ParseEdition(

@@ -132,7 +132,7 @@ public sealed class FrogProjectCreatorCliTests : IDisposable
         FrogRun good = await Frog("pond", """
             {"changes": [{"id": "license", "op": "set", "value": {"text": "BSD-3-Clause"}},
                          {"id": "forbid", "op": "add", "item": "net"},
-                         {"id": "mods.runners", "op": "set", "value": {"items": ["wasm", "vm"]}},
+                         {"id": "targets", "op": "set", "value": {"items": ["vm", "native"]}},
                          {"id": "languages", "op": "add", "item": "toy"}]}
             """, "config", "apply", "--json");
         ExpectExit(0, good);
@@ -141,8 +141,21 @@ public sealed class FrogProjectCreatorCliTests : IDisposable
         string manifest = _folder.Read($"pond/{Manifest}");
         Assert.Contains("    license = \"BSD-3-Clause\"\n", manifest);
         Assert.Contains("    forbid net\n", manifest);
-        Assert.Contains("    mods {\n        runners = [wasm, vm]\n    }\n", manifest);
+        Assert.Contains("    targets vm, native\n", manifest);
         Assert.True(File.Exists(_folder.Full("pond/.froglet/languages/toy/language.json")));
+
+        // A setting this frog's compiler does not read yet (mods comes with froglet-caps-mods) is shown as unavailable
+        // and refused, so that nothing writes a manifest the build would refuse.
+        JsonElement mods = state.RootElement.GetProperty("settings").EnumerateArray()
+            .First(setting => setting.GetProperty("id").GetString() == "mods.runners");
+        if (!mods.GetProperty("available").GetBoolean())
+        {
+            FrogRun refused = await Frog("pond", """[{"id": "mods.runners", "op": "set", "value": {"items": ["wasm"]}}]""",
+                "config", "apply", "--json");
+            ExpectExit(1, refused);
+            Assert.Contains("does not read 'mods' yet", refused.Error);
+            Assert.Equal(manifest, _folder.Read($"pond/{Manifest}"));
+        }
 
         FrogRun unknownField = await Frog("pond", """[{"id": "license", "op": "set", "value": {"text": "MIT"}, "run": "x"}]""",
             "config", "apply", "--json");

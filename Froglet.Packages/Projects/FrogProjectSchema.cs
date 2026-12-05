@@ -110,6 +110,20 @@ public sealed record FrogProjectSetting(
 
     /// <summary>Whether <paramref name="word"/> is one of the choices.</summary>
     public bool IsChoice(string word) => Choices?.Any(choice => choice.Value == word) == true;
+
+    /// <summary>The manifest's top-level word this setting is written under (<c>app</c>, <c>forbid</c>, <c>targets</c>).</summary>
+    public string TopKey => Storage switch
+    {
+        FrogProjectStorage.Header => "project",
+        FrogProjectStorage.OwnedProperty => Owner!,
+        _ => Id.StartsWith("forbid.", StringComparison.Ordinal) ? "forbid" : Id
+    };
+
+    /// <summary>
+    /// Whether this frog's compiler reads the setting. A setting another piece of work adds to the manifest reader
+    /// (<c>grant</c>, <c>mods</c>) is shown as unavailable until that reader is here: writing it would break the build.
+    /// </summary>
+    public bool IsAvailable => Storage == FrogProjectStorage.Files || FletProjectManifest.IsKnownSetting(TopKey);
 }
 
 /// <summary>

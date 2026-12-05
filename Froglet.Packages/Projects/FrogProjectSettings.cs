@@ -202,6 +202,12 @@ public static class FrogProjectSettings
                 throw new FrogProjectException(error, setting.Help);
             if (next.Equals(current))
                 continue;
+            if (!setting.IsAvailable)
+            {
+                throw new FrogProjectException(
+                    $"this frog's compiler does not read '{setting.TopKey}' yet: writing {setting.Id} would break the build.",
+                    "It comes with a newer frog; frog config list shows the settings this one reads.");
+            }
             text = Write(text, setting, next);
         }
         CheckWritten(text);
@@ -392,23 +398,12 @@ public static class FrogProjectSettings
     }
 
     /// <summary>
-    /// Whether <see cref="FletProjectManifest"/> reads the project block yet. Transitional: true once the manifest
-    /// branch (feat/manifest-froglet-block) routes the block through the loader; until then the written text is only
-    /// checked as syntax. Remove with the line format's end of support.
-    /// </summary>
-    private static readonly Lazy<bool> SemanticReaderReadsBlocks = new(() =>
-        !FletProjectManifest.Parse("project probe {\n    version = \"0.1.0\"\n}\n").Diagnostics
-            .Any(diagnostic => diagnostic.Severity == Diagnostics.FletDiagnosticSeverity.Error));
-
-    /// <summary>
     /// The written text read again by the compiler's reader: a setting its checks refuse (a platform name, a version
     /// range) is refused here, before anything is saved.
     /// </summary>
     private static void CheckWritten(string text)
     {
         FrogManifestTreeEditor.Parse(text, FletProjectManifest.DefaultFileName);
-        if (!SemanticReaderReadsBlocks.Value)
-            return;
         FletProjectManifestResult result = FletProjectManifest.Parse(text);
         if (result.Diagnostics.FirstOrDefault(diagnostic => diagnostic.Severity == Diagnostics.FletDiagnosticSeverity.Error) is { } error)
         {

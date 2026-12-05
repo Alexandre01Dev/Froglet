@@ -259,6 +259,7 @@ public static class FrogProjectJson
         writer.WriteString("kind", setting.Kind.ToString().ToLowerInvariant());
         writer.WriteString("storage", setting.Storage.ToString().ToLowerInvariant());
         writer.WriteBoolean("advanced", setting.Advanced);
+        writer.WriteBoolean("available", setting.IsAvailable);
         writer.WriteBoolean("openChoices", setting.OpenChoices);
         if (setting.Default is { } defaultText)
             writer.WriteString("default", defaultText);

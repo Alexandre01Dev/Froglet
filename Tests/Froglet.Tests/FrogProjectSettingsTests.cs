@@ -135,10 +135,36 @@ public sealed class FrogProjectSettingsTests
     [Fact]
     public void GrantsAreOneStatementEach()
     {
-        string after = Apply("project a {\n}\n",
-            FrogProjectChange.Add("grant", "net \"api.example.org:443\""), FrogProjectChange.Add("grant", "fs data"));
-        Assert.Contains("    grant net \"api.example.org:443\"\n    grant fs \"data\"\n", after);
-        Assert.Equal(["net \"api.example.org:443\"", "fs \"data\""], FrogProjectSettings.Get(after, "grant").Items);
+        const string granted = "project a {\n    grant net \"api.example.org:443\"\n    grant fs \"data\"\n}\n";
+        Assert.Equal(["net \"api.example.org:443\"", "fs \"data\""], FrogProjectSettings.Get(granted, "grant").Items);
+
+        FrogProjectChange[] changes = [FrogProjectChange.Add("grant", "net \"api.example.org:443\""), FrogProjectChange.Add("grant", "fs data")];
+        if (!FrogProjectSchema.Find("grant")!.IsAvailable)
+        {
+            // Until the compiler reads grant (session froglet-caps-mods), nothing writes it: the build would break.
+            FrogProjectException refused = Assert.Throws<FrogProjectException>(() => Apply("project a {\n}\n", changes));
+            Assert.Contains("does not read 'grant' yet", refused.Message);
+            return;
+        }
+        Assert.Equal(granted, Apply("project a {\n}\n", changes));
+    }
+
+    [Fact]
+    public void TheCompilerReadsTheTargetsItWasGiven()
+    {
+        string written = Apply("project a {\n}\n", FrogProjectChange.SetItems("targets", ["native", "web"]));
+        Assert.Contains("    targets native, web\n", written);
+        Froglet.ProjectSystem.FletProjectManifestResult read = Froglet.ProjectSystem.FletProjectManifest.Parse(written);
+        Assert.True(read.IsSuccess);
+        Assert.Equal(["native", "web"], read.Manifest!.Targets);
+        Assert.Equal(["vm"], Froglet.ProjectSystem.FletProjectManifest.Parse("project a {\n}\n").Manifest!.Targets);
+
+        foreach (string wrong in new[] { "targets jvm", "targets vm, vm", "targets vm\n    targets il" })
+        {
+            Froglet.ProjectSystem.FletProjectManifestResult refused = Froglet.ProjectSystem.FletProjectManifest.Parse($"project a {{\n    {wrong}\n}}\n");
+            Assert.False(refused.IsSuccess, wrong);
+            Assert.Contains(refused.Diagnostics, diagnostic => diagnostic.Code == "FLET1501");
+        }
     }
 
     [Theory]
