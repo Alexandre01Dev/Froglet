@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Froglet.Diagnostics;
 using Froglet.ProjectSystem;
+using Froglet.Text;
 
 namespace Froglet.Hosting;
 
@@ -40,8 +41,64 @@ public sealed class FletSourceModuleResult
 
     public FletConstantModule? Module { get; }
 
+    /// <summary>
+    /// The Froglet source the file stands for, when the provider answers with a module of functions and types
+    /// rather than constants (<see cref="SuccessSource"/>): a style sheet whose styles are typed functions.
+    /// </summary>
+    public string? Source { get; private init; }
+
+    /// <summary>True when <see cref="Source"/> is a module of styles: <c>alias.name</c> reads a style that needs no argument.</summary>
+    public bool IsStyleModule { get; private init; }
+
+    /// <summary>What a build writes beside the page for this file: a style sheet's CSS, or null.</summary>
+    public string? StyleSheet { get; private init; }
+
+    /// <summary>
+    /// The file as Froglet source, compiled as a module of its own and reached through the include's alias.
+    /// </summary>
+    /// <param name="source">The module's source: its exports are the alias's members.</param>
+    /// <param name="styleSheet">The CSS a build writes for the file, when it is a style sheet.</param>
+    /// <param name="isStyleModule">Whether a function that needs no argument reads as a value (<c>s.card</c>).</param>
+    public static FletSourceModuleResult SuccessSource(string source, string? styleSheet = null, bool isStyleModule = false)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        return new FletSourceModuleResult(null, Array.Empty<FletProviderDiagnostic>())
+        {
+            Source = source,
+            StyleSheet = styleSheet,
+            IsStyleModule = isStyleModule
+        };
+    }
+
     /// <summary>Errors; spans are relative to the included file unless a diagnostic names another file.</summary>
     public IReadOnlyList<FletProviderDiagnostic> Diagnostics { get; }
+
+    /// <summary>
+    /// Where each part of <see cref="Source"/> comes from in the included file (a language workbench's lowering,
+    /// Docs/DESIGN-LANG-WORKBENCH.md §4). The module is compiled under <see cref="FletSourceMap.GeneratedPath"/>,
+    /// and its diagnostics are reported in the included file.
+    /// </summary>
+    public FletSourceMap? SourceMap { get; private init; }
+
+    /// <summary>The same result with a source map for its <see cref="Source"/>.</summary>
+    /// <example>
+    /// <code>
+    /// return FletSourceModuleResult.SuccessSource(lowered.Froglet).WithSourceMap(lowered.Map);
+    /// </code>
+    /// </example>
+    public FletSourceModuleResult WithSourceMap(FletSourceMap sourceMap)
+    {
+        ArgumentNullException.ThrowIfNull(sourceMap);
+        if (Source is null)
+            throw new InvalidOperationException("Only a result with Froglet source has a source map.");
+        return new FletSourceModuleResult(Module, Diagnostics)
+        {
+            Source = Source,
+            StyleSheet = StyleSheet,
+            IsStyleModule = IsStyleModule,
+            SourceMap = sourceMap,
+        };
+    }
 
     public static FletSourceModuleResult Success(FletConstantModule module)
     {
