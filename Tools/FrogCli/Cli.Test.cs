@@ -65,7 +65,7 @@ internal sealed partial class Cli
 
             FrogCapturedOutput output = new();
             using HttpFletModule http = new(new FletEventLoop(), output) { PortOverride = 0 };
-            FletHost host = CreateHost(output, InstalledNativeLibraries(ProjectOf(file)), http);
+            FletHost host = CreateHost(output, InstalledNativeLibraries(ProjectOf(file)), http, projectRoot: ProjectRootOf(file));
             FrogTestFileResult result = FrogTestRunner.RunFile(file, host, output, new FrogTestOptions
             {
                 InstructionBudget = budget,

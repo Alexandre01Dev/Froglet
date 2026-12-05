@@ -1,0 +1,64 @@
+// long.TryParse and double.TryParse (NumberStyles.Integer / Float, invariant culture) on the digit strings the
+// lexer builds, and double.IsFinite: Froglet's standard library parses no number from a String (GAPS.md §6).
+// Not a port of a C# file. Decimal text goes through the C runtime's strtod, correctly rounded as .NET's parser is.
+import Host.Chars.{codeUnitsOf};
+
+extern "c" fun strtod(text: String, end: Pointer?): Float
+
+/// The Int `text` spells in ASCII digits, or null when it holds anything else or does not fit an Int (long.TryParse
+/// accepts only ASCII digits, even where char.IsDigit holds).
+export fun tryParseInt(text: String): Int? {
+    List<Int> codes = codeUnitsOf(text);
+    if (codes.length == 0) {
+        return null;
+    }
+    List<Int> digits = [];
+    for (code in codes) {
+        if (code < 48 || code > 57) {
+            return null;
+        }
+        if (digits.length > 0 || code != 48) {
+            digits.add(code - 48);
+        }
+    }
+    // Whether the digits exceed Int's maximum is decided digit by digit: the VM compares two Ints through doubles
+    // (FletVirtualMachine.Fast.cs TryCompare), so `value > limit` is wrong near 2^63 (COMPARISON.md, bugs found).
+    if (digits.length > 19) {
+        return null;
+    }
+    if (digits.length == 19) {
+        List<Int> maximum = [9, 2, 2, 3, 3, 7, 2, 0, 3, 6, 8, 5, 4, 7, 7, 5, 8, 0, 7];
+        for (i in 0..19) {
+            if (digits[i] != maximum[i]) {
+                if (digits[i] > maximum[i]) {
+                    return null;
+                }
+                break;
+            }
+        }
+    }
+    var value = 0;
+    for (digit in digits) {
+        value = value * 10 + digit;
+    }
+    return value;
+}
+
+/// The Float `text` spells (ASCII digits with one '.'), or null when it holds any other character.
+export fun tryParseFloat(text: String): Float? {
+    List<Int> codes = codeUnitsOf(text);
+    if (codes.length == 0) {
+        return null;
+    }
+    for (code in codes) {
+        if ((code < 48 || code > 57) && code != 46) {
+            return null;
+        }
+    }
+    return strtod(text, null);
+}
+
+/// double.IsFinite.
+export fun isFinite(value: Float): Bool {
+    return value - value == 0.0;
+}

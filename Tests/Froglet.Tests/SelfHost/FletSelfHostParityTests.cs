@@ -1,0 +1,256 @@
+using System.Text;
+using Froglet.Bytecode;
+using Froglet.Compilation;
+using Froglet.Hosting;
+using Froglet.Runtime;
+using Froglet.StandardLibrary;
+using Xunit;
+
+namespace Froglet.Tests.SelfHost;
+
+/// <summary>
+/// The self-hosted compiler (Tools/FletSelfHost, the C# front end ported to Froglet) against the C# one: both print a
+/// canonical dump of the same input (<see cref="FletSelfHostDump"/> here, Tools/FletSelfHost/Dump there), and the two
+/// dumps must be equal, malformed input included. The Froglet compiler runs in this process on the virtual machine,
+/// through Driver.flet's <c>runList</c>.
+/// </summary>
+public sealed class FletSelfHostParityTests
+{
+    /// <summary>Inputs that exercise the lexer's and the parser's error paths, beside the repository's own files.</summary>
+    public static TheoryData<string, string> MalformedSources => new()
+    {
+        { "unterminated-string", "var a = \"unterminated\nvar b = 1;" },
+        { "bad-escapes", "var b = \"bad \\q escape and \\$ dollar and \\\\ back \\\" quote \\t tab\";" },
+        { "nested-interpolation", "var c = \"interp ${x + \"inner ${y}\"} end ${ {a: 1}[\"a\"] } done\";" },
+        { "open-interpolation", "var d = \"open ${x + 1\nvar e = 2;" },
+        { "empty-interpolation", "fun f(x) { return \"${}\" + \"${x}\" + \"$notinterp\" + \"\\${not}\"; }" },
+        { "integer-overflow", "var e = 99999999999999999999;\nvar m = 9223372036854775807 + 9223372036854775808;" },
+        { "units", "var f = 1.5px + 2em + 3rem + 4vw + 5vh + 6% + 7fr + 8ms + 9s + 10min + 11deg + 12rad + 13turn;" },
+        { "percent", "var g = 5%2 + 5%foo + 5%(x) + 50% ;" },
+        { "number-shapes", "var h = 1.e + 1..2 + 3.25.x + 0.000000000000000000000000000001;" },
+        { "unicode-names", "var \u00e9 = \u00fcn\u00efcode + \u6771\u4eac + x\u0661\u0662\u0663 + \u0661\u0662\u0663;" },
+        { "operators", "var j = a ?? b ??= c ?. d => e == f != g <= h >= i && j || k .. l;" },
+        { "bad-characters", "var k = # ~ ` ^ & | ' \\;" },
+        { "unterminated-comment", "var x = 1;\n/* unterminated comment" },
+        { "missing-separator", "var a = 1 var b = 2" },
+        { "empty-grouped-import", "import a.b.{};\nimport c.{d, e};\nimport f.*;" },
+        { "class-member-errors", "class A { 1 + 2; fun f() {} var x = 3 }" },
+        { "record-keyword-field", "record R { on: Int, x: Int y: String }" },
+        { "enum-errors", "enum E { A(Int, String), B C, fun }" },
+        { "interface-errors", "interface I : J, K { var x = 1; fun f(): Int }" },
+        { "try-without-catch", "try { f(); }" },
+        { "defer-and-throw", "fun f() { defer\nthrow }" },
+        { "using-without-initializer", "using (var r) { }" },
+        { "missing-block", "if (x) y = 1;\nwhile (true) break;\nfor (i in 0..10 step 2) continue;" },
+        { "assignment-target", "f() = 3; a.b = 4; a[1] = 5; (x) = 6;" },
+        { "c-style-casts", "var a = (Int) x; var b = (Enemy) thing; var c = (List<Int>) items; var d = (a) - b;" },
+        { "nullable-twice", "var x: Int?? = null;" },
+        { "if-expression-errors", "var a = if (x) 1; var b = if (x) else 2; var c = if (x)\n  1\nelse\n  2;" },
+        { "match-errors", "var r = match (x) { 1 => \"a\", -2 => \"b\", Shape.Circle(r) => r, Point { x, y: 0 } => x, Enemy e => e, + => 0, _ => \"z\" };" },
+        { "match-statement", "match (x) {\n  .A => { print(1) }\n  B(_, c) => print(c)\n  Int? n => n\n}" },
+        { "when-platform", "when platform {\n  ios, android => 1,\n  _ => 2\n}\nvar v = when platform { web => 1 _ => 2 };" },
+        { "annotations", "@allow(FLET2801, reason: \"x\")\n@symbol(\"name\")\n@platform(ios, android)\n@a.b(c = 1, d: 2, e)\nfun f() {}" },
+        { "externs", "extern \"m\" fun cos(x: Float): Float as \"cos\" free \"release\"\nextern \"c\" fun g() { }" },
+        { "async-await", "async fun f() { var x = await g()?; for await (i in s) { } }\nvar h = async fun() => await x;" },
+        { "generics", "fun first<T>(xs: List<T>): T? { return xs[0]; }\nrecord Pair<A, B> { a: A, b: B }\nvar p = Pair<Int, String>(a: 1, b: \"x\");\nvar t = x as Map<String, Int>?;" },
+        { "type-parameters-empty", "fun f<>() {}\nenum T<> { A }" },
+        { "child-blocks", "Column() {\n  var a = 1\n  ref b = 2\n  while (true) {}\n  if (x) { const c = 3 } else if (y) { f() }\n  for (i in xs) { g(i) }\n}" },
+        { "record-with", "var q = p with { a: 2, b: 3 c: 4 };" },
+        { "slices", "var s = xs[1:2] + xs[:] + xs[::2] + xs[1:] + xs[:3:1];" },
+        { "lambdas", "var f = fun(a: Int, b = 2): Int => a + b;\nvar g = fun(x) { return x; };\nvar h: fun(Int, String): Bool = null;" },
+        { "events", "on game.start(a, b) async { }\nevent Hit(damage: Int)\nemit Hit(3)" },
+        { "move-and-ref", "var a = move b; var c = ref d; var e = move this;" },
+        { "include-and-use", "include \"\" as x\ninclude a.b as c\nuse a.b.c\nexclude d.e\nstrict;" },
+        { "strict-header", "strict;\nvar x = 1;" },
+        { "newtype", "type UserId = Int\ntype = 3" },
+        { "line-continuation", "var a = f(\n  1,\n  2\n)\nvar b = 1 +\n  2\nvar c = g(1\n, 2)" },
+        { "unclosed-everything", "fun f( { [ ( \"${" },
+        { "keyword-soup", "class struct abstract override static private readonly var const fun init return" },
+        { "trailing-garbage", "var x = 1 ) ] }" },
+    };
+
+    [Theory]
+    [MemberData(nameof(MalformedSources))]
+    public void AMalformedInputLexesAndParsesAsInCSharp(string name, string source)
+    {
+        string directory = Directory.CreateTempSubdirectory("froglet-selfhost").FullName;
+        try
+        {
+            string path = Path.Combine(directory, name + ".flet");
+            File.WriteAllText(path, source, new UTF8Encoding(false));
+            AssertParity([path], directory);
+        }
+        finally
+        {
+            DeleteDirectory(directory);
+        }
+    }
+
+    [Fact]
+    public void EveryFletFileOfTheRepositoryLexesAndParsesAsInCSharp()
+    {
+        string root = RepositoryRoot();
+        List<string> files = Directory.EnumerateFiles(root, "*.flet", SearchOption.AllDirectories)
+            .Where(file => !file.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}") &&
+                           !file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}"))
+            .OrderBy(file => file, StringComparer.Ordinal)
+            .ToList();
+        Assert.NotEmpty(files);
+        string directory = Directory.CreateTempSubdirectory("froglet-selfhost").FullName;
+        try
+        {
+            AssertParity(files, directory);
+        }
+        finally
+        {
+            DeleteDirectory(directory);
+        }
+    }
+
+    /// <summary>Host/UnicodeTables.flet is what <see cref="GenerateUnicodeTables"/> writes from this .NET.</summary>
+    [Fact]
+    public void TheUnicodeTablesMatchSystemChar()
+    {
+        string path = Path.Combine(RepositoryRoot(), "Tools", "FletSelfHost", "Host", "UnicodeTables.flet");
+        Assert.Equal(GenerateUnicodeTables(), File.ReadAllText(path).Replace("\r\n", "\n"));
+    }
+
+    /// <summary>
+    /// The text of Host/UnicodeTables.flet: the code units from U+0080 to U+FFFF for which char.IsLetter and
+    /// char.IsDigit hold, as inclusive [first, last] pairs (the self-hosted lexer's isLetter and isDigit).
+    /// </summary>
+    public static string GenerateUnicodeTables()
+    {
+        static string Ranges(Func<char, bool> test)
+        {
+            List<string> lines = [];
+            List<string> line = [];
+            int code = 128;
+            while (code <= 0xFFFF)
+            {
+                if (!test((char)code))
+                {
+                    code++;
+                    continue;
+                }
+                int first = code;
+                while (code + 1 <= 0xFFFF && test((char)(code + 1)))
+                    code++;
+                line.Add($"{first}, {code}");
+                if (line.Count == 8)
+                {
+                    lines.Add("                " + string.Join(", ", line));
+                    line.Clear();
+                }
+                code++;
+            }
+            if (line.Count > 0)
+                lines.Add("                " + string.Join(", ", line));
+            return string.Join(",\n", lines);
+        }
+
+        static string Table(string name, string field, Func<char, bool> test) =>
+            $"    static fun {name}(): List<Int> {{\n" +
+            $"        if (UnicodeTables.{field}.length == 0) {{\n" +
+            $"            UnicodeTables.{field} = [\n" + Ranges(test) + "\n            ];\n" +
+            "        }\n" +
+            $"        return UnicodeTables.{field};\n" +
+            "    }\n";
+
+        return "// Generated by FletSelfHostParityTests.GenerateUnicodeTables from the running .NET's System.Char: the code units\n" +
+            "// from U+0080 to U+FFFF for which char.IsLetter / char.IsDigit hold, as inclusive [first, last] pairs. Do not edit.\n" +
+            "// A class field's default must be a literal (GAPS.md), so each table is filled on first use.\n\n" +
+            "export class UnicodeTables {\n" +
+            "    static var letters: List<Int> = [];\n" +
+            "    static var digits: List<Int> = [];\n\n" +
+            Table("letterRanges", "letters", char.IsLetter) + "\n" +
+            Table("digitRanges", "digits", char.IsDigit) + "}\n";
+    }
+
+    /// <summary>Dumps every file with both compilers, in both modes, and fails on the first files that differ.</summary>
+    private static void AssertParity(IReadOnlyList<string> files, string directory)
+    {
+        foreach (string mode in (string[])["lex", "parse"])
+        {
+            StringBuilder list = new();
+            for (int index = 0; index < files.Count; index++)
+                list.Append(files[index]).Append('\t').Append(Path.Combine(directory, $"{mode}-{index}.flet.txt")).Append('\n');
+            string listPath = Path.Combine(directory, $"{mode}-list.txt");
+            File.WriteAllText(listPath, list.ToString());
+
+            long exitCode = RunSelfHost(listPath, mode, out string output);
+            Assert.True(exitCode == 0, $"runList({mode}) returned {exitCode}: {output}");
+
+            List<string> differences = [];
+            for (int index = 0; index < files.Count; index++)
+            {
+                string text = File.ReadAllText(files[index], Encoding.UTF8);
+                string expected = mode == "lex" ? FletSelfHostDump.Lex(text, files[index]) : FletSelfHostDump.Parse(text, files[index]);
+                string actual = File.ReadAllText(Path.Combine(directory, $"{mode}-{index}.flet.txt"), Encoding.UTF8);
+                if (expected == actual)
+                    continue;
+                string[] expectedLines = expected.Split('\n');
+                string[] actualLines = actual.Split('\n');
+                int line = 0;
+                while (line < expectedLines.Length && line < actualLines.Length && expectedLines[line] == actualLines[line])
+                    line++;
+                differences.Add($"{mode} {files[index]} line {line + 1}:\n  C#:      " +
+                    (line < expectedLines.Length ? expectedLines[line] : "<end>") + "\n  Froglet: " +
+                    (line < actualLines.Length ? actualLines[line] : "<end>"));
+            }
+            Assert.True(differences.Count == 0,
+                $"{differences.Count} of {files.Count} dumps differ:\n" + string.Join("\n", differences.Take(10)));
+        }
+    }
+
+    /// <summary>Compiles a call of Driver.flet's runList next to it and runs it on the virtual machine.</summary>
+    private static long RunSelfHost(string listPath, string mode, out string output)
+    {
+        string selfHost = Path.Combine(RepositoryRoot(), "Tools", "FletSelfHost");
+        string driverPath = Path.Combine(selfHost, "parity_driver.flet");
+        string source = "import Driver.{runList};\n\nfun parity(listPath: String, mode: String): Int {\n" +
+            "    return runList(listPath, mode);\n}\n";
+        StringWriter writer = new();
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(writer), exposeGlobally: true)
+            .AllowNativeLibraries()
+            .Build();
+        FletCompilationResult compilation = FletCompilation.Create(source, driverPath).Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+        using FletVirtualMachine machine = new(compilation.Module!, host);
+        // No instruction budget, as `frog run` gives none: the corpus runs to hundreds of millions of instructions.
+        FletExecutionOptions unlimited = new() { InstructionBudget = long.MaxValue };
+        FletExecutionResult initialization = machine.Execute(unlimited);
+        Assert.True(initialization.IsSuccess, initialization.Error?.ToString());
+        FletExecutionResult call = machine.InvokeFunction(
+            "parity", [FletValue.FromString(listPath), FletValue.FromString(mode)], unlimited);
+        output = writer.ToString();
+        Assert.True(call.IsSuccess, call.Error?.ToString() + output);
+        return call.Value.AsInteger();
+    }
+
+    /// <summary>
+    /// Removes a temporary directory without letting a failure hide the test's own: a run that stopped between an
+    /// fopen and its fclose leaves a file open in this process.
+    /// </summary>
+    private static void DeleteDirectory(string directory)
+    {
+        try
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    private static string RepositoryRoot()
+    {
+        for (DirectoryInfo? directory = new(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+        {
+            if (File.Exists(Path.Combine(directory.FullName, "Froglet.sln")))
+                return directory.FullName;
+        }
+        throw new InvalidOperationException("The repository root was not found above the test assembly.");
+    }
+}

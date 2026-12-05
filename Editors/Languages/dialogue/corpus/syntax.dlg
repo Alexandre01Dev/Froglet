@@ -1,0 +1,6 @@
+dialogue syntax(name: String)
+
+scene intro
+    Barkeep "a colon is missing"
+    Barkeep: "This line is read, {name}."
+end

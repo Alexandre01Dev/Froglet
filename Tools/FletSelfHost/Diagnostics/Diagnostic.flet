@@ -1,0 +1,48 @@
+// Port of Froglet/Diagnostics/Diagnostic.cs and of the types it uses from FletAnalyzerDiagnostic.cs
+// (FletDiagnosticSeverity, FletDiagnosticOrigin, FletDiagnosticEdit, FletDiagnosticFix).
+// A C# record with init-only properties becomes a class whose optional members have defaults.
+import Text.TextSpan.{TextSpan};
+import Text.TextPosition.{TextPosition};
+
+/// Severity assigned to a diagnostic produced by a host analyzer.
+export enum FletDiagnosticSeverity { Error, Warning, Information, Hint }
+
+/// Provenance distinguishes suppressible host-analyzer findings from compiler errors.
+export enum FletDiagnosticOrigin { Compiler, Analyzer }
+
+/// One source edit offered as a diagnostic fix.
+export record FletDiagnosticEdit { filePath: String, span: TextSpan, newText: String }
+
+/// A named, potentially multi-file fix for an analyzer diagnostic.
+export record FletDiagnosticFix { title: String, edits: List<FletDiagnosticEdit> }
+
+export class Diagnostic {
+    var code: String;
+    var message: String;
+    var filePath: String;
+    var span: TextSpan;
+    var position: TextPosition;
+    /// Compiler diagnostics are errors; analyzers may choose a quieter severity.
+    var severity: FletDiagnosticSeverity;
+    /// Only diagnostics with analyzer provenance may be suppressed by `@allow`.
+    var origin: FletDiagnosticOrigin;
+    var help: String? = null;
+    var notes: List<String> = [];
+    var fixes: List<FletDiagnosticFix> = [];
+    /// The platforms whose program the diagnostic holds on, when it holds on some of the targeted platforms only.
+    var platforms: List<String> = [];
+
+    init(code: String, message: String, filePath: String, span: TextSpan, position: TextPosition) {
+        this.code = code;
+        this.message = message;
+        this.filePath = filePath;
+        this.span = span;
+        this.position = position;
+        this.severity = FletDiagnosticSeverity.Error;
+        this.origin = FletDiagnosticOrigin.Compiler;
+    }
+
+    fun toString(): String {
+        return "${this.filePath}:${this.position.line}:${this.position.column} ${this.code}: ${this.message}";
+    }
+}
