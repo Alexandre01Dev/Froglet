@@ -46,7 +46,7 @@ internal sealed partial class Cli
         foreach (string file in files)
         {
             using HttpFletModule http = new(new FletEventLoop());
-            FletHost host = CreateHost(TextWriter.Null, InstalledNativeLibraries(ProjectOf(file)), http, TargetPlatform());
+            FletHost host = CreateHost(TextWriter.Null, InstalledNativeLibraries(ProjectOf(file)), http, TargetPlatform(), ProjectRootOf(file));
             FletCompilationResult compilation = FletCompilation.Create(File.ReadAllText(file, Encoding.UTF8), file).Compile(host);
             // Two entries importing the same broken module would report its errors twice.
             List<Diagnostic> fresh = compilation.Diagnostics
