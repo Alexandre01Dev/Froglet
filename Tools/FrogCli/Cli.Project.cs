@@ -132,9 +132,9 @@ internal sealed partial class Cli
             "starts, the library module <name>.flet and every test file — and all they import.",
             "Exits with 1 when something does not compile.",
         ]),
-        ["bind"] = ("bind <header…> --lang c|c++|rust --lib <name> --out <folder> [--prefix p_] [--rules bind.rules] [-I dir] [-D X=1] [--check]",
+        ["bind"] = ("bind <header…> --lang c|c++ --lib <name> --out <folder> [--prefix p_] [--rules bind.rules] [-I dir] [-D X=1] [--check]",
         [
-            "Writes a Froglet package for a C, C++ or Rust library without touching the library:",
+            "Writes a Froglet package for a C or C++ library without touching the library:",
             "froglet.fletproj, <lib>_raw.flet (one extern block, regenerated), <lib>.flet (the facade,",
             "written once: yours), bind.rules (the settings, your overrides and every decision frog",
             "bind made, commented), abi_check.c (static assertions on every type, constant and",
@@ -146,8 +146,9 @@ internal sealed partial class Cli
             "         or when abi_check or the shim no longer compiles against the headers. For CI.",
             "--clang  the clang to read headers with (else FROGLET_CLANG, else clang on PATH);",
             "         only the author needs clang: the package's users do not.",
-            "Rust: --crate <name> --crate-path <folder> | --crate-version <v>; the items to export",
-            "are 'fn', 'type' and 'method' lines of bind.rules.",
+            "A header is a path, or <name.h> for one clang finds on its include path (a system",
+            "library's), so the package names no folder of your machine.",
+            "Rust crates are not read: write the extern \"C\" wrapper crate by hand (native <lib> cargo).",
         ]),
         ["test"] = ("test [file_test.flet | folder]… [--max-instructions <n>]",
         [

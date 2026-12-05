@@ -479,7 +479,10 @@ public sealed class FrogBindTests : IDisposable
     [InlineData("lang c\nlib tally\nhande tally Tally close tally_close\n", "bind.rules:3:1: unknown rule 'hande'; did you mean 'handle'?")]
     [InlineData("lang c\nlib tally\nhandle tally Tally clse tally_close\n", "bind.rules:3:20: expected 'close' here, found 'clse': handle <C type> <Name> close <function>")]
     [InlineData("lang c\nlib tally\nhandle tally Tally close\n", "bind.rules:3:25: 'handle' needs more: handle <C type> <Name> close <function>")]
-    [InlineData("lang cobol\n", "bind.rules:1:6: unknown language 'cobol': c, c++ or rust")]
+    [InlineData("lang cobol\n", "bind.rules:1:6: unknown language 'cobol': c or c++")]
+    [InlineData("lang rust\n", "bind.rules:1:6: " + FrogBindRules.RustRefusal)]
+    [InlineData("lang c\ncrate foo path ../foo\n", "bind.rules:2:1: unknown rule 'crate'; the rules are lang, lib, header, prefix, includedir, define, handle, free, " +
+        "borrowed, owned, skip, rename, param, implementation, instantiate, macro, overload")]
     [InlineData("lib my-lib\n", "bind.rules:1:5: 'my-lib' is not a library name: letters, digits and underscores, as extern \"name\" takes")]
     [InlineData("lang c\nrename tally_sum 9total\n", "bind.rules:2:18: '9total' is not a Froglet name: letters, digits and underscores")]
     public void ARulesErrorNamesItsLineAndColumnAndWhatWasExpected(string text, string expected)

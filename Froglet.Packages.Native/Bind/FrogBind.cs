@@ -32,7 +32,7 @@ public sealed class BindCheckReport
 }
 
 /// <summary>
-/// <c>frog bind</c>: an offline generator that writes a Froglet package skeleton for a C, C++ or Rust library without
+/// <c>frog bind</c>: an offline generator that writes a Froglet package skeleton for a C or C++ library without
 /// touching the library. Everything it writes is plain text the author commits and reviews; clang runs only here, on
 /// the author's machine, never when the package is used.
 /// </summary>
@@ -59,27 +59,18 @@ public sealed class FrogBind(string packageDirectory, ClangTool clang)
             ? rules.AuthorLines
             : FrogBindRules.WithSettings(rules.AuthorLines.Count == 0 ? DefaultRulesHeader() : rules.AuthorLines, settings);
         Validate(settings);
-        if (settings.Language != FrogBindLanguage.Rust)
-            await ResolveSystemHeadersAsync(settings, cancellationToken).ConfigureAwait(false);
+        await ResolveSystemHeadersAsync(settings, cancellationToken).ConfigureAwait(false);
 
         BindPlan plan;
-        if (settings.Language == FrogBindLanguage.Rust)
+        if (settings.Language == FrogBindLanguage.Cpp)
         {
-            plan = new RustBindPlanner(settings, rules).Plan();
+            CppModel cpp = await new CppHeaderReader(clang, settings, PackageDirectory).ReadAsync(rules, cancellationToken).ConfigureAwait(false);
+            plan = new CppBindPlanner(settings, rules, cpp).Plan();
         }
         else
         {
-            CHeaderModel model;
-            if (settings.Language == FrogBindLanguage.Cpp)
-            {
-                CppModel cpp = await new CppHeaderReader(clang, settings, PackageDirectory).ReadAsync(rules, cancellationToken).ConfigureAwait(false);
-                plan = new CppBindPlanner(settings, rules, cpp).Plan();
-            }
-            else
-            {
-                model = await new CHeaderReader(clang, settings, PackageDirectory).ReadAsync(cancellationToken).ConfigureAwait(false);
-                plan = new CBindPlanner(settings, rules, model).Plan();
-            }
+            CHeaderModel model = await new CHeaderReader(clang, settings, PackageDirectory).ReadAsync(cancellationToken).ConfigureAwait(false);
+            plan = new CBindPlanner(settings, rules, model).Plan();
         }
         ThrowOnDiagnostics(rules);
 
@@ -152,8 +143,7 @@ public sealed class FrogBind(string packageDirectory, ClangTool clang)
                 report.Stale.Add((file.Path, FirstDifference(committed, file.Text)));
         }
         CheckManifest(output, report);
-        if (output.Plan.Settings.Language != FrogBindLanguage.Rust)
-            await CompileChecksAsync(output, report, cancellationToken).ConfigureAwait(false);
+        await CompileChecksAsync(output, report, cancellationToken).ConfigureAwait(false);
         return report;
     }
 
@@ -296,10 +286,8 @@ public sealed class FrogBind(string packageDirectory, ClangTool clang)
                 "The name is what extern \"<name>\" loads: the file libNAME.so, NAME.dll or libNAME.dylib.");
         if (!FrogBindRules.CIdentifier().IsMatch(settings.Library))
             throw new FrogBindException($"'{settings.Library}' is not a library name: letters, digits and underscores.");
-        if (settings.Language != FrogBindLanguage.Rust && settings.Headers.Count == 0)
+        if (settings.Headers.Count == 0)
             throw new FrogBindException("No header to read: give one or more headers (frog bind sqlite3.h --lang c --lib sqlite3 --out sqlite).");
-        if (settings.Language == FrogBindLanguage.Rust && settings.Crate is null)
-            throw new FrogBindException("A Rust binding names its crate: --crate <name> --crate-path <folder> (or --crate-version <version>).");
     }
 
     private static List<string> DefaultRulesHeader() =>

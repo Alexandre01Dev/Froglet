@@ -1,0 +1,13 @@
+{
+  "stryker-config": {
+    "project": "Froglet.Packages.Native.csproj",
+    "test-projects": ["../Tests/Froglet.Tests/Froglet.Tests.csproj"],
+    "mutate": ["Bind/**/*.cs"],
+    "test-case-filter": "FullyQualifiedName~FrogBindTests",
+    "concurrency": 4,
+    "coverage-analysis": "perTest",
+    "reporters": ["cleartext", "json", "progress"],
+    "additional-timeout": 30000,
+    "thresholds": { "high": 85, "low": 70, "break": 0 }
+  }
+}

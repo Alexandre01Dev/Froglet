@@ -926,9 +926,6 @@ public sealed partial class CppBindPlanner(FrogBindSettings settings, FrogBindRu
                 case "handle" or "free" or "borrowed" or "owned" or "param" or "implementation" or "macro":
                     rules.Report(rule, 0, $"'{rule.Kind}' applies to C bindings; a C++ binding's shim decides it from the C++ types");
                     break;
-                case "fn" or "type" or "method":
-                    rules.Report(rule, 0, $"'{rule.Kind}' applies to Rust bindings");
-                    break;
             }
         }
     }

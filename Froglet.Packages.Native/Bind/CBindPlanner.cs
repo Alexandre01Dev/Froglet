@@ -616,8 +616,8 @@ public sealed class CBindPlanner(FrogBindSettings settings, FrogBindRules rules,
                 rules.Report(rule, 0, $"{rule[0]} is skipped ({_plan.Skipped.First(skipped => skipped.Name == rule[0]).Reason}), so this rule changes nothing");
             }
         }
-        foreach (BindRule rule in rules.Rules.Where(rule => rule.Kind is "instantiate" or "overload" or "fn" or "type" or "method"))
-            rules.Report(rule, 0, $"'{rule.Kind}' applies to {(rule.Kind is "fn" or "type" or "method" ? "Rust" : "C++")} bindings; this one is C");
+        foreach (BindRule rule in rules.Rules.Where(rule => rule.Kind is "instantiate" or "overload"))
+            rules.Report(rule, 0, $"'{rule.Kind}' applies to C++ bindings; this one is C");
     }
 
     private string FacadeBody()

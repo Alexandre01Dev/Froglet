@@ -6,8 +6,7 @@ namespace Froglet.Packages.Native.Bind;
 public enum FrogBindLanguage
 {
     C,
-    Cpp,
-    Rust
+    Cpp
 }
 
 /// <summary>What to bind: the settings lines of <c>bind.rules</c>, or the options of <c>frog bind</c>.</summary>
@@ -49,17 +48,9 @@ public sealed class FrogBindSettings
 
     public List<string> Defines { get; } = [];
 
-    /// <summary>Rust: the crate the wrapper crate depends on, and where it comes from.</summary>
-    public string? Crate { get; set; }
-
-    public string? CratePath { get; set; }
-
-    public string? CrateVersion { get; set; }
-
     public static string LanguageName(FrogBindLanguage language) => language switch
     {
         FrogBindLanguage.Cpp => "c++",
-        FrogBindLanguage.Rust => "rust",
         _ => "c"
     };
 
@@ -69,7 +60,6 @@ public sealed class FrogBindSettings
         {
             "c" => (true, FrogBindLanguage.C),
             "c++" or "cpp" or "cxx" => (true, FrogBindLanguage.Cpp),
-            "rust" or "rs" => (true, FrogBindLanguage.Rust),
             _ => (false, FrogBindLanguage.C)
         };
         return ok;
@@ -121,18 +111,20 @@ public sealed partial class FrogBindRules
 {
     public const string FileName = "bind.rules";
 
+    /// <summary>Why <c>--lang rust</c> is refused, and what to do instead.</summary>
+    public const string RustRefusal = "frog bind reads C and C++ headers; a Rust crate is bound through its extern \"C\" wrapper crate, written by hand and declared with native <lib> cargo <folder> (Examples/Froglet/interop/rust)";
+
     public const string Marker = "# ─── frog bind's decisions";
 
     /// <summary>The keywords and what each takes, for the usage line of a diagnostic.</summary>
     private static readonly Dictionary<string, (int Minimum, int Maximum, string Usage)> Shapes = new(StringComparer.Ordinal)
     {
-        ["lang"] = (1, 1, "lang c|c++|rust"),
+        ["lang"] = (1, 1, "lang c|c++"),
         ["lib"] = (1, 1, "lib <library name>"),
         ["header"] = (1, 1, "header <path>"),
         ["prefix"] = (1, 1, "prefix <name prefix>"),
         ["includedir"] = (1, 1, "includedir <folder>"),
         ["define"] = (1, 1, "define NAME[=value]"),
-        ["crate"] = (3, 3, "crate <name> path <folder> | crate <name> version <version>"),
         ["handle"] = (4, 4, "handle <C type> <Name> close <function>"),
         ["free"] = (2, 2, "free <function> <release function>"),
         ["borrowed"] = (1, 1, "borrowed <function>"),
@@ -144,9 +136,6 @@ public sealed partial class FrogBindRules
         ["instantiate"] = (3, int.MaxValue, "instantiate <template<arguments>> as <name>"),
         ["macro"] = (1, int.MaxValue, "macro NAME(<C parameters>): <C type>"),
         ["overload"] = (2, int.MaxValue, "overload <Class::method(parameter types)> <suffix>"),
-        ["fn"] = (1, int.MaxValue, "fn <path>(<name>: <type>, …) [-> <type>]"),
-        ["type"] = (2, 2, "type <path> <Name>"),
-        ["method"] = (1, int.MaxValue, "method <Type>::<name>(&self, <name>: <type>, …) [-> <type>]"),
     };
 
     public FrogBindRules(string file)
@@ -171,7 +160,7 @@ public sealed partial class FrogBindRules
 
     public IEnumerable<BindRule> OfKind(string kind) => Rules.Where(rule => rule.Kind == kind);
 
-    public static readonly string[] SettingKinds = ["lang", "lib", "header", "prefix", "includedir", "define", "crate"];
+    public static readonly string[] SettingKinds = ["lang", "lib", "header", "prefix", "includedir", "define"];
 
     public static FrogBindRules Parse(string text, string file = FileName)
     {
@@ -248,8 +237,10 @@ public sealed partial class FrogBindRules
     {
         switch (rule.Kind)
         {
+            case "lang" when rule[0] is "rust" or "rs":
+                return Fail(rule, 0, RustRefusal);
             case "lang" when !FrogBindSettings.TryParseLanguage(rule[0], out _):
-                return Fail(rule, 0, $"unknown language '{rule[0]}': c, c++ or rust");
+                return Fail(rule, 0, $"unknown language '{rule[0]}': c or c++");
             case "lib" when !CIdentifier().IsMatch(rule[0]):
                 return Fail(rule, 0, $"'{rule[0]}' is not a library name: letters, digits and underscores, as extern \"name\" takes");
             case "handle" when rule[2] != "close":
@@ -279,8 +270,6 @@ public sealed partial class FrogBindRules
                 if (MacroRule().Match(rule.Rest) is not { Success: true })
                     return Fail(rule, 0, "expected NAME(<C parameters>): <C type>, such as macro MIN(a: int, b: int): int");
                 return true;
-            case "crate" when rule[1] is not ("path" or "version"):
-                return Fail(rule, 1, $"expected 'path' or 'version', found '{rule[1]}'");
         }
         return true;
     }
@@ -315,13 +304,6 @@ public sealed partial class FrogBindRules
             case "define":
                 Settings.Defines.Add(rule[0]);
                 break;
-            case "crate":
-                Settings.Crate = rule[0];
-                if (rule[1] == "path")
-                    Settings.CratePath = rule[2];
-                else
-                    Settings.CrateVersion = rule[2];
-                break;
         }
     }
 
@@ -343,8 +325,6 @@ public sealed partial class FrogBindRules
             yield return "includedir " + directory;
         foreach (string define in settings.Defines)
             yield return "define " + define;
-        if (settings.Crate is not null)
-            yield return $"crate {settings.Crate} {(settings.CratePath is not null ? "path " + settings.CratePath : "version " + settings.CrateVersion)}";
     }
 
     /// <summary>

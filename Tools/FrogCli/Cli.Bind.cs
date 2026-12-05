@@ -8,7 +8,7 @@ internal sealed partial class Cli
     // ───────────────────────────── bind ─────────────────────────────
 
     /// <summary>
-    /// <c>frog bind &lt;header…&gt; --lang c|c++|rust --lib &lt;name&gt; --out &lt;folder&gt;</c>: writes a package skeleton for a
+    /// <c>frog bind &lt;header…&gt; --lang c|c++ --lib &lt;name&gt; --out &lt;folder&gt;</c>: writes a package skeleton for a
     /// foreign library (Froglet.Packages.Native.Bind.FrogBind); <c>--check</c> verifies a committed one.
     /// </summary>
     private async Task<int> Bind()
@@ -82,13 +82,10 @@ internal sealed class BindCommandLine
     public string? Output { get; private set; }
     public string? Rules { get; private set; }
     public string? Clang { get; private set; }
-    public string? Crate { get; private set; }
-    public string? CratePath { get; private set; }
-    public string? CrateVersion { get; private set; }
     public bool Check { get; private set; }
 
     public bool HasSettings => Headers.Count > 0 || Language is not null || Library is not null || Prefixes.Count > 0 ||
-                               IncludeDirectories.Count > 0 || Defines.Count > 0 || Crate is not null;
+                               IncludeDirectories.Count > 0 || Defines.Count > 0;
 
     public static BindCommandLine Parse(IReadOnlyList<string> args)
     {
@@ -110,9 +107,6 @@ internal sealed class BindCommandLine
                 case "--out" or "-o": line.Output = Next(); break;
                 case "--rules": line.Rules = Next(); break;
                 case "--clang": line.Clang = Next(); break;
-                case "--crate": line.Crate = Next(); break;
-                case "--crate-path": line.CratePath = Next(); break;
-                case "--crate-version": line.CrateVersion = Next(); break;
                 case "--check": line.Check = true; break;
                 case "--plain" or "--no-color": break;
                 case "-I": line.IncludeDirectories.Add(Next()); break;
@@ -139,12 +133,10 @@ internal sealed class BindCommandLine
         FrogBindSettings settings = new()
         {
             Language = Language is null ? from.Language
+                : Language.ToLowerInvariant() is "rust" or "rs" ? throw new CliUsageException(FrogBindRules.RustRefusal + ".")
                 : FrogBindSettings.TryParseLanguage(Language, out FrogBindLanguage language) ? language
-                : throw new CliUsageException($"unknown language '{Language}': --lang c, c++ or rust."),
-            Library = Library ?? from.Library,
-            Crate = Crate ?? from.Crate,
-            CratePath = CratePath ?? (Crate is null ? from.CratePath : null),
-            CrateVersion = CrateVersion ?? (Crate is null ? from.CrateVersion : null)
+                : throw new CliUsageException($"unknown language '{Language}': --lang c or c++."),
+            Library = Library ?? from.Library
         };
         // A header named on the command line is written relative to the package folder, as bind.rules keeps it.
         string folder = Path.GetFullPath(Output ?? ".");
@@ -152,8 +144,6 @@ internal sealed class BindCommandLine
         settings.Prefixes.AddRange(Prefixes.Count > 0 ? Prefixes : from.Prefixes);
         settings.IncludeDirectories.AddRange(IncludeDirectories.Count > 0 ? IncludeDirectories.Select(directory => Relative(directory, folder)) : from.IncludeDirectories);
         settings.Defines.AddRange(Defines.Count > 0 ? Defines : from.Defines);
-        if (settings.CratePath is { } path && CratePath is not null)
-            settings.CratePath = Relative(path, folder);
         return settings;
     }
 
