@@ -59,6 +59,9 @@ public static class FrogSourceScan
             StatementSyntax declaration = statement is ExportDeclarationSyntax export ? export.Declaration : statement;
             if (declaration is FunctionDeclarationSyntax { IsExtern: true } function)
                 externs.Add($"{function.ExternLibraryName ?? "?"}.{function.ExternSymbolName ?? function.Identifier.Text}");
+            // A handle's release function is native code the package calls too (extern "lib" { handle H close f }).
+            else if (declaration is ExternHandleDeclarationSyntax handle)
+                externs.Add($"{handle.LibraryName ?? "?"}.{handle.CloseSymbol.Text}");
         }
     }
 

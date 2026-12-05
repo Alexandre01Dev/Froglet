@@ -230,6 +230,16 @@ internal sealed class SourceModuleGraphBuilder
     {
         foreach (StatementSyntax statement in module.SyntaxTree.Root.Statements)
         {
+            if (statement is ExportDeclarationSyntax
+                {
+                    Declaration: ExternHandleDeclarationSyntax or ExternConstantDeclarationSyntax
+                })
+            {
+                // An exported handle is exported by the class its glue declares (FletExternGlueSynthesis); an
+                // exported constant is refused by the compiler (FLET1861).
+                continue;
+            }
+
             if (statement is ExportDeclarationSyntax export)
             {
                 string? exportName = export.Declaration switch
@@ -287,7 +297,9 @@ internal sealed class SourceModuleGraphBuilder
                 not InterfaceDeclarationSyntax and
                 not RecordDeclarationSyntax and
                 not NewtypeDeclarationSyntax and
-                not EnumDeclarationSyntax)
+                not EnumDeclarationSyntax and
+                not ExternHandleDeclarationSyntax and
+                not ExternConstantDeclarationSyntax)
             {
                 string message = statement is EventDeclarationSyntax
                     ? "Event declarations are only allowed in the entry module."
@@ -788,10 +800,14 @@ internal sealed class SourceModuleGraphBuilder
                 continue;
             foreach (FunctionDeclarationSyntax extern_ in TopLevelExterns(module))
             {
-                TextSpan span = TextSpan.FromBounds(extern_.ExternKeyword!.Span.Start,
-                    extern_.ExternLibrary?.Span.End ?? extern_.ExternKeyword.Span.End);
+                TextSpan span = extern_.ExternHeaderSpan;
                 ReportCapability(module, FletCapabilities.Ffi,
                     $"native code (extern \"{extern_.ExternLibraryName}\" fun {extern_.Identifier.Text})", span);
+            }
+            foreach (ExternHandleDeclarationSyntax handle in TopLevelHandles(module))
+            {
+                ReportCapability(module, FletCapabilities.Ffi,
+                    $"native code (extern \"{handle.LibraryName}\" handle {handle.Identifier.Text})", handle.Span);
             }
         }
     }
@@ -995,14 +1011,22 @@ internal sealed class SourceModuleGraphBuilder
 
     private static IEnumerable<FunctionDeclarationSyntax> TopLevelExterns(SourceModule module)
     {
-        // Externs exist only at module scope (FLET1854 refuses one in a block), so the top level is all of them.
+        // Externs exist only at module scope (FLET1854 refuses one in a block), so the top level is all of them —
+        // the program's own: the glue of its handles binds the same libraries again (FletExternGlueSynthesis).
+        int glue = FletExternGlueSynthesis.GlueStart(module.SyntaxTree);
         foreach (StatementSyntax statement in module.SyntaxTree.Root.Statements)
         {
             StatementSyntax declaration = statement is ExportDeclarationSyntax export ? export.Declaration : statement;
-            if (declaration is FunctionDeclarationSyntax { IsExtern: true } function)
+            if (declaration is FunctionDeclarationSyntax { IsExtern: true } function &&
+                (glue < 0 || function.Span.Start < glue))
                 yield return function;
         }
     }
+
+    private static IEnumerable<ExternHandleDeclarationSyntax> TopLevelHandles(SourceModule module) =>
+        module.SyntaxTree.Root.Statements
+            .Select(statement => statement is ExportDeclarationSyntax export ? export.Declaration : statement)
+            .OfType<ExternHandleDeclarationSyntax>();
 
     private string DisplayName(SourceModule module) =>
         _generatedModuleNames.TryGetValue(module, out string? name)

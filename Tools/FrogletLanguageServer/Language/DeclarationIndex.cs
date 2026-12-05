@@ -166,6 +166,24 @@ public static class DeclarationIndex
             variable.Type is not null ? DescribeType(variable.Type) : DescribeCastType(variable.Initializer),
             []),
 
+        // An extern block's members reach module scope as declarations of their own (the parser flattens the block):
+        // a handle is the Disposable class the compiler writes for it, a constant a typed literal.
+        ExternHandleDeclarationSyntax handle when handle.Identifier.Text.Length > 0 => new Declaration(
+            handle.Identifier.Text,
+            DeclarationKind.Class,
+            handle.Identifier.Span,
+            handle.Span,
+            $"handle of \"{handle.LibraryName}\", released by {handle.CloseSymbol.Text}",
+            []),
+
+        ExternConstantDeclarationSyntax constant when constant.Identifier.Text.Length > 0 => new Declaration(
+            constant.Identifier.Text,
+            DeclarationKind.Constant,
+            constant.Identifier.Span,
+            constant.Span,
+            DescribeType(constant.Type),
+            []),
+
         RecordDeclarationSyntax record when record.Identifier.Text.Length > 0 => new Declaration(
             record.Identifier.Text,
             DeclarationKind.Record,
