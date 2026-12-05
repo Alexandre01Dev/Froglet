@@ -183,7 +183,7 @@ require("froglet").setup({
   -- Explicit command, bypasses detection.
   cmd = { "dotnet", "/path/FrogletLanguageServer.dll", "--stdio" },
 
-  -- Project root. By default: the nearest .frogproj, otherwise froglet.fletproj,
+  -- Project root. By default: the nearest .frogproj, otherwise project.pad,
   -- otherwise the file's folder.
   root_dir = function(path) return vim.fn.fnamemodify(path, ":h") end,
 

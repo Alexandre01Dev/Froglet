@@ -1,3 +1,4 @@
+using Froglet.ProjectSystem;
 using Xunit;
 
 namespace Froglet.Tests;
@@ -462,7 +463,7 @@ public sealed class ForyRoundTripTests
         Directory.CreateDirectory(directory);
         try
         {
-            File.WriteAllText(Path.Combine(directory, "froglet.fletproj"), "include std\n");
+            File.WriteAllText(Path.Combine(directory, $"{FletProjectManifest.DefaultFileName}"), "include std\n");
             string included = Path.Combine(directory, "included.flet");
             File.WriteAllText(included, """
                 include fory;

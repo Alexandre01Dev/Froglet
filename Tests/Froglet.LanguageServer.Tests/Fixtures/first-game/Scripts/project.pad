@@ -1,0 +1,5 @@
+// The Studio registers these two modules for a game in Play mode.
+project {
+    include std
+    include core
+}

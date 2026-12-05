@@ -485,7 +485,8 @@ export function enhance(root = document, options = {}) {
         block.querySelector("[data-edit]")?.addEventListener("click", () => activate(block, "edit", options));
         block.querySelector("pre")?.addEventListener("click", event => {
             if (String(getSelection?.() ?? "").length === 0 && !blocks.get(block)?.code?.editing)
-                activate(block, "edit", { ...options, point: { x: event.clientX, y: event.clientY } });
+                activate(block, "edit", { ...options, point: { x: event.clientX, y: event.clientY } })
+                    .catch(error => console.warn("[froglet] the editor could not open:", error));
         });
     }
 }

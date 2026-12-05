@@ -1,0 +1,7 @@
+project {
+    include std
+    startup = "main.flet"
+    platforms linux
+    linux { package = flatpak }
+    capability contacts "Invite friends."
+}

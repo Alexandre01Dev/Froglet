@@ -1,0 +1,7 @@
+project {
+    include std
+    startup = "main.flet"
+    platforms linux
+    capability pty
+    capability net "https://api.example.com"
+}

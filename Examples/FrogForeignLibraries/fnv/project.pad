@@ -1,0 +1,14 @@
+// A small C library carried as source: frog builds it on the installing machine.
+project fnv {
+    version     = "1.0.0"
+    froglet     = "0.1"
+    description = "FNV-1a hashing, in C, built from source by frog"
+    license     = "MIT"
+    upstream { url = "https://example.org/froglet-samples/fnv", version = "1.0.0" }
+    capabilities ffi
+    include std
+    native fnv {
+        source = "csrc"
+        files  = ["fnv1a.c"]
+    }
+}

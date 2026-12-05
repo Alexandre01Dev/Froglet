@@ -23,7 +23,7 @@ never redefine the language's own keywords (see [Extension packages](#extension-
 
 | Tool | Reads | Writes | Runs the folder's code | Starts processes | Loads assemblies or native libraries | Network |
 |---|---|---|---|---|---|---|
-| Language server (`froglet-lsp`) | `.flet`, `.fleti`, `froglet.fletproj`, `froglet-package.json`, `frog.lock`, `.frog/packages`, `.frogproj`, scenes | rendered contracts only (below) | no: it compiles, never executes | no | no | no |
+| Language server (`froglet-lsp`) | `.flet`, `.fleti`, `project.pad`, `froglet-package.json`, `frog.lock`, `.frog/packages`, `.frogproj`, scenes | rendered contracts only (below) | no: it compiles, never executes | no | no | no |
 | Compiler (`FletCompilation`, the project system) | the same | no | no | no | no | no |
 | MCP server (`frog mcp`): `frog_check`, `frog_explain`, `frog_definition`, `frog_references`, `frog_hover` | the same | no | no | no | no | no |
 | MCP `frog_fix` | the same | the fixes, only with `apply: true` | no | no | no | no |
@@ -54,7 +54,7 @@ The server moves its own working directory to the folder it is installed in as s
 analyses is never its current directory (on Windows, a process's current directory is one of the places native
 libraries are searched).
 
-### What `froglet.fletproj` can point to
+### What `project.pad` can point to
 
 | Line | What it does | What it can never do |
 |---|---|---|

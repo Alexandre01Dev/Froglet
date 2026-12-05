@@ -4,53 +4,56 @@ using Froglet.Text;
 namespace Froglet.ProjectSystem;
 
 /// <summary>
-/// Reads the <c>forbid</c> lines of a manifest (FLET1522):
+/// Reads the <c>forbid</c> lines of a manifest (FLET1526):
 /// <list type="bullet">
 /// <item><c>forbid net fs</c>: capabilities (<see cref="FletCapabilities.All"/>);</item>
 /// <item><c>forbid module std.process http</c>: host modules, and the modules under them;</item>
 /// <item><c>forbid package left_pad</c>: packages, direct or transitive.</item>
 /// </list>
-/// The line is repeatable. A manifest that both forbids something and asks for it (<c>capabilities net</c>,
-/// <c>dependency left_pad</c>, <c>include http</c> with <c>forbid module http</c>) is refused on the <c>forbid</c> line,
-/// so that it is the line a person reads first.
+/// In the project block they are statements, commas between the names (<c>forbid net, fs</c>); in the old line format,
+/// lines (<c>forbid net fs</c>). Both reach <see cref="ParseEntry"/> as the same words, each with its own span.
+/// The statement is repeatable. A manifest that both forbids something and asks for it (<c>capabilities net</c>,
+/// a dependency on <c>left_pad</c>, <c>include http</c> with <c>forbid module http</c>) is refused on the <c>forbid</c>
+/// line, so that it is the line a person reads first.
 /// </summary>
 internal static class FletProjectForbidsReader
 {
-    public const string Keyword = "forbid";
+    public const string Keyword = FletProjectManifestLoader.ForbidKeyword;
 
-    public static void ParseLine(
-        string[] parts,
-        int line,
-        SourceText source,
-        TextSpan span,
-        List<FletForbid> forbids,
-        DiagnosticBag diagnostics)
+    public const string Code = "FLET1526";
+
+    public static void ParseEntry(FletManifestEntry entry, SourceText source, List<FletForbid> forbids, DiagnosticBag diagnostics)
     {
-        string text = string.Join(' ', parts);
-        if (parts.Length < 2)
+        IReadOnlyList<FletManifestWord> words = entry.Words;
+        if (words.Count < 2)
         {
-            diagnostics.Report("FLET1522",
+            diagnostics.Report(Code,
                 $"'forbid' needs what it forbids: capabilities ({string.Join(", ", FletCapabilities.All)}), " +
-                "'module <name>…' or 'package <name>…'.", source, span);
+                "'module <name>…' or 'package <name>…'.", source, words[0].Span);
             return;
         }
 
-        (FletForbidKind kind, int first) = parts[1] switch
+        (FletForbidKind kind, int first) = words[1].Text switch
         {
             "module" => (FletForbidKind.Module, 2),
             "package" => (FletForbidKind.Package, 2),
             _ => (FletForbidKind.Capability, 1)
         };
-        if (first >= parts.Length)
+        if (first >= words.Count)
         {
-            diagnostics.Report("FLET1522",
-                $"'forbid {parts[1]}' needs at least one {(kind == FletForbidKind.Module ? "module" : "package")} name.",
-                source, span);
+            diagnostics.Report(Code,
+                $"'forbid {words[1].Text}' needs at least one {(kind == FletForbidKind.Module ? "module" : "package")} name.",
+                source, TextSpan.FromBounds(words[0].Span.Start, words[1].Span.End));
             return;
         }
 
-        foreach (string name in parts.Skip(first))
+        // As written, comment removed: 'forbid net, fs' in the block, 'forbid net fs' in a line.
+        string text = words[0].Text + " " + (first == 2 ? words[1].Text + " " : "") +
+                      string.Join(entry.FromBlock ? ", " : " ", words.Skip(first).Select(word => word.Text));
+        foreach (FletManifestWord word in words.Skip(first))
         {
+            string name = word.Text;
+            TextSpan span = word.Span;
             string? problem = kind switch
             {
                 FletForbidKind.Capability when !FletCapabilities.IsKnown(name) =>
@@ -63,17 +66,21 @@ internal static class FletProjectForbidsReader
             };
             if (problem is not null)
             {
-                diagnostics.Report("FLET1522", problem, source, span);
+                diagnostics.Report(Code, problem, source, span);
                 continue;
             }
             if (forbids.Any(existing => existing.Kind == kind && string.Equals(existing.Name, name, StringComparison.Ordinal)))
             {
-                diagnostics.Report("FLET1522", $"'{name}' is already forbidden.", source, span);
+                diagnostics.Report(Code, $"'{name}' is already forbidden.", source, span);
                 continue;
             }
-            forbids.Add(new FletForbid(kind, name, line, text));
+            forbids.Add(new FletForbid(kind, name, entry.Line, text) { FileName = FileNameOf(source.FilePath) });
         }
     }
+
+    /// <summary>The manifest's own file name, as messages name it; the current name for a manifest read from memory.</summary>
+    private static string FileNameOf(string path) =>
+        FletProjectManifest.IsLegacyFileName(path) ? FletProjectManifest.LegacyFileName : FletProjectManifest.DefaultFileName;
 
     /// <summary>Refuses a manifest that forbids what it also asks for, on the <c>forbid</c> line.</summary>
     public static void CheckContradictions(
@@ -90,7 +97,7 @@ internal static class FletProjectForbidsReader
         {
             if (set.Capability(capability) is { } forbid)
             {
-                diagnostics.Report("FLET1522",
+                diagnostics.Report("FLET1526",
                     $"The manifest forbids '{capability}' and its 'capabilities' line declares it: remove one of the two.",
                     source, SpanOfLine(source, forbid.Line));
             }
@@ -99,7 +106,7 @@ internal static class FletProjectForbidsReader
         {
             if (set.Package(dependency.Name) is { } forbid)
             {
-                diagnostics.Report("FLET1522",
+                diagnostics.Report("FLET1526",
                     $"The manifest forbids package '{dependency.Name}' and line {dependency.Line} depends on it: remove one " +
                     "of the two.", source, SpanOfLine(source, forbid.Line));
             }
@@ -108,7 +115,7 @@ internal static class FletProjectForbidsReader
         {
             if (set.Module(include.ModuleName) is { } forbid)
             {
-                diagnostics.Report("FLET1522",
+                diagnostics.Report("FLET1526",
                     $"The manifest forbids module '{forbid.Name}' and includes '{include.ModuleName}': remove one of the two.",
                     source, SpanOfLine(source, forbid.Line));
             }

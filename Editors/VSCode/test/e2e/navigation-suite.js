@@ -14,17 +14,9 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vscode = require("vscode");
+const { devtoolsHarness } = require("./devtools-harness");
 
-const out = process.env.FROGLET_E2E_OUT;
-const cdpPort = process.env.FROGLET_E2E_CDP || "9334";
-const report = { steps: [] };
-
-function log(step, details = {}) {
-  report.steps.push({ step, ...details });
-  fs.writeFileSync(path.join(out, "report.json"), JSON.stringify(report, null, 2));
-}
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const { out, report, log, sleep, cdp, connectCdp, screenshot, inRenderer, suite } = devtoolsHarness("9334");
 
 async function waitFor(probe, what, timeout = 60000) {
   const deadline = Date.now() + timeout;
@@ -36,46 +28,7 @@ async function waitFor(probe, what, timeout = 60000) {
   }
 }
 
-// ---------------------------------------------------------------- DevTools (screenshots, mouse)
-
-let cdp;
-async function connectCdp() {
-  const targets = await (await fetch(`http://127.0.0.1:${cdpPort}/json/list`)).json();
-  const page = targets.find((target) => target.type === "page" && target.url.includes("workbench"));
-  const socket = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => {
-    socket.onopen = resolve;
-    socket.onerror = reject;
-  });
-  let id = 0;
-  const pending = new Map();
-  socket.onmessage = (event) => {
-    const message = JSON.parse(event.data);
-    if (message.id && pending.has(message.id)) {
-      pending.get(message.id)(message);
-      pending.delete(message.id);
-    }
-  };
-  cdp = (method, params = {}) => new Promise((resolve) => {
-    const messageId = ++id;
-    pending.set(messageId, resolve);
-    socket.send(JSON.stringify({ id: messageId, method, params }));
-  });
-  await cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 2, mobile: false });
-  await sleep(800);
-}
-
-async function screenshot(name) {
-  await vscode.commands.executeCommand("notifications.clearAll");
-  await sleep(700);
-  const result = await cdp("Page.captureScreenshot", { format: "png" });
-  fs.writeFileSync(path.join(out, `${name}.png`), Buffer.from(result.result.data, "base64"));
-}
-
-async function inRenderer(expression) {
-  const result = await cdp("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
-  return result.result?.result?.value;
-}
+// ---------------------------------------------------------------- DevTools (mouse)
 
 // The centre of `column`..`column + length` on the rendered line whose text is `lineText`, in CSS pixels.
 async function pointOnLine(lineText, column, length) {
@@ -314,19 +267,4 @@ async function run() {
   log("done");
 }
 
-module.exports = {
-  async run() {
-    try {
-      await run();
-    } catch (error) {
-      report.passed = false;
-      report.error = String(error && error.stack || error);
-      fs.writeFileSync(path.join(out, "report.json"), JSON.stringify(report, null, 2));
-      try {
-        await screenshot("failure");
-      } catch {
-      }
-      throw error;
-    }
-  },
-};
+module.exports = suite(run);

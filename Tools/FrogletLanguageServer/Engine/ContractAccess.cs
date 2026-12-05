@@ -45,8 +45,58 @@ public static class ContractAccess
     /// <summary>Where the first-party contracts travel with the server.</summary>
     public static string BundledDirectory => Path.Combine(AppContext.BaseDirectory, "interfaces");
 
-    /// <summary>Where contracts of loose scripts are rendered (see <see cref="NativeContractLocator"/>).</summary>
-    public static string RenderedDirectory => Path.Combine(Path.GetTempPath(), "froglet-lsp", "contracts");
+    private static readonly Lock RenderedGate = new();
+    private static string? _renderedDirectory;
+
+    /// <summary>
+    /// Where contracts of loose scripts are rendered (see <see cref="NativeContractLocator"/>): a folder of this server
+    /// process alone, created on first use under the temporary folder with a random name, readable by its user only.
+    /// </summary>
+    /// <remarks>
+    /// It used to be the fixed <c>&lt;temp&gt;/froglet-lsp/contracts</c>, shared by every user of the machine: anyone
+    /// could create it first, plant contracts the editor would show, or link a file name the server writes to one of
+    /// the user's own files. Deleted, best effort, when the server exits.
+    /// </remarks>
+    /// <exception cref="IOException">The temporary folder refuses a new folder.</exception>
+    public static string RenderedDirectory
+    {
+        get
+        {
+            lock (RenderedGate)
+            {
+                if (_renderedDirectory is null)
+                {
+                    string root = CreatePrivateTemporaryDirectory("froglet-lsp-");
+                    AppDomain.CurrentDomain.ProcessExit += (_, _) => DeleteQuietly(root);
+                    _renderedDirectory = Path.Combine(root, "contracts");
+                }
+
+                return _renderedDirectory;
+            }
+        }
+    }
+
+    /// <summary>
+    /// A new, empty folder under the temporary folder, made atomically with a random name that no other user can have
+    /// created first; on Unix its mode is 0700 (<see cref="Directory.CreateTempSubdirectory"/> is <c>mkdtemp</c>).
+    /// </summary>
+    internal static string CreatePrivateTemporaryDirectory(string prefix) =>
+        Directory.CreateTempSubdirectory(prefix).FullName;
+
+    private static void DeleteQuietly(string root)
+    {
+        try
+        {
+            // Rendered copies are read-only, which Windows will not delete.
+            foreach (string file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+                File.SetAttributes(file, FileAttributes.Normal);
+            Directory.Delete(root, recursive: true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // A leftover temporary folder is harmless.
+        }
+    }
 
     private static readonly ContractAccessInfo Editable =
         new(false, ContractOwner.User, "A source file of this workspace.");
@@ -76,7 +126,12 @@ public static class ContractAccess
                 "A first-party contract bundled with the Froglet language server: it describes natives the host implements.");
         }
 
-        if (IsUnder(path, Comparable(RenderedDirectory)) ||
+        // Read without creating it: before the folder exists, nothing can have been rendered there.
+        string? rendered;
+        lock (RenderedGate)
+            rendered = _renderedDirectory;
+
+        if ((rendered is not null && IsUnder(path, Comparable(rendered))) ||
             HasSegments(path, "obj", "Froglet", NativeContractLocator.CacheFolderName))
         {
             return new ContractAccessInfo(true, ContractOwner.Rendered,
@@ -106,7 +161,7 @@ public static class ContractAccess
     {
         string full = Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         if (OperatingSystem.IsMacOS() &&
-            (full.StartsWith("/private/var/", StringComparison.Ordinal) || full.StartsWith("/private/tmp/", StringComparison.Ordinal)))
+            (full.StartsWith("/private/var/", StringComparison.Ordinal) || full.StartsWith("/private/tmp/", StringComparison.Ordinal))) // NOSONAR: S5443 — only compares a path's spelling; nothing is created or written in /tmp here
         {
             full = full["/private".Length..];
         }

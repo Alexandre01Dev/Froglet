@@ -452,7 +452,7 @@ export class CodeBlock {
             const offset = this.offsetUnder({ x: event.clientX, y: event.clientY });
             if (offset === null) return;
             event.preventDefault();
-            this.goToDefinition(offset);
+            void this.goToDefinition(offset); // settles on its own: a failed lookup goes nowhere
         });
         this.render();
     }
@@ -826,12 +826,12 @@ export class CodeBlock {
         }
         if ((event.ctrlKey || event.metaKey) && (event.key === " " || event.code === "Space")) {
             event.preventDefault();
-            this.complete(true);
+            void this.complete(true); // settles on its own: a failed request shows no list
             return;
         }
         if (event.key === "F12") {
             event.preventDefault();
-            this.goToDefinition(area.selectionStart);
+            void this.goToDefinition(area.selectionStart);
             return;
         }
         if (event.key === "Escape" && this.signature) {

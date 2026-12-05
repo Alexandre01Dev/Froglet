@@ -98,11 +98,11 @@
       "type": "froglet",
       "request": "launch",
       "name": "Debug Froglet project",
-      "program": "${workspaceFolder}/froglet.fletproj"
+      "program": "${workspaceFolder}/project.pad"
     }
   ]
 }</code></pre>
-        <p><code>program</code> is a <code>.flet</code> file, a <code>froglet.fletproj</code>, or a project folder. A project runs like <code>frog run</code> does: the module initializer of its startup file, then the startup function or event the manifest names. <code>maxInstructions</code> sets an instruction budget per execution; by default there is none, because <strong>Pause</strong> stops a runaway loop. <strong>Run Without Debugging</strong> (<kbd>Ctrl</kbd>+<kbd>F5</kbd>) runs the same program with no debugger attached.</p>
+        <p><code>program</code> is a <code>.flet</code> file, a <code>project.pad</code>, or a project folder. A project runs like <code>frog run</code> does: the module initializer of its startup file, then the startup function or event the manifest names. <code>maxInstructions</code> sets an instruction budget per execution; by default there is none, because <strong>Pause</strong> stops a runaway loop. <strong>Run Without Debugging</strong> (<kbd>Ctrl</kbd>+<kbd>F5</kbd>) runs the same program with no debugger attached.</p>
         <p>The adapter is the Froglet CLI's <code>debug</code> command. The extension finds it through the <code>froglet.debug.adapterPath</code> setting, then the <code>FROGLET_DAP</code> variable, then <code>froglet</code> on the <code>PATH</code>, then a build of this repository (<code>dotnet build Tools/FrogletCli</code>).</p>
       </section>
 

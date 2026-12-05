@@ -1,3 +1,4 @@
+using Froglet.ProjectSystem;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -21,7 +22,7 @@ public sealed class DocPackageTests
 
     private static readonly string Api = Encoding.UTF8.GetString(FrogDocModel.FromFiles(new Dictionary<string, string>
     {
-        ["froglet.fletproj"] = "name greet\nversion 1.0.0\nlicense MIT\n",
+        [$"{FletProjectManifest.DefaultFileName}"] = "name greet\nversion 1.0.0\nlicense MIT\n",
         ["greet.flet"] = "/// Says hello.\nexport fun hello(who: String): String { return who; }\n/// A point.\nexport record Point { x: Int, y: Int }\n",
     }).ToJson());
 
@@ -240,7 +241,7 @@ public sealed class DocPackageTests
         Directory.CreateDirectory(Path.Combine(folder, "docs"));
         try
         {
-            File.WriteAllText(Path.Combine(folder, "froglet.fletproj"), "name greet\nversion 1.2.0\nlicense MIT\ndescription d\nfroglet 0.1\n");
+            File.WriteAllText(Path.Combine(folder, $"{FletProjectManifest.DefaultFileName}"), "name greet\nversion 1.2.0\nlicense MIT\ndescription d\nfroglet 0.1\n");
             File.WriteAllText(Path.Combine(folder, "greet.flet"), "/// Hi.\nexport fun hi(): Int { return 1; }\n");
             File.WriteAllText(Path.Combine(folder, "README.md"), "# Greet\n");
             File.WriteAllText(Path.Combine(folder, "docs", "usage.md"), "# How to use it\n");

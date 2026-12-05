@@ -22,7 +22,7 @@ public sealed class PlatformSystemFilesTests : IDisposable
 
     private FletProjectManifest Project(string manifest, params (string Path, string Content)[] files)
     {
-        string path = Path.Combine(_root, "froglet.fletproj");
+        string path = Path.Combine(_root, $"{FletProjectManifest.DefaultFileName}");
         System.IO.File.WriteAllText(path, manifest);
         foreach ((string file, string content) in files)
         {

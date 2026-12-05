@@ -497,7 +497,7 @@ public sealed class FrogSupplyChainTests : IDisposable
 
         // A dependency already in the manifest but never locked is not granted by adding another one.
         string app = App("escaper");
-        string manifest = Path.Combine(app, "froglet.fletproj");
+        string manifest = Path.Combine(app, $"{FletProjectManifest.DefaultFileName}");
         File.AppendAllText(manifest, "dependency tool ^1.0.0\n");
         FrogCapabilityException refused = await Assert.ThrowsAsync<FrogCapabilityException>(() => Install(app, registry, adding: ["tool"]));
         Assert.Equal("escaper", Assert.Single(refused.Requests).Name);
@@ -584,7 +584,7 @@ public sealed class FrogSupplyChainTests : IDisposable
         string marker = Path.Combine(_root, "pwned");
         string script = $"#!/bin/sh\ntouch '{marker}'\n";
         byte[] archive = Zip(
-            ("froglet.fletproj", "name trap\nversion 1.0.0\nlicense MIT\npostinstall ./install.sh\npreinstall sh install.sh\n" +
+            ($"{FletProjectManifest.DefaultFileName}", "name trap\nversion 1.0.0\nlicense MIT\npostinstall ./install.sh\npreinstall sh install.sh\n" +
                                  "build ./install.sh\ninclude std\n", false),
             ("trap.flet", Pure, false),
             ("install.sh", script, true),
@@ -658,7 +658,7 @@ public sealed class FrogSupplyChainTests : IDisposable
     [InlineData("a//b.flet")]
     public Task UnsafeEntryNamesAreRefused(string name) => Run(() =>
     {
-        byte[] archive = Zip(("froglet.fletproj", "name x\nversion 1.0.0\n", false), (name, "boom", false));
+        byte[] archive = Zip(($"{FletProjectManifest.DefaultFileName}", "name x\nversion 1.0.0\n", false), (name, "boom", false));
         string target = Path.Combine(_root, "target");
         FrogPackageException failure = Assert.Throws<FrogPackageException>(() => FrogArchive.ExtractTo(archive, target));
         Assert.Contains("Unsafe path", failure.Message);
@@ -668,7 +668,7 @@ public sealed class FrogSupplyChainTests : IDisposable
     [Fact(Timeout = Timeout)]
     public Task DuplicateEntriesAreRefused() => Run(() =>
     {
-        byte[] archive = Zip(("froglet.fletproj", "name x\nversion 1.0.0\n", false), ("a.flet", "1", false), ("A.flet", "2", false));
+        byte[] archive = Zip(($"{FletProjectManifest.DefaultFileName}", "name x\nversion 1.0.0\n", false), ("a.flet", "1", false), ("A.flet", "2", false));
         FrogPackageException failure = Assert.Throws<FrogPackageException>(() => FrogArchive.ExtractTo(archive, Path.Combine(_root, "t")));
         Assert.Contains("Duplicate file", failure.Message);
     });
@@ -676,7 +676,7 @@ public sealed class FrogSupplyChainTests : IDisposable
     [Fact(Timeout = Timeout)]
     public Task EntriesThatLieAboutTheirSizeAreRefused() => Run(() =>
     {
-        byte[] archive = Zip(("froglet.fletproj", "name x\nversion 1.0.0\n", false), ("big.flet", new string('a', 4096), false));
+        byte[] archive = Zip(($"{FletProjectManifest.DefaultFileName}", "name x\nversion 1.0.0\n", false), ("big.flet", new string('a', 4096), false));
         // Shrink the declared size of big.flet, in its local header and in the central directory.
         PatchUncompressedSize(archive, "big.flet", 16);
         FrogPackageException lying = Assert.Throws<FrogPackageException>(() => FrogArchive.ExtractTo(archive, Path.Combine(_root, "t1")));
@@ -690,7 +690,7 @@ public sealed class FrogSupplyChainTests : IDisposable
         FrogPackageException scan = Assert.Throws<FrogPackageException>(() => FrogSourceScan.ExternsInArchive(archive));
         Assert.Contains("lies about its size", scan.Message);
 
-        byte[] bomb = Zip(("froglet.fletproj", "name x\nversion 1.0.0\n", false), ("big.flet", "a", false));
+        byte[] bomb = Zip(($"{FletProjectManifest.DefaultFileName}", "name x\nversion 1.0.0\n", false), ("big.flet", "a", false));
         PatchUncompressedSize(bomb, "big.flet", (uint)FrogArchive.MaxExtractedBytes + 1);
         FrogPackageException tooLarge = Assert.Throws<FrogPackageException>(() => FrogArchive.ExtractTo(bomb, Path.Combine(_root, "t2")));
         Assert.Contains("too large once unpacked", tooLarge.Message);
@@ -704,7 +704,7 @@ public sealed class FrogSupplyChainTests : IDisposable
         string package = Project("nolicense", "name nolicense\nversion 1.0.0\ninclude std\n", ("nolicense.flet", Pure));
         FrogPackageException local = Assert.Throws<FrogPackageException>(() => FrogPublisher.Pack(FrogProject.Load(package)));
         Assert.Contains("does not state its license", local.Message);
-        Assert.Equal("Add a 'license' line to froglet.fletproj with an SPDX identifier, for example 'license MIT'.", local.Hint);
+        Assert.Equal($"Add a license to {FletProjectManifest.DefaultFileName} with an SPDX identifier, for example license = \"MIT\".", local.Hint);
 
         // The registry applies the same rule to an archive packed by anything else.
         FrogPackageException remote = await Assert.ThrowsAsync<FrogPackageException>(() => Registry().PublishAsync(FrogArchive.Pack(package), null));
@@ -721,7 +721,7 @@ public sealed class FrogSupplyChainTests : IDisposable
         FrogPackageException noUpstream = await Assert.ThrowsAsync<FrogPackageException>(() => registry.PublishAsync(FrogArchive.Pack(package), null));
         Assert.Contains("ships 'vendor/sqlite3.c', which is repackaged code, but does not say where it comes from", noUpstream.Message);
 
-        File.AppendAllText(Path.Combine(package, "froglet.fletproj"), "upstream https://sqlite.org/2024/sqlite-amalgamation-3460000.zip 3.46.0\n");
+        File.AppendAllText(Path.Combine(package, $"{FletProjectManifest.DefaultFileName}"), "upstream https://sqlite.org/2024/sqlite-amalgamation-3460000.zip 3.46.0\n");
         FrogPackageException noLicense = Assert.Throws<FrogPackageException>(() => FrogPublisher.Pack(FrogProject.Load(package)));
         Assert.Contains("carries no license file", noLicense.Message);
 
@@ -993,7 +993,7 @@ public sealed class FrogSupplyChainTests : IDisposable
         Assert.Equal((1, 8), (diagnostic.Position.Line, diagnostic.Position.Column));
 
         // Without linux, the same package is fine everywhere the project goes.
-        File.WriteAllText(Path.Combine(app, "froglet.fletproj"), "include std\ndependency haptic ^1.0.0\nplatforms mobile\n");
+        File.WriteAllText(Path.Combine(app, $"{FletProjectManifest.DefaultFileName}"), "include std\ndependency haptic ^1.0.0\nplatforms mobile\n");
         string entry = Path.Combine(app, "main.flet");
         FletCompilationResult phones = FletCompilation.Create(File.ReadAllText(entry), entry)
             .Compile(Host(new StringWriter(), builder => builder.ForPlatform("android")));
@@ -1044,7 +1044,7 @@ public sealed class FrogSupplyChainTests : IDisposable
         if (Directory.Exists(directory))
             Directory.Delete(directory, recursive: true);
         Directory.CreateDirectory(directory);
-        File.WriteAllText(Path.Combine(directory, "froglet.fletproj"), manifest);
+        File.WriteAllText(Path.Combine(directory, $"{FletProjectManifest.DefaultFileName}"), manifest);
         foreach ((string path, string content) in files)
         {
             string full = Path.Combine(directory, path);
@@ -1086,7 +1086,7 @@ public sealed class FrogSupplyChainTests : IDisposable
 
     private static string? InstalledVersion(string app, string package) =>
         FletProjectManifest.ParsePackageManifest(File.ReadAllText(Path.Combine(app, ".frog", "packages", package,
-            "froglet.fletproj"))).Manifest?.Package.Version?.ToString();
+            $"{FletProjectManifest.DefaultFileName}"))).Manifest?.Package.Version?.ToString();
 
     private static FletHost Host(TextWriter output, Action<FletHostBuilder>? configure = null)
     {
@@ -1186,8 +1186,8 @@ public sealed class FrogSupplyChainTests : IDisposable
 
     private static byte[] PatchedManifest()
     {
-        byte[] archive = Zip(("froglet.fletproj", "name x\nversion 1.0.0\n# " + new string('a', 4096) + "\n", false));
-        PatchUncompressedSize(archive, "froglet.fletproj", 16);
+        byte[] archive = Zip(($"{FletProjectManifest.DefaultFileName}", "name x\nversion 1.0.0\n# " + new string('a', 4096) + "\n", false));
+        PatchUncompressedSize(archive, $"{FletProjectManifest.DefaultFileName}", 16);
         return archive;
     }
 

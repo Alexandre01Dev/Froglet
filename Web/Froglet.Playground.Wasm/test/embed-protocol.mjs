@@ -111,7 +111,7 @@ for (const [name, entry] of bad) {
 parsed = parseRuntimeToHost(message("event", { runId: "r1", kind: "values", values: Array(LIMITS.maxTraceEntries + 5).fill(traced) }));
 check("values are capped, and say so", parsed?.values.length === LIMITS.maxTraceEntries && parsed.truncated === true, show(parsed?.values.length));
 parsed = parseRuntimeToHost(message("event", { runId: "r1", kind: "values", values: [{ ...traced, extra: "<b>", values: ["a"] }] }));
-check("a traced value keeps only its fields", parsed && Object.keys(parsed.values[0]).sort().join() === "count,last,line,more,name,values", show(parsed));
+check("a traced value keeps only its fields", parsed && Object.keys(parsed.values[0]).sort((a, b) => a.localeCompare(b)).join() === "count,last,line,more,name,values", show(parsed));
 
 check("message() cannot be told another protocol", message("run", { protocol: "x", type: "eval" }).protocol === PROTOCOL &&
     message("run", { type: "eval" }).type === "run");

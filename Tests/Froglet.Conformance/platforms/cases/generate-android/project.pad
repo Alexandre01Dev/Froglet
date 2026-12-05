@@ -1,0 +1,12 @@
+project notes {
+    version = "1.4.0"
+    include std
+    startup = "main.flet"
+    platforms android
+    app { id = "com.example.notes" }
+    android { min-os = 30 }
+    capability camera
+    capability location "Shops near you." approximate
+    capability notifications
+    capability bluetooth
+}
