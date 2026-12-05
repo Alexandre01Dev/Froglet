@@ -1,0 +1,300 @@
+# The language workbench: reference
+
+Status: prototype on main since 1faa9c3 (2026-12-06). The design, with what is planned and not yet built, is
+[`DESIGN-LANG-WORKBENCH.md`](DESIGN-LANG-WORKBENCH.md); this page describes **what the current code accepts and
+does**, nothing more. The user guide is *Writing a language with the workbench* in frog-docs.
+
+A workbench language is declared as data: a `language.json` manifest and a `.fgram` file beside it. From those two
+files alone:
+
+- `frog` compiles a `.flet` file that `include`s a file of the language (the file is *lowered* to a typed Froglet
+  module), and `frog lower` prints that module;
+- the language server (`froglet-lsp`) colours the language's files and offers diagnostics, outline, folding,
+  completion, go to definition, references, rename and hover.
+
+A language brings no code: nothing in a manifest or a `.fgram` file is executed. The lowered module and the
+language's runtime are ordinary Froglet, compiled and checked like the project's own files, but they are the
+language's code, not the project's: they are held to the capabilities of the package that ships the language, and
+a language that no installed package ships gets none (§4).
+
+The example language is `Editors/Languages/dialogue/` (shipped beside frog and the server); the runnable example is
+`Examples/Froglet/dialogue/`.
+
+## 1. Where languages are found
+
+frog and the server look, most specific first, in:
+
+1. the project's `.froglet/languages/<id>/`;
+2. each installed package's `languages/<id>/` (`.frog/packages/<package>/languages/<id>/`);
+3. the folders listed in `FROGLET_LANGUAGES` (absolute paths, separated by `;` on Windows and `:` elsewhere);
+4. the `languages/` folder beside the tool (where `dialogue` ships).
+
+When two folders hold the same id, the first wins. A manifest that does not read is skipped; a `.fgram` file that
+the reader refuses is reported (`FLW1000`) on the files of that language, and the other languages still work.
+
+## 2. The manifest
+
+`<id>/language.json` is a registry manifest (`Editors/Languages/registry.schema.json`, schema version 1) whose
+analyzer is `workbench`:
+
+```json
+{
+  "$schema": "../registry.schema.json",
+  "schemaVersion": 1,
+  "id": "dialogue",
+  "kind": "language",
+  "displayName": "Dialogue",
+  "match": { "extensions": [".dlg"] },
+  "comments": { "line": "#" },
+  "analyzer": "workbench",
+  "workbench": { "grammar": "dialogue.fgram" }
+}
+```
+
+- `workbench.grammar` is a plain file name ending in `.fgram` (`^[A-Za-z0-9._-]+\.fgram$`), read from the
+  manifest's folder. A path, `..`, a drive (`C:x.fgram`), a stream (`a.txt:b.fgram`) or another extension is
+  refused.
+- `id` is lower-case letters and digits in words joined by `-` (`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`), at most 64
+  characters. Each extension is `.` then letters, digits, `_` or `-` (at most 32 characters); one that is not is
+  dropped.
+- A manifest is at most 256 KiB; a larger one is skipped unread.
+- `workbench` is refused under any other analyzer, and the `workbench` analyzer without `workbench.grammar` is
+  refused.
+- The editors and the server recognise the language's files by `match`, as for every language. frog recognises a
+  file to lower by its extension only (`match.extensions`).
+
+## 3. The `.fgram` file
+
+A `.fgram` file is UTF-8, at most 512 KiB, made of blocks. `//` starts a comment to the end of the line.
+
+```text
+language <id> { … }      required, once
+tokens { … }             required, once: the default lexer mode
+mode <name> { … }        any number: other lexer modes
+rules { … }              required: the grammar
+lower { … }              the lowering templates
+```
+
+`layout { … }` and `checks { … }` are reserved: the reader refuses them with "not implemented by this version".
+Any other block or key is refused. Every problem is reported with its line and column, all at once (code
+`FLW1000` in a source file that uses the language).
+
+Caps: 256 tokens, 256 rules, 64 modes, 256 characters per pattern; in a rule, groups, labels and lookaheads nest at
+most 64 deep and an element takes at most 2 suffixes (`A*?`); an annotation takes at most 16 arguments. A refused
+declaration lists at most 100 problems. A file far larger than 512 KiB is refused before it is read.
+
+### 3.1 `language`
+
+```text
+language dialogue {
+    version = "0.1.0"          optional, default "0.0.0"
+    froglet = "0.1"            optional: the Froglet version the lowering targets
+    forms   = module           optional: only module is implemented (embedded is refused)
+    start   = Script           required: the start rule
+    runtime = "runtime/dialogue.flet"   optional: a .flet file inside the language's folder
+}
+```
+
+The id is the manifest's (§2). `runtime` must stay inside the language's folder and exist; `{runtime}`
+in a template is the include path of that file.
+
+### 3.2 Tokens
+
+In `tokens { … }` and `mode <name> { … }`, one declaration per line:
+
+```text
+skip  <NAME> = <pattern> [as <type>]
+token <NAME> = <pattern> [as <type>] [push <mode> | pop | push froglet.<entry> until "<c>"]
+keywords "<word>" "<word>" … [as <type>]
+```
+
+- `<NAME>` starts with a letter; rule names start with an upper-case letter. By convention tokens are all
+  upper-case (`NEWLINE`) and rules are not (`Scene`). `EOF` is predefined: the end of the file.
+- `<pattern>` is a literal `"…"` (backslash escapes) or a regular expression `/…/`. Patterns run with .NET's
+  non-backtracking engine, anchored at the current position: a pattern that would need backtracking
+  (backreferences, lookarounds, atomic groups) is refused. A literal is not empty.
+- At each position the lexer tries the current mode's declarations and takes the **longest** match. On a tie a
+  literal (a keyword or a `"…"` token) wins over a pattern; between two of the same kind, the first declared.
+- `skip` tokens (white space, comments) are dropped from the grammar but kept for colouring and for hover's
+  "comment above". A skipped token cannot change the mode.
+- `as <type>` is the LSP semantic token type used to colour it (`keyword`, `type`, `variable`, `string`,
+  `comment`, `operator`, `regexp`, `number`, `function`, …: the standard LSP 3.17 types).
+- `push <mode>` enters a declared mode after the token, `pop` returns to the previous one. Modes nest 64 levels
+  at most: a push past that is a lexical error (`FLW1001`), the lexer stays in the mode it is in and ignores the
+  pop that answers the refused push, and the rest of the file is still read.
+- `push froglet.<entry> until "<c>"` hands the text after the token to Froglet's own lexer until the character
+  `<c>` at nesting depth zero (brackets and strings counted). `<entry>` is what that text is: `expression`,
+  `type`, `parameters`, `statements` or `block`. The Froglet text becomes one token whose content the lowering
+  copies as written, and that the server analyses as Froglet (colours, completion, hover inside it). Froglet text
+  that is never closed, or an empty `froglet.expression`, is a lexical error.
+
+A character no declaration matches is a lexical error (`FLW1001`); the lexer skips it and goes on.
+
+### 3.3 Rules
+
+```text
+rules {
+    Script = NEWLINE* header:Header (NEWLINE / scenes:Scene)* EOF
+             @scope(file)
+    …
+    recover Line until NEWLINE
+}
+```
+
+A rule is a parsing expression (PEG), parsed with memoisation (packrat):
+
+| Form | Meaning |
+|---|---|
+| `A B` | sequence |
+| `A / B` | ordered choice: the first that matches |
+| `A*` `A+` `A?` | zero or more, one or more, optional (greedy) |
+| `(…)` | group |
+| `&A` `!A` | lookahead: A must / must not match here; consumes nothing |
+| `"text"` | a token whose text is exactly this (a keyword or a literal token) |
+| `NAME` | a token by name |
+| `Rule` | another rule |
+| `froglet.<entry>` | the Froglet token a `push froglet.<entry>` produced |
+| `label:A` | names what A matched, for annotations and templates |
+
+Refused: left recursion (direct or indirect), a repetition of something that can match nothing, a name that no
+token or rule declares, a rule declared twice. Whether something can match nothing is decided over all the rules
+together, so `(B B)*` is refused when `B` can match nothing. A text that nests deeper than 512 rules, or that has
+the parser matching more than 2048 expressions at once, is a syntax error.
+
+When the text does not match, the error is reported where the parse got farthest, with the tokens expected there
+(`FLW1002`).
+
+`recover Rule until TOKEN`: inside a repetition, when an item that starts with `Rule` fails, the parser reports the
+error, skips to `TOKEN` (included) and goes on with the next item, so one bad line does not hide the rest of the
+file. Without a `recover` line the first error ends the parse. A recovery is reported only when its error node is
+part of the final tree: a recovery tried inside an alternative that failed later says nothing about the file. A
+labelled repetition (`lines:Line*`) recovers as an unlabelled one does.
+
+### 3.4 Annotations
+
+Annotations follow a rule's expression and apply to every node of that rule:
+
+| Annotation | Meaning |
+|---|---|
+| `@scope(name)` | the node opens a scope: names defined below it are visible only inside it |
+| `@define(kind, label[, unique][, export][, in: scope])` | the text under `label` defines a name of `kind` in the enclosing scope; `unique`: a second definition of the same name is an error (`FLW1102`) |
+| `@ref(kind, label)` | the text under `label` uses a name of `kind`; it must be visible from here (`FLW1101`, with the closest name as a suggestion) |
+| `@node(outline: label, symbol: kind, detail: label, fold)` | an outline entry named by `label`, with an LSP symbol kind (`function`, `namespace`, `class`, `string`, …) and a detail; `fold` makes the node foldable |
+
+A reference may come before what it names. Names are looked up in the reference's scope, then in its parents.
+
+### 3.5 Lowering
+
+```text
+lower {
+    Say    = """__dlg.say("{speaker}", {text: String})"""
+    TEXT   = "\"{escape(text)}\""
+    Hole   = "str({value})"
+}
+```
+
+`lower` maps a rule or a token name to a template, written `"…"` or `"""…"""` (multi-line; the common indentation
+is removed). The start rule's template is the module. A node with no template is the concatenation of its
+children's lowerings; a token with no template is its text.
+
+Splices, between braces:
+
+| Splice | Writes |
+|---|---|
+| `{label}` | the lowering of what `label` matched |
+| `{Rule.label.label}` | starts from the nearest enclosing node of `Rule` (the node itself included), then follows labels |
+| `{label:pascal}` `{label:camel}` | the text of the first token under `label`, its first letter upper-cased (`pascal`) or lower-cased (`camel`); the rest is unchanged |
+| `{label: Type}` | the lowering of `label`, checked to be of the Froglet type `Type` (a type error points at that text in the source) |
+| `{each path sep "…" or "…"}` | every element `path` matched, lowered, joined by the separator; the `or` text when there are none |
+| `{text}` | in a token's template: the token's text |
+| `{escape(x)}` `{unescape(x)}` | `escape`: the text as the inside of a Froglet string literal (it can never become code or interpolation); `unescape`: backslash escapes decoded |
+| `{file.name}` | the source file's name without its extension (`tavern` for `tavern.dlg`) |
+| `{runtime}` | the include path of the language's runtime |
+
+A splice path must name a label of the rule, a rule, `text`, `file.name` or `runtime`; anything else is refused when
+the declaration is read. A `{` not followed by a letter is literal text.
+
+What the lowering writes where an identifier goes is checked: a name Froglet reserves (a keyword, or a name
+starting with `__`) is an error at the source name (`FLW1103`).
+
+Froglet text is copied as written; when its last line holds a `//` comment, a line break follows it so that the
+comment does not swallow the template text after the hole.
+
+A lowering is bounded, and stops with `FLW1201` (and no module) when it goes past a bound:
+
+- the output: 16 times the source size, at least 1 MiB;
+- the work: 64 elements lowered per token of the file, at least 65,536 (a template that splices a label twice, at
+  every level of a nested structure, doubles its work at each level);
+- a template that splices a node it is inside of (`Item = "{File}"` where the `File` holds the `Item`) would lower
+  itself forever: it is reported at once, naming the template and the rule it splices.
+
+## 4. Using a language from Froglet
+
+```froglet
+include "tavern.dlg" as tavern;
+
+tavern.Tavern("Ada", 7).run(TavernScene.intro, [0, 0]);
+```
+
+A path include of a file the language claims compiles the lowered module in its place: the alias names its
+exports, and its exported enums are also known under their own names. The include is resolved relative to the
+including file, like any path include. Errors in the language file — the language's own (`FLW…`) and Froglet's in
+the holes and typed splices — are reported at the place in the `.dlg` file they come from, through the source map.
+
+The lowered module and the runtime are the language's code, whoever includes them:
+
+- they may include only files inside the language's folder (`FLET1738` otherwise), like the code of a package;
+- a language shipped by an installed package (`.frog/packages/<package>/languages/<id>/`) gets that package's
+  capabilities, and no more;
+- any other language — in the project's `.froglet/languages`, in `FROGLET_LANGUAGES`, beside the tool — gets no
+  capability: its runtime may use the standard library's pure parts, but a module that needs one (`net`, files,
+  processes, …) is refused (`FLET1736`), even when the project itself may use it. Do that work in a `.flet` file of
+  the project and pass the result to the language's code, or ship the language in a package that is granted it.
+
+## 5. `frog lower`
+
+```text
+frog lower <file> [--map]
+```
+
+Prints the Froglet module a file of a workbench language becomes, as frog compiles it. With `--map`, prints the
+source map instead, as JSON: `source` (the file's path), `generated` (the path the module is compiled under), and
+`segments`, each with `generatedStart`,
+`generatedLength`, `sourceStart`, `sourceLength` (UTF-16 offsets) and `verbatim` (true when the text is copied as
+written — a Froglet hole or a token — false for template glue, mapped to the node it was written for). Exit code 1
+when the file has errors, which are printed with `file:line:column`.
+
+## 6. Editor features
+
+For a file of a workbench language the server offers:
+
+| Feature | From |
+|---|---|
+| Diagnostics | the lexer, parser and binding (`FLW…`); on a clean file, Froglet's diagnostics on the lowered module, mapped back |
+| Semantic tokens | each token's `as` type; inside Froglet text, Froglet's own colours; definitions marked as declarations |
+| Document symbols | `@node(outline:)`, nested as the nodes are |
+| Folding | `@node(fold)` nodes and runs of comment lines |
+| Completion | the literal tokens the grammar accepts at the cursor and the names a `@ref` may take there; inside Froglet text, Froglet's completion (names starting with `__` hidden) |
+| Definition, references | `@define` / `@ref` |
+| Rename | a defined name and its uses; refused when the lexer would not read the new name as the same token (it does not match the pattern, or a keyword wins: `end` is not an `IDENT` when `end` is a keyword), when it is a Froglet keyword or starts with `__`, or when it is already defined in the same scope |
+| Hover | the definition's kind and name, the comment above it and its number of uses; inside Froglet text, Froglet's hover |
+
+## 7. Diagnostic codes
+
+| Code | Meaning |
+|---|---|
+| FLW1000 | the language's declaration is refused (the problems are listed) |
+| FLW1001 | a character no token matches |
+| FLW1002 | syntax error: the tokens expected where the parse stopped |
+| FLW1101 | a reference to a name that is not defined (with a suggestion) |
+| FLW1102 | a `unique` name defined twice |
+| FLW1103 | a name the lowering cannot write (a Froglet keyword, or `__…`) |
+| FLW1201 | the lowering went past a bound: its output, its work, or a template splicing a node it is inside of (§3.5) |
+| FLET1736 | (Froglet) the language's code uses a module that needs a capability its package is not granted (§4) |
+| FLET1738 | (Froglet) the language's code includes a file outside the language's folder (§4) |
+
+## 8. Not implemented
+
+The embedded form (a language inside a `.flet` file), `use syntax`, `layout`, `checks`, translators written in
+Froglet or compiled to WASM, `std.lang`, `frog lang eject`, TextMate grammar generation, incremental lexing, and
+error recovery by inserting an expected token. See the design for what each is meant to be.

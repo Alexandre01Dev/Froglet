@@ -160,6 +160,35 @@ public sealed class HardeningTests
     }
 
     [Fact]
+    public void A_labelled_repetition_recovers_as_an_unlabelled_one_does()
+    {
+        LanguageDeclaration labelled = WorkbenchTestKit.Read("""
+            language labelled {
+                start = File
+            }
+            tokens {
+                skip  ws   = /[ \t\n]+/
+                token WORD = /[a-z]+/
+                token BANG = "!"
+                token SEMI = ";"
+            }
+            rules {
+                File = BANG items:Item* BANG EOF
+                Item = WORD SEMI
+                recover Item until SEMI
+            }
+            """);
+        List<WorkbenchDiagnostic> diagnostics = [];
+        (IReadOnlyList<WorkbenchToken> tokens, _) = WorkbenchLexer.Lex(labelled, SourceText.From("! x y ; z ; !", "labelled.test"), diagnostics);
+
+        (CstNode? root, _) = WorkbenchParser.Parse(labelled, tokens, diagnostics);
+
+        Assert.NotNull(root);
+        WorkbenchDiagnostic diagnostic = Assert.Single(diagnostics);
+        Assert.Contains("unexpected 'y'", diagnostic.Message);
+    }
+
+    [Fact]
     public void A_recovery_in_the_final_tree_is_still_reported()
     {
         LoweredDocument lowered = WorkbenchTestKit.Lower("dialogue d()\nscene a\n    Bob \"no colon\"\n    Bob: \"fine\"\nend\n");

@@ -225,9 +225,14 @@ public sealed class WorkbenchParser
                 {
                     Expression item = sequence.Items[index];
                     Expression? follow = index + 1 < sequence.Items.Count ? sequence.Items[index + 1] : null;
-                    current = item is RepeatExpression repeat
-                        ? Repeat(repeat, current, output, rule, label, follow)
-                        : Evaluate(item, current, output, rule, label);
+                    // A repetition knows what follows it, to recover; a labelled one (items:Line*) as well.
+                    current = item switch
+                    {
+                        RepeatExpression repeat => Repeat(repeat, current, output, rule, label, follow),
+                        LabeledExpression { Item: RepeatExpression repeat } labeled =>
+                            Repeat(repeat, current, output, rule, labeled.Label, follow),
+                        _ => Evaluate(item, current, output, rule, label),
+                    };
                     if (current < 0)
                     {
                         output.RemoveRange(mark, output.Count - mark);
