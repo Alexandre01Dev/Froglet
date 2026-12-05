@@ -88,7 +88,7 @@ typedef struct FrogletDeque {
 static inline FrogletDeque *froglet_as_deque(FrogletValue value) { return (FrogletDeque *)value.payload.reference; }
 
 static inline FrogletValue froglet_deque_new(const FrogletListDef *definition, FrogletStatus *status) {
-    FrogletDeque *deque = (FrogletDeque *)froglet_cell_take(sizeof(FrogletDeque), status);
+    FrogletDeque *deque = (FrogletDeque *)froglet_cell_take(sizeof(FrogletDeque), definition->name, status);
     if (deque == NULL)
         return froglet_null();
     deque->references = 1;
@@ -116,7 +116,7 @@ FROGLET_MAYBE_UNUSED static bool froglet_deque_grow(FrogletDeque *deque, const F
         froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet deque could not grow.");
         return false;
     }
-    char *items = (char *)malloc((size_t)grown * element);
+    char *items = (char *)froglet_mem_alloc((size_t)grown * element);
     if (items == NULL) {
         froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet deque could not grow.");
         return false;
@@ -127,7 +127,7 @@ FROGLET_MAYBE_UNUSED static bool froglet_deque_grow(FrogletDeque *deque, const F
         memcpy(items, deque->items + (size_t)deque->head * element, (size_t)first * element);
         memcpy(items + (size_t)first * element, deque->items, (size_t)(deque->count - first) * element);
     }
-    free(deque->items);
+    froglet_mem_free(deque->items);
     deque->items = items;
     deque->capacity = grown;
     deque->head = 0;
@@ -197,7 +197,7 @@ FROGLET_MAYBE_UNUSED static void froglet_release_deque(FrogletDeque *deque) {
         for (int64_t position = 0; position < count; position++)
             froglet_element_release(definition, froglet_deque_at(deque, definition, position));
     }
-    free(deque->items);
+    froglet_mem_free(deque->items);
     deque->items = NULL;
     deque->capacity = 0;
     deque->count = 0;
@@ -251,7 +251,7 @@ static inline FrogletPriorityQueue *froglet_as_queue(FrogletValue value) {
 }
 
 static inline FrogletValue froglet_queue_new(const FrogletQueueDef *definition, FrogletStatus *status) {
-    FrogletPriorityQueue *queue = (FrogletPriorityQueue *)froglet_cell_take(sizeof(FrogletPriorityQueue), status);
+    FrogletPriorityQueue *queue = (FrogletPriorityQueue *)froglet_cell_take(sizeof(FrogletPriorityQueue), definition->name, status);
     if (queue == NULL)
         return froglet_null();
     queue->references = 1;
@@ -297,7 +297,7 @@ FROGLET_MAYBE_UNUSED static bool froglet_queue_grow(FrogletPriorityQueue *queue,
         froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet priority queue could not grow.");
         return false;
     }
-    char *entries = (char *)realloc(queue->entries, (size_t)grown * definition->entry_size);
+    char *entries = (char *)froglet_mem_realloc(queue->entries, (size_t)grown * definition->entry_size);
     if (entries == NULL) {
         froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet priority queue could not grow.");
         return false;
@@ -389,7 +389,7 @@ FROGLET_MAYBE_UNUSED static void froglet_release_queue(FrogletPriorityQueue *que
             froglet_element_release(definition->item,
                 froglet_queue_entry(queue->entries, definition, index) + definition->item_offset);
     }
-    free(queue->entries);
+    froglet_mem_free(queue->entries);
     queue->entries = NULL;
     queue->capacity = 0;
     queue->count = 0;
@@ -637,7 +637,7 @@ static inline void froglet_sorted_set_separator(FrogletSortedNode *branch, const
 }
 
 static inline FrogletValue froglet_sorted_new(const FrogletSortedDef *definition, uint8_t kind, FrogletStatus *status) {
-    FrogletSortedTree *tree = (FrogletSortedTree *)froglet_cell_take(sizeof(FrogletSortedTree), status);
+    FrogletSortedTree *tree = (FrogletSortedTree *)froglet_cell_take(sizeof(FrogletSortedTree), definition->name, status);
     if (tree == NULL)
         return froglet_null();
     tree->references = 1;
@@ -657,7 +657,7 @@ static inline FrogletValue froglet_sorted_new(const FrogletSortedDef *definition
 static inline FrogletSortedNode *froglet_sorted_node_new(const FrogletSortedDef *definition, bool leaf,
         FrogletStatus *status) {
     size_t size = froglet_sorted_node_size(definition, leaf);
-    FrogletSortedNode *node = (FrogletSortedNode *)calloc(1, size);
+    FrogletSortedNode *node = (FrogletSortedNode *)froglet_mem_calloc(1, size);
     if (node == NULL) {
         froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet sorted collection could not grow.");
         return NULL;
@@ -1040,7 +1040,7 @@ FROGLET_MAYBE_UNUSED static void froglet_sorted_merge(FrogletSortedTree *tree, F
         left->count += right->count;
         left->total += right->total;
     }
-    free(right);
+    froglet_mem_free(right);
     parentSizes[position] += parentSizes[position + 1];
     memmove(froglet_sorted_key(parent, definition, position), froglet_sorted_key(parent, definition, position + 1),
         (size_t)(parent->count - 2 - position) * definition->key_size);
@@ -1101,7 +1101,7 @@ static inline bool froglet_sorted_remove(FrogletSortedTree *tree, const FrogletS
         return false;
     if (!tree->root->leaf && tree->root->count == 1) {
         FrogletSortedNode *only = froglet_sorted_children(tree->root, definition)[0];
-        free(tree->root);
+        froglet_mem_free(tree->root);
         tree->root = only;
     }
     tree->cursor_leaf = NULL;
@@ -1124,7 +1124,7 @@ FROGLET_MAYBE_UNUSED static void froglet_sorted_free_node(FrogletSortedNode *nod
             froglet_sorted_free_node(froglet_sorted_children(node, definition)[index], definition);
         }
     }
-    free(node);
+    froglet_mem_free(node);
 }
 
 /* `clear`: everything dropped, and the version moved only when there was something to drop. */
@@ -1323,7 +1323,7 @@ static inline FrogletVectorNode *froglet_vector_node_new(const FrogletListDef *d
         FrogletStatus *status) {
     size_t size = sizeof(FrogletVectorNode) +
         (leaf ? (size_t)FROGLET_VECTOR_WIDTH * definition->element_size : FROGLET_VECTOR_WIDTH * sizeof(FrogletVectorNode *));
-    FrogletVectorNode *node = (FrogletVectorNode *)calloc(1, size);
+    FrogletVectorNode *node = (FrogletVectorNode *)froglet_mem_calloc(1, size);
     if (node == NULL) {
         froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet persistent list could not be allocated.");
         return NULL;
@@ -1353,7 +1353,7 @@ FROGLET_MAYBE_UNUSED static void froglet_vector_node_release(FrogletVectorNode *
         for (int index = 0; index < FROGLET_VECTOR_WIDTH; index++)
             froglet_vector_node_release(froglet_vector_children(node)[index], definition);
     }
-    free(node);
+    froglet_mem_free(node);
 }
 
 /* A copy of a node for a new list to change: the copy takes its own count of everything it holds. */
@@ -1382,7 +1382,7 @@ FROGLET_MAYBE_UNUSED static FrogletVectorNode *froglet_vector_node_copy(FrogletV
 
 static inline FrogletValue froglet_vector_cell(const FrogletListDef *definition, int64_t count, int32_t shift,
         FrogletVectorNode *root, FrogletVectorNode *tail, FrogletStatus *status) {
-    FrogletPersistentList *list = (FrogletPersistentList *)froglet_cell_take(sizeof(FrogletPersistentList), status);
+    FrogletPersistentList *list = (FrogletPersistentList *)froglet_cell_take(sizeof(FrogletPersistentList), definition->name, status);
     if (list == NULL) {
         froglet_vector_node_release(root, definition);
         froglet_vector_node_release(tail, definition);
@@ -1855,7 +1855,7 @@ FROGLET_MAYBE_UNUSED static FrogletChampNode *froglet_champ_node_new(const Frogl
         int32_t node_count, FrogletStatus *status) {
     size_t size = sizeof(FrogletChampNode) + (size_t)node_count * sizeof(FrogletChampNode *) +
         (size_t)data_count * definition->entry_size;
-    FrogletChampNode *node = (FrogletChampNode *)calloc(1, size);
+    FrogletChampNode *node = (FrogletChampNode *)froglet_mem_calloc(1, size);
     if (node == NULL) {
         froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet persistent map could not be allocated.");
         return NULL;
@@ -1915,7 +1915,7 @@ FROGLET_MAYBE_UNUSED static void froglet_champ_node_release(FrogletChampNode *no
         froglet_champ_entry_release(definition, froglet_champ_entry(node, definition, index));
     for (int32_t index = 0; index < node->node_count; index++)
         froglet_champ_node_release(froglet_champ_nodes(node)[index], definition);
-    free(node);
+    froglet_mem_free(node);
 }
 
 /*
@@ -2000,7 +2000,7 @@ FROGLET_MAYBE_UNUSED static FrogletChampNode *froglet_champ_pair(const FrogletCh
         /* The caller gives the two entries' counts back: only the nodes made for them go. */
         while (child != NULL) {
             FrogletChampNode *below = child->node_count > 0 ? froglet_champ_nodes(child)[0] : NULL;
-            free(child);
+            froglet_mem_free(child);
             child = below;
         }
         return NULL;
@@ -2091,7 +2091,7 @@ FROGLET_MAYBE_UNUSED static FrogletChampNode *froglet_champ_set_below(const Frog
 
 static inline FrogletValue froglet_champ_cell(const FrogletChampDef *definition, int64_t count, FrogletChampNode *root,
         FrogletStatus *status) {
-    FrogletPersistentMap *map = (FrogletPersistentMap *)froglet_cell_take(sizeof(FrogletPersistentMap), status);
+    FrogletPersistentMap *map = (FrogletPersistentMap *)froglet_cell_take(sizeof(FrogletPersistentMap), definition->name, status);
     if (map == NULL) {
         froglet_champ_node_release(root, definition);
         return froglet_null();
@@ -2230,7 +2230,7 @@ FROGLET_MAYBE_UNUSED static void froglet_champ_flatten_node(FrogletChampNode *no
 static inline char *froglet_champ_entry_at(FrogletPersistentMap *map, const FrogletChampDef *definition, int64_t index,
         FrogletStatus *status) {
     if (map->flattened == NULL) {
-        char **flattened = (char **)malloc((size_t)map->count * sizeof(char *));
+        char **flattened = (char **)froglet_mem_alloc((size_t)map->count * sizeof(char *));
         if (flattened == NULL) {
             froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet persistent map could not be iterated.");
             return NULL;
@@ -2268,7 +2268,7 @@ FROGLET_MAYBE_UNUSED static FrogletValue froglet_champ_from_map(FrogletMap *sour
 FROGLET_MAYBE_UNUSED static void froglet_release_champ(FrogletPersistentMap *map) {
     froglet_champ_node_release(map->root, map->definition);
     map->root = NULL;
-    free(map->flattened);
+    froglet_mem_free(map->flattened);
     map->flattened = NULL;
     if (map->collector & FROGLET_BUFFERED) {
         map->collector = FROGLET_BUFFERED | FROGLET_BLACK;
@@ -2345,7 +2345,7 @@ typedef struct FrogletSlotMap {
 static inline FrogletSlotMap *froglet_as_slots(FrogletValue value) { return (FrogletSlotMap *)value.payload.reference; }
 
 static inline FrogletValue froglet_slots_new(const FrogletListDef *definition, FrogletStatus *status) {
-    FrogletSlotMap *slots = (FrogletSlotMap *)froglet_cell_take(sizeof(FrogletSlotMap), status);
+    FrogletSlotMap *slots = (FrogletSlotMap *)froglet_cell_take(sizeof(FrogletSlotMap), definition->name, status);
     if (slots == NULL)
         return froglet_null();
     memset(slots, 0, sizeof *slots);
@@ -2381,7 +2381,7 @@ static inline char *froglet_slots_find(const FrogletSlotMap *slots, const Frogle
 }
 
 FROGLET_MAYBE_UNUSED static bool froglet_slots_grow(void **array, int64_t capacity, size_t element, FrogletStatus *status) {
-    void *grown = realloc(*array, (size_t)capacity * element);
+    void *grown = froglet_mem_realloc(*array, (size_t)capacity * element);
     if (grown == NULL) {
         froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet slot map could not grow.");
         return false;
@@ -2479,11 +2479,11 @@ static inline void froglet_slots_clear(FrogletSlotMap *slots, const FrogletListD
 }
 
 static inline void froglet_slots_free_storage(FrogletSlotMap *slots) {
-    free(slots->values);
-    free(slots->slot_of_value);
-    free(slots->generations);
-    free(slots->dense_positions);
-    free(slots->next_free);
+    froglet_mem_free(slots->values);
+    froglet_mem_free(slots->slot_of_value);
+    froglet_mem_free(slots->generations);
+    froglet_mem_free(slots->dense_positions);
+    froglet_mem_free(slots->next_free);
     slots->values = NULL;
     slots->slot_of_value = NULL;
     slots->generations = NULL;
@@ -2742,7 +2742,7 @@ FROGLET_MAYBE_UNUSED static void froglet_display_queue(FrogletDisplay *display, 
     /* A heap's array order means nothing to a reader: a copy is emptied root by root, which is pop order. */
     char *heap = NULL;
     if (queue->count > 0) {
-        heap = (char *)malloc((size_t)queue->count * definition->entry_size);
+        heap = (char *)froglet_mem_alloc((size_t)queue->count * definition->entry_size);
         if (heap == NULL) {
             froglet_fail(display->status, FROGLET_OUT_OF_MEMORY, "A Froglet display could not be built.");
             froglet_display_leave(display);
@@ -2751,7 +2751,7 @@ FROGLET_MAYBE_UNUSED static void froglet_display_queue(FrogletDisplay *display, 
         memcpy(heap, queue->entries, (size_t)queue->count * definition->entry_size);
     }
     bool first = true;
-    char *root = (char *)malloc(definition->entry_size);
+    char *root = (char *)froglet_mem_alloc(definition->entry_size);
     for (int64_t remaining = queue->count; remaining > 0 && root != NULL; remaining--) {
         if (!froglet_display_next(display, &first))
             break;
@@ -2768,8 +2768,8 @@ FROGLET_MAYBE_UNUSED static void froglet_display_queue(FrogletDisplay *display, 
         int length = froglet_format_f64(head.priority, text + 2);
         froglet_display_append(display, text, length + 2);
     }
-    free(root);
-    free(heap);
+    froglet_mem_free(root);
+    froglet_mem_free(heap);
     froglet_display_close(display, "]");
 }
 

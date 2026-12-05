@@ -79,7 +79,8 @@ async function start(context, output) {
 
   const configured = trust.pathSetting("lsp.path");
   const find = (trusted) => resolve.resolveServer(
-    workspacePath, configured, process.env, readLoginShellPath(), { trusted });
+    workspacePath, configured, process.env, readLoginShellPath(),
+    { trusted, extensionPath: context.extensionPath });
   let resolved = find(vscode.workspace.isTrusted);
   if (resolved.folderChosen &&
       !(await trust.consentToFolderChoice(context, workspacePath, resolved, "the Froglet language server"))) {
@@ -87,6 +88,20 @@ async function start(context, output) {
   }
   for (const reason of resolved.ignored) {
     output.appendLine(`froglet-lsp: not using ${reason}.`);
+  }
+
+  // What the start needs is checked first: a missing server, `dotnet` or .NET runtime is said in words, with buttons,
+  // rather than as the language client's raw `spawn froglet-lsp ENOENT`.
+  const facts = await launchFacts(resolved);
+  const problem = resolve.launchProblem(workspacePath, resolved, { ...facts, trusted: vscode.workspace.isTrusted });
+  if (problem) {
+    output.appendLine(`froglet-lsp: ${problem.message}`);
+    offerWaysOut(context, output, workspacePath, problem);
+    return null;
+  }
+  // `dotnet` by its absolute path: VS Code's own PATH may lack it (started from the Dock, a per-user install).
+  if (resolved.command === "dotnet" && facts.dotnet) {
+    resolved = { ...resolved, command: facts.dotnet };
   }
   const trace = settings.get("lsp.logLevel", "information");
 
@@ -139,7 +154,7 @@ async function start(context, output) {
       // Scenes and the manifest change outside the buffers: the server must know, so entity and asset completion
       // stays right.
       fileEvents: vscode.workspace.createFileSystemWatcher(
-        "**/*.{frogproj,frogscene,frogview,fletproj,fleti}"),
+        "**/*.{frogproj,frogscene,frogview,pad,fletproj,fleti}"),
     },
   };
 
@@ -151,9 +166,10 @@ async function start(context, output) {
   try {
     await client.start();
   } catch (error) {
-    vscode.window.showErrorMessage(
-      `Could not start froglet-lsp (from the ${resolved.origin}): ${error.message}. `
-      + "Set the user setting froglet.lsp.path or the FROGLET_LSP variable.");
+    const message = `Could not start froglet-lsp (from the ${resolved.origin}): ${error.message}. `
+      + resolve.startFailureAdvice(workspacePath, resolved);
+    output.appendLine(`froglet-lsp: ${message}`);
+    offerWaysOut(context, output, workspacePath, { message, actions: ["choosePath", "openSettings"] });
     client = null;
     return null;
   }
@@ -168,7 +184,7 @@ async function start(context, output) {
   }
 
   // A contract already open when the server comes up is guarded now rather than on the next editor switch.
-  guardActiveContract();
+  guardActiveContract().catch((error) => console.warn("froglet: could not guard the active contract:", error));
 
   context.subscriptions.push({ dispose: () => stop() });
 
@@ -224,4 +240,154 @@ function current() {
   return client;
 }
 
-module.exports = { start, stop, current, readLoginShellPath, restartWhenTrusted };
+/**
+ * Stops the server, if it runs, and starts it again with the settings as they are now.
+ * @param {vscode.ExtensionContext} context
+ * @param {vscode.OutputChannel} output
+ */
+async function restart(context, output) {
+  await stop();
+  return start(context, output);
+}
+
+/**
+ * What a start needs to know beyond the files: for a server `dotnet` runs (an assembly, or a framework-dependent
+ * launcher), where `dotnet` is and which .NET runtimes it has. Asked only then; a failure to ask leaves the runtimes
+ * unknown and the start goes on.
+ * @param {{command: string, args: string[]}} resolved
+ * @returns {Promise<{dotnet?: string|null, runtimes?: string[]|null}>}
+ */
+async function launchFacts(resolved) {
+  const viaDotnet = resolved.command === "dotnet";
+  const program = viaDotnet ? resolved.args[0] : resolved.command;
+  const needsDotnet = viaDotnet
+    || (path.isAbsolute(program) && resolve.runtimeRequirement(program) !== null);
+  if (!needsDotnet) {
+    return {};
+  }
+  const dotnet = resolve.findDotnet(process.env, readLoginShellPath());
+  if (!dotnet) {
+    return { dotnet: null };
+  }
+  const runtimes = await new Promise((done) => {
+    childProcess.execFile(
+      dotnet, ["--list-runtimes"],
+      { cwd: os.homedir(), timeout: 5000, windowsHide: true, encoding: "utf8" },
+      (error, stdout) => done(error ? null : resolve.parseRuntimes(stdout)));
+  });
+  return { dotnet, runtimes };
+}
+
+/** The buttons of a start that cannot happen, by the action names launchProblem gives. */
+const WAY_OUT_LABELS = {
+  build: "Build the Server",
+  choosePath: "Choose the Server...",
+  installDotnet: "Get .NET",
+  openSettings: "Open Settings",
+};
+
+/**
+ * Says why the server cannot start, with a button for each way out, and acts on the one chosen. Not awaited by the
+ * start: the extension's other features go on while the message is up.
+ * @param {vscode.ExtensionContext} context
+ * @param {vscode.OutputChannel} output
+ * @param {string} workspacePath
+ * @param {{message: string, actions: string[]}} problem
+ */
+function offerWaysOut(context, output, workspacePath, problem) {
+  const labels = problem.actions.map((action) => WAY_OUT_LABELS[action]);
+  vscode.window.showErrorMessage(problem.message, ...labels).then(async (choice) => {
+    const action = problem.actions[labels.indexOf(choice)];
+    try {
+      if (action === "choosePath") {
+        await choosePath(context, output);
+      } else if (action === "openSettings") {
+        await vscode.commands.executeCommand("workbench.action.openSettings", "froglet.lsp.path");
+      } else if (action === "installDotnet") {
+        await vscode.env.openExternal(vscode.Uri.parse(resolve.DOTNET_DOWNLOAD_URL));
+      } else if (action === "build") {
+        await buildInCheckout(context, output, workspacePath);
+      }
+    } catch (error) {
+      output.appendLine(`froglet-lsp: ${error.message}`);
+    }
+  });
+}
+
+/**
+ * Lets the user pick the server (a launcher or FrogletLanguageServer.dll), keeps it in their user settings, and
+ * starts it.
+ * @param {vscode.ExtensionContext} context
+ * @param {vscode.OutputChannel} output
+ */
+async function choosePath(context, output) {
+  const picked = await vscode.window.showOpenDialog({
+    canSelectFiles: true,
+    canSelectFolders: false,
+    canSelectMany: false,
+    openLabel: "Use This Server",
+    title: `The Froglet language server (${resolve.SERVER_NAMES.join(", ")} or ${resolve.SERVER_DLL})`,
+    filters: process.platform === "win32"
+      ? { "Language server": ["exe", "dll", "cmd"], "All files": ["*"] }
+      : undefined,
+  });
+  const file = picked?.[0]?.fsPath;
+  if (!file) {
+    return;
+  }
+  await vscode.workspace.getConfiguration("froglet")
+    .update("lsp.path", file, vscode.ConfigurationTarget.Global);
+  output.appendLine(`froglet-lsp: the user setting froglet.lsp.path is now ${file}; restarting.`);
+  await restart(context, output);
+}
+
+/**
+ * Builds the server in the opened froglet checkout (`dotnet build Tools/FrogletLanguageServer -c Release`, in a
+ * task the user sees), then starts it. Offered only in a trusted folder: the build runs the folder's own project.
+ * @param {vscode.ExtensionContext} context
+ * @param {vscode.OutputChannel} output
+ * @param {string} workspacePath
+ */
+async function buildInCheckout(context, output, workspacePath) {
+  const repository = resolve.findRepositoryRoot(workspacePath);
+  if (!repository || !trust.requireTrust("Building the language server")) {
+    return;
+  }
+  const dotnet = resolve.findDotnet(process.env, readLoginShellPath()) ?? "dotnet";
+  const task = new vscode.Task(
+    { type: "froglet", action: "buildLanguageServer" },
+    vscode.TaskScope.Workspace,
+    "Build the Froglet language server",
+    "Froglet",
+    new vscode.ProcessExecution(dotnet, ["build", "Tools/FrogletLanguageServer", "-c", "Release"], { cwd: repository }),
+    []);
+  const execution = await vscode.tasks.executeTask(task);
+  const listener = vscode.tasks.onDidEndTaskProcess(async (event) => {
+    if (event.execution !== execution) {
+      return;
+    }
+    listener.dispose();
+    if (event.exitCode === 0) {
+      output.appendLine("froglet-lsp: the server is built; starting it.");
+      await restart(context, output);
+    } else {
+      vscode.window.showErrorMessage(
+        `Building the Froglet language server failed (exit code ${event.exitCode}): see the task's terminal.`);
+    }
+  });
+  context.subscriptions.push(listener);
+}
+
+/**
+ * The command Froglet: Restart Language Server.
+ * @param {vscode.ExtensionContext} context
+ * @param {vscode.OutputChannel} output
+ */
+function registerCommands(context, output) {
+  context.subscriptions.push(vscode.commands.registerCommand("froglet.restartLanguageServer", async () => {
+    output.appendLine("froglet-lsp: restarting on request.");
+    await restart(context, output);
+  }));
+}
+
+module.exports = { start, stop, restart, current, readLoginShellPath, restartWhenTrusted, registerCommands };

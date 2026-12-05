@@ -1,0 +1,16 @@
+frame 1: 5500000 bytes, 0 jobs, pressure None
+frame 2: 7000000 bytes, 0 jobs, pressure None
+  images: asked 500000, gave 500000
+frame 3: 8000000 bytes, 1 jobs, pressure None
+  images: asked 1500000, gave 1500000
+frame 4: 8000000 bytes, 1 jobs, pressure None
+  images: asked 1500000, gave 1500000
+frame 5: 8000000 bytes, 1 jobs, pressure None
+  images: asked 2500000, gave 2500000
+  textures: asked 1375000
+frame 6: 5625000 bytes, 2 jobs, pressure Moderate
+  page stopped: 3500000 over 3000000
+frame 7: 3625000 bytes, 1 jobs, pressure None
+frame 8: 4625000 bytes, 0 jobs, pressure None
+event: Pressure app 9500000 2375000
+event: Stop page 3500000 3000000

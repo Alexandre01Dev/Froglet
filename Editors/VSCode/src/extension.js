@@ -10,9 +10,11 @@ const {
 } = require("./froglet-diagnostic-state");
 const {
   backendStatus,
+  buildFrogArguments,
   buildRunnerArguments,
+  missingRunnerMessage,
   parseFunctionArguments,
-  resolveCoreProject
+  resolveRunner
 } = require("./froglet-runner");
 const { indentationEdits } = require("./froglet-formatting");
 const trust = require("./froglet-trust");
@@ -24,7 +26,8 @@ const {
   getAutoImportCandidates,
   parseProjectManifest,
   parseFeatureManifest,
-  parseModule
+  parseModule,
+  isProjectBlock,
 } = require("./froglet-modules");
 const {
   inferUnambiguousAnnotation
@@ -58,7 +61,7 @@ function serverOwns(feature) {
 function activate(context) {
   // What remains here is not a language server's business:
   //   - the run command and its settings;
-  //   - `.fletproj` files, outside the server's document selector;
+  //   - the manifest's line-format diagnostics while the server is not running (the server reads both formats);
   //   - formatting, which the server deliberately does not offer (FROGLET_SPEC.md defines
   //     no canonical style);
   //   - code actions.
@@ -74,12 +77,13 @@ function activate(context) {
     lspOutput.appendLine(`froglet-lsp: could not start — ${error.message}`);
   });
   lspClient.restartWhenTrusted(context, lspOutput);
+  lspClient.registerCommands(context, lspOutput);
 
   // The debugger: `froglet debug` drives the program on the VM; see src/froglet-debug.js.
   frogletDebug.register(context, lspClient.readLoginShellPath);
 
   const moduleDiagnosticState = createDiagnosticRefreshState();
-  const runFileCommand = vscode.commands.registerCommand("froglet.runFile", () => runFrogletFile());
+  const runFileCommand = vscode.commands.registerCommand("froglet.runFile", () => runFrogletFile(context));
   const codeActions = vscode.languages.registerCodeActionsProvider(
     { language: "froglet", scheme: "file" },
     {
@@ -142,6 +146,7 @@ function activate(context) {
     { language: "froglet-project", scheme: "file" },
     {
       async provideCompletionItems(document, position) {
+        if (serverOwns("completion") || isProjectBlock(document.getText())) return [];
         const prefix = document.lineAt(position.line).text.slice(0, position.character);
         const startup = await startupCompletionItems(document, prefix, context);
         if (startup) return startup;
@@ -208,6 +213,12 @@ function activate(context) {
 
   const refreshProject = (document) => {
     if (document?.languageId !== "froglet-project" || document.uri.scheme !== "file") return;
+    // The server reads both formats of the manifest; this reader knows only the line format, and would report
+    // every line of a project block (FLET1501).
+    if (serverOwns("diagnostics") || isProjectBlock(document.getText())) {
+      projectDiagnostics.delete(document.uri);
+      return;
+    }
     publishProjectDiagnostics(document, projectDiagnostics, context).catch((error) =>
       console.error("Unable to refresh Froglet project diagnostics.", error));
   };
@@ -338,7 +349,29 @@ async function resolveStartupTargetDefinition(startupFile, startup, document, co
   return undefined;
 }
 
-async function runFrogletFile() {
+/**
+ * The runner of a file: the engine's Core project where one is above it, else the Froglet CLI, asking once before a
+ * CLI the folder chose. Shows how to get one when none is found.
+ * @returns {Promise<{kind: "core", coreProject: string}|{kind: "cli", command: string, args: string[]}|undefined>}
+ */
+async function chooseRunner(context, document, workspaceFolder) {
+  const workspacePath = workspaceFolder?.uri.fsPath ?? path.dirname(document.uri.fsPath);
+  const configured = trust.pathSetting("cli.path", document.uri);
+  const find = (trusted) => resolveRunner(document.uri.fsPath, workspaceFolder?.uri.fsPath, configured, process.env,
+    lspClient.readLoginShellPath, { trusted });
+  let runner = find(vscode.workspace.isTrusted);
+  if (runner.kind === "cli" && runner.command && runner.folderChosen &&
+      !(await trust.consentToFolderChoice(context, workspacePath, runner, "the Froglet CLI"))) {
+    runner = find(false);
+  }
+  if (runner.kind === "cli" && !runner.command) {
+    await vscode.window.showErrorMessage(missingRunnerMessage(runner));
+    return undefined;
+  }
+  return runner;
+}
+
+async function runFrogletFile(context) {
   // Running builds and starts the folder's code (dotnet run over its projects): never in Restricted Mode.
   if (!trust.requireTrust("Running Froglet code")) {
     return;
@@ -347,22 +380,16 @@ async function runFrogletFile() {
   const document = editor?.document;
   const isProjectManifest = document?.languageId === "froglet-project";
   if (!document || (!isProjectManifest && document.languageId !== "froglet") || document.uri.scheme !== "file") {
-    await vscode.window.showErrorMessage("Open a physical .flet or froglet.fletproj file before running Froglet.");
+    await vscode.window.showErrorMessage(`Open a physical .flet or ${language.modules.projectManifest.fileName} file before running Froglet.`);
     return;
   }
   if (document.isDirty && !await document.save()) return;
   const workspaceFolder = vscode.workspace.getWorkspaceFolder(document.uri);
-  const coreProject = resolveCoreProject(
-    document.uri.fsPath,
-    workspaceFolder?.uri.fsPath,
-    fsSync.existsSync
-  );
-  if (!coreProject) {
-    await vscode.window.showErrorMessage(
-      "Core/Core.csproj could not be found in the Froglet file or workspace parent directories."
-    );
-    return;
-  }
+  // Without the engine's Core (a froglet checkout, a project of one's own), the Froglet CLI runs the file.
+  const runner = await chooseRunner(context, document, workspaceFolder);
+  if (!runner) return;
+  const coreProject = runner.kind === "core" ? runner.coreProject : undefined;
+  const cli = runner.kind === "cli" ? runner : undefined;
   const configuration = vscode.workspace.getConfiguration("froglet", document.uri);
   const defaultMode = configuration.get("runner.defaultMode", "vm");
   const modes = [
@@ -389,12 +416,14 @@ async function runFrogletFile() {
   let functionName = configuration.get("runner.function", "") || legacyIlFunction;
   let eventName = "";
   let rootFile = "";
+  let startupFile = "";
   if (isProjectManifest) {
     const interfaces = await loadInterfaceIndex(document, path.dirname(document.uri.fsPath), context);
     const registered = new Set(interfaces.modulesByName.keys());
     for (const symbol of interfaces.allFunctions()) registered.add(symbol.module);
     const manifest = parseProjectManifest(document.getText(), document.uri.fsPath, registered);
     const startup = manifest.startup;
+    startupFile = startup?.path ?? "";
     const configuredRoot = configuration.get("runner.root", "").trim();
     const configuredEvent = configuration.get("runner.event", "").trim();
     const configuredFunction = configuration.get("runner.function", "").trim();
@@ -465,7 +494,8 @@ async function runFrogletFile() {
   }
 
   let functionArguments = [];
-  if (functionName.trim() || eventName.trim()) {
+  // frog run calls a function without arguments: only an event takes them there.
+  if (eventName.trim() || (functionName.trim() && !cli)) {
     functionArguments = configuration.get("runner.arguments", []);
     if (!functionArguments.length && selected.mode === "il") {
       functionArguments = configuration.get("runner.ilArguments", []);
@@ -489,7 +519,10 @@ async function runFrogletFile() {
 
   let maxInstructions = configuration.get("runner.maxInstructions", 0);
   let ilBudgetMode = "off";
-  if (selected.mode === "il") {
+  if (selected.mode === "il" && cli) {
+    // frog run has no IL instruction budget.
+    maxInstructions = 0;
+  } else if (selected.mode === "il") {
     const configuredBudgetMode = configuration.get("runner.ilBudgetMode", "off");
     const budgetModes = [
       {
@@ -537,8 +570,7 @@ async function runFrogletFile() {
     }
   }
 
-  const argumentsList = buildRunnerArguments({
-    coreProject,
+  const selection = {
     entryFile: document.uri.fsPath,
     mode: selected.mode,
     functionName,
@@ -546,12 +578,30 @@ async function runFrogletFile() {
     rootFile,
     arguments: functionArguments,
     budgetMode: selected.mode === "il" && ilBudgetMode !== "off" ? ilBudgetMode : undefined,
-    maxInstructions,
-    width: configuration.get("runner.width", 0),
-    height: configuration.get("runner.height", 0),
-    title: configuration.get("runner.title", "")
-  });
-  const backendLabel = backendStatus(selected.mode, functionName, ilBudgetMode, maxInstructions, eventName).label;
+    maxInstructions
+  };
+  let execution;
+  try {
+    if (cli) {
+      // The CLI's own arguments (a .dll, or dotnet run's) come before `run`.
+      const frog = buildFrogArguments({ ...selection, startupFile });
+      execution = new vscode.ProcessExecution(cli.command, [...cli.args, ...frog.args], { cwd: frog.cwd });
+    } else {
+      const argumentsList = buildRunnerArguments({
+        ...selection,
+        coreProject,
+        width: configuration.get("runner.width", 0),
+        height: configuration.get("runner.height", 0),
+        title: configuration.get("runner.title", "")
+      });
+      execution = new vscode.ProcessExecution("dotnet", argumentsList, { cwd: path.dirname(path.dirname(coreProject)) });
+    }
+  } catch (error) {
+    await vscode.window.showErrorMessage(error.message);
+    return;
+  }
+  const backend = backendStatus(selected.mode, functionName, ilBudgetMode, maxInstructions, eventName).label;
+  const backendLabel = cli ? `${selected.mode === "il" ? "IL" : "VM"} · frog` : backend;
   const task = new vscode.Task(
     {
       type: "froglet",
@@ -565,7 +615,7 @@ async function runFrogletFile() {
     workspaceFolder ?? vscode.TaskScope.Workspace,
     `Run ${path.basename(document.uri.fsPath)} (${backendLabel})`,
     "Froglet",
-    new vscode.ProcessExecution("dotnet", argumentsList, { cwd: path.dirname(path.dirname(coreProject)) }),
+    execution,
     []
   );
   task.presentationOptions = {
@@ -618,7 +668,13 @@ async function discoverProjectManifest(entryDirectory, interfaceIndex) {
   for (const symbol of interfaceIndex.allFunctions()) registered.add(symbol.module);
   let directory = path.resolve(entryDirectory);
   while (true) {
-    const manifestPath = path.join(directory, language.modules.projectManifest.fileName);
+    // project.pad, else its legacy name while it is read.
+    let manifestPath = path.join(directory, language.modules.projectManifest.fileName);
+    try {
+      await fs.access(manifestPath);
+    } catch {
+      manifestPath = path.join(directory, language.modules.projectManifest.legacyFileName);
+    }
     try {
       const source = await fs.readFile(manifestPath, "utf8");
       const projectFiles = await fs.readdir(directory, { recursive: true, withFileTypes: true });

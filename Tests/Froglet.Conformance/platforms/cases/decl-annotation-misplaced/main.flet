@@ -1,0 +1,6 @@
+class Pad {
+    @platform(ios)
+    fun size(): Int { return 1 }
+}
+
+print(Pad().size())

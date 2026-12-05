@@ -14,6 +14,7 @@ module.exports = {
     "fletx",
     "froglet",
     "froglet-interface",
+    "froglet-project",
     "moss"
   ],
   "documentSelector": [
@@ -28,6 +29,10 @@ module.exports = {
     {
       "scheme": "file",
       "language": "froglet-interface"
+    },
+    {
+      "scheme": "file",
+      "language": "froglet-project"
     },
     {
       "scheme": "file",

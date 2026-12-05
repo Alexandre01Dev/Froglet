@@ -38,10 +38,11 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "In Restricted Mode, Froglet never starts a program the folder chose: workspace values of froglet.lsp.path and froglet.debug.adapterPath are ignored, a server or CLI built inside the folder is not used, and Run and Debug are disabled. The language server you installed still runs: it only reads files.",
+      "description": "In Restricted Mode, Froglet never starts a program the folder chose: workspace values of froglet.lsp.path, froglet.debug.adapterPath and froglet.cli.path are ignored, a server or CLI built inside the folder is not used, and Run and Debug are disabled. The language server you installed still runs: it only reads files.",
       "restrictedConfigurations": [
         "froglet.lsp.path",
-        "froglet.debug.adapterPath"
+        "froglet.debug.adapterPath",
+        "froglet.cli.path"
       ]
     }
   },
@@ -51,6 +52,8 @@
     "metadata:test": "node ../Language/test-metadata.mjs",
     "test": "node --test test/*.test.js && npm run generate:check && npm run metadata:test",
     "check": "node --check src/extension.js && node --check src/froglet-symbols.js && node --check src/froglet-modules.js && node --check src/froglet-diagnostic-state.js && node --check src/froglet-interfaces.js && node --check src/froglet-formatting.js && node --check src/froglet-runner.js && node --check src/froglet-lsp-client.js && node --check src/froglet-lsp-resolve.js && node --check src/froglet-debug.js && node --check src/froglet-debug-resolve.js && node --check src/froglet-trust.js && npm test",
+    "bundle-server": "node scripts/bundle-server.js",
+    "vscode:prepublish": "npm run bundle-server",
     "package": "npx @vscode/vsce package"
   },
   "contributes": {
@@ -66,7 +69,7 @@
           "type": "string",
           "default": "",
           "scope": "machine-overridable",
-          "description": "Path to froglet-lsp. A path ending in .dll runs with `dotnet`. Empty: the FROGLET_LSP variable, then the PATH, then (in a trusted folder, after you agree) a build inside the repository. A value from the folder's own settings is ignored in Restricted Mode and asked about once otherwise."
+          "description": "Path to froglet-lsp: a launcher, FrogletLanguageServer.dll (run with `dotnet`) or the folder holding them. Empty: the FROGLET_LSP variable, then froglet-lsp or FrogletLanguageServer on the PATH, then (in a trusted folder, after you agree) a build inside the repository, then the server bundled with the extension (needs the .NET 10 runtime). A value from the folder's own settings is ignored in Restricted Mode and asked about once otherwise."
         },
         "froglet.lsp.logLevel": {
           "type": "string",
@@ -85,7 +88,7 @@
           "type": "string",
           "default": "",
           "scope": "resource",
-          "description": "Path to the Froglet entry .flet or froglet.fletproj file, relative to the workspace folder. Source imports are resolved from its directory. When empty, the nearest parent containing main.flet or froglet.fletproj is used."
+          "description": "Path to the Froglet entry .flet or project.pad file, relative to the workspace folder. Source imports are resolved from its directory. When empty, the nearest parent containing main.flet or project.pad (or the legacy froglet.fletproj) is used."
         },
         "froglet.interfacePaths": {
           "type": "array",
@@ -104,6 +107,12 @@
           "default": [],
           "scope": "resource",
           "description": "Installed Froglet feature manifests supplied by the host or package. JSON discovery is not automatic; each entry must provide a feature name and optional permissions, requiredIncludes, incompatibleFeatures, and editor metadata."
+        },
+        "froglet.cli.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "description": "Path to the Froglet CLI (`frog`) that Run uses when no Core/Core.csproj (the FrogEngine-Csharp engine) is above the file. A path ending in .dll runs with `dotnet`. Empty: in a froglet checkout, its build of Tools/FrogCli (else `dotnet run --project Tools/FrogCli`), in a trusted folder after you agree; then `frog` on the PATH. A value from the folder's own settings is ignored in Restricted Mode and asked about once otherwise."
         },
         "froglet.runner.defaultMode": {
           "type": "string",
@@ -125,13 +134,13 @@
           "type": "string",
           "default": "",
           "scope": "resource",
-          "description": "Optional --root override when running a froglet.fletproj. The path is relative to the manifest and is mutually exclusive with function and event overrides."
+          "description": "Optional --root override when running a project.pad. The path is relative to the manifest and is mutually exclusive with function and event overrides."
         },
         "froglet.runner.event": {
           "type": "string",
           "default": "",
           "scope": "resource",
-          "description": "Optional qualified --event override when running a froglet.fletproj. It is mutually exclusive with root and function overrides; repeatable --arg values are supported."
+          "description": "Optional qualified --event override when running a project.pad. It is mutually exclusive with root and function overrides; repeatable --arg values are supported."
         },
         "froglet.runner.arguments": {
           "type": "array",
@@ -222,6 +231,11 @@
     },
     "commands": [
       {
+        "command": "froglet.restartLanguageServer",
+        "title": "Restart Language Server",
+        "category": "Froglet"
+      },
+      {
         "command": "froglet.runFile",
         "title": "Run Froglet File or Project...",
         "category": "Froglet",
@@ -296,7 +310,11 @@
           "Froglet Project",
           "froglet-project"
         ],
+        "extensions": [
+          ".pad"
+        ],
         "filenames": [
+          "project.pad",
           "froglet.fletproj"
         ],
         "icon": {
@@ -372,7 +390,7 @@
             "properties": {
               "program": {
                 "type": "string",
-                "description": "The .flet file to debug, or a project: its froglet.fletproj or its folder (the manifest's startup entry then runs after the module).",
+                "description": "The .flet file to debug, or a project: its project.pad or its folder (the manifest's startup entry then runs after the module).",
                 "default": "${file}"
               },
               "stopOnEntry": {
@@ -417,12 +435,12 @@
           },
           {
             "label": "Froglet: Debug a project",
-            "description": "Debug a project through its froglet.fletproj (its startup entry runs after the module).",
+            "description": "Debug a project through its project.pad (its startup entry runs after the module).",
             "body": {
               "type": "froglet",
               "request": "launch",
               "name": "Debug Froglet project",
-              "program": "^\"\\${workspaceFolder}/froglet.fletproj\""
+              "program": "^\"\\${workspaceFolder}/project.pad\""
             }
           }
         ]

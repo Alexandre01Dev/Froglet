@@ -24,10 +24,18 @@ public sealed class WebAuth(RegistryService registry)
 
     public static string CsrfCookie(HttpContext context) => context.Request.IsHttps ? "__Host-frogpkg_csrf" : "frogpkg_csrf";
 
-    private static CookieOptions Cookie(HttpContext context, TimeSpan? lifetime) => new()
+    /// <summary>
+    /// Whether browsers reach the registry over HTTPS: this request came over TLS, or the public URL is HTTPS and TLS
+    /// ends at the reverse proxy in front (which reaches this process over plain HTTP). Only a local registry served
+    /// over plain HTTP sets its cookies without the Secure flag, which a browser would not send back to it.
+    /// </summary>
+    internal static bool IsServedOverHttps(HttpContext context, Uri? publicUrl) =>
+        context.Request.IsHttps || string.Equals(publicUrl?.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase);
+
+    private CookieOptions Cookie(HttpContext context, TimeSpan? lifetime) => new()
     {
         HttpOnly = true,
-        Secure = context.Request.IsHttps,
+        Secure = IsServedOverHttps(context, registry.Options.PublicUrl), // NOSONAR: Secure whenever browsers reach the registry over HTTPS; a plain-HTTP LAN registry must omit it or its session cookie is never sent back
         SameSite = SameSiteMode.Strict,
         Path = "/",
         // No Domain, ever: host-only cookies never reach the run origin (RunOrigins), even on a subdomain.

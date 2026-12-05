@@ -1,0 +1,2 @@
+# A value outside the key's table is FLET4211 at its first word.
+diagnostic error FLET4211 project.pad:4:16

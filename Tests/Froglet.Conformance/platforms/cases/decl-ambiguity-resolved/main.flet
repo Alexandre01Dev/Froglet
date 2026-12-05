@@ -1,0 +1,12 @@
+fun gap(): Int { return 4 }
+
+@platform(apple)
+fun gap(): Int { return 10 }
+
+@platform(mobile)
+fun gap(): Int { return 8 }
+
+@platform(ios)
+fun gap(): Int { return 12 }
+
+print(gap())

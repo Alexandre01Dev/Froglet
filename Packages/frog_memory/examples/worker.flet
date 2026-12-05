@@ -1,0 +1,50 @@
+// A worker thread with memory of its own: it attaches its own view of the governor, so its releaser is registered
+// there and runs there, when the worker drains its jobs. The main thread runs the passes; it never runs the
+// worker's releaser. Run: frog run examples/worker.flet. Output: worker.out.
+import frog_memory.{Governor, Node, Account, currentThread};
+
+fun decoder(gov: Int, toMain: WorkerChannel<Int>, fromMain: WorkerChannel<Int>): String {
+    var view = Governor.attach(gov, 2);             // this thread's tag: 2
+    try {
+        return decode(view, toMain, fromMain);
+    } catch (error: Error) {
+        view.dispose();                             // a view is disposed on every exit path
+        throw error;
+    }
+}
+
+fun decode(view: Governor, toMain: WorkerChannel<Int>, fromMain: WorkerChannel<Int>): String {
+    var tiles = view.root().account("decoded tiles");
+    Int me = currentThread();
+    Bool onThisThread = false;
+    tiles.setReleaser(fun(max: Int): Int {
+        onThisThread = currentThread() == me;      // where does the releaser run?
+        tiles.sub(max);
+        return max;
+    });
+    tiles.add(900);
+    toMain.sendBlocking(me);
+    while (fromMain.receiveBlocking() == 1) {       // 1: drain your jobs; 0: stop
+        Int ran = view.runJobs();
+        toMain.sendBlocking(ran);
+    }
+    String result = "worker: releaser ran on the worker's thread: ${onThisThread}, ${tiles.usage()} bytes left";
+    view.dispose();
+    return result;
+}
+
+var gov = Governor(1000);                           // soft limit: 800
+var toMain = WorkerChannel<Int>(capacity: 4);
+var fromMain = WorkerChannel<Int>(capacity: 4);
+var worker = Worker.spawn(decoder, gov.handle, toMain, fromMain);
+Int workerThread = toMain.receiveBlocking();
+print("the worker is another thread:", workerThread != currentThread());
+gov.govern();                                       // 900 > 800: a release of 100, posted for thread 2
+print("jobs the main thread runs:", gov.runJobs());
+print("jobs waiting for the worker:", Governor.attach(gov.handle, 2).waiting());   // a view that only reads
+fromMain.sendBlocking(1);
+print("jobs the worker ran:", toMain.receiveBlocking());
+fromMain.sendBlocking(0);
+print(worker.joinBlocking());
+print("root usage:", gov.root().stats().usage);
+gov.dispose();

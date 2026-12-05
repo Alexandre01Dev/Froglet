@@ -1,0 +1,11 @@
+# `when platform` as a value; arms are disjoint, so their order does not matter.
+run windows
+  > 4
+run linux
+  > 4
+run android
+  > 8
+run ios
+  > 12
+run web
+  > 4

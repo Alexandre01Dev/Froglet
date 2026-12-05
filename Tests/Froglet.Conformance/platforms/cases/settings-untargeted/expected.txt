@@ -1,0 +1,4 @@
+# A settings line for a platform not targeted is FLET4110.
+diagnostic warning FLET4110 project.pad:5:5
+run windows
+  > ok

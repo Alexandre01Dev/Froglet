@@ -1,0 +1,12 @@
+fun clock(): String { return "base" }
+
+@platform(unix)
+fun clock(): String { return "unix" }
+
+@platform(apple)
+fun clock(): String { return "apple" }
+
+@platform(ios)
+fun clock(): String { return "ios" }
+
+print(clock())

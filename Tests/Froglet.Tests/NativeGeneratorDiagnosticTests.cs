@@ -123,6 +123,37 @@ public sealed class NativeGeneratorDiagnosticTests
             diagnostic.GetMessage().Contains("at most one ref parameter", StringComparison.Ordinal));
     }
 
+    /// <summary>FROGLET_SPEC.md §15.4.7: <c>[FletModule(Platforms = "mobile")]</c> becomes the module's availability.</summary>
+    [Fact]
+    public void Generator_CarriesTheModulesPlatforms_AndRefusesUnknownNames()
+    {
+        const string source = """
+            using Froglet.Hosting;
+
+            [FletModule("haptics", Platforms = "mobile")]
+            public static partial class HapticsModule
+            {
+                [FletFunction]
+                public static void Buzz() { }
+            }
+
+            [FletModule("desk", Platforms = "tablet")]
+            public static partial class DeskModule
+            {
+                [FletFunction]
+                public static void Ring() { }
+            }
+            """;
+
+        GeneratorDriver driver = CreateDriver();
+        driver = driver.RunGeneratorsAndUpdateCompilation(CreateCompilation(source), out Microsoft.CodeAnalysis.Compilation output, out _);
+        string generated = string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(tree => tree.ToString()));
+        Assert.Contains("Platforms: \"mobile\"", generated);
+        Assert.Contains(driver.GetRunResult().Diagnostics, diagnostic =>
+            diagnostic.GetMessage().Contains("'tablet' is not a list of platform names", StringComparison.Ordinal));
+        Assert.DoesNotContain(output.GetDiagnostics(), diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+    }
+
     private static GeneratorDriver CreateDriver() => CSharpGeneratorDriver.Create(
         [new FrogletNativeSourceGenerator().AsSourceGenerator()],
         parseOptions: new CSharpParseOptions(LanguageVersion.Preview));

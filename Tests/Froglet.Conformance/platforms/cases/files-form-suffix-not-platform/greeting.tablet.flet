@@ -1,0 +1,1 @@
+export fun word(): String { return "tablet form" }

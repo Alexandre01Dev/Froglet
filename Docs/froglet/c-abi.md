@@ -338,6 +338,27 @@ what lets a test prove no cell is left; and it keeps the ABI the same the day CC
 A library built with `-DFROGLET_TRACK_ALLOCATIONS` also exports `<lib>_debug_live_cells()`, the Froglet cells alive,
 which is 0 once the runtime is destroyed; the tests use it.
 
+### Memory (additive, still ABI 2)
+
+Every library also exports its runtime's *world* ([memory.md](memory.md)): its heap (the C library's `malloc`, or one
+mimalloc heap given back whole by `destroy` with `frog build --lib --malloc mimalloc`), its counters and its limits.
+
+```c
+scoring_status scoring_runtime_create_with(scoring_runtime **runtime, const FrogletWorldConfig *config);
+scoring_status scoring_memory_stats(const scoring_runtime *runtime, FrogletMemoryStats *stats);  /* stats->size first */
+scoring_status scoring_memory_configure(scoring_runtime *runtime, const FrogletWorldConfig *config);
+uint64_t scoring_memory_collect(scoring_runtime *runtime, uint64_t budget_ns);   /* 0: all; returns candidates waiting */
+uint64_t scoring_memory_trim(scoring_runtime *runtime, uint64_t max_bytes);       /* 0: all; returns bytes given back */
+scoring_status scoring_memory_on_pressure(scoring_runtime *runtime,
+    void (*handler)(void *context, uint64_t bytes, uint64_t quota), void *context);
+```
+
+`create` is `create_with(runtime, NULL)`. The two structs are in the header, versioned by their `size` field: a host
+built against an older header passes a smaller size and gets the fields it knows. Reading the stats costs a copy of a
+dozen counters, cheap enough for every frame. What a call leaves is collected as it returns, by default whole; a world
+configured with `gc_budget_ns` collects for at most that long and leaves the rest to the next return or to
+`scoring_memory_collect`, and one with `gc_idle_only` only when the host calls `scoring_memory_collect` (an idle moment).
+
 ## Pages (ABI 2)
 
 ABI 2 adds what a page script needs ([dom.md](dom.md)); a library that does not include std.dom exports nothing more,
@@ -495,6 +516,15 @@ timeout. Calling C, C++ and Rust libraries from Froglet, the other direction, is
 - Enums with payloads as C tagged unions rather than handles.
 - `Result<T, Error>` and `Int(Float)` are not native yet (the C backend's FLETC1501 and FLETC1502), so a library cannot
   use them.
+- A function value's parameter of a map type whose values are held as dynamic values (`Map<String, fun(): Node>`,
+  `Map<String, Any>`) is FLETC1501: the call through an unknown function value checks its arguments against their
+  contracts, and the C backend checks a typed map by its native layout. A map of that kind is laid out
+  `flet_map_text_any`, but the virtual machine's check looks at the kind alone, so it also takes a gradual `Map` (laid
+  out `flet_map_any_any`) holding anything; a layout check would refuse what the virtual machine takes. A named
+  function's parameter of the same type works. Pass the map to a named function, or hold it in a record.
+- A List or a Map literal whose type comes from its context only, not from a declaration (`fun(): Map<String, Int> =>
+  {"a": 1}`, `names([first, second])` with records), is a `Map` or a `List<Any>` natively, and reading it as the typed
+  collection is FLETC1510 or FLETC1512. Declare it first: `Map<String, Int> m = {"a": 1}; return m;`.
 - A `Float32` is a C `float` natively, where the VM computes it in double precision; a result can differ in its last
   bits (found by the native strings session, not specific to libraries).
 - Windows builds are untested; a library is built for the host platform only.

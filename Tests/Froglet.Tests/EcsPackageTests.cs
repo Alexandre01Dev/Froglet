@@ -1,3 +1,4 @@
+using Froglet.ProjectSystem;
 using System.Diagnostics;
 using System.Reflection;
 using Froglet.Bytecode;
@@ -575,7 +576,7 @@ public sealed class EcsPackageTests
     private static string WriteProject(string program)
     {
         string work = Directory.CreateTempSubdirectory("froglet-ecs").FullName;
-        File.WriteAllText(Path.Combine(work, "froglet.fletproj"), "include std\npackage core-ecs\nfeature core.ecs\n");
+        File.WriteAllText(Path.Combine(work, $"{FletProjectManifest.DefaultFileName}"), "include std\npackage core-ecs\nfeature core.ecs\n");
         File.Copy(Path.Combine(EcsDirectory, "ecs.flet"), Path.Combine(work, "ecs.flet"));
         Directory.CreateDirectory(Path.Combine(work, "core-ecs"));
         File.Copy(Path.Combine(EcsDirectory, "core-ecs", "froglet-package.json"),

@@ -1,0 +1,2 @@
+# A platform covered by two arms is FLET4141 at the later arm's name.
+diagnostic error FLET4141 main.flet:3:5 ios

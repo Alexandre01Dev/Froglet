@@ -1062,8 +1062,8 @@ internal sealed partial class TypedBytecodeLowerer(
                 state.Stack.Add(IlValueType.FromNumeric(GetRequiredNumericType(FletTypeFacts.Int)));
                 break;
             case OpCode.GetIterationItem:
-                if (!TryPop(function, instruction, state, out _, out failureReason) ||
-                    !TryPop(function, instruction, state, out _, out failureReason) ||
+                // The iteration's version, then its index (both Int, checked when emitted), then the iterated value.
+                if (!TryPopMany(function, instruction, state, 2, out failureReason) ||
                     !TryPopDynamic(function, instruction, state, out IlValueType iteratedType, out failureReason))
                 {
                     return false;
@@ -1695,12 +1695,36 @@ internal sealed partial class TypedBytecodeLowerer(
             return false;
         }
 
-        if (!TryPopDynamic(caller, instruction, state, out _, out failureReason))
+        if (!TryPopDynamic(caller, instruction, state, out IlValueType target, out failureReason))
             return false;
 
-        state.Stack.Add(IlValueType.FromDynamic(FletTypeFacts.Any));
+        state.Stack.Add(CallValueResultType(target));
         return true;
     }
+
+    /// <summary>
+    /// The type a call through a function value pushes. With <c>typedCells</c> (the C and web builds), a target whose
+    /// static type is a function type returns that type's result: every way into a slot of a function type checks the
+    /// value's signature against it (FLET2005), and the function checks its own returns, so a List or a Map that comes
+    /// back keeps its type, as a cell's value does (CellReadType). Otherwise, and for a target of unknown signature,
+    /// the result is a dynamic Any (CellReadType's own rule); the emitters convert it as they convert any dynamic value
+    /// to its type.
+    /// </summary>
+    /// <example>
+    /// In the C and web builds, for the target's static type:
+    /// <code>
+    /// f: fun(): List&lt;Int&gt;          f() pushes List&lt;Int&gt;   (FLETC1510 on f().length before: it was Any)
+    /// f: fun(): Map&lt;String, Int&gt;   f() pushes Map&lt;String, Int&gt;
+    /// f: fun(Int): Int              f(2) pushes Int
+    /// f: fun(): Void, or Any g     f(), g() push Any
+    /// </code>
+    /// The IL tier (typedCells false) pushes Any in every case.
+    /// </example>
+    private IlValueType CallValueResultType(IlValueType target) =>
+        target.DynamicTypeName is { } signature &&
+        FletTypeFacts.TryGetFunctionType(signature, out _, out string result)
+            ? CellReadType(result)
+            : IlValueType.Dynamic;
 
     private bool TryTransferObjectMethodCall(
         FletFunction caller,
@@ -2260,6 +2284,23 @@ internal sealed partial class TypedBytecodeLowerer(
             function,
             instruction);
         return false;
+    }
+
+    /// <summary>Pops <paramref name="count"/> values off the top of the stack, whatever their types.</summary>
+    private bool TryPopMany(
+        FletFunction function,
+        Instruction instruction,
+        FlowState state,
+        int count,
+        out FletIlFallbackReason? failureReason)
+    {
+        failureReason = null;
+        for (int popped = 0; popped < count; popped++)
+        {
+            if (!TryPop(function, instruction, state, out _, out failureReason))
+                return false;
+        }
+        return true;
     }
 
     private bool TryPop(

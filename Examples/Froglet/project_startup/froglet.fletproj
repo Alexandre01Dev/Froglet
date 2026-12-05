@@ -1,5 +1,0 @@
-# Public native modules available to every project source file.
-include std
-
-# Run this function after the file's module initializer.
-startup game.flet function main

@@ -917,18 +917,10 @@ internal sealed partial class DynamicMethodEmitter(
                     EmitConversion(il, IlValueType.Dynamic, GetNextStackType(function, instructionIndex));
                 break;
             case FletOpCode.CheckRangeStep:
-                if (state.Stack[^1].IsDynamic)
-                {
-                    EmitConversion(il, state.Stack[^1], IntType());
-                    il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CheckRangeStep)));
-                    EmitConversion(il, IntType(), state.Stack[^1]);
-                }
-                else
-                {
-                    EmitConversion(il, state.Stack[^1], IntType());
-                    il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CheckRangeStep)));
-                    EmitConversion(il, IntType(), state.Stack[^1]);
-                }
+                // A dynamic step and a numeric one take the same path: through Int, checked, and back.
+                EmitConversion(il, state.Stack[^1], IntType());
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CheckRangeStep)));
+                EmitConversion(il, IntType(), state.Stack[^1]);
                 break;
             case FletOpCode.EnterTry:
             case FletOpCode.LeaveTry:

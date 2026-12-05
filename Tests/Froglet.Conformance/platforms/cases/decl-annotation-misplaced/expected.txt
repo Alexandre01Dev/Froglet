@@ -1,0 +1,2 @@
+# `@platform` on a class member is FLET4126.
+diagnostic error FLET4126 main.flet:2:5

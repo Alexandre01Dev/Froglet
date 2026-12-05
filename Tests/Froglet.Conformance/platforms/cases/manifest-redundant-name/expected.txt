@@ -1,0 +1,4 @@
+# A name another name of the line covers is the warning FLET4111.
+diagnostic warning FLET4111 project.pad:4:24
+run windows
+  > ok

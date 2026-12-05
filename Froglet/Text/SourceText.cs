@@ -12,6 +12,37 @@ public sealed class SourceText
         _lineStarts = BuildLineStarts(text);
     }
 
+    private SourceText(string text, string filePath, int[] lineStarts)
+    {
+        _text = text;
+        FilePath = filePath;
+        _lineStarts = lineStarts;
+    }
+
+    /// <summary>
+    /// A text that keeps the lines of <paramref name="linesOf"/> over its length, and splits whatever lies beyond it as
+    /// usual. Platform selection (FROGLET_SPEC.md §15.4.3) overwrites what a platform's program does not contain with
+    /// blanks, line breaks included where an expression would not survive them; the program's positions are still the
+    /// file's.
+    /// </summary>
+    internal static SourceText WithLinesOf(string text, string filePath, SourceText linesOf)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(linesOf);
+        if (text.Length < linesOf.Length)
+            return new SourceText(text, filePath);
+        List<int> starts = [.. linesOf._lineStarts];
+        if (text.Length > linesOf.Length)
+        {
+            int[] suffix = BuildLineStarts(text[linesOf.Length..]);
+            starts.AddRange(suffix.Skip(1).Select(start => start + linesOf.Length));
+        }
+        return new SourceText(text, filePath, starts.ToArray());
+    }
+
+    /// <summary>The same characters followed by <paramref name="suffix"/>, the lines of this text kept.</summary>
+    internal SourceText Append(string suffix) => WithLinesOf(_text + suffix, FilePath, this);
+
     public int Length => _text.Length;
 
     public string FilePath { get; }

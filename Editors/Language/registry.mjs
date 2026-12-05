@@ -7,7 +7,7 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 
 export const SCHEMA_VERSION = 1;
-export const KNOWN_ANALYZERS = ["froglet", "moss", "declarative", "none"];
+export const KNOWN_ANALYZERS = ["froglet", "froglet-project", "moss", "declarative", "none"];
 export const KNOWN_OPTIONS = {
   target: ["web", "native"],
   formFactor: ["mobile", "tablet", "desktop"],

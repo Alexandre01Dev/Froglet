@@ -370,15 +370,16 @@ emit scored(7);</code></pre>
 
       <section class="chapter" id="projects" data-chapter>
         <p class="chapter-index">12 / Organizing the game</p>
-        <h2>The <code>.fletproj</code> manifest</h2>
-        <p>The nearest manifest, <code>froglet.fletproj</code>, lists the modules, permissions and startup. Without a manifest, <code>std</code> is included; otherwise it must be requested. <code>include core</code> exposes the game APIs only if the host has actually registered Core.</p>
-        <pre><code class="language-text"># froglet.fletproj
-include std
-include core
-edition gradual
-blackbox on hitch 50
-startup Scripts/Game.flet root</code></pre>
-        <p><code>blackbox on|off [hitch &lt;ms&gt;]</code> sets the engine's black box, which keeps the last 30 seconds of every thread and writes a report on a slow frame, a crash or Ctrl+Alt+F12 (<code>frog trace</code> prints the latest). It is on without the line; <code>hitch</code> is the slow-frame threshold, from 1 to 600000 ms. An invalid line is ignored with a warning.</p>
+        <h2>The <code>project.pad</code> manifest</h2>
+        <p>The nearest manifest, <code>project.pad</code>, lists the modules, permissions and startup in one project block, written in Froglet's syntax (Docs/MANIFEST.md). Without a manifest, <code>std</code> is included; otherwise it must be requested. <code>include core</code> exposes the game APIs only if the host has actually registered Core. A manifest named <code>froglet.fletproj</code>, or written one directive per line, is still read until 31 March 2027 with a warning; <code>frog migrate</code> converts and renames it.</p>
+        <pre><code class="language-text">// project.pad
+project game {
+    include std, core
+    edition = "gradual"
+    blackbox { enabled = true, hitch = 50 }
+    startup = "Scripts/Game.flet"
+}</code></pre>
+        <p><code>blackbox { enabled = …, hitch = &lt;ms&gt; }</code> sets the engine's black box, which keeps the last 30 seconds of every thread and writes a report on a slow frame, a crash or Ctrl+Alt+F12 (<code>frog trace</code> prints the latest). It is on without the line; <code>hitch</code> is the slow-frame threshold, from 1 to 600000 ms. An invalid line is ignored with a warning.</p>
         <p>Startup can target a file, a function or an event. <code>include</code> makes an API visible; <code>feature</code> permits a host capability and <code>use</code> enables it, with no download and no further permission. Local JSON packages and controlled lowering are delivered; arbitrary executable plugins and an online registry are not. <code>edition strict</code> and the <code>strict;</code> header exist, but the <code>Bool</code> check covers only <code>if</code> expressions.</p>
       </section>
 

@@ -1,0 +1,1 @@
+export fun hello(count: Int): Int { return count + 1; }

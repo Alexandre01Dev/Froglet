@@ -1,31 +1,43 @@
 # Installs `frog`, the command-line tool of Froglet, into %USERPROFILE%\.frog\bin. The binary is standalone: it
-# embeds the .NET runtime, so nothing else needs to be installed. macOS and Linux have install.sh next to this file.
+# embeds the .NET runtime, so nothing else needs to be installed. macOS and Linux have install.sh next to this file;
+# Windows also has a setup program (frog-setup-<version>-win-x64.exe) in the same release.
 #
-#   irm <where this script is published>/install.ps1 | iex                 # download, then ask about PATH
-#   $env:FROG_YES = '1'; irm <where this script is published>/install.ps1 | iex   # add it to PATH without asking
-#   .\install.ps1 -From frog-win-x64.zip                                    # a downloaded archive or frog.exe
+#   irm <release>/install.ps1 | iex                         # download the newest release, then ask about PATH
+#   $env:FROG_YES = '1'; irm <release>/install.ps1 | iex    # add it to PATH without asking
+#   .\install.ps1 -From frog-win-x64.zip                    # a downloaded archive or frog.exe
+#   .\install.ps1 -Setup                                    # then `frog setup --yes`: language server, VS Code, ...
 #
 # Parameters (or, when piped into iex, the environment variables in brackets)
 #   -Yes            add frog to the user's PATH without asking            [FROG_YES=1]
 #   -NoModifyPath   never change PATH (only print what to do)              [FROG_NO_MODIFY_PATH=1]
 #   -From <path>    install this frog.exe or .zip instead of downloading  [FROG_FROM]
+#   -Setup          run `frog setup --yes` afterwards, without asking      [FROG_SETUP=1]
+#   -NoRegistry     do not write the package registry to ~\.frog\config   [FROG_NO_REGISTRY=1]
 #
 # Environment
 #   FROG_HOME            where frog lives (default %USERPROFILE%\.frog); the binary goes to $FROG_HOME\bin
-#   FROG_DOWNLOAD_BASE   the folder (URL) holding frog-<platform>.zip and its .sha256 (default below)
+#   FROG_DOWNLOAD_BASE   a release folder (URL) holding frog-<platform>.zip and its .sha256, instead of the forge's
+#                        newest frog-v* release
+#   FROG_DOWNLOAD_TOKEN  a Forgejo token, sent to the forge only, when the forge asks for one
 #
 # Windows PowerShell 5.1 and PowerShell 7 both work. The file is plain ASCII, so it reads the same piped through irm
 # or run from disk under any code page.
 param(
     [switch]$Yes,
     [switch]$NoModifyPath,
-    [string]$From = ''
+    [string]$From = '',
+    [switch]$Setup,
+    [switch]$NoRegistry
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2.0
 
-$DefaultDownloadBase = 'https://gitlab.dreamnetwork.cloud/Alexandre01/FrogEngine-Csharp/-/releases/permalink/latest/downloads'
+# Keep these equal to FrogToolchain's constants (Froglet.Packages/FrogToolchain.cs).
+$Forge = 'https://forge.home.taillet.net'
+$ForgeRepository = 'alexandre/froglet'
+$TagPrefix = 'frog-v'
+$RegistryUrl = 'http://192.168.0.81:8790'
 
 function Stop-Install([string]$Message, [string]$Hint = '') {
     Write-Host "error: $Message" -ForegroundColor Red
@@ -37,6 +49,8 @@ function Stop-Install([string]$Message, [string]$Hint = '') {
 if ($env:FROG_YES -eq '1') { $Yes = $true }
 if ($env:FROG_NO_MODIFY_PATH -eq '1') { $NoModifyPath = $true }
 if (-not $From -and $env:FROG_FROM) { $From = $env:FROG_FROM }
+if ($env:FROG_SETUP -eq '1') { $Setup = $true }
+if ($env:FROG_NO_REGISTRY -eq '1') { $NoRegistry = $true }
 
 $FrogHome = if ($env:FROG_HOME) { $env:FROG_HOME } else { Join-Path $env:USERPROFILE '.frog' }
 $Bin = Join-Path $FrogHome 'bin'
@@ -62,18 +76,52 @@ New-Item -ItemType Directory -Path $work | Out-Null
 try {
     # ---- what to install ----
 
+    # The token goes to the forge only, never to another host a variable names.
+    function Get-Headers([string]$Url) {
+        if ($env:FROG_DOWNLOAD_TOKEN -and ([uri]$Url).Host -eq ([uri]$Forge).Host) {
+            return @{ Authorization = "token $($env:FROG_DOWNLOAD_TOKEN)" }
+        }
+        return @{}
+    }
+
     function Get-Download([string]$Url, [string]$File) {
         try {
             $ProgressPreference = 'SilentlyContinue'
-            Invoke-WebRequest -Uri $Url -OutFile $File -UseBasicParsing
+            Invoke-WebRequest -Uri $Url -OutFile $File -UseBasicParsing -Headers (Get-Headers $Url)
             return $true
         } catch {
             return $false
         }
     }
 
+    # The newest frog-v* release of the forge (the repository may hold other releases).
+    function Get-LatestBase {
+        $api = "$Forge/api/v1/repos/$ForgeRepository/releases?limit=50"
+        try {
+            $releases = Invoke-RestMethod -Uri $api -UseBasicParsing -Headers (Get-Headers $api)
+        } catch {
+            $status = $null
+            try { $status = [int]$_.Exception.Response.StatusCode } catch { }
+            if ($status -eq 401 -or $status -eq 403) {
+                Stop-Install "the forge refused the request ($status)." 'It needs a token: $env:FROG_DOWNLOAD_TOKEN = ''<token>'', or give a release folder: $env:FROG_DOWNLOAD_BASE.'
+            }
+            Stop-Install "could not reach $Forge." "Check the connection, or give an archive: .\install.ps1 -From $archive"
+        }
+        $best = $null
+        $bestVersion = $null
+        foreach ($release in @($releases)) {
+            if ($release.draft -or $release.prerelease -or -not ($release.tag_name -like "$TagPrefix*")) { continue }
+            $text = $release.tag_name.Substring($TagPrefix.Length) -replace '[-+].*$', ''
+            $version = $null
+            if (-not [version]::TryParse($text, [ref]$version)) { continue }
+            if (-not $bestVersion -or $version -gt $bestVersion) { $best = $release.tag_name; $bestVersion = $version }
+        }
+        if (-not $best) { Stop-Install "the forge has no frog release yet ($ForgeRepository, tags $TagPrefix*)." }
+        return "$Forge/$ForgeRepository/releases/download/$best"
+    }
+
     if (-not $From) {
-        $base = if ($env:FROG_DOWNLOAD_BASE) { $env:FROG_DOWNLOAD_BASE } else { $DefaultDownloadBase }
+        $base = if ($env:FROG_DOWNLOAD_BASE) { $env:FROG_DOWNLOAD_BASE } else { Get-LatestBase }
         $base = $base.TrimEnd('/')
         Write-Host "Downloading frog for $rid..."
         $downloaded = Join-Path $work $archive
@@ -153,6 +201,23 @@ try {
     }
     if (($env:Path -split ';') -notcontains $Bin) { $env:Path = "$Bin;$env:Path" }
 
+    # ---- registry ----
+
+    # The package registry, for every project, unless one is already chosen: FROG_REGISTRY (which wins over the
+    # file, user variable included) or the file's line (frog reads ~\.frog\config).
+    $config = Join-Path $FrogHome 'config'
+    $registryWritten = $false
+    $chosen = $env:FROG_REGISTRY
+    if (-not $chosen) { $chosen = [Environment]::GetEnvironmentVariable('FROG_REGISTRY', 'User') }
+    if (-not $NoRegistry -and -not $chosen) {
+        $existing = if (Test-Path -LiteralPath $config) { Get-Content -LiteralPath $config } else { @() }
+        if (-not ($existing | Where-Object { $_ -match '^\s*registry\s*=' })) {
+            $lines = @($existing) + "registry = $RegistryUrl"
+            [System.IO.File]::WriteAllText($config, (($lines -join "`n") + "`n"), (New-Object System.Text.UTF8Encoding $false))
+            $registryWritten = $true
+        }
+    }
+
     # ---- done ----
 
     if ($previous -and $previous -ne $version) {
@@ -174,11 +239,29 @@ try {
     } elseif (-not $onUserPath) {
         Write-Host "frog works in this terminal. For the next ones, add $Bin to your user PATH."
     }
+    if ($registryWritten) {
+        Write-Host "Package registry: $RegistryUrl (in $config)."
+    }
+
+    # ---- the rest: language server, VS Code extension, FrogLight ----
+
+    $runSetup = $Setup
+    if (-not $runSetup -and [Environment]::UserInteractive -and $Host.UI.RawUI -and -not $Yes) {
+        Write-Host ''
+        $answer = Read-Host 'Install the language server and the VS Code extension now (frog setup)? [Y/n]'
+        $runSetup = (-not $answer) -or ($answer -match '^[yYoO]')
+    }
+    if ($runSetup) {
+        Write-Host ''
+        & $target setup --yes
+    }
     Write-Host ''
     Write-Host 'To start:'
     Write-Host '  frog new hello'
     Write-Host '  cd hello'
     Write-Host '  frog run'
+    Write-Host ''
+    Write-Host 'frog doctor shows what is installed around frog; frog setup installs the rest.'
 } finally {
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
 }

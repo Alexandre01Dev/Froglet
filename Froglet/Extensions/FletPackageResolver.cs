@@ -313,7 +313,9 @@ public static class FletPackageResolver
         SourceText source,
         TextSpan span)
     {
-        Dictionary<string, int> states = new(StringComparer.Ordinal);
+        // Depth-first: a package met again while still on the path closes a cycle; one finished is cycle-free.
+        HashSet<string> onPath = new(StringComparer.Ordinal);
+        HashSet<string> finished = new(StringComparer.Ordinal);
         foreach (string id in packages.Keys)
         {
             if (Visit(id) is { } cycle)
@@ -331,15 +333,17 @@ public static class FletPackageResolver
         {
             if (!packages.TryGetValue(id, out FletPackage? package))
                 return null;
-            if (states.TryGetValue(id, out int state))
-                return state == 1 ? id : null;
-            states[id] = 1;
+            if (finished.Contains(id))
+                return null;
+            if (!onPath.Add(id))
+                return id;
             foreach (FletPackageDependency dependency in package.Dependencies)
             {
                 if (Visit(dependency.Id) is { } cycle)
                     return cycle.StartsWith(id, StringComparison.Ordinal) ? cycle : $"{id} -> {cycle}";
             }
-            states[id] = 2;
+            onPath.Remove(id);
+            finished.Add(id);
             return null;
         }
     }

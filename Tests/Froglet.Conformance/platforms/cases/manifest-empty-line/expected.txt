@@ -1,0 +1,2 @@
+# A `platforms` line without names is FLET4102.
+diagnostic error FLET4102 project.pad:3:1

@@ -1,0 +1,3 @@
+# Unknown names in `platforms` are FLET4101 with a suggestion: macOS -> macos, tablet (a form) -> mobile.
+diagnostic error FLET4101 project.pad:3:19
+diagnostic error FLET4101 project.pad:3:25

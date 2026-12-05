@@ -1,0 +1,12 @@
+var cache: Map<String, String> = Map<String, String>();
+
+export fun load(count: Int): Int {
+    Int index = 0;
+    List<String> items = [];
+    while (index < count) {
+        items.add("item " + str(index));
+        cache["k" + str(index % 1000)] = "value " + str(index);
+        index += 1;
+    }
+    return items.length + cache.length;
+}

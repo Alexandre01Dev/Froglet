@@ -1,4 +1,5 @@
 using Froglet.Bytecode;
+using Froglet.Hosting;
 using Froglet.ProjectSystem;
 using Froglet.Runtime;
 using Froglet.Syntax;
@@ -20,7 +21,7 @@ namespace Froglet.Compilation;
 /// </para>
 /// <para>
 /// Native code is opt-in twice. The host has to allow it (<c>FletHostBuilder.AllowNativeLibraries</c>), because
-/// the host is the process the library is loaded into; and a project governed by <c>froglet.fletproj</c> has to
+/// the host is the process the library is loaded into; and a project governed by <c>project.pad</c> has to
 /// list each library with <c>native &lt;name&gt;</c>. A library package lists the libraries its own externs bind in
 /// its own manifest, and the project consents by granting it the <c>ffi</c> capability (<c>frog.lock</c>), so a
 /// dependency cannot start loading native code without the project saying so.
@@ -85,7 +86,38 @@ internal sealed partial class BytecodeCompiler
             library = null;
         }
 
-        string symbol = function.ExternSymbolName ?? name;
+        // extern "kotlin:com.example.Haptics" or "swift:Haptics" (FROGLET_SPEC.md §15.4.15): the glue Froglet generates
+        // is the C function called; no library to load, no 'native' line, and only the types the glue carries.
+        bool foreign = Foreign.FletForeignLanguages.TryParse(library, out string foreignLanguage, out string foreignOwner);
+        if (foreign && !Foreign.FletForeignLanguages.IsValidOwner(foreignLanguage, foreignOwner))
+        {
+            Report("FLET1853",
+                foreignLanguage == Foreign.FletForeignLanguages.Kotlin
+                    ? $"'{foreignOwner}' is not a class name: extern \"kotlin:com.example.Haptics\" names the class whose " +
+                      "static method is called."
+                    : $"'{foreignOwner}' is not a type name: extern \"swift:Haptics\" names the type whose static " +
+                      "function is called.",
+                function.ExternLibrary!.Span);
+            valid = false;
+        }
+        if (foreign && SelectedPlatform is { } selected &&
+            !Foreign.FletForeignLanguages.PlatformsOf(foreignLanguage).Contains(selected))
+        {
+            Report("FLET1859",
+                $"A {(foreignLanguage == Foreign.FletForeignLanguages.Kotlin ? "Kotlin" : "Swift")} function exists only in " +
+                $"the program of {Foreign.FletForeignLanguages.PlatformsOf(foreignLanguage)}: put " +
+                $"'@platform({(foreignLanguage == Foreign.FletForeignLanguages.Kotlin ? "android" : FletPlatforms.Apple)})' " +
+                $"before '{name}', or declare it in a per-platform file.",
+                headerSpan);
+            valid = false;
+        }
+
+        // A foreign extern's 'as' names the Kotlin or Swift function (extern "kotlin:a.B" fun tap(): Bool as "vibrate");
+        // its C symbol is always the glue's.
+        string foreignMethod = function.ExternSymbolName ?? name;
+        string symbol = foreign
+            ? Foreign.FletForeignLanguages.GlueSymbol(foreignLanguage, foreignOwner, foreignMethod)
+            : function.ExternSymbolName ?? name;
         if (!IsCIdentifier(symbol))
         {
             Report("FLET1853",
@@ -95,7 +127,7 @@ internal sealed partial class BytecodeCompiler
             valid = false;
         }
 
-        if (_host.NativeLibraries is null)
+        if (_host.NativeLibraries is null && !foreign)
         {
             Report("FLET1850",
                 $"Extern function '{name}' calls native code, which this host does not allow. A host enables " +
@@ -108,7 +140,7 @@ internal sealed partial class BytecodeCompiler
         // it the ffi capability (frog.lock, checked with the other capabilities). The project's own code is
         // authorized by the project's manifest.
         FletProjectManifest? governing = _currentModule.Source.Package?.Manifest ?? _sourceGraph.ProjectSettings.Manifest;
-        if (library is not null && governing is not null &&
+        if (library is not null && governing is not null && !foreign &&
             !governing.NativeLibraries.Contains(library, StringComparer.Ordinal))
         {
             Report("FLET1851",
@@ -208,8 +240,43 @@ internal sealed partial class BytecodeCompiler
             valid = false;
         }
 
-        string? freeSymbol = function.ExternFreeSymbolName;
-        if (function.ExternFreeSymbol is not null)
+        if (foreign)
+        {
+            for (int index = 0; index < parameters.Count && index < function.Parameters.Count; index++)
+            {
+                if (!Foreign.FletForeignLanguages.Crosses(parameters[index], asResult: false))
+                {
+                    Report("FLET1858",
+                        $"Parameter '{function.Parameters[index].Identifier.Text}' cannot cross to " +
+                        $"{(foreignLanguage == Foreign.FletForeignLanguages.Kotlin ? "Kotlin" : "Swift")}: the generated glue " +
+                        "carries Bool, Int32, Int64 (Int), Float32, Float64 (Float) and String, by value.",
+                        function.Parameters[index].Span);
+                    valid = false;
+                }
+            }
+            if (!Foreign.FletForeignLanguages.Crosses(returnType, asResult: true))
+            {
+                Report("FLET1858",
+                    $"'{name}' cannot return '{function.ReturnType?.Name}' from " +
+                    $"{(foreignLanguage == Foreign.FletForeignLanguages.Kotlin ? "Kotlin" : "Swift")}: the generated glue " +
+                    "returns Void, Bool, Int32, Int64 (Int), Float32, Float64 (Float) or String.",
+                    function.ReturnType?.Span ?? function.Identifier.Span);
+                valid = false;
+            }
+            if (function.ExternFreeSymbol is not null)
+            {
+                Report("FLET1858",
+                    "A Kotlin or Swift function's string is released by the generated glue: drop the 'free' clause.",
+                    function.ExternFreeKeyword!.Span);
+                valid = false;
+            }
+        }
+
+        string? freeSymbol = foreign && returnType.Scalar == FletExternScalar.String && !returnType.IsList &&
+                             !returnType.IsRecord
+            ? Foreign.FletForeignBindings.FreeSymbol
+            : function.ExternFreeSymbolName;
+        if (function.ExternFreeSymbol is not null && !foreign)
         {
             if (returnType.Scalar != FletExternScalar.String || returnType.IsList || returnType.IsRecord)
             {
@@ -241,7 +308,13 @@ internal sealed partial class BytecodeCompiler
             returnType,
             _currentModule.Source.SourceIndex,
             function.Span,
-            freeSymbol);
+            freeSymbol)
+        {
+            ForeignLanguage = foreign ? foreignLanguage : null,
+            ForeignOwner = foreign ? foreignOwner : null,
+            ForeignMethod = foreign ? foreignMethod : null,
+            ParameterNames = function.Parameters.Select(parameter => parameter.Identifier.Text).ToArray()
+        };
         return true;
     }
 
