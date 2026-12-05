@@ -501,6 +501,40 @@ public sealed class ForeignLibraryTests(ForeignLibraryTests.Libraries libraries)
     }
 
     [ForeignFact]
+    public void AHandleExternKeepsItsSymbolItsFreeAndItsVoidRefCall()
+    {
+        // Each extern binds to its `as` symbol (finish is still the close function, by its symbol), a String result
+        // is released by its `free` function, and a void function filling a ref handle is called and written back.
+        const string source = """
+            extern "foreignfx" {
+                handle Thing close ffx_thing_finish
+                fun reset(ref thing: Thing, value: Int) as "ffx_thing_reset"
+                fun describe(thing: Thing): String as "ffx_thing_describe" free "ffx_release"
+                fun finish(thing: Thing): Int32 as "ffx_thing_finish"
+                fun ffx_released(): Int
+                fun ffx_things_closed(): Int
+            }
+
+            fun kernel(iterations: Int): Int {
+                Int released = ffx_released();
+                Int closed = ffx_things_closed();
+                Thing thing = Thing();
+                reset(thing, iterations);
+                print(describe(thing));
+                reset(thing, iterations + 1);
+                print("${describe(thing)} released ${ffx_released() - released}");
+                print("finished ${finish(thing)} closed ${ffx_things_closed() - closed}");
+                thing.dispose();
+                try { describe(thing); print("unexpected"); } catch (error) { print("after ${error.code}"); }
+                return ffx_things_closed() - closed;
+            }
+            """;
+
+        Assert.Equal("thing 2\nthing 3 released 2\nfinished 3 closed 2\nafter FLET3107\nok 2",
+            libraries.FixtureHarness().RunEverywhere(source, 2));
+    }
+
+    [ForeignFact]
     public void CLongIsTheWidthOfTheCompilersLong()
     {
         // C's long is 64 bits on Linux and macOS and 32 on Windows; CLong and CULong are that width on each.
@@ -1006,6 +1040,7 @@ public sealed class ForeignLibraryTests(ForeignLibraryTests.Libraries libraries)
                 #define _POSIX_C_SOURCE 200809L
                 #include <stdbool.h>
                 #include <stdint.h>
+                #include <stdio.h>
                 #include <stdlib.h>
                 #include <string.h>
                 #define FX __attribute__((visibility("default")))
@@ -1068,6 +1103,16 @@ public sealed class ForeignLibraryTests(ForeignLibraryTests.Libraries libraries)
                     int32_t value = (int32_t)ffx_checked(thing)->value;
                     ffx_thing_close(thing);
                     return value;
+                }
+                FX void ffx_thing_reset(FfxThing **slot, int64_t value) {
+                    if (*slot != NULL) ffx_thing_close(*slot);
+                    *slot = ffx_thing_new(value);
+                }
+                FX char *ffx_thing_describe(const FfxThing *thing) {
+                    char *text = malloc(32);
+                    if (text == NULL) abort();
+                    snprintf(text, 32, "thing %lld", (long long)ffx_checked(thing)->value);
+                    return text;
                 }
                 FX int64_t ffx_things_live(void) { return things_live; }
                 FX int64_t ffx_things_closed(void) { return things_closed; }

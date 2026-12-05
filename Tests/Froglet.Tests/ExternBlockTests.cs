@@ -37,6 +37,8 @@ public sealed class ExternBlockTests
     [InlineData("extern \"a\" {\n    handle H close h_close\n    fun make(): H free \"release\"\n}", "FLET1860", "free")]
     [InlineData("extern \"a\" {\n    handle H close h_close\n    handle H close other\n}", "FLET1860", "H")]
     [InlineData("extern \"a\" {\n    handle String close h_close\n}", "FLET1860", "String")]
+    // A refused extern is still declared, so a call to it is no second error.
+    [InlineData("extern \"a\" {\n    handle H close h_close\n    fun all(hs: List<H>)\n}\nfun f(hs: List<H>) {\n    all(hs);\n}", "FLET1860", "List<H>")]
     [InlineData("extern \"a\" {\n    handle H close é_close\n}", "FLET1853", "é_close")]
     // Constants: literals of a scalar type, never NULL, private to their module for now.
     [InlineData("extern \"a\" {\n    export const A: Int32 = 1\n}", "FLET1861", "const A: Int32 = 1")]
@@ -240,7 +242,11 @@ public sealed class ExternBlockTests
         FletCompilationResult result = FletCompilation.Create(File.ReadAllText(visible), visible).Compile(CreateHost());
         Assert.True(result.IsSuccess, string.Join(Environment.NewLine, result.Diagnostics));
 
-        foreach (string body in (string[])["fun keep(hidden: things.Hidden?) {}", "fun keep() { things.hidden_make(); }"])
+        // Neither a private handle nor the pointer of an exported one: only the glue of its own module reads that.
+        foreach (string body in (string[])[
+            "fun keep(hidden: things.Hidden?) {}",
+            "fun keep() { things.hidden_make(); }",
+            "fun peek(shared: things.Shared): Pointer? { return shared.__ffi_pointer; }"])
         {
             string hidden = project.Write("hidden.flet", "include lib.things as things;\n" + body + "\n");
             result = FletCompilation.Create(File.ReadAllText(hidden), hidden).Compile(CreateHost());
