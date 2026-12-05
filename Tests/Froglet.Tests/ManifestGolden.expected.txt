@@ -68,6 +68,46 @@
   legacy dir/froglet.fletproj: 
     Warning FLET1523 1:1 @0+7 «project» froglet.fletproj is the manifest's old name, read until 2027-03-31. Rename it project.pad ('frog migrate' does it).
   migrate: changed False, same text True, 0 diagnostics, error -
+### block: project in comments
+  text: // project file\n/* the projector */ project ecs {\n}\n
+  isBlock: True
+  syntax:
+    project@36+7 name Name:ecs@44+3 open@48+1 close@50+1
+  lowering:
+    'name'@36+7 'ecs'@44+3 rest 'ecs' span@44+3 line 2 block
+  read: ok as Block
+    includes: []
+    features: []
+    startup: -
+    packages: []
+    edition: Gradual
+    blackbox: True 
+    name: ecs
+    version: 
+    froglet: 
+    description: 
+    license: 
+    authors: []
+    repository: 
+    keywords: []
+    registry: 
+    capabilities: False []
+    dependencies: []
+    natives: []
+    files: []
+    downloads: []
+    sources: []
+    upstreams: []
+    platforms: -
+    capability: []
+    settings: []
+    warnings: []
+  legacy project.pad: none
+  legacy froglet.fletproj: 
+    Warning FLET1523 2:21 @36+7 «project» froglet.fletproj is the manifest's old name, read until 2027-03-31. Rename it project.pad ('frog migrate' does it).
+  legacy dir/froglet.fletproj: 
+    Warning FLET1523 2:21 @36+7 «project» froglet.fletproj is the manifest's old name, read until 2027-03-31. Rename it project.pad ('frog migrate' does it).
+  migrate: changed False, same text True, 0 diagnostics, error -
 ### block: anonymous
   text: project {\n    include std\n}\n
   isBlock: True

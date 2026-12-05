@@ -30,6 +30,7 @@ public sealed class ManifestGoldenTests
     private static readonly (string Name, string Text)[] Blocks =
     [
         ("minimal", "project app {\n}\n"),
+        ("project in comments", "// project file\n/* the projector */ project ecs {\n}\n"),
         ("anonymous", "project {\n    include std\n}\n"),
         ("every key", """
             // the decided example
