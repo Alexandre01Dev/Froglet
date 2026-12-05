@@ -1,3 +1,4 @@
+using Froglet.ProjectSystem;
 using Froglet.Compilation;
 using Froglet.Compilation.Il;
 using Froglet.Diagnostics;
@@ -1117,7 +1118,7 @@ public sealed class LanguageModdingTests
             File.WriteAllText(
                 Path.Combine(directoryPath, "example-shortcuts", "froglet-package.json"),
                 packageJson);
-            File.WriteAllText(Path.Combine(directoryPath, "froglet.fletproj"), manifest);
+            File.WriteAllText(Path.Combine(directoryPath, $"{FletProjectManifest.DefaultFileName}"), manifest);
             string entryPath = Path.Combine(directoryPath, "game.flet");
             File.WriteAllText(entryPath, entrySource);
             return new TemporaryModdingProject(directoryPath, entryPath);

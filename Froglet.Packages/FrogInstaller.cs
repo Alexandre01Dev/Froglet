@@ -232,15 +232,14 @@ public static class FrogInstaller
             throw new FrogPackageException(
                 current is null
                     ? $"There is no {FletPackageLayout.LockFileName}, and --frozen requires one."
-                    : $"{FletPackageLayout.LockFileName} is out of date with froglet.fletproj, and --frozen forbids changing it.",
+                    : $"{FletPackageLayout.LockFileName} is out of date with {FletProjectManifest.DefaultFileName}, and --frozen forbids changing it.",
                 "Run 'frog install' without --frozen, then commit the new lock.");
         }
 
         Dictionary<string, string> state = ReadState(project);
         List<FletLockedLibrary> toInstall = resolved.Packages
             .Where(package => !state.TryGetValue(package.Name, out string? integrity) || integrity != package.Integrity ||
-                              !File.Exists(Path.Combine(FletPackageLayout.PackageDirectory(project.Directory, package.Name),
-                                  FletProjectManifest.DefaultFileName)))
+                              !FletProjectManifest.ExistsIn(FletPackageLayout.PackageDirectory(project.Directory, package.Name)))
             .ToList();
 
         // Download (or take from the cache) everything first: nothing is unpacked until every
@@ -505,7 +504,7 @@ public static class FrogInstaller
         }
         else
         {
-            path = Path.Combine(FletPackageLayout.PackageDirectory(project.Directory, package.Name), FletProjectManifest.DefaultFileName);
+            path = FletProjectManifest.PathIn(FletPackageLayout.PackageDirectory(project.Directory, package.Name));
             text = File.ReadAllText(path);
         }
         FletProjectManifestResult result = FletProjectManifest.ParsePackageManifest(text, path);
@@ -566,7 +565,7 @@ public static class FrogInstaller
 
     private static string? InstalledVersion(string folder)
     {
-        string manifest = Path.Combine(folder, FletProjectManifest.DefaultFileName);
+        string manifest = FletProjectManifest.PathIn(folder);
         return File.Exists(manifest)
             ? FletProjectManifest.ParsePackageManifest(File.ReadAllText(manifest), manifest).Manifest?.Package.Version?.ToString()
             : null;
@@ -574,7 +573,7 @@ public static class FrogInstaller
 
     private static void VerifyExtracted(string folder, FletLockedLibrary package)
     {
-        string manifestPath = Path.Combine(folder, FletProjectManifest.DefaultFileName);
+        string manifestPath = FletProjectManifest.PathIn(folder);
         FletProjectManifestResult result = FletProjectManifest.ParsePackageManifest(
             File.Exists(manifestPath) ? File.ReadAllText(manifestPath) : "", manifestPath);
         FletPackageMetadata? metadata = result.Manifest?.Package;
@@ -663,8 +662,8 @@ public static class FrogPublisher
         if (package.Name is null || package.Version is null)
         {
             throw new FrogPackageException(
-                "This project is not a library yet: it needs 'name' and 'version' lines in froglet.fletproj.",
-                "Add for example the lines 'name my_package' and 'version 0.1.0'.");
+                $"This project is not a library yet: its {FletProjectManifest.DefaultFileName} needs a name and a version.",
+                "Write for example: project my_package { version = \"0.1.0\" }");
         }
 
         // A package's files sit under its short name, whatever its owner: frogengine.paged_map has paged_map.flet.
@@ -684,7 +683,7 @@ public static class FrogPublisher
             warnings.Add($"'{package.Name}' has no owner: frogpkg only takes new packages named owner.name " +
                 $"(for example 'yourname.{package.Name}'); a folder registry or 'frog registry serve' still takes it.");
         if (package.FrogletVersion is null)
-            warnings.Add("No 'froglet' line: add for example 'froglet 0.1' to state the language version the package targets.");
+            warnings.Add("No 'froglet' entry: add for example froglet = \"0.1\" to state the language version the package targets.");
         if (package.Description is null)
             warnings.Add("No 'description': it is what frog search shows.");
         foreach (FletNativeLibrary native in package.NativeLibraries)
@@ -705,7 +704,7 @@ public static class FrogPublisher
         // The registry applies the same rules to what it receives; checking here first means nothing is sent.
         FrogPublishRules.Validate(package, files);
         if (!FrogPublishRules.HasLicenseFile(files))
-            warnings.Add($"No LICENSE file: the 'license {package.License}' line is required, the full text is recommended.");
+            warnings.Add($"No LICENSE file: license = \"{package.License}\" is required, the full text is recommended.");
         return new FrogPackPreview(package.Name, package.Version.ToString(), archive, FrogArchive.Integrity(archive),
             files, warnings);
     }

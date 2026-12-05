@@ -2,8 +2,9 @@
 # Moves a project from a package's old name to owner.name, offline, on this machine:
 #   1. a folder registry gets the old 'text' 0.1.0 and its new home 'alice.text' 0.2.0,
 #   2. frog registry move marks 'text' as moved to 'alice.text',
-#   3. the app, still written with 'text', installs (with a deprecation note) and runs,
-#   4. frog migrate --check fails, frog migrate rewrites the manifest, main.flet and the README,
+#   3. the app, still written with 'text' in an old froglet.fletproj, installs (with a deprecation note) and runs,
+#   4. frog migrate --check fails; frog migrate writes project.pad (the block format, 'alice.text') in place of
+#      froglet.fletproj, and rewrites main.flet and the README,
 #   5. the app runs again, and frog.lock pins alice.text with no alias left.
 # Everything happens in a temporary folder with a private FROG_HOME: these sources and ~/.frog stay untouched.
 #
@@ -29,7 +30,7 @@ mkdir -p "$FROG_REGISTRY"
 # The same library twice: under its old name, and under its owner (the files are the same, only the name moved).
 cp -R "$HERE/../libraries/text" "$WORK/text"
 mkdir -p "$WORK/alice-text"
-cp "$HERE/owned-text/froglet.fletproj" "$WORK/alice-text/"
+cp "$HERE/owned-text/project.pad" "$WORK/alice-text/"
 cp "$HERE/../libraries/text/text.flet" "$WORK/alice-text/"
 cp -R "$HERE/app" "$WORK/app"
 
@@ -56,8 +57,13 @@ fi
 step "frog migrate"
 "$FROG" migrate --plain
 
-step "cat froglet.fletproj main.flet"
-grep '^dependency' froglet.fletproj
+step "cat project.pad main.flet"
+if [[ -e froglet.fletproj ]]; then
+    echo "frog migrate left froglet.fletproj behind" >&2
+    exit 1
+fi
+cat project.pad
+grep -q 'alice.text = "^0.2"' project.pad || { echo "project.pad does not depend on alice.text" >&2; exit 1; }
 grep '^import' main.flet
 step "frog run"
 "$FROG" run --plain

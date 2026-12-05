@@ -1,5 +1,6 @@
-# froglet.fletproj — an application written before owners: it depends on 'text', which moved to 'alice.text'.
-# run.sh installs and runs it as it is, then lets frog migrate rewrite it.
+# froglet.fletproj — an application written before owners and before project.pad: it depends on 'text', which moved
+# to 'alice.text', in the old line format.
+# run.sh installs and runs it as it is, then lets frog migrate rewrite it as project.pad with the new name.
 name        greeter
 version     0.1.0
 froglet     0.1

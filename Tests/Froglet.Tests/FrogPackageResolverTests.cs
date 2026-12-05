@@ -366,7 +366,7 @@ public sealed class FrogPackageResolverTests
             dependency http >=0.3.0 <0.5.0   # with a comment
             native sqlite3 osx-arm64 native/osx-arm64/libsqlite3.dylib
             native sqlite3 linux-x64 native/linux-x64/libsqlite3.so
-            """, "/tmp/froglet.fletproj");
+            """, "/tmp/" + FletProjectManifest.DefaultFileName);
 
         Assert.True(result.IsSuccess, string.Join("\n", result.Diagnostics));
         FletPackageMetadata package = result.Manifest!.Package;

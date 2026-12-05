@@ -1,0 +1,11 @@
+// Example project installing the external language-shortcut package.
+project {
+    include std
+    extensions = ["example-shortcuts"]
+    features {
+        example.components  = []
+        example.storage     = []
+        example.singleton   = [compiler]
+        example.annotations = [compiler]
+    }
+}

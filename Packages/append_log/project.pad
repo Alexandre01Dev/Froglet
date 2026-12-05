@@ -1,0 +1,16 @@
+// project.pad — an append-only log of byte records, written in checksummed, compressed blocks.
+project append_log {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "Append-only log of byte records in checksummed LZ4 blocks, with an index by position and by key"
+    license     = "MIT OR Apache-2.0"
+    keywords    = ["log", "append", "blocks", "checksum", "index", "storage"]
+
+    include std
+
+    dependencies {
+        byte_buffer   = "^0.1.0"
+        lz4_block     = "^0.1.0"
+        block_storage = "^0.1.0"
+    }
+}

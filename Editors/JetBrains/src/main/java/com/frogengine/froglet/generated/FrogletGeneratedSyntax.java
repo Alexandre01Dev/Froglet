@@ -236,6 +236,7 @@ public final class FrogletGeneratedSyntax {
         false,
         true,
         new ProjectManifest(
+            "project.pad",
             "froglet.fletproj",
             "include",
             "#",
@@ -3018,7 +3019,7 @@ public final class FrogletGeneratedSyntax {
             "FLET1472",
             "'as' between two numeric types: a cast never converts a number; use Int(x) or Float(x)."
         ),
-        new DiagnosticInfo("FLET1501", "Invalid froglet.fletproj declaration or native module name."),
+        new DiagnosticInfo("FLET1501", "Unknown project.pad setting, or invalid native module name."),
         new DiagnosticInfo("FLET1502", "Duplicate project auto-include."),
         new DiagnosticInfo("FLET1503", "Project manifest cannot be read."),
         new DiagnosticInfo("FLET1504", "Auto-included native module is not registered by the host."),
@@ -3233,6 +3234,7 @@ public final class FrogletGeneratedSyntax {
 
     public record ProjectManifest(
         String fileName,
+        String legacyFileName,
         String declarationKeyword,
         String commentPrefix,
         boolean optionalSemicolon,

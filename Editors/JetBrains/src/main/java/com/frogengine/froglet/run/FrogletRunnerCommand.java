@@ -1,5 +1,6 @@
 package com.frogengine.froglet.run;
 
+import com.frogengine.froglet.generated.FrogletGeneratedSyntax;
 import org.jetbrains.annotations.Nullable;
 
 import java.nio.file.Files;
@@ -42,7 +43,9 @@ public final class FrogletRunnerCommand {
             command.addAll(List.of("--event", options.eventName().strip()));
             for (String argument : options.arguments()) command.addAll(List.of("--arg", argument));
         } else if (!options.arguments().isEmpty()) {
-            if (!entryFile.toString().toLowerCase(java.util.Locale.ROOT).endsWith(".fletproj")) {
+            String entryName = entryFile.getFileName().toString();
+            if (!entryName.equalsIgnoreCase(FrogletGeneratedSyntax.MODULES.projectManifest().fileName()) &&
+                !entryName.equalsIgnoreCase(FrogletGeneratedSyntax.MODULES.projectManifest().legacyFileName())) {
                 throw new IllegalArgumentException("Function/event arguments require a startup target selection.");
             }
         }

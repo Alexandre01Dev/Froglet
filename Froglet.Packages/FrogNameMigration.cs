@@ -20,8 +20,8 @@ public sealed record FrogMigrationReport(IReadOnlyDictionary<string, string> Ren
 /// <c>frog migrate</c> for names: rewrites a project from the names packages had before owners to <c>owner.name</c>
 /// (<c>paged_map</c> → <c>frogengine.paged_map</c>). What moved comes from the lock's aliases and the registry
 /// (<see cref="FrogPackageIndex.MovedTo"/>); with an owner, the project's own legacy name moves too
-/// (<c>name paged_list</c> → <c>name frogengine.paged_list</c>). It rewrites the manifest's dependency lines and name
-/// line, and the first segment of every <c>import</c> and <c>include</c> path in the project's <c>.flet</c> files and in
+/// (<c>project paged_list {</c> → <c>project frogengine.paged_list {</c>). It rewrites the manifest's dependency keys
+/// and name, in either format, and the first segment of every <c>import</c> and <c>include</c> path in the project's <c>.flet</c> files and in
 /// the <c>froglet</c> code blocks of its Markdown files. A package's files keep their layout (<c>paged_list.flet</c>,
 /// <c>paged_list/</c>): only names change. Nothing is touched under <c>.frog/</c>, <c>bin/</c>, <c>obj/</c> or a hidden
 /// folder.
@@ -66,24 +66,57 @@ public static partial class FrogNameMigration
         return renames;
     }
 
-    /// <summary>Applies <paramref name="renames"/> to the project in <paramref name="directory"/>; writes only when <paramref name="write"/>.</summary>
+    /// <summary>
+    /// Whether <see cref="FindRenamesAsync"/> needs the registry for this project: a dependency still has a name without
+    /// an owner, is not from git, and is not already resolved through an alias of the lock. A project that already uses
+    /// <c>owner.name</c> everywhere is migrated without the network.
+    /// </summary>
+    public static bool NeedsRegistry(FrogProject project)
+    {
+        FletDependencyLock? locked = project.ReadLock();
+        return project.Manifest.Dependencies.Any(dependency =>
+            FletPackageNaming.IsLegacy(dependency.Name) &&
+            !FletGitSource.LooksLikeGit(dependency.Requirement) &&
+            locked?.Aliases.ContainsKey(dependency.Name) != true);
+    }
+
+    /// <summary>
+    /// Applies <paramref name="renames"/> to the project in <paramref name="directory"/>: its manifest
+    /// (<see cref="FletProjectManifest.DefaultFileName"/>, or the legacy one where that is what the folder has) and its
+    /// sources (<see cref="RewriteSources"/>). Writes only when <paramref name="write"/>.
+    /// </summary>
     public static FrogMigrationReport Apply(string directory, IReadOnlyDictionary<string, string> renames, bool write)
     {
         List<FrogMigratedFile> files = [];
         if (renames.Count == 0)
             return new FrogMigrationReport(renames, files, write);
-        string manifestPath = Path.Combine(directory, FletProjectManifest.DefaultFileName);
-        Dictionary<string, string> outputs = new(StringComparer.Ordinal);
-        if (File.Exists(manifestPath))
+        if (FletProjectManifest.FindIn(directory) is { } manifestPath)
         {
             string text = File.ReadAllText(manifestPath, Encoding.UTF8);
             string rewritten = RewriteManifest(text, renames, out int changes);
             if (changes > 0)
             {
-                files.Add(new FrogMigratedFile(FletProjectManifest.DefaultFileName, changes));
-                outputs[manifestPath] = rewritten;
+                files.Add(new FrogMigratedFile(Path.GetFileName(manifestPath), changes));
+                if (write)
+                    Write(manifestPath, rewritten);
             }
         }
+        files.AddRange(RewriteSources(directory, renames, write));
+        files.Sort((left, right) => string.CompareOrdinal(left.Path, right.Path));
+        return new FrogMigrationReport(renames, files, write);
+    }
+
+    /// <summary>
+    /// The project's sources with <paramref name="renames"/> applied: the first segment of every import and include path
+    /// in its <c>.flet</c> files and in the <c>froglet</c> code blocks of its Markdown files. The manifest is left to the
+    /// caller (<c>frog migrate</c> renames it in the text it converts, and writes it once). Writes only when
+    /// <paramref name="write"/>; returns the files that change, paths relative to <paramref name="directory"/>.
+    /// </summary>
+    public static IReadOnlyList<FrogMigratedFile> RewriteSources(string directory, IReadOnlyDictionary<string, string> renames, bool write)
+    {
+        List<FrogMigratedFile> files = [];
+        if (renames.Count == 0)
+            return files;
         foreach (string path in SourceFiles(directory))
         {
             string text = File.ReadAllText(path, Encoding.UTF8);
@@ -92,18 +125,20 @@ public static partial class FrogNameMigration
             if (changes == 0)
                 continue;
             files.Add(new FrogMigratedFile(Path.GetRelativePath(directory, path).Replace('\\', '/'), changes));
-            outputs[path] = rewritten;
-        }
-        if (write)
-        {
-            foreach ((string path, string text) in outputs)
-                File.WriteAllText(path, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            if (write)
+                Write(path, rewritten);
         }
         files.Sort((left, right) => string.CompareOrdinal(left.Path, right.Path));
-        return new FrogMigrationReport(renames, files, write);
+        return files;
     }
 
-    /// <summary>The manifest with its dependency lines and its name line renamed.</summary>
+    private static void Write(string path, string text) =>
+        File.WriteAllText(path, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+
+    /// <summary>
+    /// The manifest with its dependencies and its name renamed: the keys of its <c>dependencies</c> blocks and the name of
+    /// its project block, or its <c>dependency</c> and <c>name</c> lines in the line format. Comments stay.
+    /// </summary>
     public static string RewriteManifest(string text, IReadOnlyDictionary<string, string> renames, out int changes)
     {
         changes = 0;
@@ -178,7 +213,7 @@ public static partial class FrogNameMigration
                 if (name.StartsWith('.') || name is "bin" or "obj" or "node_modules")
                     continue;
                 // A nested project is migrated on its own (it has its own manifest and dependencies).
-                if (File.Exists(Path.Combine(sub, FletProjectManifest.DefaultFileName)))
+                if (FletProjectManifest.ExistsIn(sub))
                     continue;
                 pending.Push(sub);
             }

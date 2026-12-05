@@ -52,7 +52,7 @@ public sealed record LanguageManifest
     public const int MaximumBytes = 256 * 1024;
 
     /// <summary>The analyzers compiled into the server.</summary>
-    public static IReadOnlyList<string> KnownAnalyzers { get; } = ["froglet", "moss", "declarative", "none"];
+    public static IReadOnlyList<string> KnownAnalyzers { get; } = ["froglet", "froglet-project", "moss", "declarative", "none"];
 
     /// <summary>The token types every LSP client knows (LSP 3.17 §semanticTokens).</summary>
     public static IReadOnlySet<string> StandardTokenTypes { get; } = new HashSet<string>(StringComparer.Ordinal)
@@ -413,7 +413,7 @@ public static class FileNamePattern
     private static readonly Regex PlainName = new("^[A-Za-z0-9._+-]+\\z", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
     private static readonly Regex OneStar = new("^[A-Za-z0-9._+-]*\\*[A-Za-z0-9._+-]*\\z", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
-    /// <summary>Whether <paramref name="name"/> can be a file name of the registry (<c>froglet.fletproj</c>).</summary>
+    /// <summary>Whether <paramref name="name"/> can be a file name of the registry (<c>project.pad</c>).</summary>
     public static bool IsPlainName(string name) =>
         name.Length is > 0 and <= 128 && PlainName.IsMatch(name) && !name.Contains("..", StringComparison.Ordinal) &&
         name != ".";

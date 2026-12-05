@@ -48,6 +48,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         {
             "new" => New(),
             "init" => Init(),
+            "migrate" => await Migrate(),
             "check" => await Check(),
             "test" => await Test(),
             "explain" => Explain(),
@@ -75,7 +76,6 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             "doc" => Doc(),
             "key" => await Key(),
             "yank" => await Yank(),
-            "migrate" => await Migrate(),
             _ => throw new CliUsageException(SuggestCommand(command))
         };
     }
@@ -89,8 +89,8 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
 
     private static readonly string[] Commands =
     [
-        "new", "init", "run", "build", "check", "test", "explain", "add", "remove", "install", "update", "publish", "search", "list",
-        "registry", "mcp", "ai", "debug", "trace", "doc", "key", "yank", "migrate", "setup", "doctor", "help"
+        "new", "init", "migrate", "run", "build", "check", "test", "explain", "add", "remove", "install", "update", "publish", "search", "list",
+        "registry", "mcp", "ai", "debug", "trace", "doc", "key", "yank", "setup", "doctor", "help"
     ];
 
     public static bool IsCommand(string name) => Commands.Contains(name) || name is "fmt" or "format";
@@ -219,7 +219,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     {
         IReadOnlyCollection<string> allowed = AllowedCapabilities();
         CheckNativeFlags();
-        project ??= FrogProject.Load(Environment.CurrentDirectory);
+        project ??= LoadProject(Environment.CurrentDirectory);
         using RegistryScope scope = new(OpenRegistry(project));
         using GitScope git = new(this);
         FrogInstallReport report;
@@ -351,7 +351,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             throw new CliUsageException("name at least one package: frog add json  (or json@^1.2)");
         _ = AllowedCapabilities();
 
-        FrogProject project = FrogProject.Load(Environment.CurrentDirectory);
+        FrogProject project = LoadProject(Environment.CurrentDirectory);
         string original = project.ManifestText;
         string text = original;
         List<string> added = [];
@@ -469,7 +469,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     {
         if (_args.Positionals.Count == 0)
             throw new CliUsageException("name the package to remove: frog remove json");
-        FrogProject project = FrogProject.Load(Environment.CurrentDirectory);
+        FrogProject project = LoadProject(Environment.CurrentDirectory);
         string original = project.ManifestText;
         string text = original;
         foreach (string name in _args.Positionals)
@@ -497,7 +497,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     private async Task<int> Update()
     {
         _ = AllowedCapabilities();
-        FrogProject project = FrogProject.Load(Environment.CurrentDirectory);
+        FrogProject project = LoadProject(Environment.CurrentDirectory);
         FletDependencyLock? current = project.ReadLock();
         List<string> names = [];
         Dictionary<string, string> exact = new(StringComparer.Ordinal);
@@ -524,7 +524,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
 
     private int List()
     {
-        FrogProject project = FrogProject.Load(Environment.CurrentDirectory);
+        FrogProject project = LoadProject(Environment.CurrentDirectory);
         FletDependencyLock? packageLock = project.ReadLock();
         string root = project.Package.Name is null
             ? Path.GetFileName(project.Directory)
@@ -614,11 +614,11 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         return 0;
     }
 
-    private static FrogProject? TryLoad(string directory)
+    private FrogProject? TryLoad(string directory)
     {
         try
         {
-            return FrogProject.LoadExact(directory);
+            return LoadProjectExact(directory);
         }
         catch (FrogPackageException)
         {
@@ -630,7 +630,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
 
     private async Task<int> Publish()
     {
-        FrogProject project = FrogProject.Load(Environment.CurrentDirectory);
+        FrogProject project = LoadProject(Environment.CurrentDirectory);
         FrogPublisher.FrogPackPreview preview;
         using (RiverLoader loader = new(_out, "Checking"))
         {

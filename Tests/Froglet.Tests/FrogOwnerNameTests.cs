@@ -398,6 +398,141 @@ public sealed class FrogOwnerNameTests : IDisposable
             rewritten);
     }
 
+    [Fact]
+    public void ABlockManifestHasOnlyItsKeysAndNameRenamed()
+    {
+        const string manifest = """
+            // project.pad
+            project paged_list { // the name moves with --owner
+                version = "0.1.0"
+                // paged_map is used for the cache
+                dependencies {
+                    paged_map = "^0.1" // keep this comment
+                    other     = "^1"
+                }
+                dependencies { text = "^2" }
+            }
+
+            """;
+        Dictionary<string, string> renames = new()
+        {
+            ["paged_map"] = "frogengine.paged_map",
+            ["paged_list"] = "frogengine.paged_list",
+            ["absent"] = "alice.absent",
+        };
+
+        string rewritten = FrogNameMigration.RewriteManifest(manifest, renames, out int changes);
+
+        Assert.Equal(2, changes);
+        Assert.Equal("""
+            // project.pad
+            project frogengine.paged_list { // the name moves with --owner
+                version = "0.1.0"
+                // paged_map is used for the cache
+                dependencies {
+                    frogengine.paged_map = "^0.1" // keep this comment
+                    other     = "^1"
+                }
+                dependencies { text = "^2" }
+            }
+
+            """, rewritten);
+        FletProjectManifest parsed = FletProjectManifest.ParsePackageManifest(rewritten).Manifest!;
+        Assert.Equal("frogengine.paged_list", parsed.Package.Name);
+        Assert.Contains(parsed.Dependencies, dependency => dependency.Name == "frogengine.paged_map");
+        Assert.DoesNotContain(parsed.Dependencies, dependency => dependency.Name == "paged_map");
+    }
+
+    [Fact]
+    public void ABlockManifestNameIsSetOnlyWhenItDiffers()
+    {
+        const string manifest = "project frogengine.paged_list {\n    version = \"0.1.0\"\n}\n";
+        Assert.Equal(manifest, FrogManifestEditor.SetName(manifest, "frogengine.paged_list", out bool same));
+        Assert.False(same);
+        Assert.Equal(manifest, FrogManifestEditor.RenameDependency(manifest, "paged_map", "frogengine.paged_map", out bool renamed));
+        Assert.False(renamed);
+        // An application has no name: nothing to set.
+        Assert.Equal("project {\n}\n", FrogManifestEditor.SetName("project {\n}\n", "alice.app", out bool unnamed));
+        Assert.False(unnamed);
+    }
+
+    [Fact]
+    public void AManifestOfTheOldKindIsConvertedThenRenamedInOneText()
+    {
+        // What frog migrate does to a folder that still has froglet.fletproj: the line format becomes the project
+        // block, and the names are renamed in that text, so project.pad is written once.
+        const string legacy = "# the greeter\nname paged_list\nversion 0.1.0\nfroglet 0.1\ninclude std\ndependency paged_map ^0.1 # cache\ndependency other ^1\n";
+        FletManifestMigrationResult converted = FletManifestMigration.Migrate(legacy, FletProjectManifest.LegacyFileName);
+        Assert.True(converted.IsSuccess, converted.Error);
+        Assert.True(converted.Changed);
+
+        string rewritten = FrogNameMigration.RewriteManifest(converted.Text,
+            new Dictionary<string, string> { ["paged_map"] = "frogengine.paged_map", ["paged_list"] = "frogengine.paged_list" },
+            out int changes);
+
+        Assert.Equal(2, changes);
+        Assert.True(FletManifestSyntax.IsBlock(rewritten));
+        Assert.StartsWith("// the greeter", rewritten);
+        Assert.Contains("project frogengine.paged_list {", rewritten);
+        Assert.Contains("// cache", rewritten);
+        Assert.DoesNotContain("paged_map =", rewritten.Replace("frogengine.paged_map =", "", StringComparison.Ordinal));
+        FletProjectManifestResult parsed = FletProjectManifest.ParsePackageManifest(rewritten);
+        Assert.Empty(parsed.Diagnostics);
+        Assert.Equal("frogengine.paged_list", parsed.Manifest!.Package.Name);
+        Assert.Equal(["frogengine.paged_map", "other"], parsed.Manifest.Dependencies.Select(dependency => dependency.Name).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task ABlockProjectIsMigratedAndItsSourcesWithIt()
+    {
+        MemoryRegistry registry = MovedRegistry();
+        string app = Path.Combine(_root, "projects", "block-app");
+        Directory.CreateDirectory(Path.Combine(app, "nested"));
+        File.WriteAllText(Path.Combine(app, FletProjectManifest.DefaultFileName), """
+            project app {
+                version = "0.1.0"
+                include std
+                dependencies { paged_map = "^0.1" }
+            }
+
+            """);
+        File.WriteAllText(Path.Combine(app, "main.flet"), "import paged_map.{put};\n");
+        // A nested project, in either format, is migrated on its own.
+        File.WriteAllText(Path.Combine(app, "nested", FletProjectManifest.LegacyFileName), "name nested\n");
+        File.WriteAllText(Path.Combine(app, "nested", "n.flet"), "import paged_map.{put};\n");
+
+        FrogProject project = FrogProject.Load(app);
+        Assert.True(FrogNameMigration.NeedsRegistry(project));
+        Dictionary<string, string> renames = await FrogNameMigration.FindRenamesAsync(project, registry);
+        Assert.Equal("frogengine.paged_map", renames["paged_map"]);
+
+        FrogMigrationReport report = FrogNameMigration.Apply(app, renames, write: true);
+
+        Assert.Equal(["main.flet", FletProjectManifest.DefaultFileName], report.Files.Select(file => file.Path));
+        Assert.Contains("dependencies { frogengine.paged_map = \"^0.1\" }", File.ReadAllText(Path.Combine(app, FletProjectManifest.DefaultFileName)));
+        Assert.Equal("import frogengine.paged_map.{put};\n", File.ReadAllText(Path.Combine(app, "main.flet")));
+        Assert.Equal("import paged_map.{put};\n", File.ReadAllText(Path.Combine(app, "nested", "n.flet")));
+        // Every name has an owner now: a second pass needs no registry and changes nothing.
+        FrogProject after = FrogProject.Load(app);
+        Assert.False(FrogNameMigration.NeedsRegistry(after));
+        Assert.Empty(FrogNameMigration.Apply(app, await FrogNameMigration.FindRenamesAsync(after, registry: null), write: true).Files);
+    }
+
+    [Fact]
+    public void SourcesAreRewrittenWithoutTheManifest()
+    {
+        string app = Project("sources-only", "name app\ndependency paged_map ^0.1\n", ("main.flet", "import paged_map.{put};\n"));
+        Dictionary<string, string> renames = new() { ["paged_map"] = "frogengine.paged_map" };
+
+        IReadOnlyList<FrogMigratedFile> files = FrogNameMigration.RewriteSources(app, renames, write: false);
+        Assert.Equal(["main.flet"], files.Select(file => file.Path));
+        Assert.Equal("import paged_map.{put};\n", File.ReadAllText(Path.Combine(app, "main.flet")));
+
+        FrogNameMigration.RewriteSources(app, renames, write: true);
+        Assert.Equal("import frogengine.paged_map.{put};\n", File.ReadAllText(Path.Combine(app, "main.flet")));
+        Assert.Contains("dependency paged_map ^0.1", File.ReadAllText(Path.Combine(app, FletProjectManifest.LegacyFileName)));
+    }
+
     // ───────────────────────────── helpers ─────────────────────────────
 
     private string TextPackage(string name, string version) => Project(name + "-" + version, $"""

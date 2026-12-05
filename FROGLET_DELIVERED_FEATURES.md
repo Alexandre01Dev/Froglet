@@ -275,7 +275,7 @@ Primary evidence: `Froglet/Compilation`, `Froglet/Runtime`, `Tests/Froglet.Tests
 - [x] Import aliases and strict collision diagnostics
 - [x] Direct and aliased `include` for source and native modules
 - [x] Imported source classes, structs, interfaces, functions, and event contracts
-- [x] `froglet.fletproj` project loading and deterministic auto-includes
+- [x] `project.pad` project loading and deterministic auto-includes
 - [x] Root, named-function, and event startup declarations
 - [x] Typed startup arguments
 - [x] Deterministic CLI overrides for root, function, and event startup
@@ -409,7 +409,7 @@ Primary evidence: `Froglet.InterfaceModel`, `Froglet/Hosting`, `Froglet/Standard
 - [x] Records of `Int`/`Float`/`Bool` fields passed and returned by value as C structs (register aggregates and
   hidden-pointer returns alike), never allocated by the C backend when taken apart
 - [x] Two-part opt-in: `FletHostBuilder.AllowNativeLibraries` (`FLET1850` without it, `FLET3101` at runtime) and a
-  `native <library>` line per library in `froglet.fletproj` (`FLET1851`)
+  `native <library>` line per library in `project.pad` (`FLET1851`)
 - [x] Logical library names resolved by host mapping, path, `c`/`m`, then platform conventions; lazy resolution with
   `FLET3102` (library) and `FLET3103` (symbol) runtime errors instead of crashes
 - [x] VM calls through per-signature `calli unmanaged cdecl` stubs; typed IL calls scalars directly with the address

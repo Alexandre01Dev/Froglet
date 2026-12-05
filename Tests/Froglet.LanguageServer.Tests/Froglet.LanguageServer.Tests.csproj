@@ -37,7 +37,7 @@
     <Content Include="..\..\Examples\Froglet\**\*.flet"
              Link="Examples\%(RecursiveDir)%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="..\..\Examples\Froglet\**\*.fletproj"
+    <Content Include="..\..\Examples\Froglet\**\*.pad;..\..\Examples\Froglet\**\*.fletproj"
              Link="Examples\%(RecursiveDir)%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

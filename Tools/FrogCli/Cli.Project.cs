@@ -44,6 +44,7 @@ internal sealed partial class Cli
         [
             ("new <name>", "create a project in a new folder (--template app|lib|game|web)"),
             ("init [folder]", "make a project of an existing folder"),
+            ("migrate [folder]", $"rewrite {FletProjectManifest.DefaultFileName} as a project block, old package names as owner.name"),
         ]);
         Section("Develop",
         [
@@ -63,7 +64,6 @@ internal sealed partial class Cli
             ("install [--frozen]", "install what frog.lock pins, or create it"),
             ("update [package[@version]…]", "move to the newest allowed versions"),
             ("list", "show the dependency tree"),
-            ("migrate [--owner <o>] [--check]", "rewrite old package names to owner.name"),
         ]);
         Section("Registry",
         [
@@ -93,7 +93,7 @@ internal sealed partial class Cli
             ("-h, --help", "detailed help: frog help <command>"),
         ]);
         _out.Line();
-        _out.Line(_out.Dim("  Default registry: FROG_REGISTRY, else the manifest's 'registry' line, else the"));
+        _out.Line(_out.Dim("  Default registry: FROG_REGISTRY, else the manifest's 'registry' entry, else the"));
         _out.Line(_out.Dim($"  'registry' of {DisplayPath(FrogUserConfig.DefaultPath)} (frog setup writes it), else the local"));
         _out.Line(_out.Dim($"  folder {DisplayPath(FrogPaths.DefaultRegistry)} (works offline)."));
         _out.Line();
@@ -131,6 +131,24 @@ internal sealed partial class Cli
             "Makes a project of a folder: the current one, or the one named.",
             "A folder that already holds .flet files only gains a manifest and a .gitignore;",
             "an empty one gets the whole template, as frog new would write it.",
+        ]),
+        ["migrate"] = ("migrate [folder] [--recursive] [--check] [--owner <owner>] [--offline] [--no-install]",
+        [
+            $"Rewrites {FletProjectManifest.DefaultFileName} from the line format (name ecs, version 0.1.0…) to the",
+            "project block (project ecs { version = \"0.1.0\" … }), keeping every comment.",
+            "The new text is read back and must say exactly what the old one said, or",
+            $"nothing is written. The line format is read until {FletManifestMigration.EndOfSupport:yyyy-MM-dd}.",
+            "",
+            "Also moves the project from the package names used before owners (paged_map) to",
+            "owner.name (frogengine.paged_map): the manifest's dependencies, and the first part of",
+            "every import and include in its .flet files and in the froglet code blocks of its",
+            "Markdown. What moved comes from frog.lock's aliases and from the registry; --offline",
+            "asks only frog.lock. --owner <owner> also renames the project's own package when its",
+            "name has no owner yet (paged_list → frogengine.paged_list); its files keep their layout.",
+            "Then installs, so that frog.lock records the new names; --no-install skips that.",
+            "",
+            "--recursive migrates every project below the folder; --check writes nothing",
+            "and exits with 1 when a manifest is still in the line format or a name is old.",
         ]),
         ["check"] = ("check [file.flet…]",
         [
@@ -174,7 +192,7 @@ internal sealed partial class Cli
         ]),
         ["add"] = ("add <package>[@range]… | git+https://host/user/repo@<tag> | github:user/repo@<tag> [--allow-new]",
         [
-            "Adds a 'dependency' line to the manifest, then installs.",
+            "Adds the package to the manifest's dependencies, then installs.",
             "Without a range, takes the latest published version with a '^': json → json ^1.4.0.",
             "Examples: frog add json   frog add json@~1.2   frog add text@\">=0.3 <0.5\"",
             "",
@@ -191,18 +209,6 @@ internal sealed partial class Cli
             "compiler refuses package code that reaches more.",
             "Versions published less than 24 hours ago are passed over (from an HTTP registry)",
             "unless you name the version (json@1.4.0) or pass --allow-new.",
-        ]),
-        ["migrate"] = ("migrate [--owner <owner>] [--check] [--no-install] [--offline]",
-        [
-            "Rewrites a project from the package names used before owners (paged_map) to owner.name",
-            "(frogengine.paged_map): the dependency lines of the manifest, and the first segment of every",
-            "import and include in the project's .flet files and in the froglet code blocks of its Markdown.",
-            "What moved comes from frog.lock's aliases and from the registry; --offline asks only frog.lock.",
-            "",
-            "--owner <owner> also renames the project's own package, when its name has no owner yet",
-            "(name paged_list → name frogengine.paged_list). A package's files keep their layout.",
-            "--check changes nothing and fails when a name is old (for CI).",
-            "Then installs, so that frog.lock records the new names; --no-install skips that.",
         ]),
         ["remove"] = ("remove <package>…", ["Removes the dependency from the manifest and uninstalls what is no longer needed."]),
         ["install"] = ("install [--frozen] [--allow-capability <c>]… [--allow-new] [--from-source | --prebuilt]",
@@ -282,18 +288,18 @@ internal sealed partial class Cli
         ["publish"] = ("publish [--dry-run] [--token <token>] [--no-sign] [--key file]",
         [
             "Checks that <name>.flet compiles as its users will compile it — held to the",
-            "manifest's 'capabilities' line — packs the project and sends it to the registry.",
+            "manifest's 'capabilities' entry — packs the project and sends it to the registry.",
             "A published version never changes: raise 'version' to publish again.",
             "--dry-run shows the archive without sending anything.",
             "",
-            "Registries require a 'license' line. A package that ships native binaries or",
-            "C/C++/Rust sources is repackaged code: it needs 'upstream <source-url> <version>'",
+            "Registries require a 'license' entry. A package that ships native binaries or",
+            "C/C++/Rust sources is repackaged code: it needs upstream { url = …, version = … }",
             "and the upstream's LICENSE file at its root.",
         ]),
         ["run"] = ("run [file.flet] [--vm | --il | --native] [--entry <function>] [--port <n>] [--max-instructions <n>]",
         [
             "Compiles and runs a Froglet file, inside a project or not.",
-            "Without a file: the manifest's 'startup' line, else the project's main.flet.",
+            "Without a file: the manifest's 'startup' entry, else the project's main.flet.",
             "In a project, dependencies are installed first when needed.",
             "",
             "--vm       the virtual machine (default): runs every Froglet program.",

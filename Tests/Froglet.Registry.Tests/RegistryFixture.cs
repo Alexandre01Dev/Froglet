@@ -1,3 +1,4 @@
+using Froglet.ProjectSystem;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
@@ -86,7 +87,7 @@ public sealed partial class RegistryFixture : IAsyncDisposable
     {
         string folder = Path.Combine(Root, "src-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
-        File.WriteAllText(Path.Combine(folder, "froglet.fletproj"),
+        File.WriteAllText(Path.Combine(folder, $"{FletProjectManifest.DefaultFileName}"),
             $"name {name}\nversion {version}\nlicense MIT\ndescription A test package\n{manifestExtra}\n");
         File.WriteAllText(Path.Combine(folder, Froglet.ProjectSystem.FletPackageNaming.ShortName(name) + ".flet"),
             source ?? "/// Says hello.\n///\n/// Twice if needed.\nexport fun hello(who: String): String {\n    return \"hi \" + who;\n}\n");
@@ -118,7 +119,7 @@ public sealed partial class RegistryFixture : IAsyncDisposable
     /// <summary>An archive with a hand-written docs/ (whatever a hostile publisher writes there), and valid sources.</summary>
     public static byte[] ArchiveWithDocs(string name, IReadOnlyDictionary<string, string> docs, string version = "1.0.0")
     {
-        List<(string, byte[])> entries = [("froglet.fletproj", Manifest(name, version)),
+        List<(string, byte[])> entries = [($"{FletProjectManifest.DefaultFileName}", Manifest(name, version)),
             (name + ".flet", Encoding.UTF8.GetBytes("/// Hello.\nexport fun hello(): String { return \"hi\"; }\n"))];
         entries.AddRange(docs.Select(pair => ("docs/" + pair.Key, Encoding.UTF8.GetBytes(pair.Value))));
         return RawZip([.. entries]);

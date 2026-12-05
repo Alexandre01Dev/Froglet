@@ -167,7 +167,7 @@ public sealed class FletInstalledPackageSet
         if (!packageLock.MatchesManifest(declared))
         {
             diagnostics.Report("FLET1732",
-                $"{FletPackageLayout.LockFileName} does not match the dependencies of froglet.fletproj; run 'frog install'.",
+                $"{FletPackageLayout.LockFileName} does not match the dependencies of {FletProjectManifest.DefaultFileName}; run 'frog install'.",
                 manifestSource, declared.Count > 0 ? SpanOfLine(manifestSource, declared[0].Line) : anchor);
             return null;
         }
@@ -177,7 +177,7 @@ public sealed class FletInstalledPackageSet
         foreach (FletLockedLibrary locked in packageLock.Packages)
         {
             string root = FletPackageLayout.PackageDirectory(projectDirectory, locked.Name);
-            string packageManifestPath = Path.Combine(root, FletProjectManifest.DefaultFileName);
+            string packageManifestPath = FletProjectManifest.PathIn(root);
             if (!File.Exists(packageManifestPath))
             {
                 diagnostics.Report("FLET1733",

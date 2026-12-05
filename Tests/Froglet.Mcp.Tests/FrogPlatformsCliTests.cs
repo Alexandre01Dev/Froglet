@@ -1,3 +1,4 @@
+using Froglet.ProjectSystem;
 using System.Diagnostics;
 using Froglet.Mcp.Tests.Harness;
 using Xunit;
@@ -18,7 +19,7 @@ public sealed class FrogPlatformsCliTests : IDisposable
 
     private void WriteProject(string platforms)
     {
-        _folder.Write("app/froglet.fletproj", $"include std\nstartup main.flet root\nname notes\nversion 1.4.0\n{platforms}\n");
+        _folder.Write($"app/{FletProjectManifest.DefaultFileName}", $"include std\nstartup main.flet root\nname notes\nversion 1.4.0\n{platforms}\n");
         _folder.Write("app/main.flet", """
             abstract fun shape(): String
 
@@ -104,7 +105,7 @@ public sealed class FrogPlatformsCliTests : IDisposable
     {
         if (OperatingSystem.IsWindows())
             return;
-        _folder.Write("app/froglet.fletproj", "include std\nname haptics\nversion 0.1.0\nplatforms mobile\n");
+        _folder.Write($"app/{FletProjectManifest.DefaultFileName}", "include std\nname haptics\nversion 0.1.0\nplatforms mobile\n");
         _folder.Write("app/haptics.flet", "export abstract fun vibrate(milliseconds: Int32): Bool\n");
         _folder.Write("app/haptics.ios.flet",
             "extern \"swift:FrogletHaptics\" fun swiftVibrate(milliseconds: Int32): Bool as \"vibrate\"\n" +

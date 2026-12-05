@@ -6,7 +6,7 @@ namespace Froglet.ProjectSystem;
 /// <summary>Where a project keeps its library-package state, relative to the manifest directory.</summary>
 public static class FletPackageLayout
 {
-    /// <summary>The lockfile written by <c>frog</c> next to <c>froglet.fletproj</c>.</summary>
+    /// <summary>The lockfile written by <c>frog</c> next to <c>project.pad</c>.</summary>
     public const string LockFileName = "frog.lock";
 
     /// <summary>The project-local state folder; never committed.</summary>

@@ -6,9 +6,9 @@ namespace Froglet.Packages;
 /// What every registry requires of a published package, checked by <c>frog publish</c> before it sends anything and
 /// again by the registry (folder or server) on the archive it receives, so the two never disagree:
 /// <list type="bullet">
-/// <item>a <c>license</c> line;</item>
+/// <item>a <c>license</c> entry;</item>
 /// <item>for repackaged code — a package that ships native binaries or C/C++/Rust sources, which are someone else's
-/// code — at least one <c>upstream &lt;source-url&gt; &lt;version&gt;</c> line;</item>
+/// code — at least one <c>upstream { url = …, version = … }</c> entry;</item>
 /// <item>for a package with an <c>upstream</c>, the upstream licence itself: a <c>LICENSE</c> (or <c>LICENCE</c>,
 /// <c>COPYING</c>, any extension) file at the package root.</item>
 /// </list>
@@ -31,7 +31,7 @@ public static class FrogPublishRules
         {
             throw new FrogPackageException(
                 $"'{name}' does not state its license, and a registry only accepts packages that do.",
-                "Add a 'license' line to froglet.fletproj with an SPDX identifier, for example 'license MIT'.");
+                $"Add a license to {FletProjectManifest.DefaultFileName} with an SPDX identifier, for example license = \"MIT\".");
         }
 
         string? foreign = ForeignCodeExample(package, files);
@@ -39,15 +39,15 @@ public static class FrogPublishRules
         {
             throw new FrogPackageException(
                 $"'{name}' ships {foreign}, which is repackaged code, but does not say where it comes from.",
-                "Add 'upstream <source-url> <version>' to froglet.fletproj, for example " +
-                "'upstream https://sqlite.org/2024/sqlite-amalgamation-3460000.zip 3.46.0'.");
+                $"Add where it comes from to {FletProjectManifest.DefaultFileName}, for example " +
+                "upstream { url = \"https://sqlite.org/2024/sqlite-amalgamation-3460000.zip\", version = \"3.46.0\" }.");
         }
 
         if ((foreign is not null || package.Upstreams.Count > 0) && !HasLicenseFile(files))
         {
             throw new FrogPackageException(
                 $"'{name}' repackages upstream code but carries no license file: the upstream license must travel with it.",
-                "Put the upstream's LICENSE (or COPYING) file at the package root, next to froglet.fletproj.");
+                $"Put the upstream's LICENSE (or COPYING) file at the package root, next to {FletProjectManifest.DefaultFileName}.");
         }
 
         ValidateNatives(package, files, name);
@@ -75,7 +75,7 @@ public static class FrogPublishRules
         {
             throw new FrogPackageException(
                 $"'{name}' carries native code but does not declare the '{FletCapabilities.Ffi}' capability.",
-                $"Add 'capabilities {FletCapabilities.Ffi}' to froglet.fletproj: whoever adds the package then sees that it " +
+                $"Add 'capabilities {FletCapabilities.Ffi}' to the project block of {FletProjectManifest.DefaultFileName}: whoever adds the package then sees that it " +
                 "runs native code.");
         }
         foreach (FletNativeDownload download in package.NativeDownloads)

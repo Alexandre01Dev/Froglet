@@ -77,7 +77,8 @@ module.exports = {
     "supportsReExports": false,
     "supportsQualifiedCalls": true,
     "projectManifest": {
-      "fileName": "froglet.fletproj",
+      "fileName": "project.pad",
+      "legacyFileName": "froglet.fletproj",
       "declarationKeyword": "include",
       "commentPrefix": "#",
       "optionalSemicolon": true,
@@ -4313,7 +4314,7 @@ module.exports = {
     },
     {
       "code": "FLET1501",
-      "summary": "Invalid froglet.fletproj declaration or native module name."
+      "summary": "Unknown project.pad setting, or invalid native module name."
     },
     {
       "code": "FLET1502",

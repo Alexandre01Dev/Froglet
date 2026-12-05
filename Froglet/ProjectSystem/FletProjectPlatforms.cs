@@ -8,7 +8,7 @@ namespace Froglet.ProjectSystem;
 public sealed record FletManifestWord(string Text, TextSpan Span, bool Quoted);
 
 /// <summary>
-/// A <c>capability &lt;name&gt; …</c> line of <c>froglet.fletproj</c> (FROGLET_SPEC.md §15.4.8): what the application
+/// A <c>capability &lt;name&gt; …</c> line of <c>project.pad</c> (FROGLET_SPEC.md §15.4.8): what the application
 /// asks of the system it runs on. For a device capability the first quoted word is the reason the system shows, and
 /// the others the options of the table; a host capability's words are the host's alone.
 /// </summary>
@@ -38,7 +38,7 @@ public sealed record FletSettingLine(
 }
 
 /// <summary>
-/// What <c>froglet.fletproj</c> says of platforms (FROGLET_SPEC.md §15.4): the <c>platforms</c> line, the
+/// What <c>project.pad</c> says of platforms (FROGLET_SPEC.md §15.4): the <c>platforms</c> line, the
 /// <c>capability</c> lines, the <c>app</c> lines and each platform's settings.
 /// </summary>
 /// <example>
@@ -142,6 +142,13 @@ internal sealed class FletProjectPlatformsReader
         List<FletManifestWord>? words = Tokenize(lineStart, lineEnd, diagnostics);
         if (words is null || words.Count == 0)
             return;
+        AddWords(words);
+    }
+
+    /// <summary>Takes one setting already split into words (the project block's, Docs/MANIFEST.md).</summary>
+    public void AddWords(IReadOnlyList<FletManifestWord> line)
+    {
+        List<FletManifestWord> words = [.. line];
         switch (words[0].Text)
         {
             case "platforms":
