@@ -435,9 +435,12 @@ public sealed class FletHostBuilder
             generatedModules.TryAdd(
                 StandardLibrary.Memory.StandardMemoryModule.Name,
                 new StandardLibrary.Memory.StandardMemoryModule(_buildTarget));
-            generatedModules.TryAdd(
-                StandardLibrary.SystemInfo.StandardSystemModule.Name,
-                new StandardLibrary.SystemInfo.StandardSystemModule(_buildTarget));
+            // (std.system decodes its host's answers with std.json: a host without it offers no std.system, rather
+            // than one that fails inside the module the compiler wrote.)
+            if (moduleNames.Contains(StandardLibrary.Dom.StandardJsonModule.ModuleName))
+                generatedModules.TryAdd(
+                    StandardLibrary.SystemInfo.StandardSystemModule.Name,
+                    new StandardLibrary.SystemInfo.StandardSystemModule(_buildTarget));
             generatedModules.TryAdd(
                 StandardLibrary.Permissions.StandardPermissionsModule.Name,
                 new StandardLibrary.Permissions.StandardPermissionsModule());

@@ -269,6 +269,25 @@ public sealed class SystemModuleTests : IDisposable
         Assert.True(FletCompilation.Create(source, entry).Compile(host).IsSuccess);
     }
 
+    /// <summary>A host without std.json offers no std.system: the include is refused where it is written.</summary>
+    [Fact]
+    public void AHostWithoutJsonOffersNoSystemModule()
+    {
+        const string source = "include std.system as system;\nprint(system.available());\n";
+        FletHost host = new FletHostBuilder()
+            .AddStandardLoweringHandlers()
+            .AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true)
+            .Build();
+        string entry = Entry();
+        File.WriteAllText(entry, source);
+        FletCompilationResult result = FletCompilation.Create(source, entry).Compile(host);
+        Assert.False(result.IsSuccess);
+        // (The include, where it is written; the manifest's line then reaches nothing, FLET4203. Nothing inside the
+        // module the compiler would have written.)
+        Assert.Contains(result.Diagnostics, diagnostic => diagnostic.FilePath == entry && diagnostic.Position.Line == 1);
+        Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.FilePath is { } path && path.StartsWith("<generated", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void TheModuleStandsForTheSystemCapability()
     {

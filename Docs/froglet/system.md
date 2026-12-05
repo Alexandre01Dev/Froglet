@@ -20,7 +20,7 @@ if (system.available()) {
 
 | Where | What answers | Without it |
 |---|---|---|
-| a native library (`frog build --lib`) attached to a page | the page host, operation 190 ([c-abi.md](c-abi.md)); LilyFrame's host answers only a page granted `system` (FrogLight's `--grant system`, never inferred) | FLET3006 |
+| a native library (`frog build --lib`) attached to a page | the page host, operation 190 ([c-abi.md](c-abi.md)); LilyFrame's host answers only an app launched with FrogLight's `--app --grant froglet-native --grant system` (never a manifest's request, never a site's page, never inferred) | FLET3006 |
 | the virtual machine and typed IL | the `IFletSystemHost` the host installs on `NativeSystemModule` (`std` registers one that refuses) | FLET3006 |
 | a web build | nothing: a page in a browser cannot read the machine | FLET3006 |
 
@@ -41,13 +41,24 @@ Every figure the system did not give is `null`, never a plausible zero.
 | `footprints(pids): List<Footprint>` | what each holds by category (`dirty`, `clean`, `regions`); a process gone is left out |
 | `memory(pids, gpu): List<Memory>` | each footprint as a list shows it, with the GPU's memory of the pids of `gpu` |
 | `counters(pids): List<Counters>` | CPU time, threads, disk read and written, GPU time |
-| `bridges(pids): List<Bridge>` | the JavaScript bridge library each maps |
+| `bridges(pids): List<Bridge>` | the JavaScript bridge library each maps (Linux; none on Windows, where listing a process's modules needs a right that reads its memory) |
 | `machine(): Machine` | the processor, its cores, the memory in bytes, the display adapters |
-| `stats(folder): Map<String, Json>` | a stats folder's `<pid>-<n>.json` and `<pid>-window.json` files |
+| `stats(folder): Map<String, Json>` | a stats folder's `<pid>-<n>.json` and `<pid>-window.json` files: only a folder an `environments` answer named (or the host's own environment), opened without following a link |
 | `running(pid): Bool` | whether the process runs (one the system will not open counts) |
 | `clock(): Clock` | now, in ms since 1970, and the local offset from UTC in minutes |
 | `setting(name): String` / `keep(name, text)` | the program's own settings (a name of 1 to 32 of `a-z`, `0-9`, `-`; 64 KiB at most) |
 
-Bounds, the host's: 4096 pids a call, an answer of 16 MiB, 256 stats files of 1 MiB each. Linux reads `/proc` (smaps,
+Bounds, the host's: 4096 pids a call, an answer of 16 MiB, 256 stats files of 1 MiB each, 64 MiB a file of /proc. Linux reads `/proc` (smaps,
 DRM's fdinfo for the GPU); Windows the system's process table, PDH's GPU counters and the display adapters; macOS
-`ps` and `footprint`.
+`/bin/ps` and `/usr/bin/footprint`, by absolute path, never through `PATH`.
+
+## What it never does (class A)
+
+- Start, stop, signal or change a process; read another process's memory contents (Windows: every process is opened
+  for `PROCESS_QUERY_LIMITED_INFORMATION` only).
+- Read more of an environment than `UNBOUND_ELECTRON_HEAP_STATS` and `FROGLIGHT_STATS`: the list is fixed in the
+  host's native code, not configurable from Froglet.
+- Follow a link: a stats folder and the settings folder are opened without following one, their files relative to the
+  open folder (`openat`, `O_NOFOLLOW`; Windows: no reparse point), each read bounded.
+- Answer a package that was not granted `system` in `frog.lock` (FLET1736), or an application without the
+  `capability system` line (FLET4202).
