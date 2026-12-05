@@ -1,5 +1,5 @@
 # contacts in a Flatpak has no declaration: the warning FLET4207; the unused-capability warning too, no module uses it.
-diagnostic warning FLET4203 froglet.fletproj:5:12
-diagnostic warning FLET4207 froglet.fletproj:5:12
+diagnostic warning FLET4203 froglet.fletproj:6:16
+diagnostic warning FLET4207 froglet.fletproj:6:16
 run linux
   > ok

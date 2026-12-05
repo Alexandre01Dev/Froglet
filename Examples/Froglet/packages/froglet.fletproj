@@ -1,7 +1,11 @@
-# Example project installing the external language-shortcut package.
-include std
-package example-shortcuts
-feature example.components
-feature example.storage
-feature example.singleton compiler
-feature example.annotations compiler
+// Example project installing the external language-shortcut package.
+project {
+    include std
+    extensions = ["example-shortcuts"]
+    features {
+        example.components  = []
+        example.storage     = []
+        example.singleton   = [compiler]
+        example.annotations = [compiler]
+    }
+}

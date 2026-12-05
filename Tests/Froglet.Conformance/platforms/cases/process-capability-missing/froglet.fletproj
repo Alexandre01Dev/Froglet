@@ -1,3 +1,5 @@
-include std
-startup main.flet root
-platforms linux
+project {
+    include std
+    startup = "main.flet"
+    platforms linux
+}

@@ -1,3 +1,5 @@
-include std
-startup main.flet root
-platforms mobile macos
+project {
+    include std
+    startup = "main.flet"
+    platforms mobile, macos
+}

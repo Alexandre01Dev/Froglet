@@ -212,11 +212,13 @@ public sealed class PlatformConformanceTests
         JsonNode compileFor = entry["compileFor"]!;
         if (compileFor is JsonArray list)
             return list.Select(node => node!.GetValue<string>()).ToArray();
-        // The platforms line alone: another line of the manifest may be the fault the case shows.
+        // The platforms entry alone: another entry of the manifest may be the fault the case shows. In the project
+        // block it is the statement `platforms a, b`, in the line format the line `platforms a b`.
         string? line = File.ReadAllLines(Path.Combine(directory, "froglet.fletproj"))
+            .Select(candidate => candidate.Trim())
             .FirstOrDefault(candidate => candidate.StartsWith("platforms ", StringComparison.Ordinal));
-        Assert.True(line is not null, $"{entry["id"]}: 'targeted' needs a platforms line");
-        return FletPlatforms.Expand(line!.Split(' ', StringSplitOptions.RemoveEmptyEntries).Skip(1)).Names.ToArray();
+        Assert.True(line is not null, $"{entry["id"]}: 'targeted' needs a platforms entry");
+        return FletPlatforms.Expand(line!.Split([' ', ','], StringSplitOptions.RemoveEmptyEntries).Skip(1)).Names.ToArray();
     }
 
     /// <summary>The diagnostics as expected.txt writes them, sorted by file (the manifest first), line, column and code.</summary>

@@ -1,2 +1,4 @@
-include std
-startup main.flet root
+project {
+    include std
+    startup = "main.flet"
+}

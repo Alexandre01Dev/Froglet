@@ -1,4 +1,6 @@
-include std
-startup main.flet root
-platforms android windows
-capability camera
+project {
+    include std
+    startup = "main.flet"
+    platforms android, windows
+    capability camera
+}

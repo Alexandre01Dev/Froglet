@@ -1,3 +1,5 @@
-# The C++ example binds its own library, built next to this file (see README.md).
-include std
-native wordbag
+// The C++ example binds its own library, built next to this file (see README.md).
+project {
+    include std
+    native wordbag
+}

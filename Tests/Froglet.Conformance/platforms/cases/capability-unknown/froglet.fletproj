@@ -1,4 +1,6 @@
-include std
-startup main.flet root
-platforms mobile
-capability camra "Scan documents."
+project {
+    include std
+    startup = "main.flet"
+    platforms mobile
+    capability camra "Scan documents."
+}

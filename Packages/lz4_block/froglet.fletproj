@@ -1,9 +1,10 @@
-# froglet.fletproj — the LZ4 block format, in plain Froglet.
-name        lz4_block
-version     0.1.0
-froglet     0.1
-description LZ4 block compression and a bounds-checked decoder, written from the format specification
-license     MIT
-keywords    lz4 compression block
+// froglet.fletproj — the LZ4 block format, in plain Froglet.
+project lz4_block {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "LZ4 block compression and a bounds-checked decoder, written from the format specification"
+    license     = "MIT"
+    keywords    = ["lz4", "compression", "block"]
 
-include std
+    include std
+}

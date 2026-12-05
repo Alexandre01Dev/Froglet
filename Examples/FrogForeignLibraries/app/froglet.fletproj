@@ -1,3 +1,5 @@
-# The application: fnv (C) and stats (C++) come from the registry and are built here; run-sample.sh appends the
-# line that downloads the prebuilt adler library from localhost, pinned by its SHA-256.
-include std
+// The application: fnv (C) and stats (C++) come from the registry and are built here; run-sample.sh appends the
+// line that downloads the prebuilt adler library from localhost, pinned by its SHA-256.
+project {
+    include std
+}

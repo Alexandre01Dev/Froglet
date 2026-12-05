@@ -1,4 +1,6 @@
-include std
-startup main.flet root
-platforms desktop
-ios team ABCDE12345
+project {
+    include std
+    startup = "main.flet"
+    platforms desktop
+    ios { team = "ABCDE12345" }
+}

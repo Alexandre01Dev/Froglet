@@ -1,2 +1,4 @@
-include std
-include garden
+project {
+    include std
+    include garden
+}

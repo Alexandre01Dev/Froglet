@@ -1,9 +1,10 @@
-# Haptic feedback on both phones, from one Froglet contract (FROGLET_SPEC.md §15.4.15): the shape of
-# lily-mp-mobile (the contract) with lily-mp-android and lily-mp-ios (Kotlin and Swift implementations), in one
-# project until federated packages exist.
-name mobile_haptics
-version 0.1.0
-froglet 0.1
-include std
-startup main.flet root
-platforms mobile
+// Haptic feedback on both phones, from one Froglet contract (FROGLET_SPEC.md §15.4.15): the shape of
+// lily-mp-mobile (the contract) with lily-mp-android and lily-mp-ios (Kotlin and Swift implementations), in one
+// project until federated packages exist.
+project mobile_haptics {
+    version = "0.1.0"
+    froglet = "0.1"
+    include std
+    startup = "main.flet"
+    platforms mobile
+}

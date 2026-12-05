@@ -1,11 +1,15 @@
-# froglet.fletproj — size measurements of a realistic process history. Not a package: run by ../run-tests.sh.
-froglet     0.1
+// froglet.fletproj — size measurements of a realistic process history. Not a package: run by ../run-tests.sh.
+project {
+    froglet = "0.1"
 
-include std
-include fory
+    include std
+    include fory
 
-dependency byte_buffer ^0.1.0
-dependency block_storage ^0.1.0
-dependency append_log ^0.1.0
-dependency paged_list ^0.1.0
-dependency lz4_block ^0.1.0
+    dependencies {
+        byte_buffer   = "^0.1.0"
+        block_storage = "^0.1.0"
+        append_log    = "^0.1.0"
+        paged_list    = "^0.1.0"
+        lz4_block     = "^0.1.0"
+    }
+}

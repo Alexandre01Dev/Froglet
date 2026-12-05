@@ -1,3 +1,5 @@
-# The engine host registers both modules when running this game.
-include std
-include core
+// The engine host registers both modules when running this game.
+project {
+    include std
+    include core
+}

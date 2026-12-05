@@ -1,2 +1,4 @@
-# Native modules available to every source file in this example project.
-include std
+// Native modules available to every source file in this example project.
+project {
+    include std
+}
