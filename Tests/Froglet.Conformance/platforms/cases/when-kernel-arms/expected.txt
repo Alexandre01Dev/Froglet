@@ -1,0 +1,11 @@
+# Arms by kernel: apple, then linux and android; windows apart.
+run windows
+  > nt
+run macos
+  > apple
+run linux
+  > linux kernel
+run android
+  > linux kernel
+run ios
+  > apple

@@ -330,6 +330,8 @@ public sealed class FrogSupplyChainTests : IDisposable
             [nameof(Froglet.StandardLibrary.Dom.StandardJsonModule)] = null,
             // std.platform's natives: the operating system and the form, or what the attached page's root says.
             [nameof(Froglet.StandardLibrary.Platform.NativePlatformModule)] = null,
+            // std.process starts the system's programs (FROGLET_SPEC.md §15.4.8).
+            [nameof(Froglet.StandardLibrary.Process.StandardProcessModule)] = FletCapabilities.Process,
         };
         string[] modules = typeof(StandardFletModule).Assembly.GetTypes()
             .Where(type => typeof(IFletModule).IsAssignableFrom(type) && type is { IsClass: true, IsAbstract: false })
@@ -338,6 +340,8 @@ public sealed class FrogSupplyChainTests : IDisposable
         Assert.Null(new StandardFletModule(TextWriter.Null).Info.Capability);
         using HttpFletModule http = new(new FletEventLoop());
         Assert.Equal(expected[nameof(HttpFletModule)], http.Info.Capability);
+        Assert.Equal(expected[nameof(Froglet.StandardLibrary.Process.StandardProcessModule)],
+            new Froglet.StandardLibrary.Process.StandardProcessModule().Info.Capability);
     });
 
     // ───────────────────────────── cooldown ─────────────────────────────
@@ -961,6 +965,70 @@ public sealed class FrogSupplyChainTests : IDisposable
         FletProjectManifestResult result = FletProjectManifest.ParsePackageManifest(text);
         Assert.True(result.IsSuccess, string.Join("; ", result.Diagnostics.Select(diagnostic => diagnostic.Message)));
         return result.Manifest!;
+    }
+
+    /// <summary>A package's own platforms line says where it works (FROGLET_SPEC.md §15.4.7).</summary>
+    [Fact]
+    public async Task APackageForPhonesOnly_IsNotAvailableToALinuxProgram()
+    {
+        FrogFolderRegistry registry = Registry();
+        await Publish(registry, Lib("haptic", "1.0.0", null, Pure, extraManifest: "platforms mobile\n"));
+        string app = Project("app", "include std\ndependency haptic ^1.0.0\nplatforms mobile linux\n",
+            ("main.flet", "import haptic.{shout};\nprint(shout(\"<hi>\"));\n"));
+        await Install(app, registry, adding: ["haptic"]);
+
+        // For linux whatever the machine: on another one, the compilation platform is not listed (FLET4103).
+        string program = Path.Combine(app, "main.flet");
+        FletCompilationResult result = FletCompilation.Create(File.ReadAllText(program), program)
+            .Compile(Host(new StringWriter(), builder => builder.ForPlatform("linux")));
+        Diagnostic diagnostic = Assert.Single(result.Diagnostics);
+        Assert.Equal("FLET4123", diagnostic.Code);
+        Assert.Equal(["linux"], diagnostic.Platforms);
+        Assert.Contains("Package 'haptic'", diagnostic.Message);
+        Assert.Equal((1, 8), (diagnostic.Position.Line, diagnostic.Position.Column));
+
+        // Without linux, the same package is fine everywhere the project goes.
+        File.WriteAllText(Path.Combine(app, "froglet.fletproj"), "include std\ndependency haptic ^1.0.0\nplatforms mobile\n");
+        string entry = Path.Combine(app, "main.flet");
+        FletCompilationResult phones = FletCompilation.Create(File.ReadAllText(entry), entry)
+            .Compile(Host(new StringWriter(), builder => builder.ForPlatform("android")));
+        Assert.True(phones.IsSuccess, Format(phones));
+    }
+
+    /// <summary>A device capability is a package capability like net: declared, granted, else FLET1736.</summary>
+    [Fact]
+    public async Task PackageCodeReachingTheCamera_MustDeclareIt()
+    {
+        FrogFolderRegistry registry = Registry();
+        await Publish(registry, Lib("scanner", "1.0.0", null, """
+            include testcamera;
+            export fun shout(text: String): String { return text + "!"; }
+            """));
+        string app = App("scanner");
+        await Install(app, registry, adding: ["scanner"]);
+        FletCompilation compilation = FletCompilation.Create(File.ReadAllText(Path.Combine(app, "main.flet")), Path.Combine(app, "main.flet"));
+        FletCompilationResult result = compilation.Compile(Host(new StringWriter(),
+            builder => builder.AddModule(new PlatformConformanceTests.TestCameraModule())));
+        Diagnostic diagnostic = Assert.Single(result.Diagnostics, d => d.Code == "FLET1736");
+        Assert.Contains("'camera' capability", diagnostic.Message);
+    }
+
+    /// <summary>std.process stands for the process capability: package code starting programs must declare it.</summary>
+    [Fact]
+    public async Task PackageCodeStartingPrograms_MustDeclareProcess()
+    {
+        FrogFolderRegistry registry = Registry();
+        await Publish(registry, Lib("runner", "1.0.0", null, """
+            include std.process as process;
+            export fun shout(text: String): String { return text + "!"; }
+            """));
+        string app = App("runner");
+        await Install(app, registry, adding: ["runner"]);
+        string entry = Path.Combine(app, "main.flet");
+        FletCompilationResult result = FletCompilation.Create(File.ReadAllText(entry), entry).Compile(Host(new StringWriter(),
+            builder => builder.AddModule(new Froglet.StandardLibrary.Process.StandardProcessModule())));
+        Diagnostic diagnostic = Assert.Single(result.Diagnostics, d => d.Code == "FLET1736");
+        Assert.Contains("'process' capability", diagnostic.Message);
     }
 
     private FrogFolderRegistry Registry(string name = "registry") => new(Path.Combine(_root, name));

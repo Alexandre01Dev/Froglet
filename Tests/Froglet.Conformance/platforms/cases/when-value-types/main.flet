@@ -1,0 +1,5 @@
+var corner = when platform {
+    android => 8
+    ios => "twelve"
+}
+print(corner)

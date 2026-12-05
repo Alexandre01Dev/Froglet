@@ -1,0 +1,5 @@
+include std
+startup main.flet root
+platforms mobile
+android min-os 30
+android min-os 31

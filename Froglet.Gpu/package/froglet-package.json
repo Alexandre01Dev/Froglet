@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "id": "frog.gpu",
+  "version": "0.1.0",
+  "froglet": { "minimumVersion": "0.1" },
+  "documentation": "Computation on the GPU if there is one, otherwise in parallel on the CPU cores: the @gpu annotation.",
+  "features": [
+    {
+      "name": "frog.gpu",
+      "permissions": ["declarative", "compiler"],
+      "documentation": "Enables @gpu. The `for` loop over a range in the body is the parallel loop.",
+      "annotations": [
+        {
+          "name": "gpu",
+          "targets": ["function"],
+          "parameters": [
+            { "name": "mode", "type": "String", "default": "auto" },
+            { "name": "minItems", "type": "Int", "default": 65536 },
+            { "name": "workgroup", "type": "Int", "default": 64 }
+          ],
+          "handler": { "id": "frog.gpu.kernel", "version": "1.0" },
+          "metadata": { "kind": "frog.gpu.kernel" },
+          "documentation": "The function runs on the GPU if there is one, otherwise on the CPU cores. mode: auto, gpu, cpu or required."
+        }
+      ]
+    }
+  ]
+}

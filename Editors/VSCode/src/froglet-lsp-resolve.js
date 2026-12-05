@@ -58,6 +58,43 @@ function findRepositoryBuild(startPath) {
 }
 
 /**
+ * The froglet checkout (the folder holding Froglet.sln) at or above a path, walking up as findRepositoryBuild does.
+ * @param {string} startPath
+ * @returns {string|null}
+ */
+function findRepositoryRoot(startPath) {
+  let directory = startPath;
+  while (directory && directory !== path.dirname(directory)) {
+    if (fs.existsSync(path.join(directory, "Froglet.sln"))) {
+      return directory;
+    }
+    directory = path.dirname(directory);
+  }
+  return null;
+}
+
+/**
+ * What follows "Could not start froglet-lsp": how to get a server from where the user is. When nothing was found
+ * (the bare command was the last resort) in a froglet checkout with no build of the server, the exact build command;
+ * otherwise the settings, and the candidates the folder's trust ruled out.
+ * @param {string} workspacePath
+ * @param {{command: string, origin: string, ignored: string[]}} resolved
+ */
+function startFailureAdvice(workspacePath, resolved) {
+  const notUsed = resolved.ignored.length > 0 ? ` Not used: ${resolved.ignored.join("; ")}.` : "";
+  const settings = "the user setting froglet.lsp.path or the FROGLET_LSP variable";
+  if (resolved.command !== "froglet-lsp") {
+    return `Check ${settings}.${notUsed}`;
+  }
+  const repository = findRepositoryRoot(workspacePath);
+  if (repository && !findRepositoryBuild(workspacePath)) {
+    return "No language server is built in this checkout: run `dotnet build Tools/FrogletLanguageServer -c Release` "
+      + `in ${repository}, then reload the window. Or install froglet-lsp on the PATH, or set ${settings}.${notUsed}`;
+  }
+  return `Install froglet-lsp on the PATH, or set ${settings}.${notUsed}`;
+}
+
+/**
  * The two values of a path setting: the user's (their settings, outside any folder) and the workspace's (the
  * folder's `.vscode/settings.json` or the workspace file). A plain string is the user's value.
  * @param {string|{user?: string, workspace?: string}|undefined} configured
@@ -197,7 +234,9 @@ module.exports = {
   commandFor,
   consentKey,
   findRepositoryBuild,
+  findRepositoryRoot,
   findOnPath,
+  startFailureAdvice,
   resolveServer,
   settingValues,
   atLeast,

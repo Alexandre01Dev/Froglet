@@ -1,0 +1,7 @@
+# A variant for ios itself settles the ambiguity between apple and mobile.
+run macos
+  > 10
+run android
+  > 8
+run ios
+  > 12

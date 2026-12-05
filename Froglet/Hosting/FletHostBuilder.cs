@@ -18,6 +18,8 @@ public sealed class FletHostBuilder
     private readonly List<IFletAnalyzer> _analyzers = [];
     private FletNativeLibraryOptions? _nativeLibraries;
     private FletBuildTarget _buildTarget = FletBuildTarget.Native;
+    private string? _platform;
+    private readonly List<string> _capabilities = [];
 
     /// <summary>
     /// Sends the continuations of every runtime built on this host to <paramref name="scheduler"/>, the host's own
@@ -115,6 +117,51 @@ public sealed class FletHostBuilder
     public FletHostBuilder ForTarget(FletBuildTarget target)
     {
         _buildTarget = target;
+        _platform = null;
+        return this;
+    }
+
+    /// <summary>
+    /// The platform programs compiled on this host are for (FROGLET_SPEC.md §15.4.2): <c>windows</c>, <c>macos</c>,
+    /// <c>linux</c>, <c>android</c>, <c>ios</c> or <c>web</c>. It implies the target (<c>web</c> is
+    /// <see cref="FletBuildTarget.Web"/>, every other platform native). Without it the platform is <c>web</c> for the
+    /// web target and, natively, the operating system the compiler runs on. Every compilation checks the program of
+    /// each platform the project's <c>platforms</c> line targets, and generates code for this one only.
+    /// </summary>
+    /// <example>
+    /// <code>
+    /// FletHost host = new FletHostBuilder()
+    ///     .ForPlatform("android")    // the android program: greeter.android.flet, @platform(android) variants
+    ///     .AddModule(new StandardFletModule(output), exposeGlobally: true)
+    ///     .Build();
+    /// // host.Platform is "android"; a project with 'platforms mobile' still has its ios program checked
+    /// </code>
+    /// </example>
+    public FletHostBuilder ForPlatform(string platform)
+    {
+        ArgumentNullException.ThrowIfNull(platform);
+        if (!FletPlatforms.IsPlatform(platform))
+        {
+            throw new ArgumentException(
+                $"'{platform}' is not a platform: use {string.Join(", ", FletPlatforms.Platforms)}.", nameof(platform));
+        }
+        _buildTarget = FletPlatforms.TargetOf(platform);
+        _platform = platform;
+        return this;
+    }
+
+    /// <summary>
+    /// Registers a host capability (FROGLET_SPEC.md §15.4.8): a name a project's <c>capability &lt;name&gt; …</c> line
+    /// may request that is not a device capability, whose words only this host reads (LilyFrame's <c>fs</c>,
+    /// <c>net</c>, <c>pty</c>…). A name neither table knows is FLET4201.
+    /// </summary>
+    public FletHostBuilder AddCapability(string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        if (Froglet.ProjectSystem.FletDeviceCapabilities.IsDeviceCapability(name))
+            throw new ArgumentException($"'{name}' is a device capability, which Froglet itself knows.", nameof(name));
+        if (!_capabilities.Contains(name, StringComparer.Ordinal))
+            _capabilities.Add(name);
         return this;
     }
 
@@ -239,6 +286,14 @@ public sealed class FletHostBuilder
             IFletModule module = registration.Module;
             if (!moduleNames.Add(module.Info.Name))
                 throw new InvalidOperationException($"Module '{module.Info.Name}' is already registered.");
+            if (module.Info.Platforms is { } platforms &&
+                platforms.Split([',', ' ', '\t'], StringSplitOptions.RemoveEmptyEntries) is var names &&
+                (names.Length == 0 || names.Any(name => !FletPlatforms.IsName(name))))
+            {
+                throw new InvalidOperationException(
+                    $"Module '{module.Info.Name}' names its platforms '{platforms}': use names of FROGLET_SPEC.md §15.4.1 " +
+                    "(windows, macos, linux, android, ios, web, desktop, mobile, apple, unix, native).");
+            }
             moduleInfos.Add(module.Info);
 
             FletModuleBuilder builder = new(module.Info);
@@ -348,6 +403,8 @@ public sealed class FletHostBuilder
         host.Clock = _clock;
         host.WorkerTier = _workerTier;
         host.BuildTarget = _buildTarget;
+        host.Platform = _platform ?? FletPlatforms.DefaultFor(_buildTarget);
+        host.HostCapabilities = _capabilities.ToArray();
         host.Packages = _packages.ToArray();
         host.SourceModuleProviders = new Dictionary<string, IFletSourceModuleProvider>(
             _sourceModuleProviders,
@@ -372,6 +429,9 @@ public sealed class FletHostBuilder
             generatedModules.TryAdd(
                 StandardLibrary.Memory.StandardMemoryModule.Name,
                 new StandardLibrary.Memory.StandardMemoryModule(_buildTarget));
+            generatedModules.TryAdd(
+                StandardLibrary.Permissions.StandardPermissionsModule.Name,
+                new StandardLibrary.Permissions.StandardPermissionsModule());
         }
         host.GeneratedModuleProviders = generatedModules;
         host.ManifestDirectiveProviders = _manifestDirectiveProviders.ToArray();

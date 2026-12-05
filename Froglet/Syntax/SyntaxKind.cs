@@ -179,5 +179,11 @@ public enum SyntaxKind
     TypePattern,
     /// <summary>A node the compiler builds while lowering async code; never produced by the parser.</summary>
     LoweredAsyncNode,
-    MoveExpression
+    MoveExpression,
+    /// <summary><c>when platform { … }</c> as a statement (FROGLET_SPEC.md §15.4.6); never past platform selection.</summary>
+    WhenPlatformStatement,
+    /// <summary><c>when platform { … }</c> as a value; never past platform selection.</summary>
+    WhenPlatformExpression,
+    /// <summary>One arm of <c>when platform</c>.</summary>
+    WhenPlatformArm
 }

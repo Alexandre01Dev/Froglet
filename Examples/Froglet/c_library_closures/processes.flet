@@ -1,0 +1,15 @@
+/// processes.flet: the records the library works on, in a module of their own.
+
+/// A process of a tree: a name, a label, the names of its children and an optional note.
+export record Process { name: String, label: String, children: List<String>, note: String? }
+
+/// The process tree the library shows: three processes, one of them with a note.
+export fun sample(): List<Process> {
+    List<String> none = [];
+    List<Process> all = [
+        Process(name: "init", label: "system", children: ["shell", "logger"], note: null),
+        Process(name: "shell", label: "user", children: ["editor"], note: "interactive"),
+        Process(name: "logger", label: "system", children: none, note: null)
+    ];
+    return all;
+}

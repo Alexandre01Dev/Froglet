@@ -1,0 +1,2 @@
+# The same code with `platforms desktop mobile`: no implementation for linux is FLET4122 at the abstract function's name.
+diagnostic error FLET4122 main.flet:1:14 linux

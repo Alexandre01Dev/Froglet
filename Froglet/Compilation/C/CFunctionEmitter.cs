@@ -2748,6 +2748,10 @@ internal sealed partial class CFunctionEmitter(
         }
         call.Append(')');
         _usedExterns.Add(instruction.Operand);
+        // A Kotlin exception or a Swift error is kept by the generated glue (FletForeignBindings) and becomes this
+        // call's FLET3106 here.
+        if (declaration.ForeignLanguage is not null)
+            afterCall.Insert(0, "fletforeign_raise(status);");
 
         // A string that could not be converted fails before the call, and every one allocated is freed first.
         if (texts.Count > 0)

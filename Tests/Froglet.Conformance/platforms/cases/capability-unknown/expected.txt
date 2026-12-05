@@ -1,0 +1,2 @@
+# An unknown capability name is FLET4201, with the nearest name (camera).
+diagnostic error FLET4201 froglet.fletproj:4:12

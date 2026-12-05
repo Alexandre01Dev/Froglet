@@ -84,15 +84,16 @@ Features for Froglet include:
 ## Run a Froglet file or project
 
 Open a physical `.flet` or `froglet.fletproj` file and select the run icon, **Froglet: Run Froglet File or Project...**
-from the Command Palette, or the editor context-menu action. The extension discovers `Core/Core.csproj` in the file or
-workspace parents. Select VM for bytecode/Core scenes. For a project manifest, choose one mutually exclusive startup
-override: a relative root `.flet` path, a function identifier, or a qualified event name. The manifest's `startup`
-declaration is used when no override is selected. Function and event targets accept a JSON scalar array such as
-`[42, true, "hello world", null]`; every value becomes one `--arg` option. VM function mode initializes the module,
-preserves globals, and applies an independent instruction budget to initialization and invocation. Objects, Lists,
-Maps, and `ref` arguments require `FletVirtualMachine.InvokeFunction()` from C#. Function mode rejects Core window
-projects in both backends. The `froglet.runner.root`, `froglet.runner.function`, and `froglet.runner.event` settings
-are mutually exclusive and map directly to the CLI overrides.
+from the Command Palette, or the editor context-menu action. Where a `Core/Core.csproj` is above the file or the
+workspace folder (a FrogEngine-Csharp checkout), the engine's Core runner runs it, Core window projects included; see
+[Run without the engine](#run-without-the-engine) for everywhere else. Select VM for bytecode/Core scenes. For a project
+manifest, choose one mutually exclusive startup override: a relative root `.flet` path, a function identifier, or a
+qualified event name. The manifest's `startup` declaration is used when no override is selected. Function and event
+targets accept a JSON scalar array such as `[42, true, "hello world", null]`; every value becomes one `--arg` option. VM
+function mode initializes the module, preserves globals, and applies an independent instruction budget to initialization
+and invocation. Objects, Lists, Maps, and `ref` arguments require `FletVirtualMachine.InvokeFunction()` from C#.
+Function mode rejects Core window projects in both backends. The `froglet.runner.root`, `froglet.runner.function`, and
+`froglet.runner.event` settings are mutually exclusive and map directly to the CLI overrides.
 
 With no function, IL executes the whole file through one shared typed .NET IL module containing the initializer and
 event handlers. Supported Core window scripts use IL dispatch for `game.start`, `game.update`, and
@@ -112,6 +113,37 @@ deterministically counts every reachable Froglet opcode in basic-block batches w
 positive maximum, reset for each root invocation, and report `FLET5001` when exceeded. The terminal preserves
 `IL instruction budget` and `Budgeted IL instructions` output unchanged.
 
+### Run without the engine
+
+In the froglet repository, or a project of your own, no `Core/Core.csproj` is above the file: the Froglet CLI
+(`frog run`) runs it instead. Run looks for the CLI in this order:
+
+1. the setting `froglet.cli.path` (a path ending in `.dll` runs with `dotnet`); the folder's own value only in a
+   trusted folder;
+2. in a froglet checkout (a `Froglet.sln` above the file), its CLI: the newer of
+   `Tools/FrogCli/bin/{Debug,Release}/net10.0/frog.dll`, else `dotnet run --project Tools/FrogCli`, which builds it
+   first;
+3. `frog` on the PATH (VS Code's, then your login shell's).
+
+The checkout's CLI comes before the PATH, unlike the language server's search: Run runs the code of the checkout you
+are in. It is a program the folder chose, so it is never used in Restricted Mode, and in a trusted folder VS Code asks
+once before starting it (see [workspace trust](#folders-you-did-not-write-workspace-trust)). A build is used as it
+is: after changing Froglet, rebuild it (`dotnet build Tools/FrogCli -c Release`) or delete its `bin` folder so that
+Run builds it.
+
+For example, in a froglet checkout, running `Examples/Froglet/source_events.flet` with the event `scored` and the
+arguments `[3]` starts:
+
+```bash
+dotnet Tools/FrogCli/bin/Release/net10.0/frog.dll run Examples/Froglet/source_events.flet --vm --invoke scored --arg 3
+```
+
+The Run choices become `frog run` options: VM or IL is `--vm` or `--il`, a function is `--entry`, an event and its
+scalar arguments are `--invoke` and `--arg`, and the VM's instruction limit is `--max-instructions`. A project
+manifest runs its `startup` file, or the root file chosen instead. `frog run` calls a function without arguments and
+has no IL instruction budget, so Run asks for neither; the window size and title are Core's and are not passed. With
+no CLI found, Run says how to build one.
+
 ## Debug a Froglet file or project
 
 Press F5 in a `.flet` file to debug it on the Froglet VM: breakpoints (with conditions, hit counts and log
@@ -130,7 +162,8 @@ path in a real VS Code and takes the screenshots used by `Docs/guide/debugging.h
 Opening a folder never runs a program it chose (the audit is `Docs/froglet/security.md` in the Froglet repository). The
 extension supports VS Code's Restricted Mode in a limited way:
 
-- **Restricted Mode.** The folder's own values of `froglet.lsp.path` and `froglet.debug.adapterPath` are ignored
+- **Restricted Mode.** The folder's own values of `froglet.lsp.path`, `froglet.debug.adapterPath` and
+  `froglet.cli.path` are ignored
   (they are `restrictedConfigurations`), a language server or CLI built inside the folder (`Tools/…/bin/…` beside a
   `Froglet.sln`) is not used, and Run and Debug are refused. The language server you installed (your user settings,
   `FROGLET_LSP`, or the PATH) still runs: it only reads files. The *Froglet Language Server* output says what was
@@ -142,8 +175,10 @@ extension supports VS Code's Restricted Mode in a limited way:
 - The language server starts from your home folder, never from the opened one, by its absolute path; empty or
   relative PATH entries are never searched.
 
-To use a development build of the server in this repository, either trust the repository and accept the dialog once,
-or put its path in your **user** settings (`froglet.lsp.path`), or set `FROGLET_LSP`.
+To use a development build of the server in this repository, build it (`dotnet build Tools/FrogletLanguageServer -c
+Release`), then either trust the repository and accept the dialog once, or put its path in your **user** settings
+(`froglet.lsp.path`), or set `FROGLET_LSP`. When no server can be started, the error says which of these applies,
+with the build command in a checkout that has none built.
 
 ## Source module root
 
@@ -321,11 +356,11 @@ properties reject assignment; writable native properties support direct, compoun
 Online package/download declarations are not defined and are not suggested. A source annotation without an active
 authorized manifest is reported as `EXTENSION_ANNOTATION_INACTIVE`; feature manifests are supplied by the package
 registry rather than guessed from annotation spelling.
-The run action requires a discoverable `Core/Core.csproj` and `dotnet`. Whole-file Core IL-preferred execution uses
-the visible Core VM fallback; named functions are unavailable for Core window projects in both VM and IL. VM always
-uses exact instruction accounting; IL uses no budget unless safe or exact is selected.
-Native signature help uses generated descriptors, including the exact `createSprite` optional parameters and legacy
-global APIs whose sprite argument remains `Any`. Diagnostics intentionally avoid runtime-dependent List bounds, Map
-keys, indirect collection mutation, and dynamic range types. Untyped parameters remain gradual `Any` values and do
-not receive speculative operator diagnostics; statically impossible operands are still diagnosed. Ranges do not add
-range objects or destructuring.
+The run action requires `dotnet` and either a discoverable `Core/Core.csproj` or the Froglet CLI. Whole-file Core
+IL-preferred execution uses the visible Core VM fallback; named functions are unavailable for Core window projects in
+both VM and IL. VM always uses exact instruction accounting; IL uses no budget unless safe or exact is selected. Native
+signature help uses generated descriptors, including the exact `createSprite` optional parameters and legacy global APIs
+whose sprite argument remains `Any`. Diagnostics intentionally avoid runtime-dependent List bounds, Map keys, indirect
+collection mutation, and dynamic range types. Untyped parameters remain gradual `Any` values and do not receive
+speculative operator diagnostics; statically impossible operands are still diagnosed. Ranges do not add range objects or
+destructuring.

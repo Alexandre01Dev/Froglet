@@ -1,0 +1,2 @@
+# `capability camera` without a reason, with ios targeted, is FLET4204.
+diagnostic error FLET4204 froglet.fletproj:4:12

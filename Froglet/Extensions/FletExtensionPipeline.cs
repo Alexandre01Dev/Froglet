@@ -62,6 +62,13 @@ internal sealed class FletExtensionPipeline(
         return ParseAndLower(entryTree.Text, loweringDiagnostics);
     }
 
+    /// <summary>
+    /// Parses one module with its activated extension syntaxes, without lowering: what platform selection reads to find
+    /// a file's <c>@platform</c> declarations and <c>when platform</c> constructs (FROGLET_SPEC.md §15.4.3).
+    /// </summary>
+    internal SyntaxTree ParseWithSyntaxes(SourceText source) =>
+        SyntaxTree.Parse(source, CreateModuleSyntaxSet(source, new DiagnosticBag()));
+
     /// <summary>Builds a detached extension-lowered syntax snapshot for one analyzer callback.</summary>
     public SyntaxTree CreateAnalyzerSnapshot(SourceText source)
     {

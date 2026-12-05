@@ -1,0 +1,8 @@
+// ios: the Swift type ios/Greeter.swift, called through the C ABI shims Froglet generates (FrogletBindings.swift).
+// The extern's parameter names are the Swift argument labels: greet(name:), isQuiet(hour:).
+extern "swift:Greeter" fun swiftGreet(name: String): String as "greet"
+extern "swift:Greeter" fun swiftIsQuiet(hour: Int32): Bool as "isQuiet"
+
+export fun greet(name: String): String { return swiftGreet(name) }
+
+export fun isQuiet(hour: Int32): Bool { return swiftIsQuiet(hour) }
