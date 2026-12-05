@@ -147,10 +147,10 @@ public sealed class FrogProjectCreatorCliTests : IDisposable
         // A setting this frog's compiler does not read yet (mods comes with froglet-caps-mods) is shown as unavailable
         // and refused, so that nothing writes a manifest the build would refuse.
         JsonElement mods = state.RootElement.GetProperty("settings").EnumerateArray()
-            .First(setting => setting.GetProperty("id").GetString() == "mods.runners");
+            .First(setting => setting.GetProperty("id").GetString() == "mods.server");
         if (!mods.GetProperty("available").GetBoolean())
         {
-            FrogRun refused = await Frog("pond", """[{"id": "mods.runners", "op": "set", "value": {"items": ["wasm"]}}]""",
+            FrogRun refused = await Frog("pond", """[{"id": "mods.server", "op": "set", "value": {"text": "wasm"}}]""",
                 "config", "apply", "--json");
             ExpectExit(1, refused);
             Assert.Contains("does not read 'mods' yet", refused.Error);

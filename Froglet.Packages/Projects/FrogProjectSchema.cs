@@ -100,7 +100,8 @@ public sealed record FrogProjectSetting(
     Regex? Pattern = null,
     string? Default = null,
     bool Advanced = false,
-    bool OpenChoices = false)
+    bool OpenChoices = false,
+    bool Bare = false)
 {
     /// <summary>The block a <see cref="FrogProjectStorage.OwnedProperty"/> lives in (<c>app</c> for <c>app.id</c>).</summary>
     public string? Owner => Storage == FrogProjectStorage.OwnedProperty ? Id[..Id.IndexOf('.')] : null;
@@ -214,13 +215,43 @@ public static class FrogProjectSchema
         new("web", "Web", "browsers")
     ];
 
-    /// <summary>How a mod is run, chosen by the game's developer (DECISIONS.md, 05/12: safe modding).</summary>
+    /// <summary>How a mod is run on one side, chosen by the game's developer (DECISIONS.md, 05/12: safe modding).</summary>
     public static IReadOnlyList<FrogProjectChoice> ModRunners { get; } =
     [
-        new("vm", "VM", "the verified bytecode on Froglet's VM: everywhere, the fallback"),
+        new("vm", "VM", "the verified bytecode on Froglet's VM: everywhere"),
         new("wasm", "WASM", "compiled to WebAssembly: fast on the player's side"),
         new("native", "Native C", "compiled locally by the C compiler: for servers the players host")
     ];
+
+    /// <summary>What a side does when its runner is not there.</summary>
+    public static IReadOnlyList<FrogProjectChoice> ModFallbacks { get; } =
+    [
+        new("vm", "VM", "run the mod on the VM instead"),
+        new("none", "None", "refuse to load it")
+    ];
+
+    /// <summary>How much a mod's signature counts.</summary>
+    public static IReadOnlyList<FrogProjectChoice> ModSignatures { get; } =
+    [
+        new("off", "Off", "signatures are not checked"),
+        new("optional", "Optional", "a signature is checked when there is one"),
+        new("required", "Required", "a mod without a valid signature from a trusted key is refused")
+    ];
+
+    /// <summary>A size with its unit: 64MiB.</summary>
+    public static readonly Regex Size = new(@"^[1-9][0-9]{0,5}(KiB|MiB|GiB)$", Options);
+
+    /// <summary>A whole number above zero, at most ten digits.</summary>
+    public static readonly Regex Count = new(@"^[1-9][0-9]{0,9}$", Options);
+
+    /// <summary>A duration: 500ms, 30s, 2min.</summary>
+    public static readonly Regex Duration = new(@"^[1-9][0-9]{0,5}(ms|s|min)$", Options);
+
+    /// <summary>A signer's key: ed25519 and its 40 hexadecimal digits.</summary>
+    public static readonly Regex TrustedKey = new(@"^ed25519:[0-9a-f]{40}$", Options);
+
+    /// <summary>The capabilities a fine grant limits.</summary>
+    public static IReadOnlyList<string> GrantCapabilities { get; } = ["net", "fs", "fs-read", "env"];
 
     /// <summary>Every setting, in the order they are shown.</summary>
     public static IReadOnlyList<FrogProjectSetting> All { get; } = Build();
@@ -289,7 +320,8 @@ public static class FrogProjectSchema
                 "What a library says it uses, so that a project forbidding it refuses it at frog add.",
                 FrogProjectValueKind.Choices, FrogProjectStorage.Statement, ForbiddenCapabilities, Advanced: true),
             new("grant", FrogProjectSection.Safety, "Fine grants (experimental)",
-                "One server, folder or variable a capability is limited to, checked when the program runs: net \"api.example.org:443\".",
+                "What net, fs, fs-read or env is limited to, one statement each, checked when the program runs: " +
+                "net \"api.example.org:443\", fs \"saves/\", env HOME, \"FROG_*\".",
                 FrogProjectValueKind.List, FrogProjectStorage.Statement, Pattern: OneLine, Advanced: true),
 
             new("dependencies", FrogProjectSection.Dependencies, "Dependencies",
@@ -305,14 +337,56 @@ public static class FrogProjectSchema
             new("languages", FrogProjectSection.Advanced, "Language packages",
                 "Languages this project defines for editors (.froglet/languages/<id>), served by froglet-lsp: adding one runs frog new language.",
                 FrogProjectValueKind.List, FrogProjectStorage.Files, Pattern: LanguageId, Advanced: true),
-            new("mods.runners", FrogProjectSection.Advanced, "Mod runners",
-                "How the game runs the mods players load (.fletmod): the first that works on the machine, the VM last.",
-                FrogProjectValueKind.Choices, FrogProjectStorage.OwnedProperty, ModRunners, Default: "vm", Advanced: true),
-            new("mods.signed", FrogProjectSection.Advanced, "Signed mods only",
-                "Refuse a mod without a valid signature.",
-                FrogProjectValueKind.Choice, FrogProjectStorage.OwnedProperty,
-                [new("true", "Yes", "only signed mods load"), new("false", "No", "any verified mod loads")],
-                Default: "false", Advanced: true),
+            // The game's mod policy (session froglet-caps-mods): one block of flat keys, mods { … }.
+            new("mods.game", FrogProjectSection.Advanced, "Mods: game",
+                "The game the mods players load (.fletmod) are written for.",
+                FrogProjectValueKind.Text, FrogProjectStorage.OwnedProperty, Pattern: new Regex("^[a-z][a-z0-9_]{0,63}$", Options),
+                Advanced: true, Bare: true),
+            new("mods.api", FrogProjectSection.Advanced, "Mods: API version",
+                "The version of the game's mod API (1.4.0): a mod written for another major version is refused.",
+                FrogProjectValueKind.Text, FrogProjectStorage.OwnedProperty, Pattern: Version, Advanced: true),
+            new("mods.allow", FrogProjectSection.Advanced, "Mods: modules allowed",
+                "The game's modules a mod may include (game.world, game.ui); std alone without it.",
+                FrogProjectValueKind.List, FrogProjectStorage.OwnedProperty, Pattern: ModuleName, Advanced: true, Bare: true),
+            new("mods.signatures", FrogProjectSection.Advanced, "Mods: signatures",
+                "How much a mod's signature counts.",
+                FrogProjectValueKind.Choice, FrogProjectStorage.OwnedProperty, ModSignatures, Default: "optional", Advanced: true),
+            new("mods.trust", FrogProjectSection.Advanced, "Mods: trusted keys",
+                "The signers whose mods are trusted (ed25519:<40 hex digits>).",
+                FrogProjectValueKind.List, FrogProjectStorage.OwnedProperty, Pattern: TrustedKey, Advanced: true),
+            new("mods.server", FrogProjectSection.Advanced, "Mods: server runner",
+                "How the server runs mods.",
+                FrogProjectValueKind.Choice, FrogProjectStorage.OwnedProperty, ModRunners, Default: "vm", Advanced: true),
+            new("mods.client", FrogProjectSection.Advanced, "Mods: client runner",
+                "How the player's game runs mods.",
+                FrogProjectValueKind.Choice, FrogProjectStorage.OwnedProperty, ModRunners, Default: "vm", Advanced: true),
+            new("mods.fallback", FrogProjectSection.Advanced, "Mods: fallback",
+                "What a side does when its runner is not there.",
+                FrogProjectValueKind.Choice, FrogProjectStorage.OwnedProperty, ModFallbacks, Default: "vm", Advanced: true),
+            new("mods.archive", FrogProjectSection.Advanced, "Mods: archive size",
+                "The largest .fletmod archive (64MiB).",
+                FrogProjectValueKind.Text, FrogProjectStorage.OwnedProperty, Pattern: Size, Advanced: true),
+            new("mods.unpacked", FrogProjectSection.Advanced, "Mods: unpacked size",
+                "The most a mod may take once unpacked (256MiB).",
+                FrogProjectValueKind.Text, FrogProjectStorage.OwnedProperty, Pattern: Size, Advanced: true),
+            new("mods.files", FrogProjectSection.Advanced, "Mods: files",
+                "The most files a mod may hold.",
+                FrogProjectValueKind.Text, FrogProjectStorage.OwnedProperty, Pattern: Count, Advanced: true, Bare: true),
+            new("mods.code", FrogProjectSection.Advanced, "Mods: code size",
+                "The most code a mod may carry (16MiB).",
+                FrogProjectValueKind.Text, FrogProjectStorage.OwnedProperty, Pattern: Size, Advanced: true),
+            new("mods.instructions", FrogProjectSection.Advanced, "Mods: instructions",
+                "The most VM instructions a mod may run in one call.",
+                FrogProjectValueKind.Text, FrogProjectStorage.OwnedProperty, Pattern: Count, Advanced: true, Bare: true),
+            new("mods.time", FrogProjectSection.Advanced, "Mods: time",
+                "The longest a mod may run in one call (30s).",
+                FrogProjectValueKind.Text, FrogProjectStorage.OwnedProperty, Pattern: Duration, Advanced: true),
+            new("mods.memory", FrogProjectSection.Advanced, "Mods: memory",
+                "The most memory a mod may hold (1GiB).",
+                FrogProjectValueKind.Text, FrogProjectStorage.OwnedProperty, Pattern: Size, Advanced: true),
+            new("mods.batch", FrogProjectSection.Advanced, "Mods: batch",
+                "The most events handed to a mod at once.",
+                FrogProjectValueKind.Text, FrogProjectStorage.OwnedProperty, Pattern: Count, Advanced: true, Bare: true),
             new("registry", FrogProjectSection.Advanced, "Registry",
                 "The frogpkg registry this project installs from (http(s) address); else FROG_REGISTRY or the default.",
                 FrogProjectValueKind.Text, FrogProjectStorage.Property, Pattern: Url, Advanced: true)

@@ -133,12 +133,25 @@ public sealed class FrogProjectSettingsTests
     }
 
     [Fact]
-    public void GrantsAreOneStatementEach()
+    public void GrantsAreOneStatementForEachCapability()
     {
-        const string granted = "project a {\n    grant net \"api.example.org:443\"\n    grant fs \"data\"\n}\n";
-        Assert.Equal(["net \"api.example.org:443\"", "fs \"data\""], FrogProjectSettings.Get(granted, "grant").Items);
+        const string granted = "project a {\n    grant net \"api.example.org:443\"\n    grant fs \"data\"\n    grant env HOME, \"FROG_*\"\n}\n";
+        Assert.Equal(["net \"api.example.org:443\"", "fs \"data\"", "env HOME, \"FROG_*\""], FrogProjectSettings.Get(granted, "grant").Items);
 
-        FrogProjectChange[] changes = [FrogProjectChange.Add("grant", "net \"api.example.org:443\""), FrogProjectChange.Add("grant", "fs data")];
+        // What frog config writes for a grant typed by hand: servers and folders quoted, a variable bare when a name.
+        Assert.Equal("fs \"data\"", FrogProjectSettings.GrantStatement("fs data"));
+        Assert.Equal("env HOME, \"FROG_*\"", FrogProjectSettings.GrantStatement("env HOME, FROG_*"));
+        Assert.Equal("fs-read \"a, b/\", \"c\"", FrogProjectSettings.GrantStatement("fs-read \"a, b/\", c"));
+        Assert.Null(FrogProjectSettings.GrantStatement("process anything"));
+        Assert.Null(FrogProjectSettings.GrantStatement("net"));
+        Assert.Contains("given twice", FrogProjectSettings.Check(FrogProjectSchema.Find("grant")!,
+            FrogProjectValue.OfItems(["env HOME", "env PATH"])));
+
+        FrogProjectChange[] changes =
+        [
+            FrogProjectChange.Add("grant", "net \"api.example.org:443\""), FrogProjectChange.Add("grant", "fs data"),
+            FrogProjectChange.Add("grant", "env HOME, FROG_*")
+        ];
         if (!FrogProjectSchema.Find("grant")!.IsAvailable)
         {
             // Until the compiler reads grant (session froglet-caps-mods), nothing writes it: the build would break.
@@ -147,6 +160,47 @@ public sealed class FrogProjectSettingsTests
             return;
         }
         Assert.Equal(granted, Apply("project a {\n}\n", changes));
+    }
+
+    [Fact]
+    public void TheModPolicyIsOneBlockOfFlatKeys()
+    {
+        // The game's policy as froglet-caps-mods reads it: names and numbers bare, sizes and versions quoted.
+        const string policy = """
+            project a {
+                mods {
+                    game = ecole_ace
+                    api = "1.4.0"
+                    allow = [game.world, game.ui]
+                    signatures = required
+                    server = native
+                    files = 4096
+                    time = "30s"
+                }
+            }
+
+            """;
+        IReadOnlyDictionary<string, FrogProjectValue> read = FrogProjectSettings.Read(policy.ReplaceLineEndings("\n"));
+        Assert.Equal("ecole_ace", read["mods.game"].Text);
+        Assert.Equal(["game.world", "game.ui"], read["mods.allow"].Items);
+        Assert.Equal("4096", read["mods.files"].Text);
+
+        FrogProjectSetting files = FrogProjectSchema.Find("mods.files")!;
+        Assert.Null(FrogProjectSettings.Check(files, FrogProjectValue.OfText("4096")));
+        Assert.NotNull(FrogProjectSettings.Check(files, FrogProjectValue.OfText("0")));
+        Assert.NotNull(FrogProjectSettings.Check(FrogProjectSchema.Find("mods.memory")!, FrogProjectValue.OfText("1GB")));
+        Assert.NotNull(FrogProjectSettings.Check(FrogProjectSchema.Find("mods.signatures")!, FrogProjectValue.OfText("true")));
+        Assert.NotNull(FrogProjectSettings.Check(FrogProjectSchema.Find("mods.fallback")!, FrogProjectValue.OfText("wasm")));
+        Assert.Null(FrogProjectSchema.Find("mods.runners"));
+
+        if (FrogProjectSchema.Find("mods.game")!.IsAvailable)
+        {
+            string written = Apply("project a {\n}\n", FrogProjectChange.SetText("mods.game", "ecole_ace"),
+                FrogProjectChange.SetText("mods.files", "4096"), FrogProjectChange.SetItems("mods.allow", ["game.world"]));
+            Assert.Contains("    mods {\n        game = ecole_ace\n", written);
+            Assert.Contains("files = 4096\n", written);
+            Assert.Contains("allow = [game.world]\n", written);
+        }
     }
 
     [Fact]

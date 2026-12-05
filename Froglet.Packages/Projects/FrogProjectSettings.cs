@@ -66,9 +66,11 @@ public static class FrogProjectSettings
                     IEnumerable<FletManifestValue> arguments = prefix is null ? statement.Arguments : statement.Arguments.Skip(1);
                     if (setting.Id == "grant")
                     {
-                        // One grant a statement: its words kept together, a quoted one quoted again.
-                        items.Add(string.Join(" ", arguments.Select(argument =>
-                            argument.Kind == FletManifestValueKind.String ? FrogManifestTreeEditor.Quote(argument.Text) : argument.Text)));
+                        // One capability a statement: grant env HOME, "FROG_*" reads as env HOME, "FROG_*".
+                        List<string> words = arguments.Select(argument =>
+                            argument.Kind == FletManifestValueKind.String ? FrogManifestTreeEditor.Quote(argument.Text) : argument.Text).ToList();
+                        if (words.Count > 0)
+                            items.Add(words.Count == 1 ? words[0] : words[0] + " " + string.Join(", ", words.Skip(1)));
                         continue;
                     }
                     foreach (FletManifestValue argument in arguments)
@@ -141,6 +143,9 @@ public static class FrogProjectSettings
                 }
                 if (value.Items.Distinct(StringComparer.Ordinal).Count() != value.Items.Count)
                     return $"{setting.Label} lists a value twice.";
+                if (setting.Id == "grant" &&
+                    value.Items.GroupBy(item => item.Trim().Split(' ')[0], StringComparer.Ordinal).FirstOrDefault(group => group.Count() > 1) is { } twice)
+                    return $"one grant statement for each capability: '{twice.Key}' is given twice (list its values in one: env HOME, \"FROG_*\").";
                 return null;
             }
             case FrogProjectValueKind.Map:
@@ -176,7 +181,12 @@ public static class FrogProjectSettings
                    string.Join(", ", setting.Choices.Select(choice => choice.Value)) + ".";
         }
         if (setting.Id == "grant")
-            return GrantWords(word) is null ? $"'{word}' is not a grant: write a capability then what it is limited to (net \"api.example.org:443\")." : null;
+        {
+            return GrantStatement(word) is null
+                ? $"'{word}' is not a grant: {string.Join(", ", FrogProjectSchema.GrantCapabilities)}, then what it is limited to " +
+                  "(net \"api.example.org:443\", env HOME, \"FROG_*\")."
+                : null;
+        }
         if (setting.Pattern is { } pattern && !(setting.IsChoice(word)) && !pattern.IsMatch(word))
             return $"'{word}' is not a valid {setting.Label.ToLowerInvariant()}.";
         return null;
@@ -290,7 +300,7 @@ public static class FrogProjectSettings
                 if (value.IsEmpty)
                     statements = [];
                 else if (setting.Id == "grant")
-                    statements = value.Items.Select(item => string.Join(" ", GrantWords(item)!)).ToList();
+                    statements = value.Items.Select(item => GrantStatement(item)!).ToList();
                 else
                     statements = [(prefix is null ? "" : prefix + " ") + string.Join(", ", value.Items.Select(Word))];
                 return FrogManifestTreeEditor.ReplaceStatements(text, document, keyword,
@@ -325,6 +335,9 @@ public static class FrogProjectSettings
     /// <summary>How a value is written after <c>=</c>: a string, a name for a choice, a list.</summary>
     private static string Literal(FrogProjectSetting setting, FrogProjectValue value) => setting.Kind switch
     {
+        // A bare setting is written as a name or a number: game = ecole_ace, files = 4096, allow = [game.world].
+        FrogProjectValueKind.Text when setting.Bare => value.Text!,
+        FrogProjectValueKind.List when setting.Bare => FrogManifestTreeEditor.List(value.Items, names: true),
         FrogProjectValueKind.Choice when !setting.OpenChoices => value.Text!,
         FrogProjectValueKind.Text or FrogProjectValueKind.Choice => FrogManifestTreeEditor.Quote(value.Text!),
         FrogProjectValueKind.Choices => FrogManifestTreeEditor.List(value.Items, names: true),
@@ -349,20 +362,53 @@ public static class FrogProjectSettings
         return true;
     }
 
-    /// <summary><c>net "api.example.org:443"</c> → [net, "api.example.org:443"]; null when it is not a grant.</summary>
-    private static IReadOnlyList<string>? GrantWords(string item)
+    /// <summary>
+    /// A grant as its statement's arguments: <c>env HOME, FROG_*</c> → <c>env HOME, "FROG_*"</c> (a variable that is not a
+    /// name is quoted, a server or a folder always is); null when it is not a grant: one of <see cref="FrogProjectSchema.GrantCapabilities"/>, then one
+    /// or more values separated by commas, each on one line.
+    /// </summary>
+    internal static string? GrantStatement(string item)
     {
         string trimmed = item.Trim();
         int space = trimmed.IndexOf(' ');
         if (space <= 0)
             return null;
         string capability = trimmed[..space];
-        string target = trimmed[(space + 1)..].Trim();
-        if (target.Length >= 2 && target[0] == '"' && target[^1] == '"')
-            target = target[1..^1].Replace("\\\"", "\"", StringComparison.Ordinal).Replace("\\\\", "\\", StringComparison.Ordinal);
-        if (!FletCapabilities.IsKnown(capability) || target.Length == 0 || !FrogProjectSchema.OneLine.IsMatch(target))
+        if (!FrogProjectSchema.GrantCapabilities.Contains(capability, StringComparer.Ordinal))
             return null;
-        return [capability, FrogManifestTreeEditor.Quote(target)];
+        List<string> values = [];
+        foreach (string part in SplitOutsideQuotes(trimmed[(space + 1)..]))
+        {
+            string target = part.Trim();
+            if (target.Length >= 2 && target[0] == '"' && target[^1] == '"')
+                target = target[1..^1].Replace("\\\"", "\"", StringComparison.Ordinal).Replace("\\\\", "\\", StringComparison.Ordinal);
+            if (target.Length == 0 || !FrogProjectSchema.OneLine.IsMatch(target))
+                return null;
+            // A variable may be a name (HOME); a server or a folder is always a string.
+            values.Add(capability == "env" ? Word(target) : FrogManifestTreeEditor.Quote(target));
+        }
+        return values.Count == 0 ? null : capability + " " + string.Join(", ", values);
+    }
+
+    /// <summary>Splits on commas that are not inside a quoted string.</summary>
+    private static IEnumerable<string> SplitOutsideQuotes(string text)
+    {
+        int start = 0;
+        bool quoted = false;
+        for (int index = 0; index < text.Length; index++)
+        {
+            char character = text[index];
+            if (quoted && character == '\\')
+                index++;
+            else if (character == '"')
+                quoted = !quoted;
+            else if (character == ',' && !quoted)
+            {
+                yield return text[start..index];
+                start = index + 1;
+            }
+        }
+        yield return text[start..];
     }
 
     /// <summary>The keyword of a statement setting and the first word that selects its statements (forbid module …).</summary>
