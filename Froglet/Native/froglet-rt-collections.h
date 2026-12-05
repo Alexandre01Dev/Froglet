@@ -2365,6 +2365,97 @@ FROGLET_MAYBE_UNUSED static FrogletValue froglet_champ_remove(FrogletPersistentM
     return froglet_champ_cell(definition, map->count - 1, root, status);
 }
 
+/*
+ * `remove` below a node this map may own (see froglet_champ_set_in_place). From a node with a count of 1 the entry
+ * is taken out where it lies and the later ones move down over it, which is the node froglet_champ_rebuild would
+ * have made; a shared node goes through froglet_champ_remove_below, and so does the parent of a child left with one
+ * entry, which the canonical form moves up into it. What comes back is `node`, holding no new count, or a new node
+ * the caller puts in its place, letting go of `node`. NULL on failure.
+ */
+FROGLET_MAYBE_UNUSED static FrogletChampNode *froglet_champ_remove_in_place(const FrogletChampDef *definition,
+        FrogletChampNode *node, const void *key, uint32_t hash, int32_t shift, bool *removed, FrogletStatus *status) {
+    if (node->references != 1) {
+        FrogletChampNode *result = froglet_champ_remove_below(definition, node, key, hash, shift, removed, status);
+        /* The key was not there: the same node comes back with a count of its own, which this caller does not take. */
+        if (result == node)
+            node->references--;
+        return result;
+    }
+    int32_t found = -1;
+    if (node->collision) {
+        for (int32_t index = 0; index < node->data_count && found < 0; index++) {
+            if (froglet_champ_keys_equal(definition, froglet_champ_entry(node, definition, index) + definition->key_offset, key))
+                found = index;
+        }
+    } else {
+        uint32_t bit = 1u << froglet_champ_fragment(hash, shift);
+        if (node->data_map & bit) {
+            int32_t index = froglet_champ_index(node->data_map, bit);
+            if (froglet_champ_keys_equal(definition, froglet_champ_entry(node, definition, index) + definition->key_offset, key)) {
+                found = index;
+                node->data_map &= ~bit;
+            }
+        } else if (node->node_map & bit) {
+            int32_t index = froglet_champ_index(node->node_map, bit);
+            FrogletChampNode *child = froglet_champ_nodes(node)[index];
+            FrogletChampNode *replaced = froglet_champ_remove_in_place(definition, child, key, hash, shift + 5, removed,
+                status);
+            if (replaced == NULL)
+                return NULL;
+            if (replaced != child) {
+                froglet_champ_node_release(child, definition);
+                froglet_champ_nodes(node)[index] = replaced;
+            }
+            if (*removed && froglet_champ_single(replaced)) {
+                /* The canonical form, as in froglet_champ_remove_below: the child's one entry moves up. */
+                char single[64];
+                memcpy(single, froglet_champ_entry(replaced, definition, 0), definition->entry_size);
+                froglet_champ_entry_retain(definition, single);
+                uint32_t data_map = node->data_map | bit;
+                return froglet_champ_rebuild(definition, node, data_map, node->node_map & ~bit, -1,
+                    froglet_champ_index(data_map, bit), single, index, -1, NULL, status);
+            }
+            return node;
+        }
+    }
+    if (found < 0)
+        return node;
+    char *at = froglet_champ_entry(node, definition, found);
+    froglet_champ_entry_release(definition, at);
+    memmove(at, at + definition->entry_size, (size_t)(node->data_count - 1 - found) * definition->entry_size);
+    node->data_count--;
+    *removed = true;
+    return node;
+}
+
+/* `remove` on a map the caller is about to drop (see froglet_vector_set_reuse). */
+FROGLET_MAYBE_UNUSED static FrogletValue froglet_champ_remove_reuse(FrogletValue value, const FrogletChampDef *definition,
+        const void *key, FrogletStatus *status) {
+    FrogletPersistentMap *map = froglet_as_champ(value);
+    if (map->references != 1 || map->root == NULL)
+        return froglet_champ_remove(map, definition, key, status);
+    bool removed = false;
+    FrogletChampNode *root = froglet_champ_remove_in_place(definition, map->root, key,
+        froglet_champ_hash(definition, key), 0, &removed, status);
+    if (root == NULL)
+        return froglet_null();
+    if (root != map->root) {
+        froglet_champ_node_release(map->root, definition);
+        map->root = root;
+    }
+    if (removed) {
+        if (--map->count == 0) {
+            froglet_champ_node_release(map->root, definition);
+            map->root = NULL;
+        }
+        /* The order read by position is the old map's. */
+        froglet_mem_free(map->flattened);
+        map->flattened = NULL;
+    }
+    map->references++;
+    return value;
+}
+
 FROGLET_MAYBE_UNUSED static void froglet_champ_flatten_node(FrogletChampNode *node, const FrogletChampDef *definition, char **out,
         int64_t *written) {
     for (int32_t index = 0; index < node->data_count; index++)

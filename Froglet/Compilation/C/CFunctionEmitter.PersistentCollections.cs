@@ -254,8 +254,9 @@ internal sealed partial class CFunctionEmitter
                 if (TrySortedKey(index, state, depth - 1, keys, out reason) is not { } key)
                     return false;
                 string pinned = PinCell(index, map, layout);
-                return TryStoreOwnedCall(index, receiver, $"froglet_champ_remove({pinned}, {definition}, &{key}, status)",
-                    out reason);
+                return TryStoreOwnedCall(index, receiver, ReusesReceiver(index, receiver)
+                    ? $"froglet_champ_remove_reuse({map}, {definition}, &{key}, status)"
+                    : $"froglet_champ_remove({pinned}, {definition}, &{key}, status)", out reason);
             }
 
             default:

@@ -457,6 +457,38 @@ public sealed partial class CBackendTests
             print(saved.length, saved.get(5) ?? "-", m.get(5) ?? "-", count);
             return m;
         }
+        fun drain(n: Int): PersistentMap<Int, String> {
+            PersistentMap<Int, String> m = PersistentMap<Int, String>();
+            Int i = 0;
+            while (i < n) {
+                m = m.set(i * 33, "v" + str(i));
+                m = m.set((i % 4 + 1) * 4294967297, str(i));
+                i += 1;
+            }
+            PersistentMap<Int, String> half = m;
+            i = 0;
+            while (i < n) {
+                m = m.remove(i * 33);
+                m = m.remove(i * 33 + 1);
+                if (i % 3 == 0 && i < 6) { m = m.remove((i % 4 + 1) * 4294967297); }
+                if (i == n / 2) { half = m; }
+                i += 1;
+            }
+            print(m.length, m, half.length);
+            m = m.remove(4294967297);
+            m = m.remove(2 * 4294967297);
+            m = m.remove(3 * 4294967297);
+            m = m.remove(4 * 4294967297);
+            print(m.length, m);
+            m = m.set(7, "back");
+            PersistentMap<String, Int> s = PersistentMap<String, Int>();
+            i = 0;
+            while (i < 40) { s = s.set("k" + str(i), i); i += 1; }
+            i = 0;
+            while (i < 40) { s = s.remove("k" + str(i * 2)); i += 1; }
+            print(s.length, s.get("k1") ?? -1, s.get("k2") ?? -1);
+            return m;
+        }
         var big = grow(1500);
         print(big.length, big[0], big[1499], big[700]);
         print(words());
@@ -466,6 +498,7 @@ public sealed partial class CBackendTests
         print(a, b);
         var m = scores(3000);
         print(m.length, m);
+        print(drain(200));
         """)]
     // FLET2501 out of bounds, FLET2507 on removeLast of an empty list, FLET2502 on a missing key.
     [InlineData("""
