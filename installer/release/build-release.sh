@@ -86,10 +86,11 @@ make_tarball() { # <archive> <folder> <file>…
     local archive="$1" folder="$2"; shift 2
     if tar --version 2>/dev/null | grep -q 'GNU tar'; then
         # Built on Windows, the files carry no execute bit: the tarball gives it to them.
-        tar -C "$folder" --owner=0 --group=0 --mode='u+rwx,go+rx' -czf "$archive" "$@"
+        # Written through standard output: GNU tar would take the C: of a Windows path for a remote host.
+        tar -C "$folder" --owner=0 --group=0 --mode='u+rwx,go+rx' -czf - "$@" > "$archive"
     else
         chmod +x "${@/#/$folder/}"
-        tar -C "$folder" -czf "$archive" "$@"
+        tar -C "$folder" -czf - "$@" > "$archive"
     fi
 }
 

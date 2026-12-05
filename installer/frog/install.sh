@@ -218,13 +218,14 @@ fi
 # Run it before installing it, so a broken or foreign binary never replaces a working frog.
 version="$("$WORK/unpacked/frog" --version 2>/dev/null)" ||
     fail "this binary does not start on this machine ($RID)." "Check that it was built for $RID."
+version="$(printf '%s\n' "$version" | head -n 1)" # the first line; the second names the native runtime
 case "$version" in
     frog\ *) ;;
     *) fail "this binary is not frog (it answers '$version')." ;;
 esac
 
 previous=""
-if [ -x "$BIN/frog" ]; then previous="$("$BIN/frog" --version 2>/dev/null || true)"; fi
+if [ -x "$BIN/frog" ]; then previous="$("$BIN/frog" --version 2>/dev/null | head -n 1 || true)"; fi
 mkdir -p "$BIN"
 cp "$WORK/unpacked/frog" "$BIN/.frog.new"
 mv -f "$BIN/.frog.new" "$BIN/frog"
