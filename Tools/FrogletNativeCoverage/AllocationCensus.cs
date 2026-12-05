@@ -43,9 +43,9 @@ internal static class AllocationCensus
                 continue;
             string name = Regex.Replace(program, "[^A-Za-z0-9]+", "_");
             string c = Path.Combine(work, name + ".c"), binary = Path.Combine(work, name);
-            File.WriteAllText(c, "#define FROGLET_TRACK_ALLOCATIONS 1\n" + unit.Source + Main(unit.EntryPointName!));
-            (int built, _, string error) = Execute(compiler, ["-std=c11", "-O2", "-w", "-I", work, c, Path.Combine(work, "froglet-rt.c"), "-lm", "-lpthread", "-o", binary], 120);
-            if (built != 0) { rows.Add($"{program}\tcc failed: {error.Split('\n')[0]}\t\t\t\t\t\t\t"); continue; }
+            File.WriteAllText(c, unit.Source + Main(unit.EntryPointName!));
+            (int built, _, string error) = Execute(compiler, ["-std=c11", "-O2", "-w", "-DFROGLET_TRACK_ALLOCATIONS=1", "-I", work, c, Path.Combine(work, "froglet-rt.c"), "-lm", "-lpthread", "-o", binary], 120);
+            if (built != 0) { rows.Add($"{program}\tcc failed: {error.Split('\n').FirstOrDefault(l => l.Contains("error", StringComparison.Ordinal) || l.Contains("undefined", StringComparison.Ordinal)) ?? error.Split('\n')[0]}\t\t\t\t\t\t\t"); continue; }
             Stopwatch clock = Stopwatch.StartNew();
             (int exit, string output, _) = Execute(binary, [], 20);
             string line = output.Split('\n').LastOrDefault(l => l.StartsWith("FROGLET-ALLOC ", StringComparison.Ordinal)) ?? "";
