@@ -84,7 +84,7 @@ internal sealed partial class Cli
         {
             string extension = ask.Text("File extension of the language", "a dot then letters: .toy", defaults.LanguageExtension ?? "." + name,
                 answer => FrogProjectCreator.IsExtension(answer) ? null : $"'{answer}' is not a file extension: a dot, then letters and digits.");
-            string languageLicense = AskLicense(ask, defaults.License);
+            string? languageLicense = AskLicense(ask, defaults.License);
             return Confirm(ask, defaults with { Name = name, Kind = kind, LanguageExtension = extension, License = languageLicense, Targets = ["vm"] });
         }
 

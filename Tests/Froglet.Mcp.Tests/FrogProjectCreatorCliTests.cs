@@ -151,6 +151,24 @@ public sealed class FrogProjectCreatorCliTests : IDisposable
     }
 
     [Fact(Timeout = Timeout)]
+    public async Task TheWindowsFormMakesWhatTheSameFlagsMake()
+    {
+        ExpectExit(0, await Frog("flags", null, "new", "marsh", "--kind", "game", "--targets", "vm,native", "--ui",
+            "--forbid", "net", "--license", "none", "--platforms", "desktop"));
+        ExpectExit(0, await Frog("form", """
+            {"name": "marsh", "kind": "game", "targets": ["vm", "native"], "ui": true,
+             "forbid": ["net"], "license": null, "platforms": ["desktop"]}
+            """, "new", "--from-json"));
+        Assert.Equal(_folder.Read($"flags/marsh/{Manifest}"), _folder.Read($"form/marsh/{Manifest}"));
+        Assert.True(File.Exists(_folder.Full("form/marsh/ui/app.moss")));
+
+        FrogRun unknown = await Frog("form", """{"name": "pond", "kind": "game", "shell": "rm"}""", "new", "--from-json");
+        ExpectExit(1, unknown);
+        Assert.Contains("unknown field \"shell\"", unknown.Error);
+        Assert.False(Directory.Exists(_folder.Full("form/pond")));
+    }
+
+    [Fact(Timeout = Timeout)]
     public async Task ALanguagePackageProjectIsMadeWithFrogNewLanguagesTemplate()
     {
         ExpectExit(0, await Frog(null, null, "new", "toy", "--kind", "language", "--extension", ".ty"));

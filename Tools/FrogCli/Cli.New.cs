@@ -22,6 +22,15 @@ internal sealed partial class Cli
         if (_args.Positionals.Count > 1)
             throw new CliUsageException($"one project at a time: frog new {_args.Positionals[0]}");
         string? given = _args.Positionals.FirstOrDefault();
+        // frog new [folder] --from-json: the project window's form, as JSON on the standard input.
+        if (_args.Flag("from-json"))
+        {
+            FrogProjectSpec form = FrogProjectJson.ReadSpec(await ReadBoundedStdin(FrogProjectJson.MaxChangesBytes));
+            string folder = given ?? form.Name;
+            string target = Path.GetFullPath(folder);
+            CheckNewFolder(target, folder);
+            return await CreateProject(form, target, folder);
+        }
         if (given is null && !WantsWizard)
         {
             throw new CliUsageException("give the project a name: frog new hello  (or frog new hello --kind game), " +
@@ -45,6 +54,13 @@ internal sealed partial class Cli
 
         string requested = given ?? spec.Name;
         string directory = Path.GetFullPath(requested);
+        CheckNewFolder(directory, requested);
+        return await CreateProject(spec, directory, requested);
+    }
+
+    /// <summary>Refuses a folder that is a file or already holds something.</summary>
+    private void CheckNewFolder(string directory, string requested)
+    {
         if (File.Exists(directory))
             throw new FrogPackageException($"'{DisplayPath(directory)}' is a file, not a folder.", "Pick another name.");
         if (Directory.Exists(directory) && Directory.EnumerateFileSystemEntries(directory).Any())
@@ -54,8 +70,6 @@ internal sealed partial class Cli
                     ? $"It already holds a Froglet project: cd {requested} && frog run"
                     : $"Pick another name, or turn that folder into a project: cd {requested} && frog init");
         }
-
-        return await CreateProject(spec, directory, requested);
     }
 
     /// <summary>The package name a folder gives: <c>frog new "My Game"</c> → my_game.</summary>

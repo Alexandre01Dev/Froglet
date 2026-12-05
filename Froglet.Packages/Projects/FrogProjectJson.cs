@@ -95,6 +95,92 @@ public static class FrogProjectJson
         }
     }
 
+    /// <summary>
+    /// Reads a new project's form, as the window sends it to <c>frog new --from-json</c>:
+    /// <c>{"name":"pond","kind":"game","targets":["vm"],"ui":true,"platforms":[],"forbid":["net"],"license":"MIT",
+    /// "description":"…","dependencies":["json@^1.2.0"],"extension":".toy"}</c>; every field but the name may be left
+    /// out (its default), <c>"license": null</c> writes none.
+    /// </summary>
+    public static FrogProjectSpec ReadSpec(string json)
+    {
+        if (Encoding.UTF8.GetByteCount(json) > MaxChangesBytes)
+            throw new FrogProjectException($"the project's form is larger than {MaxChangesBytes >> 10} KiB.");
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 4 });
+        }
+        catch (JsonException exception)
+        {
+            throw new FrogProjectException("the project's form is not JSON: " + exception.Message);
+        }
+        using (document)
+        {
+            JsonElement form = document.RootElement;
+            if (form.ValueKind != JsonValueKind.Object)
+                throw new FrogProjectException("the project's form is an object: {\"name\": …}.");
+            CheckFields(form, "project's form", "name", "kind", "targets", "ui", "platforms", "forbid", "license",
+                "description", "dependencies", "extension");
+            FrogProjectSpec spec = new() { Name = RequiredString(form, "name") };
+            if (form.TryGetProperty("kind", out JsonElement kind))
+            {
+                string text = kind.ValueKind == JsonValueKind.String ? kind.GetString()! : throw new FrogProjectException("\"kind\" is a string.");
+                if (!FrogProjectCreator.TryParseKind(text, out string parsed))
+                    throw new FrogProjectException($"unknown kind '{text}'.");
+                spec = spec with { Kind = parsed, Targets = parsed == "site" ? ["web"] : spec.Targets };
+            }
+            if (form.TryGetProperty("ui", out JsonElement ui))
+            {
+                spec = spec with
+                {
+                    Ui = ui.ValueKind switch
+                    {
+                        JsonValueKind.True => true,
+                        JsonValueKind.False => false,
+                        _ => throw new FrogProjectException("\"ui\" is true or false.")
+                    }
+                };
+            }
+            if (form.TryGetProperty("license", out JsonElement license))
+            {
+                spec = spec with
+                {
+                    License = license.ValueKind switch
+                    {
+                        JsonValueKind.Null => null,
+                        JsonValueKind.String => license.GetString(),
+                        _ => throw new FrogProjectException("\"license\" is a string or null.")
+                    }
+                };
+            }
+            spec = spec with
+            {
+                Targets = Strings(form, "targets") ?? spec.Targets,
+                Platforms = Strings(form, "platforms") ?? spec.Platforms,
+                Forbid = Strings(form, "forbid") ?? spec.Forbid,
+                Dependencies = Strings(form, "dependencies") ?? spec.Dependencies,
+                Description = OptionalString(form, "description"),
+                LanguageExtension = OptionalString(form, "extension")
+            };
+            return spec;
+        }
+    }
+
+    private static IReadOnlyList<string>? Strings(JsonElement element, string name)
+    {
+        if (!element.TryGetProperty(name, out JsonElement list))
+            return null;
+        if (list.ValueKind != JsonValueKind.Array || list.GetArrayLength() > MaxChanges ||
+            list.EnumerateArray().Any(item => item.ValueKind != JsonValueKind.String))
+            throw new FrogProjectException($"\"{name}\" is a list of strings.");
+        return list.EnumerateArray().Select(item => item.GetString()!).ToList();
+    }
+
+    private static string? OptionalString(JsonElement element, string name) =>
+        !element.TryGetProperty(name, out JsonElement value) || value.ValueKind == JsonValueKind.Null
+            ? null
+            : value.ValueKind == JsonValueKind.String ? value.GetString() : throw new FrogProjectException($"\"{name}\" is a string.");
+
     private static FrogProjectChange ReadChange(JsonElement element)
     {
         if (element.ValueKind != JsonValueKind.Object)
@@ -159,7 +245,7 @@ public static class FrogProjectJson
     private static string RequiredString(JsonElement element, string name) =>
         element.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String
             ? value.GetString()!
-            : throw new FrogProjectException($"a change needs \"{name}\", a string.");
+            : throw new FrogProjectException($"\"{name}\" is required, a string.");
 
     // ───────────────────────────── writing ─────────────────────────────
 
