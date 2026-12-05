@@ -132,6 +132,13 @@ internal sealed class NativeBinary : IDisposable
 
     private readonly string _work;
     private readonly string _timed;
+
+    /// <summary>
+    /// What the peak-memory log calls this binary (kernel and column); set by the suite. When FROGLET_BENCH_RSS_LOG
+    /// names a file, each timed run appends its label and the process's peak resident set, in KiB, to it: the
+    /// suite's report counts bytes allocated, which says nothing about what the allocator keeps from the system.
+    /// </summary>
+    internal string Label { get; set; } = "";
     private readonly string _counted;
 
     private NativeBinary(string work, string timed, string counted)
@@ -163,7 +170,11 @@ internal sealed class NativeBinary : IDisposable
         [
             "-std=c11", "-O2", "-I", work,
             Path.Combine(work, "kernel.c"), Path.Combine(work, "froglet-rt.c"),
-            Path.Combine(work, "main.c"), "-lm"
+            Path.Combine(work, "main.c"), .. AllocatorArguments(compiler),
+            // FROGLET_BENCH_FUEL=1 builds with the fuel checks on (Docs/froglet/memory.md), with no budget: what they
+            // cost when compiled in, the figure the memory work reports.
+            .. Environment.GetEnvironmentVariable("FROGLET_BENCH_FUEL") == "1" ? ["-DFROGLET_FUEL"] : Array.Empty<string>(),
+            "-lm"
         ];
 
         string timed = Path.Combine(work, "timed");
@@ -175,6 +186,36 @@ internal sealed class NativeBinary : IDisposable
 
         DeleteQuietly(work);
         return null;
+    }
+
+    private static readonly Dictionary<string, string?> s_mimallocObjects = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The runtime's allocator for a native column: the C library's malloc (the default, as frog build --lib's), or
+    /// mimalloc with FROGLET_BENCH_MALLOC=mimalloc. mimalloc is compiled once per
+    /// compiler and linked as an object, so the suite does not pay its 3.5 s per kernel. Hand-written C is given the
+    /// same arguments; it does not call the runtime's allocator, so they change nothing for it.
+    /// </summary>
+    private static string[] AllocatorArguments(string compiler)
+    {
+        if (Environment.GetEnvironmentVariable("FROGLET_BENCH_MALLOC") != "mimalloc" || FletCMimalloc.SourceDirectory is not { } directory)
+            return [];
+        string? objectFile;
+        lock (s_mimallocObjects)
+        {
+            if (!s_mimallocObjects.TryGetValue(compiler, out objectFile))
+            {
+                string work = Directory.CreateTempSubdirectory("froglet-mimalloc").FullName;
+                objectFile = Path.Combine(work, "mimalloc.o");
+                (int exitCode, _, _) = NativeCRunner.Execute(compiler,
+                    ["-std=c11", "-O2", "-DMI_BUILD_RELEASE", "-Dmi_decl_export=", "-I", Path.Combine(directory, "include"),
+                        "-c", Path.Combine(directory, "src", "static.c"), "-o", objectFile], work);
+                if (exitCode != 0)
+                    objectFile = null;
+                s_mimallocObjects[compiler] = objectFile;
+            }
+        }
+        return objectFile is null ? [] : ["-DFROGLET_MIMALLOC", "-I", Path.Combine(directory, "include"), objectFile];
     }
 
     /// <summary>Runs the counted build once, after its warm-up, and reads the allocation counters.</summary>
@@ -212,6 +253,10 @@ internal sealed class NativeBinary : IDisposable
             {
                 elapsed.Add(milliseconds);
             }
+            else if (parts[0] == "maxrss_kb" && Environment.GetEnvironmentVariable("FROGLET_BENCH_RSS_LOG") is { Length: > 0 } log)
+            {
+                File.AppendAllText(log, $"{Label}\t{parts[1]}{Environment.NewLine}");
+            }
             else if (parts[0] == "checksum" &&
                 long.TryParse(parts[1], CultureInfo.InvariantCulture, out long value))
             {
@@ -227,12 +272,18 @@ internal sealed class NativeBinary : IDisposable
     private static string BuildHarness(string entryPoint, KernelResultKind resultKind)
     {
         string returnType = resultKind == KernelResultKind.Float ? "double" : "int64_t";
+        // clock_gettime and CLOCK_MONOTONIC are POSIX, not ISO C: glibc hides them under -std=c11 unless asked
+        // (macOS shows them anyway, which is why the harness built there and not on Linux).
         return $$"""
+            #define _POSIX_C_SOURCE 200809L
             #include "froglet-rt.h"
             #include <stdio.h>
             #include <stdlib.h>
             #include <string.h>
             #include <time.h>
+            #if !defined(_WIN32) && !defined(__linux__)
+            #include <sys/resource.h>
+            #endif
 
             {{returnType}} {{entryPoint}}(int64_t, FrogletStatus *);
 
@@ -277,6 +328,25 @@ internal sealed class NativeBinary : IDisposable
                 }
 
                 printf("checksum %lld\n", checksum_bits(sink));
+            #if defined(__linux__)
+                /* VmHWM, not getrusage: Linux keeps ru_maxrss across exec, so a child of the .NET process would
+                   report the parent's peak. VmHWM starts again at exec. */
+                FILE *status_file = fopen("/proc/self/status", "r");
+                char status_line[256];
+                while (status_file != NULL && fgets(status_line, sizeof status_line, status_file) != NULL)
+                    if (strncmp(status_line, "VmHWM:", 6) == 0)
+                        printf("maxrss_kb %ld\n", atol(status_line + 6));
+                if (status_file != NULL)
+                    fclose(status_file);
+            #elif !defined(_WIN32)
+                struct rusage usage;
+                if (getrusage(RUSAGE_SELF, &usage) == 0)
+            #if defined(__APPLE__)
+                    printf("maxrss_kb %ld\n", (long)(usage.ru_maxrss / 1024));
+            #else
+                    printf("maxrss_kb %ld\n", (long)usage.ru_maxrss);
+            #endif
+            #endif
                 froglet_pool_drain();
                 if (status.code != NULL)
                     fprintf(stderr, "%s: %s\n", status.code, status.message);

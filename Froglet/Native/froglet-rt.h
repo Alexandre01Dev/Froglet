@@ -29,10 +29,12 @@
 #define FROGLET_MAYBE_UNUSED __attribute__((unused))
 #define FROGLET_ALWAYS_INLINE __attribute__((always_inline))
 #define FROGLET_LIKELY(CONDITION) __builtin_expect(!!(CONDITION), 1)
+#define FROGLET_UNLIKELY(CONDITION) __builtin_expect(!!(CONDITION), 0)
 #else
 #define FROGLET_MAYBE_UNUSED
 #define FROGLET_ALWAYS_INLINE
 #define FROGLET_LIKELY(CONDITION) (CONDITION)
+#define FROGLET_UNLIKELY(CONDITION) (CONDITION)
 #endif
 
 /*
@@ -94,6 +96,9 @@ static inline void froglet_fail(FrogletStatus *status, const char *code, const c
         status->message = message;
     }
 }
+
+/* Where memory comes from: the world's heap, its counters, its limits, the collector's entry points and fuel. */
+#include "froglet-rt-mem.h"
 
 #define FROGLET_DIVIDE_BY_ZERO "FLET2002"
 #define FROGLET_OVERFLOW "FLET2003"
@@ -744,11 +749,18 @@ FROGLET_RT_DATA FROGLET_RT_TLS uint64_t froglet_reused_cells;
 #define FROGLET_ON_REUSE() do { froglet_reused_cells++; } while (0)
 #define FROGLET_ON_LIVE() do { froglet_live_cells++; } while (0)
 #define FROGLET_ON_DEAD() do { froglet_live_cells--; } while (0)
+/* The leak registry (froglet-rt.c): which cell is alive, of what type, born when. */
+FROGLET_RT_API void froglet_leak_born(void *cell, const char *type);
+FROGLET_RT_API void froglet_leak_died(void *cell);
+#define FROGLET_ON_BORN(CELL, TYPE) froglet_leak_born((void *)(CELL), (TYPE))
+#define FROGLET_ON_DIED(CELL) froglet_leak_died((void *)(CELL))
 #else
 #define FROGLET_ON_ALLOCATE(SIZE) ((void)0)
 #define FROGLET_ON_REUSE() ((void)0)
 #define FROGLET_ON_LIVE() ((void)0)
 #define FROGLET_ON_DEAD() ((void)0)
+#define FROGLET_ON_BORN(CELL, TYPE) ((void)0)
+#define FROGLET_ON_DIED(CELL) ((void)0)
 #endif
 
 /* ------------------------------------------------------------------------------------------------------
@@ -778,7 +790,11 @@ FROGLET_RT_DATA FROGLET_RT_TLS uint64_t froglet_reused_cells;
  * Sixteen classes reach 128 bytes, which covers a record of fourteen uniform fields.
  */
 #define FROGLET_POOL_CLASSES 17
+/* The default cap per class; a world's setting (FrogletWorldConfig.pool_capacity, FROGLET_POOL_CAPACITY in the
+ * environment) replaces it at run time, through froglet_pool_capacity. */
+#ifndef FROGLET_POOL_CAPACITY
 #define FROGLET_POOL_CAPACITY 256
+#endif
 
 FROGLET_RT_DATA FROGLET_RT_TLS FrogletRecord *froglet_pool[FROGLET_POOL_CLASSES];
 FROGLET_RT_DATA FROGLET_RT_TLS int32_t froglet_pool_depth[FROGLET_POOL_CLASSES];
@@ -984,14 +1000,15 @@ FROGLET_MAYBE_UNUSED static void froglet_release_cell(FrogletRecord *record) {
         /* The cell goes back on its free list rather than to the system, up to the cap. Past the cap it is
          * freed, so a program that builds a burst of records does not hold the peak for ever. */
         FROGLET_ON_DEAD();
+        FROGLET_ON_DIED(record);
         int32_t pool_class = froglet_pool_class(froglet_cell_size(definition));
         if (pool_class < FROGLET_POOL_CLASSES &&
-                froglet_pool_depth[pool_class] < FROGLET_POOL_CAPACITY) {
+                froglet_pool_depth[pool_class] < froglet_pool_capacity) {
             record->header.pool_next = froglet_pool[pool_class];
             froglet_pool[pool_class] = record;
             froglet_pool_depth[pool_class]++;
         } else {
-            free(record);
+            froglet_mem_free(record);
         }
         record = next;
     }
@@ -1018,7 +1035,7 @@ FROGLET_MAYBE_UNUSED static void froglet_release_list(FrogletList *list) {
         }
     }
     if (list->items != (void *)(list + 1))
-        free(list->items);
+        froglet_mem_free(list->items);
     /* native-objects: left for the cycle collector to free when it still lists the list. */
     if (list->collector & FROGLET_BUFFERED) {
         list->items = (void *)(list + 1);
@@ -1026,15 +1043,16 @@ FROGLET_MAYBE_UNUSED static void froglet_release_list(FrogletList *list) {
         return;
     }
     FROGLET_ON_DEAD();
+    FROGLET_ON_DIED(list);
     size_t block = froglet_list_block_size(list->definition, list->inline_capacity);
     int32_t pool_class = froglet_pool_class(block);
-    if (pool_class < FROGLET_POOL_CLASSES && froglet_pool_depth[pool_class] < FROGLET_POOL_CAPACITY) {
+    if (pool_class < FROGLET_POOL_CLASSES && froglet_pool_depth[pool_class] < froglet_pool_capacity) {
         FrogletRecord *cell = (FrogletRecord *)(void *)list;
         cell->header.pool_next = froglet_pool[pool_class];
         froglet_pool[pool_class] = cell;
         froglet_pool_depth[pool_class]++;
     } else {
-        free(list);
+        froglet_mem_free(list);
     }
 }
 
@@ -1123,7 +1141,7 @@ static inline FrogletValue froglet_record_new_bare(
         froglet_pool_depth[pool_class]--;
         FROGLET_ON_REUSE();
     } else {
-        record = (FrogletRecord *)malloc(size);
+        record = (FrogletRecord *)froglet_mem_alloc(size);
         if (record == NULL) {
             froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet record could not be allocated.");
             return froglet_null();
@@ -1132,6 +1150,7 @@ static inline FrogletValue froglet_record_new_bare(
     }
 
     FROGLET_ON_LIVE();
+    FROGLET_ON_BORN(record, definition->name);
     record->header.references = 1;
     record->header.field_count = (int16_t)definition->field_count;
     record->header.collector = 0;
@@ -1287,7 +1306,7 @@ static inline FrogletValue froglet_list_new(
         froglet_pool_depth[pool_class]--;
         FROGLET_ON_REUSE();
     } else {
-        list = (FrogletList *)malloc(block);
+        list = (FrogletList *)froglet_mem_alloc(block);
         if (list == NULL) {
             froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet list could not be allocated.");
             return froglet_null();
@@ -1296,6 +1315,7 @@ static inline FrogletValue froglet_list_new(
     }
 
     FROGLET_ON_LIVE();
+    FROGLET_ON_BORN(list, definition->name);
     list->references = 1;
     list->version = 0;
     list->count = 0;
@@ -1339,11 +1359,11 @@ FROGLET_MAYBE_UNUSED static bool froglet_list_grow(FrogletList *list, FrogletSta
      * itself, which measured a few percent faster than malloc, memcpy and free on a 300 000-element list. */
     void *items;
     if (list->items == (void *)(list + 1)) {
-        items = malloc((size_t)grown * element);
+        items = froglet_mem_alloc((size_t)grown * element);
         if (items != NULL && list->count > 0)
             memcpy(items, list->items, (size_t)list->count * element);
     } else {
-        items = realloc(list->items, (size_t)grown * element);
+        items = froglet_mem_realloc(list->items, (size_t)grown * element);
     }
     if (items == NULL) {
         froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet list could not grow.");
@@ -1900,7 +1920,9 @@ static inline int64_t froglet_list_index_of_bool(const FrogletList *list, bool v
 #define FROGLET_RETURN_CONTRACT "FLET2006"
 
 /* A cell from the pool, or from the system: the same free lists records and lists use, by size. */
-static inline void *froglet_cell_take(size_t size, FrogletStatus *status) {
+/* `type` names what the cell will be, for the leak report of a build with FROGLET_TRACK_ALLOCATIONS. */
+static inline void *froglet_cell_take(size_t size, const char *type, FrogletStatus *status) {
+    (void)type;
     int32_t pool_class = froglet_pool_class(size);
     void *cell;
     if (pool_class < FROGLET_POOL_CLASSES && froglet_pool[pool_class] != NULL) {
@@ -1910,7 +1932,7 @@ static inline void *froglet_cell_take(size_t size, FrogletStatus *status) {
         FROGLET_ON_REUSE();
         cell = pooled;
     } else {
-        cell = malloc(size);
+        cell = froglet_mem_alloc(size);
         if (cell == NULL) {
             froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet object could not be allocated.");
             return NULL;
@@ -1918,20 +1940,22 @@ static inline void *froglet_cell_take(size_t size, FrogletStatus *status) {
         FROGLET_ON_ALLOCATE(size);
     }
     FROGLET_ON_LIVE();
+    FROGLET_ON_BORN(cell, type);
     return cell;
 }
 
 /* Hands a dead cell back to its free list, or to the system past the cap. */
 static inline void froglet_cell_give_back(void *cell, size_t size) {
     FROGLET_ON_DEAD();
+    FROGLET_ON_DIED(cell);
     int32_t pool_class = froglet_pool_class(size);
-    if (pool_class < FROGLET_POOL_CLASSES && froglet_pool_depth[pool_class] < FROGLET_POOL_CAPACITY) {
+    if (pool_class < FROGLET_POOL_CLASSES && froglet_pool_depth[pool_class] < froglet_pool_capacity) {
         FrogletRecord *pooled = (FrogletRecord *)cell;
         pooled->header.pool_next = froglet_pool[pool_class];
         froglet_pool[pool_class] = pooled;
         froglet_pool_depth[pool_class]++;
     } else {
-        free(cell);
+        froglet_mem_free(cell);
     }
 }
 
@@ -1951,7 +1975,7 @@ static inline size_t froglet_closure_size(int32_t capture_count) {
  * written must not release whatever the cell's previous tenant left.
  */
 static inline FrogletValue froglet_object_new(const FrogletClassDef *klass, FrogletStatus *status) {
-    FrogletObject *object = (FrogletObject *)froglet_cell_take(klass->cell_size, status);
+    FrogletObject *object = (FrogletObject *)froglet_cell_take(klass->cell_size, klass->name, status);
     if (object == NULL)
         return froglet_null();
     object->references = 1;
@@ -2018,7 +2042,7 @@ static inline FrogletMethod froglet_method_at(FrogletValue receiver, int32_t sel
 
 /* A capture cell holding a scalar, with a count of one: the frame's. */
 static inline FrogletCell *froglet_cell_new(bool dynamic, FrogletStatus *status) {
-    FrogletCell *cell = (FrogletCell *)froglet_cell_take(sizeof(FrogletCell), status);
+    FrogletCell *cell = (FrogletCell *)froglet_cell_take(sizeof(FrogletCell), "capture cell", status);
     if (cell == NULL)
         return NULL;
     cell->references = 1;
@@ -2081,7 +2105,7 @@ static inline void froglet_cell_assign(FrogletCell *cell, FrogletValue value) {
 static inline FrogletValue froglet_closure_new(
         const FrogletFunctionDef *definition, bool cyclic, FrogletStatus *status) {
     FrogletClosure *closure = (FrogletClosure *)froglet_cell_take(
-        froglet_closure_size(definition->capture_count), status);
+        froglet_closure_size(definition->capture_count), definition->name, status);
     if (closure == NULL)
         return froglet_null();
     closure->references = 1;
@@ -2395,7 +2419,15 @@ static inline bool froglet_catchable(const FrogletStatus *status) {
     /* All four are FLET9xxx codes, so a user's code is told apart by its first characters, not four strcmps:
        on the exceptions kernel those were half the cost of catching. */
     const char *code = status->code;
-    if (code[0] != 'F' || code[1] != 'L' || code[2] != 'E' || code[3] != 'T' || code[4] != '9')
+    if (code[0] != 'F' || code[1] != 'L' || code[2] != 'E' || code[3] != 'T' || (code[4] != '9' && code[4] != '5'))
+        return true;
+    /* FLET5001, the tick's fuel run out, as the IL tier's budget: no handler sees it (IsCatchableByScript), so
+     * a script cannot spend the next tick's fuel catching it. FLET5xxx is otherwise the budget family. */
+    if (code[4] == '5')
+        return strcmp(code, FROGLET_FUEL_EXHAUSTED) != 0 && strcmp(code, "FLET5002") != 0;
+    /* Out of memory is caught only in a world that simulates a machine (a quota, injected failures): there,
+     * running out is what is being tested, and the program is meant to recover. */
+    if (froglet_oom_catchable && strcmp(code, FROGLET_OUT_OF_MEMORY) == 0)
         return true;
     return strcmp(status->code, FROGLET_OUT_OF_MEMORY) != 0 &&
         strcmp(status->code, FROGLET_KIND_MISMATCH) != 0 &&
@@ -2543,7 +2575,7 @@ static inline froglet_error_value froglet_catch(FrogletStatus *status) {
 static inline bool froglet_caught_push(froglet_error_value error, FrogletStatus *status) {
     if (froglet_caught_count == froglet_caught_capacity) {
         int64_t grown = froglet_caught_capacity < 8 ? 8 : froglet_caught_capacity * 2;
-        froglet_error_value *errors = (froglet_error_value *)realloc(
+        froglet_error_value *errors = (froglet_error_value *)froglet_mem_realloc(
             froglet_caught_errors, (size_t)grown * sizeof(froglet_error_value));
         if (errors == NULL) {
             froglet_fail(status, FROGLET_OUT_OF_MEMORY, "The caught-error stack could not grow.");

@@ -1,0 +1,51 @@
+// std.memory: what a program may ask of the memory it runs in.
+//
+// Built natively (frog build), the program runs on Froglet's own runtime: objects are counted, and a cycle
+// collector frees the objects that only hold each other. On the virtual machine (frog run) .NET reclaims memory on
+// its own, so collect() answers 0 there and the program goes on exactly the same way.
+//
+//   frog run Examples/Froglet/memory.flet     ->  collected now 0
+//   natively                                  ->  collected now 200
+include std.memory as memory;
+
+class Room {
+    var name: String = "";
+    var next: Room? = null;
+}
+
+// A hall and a cellar that lead to each other form a cycle: once the level forgets them, their counts never reach
+// zero, and only the cycle collector can free them.
+fun buildLevel(count: Int): Int {
+    Int index = 0;
+    while (index < count) {
+        Room hall = Room();
+        Room cellar = Room();
+        hall.name = "hall " + str(index);
+        cellar.name = "cellar " + str(index);
+        hall.next = cellar;
+        cellar.next = hall;
+        index += 1;
+    }
+    return count * 2;
+}
+
+Int rooms = buildLevel(100);
+print("rooms built", rooms);                  // rooms built 200
+
+// A loading screen: collect everything now. Natively, the 200 rooms of the 100 cycles.
+Int freed = memory.collect();
+print("collected now", freed);                // natively 200, on the virtual machine 0
+
+// The end of a frame: collect for 2 ms at most; what is left waits for the next frame.
+Int waiting = memory.collectFor(2000);
+print("waiting for the next frame", waiting);  // 0: the loading screen took them all
+
+// Under a quota the world says once that it passed its mark: the moment to drop a cache. No quota here.
+if (memory.underPressure()) {
+    print("dropping the texture cache");
+} else {
+    print("no pressure");
+}
+
+// The bytes the program holds: its world's natively, .NET's managed heap on the virtual machine.
+print("holds memory", memory.bytes() > 0);    // holds memory true

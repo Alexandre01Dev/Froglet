@@ -129,7 +129,10 @@ internal sealed partial class CFunctionEmitter
             // Error-class instances kept for the Errors made from them go back first: they may close cycles. The
             // kept texts of Errors whose message was computed (froglet_error_of_text) are in the same list.
             builder.AppendLine("    if (froglet_error_objects != NULL) froglet_error_objects_release();");
-            builder.AppendLine("    if (froglet_cycle_root_count != 0) froglet_collect_cycles();");
+            builder.AppendLine("    if (froglet_cycle_root_count != 0) froglet_gc_at_return();");
+            // The pressure event, if the program crossed its mark, and the end of the entry point's tick.
+            builder.AppendLine("    froglet_world_safe_point();");
+            builder.AppendLine("#ifdef FROGLET_FUEL").AppendLine("    froglet_fuel_end_tick();").AppendLine("#endif");
         }
         return builder.ToString();
     }

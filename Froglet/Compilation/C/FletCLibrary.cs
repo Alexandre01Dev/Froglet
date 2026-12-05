@@ -856,7 +856,8 @@ internal sealed class CLibraryWriter
         }
 
         foreach (string own in (string[])["runtime_create", "runtime_destroy", "error_code", "error_message",
-                     "string_free", "abi_version"])
+                     "string_free", "abi_version", "runtime_create_with", "memory_stats", "memory_configure", "memory_collect",
+                     "memory_on_pressure", "memory_trim"])
             Reserve($"{_name}_{own}", "the library's own function");
         if (_usesDom)
         {
@@ -996,6 +997,7 @@ internal sealed class CLibraryWriter
         h.Append(ApiMacro).Append(" void ").Append(_name).Append("_string_free(").Append(StringType).AppendLine(" *string);");
         h.Append("/* The library's ABI version: ").Append(_macro).Append("_ABI_VERSION for a header that fits it. */\n");
         h.Append(ApiMacro).Append(" int32_t ").Append(_name).AppendLine("_abi_version(void);").AppendLine();
+        RenderMemoryHeader(h);
         if (_usesDom)
             RenderDomHeader(h);
 
@@ -1143,11 +1145,122 @@ internal sealed class CLibraryWriter
         return c.ToString();
     }
 
+    /// <summary>
+    /// The memory part of the header: the runtime's world (Docs/froglet/memory.md) — its settings at creation, its
+    /// counters, its collector and its pressure event. The two structs are froglet-rt-mem.h's own text, so the header
+    /// and the runtime cannot disagree on their layout.
+    /// </summary>
+    private void RenderMemoryHeader(StringBuilder h)
+    {
+        h.AppendLine("/* ───── Memory: the runtime's world (Docs/froglet/memory.md). ───── */").AppendLine();
+        h.AppendLine(MemoryTypesSource).AppendLine();
+        h.Append("/* As ").Append(_name).Append("_runtime_create, with the world's settings: a quota, the collector's threshold, fuel\n")
+            .Append(" * per call, a device profile... Fields at 0 fall back to the environment, then to the defaults. NULL: all. */\n");
+        h.Append(ApiMacro).Append(' ').Append(Status).Append(' ').Append(_name).Append("_runtime_create_with(").Append(Runtime)
+            .AppendLine(" **runtime, const FrogletWorldConfig *config);");
+        h.Append("/* Reads the world's counters: bytes held, peak, blocks, refusals, collections, fuel. Set stats->size to\n")
+            .Append(" * sizeof(FrogletMemoryStats) first. Cheap enough to call every frame. */\n");
+        h.Append(ApiMacro).Append(' ').Append(Status).Append(' ').Append(_name).Append("_memory_stats(const ").Append(Runtime)
+            .AppendLine(" *runtime, FrogletMemoryStats *stats);");
+        h.Append("/* Changes settings of a live runtime: fields at 0 are kept, UINT64_MAX turns one off. */\n");
+        h.Append(ApiMacro).Append(' ').Append(Status).Append(' ').Append(_name).Append("_memory_configure(").Append(Runtime)
+            .AppendLine(" *runtime, const FrogletWorldConfig *config);");
+        h.Append("/* Collects cycles for about budget_ns nanoseconds (0: all of them), for an idle moment or a frame's end.\n")
+            .Append(" * Returns the candidates still waiting; UINT64_MAX for a runtime that is not this library's. */\n");
+        h.Append(ApiMacro).Append(" uint64_t ").Append(_name).Append("_memory_collect(").Append(Runtime)
+            .AppendLine(" *runtime, uint64_t budget_ns);");
+        h.Append("/* Gives memory back, cheapest first, until max_bytes came back (0: all it can): the pool, the cycles, the\n")
+            .Append(" * heap's free pages to the system. Returns the bytes the world holds less; UINT64_MAX for a runtime that is\n")
+            .Append(" * not this library's. Between calls: a host's memory governor's releaser, or an idle moment. */\n");
+        h.Append(ApiMacro).Append(" uint64_t ").Append(_name).Append("_memory_trim(").Append(Runtime)
+            .AppendLine(" *runtime, uint64_t max_bytes);");
+        h.Append("/* Called between calls once the world passed its pressure mark (80 % of the quota by default). */\n");
+        h.Append(ApiMacro).Append(' ').Append(Status).Append(' ').Append(_name).Append("_memory_on_pressure(").Append(Runtime)
+            .AppendLine(" *runtime, void (*handler)(void *context, uint64_t bytes, uint64_t quota), void *context);")
+            .AppendLine();
+    }
+
+    /// <summary>The two structs of froglet-rt-mem.h, guarded by FROGLET_MEMORY_TYPES, as the header repeats them.</summary>
+    private static string MemoryTypesSource { get; } = ExtractMemoryTypes();
+
+    private static string ExtractMemoryTypes()
+    {
+        string source = FletCCompiler.RuntimeMemorySource;
+        int start = source.IndexOf("#ifndef FROGLET_MEMORY_TYPES", StringComparison.Ordinal);
+        int end = source.IndexOf("#endif", start, StringComparison.Ordinal);
+        return source[start..(end + "#endif".Length)];
+    }
+
+    private void RenderMemoryFunctions(StringBuilder c)
+    {
+        c.Append(ApiMacro).Append(' ').Append(Status).Append(' ').Append(_name).Append("_runtime_create(")
+            .Append(Runtime).AppendLine(" **runtime) {");
+        c.Append("    return ").Append(_name).AppendLine("_runtime_create_with(runtime, NULL);").AppendLine("}");
+        c.Append(ApiMacro).Append(' ').Append(Status).Append(' ').Append(_name).Append("_memory_stats(const ").Append(Runtime)
+            .AppendLine(" *runtime, FrogletMemoryStats *stats) {");
+        c.AppendLine("""
+                const FrogletLibRuntime *state = (const FrogletLibRuntime *)(const void *)runtime;
+                if (state == NULL || state->magic != FLET_LIB_MAGIC || state->world == NULL || stats == NULL)
+                    return FROGLET_LIB_MISUSE;
+                return froglet_world_stats(state->world, stats) ? FROGLET_LIB_OK : FROGLET_LIB_MISUSE;
+            }
+            """);
+        c.Append(ApiMacro).Append(' ').Append(Status).Append(' ').Append(_name).Append("_memory_configure(").Append(Runtime)
+            .AppendLine(" *runtime, const FrogletWorldConfig *config) {");
+        c.AppendLine("""
+                FrogletLibRuntime *state = FLET_LIB_RUNTIME(runtime);
+                if (state == NULL || state->magic != FLET_LIB_MAGIC || state->world == NULL || config == NULL)
+                    return FROGLET_LIB_MISUSE;
+                froglet_world_configure(state->world, config);
+                return FROGLET_LIB_OK;
+            }
+            """);
+        c.Append(ApiMacro).Append(" uint64_t ").Append(_name).Append("_memory_collect(").Append(Runtime)
+            .AppendLine(" *runtime, uint64_t budget_ns) {");
+        c.AppendLine("""
+                FrogletLibRuntime *state = FLET_LIB_RUNTIME(runtime);
+                if (state == NULL || state->magic != FLET_LIB_MAGIC || state->world == NULL || state != froglet_lib_current)
+                    return UINT64_MAX;
+                FrogletWorld *previous = froglet_world_enter(state->world);
+                uint64_t left;
+                if (budget_ns == 0) {
+                    froglet_gc_collect();
+                    left = froglet_cycle_root_count;
+                } else {
+                    left = froglet_gc_step(budget_ns);
+                }
+                froglet_world_safe_point();
+                froglet_world_enter(previous);
+                return left;
+            }
+            """);
+        c.Append(ApiMacro).Append(" uint64_t ").Append(_name).Append("_memory_trim(").Append(Runtime)
+            .AppendLine(" *runtime, uint64_t max_bytes) {");
+        c.AppendLine("""
+                FrogletLibRuntime *state = FLET_LIB_RUNTIME(runtime);
+                if (state == NULL || state->magic != FLET_LIB_MAGIC || state->world == NULL || state != froglet_lib_current)
+                    return UINT64_MAX;
+                return froglet_world_trim(state->world, max_bytes);
+            }
+            """);
+        c.Append(ApiMacro).Append(' ').Append(Status).Append(' ').Append(_name).Append("_memory_on_pressure(").Append(Runtime)
+            .AppendLine(" *runtime, void (*handler)(void *context, uint64_t bytes, uint64_t quota), void *context) {");
+        c.AppendLine("""
+                FrogletLibRuntime *state = FLET_LIB_RUNTIME(runtime);
+                if (state == NULL || state->magic != FLET_LIB_MAGIC || state->world == NULL)
+                    return FROGLET_LIB_MISUSE;
+                froglet_world_set_pressure_handler(state->world, handler, context);
+                return FROGLET_LIB_OK;
+            }
+            """);
+    }
+
     private void RenderLifecycle(StringBuilder c)
     {
         string module = CTypeNames.FunctionName("$module", _module.Functions.Count);
-        c.Append(ApiMacro).Append(' ').Append(Status).Append(' ').Append(_name).Append("_runtime_create(")
-            .Append(Runtime).AppendLine(" **runtime) {");
+        RenderMemoryFunctions(c);
+        c.Append(ApiMacro).Append(' ').Append(Status).Append(' ').Append(_name).Append("_runtime_create_with(")
+            .Append(Runtime).AppendLine(" **runtime, const FrogletWorldConfig *config) {");
         c.AppendLine("""
                 if (runtime == NULL)
                     return FROGLET_LIB_MISUSE;
@@ -1162,6 +1275,13 @@ internal sealed class CLibraryWriter
                     return froglet_lib_misuse(created, "A runtime of this library is alive already: destroy it first. "
                         "The library's globals are its runtime's, so there is one runtime at a time.");
                 froglet_lib_current = created;
+                /* The world opens once the runtime is this library's one: opening makes it the current world. */
+                created->world = froglet_world_open(config);
+                if (created->world == NULL)
+                    return froglet_lib_fail_text(created, FROGLET_OUT_OF_MEMORY, "The runtime's world could not be opened.");
+            #ifdef FROGLET_FUEL
+                froglet_fuel_begin_tick();
+            #endif
                 FrogletStatus status = FROGLET_OK;
             """.TrimEnd());
         c.Append("    ").Append(module).AppendLine("(&status);");

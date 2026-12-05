@@ -274,6 +274,12 @@ public sealed class FletHostBuilder
             !registrations.Any(registration =>
                 registration.Module.Info.Name == StandardLibrary.Platform.StandardPlatformModule.NativeHostModule))
             registrations.Add(new ModuleRegistration(new StandardLibrary.Platform.NativePlatformModule(), false));
+        // std.memory's natives (StandardMemoryModule.cs), the same way.
+        if (_buildTarget == FletBuildTarget.Native &&
+            registrations.Any(registration => registration.Module.Info.Name == "std") &&
+            !registrations.Any(registration =>
+                registration.Module.Info.Name == StandardLibrary.Memory.StandardMemoryModule.NativeHostModule))
+            registrations.Add(new ModuleRegistration(new StandardLibrary.Memory.NativeMemoryModule(), false));
 
         foreach (ModuleRegistration registration in registrations)
         {
@@ -420,6 +426,9 @@ public sealed class FletHostBuilder
             generatedModules.TryAdd(
                 StandardLibrary.Platform.StandardPlatformModule.Name,
                 new StandardLibrary.Platform.StandardPlatformModule(_buildTarget));
+            generatedModules.TryAdd(
+                StandardLibrary.Memory.StandardMemoryModule.Name,
+                new StandardLibrary.Memory.StandardMemoryModule(_buildTarget));
             generatedModules.TryAdd(
                 StandardLibrary.Permissions.StandardPermissionsModule.Name,
                 new StandardLibrary.Permissions.StandardPermissionsModule());

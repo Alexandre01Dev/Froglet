@@ -91,6 +91,7 @@ public sealed class FletCCompiler
     /// spliced in here, so every consumer still writes one header beside the unit.
     /// </remarks>
     public static string RuntimeHeaderSource { get; } = ReadEmbedded("Froglet.Native.froglet-rt.h").Replace(
+        "#include \"froglet-rt-mem.h\"", ReadEmbedded("Froglet.Native.froglet-rt-mem.h"), StringComparison.Ordinal).Replace(
         "#include \"froglet-rt-text.h\"",
         ReadEmbedded("Froglet.Native.froglet-rt-text.h").Replace(
             "#include \"froglet-rt-collections.h\"", ReadEmbedded("Froglet.Native.froglet-rt-collections.h"),
@@ -102,6 +103,9 @@ public sealed class FletCCompiler
     /// header, because a retain should not be a function call; this holds what must exist exactly once.
     /// </summary>
     public static string RuntimeSource { get; } = ReadEmbedded("Froglet.Native.froglet-rt.c");
+
+    /// <summary>froglet-rt-mem.h alone: what a world is, which a library's public header partly repeats.</summary>
+    internal static string RuntimeMemorySource { get; } = ReadEmbedded("Froglet.Native.froglet-rt-mem.h");
 
     /// <summary>
     /// The boundary of a library built by <c>frog build --lib</c>: its runtime handle, errors, opaque handles and

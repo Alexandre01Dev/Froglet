@@ -202,6 +202,7 @@ internal sealed class SuiteRunner(SuiteSettings settings, TextWriter log)
             return Contender.Declined(measurement);
         }
 
+        binary.Label = kernel.Name + "\tFroglet native C";
         return Contender.Native(measurement, binary, countsAllocation: true);
     }
 
@@ -225,6 +226,7 @@ internal sealed class SuiteRunner(SuiteSettings settings, TextWriter log)
 
         // Hand-written C allocates with malloc directly, which the runtime's counters never see, so its
         // allocation is reported as unmeasured rather than as a zero it has not earned.
+        binary.Label = kernel.Name + "\t" + counterpart.Label;
         return Contender.Native(measurement, binary, countsAllocation: false);
     }
 

@@ -40,6 +40,17 @@ internal sealed partial class Cli
         }
         bool wantStatic = _args.Flag("static") || !_args.Flag("shared");
         bool wantShared = _args.Flag("shared") || !_args.Flag("static");
+        // The runtime's allocator (Docs/froglet/memory.md): the C library's malloc by default — measured smaller at
+        // rest and no slower than mimalloc — or mimalloc, one heap per world, when asked for.
+        bool mimalloc = _args.Value("malloc") switch
+        {
+            null => false,
+            "mimalloc" => FletCMimalloc.IsAvailable ? true : throw new CliUsageException(
+                "--malloc mimalloc: mimalloc's sources were not found (beside frog in mimalloc/, in FROGLET_MIMALLOC_DIR, " +
+                "or in the repository's ThirdParty/mimalloc)."),
+            "system" => false,
+            string other => throw new CliUsageException($"--malloc '{other}' is not an allocator: mimalloc or system.")
+        };
 
         (string entry, FrogProject? project) = ResolveLibraryEntry();
         // One code base for every platform (FROGLET_SPEC.md §15.4.4): logic.android.flet, logic.mobile.flet or
@@ -103,7 +114,7 @@ internal sealed partial class Cli
             // static one names them itself (the report lists them).
             IReadOnlyList<string> linker = host.NativeLibraries?.GetLinkerArguments(
                 library.NativeLibraries, Path.GetDirectoryName(entry)) ?? [];
-            build = await BuildLibrary(compiler, library, output, wantStatic, wantShared, linker, foreign, platform);
+            build = await BuildLibrary(compiler, library, output, wantStatic, wantShared, linker, foreign, platform, mimalloc);
             loader.Complete(success: build.Error is null);
         }
         if (build.Error is not null)
@@ -217,7 +228,7 @@ internal sealed partial class Cli
     /// </summary>
     private static async Task<LibraryBuild> BuildLibrary(string compiler, FletCLibraryResult library, string output,
         bool wantStatic, bool wantShared, IReadOnlyList<string> linker,
-        IReadOnlyList<Froglet.Compilation.Foreign.FletForeignFile>? foreign = null, string? platform = null)
+        IReadOnlyList<Froglet.Compilation.Foreign.FletForeignFile>? foreign = null, string? platform = null, bool mimalloc = false)
     {
         foreign ??= [];
         // The library's format: android is ELF whatever machine builds it (the NDK's clang runs on macOS and Windows
@@ -225,6 +236,11 @@ internal sealed partial class Cli
         bool android = platform == "android";
         bool windows = !android && OperatingSystem.IsWindows();
         bool apple = !android && OperatingSystem.IsMacOS();
+        // mimalloc's arguments: its macro, mode and headers for the library's unit, and its single-file build as a
+        // second unit (FletCMimalloc). The last one is the source file; the rest are flags.
+        IReadOnlyList<string> allocator = mimalloc ? FletCMimalloc.CompilerArguments() : [];
+        string[] allocatorFlags = allocator.Count > 0 ? [.. allocator.Take(allocator.Count - 1)] : [];
+        string? allocatorSource = allocator.Count > 0 ? allocator[^1] : null;
         string staging = output + "." + Guid.NewGuid().ToString("N")[..12] + ".tmp";
         string sources = Path.Combine(staging, "src");
         Directory.CreateDirectory(sources);
@@ -247,7 +263,7 @@ internal sealed partial class Cli
                 await File.WriteAllTextAsync(Path.Combine(staging, "bindings", file.Name), file.Content);
             }
 
-            string[] flags = LibraryCompilerFlags(sources, windows);
+            string[] flags = [.. LibraryCompilerFlags(sources, windows), .. allocatorFlags];
             List<string> produced = [library.HeaderFileName];
             if (wantStatic)
             {
@@ -256,9 +272,20 @@ internal sealed partial class Cli
                     [.. flags, "-c", library.SourceFileName, "-o", objectFile], sources, null);
                 if (code != 0)
                     return new LibraryBuild([], error);
+                List<string> objects = [objectFile];
+                if (allocatorSource is not null)
+                {
+                    // Its own object in the archive: a program linking two Froglet libraries pulls it once.
+                    string allocatorObject = Path.Combine(staging, library.Name + "-mimalloc.o");
+                    (code, error) = await Execute(compiler, [.. flags, "-c", allocatorSource, "-o", allocatorObject], sources, null);
+                    if (code != 0)
+                        return new LibraryBuild([], error);
+                    objects.Add(allocatorObject);
+                }
                 string archive = windows ? library.Name + "_static.lib" : "lib" + library.Name + ".a";
-                (code, error) = await Archive(compiler, Path.Combine(staging, archive), objectFile, sources);
-                File.Delete(objectFile);
+                (code, error) = await Archive(compiler, Path.Combine(staging, archive), objects, sources);
+                foreach (string file in objects)
+                    File.Delete(file);
                 if (code != 0)
                     return new LibraryBuild([], error);
                 produced.Add(archive);
@@ -267,7 +294,8 @@ internal sealed partial class Cli
             {
                 string shared = windows ? library.Name + ".dll"
                     : apple ? "lib" + library.Name + ".dylib" : "lib" + library.Name + ".so";
-                List<string> arguments = [.. flags, "-shared", library.SourceFileName, "-o", Path.Combine(staging, shared)];
+                List<string> arguments = [.. flags, "-shared", library.SourceFileName, .. allocatorSource is null ? [] : new[] { allocatorSource },
+                    "-o", Path.Combine(staging, shared)];
                 if (apple)
                     arguments.AddRange(["-Wl,-install_name,@rpath/" + shared, "-Wl,-x"]);
                 else if (!windows)
@@ -333,7 +361,7 @@ internal sealed partial class Cli
     /// The static archive, deterministic: GNU and LLVM ar take the D modifier (no timestamps, uids or modes); Apple's
     /// ar honours ZERO_AR_DATE instead. An llvm-ar beside the compiler is preferred, so --cc picks the whole toolchain.
     /// </summary>
-    private static Task<(int Code, string Error)> Archive(string compiler, string archive, string objectFile, string directory)
+    private static Task<(int Code, string Error)> Archive(string compiler, string archive, IReadOnlyList<string> objects, string directory)
     {
         string? sibling = Path.GetDirectoryName(compiler) is { Length: > 0 } folder
             ? ResolveExecutable(Path.Combine(folder, OperatingSystem.IsWindows() ? "llvm-ar.exe" : "llvm-ar"))
@@ -344,7 +372,7 @@ internal sealed partial class Cli
         bool apple = OperatingSystem.IsMacOS() && !Path.GetFileName(tool).StartsWith("llvm-", StringComparison.Ordinal);
         if (File.Exists(archive))
             File.Delete(archive);
-        return Execute(tool, [apple ? "rcs" : "rcsD", archive, objectFile], directory,
+        return Execute(tool, [apple ? "rcs" : "rcsD", archive, .. objects], directory,
             apple ? new Dictionary<string, string> { ["ZERO_AR_DATE"] = "1" } : null);
     }
 
