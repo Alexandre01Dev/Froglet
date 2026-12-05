@@ -54,9 +54,7 @@ public sealed class ManifestBlockTests
                 forbid net, process
             }
             """;
-        // forbid's meaning belongs to session froglet-caps-mods; here a host stands in for it, to show what it receives.
-        Recorder forbid = new("forbid");
-        FletProjectManifest manifest = ParseOk(text, [forbid]);
+        FletProjectManifest manifest = ParseOk(text);
 
         Assert.Equal(FletManifestFormat.Block, manifest.Format);
         Assert.Equal("ecs", manifest.Package.Name);
@@ -67,10 +65,9 @@ public sealed class ManifestBlockTests
         Assert.Equal(("json", "^1.2.0"), (json.Name, json.Range.Text));
         Assert.Equal(5, json.Line);
 
-        FletManifestDirective line = Assert.Single(forbid.Lines);
-        Assert.Equal(["forbid", "net", "process"], line.Tokens.Select(token => token.Text));
-        Assert.Equal("process", text.Substring(line.Tokens[2].Span.Start, line.Tokens[2].Span.Length));
-        Assert.Equal(6, line.Line);
+        // The block's 'forbid net, process' reads as the line format's 'forbid net process' (FletProjectForbids).
+        Assert.Equal(["net", "process"], manifest.Forbids.Capabilities);
+        Assert.All(manifest.Forbids.Entries, entry => Assert.Equal((6, "forbid net process"), (entry.Line, entry.Text)));
     }
 
     [Fact]

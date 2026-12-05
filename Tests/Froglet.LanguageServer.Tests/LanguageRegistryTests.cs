@@ -60,7 +60,7 @@ public sealed class LanguageRegistryTests : IDisposable
     [InlineData("Card.tablet.fletx", "fletx", "froglet", "formFactor=tablet;markup=true")]
     [InlineData("std.fleti", "froglet-interface", "froglet", "contract=true")]
     [InlineData("app.moss", "moss", "moss", "")]
-    [InlineData("froglet.fletproj", "froglet-project", "none", "")]
+    [InlineData("froglet.fletproj", "froglet-project", "froglet-project", "")]
     [InlineData("MAIN.FLET", "froglet", "froglet", "")]
     public void A_file_name_resolves_to_its_language_analyzer_and_options(
         string fileName, string language, string analyzer, string options)
@@ -99,7 +99,7 @@ public sealed class LanguageRegistryTests : IDisposable
     }
 
     [Fact]
-    public void The_document_selector_holds_every_served_file_name_and_not_the_manifest()
+    public void The_document_selector_holds_every_served_file_name_and_the_manifest()
     {
         IReadOnlyList<string> patterns = Shipped().DocumentPatterns();
 
@@ -108,7 +108,8 @@ public sealed class LanguageRegistryTests : IDisposable
         Assert.Contains("**/*.fletx", patterns);
         Assert.Contains("**/*.moss", patterns);
         Assert.Contains("**/*.web.flet", patterns);
-        Assert.DoesNotContain("**/froglet.fletproj", patterns);
+        // Served since the forbid lines: their diagnostics belong on the manifest line (ManifestDocumentAnalyzer).
+        Assert.Contains("**/froglet.fletproj", patterns);
     }
 
     [Fact]

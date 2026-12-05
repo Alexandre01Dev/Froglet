@@ -2,7 +2,7 @@
 return {
   schema_version = 1,
   -- The filetypes froglet-lsp attaches to.
-  lsp_filetypes = { "fletx", "froglet", "moss" },
+  lsp_filetypes = { "fletx", "froglet", "json", "moss" },
   -- Every filetype the plugin knows; a language froglet/languages reports outside it is one a package brought.
   known_filetypes = { "fletx", "froglet", "json", "moss" },
   token_types = {

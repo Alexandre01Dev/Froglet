@@ -70,6 +70,8 @@ internal static class FletProjectManifestLoader
             state.Claimed,
             state.Diagnostics);
 
+        FletPackageMetadata packageMetadata = state.Package.Build();
+        FletProjectForbidsReader.CheckContradictions(state.Forbids, packageMetadata, state.Includes, source, state.Diagnostics);
         if (state.Diagnostics.Count > 0)
             return new FletProjectManifestResult(null, [.. state.Diagnostics, .. state.Warnings], format);
 
@@ -81,11 +83,12 @@ internal static class FletProjectManifestLoader
             state.PackageReferences,
             state.Edition ?? FletEdition.Gradual,
             directives,
-            state.Package.Build(),
+            packageMetadata,
             state.Blackbox,
             platformSettings)
         {
-            Format = format
+            Format = format,
+            Forbids = state.Forbids.Count == 0 ? FletProjectForbids.None : new FletProjectForbids(state.Forbids)
         };
         return new FletProjectManifestResult(
             manifest,
@@ -132,6 +135,7 @@ internal static class FletProjectManifestLoader
         public List<string> PackageReferences { get; } = [];
         public FletPackageMetadataBuilder Package { get; } = new();
         public FletProjectPlatformsReader Platforms { get; } = new(source);
+        public List<FletForbid> Forbids { get; } = [];
         public FletEdition? Edition;
         public FletBlackboxSetting? Blackbox;
         public FletProjectStartup? Startup;
@@ -165,7 +169,7 @@ internal static class FletProjectManifestLoader
         "project", "dependencies", "features", "extensions", "authors",
         "include", "feature", "package", "startup", "edition", "blackbox",
         "name", "version", "froglet", "description", "license", "author", "repository", "keywords",
-        "dependency", "native", "registry", "capabilities", "upstream",
+        "dependency", "native", "registry", "capabilities", "upstream", "forbid",
         // FROGLET_SPEC.md §15.4: the platforms, the application's capabilities and its settings.
         "platforms", "capability", "app", "windows", "macos", "linux", "android", "ios"
     };
@@ -349,6 +353,12 @@ internal static class FletProjectManifestLoader
             {
                 Severity = FletDiagnosticSeverity.Warning
             });
+            return;
+        }
+
+        if (string.Equals(keyword, FletProjectForbidsReader.Keyword, StringComparison.Ordinal))
+        {
+            FletProjectForbidsReader.ParseLine(parts, entry.Line, source, span, state.Forbids, diagnostics);
             return;
         }
 

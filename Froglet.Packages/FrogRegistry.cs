@@ -175,7 +175,7 @@ public sealed class FrogFolderRegistry : IFrogRegistry
             if (score > 0)
             {
                 matches.Add((score, new FrogSearchHit(index.Name, latest.Version, latest.Description, latest.Keywords,
-                    index.Versions.Count)));
+                    index.Versions.Count, latest.DeclaredCapabilities)));
             }
         }
 
