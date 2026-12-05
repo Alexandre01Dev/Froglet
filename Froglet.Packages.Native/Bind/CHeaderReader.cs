@@ -246,10 +246,14 @@ public sealed partial class CHeaderReader(ClangTool clang, FrogBindSettings sett
 
     private static JsonElement? FindConstantExpression(JsonElement node)
     {
+        // The value is on the first ConstantExpr, which an implicit conversion (to the enum's widened type, for a
+        // value outside int) may wrap.
         foreach (JsonElement child in Inner(node))
         {
             if (Kind(child) == "ConstantExpr")
                 return child;
+            if (Kind(child) == "ImplicitCastExpr" && FindConstantExpression(child) is { } inner)
+                return inner;
         }
         return null;
     }

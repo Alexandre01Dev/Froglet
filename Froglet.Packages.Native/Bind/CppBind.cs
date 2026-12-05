@@ -559,7 +559,7 @@ public sealed partial class CppBindPlanner(FrogBindSettings settings, FrogBindRu
                     arguments.Add(type.Kind == CppTypeKind.String
                         ? $"std::string({name}, static_cast<std::size_t>({length}))"
                         : $"std::string_view({name}, static_cast<std::size_t>({length}))");
-                    _plan.Decisions.Add($"# {function.Signature}: '{cName}' is a {spelling}: two parameters, the text and its UTF-8 length (pass utf8Length(text))");
+                    _plan.Decisions.Add($"# {function.Signature}: '{cName}' is a {spelling}: two parameters, the text and its UTF-8 length (pass text.utf8Length)");
                     break;
                 }
                 case CppTypeKind.Vector or CppTypeKind.Span:

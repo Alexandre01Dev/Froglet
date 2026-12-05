@@ -2540,8 +2540,10 @@ name shadows it, and it exists in a module that cannot run top-level code, such 
 else — an expression, an out-of-range value, an unsupported type, two constants of one name — is `FLET1861`.
 A `Pointer` constant is the one way to name a sentinel address, C's `((void *)-1)` for `SQLITE_TRANSIENT`: a non-zero
 integer literal, `0` being `NULL` (`Pointer?` and `null` say that). It is not arithmetic: no expression can compute a
-Pointer. Constants are private to their module for now (`export const` is `FLET1861`): a facade exports the functions
-that use them.
+Pointer. A constant is exported as a function is — `export const`, or every member of an `export extern` block: a
+module that imports it (`import sqlite_raw.*`, `import sqlite_raw.{SQLITE_ROW}`, an unaliased `include`) gets the same
+literal under that name, still not a variable. A constant the module does not export is `FLET1306` from outside, and
+an imported one whose name the importer already uses is `FLET1308`.
 
 **`long`.** `CLong` and `CULong` are C's `long` and `unsigned long`, whose width the platform decides: 64 bits on
 macOS and Linux, 32 on Windows. They are aliases of the integer type of that width on the platform that compiles and
@@ -2733,11 +2735,51 @@ record or list at the entry point is a `FrogletValue` built with the runtime hea
 together with `froglet-rt.c`, as a static or shared library, and export the entry point the usual way for the
 platform. Those names carry function ids and change when the module does; `frog build --lib` gives the stable ones.
 
-#### 14.6.8 Not yet
+#### 14.6.8 Generating a binding: `frog bind`
+
+`frog bind <header…> --lang c|c++ --lib <name> --out <folder>` reads a library's headers with clang and writes a
+package skeleton that uses the library as it is, without changing or rebuilding it. clang is needed only by the
+author who runs it: what it writes is plain text the author commits, reviews and publishes, and users of the package
+never run it.
+
+| File | What it is | Rewritten by every run |
+| --- | --- | --- |
+| `<lib>_raw.flet` | one `export extern "<lib>"` block of the library's C API: handles, constants, functions, the records they pass by value, and a `// skipped: <declaration>: <reason>` line for each declaration that cannot cross | yes |
+| `shim/shim.c`, `shim/shim.cpp` | only when needed: exported wrappers over what has no symbol (static inline functions, function-like macros a rule declares, a header-only library's whole API), or a C++ library's `extern "C"` boundary | yes |
+| `abi_check.c`, `abi_check.cpp` | asserts at compile time the size and signedness of every scalar mapping, every constant's value, every record's size and offsets and every function's exact type | yes |
+| `bind.rules` | the settings and the author's rules, then every default frog bind chose, commented, each one a rule to uncomment and change | the decisions only |
+| `froglet.fletproj` | `capabilities ffi` and the `native` lines the binding needs | no: written once |
+| `<lib>.flet` | the package's API, which imports `<lib>_raw.*` | no: written once |
+
+The decisions are deterministic heuristics, each written down: an opaque struct used by pointer with exactly one
+single-parameter function named like a release (`close`, `free`, `destroy`, `finalize`, `release`, `delete`, `unref`)
+is a `handle` closed by it; a `T *` followed by a `size_t` is one `List<T>`; a `const char *` is a `String?`; another
+`T *` to a number is a `ref` out-parameter; a `T **` to a handle is `ref h: H`; a pointer to a handle returned by a
+function named like an owner (`new`, `create`, `open`, `alloc`, `init`, `dup`, `clone`) is a new handle and any other
+is a borrowed `Pointer?`; enumerators and object-like macros whose value clang computes are constants. Variadic
+functions, callbacks, `va_list`, structs by pointer and records with non-scalar fields are skipped and listed, never
+dropped. The rules are `handle <C type> <Name> close <function>`, `free <function> <release>` (a `char *` result the
+caller releases), `borrowed`/`owned <function>`, `skip <name>`, `rename <C name> <name>`, `param <function>
+<parameter> <type>`, `implementation <MACRO>` (a header-only library compiled into the shim), `macro NAME(x: type):
+type`, and for C++ `instantiate <template<arguments>> as <name>` and `overload <signature> <suffix>`; an unknown rule,
+a malformed one or one that names nothing in the headers is an error at its `bind.rules:line:column`.
+
+For C++ (`--lang c++`, header-only libraries), each public class is a handle created by `<lib>_<Class>_new` and closed
+by a generated `delete`; methods are functions taking it first. `std::string` and `std::string_view` parameters are
+the text and its UTF-8 length, a `std::string` result a copied `String?`, `std::vector` and `std::span` of numbers a
+`List`, a returned vector a handle to copy from. Every shim function is `noexcept` and runs in `froglet::guard`: a C++
+exception never crosses; its code is read with `<lib>_take_error()`, which the generated facade's `check()` turns into
+a Froglet `Error`. A Rust crate is bound by writing its wrapper crate (`native <lib> cargo <folder>`) by hand.
+
+`frog bind --check` regenerates in memory and fails when a committed file differs, when the manifest lacks
+`capabilities ffi` or a needed `native` line, or when `abi_check` or the shim no longer compiles against the headers
+(`-Wall -Wextra -Werror`, C11 or C++17): a header that changed under the binding is caught before a program runs.
+
+#### 14.6.9 Not yet
 
 Records with nested fields, structs passed by pointer and records holding a `String` or a `Pointer`, callbacks
 (a Froglet function as a C function pointer), variadic functions such as `printf` or `curl_easy_setopt`, strings
-written back through `char **`, exported extern constants, and calling conventions other than the platform's C one. `Docs/froglet/ffi-ownership.md` says what each of these needs. Extern calls are not checked by the real-time validator: an extern called from a
+written back through `char **`, and calling conventions other than the platform's C one. `Docs/froglet/ffi-ownership.md` says what each of these needs. Extern calls are not checked by the real-time validator: an extern called from a
 real-time callback is trusted to be real-time safe.
 
 ### 14.7 Native Functions with Type Parameters

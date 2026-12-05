@@ -164,7 +164,7 @@ public sealed class BindWriter(FrogBindSettings settings, BindPlan plan, string 
         text.Append("\n#define FROGLET_SAME_TYPE(a, b) __builtin_types_compatible_p(a, b)\n");
         AppendScalarChecks(text, "_Static_assert");
         AppendConstantChecks(text, "_Static_assert");
-        AppendRecordChecks(text, "_Static_assert", "_Alignof");
+        AppendRecordChecks(text, "_Static_assert", "_Alignof", "__typeof__");
         List<PlannedFunction> checkable = plan.Functions.Where(function => function.CheckName is not null)
             .OrderBy(function => function.CheckName, StringComparer.Ordinal).ToList();
         if (checkable.Count > 0)
@@ -189,7 +189,7 @@ public sealed class BindWriter(FrogBindSettings settings, BindPlan plan, string 
         text.Append("#include \"").Append(ShimName).Append("\"\n");
         AppendScalarChecks(text, "static_assert");
         AppendConstantChecks(text, "static_assert");
-        AppendRecordChecks(text, "static_assert", "alignof");
+        AppendRecordChecks(text, "static_assert", "alignof", "decltype");
         List<PlannedFunction> checkable = plan.Functions.Where(function => function.CheckName is not null)
             .OrderBy(function => function.CheckName, StringComparer.Ordinal).ToList();
         if (checkable.Count > 0)
@@ -211,16 +211,22 @@ public sealed class BindWriter(FrogBindSettings settings, BindPlan plan, string 
         text.Append("\n/* Each C type the binding maps has the width and signedness of its Froglet type. */\n");
         foreach ((string spelling, string scalar) in plan.ScalarSpellings)
         {
-            List<string> conditions = [];
-            int width = CTypeResolver.WidthOf(scalar);
-            conditions.Add(width == 0 ? $"sizeof({spelling}) == sizeof(long)" : $"sizeof({spelling}) == {width}");
-            if (CTypeResolver.IsFloating(scalar))
-                conditions.Add($"({spelling})0.5 != 0");
-            else if (scalar != "Bool")
-                conditions.Add(CTypeResolver.IsSigned(scalar) ? $"({spelling})-1 < 0" : $"({spelling})-1 > 0");
-            text.Append(assert).Append('(').Append(string.Join(" && ", conditions)).Append(", \"").Append(spelling)
+            text.Append(assert).Append('(').Append(ScalarConditions(spelling, scalar)).Append(", \"").Append(spelling)
                 .Append(" is ").Append(scalar).Append("\");\n");
         }
+    }
+
+    /// <summary>The C condition that the type <paramref name="type"/> has the width and signedness of <paramref name="scalar"/>.</summary>
+    private static string ScalarConditions(string type, string scalar)
+    {
+        List<string> conditions = [];
+        int width = CTypeResolver.WidthOf(scalar);
+        conditions.Add(width == 0 ? $"sizeof({type}) == sizeof(long)" : $"sizeof({type}) == {width}");
+        if (CTypeResolver.IsFloating(scalar))
+            conditions.Add($"({type})0.5 != 0");
+        else if (scalar != "Bool")
+            conditions.Add(CTypeResolver.IsSigned(scalar) ? $"({type})-1 < 0" : $"({type})-1 > 0");
+        return string.Join(" && ", conditions);
     }
 
     private void AppendConstantChecks(StringBuilder text, string assert)
@@ -236,7 +242,7 @@ public sealed class BindWriter(FrogBindSettings settings, BindPlan plan, string 
         }
     }
 
-    private void AppendRecordChecks(StringBuilder text, string assert, string alignOf)
+    private void AppendRecordChecks(StringBuilder text, string assert, string alignOf, string typeOf)
     {
         if (plan.Records.Count == 0)
             return;
@@ -249,11 +255,16 @@ public sealed class BindWriter(FrogBindSettings settings, BindPlan plan, string 
             text.Append(assert).Append("(sizeof(").Append(record.CSpelling).Append(") == sizeof(struct ").Append(expected)
                 .Append(") && ").Append(alignOf).Append('(').Append(record.CSpelling).Append(") == ").Append(alignOf).Append("(struct ").Append(expected)
                 .Append("), \"").Append(record.CSpelling).Append(" has the size of record ").Append(record.Name).Append("\");\n");
-            foreach ((string _, string field, string _) in record.Fields)
+            foreach ((string name, string field, string type) in record.Fields)
             {
                 text.Append(assert).Append("(offsetof(").Append(record.CSpelling).Append(", ").Append(field).Append(") == offsetof(struct ")
                     .Append(expected).Append(", ").Append(field).Append("), \"").Append(record.CSpelling).Append('.').Append(field)
                     .Append(" is where record ").Append(record.Name).Append(" puts it\");\n");
+                // The layout can survive a field changing type (int32_t to int64_t before an aligned int64_t): the
+                // field's own width and signedness are asserted too.
+                text.Append(assert).Append('(').Append(ScalarConditions($"{typeOf}((({record.CSpelling} *)0)->{field})", type))
+                    .Append(", \"").Append(record.CSpelling).Append('.').Append(field).Append(" is ").Append(type).Append(" as record ")
+                    .Append(record.Name).Append("'s ").Append(name).Append(" is\");\n");
             }
         }
     }

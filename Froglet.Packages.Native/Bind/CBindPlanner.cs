@@ -16,6 +16,10 @@ public sealed class CBindPlanner(FrogBindSettings settings, FrogBindRules rules,
     private readonly Dictionary<string, CFunction> _functions = model.Functions.ToDictionary(function => function.Name, StringComparer.Ordinal);
     private readonly string? _implementation = rules.OfKind("implementation").Select(rule => { rule.Used = true; return rule[0]; }).FirstOrDefault();
 
+    /// <summary>The release functions <c>free</c> rules name: Froglet calls them itself, so their text parameter is only held.</summary>
+    private readonly HashSet<string> _releases = rules.OfKind("free").Where(rule => rule.Arguments.Count == 2)
+        .Select(rule => rule[1]).ToHashSet(StringComparer.Ordinal);
+
     public string ShimLibrary => _implementation is not null ? settings.Library : settings.Library + "_shim";
 
     public BindPlan Plan()
@@ -342,7 +346,7 @@ public sealed class CBindPlanner(FrogBindSettings settings, FrogBindRules rules,
             rename.Used = true;
             froglet = rename[1];
         }
-        string symbol = wrapped ? $"{ShimLibrary}_shim_{function.Name}" : function.Name;
+        string symbol = wrapped ? $"{settings.Library}_shim_{function.Name}" : function.Name;
         _plan.Decisions.AddRange(decisions);
         _plan.Functions.Add(new PlannedFunction
         {
@@ -391,6 +395,8 @@ public sealed class CBindPlanner(FrogBindSettings settings, FrogBindRules rules,
                 return ($"{name}: List<UInt8>", $"{paramRule} List<UInt8>  # default: a {type.Spelling} followed by its size_t count is one byte list", true);
             case CTypeKind.Scalar when pointee.IsPlainChar && pointee.IsConst:
                 return ($"{name}: String?", null, false);
+            case CTypeKind.Scalar when pointee.IsCharacter && _releases.Contains(function.Name):
+                return ($"{name}: Pointer?", $"{paramRule} Pointer?  # default: {function.Name} is the release a free rule names; Froglet calls it on the text itself", false);
             case CTypeKind.Scalar when pointee.IsCharacter:
                 return ($"ref {name}: List<UInt8>", $"{paramRule} ref List<UInt8>  # default: a {type.Spelling} is a byte buffer whose size is given elsewhere", false);
             case CTypeKind.Scalar when pointee.IsConst:

@@ -362,8 +362,10 @@ public sealed partial class FrogBindRules
         foreach (string line in authorLines)
             text.Append(line).Append('\n');
         text.Append('\n').Append(Marker).Append(" (rewritten by every run; uncomment a line above the marker to change it) ───\n");
+        // A decision is a rule line, commented so that uncommenting it applies it; a note ("# …") only explains, and is
+        // indented so it reads apart from the rules.
         foreach (string decision in decisions)
-            text.Append("# ").Append(decision).Append('\n');
+            text.Append(decision.StartsWith("# ", StringComparison.Ordinal) ? "#   " + decision[2..] : "# " + decision).Append('\n');
         return text.ToString();
     }
 
