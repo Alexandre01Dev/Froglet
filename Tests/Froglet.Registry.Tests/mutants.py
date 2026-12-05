@@ -153,7 +153,7 @@ MUTANTS = [
     # constructor refuses the same file (IsPinned), so Read returns null either way; the reader's check only words it.
     ("M109", "Froglet/ProjectSystem/FletDependencyLock.cs", "if (IsPinned(alias) || !IsPinned(target))", "if (false)", "a lock built with aliases it does not pin"),
     ("M110", "Froglet.Packages/FrogResolver.cs", "if (moved?.MovedTo is not null)", "if (false)", "frog follows a name that moved twice"),
-    ("M111", "Froglet.Packages/FrogRegistry.cs", "if (publisher is not null && FletPackageNaming.OwnerOf(name) is { } owner && owner != publisher)", "if (false)", "a folder registry's token publishes under another owner"),
+    ("M111", "Froglet.Packages/FrogRegistry.cs", "FletPackageNaming.OwnerOf(name) is { } owner && owner != publisher)", "FletPackageNaming.OwnerOf(name) is { } owner && false)", "a folder registry's token publishes under another owner"),
     ("M112", "Froglet.Packages/FrogRegistry.cs", "if (index?.MovedTo is { } moved)", "if (index?.MovedTo is { } moved && false)", "a folder registry publishes under a moved name"),
     ("M113", "Froglet.Packages/FrogRegistry.cs", "if (moved.MovedTo is not null)", "if (false)", "a folder registry moves a name to a name that moved"),
 ]
