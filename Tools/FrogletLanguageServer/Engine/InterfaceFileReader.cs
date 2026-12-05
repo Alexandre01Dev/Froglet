@@ -237,6 +237,10 @@ public static class InterfaceFileReader
 {
     // A parameter list whose parentheses balance, so a parameter of function type —
     // `handler: fun(HttpRequest, HttpResponse): Void` — does not end the list at its own `)`.
+    // The balancing groups of Parameters need the backtracking engine; a line that would keep it busy longer than this
+    // is not a declaration it reads (see MatchLine). The other patterns run on the linear, non-backtracking engine.
+    internal static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(1);
+
     private const string Parameters = @"\((?<parameters>(?>[^()]+|\((?<depth>)|\)(?<-depth>))*(?(depth)(?!)))\)";
 
     // A declared type: a name, generic arguments, nullability, or a function type.
@@ -246,28 +250,45 @@ public static class InterfaceFileReader
     // The return type may be generic: native fun range(start: Int, end: Int, step?: Int): List<Int>;
     private static readonly Regex FunctionPattern = new(
         $@"^\s*native\s+fun\s+(?<name>[\w.]+)\s*{Parameters}\s*(:\s*(?<returns>{TypeText}))?\s*;",
-        RegexOptions.Compiled);
+        RegexOptions.Compiled, MatchTimeout);
 
     // native event game.update(dt: Float);
     private static readonly Regex EventPattern = new(
         $@"^\s*native\s+event\s+(?<name>[\w.]+)\s*{Parameters}\s*;",
-        RegexOptions.Compiled);
+        RegexOptions.Compiled, MatchTimeout);
 
     // native type Sprite { … }
     private static readonly Regex TypePattern = new(
         @"^\s*native\s+(type|class|struct)\s+(?<name>\w+)\s*\{?",
-        RegexOptions.Compiled);
+        RegexOptions.NonBacktracking);
 
     // Inside a type block: native fun move(...): Void;  /  native init(...);  /  native property x: Float;
     private static readonly Regex MemberFunctionPattern = new(
         $@"^\s*native\s+(?<fun>fun\s+)?(?<name>\w+)\s*{Parameters}\s*(:\s*(?<returns>{TypeText}))?\s*;",
-        RegexOptions.Compiled);
+        RegexOptions.Compiled, MatchTimeout);
 
     private static readonly Regex MemberPropertyPattern = new(
         $@"^\s*native\s+(var|val|property)\s+(?<name>\w+)\s*:\s*(?<type>{TypeText})\s*;",
-        RegexOptions.Compiled);
+        RegexOptions.NonBacktracking);
 
-    private static readonly Regex ModulePattern = new(@"^\s*module\s+(?<name>[\w.]+)\s*;", RegexOptions.Compiled);
+    private static readonly Regex ModulePattern = new(@"^\s*module\s+(?<name>[\w.]+)\s*;", RegexOptions.NonBacktracking);
+
+    /// <summary>
+    /// The match of a backtracking pattern on one line, or no match when the line takes longer than
+    /// <see cref="MatchTimeout"/>: a contract line built to stall the engine is skipped, not the whole contract.
+    /// </summary>
+    internal static Match MatchLine(Regex pattern, string line)
+    {
+        try
+        {
+            return pattern.Match(line);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            ServerLog.Warning($"an interface line of {line.Length} characters took too long to read and was skipped");
+            return Match.Empty;
+        }
+    }
 
     /// <summary>Reads one interface file, or <see langword="null"/> if it cannot be read.</summary>
     public static InterfaceModule? Read(string path)
@@ -395,7 +416,7 @@ public static class InterfaceFileReader
                 continue;
             }
 
-            if (EventPattern.Match(line) is { Success: true } @event)
+            if (MatchLine(EventPattern, line) is { Success: true } @event)
             {
                 string name = @event.Groups["name"].Value;
                 string summary = Take(documentation) ?? $"Native event '{name}'.";
@@ -413,7 +434,7 @@ public static class InterfaceFileReader
                 continue;
             }
 
-            if (FunctionPattern.Match(line) is { Success: true } function)
+            if (MatchLine(FunctionPattern, line) is { Success: true } function)
             {
                 string name = function.Groups["name"].Value;
                 string returns = function.Groups["returns"].Value;
@@ -491,7 +512,7 @@ public static class InterfaceFileReader
             return;
         }
 
-        if (MemberFunctionPattern.Match(line) is { Success: true } method)
+        if (MatchLine(MemberFunctionPattern, line) is { Success: true } method)
         {
             string name = method.Groups["name"].Value;
             string returns = method.Groups["returns"].Value.Trim();

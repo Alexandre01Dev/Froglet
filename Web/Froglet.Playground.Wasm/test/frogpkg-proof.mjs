@@ -79,7 +79,7 @@ try {
         } else if (message.method === "Network.loadingFailed") {
             const request = requests.get(key);
             if (request) request.failed = params.errorText + (params.blockedReason ? ` (${params.blockedReason})` : "");
-        } else if (message.method === "Target.attachedToTarget") attach(params.sessionId, params.targetInfo);
+        } else if (message.method === "Target.attachedToTarget") void attach(params.sessionId, params.targetInfo); // attach catches each of its own commands
         else if (message.method === "Runtime.executionContextCreated") contexts.push({ session: message.sessionId, ...params.context });
         else if (message.method === "Runtime.consoleAPICalled" || message.method === "Runtime.exceptionThrown") {
             consoleLines.push(JSON.stringify(params.args?.map(arg => arg.value ?? arg.description) ??
@@ -182,7 +182,7 @@ try {
         phase.firstRun = { msToExit: ms, requests: runList.length, bytes: bytesOf(runList), status: await ev(status), list: summary(runList) };
         phase.values = await ev("[...document.querySelectorAll('.fc-value')].map(v => v.textContent)");
         check(`${theme}: the first Run exits 0`, /^Exit 0/.test(phase.firstRun.status), phase.firstRun.status);
-        check(`${theme}: the lines show their values`, phase.values.length > 0 && phase.values.some(text => /^→ |=/.test(text)), phase.values);
+        check(`${theme}: the lines show their values`, phase.values.length > 0 && phase.values.some(text => /(?:^→ )|=/.test(text)), phase.values);
         await shot(`${theme}_2_values.png`);
 
         // The values stay inside the block's frame (its border, corners and background), at every width and once

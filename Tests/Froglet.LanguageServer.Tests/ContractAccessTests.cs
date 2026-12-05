@@ -83,6 +83,46 @@ public sealed class ContractAccessTests : IDisposable
         Assert.False(Classify(Path.Combine("obj", "Froglet", "interfaces", "notes.flet")).IsReadOnly);
     }
 
+    /// <summary>
+    /// The rendered contracts' folder is this server's own: a fresh random name under the temporary folder, made
+    /// atomically, 0700 on Unix; never the fixed, shared <c>&lt;temp&gt;/froglet-lsp</c> it used to be.
+    /// </summary>
+    [Fact]
+    public void The_rendered_folder_is_private_random_and_stable_for_the_process()
+    {
+        string rendered = ContractAccess.RenderedDirectory;
+        Assert.Equal(rendered, ContractAccess.RenderedDirectory);
+        Assert.Equal("contracts", Path.GetFileName(rendered));
+
+        string root = Path.GetDirectoryName(rendered)!;
+        Assert.True(Directory.Exists(root), root);
+        Assert.Equal(Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar),
+            Path.GetDirectoryName(root));
+        string name = Path.GetFileName(root);
+        Assert.StartsWith("froglet-lsp-", name, StringComparison.Ordinal);
+        Assert.True(name.Length >= "froglet-lsp-".Length + 6, name);
+
+        // Each folder is new: no two share a name, so none can be one somebody else created first.
+        string first = ContractAccess.CreatePrivateTemporaryDirectory("froglet-lsp-test-");
+        string second = ContractAccess.CreatePrivateTemporaryDirectory("froglet-lsp-test-");
+        try
+        {
+            Assert.NotEqual(first, second);
+            Assert.Empty(Directory.EnumerateFileSystemEntries(first));
+            if (!OperatingSystem.IsWindows())
+            {
+                const UnixFileMode Private = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+                Assert.Equal(Private, File.GetUnixFileMode(root));
+                Assert.Equal(Private, File.GetUnixFileMode(first));
+            }
+        }
+        finally
+        {
+            Directory.Delete(first);
+            Directory.Delete(second);
+        }
+    }
+
     [Fact]
     public void Both_spellings_of_the_macOS_temporary_folder_are_the_same_folder()
     {

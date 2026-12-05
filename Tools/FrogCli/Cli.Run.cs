@@ -513,7 +513,7 @@ internal sealed partial class Cli
         Match match = Regex.Match(source,
             @"^(?:FROGLET_MAYBE_UNUSED\s+)?(?:static\s+)?(?<type>[A-Za-z_][A-Za-z0-9_ \*]*?)\s*\b" + Regex.Escape(name) +
             @"\((?<parameters>[^)]*)\);",
-            RegexOptions.Multiline);
+            RegexOptions.Multiline | RegexOptions.NonBacktracking);
         if (!match.Success)
             return false;
         string parameters = match.Groups["parameters"].Value.Trim();
@@ -612,7 +612,7 @@ internal sealed partial class Cli
         using Process process = Process.Start(info) ?? throw new FrogPackageException($"Cannot start {binary}.");
         string error = process.StandardError.ReadToEnd();
         process.WaitForExit();
-        Match failure = Regex.Match(error, @"^(?<code>FLET[A-Z]*\d+): (?<message>.*)$", RegexOptions.Multiline);
+        Match failure = Regex.Match(error, @"^(?<code>FLET[A-Z]*\d+): (?<message>.*)$", RegexOptions.Multiline | RegexOptions.NonBacktracking);
         if (process.ExitCode == RuntimeErrorExitCode && failure.Success)
         {
             string code = failure.Groups["code"].Value;
