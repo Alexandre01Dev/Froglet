@@ -229,6 +229,15 @@ written for the lexer's and the parser's error paths.
   Parser.flet, for `getPosition(...).line`).
 - **Smallest fix:** resolve members through the value's declared type, whichever module declared it.
 
+### §31. Keywords as names
+
+- **C#:** `case ExportDeclarationSyntax { Declaration: ExternBlockSyntax exported } export:` binds a local named
+  `export`; contextual keywords such as `emit` are ordinary identifiers.
+- **Froglet:** `export`, `emit` and the other keywords are reserved everywhere, binding names included
+  (`x is ExportDeclarationSyntax export` is a parse error).
+- **The port:** renames the binding (`exportDeclaration` in Parser.addModuleStatement).
+- **Smallest fix:** accept a keyword as a binding name where no declaration can start (after `is T`, after `var`).
+
 ## Bugs found in the C# implementation of Froglet
 
 These are not language gaps. The port works around each one and names it here so the workaround can go once the bug

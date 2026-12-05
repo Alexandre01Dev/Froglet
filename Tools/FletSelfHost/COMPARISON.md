@@ -33,7 +33,7 @@ agree.
 | Corpus | Files | Lex | Parse |
 |---|---|---|---|
 | Every .flet file of the repository (examples, corpus programs, the port itself) | 384 | 384 identical | 384 identical |
-| Every string literal of Tests/Froglet.Tests, as a source file (regular, verbatim and raw literals; 8 characters or more; deduplicated) | 6,152 | 6,152 identical | 6,152 identical |
+| Every string literal of Tests/Froglet.Tests, as a source file (regular, verbatim and raw literals; 8 characters or more; deduplicated) | 6,504 | 6,504 identical | 6,504 identical |
 | Edge cases for the lexer, plus one file per line of them | 30 | 30 identical | 30 identical |
 | FletSelfHostParityTests.MalformedSources: an input per error path of the lexer and the parser | 48 | 48 identical | 48 identical |
 
@@ -59,16 +59,16 @@ Where Froglet forced a merge (GAPS.md §13), the C# lines are summed.
 | Lexing/Lexer.cs | 553 | Lexing/Lexer.flet | 535 | 0.97 |
 | Lexing/UnitLiteralTokenValue.cs | 19 | Lexing/UnitLiteralTokenValue.flet | 13 | 0.68 |
 | Lexing/InterpolatedStringTokenValue.cs | 16 | Lexing/InterpolatedStringTokenValue.flet | 36 | 2.25 |
-| Syntax/SyntaxKind.cs | 189 | Syntax/SyntaxKind.flet | 181 | 0.96 |
+| Syntax/SyntaxKind.cs | 192 | Syntax/SyntaxKind.flet | 184 | 0.96 |
 | Syntax/SyntaxFacts.cs | 78 | Syntax/SyntaxFacts.flet | 92 | 1.18 |
 | Syntax/SyntaxToken.cs | 24 | Syntax/SyntaxToken.flet | 21 | 0.88 |
 | Syntax/SyntaxTree.cs | 47 | Syntax/SyntaxTree.flet | 43 | 0.91 |
-| Syntax/*.cs, the 19 node files (SyntaxNodes.cs 1,252, AsyncLoweredSyntax.cs 182, ExtensionSyntaxNodes.cs 120, …) | 2,270 | Syntax/SyntaxNodes.flet | 2,784 | 1.23 |
-| Parsing/Parser.cs and its 14 partial files | 3,373 | Parsing/Parser.flet | 3,210 | 0.95 |
+| Syntax/*.cs, the 20 node files (SyntaxNodes.cs 1,271, AsyncLoweredSyntax.cs 182, ExtensionSyntaxNodes.cs 120, ExternBlockSyntax.cs 112, …) | 2,401 | Syntax/SyntaxNodes.flet | 2,909 | 1.21 |
+| Parsing/Parser.cs and its 14 partial files | 3,442 | Parsing/Parser.flet | 3,286 | 0.95 |
 | Extensions/FletActiveSyntaxSet.cs | 223 | Extensions/FletActiveSyntaxSet.flet (without Create) | 149 | — |
 | Extensions/FletPackageModel.cs | 196 | Extensions/FletPackageModel.flet | 362 | 1.85 |
 | Extensions/FletPackageLimits.cs | 276 | Extensions/FletPackageLimits.flet (without FletPackageNames) | 93 | — |
-| **Ported files, comparable rows** | **6,979** | | **7,558** | **1.08** |
+| **Ported files, comparable rows** | **7,182** | | **7,762** | **1.08** |
 
 Code that exists only because Froglet lacks a library function, with no C# file to compare:
 
