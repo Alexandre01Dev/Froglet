@@ -307,13 +307,19 @@ public sealed class ExternBlockTests
                 return ROW;
             }
             print(shadow(), SMALL);
+            const LOCAL: Int = 7;
+            fun twice(x: Int): Int {
+                return x * 2;
+            }
+            var apply = twice;
+            print(LOCAL, apply(LOCAL));
             """, "constants.flet").Compile(CreateHost(output));
         Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
 
         using FletVirtualMachine machine = new(compilation.Module!, CreateHost(output));
         FletExecutionResult run = machine.Execute();
         Assert.True(run.IsSuccess, run.Error?.ToString());
-        Assert.Equal("100 -128 18446744073709551 0.5 -2 sqlite true 101\n6 -2.5\n", output.ToString().ReplaceLineEndings("\n"));
+        Assert.Equal("100 -128 18446744073709551 0.5 -2 sqlite true 101\n6 -2.5\n7 14\n", output.ToString().ReplaceLineEndings("\n"));
     }
 
     [Fact]
