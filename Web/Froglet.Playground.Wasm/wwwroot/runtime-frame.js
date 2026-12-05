@@ -84,9 +84,18 @@ async function run(request) {
         if (current === request.runId) current = null;
         return;
     }
-    const result = await playground.run(request.files["main.flet"], {
-        stdin: request.stdin, timeoutMs: TIMEOUT_MS, maxOutputChars: MAX_OUTPUT_CHARS, traceValues: request.trace,
-    });
+    let result;
+    try {
+        result = await playground.run(request.files["main.flet"], {
+            stdin: request.stdin, timeoutMs: TIMEOUT_MS, maxOutputChars: MAX_OUTPUT_CHARS, traceValues: request.trace,
+        });
+    } catch (error) {
+        // The host still gets its exit, and the frame takes the next run.
+        send("event", { runId: request.runId, kind: "stderr", text: `${String(error?.message ?? error)}\n` });
+        send("event", { runId: request.runId, kind: "exit", code: 70, reason: "failed" });
+        if (current === request.runId) current = null;
+        return;
+    }
     const replaced = current !== request.runId;
     if (!replaced) current = null;
     if (result.stdout) send("event", { runId: request.runId, kind: "stdout", text: result.stdout, truncated: result.stdoutTruncated === true });
@@ -119,11 +128,11 @@ window.addEventListener("message", event => {
     } else if (hostOrigin === null || (event.origin !== hostOrigin && hostOrigin !== "*")) {
         return;
     } else if (request.type === "run") {
-        run(request);
+        void run(request); // run answers every failure with an exit event
     } else if (request.type === "stop") {
         if (current && (request.runId === null || request.runId === current)) playground?.stop();
     } else if (request.type === "lsp") {
-        lsp(request);
+        void lsp(request); // lsp answers every failure with an error message
     }
 });
 

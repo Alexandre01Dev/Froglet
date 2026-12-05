@@ -76,6 +76,12 @@ internal sealed partial class Cli
             ("doc [--json]", "the documentation package of this library"),
         ]);
         Section("AI agents", AiHelpRows);
+        Section("Toolchain",
+        [
+            ("doctor", "what is installed around frog, and what is missing"),
+            ("setup [--only <parts>]", "install the language server, VS Code extension, FrogLight"),
+            ("update --self", "update frog and what frog setup installed"),
+        ]);
         Section("Options",
         [
             ("--registry <url|folder>", "the registry to use"),
@@ -87,8 +93,9 @@ internal sealed partial class Cli
             ("-h, --help", "detailed help: frog help <command>"),
         ]);
         _out.Line();
-        _out.Line(_out.Dim("  Default registry: FROG_REGISTRY, else the manifest's 'registry' line,"));
-        _out.Line(_out.Dim($"  else the local folder {DisplayPath(FrogPaths.DefaultRegistry)} (works offline)."));
+        _out.Line(_out.Dim("  Default registry: FROG_REGISTRY, else the manifest's 'registry' line, else the"));
+        _out.Line(_out.Dim($"  'registry' of {DisplayPath(FrogUserConfig.DefaultPath)} (frog setup writes it), else the local"));
+        _out.Line(_out.Dim($"  folder {DisplayPath(FrogPaths.DefaultRegistry)} (works offline)."));
         _out.Line();
         return 0;
 
@@ -226,6 +233,31 @@ internal sealed partial class Cli
             "A new version that declares a capability it was not granted before is refused",
             "unless you answer yes on a terminal or pass --allow-capability <c>. frog also says",
             "when a package changes hands or adds extern (native) functions.",
+            "",
+            "frog update --self (or frog update outside a project) updates frog itself, then",
+            "the language server and FrogLight that frog setup installed and the VS Code",
+            "extension, from the newest frog release, asking first (--yes does not ask).",
+        ]),
+        ["setup"] = ("setup [--only registry,lsp,vscode,froglight] [--yes] [--from <release>] [--force]",
+        [
+            "Installs what goes around frog, asking before each part:",
+            $"registry   the package registry {FrogToolchain.RegistryUrl}, written to {DisplayPath(FrogUserConfig.DefaultPath)}",
+            $"lsp        the language server froglet-lsp, in {DisplayPath(FrogToolchain.Bin)} (no .NET needed)",
+            "vscode     the VS Code extension (code --install-extension)",
+            $"froglight  FrogLight, LilyFrame pages in a window, in {DisplayPath(FrogToolchain.Bin)}",
+            "Then it checks the C compiler that --native needs; it never installs one.",
+            "",
+            "Parts already there are left alone (--force installs them again). The files come",
+            $"from the Windows setup's copy in {DisplayPath(FrogToolchain.Share)}, else --from <folder|https URL>,",
+            $"else {FrogToolchain.DownloadBaseVariable}, else the newest frog release of the forge; each is",
+            $"checked against the release's SHA-256. {FrogToolchain.DownloadTokenVariable} is sent to the forge only.",
+        ]),
+        ["doctor"] = ("doctor",
+        [
+            "Lists each part around frog — frog on the PATH, the registry, the language",
+            "server, the VS Code extension, FrogLight, a C compiler — with the command that",
+            "fixes what is missing. Exits with 1 when a needed part is missing; the optional",
+            "ones (FrogLight, the C compiler, an unreachable registry) only warn.",
         ]),
         ["trace"] = ("trace [app] [--list]",
         [

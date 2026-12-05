@@ -166,19 +166,36 @@ extension supports VS Code's Restricted Mode in a limited way:
   `froglet.cli.path` are ignored
   (they are `restrictedConfigurations`), a language server or CLI built inside the folder (`Tools/…/bin/…` beside a
   `Froglet.sln`) is not used, and Run and Debug are refused. The language server you installed (your user settings,
-  `FROGLET_LSP`, or the PATH) still runs: it only reads files. The *Froglet Language Server* output says what was
-  skipped.
+  `FROGLET_LSP`, the PATH, or the one bundled with the extension) still runs: it only reads files. The *Froglet
+  Language Server* output says what was skipped.
 - **Trusted folder.** A program the folder chose — a workspace value of one of those settings, or a build inside the
   folder — starts only after you say yes once in a dialog naming the exact command; the answer is kept in VS Code's
   global state for that folder and that program, never in the folder. *Use the installed one* falls back to your
-  settings, the environment variable or the PATH. Trusting a folder restarts the language server.
+  settings, the environment variable, the PATH or the bundled server. Trusting a folder restarts the language server.
 - The language server starts from your home folder, never from the opened one, by its absolute path; empty or
   relative PATH entries are never searched.
 
-To use a development build of the server in this repository, build it (`dotnet build Tools/FrogletLanguageServer -c
-Release`), then either trust the repository and accept the dialog once, or put its path in your **user** settings
-(`froglet.lsp.path`), or set `FROGLET_LSP`. When no server can be started, the error says which of these applies,
-with the build command in a checkout that has none built.
+## The language server
+
+A packaged extension carries the server (`server/FrogletLanguageServer.dll`, a portable build that `dotnet` runs on
+every OS): installed from a `.vsix`, it works in any folder as soon as the **.NET 10 runtime** is installed. It is
+the last candidate, so anything you installed or built comes first:
+
+1. your **user** setting `froglet.lsp.path`: a launcher, `FrogletLanguageServer.dll` (run with `dotnet`), or the
+   folder that holds them, such as a `dotnet publish -o` output;
+2. the `FROGLET_LSP` variable;
+3. `froglet-lsp`, then `FrogletLanguageServer` (the name `dotnet publish` gives its launcher) on the PATH, then on the
+   login shell's PATH;
+4. in a trusted froglet checkout, after you agree once, its build (`Tools/FrogletLanguageServer/bin/{Debug,Release}`);
+5. the server bundled with the extension.
+
+`dotnet` is looked for on the PATH, then in `DOTNET_ROOT` and the folders its installers use, and the server is
+started by that absolute path. Before starting, the extension checks that the server's file exists and that `dotnet`
+has the runtime the server's `runtimeconfig.json` asks for. When something is missing, the error says what, with
+buttons: *Choose the Server...* (the path goes into your user settings and the server restarts), *Open Settings*,
+*Get .NET*, and, in a trusted froglet checkout with nothing built, *Build the Server*
+(`dotnet build Tools/FrogletLanguageServer -c Release` in a task, then a restart). **Froglet: Restart Language
+Server** restarts it after you change something yourself.
 
 ## Source module root
 
@@ -317,7 +334,9 @@ npm run check
 ```
 
 Package a VSIX with `npm run package`. That command downloads or uses `@vscode/vsce`; normal development and tests
-do not require it. Press F5 from a VS Code workspace opened at `Editors/VSCode` to run an Extension Development Host.
+do not require it. It first publishes the language server into `server/` (`npm run bundle-server`, which needs the
+.NET 10 SDK; arguments after `--` go to `dotnet publish`), so the `.vsix` carries it. An extension run from its
+sources (F5) has no `server/` unless you run `npm run bundle-server` once. Press F5 from a VS Code workspace opened at `Editors/VSCode` to run an Extension Development Host.
 
 ## Extension architecture metadata
 

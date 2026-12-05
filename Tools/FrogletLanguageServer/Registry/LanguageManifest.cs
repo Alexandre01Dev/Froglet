@@ -62,9 +62,9 @@ public sealed record LanguageManifest
         "string", "number", "regexp", "operator", "decorator",
     };
 
-    private static readonly Regex IdPattern = new("^[a-z][a-z0-9]*(-[a-z0-9]+)*\\z", RegexOptions.CultureInvariant);
-    private static readonly Regex ExtensionPattern = new("^\\.[A-Za-z0-9][A-Za-z0-9_-]*\\z", RegexOptions.CultureInvariant);
-    private static readonly Regex TokenTypePattern = new("^[a-z][A-Za-z0-9]*\\z", RegexOptions.CultureInvariant);
+    private static readonly Regex IdPattern = new("^[a-z][a-z0-9]*(-[a-z0-9]+)*\\z", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+    private static readonly Regex ExtensionPattern = new("^\\.[A-Za-z0-9][A-Za-z0-9_-]*\\z", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+    private static readonly Regex TokenTypePattern = new("^[a-z][A-Za-z0-9]*\\z", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
     public required string Id { get; init; }
     public required string Kind { get; init; }
@@ -410,8 +410,8 @@ public sealed record LanguageManifest
 /// </remarks>
 public static class FileNamePattern
 {
-    private static readonly Regex PlainName = new("^[A-Za-z0-9._+-]+\\z", RegexOptions.CultureInvariant);
-    private static readonly Regex OneStar = new("^[A-Za-z0-9._+-]*\\*[A-Za-z0-9._+-]*\\z", RegexOptions.CultureInvariant);
+    private static readonly Regex PlainName = new("^[A-Za-z0-9._+-]+\\z", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+    private static readonly Regex OneStar = new("^[A-Za-z0-9._+-]*\\*[A-Za-z0-9._+-]*\\z", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
     /// <summary>Whether <paramref name="name"/> can be a file name of the registry (<c>froglet.fletproj</c>).</summary>
     public static bool IsPlainName(string name) =>
