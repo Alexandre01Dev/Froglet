@@ -21,6 +21,33 @@ public sealed class FletxTests
 
     // ───────────────────────────── what markup becomes ─────────────────────────────
 
+    /// <summary>
+    /// A generated page links the web app manifest beside its application (manifest.json, else
+    /// manifest.webmanifest), so that a host shows it as an installed app; none beside it, no link.
+    /// </summary>
+    [Fact]
+    public void AGeneratedPage_LinksTheManifestBesideItsApplication()
+    {
+        string folder = Directory.CreateTempSubdirectory("froglet-fletx-manifest-").FullName;
+        try
+        {
+            string entry = Path.Combine(folder, "app.fletx");
+            Assert.Null(FletPage.ManifestBeside(entry));
+            Assert.DoesNotContain("rel=\"manifest\"", FletPage.Generate("app", "app.fletx", [], new Dictionary<string, string>()));
+            File.WriteAllText(Path.Combine(folder, "manifest.webmanifest"), "{}");
+            Assert.Equal("manifest.webmanifest", FletPage.ManifestBeside(entry));
+            File.WriteAllText(Path.Combine(folder, "manifest.json"), "{}");
+            Assert.Equal("manifest.json", FletPage.ManifestBeside(entry));
+            string page = FletPage.Generate("app", "app.fletx", ["app.css"], new Dictionary<string, string>(), FletPage.ManifestBeside(entry));
+            Assert.Contains("<link rel=\"manifest\" href=\"manifest.json\">\n<link rel=\"stylesheet\"", page);
+            Assert.Contains("<link rel=\"manifest\" href=\"a&quot;b.json\">", FletPage.Generate("app", "app.fletx", [], new Dictionary<string, string>(), "a\"b.json"));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
     [Fact]
     public void Markup_BecomesATemplateAndCallsThatFillIt()
     {

@@ -176,7 +176,7 @@ internal sealed partial class Cli
         string html = existing is not null && !FletPage.IsGenerated(existing)
             ? FletPage.WithTemplates(existing, templates)
             : FletPage.Generate(Path.GetFileNameWithoutExtension(application ?? entry), Path.GetFileName(application ?? entry),
-                Froglet.Js.Web.FletWebSite.StyleSheetsBeside(page), templates);
+                Froglet.Js.Web.FletWebSite.StyleSheetsBeside(page), templates, FletPage.ManifestBeside(page));
         if (html != existing)
             File.WriteAllText(page, html, new UTF8Encoding(false));
         return $"{DisplayPath(page)}  the page, with {FrogFormat.Count(templates.Count, "template", "templates")}";

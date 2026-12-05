@@ -109,14 +109,19 @@ public static class FletPage
     /// <param name="script">The script's address beside the page (<c>app.fletx</c>).</param>
     /// <param name="styleSheets">The style sheets' addresses beside the page.</param>
     /// <param name="templates">The templates the script clones.</param>
+    /// <param name="manifest">The web app manifest's address beside the page (<see cref="ManifestBeside"/>), linked so
+    /// that a host shows the application as an installed app (its name, icons, display mode, Window Controls
+    /// Overlay); null for none.</param>
     public static string Generate(string title, string script, IEnumerable<string> styleSheets,
-        IReadOnlyDictionary<string, string> templates)
+        IReadOnlyDictionary<string, string> templates, string? manifest = null)
     {
         StringBuilder page = new();
         page.Append(GeneratedMark).Append('\n');
         page.Append("<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n");
         page.Append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n");
         page.Append("<title>").Append(FletMarkupFacts.EscapeText(title)).Append("</title>\n");
+        if (manifest is not null)
+            page.Append("<link rel=\"manifest\" href=\"").Append(FletMarkupFacts.EscapeAttribute(manifest)).Append("\">\n");
         foreach (string sheet in styleSheets)
             page.Append("<link rel=\"stylesheet\" href=\"").Append(FletMarkupFacts.EscapeAttribute(sheet)).Append("\">\n");
         page.Append("</head>\n<body>\n");
@@ -125,6 +130,21 @@ public static class FletPage
         page.Append("<script type=\"application/froglet\" src=\"").Append(FletMarkupFacts.EscapeAttribute(script))
             .Append("\"></script>\n</body>\n</html>\n");
         return page.ToString();
+    }
+
+    /// <summary>
+    /// The web app manifest beside <paramref name="file"/> (a page or its application's entry): <c>manifest.json</c>,
+    /// else <c>manifest.webmanifest</c>, as the page names it; null when the folder has neither.
+    /// </summary>
+    public static string? ManifestBeside(string file)
+    {
+        string folder = Path.GetDirectoryName(Path.GetFullPath(file)) ?? ".";
+        foreach (string name in (string[])["manifest.json", "manifest.webmanifest"])
+        {
+            if (File.Exists(Path.Combine(folder, name)))
+                return name;
+        }
+        return null;
     }
 
     /// <summary>True when <paramref name="html"/> is a page a build wrote (<see cref="GeneratedMark"/>).</summary>

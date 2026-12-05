@@ -135,7 +135,7 @@ public static partial class FletWebSite
                 continue; // The application has a page of its own, which names it.
             string name = Path.GetFileNameWithoutExtension(file);
             generatedPages[page] = FletPage.Generate(name, Path.GetFileName(file), StyleSheetsBeside(file),
-                new Dictionary<string, string>());
+                new Dictionary<string, string>(), FletPage.ManifestBeside(file));
             generatedLogic[page] = Path.GetFullPath(file);
         }
 
