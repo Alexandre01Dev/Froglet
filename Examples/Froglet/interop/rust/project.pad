@@ -1,6 +1,5 @@
-// The Rust example binds its own crate, built with cargo (see README.md), and libc for strlen.
+// The Rust example binds its own crate, built with cargo (see README.md).
 project {
     include std
     native frogrs
-    native c
 }
