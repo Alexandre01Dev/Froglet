@@ -90,6 +90,12 @@ public sealed record FrogModPolicy
     /// <summary>The most instructions one call into a mod may run on the VM before it is stopped.</summary>
     public long InstructionBudget { get; init; } = 10_000_000;
 
+    /// <summary>
+    /// The longest one run of a mod compiled natively (or to WebAssembly) may take, where no instruction is counted:
+    /// past it, its process is ended.
+    /// </summary>
+    public TimeSpan TimeLimit { get; init; } = TimeSpan.FromSeconds(30);
+
     /// <summary>The policy of the <c>mods</c> lines of <paramref name="text"/> (other lines are ignored).</summary>
     public static FrogModPolicy Parse(string text, out IReadOnlyList<string> errors)
     {
@@ -273,6 +279,14 @@ public sealed record FrogModPolicy
         foreach (FletManifestToken word in words)
         {
             string[] parts = word.Text.Split('=', 2);
+            if (parts[0] == "time")
+            {
+                if (parts.Length == 2 && ParseDuration(parts[1]) is { } duration)
+                    policy = policy with { TimeLimit = duration };
+                else
+                    error($"'{word.Text}' is not time=<duration> (30s, 500ms, 2min).", word.Span);
+                continue;
+            }
             long? value = parts.Length == 2 ? ParseSize(parts[1]) : null;
             if (value is not > 0)
             {
@@ -297,7 +311,7 @@ public sealed record FrogModPolicy
                     policy = policy with { InstructionBudget = value.Value };
                     break;
                 default:
-                    error($"unknown limit '{parts[0]}': archive, unpacked, files, code or instructions.", word.Span);
+                    error($"unknown limit '{parts[0]}': archive, unpacked, files, code, instructions or time.", word.Span);
                     break;
             }
         }
@@ -314,6 +328,19 @@ public sealed record FrogModPolicy
         if (!long.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out long count) || count > long.MaxValue / unit)
             return null;
         return count * unit;
+    }
+
+    /// <summary>A positive duration in ms, s or min, at most a day.</summary>
+    internal static TimeSpan? ParseDuration(string text)
+    {
+        (string number, long unitMs) = text.EndsWith("ms", StringComparison.Ordinal) ? (text[..^2], 1L)
+            : text.EndsWith("min", StringComparison.Ordinal) ? (text[..^3], 60_000L)
+            : text.EndsWith('s') ? (text[..^1], 1000L)
+            : (text, 0L);
+        if (unitMs == 0 || !long.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out long count) ||
+            count == 0 || count > 86_400_000L / unitMs)
+            return null;
+        return TimeSpan.FromMilliseconds(count * unitMs);
     }
 
     internal static bool IsKeyId(string text) =>

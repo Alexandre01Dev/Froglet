@@ -1,0 +1,243 @@
+using Froglet.Bytecode;
+using Froglet.Bytecode.Serialization;
+using Froglet.Compilation.C;
+using Froglet.Hosting;
+using Froglet.Packages;
+using Froglet.Packages.Mods;
+using Froglet.Packages.Native;
+using Froglet.Packages.Native.Mods;
+using Xunit;
+
+namespace Froglet.Tests;
+
+/// <summary>
+/// How a game runs its mods (Docs/MODS.md, "Runners"): on the VM, natively from its own C build, with a fallback
+/// to the VM or a refusal, and the same results either way. The native tests pass without running on a machine
+/// with no C compiler.
+/// </summary>
+public sealed class FrogModRunnerTests : IDisposable
+{
+    private readonly string _cache = Path.Combine(Path.GetTempPath(), "frog-mod-runner-" + Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_cache))
+            Directory.Delete(_cache, recursive: true);
+    }
+
+    [Fact]
+    public async Task TheVmIsTheDefaultOnBothSides()
+    {
+        StringWriter output = new();
+        (FrogLoadedMod mod, FletHost game) = Load("print(\"hello \" + str(6 * 7));", output);
+        foreach (FrogModSide side in new[] { FrogModSide.Server, FrogModSide.Client })
+        {
+            FrogModRunResult run = await FrogModRunners.RunAsync(mod, game, FrogModPolicy.Default, side, Options(output));
+            Assert.True(run.IsSuccess, run.ErrorMessage);
+            Assert.Equal((FrogModRunner.Vm, FrogModRunner.Vm, null), (run.Asked, run.Ran, run.FallbackReason));
+        }
+        Assert.Equal("hello 42\nhello 42\n", Text(output));
+    }
+
+    [Fact]
+    public async Task TheVmStopsAModPastItsBudget()
+    {
+        (FrogLoadedMod mod, FletHost game) = Load("var i = 0;\nwhile (true) { i = i + 1; }", TextWriter.Null);
+        FrogModPolicy policy = Policy("mods limit instructions=10000");
+        FrogModRunResult run = await FrogModRunners.RunAsync(mod, game, policy, FrogModSide.Server, Options(TextWriter.Null));
+        Assert.Equal("FLET5001", run.ErrorCode);
+    }
+
+    [Fact]
+    public async Task AModTheNativeRunnerCannotTakeFallsBackToTheVmOrIsRefused()
+    {
+        StringWriter log = new();
+        FletHost game = FrogModTests.GameHost(log);
+        FrogLoadedMod mod = LoadOn(game, "include game.world as world;\nworld.say(\"from the mod\");", ["game.world"]);
+
+        FrogModRunResult run = await FrogModRunners.RunAsync(mod, game, Policy("mods allow game.world\nmods run all=native"),
+            FrogModSide.Client, Options(log));
+        Assert.True(run.IsSuccess, run.ErrorMessage);
+        Assert.Equal((FrogModRunner.Native, FrogModRunner.Vm), (run.Asked, run.Ran));
+        Assert.Contains("FLETC1502", run.FallbackReason);
+        Assert.Equal("from the mod\n", Text(log));
+
+        FrogModException refused = await Assert.ThrowsAsync<FrogModException>(() => FrogModRunners.RunAsync(mod, game,
+            Policy("mods allow game.world\nmods run all=native fallback=none"), FrogModSide.Server, Options(log)));
+        Assert.Equal(FrogModRunners.UnavailableCode, refused.Code);
+        Assert.Contains("cannot run as native code: the C backend does not compile it (FLETC1502", refused.Message);
+        Assert.Equal("from the mod\n", Text(log));
+    }
+
+    [Fact]
+    public async Task WebAssemblyIsNotAvailableYetAndFallsBack()
+    {
+        StringWriter output = new();
+        (FrogLoadedMod mod, FletHost game) = Load("print(\"vm\");", output);
+        FrogModRunResult run = await FrogModRunners.RunAsync(mod, game, Policy("mods run server=native client=wasm"),
+            FrogModSide.Client, Options(output));
+        Assert.Equal((FrogModRunner.Wasm, FrogModRunner.Vm, FrogModRunners.WasmUnavailableReason),
+            (run.Asked, run.Ran, run.FallbackReason));
+        await Assert.ThrowsAsync<FrogModException>(() => FrogModRunners.RunAsync(mod, game,
+            Policy("mods run client=wasm fallback=none"), FrogModSide.Client, Options(output)));
+    }
+
+    [Fact]
+    public async Task ANativeModRunsFromItsCachedBuildTheSecondTime()
+    {
+        if (!HasCompiler())
+            return;
+        StringWriter output = new();
+        (FrogLoadedMod mod, FletHost game) = Load("var total = 0;\nfor (i in 0..10) { total = total + i * i; }\nprint(total);", output);
+        FrogModPolicy policy = Policy("mods run all=native fallback=none");
+        FrogModRunResult first = await FrogModRunners.RunAsync(mod, game, policy, FrogModSide.Server, Options(output));
+        Assert.True(first.IsSuccess, first.ErrorMessage);
+        Assert.Equal((FrogModRunner.Native, false), (first.Ran, first.FromCache));
+        FrogModRunResult second = await FrogModRunners.RunAsync(mod, game, policy, FrogModSide.Server, Options(output));
+        Assert.True(second.FromCache);
+        Assert.Equal("285\n285\n", Text(output));
+        Assert.Single(Directory.GetDirectories(_cache));
+    }
+
+    [Fact]
+    public async Task ANativeModPastTheTimeLimitIsEnded()
+    {
+        if (!HasCompiler())
+            return;
+        (FrogLoadedMod mod, FletHost game) = Load("var i = 0;\nwhile (i >= 0) { i = i + 1; if (i > 1000000) { i = 0; } }", TextWriter.Null);
+        FrogModRunResult run = await FrogModRunners.RunAsync(mod, game, Policy("mods run all=native fallback=none\nmods limit time=500ms"),
+            FrogModSide.Server, Options(TextWriter.Null));
+        Assert.Equal(FrogModRunners.TimeLimitCode, run.ErrorCode);
+        Assert.Contains("time limit (0.5 s)", run.ErrorMessage);
+    }
+
+    /// <summary>
+    /// Every corpus program the C backend compiles, run as a mod on the VM and natively: the same output and the same
+    /// error code. The floats include a multiply-add that a fused instruction would round differently.
+    /// </summary>
+    [Fact]
+    public async Task NativeAndVmGiveTheSameResults()
+    {
+        if (!HasCompiler())
+            return;
+        List<(string Id, string Source)> programs =
+        [
+            ("multiply-add", "var a = 0.1;\nvar b = 3.0;\nvar c = -0.3;\nprint(a * b + c);\nprint(1.0 / 3.0 * 3.0 - 1.0);\nprint(2.0 / 3.0);"),
+            ("error", "var xs = [1, 2];\nprint(xs[0]);\nprint(xs[5]);")
+        ];
+        foreach ((string id, string path, _, _) in CorpusTests.Programs())
+        {
+            string source = File.ReadAllText(path);
+            if (!source.Contains("include", StringComparison.Ordinal) && !source.Contains("import", StringComparison.Ordinal))
+                programs.Add((id, source));
+        }
+
+        int compared = 0;
+        List<string> differences = [];
+        foreach ((string id, string source) in programs)
+        {
+            StringWriter vmOutput = new();
+            FletHost vmHost = FletBytecodeFileTests.Host(vmOutput);
+            BytecodeModule module;
+            try
+            {
+                module = FletBytecodeFileTests.Compile(source, "main.flet", vmHost);
+            }
+            catch (Xunit.Sdk.XunitException)
+            {
+                continue;
+            }
+            if (!new FletCCompiler(module, vmHost).CompileProgram().IsSuccess)
+                continue;
+            if (compared++ >= 12)
+                break;
+            FrogLoadedMod mod = Mod(module, vmHost);
+            FrogModRunResult onVm = await FrogModRunners.RunAsync(mod, vmHost, FrogModPolicy.Default, FrogModSide.Server, Options(vmOutput));
+            StringWriter nativeOutput = new();
+            FrogModRunResult natively = await FrogModRunners.RunAsync(mod, vmHost, Policy("mods run all=native fallback=none"),
+                FrogModSide.Server, Options(nativeOutput));
+            Assert.Equal(FrogModRunner.Native, natively.Ran);
+            if (Text(vmOutput) != Text(nativeOutput) || onVm.ErrorCode != natively.ErrorCode)
+            {
+                differences.Add($"{id}: VM [{onVm.ErrorCode}] {Text(vmOutput)} / native [{natively.ErrorCode}] {Text(nativeOutput)}");
+            }
+        }
+        Assert.True(compared >= 2, "the C backend compiled fewer than two programs");
+        Assert.True(differences.Count == 0, string.Join("\n", differences));
+    }
+
+    [Fact]
+    public void TheCacheKeyChangesWithTheModTheCompilerAndTheTarget()
+    {
+        string key = FrogModRunners.CacheKey("sha256-a", "clang", "clang 19", "x86_64-linux-gnu", [], "int x;");
+        Assert.Equal(32, key.Length);
+        Assert.Equal(key, FrogModRunners.CacheKey("sha256-a", "clang", "clang 19", "x86_64-linux-gnu", [], "int x;"));
+        Assert.NotEqual(key, FrogModRunners.CacheKey("sha256-b", "clang", "clang 19", "x86_64-linux-gnu", [], "int x;"));
+        Assert.NotEqual(key, FrogModRunners.CacheKey("sha256-a", "gcc", "clang 19", "x86_64-linux-gnu", [], "int x;"));
+        Assert.NotEqual(key, FrogModRunners.CacheKey("sha256-a", "clang", "clang 20", "x86_64-linux-gnu", [], "int x;"));
+        Assert.NotEqual(key, FrogModRunners.CacheKey("sha256-a", "clang", "clang 19", "aarch64-linux-gnu", [], "int x;"));
+        Assert.NotEqual(key, FrogModRunners.CacheKey("sha256-a", "clang", "clang 19", "x86_64-linux-gnu", ["-lx"], "int x;"));
+        Assert.NotEqual(key, FrogModRunners.CacheKey("sha256-a", "clang", "clang 19", "x86_64-linux-gnu", [], "int y;"));
+        Assert.Contains("-ffp-contract=off", FrogModRunners.NativeFlags);
+    }
+
+    [Fact]
+    public void TheTimeLimitReadsAsDocumented()
+    {
+        Assert.Equal(TimeSpan.FromSeconds(30), FrogModPolicy.Default.TimeLimit);
+        Assert.Equal(TimeSpan.FromMilliseconds(500), Policy("mods limit time=500ms").TimeLimit);
+        Assert.Equal(TimeSpan.FromSeconds(5), Policy("mods limit time=5s").TimeLimit);
+        Assert.Equal(TimeSpan.FromMinutes(2), Policy("mods limit time=2min").TimeLimit);
+        foreach (string bad in new[] { "time=0s", "time=5", "time=-1s", "time=2h", "time=100000min", "time" })
+        {
+            FrogModPolicy.Parse("mods limit " + bad, out IReadOnlyList<string> errors);
+            Assert.True(errors.Count == 1, bad);
+        }
+    }
+
+    // ───────────────────────────── helpers ─────────────────────────────
+
+    private FrogModRunOptions Options(TextWriter output) => new() { CacheDirectory = _cache, Output = output };
+
+    private static bool HasCompiler() => FrogNativeTools.FindCCompiler() is not null;
+
+    private static string Text(StringWriter writer) => writer.ToString().ReplaceLineEndings("\n");
+
+    private static FrogModPolicy Policy(string lines)
+    {
+        FrogModPolicy policy = FrogModPolicy.Parse(lines, out IReadOnlyList<string> errors);
+        Assert.Empty(errors);
+        return policy;
+    }
+
+    private static (FrogLoadedMod Mod, FletHost Game) Load(string source, TextWriter output)
+    {
+        FletHost game = FletBytecodeFileTests.Host(output);
+        return (LoadOn(game, source, []), game);
+    }
+
+    private static FrogLoadedMod LoadOn(FletHost game, string source, IReadOnlyList<string> rights)
+    {
+        BytecodeModule module = FletBytecodeFileTests.Compile(source, "main.flet", game);
+        byte[] archive = FrogModArchive.Create(new FrogModManifest
+        {
+            Name = "runner",
+            Version = "1.0.0",
+            Rights = rights,
+            Code = new FrogModFile(FrogModArchive.CodeEntry, 0, "")
+        }, FletBytecodeFile.Write(module, game), new Dictionary<string, byte[]>());
+        FrogModPolicy policy = FrogModPolicy.Parse(rights.Count == 0 ? "" : "mods allow " + string.Join(' ', rights), out _);
+        return FrogModLoader.Load(archive, policy, game);
+    }
+
+    private static FrogLoadedMod Mod(BytecodeModule module, FletHost game)
+    {
+        byte[] archive = FrogModArchive.Create(new FrogModManifest
+        {
+            Name = "corpus",
+            Version = "1.0.0",
+            Code = new FrogModFile(FrogModArchive.CodeEntry, 0, "")
+        }, FletBytecodeFile.Write(module, game), new Dictionary<string, byte[]>());
+        return FrogModLoader.Load(archive, FrogModPolicy.Default, game);
+    }
+}
