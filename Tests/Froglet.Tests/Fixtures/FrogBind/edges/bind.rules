@@ -1,0 +1,14 @@
+lang c
+lib edges
+header vendor/edges.h
+includedir vendor/include
+define EDGES_FEATURE=1
+handle edges_ruled Ruled close edges_ruled_finish
+owned edges_db_root
+borrowed edges_db_new
+free edges_db_title edges_string_free
+borrowed edges_db_name
+param edges_read buffer ref List<UInt8>
+skip edges_skipped_by_rule
+rename edges_renamed edges_better
+macro EDGES_MAX(a: int, b: int): int

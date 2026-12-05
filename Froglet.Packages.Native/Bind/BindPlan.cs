@@ -74,6 +74,13 @@ public sealed class BindPlan
     /// <summary>C scalar spellings the binding relies on, with the Froglet type each must match.</summary>
     public SortedDictionary<string, string> ScalarSpellings { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// The enum types among <see cref="ScalarSpellings"/>, and the record fields of an enum type (<c>struct.field</c>):
+    /// the compiler picks an enum's signedness (unsigned when no value is negative), so only its width is asserted;
+    /// each of its values is asserted as a constant.
+    /// </summary>
+    public HashSet<string> Enumerations { get; } = new(StringComparer.Ordinal);
+
     /// <summary>The shim's C or C++ text before its functions (includes, the implementation macro), or null for no shim.</summary>
     public string? ShimPrologue { get; set; }
 
@@ -148,6 +155,29 @@ public static partial class BindNames
         Words(function).Select(word => word.ToLowerInvariant())
             .Select(word => CloseWords.FirstOrDefault(close => word == close || word.EndsWith(close, StringComparison.Ordinal)))
             .FirstOrDefault(found => found is not null);
+
+    /// <summary>
+    /// The release word of a function that releases a <paramref name="record"/>: a close word followed by nothing but
+    /// a version (<c>sqlite3_close_v2</c>) or the record's own words (<c>SDL_DestroyWindow</c> for <c>SDL_Window</c>),
+    /// so that <c>sqlite3_db_release_memory</c>, which releases something else, is not one.
+    /// </summary>
+    public static string? ReleaseWord(string function, string record)
+    {
+        List<string> words = Words(function).Select(word => word.ToLowerInvariant()).ToList();
+        HashSet<string> own = Words(record).Select(word => word.ToLowerInvariant()).ToHashSet(StringComparer.Ordinal);
+        for (int index = words.Count - 1; index >= 0; index--)
+        {
+            string word = words[index];
+            if (CloseWords.FirstOrDefault(close => word == close || word.EndsWith(close, StringComparison.Ordinal)) is { } close)
+                return close;
+            if (!own.Contains(word) && !Version().IsMatch(word))
+                return null;
+        }
+        return null;
+    }
+
+    [GeneratedRegex(@"^v\d+$")]
+    private static partial Regex Version();
 
     /// <summary>Whether a function name says its result is new and the caller's (<c>sqlite3_open</c>, <c>xml_dup</c>).</summary>
     public static string? OwnerWord(string function) =>

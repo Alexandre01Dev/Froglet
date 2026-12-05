@@ -473,6 +473,207 @@ public sealed class FrogBindTests : IDisposable
         Assert.Equal("bind.rules:6:17: tally_add has no parameter 'arg7'; did you mean 'arg1'?", Assert.Single(error.Diagnostics).ToString());
     }
 
+    // ───────────────────────────── every file, as committed ─────────────────────────────
+
+    /// <summary>
+    /// Every file frog bind writes for a fixture is compared with the committed one under expected/: the line-by-line
+    /// assertions above say what matters, these say nothing else changed. FROG_BIND_UPDATE_GOLDEN=1 rewrites them;
+    /// review the diff before committing it.
+    /// </summary>
+    [BindTheory]
+    [InlineData("tally", "tally", TallyRules)]
+    [InlineData("stb", "stb_image", StbRules)]
+    [InlineData("ministats", "stats", MinistatsRules)]
+    [InlineData("edges", "edges", null)]
+    [InlineData("cppedges", "cppedges", null)]
+    public async Task EveryWrittenFileMatchesTheCommittedOne(string fixture, string library, string? rules)
+    {
+        string package = FixturePackage(fixture, library);
+        await Bind(package, rules ?? File.ReadAllText(Path.Combine(Fixtures, fixture, FrogBindRules.FileName)).TrimEnd('\n'));
+
+        string expected = Path.Combine(Fixtures, fixture, "expected");
+        List<string> written = Directory.EnumerateFiles(package, "*", SearchOption.AllDirectories)
+            .Select(path => Path.GetRelativePath(package, path).Replace('\\', '/'))
+            .Where(path => !path.StartsWith("vendor/", StringComparison.Ordinal)).Order(StringComparer.Ordinal).ToList();
+        if (Environment.GetEnvironmentVariable("FROG_BIND_UPDATE_GOLDEN") == "1")
+        {
+            if (Directory.Exists(expected))
+                Directory.Delete(expected, recursive: true);
+            foreach (string file in written)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(expected, file))!);
+                File.Copy(Path.Combine(package, file), Path.Combine(expected, file));
+            }
+        }
+        List<string> committed = Directory.EnumerateFiles(expected, "*", SearchOption.AllDirectories)
+            .Select(path => Path.GetRelativePath(expected, path).Replace('\\', '/')).Order(StringComparer.Ordinal).ToList();
+        Assert.Equal(committed, written);
+        foreach (string file in written)
+            Assert.Equal(File.ReadAllText(Path.Combine(expected, file)).Replace("\r\n", "\n"), Read(package, file));
+    }
+
+    // ───────────────────────────── edges: every C decision once ─────────────────────────────
+
+    [BindFact]
+    public async Task EveryCRuleKindChangesItsDeclarationAndTheShimNeedsItsIncludeFolderNextToIt()
+    {
+        string package = FixturePackage("edges", "edges");
+        BindOutput output = await Bind(package, File.ReadAllText(Path.Combine(Fixtures, "edges", FrogBindRules.FileName)).TrimEnd('\n'));
+
+        string raw = Read(package, "edges_raw.flet");
+        Assert.Contains("handle Ruled close edges_ruled_finish", raw);
+        Assert.Contains("fun edges_better(", raw);
+        Assert.DoesNotContain("fun edges_renamed(", raw);
+        Assert.Contains("// skipped: ", raw);
+        Assert.Contains("edges_skipped_by_rule", raw);
+        Assert.Contains("free \"edges_string_free\"", raw);
+        // A shim reading the library's include folder: frog install builds it with -D only, so the plan says so and
+        // the check, which compiles the shim exactly as install does, fails on that include and nothing else.
+        Assert.Contains(output.Plan.Notes, note => note.Contains("'vendor/include'", StringComparison.Ordinal) && note.Contains("-D definitions only", StringComparison.Ordinal));
+        BindCheckReport report = await new FrogBind(package, ClangTool.Find(null)).CheckAsync(CancellationToken.None);
+        Assert.Empty(report.Stale);
+        string failure = Assert.Single(report.AbiFailures);
+        Assert.Contains("shim", failure);
+        Assert.Contains("edges_config.h", failure);
+        Assert.DoesNotContain("abi_check.c does not compile", failure);
+
+        // Vendored next to the header, the include folder is no longer needed by the shim and the check passes.
+        foreach (string file in Directory.EnumerateFiles(Path.Combine(package, "vendor", "include")))
+            File.Copy(file, Path.Combine(package, "vendor", Path.GetFileName(file)));
+        Assert.True((await new FrogBind(package, ClangTool.Find(null)).CheckAsync(CancellationToken.None)).Passed);
+    }
+
+    // ───────────────────────────── cppedges: every C++ decision once ─────────────────────────────
+
+    [BindFact(cpp: true)]
+    public async Task EveryCppConstructThatCrossesRunsOnEveryTier()
+    {
+        string package = FixturePackage("cppedges", "cppedges");
+        await Bind(package, File.ReadAllText(Path.Combine(Fixtures, "cppedges", FrogBindRules.FileName)).TrimEnd('\n'));
+        Assert.True((await new FrogBind(package, ClangTool.Find(null)).CheckAsync(CancellationToken.None)).Passed);
+        string library = BuildCpp(package, "libcppedges");
+        ForeignLibraryHarness harness = new(options => options.Map("cppedges", library));
+
+        string source = Read(package, "cppedges.flet") + """
+
+            fun kernel(count: Int): Int {
+                Counter? made = cppedges_Counter_new_2(2);
+                check();
+                if (made is Counter counter) {
+                    cppedges_Counter_bump_1(counter, true);
+                    cppedges_Counter_bump_2(counter, 3, 2);
+                    List<Int64> values = [1, 2, 3, 4];
+                    print(cppedges_Counter_count(counter), Int(cppedges_Counter_total(counter, values)), cppedges_Counter_color(counter) == Blue);
+                    cppedges_Counter_rename(counter, "frog");
+                    print(cppedges_Counter_label(counter) ?? "?", cppedges_Counter_view(counter) ?? "?");
+                    Counter? copied = cppedges_Counter_copy(counter);
+                    if (copied is Counter copy) {
+                        cppedges_Counter_merge(counter, copy);
+                        cppedges_Counter_absorb(counter, copy);
+                        copy.dispose();
+                    }
+                    print(cppedges_Counter_count(counter));
+                    UInt8Vector? bytes = cppedges_Counter_bytes(counter);
+                    if (bytes is UInt8Vector held) { print(toUInt8List(held)); }
+                    FloatVector? ratios = cppedges_Counter_ratios();
+                    if (ratios is FloatVector both) { print(toFloatList(both)); }
+                    cppedges_Counter_paint(counter, Green);
+                    print(cppedges_Counter_count(counter), cppedges_Counter_limit());
+                    counter.dispose();
+                }
+                print(cppedges_to_int(2.75), cppedges_twice_1(21), cppedges_twice_real(1.5), cppedges_is_even(4), cppedges_deep(41), again());
+                List<Float> halves = [0.5, 1.5];
+                print(cppedges_join("ab", 2, "cd", 2) ?? "?", cppedges_first_double(halves), cppedges_favorite() == Green, Size_Huge);
+                return count;
+            }
+
+            fun firstOfNothing(count: Int): Int {
+                List<Float> none = [];
+                cppedges_first_double(none);
+                check();
+                return count;
+            }
+
+            fun failsWithOne(count: Int): Int { cppedges_fail(1); check(); return count; }
+            fun failsWithTwo(count: Int): Int { cppedges_fail(2); check(); return count; }
+            fun failsWithThree(count: Int): Int { cppedges_fail(3); check(); return count; }
+            fun failsWithFour(count: Int): Int { cppedges_fail(4); check(); return count; }
+            fun failsWithNothing(count: Int): Int { cppedges_fail(0); check(); return count; }
+            """;
+        string path = Path.Combine(package, "cppedges.flet");
+        Assert.Equal("10 10 true\nfrog frog\n30\n[1, 2, 3]\n[0.5, 0.25]\n5 100\n2 42 3 true 42 9\nabcd 0.5 true 5000000000\nok 3",
+            harness.RunEverywhereIn(source, path, 3));
+        Assert.Equal("error OUT_OF_RANGE", harness.RunEverywhereIn(Entry(source, "firstOfNothing"), path));
+        Assert.Equal("error INVALID_ARGUMENT", harness.RunEverywhereIn(Entry(source, "failsWithOne"), path));
+        Assert.Equal("error OUT_OF_MEMORY", harness.RunEverywhereIn(Entry(source, "failsWithTwo"), path));
+        Assert.Equal("error CPP_EXCEPTION", harness.RunEverywhereIn(Entry(source, "failsWithThree"), path));
+        Assert.Equal("error CPP_EXCEPTION", harness.RunEverywhereIn(Entry(source, "failsWithFour"), path));
+        Assert.Equal("ok 4", harness.RunEverywhereIn(Entry(source, "failsWithNothing"), path, 4));
+    }
+
+    // ───────────────────────────── rules that do not apply ─────────────────────────────
+
+    [BindFact]
+    public async Task ACRuleThatCannotApplyNamesWhatItAppliesTo()
+    {
+        string package = Package("tally", "tally/tally.h");
+        FrogBindRulesException error = await Assert.ThrowsAsync<FrogBindRulesException>(() => Bind(package, """
+            lang c
+            lib tally
+            header vendor/tally.h
+            instantiate foo<int> as f
+            overload foo(int) x
+            free tally_sum tally_string_free
+            owned tally_name
+            borrowed tally_nope
+            handle tally T close tally_nope
+            skip tally_nope
+            rename tally_opn x
+            param tally_add vales List<Int64>
+            free tally_stats_of tally_string_free
+            owned tally_sum
+            """));
+        Assert.Equal([
+            "bind.rules:4:1: 'instantiate' applies to C++ bindings; this one is C",
+            "bind.rules:5:1: 'overload' applies to C++ bindings; this one is C",
+            "bind.rules:6:6: tally_sum returns int64_t: 'free' applies to char * results",
+            "bind.rules:7:7: tally_name returns const char *: 'owned' applies to results of a handle's type",
+            "bind.rules:8:10: 'tally_nope' is not declared by the headers; did you mean 'tally_open'?",
+            "bind.rules:9:22: 'tally_nope' is not a function of the headers; did you mean 'tally_open'?",
+            "bind.rules:10:6: 'tally_nope' is not declared by the headers; did you mean 'tally_open'?",
+            "bind.rules:11:8: 'tally_opn' is not declared by the headers; did you mean 'tally_open'?",
+            "bind.rules:12:17: tally_add has no parameter 'vales'; did you mean 'values'?",
+            "bind.rules:13:6: tally_stats_of returns tally_stats: 'free' applies to char * results",
+            "bind.rules:14:7: tally_sum returns int64_t: 'owned' applies to results of a handle's type",
+        ], error.Diagnostics.Select(diagnostic => diagnostic.ToString()));
+    }
+
+    [BindFact(cpp: true)]
+    public async Task ACppRuleThatMissesSuggestsWhatTheHeadersHave()
+    {
+        string package = Package("stats", "ministats/ministats.hpp");
+        FrogBindRulesException error = await Assert.ThrowsAsync<FrogBindRulesException>(() => Bind(package, MinistatsRules + """
+
+            handle Bag B close stats_Bag_free
+            instantiate ministats::medain<int> as m
+            instantiate ministats::median<int, int> as m2
+            overload ministats::Bag::ad(int) x
+            skip ministats::Bog
+            rename stats_nope x
+            free stats_greet stats_string_free
+            """));
+        Assert.Equal([
+            "bind.rules:5:1: 'handle' applies to C bindings; a C++ binding's shim decides it from the C++ types",
+            "bind.rules:6:13: 'ministats::medain' is not a function template of the headers; did you mean 'ministats::median'?",
+            "bind.rules:7:13: ministats::median takes 1 template argument(s), not 2",
+            "bind.rules:8:10: 'ministats::Bag::ad(int)' is not an overloaded function of the headers; the overloads of ministats::Bag::add are " +
+                "ministats::Bag::add(std::int64_t) and ministats::Bag::add(const std::vector<std::int64_t> &)",
+            "bind.rules:9:6: 'ministats::Bog' is not a class, function or enum of the headers; did you mean 'ministats::Bag'?",
+            "bind.rules:10:8: 'stats_nope' is not a function of the shim; the names are stats_<Class>_<method> and stats_<function>",
+            "bind.rules:11:1: 'free' applies to C bindings; a C++ binding's shim decides it from the C++ types",
+        ], error.Diagnostics.Select(diagnostic => diagnostic.ToString()));
+    }
+
     // ───────────────────────────── rules ─────────────────────────────
 
     [Theory]
@@ -593,6 +794,23 @@ public sealed class FrogBindTests : IDisposable
         return package;
     }
 
+    /// <summary>A package folder holding every file of the fixture (but its rules and expected files) under vendor/.</summary>
+    private string FixturePackage(string fixture, string name)
+    {
+        string source = Path.Combine(Fixtures, fixture);
+        string package = Path.Combine(_root, name);
+        foreach (string file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+        {
+            string relative = Path.GetRelativePath(source, file).Replace('\\', '/');
+            if (relative == FrogBindRules.FileName || relative.StartsWith("expected/", StringComparison.Ordinal))
+                continue;
+            string target = Path.Combine(package, "vendor", relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target);
+        }
+        return package;
+    }
+
     private static async Task<BindOutput> Bind(string package, string rules)
     {
         await File.WriteAllTextAsync(Path.Combine(package, FrogBindRules.FileName), rules.Replace("\r\n", "\n") + "\n");
@@ -690,12 +908,27 @@ public sealed class FrogBindTests : IDisposable
 /// <summary>A fact skipped, with the reason, where clang (which frog bind reads headers with) or a compiler is missing.</summary>
 internal sealed class BindFactAttribute : FactAttribute
 {
-    public BindFactAttribute(bool cpp = false)
+    public BindFactAttribute(bool cpp = false) => Skip = SkipReason(cpp);
+
+    /// <summary>Why a frog bind test cannot run here: no clang to read headers, or no compiler to build the library.</summary>
+    public static string? SkipReason(bool cpp)
     {
         string? clang = Environment.GetEnvironmentVariable(ClangTool.Variable) is { Length: > 0 } named ? named : "clang";
         if (ForeignToolchains.FindTool([clang]) is null)
-            Skip = "Needs clang, which frog bind reads headers with; not found on this machine.";
-        else if (ForeignToolchains.MissingReason(cpp ? ForeignRequirement.CppCompiler : ForeignRequirement.CCompiler) is { } reason)
-            Skip = reason;
+            return "Needs clang, which frog bind reads headers with; not found on this machine.";
+        return ForeignToolchains.MissingReason(cpp ? ForeignRequirement.CppCompiler : ForeignRequirement.CCompiler);
     }
+}
+
+/// <summary>
+/// A theory comparing frog bind's files over C and C++ fixtures with the committed ones: it needs clang and a C++
+/// compiler, and Linux on x86-64, where the expected files were written (other targets spell some system types
+/// differently: va_list, long, size_t).
+/// </summary>
+internal sealed class BindTheoryAttribute : TheoryAttribute
+{
+    public BindTheoryAttribute() => Skip = !OperatingSystem.IsLinux() || System.Runtime.InteropServices.RuntimeInformation.OSArchitecture !=
+        System.Runtime.InteropServices.Architecture.X64
+        ? "The expected files are written on Linux x86-64; other targets spell some system types differently."
+        : BindFactAttribute.SkipReason(cpp: true);
 }

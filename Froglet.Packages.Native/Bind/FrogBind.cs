@@ -180,7 +180,7 @@ public sealed class FrogBind(string packageDirectory, ClangTool clang)
                 common.Add("-I" + Path.GetFullPath(directory, PackageDirectory));
             foreach (string define in settings.Defines)
                 common.Add("-D" + define);
-            List<string> language = cpp ? ["-x", "c++", "-std=c++17"] : ["-x", "c", "-std=c11"];
+            List<string> language = cpp ? ["-x", "c++", CppHeaderReader.Standard] : ["-x", "c", "-std=c11"];
             if (output.AbiCheckPath is { } abi)
             {
                 string path = Path.Combine(PackageDirectory, abi);
@@ -192,8 +192,10 @@ public sealed class FrogBind(string packageDirectory, ClangTool clang)
             if (output.Files.FirstOrDefault(file => file.Path.StartsWith("shim/", StringComparison.Ordinal)) is { } shim)
             {
                 string path = Path.Combine(PackageDirectory, shim.Path);
-                List<string> shimLanguage = cpp ? ["-x", "c++", "-std=c++17"] : ["-x", "c", "-std=c11"];
-                FrogProcessResult result = await clang.RunAsync(cpp, [.. shimLanguage, .. common, "-I", Path.GetDirectoryName(path)!, path],
+                // As frog install builds it: the native line's definitions and the shim's own folder, nothing else.
+                List<string> shimArguments = [.. language, "-fsyntax-only", "-Wall", "-Wextra", "-Werror", "-I", include,
+                    "-I", Path.GetDirectoryName(path)!, .. settings.Defines.Select(define => "-D" + define), path];
+                FrogProcessResult result = await clang.RunAsync(cpp, shimArguments,
                     PackageDirectory, cancellationToken, allowFailure: true).ConfigureAwait(false);
                 if (result.ExitCode != 0)
                     report.AbiFailures.Add($"{shim.Path} does not compile with -Wall -Wextra -Werror:\n{result.Error.Trim()}");
@@ -251,7 +253,7 @@ public sealed class FrogBind(string packageDirectory, ClangTool clang)
             {
                 string probe = Path.Combine(work, cpp ? "find.cpp" : "find.c");
                 await File.WriteAllTextAsync(probe, $"#include {header}\n", cancellationToken).ConfigureAwait(false);
-                List<string> arguments = [.. cpp ? new[] { "-x", "c++", "-std=c++17" } : ["-x", "c", "-std=c11"], "-fsyntax-only", "-H"];
+                List<string> arguments = [.. cpp ? new[] { "-x", "c++", CppHeaderReader.Standard } : ["-x", "c", "-std=c11"], "-fsyntax-only", "-H"];
                 arguments.AddRange(settings.IncludeDirectories.Select(directory => "-I" + Path.GetFullPath(directory, PackageDirectory)));
                 arguments.AddRange(settings.Defines.Select(define => "-D" + define));
                 arguments.Add(probe);

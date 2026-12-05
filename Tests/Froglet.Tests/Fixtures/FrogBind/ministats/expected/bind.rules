@@ -1,0 +1,14 @@
+lang c++
+lib stats
+header vendor/ministats.hpp
+instantiate ministats::median<std::int64_t> as median_i64
+
+# ─── frog bind's decisions (rewritten by every run; uncomment a line above the marker to change it) ───
+# overload ministats::Bag::Bag() _1  # default: overload 1 of 2, in declaration order
+# overload ministats::Bag::Bag(std::string) _2  # default: overload 2 of 2, in declaration order
+#   ministats::Bag::Bag(std::string): 'name' is a std::string: two parameters, the text and its UTF-8 length (pass text.utf8Length)
+# overload ministats::Bag::add(std::int64_t) _1  # default: overload 1 of 2, in declaration order
+# overload ministats::Bag::add(const std::vector<std::int64_t> &) _2  # default: overload 2 of 2, in declaration order
+#   ministats::Bag::of(std::string_view): 'name' is a std::string_view: two parameters, the text and its UTF-8 length (pass text.utf8Length)
+#   ministats::Bag::sorted(): its std::vector<std::int64_t> comes back as a Int64Vector (size, copy, then dispose)
+#   ministats::greet(const std::string &): 'who' is a const std::string &: two parameters, the text and its UTF-8 length (pass text.utf8Length)

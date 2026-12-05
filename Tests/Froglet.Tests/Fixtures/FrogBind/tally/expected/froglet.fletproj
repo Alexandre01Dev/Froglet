@@ -1,0 +1,8 @@
+# froglet.fletproj — written once by frog bind; yours to edit (version, license, upstream).
+name        tally
+version     0.1.0
+froglet     0.1
+capabilities ffi
+include std
+native tally
+native tally_shim source shim shim.c

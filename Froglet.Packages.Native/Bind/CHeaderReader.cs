@@ -93,6 +93,7 @@ public sealed partial class CHeaderReader(ClangTool clang, FrogBindSettings sett
         HashSet<string> enumTags = new(StringComparer.Ordinal);
         HashSet<string> enumTypedefs = new(StringComparer.Ordinal);
         List<(JsonElement Node, string? File)> functions = [];
+        List<(JsonElement Node, string? File)> variables = [];
         List<CEnum> ownEnums = [];
 
         foreach ((JsonElement node, string? file) in ClangTool.TopLevel(root))
@@ -193,6 +194,9 @@ public sealed partial class CHeaderReader(ClangTool clang, FrogBindSettings sett
                 case "FunctionDecl":
                     functions.Add((node, file));
                     break;
+                case "VarDecl":
+                    variables.Add((node, file));
+                    break;
             }
         }
 
@@ -207,6 +211,20 @@ public sealed partial class CHeaderReader(ClangTool clang, FrogBindSettings sett
         }
 
         Dictionary<string, CFunction> byName = new(StringComparer.Ordinal);
+        // A library's variables are listed, never dropped: an extern block binds functions and constants only.
+        foreach ((JsonElement node, string? file) in variables)
+        {
+            string name = node.TryGetProperty("name", out JsonElement nameElement) ? nameElement.GetString() ?? "" : "";
+            if (IsOwn(file, name) && !name.StartsWith("__", StringComparison.Ordinal))
+            {
+                // An array's bounds follow the name, as C declares it: const char sqlite3_version[].
+                string type = QualType(node);
+                int bounds = type.IndexOf('[');
+                string declaration = bounds < 0 ? $"{type} {name}" : $"{type[..bounds].TrimEnd()} {name}{type[bounds..]}";
+                model.Skipped.Add(new CSkipped(name, $"extern {declaration}",
+                    "a variable: an extern block binds functions and constants (a getter function in the library, or a shim, reads it)"));
+            }
+        }
         foreach ((JsonElement node, string? file) in functions)
         {
             string name = node.GetProperty("name").GetString()!;
@@ -244,7 +262,7 @@ public sealed partial class CHeaderReader(ClangTool clang, FrogBindSettings sett
         return model;
     }
 
-    private static JsonElement? FindConstantExpression(JsonElement node)
+    internal static JsonElement? FindConstantExpression(JsonElement node)
     {
         // The value is on the first ConstantExpr, which an implicit conversion (to the enum's widened type, for a
         // value outside int) may wrap.

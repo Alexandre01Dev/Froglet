@@ -130,14 +130,26 @@ public sealed partial class CppHeaderReader(ClangTool clang, FrogBindSettings se
             string path = settings.HeaderPath(header, packageDirectory);
             if (!File.Exists(path))
                 throw new FrogBindException($"The header '{header}' does not exist.");
-            foreach (Match match in NamespacePattern().Matches(File.ReadAllText(path)))
-                found.Add(match.Groups["name"].Value);
+            // Only the namespaces at file scope: a nested one is read with the namespace that contains it.
+            string text = CommentOrLiteral().Replace(File.ReadAllText(path), " ");
+            int depth = 0;
+            int position = 0;
+            foreach (Match match in NamespacePattern().Matches(text))
+            {
+                for (; position < match.Index; position++)
+                    depth += text[position] == '{' ? 1 : text[position] == '}' ? -1 : 0;
+                if (depth == 0)
+                    found.Add(match.Groups["name"].Value);
+            }
         }
         found.RemoveWhere(name => name is "std" or "detail" or "internal");
         return [.. found];
     }
 
-    [GeneratedRegex(@"^namespace\s+(?<name>[A-Za-z_]\w*)\s*\{", RegexOptions.Multiline)]
+    [GeneratedRegex(@"//[^\n]*|/\*.*?\*/|""(?:\\.|[^""\\])*""|'(?:\\.|[^'\\])*'", RegexOptions.Singleline)]
+    private static partial Regex CommentOrLiteral();
+
+    [GeneratedRegex(@"\bnamespace\s+(?<name>[A-Za-z_]\w*)\s*\{")]
     private static partial Regex NamespacePattern();
 
     private static IEnumerable<JsonElement> Documents(string output)
@@ -202,10 +214,11 @@ public sealed partial class CppHeaderReader(ClangTool clang, FrogBindSettings se
                     foreach (JsonElement constant in CHeaderReader.Inner(child).Where(item => CHeaderReader.Kind(item) == "EnumConstantDecl"))
                     {
                         long value = next;
-                        foreach (JsonElement expression in CHeaderReader.Inner(constant).Where(item => CHeaderReader.Kind(item) == "ConstantExpr"))
+                        // An explicit value is a ConstantExpr, which a conversion to the enum's type may wrap.
+                        if (CHeaderReader.FindConstantExpression(constant) is { } expression &&
+                            expression.TryGetProperty("value", out JsonElement text))
                         {
-                            if (expression.TryGetProperty("value", out JsonElement text))
-                                long.TryParse(text.GetString(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out value);
+                            long.TryParse(text.GetString(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out value);
                         }
                         constants.Add((constant.GetProperty("name").GetString()!, value));
                         next = value + 1;
@@ -571,7 +584,7 @@ public sealed partial class CppBindPlanner(FrogBindSettings settings, FrogBindRu
                     cParameters.Add($"std::size_t {name}_count");
                     arguments.Add(type.Kind == CppTypeKind.Vector
                         ? $"std::vector<{type.CppElement}>({name}, {name} + {name}_count)"
-                        : $"{spelling.Replace("const ", "").TrimEnd('&', ' ')}({name}, {name}_count)");
+                        : $"std::span<const {element}>({name}, {name}_count)");
                     break;
                 }
                 case CppTypeKind.Class or CppTypeKind.ClassPointer when _handles.TryGetValue(type.Class!, out PlannedHandle? handle):
@@ -858,11 +871,8 @@ public sealed partial class CppBindPlanner(FrogBindSettings settings, FrogBindRu
             .Append("   recorded, and ").Append(Lib).Append("_take_error() gives its code (froglet_boundary.hpp, FROGLET_SPEC.md §14.6.4). */\n");
         text.Append("#include <cstddef>\n#include <cstdint>\n#include <cstdlib>\n#include <cstring>\n#include <new>\n#include <string>\n#include <string_view>\n#include <vector>\n");
         text.Append("#include <froglet_boundary.hpp>\n\n");
-        text.Append("/* The library's own code is its author's: its warnings are not this file's. */\n")
-            .Append("#if defined(__clang__)\n#  pragma clang diagnostic push\n#  pragma clang diagnostic ignored \"-Weverything\"\n")
-            .Append("#elif defined(__GNUC__)\n#  pragma GCC diagnostic push\n#  pragma GCC diagnostic ignored \"-Wall\"\n#  pragma GCC diagnostic ignored \"-Wextra\"\n#endif\n");
-        text.Append("@INCLUDES@");
-        text.Append("#if defined(__clang__)\n#  pragma clang diagnostic pop\n#elif defined(__GNUC__)\n#  pragma GCC diagnostic pop\n#endif\n\n");
+        text.Append("/* The library's own code is its author's: its warnings are not this file's. */\n");
+        text.Append("@INCLUDES@\n");
         text.Append("FROGLET_ERRORS(").Append(Lib).Append(")\n");
         if (_usesStrings)
         {
@@ -911,20 +921,35 @@ public sealed partial class CppBindPlanner(FrogBindSettings settings, FrogBindRu
             {
                 case "overload":
                 {
+                    // The suggestion is by name: the overloads of the closest overloaded name, with their signatures.
                     string signature = rule.Rest[..rule.Rest.LastIndexOf(' ')];
-                    string? close = FrogBindRules.Closest(signature, model.Classes.SelectMany(c => c.Methods.Concat(c.Constructors)).Concat(model.Functions).Select(f => f.Signature));
-                    rules.Report(rule, 0, $"'{signature}' is not an overloaded function of the headers" + (close is null ? "" : $"; did you mean '{close}'?"));
+                    string name = signature.Split('(')[0].Trim();
+                    List<CppFunction> overloaded = model.Classes.SelectMany(c => c.Methods.Concat(c.Constructors)).Concat(model.Functions)
+                        .GroupBy(function => function.QualifiedName, StringComparer.Ordinal).Where(group => group.Count() > 1)
+                        .SelectMany(group => group).ToList();
+                    string? close = FrogBindRules.Closest(name, overloaded.Select(function => function.QualifiedName).Distinct());
+                    string[] candidates = overloaded.Where(function => function.QualifiedName == close).Select(function => function.Signature).ToArray();
+                    rules.Report(rule, 0, $"'{signature}' is not an overloaded function of the headers" +
+                        (close is null ? "" : $"; the overloads of {close} are {string.Join(" and ", candidates)}"));
                     break;
                 }
                 case "skip":
                     if (!_plan.Skipped.Any(skipped => skipped.Name == rule[0]) && !model.Enums.Any(e => e.Name == rule[0] || e.QualifiedName == rule[0]))
-                        rules.Report(rule, 0, $"'{rule[0]}' is not a class, function or enum of the headers");
+                    {
+                        string? close = FrogBindRules.Closest(rule[0], model.Classes.Select(c => c.QualifiedName)
+                            .Concat(model.Functions.Select(f => f.QualifiedName)).Concat(model.Enums.Select(e => e.QualifiedName)).Distinct());
+                        rules.Report(rule, 0, $"'{rule[0]}' is not a class, function or enum of the headers" + (close is null ? "" : $"; did you mean '{close}'?"));
+                    }
                     break;
                 case "rename":
-                    rules.Report(rule, 0, $"'{rule[0]}' is not a function of the shim; the names are {Lib}_<Class>_<method> and {Lib}_<function>");
+                {
+                    string? close = FrogBindRules.Closest(rule[0], _plan.Functions.Select(function => function.Symbol));
+                    rules.Report(rule, 0, $"'{rule[0]}' is not a function of the shim; the names are {Lib}_<Class>_<method> and {Lib}_<function>" +
+                        (close is null ? "" : $"; did you mean '{close}'?"));
                     break;
+                }
                 case "handle" or "free" or "borrowed" or "owned" or "param" or "implementation" or "macro":
-                    rules.Report(rule, 0, $"'{rule.Kind}' applies to C bindings; a C++ binding's shim decides it from the C++ types");
+                    rules.Report(rule.Line, rule.Column, $"'{rule.Kind}' applies to C bindings; a C++ binding's shim decides it from the C++ types");
                     break;
             }
         }

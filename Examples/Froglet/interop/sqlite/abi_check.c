@@ -4,7 +4,22 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#if defined(__clang__)
+#  pragma clang diagnostic push
+#  pragma clang diagnostic ignored "-Weverything"
+#elif defined(__GNUC__)
+#  pragma GCC diagnostic push
+#  pragma GCC diagnostic ignored "-Wall"
+#  pragma GCC diagnostic ignored "-Wextra"
+#  pragma GCC diagnostic ignored "-Wunused-function"
+#  pragma GCC diagnostic ignored "-Wsign-compare"
+#endif
 #include <sqlite3.h>
+#if defined(__clang__)
+#  pragma clang diagnostic pop
+#elif defined(__GNUC__)
+#  pragma GCC diagnostic pop
+#endif
 
 #define FROGLET_SAME_TYPE(a, b) __builtin_types_compatible_p(a, b)
 
@@ -520,7 +535,6 @@ _Static_assert(FROGLET_SAME_TYPE(__typeof__(sqlite3_busy_timeout), int (sqlite3 
 _Static_assert(FROGLET_SAME_TYPE(__typeof__(sqlite3_changes), int (sqlite3 *)), "sqlite3_changes is int (sqlite3 *)");
 _Static_assert(FROGLET_SAME_TYPE(__typeof__(sqlite3_changes64), sqlite3_int64 (sqlite3 *)), "sqlite3_changes64 is sqlite3_int64 (sqlite3 *)");
 _Static_assert(FROGLET_SAME_TYPE(__typeof__(sqlite3_clear_bindings), int (sqlite3_stmt *)), "sqlite3_clear_bindings is int (sqlite3_stmt *)");
-_Static_assert(FROGLET_SAME_TYPE(__typeof__(sqlite3_close), int (sqlite3 *)), "sqlite3_close is int (sqlite3 *)");
 _Static_assert(FROGLET_SAME_TYPE(__typeof__(sqlite3_close_v2), int (sqlite3 *)), "sqlite3_close_v2 is int (sqlite3 *)");
 _Static_assert(FROGLET_SAME_TYPE(__typeof__(sqlite3_column_blob), const void *(sqlite3_stmt *, int)), "sqlite3_column_blob is const void *(sqlite3_stmt *, int)");
 _Static_assert(FROGLET_SAME_TYPE(__typeof__(sqlite3_column_bytes), int (sqlite3_stmt *, int)), "sqlite3_column_bytes is int (sqlite3_stmt *, int)");

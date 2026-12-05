@@ -1,6 +1,6 @@
 # bind.rules — SQLite's C API, read by frog bind from the sqlite3.h clang finds (libsqlite3-dev on Linux, the SDK on
 # macOS). Regenerate with 'frog bind --out .' in this folder; 'frog bind --check --out .' fails when the binding no
-# longer matches the installed header. sqlite.flet, the facade, is written by hand over sqlite3_raw.flet.
+# longer matches the installed header. sqlite3.flet, the facade, is written by hand over sqlite3_raw.flet.
 lang c
 lib sqlite3
 header <sqlite3.h>

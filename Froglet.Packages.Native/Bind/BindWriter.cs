@@ -120,12 +120,21 @@ public sealed class BindWriter(FrogBindSettings settings, BindPlan plan, string 
         return text.ToString();
     }
 
-    /// <summary>The <c>#include</c> lines of the headers, as a file in <paramref name="folder"/> (relative to the package) spells them.</summary>
+    /// <summary>
+    /// The <c>#include</c> lines of the headers, as a file in <paramref name="folder"/> (relative to the package) spells
+    /// them. Their warnings are silenced: the generated files build with <c>-Wall -Wextra -Werror</c>, and the library's
+    /// own header is not the binding's to fix.
+    /// </summary>
     private string Includes(string folder)
     {
         StringBuilder text = new();
+        text.Append("#if defined(__clang__)\n#  pragma clang diagnostic push\n#  pragma clang diagnostic ignored \"-Weverything\"\n")
+            .Append("#elif defined(__GNUC__)\n#  pragma GCC diagnostic push\n#  pragma GCC diagnostic ignored \"-Wall\"\n")
+            .Append("#  pragma GCC diagnostic ignored \"-Wextra\"\n#  pragma GCC diagnostic ignored \"-Wunused-function\"\n")
+            .Append("#  pragma GCC diagnostic ignored \"-Wsign-compare\"\n#endif\n");
         foreach (string header in settings.Headers)
             text.Append("#include ").Append(IncludeSpelling(header, folder)).Append('\n');
+        text.Append("#if defined(__clang__)\n#  pragma clang diagnostic pop\n#elif defined(__GNUC__)\n#  pragma GCC diagnostic pop\n#endif\n");
         return text.ToString();
     }
 
@@ -206,17 +215,19 @@ public sealed class BindWriter(FrogBindSettings settings, BindPlan plan, string 
         text.Append("\n/* Each C type the binding maps has the width and signedness of its Froglet type. */\n");
         foreach ((string spelling, string scalar) in plan.ScalarSpellings)
         {
-            text.Append(assert).Append('(').Append(ScalarConditions(spelling, scalar)).Append(", \"").Append(spelling)
+            text.Append(assert).Append('(').Append(ScalarConditions(spelling, scalar, plan.Enumerations.Contains(spelling))).Append(", \"").Append(spelling)
                 .Append(" is ").Append(scalar).Append("\");\n");
         }
     }
 
     /// <summary>The C condition that the type <paramref name="type"/> has the width and signedness of <paramref name="scalar"/>.</summary>
-    private static string ScalarConditions(string type, string scalar)
+    private static string ScalarConditions(string type, string scalar, bool enumeration)
     {
         List<string> conditions = [];
         int width = CTypeResolver.WidthOf(scalar);
         conditions.Add(width == 0 ? $"sizeof({type}) == sizeof(long)" : $"sizeof({type}) == {width}");
+        if (enumeration)
+            return conditions[0];
         if (CTypeResolver.IsFloating(scalar))
             conditions.Add($"({type})0.5 != 0");
         else if (scalar != "Bool")
@@ -257,7 +268,8 @@ public sealed class BindWriter(FrogBindSettings settings, BindPlan plan, string 
                     .Append(" is where record ").Append(record.Name).Append(" puts it\");\n");
                 // The layout can survive a field changing type (int32_t to int64_t before an aligned int64_t): the
                 // field's own width and signedness are asserted too.
-                text.Append(assert).Append('(').Append(ScalarConditions($"{typeOf}((({record.CSpelling} *)0)->{field})", type))
+                text.Append(assert).Append('(').Append(ScalarConditions($"{typeOf}((({record.CSpelling} *)0)->{field})", type,
+                    plan.Enumerations.Contains(record.CSpelling + "." + field)))
                     .Append(", \"").Append(record.CSpelling).Append('.').Append(field).Append(" is ").Append(type).Append(" as record ")
                     .Append(record.Name).Append("'s ").Append(name).Append(" is\");\n");
             }

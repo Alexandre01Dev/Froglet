@@ -1,0 +1,7 @@
+# froglet.fletproj — written once by frog bind; yours to edit (version, license, upstream).
+name        stats
+version     0.1.0
+froglet     0.1
+capabilities ffi
+include std
+native stats source shim shim.cpp

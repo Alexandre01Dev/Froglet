@@ -1,0 +1,22 @@
+lang c++
+lib cppedges
+header vendor/cppedges.hpp
+instantiate cppedges::convert<std::int64_t, double> as to_int
+instantiate cppedges::first<double> as first_double
+overload cppedges::twice(double) real
+skip cppedges::Skipped
+skip cppedges::unwanted
+rename cppedges_renamed again
+
+# ─── frog bind's decisions (rewritten by every run; uncomment a line above the marker to change it) ───
+# overload cppedges::Counter::Counter() _1  # default: overload 1 of 2, in declaration order
+# overload cppedges::Counter::Counter(std::int32_t) _2  # default: overload 2 of 2, in declaration order
+# overload cppedges::Counter::bump(bool) _1  # default: overload 1 of 2, in declaration order
+# overload cppedges::Counter::bump(std::int8_t, std::uint16_t) _2  # default: overload 2 of 2, in declaration order
+#   cppedges::Counter::bytes(): its std::vector<std::uint8_t> comes back as a UInt8Vector (size, copy, then dispose)
+# overload cppedges::Counter::names() _1  # default: overload 1 of 2, in declaration order
+# overload cppedges::Counter::names(const std::vector<std::string> &) _2  # default: overload 2 of 2, in declaration order
+#   cppedges::Counter::ratios(): its std::vector<double> comes back as a FloatVector (size, copy, then dispose)
+#   cppedges::join(std::string_view, const std::string &): 'left' is a std::string_view: two parameters, the text and its UTF-8 length (pass text.utf8Length)
+#   cppedges::join(std::string_view, const std::string &): 'right' is a const std::string &: two parameters, the text and its UTF-8 length (pass text.utf8Length)
+# overload cppedges::twice(std::int64_t) _1  # default: overload 1 of 2, in declaration order
