@@ -35,7 +35,9 @@ static inline int fm_h_wellformed(uint64_t h, uint32_t kind) {
     return fm_h_gen(h) != 0 && fm_h_kind(h) == kind && ((h >> 22) & 0x3FFu) == 0;
 }
 
-enum { FM_JOB_NONE = 0, FM_JOB_POSTED = 1, FM_JOB_RUNNING = 2 };
+/* RUNNING: a releaser called in place, during a pass (release_inline). BEGUN: a job taken by fm_job_begin (or
+ * fm_job_run), until fm_job_end; it expires like a posted job, from its begin. */
+enum { FM_JOB_NONE = 0, FM_JOB_POSTED = 1, FM_JOB_RUNNING = 2, FM_JOB_BEGUN = 3 };
 
 #if defined(_MSC_VER) && !defined(__clang__)
 #define FM_ALIGN64 __declspec(align(64))
@@ -99,7 +101,7 @@ typedef struct FM_ALIGN64 fm_acc {
     fm_probe_fn probe;
     void *probe_user;
     uint64_t ticket;
-    uint64_t job_since;
+    uint64_t job_since; /* posted at, then begun at */
     int64_t job_ask;
     int64_t job_before; /* usage when the running job began */
     int64_t released;

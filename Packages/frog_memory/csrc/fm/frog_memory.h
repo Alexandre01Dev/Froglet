@@ -184,7 +184,8 @@ typedef struct fm_event {
 } fm_event;
 
 /// A job handed to the host's dispatcher: a call to a releaser or a stop callback on its thread.
-/// Passed by value; the host hands it back to `fm_job_run`, only once, on the right thread.
+/// Passed by value; the host hands it back to `fm_job_run` (or to `fm_job_begin` then `fm_job_end`), only once, on
+/// the right thread.
 typedef struct fm_job {
     uint64_t target;        ///< Account (releaser) or node (stop).
     uint64_t ticket;        ///< Job number; a stale ticket is ignored.
@@ -213,7 +214,8 @@ typedef int64_t (*fm_release_fn)(void *user, fm_account account, int64_t max_byt
 typedef int64_t (*fm_probe_fn)(void *user, fm_account account);
 /// Last-resort stop callback of a node (close the page, show "page stopped: memory").
 typedef void (*fm_stop_fn)(void *user, fm_node node, int64_t usage, int64_t hard_limit);
-/// Dispatcher: posts `job` to thread `thread`; the host will call `fm_job_run(job)` there.
+/// Dispatcher: posts `job` to thread `thread`; the host will call `fm_job_run(job)` there (or the two steps,
+/// `fm_job_begin` and `fm_job_end`).
 /// It may also call it right away if it is already on that thread.
 typedef void (*fm_dispatch_fn)(void *user, uint32_t thread, fm_job job);
 /// Wake: an account crossed its threshold or pressure arrived; the host must call `fm_govern` soon.
@@ -364,13 +366,16 @@ typedef struct fm_job_info {
 /// First half of `fm_job_run`, for a host that cannot hand a C function to the library (a language without C
 /// callbacks): takes the job and says what it asks, without calling the registered callback. For a release, the
 /// host gives memory back (and updates the account), then calls `fm_job_end` with what it gave back; until then
-/// the account is not asked again. A stop is over once begun. A stale job returns `FM_E_HANDLE`.
+/// the account is not asked again, unless the job expires: a release not ended within the job timeout
+/// (`fm_gov_set_timeouts`) of its begin is lost (`FM_EV_JOB_LOST`) and a late `fm_job_end` returns `FM_E_HANDLE`.
+/// A stop is over once begun. A stale job returns `FM_E_HANDLE`.
 /// @threadsafety Call on the thread the dispatcher received (`thread`), once.
 FM_API int32_t fm_job_begin(fm_job job, fm_job_info *info);
 
 /// Second half of `fm_job_run`: `released` bytes came back (negative counts as 0, more than the usage at begin
 /// as that usage; a larger drop of the account counts instead). Emits `FM_EV_RELEASE` and wakes the governor.
-/// `FM_OK` for a stop job (nothing to count); `FM_E_HANDLE` if the account was destroyed or the job not begun.
+/// `FM_OK` for any node handle (a stop has nothing to count; the handle is not checked); `FM_E_HANDLE` if the
+/// account was destroyed (the governor is woken all the same) or the job was not begun, has expired, or was ended.
 /// @threadsafety Call on the thread that called `fm_job_begin`, once.
 FM_API int32_t fm_job_end(fm_job job, int64_t released);
 
