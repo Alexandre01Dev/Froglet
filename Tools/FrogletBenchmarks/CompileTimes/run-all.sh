@@ -9,11 +9,35 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
 export COMPILE_TIMES_BUILD="${COMPILE_TIMES_BUILD:-$HOME/build/compile-times}"
 B="$COMPILE_TIMES_BUILD"
-export FROG="${FROG:-$B/frog-publish/frog}"
-M="python3 -I $HERE/measure.py --runs ${RUNS:-5}"
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*)
+    # Windows, under Git Bash: `python3` is the Microsoft Store stub there, so the scripts (and Packages/run-tests.sh,
+    # which calls python3 itself) get a shim to the py launcher. CC must point at a gcc (MinGW) or clang; make is
+    # mingw32-make, from the same MinGW (measure.py reads MAKE).
+    PY="${PYTHON:-py -3}"
+    mkdir -p "$B/shim"
+    printf '#!/usr/bin/env bash\nexec %s "$@"\n' "$PY" > "$B/shim/python3"
+    chmod +x "$B/shim/python3"
+    export PATH="$(cygpath -u "$B/shim"):$PATH"  # a C:/ path would split on its colon
+    export FROG="${FROG:-$B/frog-publish/frog.exe}"
+    export BENCH="${BENCH:-$B/bench/FrogletBenchmarks.exe}"
+    export MAKE="${MAKE:-mingw32-make}"
+    ;;
+  *) PY="${PYTHON:-python3}" ; export FROG="${FROG:-$B/frog-publish/frog}" ;;
+esac
+M="$PY -I $HERE/measure.py --runs ${RUNS:-5}"
 STAGES="${STAGES:-startup kernels projects small medium large}"
 mkdir -p "$B"
-log_load() { echo "== $1 $(date -Is) load: $(cut -d' ' -f1-3 /proc/loadavg)"; "$HOME/src/frog-work/bin/work" queue 2>/dev/null | head -1 || true; }
+log_load() {
+  # Linux: the load averages and the VM's job queue. Windows has neither; every sample there records what the rest
+  # of the machine used during it (measure.py), so this line only dates the stage.
+  if [[ "$(uname -s)" == Linux && -r /proc/loadavg ]]; then  # Git Bash has a /proc/loadavg that reads 0
+    echo "== $1 $(date -Is) load: $(cut -d' ' -f1-3 /proc/loadavg)"
+    "$HOME/src/frog-work/bin/work" queue 2>/dev/null | head -1 || true
+  else
+    echo "== $1 $(date -Is)"
+  fi
+}
 
 for stage in $STAGES; do
   log_load "begin $stage"
@@ -27,7 +51,7 @@ for stage in $STAGES; do
         $M froglet "$B/kernels/$k.flet" --label "kernel-$k" --no-run
         if [[ -f "$B/emitted-c/kernel-$k/froglet-rt.h" ]]; then inc="$B/emitted-c/kernel-$k"; else inc="$B/emitted-c/kernel-calls"; fi
         $M cc "$K/$k.c" --label "kernel-$k" --include "$inc"
-        git -C "$REPO" show "${RUST_KERNELS_REF:-perf/bench-rust}:Tools/FrogletBenchmarks/Suite/Kernels/$k.rs" > "$B/kernels/$k.rs" \
+        git -C "$REPO" show "${RUST_KERNELS_REF:-perf/bench-rust}:Tools/FrogletBenchmarks/Suite/Kernels/$k.rs" > "$B/kernels/$k.rs" 2>/dev/null \
           && $M rustc "$B/kernels/$k.rs" --label "kernel-$k"
       done
       for k in calls sort map-int; do $M go "$HERE/go-kernels/$k" --label "kernel-$k"; done
@@ -43,7 +67,8 @@ for stage in $STAGES; do
       ;;
     small|medium|large)
       case "$stage" in small) n=5 f=10 ;; medium) n=25 f=20 ;; large) n=200 f=25 ;; esac
-      python3 -I "$HERE/generate.py" "$B/gen-$stage" --modules $n --functions $f
+      $PY -I "$HERE/generate.py" "$B/gen-$stage" --modules $n --functions $f
+      if [[ $stage == large ]]; then export COMPILE_TIMES_ITERATIONS="${LARGE_ITERATIONS:-5}"; fi
       $M gen "$B/gen-$stage" --label "gen-$stage" ${LANGS:+--langs $LANGS}
       ;;
   esac

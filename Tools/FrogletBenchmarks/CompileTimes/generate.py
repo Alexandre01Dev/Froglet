@@ -35,7 +35,7 @@ def body_values(i, j):
 
 def froglet(out, n, k):
     os.makedirs(out, exist_ok=True)
-    with open(os.path.join(out, "froglet.fletproj"), "w") as f:
+    with open(os.path.join(out, "froglet.fletproj"), "w", encoding="utf-8", newline="\n") as f:
         f.write("name        gen\nversion     0.1.0\nfroglet     0.1\ndescription Generated program for compile-time measurements\ninclude std\n")
     for i in range(n):
         lines = [f"// Generated module {i} of {n}.", ""]
@@ -68,21 +68,21 @@ def froglet(out, n, k):
                 "",
             ]
         lines += [f"export fun run{i}(x: Int): Int {{", f"    return f{i}_{k - 1}(x);", "}"]
-        with open(os.path.join(out, f"{name(i)}.flet"), "w") as f:
+        with open(os.path.join(out, f"{name(i)}.flet"), "w", encoding="utf-8", newline="\n") as f:
             f.write("\n".join(lines) + "\n")
     lines = ["// Generated entry point.", ""]
     lines += [f"import {name(i)}.{{run{i}}};" for i in range(n)]
     lines += ["", "fun main(): Int {", "    Int sum = 0;"]
     lines += [f"    sum = (sum + run{i}({i})) % {MOD};" for i in range(n)]
     lines += ["    return sum;", "}"]
-    with open(os.path.join(out, "main.flet"), "w") as f:
+    with open(os.path.join(out, "main.flet"), "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
 
 
 def rust(out, n, k):
     src = os.path.join(out, "src")
     os.makedirs(src, exist_ok=True)
-    with open(os.path.join(out, "Cargo.toml"), "w") as f:
+    with open(os.path.join(out, "Cargo.toml"), "w", encoding="utf-8", newline="\n") as f:
         f.write('[package]\nname = "gen"\nversion = "0.1.0"\nedition = "2021"\n\n[dependencies]\n')
     for i in range(n):
         lines = [f"// Generated module {i} of {n}.", ""]
@@ -115,7 +115,7 @@ def rust(out, n, k):
                 "",
             ]
         lines += [f"pub fn run{i}(x: i64) -> i64 {{", f"    f{i}_{k - 1}(x)", "}"]
-        with open(os.path.join(src, f"{name(i)}.rs"), "w") as f:
+        with open(os.path.join(src, f"{name(i)}.rs"), "w", encoding="utf-8", newline="\n") as f:
             f.write("\n".join(lines) + "\n")
     # The last module's leaf is never called, in any of the five programs; Rust alone warns about it.
     lines = ["// Generated entry point.", "#![allow(dead_code)]", ""]
@@ -123,13 +123,13 @@ def rust(out, n, k):
     lines += ["", "fn main() {", "    let mut sum: i64 = 0;"]
     lines += [f"    sum = (sum + {name(i)}::run{i}({i})) % {MOD};" for i in range(n)]
     lines += ['    println!("{}", sum);', "}"]
-    with open(os.path.join(src, "main.rs"), "w") as f:
+    with open(os.path.join(src, "main.rs"), "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
 
 
 def csharp(out, n, k):
     os.makedirs(out, exist_ok=True)
-    with open(os.path.join(out, "Gen.csproj"), "w") as f:
+    with open(os.path.join(out, "Gen.csproj"), "w", encoding="utf-8", newline="\n") as f:
         f.write(
             '<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup>\n    <OutputType>Exe</OutputType>\n'
             "    <TargetFramework>net10.0</TargetFramework>\n    <Nullable>enable</Nullable>\n"
@@ -170,20 +170,20 @@ def csharp(out, n, k):
                 "",
             ]
         lines += ["    public static long Run(long x)", "    {", f"        return F{k - 1}(x);", "    }", "}"]
-        with open(os.path.join(out, f"{cls}.cs"), "w") as f:
+        with open(os.path.join(out, f"{cls}.cs"), "w", encoding="utf-8", newline="\n") as f:
             f.write("\n".join(lines) + "\n")
     lines = ["// Generated entry point.", "namespace Gen;", "", "public static class Program", "{",
              "    public static void Main()", "    {", "        long sum = 0;"]
     lines += [f"        sum = (sum + M{i:04d}.Run({i})) % {MOD};" for i in range(n)]
     lines += ["        System.Console.WriteLine(sum);", "    }", "}"]
-    with open(os.path.join(out, "Program.cs"), "w") as f:
+    with open(os.path.join(out, "Program.cs"), "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
 
 
 def go(out, n, k):
     os.makedirs(out, exist_ok=True)
-    with open(os.path.join(out, "go.mod"), "w") as f:
-        f.write("module gen\n\ngo 1.27\n")
+    with open(os.path.join(out, "go.mod"), "w", encoding="utf-8", newline="\n") as f:
+        f.write("module gen\n\ngo 1.26\n")
     for i in range(n):
         d = os.path.join(out, name(i))
         os.makedirs(d, exist_ok=True)
@@ -217,21 +217,21 @@ def go(out, n, k):
                 "",
             ]
         lines += ["func Run(x int64) int64 {", f"\treturn f{k - 1}(x)", "}"]
-        with open(os.path.join(d, f"{name(i)}.go"), "w") as f:
+        with open(os.path.join(d, f"{name(i)}.go"), "w", encoding="utf-8", newline="\n") as f:
             f.write("\n".join(lines) + "\n")
     lines = ["// Generated entry point.", "package main", "", "import (", '\t"fmt"']
     lines += [f'\t"gen/{name(i)}"' for i in range(n)]
     lines += [")", "", "func main() {", "\tvar sum int64 = 0"]
     lines += [f"\tsum = (sum + {name(i)}.Run({i})) % {MOD}" for i in range(n)]
     lines += ["\tfmt.Println(sum)", "}"]
-    with open(os.path.join(out, "main.go"), "w") as f:
+    with open(os.path.join(out, "main.go"), "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
 
 
 def c(out, n, k):
     os.makedirs(out, exist_ok=True)
     for i in range(n):
-        with open(os.path.join(out, f"{name(i)}.h"), "w") as f:
+        with open(os.path.join(out, f"{name(i)}.h"), "w", encoding="utf-8", newline="\n") as f:
             f.write(f"#ifndef GEN_{name(i).upper()}_H\n#define GEN_{name(i).upper()}_H\n#include <stdint.h>\n\n"
                     f"int64_t leaf{i}(int64_t x);\nint64_t run{i}(int64_t x);\n\n#endif\n")
         lines = [f"/* Generated module {i} of {n}. */", f'#include "{name(i)}.h"']
@@ -264,16 +264,16 @@ def c(out, n, k):
                 "",
             ]
         lines += [f"int64_t run{i}(int64_t x) {{", f"    return f{i}_{k - 1}(x);", "}"]
-        with open(os.path.join(out, f"{name(i)}.c"), "w") as f:
+        with open(os.path.join(out, f"{name(i)}.c"), "w", encoding="utf-8", newline="\n") as f:
             f.write("\n".join(lines) + "\n")
     lines = ["/* Generated entry point. */", "#include <stdio.h>", "#include <inttypes.h>"]
     lines += [f'#include "{name(i)}.h"' for i in range(n)]
     lines += ["", "int main(void) {", "    int64_t sum = 0;"]
     lines += [f"    sum = (sum + run{i}({i})) % {MOD};" for i in range(n)]
     lines += ['    printf("%" PRId64 "\\n", sum);', "    return 0;", "}"]
-    with open(os.path.join(out, "main.c"), "w") as f:
+    with open(os.path.join(out, "main.c"), "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
-    with open(os.path.join(out, "Makefile"), "w") as f:
+    with open(os.path.join(out, "Makefile"), "w", encoding="utf-8", newline="\n") as f:
         f.write("CC ?= cc\nOPT ?= -O0\nSRCS := $(wildcard *.c)\nOBJS := $(SRCS:.c=.o)\n\n"
                 "gen: $(OBJS)\n\t$(CC) $(OPT) -o $@ $(OBJS)\n\n%.o: %.c $(wildcard *.h)\n\t$(CC) -std=c11 $(OPT) -c $< -o $@\n\n"
                 "clean:\n\trm -f $(OBJS) gen\n")

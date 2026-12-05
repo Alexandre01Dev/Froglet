@@ -9,11 +9,13 @@ using Froglet.Compilation.Il;
 using Froglet.Compilation.Platforms;
 using Froglet.Diagnostics;
 using Froglet.Extensions;
+using Froglet.Fory;
 using Froglet.Hosting;
 using Froglet.ProjectSystem;
 using Froglet.StandardLibrary;
 using Froglet.StandardLibrary.Http;
 using Froglet.Syntax;
+using Froglet.Text;
 
 namespace FrogletBenchmarks.CompileTimes;
 
@@ -65,10 +67,15 @@ internal static class CompileTimesCommand
             throw new ArgumentException("compile-times: --entry file.flet is required.");
         entry = Path.GetFullPath(entry);
         string text = prefix + File.ReadAllText(entry, Encoding.UTF8);
+        // What the process paid before Main: the .NET runtime's start-up (and, for a single-file app, its extraction).
+        double startToMainMs = Math.Round((DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds, 1);
 
         for (int iteration = 0; iteration < iterations; iteration++)
         {
             Dictionary<string, object?> row = new() { ["iteration"] = iteration, ["entry"] = entry };
+            if (iteration == 0)
+                row["processStartToMainMs"] = startToMainMs;
+            Probe iterationStart = Probe.Now();
             BytecodeModule? module;
             if (phasesFirst)
             {
@@ -90,6 +97,12 @@ internal static class CompileTimesCommand
 
             Il(module, row);
             C(module, row, iteration == 0 ? cOut : null);
+            Probe iterationEnd = Probe.Now();
+            row["iterationJitMs"] = Math.Round((iterationEnd.Jit - iterationStart.Jit).TotalMilliseconds, 1);
+            row["iterationJitMethods"] = iterationEnd.JitMethods - iterationStart.JitMethods;
+            row["iterationAllocMB"] = Math.Round((iterationEnd.Allocated - iterationStart.Allocated) / 1048576.0, 1);
+            row["iterationGcs"] = $"{iterationEnd.Gen0 - iterationStart.Gen0}/{iterationEnd.Gen1 - iterationStart.Gen1}/" +
+                $"{iterationEnd.Gen2 - iterationStart.Gen2}";
             Console.WriteLine(JsonSerializer.Serialize(row));
         }
         return 0;
@@ -115,11 +128,13 @@ internal static class CompileTimesCommand
     private static BytecodeModule? Official(string text, string entry, Dictionary<string, object?> row)
     {
         Stopwatch clock = Stopwatch.StartNew();
+        Begin();
         FletHost host = CreateHost();
-        row["hostMs"] = Ms(clock);
+        Mark(row, "host", clock);
         clock.Restart();
+        Begin();
         FletCompilationResult result = FletCompilation.Create(text, entry).Compile(host);
-        row["vmCompileMs"] = Ms(clock);
+        Mark(row, "vmCompile", clock);
         row["errors"] = result.Diagnostics.Count(d => d.Severity == FletDiagnosticSeverity.Error);
         if (!result.IsSuccess)
         {
@@ -139,10 +154,12 @@ internal static class CompileTimesCommand
     {
         FletHost host = CreateHost();
         Stopwatch clock = Stopwatch.StartNew();
+        Begin();
         SyntaxTree tree = SyntaxTree.Parse(text, entry);
-        row["parseEntryMs"] = Ms(clock);
+        Mark(row, "parseEntry", clock);
 
         clock.Restart();
+        Begin();
         FletProjectManifestResult manifestResult = FletProjectManifest.Discover(entry, host.ManifestDirectiveProviders);
         FletProjectManifest? manifest = manifestResult.Manifest;
         FletInstalledPackageSet? installed = null;
@@ -169,9 +186,10 @@ internal static class CompileTimesCommand
         FletPlatformPassResults passes = new(targeted);
         selection.BeginPass(host.Platform);
         FletExtensionPipeline pipeline = new(packageSet, settings, host.LoweringHandlers);
-        row["setupMs"] = Ms(clock);
+        Mark(row, "setup", clock);
 
         clock.Restart();
+        Begin();
         DiagnosticBag lowering = new();
         SourceText selected = selection.Select(tree.Text, pipeline.ParseWithSyntaxes);
         SyntaxTree entryTree = ReferenceEquals(selected, tree.Text)
@@ -179,11 +197,12 @@ internal static class CompileTimesCommand
             : pipeline.ParseAndLower(selected, lowering);
         if (FletSourceSynthesis.Generate(entryTree, host.BuildTarget) is { } decoders)
             entryTree = pipeline.ParseAndLower(entryTree.Text.Append("\n" + decoders), lowering);
-        row["lowerEntryMs"] = Ms(clock);
+        Mark(row, "lowerEntry", clock);
 
         clock.Restart();
+        Begin();
         SourceModuleGraphResult graph = SourceModuleGraphBuilder.Build(entryTree, host, settings, pipeline, selection);
-        row["moduleGraphMs"] = Ms(clock);
+        Mark(row, "moduleGraph", clock);
         if (!graph.IsSuccess)
         {
             row["phasesSkipped"] = "the module graph failed: " + graph.Diagnostics.FirstOrDefault();
@@ -193,6 +212,7 @@ internal static class CompileTimesCommand
         row["sourceChars"] = graph.Graph.Modules.Sum(m => m.SyntaxTree.Text.Length);
 
         clock.Restart();
+        Begin();
         passes.RecordUses(selection.Platform, graph.Graph!, host);
         BytecodeCompiler compiler = new(graph.Graph!, host, manifest?.Edition ?? FletEdition.Gradual)
         {
@@ -200,16 +220,17 @@ internal static class CompileTimesCommand
             SelectedPlatform = selection.Platform
         };
         FletCompilationResult compiled = compiler.Compile();
-        row["checkAndEmitMs"] = Ms(clock);
+        Mark(row, "checkAndEmit", clock);
 
         clock.Restart();
+        Begin();
         FletAnalyzerRunner.Run(
             host.Analyzers,
             graph.Graph!.Modules.Select(m => m.SyntaxTree).ToArray(),
             pipeline.Suppressions,
             t => pipeline.CreateAnalyzerSnapshot(t.Text),
             isLinkedSyntax: true);
-        row["analyzersMs"] = Ms(clock);
+        Mark(row, "analyzers", clock);
         if (compiled.Module is not null)
             row["phaseInstructions"] = compiled.Module.Instructions.Count;
     }
@@ -217,8 +238,9 @@ internal static class CompileTimesCommand
     private static void Il(BytecodeModule module, Dictionary<string, object?> row)
     {
         Stopwatch clock = Stopwatch.StartNew();
+        Begin();
         FletIlModuleCompilationResult il = new FletIlCompiler(module, CreateHost()).CompileModule(EntryFunction(module));
-        row["ilMs"] = Ms(clock);
+        Mark(row, "il", clock);
         row["ilOk"] = il.IsSuccess;
         if (!il.IsSuccess)
             row["ilRefusal"] = il.FailureReason;
@@ -228,8 +250,9 @@ internal static class CompileTimesCommand
     private static void C(BytecodeModule module, Dictionary<string, object?> row, string? cOut)
     {
         Stopwatch clock = Stopwatch.StartNew();
+        Begin();
         FletCCompilationResult emitted = new FletCCompiler(module, CreateHost()).CompileProgram(EntryFunction(module));
-        row["cEmitMs"] = Ms(clock);
+        Mark(row, "cEmit", clock);
         row["cOk"] = emitted.IsSuccess;
         if (!emitted.IsSuccess)
         {
@@ -241,7 +264,16 @@ internal static class CompileTimesCommand
         if (cOut is null)
             return;
         Directory.CreateDirectory(cOut);
-        File.WriteAllText(Path.Combine(cOut, "program.c"), emitted.Source);
+        // frog run --native appends a main to the unit (Cli.Run.cs NativeMainSource). Without one, every function but
+        // the module's initializer is static and unreachable, and gcc -O2 deletes them unseen: the figure would be
+        // the parse alone. This main reaches the same code as frog's (it leaves out printing the result).
+        string call = emitted.EntryFunctionName is { } entryFunction
+            ? $"    if (status.code == NULL)\n        (void){entryFunction}(&status);\n"
+            : "";
+        string main = $"\n/* Added by FrogletBenchmarks compile-times: a main like frog run --native's. */\n" +
+            $"int main(void) {{\n    FrogletStatus status = FROGLET_OK;\n    {emitted.EntryPointName}(&status);\n{call}" +
+            "    flet_program_release();\n    return status.code == NULL ? 0 : 2;\n}\n";
+        File.WriteAllText(Path.Combine(cOut, "program.c"), emitted.Source + main);
         File.WriteAllText(Path.Combine(cOut, "froglet-rt.h"), FletCCompiler.RuntimeHeaderSource);
         File.WriteAllText(Path.Combine(cOut, "froglet-rt.c"), FletCCompiler.RuntimeSource);
     }
@@ -251,4 +283,36 @@ internal static class CompileTimesCommand
         module.Functions.Any(f => f.Name == "main" && f.ParameterCount == 0) ? "main" : null;
 
     private static double Ms(Stopwatch clock) => Math.Round(clock.Elapsed.TotalMilliseconds, 3);
+
+    /// <summary>
+    /// The runtime's own counters at one instant: time the JIT spent compiling (all threads), methods it compiled,
+    /// bytes allocated, collections per generation. No profiler is needed, so every machine can give them.
+    /// </summary>
+    private readonly record struct Probe(TimeSpan Jit, long JitMethods, long Allocated, int Gen0, int Gen1, int Gen2)
+    {
+        public static Probe Now() => new(
+            System.Runtime.JitInfo.GetCompilationTime(currentThread: false),
+            System.Runtime.JitInfo.GetCompiledMethodCount(currentThread: false),
+            GC.GetTotalAllocatedBytes(precise: false),
+            GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2));
+    }
+
+    [ThreadStatic] private static Probe _phaseStart;
+
+    /// <summary>Starts a phase's counters; the phase's stopwatch starts beside it.</summary>
+    private static void Begin() => _phaseStart = Probe.Now();
+
+    /// <summary>
+    /// Ends a phase: <c>{name}Ms</c> (wall), <c>{name}JitMs</c> (of which the JIT compiling the compiler, zero once
+    /// warm), <c>{name}AllocMB</c> and <c>{name}Gcs</c> (gen0/gen1/gen2 collections during the phase).
+    /// </summary>
+    private static void Mark(Dictionary<string, object?> row, string name, Stopwatch clock)
+    {
+        row[name + "Ms"] = Ms(clock);
+        Probe now = Probe.Now();
+        row[name + "JitMs"] = Math.Round((now.Jit - _phaseStart.Jit).TotalMilliseconds, 1);
+        row[name + "AllocMB"] = Math.Round((now.Allocated - _phaseStart.Allocated) / 1048576.0, 1);
+        row[name + "Gcs"] = $"{now.Gen0 - _phaseStart.Gen0}/{now.Gen1 - _phaseStart.Gen1}/{now.Gen2 - _phaseStart.Gen2}";
+        _phaseStart = now;
+    }
 }
