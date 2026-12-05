@@ -1188,6 +1188,53 @@ public static class IlDynamicOperations
             return invoker;
         }
 
+        /// <summary>Calls a generated function with Froglet arguments and its environment, and gives its result back.</summary>
+        private delegate FletValue ValueInvoker(FletValue[] arguments, FletReferenceCell[] cells);
+
+        // Per function id; null for a function the general path must call (a reference parameter).
+        private readonly Dictionary<int, ValueInvoker?> _valueInvokers = [];
+
+        /// <summary>
+        /// The call of a function value, compiled once per function: each argument converted straight to its
+        /// parameter's type and the result straight to a FletValue. The general path boxed every argument and the
+        /// result, asked reflection for the parameters and searched the numeric types on every call — 544 bytes for a
+        /// call of <c>fun(x: Int): Int</c>. The conversions are the ones <see cref="FletIlCompiledFunction.ConvertFletValue"/>
+        /// and <see cref="IlNativeCallOperations.ToFletValue"/> make, failures included: <c>null</c> for a value type is
+        /// a <see cref="NullReferenceException"/>, an Int out of a narrower parameter's range an <see cref="OverflowException"/>.
+        /// </summary>
+        private ValueInvoker? ValueInvokerFor(int functionId, MethodInfo method, int argumentCount)
+        {
+            if (_valueInvokers.TryGetValue(functionId, out ValueInvoker? cached))
+                return cached;
+            ParameterInfo[] parameters = method.GetParameters();
+            if (parameters.Length != argumentCount && parameters.Length != argumentCount + 1)
+            {
+                throw new InvalidOperationException(
+                    "FLET2028: The called function value does not match its compiled method.");
+            }
+            ValueInvoker? invoker = null;
+            if (!parameters.Any(parameter => parameter.ParameterType.IsByRef))
+            {
+                var arguments = System.Linq.Expressions.Expression.Parameter(typeof(FletValue[]), "arguments");
+                var cells = System.Linq.Expressions.Expression.Parameter(typeof(FletReferenceCell[]), "cells");
+                var converted = new System.Linq.Expressions.Expression[parameters.Length];
+                for (int index = 0; index < argumentCount; index++)
+                {
+                    converted[index] = IlValueConversions.Argument(
+                        System.Linq.Expressions.Expression.ArrayIndex(arguments, System.Linq.Expressions.Expression.Constant(index)),
+                        parameters[index].ParameterType);
+                }
+                // A generated function that captures takes its environment as a trailing argument.
+                if (parameters.Length == argumentCount + 1)
+                    converted[argumentCount] = System.Linq.Expressions.Expression.Convert(cells, parameters[argumentCount].ParameterType);
+                var call = System.Linq.Expressions.Expression.Call(method, converted);
+                invoker = System.Linq.Expressions.Expression.Lambda<ValueInvoker>(
+                    IlValueConversions.Result(call), arguments, cells).Compile();
+            }
+            _valueInvokers[functionId] = invoker;
+            return invoker;
+        }
+
         private bool TryGetMethod(int functionId, [NotNullWhen(true)] out MethodInfo? method)
         {
             method = null;
@@ -1324,6 +1371,9 @@ public static class IlDynamicOperations
                 throw new InvalidOperationException(
                     "FLET2028: The called function value has no compiled method in this module.");
             }
+
+            if (ValueInvokerFor(closure.FunctionId, method, arguments.Length) is { } direct)
+                return direct(arguments, closure.Cells);
 
             ParameterInfo[] parameters = method.GetParameters();
             object?[] converted = new object?[parameters.Length];
