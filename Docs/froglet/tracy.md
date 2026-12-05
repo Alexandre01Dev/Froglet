@@ -105,13 +105,15 @@ What a native Froglet program does not have, and so does not send:
   client gets them.
 - **Sampling and context switches.** Tracy collects them where the system allows it (root on Linux, an elevated
   viewer on Windows); a plain user's run has zones only.
-- **The allocator and collector of `feat/froglet-memory`.** That branch is not in `main` yet. Today the two units'
-  calls to `malloc`, `calloc`, `realloc` and `free` are routed through wrappers, which is everything the current
-  runtime allocates — except a cell taken back from the runtime's own free lists, which is reused without a new
-  event (Tracy shows the block as one long allocation). When the branch lands, its `froglet_mem_alloc`,
-  `froglet_mem_realloc` and `froglet_mem_free` are the place for the two macros `froglet-tracy.h` already
-  defines, `FROGLET_TRACY_ALLOC(pointer, size)` and `FROGLET_TRACY_FREE(pointer)`, and its trim and
-  `heap_committed_bytes` are natural plots; nothing else has to change.
+- **Blocks of a mimalloc build.** The runtime allocates through its world (`froglet_mem_alloc`, `froglet_mem_calloc`,
+  `froglet_mem_realloc`, `froglet_mem_free`, Docs/froglet/memory.md). With the default, the C library's allocator,
+  those call `malloc`, `calloc`, `realloc` and `free`, which an instrumented build routes through wrappers: every
+  block is seen — except a cell taken back from the runtime's own free lists, which is reused without a new event
+  (Tracy shows the block as one long allocation). A build on mimalloc (`FROGLET_MIMALLOC=1`) allocates from the
+  world's `mi_heap` instead, which nothing announces yet: the place is `froglet_mem_raw_alloc`, `froglet_mem_free`
+  and `froglet_mem_realloc`, with the two macros `froglet-tracy.h` already defines, `FROGLET_TRACY_ALLOC(pointer,
+  size)` and `FROGLET_TRACY_FREE(pointer)` (and `mi_heap_destroy` at a world's close frees without telling). The
+  world's trim and `heap_committed_bytes` would be natural plots.
 
 ## In the language: `std.trace`
 

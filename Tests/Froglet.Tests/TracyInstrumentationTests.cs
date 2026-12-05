@@ -263,7 +263,8 @@ public sealed class TracyInstrumentationTests
         #endif
         """;
 
-    private static (string Output, string[] Events) BuildAndRun(string source, int stackDepth = 3)
+    private static (string Output, string[] Events) BuildAndRun(string source, int stackDepth = 3,
+        IReadOnlyDictionary<string, string>? environment = null)
     {
         string compiler = CBackendTests.FindCCompiler()!;
         FletCCompilationResult emitted = Emit(Compile(source), instrument: true);
@@ -299,7 +300,7 @@ public sealed class TracyInstrumentationTests
                     Path.Combine(work, "program.c"), Path.Combine(work, "froglet-rt.c"), "-o", binary, "-lm"],
                 work);
             Assert.True(build.exitCode == 0, $"The instrumented C did not compile:{Environment.NewLine}{build.error}");
-            (int exitCode, string output, string error) run = Execute(binary, [], work);
+            (int exitCode, string output, string error) run = Execute(binary, [], work, environment);
             Assert.True(run.exitCode == 0, $"The instrumented binary failed:{Environment.NewLine}{run.error}");
             string[] events = run.error.Split('\n', StringSplitOptions.RemoveEmptyEntries)
                 .Select(line => line.TrimEnd('\r')).ToArray();
@@ -313,7 +314,8 @@ public sealed class TracyInstrumentationTests
         }
     }
 
-    private static (int ExitCode, string Output, string Error) Execute(string file, string[] arguments, string directory)
+    private static (int ExitCode, string Output, string Error) Execute(string file, string[] arguments, string directory,
+        IReadOnlyDictionary<string, string>? environment = null)
     {
         ProcessStartInfo info = new(file)
         {
@@ -323,6 +325,8 @@ public sealed class TracyInstrumentationTests
         };
         foreach (string argument in arguments)
             info.ArgumentList.Add(argument);
+        foreach ((string name, string value) in environment ?? new Dictionary<string, string>())
+            info.Environment[name] = value;
         using Process process = Process.Start(info) ?? throw new InvalidOperationException($"'{file}' could not be started.");
         Task<string> output = process.StandardOutput.ReadToEndAsync();
         string error = process.StandardError.ReadToEnd();
@@ -568,7 +572,11 @@ public sealed class TracyInstrumentationTests
         }
     }
 
-    /// <summary>The cycle collector is a zone of the runtime, with the roots it was given as a plot before it.</summary>
+    /// <summary>
+    /// The cycle collector is a zone of the runtime, with the roots it was given as a plot before it, and the cells it
+    /// frees are freed inside it. The pool is off for this run (FROGLET_POOL_CAPACITY=0, Docs/froglet/memory.md):
+    /// with it, a collected cell goes back to the pool, which the profiler is not told of.
+    /// </summary>
     [ForeignFact]
     public void ACollectionIsAZoneOfTheRuntime()
     {
@@ -584,15 +592,20 @@ public sealed class TracyInstrumentationTests
                 b.next = a;
                 return 1;
             }
-            """);
+            """, environment: new Dictionary<string, string> { ["FROGLET_POOL_CAPACITY"] = "0" });
         Assert.Equal("result 1\n", output);
         int plot = Array.FindIndex(events, line => line.StartsWith("plot froglet cycle roots ", StringComparison.Ordinal));
         Assert.True(plot >= 0, string.Join('\n', events));
         Assert.True(long.Parse(events[plot].Split(' ')[^1], CultureInfo.InvariantCulture) > 0);
         Assert.Equal("zone+ collect cycles|froglet_collect_cycles|froglet-rt.c:0", events[plot + 1]);
-        // What the collection frees is freed inside its zone.
+        // The two nodes of the cycle, allocated while main ran, are freed inside the collection's zone.
         int end = Array.IndexOf(events, "zone-", plot);
-        Assert.Contains(events[(plot + 2)..end], line => line.StartsWith("free ", StringComparison.Ordinal));
+        int mainStart = Array.FindIndex(events, line => line.StartsWith("zone+ |main|", StringComparison.Ordinal));
+        HashSet<string> allocatedInMain = events[mainStart..plot]
+            .Where(line => line.StartsWith("alloc ", StringComparison.Ordinal)).Select(line => line.Split(' ')[1]).ToHashSet();
+        string[] freedInZone = events[(plot + 2)..end].Where(line => line.StartsWith("free ", StringComparison.Ordinal))
+            .Select(line => line.Split(' ')[1]).Where(allocatedInMain.Contains).ToArray();
+        Assert.True(freedInZone.Length >= 2, string.Join('\n', events));
     }
 
     /// <summary>A build without the profiler: std.trace's natives compile for a program on its own and do nothing.</summary>
