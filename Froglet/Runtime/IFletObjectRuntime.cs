@@ -4,7 +4,8 @@ namespace Froglet.Runtime;
 
 internal interface IFletObjectRuntime
 {
-    FletValue CreateDefaultList();
+    /// <summary>An empty List in <paramref name="form"/>, for a field declared with a list type and no value.</summary>
+    FletValue CreateDefaultList(FletListForm form);
 
     FletValue CreateDefaultMap();
 
@@ -16,6 +17,9 @@ internal interface IFletObjectRuntime
 
     /// <summary>A List of Ints in the Int form, over an array the caller gives up (see <see cref="AdoptList"/>).</summary>
     FletValue AdoptIntegerList(long[] ownedItems);
+
+    /// <summary>A List of bytes in the UInt8 form, over an array the caller gives up (see <see cref="AdoptList"/>).</summary>
+    FletValue AdoptByteList(byte[] ownedBytes);
 
     /// <summary>
     /// The compiled module this runtime executes: its record and enum definitions are the nominal identities a

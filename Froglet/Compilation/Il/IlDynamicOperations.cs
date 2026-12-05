@@ -1414,6 +1414,10 @@ public static class IlDynamicOperations
         public FletValue CreateListOwning(FletValue[] ownedValues) =>
             FletValue.FromList(FletList.Adopt(_nextIdentity++, ownedValues));
 
+        /// <summary>A list in the form its static type asks for, drawing its identity as any list does.</summary>
+        public FletValue CreateListOfForm(ReadOnlySpan<FletValue> values, FletListForm form) =>
+            FletValue.FromList(FletList.Create(_nextIdentity++, values, form));
+
         /// <summary>A list of Ints over an array the caller gives up, drawing its identity as any list does.</summary>
         public FletValue CreateIntegerList(long[] ownedValues) =>
             FletValue.FromList(FletList.AdoptIntegers(_nextIdentity++, ownedValues));
@@ -1430,11 +1434,15 @@ public static class IlDynamicOperations
             return FletValue.FromMap(new FletMap(_nextIdentity++, entries));
         }
 
-        public FletValue CreateDefaultList() => FletValue.FromList(new FletList(_nextIdentity++, []));
+        public FletValue CreateDefaultList(FletListForm form) =>
+            FletValue.FromList(FletList.CreateEmpty(_nextIdentity++, form));
 
         public FletValue AdoptList(FletValue[] ownedItems) => CreateListOwning(ownedItems);
 
         public FletValue AdoptIntegerList(long[] ownedItems) => CreateIntegerList(ownedItems);
+
+        public FletValue AdoptByteList(byte[] ownedBytes) =>
+            FletValue.FromList(FletList.AdoptBytes(_nextIdentity++, ownedBytes));
 
         public BytecodeModule Module => module;
 

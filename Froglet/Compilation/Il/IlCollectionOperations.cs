@@ -138,6 +138,13 @@ internal static class IlCollectionOperations
             IlDynamicOperations.SetIndex(reference.Receiver, reference.Index, FletValue.FromInteger(value)));
     }
 
+    /// <summary>
+    /// A list whose static type asks for a form (FletListForm): the elements copied once into the narrowest array
+    /// that holds them all.
+    /// </summary>
+    public static FletValue CreateListOfForm(int contextId, FletValue[] values, int form) =>
+        IlDynamicOperations.GetContext(contextId).CreateListOfForm(values, FletListForms.FromOperand(form));
+
     /// <summary>A list literal of Ints, built straight into the Int form.</summary>
     public static FletValue CreateIntegerList(int contextId, long[] values) =>
         IlDynamicOperations.GetContext(contextId).CreateIntegerList(values);
