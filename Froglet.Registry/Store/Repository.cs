@@ -407,7 +407,8 @@ public sealed class Repository(RegistryDb db)
             {
                 if (row.Name == name)
                     return row;
-                if (row.Name.EndsWith('*') && name.StartsWith(row.Name[..^1], StringComparison.Ordinal) &&
+                // Every other row ends in '*' (the query's LIKE).
+                if (name.StartsWith(row.Name[..^1], StringComparison.Ordinal) &&
                     (held is null || row.Name.Length > held.Value.Name.Length))
                     held = row;
             }
