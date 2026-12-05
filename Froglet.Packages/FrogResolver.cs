@@ -160,8 +160,14 @@ public sealed class FrogResolution
     /// <summary>Newer versions that would have fitted but are younger than the cooldown, newest first per package.</summary>
     public IReadOnlyList<FrogHeldBackVersion> HeldBack { get; }
 
-    /// <summary>The root ranges, by name.</summary>
+    /// <summary>The root ranges, by name as the manifest writes it (an old name stays an old name here).</summary>
     public IReadOnlyDictionary<string, string> Roots { get; }
+
+    /// <summary>
+    /// The old names met on the way and the <c>owner.name</c> package each now stands for (the registry's
+    /// <see cref="FrogPackageIndex.MovedTo"/>): <see cref="Packages"/> only ever holds canonical names.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> Aliases { get; init; } = new Dictionary<string, string>();
 
     /// <summary>The deterministic <c>frog.lock</c> for this resolution.</summary>
     public FletDependencyLock ToLock() => new(
@@ -171,7 +177,8 @@ public sealed class FrogResolution
             package.Version,
             package.Published.Integrity,
             package.Published.Froglet,
-            package.Dependencies)));
+            package.Dependencies)),
+        Aliases);
 }
 
 /// <summary>Tunes one resolution.</summary>
@@ -240,20 +247,33 @@ public static class FrogResolver
         options ??= new FrogResolveOptions();
 
         Dictionary<string, FrogPackageIndex?> indexes = new(StringComparer.Ordinal);
+        // Old names met so far and the owner.name package each moved to; every key of the search is canonical.
+        Dictionary<string, string> aliases = new(StringComparer.Ordinal);
         Dictionary<string, List<(FletVersionRange Range, FrogRequirement Origin)>> requirements = new(StringComparer.Ordinal);
+        Dictionary<string, string> rootNames = new(StringComparer.Ordinal);
         foreach (FletProjectDependency root in roots.OrderBy(root => root.Name, StringComparer.Ordinal))
         {
-            if (requirements.ContainsKey(root.Name))
-                throw new FrogResolutionException($"Dependency '{root.Name}' is declared twice.", null);
-            requirements[root.Name] = [(root.Range, new FrogRequirement(root.Requirement, options.RootLabel))];
+            string name = await Canonical(root.Name).ConfigureAwait(false);
+            if (requirements.ContainsKey(name))
+            {
+                throw new FrogResolutionException(rootNames[name] == root.Name
+                    ? $"Dependency '{root.Name}' is declared twice."
+                    : $"Dependency '{name}' is declared twice: as '{rootNames[name]}' and as '{root.Name}', an old name of it.", null,
+                    "Keep one line, with the new name: frog migrate rewrites old names.");
+            }
+            rootNames[name] = root.Name;
+            requirements[name] = [(root.Range, new FrogRequirement(root.Requirement, options.RootLabel))];
         }
 
         // A root range written as an exact version names that version on purpose: the cooldown does not apply to it.
-        Dictionary<string, string> exempt = new(options.Exact, StringComparer.Ordinal);
+        Dictionary<string, string> exempt = new(StringComparer.Ordinal);
+        foreach ((string name, string version) in options.Exact)
+            exempt[await Canonical(name).ConfigureAwait(false)] = version;
+        Dictionary<string, string> exactOnly = new(exempt, StringComparer.Ordinal);
         foreach (FletProjectDependency root in roots)
         {
             if (root.Range.ExactVersion is { } exact)
-                exempt.TryAdd(root.Name, exact);
+                exempt.TryAdd(aliases.GetValueOrDefault(root.Name, root.Name), exact);
         }
 
         int steps = 0;
@@ -286,12 +306,40 @@ public static class FrogResolver
         {
             SortedDictionary<string, string> dependencies = new(StringComparer.Ordinal);
             foreach (string dependency in version.Dependencies.Keys)
-                dependencies[dependency] = chosen[dependency].Version.Version;
+            {
+                string canonical = aliases.GetValueOrDefault(dependency, dependency);
+                dependencies[canonical] = chosen[canonical].Version.Version;
+            }
             packages.Add(new FrogResolvedPackage(name, version, dependencies));
         }
+        // Only the aliases the final graph uses: a dead branch of the search may have met others.
+        Dictionary<string, string> used = aliases.Where(pair => chosen.ContainsKey(pair.Value))
+            .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
         return new FrogResolution(packages,
             roots.ToDictionary(root => root.Name, root => root.Requirement, StringComparer.Ordinal),
-            HeldBack(chosen), indexes);
+            HeldBack(chosen), indexes)
+        {
+            Aliases = used
+        };
+
+        // The name a package is resolved under: the owner.name an old name moved to (one step, never a chain), or the
+        // name itself.
+        async Task<string> Canonical(string name)
+        {
+            if (aliases.TryGetValue(name, out string? known))
+                return known;
+            FrogPackageIndex? index = await Index(name).ConfigureAwait(false);
+            if (index?.MovedTo is not { } target)
+                return name;
+            FrogPackageIndex? moved = await Index(target).ConfigureAwait(false);
+            if (moved?.MovedTo is not null)
+            {
+                throw new FrogPackageException(
+                    $"'{name}' moved to '{target}', which says it moved again (to '{moved.MovedTo}'): a registry moves a name once.");
+            }
+            aliases[name] = target;
+            return target;
+        }
 
         // Young versions newer than the chosen one that every final requirement on the package would accept.
         List<FrogHeldBackVersion> HeldBack(Dictionary<string, (FrogPublishedVersion Version, FletSemanticVersion Semantic)> picked)
@@ -305,12 +353,15 @@ public static class FrogResolver
                 if (exempt.ContainsKey(name) || !indexes.TryGetValue(name, out FrogPackageIndex? index) || index is null)
                     continue;
                 List<FletVersionRange> ranges = [];
-                foreach (FletProjectDependency root in roots.Where(root => root.Name == name))
+                foreach (FletProjectDependency root in roots.Where(root => aliases.GetValueOrDefault(root.Name, root.Name) == name))
                     ranges.Add(root.Range);
                 foreach ((FrogPublishedVersion requirer, _) in picked.Values)
                 {
-                    if (requirer.Dependencies.TryGetValue(name, out string? text) && FletVersionRange.TryParse(text, out FletVersionRange? range))
-                        ranges.Add(range!);
+                    foreach ((string dependency, string text) in requirer.Dependencies)
+                    {
+                        if (aliases.GetValueOrDefault(dependency, dependency) == name && FletVersionRange.TryParse(text, out FletVersionRange? range))
+                            ranges.Add(range!);
+                    }
                 }
                 foreach (FrogPublishedVersion candidate in index.Versions
                              .Where(candidate => !candidate.Yanked && FrogCooldown.IsTooNew(candidate, options.Cooldown, options.Now))
@@ -379,13 +430,15 @@ public static class FrogResolver
                     expanded[name] = [.. list];
                 string requirer = $"{next} {candidate.Version}";
                 bool consistent = true;
-                foreach ((string dependency, string rangeText) in candidate.Dependencies.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+                foreach ((string declared, string rangeText) in candidate.Dependencies.OrderBy(pair => pair.Key, StringComparer.Ordinal))
                 {
                     if (!FletVersionRange.TryParse(rangeText, out FletVersionRange? range))
                     {
                         consistent = false;
                         break;
                     }
+                    // A package published before owners names its dependencies by their old names.
+                    string dependency = await Canonical(declared).ConfigureAwait(false);
                     if (!expanded.TryGetValue(dependency, out List<(FletVersionRange, FrogRequirement)>? list))
                         expanded[dependency] = list = [];
                     list.Add((range!, new FrogRequirement(range!.Text, requirer)));
@@ -430,7 +483,7 @@ public static class FrogResolver
         {
             options.Preferred.TryGetValue(name, out string? preferred);
             exempt.TryGetValue(name, out string? named);
-            options.Exact.TryGetValue(name, out string? only);
+            exactOnly.TryGetValue(name, out string? only);
             options.Locked.TryGetValue(name, out string? locked);
             List<(FrogPublishedVersion Version, FletSemanticVersion Semantic, bool Young)> ordered = [];
             foreach (FrogPublishedVersion version in index.Versions)

@@ -18,6 +18,10 @@ public sealed record RunnablePackage(string Name, string Version, string Integri
 /// <summary>Whether a version's examples can run in the browser, why not, and the packages they load.</summary>
 public sealed record RunnableClosure(bool Runnable, string? Reason, IReadOnlyList<RunnablePackage> Packages);
 
+/// <summary>An owner as readers see it: an account or an organisation, its members, its verified domain, its packages.</summary>
+public sealed record OwnerInfo(string Name, string Kind, string? DisplayName, bool Verified, OwnerDomain? Domain,
+    IReadOnlyList<OrganisationMember> Members, IReadOnlyList<PackageSummary> Packages);
+
 /// <summary>Who a request acts as: an account, and the API token it presented (null for a browser session).</summary>
 public sealed record Caller(User User, ApiToken? Token)
 {
@@ -126,9 +130,32 @@ public sealed class RegistryService(RegistryOptions options, Repository reposito
 
     // ───────────────────────────── names ─────────────────────────────
 
-    /// <summary>Why <paramref name="user"/> may not take the new name <paramref name="name"/>, or null.</summary>
+    /// <summary>
+    /// Why <paramref name="user"/> may not take the new name <paramref name="name"/>, or null. A new package is
+    /// <c>owner.name</c>: the owner exists (an account or an organisation) and the user is it or one of its members.
+    /// Look-alikes are refused when owners are created (<see cref="OwnerRefusalAsync"/>), so two owners never look
+    /// alike and <c>alice.json</c> next to <c>bob.json</c> is no typosquatting. Legacy names (no owner) are refused
+    /// unless <see cref="RegistryOptions.LegacyNames"/>; then the old rules apply (reservations, prefixes, look-alikes).
+    /// </summary>
     public async Task<string?> NameRefusalAsync(string name, User user, CancellationToken cancellation = default)
     {
+        if (FletPackageNaming.Refusal(name, requireOwner: !options.LegacyNames) is { } invalid)
+            return invalid;
+        if (FletPackageNaming.OwnerOf(name) is { } owner)
+        {
+            (string Name, string? Owner, string Reason)? exact = await repository.ReservationAsync(name, cancellation).ConfigureAwait(false);
+            if (exact is { } kept && kept.Name == name && kept.Owner != user.Name)
+                return $"'{name}' is reserved ({kept.Reason}).";
+            if (await repository.UserAsync(owner, cancellation).ConfigureAwait(false) is null &&
+                await repository.OrganisationAsync(owner, cancellation).ConfigureAwait(false) is null)
+            {
+                return $"No account or organisation is named '{owner}': a package is published under its owner's name " +
+                       $"(yours is '{user.Name}.{FletPackageNaming.ShortName(name)}').";
+            }
+            if (!await MayPublishUnderAsync(user, owner, cancellation).ConfigureAwait(false))
+                return $"'{name}' is published under '{owner}', and '{user.Name}' is neither '{owner}' nor a member of it.";
+            return null;
+        }
         (string Name, string? Owner, string Reason)? reservation = await repository.ReservationAsync(name, cancellation).ConfigureAwait(false);
         if (reservation is { } held)
             return held.Owner == user.Name ? null : $"'{name}' is reserved ({held.Reason}).";
@@ -145,6 +172,130 @@ public sealed class RegistryService(RegistryOptions options, Repository reposito
                 return $"'{name}' is too close to the existing package '{other}', which belongs to someone else: a reader could take one for the other.";
         }
         return null;
+    }
+
+    // ───────────────────────────── owners ─────────────────────────────
+
+    /// <summary>Whether <paramref name="user"/> may publish under <paramref name="owner"/>: it is them, or an organisation they belong to.</summary>
+    public async Task<bool> MayPublishUnderAsync(User user, string owner, CancellationToken cancellation = default) =>
+        string.Equals(user.Name, owner, StringComparison.Ordinal) ||
+        await repository.RoleAsync(owner, user.Id, cancellation).ConfigureAwait(false) is not null;
+
+    /// <summary>
+    /// Why a new account or organisation may not be named <paramref name="name"/>, or null. Accounts and organisations
+    /// share one namespace, since both own packages. Refused: the language's owners (to everyone), the registry's
+    /// reserved owners (to all but administrators), a name taken, the name of a package from before owners or of an
+    /// alias (<c>import paged_map.x</c> would then read two ways), and a look-alike (typo, <c>0</c>/<c>o</c>,
+    /// <c>1</c>/<c>l</c>, a dropped <c>_</c>) of an existing or reserved owner.
+    /// </summary>
+    public async Task<string?> OwnerRefusalAsync(string name, bool byAdmin, CancellationToken cancellation = default)
+    {
+        if (FletPackageNaming.IsLanguageOwner(name))
+            return $"'{name}' is reserved for the language itself.";
+        if (options.ReservedOwners.Contains(name, StringComparer.Ordinal) && !byAdmin)
+            return $"'{name}' is reserved for the project's own packages.";
+        if (await repository.UserAsync(name, cancellation).ConfigureAwait(false) is not null ||
+            await repository.OrganisationAsync(name, cancellation).ConfigureAwait(false) is not null)
+            return $"The name '{name}' is taken.";
+        if (await repository.PackageAsync(name, cancellation).ConfigureAwait(false) is not null ||
+            await repository.AliasAsync(name, cancellation).ConfigureAwait(false) is not null)
+            return $"'{name}' is the name of a package from before owners: as an owner it would make 'import {name}.…' read two ways.";
+        IEnumerable<string> others = (await repository.OwnerNamesAsync(cancellation).ConfigureAwait(false))
+            .Concat(FletPackageNaming.LanguageOwners)
+            .Concat(byAdmin ? [] : options.ReservedOwners);
+        foreach (string other in others)
+        {
+            if (FrogNames.AreConfusable(name, other))
+                return $"'{name}' is too close to the owner '{other}': a reader could take a package of one for a package of the other.";
+        }
+        return null;
+    }
+
+    /// <summary>Creates an organisation with <paramref name="firstAdmin"/> as its first admin.</summary>
+    public async Task<Organisation> CreateOrganisationAsync(string name, string? displayName, User firstAdmin, bool byAdmin, string actor,
+        CancellationToken cancellation = default)
+    {
+        if (!FletPackageNaming.IsValidOwner(name))
+            throw new RegistryException(400, FletPackageNaming.Refusal(name + ".x") ?? $"'{name}' cannot own packages.");
+        if (await OwnerRefusalAsync(name, byAdmin, cancellation).ConfigureAwait(false) is { } refusal)
+            throw new RegistryException(409, refusal);
+        if (displayName is { Length: > 80 })
+            throw new RegistryException(400, "A display name has at most 80 characters.");
+        if (await repository.CreateOrganisationAsync(name, displayName, firstAdmin.Id, actor, cancellation).ConfigureAwait(false) is null)
+            throw new RegistryException(409, $"The name '{name}' is taken.");
+        return (await repository.OrganisationAsync(name, cancellation).ConfigureAwait(false))!;
+    }
+
+    /// <summary>What a reader sees of an owner: who it is, its members, its badge, its packages.</summary>
+    public async Task<OwnerInfo?> OwnerAsync(string name, CancellationToken cancellation = default)
+    {
+        User? user = await repository.UserAsync(name, cancellation).ConfigureAwait(false);
+        Organisation? organisation = user is null ? await repository.OrganisationAsync(name, cancellation).ConfigureAwait(false) : null;
+        if (user is null && organisation is null)
+            return null;
+        IReadOnlyList<OrganisationMember> members = organisation is null
+            ? []
+            : await repository.MembersAsync(organisation.Id, cancellation).ConfigureAwait(false);
+        OwnerDomain? domain = await repository.DomainAsync(name, cancellation).ConfigureAwait(false);
+        List<PackageSummary> packages = await repository.PackagesUnderAsync(name, cancellation).ConfigureAwait(false);
+        return new OwnerInfo(name, organisation is null ? "user" : "organisation", user is not null ? user.DisplayName : organisation!.DisplayName,
+            user?.IsVerified ?? false, domain is { IsVerified: true } ? domain : null, members, packages);
+    }
+
+    // ───────────────────────────── verified domains ─────────────────────────────
+
+    /// <summary>
+    /// Starts a domain claim for <paramref name="owner"/>: a fresh challenge the owner publishes as a DNS TXT record
+    /// (<see cref="OwnerDomain.RecordName"/>, <see cref="OwnerDomain.RecordValue"/>). The badge shows once the record is
+    /// checked (<see cref="DomainRecordMatches"/>) or an administrator records it.
+    /// </summary>
+    public async Task<OwnerDomain> ClaimDomainAsync(string owner, string domain, string actor, CancellationToken cancellation = default)
+    {
+        domain = domain.Trim().TrimEnd('.').ToLowerInvariant();
+        if (!IsDomainName(domain))
+            throw new RegistryException(400, $"'{domain}' is not a domain name (for example example.com).");
+        if (await repository.UserAsync(owner, cancellation).ConfigureAwait(false) is null &&
+            await repository.OrganisationAsync(owner, cancellation).ConfigureAwait(false) is null)
+            throw new RegistryException(404, $"No account or organisation is named '{owner}'.");
+        await repository.SetDomainChallengeAsync(owner, domain, Secrets.NewRandom()[..32], actor, cancellation).ConfigureAwait(false);
+        return (await repository.DomainAsync(owner, cancellation).ConfigureAwait(false))!;
+    }
+
+    /// <summary>
+    /// Whether the TXT values found at <see cref="OwnerDomain.RecordName"/> prove the claim: one of them is exactly
+    /// <see cref="OwnerDomain.RecordValue"/> (owner and challenge, so a record made for one owner proves nothing for
+    /// another). The registry on the local network makes no outgoing request: there an administrator reads the record and
+    /// records the result (<c>frogpkg admin domain verified</c>).
+    /// </summary>
+    public static bool DomainRecordMatches(OwnerDomain claim, IEnumerable<string> txtValues) =>
+        txtValues.Any(value => string.Equals(value.Trim().Trim('"'), claim.RecordValue, StringComparison.Ordinal));
+
+    /// <summary>A lowercase DNS name of at least two labels: letters, digits and inner hyphens, 253 characters at most.</summary>
+    public static bool IsDomainName(string domain) =>
+        domain.Length is > 3 and <= 253 && domain.Contains('.') &&
+        domain.Split('.').All(label => label.Length is > 0 and <= 63 && label[0] != '-' && label[^1] != '-' &&
+                                       label.All(ch => ch is >= 'a' and <= 'z' or >= '0' and <= '9' or '-'));
+
+    // ───────────────────────────── aliases ─────────────────────────────
+
+    /// <summary>
+    /// Makes <paramref name="alias"/> an old name of <paramref name="target"/> (the migration to owners:
+    /// <c>paged_map</c> → <c>frogengine.paged_map</c>). frog resolves the target for it, says it is deprecated and locks
+    /// the canonical name; the old name's own versions stay served for frogs from before owners; nobody publishes under
+    /// it any more. One step only: the target is an existing <c>owner.name</c> package that has not moved itself.
+    /// </summary>
+    public async Task SetAliasAsync(string alias, string target, string actor, CancellationToken cancellation = default)
+    {
+        if (!FletPackageNaming.IsValid(alias) || !FletPackageNaming.IsQualified(target) || alias == target)
+            throw new RegistryException(400, "An alias is an old name pointing at a different owner.name package.");
+        if (await repository.PackageAsync(target, cancellation).ConfigureAwait(false) is null)
+            throw new RegistryException(404, $"'{target}' does not exist: publish it before pointing '{alias}' at it.");
+        if (await repository.AliasAsync(target, cancellation).ConfigureAwait(false) is { } moved)
+            throw new RegistryException(409, $"'{target}' itself moved to '{moved.Target}': point '{alias}' there.");
+        if ((await repository.AliasesOfAsync(alias, cancellation).ConfigureAwait(false)).Count > 0)
+            throw new RegistryException(409, $"Other names point at '{alias}': an alias never points at an alias.");
+        await repository.SetAliasAsync(alias, target, actor, cancellation).ConfigureAwait(false);
+        _indexCache.TryRemove(alias, out _);
     }
 
     // ───────────────────────────── publish ─────────────────────────────
@@ -183,6 +334,9 @@ public sealed class RegistryService(RegistryOptions options, Repository reposito
             throw new RegistryException(400, exception.Message);
         }
 
+        if (await repository.AliasAsync(name, cancellation).ConfigureAwait(false) is { } moved)
+            throw new RegistryException(403, $"'{name}' moved to '{moved.Target}': publish its new versions there (name {moved.Target} in the manifest).");
+        string? owner = FletPackageNaming.OwnerOf(name);
         PackageSummary? existing = await repository.PackageAsync(name, cancellation).ConfigureAwait(false);
         if (existing is null)
         {
@@ -191,11 +345,27 @@ public sealed class RegistryService(RegistryOptions options, Repository reposito
         }
         else
         {
-            List<string> owners = await repository.OwnersAsync(name, primary: true, cancellation).ConfigureAwait(false);
-            if (!owners.Contains(caller.User.Name, StringComparer.Ordinal))
-                throw new RegistryException(403, $"'{name}' belongs to {string.Join(", ", owners)}: only its owners publish new versions.");
+            if (owner is not null)
+            {
+                // An owner.name package belongs to its owner: the account itself, or every member of the organisation.
+                if (!await MayPublishUnderAsync(caller.User, owner, cancellation).ConfigureAwait(false))
+                    throw new RegistryException(403, $"'{name}' belongs to '{owner}': only '{owner}' and its members publish new versions.");
+            }
+            else
+            {
+                List<string> owners = await repository.OwnersAsync(name, primary: true, cancellation).ConfigureAwait(false);
+                if (!owners.Contains(caller.User.Name, StringComparer.Ordinal))
+                    throw new RegistryException(403, $"'{name}' belongs to {string.Join(", ", owners)}: only its owners publish new versions.");
+            }
             if (existing.Kind != FrogletLibrary)
                 throw new RegistryException(400, $"'{name}' is a {existing.Kind}, not a Froglet library.");
+        }
+        // A new version names its dependencies by their current names: an old name that moved is refused here, with the
+        // new one, so what is published from now on never needs an alias.
+        foreach (string dependency in entry.Dependencies.Keys)
+        {
+            if (await repository.AliasAsync(dependency, cancellation).ConfigureAwait(false) is { } old)
+                throw new RegistryException(400, $"'{name}' depends on '{dependency}', an old name of '{old.Target}': depend on '{old.Target}' (frog migrate rewrites it).");
         }
 
         List<SigningKey> keys = (await repository.KeysAsync(caller.User.Id, cancellation).ConfigureAwait(false))
@@ -223,8 +393,10 @@ public sealed class RegistryService(RegistryOptions options, Repository reposito
         // Content-addressed: two racing publishes of the same name and version never overwrite each other's bytes.
         await blobs.PutAsync(ArchiveKey(entry.Integrity), archive, "application/zip", BlobCache.Immutable, cancellation).ConfigureAwait(false);
         string? readme = ReadReadme(archive);
-        InsertResult result = await repository.InsertVersionAsync(name, FrogletLibrary, entry, caller.User.Id, readme, ip, cancellation)
-            .ConfigureAwait(false);
+        // An owner.name package's publishers are its owner's members, checked above; the per-package owner list only
+        // governs legacy names.
+        InsertResult result = await repository.InsertVersionAsync(name, FrogletLibrary, entry, caller.User.Id, readme, ip, cancellation,
+            checkOwners: owner is null).ConfigureAwait(false);
         if (result == InsertResult.VersionExists)
             throw new RegistryException(409, $"{name} {entry.Version} is already published: a published version never changes. " +
                 $"Raise the version in {FletProjectManifest.DefaultFileName}, then publish again.");
@@ -268,6 +440,12 @@ public sealed class RegistryService(RegistryOptions options, Repository reposito
     {
         if (await repository.PackageAsync(name, cancellation).ConfigureAwait(false) is null)
             throw new RegistryException(404, $"Package '{name}' does not exist in this registry.");
+        if (FletPackageNaming.OwnerOf(name) is { } owner)
+        {
+            if (!await MayPublishUnderAsync(user, owner, cancellation).ConfigureAwait(false))
+                throw new RegistryException(403, $"Only '{owner}' and its members may do this to '{name}'.");
+            return;
+        }
         List<string> owners = await repository.OwnersAsync(name, primary: true, cancellation).ConfigureAwait(false);
         if (!owners.Contains(user.Name, StringComparer.Ordinal))
             throw new RegistryException(403, $"Only the owners of '{name}' may do this.");
@@ -275,14 +453,22 @@ public sealed class RegistryService(RegistryOptions options, Repository reposito
 
     // ───────────────────────────── v1 index ─────────────────────────────
 
-    /// <summary>The package index of protocol v1, as frog reads it, or null. Cached for a few seconds per node.</summary>
+    /// <summary>
+    /// The package index of protocol v1, as frog reads it, or null. Cached for a few seconds per node. An old name that
+    /// moved carries <see cref="FrogPackageIndex.MovedTo"/> next to its own versions (still served to frogs from before
+    /// owners); an <c>owner.name</c> package lists its owner as its owner.
+    /// </summary>
     public async Task<FrogPackageIndex?> IndexAsync(string name, CancellationToken cancellation = default)
     {
         List<VersionRecord> versions = await repository.VersionsAsync(name, c: cancellation).ConfigureAwait(false);
-        if (versions.Count == 0)
+        PackageAlias? alias = await repository.AliasAsync(name, cancellation).ConfigureAwait(false);
+        if (versions.Count == 0 && alias is null)
             return null;
-        List<string> owners = await repository.OwnersAsync(name, c: cancellation).ConfigureAwait(false);
-        return new FrogPackageIndex(name, versions.Select(version => version.Entry).ToArray(), owners.Count == 0 ? null : owners);
+        List<string> owners = FletPackageNaming.OwnerOf(name) is { } owner
+            ? [owner]
+            : await repository.OwnersAsync(name, c: cancellation).ConfigureAwait(false);
+        return new FrogPackageIndex(name, versions.Select(version => version.Entry).ToArray(), owners.Count == 0 ? null : owners,
+            alias?.Target);
     }
 
     /// <summary>The index JSON and its ETag; a node keeps it five seconds, so a yank reaches every node within that.</summary>

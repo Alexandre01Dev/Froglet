@@ -44,7 +44,7 @@ internal sealed partial class Cli
         [
             ("new <name>", "create a project in a new folder (--template app|lib|game|web)"),
             ("init [folder]", "make a project of an existing folder"),
-            ("migrate [folder]", $"rewrite {FletProjectManifest.DefaultFileName} as a project block (--recursive, --check)"),
+            ("migrate [folder]", $"rewrite {FletProjectManifest.DefaultFileName} as a project block, old package names as owner.name"),
         ]);
         Section("Develop",
         [
@@ -133,14 +133,23 @@ internal sealed partial class Cli
             "A folder that already holds .flet files only gains a manifest and a .gitignore;",
             "an empty one gets the whole template, as frog new would write it.",
         ]),
-        ["migrate"] = ("migrate [folder] [--recursive] [--check]",
+        ["migrate"] = ("migrate [folder] [--recursive] [--check] [--owner <owner>] [--offline] [--no-install]",
         [
             $"Rewrites {FletProjectManifest.DefaultFileName} from the line format (name ecs, version 0.1.0…) to the",
             "project block (project ecs { version = \"0.1.0\" … }), keeping every comment.",
             "The new text is read back and must say exactly what the old one said, or",
             $"nothing is written. The line format is read until {FletManifestMigration.EndOfSupport:yyyy-MM-dd}.",
-            "--recursive converts every project below the folder; --check writes nothing",
-            "and exits with 1 when a manifest is still in the line format.",
+            "",
+            "Also moves the project from the package names used before owners (paged_map) to",
+            "owner.name (frogengine.paged_map): the manifest's dependencies, and the first part of",
+            "every import and include in its .flet files and in the froglet code blocks of its",
+            "Markdown. What moved comes from frog.lock's aliases and from the registry; --offline",
+            "asks only frog.lock. --owner <owner> also renames the project's own package when its",
+            "name has no owner yet (paged_list → frogengine.paged_list); its files keep their layout.",
+            "Then installs, so that frog.lock records the new names; --no-install skips that.",
+            "",
+            "--recursive migrates every project below the folder; --check writes nothing",
+            "and exits with 1 when a manifest is still in the line format or a name is old.",
         ]),
         ["lower"] = ("lower <file> [--map]",
         [
@@ -391,6 +400,28 @@ internal sealed partial class Cli
         ]),
     };
 
+    // ───────────────────────────── registry move ─────────────────────────────
+
+    /// <summary>
+    /// <c>frog registry move &lt;old&gt; &lt;new&gt;</c>: in a folder registry (<c>--root</c>), marks an old name as moved
+    /// to <c>owner.name</c>. Its versions stay installable; clients resolve it to the new name and <c>frog migrate</c>
+    /// rewrites projects. frogpkg has its own: <c>frogpkg admin alias</c>.
+    /// </summary>
+    private async Task<int> RegistryMove()
+    {
+        if (_args.Positionals.Count != 3)
+            throw new CliUsageException("expected 'frog registry move <old> <owner.name> [--root <folder>]'.");
+        string root = Path.GetFullPath(_args.Value("root") ?? FrogPaths.DefaultRegistry);
+        if (!Directory.Exists(root))
+            throw new FrogPackageException($"There is no registry at {DisplayPath(root)}.");
+        string from = _args.Positionals[1];
+        string to = _args.Positionals[2];
+        await new FrogFolderRegistry(root).MoveAsync(from, to);
+        Succeed($"Moved {from} to {to}", [_out.Dim($"in {DisplayPath(root)}: '{from}' resolves to '{to}' and installs " +
+            "with a deprecation note; frog migrate rewrites projects.")]);
+        return 0;
+    }
+
     // ───────────────────────────── registry serve ─────────────────────────────
 
     private async Task<int> RegistryCommand()
@@ -398,8 +429,10 @@ internal sealed partial class Cli
         string? sub = _args.Positionals.FirstOrDefault();
         if (sub is "token")
             return RegistryToken();
+        if (sub is "move")
+            return await RegistryMove();
         if (sub is not "serve")
-            throw new CliUsageException("expected 'frog registry serve' or 'frog registry token add|list|remove'.");
+            throw new CliUsageException("expected 'frog registry serve', 'frog registry token add|list|remove' or 'frog registry move <old> <new>'.");
 
         string root = Path.GetFullPath(_args.Value("root") ?? FrogPaths.DefaultRegistry);
         string host = _args.Value("host") ?? "localhost";

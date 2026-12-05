@@ -21,6 +21,13 @@ namespace Froglet.Registry
               frogpkg admin token add <user> [--scopes publish,yank,keys] [--days 90] [--packages a,b]
               frogpkg admin verify <user> | unverify <user>
               frogpkg admin reserve <name|prefix*> [--owner user] [--reason text]   'frog_*' holds every frog_ name
+              frogpkg admin org add <name> --admin-user <user> [--display text]   an organisation, its first admin
+              frogpkg admin org member <org> <user> [--role admin|member]       adds a member (or changes a role)
+              frogpkg admin org remove <org> <user>         removes a member (never the last admin)
+              frogpkg admin org show <name>
+              frogpkg admin alias <old> <owner.name>        the old name now stands for owner.name (migration)
+              frogpkg admin domain claim <owner> <domain>   prints the DNS TXT record that proves the domain
+              frogpkg admin domain verified <owner> | unverified <owner>   records the check (no outgoing request)
               frogpkg admin jobs                            runs every pending job (docs, mirror) now
               frogpkg admin audit [--target t]              the last audit lines
               frogpkg backup                                copies a SQLite store to the blob store now
@@ -110,6 +117,10 @@ namespace Froglet.Registry
                     {
                         if (!Froglet.Packages.FrogRegistryTokens.IsValidOwner(target))
                             throw new ArgumentException("Use lowercase letters, digits, '_', '-' and '.', starting with a letter.");
+                        // An account is an owner of packages: the same reserved names and look-alike check as organisations.
+                        RegistryService owners = new(options, repository, options.OpenBlobs());
+                        if (await owners.OwnerRefusalAsync(target, byAdmin: true) is { } refusal)
+                            throw new ArgumentException(refusal);
                         string password = Secrets.NewRandom()[..24];
                         await repository.CreateUserAsync(target, Passwords.Hash(password), arguments.Flag("admin"));
                         await repository.AuditAsync("admin", "user-add", target, null, null);
@@ -147,6 +158,18 @@ namespace Froglet.Registry
                         Console.WriteLine($"'{name}' reserved.");
                         return 0;
                     }
+                    case ("org", { } verb):
+                        return await OrganisationAsync(arguments, options, repository, verb);
+                    case ("alias", { } old):
+                    {
+                        string newName = arguments.Positional(3) ?? throw new ArgumentException("Name the package it now stands for: frogpkg admin alias paged_map frogengine.paged_map");
+                        RegistryService registry = new(options, repository, options.OpenBlobs());
+                        await registry.SetAliasAsync(old, newName, "admin");
+                        Console.WriteLine($"'{old}' now stands for '{newName}': frog installs '{newName}' for it and says the old name is deprecated.");
+                        return 0;
+                    }
+                    case ("domain", { } verb):
+                        return await DomainAsync(arguments, options, repository, verb);
                     case ("jobs", _):
                     {
                         RegistryService registry = new(options, repository, options.OpenBlobs());
@@ -162,6 +185,84 @@ namespace Froglet.Registry
                     default:
                         return Print(Help, 64);
                 }
+            }
+        }
+
+        /// <summary><c>frogpkg admin org …</c>: organisations and their members.</summary>
+        private static async Task<int> OrganisationAsync(Arguments arguments, RegistryOptions options, Repository repository, string verb)
+        {
+            string name = arguments.Positional(3) ?? throw new ArgumentException("Name the organisation.");
+            RegistryService registry = new(options, repository, options.OpenBlobs());
+            switch (verb)
+            {
+                case "add":
+                {
+                    string adminName = arguments.Value("admin-user") ?? throw new ArgumentException("--admin-user names its first admin, an existing account.");
+                    User admin = await repository.UserAsync(adminName) ?? throw new ArgumentException($"No account '{adminName}'.");
+                    await registry.CreateOrganisationAsync(name, arguments.Value("display"), admin, byAdmin: true, "admin");
+                    Console.WriteLine($"Organisation '{name}' created; '{adminName}' is its admin. Its packages are named {name}.<name>.");
+                    return 0;
+                }
+                case "member" or "remove":
+                {
+                    Organisation organisation = await repository.OrganisationAsync(name) ?? throw new ArgumentException($"No organisation '{name}'.");
+                    string userName = arguments.Positional(4) ?? throw new ArgumentException("Name the account.");
+                    User user = await repository.UserAsync(userName) ?? throw new ArgumentException($"No account '{userName}'.");
+                    if (verb == "remove")
+                    {
+                        if (!await repository.RemoveMemberAsync(organisation.Id, user.Id, "admin"))
+                            throw new ArgumentException($"'{userName}' is not a member of '{name}', or is its last admin.");
+                        Console.WriteLine($"'{userName}' left '{name}'.");
+                        return 0;
+                    }
+                    string role = arguments.Value("role") ?? Repository.RoleMember;
+                    if (role is not (Repository.RoleAdmin or Repository.RoleMember))
+                        throw new ArgumentException("--role is admin or member.");
+                    if (!await repository.SetMemberAsync(organisation.Id, user.Id, role, "admin"))
+                        throw new ArgumentException($"'{userName}' is the last admin of '{name}': make someone else an admin first.");
+                    Console.WriteLine($"'{userName}' is a{(role == Repository.RoleAdmin ? "n admin" : " member")} of '{name}': it publishes {name}.* packages.");
+                    return 0;
+                }
+                case "show":
+                {
+                    OwnerInfo info = await registry.OwnerAsync(name) ?? throw new ArgumentException($"No account or organisation '{name}'.");
+                    Console.WriteLine($"{info.Name} ({info.Kind}){(info.Domain is { } domain ? " · verified domain " + domain.Domain : "")}");
+                    foreach (OrganisationMember member in info.Members)
+                        Console.WriteLine($"  {member.User,-24} {member.Role}");
+                    foreach (PackageSummary package in info.Packages)
+                        Console.WriteLine($"  package {package.Name} {package.Latest}");
+                    return 0;
+                }
+                default:
+                    return Print(Help, 64);
+            }
+        }
+
+        /// <summary><c>frogpkg admin domain …</c>: a verified domain is a badge on an owner, never part of a name.</summary>
+        private static async Task<int> DomainAsync(Arguments arguments, RegistryOptions options, Repository repository, string verb)
+        {
+            string owner = arguments.Positional(3) ?? throw new ArgumentException("Name the account or organisation.");
+            switch (verb)
+            {
+                case "claim":
+                {
+                    string domain = arguments.Positional(4) ?? throw new ArgumentException("Name the domain.");
+                    RegistryService registry = new(options, repository, options.OpenBlobs());
+                    OwnerDomain claim = await registry.ClaimDomainAsync(owner, domain, "admin");
+                    Console.WriteLine($"Ask '{owner}' to publish this DNS record, then check it and run 'frogpkg admin domain verified {owner}':");
+                    Console.WriteLine($"  {claim.RecordName}  TXT  \"{claim.RecordValue}\"");
+                    return 0;
+                }
+                case "verified" or "unverified":
+                {
+                    if (await repository.DomainAsync(owner) is null)
+                        throw new ArgumentException($"'{owner}' claims no domain: frogpkg admin domain claim {owner} <domain> first.");
+                    await repository.SetDomainVerifiedAsync(owner, verb == "verified" ? "admin:" + Environment.UserName : null);
+                    Console.WriteLine(verb == "verified" ? $"'{owner}' shows its domain badge." : $"'{owner}' no longer shows its domain badge.");
+                    return 0;
+                }
+                default:
+                    return Print(Help, 64);
             }
         }
 

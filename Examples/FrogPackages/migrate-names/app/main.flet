@@ -1,0 +1,5 @@
+// Run with: frog run
+// 'text' is the package's old name: it still resolves (to alice.text) until frog migrate rewrites this line.
+import text.{bracket, repeat};
+
+print(bracket("hello") + repeat("!", 3));

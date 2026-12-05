@@ -1411,13 +1411,25 @@ internal sealed class SourceModuleGraphBuilder
         if (!TryResolvePlatformFile(Path.GetFullPath(Path.Combine(root, Path.Combine(segments)) + ".flet"), module,
                 segments, pathSpan.Length > 0 ? pathSpan : span, out path))
             return false;
+        if (File.Exists(path))
+            return true;
+        // A package (or the project, when it is one) may import its own modules by its full name, owner first:
+        // frogengine.paged_list's files import frogengine.paged_list.codecs from <root>/paged_list/codecs.flet.
+        string? ownName = owner?.Name ?? _projectSettings.Manifest?.Package.Name;
+        if (FletPackageNaming.IsQualified(ownName) && segments.Length >= 2 &&
+            ownName == segments[0] + "." + segments[1])
+        {
+            return TryResolvePlatformFile(
+                FletInstalledPackageSet.ModuleBasePath(root, ownName!, segments.Skip(2)) + ".flet", module, segments,
+                pathSpan.Length > 0 ? pathSpan : span, out path);
+        }
         FletInstalledPackageSet installed = _projectSettings.InstalledPackages;
-        if (File.Exists(path) || !installed.TryGet(segments[0], out FletInstalledPackage? target) || target is null ||
+        if (!installed.TryResolveImport(segments, out FletInstalledPackage? target, out int consumed) || target is null ||
             ReferenceEquals(target, owner))
             return true;
 
         IReadOnlyList<string> visible = owner?.Dependencies ?? installed.DirectDependencies;
-        if (!visible.Contains(segments[0], StringComparer.Ordinal))
+        if (!visible.Contains(target.Name, StringComparer.Ordinal))
         {
             string moduleName = string.Join('.', segments);
             Report(
@@ -1446,9 +1458,11 @@ internal sealed class SourceModuleGraphBuilder
             path = string.Empty;
             return false;
         }
+        // The package's files sit under its short name: frogengine.paged_map.codecs and the old paged_map.codecs both
+        // read <root>/paged_map/codecs.flet.
         return TryResolvePlatformFile(
-            Path.GetFullPath(Path.Combine(target.RootDirectory, Path.Combine(segments)) + ".flet"), module, segments,
-            pathSpan.Length > 0 ? pathSpan : span, out path);
+            FletInstalledPackageSet.ModuleBasePath(target.RootDirectory, target.Name, segments.Skip(consumed)) + ".flet", module,
+            segments, pathSpan.Length > 0 ? pathSpan : span, out path);
     }
 
     /// <summary>

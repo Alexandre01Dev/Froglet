@@ -67,11 +67,18 @@ public sealed class FletInstalledPackageSet
 
     private FletInstalledPackageSet(
         IReadOnlyList<FletInstalledPackage> packages,
-        IReadOnlyList<string> directDependencies)
+        IReadOnlyList<string> directDependencies,
+        IReadOnlyDictionary<string, string>? aliases = null)
     {
         Packages = packages;
         DirectDependencies = directDependencies;
         _byName = packages.ToDictionary(package => package.Name, StringComparer.Ordinal);
+        // An old name finds the package it moved to, for imports written before 'frog migrate'.
+        foreach ((string alias, string target) in aliases ?? new Dictionary<string, string>())
+        {
+            if (_byName.TryGetValue(target, out FletInstalledPackage? package))
+                _byName.TryAdd(alias, package);
+        }
     }
 
     public static FletInstalledPackageSet Empty { get; } = new([], []);
@@ -79,10 +86,40 @@ public sealed class FletInstalledPackageSet
     /// <summary>Every installed package of the graph, ordered by name.</summary>
     public IReadOnlyList<FletInstalledPackage> Packages { get; }
 
-    /// <summary>The packages the project itself may import: its manifest's dependencies.</summary>
+    /// <summary>The packages the project itself may import: its manifest's dependencies, by their canonical names.</summary>
     public IReadOnlyList<string> DirectDependencies { get; }
 
+    /// <summary>The package installed under <paramref name="name"/>, or under the package an old name moved to.</summary>
     public bool TryGet(string name, out FletInstalledPackage? package) => _byName.TryGetValue(name, out package);
+
+    /// <summary>
+    /// The installed package an import path starts with, and how many of its segments name it: two for
+    /// <c>owner.name</c> (<c>import frogengine.paged_map.codecs.{…}</c>), one for a legacy name or an old name that
+    /// moved (<c>import paged_map.codecs.{…}</c>). The two-segment reading is tried first.
+    /// </summary>
+    public bool TryResolveImport(IReadOnlyList<string> segments, out FletInstalledPackage? package, out int consumed)
+    {
+        if (segments.Count >= 2 && _byName.TryGetValue(segments[0] + "." + segments[1], out package))
+        {
+            consumed = 2;
+            return true;
+        }
+        if (segments.Count >= 1 && _byName.TryGetValue(segments[0], out package))
+        {
+            consumed = 1;
+            return true;
+        }
+        package = null;
+        consumed = 0;
+        return false;
+    }
+
+    /// <summary>
+    /// The path of a module of <paramref name="packageName"/> without its <c>.flet</c> extension: the package's files sit
+    /// under its short name, whatever its owner (<c>frogengine.paged_map.codecs</c> → <c>&lt;root&gt;/paged_map/codecs</c>).
+    /// </summary>
+    public static string ModuleBasePath(string rootDirectory, string packageName, IEnumerable<string> rest) =>
+        Path.GetFullPath(Path.Combine(rootDirectory, Path.Combine([FletPackageNaming.ShortName(packageName), .. rest])));
 
     /// <summary>
     /// Loads the installed packages of the project whose manifest is <paramref name="manifest"/>.
@@ -182,14 +219,16 @@ public sealed class FletInstalledPackageSet
                 locked.Name,
                 locked.Version,
                 Path.GetFullPath(root),
-                metadata.Dependencies.Select(dependency => dependency.Name).ToArray(),
+                // A package published before owners declares its dependencies by their old names.
+                metadata.Dependencies.Select(dependency => packageLock.Canonical(dependency.Name)).ToArray(),
                 result.Manifest,
                 locked.GrantedCapabilities));
         }
 
         if (diagnostics.Count != errors)
             return null;
-        return new FletInstalledPackageSet(packages, declared.Select(dependency => dependency.Name).ToArray());
+        return new FletInstalledPackageSet(packages,
+            declared.Select(dependency => packageLock.Canonical(dependency.Name)).ToArray(), packageLock.Aliases);
     }
 
     private static string Plural(int count, string one, string many) => count == 1 ? $"1 {one}" : $"{count} {many}";
