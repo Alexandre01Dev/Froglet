@@ -1,0 +1,7 @@
+// android: Kotlin, through the JNI glue Froglet generates (android/FrogletHaptics.kt). 'as' names the Kotlin method.
+extern "kotlin:dev.froglet.haptics.FrogletHaptics" fun kotlinIsAvailable(): Bool as "isAvailable"
+extern "kotlin:dev.froglet.haptics.FrogletHaptics" fun kotlinVibrate(milliseconds: Int32): Bool as "vibrate"
+
+export fun isAvailable(): Bool { return kotlinIsAvailable() }
+
+export fun vibrate(milliseconds: Int32): Bool { return kotlinVibrate(milliseconds) }

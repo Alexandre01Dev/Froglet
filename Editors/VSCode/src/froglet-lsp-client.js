@@ -153,7 +153,7 @@ async function start(context, output) {
   } catch (error) {
     vscode.window.showErrorMessage(
       `Could not start froglet-lsp (from the ${resolved.origin}): ${error.message}. `
-      + "Set the user setting froglet.lsp.path or the FROGLET_LSP variable.");
+      + resolve.startFailureAdvice(workspacePath, resolved));
     client = null;
     return null;
   }

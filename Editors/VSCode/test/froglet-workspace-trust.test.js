@@ -15,7 +15,7 @@ const properties = manifest.contributes.configuration.properties;
 const executableSettings = Object.keys(properties).filter((name) => /\.(path|adapterPath)$/.test(name));
 
 test("every setting naming a program is restricted in untrusted folders", () => {
-  assert.deepEqual(executableSettings.sort(), ["froglet.debug.adapterPath", "froglet.lsp.path"]);
+  assert.deepEqual(executableSettings.sort(), ["froglet.cli.path", "froglet.debug.adapterPath", "froglet.lsp.path"]);
   const trust = manifest.capabilities.untrustedWorkspaces;
   assert.equal(trust.supported, "limited");
   assert.ok(trust.description.length > 40);

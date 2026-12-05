@@ -4,6 +4,7 @@ using Froglet.Compilation;
 using Froglet.Compilation.C;
 using Froglet.Hosting;
 using Froglet.Packages;
+using Froglet.Packages.Native;
 using Froglet.ProjectSystem;
 using Froglet.StandardLibrary.Http;
 
@@ -21,8 +22,10 @@ internal sealed partial class Cli
     /// </summary>
     private async Task<int> Build()
     {
-        FletBuildTarget target = _args.Value("target") is null ? FletBuildTarget.Native : FletBuildTargets.Parse(_args.Value("target"))
-            ?? throw new CliUsageException($"--target '{_args.Value("target")}' is not a target: native or web.");
+        string? platform = TargetPlatform();
+        if (_args.Flag("print-native-files"))
+            return PrintNativeFiles(platform);
+        FletBuildTarget target = platform is null ? FletBuildTarget.Native : FletPlatforms.TargetOf(platform);
         if (target == FletBuildTarget.Web)
         {
             if (_args.Flag("lib"))
@@ -39,8 +42,9 @@ internal sealed partial class Cli
         bool wantShared = _args.Flag("shared") || !_args.Flag("static");
 
         (string entry, FrogProject? project) = ResolveLibraryEntry();
-        // One code base for every target (FROGLET_SPEC.md §15.3): logic.native.flet, when there is one, is the native build's.
-        entry = FletBuildTargets.ResolveSourceFile(entry, FletBuildTarget.Native);
+        // One code base for every platform (FROGLET_SPEC.md §15.4.4): logic.android.flet, logic.mobile.flet or
+        // logic.native.flet, when there is one, is the build's.
+        entry = FletPlatforms.ResolveSourceFile(entry, platform ?? FletPlatforms.DefaultFor(FletBuildTarget.Native));
         string name = _args.Value("name") is { } requested
             ? FletCLibrary.IsValidName(requested)
                 ? requested
@@ -53,7 +57,7 @@ internal sealed partial class Cli
             await InstallBeforeRun(project);
 
         using HttpFletModule http = new(new FletEventLoop(), TextWriter.Null);
-        FletHost host = CreateHost(TextWriter.Null, InstalledNativeLibraries(project), http);
+        FletHost host = CreateHost(TextWriter.Null, InstalledNativeLibraries(project), http, platform);
         // The module, compiled with the glue its exported classes' members are called through (FletCLibrary.CompileSource).
         FletCLibraryResult library = FletCLibrary.CompileSource(File.ReadAllText(entry, Encoding.UTF8), entry, name, host,
             out FletCompilationResult compiled, Path.GetFileName(entry));
@@ -72,6 +76,9 @@ internal sealed partial class Cli
                 "frog explain " + library.Diagnostics[0].Code + " says why; Docs/froglet/c-abi.md lists what crosses the C ABI.");
             return FailureExitCode;
         }
+
+        IReadOnlyList<Froglet.Compilation.Foreign.FletForeignFile> foreign = Froglet.Compilation.Foreign.FletForeignBindings
+            .Generate(compiled.Module!.Externs, platform ?? FletPlatforms.DefaultFor(FletBuildTarget.Native));
 
         // What is exported but left out — a class member that cannot cross, an exported struct — said before building.
         foreach (FletCFallbackReason warning in library.Warnings)
@@ -96,13 +103,16 @@ internal sealed partial class Cli
             // static one names them itself (the report lists them).
             IReadOnlyList<string> linker = host.NativeLibraries?.GetLinkerArguments(
                 library.NativeLibraries, Path.GetDirectoryName(entry)) ?? [];
-            build = await BuildLibrary(compiler, library, output, wantStatic, wantShared, linker);
+            build = await BuildLibrary(compiler, library, output, wantStatic, wantShared, linker, foreign, platform);
             loader.Complete(success: build.Error is null);
         }
         if (build.Error is not null)
         {
             Fail("The C compiler rejected the library", Terminal.Truncate(build.Error.Trim(), 4000),
-                "That is a defect of frog build --lib, not of your module: please report it with the module.");
+                foreign.Any(file => file.Name == "froglet_foreign_jni.c") && build.Error.Contains("jni.h", StringComparison.Ordinal)
+                    ? "The Kotlin glue needs JNI: build for android with the NDK's clang, --cc " +
+                      "<ndk>/toolchains/llvm/prebuilt/<host>/bin/aarch64-linux-android30-clang."
+                    : "That is a defect of frog build --lib, not of your module: please report it with the module.");
             return FailureExitCode;
         }
 
@@ -118,6 +128,55 @@ internal sealed partial class Cli
         details.Add($"built with {Path.GetFileName(compiler)} in {FrogFormat.Duration(clock.Elapsed)}; the C sources are in " +
             DisplayPath(Path.Combine(output, "src")));
         Succeed($"Built the C library {name}", details);
+        return 0;
+    }
+
+    /// <summary>
+    /// <c>frog build --target &lt;platform&gt; --print-native-files</c> (FROGLET_SPEC.md §15.4.9): the systems' own files
+    /// for the platform — Info.plist and entitlements, AndroidManifest.xml, a Windows manifest, a .desktop file and a
+    /// Flatpak manifest — made from froglet.fletproj and platforms/&lt;platform&gt;/, written under
+    /// .frog/build/&lt;platform&gt;/ and printed, without building anything.
+    /// </summary>
+    private int PrintNativeFiles(string? platform)
+    {
+        platform ??= FletPlatforms.DefaultFor(FletBuildTarget.Native);
+        FrogProject project = CurrentProject("generate", "Run it inside a project: frog new hello, then frog build --target ios --print-native-files");
+        string manifestPath = Path.Combine(project.Directory, FletProjectManifest.DefaultFileName);
+        FletProjectManifestResult manifest = FletProjectManifest.Parse(File.ReadAllText(manifestPath, Encoding.UTF8), manifestPath);
+        if (!manifest.IsSuccess)
+        {
+            int manifestErrors = PrintDiagnostics(manifest.Diagnostics);
+            Fail($"froglet.fletproj has {FrogFormat.Count(manifestErrors, "error", "errors")}", null,
+                ExplainHint(manifest.Diagnostics) ?? "frog check lists every problem.");
+            return FailureExitCode;
+        }
+        Froglet.ProjectSystem.SystemFiles.FletSystemFilesResult files =
+            Froglet.ProjectSystem.SystemFiles.FletSystemFiles.Generate(manifest.Manifest!, platform, project.Directory);
+        int errors = PrintDiagnostics(files.Diagnostics);
+        if (!files.IsSuccess)
+        {
+            Fail($"The {platform} files cannot be made: {FrogFormat.Count(errors, "error", "errors")}", null,
+                ExplainHint(files.Diagnostics) ?? "frog explain <code> says why.");
+            return FailureExitCode;
+        }
+        string output = Path.Combine(project.Directory, ".frog", "build", platform);
+        Directory.CreateDirectory(output);
+        foreach (Froglet.ProjectSystem.SystemFiles.FletSystemFile file in files.Files)
+        {
+            string path = Path.GetFullPath(Path.Combine(output, file.Path));
+            if (!path.StartsWith(Path.GetFullPath(output) + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                continue;
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            if (file.SourcePath is { } source)
+            {
+                File.Copy(source, path, overwrite: true);
+                continue;
+            }
+            File.WriteAllText(path, file.Content, new UTF8Encoding(false));
+            _out.Line($"── {DisplayPath(path)}");
+            _out.Line(file.Content.TrimEnd('\n'));
+        }
+        Succeed($"Made the {platform} files", [DisplayPath(output)]);
         return 0;
     }
 
@@ -157,8 +216,15 @@ internal sealed partial class Cli
     /// previous library intact. Every step is deterministic: no timestamp, no absolute path in the outputs.
     /// </summary>
     private static async Task<LibraryBuild> BuildLibrary(string compiler, FletCLibraryResult library, string output,
-        bool wantStatic, bool wantShared, IReadOnlyList<string> linker)
+        bool wantStatic, bool wantShared, IReadOnlyList<string> linker,
+        IReadOnlyList<Froglet.Compilation.Foreign.FletForeignFile>? foreign = null, string? platform = null)
     {
+        foreign ??= [];
+        // The library's format: android is ELF whatever machine builds it (the NDK's clang runs on macOS and Windows
+        // too); any other target is built by the host's compiler, in the host's format.
+        bool android = platform == "android";
+        bool windows = !android && OperatingSystem.IsWindows();
+        bool apple = !android && OperatingSystem.IsMacOS();
         string staging = output + "." + Guid.NewGuid().ToString("N")[..12] + ".tmp";
         string sources = Path.Combine(staging, "src");
         Directory.CreateDirectory(sources);
@@ -166,11 +232,22 @@ internal sealed partial class Cli
         {
             await File.WriteAllTextAsync(Path.Combine(staging, library.HeaderFileName), library.Header);
             await File.WriteAllTextAsync(Path.Combine(sources, library.HeaderFileName), library.Header);
-            await File.WriteAllTextAsync(Path.Combine(sources, library.SourceFileName), library.Source);
+            // The Kotlin or Swift glue Froglet generated (FROGLET_SPEC.md §15.4.15): its C files are part of the library's
+            // one translation unit; the Kotlin check and the Swift shims go to the application's own project.
+            string source = library.Source + string.Concat(foreign
+                .Where(file => file.Name.EndsWith(".c", StringComparison.Ordinal))
+                .Select(file => $"\n#include \"{file.Name}\"\n"));
+            await File.WriteAllTextAsync(Path.Combine(sources, library.SourceFileName), source);
             foreach ((string file, string text) in FletCLibraryResult.SupportFiles)
                 await File.WriteAllTextAsync(Path.Combine(sources, file), text);
+            foreach (Froglet.Compilation.Foreign.FletForeignFile file in foreign)
+            {
+                await File.WriteAllTextAsync(Path.Combine(sources, file.Name), file.Content);
+                Directory.CreateDirectory(Path.Combine(staging, "bindings"));
+                await File.WriteAllTextAsync(Path.Combine(staging, "bindings", file.Name), file.Content);
+            }
 
-            string[] flags = LibraryCompilerFlags(sources);
+            string[] flags = LibraryCompilerFlags(sources, windows);
             List<string> produced = [library.HeaderFileName];
             if (wantStatic)
             {
@@ -179,7 +256,7 @@ internal sealed partial class Cli
                     [.. flags, "-c", library.SourceFileName, "-o", objectFile], sources, null);
                 if (code != 0)
                     return new LibraryBuild([], error);
-                string archive = OperatingSystem.IsWindows() ? library.Name + "_static.lib" : "lib" + library.Name + ".a";
+                string archive = windows ? library.Name + "_static.lib" : "lib" + library.Name + ".a";
                 (code, error) = await Archive(compiler, Path.Combine(staging, archive), objectFile, sources);
                 File.Delete(objectFile);
                 if (code != 0)
@@ -188,15 +265,21 @@ internal sealed partial class Cli
             }
             if (wantShared)
             {
-                string shared = OperatingSystem.IsWindows() ? library.Name + ".dll"
-                    : OperatingSystem.IsMacOS() ? "lib" + library.Name + ".dylib" : "lib" + library.Name + ".so";
+                string shared = windows ? library.Name + ".dll"
+                    : apple ? "lib" + library.Name + ".dylib" : "lib" + library.Name + ".so";
                 List<string> arguments = [.. flags, "-shared", library.SourceFileName, "-o", Path.Combine(staging, shared)];
-                if (OperatingSystem.IsMacOS())
+                if (apple)
                     arguments.AddRange(["-Wl,-install_name,@rpath/" + shared, "-Wl,-x"]);
-                else if (!OperatingSystem.IsWindows())
+                else if (!windows)
                     arguments.AddRange(["-Wl,-soname," + shared, "-s"]);
-                arguments.AddRange(linker);
-                if (!OperatingSystem.IsWindows())
+                // Android 15 devices may use 16 KB pages, and Google Play refuses a library whose segments are aligned
+                // to 4 KB for an application targeting it: NDK r28 and later align to 16 KB, older ones (the default of
+                // Android Gradle Plugin 8) are told to.
+                if (android)
+                    arguments.Add("-Wl,-z,max-page-size=16384");
+                // A MinGW toolchain's runtime is linked in, so the DLL needs only the system's (FrogNativeTools.LinkArguments).
+                arguments.AddRange(FrogNativeTools.LinkArguments(await FrogNativeTools.TargetAsync(compiler), linker));
+                if (!windows)
                     arguments.Add("-lm");
                 (int code, string error) = await Execute(compiler, arguments, sources, null);
                 if (code != 0)
@@ -210,7 +293,15 @@ internal sealed partial class Cli
             if (Directory.Exists(target))
                 Directory.Delete(target, recursive: true);
             Directory.Move(sources, target);
+            string bindings = Path.Combine(output, "bindings");
+            if (Directory.Exists(bindings))
+                Directory.Delete(bindings, recursive: true);
             List<string> files = [];
+            if (Directory.Exists(Path.Combine(staging, "bindings")))
+            {
+                Directory.Move(Path.Combine(staging, "bindings"), bindings);
+                files.AddRange(Directory.EnumerateFiles(bindings).Order(StringComparer.Ordinal));
+            }
             foreach (string file in produced)
             {
                 string destination = Path.Combine(output, file);
@@ -230,10 +321,10 @@ internal sealed partial class Cli
     /// The flags a library is compiled with: optimised, position independent, every symbol hidden but the exports,
     /// and the build folder mapped away so no absolute path reaches the output.
     /// </summary>
-    internal static string[] LibraryCompilerFlags(string sources)
+    internal static string[] LibraryCompilerFlags(string sources, bool windows)
     {
         List<string> flags = ["-std=c11", "-O2", "-fvisibility=hidden", "-ffile-prefix-map=" + sources + "=."];
-        if (!OperatingSystem.IsWindows())
+        if (!windows)
             flags.Add("-fPIC");
         return [.. flags];
     }

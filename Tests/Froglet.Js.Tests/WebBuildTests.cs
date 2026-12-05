@@ -534,6 +534,39 @@ public sealed class WebBuildTests
         }
     }
 
+    /// <summary>
+    /// A List and a Map that come back from a call through a function value keep their types in the typed lowering,
+    /// as a closure's typed cell does; the page prints what the virtual machine prints.
+    /// </summary>
+    [Fact]
+    public async Task FunctionValueResults_KeepTheirListAndMapTypes() => await AssertSamePrints(
+        """
+        record Named { name: String, n: Int }
+        fun items(f: fun(): List<Int>): Int {
+            List<Int> xs = f();
+            Int t = 0;
+            for (x in xs) { t += x; }
+            return t + xs.length * 100;
+        }
+        fun table(f: fun(): Map<String, Int>): Int {
+            Map<String, Int> m = f();
+            return m["b"] + m.length * 10;
+        }
+        fun names(r: Named, f: fun(): List<Named>): Int {
+            Int total = 0;
+            for (x in f()) { total = total * 10 + x.name.length; }
+            return total + run(fun(): Int => r.name.length + r.n);
+        }
+        fun run(f: fun(): Int): Int { return f(); }
+        export fun main() {
+            Named first = Named(name: "ab", n: 3);
+            print(items(fun(): List<Int> => [1, 2, 3]), table(fun(): Map<String, Int> {
+                Map<String, Int> m = {"a": 1, "b": 2};
+                return m;
+            }), names(first, fun(): List<Named> => [first, Named(name: "abcd", n: 1)]));
+        }
+        """);
+
     [Fact]
     public async Task Floats_ComputeAndPrintAsTheVirtualMachine() => await AssertSamePrints(
         """

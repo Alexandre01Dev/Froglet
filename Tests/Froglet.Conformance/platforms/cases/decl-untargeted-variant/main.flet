@@ -1,0 +1,6 @@
+fun gap(): Int { return 4 }
+
+@platform(windows)
+fun gap(): Int { return undefinedName }
+
+print(gap())

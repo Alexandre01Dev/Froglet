@@ -28,6 +28,11 @@ export FROG_HOME="$WORK/home"
 unset FROG_REGISTRY FROG_TOKEN
 trap '[[ "${KEEP:-0}" == "1" ]] && echo "kept: $WORK" || rm -rf "$WORK"' EXIT
 
+# The pages of doc-comment examples must be what the sources give (FILL=1 is how they are brought up to date).
+if [[ "${FILL:-0}" != "1" ]]; then
+    python3 -I "$HERE/tools/doc-examples.py" --check
+fi
+
 failed=0
 for name in "${ORDER[@]}"; do
     [[ -d "$HERE/$name" && -f "$HERE/$name/froglet.fletproj" ]] || continue

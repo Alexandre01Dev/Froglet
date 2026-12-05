@@ -1,0 +1,5 @@
+print(when platform {
+    apple => "apple"
+    linux, android => "linux kernel"
+    windows => "nt"
+})

@@ -1,0 +1,7 @@
+# A constant's variants share one type; each has its own value.
+run windows
+  > 4
+run android
+  > 8
+run ios
+  > 8

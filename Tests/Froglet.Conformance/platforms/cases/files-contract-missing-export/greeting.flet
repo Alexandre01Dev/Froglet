@@ -1,0 +1,2 @@
+export fun word(): String { return "base" }
+export fun other(): Int { return 1 }

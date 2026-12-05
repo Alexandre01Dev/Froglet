@@ -1,0 +1,2 @@
+# std.process stands for the process capability: used without 'capability process', FLET4202 at the include.
+diagnostic error FLET4202 main.flet:1:9

@@ -1,0 +1,5 @@
+# A statement arm is a block; its locals do not leak.
+run android
+  > droid
+run ios
+  > apple

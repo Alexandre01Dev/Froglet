@@ -25,7 +25,9 @@ public sealed record FletCCompilationResult(string? Source, string? EntryPointNa
     /// library or symbol is then the linker's error, reported when the binary is built rather than when it runs.
     /// </summary>
     public IReadOnlyList<string> NativeLibraries =>
-        Externs.Select(declaration => declaration.Library).Distinct(StringComparer.Ordinal).ToArray();
+        // A Kotlin or Swift extern is no library to link: its glue is compiled into the library (FletForeignBindings).
+        Externs.Where(declaration => declaration.ForeignLanguage is null)
+            .Select(declaration => declaration.Library).Distinct(StringComparer.Ordinal).ToArray();
 
     /// <summary>
     /// For a program compiled with an entry function: that function's C name. It is static, like every
@@ -668,6 +670,12 @@ public sealed class FletCCompiler
                 builder.Append("void ").Append(CTypeNames.ExternName(release)).Append("(void *) FROGLET_EXTERN_SYMBOL(")
                     .Append(release).AppendLine(");");
             }
+        }
+
+        if (externs.Any(declaration => declaration.ForeignLanguage is not null))
+        {
+            builder.AppendLine("/* The generated Kotlin and Swift glue's error channel (FletForeignBindings). */");
+            builder.AppendLine("void fletforeign_raise(FrogletStatus *status);");
         }
 
         prototypes = builder.AppendLine().ToString();

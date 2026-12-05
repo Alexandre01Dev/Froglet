@@ -1,0 +1,13 @@
+abstract fun pidIsPositive(): Bool
+
+@platform(windows)
+extern "kernel32" fun GetCurrentProcessId(): UInt32
+@platform(linux)
+extern "c" fun getpid(): Int32
+
+@platform(windows)
+fun pidIsPositive(): Bool { return Int(GetCurrentProcessId()) > 0 }
+@platform(linux)
+fun pidIsPositive(): Bool { return Int(getpid()) > 0 }
+
+print(pidIsPositive())

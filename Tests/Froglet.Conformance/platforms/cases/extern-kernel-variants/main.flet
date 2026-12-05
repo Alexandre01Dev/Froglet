@@ -1,0 +1,17 @@
+abstract fun ticks(): Int
+
+@platform(windows)
+extern "kernel32" fun GetTickCount64(): UInt64
+@platform(apple)
+extern "c" fun mach_absolute_time(): UInt64
+@platform(linux, android)
+extern "c" fun clock(): Int64
+
+@platform(windows)
+fun ticks(): Int { return Int(GetTickCount64()) }
+@platform(apple)
+fun ticks(): Int { return Int(mach_absolute_time()) }
+@platform(unix)
+fun ticks(): Int { return Int(clock()) }
+
+print(ticks() >= 0)

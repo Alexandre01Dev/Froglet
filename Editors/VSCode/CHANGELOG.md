@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Run works outside the engine: where no `Core/Core.csproj` is above the file (the froglet repository, a project of
+  one's own), the Froglet CLI runs it through `frog run` — `froglet.cli.path`, the checkout's build of
+  `Tools/FrogCli` (else `dotnet run --project Tools/FrogCli`), or `frog` on the PATH, with the workspace trust rules
+  of the language server. With none found, the message says how to build it.
+- When the language server cannot start in a froglet checkout with no build of it, the message gives the build
+  command (`dotnet build Tools/FrogletLanguageServer -c Release`).
 - Add a Froglet debugger (`debuggers` contribution, type `froglet`): launch a `.flet` file or a project, F5 without
   a `launch.json`, breakpoints with conditions, hit counts and log points, stepping, pause, typed variables, watch
   and hover expressions on dotted names, and stops on uncaught runtime errors. The adapter is `froglet debug`, found

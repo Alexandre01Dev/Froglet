@@ -1941,7 +1941,7 @@ Stack trace:
 | `FLET2xxx` except `FLET27xx` | Froglet runtime errors |
 | `FLET27xx` | host analyzers and suppression directives |
 | `FLET3xxx` | bindings and engine errors |
-| `FLET4xxx` | modules and files |
+| `FLET4xxx` | modules and files (`FLET41xx` platforms, `FLET42xx` capabilities and application settings, §15.4) |
 | `FLET5xxx` | real-time constraints and budgets |
 | `FLET9xxx` | compiler or VM internal failures |
 
@@ -2781,7 +2781,7 @@ names; keywords, captures, annotations, parameters, `call` names and `interfaces
 are ASCII letters, digits, `.`, `_` and `-`; punctuation is one to three ASCII symbols (`FLET1743`). A syntax may not
 start with a core Froglet keyword (every lexer keyword and the contextual words `async await extern match record step
 strict type with native module package feature new let yield case default switch do`), and an annotation may not be
-named like one or like `@allow` (`FLET1744`); the reader refuses such a package and activation refuses one a host
+named like one or like `@allow` or `@platform` (§15.4.5) (`FLET1744`); the reader refuses such a package and activation refuses one a host
 built in C#. Two installed packages claiming the same leading keyword or annotation name is `FLET1745`, naming both
 packages and features, whether or not both are activated. Lowering a module spends at most 100 000 units plus 16 per
 source character (a node visited inside an expansion, a declaration produced, 64 characters of generated text); a
@@ -2909,8 +2909,8 @@ manifest lines (for example `web`, `server`, `db`). All claimed lines of a manif
 provider, which returns diagnostics (mapped to the manifest) and a typed configuration object retrievable from the
 compilation result; a throwing provider reports `FLET1511`. Built-in words (`include`, `feature`, `package`,
 `startup`, `edition`, and the library-package words of §15.1.2: `name`, `version`, `froglet`, `description`,
-`license`, `author`, `repository`, `keywords`, `dependency`, `native`, `registry`, `capabilities`, `upstream`) cannot
-be claimed, and a first
+`license`, `author`, `repository`, `keywords`, `dependency`, `native`, `registry`, `capabilities`, `upstream`, and
+those of §15.4: `platforms`, `capability`, `app`, `windows`, `macos`, `linux`, `android`, `ios`) cannot be claimed, and a first
 word no provider claims is still rejected with `FLET1501`, so existing manifests parse exactly as before.
 
 ### 15.1.2 Library Packages
@@ -3184,7 +3184,8 @@ if (platform.isWeb() && platform.isMobile()) { print("a phone's browser"); }
 **Per-target files.** A source module `dir/name.flet` may have `dir/name.web.flet` or `dir/name.native.flet` beside
 it. For that target the per-target file replaces the whole module, so it declares everything the module exports.
 The rule applies to modules found by name (`include`, `import`) and to the entry file; an include by explicit path
-is not redirected. Only what differs belongs in a per-target file.
+is not redirected. Only what differs belongs in a per-target file. §15.4.4 extends the rule to the operating systems (`name.ios.flet`,
+`name.phone.flet`) and checks that every file of a module exports the same contract.
 
 **The page.** A page's root element carries two attributes, the values of `name()` and `form()` (LILYFRAME_MOBILE_PLAN.md
 §9), so that its CSS can follow them next to its media queries (`[data-form-factor=mobile] button { min-height: 44px; }`):
@@ -3222,6 +3223,673 @@ rest with a diagnostic at the source line:
 - exports a page cannot call (`FLETJS008`);
 - `extern`.
 
+### 15.4 Platforms and Application Settings
+
+> Stage: implemented in the C# compiler and `frog` on 2026-12-03, with the defaults of `docs/platforms/QUESTIONS.md`
+> (decided that day), the kernel families `apple` and `unix`, `std.process` and Kotlin and Swift through `extern`
+> (§15.4.15) included; §15.4.14 is decided, not implemented. Rationale, prior art and the code each part touches: `docs/PLATFORMS-DESIGN.md`. Conformance
+> cases: `Tests/Froglet.Conformance/platforms/`, run by `PlatformConformanceTests`. Not implemented yet: the language
+> server's hover, code lenses, fixes and completions (§15.4.11), `FletHostBuilder.AddModuleInterface`, `@platform` in
+> `.fleti` files, per-member platforms of a native module and of the generator's member attributes (§15.4.7),
+> `FletLoweringContext.Platforms` (§15.4.10), `frog add --partial` and the registry (`docs/PLATFORMS-DESIGN.md` §8), and
+> `std.permissions` on the mobile hosts and the web (lot P7).
+
+One source tree builds for every target (§15.3). This section adds the operating systems: how a project names the
+platforms it ships on, how code that differs from one platform to another is written and checked, and how the
+settings the systems require — permissions and their reasons, identity, the files a store reads — come from
+`froglet.fletproj`.
+
+Three axes, decided at different times:
+
+| Axis | Values | Decided | Read by |
+|---|---|---|---|
+| target | `native`, `web` | when compiling | `platform.target()`, `name.native.flet`, `name.web.flet` (§15.3) |
+| platform | `windows`, `macos`, `linux`, `android`, `ios`, `web` | when compiling (this section) | `@platform(...)`, `name.ios.flet`, `when platform` |
+| form | `mobile`, `tablet`, `desktop` | when running | `platform.form()`, a page's `data-form-factor` |
+
+A phone and a tablet are not platforms: an iPad runs `ios`, an Android tablet runs `android`, and one binary serves
+both shapes, so the shape is the form, read at run time. A component is a function that returns its element
+(`component` is the `core.ecs` package's keyword), so everything this section says of functions holds for components.
+
+#### 15.4.1 Platform names
+
+```text
+by device:  desktop = windows, macos, linux        mobile = android, ios
+by kernel:  unix = linux, macos, android, ios      apple = macos, ios
+native = every platform but web                    web
+```
+
+| Level | Names | Stands for |
+|---|---|---|
+| 3, platform | `windows`, `macos`, `linux`, `android`, `ios`, `web` | itself; the values of `platform.name()` and of a page's `data-platform` |
+| 2, family | `desktop`, `mobile` | `windows macos linux`; `android ios` (their tablets included) |
+| 2, family | `apple`, `unix` | `macos ios`; `linux macos android ios` (`android` is not `linux`) |
+| 1, target | `native` | every platform but `web` |
+
+`web` is both a target and a platform. The names are not keywords: they are recognized only where this section
+uses them. The families overlap, as Kotlin's hierarchical source sets do (`appleMain`, `nativeMain`).
+
+**Precision.** A name is **more precise** than another when the platforms it stands for are a strict part of the
+other's: `ios` is more precise than `apple`, `apple` than `unix`, `mobile` than `unix`, `unix` than `native`. Two
+names neither of which is part of the other — `apple` and `mobile`, `desktop` and `unix` — are not comparable. Where
+several declarations or files cover a platform, the most precise is chosen (§15.4.4, §15.4.5); two that are equally
+precise, or not comparable, are an error that names them (`FLET4124`, `FLET4128`).
+
+`mobile` and `desktop` are also values of the device's form (`platform.form()`, decided at run time): as a platform
+name, `mobile` is the family of android and ios, whatever the shape of the device. `tablet` is a form only:
+`@platform(tablet)` is `FLET4101`, whose message says that a tablet runs android or ios, of the family `mobile`.
+
+#### 15.4.2 The project's platforms
+
+```text
+platforms desktop mobile        # windows macos linux android ios
+platforms windows macos android ios web
+```
+
+`platforms` lists, on one line, names of any level; the **targeted platforms** are the platforms they stand for. An
+unknown name is `FLET4101`, with the nearest name (`macOS` → `macos`, `win` → `windows`, `phone` → `mobile`,
+`browser` → `web`); a second `platforms` line or one with no name is `FLET4102`; a name another name of the line
+already covers is the warning `FLET4111`.
+
+Without a `platforms` line, the targeted platforms are the compilation platform alone, so a project written before
+this section compiles as before and nothing in it is required for another platform.
+
+**The compilation platform.** Every compilation is for one platform. A host chooses it with
+`FletHostBuilder.ForPlatform("android")`, which implies the target (`ForTarget(FletBuildTarget.Web)` and
+`ForPlatform("web")` are the same); without it, the platform is `web` for the web target and, for the native target,
+the operating system the compiler runs on (what `platform.name()` answers on the virtual machine). `frog` takes the
+same names after `--target`: `frog build --lib --target android --cc <ndk-clang> …`, `frog build --target web`, and
+`--target native` keeps meaning the machine's own platform. Compiling for a platform the `platforms` line does not
+list is `FLET4103`.
+
+`std.platform` does not change: `target()` is a constant of the build; `name()` and `form()` are what §15.3 says,
+answered at run time (a page's host may report another device than the one compiled for, in a preview).
+
+#### 15.4.3 Selection and validity
+
+**Selecting** the program for a platform P is a pure function of the project and of P. It runs after parsing and
+after extension lowering (§15.1), before names are resolved and types checked:
+
+1. each module is resolved to one file (§15.4.4);
+2. in each module, each declaration group keeps one declaration, or none (§15.4.5);
+3. each `when platform` is replaced by the arm that covers P (§15.4.6).
+
+The result is an ordinary Froglet program in which nothing of this section remains. The type checker, the analyzers
+and every backend (the VM, typed IL, native C, the web build) see only it.
+
+**Validity.** A project is valid when the program selected for **each targeted platform** is valid. Every
+compilation checks all of them — `frog check`, `frog build`, the language server, whatever the compilation platform —
+and generates code for the compilation platform only. A diagnostic found in the programs of several platforms is
+reported once; one found in some of them only ends its message with the platforms it holds on
+(`… (on linux)`). A missing Linux implementation is therefore found on a Windows machine before anyone builds for
+Linux, where Rust's `cfg`, Kotlin Multiplatform and .NET MAUI find it only when building for that platform.
+
+Besides, three rules span platforms, so that what a call means does not depend on where it runs: the declarations
+of one group share one signature (§15.4.5), the files of one module export one contract (§15.4.4), and the arms of a
+`when platform` value share one type (§15.4.6).
+
+Code for a platform that is not targeted — a file, a declaration, an arm, a settings line — is neither checked nor
+compiled; it is reported by the warning `FLET4110`, once, so that it does not rot unseen.
+
+An implementation may check each declaration once, under the set of platforms it serves, instead of selecting one
+program per platform, provided its diagnostics are those of the definition above (`docs/PLATFORMS-DESIGN.md` §4).
+
+#### 15.4.4 Per-platform files
+
+This generalizes the per-target files of §15.3. A source module `dir/name.flet` may have, beside it,
+`dir/name.<n>.flet` for any name `<n>` of §15.4.1. For a platform P, the module is the file whose name covers P at
+the most precise name (§15.4.1): `name.ios.flet`, else `name.apple.flet` or `name.mobile.flet`, else
+`name.unix.flet`, else `name.native.flet`, else `name.flet`. Two files that cover P and neither of which is more
+precise (`camera.apple.flet` and `camera.mobile.flet` for ios) are `FLET4128`, at the module path. The file
+replaces the whole module, and the rules of §15.3 hold unchanged: the redirection applies to modules found by name
+(`include`, `import`) and to the entry file, not to an include by explicit path.
+
+- **The contract.** When `name.flet` exists it is the module's contract: every other file of the module exports the
+  same names, each with the same kind and signature (a function's parameters, their defaults and its result; a
+  variable's type; a record's fields; an enum's variants; a class's, struct's or interface's public members).
+  A missing export or a difference is `FLET4120`, naming both files. A file may export more than the contract —
+  names only its platforms' code uses, as a web file's web-only helpers (§15.3) —; a use of such a name from another
+  platform's program is an unknown name there. `name.flet` may hold the code every other platform runs, or only
+  `abstract` functions (§15.4.5) when each targeted platform has a file of its own. Without `name.flet`, the files of
+  the module agree with each other the same way (`FLET4120` against the most general of them). This check is new
+  for `.web.flet` and `.native.flet` files, which §15.3 already required to declare everything the module exports.
+- **A missing file.** A module that the program selected for P includes or imports, and that has no file covering P,
+  is `FLET4121`: "module `camera` has no file for linux". Its fixes: add `camera.linux.flet` (or `camera.desktop.flet`,
+  `camera.native.flet`, `camera.flet`), or remove `linux` from `platforms`.
+- **An untargeted file** (`camera.windows.flet` in a project without `windows`) is `FLET4110`. A project without a
+  `platforms` line targets its compilation platform only, and its per-target files of §15.3 (`name.web.flet` beside
+  `name.native.flet`) are not reported: it compiles as before.
+- **`tablet` is not a platform suffix.** `name.tablet.flet` is a form variant of `LILYFRAME_FLETX_MOSS_PLAN.md` §2.4,
+  chosen at run time; this section never selects it. `name.mobile.flet` and `name.desktop.flet` are the families'
+  files: the `.fletx` plan's form variants of those two shapes take the platform suffix first and the form last
+  (`TreeItem.ios.tablet.fletx`), and its `mobile` and `desktop` form variants are to be renamed by that plan.
+
+#### 15.4.5 Per-platform declarations
+
+```flet
+include std.dom;
+
+/// The live picture of a camera, as an element of the page.
+export abstract fun CameraPreview(facing: String = "back"): Element
+
+@platform(mobile)
+export fun CameraPreview(facing: String = "back"): Element {
+    return phonecamera.preview(facing)
+}
+
+@platform(windows, macos)
+export fun CameraPreview(facing: String = "back"): Element {
+    return webcam.preview(facing)
+}
+```
+
+With `platforms windows macos android ios`, this module is complete. With `platforms desktop mobile`, it is `FLET4122`:
+"`CameraPreview` has no implementation for linux", whose fixes are the three of §15.4.11. Nothing is ever required
+for a platform the project does not list.
+
+**`@platform`.** The annotation names one or more platform names of §15.4.1, separated by commas. It is a core
+annotation, like `@allow` (§12): no extension package may declare an annotation named `platform` (`FLET1744`). It
+precedes, at module scope, a function, an `extern` (§14.6), a variable (`var`, `const`) or a type (class, struct,
+record, enum, interface, newtype), and may follow other annotations. Anywhere else — a class member, a local, a
+statement — or twice on one declaration, it is `FLET4126`. An unknown name, or `tablet`, is `FLET4101`.
+
+**Groups.** In one module, the declarations of one name and kind form a group. The declaration without `@platform`
+is the group's **base**, those with it its **variants**. When a function's name has several bases — an overload set
+(§10) — each variant belongs to the base with the same parameter types, and a variant that matches none is
+`FLET4125`, naming the overloads. Two bases with one signature are the existing duplicate-declaration errors.
+
+**`abstract fun` at module scope** declares a function without a body: the contract of its group, which the variants
+implement. An abstract function at module scope has no body (`FLET4127` otherwise), and only a base can be abstract
+(`FLET4127`). Externs have no body either: they take `@platform` like functions, so the C symbols of one platform
+are declared beside the code that calls them:
+
+```flet
+export abstract fun processId(): Int
+
+@platform(windows)
+extern "kernel32" fun GetCurrentProcessId(): UInt32
+@platform(unix)
+extern "c" fun getpid(): Int32
+
+@platform(windows)
+export fun processId(): Int { return Int(GetCurrentProcessId()) }
+@platform(native)
+export fun processId(): Int { return Int(getpid()) }
+@platform(web)
+export fun processId(): Int { return 0 }
+```
+
+On `windows` the variant that names it wins over the one that names `native`, whose body, calling `getpid`, is not in
+the Windows program; on the `unix` systems, `getpid` is declared.
+
+**Selection** keeps, for the platform P, the most precise variant covering P (§15.4.1): a variant that names `ios`
+beats one that names `apple`, which beats one that names `unix`, which beats one that names `native`. A variant
+covers P through the most precise of its names. When no variant covers P, the base is kept if it has a body (it is
+the default); an abstract base with no variant for P is `FLET4122`; a group with no base and no variant for P is
+absent from the program selected for P. Two variants that cover P equally precisely (`@platform(ios)` and
+`@platform(ios, android)`) are `FLET4124`; two that cover P and neither of which is more precise (`@platform(apple)`
+and `@platform(mobile)` on ios) are `FLET4128`, each naming both and P — a variant for P itself settles it. A variant
+that covers no targeted platform is `FLET4110`.
+
+**One signature.** A variant has the base's signature exactly: its parameters (names, types, `ref`, and default
+expressions, compared token by token), its result, `async`, its type parameters and `export`. A group without a base
+holds its variants to one signature among themselves. A difference is `FLET4125`. A variable's variants have one
+declared type; each may have its own initial value. A variant's documentation comment may differ; the language
+server shows the base's first.
+
+**Types are restricted, never varied.** A type may carry `@platform`, which makes it absent from the programs of the
+other platforms, but a group of types has one declaration: a second is the ordinary duplicate error. A type whose
+implementation differs per platform goes in a per-platform file (§15.4.4), or behind an interface that an
+`abstract fun` creates — the same advice Kotlin gives for its expect classes, which remain in beta.
+
+**Availability.** A declaration is available on the platforms whose selected programs keep one declaration of its
+group. Using a name — a call, a reference, a type annotation, an `is` test — in a program where it is absent is
+`FLET4123`, anchored at the use: "`vibrate` is not available on linux: it is declared for android, ios
+(haptics.flet:3)". An import or include of such a declaration is not an error by itself; a use is. Common code
+reaches a platform's declarations through an abstract function, a per-platform file or a `when platform` arm.
+
+#### 15.4.6 `when platform`
+
+```flet
+var corner = when platform {
+    ios => 12px
+    android => 8px
+    desktop, web => 4px
+}
+
+when platform {
+    mobile => { haptics.vibrate(10ms) }
+    _ => {}
+}
+```
+
+`when` is contextual: it starts this construct only when `platform` and `{` follow, at the start of a statement or
+of an expression; `on … when …` (§10) is unchanged. Each arm is one or more platform names separated by commas, or
+`_`, then `=>`, then a block or an expression in a statement, an expression in a value. Arms are separated as in
+`match` (§9).
+
+- Every targeted platform is covered by exactly one arm or by `_`: a missing one is `FLET4140`, naming it; one
+  covered twice is `FLET4141` (`mobile => …` then `ios => …`, or `apple => …` then `unix => …`). Because arms never
+  overlap, their order does not matter.
+- `_` covering no targeted platform is the warning `FLET4142`; an arm covering no targeted platform is `FLET4110`.
+- Selection replaces the construct by the arm covering P: its block, or its expression.
+- In a value, the arms have one type, as an `if` expression's branches (`FLET1299`).
+
+`when platform` is resolved when compiling: it costs nothing at run time and is not a run-time test of
+`platform.name()`, which keeps its meaning.
+
+#### 15.4.7 Availability of native modules, interface files and packages
+
+- **Native modules.** `FletModuleInfo.Platforms` says where a module exists (by default everywhere), and a function's
+  or member's interface may narrow it (`FletNativeFunctionInterface`, `FletNativeMemberInterface`); the source
+  generator takes `Platforms = "mobile"` on `[FletModule]`, `[FletFunction]`, `[FletType]`, `[FletMethod]`,
+  `[FletProperty]` and `[FletEvent]`. A module or member absent on P is absent from the program selected for P, and
+  using it is `FLET4123`, naming where it exists.
+- **Checking what this machine cannot run.** A Windows machine has no implementation of an Android-only module, yet
+  checks the Android program. A host therefore registers a module's interface without its implementation
+  (`FletHostBuilder.AddModuleInterface(path)`, a `.fleti` file, §14.3): a program that uses it is checked, and is
+  never run on this machine.
+- **Interface files** write the same facts with the same annotation, generated from the metadata:
+
+  ```flet
+  @platform(mobile)
+  module haptics;
+
+  /// Vibrates for the given time.
+  native fun vibrate(duration: Duration): Void;
+  ```
+
+- **`extern`** declarations take `@platform` like functions (§15.4.5).
+- **Library packages.** A package's own `platforms` line says where it works; without one it is taken to work
+  everywhere, as before. The program selected for P that includes or imports a module of a package whose
+  `platforms` exclude P is `FLET4123`, naming the package. `FletCompilation.CompileAsPackage` checks a package for
+  every platform of its own line. `frog add` and the registry use the same line (`docs/PLATFORMS-DESIGN.md` §8).
+
+#### 15.4.8 Capabilities
+
+Two manifest words, two questions:
+
+- `capabilities` (§15.1.2) says what a **package's code** may reach — a supply-chain rule, checked when compiling.
+- `capability` says what an **application** asks of the system it runs on — the user's approval, a permission
+  prompt, the declarations a store reads. LilyFrame's hosts already read these lines from `froglet.fletproj`
+  (`capability fs <folder>`, `capability net <origin>…`, `capability pty`; `lilyframe-host/src/grants.rs`): a line
+  is a request, granted only once the user approves it.
+
+This section makes `capability` a word of the manifest itself, adds the device capabilities and checks them.
+
+```text
+capability camera "Photograph the documents you scan."
+capability microphone "Record voice notes."
+capability location "Show the shops near you." approximate
+capability notifications
+capability local-network "Find printers on your network." _ipp._tcp
+```
+
+A line is `capability <name>` followed by words, a word in double quotes when it holds a space;
+`capability <name> off` withdraws an earlier line, as LilyFrame reads it. For a device capability, the first quoted
+word is the **reason**, which the system shows when it asks the user (at most 1 000 characters); the other words are
+the options of the table.
+
+| Name | What the application reaches | Options |
+|---|---|---|
+| `camera` | the cameras | |
+| `microphone` | audio input | |
+| `location` | the device's position while the app is in use | `approximate` (no precise position) |
+| `location-background` | the position while the app is in the background (implies `location`) | `approximate` |
+| `photos` | the user's photo library, to read | |
+| `photos-add` | the photo library, to add pictures only | |
+| `notifications` | notifications the app posts | |
+| `push` | notifications a server sends | `development` (Apple's sandbox environment) |
+| `bluetooth` | Bluetooth devices | |
+| `contacts` | the user's contacts, to read | |
+| `background-audio` | playing audio in the background | |
+| `background-tasks` | work the system schedules in the background | the tasks' identifiers |
+| `local-network` | devices on the local network, discovery included | Bonjour service types (`_ipp._tcp`) |
+| `process` | the system's programs, started by `std.process` (no system asks: no reason needed) | |
+
+A name that is not in this table is a **host capability**: one the host registers
+(`FletHostBuilder.AddCapability(name)`; `frog` registers LilyFrame's `fs`, `fs-read`, `pty`, `node`, `net`,
+`storage`, `clipboard-read`, `clipboard-write`, `trusted-bytecode`, `open-external`, `plugin`, `froglet-native`),
+whose words the host alone reads. A name neither table knows is `FLET4201`, with the nearest name.
+
+Checks, each on the programs selected for the targeted platforms:
+
+- A module stands for the device capability its `FletModuleInfo.Capability` names (`camera` for a camera module, as
+  `net` for `http`). Using such a module without the manifest's `capability` line is `FLET4202`, anchored at the
+  include, import or use: "`phonecamera` uses the camera: add `capability camera "<why your app uses it>"`".
+- A device capability requested and stood for by no module used in any selected program is the warning `FLET4203`.
+  Capabilities no module stands for (`background-audio`, `background-tasks`, `local-network`, `push`) are exempt.
+- A device capability without a reason, when a targeted platform shows one, is `FLET4204`: `ios` and `macos` for
+  `camera`, `microphone`, `location`, `location-background`, `photos`, `bluetooth`, `contacts` and `local-network`;
+  `ios` alone for `photos-add`. Apple terminates an app that asks without one.
+- A malformed line — a reason that is not the first word, an option the table does not list, a repeated name — is
+  `FLET4206`.
+- A device capability that the package format of a targeted platform has no way to declare (`contacts` or `push` in
+  a Flatpak) is the warning `FLET4207`: the application must ask for it through a fragment (§15.4.9).
+- A package whose code reaches a device capability declares it in its `capabilities` line and the project grants it
+  in `frog.lock`, exactly as for `net` (`FLET1736`, `FLET1737`); the project still requests it with its own
+  `capability` line (`FLET4202`). `frog add` names the device capabilities a package asks for.
+
+**The system's programs.** `std.process` starts a program of the system the application runs on — `uname`, `cmd`,
+`sw_vers` — the native-command half of calling each system natively, the other half being `extern` with
+`@platform` (§15.4.5). It stands for `process`: an application requests it with `capability process` (`FLET4202`
+otherwise), and a package declares it in its `capabilities` line (`FLET1736` otherwise). It exists on windows,
+macos, linux and android (§15.4.7): iOS and the web start no other program.
+
+| Function | Result |
+|---|---|
+| `run(program: String, arguments: List<String> = []): Int` | runs the program and waits for it; its exit code |
+| `output(program: String, arguments: List<String> = []): String` | runs it and returns what it printed on its standard output; an exit code other than 0 fails |
+
+No shell is involved: the program is started directly and each argument reaches it as one argument, so text from the
+program's data cannot become another command. A program runs at most 30 seconds and prints at most 1 MiB (a host may
+choose other bounds); a program that cannot start, passes a bound, or fails `output` is the run-time error `FLET3005`.
+One command per system is chosen with `when platform`:
+
+```flet
+include std.process as process;
+
+fun systemName(): String {
+    return when platform {
+        windows => process.output("cmd", ["/c", "ver"]).trim()
+        macos => process.output("sw_vers", ["-productName"]).trim()
+        linux, android => process.output("uname", ["-s"]).trim()
+        ios => "iOS"
+    }
+}
+```
+
+**At run time**, `std.permissions` asks the system:
+
+| Function | Result |
+|---|---|
+| `status(name: String): String` | `"granted"`, `"limited"` (a part only: some photos, an approximate position), `"denied"`, `"prompt"` (the system has not asked yet) or `"unavailable"` (the device or the system has none) |
+| `request(name: String, done: fun(String): Void): Void` | asks the system when it must, then calls `done` once with the new status |
+
+The name is a string literal naming a device capability the manifest requests (`FLET4205`). Where a capability needs
+no permission (a Windows `.exe`, a Linux package outside Flatpak), the status is `"granted"` unless the system is known
+to refuse it. `request` takes a function rather than returning a `Future`, because native C has no `async` (§10.1).
+
+What each capability becomes on each platform is §15.4.9's table.
+
+#### 15.4.9 Application settings
+
+Settings come in four layers, from the most common to the most particular: (a) the identity, (b) the capabilities of
+§15.4.8, (c) the settings of one platform, (d) fragments of the systems' own files.
+
+**Principle.** The systems' files — `Info.plist` and the entitlements on Apple systems, `AndroidManifest.xml`, a
+Windows executable's application manifest or an MSIX package's `AppxManifest.xml`, a `.desktop` file, a Flatpak
+manifest, an AppStream metainfo file — are products of the build. `frog` writes them under `.frog/build/<platform>/`
+at each build, from the manifest and the fragments; they are never committed nor edited by hand, and the same inputs
+give the same bytes. `frog build --target <platform> --print-native-files` prints them without building.
+
+**(a) Identity.** `name`, `version` and `description` (§15.1.2) are the application's, with these lines:
+
+| Line | Meaning | Default |
+|---|---|---|
+| `app id <reverse-dns>` | the identifier (`CFBundleIdentifier`, Android's `applicationId`, the MSIX identity's `Name`, the Flatpak and `.desktop` id) | none: packaging needs it (`FLET4214`) |
+| `app title "<text>"` | the name users see | `name` |
+| `app build <n>` | the build number, a positive integer that grows at each upload (`CFBundleVersion`, `versionCode`) | major × 1 000 000 + minor × 1 000 + patch of `version` |
+| `app icon <path>` | a square PNG of at least 1024 pixels, or an SVG; every size each system wants is made from it | none |
+| `app orientation <portrait \| landscape>…` | the orientations a phone may take | both |
+| `app scheme <scheme>` | a URL scheme that opens the app (`notes://`); repeatable | none |
+| `app link <https-url>` | a web address the app opens (universal links, Android app links); repeatable | none |
+
+**(c) One platform.** A line `<platform> <key> <value>…` sets one key for one platform. `web` lines remain those of
+the web build's host (`web route …`, `Examples/FrogWeb`), which already follow this form.
+
+| Platform | Key | Value | Default | Becomes |
+|---|---|---|---|---|
+| `ios` | `min-os` | a version | the oldest the engine supports (26.0 while the renderer needs Metal 4) | `MinimumOSVersion` |
+| `ios` | `team` | Apple's team id | none | the signing team |
+| `ios` | `devices` | `phone`, `tablet` | both | `UIDeviceFamily` |
+| `ios` | `status-bar` | `default`, `light`, `dark`, `hidden` | `default` | `UIStatusBarStyle`, `UIStatusBarHidden` |
+| `ios` | `encryption` | `exempt`, `non-exempt` | none | `ITSAppUsesNonExemptEncryption` |
+| `android` | `min-os` | an API level | 30 | `minSdkVersion` |
+| `android` | `target-sdk` | an API level | 36 | `targetSdkVersion` |
+| `android` | `abis` | `arm64-v8a`, `x86_64`, `armeabi-v7a`, `x86` | `arm64-v8a x86_64` | the native libraries packed |
+| `android` | `backup` | `on`, `off` | `off` | `android:allowBackup` |
+| `macos` | `min-os` | a version | the oldest the engine supports | `LSMinimumSystemVersion` |
+| `macos` | `team` | Apple's team id | none | the signing team |
+| `macos` | `category` | an Apple category (`public.app-category.productivity`) | none | `LSApplicationCategoryType` |
+| `macos` | `sandbox` | `on`, `off` | `off` (`on` for the Mac App Store) | `com.apple.security.app-sandbox` |
+| `windows` | `package` | `exe`, `msix` | `exe` | an executable with its application manifest, or an MSIX package |
+| `windows` | `min-os` | a version (`10.0.17763`) | `10.0.17763` | the MSIX `MinVersion` |
+| `windows` | `publisher` | `"CN=…"` | none: `msix` needs it (`FLET4214`) | the MSIX identity's `Publisher` |
+| `windows` | `dpi` | `per-monitor-v2`, `system`, `unaware` | `per-monitor-v2` | `dpiAwareness` |
+| `windows` | `long-paths` | `on`, `off` | `on` | `longPathAware` |
+| `windows` | `utf8` | `on`, `off` | `on` | `activeCodePage` `UTF-8` |
+| `linux` | `package` | `flatpak`, `deb`, `appimage`, `tar` | `tar` | the package made |
+| `linux` | `categories` | freedesktop categories (`Office`) | none | the `.desktop` file's `Categories` |
+| `linux` | `runtime` | a Flatpak runtime and version | the newest `frog` knows | the Flatpak manifest |
+
+A Windows executable's manifest always declares Common Controls 6, the supported-OS id of Windows 10 and 11 and
+`asInvoker`: without Common Controls 6 a system dialog of the application does not appear (it happened to École
+ACE's renderer dialog). An unknown key is `FLET4210`, with the nearest key of that platform or the platforms that have
+it ("`team` is a key of ios and macos"); a value outside the table is `FLET4211`; a key set twice is `FLET4212`; a line
+for a platform the project does not target is `FLET4110`.
+
+**What capabilities become.** `frog` writes, for each device capability (the sources and the notes are in
+`docs/PLATFORMS-DESIGN.md` §6):
+
+| Capability | iOS `Info.plist` / entitlements | Android `AndroidManifest.xml` | macOS `Info.plist` / entitlements | Windows MSIX | Flatpak |
+|---|---|---|---|---|---|
+| `camera` | `NSCameraUsageDescription` | `CAMERA`; `uses-feature android.hardware.camera.any`, `android.hardware.camera`, `required="false"` | `NSCameraUsageDescription`; `com.apple.security.device.camera` | `DeviceCapability webcam` | the Camera portal; nothing in `finish-args` |
+| `microphone` | `NSMicrophoneUsageDescription` | `RECORD_AUDIO`; `uses-feature android.hardware.microphone` `required="false"` | `NSMicrophoneUsageDescription`; `com.apple.security.device.audio-input`, and `com.apple.security.device.microphone` under `sandbox on` | `DeviceCapability microphone` | `--socket=pulseaudio` |
+| `location` | `NSLocationWhenInUseUsageDescription` | `ACCESS_COARSE_LOCATION`, and `ACCESS_FINE_LOCATION` unless `approximate`; `uses-feature android.hardware.location.gps` `required="false"` | `NSLocationUsageDescription`; `com.apple.security.personal-information.location` | `DeviceCapability location` | the Location portal |
+| `location-background` | `NSLocationAlwaysAndWhenInUseUsageDescription` with the above; `UIBackgroundModes` `location` | `ACCESS_BACKGROUND_LOCATION` with the above | as `location` | as `location` | the Location and Background portals |
+| `photos` | `NSPhotoLibraryUsageDescription` | `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, `READ_MEDIA_VISUAL_USER_SELECTED`; `READ_EXTERNAL_STORAGE` `maxSdkVersion="32"` | `NSPhotoLibraryUsageDescription`; `com.apple.security.personal-information.photos-library` | `uap:Capability picturesLibrary` | the FileChooser portal |
+| `photos-add` | `NSPhotoLibraryAddUsageDescription` | nothing (API 29 and later) | as `photos` | `uap:Capability picturesLibrary` | the FileChooser portal |
+| `notifications` | nothing (asked at run time) | `POST_NOTIFICATIONS` | nothing | nothing | the Notification portal |
+| `push` | `aps-environment` | the push service's own entries | `com.apple.developer.aps-environment` | the push service's own entries | none (`FLET4207`) |
+| `bluetooth` | `NSBluetoothAlwaysUsageDescription` | `BLUETOOTH_SCAN` (`neverForLocation`), `BLUETOOTH_CONNECT`; `BLUETOOTH`, `BLUETOOTH_ADMIN` `maxSdkVersion="30"`; `uses-feature android.hardware.bluetooth_le` `required="false"` | `NSBluetoothAlwaysUsageDescription`; `com.apple.security.device.bluetooth` | `DeviceCapability bluetooth` | `--allow=bluetooth`, `--share=network` |
+| `contacts` | `NSContactsUsageDescription` | `READ_CONTACTS` | `NSContactsUsageDescription`; `com.apple.security.personal-information.addressbook` | `uap:Capability contacts` | none (`FLET4207`) |
+| `background-audio` | `UIBackgroundModes` `audio` | `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`; the service's `foregroundServiceType="mediaPlayback"` | nothing (always allowed) | `uap3:Capability backgroundMediaPlayback` | the Background portal |
+| `background-tasks` | `UIBackgroundModes` `fetch`, `processing`; `BGTaskSchedulerPermittedIdentifiers` | nothing (WorkManager) | nothing | nothing | the Background portal |
+| `local-network` | `NSLocalNetworkUsageDescription`; `NSBonjourServices` | `INTERNET`, `CHANGE_WIFI_MULTICAST_STATE`; `ACCESS_LOCAL_NETWORK` from `target-sdk 37` | `NSLocalNetworkUsageDescription`, `NSBonjourServices`; `com.apple.security.network.client`, `com.apple.security.network.server` under `sandbox on` | `Capability privateNetworkClientServer` | `--share=network` |
+
+A Windows executable, a `.deb`, an AppImage and a tarball declare nothing: their users allow the camera, the
+microphone or the position for all desktop applications at once, in the system's settings. The web build declares
+nothing either: the browser asks at run time.
+
+**(d) Fragments.** What the manifest cannot say goes in `platforms/<platform>/`, beside `froglet.fletproj`:
+
+| File | Merged how |
+|---|---|
+| `platforms/ios/Info.plist`, `platforms/macos/Info.plist` | over the generated file: dictionaries key by key, recursively; any other value replaced |
+| `platforms/ios/App.entitlements`, `platforms/macos/App.entitlements` | the same way |
+| `platforms/ios/PrivacyInfo.xcprivacy` | copied |
+| `platforms/android/AndroidManifest.xml` | the children of `<manifest>` and `<application>` are added; an element of the same name and `android:name` is merged attribute by attribute, the fragment's winning; `tools:node="remove"` removes the generated one |
+| `platforms/android/res/…` | copied into the resources |
+| `platforms/windows/app.manifest`, `platforms/windows/AppxManifest.xml` | the fragment's elements are added; an element of the same name and identity is replaced |
+| `platforms/linux/app.desktop` | the keys of its `[Desktop Entry]` are merged, the fragment's winning |
+| `platforms/linux/flatpak.yml` | its `finish-args` are added, its other keys merged |
+| `platforms/<platform>/files/…` | copied as they are into the package |
+
+Another file in `platforms/<platform>/` is `FLET4220`, with the names above; a fragment that is not a well-formed
+plist, XML document, desktop entry or YAML document is `FLET4221`, at its line; a fragment value replacing one a
+manifest line generates is the warning `FLET4222`, which names the line to use instead; a fragment that removes what a
+capability needs (`tools:node="remove"` on `CAMERA` while `capability camera` is requested) is `FLET4223`. The
+compiler reads the lines; `frog` reads the fragments, at `frog check` and `frog build`.
+
+#### 15.4.10 Extensions, `@gpu` and lowering
+
+- Extension lowering (§15.1) runs before selection, over every declaration of every file, whatever the platforms:
+  extension code is checked for every targeted platform like the rest. A lowered declaration keeps the `@platform`
+  and the file of the source it comes from.
+- A lowering handler may read the platform names of the declaration it lowers (`FletLoweringContext.Platforms`) and
+  may produce declarations that carry `@platform`; it never sees the compilation platform, so that the checked
+  programs do not depend on the machine that compiles them. Handlers still cannot touch the type checker (§15.1):
+  availability is the core's.
+- `@gpu` (the `frog.gpu` extension) and `@platform` stack on one function in either order. A GPU function that exists
+  on some platforms only carries `@platform` like any other; an extension that cannot lower a function for a
+  platform reports its own diagnostic for the declarations covering it.
+- The backends receive the selected program and know nothing of platforms; the native C backend's
+  `FROGLET_PLATFORM_SYSTEM` is the compilation platform. A bytecode module records the platform it was selected for.
+
+#### 15.4.11 The language server
+
+- It analyzes the program of every targeted platform, as the compiler does, and reports each diagnostic once with
+  the platforms it holds on. A file named for a platform (`camera.ios.flet`) is analyzed for the platforms it covers,
+  through the language registry's variants (`froglet-ios`, …, as `froglet-web`).
+- Hovering a declaration of a group says where it is available and which variant serves each targeted platform;
+  above an abstract function, a code lens lists the targeted platforms with an implementation and those without.
+- On `FLET4122` and `FLET4121` it offers three fixes: **Implement for linux** (adds `@platform(linux)` and the base's
+  signature after the group's last variant, with a body that calls `panic("not implemented on linux")`),
+  **Implement in a new file** (creates `camera.linux.flet` with the contract's exports and the same bodies), and
+  **Remove linux from platforms** (edits `froglet.fletproj`). On `FLET4140` it adds the missing arm.
+- It completes platform names in `@platform(…)`, in arms and in the `platforms` line, capability names, and each
+  platform's keys; code for a platform that is not targeted is shown faded (`FLET4110`).
+
+#### 15.4.12 Diagnostics
+
+| Code | Severity | Meaning | Anchor |
+|---|---|---|---|
+| `FLET4101` | error | unknown platform name, or `tablet` (a form) where a platform is expected | the name |
+| `FLET4102` | error | a second `platforms` line, or one without names | the word `platforms` |
+| `FLET4103` | error | compiling for a platform the `platforms` line does not list | the word `platforms` |
+| `FLET4110` | warning | code, a file or a settings line for a platform the project does not target: not checked, not compiled | the file's first character, the `@`, the arm's first name, the line's first word |
+| `FLET4111` | warning | a platform name another name of the same list already covers | the name |
+| `FLET4120` | error | a file of a module does not export the module's contract | the differing declaration's name, or the file's first character for a missing export |
+| `FLET4121` | error | a module the program of a platform needs has no file for it | the module path of the include or import |
+| `FLET4122` | error | an abstract function has no implementation for a targeted platform | the abstract function's name |
+| `FLET4123` | error | a declaration, native module or member, or package used where it is not available | the use |
+| `FLET4124` | error | two variants cover one platform equally precisely | the `@` of the later variant |
+| `FLET4125` | error | a variant's signature differs from its group's | the variant's name |
+| `FLET4126` | error | `@platform` where it cannot be, or twice on one declaration | the `@` |
+| `FLET4127` | error | a module-scope abstract function with a body, or an abstract variant | the word `abstract` |
+| `FLET4128` | error | two variants, or two files of a module, cover one platform and neither is more precise | the `@` of the later variant; the module path of the include or import |
+| `FLET4140` | error | `when platform` misses a targeted platform | the word `when` |
+| `FLET4141` | error | a platform covered by two arms | the later arm's name |
+| `FLET4142` | warning | `_` covers no targeted platform | the `_` |
+| `FLET4201` | error | unknown capability name | the name |
+| `FLET4202` | error | a module standing for a device capability is used without its `capability` line | the module path of its first include or import, else its first use |
+| `FLET4203` | warning | a device capability requested and used by no module | the name |
+| `FLET4204` | error | a device capability without the reason a targeted platform shows | the name |
+| `FLET4205` | error | a `std.permissions` argument that is not a literal requested device capability | the argument |
+| `FLET4206` | error | a malformed `capability` line | the first wrong word |
+| `FLET4207` | warning | a device capability a targeted platform's package format cannot declare | the name |
+| `FLET4210` | error | unknown key in an `app` or platform line | the key |
+| `FLET4211` | error | a value outside the key's table | the value's first word |
+| `FLET4212` | error | a key set twice | the second line's key |
+| `FLET4214` | error | a setting packaging needs is missing (`app id`; `windows publisher` for `msix`) | the `platforms` word, else the manifest's first character |
+| `FLET4220` | error | an unknown file in `platforms/<platform>/` | the file's first character |
+| `FLET4221` | error | a malformed fragment | the line of the fault |
+| `FLET4222` | warning | a fragment replaces a value a manifest line generates | the fragment's value |
+| `FLET4223` | error | a fragment removes what a requested capability needs | the fragment's element |
+
+#### 15.4.13 Grammar
+
+```ebnf
+(* source; platformName is an IDENTIFIER the compiler checks against §15.4.1 *)
+platformAnnotation = "@", "platform", "(", platformName, {",", platformName}, ")" ;
+moduleAbstractFun  = "abstract", "fun", IDENTIFIER, [typeParameters], "(", [parameters], ")", [":", typeRef] ;
+whenPlatform       = "when", "platform", "{", separators,
+                     platformArm, {matchSeparator, platformArm}, [matchSeparator], "}" ;
+platformArm        = (platformName, {",", platformName} | "_"), "=>", (block | expression) ;
+
+(* froglet.fletproj, one declaration per line; WORD is a run of non-blanks or a double-quoted string *)
+platformsLine      = "platforms", platformName, {platformName} ;
+capabilityLine     = "capability", NAME, {WORD} ;
+appLine            = "app", KEY, WORD, {WORD} ;
+platformLine       = ("windows" | "macos" | "linux" | "android" | "ios"), KEY, WORD, {WORD} ;
+```
+
+`platforms`, `capability`, `app`, `windows`, `macos`, `linux`, `android` and `ios` become built-in manifest words:
+no host may claim them (§15.1.1).
+
+#### 15.4.14 Device components, platform packs and federated packages
+
+> Stage: decided on 2026-12-03 (`docs/platforms/QUESTIONS.md` Q14 to Q20), not implemented. The design and the lots:
+> `docs/PLATFORMS-DESIGN.md` §11 to §13.
+
+**Device components come with Froglet.** The device's functions — `Camera`, `Location`, `Notifications`,
+`FilePicker`, `Share`, `Biometrics`, and one for each capability of §15.4.8 — are components of Froglet's standard
+component library: a program uses them by their name, in code or in a `.fletx` page
+(`<Camera facing="back" onPhoto={save} />`), with nothing to install. How each system implements them — CameraX on
+Android, AVFoundation on iOS and macOS, MediaCapture on Windows, the xdg portal and PipeWire on Linux, `getUserMedia` on
+the web — is internal: per-platform files, the `apple` and `unix` families, or federated packages.
+
+**Capabilities are deduced from use.** Each component's module names its capability (§15.4.7,
+`FletModuleInfo.Capability`): using `Camera` asks for the line `capability camera "<reason>"` (`FLET4202`, whose message
+is the line to write), and a line no use needs is the warning `FLET4203`. A third-party component (from frogpkg) is used
+the same way, by its name; the editor or Studio writes its `dependency` line when it is inserted.
+
+**Contracts and the most specific implementation.** Contracts live at three levels, and the most specific
+implementation of a contract wins, as declarations and files do (§15.4.4, §15.4.5):
+
+| Level | Holds | Implemented by |
+|---|---|---|
+| Froglet's standard library | the contracts every platform shares: the components of §15.4.8 | each platform pack |
+| a family pack: `lily-mp-mobile`, `lily-mp-desktop`, `lily-mp-apple` | the contracts the family's systems share (`expect`, as Kotlin's `commonMain`): not everything, only what they all have | the family's system packs |
+| a system pack: `lily-mp-windows`, `lily-mp-macos`, `lily-mp-linux`, `lily-mp-android`, `lily-mp-ios`, `lily-mp-web` | the implementations (`actual`) of every contract above it, and what only its system has, used from a `name.ios.flet` file or a `when platform` arm | — |
+
+**A platform is added with its pack.** `frog add lily-mp-ios` adds `ios` to the `platforms` line and brings every iOS
+implementation, the generator of its files (§15.4.9) and what LilyFrame's iOS host needs; `frog remove lily-mp-ios`
+removes the line's name and the generated files. A system pack depends on its family packs at a compatible version,
+which `frog.lock` fixes; packs follow the versions of LilyFrame and Froglet, and a pack too old for the compiler is
+refused with that reason. Every compilation still checks every targeted platform: a targeted platform without its
+pack, or a contract of a family pack that a targeted system pack does not implement, is an error that names the
+contract and the pack to add (`frog add lily-mp-ios`). The `lily-mp-` prefix is reserved to the official packs on
+frogpkg, as `lilyframe.` is.
+
+**Federated packages (opt-in).** A third-party library may split across packages: an interface package declares the
+contract — module-scope `abstract` functions —; implementation packages declare the interface they implement and for
+which platforms or families; the interface package names a default implementation per platform, as Flutter's
+`default_package`, so that one `dependency` brings the right implementations. `frog.lock` fixes one implementation per
+platform, which the project may choose otherwise. Unlike Flutter, a targeted platform without an implementation is a
+compilation error, as for per-platform files; an implementation package's capabilities stay under `frog.lock`'s
+control. The default remains one package with its per-platform and per-family files (§15.4.4), checked for every
+platform at every compilation.
+
+#### 15.4.15 Kotlin and Swift through `extern`
+
+> Stage: implemented on 2026-12-03 for the types below (`docs/platforms/QUESTIONS.md` Q21); byte buffers, opaque
+> handles and callbacks are the next step. Verified on Linux: the generated JNI glue against a real JVM, and compiled
+> for the four Android ABIs with the NDK; the Swift shims built with Swift 6.4 in both language modes and called from
+> Froglet code. Not verified: UIKit and Xcode, the Kotlin check (the Kotlin compiler), ART and devices.
+
+An implementation pack may hold Kotlin (or Java) for android and Swift for the apple systems, next to its Froglet and
+its C. C and Rust are called directly through the C ABI (§14.6); Kotlin and Swift through an `extern` whose library
+string names the language, and Froglet generates the glue, so that the pack's author writes no JNI and no C shim:
+
+```flet
+// haptics.android.flet: the static method vibrate of the Kotlin object dev.froglet.haptics.FrogletHaptics
+extern "kotlin:dev.froglet.haptics.FrogletHaptics" fun kotlinVibrate(milliseconds: Int32): Bool as "vibrate"
+export fun vibrate(milliseconds: Int32): Bool { return kotlinVibrate(milliseconds) }
+
+// haptics.ios.flet: the static function vibrate(milliseconds:) of the Swift type FrogletHaptics
+extern "swift:FrogletHaptics" fun swiftVibrate(milliseconds: Int32): Bool as "vibrate"
+export fun vibrate(milliseconds: Int32): Bool { return swiftVibrate(milliseconds) }
+```
+
+- **The library string** is `kotlin:<class>` (a static method: `@JvmStatic` in an `object` or a companion, or a Java
+  `static`) or `swift:<type>` (a `static func`, its parameters' names as argument labels). `as "<name>"` names the
+  Kotlin method or Swift function when it differs from the Froglet name. No `native` line is needed and no library is
+  linked: the glue is compiled into the program's library.
+- **Where**: a Kotlin extern belongs to the android program, a Swift one to the macos and ios programs; elsewhere it is
+  `FLET1859`, whose fix is `@platform(android)`, `@platform(apple)` or a per-platform file.
+- **What crosses**, by value, for now: `Bool`, `Int32`, `Int64` (`Int`), `Float32`, `Float64` (`Float`) and `String`
+  (non-null); anything else — a list, a record, a `Pointer`, `ref`, `String?`, a `free` clause — is `FLET1858`.
+- **The glue** (`FletForeignBindings`; `frog build --lib` writes it under `bindings/` and compiles its C into the
+  library): on android, `froglet_foreign_jni.c` caches the classes and method ids when the library is loaded
+  (`JNI_OnLoad`, or `fletkt_bridge_init` from a host's own), attaches a thread the JVM does not know for the call and
+  detaches it after, opens a local frame per call, converts strings itself (UTF-8, validated, to UTF-16 and back), and
+  checks for a Java exception after every call. Two files compiled with the application fail its build where the glue
+  would fail at load: `FrogletBindingsCheck.kt` when a Kotlin function does not have its extern's exact types, and
+  `FrogletBindingsStaticCheck.java` when it is not a static method (`@JvmStatic` missing in an object), which Kotlin
+  cannot tell. On the apple systems, `FrogletBindings.swift` holds one
+  `@_cdecl` shim per function, which validates strings, binds the Swift function to a value of the extern's function
+  type (`let function: (Int32) throws -> Bool = FrogletHaptics.vibrate(milliseconds:)`, so that another signature is
+  the application's compile error) and catches thrown errors; the application's bridging header imports
+  `froglet_foreign.h`.
+- **Threads**: the glue calls the Kotlin or Swift function synchronously, on the thread that called Froglet. A Swift
+  function may throw but is neither `async` nor isolated to an actor — `@MainActor` is a compile error in Swift 6 —:
+  it reaches the main actor itself (`Task { @MainActor in … }`), as a Kotlin function posts to the main looper.
+- **Errors**: a Java exception, a Swift error, a string that is not UTF-8, or a `null` where a `String` is declared, is
+  the run-time error `FLET3106`, whose message names the function and what happened
+  (`dev.froglet.haptics.FrogletHaptics.vibrate threw java.lang.SecurityException: …`).
+
 ## 16. Indicative Grammar
 
 ```ebnf
@@ -3235,7 +3903,8 @@ excludeDecl     = "exclude", modulePath ;
 modulePath      = IDENTIFIER, {".", IDENTIFIER} ;
 importSelection = IDENTIFIER | "*" | "{", IDENTIFIER, {",", IDENTIFIER}, "}" ;
 exportDecl      = "export", (functionDecl | externDecl | classDecl | structDecl | recordDecl | enumDecl |
-                  newtypeDecl | variableDecl) ;
+                  newtypeDecl | variableDecl | moduleAbstractFun) ;   (* moduleAbstractFun, @platform and
+                  when platform: §15.4.13 *)
 classDecl       = ["abstract"], "class", IDENTIFIER,
                   ["extends", typeRef], [":", typeRef, {",", typeRef}], "{", separators,
                   {classMember, separators}, "}" ;

@@ -1,0 +1,4 @@
+# A file for a platform the project does not target is FLET4110.
+diagnostic warning FLET4110 camera.windows.flet:1:1
+run android
+  > base
