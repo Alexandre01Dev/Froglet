@@ -109,6 +109,7 @@ public sealed class ManifestGoldenTests
         ("recovery brackets", "project app {\n    include ( [ a, b ] ; c ) d\n    license = \"MIT\"\n}\n"),
         ("top-level string key", "project app {\n    \"include\" std\n}\n"),
         ("line keywords", "project app {\n    name app\n    author = \"A\"\n    dependency json 1.0.0\n    feature core.ecs runtime\n    package ext/units\n}\n"),
+        ("line keywords, quoted", "project app {\n    dependency json \"1.0.0\"\n    package \"ext/units\"\n}\n"),
         ("wrong shapes", """
             project app {
                 version "1.0.0"

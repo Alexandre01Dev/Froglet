@@ -1276,6 +1276,26 @@
   legacy dir/froglet.fletproj: 
     Warning FLET1523 1:1 @0+7 «project» froglet.fletproj is the manifest's old name, read until 2027-03-31. Rename it project.pad ('frog migrate' does it).
   migrate: changed False, same text True, 0 diagnostics, error -
+### block: line keywords, quoted
+  text: project app {\n    dependency json "1.0.0"\n    package "ext/units"\n}\n
+  isBlock: True
+  syntax:
+    project@0+7 name Name:app@8+3 open@12+1 close@66+1
+    Statement Name:dependency@18+10 args Name:json@29+4 String:1.0.0@34+7 span@18+23
+    Statement Name:package@46+7 args String:ext/units@54+11 span@46+19
+  lowering:
+    'name'@0+7 'app'@8+3 rest 'app' span@8+3 line 1 block
+    Error FLET1524 2:5 @18+10 «dependency» 'dependency' is the line format's spelling; in the project block, write dependencies { json = "^1.2.0" }.
+    Error FLET1524 3:5 @46+7 «package» 'package' is the line format's spelling; in the project block, write extensions = ["path/to/package"].
+  read: refused as Block
+    Error FLET1524 2:5 @18+10 «dependency» 'dependency' is the line format's spelling; in the project block, write dependencies { json = "^1.2.0" }.
+    Error FLET1524 3:5 @46+7 «package» 'package' is the line format's spelling; in the project block, write extensions = ["path/to/package"].
+  legacy project.pad: none
+  legacy froglet.fletproj: 
+    Warning FLET1523 1:1 @0+7 «project» froglet.fletproj is the manifest's old name, read until 2027-03-31. Rename it project.pad ('frog migrate' does it).
+  legacy dir/froglet.fletproj: 
+    Warning FLET1523 1:1 @0+7 «project» froglet.fletproj is the manifest's old name, read until 2027-03-31. Rename it project.pad ('frog migrate' does it).
+  migrate: changed False, same text True, 0 diagnostics, error -
 ### block: wrong shapes
   text: project app {\n    version "1.0.0"\n    version { x = 1 }\n    version = 1\n    version = [x]\n    edition = "strict"\n    edition = [strict]\n    edition\n    authors = "A"\n    authors = [A, "B"]\n    keywords = "k"\n    extensions = [x]\n    include = std\n    include { std }\n    include\n    capabilities = [net]\n    platforms { desktop }\n    capability = camera\n}
   isBlock: True
