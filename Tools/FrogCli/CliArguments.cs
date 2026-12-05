@@ -13,6 +13,7 @@ internal sealed class CliArguments
     {
         "registry", "token", "root", "port", "host", "max-instructions", "entry", "server-command", "template",
         "output", "name", "cc", "cxx", "cargo", "target", "extension", "malloc", "key", "label",
+        "from", "only",
         "kind", "targets", "platforms", "forbid", "license", "description"
     };
 
@@ -24,7 +25,8 @@ internal sealed class CliArguments
         "plain", "no-color", "help", "version", "frozen", "dry-run", "lib", "showcase-frames", "vm", "il", "native", "ccmel", "force", "json",
         "allow-new", "allow-native", "static", "shared", "from-source", "prebuilt", "allow-network-build", "list",
         "no-sign", "undo", "allow-signer-change", "print-native-files",
-        "ui", "no-ui", "yes", "wizard", "gui", "advanced", "from-json"
+        "yes", "self",
+        "ui", "no-ui", "wizard", "gui", "advanced", "from-json"
     };
 
     private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal);
@@ -58,6 +60,11 @@ internal sealed class CliArguments
             if (argument is "-h")
             {
                 result._flags.Add("help");
+                continue;
+            }
+            if (argument is "-y")
+            {
+                result._flags.Add("yes");
                 continue;
             }
             if (argument is "-v" or "-V")

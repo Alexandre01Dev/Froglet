@@ -29,7 +29,11 @@ test("processes start only where the folder's trust and the user's consent are c
   // Every child_process use and every VS Code execution API in the extension, and the file it is allowed in. A new
   // one must come with its own trust check and be listed here.
   const allowed = new Map([
-    ["froglet-lsp-client.js", ["child_process.execFileSync"]], // the user's login shell, from home, to read its PATH
+    ["froglet-lsp-client.js", [
+      "child_process.execFileSync", // the user's login shell, from home, to read its PATH
+      "child_process.execFile", // `dotnet --list-runtimes`, the dotnet found outside the folder, from home
+      "vscode.ProcessExecution", // "Build the Server" in a froglet checkout, on the user's click, behind requireTrust
+    ]],
     ["extension.js", ["vscode.ProcessExecution"]], // the Run command, behind requireTrust
   ]);
   const source = path.join(__dirname, "..", "src");
@@ -56,4 +60,10 @@ test("processes start only where the folder's trust and the user's consent are c
   const client = fs.readFileSync(path.join(source, "froglet-lsp-client.js"), "utf8");
   assert.match(client, /consentToFolderChoice/);
   assert.match(client, /cwd: os\.homedir\(\)/);
+  const build = client.slice(client.indexOf("async function buildInCheckout"));
+  assert.ok(build.indexOf("requireTrust") > 0 && build.indexOf("requireTrust") < build.indexOf("ProcessExecution"),
+    "Building the server must check trust before starting dotnet");
+  const facts = client.slice(client.indexOf("async function launchFacts"));
+  assert.match(facts.slice(0, facts.indexOf("\n}\n")), /resolve\.findDotnet\([^)]*\)[\s\S]*execFile\(\s*dotnet,[\s\S]*cwd: os\.homedir\(\)/,
+    "dotnet --list-runtimes runs the dotnet found outside the folder, from home");
 });

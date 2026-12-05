@@ -76,6 +76,7 @@ function activate(context) {
     lspOutput.appendLine(`froglet-lsp: could not start — ${error.message}`);
   });
   lspClient.restartWhenTrusted(context, lspOutput);
+  lspClient.registerCommands(context, lspOutput);
 
   // The debugger: `froglet debug` drives the program on the VM; see src/froglet-debug.js.
   frogletDebug.register(context, lspClient.readLoginShellPath);
