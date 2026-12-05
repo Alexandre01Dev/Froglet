@@ -1,0 +1,203 @@
+# Mods
+
+A game written with Froglet can load mods that players download from anyone. A mod is code nobody vouches for,
+so the game never runs it as it would its own: a mod arrives as **verified bytecode in a `.fletmod` archive**, it
+reaches only the modules the game gives it, and every step from the archive to the first instruction refuses what
+it does not expect. This page is the reference for both sides: the game (its policy) and the mod's author
+(`frog build --mod`). The design is the entry « Froglet, droits des projets et modding sûr » (05/12/2026) of
+DECISIONS.md; FROGLET_SPEC.md §15.5 is the normative summary.
+
+- [What a mod is](#what-a-mod-is)
+- [The game: its policy](#the-game-its-policy)
+- [The game: describing its API, loading a mod](#the-game-describing-its-api-loading-a-mod)
+- [The author: frog build --mod](#the-author-frog-build---mod)
+- [What is checked, in order](#what-is-checked-in-order)
+- [The bytecode file (.fletbc)](#the-bytecode-file-fletbc)
+- [The verifier](#the-verifier)
+- [Diagnostics](#diagnostics)
+- [Not done yet](#not-done-yet)
+
+## What a mod is
+
+A `.fletmod` is a zip archive, written deterministically (sorted entries, fixed dates: the same mod built twice is
+the same bytes):
+
+| Entry | What it holds |
+|---|---|
+| `manifest.json` | format, name, version, author, description, game, game API range, rights, whether the code is stripped, and the size and SHA-256 of `code.fletbc` and of every asset |
+| `code.fletbc` | the mod's code, compiled to bytecode (below) |
+| `assets/…` | data files: textures, sounds, levels, JSON |
+| `signature.json` | optional: an Ed25519 signature over the manifest's digest, made with the author's key |
+
+A mod never carries native code. No `.dll`, `.so`, `.dylib`, `.exe`, `.wasm`, script or second bytecode file is
+packed or opened, whatever its name says: files are refused by extension and by their first bytes (`MZ`, ELF,
+Mach-O, `\0asm`, `#!`). Code runs as bytecode the game has verified, never as a binary a stranger compiled.
+
+A mod has no ambient authority. Its **rights** are the game modules it calls (`game.world`, `game.ui`); the standard
+library (`std`) is always given. Files, the network, the environment, processes and FFI are never given to a mod,
+even if a game lists them: a module that stands for a capability is refused by the verifier.
+
+## The game: its policy
+
+The game writes its policy as `mods` lines in its own `froglet.fletproj`, and registers `FrogModPolicyDirective`
+with its host builder so the compiler accepts them. Every line is optional; without any, the defaults are safe.
+
+```
+mods game ecole_ace 1.4.0           # this game's name and the version of its mod API
+mods allow game.world game.ui       # modules mods may call; std is always allowed
+mods signatures required            # off | optional (default) | required
+mods trust ed25519:4f1c…            # keys whose signatures are accepted (none listed: any valid signature)
+mods run server=vm client=vm fallback=vm    # how mods run (only the VM exists today: see below)
+mods limit archive=64MiB unpacked=256MiB files=4096 code=16MiB instructions=10000000
+```
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `game <name> [version]` | none | A mod built for another game is refused; a mod's API range must contain `version` |
+| `allow <module>…` | `std` | The game modules a mod may declare and call; repeatable |
+| `signatures` | `optional` | `required`: unsigned mods are refused. `optional`: a signature, if present, must be valid. `off`: signatures are ignored |
+| `trust <key-id>…` | none | With keys listed, only their signatures count; `frog key show` prints a key id |
+| `run server=… client=… fallback=…` | `vm`, `vm`, `vm` | `vm`, `wasm` or `native` for each side, and whether to fall back to the VM |
+| `limit archive=` | 64 MiB | The archive's size |
+| `limit unpacked=` | 256 MiB | The sum of the files once unpacked (a zip bomb stops here, read through a bounded stream) |
+| `limit files=` | 4096 | The number of entries |
+| `limit code=` | 16 MiB | The size of `code.fletbc` |
+| `limit instructions=` | 10,000,000 | The budget a game passes to the VM (`FletExecutionOptions.InstructionBudget`) |
+
+A setting given twice is an error, and so is `signatures off` with `trust` keys. Sizes accept `KiB`, `MiB` and
+`GiB`. In code: `FrogModPolicy.Parse(text, out errors)`, or `FrogModPolicy.Default`.
+
+## The game: describing its API, loading a mod
+
+A mod's author does not have the game. The game exports a description of the modules it gives mods:
+
+```csharp
+byte[] description = FrogModApi.Export(gameHost, "ecole_ace", "1.4.0", ["game.world", "game.ui"]);
+File.WriteAllBytes("ecole_ace-api.json", description);   // shipped with the game's modding kit
+```
+
+It holds each function's signature and documentation, the types with their members and constructors, and the
+events: what the author compiles against. `FrogModApi.Read(bytes).StubModules()` turns it back into modules with
+the same signatures, whose functions fail with `FLET6028` if called: they type-check, they do not run.
+
+Loading is one call; it throws `FrogModException` (with `Code`) at the first refusal:
+
+```csharp
+FrogLoadedMod mod = FrogModLoader.Load(File.ReadAllBytes(path), policy, gameHost);
+using FletVirtualMachine vm = new(mod.Module, gameHost);
+vm.Execute(new FletExecutionOptions { InstructionBudget = policy.InstructionBudget });
+```
+
+`mod.Manifest`, `mod.Assets` (by path under `assets/`), `mod.Digest` and `mod.SignedBy` (the key id, or null) are
+what the game shows the player before enabling it.
+
+## The author: frog build --mod
+
+The mod is a Froglet project. Besides `name`, `version` and `author`, its manifest says which game it is for:
+
+```
+name trees
+version 1.2.0
+author Frog Author
+include std
+startup main.flet root
+mod game ecole_ace ^1.4          # the game, and the versions of its API this mod works with
+mod api ecole_ace-api.json       # the description the game exported
+mod assets assets                # the data folder (default: 'assets', if it exists)
+```
+
+```
+frog build --mod [--strip] [--no-sign] [--key file] [-o folder]
+```
+
+The build compiles the startup file against the standard library and the game's description only (no files,
+network or processes: an `include std.fs` does not compile), runs the verifier the game will run, writes the
+bytecode (`--strip` leaves out the sources and the debug information), packs the assets and signs with
+`~/.frog/keys/default.ed25519`, `FROG_SIGNING_KEY` or `--key` (`frog key generate` makes one). The rights are
+computed from the code. It writes `build/<name>-<version>.fletmod` and prints its size, its rights and its signer.
+
+## What is checked, in order
+
+`FrogModLoader.Load` refuses at the first of these that fails:
+
+1. **The archive** (`FLET6021`): size, number of entries and unpacked bytes within the policy's limits; every name
+   relative, with `/` only, no `..` or `.` part, no `\`, `:`, control character, Windows device name, trailing dot or
+   space, at most 240 characters; no two names that differ only by case; only `manifest.json`, `code.fletbc`,
+   `signature.json` and files under `assets/`.
+2. **Native files** (`FLET6022`), by extension and by magic bytes, as above.
+3. **The manifest** (`FLET6025`): strict JSON, no unknown field, the format this loader reads, a valid name and
+   version, and written exactly as `frog build --mod` writes it (it is re-serialized and compared byte for byte, so
+   the signed digest has one spelling).
+4. **Digests** (`FLET6023`): every file's size and SHA-256 as the manifest lists them; no unlisted asset, none
+   missing.
+5. **The signature** (`FLET6024`), as the policy asks: over `fletmod-sig-v1`, the name, the version and the
+   manifest's digest, so a signature cannot be moved to another mod or version.
+6. **The game** (`FLET6026`): the mod's game is this game, and this game's API version is in the mod's range.
+7. **The bytecode** (`FLET6001`-`FLET6003`): read against the game's host; every native it calls is bound by
+   qualified name, and a name the game does not have is refused.
+8. **Rights** (`FLET6027`): every module the code calls, other than `std`, is declared in the manifest, and every
+   declared right is one the policy allows.
+9. **The verifier** (`FLET6010`-`FLET6012`), below.
+
+## The bytecode file (.fletbc)
+
+`FletBytecodeFile.Write(module, host, options)` and `Read(bytes, host)` (FROGLET_SPEC.md §15.5.1). A file starts with
+`FLBC`, a major and a minor format version (1.0 today) and flags, then tagged sections. Every opcode, value kind and
+unit has a frozen tag of its own, so reordering an enum in the compiler never changes the format. A reader refuses
+a later major version (`FLET6002`), reads a later minor one, skips an unknown optional section (tag bit `0x80`) and
+refuses an unknown required one. Natives are written by qualified name and bound when read, so the file does not
+depend on the order in which a host registers its modules. Every count is checked against the bytes left, integers
+are canonical LEB128, strings strict UTF-8, spans within their source. `extern` functions cannot be written
+(`FLET6004`). With `Strip`, sources, spans and debug information are left out; paths are made relative to
+`SourceRoot`, and a path outside it keeps only its file name.
+
+## The verifier
+
+`FletBytecodeVerifier.Verify(module, host, allowedModules)` checks bytecode nobody vouches for before it runs, so
+the VM can trust what it executes (FROGLET_SPEC.md §15.5.2). It reports up to 32 errors.
+
+- **Tables** (`FLET6010`): ids equal to their positions; entry points strictly increasing and inside the code;
+  locals at least the parameters; captures, exported slots, base classes, static fields, constructors, methods and
+  event handlers all in range and of the right kind; constants of the kinds the compiler emits; no `extern`.
+- **Code** (`FLET6011`), for the module's initializer and each function separately: the stack depth at every
+  instruction is the same along every path, never below the frame and at most 65,536; every jump and every catch
+  handler lands inside its own function; no path runs off the end; `Halt` only ends the initializer, `Return` and
+  locals only in functions; a direct call passes as many arguments as its callee takes; a native call is within the
+  native's argument counts; closures capture what exists; collections, errors and futures are built with valid
+  operands. Unreachable instructions are checked too.
+- **Imports** (`FLET6012`): a native's module must be allowed, and a module that stands for a capability (`std.fs`,
+  `std.env`, `http`…) is refused whatever the list says.
+
+Fuzzing in the tests: thousands of random corruptions of real programs' bytecode and random opcode replacements;
+each is refused, or runs within its instruction budget without taking the host down.
+
+## Diagnostics
+
+| Code | Where | Meaning |
+|---|---|---|
+| FLET6001 | `.fletbc` | malformed: truncated, a count past the end, non-canonical integer, invalid UTF-8, bad section order, out-of-range index or span |
+| FLET6002 | `.fletbc` | a format major version this reader does not read |
+| FLET6003 | `.fletbc` | a native the host does not have, or of another kind (global or function) |
+| FLET6004 | `.fletbc` | cannot be written: the module declares an `extern` function |
+| FLET6010 | verifier | a table is inconsistent |
+| FLET6011 | verifier | the code is not well formed |
+| FLET6012 | verifier | a native call to a module mods may not call |
+| FLET6020 | policy | a `mods` line is not understood |
+| FLET6021 | archive | size, entries, names or layout |
+| FLET6022 | archive | a native binary or a program |
+| FLET6023 | archive | a file's size or digest differs from the manifest, or a file is unlisted or missing |
+| FLET6024 | archive | the signature is missing, invalid or from an untrusted key |
+| FLET6025 | archive | the manifest is invalid |
+| FLET6026 | loader | another game, or an API version outside the mod's range |
+| FLET6027 | loader | an undeclared right, or a right the game does not give |
+| FLET6028 | API stub | a game function called outside the game |
+
+`frog explain FLET6011` explains each family.
+
+## Not done yet
+
+- **Runners.** Every mod runs on the VM today: `mods run` is read and kept, and WASM and locally compiled native code
+  are the next step (results identical to the VM, with an automatic fallback to it).
+- **A separate process.** The game loads mods in its own process; a confined mod host (AppContainer or a job object
+  on Windows, the sandbox on macOS, Landlock and seccomp on Linux) comes after the runners.
+- The API description does not carry native globals or supertypes yet.

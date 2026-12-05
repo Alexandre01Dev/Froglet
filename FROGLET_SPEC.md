@@ -3944,6 +3944,58 @@ export fun vibrate(milliseconds: Int32): Bool { return swiftVibrate(milliseconds
   the run-time error `FLET3106`, whose message names the function and what happened
   (`dev.froglet.haptics.FrogletHaptics.vibrate threw java.lang.SecurityException: …`).
 
+### 15.5 Bytecode Files and Mods
+
+Code that nobody vouches for — a game's mods — reaches a host as bytecode in a file, never as source to compile or a
+native binary. Docs/MODS.md is the reference for games and authors; this section states the rules.
+
+#### 15.5.1 The bytecode file
+
+A `.fletbc` file is a `BytecodeModule` in a stable, versioned layout (`FletBytecodeFile`): the magic `FLBC`, a major
+and a minor format version, flags, then tagged sections (strings, sources, natives, constants, code, globals,
+functions, classes, enums, records, events; debug information as an optional section). Opcodes, value kinds, length
+units and other enumerations are written with frozen tags, independent of the compiler's enum order. A tag with bit
+`0x80` is optional: a reader skips one it does not know and refuses an unknown required one. A reader refuses a major
+version it does not read (`FLET6002`) and reads a later minor one.
+
+Natives are written by qualified name and bound to the reading host's functions when read (`FLET6003` for a name the
+host lacks or of another kind), so a file does not depend on module registration order. A reader checks every count
+against the bytes left, accepts canonical LEB128 integers and strict UTF-8 only, and checks every index and span
+(`FLET6001`). A module with an `extern` function cannot be written (`FLET6004`). A stripped file has no sources,
+spans or debug information. Writing the same module twice gives the same bytes.
+
+#### 15.5.2 The verifier
+
+Before a host runs bytecode it did not compile, `FletBytecodeVerifier` checks it, region by region (the module
+initializer, then each function up to the next entry point):
+
+- the tables are consistent (`FLET6010`): ids, ascending entry points inside the code, locals, captures, classes,
+  methods (an instance method's function takes `this` besides the method's parameters), constants of compiler kinds;
+- the code is well formed (`FLET6011`): one stack depth per instruction along every path, never below the frame, at
+  most 65,536; jumps and catch handlers (entered at the try's depth plus one) inside their region; no fall-through
+  past the end; `Halt` only as the initializer's last instruction; `Return`, locals and upvalues only in functions;
+  argument counts that match the callee or the native; valid closure captures and collection, error and future
+  operands; unreachable instructions checked as well;
+- imports are limited (`FLET6012`): every native's module is in the caller's allowed list, and a module that stands
+  for a capability (§15.4.8) is refused whatever the list.
+
+A module the verifier accepts never makes the VM read outside its stack, its frames or its code.
+
+#### 15.5.3 Mods
+
+A mod is a `.fletmod` archive: `manifest.json`, `code.fletbc`, files under `assets/` and an optional Ed25519
+`signature.json` over `fletmod-sig-v1`, the mod's name, version and the manifest's SHA-256 digest. It carries no
+native code: entries are refused by extension and by magic bytes (`FLET6022`). Its rights are the game modules it
+calls; `std` is implicit, and no capability is ever a right.
+
+A game states its policy in its manifest with `mods` lines (`game`, `allow`, `signatures`, `trust`, `run`, `limit`;
+`FLET6020`), defaulting to the standard library only, optional signatures, the VM, and bounded sizes and instruction
+budget. Loading checks, in order: the archive's size, entries and names (`FLET6021`), native files, the manifest
+(`FLET6025`, strict and canonical), each file's digest (`FLET6023`), the signature (`FLET6024`), the game and its API
+version (`FLET6026`), the bytecode against the game's host, the declared rights against the code and the policy
+(`FLET6027`), and the verifier. `frog build --mod` builds a mod against the description a game exports
+(`FrogModApi`), whose stub functions fail with `FLET6028` outside the game.
+
 ## 16. Indicative Grammar
 
 ```ebnf
