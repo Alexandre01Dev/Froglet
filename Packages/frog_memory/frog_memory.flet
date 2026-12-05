@@ -1,0 +1,1020 @@
+/// frog-memory for Froglet: a soft memory budget for a program, shared out over a tree of nodes, with releasers
+/// that give memory back when the budget is tight and a last-resort stop per node.
+///
+/// The governor, the tree and the accounts are frog-memory's C library (its sources ship in `csrc/fm/` and are
+/// built when the package is installed; it needs the `ffi` capability). The Froglet functions you give it — a
+/// releaser, a stop — are never called from C: the library posts them as jobs, and this package runs them on the
+/// thread whose `Governor` object registered them, when that thread calls `runJobs()` or `tick()`. See
+/// `docs/threads.md`.
+///
+/// ```froglet
+/// var gov = Governor(1000);                 // a budget of 1000 bytes: soft limit 800
+/// var cache = gov.root().account("cache");
+/// cache.setReleaser(fun(max: Int): Int {
+///     cache.sub(max);                       // drop `max` bytes of cache
+///     return max;
+/// });
+/// cache.add(950);
+/// gov.govern();                             // 150 over the soft limit: a release is posted
+/// print(gov.runJobs(), cache.usage());      // 1 800
+/// gov.dispose();
+/// ```
+
+// ---- the C side: frog-memory itself (fm_*) and this package's adapter (ffm_*, csrc/ffm.c) ----
+
+record JobFigures { status: Int, kind: Int, target: Int, node: Int, maxBytes: Int, usage: Int, hardLimit: Int }
+record EventFigures { found: Int, kind: Int, timeMs: Int, node: Int, account: Int, bytes: Int, limit: Int, level: Int }
+record NodeFigures {
+    status: Int, depth: Int, usage: Int, peak: Int, hardLimit: Int, softLimit: Int, softOvers: Int, hardOvers: Int,
+    released: Int, stops: Int, accounts: Int, children: Int, parent: Int
+}
+record AccountFigures {
+    status: Int, thread: Int, usage: Int, peak: Int, released: Int, releaseCalls: Int, underflows: Int,
+    overflows: Int, refused: Int, node: Int
+}
+record ProcessFigures {
+    status: Int, privateBytes: Int, workingSet: Int, peakWorkingSet: Int, rss: Int, pss: Int, footprint: Int
+}
+
+extern "frog_memory_native" fun fm_status_str(status: Int32): String
+extern "frog_memory_native" fun fm_gov_root(gov: Int, ref root: Int): Int32
+extern "frog_memory_native" fun fm_gov_set_budget(gov: Int, bytes: Int): Int32
+extern "frog_memory_native" fun fm_gov_set_timeouts(gov: Int, jobTimeoutMs: UInt32, stopGraceMs: UInt32): Int32
+extern "frog_memory_native" fun fm_os_pressure(gov: Int, level: Int32): Int32
+extern "frog_memory_native" fun fm_os_watch_start(gov: Int, periodMs: UInt32): Int32
+extern "frog_memory_native" fun fm_os_watch_stop(gov: Int): Int32
+extern "frog_memory_native" fun fm_node_destroy(node: Int): Int32
+extern "frog_memory_native" fun fm_account_create(node: Int, name: String, thread: UInt32, ref account: Int): Int32
+extern "frog_memory_native" fun fm_account_destroy(account: Int): Int32
+extern "frog_memory_native" fun fm_account_add(account: Int, bytes: Int): Int32
+extern "frog_memory_native" fun fm_account_sub(account: Int, bytes: Int): Int32
+extern "frog_memory_native" fun fm_account_try_add(account: Int, bytes: Int): Int32
+extern "frog_memory_native" fun fm_account_set(account: Int, bytes: Int): Int32
+
+extern "frog_memory_native" fun ffm_gov_create(budget: Int, ref gov: Int): Int32
+extern "frog_memory_native" fun ffm_gov_destroy(gov: Int): Int32
+extern "frog_memory_native" fun ffm_govern(gov: Int): Int32
+extern "frog_memory_native" fun ffm_gov_woken(gov: Int): Int32
+extern "frog_memory_native" fun ffm_gov_level(gov: Int): Int32
+extern "frog_memory_native" fun ffm_gov_set_pressure(gov: Int, refireMs: Int, low: Int, moderate: Int, critical: Int, psiSomeLow: Int, psiFullModerate: Int, psiFullCritical: Int, cgroupLow: Int, cgroupModerate: Int): Int32
+extern "frog_memory_native" fun ffm_node_create(parent: Int, name: String, hard: Int, softPct: Int, sharePct: Int, thread: Int, ref node: Int): Int32
+extern "frog_memory_native" fun ffm_node_set_limits(node: Int, hard: Int, softPct: Int, sharePct: Int): Int32
+extern "frog_memory_native" fun ffm_node_set_stop(node: Int, enabled: Bool): Int32
+extern "frog_memory_native" fun ffm_node_stats(node: Int): NodeFigures
+extern "frog_memory_native" fun ffm_account_set_releaser(account: Int, enabled: Bool, cost: Int, visibility: Int): Int32
+extern "frog_memory_native" fun ffm_account_stats(account: Int): AccountFigures
+extern "frog_memory_native" fun ffm_last_name(): String
+extern "frog_memory_native" fun ffm_job_take(gov: Int, thread: Int, ref target: Int, ref ticket: Int): Int32
+extern "frog_memory_native" fun ffm_jobs_waiting(gov: Int, thread: Int): Int
+extern "frog_memory_native" fun ffm_job_begin(target: Int, ticket: Int): JobFigures
+extern "frog_memory_native" fun ffm_job_end(target: Int, ticket: Int, released: Int): Int32
+extern "frog_memory_native" fun ffm_event_take(gov: Int): EventFigures
+extern "frog_memory_native" fun ffm_events_dropped(gov: Int): Int
+extern "frog_memory_native" fun ffm_jobs_dropped(gov: Int): Int
+extern "frog_memory_native" fun ffm_process_memory(): ProcessFigures
+extern "frog_memory_native" fun ffm_thread_id(): Int
+
+// ---- values ----
+
+/// How costly it is to rebuild what a releaser gives back. The governor asks the cheap ones first.
+///
+/// ```froglet
+/// print(Cost.Cheap, Cost.Expensive);   // Cheap Expensive
+/// ```
+export enum Cost { Cheap, Expensive }
+
+/// Whether giving the memory back shows on screen. The governor asks the hidden ones first.
+///
+/// ```froglet
+/// print(Visibility.Hidden, Visibility.Visible);   // Hidden Visible
+/// ```
+export enum Visibility { Hidden, Visible }
+
+/// A level of system memory pressure. Each level asks the releasers for a share of the total usage (10 %, 25 %,
+/// 50 % by default; `Governor.setPressureSettings` changes them).
+///
+/// ```froglet
+/// var gov = Governor(0);
+/// gov.signalPressure(Pressure.Moderate);
+/// gov.tick();
+/// print(gov.pressure());   // Moderate
+/// gov.dispose();
+/// ```
+export enum Pressure { None, Low, Moderate, Critical }
+
+/// What an `Event` reports.
+///
+/// ```froglet
+/// print(EventKind.SoftOver, EventKind.Release);   // SoftOver Release
+/// ```
+export enum EventKind { SoftOver, SoftClear, HardOver, Release, Stop, Pressure, Underflow, JobLost, NoDispatcher }
+
+/// One entry of the governor's black box: a limit crossed, a release, a stop, a pressure level taken into account.
+/// `bytes` is the usage (or the bytes given back for `Release`), `limit` the limit crossed (or the bytes asked for
+/// `Release`), `name` the node's or the account's. `node` and `account` are handles (0 when none).
+///
+/// ```froglet
+/// var gov = Governor(1000);
+/// var a = gov.root().account("images");
+/// a.add(900);
+/// gov.govern();
+/// for (e in gov.events()) {
+///     print(e.kind, e.name, e.bytes, e.limit);   // SoftOver app 900 800
+/// }
+/// gov.dispose();
+/// ```
+export record Event {
+    kind: EventKind, timeMs: Int, node: Int, account: Int, bytes: Int, limit: Int, level: Pressure, name: String
+}
+
+/// The figures of a node: `usage` is its whole subtree's, computed when asked; the limits are the effective ones
+/// as of the last pass (a share of the parent's applied); `released` counts what the subtree gave back because of
+/// this node.
+///
+/// ```froglet
+/// var gov = Governor(1000);
+/// var page = gov.root().child("page", sharePct: 50);
+/// page.account("a").add(120);
+/// gov.govern();
+/// var s = page.stats();
+/// print(s.name, s.depth, s.usage, s.hardLimit, s.softLimit);   // page 1 120 500 400
+/// gov.dispose();
+/// ```
+export record NodeStats {
+    name: String, depth: Int, usage: Int, peak: Int, hardLimit: Int, softLimit: Int, softOvers: Int,
+    hardOvers: Int, released: Int, stops: Int, accounts: Int, children: Int, parent: Int
+}
+
+/// The figures of an account. `released` and `releaseCalls` count its releaser's work; `underflows` counts
+/// subtractions beyond its usage (a bug of the caller, clamped to 0).
+///
+/// ```froglet
+/// var gov = Governor(0);
+/// var a = gov.root().account("decoded");
+/// a.add(300);
+/// a.sub(500);
+/// var s = a.stats();
+/// print(s.name, s.usage, s.peak, s.underflows, s.thread);   // decoded 0 300 1 1
+/// gov.dispose();
+/// ```
+export record AccountStats {
+    name: String, thread: Int, usage: Int, peak: Int, released: Int, releaseCalls: Int, underflows: Int,
+    overflows: Int, refused: Int, node: Int
+}
+
+/// The process's memory as the system counts it, in bytes; a figure the platform does not have is 0.
+/// `privateBytes`: Windows private bytes, Linux private pages. `rss`: resident memory (Linux, macOS).
+/// `workingSet`, `peakWorkingSet`: Windows (the peak is VmHWM on Linux). `pss`: Linux. `footprint`: macOS.
+///
+/// ```froglet
+/// var m = processMemory();
+/// print(m.rss > 0 || m.workingSet > 0);   // true
+/// ```
+export record ProcessMemory {
+    privateBytes: Int, workingSet: Int, peakWorkingSet: Int, rss: Int, pss: Int, footprint: Int
+}
+
+/// The text of one of frog-memory's status codes.
+///
+/// ```froglet
+/// print(statusText(-2));   // invalid or destroyed handle
+/// ```
+export fun statusText(code: Int): String {
+    return fm_status_str(code);
+}
+
+/// The process's memory, read from the system.
+///
+/// ```froglet
+/// print(processMemory().peakWorkingSet >= 0);   // true
+/// ```
+export fun processMemory(): ProcessMemory {
+    var f = ffm_process_memory();
+    return ProcessMemory(privateBytes: f.privateBytes, workingSet: f.workingSet, peakWorkingSet: f.peakWorkingSet,
+        rss: f.rss, pss: f.pss, footprint: f.footprint);
+}
+
+/// An identifier of the calling OS thread: two calls on one thread give the same number, on two threads two
+/// numbers. Useful to check where a releaser ran.
+///
+/// ```froglet
+/// print(currentThread() == currentThread());   // true
+/// ```
+export fun currentThread(): Int {
+    return ffm_thread_id();
+}
+
+fun check(status: Int, what: String): Int {
+    if (status < 0) {
+        throw Error("FrogMemory", "${what}: ${fm_status_str(status)}");
+    }
+    return status;
+}
+
+fun levelCode(level: Pressure): Int {
+    if (level == Pressure.Low) {
+        return 1;
+    }
+    if (level == Pressure.Moderate) {
+        return 2;
+    }
+    if (level == Pressure.Critical) {
+        return 3;
+    }
+    return 0;
+}
+
+fun levelOf(code: Int): Pressure {
+    if (code == 1) {
+        return Pressure.Low;
+    }
+    if (code == 2) {
+        return Pressure.Moderate;
+    }
+    if (code == 3) {
+        return Pressure.Critical;
+    }
+    return Pressure.None;
+}
+
+fun kindOf(code: Int): EventKind {
+    List<EventKind> kinds = [EventKind.SoftOver, EventKind.SoftClear, EventKind.HardOver, EventKind.Release,
+        EventKind.Stop, EventKind.Pressure, EventKind.Underflow, EventKind.JobLost, EventKind.NoDispatcher];
+    return kinds[code - 1];
+}
+
+fun checkTag(thread: Int) {
+    if (thread < 1) {
+        throw Error("FrogMemory", "thread tags start at 1 (0 means any thread, where a callback cannot run)");
+    }
+    if (thread > 4294967295) {
+        throw Error("FrogMemory", "thread tags are 32 bits: ${thread} is beyond 4294967295");
+    }
+}
+
+// ---- the governor ----
+
+/// A governor: a budget for the whole program, the root of the node tree, and the queue of the jobs it posts.
+///
+/// A `Governor` object is one thread's view of a governor. The one made with `Governor(budget)` owns it (its
+/// `dispose` destroys it); `Governor.attach(handle, thread)` makes a view for another thread, typically a worker.
+/// Nodes and accounts made through a view belong to that view's thread: their releasers and stops run there, when
+/// that thread calls `runJobs()` or `tick()`.
+///
+/// ```froglet
+/// var gov = Governor(64 * 1024 * 1024);   // 64 MiB: soft limit at 80 %, 51.2 MiB
+/// gov.govern();
+/// print(gov.thread, gov.root().stats().softLimit);   // 1 53687091
+/// gov.dispose();
+/// ```
+export class Governor : Disposable {
+    /// The governor's handle, to give to `Governor.attach` on another thread. 0 once disposed.
+    var handle: Int = 0;
+    /// The thread tag of this view (1 for the owner unless given): the thread whose `runJobs` runs the releasers
+    /// and stops registered through it.
+    var thread: Int = 1;
+    /// Whether this view destroys the governor when disposed.
+    var owner: Bool = false;
+    /// Internal: the releasers registered through this view, by account handle.
+    var releasers: Map<Int, fun(Int): Int> = {};
+    /// Internal: the stops registered through this view, by node handle.
+    var stops: Map<Int, fun(Int, Int): Bool> = {};
+
+    /// A new governor with a budget of `budget` bytes (0 turns it off: accounts still count, and nothing is released
+    /// or stopped except under system pressure), seen from
+    /// thread `thread` (a tag you choose, 1 or more; 0 is the library's "any thread" and is refused).
+    ///
+    /// ```froglet
+    /// var gov = Governor(1000, thread: 7);
+    /// print(gov.handle != 0, gov.thread, gov.owner);   // true 7 true
+    /// gov.dispose();
+    /// ```
+    init(budget: Int, thread: Int = 1) {
+        checkTag(thread);
+        Int made = 0;
+        check(ffm_gov_create(budget, ref made), "Governor(${budget})");
+        this.handle = made;
+        this.thread = thread;
+        this.owner = true;
+    }
+
+    /// A view of the governor `handle` (made on another thread) for thread `thread`. A view never destroys the
+    /// governor; the owner must outlive it. Give each live view its own tag: two views of one tag take each other's
+    /// jobs, and a job taken by the view without its function gives nothing back (a stop is lost).
+    ///
+    /// ```froglet
+    /// var gov = Governor(1000);
+    /// var view = Governor.attach(gov.handle, 2);
+    /// print(view.thread, view.owner, view.root().stats().usage);   // 2 false 0
+    /// gov.dispose();
+    /// ```
+    init attach(handle: Int, thread: Int) {
+        checkTag(thread);
+        Int root = 0;
+        check(fm_gov_root(handle, ref root), "Governor.attach");
+        this.handle = handle;
+        this.thread = thread;
+        this.owner = false;
+    }
+
+    /// Internal: the handle, or an error once disposed.
+    fun live(): Int {
+        if (this.handle == 0) {
+            throw Error("FrogMemory", "the governor is disposed");
+        }
+        return this.handle;
+    }
+
+    /// The root node, named "app": its hard limit is the budget.
+    ///
+    /// ```froglet
+    /// var gov = Governor(1000);
+    /// gov.govern();
+    /// print(gov.root().stats().name, gov.root().stats().hardLimit);   // app 1000
+    /// gov.dispose();
+    /// ```
+    fun root(): Node {
+        Int root = 0;
+        check(fm_gov_root(this.live(), ref root), "root");
+        return Node(this, root, 0);
+    }
+
+    /// The node `handle` of this governor (made through another view, or read from an `Event`; another governor's
+    /// is refused) seen through this view. Its thread is
+    /// not known (-1), so it cannot take a stop: register a stop on the `Node` that `child` returned.
+    ///
+    /// ```froglet
+    /// var gov = Governor(0);
+    /// var page = gov.root().child("page");
+    /// print(gov.node(page.handle).stats().name);   // page
+    /// gov.dispose();
+    /// ```
+    fun node(handle: Int): Node {
+        this.mine(handle, "node");
+        return Node(this, handle, -1);
+    }
+
+    /// Internal: throws unless the node `handle` is in this governor's tree (its root is this governor's).
+    fun mine(handle: Int, what: String) {
+        var f = ffm_node_stats(handle);
+        check(f.status, what);
+        Int node = handle;
+        while (f.parent != 0) {
+            node = f.parent;
+            f = ffm_node_stats(node);
+            check(f.status, what);
+        }
+        if (node != this.root().handle) {
+            throw Error("FrogMemory", "${what}: the handle belongs to another governor");
+        }
+    }
+
+    /// The account `handle` of this governor (made through another view, or read from an `Event`; another
+    /// governor's is refused) seen through this view.
+    ///
+    /// ```froglet
+    /// var gov = Governor(0);
+    /// var a = gov.root().account("a");
+    /// a.add(5);
+    /// print(gov.account(a.handle).usage());   // 5
+    /// gov.dispose();
+    /// ```
+    fun account(handle: Int): Account {
+        var f = ffm_account_stats(handle);
+        check(f.status, "account");
+        this.mine(f.node, "account");
+        return Account(this, handle, f.thread);
+    }
+
+    /// Changes the budget (bytes; 0 turns it off). The next pass applies it.
+    ///
+    /// ```froglet
+    /// var gov = Governor(1000);
+    /// gov.setBudget(2000);
+    /// gov.govern();
+    /// print(gov.root().stats().softLimit);   // 1600
+    /// gov.dispose();
+    /// ```
+    fun setBudget(bytes: Int) {
+        check(fm_gov_set_budget(this.live(), bytes), "setBudget(${bytes})");
+    }
+
+    /// How long a posted job may wait before it is dropped (`EventKind.JobLost`), and how long a node stays over
+    /// its hard limit before its stop is asked (0: at the first pass). Milliseconds; defaults 5000 and 1000.
+    ///
+    /// ```froglet
+    /// var gov = Governor(1000);
+    /// gov.setTimeouts(5000, 0);
+    /// print("ok");   // ok
+    /// gov.dispose();
+    /// ```
+    fun setTimeouts(jobTimeoutMs: Int, stopGraceMs: Int) {
+        check(fm_gov_set_timeouts(this.live(), jobTimeoutMs, stopGraceMs), "setTimeouts");
+    }
+
+    /// The share of the total usage asked from the releasers at each pressure level (percent), and the system
+    /// thresholds that set the level on Linux (PSI, cgroup). 0 keeps the default, -1 turns a rule off.
+    ///
+    /// ```froglet
+    /// var gov = Governor(0);
+    /// var a = gov.root().account("a");
+    /// a.setReleaser(fun(max: Int): Int { a.sub(max); return max; });
+    /// a.add(1000);
+    /// gov.setPressureSettings(low: 40);
+    /// gov.signalPressure(Pressure.Low);
+    /// gov.tick();
+    /// print(a.usage());   // 600
+    /// gov.dispose();
+    /// ```
+    fun setPressureSettings(refireMs: Int = 0, low: Int = 0, moderate: Int = 0, critical: Int = 0, psiSomeLow: Int = 0, psiFullModerate: Int = 0, psiFullCritical: Int = 0, cgroupLow: Int = 0, cgroupModerate: Int = 0) {
+        check(ffm_gov_set_pressure(this.live(), refireMs, low, moderate, critical, psiSomeLow, psiFullModerate,
+            psiFullCritical, cgroupLow, cgroupModerate), "setPressureSettings");
+    }
+
+    /// One pass: sums the tree, compares it with the limits, posts the releases and stops it needs, and records
+    /// its events. False when a pass is already running on another thread (nothing was done).
+    ///
+    /// ```froglet
+    /// var gov = Governor(1000);
+    /// gov.root().account("a").add(900);
+    /// print(gov.govern(), gov.waiting());   // true 0
+    /// gov.dispose();
+    /// ```
+    fun govern(): Bool {
+        Int r = ffm_govern(this.live());
+        if (r == -5) {
+            return false;
+        }
+        check(r, "govern");
+        return true;
+    }
+
+    /// Runs the releasers and stops posted for this view's thread, oldest first, and returns how many ran. A
+    /// releaser receives the bytes asked and returns what it gave back (it also lowers its account); a stop
+    /// receives the node's usage and hard limit.
+    ///
+    /// ```froglet
+    /// var gov = Governor(1000);
+    /// var a = gov.root().account("a");
+    /// a.setReleaser(fun(max: Int): Int {
+    ///     print("asked", max);   // asked 100
+    ///     a.sub(max);
+    ///     return max;
+    /// });
+    /// a.add(900);
+    /// gov.govern();
+    /// print(gov.runJobs(), gov.runJobs());   // 1 0
+    /// gov.dispose();
+    /// ```
+    fun runJobs(): Int {
+        Int ran = 0;
+        Int target = 0;
+        Int ticket = 0;
+        while (ffm_job_take(this.live(), this.thread, ref target, ref ticket) == 1) {
+            var job = ffm_job_begin(target, ticket);
+            if (job.status != 0) {
+                continue;   // stale: the account or node is gone, or the job expired
+            }
+            ran = ran + 1;
+            if (job.kind == 2) {
+                if (this.stops.containsKey(target)) {
+                    var stop = this.stops[target];
+                    stop(job.usage, job.hardLimit);
+                }
+                continue;
+            }
+            Int given = 0;
+            if (this.releasers.containsKey(target)) {
+                var release = this.releasers[target];
+                try {
+                    given = release(job.maxBytes);
+                } catch (error: Error) {
+                    ffm_job_end(target, ticket, 0);
+                    throw error;
+                }
+            }
+            ffm_job_end(target, ticket, given);
+        }
+        return ran;
+    }
+
+    /// How many jobs wait for this view's thread.
+    ///
+    /// ```froglet
+    /// var gov = Governor(1000);
+    /// var a = gov.root().account("a");
+    /// a.setReleaser(fun(max: Int): Int { a.sub(max); return max; });
+    /// a.add(900);
+    /// gov.govern();
+    /// print(gov.waiting());   // 1
+    /// gov.dispose();
+    /// ```
+    fun waiting(): Int {
+        return check(ffm_jobs_waiting(this.live(), this.thread), "waiting");
+    }
+
+    /// What a frame (or a turn of an event loop) calls: a pass if one was asked since the last (an account crossed
+    /// its threshold, the system signalled pressure), then `runJobs()`. Returns the jobs run.
+    ///
+    /// ```froglet
+    /// var gov = Governor(1000);
+    /// var a = gov.root().account("a");
+    /// a.setReleaser(fun(max: Int): Int { a.sub(max); return max; });
+    /// print(a.add(900), gov.tick(), a.usage());   // true 1 800
+    /// gov.dispose();
+    /// ```
+    fun tick(): Int {
+        if (ffm_gov_woken(this.live()) == 1) {
+            this.govern();
+        }
+        return this.runJobs();
+    }
+
+    /// Tells the governor the system is short of memory. The next pass, and only it, asks the releasers for the
+    /// level's share of the total usage (several signals before it count as the highest). `Pressure.None` does
+    /// nothing: there is nothing to clear. Safe from any thread.
+    ///
+    /// ```froglet
+    /// var gov = Governor(0);
+    /// gov.signalPressure(Pressure.Critical);
+    /// gov.tick();
+    /// print(gov.pressure());   // Critical
+    /// gov.dispose();
+    /// ```
+    fun signalPressure(level: Pressure) {
+        check(fm_os_pressure(this.live(), levelCode(level)), "signalPressure");
+    }
+
+    /// The pressure level the last pass took into account: a signal counts at the next pass, and only for it (the
+    /// system watcher signals again while the pressure lasts); a pass without one gives `Pressure.None`.
+    ///
+    /// ```froglet
+    /// var gov = Governor(0);
+    /// print(gov.pressure());   // None
+    /// gov.dispose();
+    /// ```
+    fun pressure(): Pressure {
+        return levelOf(check(ffm_gov_level(this.live()), "pressure"));
+    }
+
+    /// Starts the system watcher (Windows memory notifications, Linux PSI and cgroup files, macOS dispatch
+    /// sources), which signals pressure on its own thread every `periodMs` at most. `tick()` then does the work here.
+    ///
+    /// ```froglet
+    /// var gov = Governor(0);
+    /// gov.watchSystem(500);
+    /// gov.stopWatching();
+    /// print("watched");   // watched
+    /// gov.dispose();
+    /// ```
+    fun watchSystem(periodMs: Int = 1000) {
+        check(fm_os_watch_start(this.live(), periodMs), "watchSystem");
+    }
+
+    /// Stops the system watcher.
+    ///
+    /// ```froglet
+    /// var gov = Governor(0);
+    /// gov.watchSystem();
+    /// gov.stopWatching();
+    /// print("stopped");   // stopped
+    /// gov.dispose();
+    /// ```
+    fun stopWatching() {
+        check(fm_os_watch_stop(this.live()), "stopWatching");
+    }
+
+    /// The events recorded since the last call, oldest first (the last 256 are kept; `droppedEvents` counts the
+    /// others).
+    ///
+    /// ```froglet
+    /// var gov = Governor(1000);
+    /// var a = gov.root().account("a");
+    /// a.setReleaser(fun(max: Int): Int { a.sub(max); return max; });
+    /// a.add(900);
+    /// gov.tick();
+    /// for (e in gov.events()) {
+    ///     print(e.kind, e.bytes, e.limit);   // SoftOver 900 800 | Release 100 100
+    /// }
+    /// gov.dispose();
+    /// ```
+    fun events(): List<Event> {
+        List<Event> result = [];
+        Int gov = this.live();
+        while (true) {
+            var f = ffm_event_take(gov);
+            if (f.found == 0) {
+                return result;
+            }
+            result.add(Event(kind: kindOf(f.kind), timeMs: f.timeMs, node: f.node, account: f.account,
+                bytes: f.bytes, limit: f.limit, level: levelOf(f.level), name: ffm_last_name()));
+        }
+    }
+
+    /// Jobs lost because the queue of posted, not yet run jobs was full (1024 per governor). The governor reports
+    /// each as `EventKind.JobLost` after the job timeout and asks again at a later pass.
+    ///
+    /// ```froglet
+    /// var gov = Governor(0);
+    /// print(gov.droppedJobs());   // 0
+    /// gov.dispose();
+    /// ```
+    fun droppedJobs(): Int {
+        return check(ffm_jobs_dropped(this.live()), "droppedJobs");
+    }
+
+    /// Events dropped because `events()` was not called in time.
+    ///
+    /// ```froglet
+    /// var gov = Governor(0);
+    /// print(gov.droppedEvents());   // 0
+    /// gov.dispose();
+    /// ```
+    fun droppedEvents(): Int {
+        return check(ffm_events_dropped(this.live()), "droppedEvents");
+    }
+
+    /// The owner destroys the governor, its tree and its accounts (no other thread may use it any more); a view
+    /// removes the releasers and stops registered through it (the accounts and nodes stay), then forgets the
+    /// governor. Disposing twice does nothing.
+    ///
+    /// ```froglet
+    /// var gov = Governor(0);
+    /// gov.dispose();
+    /// gov.dispose();
+    /// print(gov.handle);   // 0
+    /// ```
+    fun dispose() {
+        if (this.handle != 0 && this.owner) {
+            check(ffm_gov_destroy(this.handle), "dispose");
+        }
+        if (this.handle != 0 && !this.owner) {
+            // What this view registered goes with it: no job is posted any more for a tag nobody will drain.
+            // An account or node destroyed meanwhile refuses, which is fine.
+            for (account in this.releasers) {
+                ffm_account_set_releaser(account, false, 0, 0);
+            }
+            for (node in this.stops) {
+                ffm_node_set_stop(node, false);
+            }
+        }
+        this.handle = 0;
+        this.releasers.clear();
+        this.stops.clear();
+    }
+}
+
+// ---- nodes ----
+
+/// A node of the tree: a group (an application, a page, a world) with optional limits of its own. Its usage is the
+/// sum of its accounts and of its children's.
+///
+/// ```froglet
+/// var gov = Governor(10000);
+/// var page = gov.root().child("page", hard: 3000);
+/// page.account("images").add(1200);
+/// page.child("frame").account("dom").add(300);
+/// print(page.stats().usage, gov.root().stats().usage);   // 1500 1500
+/// gov.dispose();
+/// ```
+export class Node {
+    /// The view it was reached through.
+    var gov: Governor;
+    /// The node's handle.
+    var handle: Int = 0;
+    /// Its thread tag (0 for the root, -1 when reached by handle): where its stop runs.
+    var thread: Int = 0;
+
+    /// Internal: use `Governor.root`, `Governor.node` or `Node.child`.
+    init(gov: Governor, handle: Int, thread: Int) {
+        this.gov = gov;
+        this.handle = handle;
+        this.thread = thread;
+    }
+
+    /// A child node, on the view's thread. `hard`: its own hard limit in bytes (0: none). `softPct`: its soft limit
+    /// in percent of its effective hard limit (0: 80). `sharePct`: its hard limit as a share of its parent's (0:
+    /// none); with both, the lower applies.
+    ///
+    /// ```froglet
+    /// var gov = Governor(1000);
+    /// var page = gov.root().child("page", hard: 300, softPct: 50);
+    /// gov.govern();
+    /// var s = page.stats();
+    /// print(s.hardLimit, s.softLimit, page.thread);   // 300 150 1
+    /// gov.dispose();
+    /// ```
+    fun child(name: String, hard: Int = 0, softPct: Int = 0, sharePct: Int = 0): Node {
+        Int made = 0;
+        check(ffm_node_create(this.handle, name, hard, softPct, sharePct, this.gov.thread, ref made),
+            "child(${name})");
+        return Node(this.gov, made, this.gov.thread);
+    }
+
+    /// A new account in this node, on the view's thread.
+    ///
+    /// ```froglet
+    /// var gov = Governor(0);
+    /// var a = gov.root().account("textures");
+    /// print(a.stats().name, a.thread);   // textures 1
+    /// gov.dispose();
+    /// ```
+    fun account(name: String): Account {
+        Int made = 0;
+        check(fm_account_create(this.handle, name, this.gov.thread, ref made), "account(${name})");
+        return Account(this.gov, made, this.gov.thread);
+    }
+
+    /// Changes the limits (same meaning as in `child`).
+    ///
+    /// ```froglet
+    /// var gov = Governor(10000);
+    /// var page = gov.root().child("page");
+    /// page.setLimits(hard: 500);
+    /// gov.govern();
+    /// print(page.stats().softLimit);   // 400
+    /// gov.dispose();
+    /// ```
+    fun setLimits(hard: Int = 0, softPct: Int = 0, sharePct: Int = 0) {
+        check(ffm_node_set_limits(this.handle, hard, softPct, sharePct), "setLimits");
+    }
+
+    /// The last resort: called on the node's thread when the node stays over its hard limit after the releasers
+    /// had their turn, with its usage and hard limit. It should close what the node holds (the page, the world) and
+    /// destroy the node; return true once done. The root has none.
+    ///
+    /// ```froglet
+    /// var gov = Governor(10000);
+    /// gov.setTimeouts(2000, 0);
+    /// var page = gov.root().child("page", hard: 500);
+    /// page.account("world").add(700);
+    /// page.setStop(fun(usage: Int, hard: Int): Bool {
+    ///     print("stop", usage, hard);   // stop 700 500
+    ///     page.destroy();
+    ///     return true;
+    /// });
+    /// gov.govern();
+    /// print(gov.runJobs(), gov.root().stats().usage);   // 1 0
+    /// gov.dispose();
+    /// ```
+    fun setStop(stop: fun(Int, Int): Bool) {
+        if (this.thread == 0) {
+            throw Error("FrogMemory", "the root has no stop: it would run on the governor's thread");
+        }
+        if (this.thread != this.gov.thread) {
+            throw Error("FrogMemory", "a stop is registered on the node's own thread, through the Node child() made");
+        }
+        check(ffm_node_set_stop(this.handle, true), "setStop");
+        this.gov.stops[this.handle] = stop;
+    }
+
+    /// Removes the stop.
+    ///
+    /// ```froglet
+    /// var gov = Governor(0);
+    /// var page = gov.root().child("page");
+    /// page.setStop(fun(usage: Int, hard: Int): Bool { return true; });
+    /// page.clearStop();
+    /// print("cleared");   // cleared
+    /// gov.dispose();
+    /// ```
+    fun clearStop() {
+        check(ffm_node_set_stop(this.handle, false), "clearStop");
+        this.gov.stops.remove(this.handle);
+    }
+
+    /// The node's figures.
+    ///
+    /// ```froglet
+    /// var gov = Governor(0);
+    /// var page = gov.root().child("page");
+    /// page.account("a").add(10);
+    /// var s = page.stats();
+    /// print(s.name, s.usage, s.accounts, s.children);   // page 10 1 0
+    /// gov.dispose();
+    /// ```
+    fun stats(): NodeStats {
+        var f = ffm_node_stats(this.handle);
+        check(f.status, "stats");
+        return NodeStats(name: ffm_last_name(), depth: f.depth, usage: f.usage, peak: f.peak,
+            hardLimit: f.hardLimit, softLimit: f.softLimit, softOvers: f.softOvers, hardOvers: f.hardOvers,
+            released: f.released, stops: f.stops, accounts: f.accounts, children: f.children, parent: f.parent);
+    }
+
+    /// Destroys the node, its subtree and their accounts. Not the root.
+    ///
+    /// ```froglet
+    /// var gov = Governor(0);
+    /// var page = gov.root().child("page");
+    /// page.account("a").add(10);
+    /// page.destroy();
+    /// print(gov.root().stats().usage);   // 0
+    /// gov.dispose();
+    /// ```
+    fun destroy() {
+        check(fm_node_destroy(this.handle), "destroy");
+        // The subtree went with it: forget the releasers and stops of every account and node that is gone.
+        List<Int> gone = [];
+        for (account in this.gov.releasers) {
+            if (ffm_account_stats(account).status != 0) {
+                gone.add(account);
+            }
+        }
+        for (account in gone) {
+            this.gov.releasers.remove(account);
+        }
+        List<Int> stopped = [];
+        for (node in this.gov.stops) {
+            if (ffm_node_stats(node).status != 0) {
+                stopped.add(node);
+            }
+        }
+        for (node in stopped) {
+            this.gov.stops.remove(node);
+        }
+    }
+}
+
+// ---- accounts ----
+
+/// An account: a counter of bytes in a node, kept by its owner (add what you allocate, subtract what you free),
+/// with an optional releaser the governor asks when memory is tight.
+///
+/// ```froglet
+/// var gov = Governor(0);
+/// var a = gov.root().account("decoded images");
+/// a.add(4096);
+/// a.sub(1024);
+/// print(a.usage());   // 3072
+/// gov.dispose();
+/// ```
+export class Account {
+    /// The view it was reached through.
+    var gov: Governor;
+    /// The account's handle.
+    var handle: Int = 0;
+    /// Its thread tag: where its releaser runs.
+    var thread: Int = 0;
+
+    /// Internal: use `Node.account` or `Governor.account`.
+    init(gov: Governor, handle: Int, thread: Int) {
+        this.gov = gov;
+        this.handle = handle;
+        this.thread = thread;
+    }
+
+    /// Adds `bytes`. True when the account crossed its threshold: the governor wants a pass (`tick` runs it). The
+    /// thresholds are set by each pass; before the first, any addition asks for one.
+    ///
+    /// ```froglet
+    /// var gov = Governor(1000);
+    /// var a = gov.root().account("a");
+    /// gov.govern();
+    /// print(a.add(100), a.add(750));   // false true
+    /// gov.dispose();
+    /// ```
+    fun add(bytes: Int): Bool {
+        return check(fm_account_add(this.handle, bytes), "add(${bytes})") == 1;
+    }
+
+    /// Subtracts `bytes` (never below 0; going below is counted in `stats().underflows`).
+    ///
+    /// ```froglet
+    /// var gov = Governor(0);
+    /// var a = gov.root().account("a");
+    /// a.add(10);
+    /// a.sub(4);
+    /// print(a.usage());   // 6
+    /// gov.dispose();
+    /// ```
+    fun sub(bytes: Int) {
+        check(fm_account_sub(this.handle, bytes), "sub(${bytes})");
+    }
+
+    /// Sets the usage to `bytes` (for a figure measured elsewhere, such as a Froglet world's). True when the account
+    /// crossed its threshold.
+    ///
+    /// ```froglet
+    /// var gov = Governor(1000);
+    /// var a = gov.root().account("world");
+    /// gov.govern();
+    /// print(a.set(500), a.set(900), a.usage());   // false true 900
+    /// gov.dispose();
+    /// ```
+    fun set(bytes: Int): Bool {
+        return check(fm_account_set(this.handle, bytes), "set(${bytes})") == 1;
+    }
+
+    /// Adds `bytes` only if no hard limit above the account would be exceeded; false (nothing added) otherwise.
+    /// The limits are those of the last pass, and apply while the budget is on.
+    ///
+    /// ```froglet
+    /// var gov = Governor(10000);
+    /// var page = gov.root().child("page", hard: 100);
+    /// var a = page.account("a");
+    /// gov.govern();
+    /// print(a.tryAdd(80), a.tryAdd(30), a.usage());   // true false 80
+    /// gov.dispose();
+    /// ```
+    fun tryAdd(bytes: Int): Bool {
+        Int r = fm_account_try_add(this.handle, bytes);
+        if (r == -4) {
+            return false;
+        }
+        check(r, "tryAdd(${bytes})");
+        return true;
+    }
+
+    /// The current usage, in bytes.
+    ///
+    /// ```froglet
+    /// var gov = Governor(0);
+    /// var a = gov.root().account("a");
+    /// a.add(42);
+    /// print(a.usage());   // 42
+    /// gov.dispose();
+    /// ```
+    fun usage(): Int {
+        return this.stats().usage;
+    }
+
+    /// The function the governor asks for memory: it receives the bytes wanted, gives back what it can (lowering the
+    /// account), and returns how much. It runs on the account's thread, from `runJobs` or `tick`; it must be
+    /// registered through a view of that thread. Cheap and hidden memory is asked first (`cost` and `visibility`
+    /// default to `Cost.Cheap` and `Visibility.Hidden`).
+    ///
+    /// ```froglet
+    /// var gov = Governor(1000);
+    /// var thumbnails = gov.root().account("thumbnails");
+    /// var screen = gov.root().account("on screen");
+    /// thumbnails.setReleaser(fun(max: Int): Int { thumbnails.sub(max); return max; });
+    /// screen.setReleaser(fun(max: Int): Int { screen.sub(max); return max; }, visibility: Visibility.Visible);
+    /// thumbnails.add(500);
+    /// screen.add(400);
+    /// gov.tick();
+    /// print(thumbnails.usage(), screen.usage());   // 400 400
+    /// gov.dispose();
+    /// ```
+    fun setReleaser(release: fun(Int): Int, cost: Cost? = null, visibility: Visibility? = null) {
+        if (this.thread != this.gov.thread) {
+            throw Error("FrogMemory", "a releaser is registered on the account's own thread (${this.thread})");
+        }
+        Int c = 0;
+        if (cost == Cost.Expensive) {
+            c = 1;
+        }
+        Int v = 0;
+        if (visibility == Visibility.Visible) {
+            v = 1;
+        }
+        check(ffm_account_set_releaser(this.handle, true, c, v), "setReleaser");
+        this.gov.releasers[this.handle] = release;
+    }
+
+    /// Removes the releaser.
+    ///
+    /// ```froglet
+    /// var gov = Governor(0);
+    /// var a = gov.root().account("a");
+    /// a.setReleaser(fun(max: Int): Int { return 0; });
+    /// a.clearReleaser();
+    /// print("cleared");   // cleared
+    /// gov.dispose();
+    /// ```
+    fun clearReleaser() {
+        check(ffm_account_set_releaser(this.handle, false, 0, 0), "clearReleaser");
+        this.gov.releasers.remove(this.handle);
+    }
+
+    /// The account's figures.
+    ///
+    /// ```froglet
+    /// var gov = Governor(0);
+    /// var a = gov.root().account("a");
+    /// a.add(7);
+    /// print(a.stats().usage, a.stats().peak);   // 7 7
+    /// gov.dispose();
+    /// ```
+    fun stats(): AccountStats {
+        var f = ffm_account_stats(this.handle);
+        check(f.status, "stats");
+        return AccountStats(name: ffm_last_name(), thread: f.thread, usage: f.usage, peak: f.peak,
+            released: f.released, releaseCalls: f.releaseCalls, underflows: f.underflows, overflows: f.overflows,
+            refused: f.refused, node: f.node);
+    }
+
+    /// Destroys the account: its usage leaves the tree.
+    ///
+    /// ```froglet
+    /// var gov = Governor(0);
+    /// var a = gov.root().account("a");
+    /// a.add(9);
+    /// a.destroy();
+    /// print(gov.root().stats().usage);   // 0
+    /// gov.dispose();
+    /// ```
+    fun destroy() {
+        check(fm_account_destroy(this.handle), "destroy");
+        this.gov.releasers.remove(this.handle);
+    }
+}

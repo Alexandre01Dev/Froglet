@@ -1,0 +1,52 @@
+// A program's frame loop under a 10 MB budget: a cache of decoded images that is cheap to rebuild, the textures of
+// what is on screen, and a page whose memory grows until its stop closes it. Each frame adds memory, then
+// `tick()` runs a pass when one was asked for, and the releasers, here on the frame's thread.
+// Run: frog run examples/frame_loop.flet (in a project that added frog_memory). Output: frame_loop.out.
+import frog_memory.{Governor, Node, Account, Event, EventKind, Pressure, Cost, Visibility};
+
+const MB: Int = 1000000;
+
+var gov = Governor(10 * MB);                        // soft limit: 8 MB
+gov.setTimeouts(5000, 0);                           // stop a page as soon as it stays over its hard limit
+var app = gov.root();
+var images = app.account("decoded images");         // cheap to decode again, off screen
+images.setReleaser(fun(max: Int): Int {
+    Int given = min(max, images.usage());
+    images.sub(given);
+    print("  images: asked ${max}, gave ${given}");
+    return given;
+});
+var textures = app.account("textures");             // on screen: asked last
+textures.setReleaser(fun(max: Int): Int {
+    textures.sub(max);
+    print("  textures: asked ${max}");
+    return max;
+}, visibility: Visibility.Visible);
+var page = app.child("page", hard: 3 * MB);         // a page may use 3 MB at most
+var script = page.account("script heap");
+Bool pageOpen = true;
+page.setStop(fun(usage: Int, hard: Int): Bool {
+    print("  page stopped: ${usage} over ${hard}");
+    pageOpen = false;
+    page.destroy();
+    return true;
+});
+textures.add(4 * MB);
+
+for (frame in 1..9) {
+    images.add(MB);
+    if (pageOpen) {
+        script.add(MB / 2);
+    }
+    if (frame == 6) {
+        gov.signalPressure(Pressure.Moderate);       // what the system watcher would do
+    }
+    Int ran = gov.tick();
+    print("frame ${frame}: ${app.stats().usage} bytes, ${ran} jobs, pressure ${gov.pressure()}");
+}
+for (e in gov.events()) {
+    if (e.kind == EventKind.Stop || e.kind == EventKind.Pressure) {
+        print("event: ${e.kind} ${e.name} ${e.bytes} ${e.limit}");
+    }
+}
+gov.dispose();
