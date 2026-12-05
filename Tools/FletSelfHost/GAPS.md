@@ -26,7 +26,7 @@ written for the lexer's and the parser's error paths.
 - **C#:** `File.ReadAllText`, `File.WriteAllText`, and `args`.
 - **Froglet:** the standard library reads and writes no file, and a program receives no command-line arguments.
 - **The port:** Host/Files.flet calls the C runtime through `extern "c"` (fopen, fread, fwrite, fclose, getenv), which
-  needs `native c` in froglet.fletproj. The entry point reads its list of files and its mode from the environment
+  needs `native c` in project.pad. The entry point reads its list of files and its mode from the environment
   variables FLETSH_LIST and FLETSH_MODE.
 - **Smallest fix:** a `std.fs` module (readText, writeText, readBytes) and `std.process.args()`.
 
