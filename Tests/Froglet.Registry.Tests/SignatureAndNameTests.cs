@@ -247,6 +247,12 @@ public sealed class SignatureAndNameTests
         // An exact reservation is not a prefix.
         await registry.Store.ReserveAsync("brand", null, "trademark");
         Assert.Equal(HttpStatusCode.Created, (await registry.PublishAsync(bobToken, registry.Archive("brandy"))).StatusCode);
+        // An exact reservation beats a prefix, even one with the same stem.
+        await registry.Store.ReserveAsync("zeta*", alice.Id, "a family of alice");
+        await registry.Store.ReserveAsync("zeta", bob.Id, "bob's own");
+        Assert.Equal(HttpStatusCode.Forbidden, (await registry.PublishAsync(aliceToken, registry.Archive("zeta"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await registry.PublishAsync(bobToken, registry.Archive("zeta"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await registry.PublishAsync(aliceToken, registry.Archive("zeta_tools"))).StatusCode);
         // froglet_* was never granted: still the project's alone.
         Assert.Equal(HttpStatusCode.Forbidden, (await registry.PublishAsync(aliceToken, registry.Archive("froglet_std"))).StatusCode);
     }
