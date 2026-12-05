@@ -37,6 +37,7 @@ public sealed class ExternBlockTests
     [InlineData("extern \"a\" {\n    handle H close h_close\n    fun make(): H free \"release\"\n}", "FLET1860", "free")]
     [InlineData("extern \"a\" {\n    handle H close h_close\n    handle H close other\n}", "FLET1860", "H")]
     [InlineData("extern \"a\" {\n    handle String close h_close\n}", "FLET1860", "String")]
+    [InlineData("extern \"a\" {\n    handle H close é_close\n}", "FLET1853", "é_close")]
     // Constants: literals of a scalar type, never NULL, private to their module for now.
     [InlineData("extern \"a\" {\n    export const A: Int32 = 1\n}", "FLET1861", "const A: Int32 = 1")]
     [InlineData("extern \"a\" {\n    const A: Int32 = 1\n    const A: Int32 = 2\n}", "FLET1861", "A")]
@@ -52,7 +53,7 @@ public sealed class ExternBlockTests
     [InlineData("fun f() {\n    extern \"a\" {\n        fun g()\n    }\n}", "FLET1854", null)]
     [InlineData("extern \"a\" {\n    handle H h_close\n}", "FLET1103", null)]
     [InlineData("extern \"a\" {\n    var x = 1\n}", "FLET1103", null)]
-    [InlineData("extern \"a\" {\n    handle H close h_close\n}\nfun f(h: H): Int {\n    return h.__ffi_pointer;\n}", null, "h.__ffi_pointer")]
+    [InlineData("extern \"a\" {\n    handle H close h_close\n}\nfun f(h: H): Pointer? {\n    return h.__ffi_pointer;\n}", null, "h.__ffi_pointer")]
     public void AMisusedBlockIsReportedOnTheProgramsOwnText(string source, string? code, string? text)
     {
         FletCompilationResult result = Compile(source);
@@ -64,6 +65,187 @@ public sealed class ExternBlockTests
         Assert.True(diagnostic.Span.End <= source.Length, $"{diagnostic} points past the program's text.");
         if (text is not null)
             Assert.Equal(text, source.Substring(diagnostic.Span.Start, diagnostic.Span.Length));
+        // Reported once: no second diagnostic from glue written for a refused declaration.
+        Assert.True(result.Diagnostics.Count == 1, string.Join(Environment.NewLine, result.Diagnostics));
+    }
+
+    /// <summary>Each misuse says what is wrong and names what it is about.</summary>
+    [Theory]
+    [InlineData("extern \"a\" {\n    handle H close h_close\n}\nextern \"b\" {\n    fun take(h: H)\n}",
+        "Handle 'H' belongs to library \"a\" and cannot be passed to or returned by a function of \"b\": declare the function in \"a\"'s extern block, or the handle in this one.")]
+    [InlineData("extern \"a\" {\n    handle H close h_close\n    fun open(ref h: H?): Int32\n}",
+        "A ref handle is filled in place, so it is never null: declare 'ref ...: H' and pass a handle, for example H(), which holds nothing until the library writes it.")]
+    [InlineData("extern \"a\" {\n    handle H close h_close\n    fun all(hs: List<H>)\n}",
+        "'List<H>' holds a handle, which crosses the C ABI only as itself: a parameter, a ref parameter or the result.")]
+    [InlineData("extern \"a\" {\n    handle H close h_close\n    fun make(): H free \"release\"\n}",
+        "A handle result is released by 'H.dispose()', not by 'free'.")]
+    [InlineData("extern \"a\" {\n    handle H close h_close\n    fun take(h: H<Int>)\n}", "Handle 'H' takes no type arguments.")]
+    [InlineData("extern \"a\" {\n    handle H close h_close\n    handle H close other\n}", "Handle 'H' is already declared in this module.")]
+    [InlineData("extern \"a\" {\n    handle String close h_close\n}", "'String' is a built-in type and cannot name a handle.")]
+    [InlineData("extern \"a\" {\n    export const A: Int32 = 1\n}",
+        "Extern constant 'A' cannot be exported yet: it is private to its module. Export a function that uses it, or declare the constant where it is used.")]
+    [InlineData("extern \"a\" {\n    const A: Int32 = 1\n    const A: Int32 = \"two\"\n}", "Extern constant 'A' conflicts with an existing declaration.")]
+    [InlineData("class A {}\nextern \"a\" {\n    const A: Int32 = 1\n}", "Extern constant 'A' conflicts with an existing declaration.")]
+    [InlineData("extern \"a\" {\n    const A: Int32 = \"one\"\n}", "Int32 constant 'A' needs an integer literal.")]
+    [InlineData("extern \"a\" {\n    const A: Int32 = 1.5\n}", "Int32 constant 'A' needs an integer literal.")]
+    [InlineData("extern \"a\" {\n    const A: UInt8 = 256\n}", "256 is outside the range of UInt8, the type of constant 'A'.")]
+    [InlineData("extern \"a\" {\n    const A: Pointer = 0\n}",
+        "Pointer constant 'A' cannot be 0, which is NULL: declare the parameter 'Pointer?' and pass null.")]
+    [InlineData("extern \"a\" {\n    const A: Pointer = 1.5\n}",
+        "Pointer constant 'A' needs an integer literal: the sentinel address, such as -1.")]
+    [InlineData("extern \"a\" {\n    const A: Bool = 1\n}", "Bool constant 'A' needs true or false.")]
+    [InlineData("extern \"a\" {\n    const A: String = 1\n}", "String constant 'A' needs a string literal without interpolation.")]
+    [InlineData("extern \"a\" {\n    const A: Float = \"x\"\n}", "Float constant 'A' needs a number literal.")]
+    [InlineData("extern \"a\" {\n    const A: List<Int> = 1\n}",
+        "Extern constant 'A' has type 'List<Int>'; a constant is a Bool, a number type, a String or a Pointer.")]
+    public void AMisuseSaysWhatIsWrong(string source, string message)
+    {
+        FletCompilationResult result = Compile(source);
+
+        Assert.False(result.IsSuccess);
+        // H<Int> is also FLET1225, the type's own arity, on the same text.
+        Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Message == message);
+        Assert.All(result.Diagnostics, diagnostic => Assert.True(diagnostic.Message == message || diagnostic.Code == "FLET1225",
+            diagnostic.ToString()));
+    }
+
+    [Fact]
+    public void AnErrorInTheCodeWrittenForAHandleIsReportedOnTheDeclarationItWasWrittenFor()
+    {
+        // The glue copies the program's types; a type that does not exist fails there, and the failure is moved to
+        // the program's own declaration — each one to its own, not to the last.
+        const string source = """
+            extern "a" {
+                handle H close h_close
+                fun first(h: H, x: Nope)
+                fun second(h: H): Missing
+            }
+            """;
+        FletCompilationResult result = Compile(source);
+
+        Assert.False(result.IsSuccess);
+        Assert.NotEmpty(result.Diagnostics);
+        HashSet<string> texts = [.. result.Diagnostics.Select(diagnostic =>
+        {
+            Assert.True(diagnostic.Span.End <= source.Length, $"{diagnostic} points past the program's text.");
+            return source.Substring(diagnostic.Span.Start, diagnostic.Span.Length);
+        })];
+        Assert.Equal(["first", "second"], texts.Order());
+    }
+
+    [Fact]
+    public void AnErrorInAHandlesOwnGlueIsReportedOnTheHandle()
+    {
+        // A release function the program declares gives the glue its result type; a class of the handle's name
+        // collides with the class the glue writes.
+        const string closing = """
+            extern "a" {
+                handle H close h_close
+            }
+            extern "a" fun h_close(pointer: Pointer): Missing
+            """;
+        FletCompilationResult result = Compile(closing);
+        Assert.False(result.IsSuccess);
+        int symbol = closing.IndexOf("h_close", StringComparison.Ordinal);
+        Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Span.Start == symbol && diagnostic.Span.Length == "h_close".Length);
+        Assert.All(result.Diagnostics, diagnostic => Assert.True(diagnostic.Span.End <= closing.Length, diagnostic.ToString()));
+
+        const string colliding = """
+            class H {}
+            extern "a" {
+                handle H close h_close
+            }
+            """;
+        result = Compile(colliding);
+        Assert.False(result.IsSuccess);
+        Assert.All(result.Diagnostics, diagnostic =>
+        {
+            Assert.True(diagnostic.Span.End <= colliding.Length, diagnostic.ToString());
+            Assert.True(diagnostic.Span.Start >= colliding.IndexOf("handle", StringComparison.Ordinal), diagnostic.ToString());
+        });
+    }
+
+    [Fact]
+    public void EveryShapeOfAHandleExternCompiles()
+    {
+        // Nothing is called, so the library is never loaded: this is the glue for each shape, compiled.
+        FletCompilationResult result = Compile("""
+            extern "a" {
+                handle H close h_close
+                fun h_close(h: H)
+                fun poke(h: H)
+                fun fill(h: H, ref count: Int32, scale: Int32 = 3): Int32
+                fun reopen(ref h: H)
+                fun refill(ref h: H): Int32
+                fun name(h: H): String free "h_free_name"
+                fun make(): H as "h_make"
+                fun maybe(other: H?): H?
+            }
+
+            fun run(): Int32 {
+                H h = make();
+                poke(h);
+                Int32 count = 1;
+                Int32 filled = fill(h, ref count);
+                reopen(h);
+                Int32 again = refill(h);
+                String text = name(h);
+                H? same = maybe(null);
+                h_close(h);
+                if (same == null) {
+                    return filled + count + again + text.length;
+                }
+                return 0;
+            }
+            """);
+
+        Assert.True(result.IsSuccess, string.Join(Environment.NewLine, result.Diagnostics));
+    }
+
+    [Fact]
+    public void APrivateFieldStaysPrivateInAModuleWithoutHandles()
+    {
+        // The handle glue alone may read its class's private pointer; a module without glue gives no one that right.
+        FletCompilationResult result = Compile("""
+            class Box {
+                private var secret: Int = 1
+            }
+            fun peek(box: Box): Int {
+                return box.secret;
+            }
+            """);
+
+        Assert.False(result.IsSuccess);
+    }
+
+    [Fact]
+    public void AnExportedHandleIsVisibleToAnotherModuleAndAPrivateOneIsNot()
+    {
+        using TypeSystemTestKit.TemporaryProject project = new();
+        project.Write("lib/things.flet", """
+            extern "a" {
+                export handle Shared close shared_close
+                handle Hidden close hidden_close
+                export fun shared_make(): Shared?
+                fun hidden_make(): Hidden?
+            }
+            """);
+        string visible = project.Write("visible.flet", """
+            include lib.things as things;
+            fun keep(shared: things.Shared?): Bool {
+                things.Shared? made = things.shared_make();
+                return shared == null && made == null;
+            }
+            """);
+        FletCompilationResult result = FletCompilation.Create(File.ReadAllText(visible), visible).Compile(CreateHost());
+        Assert.True(result.IsSuccess, string.Join(Environment.NewLine, result.Diagnostics));
+
+        foreach (string body in (string[])["fun keep(hidden: things.Hidden?) {}", "fun keep() { things.hidden_make(); }"])
+        {
+            string hidden = project.Write("hidden.flet", "include lib.things as things;\n" + body + "\n");
+            result = FletCompilation.Create(File.ReadAllText(hidden), hidden).Compile(CreateHost());
+            Assert.False(result.IsSuccess, body);
+        }
     }
 
     [Fact]
@@ -104,6 +286,7 @@ public sealed class ExternBlockTests
                 const MASK: UInt64 = 18446744073709551
                 const HALF: Float32 = 0.5
                 const RATIO: Float = -2
+                const SMALL: Float = -2.5
                 const NAME: String = "sqlite"
                 const ON: Bool = true
                 const TRANSIENT: Pointer = -1
@@ -114,16 +297,26 @@ public sealed class ExternBlockTests
             print(row, NEGATIVE, MASK, HALF, RATIO, NAME, ON, ROW + 1);
             fun shadow(): Int {
                 Int ROW = 5;
+                ROW = ROW + 1;
                 return ROW;
             }
-            print(shadow());
+            print(shadow(), SMALL);
             """, "constants.flet").Compile(CreateHost(output));
         Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
 
         using FletVirtualMachine machine = new(compilation.Module!, CreateHost(output));
         FletExecutionResult run = machine.Execute();
         Assert.True(run.IsSuccess, run.Error?.ToString());
-        Assert.Equal("100 -128 18446744073709551 0.5 -2 sqlite true 101\n5\n", output.ToString().ReplaceLineEndings("\n"));
+        Assert.Equal("100 -128 18446744073709551 0.5 -2 sqlite true 101\n6 -2.5\n", output.ToString().ReplaceLineEndings("\n"));
+    }
+
+    [Fact]
+    public void AnUndeclaredNameInAModuleWithConstantsIsNotAConstant()
+    {
+        FletCompilationResult result = Compile("extern \"a\" {\n    const A: Int32 = 1\n}\nfun f() {\n    B = 2;\n}");
+
+        Assert.False(result.IsSuccess);
+        Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Code == "FLET1206");
     }
 
     [Fact]
