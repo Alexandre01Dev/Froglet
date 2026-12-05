@@ -725,6 +725,15 @@ static inline uint64_t froglet_narrow_u64(int64_t value, FrogletStatus *status) 
     return (uint64_t)value;
 }
 
+/* A UInt64 read as a signed integer: one above Int64's range is the contract failure a narrowing is. */
+static inline int64_t froglet_narrow_i64_from_u64(uint64_t value, FrogletStatus *status) {
+    if (value > (uint64_t)INT64_MAX) {
+        froglet_fail(status, FROGLET_FIELD_CONTRACT, "Expected a value of type 'Int64'.");
+        return 0;
+    }
+    return (int64_t)value;
+}
+
 /* A Float32 holds any value of float's range, and infinities and NaN, exactly as the VM's contract does. */
 static inline float froglet_narrow_f32(double value, FrogletStatus *status) {
     if (isfinite(value) && (value > FLT_MAX || value < -FLT_MAX)) {
@@ -803,6 +812,15 @@ FROGLET_RT_DATA FROGLET_RT_TLS int32_t froglet_pool_depth[FROGLET_POOL_CLASSES];
 static inline int32_t froglet_pool_class(size_t size) {
     size_t steps = (size + 7u) / 8u;
     return steps < FROGLET_POOL_CLASSES ? (int32_t)steps : FROGLET_POOL_CLASSES;
+}
+
+/*
+ * What a fresh cell of `size` bytes is allocated with: its whole pool class, since a pooled cell is handed to any
+ * request of the class. A List<UInt8> of 21 elements is 69 bytes; allocated as 69 and pooled, it came back for a
+ * 72-byte String, whose last three bytes were past the block.
+ */
+static inline size_t froglet_pool_bytes(size_t size) {
+    return (size + 7u) & ~(size_t)7u;
 }
 
 /* Defined in froglet-rt.c; identifies the runtime a generated unit was built against. */
@@ -1141,7 +1159,7 @@ static inline FrogletValue froglet_record_new_bare(
         froglet_pool_depth[pool_class]--;
         FROGLET_ON_REUSE();
     } else {
-        record = (FrogletRecord *)froglet_mem_alloc(size);
+        record = (FrogletRecord *)froglet_mem_alloc(froglet_pool_bytes(size));
         if (record == NULL) {
             froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet record could not be allocated.");
             return froglet_null();
@@ -1306,7 +1324,7 @@ static inline FrogletValue froglet_list_new(
         froglet_pool_depth[pool_class]--;
         FROGLET_ON_REUSE();
     } else {
-        list = (FrogletList *)froglet_mem_alloc(block);
+        list = (FrogletList *)froglet_mem_alloc(froglet_pool_bytes(block));
         if (list == NULL) {
             froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet list could not be allocated.");
             return froglet_null();
@@ -1932,7 +1950,7 @@ static inline void *froglet_cell_take(size_t size, const char *type, FrogletStat
         FROGLET_ON_REUSE();
         cell = pooled;
     } else {
-        cell = froglet_mem_alloc(size);
+        cell = froglet_mem_alloc(froglet_pool_bytes(size));
         if (cell == NULL) {
             froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet object could not be allocated.");
             return NULL;

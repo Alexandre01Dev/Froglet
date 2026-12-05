@@ -576,51 +576,24 @@ internal sealed class IlGeneratedTypes
         if (layout.Definition.IsAbstract)
             return;
 
-        Override(type, typeof(FletObject).GetProperty(nameof(FletObject.ClassDefinition))!.GetMethod!, body =>
-        {
-            body.Emit(OpCodes.Ldsfld, layout.DefinitionField);
-            body.Emit(OpCodes.Ret);
-        });
-        Override(type, typeof(FletObject).GetProperty(nameof(FletObject.Owner))!.GetMethod!, body =>
-        {
-            body.Emit(OpCodes.Ldsfld, layout.OwnerField);
-            body.Emit(OpCodes.Ret);
-        });
+        OverrideDefinitionAndOwner(type, layout.DefinitionField, layout.OwnerField);
         Override(type, typeof(FletObject).GetMethod(nameof(FletObject.GetField))!, body =>
-        {
-            Label[] cases = layout.Fields.Select(_ => body.DefineLabel()).ToArray();
-            body.Emit(OpCodes.Ldarg_1);
-            body.Emit(OpCodes.Switch, cases);
-            body.Emit(OpCodes.Ldarg_1);
-            body.Emit(OpCodes.Call, IlTypedOperations.Method(nameof(IlTypedOperations.ObjectFieldIndexOutOfRange)));
-            body.Emit(OpCodes.Throw);
-            for (int slot = 0; slot < cases.Length; slot++)
+            EmitFieldSlotSwitch(body, layout.Fields.Length, slot =>
             {
-                body.MarkLabel(cases[slot]);
                 body.Emit(OpCodes.Ldarg_0);
                 body.Emit(OpCodes.Ldfld, layout.Fields[slot]);
                 DynamicMethodEmitter.EmitConversion(body, layout.FieldTypes[slot], IlValueType.Dynamic);
                 body.Emit(OpCodes.Ret);
-            }
-        });
+            }));
         Override(type, typeof(FletObject).GetMethod(nameof(FletObject.SetField))!, body =>
-        {
-            Label[] cases = layout.Fields.Select(_ => body.DefineLabel()).ToArray();
-            body.Emit(OpCodes.Ldarg_1);
-            body.Emit(OpCodes.Switch, cases);
-            body.Emit(OpCodes.Ldarg_1);
-            body.Emit(OpCodes.Call, IlTypedOperations.Method(nameof(IlTypedOperations.ObjectFieldIndexOutOfRange)));
-            body.Emit(OpCodes.Throw);
-            for (int slot = 0; slot < cases.Length; slot++)
+            EmitFieldSlotSwitch(body, layout.Fields.Length, slot =>
             {
-                body.MarkLabel(cases[slot]);
                 body.Emit(OpCodes.Ldarg_0);
                 body.Emit(OpCodes.Ldarg_2);
                 DynamicMethodEmitter.EmitConversion(body, IlValueType.Dynamic, layout.FieldTypes[slot]);
                 body.Emit(OpCodes.Stfld, layout.Fields[slot]);
                 body.Emit(OpCodes.Ret);
-            }
-        });
+            }));
         Override(type, typeof(FletObject).GetMethod(nameof(FletObject.Copy))!, body =>
         {
             LocalBuilder copy = body.DeclareLocal(type);
@@ -813,53 +786,26 @@ internal sealed class IlGeneratedTypes
         il.Emit(OpCodes.Ret);
         layout.UnboxMethod = unbox;
 
-        Override(box, typeof(FletObject).GetProperty(nameof(FletObject.ClassDefinition))!.GetMethod!, body =>
-        {
-            body.Emit(OpCodes.Ldsfld, layout.DefinitionField);
-            body.Emit(OpCodes.Ret);
-        });
-        Override(box, typeof(FletObject).GetProperty(nameof(FletObject.Owner))!.GetMethod!, body =>
-        {
-            body.Emit(OpCodes.Ldsfld, layout.OwnerField);
-            body.Emit(OpCodes.Ret);
-        });
+        OverrideDefinitionAndOwner(box, layout.DefinitionField, layout.OwnerField);
         Override(box, typeof(FletObject).GetMethod(nameof(FletObject.GetField))!, body =>
-        {
-            Label[] cases = layout.Fields.Select(_ => body.DefineLabel()).ToArray();
-            body.Emit(OpCodes.Ldarg_1);
-            body.Emit(OpCodes.Switch, cases);
-            body.Emit(OpCodes.Ldarg_1);
-            body.Emit(OpCodes.Call, IlTypedOperations.Method(nameof(IlTypedOperations.ObjectFieldIndexOutOfRange)));
-            body.Emit(OpCodes.Throw);
-            for (int slot = 0; slot < cases.Length; slot++)
+            EmitFieldSlotSwitch(body, layout.Fields.Length, slot =>
             {
-                body.MarkLabel(cases[slot]);
                 body.Emit(OpCodes.Ldarg_0);
                 body.Emit(OpCodes.Ldflda, layout.BoxValueField);
                 body.Emit(OpCodes.Ldfld, layout.Fields[slot]);
                 DynamicMethodEmitter.EmitConversion(body, layout.FieldTypes[slot], IlValueType.Dynamic);
                 body.Emit(OpCodes.Ret);
-            }
-        });
+            }));
         Override(box, typeof(FletObject).GetMethod(nameof(FletObject.SetField))!, body =>
-        {
-            Label[] cases = layout.Fields.Select(_ => body.DefineLabel()).ToArray();
-            body.Emit(OpCodes.Ldarg_1);
-            body.Emit(OpCodes.Switch, cases);
-            body.Emit(OpCodes.Ldarg_1);
-            body.Emit(OpCodes.Call, IlTypedOperations.Method(nameof(IlTypedOperations.ObjectFieldIndexOutOfRange)));
-            body.Emit(OpCodes.Throw);
-            for (int slot = 0; slot < cases.Length; slot++)
+            EmitFieldSlotSwitch(body, layout.Fields.Length, slot =>
             {
-                body.MarkLabel(cases[slot]);
                 body.Emit(OpCodes.Ldarg_0);
                 body.Emit(OpCodes.Ldflda, layout.BoxValueField);
                 body.Emit(OpCodes.Ldarg_2);
                 DynamicMethodEmitter.EmitConversion(body, IlValueType.Dynamic, layout.FieldTypes[slot]);
                 body.Emit(OpCodes.Stfld, layout.Fields[slot]);
                 body.Emit(OpCodes.Ret);
-            }
-        });
+            }));
         // Copy: the runtime's CopyValue on a boxed struct, which has drawn the identity already.
         Override(box, typeof(FletObject).GetMethod(nameof(FletObject.Copy))!, body =>
         {
@@ -1126,6 +1072,41 @@ internal sealed class IlGeneratedTypes
         test.Emit(OpCodes.Cgt_Un);
         test.Emit(OpCodes.Ret);
         layout.IsBoxedMethod = isBoxed;
+    }
+
+    /// <summary>
+    /// The body of <see cref="FletObject.GetField"/> or <see cref="FletObject.SetField"/>: a switch on the slot
+    /// (argument 1) that refuses an index past the fields, and <paramref name="emitSlot"/> for each field's case,
+    /// which ends with its own return.
+    /// </summary>
+    private static void EmitFieldSlotSwitch(ILGenerator body, int fieldCount, Action<int> emitSlot)
+    {
+        Label[] cases = Enumerable.Range(0, fieldCount).Select(_ => body.DefineLabel()).ToArray();
+        body.Emit(OpCodes.Ldarg_1);
+        body.Emit(OpCodes.Switch, cases);
+        body.Emit(OpCodes.Ldarg_1);
+        body.Emit(OpCodes.Call, IlTypedOperations.Method(nameof(IlTypedOperations.ObjectFieldIndexOutOfRange)));
+        body.Emit(OpCodes.Throw);
+        for (int slot = 0; slot < cases.Length; slot++)
+        {
+            body.MarkLabel(cases[slot]);
+            emitSlot(slot);
+        }
+    }
+
+    /// <summary>The class definition and the owner a generated object answers: two static fields of its type.</summary>
+    private static void OverrideDefinitionAndOwner(TypeBuilder type, FieldInfo definitionField, FieldInfo ownerField)
+    {
+        Override(type, typeof(FletObject).GetProperty(nameof(FletObject.ClassDefinition))!.GetMethod!, body =>
+        {
+            body.Emit(OpCodes.Ldsfld, definitionField);
+            body.Emit(OpCodes.Ret);
+        });
+        Override(type, typeof(FletObject).GetProperty(nameof(FletObject.Owner))!.GetMethod!, body =>
+        {
+            body.Emit(OpCodes.Ldsfld, ownerField);
+            body.Emit(OpCodes.Ret);
+        });
     }
 
     private static void Override(TypeBuilder type, MethodInfo baseMethod, Action<ILGenerator> body)
