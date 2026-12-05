@@ -1,6 +1,8 @@
 using System.Buffers.Binary;
 using System.Text;
+using Froglet.Hosting;
 using Froglet.Packages.Native.Mods;
+using Froglet.Runtime;
 using Xunit;
 
 namespace Froglet.Tests;
@@ -174,7 +176,84 @@ public sealed class FrogModHostChannelTests
         Assert.Equal("", (await Serve()).Rest);
     }
 
+    [Fact]
+    public async Task AWaitedCallGetsEveryKindOfValueBackAndAnObjectIsRefused()
+    {
+        FletHost echo = new FletHostBuilder().AddModule(new EchoModule()).Build();
+        MemoryStream replies = new();
+        byte[] stream =
+        [
+            .. Frame('C', Call("game.echo.same", N())),
+            .. Frame('C', Call("game.echo.same", B(true))),
+            .. Frame('C', Call("game.echo.same", B(false))),
+            .. Frame('C', Call("game.echo.same", I(long.MinValue))),
+            .. Frame('C', Call("game.echo.same", F(-1.25))),
+            // An empty string, the last value of its frame: its four bytes of length and nothing after.
+            .. Frame('C', Call("game.echo.same", S(""))),
+            .. Frame('C', Call("game.echo.object"))
+        ];
+        FrogModHostChannel channel = new(echo, new MemoryStream(stream), replies, () => { });
+        Assert.Equal("", await channel.ServeAsync());
+        Assert.Null(channel.Broken);
+        Assert.Equal(
+            [
+                .. "rn"u8, .. "rb"u8, 1, .. "rb"u8, 0, (byte)'r', .. I(long.MinValue), (byte)'r', .. F(-1.25),
+                (byte)'r', .. S(""),
+                .. ErrorReply("FLET9001", "'game.echo.object' returned a value of kind NativeObject, which a native mod cannot receive.")
+            ],
+            replies.ToArray());
+        Assert.Equal((7L, 7L), (channel.Calls, channel.RoundTrips));
+    }
+
+    [Fact]
+    public async Task ACallFrameOfThreeBytesNamesNothingAndPassesNothing()
+    {
+        // The shortest call: a name of length zero and no value. It is a call, which the game refuses by name.
+        FletHost host = FrogModTests.GameHost(TextWriter.Null);
+        string refusal = host.InvokeFunction("", []).Error!.Message;
+        Served served = await Serve(Frame('C', [0, 0, 0]));
+        Assert.Null(served.Channel.Broken);
+        Assert.Equal(ErrorReply("FLET9001", refusal), served.Replies);
+    }
+
+    [Fact]
+    public async Task TheTextAfterTheFramesStopsAtOneMebibyteExactly()
+    {
+        // 3075 bytes a read: the first byte and 341 reads make 1 MiB exactly, and nothing more is kept.
+        byte[] text = Encoding.ASCII.GetBytes(new string('t', (1 << 20) + 10_000));
+        FrogModHostChannel channel = new(FrogModTests.GameHost(TextWriter.Null), new ChunkedStream(text, 3075),
+            new MemoryStream(), () => { });
+        Assert.Equal(1 << 20, (await channel.ServeAsync()).Length);
+    }
+
     // ───────────────────────────── helpers ─────────────────────────────
+
+    /// <summary>A game whose functions return what they are given, or an object a native mod cannot receive.</summary>
+    private sealed class EchoModule : IFletModule
+    {
+        public FletModuleInfo Info { get; } = new("game.echo", new Version(1, 0, 0), FletApiVersion.V1);
+
+        public void Register(FletModuleBuilder module)
+        {
+            module.NativeFunction("same", 1, 1, Same, realTimeSafe: false, mayAllocate: false,
+                new FletNativeFunctionInterface("Returns its argument.", "Any", [new FletNativeParameterInfo("value", "Any")]));
+            module.NativeFunction("object", 0, 0, Object, realTimeSafe: false, mayAllocate: false,
+                new FletNativeFunctionInterface("Returns an object.", "Any", []));
+        }
+
+        private static FletCallResult Same(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+            FletCallResult.Success(arguments[0]);
+
+        private static FletCallResult Object(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+            FletCallResult.Success(FletValue.FromNativeObject("Thing", 1));
+    }
+
+    /// <summary>A stream that gives at most <paramref name="chunk"/> bytes a read.</summary>
+    private sealed class ChunkedStream(byte[] bytes, int chunk) : MemoryStream(bytes)
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            base.ReadAsync(buffer[..Math.Min(buffer.Length, chunk)], cancellationToken);
+    }
 
     private sealed record Served(FrogModHostChannel Channel, string Rest, byte[] Replies, string Log, int Kills);
 
