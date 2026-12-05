@@ -451,8 +451,9 @@ fun tavern(name: String): Dialogue {
      `syntaxes`, a list of language ids);
   2. a `use syntax dialogue;` line before any declaration of the file: visible to the lexer before parsing, since
      it can only appear at the top. Several are allowed;
-  3. the project: `syntax { dialogue for "src/story/**.flet" }` in `project.pad` (or, until that migration lands,
-     a `syntax dialogue src/story/**.flet` line in `froglet.fletproj`).
+  3. the project: `syntax { dialogue for "src/story/**.flet" }` in `project.pad` (Docs/MANIFEST.md). A project
+     still on `froglet.fletproj` (read with FLET1523 until its end of support) gets no syntax line there: the
+     project block is where new settings go.
 - **Conflicts**: two active syntaxes claiming the same entry sequence is an error at the activation site; there is
   no priority order to learn.
 - The same declaration may offer both forms: the embedded form lowers `Script.Body` (scenes) to an expression; the
