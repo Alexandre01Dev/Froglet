@@ -1062,8 +1062,8 @@ internal sealed partial class TypedBytecodeLowerer(
                 state.Stack.Add(IlValueType.FromNumeric(GetRequiredNumericType(FletTypeFacts.Int)));
                 break;
             case OpCode.GetIterationItem:
-                if (!TryPop(function, instruction, state, out _, out failureReason) ||
-                    !TryPop(function, instruction, state, out _, out failureReason) ||
+                // The iteration's version, then its index (both Int, checked when emitted), then the iterated value.
+                if (!TryPopMany(function, instruction, state, 2, out failureReason) ||
                     !TryPopDynamic(function, instruction, state, out IlValueType iteratedType, out failureReason))
                 {
                     return false;
@@ -2284,6 +2284,23 @@ internal sealed partial class TypedBytecodeLowerer(
             function,
             instruction);
         return false;
+    }
+
+    /// <summary>Pops <paramref name="count"/> values off the top of the stack, whatever their types.</summary>
+    private bool TryPopMany(
+        FletFunction function,
+        Instruction instruction,
+        FlowState state,
+        int count,
+        out FletIlFallbackReason? failureReason)
+    {
+        failureReason = null;
+        for (int popped = 0; popped < count; popped++)
+        {
+            if (!TryPop(function, instruction, state, out _, out failureReason))
+                return false;
+        }
+        return true;
     }
 
     private bool TryPop(
