@@ -81,7 +81,7 @@ public static class FrogDiagnosticCatalog
     private static readonly HashSet<string> ModCodes = new(StringComparer.Ordinal)
     {
         "FLET6020", "FLET6021", "FLET6022", "FLET6023", "FLET6024", "FLET6025", "FLET6026", "FLET6027", "FLET6028",
-        "FLET6029", "FLET6030"
+        "FLET6029", "FLET6030", "FLET6031"
     };
 
     /// <summary>The explanation of <paramref name="code"/>, or null when Froglet never emits it.</summary>
@@ -265,7 +265,8 @@ public static class FrogDiagnosticCatalog
                 "FLET6012 a module mods may not call), a 'mods' line of the game's manifest (FLET6020), or a mod's " +
                 "archive, native file, digest, signature, manifest, game version or rights (FLET6021-6027); FLET6028 is " +
                 "a game function called outside the game, FLET6029 a runner the game asks for that cannot take the " +
-                "mod, FLET6030 a native mod past its time limit.",
+                "mod, FLET6030 a native mod past its time limit, FLET6031 a native mod's process the system would " +
+                "not confine.",
                 "The message names the entry, the instruction or the right. Docs/MODS.md describes what a game accepts and " +
                 "how frog build --mod builds a mod it will accept.", compile),
             "90" => (Families.Internal, "The virtual machine met bytecode it does not expect. This is a defect in Froglet, " +

@@ -4000,7 +4000,11 @@ A mod runs on the runner the game's `mods run` line names for its server and its
 instruction budget, or native code that the game compiles from the verified bytecode through the C backend, without
 floating-point contraction, cached by the mod's digest, the compiler's version, the target and the flags, and ended
 past a time limit (`FLET6030`). A mod the asked runner cannot take runs on the VM, or is refused with `fallback=none`
-(`FLET6029`). Every runner gives the VM's output and error codes.
+(`FLET6029`). Every runner gives the VM's output and error codes. A native mod's process is confined before the
+mod's first instruction, within the policy's memory limit: on Linux it confines itself (Landlock, then a seccomp
+filter that leaves only a computation's system calls), on Windows the runner starts it in an AppContainer with no
+capability and a job of one process, on macOS it enters the pure-computation sandbox. A process that cannot be
+confined runs nothing (`FLET6031`). Docs/MODS.md, "Confinement of native mods", gives the details.
 
 ## 16. Indicative Grammar
 

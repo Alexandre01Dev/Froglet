@@ -210,6 +210,124 @@ public sealed class FrogModRunnerTests : IDisposable
         Assert.False(File.Exists(Path.Combine(_cache, "escape.txt")));
     }
 
+    /// <summary>
+    /// Windows: the same program, run once as a plain process (the witness: every probe succeeds) and once in the
+    /// mod sandbox, where its confinement check passes and it can no longer read the user's files, create one,
+    /// reach a listening socket on loopback, start a process, or allocate past the limit.
+    /// </summary>
+    [Fact]
+    public async Task OnWindowsANativeModsProcessCannotOpenFilesSocketsOrProcesses()
+    {
+        if (!OperatingSystem.IsWindows() || FrogNativeTools.FindCCompiler() is not { } compiler)
+            return;
+        Directory.CreateDirectory(_cache);
+        string secret = Path.Combine(_cache, "secret.txt");
+        await File.WriteAllTextAsync(secret, "the user's file");
+        string source = FrogModRunners.ConfinementSource(64L << 20) + """
+            #include <winsock2.h>
+            #include <stdio.h>
+            #include <stdlib.h>
+            /* Kept, so that the compiler cannot drop an allocation it would otherwise assume succeeds. */
+            static void *volatile sink;
+            int main(int argc, char **argv) {
+                if (argc != 4) return 3;
+                printf("confined: %s\n", froglet_mod_confine() == 0 ? "yes" : "no");
+                HANDLE file = CreateFileA(argv[1], GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+                printf("file: %s\n", file != INVALID_HANDLE_VALUE ? "opened" : "refused");
+                HANDLE created = CreateFileA(argv[2], GENERIC_WRITE, 0, NULL, CREATE_NEW, 0, NULL);
+                printf("create: %s\n", created != INVALID_HANDLE_VALUE ? "opened" : "refused");
+                if (created != INVALID_HANDLE_VALUE) CloseHandle(created);
+                WSADATA wsa;
+                int connected = 0;
+                if (WSAStartup(MAKEWORD(2, 2), &wsa) == 0) {
+                    SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+                    struct sockaddr_in address = {0};
+                    address.sin_family = AF_INET;
+                    address.sin_port = htons((u_short)atoi(argv[3]));
+                    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+                    connected = s != INVALID_SOCKET && connect(s, (struct sockaddr *)&address, sizeof address) == 0;
+                }
+                printf("connect: %s\n", connected ? "connected" : "refused");
+                STARTUPINFOA startup = { sizeof startup };
+                PROCESS_INFORMATION process;
+                char command[] = "cmd.exe /c exit 0";
+                BOOL started = CreateProcessA(NULL, command, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &startup, &process);
+                printf("process: %s\n", started ? "started" : "refused");
+                if (started) { WaitForSingleObject(process.hProcess, 10000); CloseHandle(process.hProcess); CloseHandle(process.hThread); }
+                sink = malloc(1 << 20);
+                printf("small: %s\n", sink != NULL ? "allocated" : "refused");
+                sink = malloc((size_t)256 << 20);
+                printf("large: %s\n", sink != NULL ? "allocated" : "refused");
+                return 0;
+            }
+            """;
+        await File.WriteAllTextAsync(Path.Combine(_cache, "confine.c"), source);
+        string? target = await FrogNativeTools.TargetAsync(compiler.Path, CancellationToken.None);
+        FrogProcessResult built = await FrogProcess.RunAsync(compiler.Path,
+            ["-std=c11", "-O2", "confine.c", "-o", "confine.exe", .. FrogNativeTools.LinkArguments(target, ["-lws2_32"])],
+            _cache, TimeSpan.FromMinutes(2), null, CancellationToken.None);
+        Assert.True(built.ExitCode == 0, built.Error);
+        string binary = Path.Combine(_cache, "confine.exe");
+
+        using System.Net.Sockets.TcpListener listener = new(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+
+        string plainEscape = Path.Combine(_cache, "plain-escape.txt");
+        FrogProcessResult plain = await FrogProcess.RunAsync(binary, [secret, plainEscape, port.ToString()], _cache,
+            TimeSpan.FromMinutes(1), null, CancellationToken.None);
+        Assert.Equal("confined: no\nfile: opened\ncreate: opened\nconnect: connected\nprocess: started\n" +
+            "small: allocated\nlarge: allocated\n", plain.Output.ReplaceLineEndings("\n"));
+        Assert.True(File.Exists(plainEscape));
+        listener.AcceptTcpClient().Dispose();
+
+        string folder = Path.Combine(_cache, "run");
+        Directory.CreateDirectory(folder);
+        string escape = Path.Combine(_cache, "escape.txt");
+        using FrogModWindowsSandbox sandbox = FrogModWindowsSandbox.Start(binary, folder, 64L << 20,
+            $"\"{secret}\" \"{escape}\" {port}");
+        Task<string> output = sandbox.StandardOutput.ReadToEndAsync();
+        await sandbox.WaitForExitAsync(new CancellationTokenSource(TimeSpan.FromMinutes(1)).Token);
+        Assert.Equal("confined: yes\nfile: refused\ncreate: refused\nconnect: refused\nprocess: refused\n" +
+            "small: allocated\nlarge: refused\n", (await output).ReplaceLineEndings("\n"));
+        Assert.Equal(0, sandbox.ExitCode);
+        Assert.False(File.Exists(escape));
+        Assert.False(listener.Pending());
+    }
+
+    /// <summary>
+    /// Windows, with no compiler needed: the system's own cmd.exe, started in the mod sandbox, cannot read a file
+    /// of the user's that it reads as a plain process, nor start whoami.exe.
+    /// </summary>
+    [Fact]
+    public async Task OnWindowsTheSandboxKeepsAProgramFromTheUsersFilesAndFromChildProcesses()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        Directory.CreateDirectory(_cache);
+        string secret = Path.Combine(_cache, "secret.txt");
+        await File.WriteAllTextAsync(secret, "the user's file");
+        string cmd = Path.Combine(Environment.SystemDirectory, "cmd.exe");
+        string folder = Path.Combine(_cache, "run");
+        Directory.CreateDirectory(folder);
+
+        FrogProcessResult plain = await FrogProcess.RunAsync(cmd, ["/c", "type", secret, "&", "whoami"], folder,
+            TimeSpan.FromMinutes(1), null, CancellationToken.None);
+        Assert.Contains("the user's file", plain.Output);
+        Assert.Contains(Environment.UserName.ToLowerInvariant(), plain.Output.ToLowerInvariant());
+
+        using FrogModWindowsSandbox sandbox = FrogModWindowsSandbox.Start(cmd, folder, 64L << 20,
+            $"/c echo started & type \"{secret}\" & whoami");
+        Task<string> output = sandbox.StandardOutput.ReadToEndAsync();
+        Task<string> error = sandbox.StandardError.ReadToEndAsync();
+        await sandbox.WaitForExitAsync(new CancellationTokenSource(TimeSpan.FromMinutes(1)).Token);
+        string seen = await output + await error;
+        Assert.StartsWith("started", seen);
+        Assert.DoesNotContain("the user's file", seen);
+        Assert.DoesNotContain(Environment.UserName.ToLowerInvariant(), seen.ToLowerInvariant());
+        Assert.StartsWith("S-1-15-2-", FrogModWindowsSandbox.ContainerSid());
+    }
+
     [Fact]
     public void TheCacheKeyChangesWithTheModTheCompilerAndTheTarget()
     {

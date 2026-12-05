@@ -151,8 +151,8 @@ top-level code on the runner the policy's `mods run` line names for the server o
   (`FROGLET_CC`, `CC`, then clang, gcc, cc). The mod's author never supplies a binary. The build is cached under
   `~/.frog/cache/mods/<key>`. The key covers the mod's digest, the compiler and its `--version`, the target, the
   flags, the runtime and the generated C, so a new compiler or a new Froglet rebuilds. It is compiled with
-  `-ffp-contract=off -fno-fast-math`: no fused multiply-add, so the floats are the VM's. It runs as a separate process
-  with no input, in an empty folder, with an empty environment (Windows keeps only `SystemRoot`). It is ended after
+  `-ffp-contract=off -fno-fast-math`: no fused multiply-add, so the floats are the VM's. It runs as a separate,
+  confined process (below) with no input, in an empty folder, with an empty environment. It is ended after
   `limit time=` (`FLET6030`). Its printed output goes to `options.Output`, and a Froglet error comes back with its
   code, as on the VM.
 - **`wasm`**: not available yet. The route chosen is the native one with another target: the same C built by clang
@@ -170,6 +170,26 @@ done twice.
 The C backend does not call the game's own functions yet: a mod that calls `game.world` runs on the VM. Only mods
 that need nothing but the standard library run natively today. The VM and native code give the same output and the
 same error codes. A test checks this on the corpus programs that the C backend compiles, run as mods.
+
+### Confinement of native mods
+
+The C that runs is the game's own translation of verified bytecode, so a mod cannot write a system call. The
+process is confined anyway, so that a defect in the C backend or its runtime does not hand a mod the game's
+rights. `limit memory=` (default 1 GiB, at least 16 MiB) bounds its memory on every system.
+
+| System | How | What the process can still do |
+|---|---|---|
+| Linux | The process confines itself before the mod's first instruction: `RLIMIT_AS`, no child process (`RLIMIT_NPROC` 0), no new privileges, Landlock (when the kernel has it) handling every filesystem access and allowing none, then a seccomp filter that allows only a computation's system calls (write, memory, futex, signal return, clock, random bytes, fstat, close, lseek, exit) and fails every other with `EPERM`. A call through another ABI kills it; on an architecture other than x86-64 and arm64 it refuses to run. | compute, allocate within the limit, write to its standard output and error |
+| Windows | A process cannot take its rights away there, so the runner starts it confined (`FrogModWindowsSandbox`): an AppContainer `Froglet.Mods` with no capability, a job object (one process, the memory limit, ended with the runner's handle, no clipboard or desktop access), child processes refused by the creation policy too, no console, only the three pipe handles inherited. The process is created suspended and put in the job before it runs. It checks that it is in an AppContainer and in a job, and refuses to run otherwise. The first start creates the container's profile for the user (`%LOCALAPPDATA%\Packages\froglet.mods`). | the same, plus reading what every AppContainer may read (the system's DLLs) and writing into the container's own folder |
+| macOS | The process confines itself: `RLIMIT_AS`, then the system sandbox's pure-computation profile. Written, not yet run on a Mac. | compute, allocate, write to its output |
+| other | The process refuses to run. | nothing |
+
+A process that cannot be confined runs nothing and the mod fails with `FLET6031`; it is not run again on the VM.
+Tests check every row they can on the machine that runs them, each against a witness: the same probe program, run
+unconfined, opens the file, creates one, connects to a socket listening on loopback, starts a process and
+allocates 256 MiB; confined (64 MiB) it does none of these, and still allocates 1 MiB.
+
+Mods on the VM run inside the game's process, under the VM's instruction budget.
 
 ## The bytecode file (.fletbc)
 
@@ -225,6 +245,7 @@ each is refused, or runs within its instruction budget without taking the host d
 | FLET6028 | API stub | a game function called outside the game |
 | FLET6029 | runners | the runner the game asks for cannot take the mod, and `fallback=none` |
 | FLET6030 | runners | a native mod ran past `limit time=` and was ended |
+| FLET6031 | runners | the system refused to confine a native mod's process, so it ran nothing |
 
 `frog explain FLET6011` explains each family.
 
@@ -233,7 +254,7 @@ each is refused, or runs within its instruction budget without taking the host d
 - **WebAssembly**, as described under [Runners](#runners).
 - **Game functions from native code**: the C backend has no call into the game yet. It needs a host-call fallback
   for calls it has no C implementation of.
-- **Confinement.** A native mod runs in its own process, but nothing at the system level stops that process yet.
-  The next step is AppContainer or a job object on Windows, the sandbox on macOS, Landlock and seccomp on Linux.
-  Mods on the VM run inside the game's process.
+- **Confinement on macOS** is written but has not run on a Mac yet.
+- **VM mods out of the game's process.** A mod on the VM shares the game's process; a mod host process, confined
+  as above and fed through a pipe with batched calls, is the next step.
 - The API description does not carry native globals or supertypes yet.

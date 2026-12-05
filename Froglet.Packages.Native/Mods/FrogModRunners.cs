@@ -1,4 +1,7 @@
+using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
+using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -205,22 +208,17 @@ public static class FrogModRunners
         Directory.CreateDirectory(folder);
         try
         {
-            ProcessStartInfo info = new(build.Binary)
+            IModProcess process;
+            try
             {
-                WorkingDirectory = folder,
-                UseShellExecute = false,
-                RedirectStandardInput = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                StandardOutputEncoding = new UTF8Encoding(false),
-                StandardErrorEncoding = new UTF8Encoding(false)
-            };
-            info.Environment.Clear();
-            if (OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("SystemRoot") is { } systemRoot)
-                info.Environment["SystemRoot"] = systemRoot;
-
-            using Process process = Process.Start(info) ?? throw new FrogPackageException($"Cannot start {build.Binary}.");
-            process.StandardInput.Close();
+                process = StartNative(build.Binary, folder, policy.MaxMemoryBytes);
+            }
+            catch (Win32Exception refused)
+            {
+                return new FrogModRunResult(asked, asked, null, ConfinementCode,
+                    $"this system refused to confine the mod's process ({refused.Message})", build.FromCache);
+            }
+            using IModProcess started = process;
             Task<string> output = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
             Task<string> error = process.StandardError.ReadToEndAsync(CancellationToken.None);
             using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -231,12 +229,14 @@ public static class FrogModRunners
             }
             catch (OperationCanceledException)
             {
-                process.Kill(entireProcessTree: true);
+                process.Kill();
                 await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
                 await (options.Output ?? Console.Out).WriteAsync(await output.ConfigureAwait(false)).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
                 return new FrogModRunResult(asked, asked, null, TimeLimitCode,
-                    $"the mod ran past this game's time limit ({policy.TimeLimit.TotalSeconds:0.###} s) and was ended", build.FromCache);
+                    string.Create(CultureInfo.InvariantCulture,
+                        $"the mod ran past this game's time limit ({policy.TimeLimit.TotalSeconds:0.###} s) and was ended"),
+                    build.FromCache);
             }
             await (options.Output ?? Console.Out).WriteAsync(await output.ConfigureAwait(false)).ConfigureAwait(false);
             string errorText = await error.ConfigureAwait(false);
@@ -260,6 +260,61 @@ public static class FrogModRunners
                 // A process that was ended may hold the folder a moment longer; the temp folder is cleaned eventually.
             }
         }
+    }
+
+    /// <summary>
+    /// A native mod's process: on Windows started confined (<see cref="FrogModWindowsSandbox"/>), elsewhere a plain
+    /// process that confines itself first thing (<see cref="ConfinementSource"/>). Either way it has no variable but
+    /// what the C runtime needs to start (<c>SystemRoot</c> on Windows) and its input is at its end.
+    /// </summary>
+    private static IModProcess StartNative(string binary, string folder, long memoryLimit)
+    {
+        if (OperatingSystem.IsWindows())
+            return new SandboxedProcess(FrogModWindowsSandbox.Start(binary, folder, memoryLimit));
+        ProcessStartInfo info = new(binary)
+        {
+            WorkingDirectory = folder,
+            UseShellExecute = false,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = new UTF8Encoding(false),
+            StandardErrorEncoding = new UTF8Encoding(false)
+        };
+        info.Environment.Clear();
+        Process process = Process.Start(info) ?? throw new FrogPackageException($"Cannot start {binary}.");
+        process.StandardInput.Close();
+        return new PlainProcess(process);
+    }
+
+    private interface IModProcess : IDisposable
+    {
+        StreamReader StandardOutput { get; }
+        StreamReader StandardError { get; }
+        Task WaitForExitAsync(CancellationToken cancellationToken);
+        void Kill();
+        int ExitCode { get; }
+    }
+
+    private sealed class PlainProcess(Process process) : IModProcess
+    {
+        public StreamReader StandardOutput => process.StandardOutput;
+        public StreamReader StandardError => process.StandardError;
+        public Task WaitForExitAsync(CancellationToken cancellationToken) => process.WaitForExitAsync(cancellationToken);
+        public void Kill() => process.Kill(entireProcessTree: true);
+        public int ExitCode => process.ExitCode;
+        public void Dispose() => process.Dispose();
+    }
+
+    [SupportedOSPlatform("windows")]
+    private sealed class SandboxedProcess(FrogModWindowsSandbox sandbox) : IModProcess
+    {
+        public StreamReader StandardOutput => sandbox.StandardOutput;
+        public StreamReader StandardError => sandbox.StandardError;
+        public Task WaitForExitAsync(CancellationToken cancellationToken) => sandbox.WaitForExitAsync(cancellationToken);
+        public void Kill() => sandbox.Kill();
+        public int ExitCode => sandbox.ExitCode;
+        public void Dispose() => sandbox.Dispose();
     }
 
     /// <summary>
@@ -304,8 +359,10 @@ public static class FrogModRunners
     /// ptrace. A call through another ABI (32-bit x86 on x86-64) kills the process; on another architecture than
     /// x86-64 or arm64 the process refuses to run.</item>
     /// <item>macOS: the address-space limit, then the system sandbox's pure-computation profile.</item>
-    /// <item>Windows: not yet (an AppContainer and a job object from the runner, Docs/MODS.md, "Not done yet"); the
-    /// process runs with the game's rights.</item>
+    /// <item>Windows: a process cannot take its own rights away there, so the runner starts it confined
+    /// (<see cref="FrogModWindowsSandbox"/>); the process only checks that it is: in an AppContainer and in a job.
+    /// Started any other way, it refuses to run.</item>
+    /// <item>Any other system: the process refuses to run.</item>
     /// </list>
     /// </summary>
     public static string ConfinementSource(long memoryLimit) => $$"""
@@ -415,8 +472,26 @@ public static class FrogModRunners
             return result;
         }
         #pragma clang diagnostic pop
+        #elif defined(_WIN32)
+        #define WIN32_LEAN_AND_MEAN
+        #include <windows.h>
+        #if defined(_MSC_VER)
+        #pragma comment(lib, "advapi32.lib")
+        #endif
+        static int froglet_mod_confine(void) {
+            HANDLE token = NULL;
+            DWORD container = 0, length = 0;
+            BOOL in_job = FALSE;
+            if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
+                return -1;
+            BOOL known = GetTokenInformation(token, TokenIsAppContainer, &container, sizeof container, &length);
+            CloseHandle(token);
+            if (!known || container == 0)
+                return -1;
+            return IsProcessInJob(GetCurrentProcess(), NULL, &in_job) && in_job ? 0 : -1;
+        }
         #else
-        static int froglet_mod_confine(void) { return 0; }
+        static int froglet_mod_confine(void) { return -1; }
         #endif
 
         """;
