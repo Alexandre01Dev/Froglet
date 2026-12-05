@@ -152,7 +152,7 @@ export fun Shell(chrome: m.Chrome, children: List<Node>): Node {
             <a class={s.brand} href="/" aria-label="frogpkg home"><Logo/><span>frogpkg</span></a>
             <form class={s.siteSearch} action="/search" method="get" role="search">
                 <Icon name="search" cls={s.searchIcon}/><label class={s.srOnly} for="site-search">Search packages</label>
-                <input id="site-search" class={s.input(site: true)} type="search" name="q" value={chrome.query} placeholder="Search packages" maxlength="200" autocomplete="off"/>
+                <input id="site-search" class={s.input(site: true, header: true)} type="search" name="q" value={chrome.query} placeholder="Search packages" maxlength="200" autocomplete="off"/>
                 <kbd class={s.searchKbd} title="Press / or Ctrl+K">/</kbd>
             </form>
             <nav class={s.siteNav} aria-label="Account">{Account(chrome)}<button type="button" class={s.btn(kind: BtnKind.icon)} data-theme-toggle="" aria-label="Switch between light and dark" title="Light or dark"><Icon name="moon" cls={s.icon}/></button></nav>

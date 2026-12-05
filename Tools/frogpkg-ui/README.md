@@ -1,7 +1,8 @@
-# frogpkg-ui: pixel comparison of two builds of the frogpkg site
+# frogpkg-ui: pixel comparison and layout checks of the frogpkg site
 
 Two scripts prove that a new build of the registry's site (`Froglet.Registry`, assembly `frogpkg`) draws the same
-pixels as an old one, on every page, in the light and dark themes:
+pixels as an old one, on every page, in the light and dark themes (a third, `layout-checks.mjs`, checks where things
+are drawn on one build: see [Layout checks](#layout-checks)):
 
 - `make-fixture.mjs` builds a store from scratch with a built `frogpkg.dll` and `frog.dll`: accounts, tokens, a
   signing key, real packages of `Packages/`, a yanked version, docs.
@@ -132,3 +133,22 @@ examples' Run bar (needs `--playground` and a run origin), the "docs being built
 ## Proving the harness
 
 Run it with the OLD build on both sides (two servers, two copies): every pair must read 0.00 % with 0 pixels.
+
+## Layout checks
+
+A pixel comparison proves that nothing moved; it cannot say that something sits where it should. `layout-checks.mjs`
+measures that on one running build (any store, the fixture's copy will do), in the same Chromium:
+
+```bash
+cd $H
+node $T/layout-checks.mjs --url http://127.0.0.1:18792 [--only header-search] [--chrome <chrome.exe>]
+```
+
+Each check prints `ok` or what is wrong, with the measures; the exit code is 1 when one fails, 2 on an error.
+
+| Check | What it requires |
+|---|---|
+| `header-search` | at 1280 and 390 px, on the home page and on a search with a long query: the header's search text starts at least 4 px right of the magnifier and, where the `/` key is shown, ends at least 4 px left of it |
+
+A check is written to fail on the build that had the bug: `header-search` fails on the site before the fix (the text
+started under the magnifier and ran under the `/` key).
