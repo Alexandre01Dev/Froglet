@@ -159,7 +159,8 @@ public sealed class FrogRegistryServer : IAsyncDisposable
             }
         }
         Address = new Uri($"http://{(prefixHost == "+" ? "localhost" : host)}:{port}/");
-        _loop = Task.Run(AcceptLoop);
+        // Not _stopping.Token: the loop watches it itself, and DisposeAsync awaits the loop, which must not be cancelled unstarted.
+        _loop = Task.Run(AcceptLoop, CancellationToken.None);
     }
 
     /// <summary>Binds a fresh listener: one whose <c>Start</c> failed is neither reused nor touched again.</summary>
@@ -242,7 +243,8 @@ public sealed class FrogRegistryServer : IAsyncDisposable
             {
                 return;
             }
-            _ = Task.Run(() => HandleSafely(context));
+            // Always started, even when stopping: HandleSafely is what answers and closes the request (its deadline follows _stopping).
+            _ = Task.Run(() => HandleSafely(context), CancellationToken.None);
         }
     }
 
@@ -463,7 +465,7 @@ public sealed class FrogRegistryServer : IAsyncDisposable
         response.StatusCode = 200;
         response.ContentType = "text/plain; charset=utf-8";
         response.ContentLength64 = bytes.LongLength;
-        await response.OutputStream.WriteAsync(bytes).ConfigureAwait(false);
+        await response.OutputStream.WriteAsync(bytes, cancellation).ConfigureAwait(false);
         return 200;
     }
 

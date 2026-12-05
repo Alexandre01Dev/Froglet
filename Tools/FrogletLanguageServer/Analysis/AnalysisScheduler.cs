@@ -97,7 +97,8 @@ public sealed class AnalysisScheduler : IAsyncDisposable
             CancelSafely(cancellation, document.Uri, "superseded by a newer snapshot");
 
         if (startWorker)
-            _ = Task.Run(() => ProcessDocumentAsync(work));
+            // Always started: the worker is what retires the document from _active, cancelled or not.
+            _ = Task.Run(() => ProcessDocumentAsync(work), CancellationToken.None);
     }
 
     /// <summary>Cancels a document's worker, typically after <c>didClose</c>.</summary>
