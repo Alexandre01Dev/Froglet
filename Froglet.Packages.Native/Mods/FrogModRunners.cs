@@ -332,6 +332,9 @@ public static class FrogModRunners
         #define FROGLET_MOD_ARCH AUDIT_ARCH_AARCH64
         #endif
 
+        /* Strict C11 hides syscall(); the generated unit's includes come first, so it is declared here as glibc does. */
+        long syscall(long number, ...);
+
         #define FROGLET_MOD_ALLOW(name) \
             BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, (name), 0, 1), BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW)
 
