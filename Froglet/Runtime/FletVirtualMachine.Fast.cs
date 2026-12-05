@@ -2090,7 +2090,7 @@ public sealed partial class FletVirtualMachine
 
             count += instruction.Length;
             ip += instruction.Length;
-            continue;
+            continue; // NOSONAR: back to the dispatch loop's head for the next instruction; the goto-reached blocks confuse S1751
 
         EnterCall:
             {
@@ -2131,7 +2131,7 @@ public sealed partial class FletVirtualMachine
                 cells = null;
                 count++;
                 ip = callee.EntryPoint;
-                continue;
+                continue; // NOSONAR: back to the dispatch loop's head for the next instruction; the goto-reached blocks confuse S1751
             }
 
         InvokeHandler:
@@ -2172,7 +2172,7 @@ public sealed partial class FletVirtualMachine
                     localCount = 0;
                     cells = null;
                 }
-                continue;
+                continue; // NOSONAR: back to the dispatch loop's head for the next instruction; the goto-reached blocks confuse S1751
             }
         }
 
