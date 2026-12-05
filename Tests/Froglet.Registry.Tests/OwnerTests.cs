@@ -240,6 +240,7 @@ public sealed class OwnerTests
         string token = await registry.TokenAsync(alice);
         await registry.PublishAsync(token, registry.Archive("alice.new"));
         await registry.PublishAsync(token, registry.Archive("alice.mid"));
+        await registry.PublishAsync(token, registry.Archive("alice.last"));
 
         Assert.Equal(400, (await Assert.ThrowsAsync<RegistryException>(() => registry.Registry.SetAliasAsync("old", "other_legacy", "admin"))).Status);
         Assert.Equal(400, (await Assert.ThrowsAsync<RegistryException>(() => registry.Registry.SetAliasAsync("alice.new", "alice.new", "admin"))).Status);
@@ -250,6 +251,10 @@ public sealed class OwnerTests
         Assert.Equal(409, (await Assert.ThrowsAsync<RegistryException>(() => registry.Registry.SetAliasAsync("old", "alice.mid", "admin"))).Status);
         Assert.Equal(409, (await Assert.ThrowsAsync<RegistryException>(() => registry.Registry.SetAliasAsync("alice.new", "alice.mid", "admin"))).Status);
         Assert.Equal("alice.new", (await registry.Store.AliasAsync("alice.mid"))!.Target);
+        // A name others point at does not move, even to a package that has not moved: "old" would end two steps away.
+        await registry.Registry.SetAliasAsync("old", "alice.new", "admin");
+        Assert.Equal(409, (await Assert.ThrowsAsync<RegistryException>(() => registry.Registry.SetAliasAsync("alice.new", "alice.last", "admin"))).Status);
+        Assert.Null(await registry.Store.AliasAsync("alice.new"));
     }
 
     // ───────────────────────────── verified domains and the owners API ─────────────────────────────

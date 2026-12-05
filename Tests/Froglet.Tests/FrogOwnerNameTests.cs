@@ -199,6 +199,20 @@ public sealed class FrogOwnerNameTests : IDisposable
             new Dictionary<string, string>(), [], new Dictionary<string, string> { ["old"] = "alice.new" }));
     }
 
+    [Fact]
+    public async Task ALockAliasPointsAtAnOwnerDotNamePackage()
+    {
+        // A lock that pins a package without an owner, and names it again under an alias: an alias only ever stands
+        // for an owner.name package, so the file is refused even though everything it names is pinned.
+        FletDependencyLock legacy = (await FrogResolver.ResolveAsync(Roots(("text", "^1")), new MemoryRegistry().Add("text", "1.0.0"))).ToLock();
+        string text = Encoding.UTF8.GetString(legacy.ToBytes());
+        string withAlias = text.TrimEnd().TrimEnd('}').TrimEnd() + ",\n  \"aliases\": {\n    \"old\": \"text\"\n  }\n}\n";
+
+        Assert.NotNull(FletDependencyLock.Read(legacy.ToBytes(), out _));
+        Assert.Null(FletDependencyLock.Read(Encoding.UTF8.GetBytes(withAlias), out string? error));
+        Assert.Contains("owner.name", error);
+    }
+
     // ───────────────────────────── install, imports, migrate ─────────────────────────────
 
     [Fact]

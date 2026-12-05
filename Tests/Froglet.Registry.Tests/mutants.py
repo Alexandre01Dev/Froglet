@@ -149,7 +149,8 @@ MUTANTS = [
     ("M105", "Froglet.Registry/Store/Repository.Owners.cs", "if (current == RoleAdmin && role != RoleAdmin && Convert.ToInt64(", "if (false && Convert.ToInt64(", "an organisation's last admin demotable"),
     ("M106", "Froglet/ProjectSystem/FletPackageNaming.cs", "IsSegment(owner, MaxOwnerLength) && !IsLanguageOwner(owner!)", "IsSegment(owner, MaxOwnerLength)", "std.x and froglet.x valid names"),
     ("M107", "Froglet/ProjectSystem/FletDependencyLock.cs", "Expect(FletPackageNaming.IsQualified(target) && target != alias && names.Contains(target!),", "Expect(target is not null,", "a lock's alias points anywhere"),
-    ("M108", "Froglet/ProjectSystem/FletDependencyLock.cs", "Expect(!names.Contains(alias), ", "Expect(true, ", "a lock's alias also pinned"),
+    # M108 (dropping the lock reader's "an alias is not also pinned" check) is equivalent and left out: the lock's
+    # constructor refuses the same file (IsPinned), so Read returns null either way; the reader's check only words it.
     ("M109", "Froglet/ProjectSystem/FletDependencyLock.cs", "if (IsPinned(alias) || !IsPinned(target))", "if (false)", "a lock built with aliases it does not pin"),
     ("M110", "Froglet.Packages/FrogResolver.cs", "if (moved?.MovedTo is not null)", "if (false)", "frog follows a name that moved twice"),
     ("M111", "Froglet.Packages/FrogRegistry.cs", "if (publisher is not null && FletPackageNaming.OwnerOf(name) is { } owner && owner != publisher)", "if (false)", "a folder registry's token publishes under another owner"),

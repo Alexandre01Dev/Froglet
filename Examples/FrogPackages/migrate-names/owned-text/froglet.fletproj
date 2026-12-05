@@ -1,0 +1,10 @@
+# froglet.fletproj — the text library published under its owner: alice.text, the new name of text.
+# Its files keep their layout under the short name (text.flet); only the name changes.
+name        alice.text
+version     0.2.0
+froglet     0.1
+description Small text helpers: bracket, repeat
+license     MIT
+keywords    text strings
+
+include std
