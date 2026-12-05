@@ -138,7 +138,7 @@ public sealed class McpArguments(string toolName, JsonObject values)
             return null;
         if (value.TryGetValue(out long integer))
             return integer;
-        if (value.TryGetValue(out double number) && Math.Floor(number) == number && Math.Abs(number) < 9.0e18)
+        if (value.TryGetValue(out double number) && double.IsInteger(number) && Math.Abs(number) < 9.0e18)
             return (long)number;
         return null;
     }

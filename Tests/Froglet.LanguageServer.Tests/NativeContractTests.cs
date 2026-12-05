@@ -117,6 +117,31 @@ public sealed class NativeContractTests : IDisposable
         Assert.Equal(written1, File.GetLastWriteTimeUtc(function.FilePath));
     }
 
+    /// <summary>
+    /// A loose script (no project) has its contract rendered into the server's private temporary folder, never into
+    /// the shared <c>&lt;temp&gt;/froglet-lsp</c> another user of the machine could have prepared.
+    /// </summary>
+    [Fact]
+    public void A_loose_scripts_contract_is_rendered_into_the_servers_private_temporary_folder()
+    {
+        string source = Path.Combine(_project, "loose.flet");
+        File.WriteAllText(source, "probeValue()\n");
+        Assert.Null(InterfaceFileReader.ProjectDirectoryOf(source));
+
+        FletHost host = new FletHostBuilder().AddModule(new ProbeModule(), exposeGlobally: true).Build();
+        ContractLocation? function = new NativeContractLocator().Locate(
+            source, new NativeTarget("probe", NativeTargetKind.Function, "probeValue"), () => host);
+
+        Assert.NotNull(function);
+        Assert.True(function.IsRendered);
+        string rendered = ContractAccess.RenderedDirectory;
+        Assert.StartsWith(rendered + Path.DirectorySeparatorChar, function.FilePath, StringComparison.Ordinal);
+        Assert.Equal("probe.fleti", Path.GetFileName(function.FilePath));
+        Assert.False(function.FilePath.StartsWith(Path.Combine(Path.GetTempPath(), "froglet-lsp") + Path.DirectorySeparatorChar,
+            StringComparison.Ordinal), function.FilePath);
+        Assert.Equal(ContractOwner.Rendered, ContractAccess.Classify(function.FilePath).Owner);
+    }
+
     [Fact]
     public void A_contract_on_disk_wins_over_rendering_and_a_stale_one_falls_through()
     {

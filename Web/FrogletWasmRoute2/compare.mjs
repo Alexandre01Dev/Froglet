@@ -8,7 +8,9 @@
 //   node Web/FrogletWasmRoute2/compare.mjs [--kernels=control,calls,sort] [--chrome=calls]
 //
 // Needs: emcc (brew install emscripten), clang, node, the published playground (Release) and a Chromium for the
-// browser run. Writes results.json next to this file and prints a table. Kernels come from the benchmark suite
+// browser run. dotnet, emcc and clang are looked up once in a fixed list of directories, not on PATH (tools.mjs);
+// FROG_DOTNET, FROG_EMCC and FROG_CLANG give an absolute path instead. Writes results.json next to this file and
+// prints a table. Kernels come from the benchmark suite
 // (Tools/FrogletBenchmarks/Suite/Kernels); every route must agree on the checksum or the row is marked.
 
 import { execFileSync, spawn } from "node:child_process";
@@ -18,8 +20,13 @@ import { dirname, join, extname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import { brotliCompressSync, gzipSync, constants as zlib } from "node:zlib";
+import { resolveBrowser, resolveTool } from "./tools.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
+const dotnet = resolveTool("dotnet", { override: process.env.FROG_DOTNET, overrideVariable: "FROG_DOTNET" });
+const emcc = resolveTool("emcc", { override: process.env.FROG_EMCC, overrideVariable: "FROG_EMCC" });
+const clang = resolveTool("clang", { override: process.env.FROG_CLANG, overrideVariable: "FROG_CLANG" });
+const node = process.execPath;
 const repo = join(here, "..", "..");
 const kernelsDir = join(repo, "Tools/FrogletBenchmarks/Suite/Kernels");
 const playground = join(repo, "Web/Froglet.Playground.Wasm/bin/Release/net10.0/publish/wwwroot");
@@ -78,7 +85,7 @@ function parse(output) {
 
 // ── Emitter ───────────────────────────────────────────────────────────────
 const emitProject = join(here, "EmitC/EmitC.csproj");
-execFileSync("dotnet", ["build", emitProject, "-c", "Release", "-v", "q", "-nologo", "-p:SkipNativeEngineBuild=true"], { stdio: "inherit" });
+execFileSync(dotnet, ["build", emitProject, "-c", "Release", "-v", "q", "-nologo", "-p:SkipNativeEngineBuild=true"], { stdio: "inherit" });
 const emitDll = join(here, "EmitC/bin/Release/net10.0/EmitC.dll");
 
 // ── Route 1 runtime ───────────────────────────────────────────────────────
@@ -96,7 +103,7 @@ for (const name of kernels) {
     mkdirSync(dir, { recursive: true });
     const flet = readFileSync(join(kernelsDir, `${name}.flet`), "utf8");
     try {
-        execFileSync("dotnet", [emitDll, join(kernelsDir, `${name}.flet`), String(n), dir], { stdio: ["ignore", "inherit", "pipe"] });
+        execFileSync(dotnet, [emitDll, join(kernelsDir, `${name}.flet`), String(n), dir], { stdio: ["ignore", "inherit", "pipe"] });
     } catch (error) {
         results.push({ kernel: name, n, refused: String(error.stderr ?? error.message).trim() });
         console.log(`${name}: the C backend refused it — ${String(error.stderr).trim()}`);
@@ -108,18 +115,18 @@ for (const name of kernels) {
 
     // Route 2: wasm32 through Emscripten, speed build (-O2) and size build (-Oz).
     for (const [flag, out] of [["-O2", "kernel"], ["-Oz", "kernel-oz"]]) {
-        execFileSync("emcc", ["-std=c11", flag, "-I", dir, ...sources, "-o", join(dir, `${out}.js`),
+        execFileSync(emcc, ["-std=c11", flag, "-I", dir, ...sources, "-o", join(dir, `${out}.js`),
             "-sENVIRONMENT=web,node", "-sEXIT_RUNTIME=1", "-sALLOW_MEMORY_GROWTH=1"], { stdio: "inherit" });
     }
     const big = n * (cScale[name] ?? 100);
     const runC = (command, prefix, iterations, repeats) =>
         parse(execFileSync(command, [...prefix, String(iterations), "2", String(repeats)], { encoding: "utf8" }));
-    const wasmCheck = runC("node", [join(dir, "kernel.js")], n, 1);
-    const wasmRun = runC("node", [join(dir, "kernel.js")], big, 7);
-    const wasmOzRun = runC("node", [join(dir, "kernel-oz.js")], big, 7);
+    const wasmCheck = runC(node, [join(dir, "kernel.js")], n, 1);
+    const wasmRun = runC(node, [join(dir, "kernel.js")], big, 7);
+    const wasmOzRun = runC(node, [join(dir, "kernel-oz.js")], big, 7);
 
     // Native reference: the same C for the host.
-    execFileSync("clang", ["-std=c11", "-O2", "-I", dir, ...sources, "-o", join(dir, "native"), "-lm"], { stdio: "inherit" });
+    execFileSync(clang, ["-std=c11", "-O2", "-I", dir, ...sources, "-o", join(dir, "native"), "-lm"], { stdio: "inherit" });
     const nativeCheck = runC(join(dir, "native"), [], n, 1);
     const nativeRun = runC(join(dir, "native"), [], big, 7);
 
@@ -161,8 +168,7 @@ for (const name of kernels) {
 
 // ── One kernel in a Chromium browser ──────────────────────────────────────────────────
 const chromeRow = results.find(r => r.kernel === chromeKernel && r.dir);
-const browserPath = [process.env.FROG_WASM_BROWSER, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"].find(p => p && existsSync(p));
+const browserPath = resolveBrowser({ override: process.env.FROG_WASM_BROWSER });
 if (chromeRow && browserPath) {
     writeFileSync(join(chromeRow.dir, "index.html"), `<!doctype html><meta charset="utf-8"><title>route 2</title>
 <script>var lines = []; var Module = { arguments: ["${chromeRow.cIterations}", "2", "7"], print: t => lines.push(t), onExit: c => { window.exitCode = c; } };</script>
