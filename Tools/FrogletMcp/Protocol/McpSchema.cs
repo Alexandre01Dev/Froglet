@@ -131,7 +131,7 @@ public static class McpSchema
             case "integer":
             {
                 if (value is not JsonValue number || value.GetValueKind() != JsonValueKind.Number ||
-                    !number.TryGetValue(out double real) || Math.Floor(real) != real)
+                    !number.TryGetValue(out double real) || !double.IsInteger(real))
                 {
                     return $"The argument '{name}' must be an integer.";
                 }

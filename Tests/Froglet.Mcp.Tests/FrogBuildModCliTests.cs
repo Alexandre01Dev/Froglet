@@ -94,7 +94,7 @@ public sealed class FrogBuildModCliTests : IDisposable
             (await Frog("othergame", "build", "--mod", "--no-sign")).Error);
 
         WriteMod("badline", "version 1.0.0\nmod colour blue\n", "print(\"hi\");", game);
-        Assert.Contains("The mod lines of froglet.fletproj are invalid", (await Frog("badline", "build", "--mod", "--no-sign")).Error);
+        Assert.Contains("The mod settings of froglet.fletproj are invalid", (await Frog("badline", "build", "--mod", "--no-sign")).Error);
 
         WriteMod("lib", "version 1.0.0\n", "print(\"hi\");", game);
         Assert.NotEqual(0, (await Frog("lib", "build", "--mod", "--lib", "main.flet")).ExitCode);

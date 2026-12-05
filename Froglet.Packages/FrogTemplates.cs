@@ -115,18 +115,20 @@ public static class FrogTemplates
 
     private static FrogTemplateFile Manifest(string name, string description, bool startup, string grants = "") => new(
         FletProjectManifest.DefaultFileName,
-        $"""
-        # froglet.fletproj — the manifest of '{name}'.
-        name        {name}
-        version     0.1.0
-        froglet     {FletLanguageVersion.Current.ToString(2)}
-        description {description}
-        license     MIT
+        $$"""
+        // {{FletProjectManifest.DefaultFileName}} — the manifest of '{{name}}' (Docs/MANIFEST.md).
+        project {{name}} {
+            version     = "0.1.0"
+            froglet     = "{{FletLanguageVersion.Current.ToString(2)}}"
+            description = {{FletManifestMigration.Quote(description)}}
+            license     = "MIT"
 
-        # Native modules available in every file.
-        include std
-        {(startup ? "\n# What 'frog run' starts.\nstartup main.flet root\n" : "")}{grants}
-        # Dependencies, added by 'frog add <package>':
+            // Native modules available in every file.
+            include std
+        {{(startup ? "\n    // What 'frog run' starts.\n    startup = \"main.flet\"\n" : "")}}{{grants}}
+            // Dependencies, added by 'frog add <package>':
+            dependencies { }
+        }
 
         """,
         "the manifest: name, version, dependencies");
@@ -411,7 +413,7 @@ public static class FrogTemplates
     private static IReadOnlyList<FrogTemplateFile> Web(string name) =>
     [
         Manifest(name, Description(FrogTemplateKind.Web), startup: true,
-            grants: "\n# What the program may reach when it runs; frog refuses the rest (FLET3006).\ncapability net localhost:8080\n"),
+            grants: "\n    // What the program may reach when it runs; frog refuses the rest (FLET3006).\n    capability net \"localhost:8080\"\n"),
         new("main.flet",
             $$"""
             // The web server of {{name}}. Run it with: frog run   then open http://127.0.0.1:8080

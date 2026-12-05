@@ -286,7 +286,7 @@ public sealed class ModuleProviderTests
     public void Compile_TreatsGeneratedModuleAsSourceModuleAndCachesByInputs()
     {
         using TemporaryProject project = new();
-        project.Write("froglet.fletproj", "include std");
+        project.Write($"{FletProjectManifest.DefaultFileName}", "include std");
         project.Write("pages/home.page", "home");
         project.Write("pages/shop/cart.page", "cart");
         string entry = project.Write("main.flet", """
@@ -409,7 +409,7 @@ public sealed class ModuleProviderTests
         RecordingDirectiveProvider web = new("web");
         const string text = "include std\nweb route /  app.flet hydrate # comment\n\nweb out dist/;\n";
 
-        FletProjectManifestResult result = FletProjectManifest.Parse(text, "froglet.fletproj", [web]);
+        FletProjectManifestResult result = FletProjectManifest.Parse(text, $"{FletProjectManifest.DefaultFileName}", [web]);
 
         Assert.True(result.IsSuccess, FormatDiagnostics(result.Diagnostics));
         Assert.True(result.Manifest!.TryGetDirective("web", out RecordedDirectives? recorded));
@@ -443,13 +443,13 @@ public sealed class ModuleProviderTests
 
         FletProjectManifestResult result = FletProjectManifest.Parse(
             "include std\nweb bogus value\n",
-            "froglet.fletproj",
+            $"{FletProjectManifest.DefaultFileName}",
             [web]);
 
         Assert.False(result.IsSuccess);
         Diagnostic diagnostic = Assert.Single(result.Diagnostics);
         Assert.Equal("LF3999", diagnostic.Code);
-        Assert.Equal("froglet.fletproj", diagnostic.FilePath);
+        Assert.Equal($"{FletProjectManifest.DefaultFileName}", diagnostic.FilePath);
         Assert.Equal(2, diagnostic.Position.Line);
         Assert.Equal(5, diagnostic.Position.Column);
     }
@@ -458,7 +458,7 @@ public sealed class ModuleProviderTests
     public void Compile_ExposesDirectiveObjectsAndEditionFromTheHostProviders()
     {
         using TemporaryProject project = new();
-        project.Write("froglet.fletproj", "include std\nedition strict\nweb out dist/\n");
+        project.Write($"{FletProjectManifest.DefaultFileName}", "include std\nedition strict\nweb out dist/\n");
         string entry = project.Write("main.flet", "Int value = 1;");
         RecordingDirectiveProvider web = new("web");
 
@@ -476,7 +476,7 @@ public sealed class ModuleProviderTests
     public void Compile_RequiresBoolInIfExpressionsWhenTheProjectEditionIsStrict()
     {
         using TemporaryProject project = new();
-        project.Write("froglet.fletproj", "include std\nedition strict\n");
+        project.Write($"{FletProjectManifest.DefaultFileName}", "include std\nedition strict\n");
         string entry = project.Write("main.flet", "var result = if (1) 2 else 3;");
 
         FletCompilationResult result = Compile(entry, CreateHost());
@@ -490,7 +490,7 @@ public sealed class ModuleProviderTests
     public void SyntaxAnalysis_UsesHostDirectiveProviders()
     {
         using TemporaryProject project = new();
-        project.Write("froglet.fletproj", "include std\nweb out dist/\n");
+        project.Write($"{FletProjectManifest.DefaultFileName}", "include std\nweb out dist/\n");
         string entry = project.Write("main.flet", "Int value = 1;");
         FletHost host = CreateHost(builder => builder.AddManifestDirectiveProvider(new RecordingDirectiveProvider("web")));
 
@@ -504,7 +504,7 @@ public sealed class ModuleProviderTests
     public void ExampleManifests_ParseAsBeforeAndWebLinesNeedAProvider()
     {
         string root = FindRepositoryRoot();
-        string[] manifests = Directory.GetFiles(Path.Combine(root, "Examples"), "froglet.fletproj", SearchOption.AllDirectories);
+        string[] manifests = Directory.GetFiles(Path.Combine(root, "Examples"), $"{FletProjectManifest.DefaultFileName}", SearchOption.AllDirectories);
         Assert.NotEmpty(manifests);
 
         foreach (string manifestPath in manifests)

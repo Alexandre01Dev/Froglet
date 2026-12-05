@@ -83,7 +83,7 @@ public static partial class SkillFile
         (frontMatterEdited ? kept : regenerated).Add(FrontMatterId);
 
         // Body: the frog header comment is regenerated (it carries the front matter's hash), sections merged.
-        body = Regex.Replace(body, @"\A\n*<!-- frog:skill [^\n]*-->\n", "", RegexOptions.CultureInvariant);
+        body = Regex.Replace(body, @"\A\n*<!-- frog:skill [^\n]*-->\n", "", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
         Dictionary<string, SkillSection> wanted = sections.ToDictionary(section => section.Id, StringComparer.Ordinal);
         HashSet<string> present = new(StringComparer.Ordinal);

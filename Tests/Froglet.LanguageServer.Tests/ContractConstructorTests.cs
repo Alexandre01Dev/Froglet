@@ -1,3 +1,4 @@
+using Froglet.ProjectSystem;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Froglet.Compilation;
@@ -254,7 +255,7 @@ public sealed class ContractConstructorTests : IDisposable
     [Fact]
     public async Task An_http_program_opened_in_an_editor_has_no_diagnostic()
     {
-        File.WriteAllText(Path.Combine(_project, "froglet.fletproj"), "include std\ninclude http\n");
+        File.WriteAllText(Path.Combine(_project, $"{FletProjectManifest.DefaultFileName}"), "include std\ninclude http\n");
         const string source = "HttpServer server = HttpServer()\nserver.listen(8080)\n";
         string main = Path.Combine(_project, "main.flet");
         File.WriteAllText(main, source);

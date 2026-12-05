@@ -98,7 +98,7 @@ public sealed class FrogPackageEndToEndTests : IDisposable
         Directory.Delete(Path.Combine(app, ".frog"), recursive: true);
         Assert.Equal("FLET1733", Assert.Single(CompileAndRun(entry).Compilation.Diagnostics).Code);
 
-        File.AppendAllText(Path.Combine(app, "froglet.fletproj"), "dependency json ^1\n");
+        File.AppendAllText(Path.Combine(app, $"{FletProjectManifest.DefaultFileName}"), "dependency json ^1\n");
         Assert.Equal("FLET1732", Assert.Single(CompileAndRun(entry).Compilation.Diagnostics).Code);
     }
 
@@ -123,8 +123,8 @@ public sealed class FrogPackageEndToEndTests : IDisposable
         Assert.Equal([new FrogInstallChange("text", "0.1.0", "0.1.1")], updated.Changes);
         Assert.Equal("0.1.1", ProjectVersionOf(app, "text"));
 
-        File.WriteAllText(Path.Combine(app, "froglet.fletproj"),
-            FrogManifestEditor.RemoveDependency(File.ReadAllText(Path.Combine(app, "froglet.fletproj")), "json", out _));
+        File.WriteAllText(Path.Combine(app, $"{FletProjectManifest.DefaultFileName}"),
+            FrogManifestEditor.RemoveDependency(File.ReadAllText(Path.Combine(app, $"{FletProjectManifest.DefaultFileName}")), "json", out _));
         FrogInstallReport pruned = await Install(app, registry);
         Assert.Equal(2, pruned.Changes.Count(change => change.To is null));
         Assert.Empty(pruned.Lock.Packages);
@@ -214,7 +214,7 @@ public sealed class FrogPackageEndToEndTests : IDisposable
     {
         string package = TextProject("0.1.0");
         Directory.CreateDirectory(Path.Combine(package, ".frog", "packages", "x"));
-        File.WriteAllText(Path.Combine(package, ".frog", "packages", "x", "froglet.fletproj"), "name x\n");
+        File.WriteAllText(Path.Combine(package, ".frog", "packages", "x", $"{FletProjectManifest.DefaultFileName}"), "name x\n");
         File.WriteAllText(Path.Combine(package, "frog.lock"), "{}");
         Directory.CreateDirectory(Path.Combine(package, ".git"));
         File.WriteAllText(Path.Combine(package, ".git", "HEAD"), "ref");
@@ -225,7 +225,7 @@ public sealed class FrogPackageEndToEndTests : IDisposable
         byte[] second = FrogArchive.Pack(package);
 
         Assert.Equal(first, second);
-        Assert.Equal(["froglet.fletproj", "text.flet", "text/tools.flet"], FrogArchive.ListEntries(first));
+        Assert.Equal([$"{FletProjectManifest.DefaultFileName}", "text.flet", "text/tools.flet"], FrogArchive.ListEntries(first));
     }
 
     [Fact]
@@ -234,7 +234,7 @@ public sealed class FrogPackageEndToEndTests : IDisposable
         using MemoryStream stream = new();
         using (ZipArchive zip = new(stream, ZipArchiveMode.Create, leaveOpen: true))
         {
-            using (StreamWriter writer = new(zip.CreateEntry("froglet.fletproj").Open()))
+            using (StreamWriter writer = new(zip.CreateEntry($"{FletProjectManifest.DefaultFileName}").Open()))
                 writer.Write("name evil\nversion 1.0.0\n");
             using (StreamWriter writer = new(zip.CreateEntry("../../outside.flet").Open()))
                 writer.Write("boom");
@@ -302,7 +302,7 @@ public sealed class FrogPackageEndToEndTests : IDisposable
         if (Directory.Exists(directory))
             Directory.Delete(directory, recursive: true);
         Directory.CreateDirectory(directory);
-        File.WriteAllText(Path.Combine(directory, "froglet.fletproj"), manifest + "\n");
+        File.WriteAllText(Path.Combine(directory, $"{FletProjectManifest.DefaultFileName}"), manifest + "\n");
         foreach ((string path, string content) in files)
         {
             string full = Path.Combine(directory, path);
@@ -325,7 +325,7 @@ public sealed class FrogPackageEndToEndTests : IDisposable
 
     private static string? ProjectVersionOf(string app, string package) =>
         FletProjectManifest.ParsePackageManifest(File.ReadAllText(
-            Path.Combine(app, ".frog", "packages", package, "froglet.fletproj"))).Manifest?.Package.Version?.ToString();
+            Path.Combine(app, ".frog", "packages", package, $"{FletProjectManifest.DefaultFileName}"))).Manifest?.Package.Version?.ToString();
 
     private static (FletCompilationResult Compilation, string Output, FletVirtualMachine? Vm) CompileAndRun(string entry)
     {

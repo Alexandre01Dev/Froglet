@@ -411,7 +411,26 @@ public sealed class FrogModRefusalTests
     public static TheoryData<string, string> PolicyMessages() => new()
     {
         { "mods", "line 1: 'mods' needs a setting: game, allow, signatures, trust, run or limit." },
-        { "include std\n# a comment\nmods colour blue", "line 3: unknown setting 'colour': game, allow, signatures, trust, run or limit." },
+        { "include std\n# a comment\nmods colour blue", "line 3: unknown setting 'colour': game, api, allow, signatures, trust, run (server, client, fallback) or limit (archive, unpacked, files, code, instructions, time, memory, batch)." },
+        { "mods api", "line 1: 'mods api <version>' (1.4.0)." },
+        { "mods api 1.x", "line 1: 'mods api <version>' (1.4.0)." },
+        { "mods game a 1.0.0\nmods api 1.0.0", "line 2: 'mods api' appears twice: one line says it." },
+        { "mods api 1.0.0\nmods game a 1.0.0", "line 2: the API version appears twice: 'mods game' and 'mods api' both give it." },
+        { "mods server", "line 1: 'server = vm|wasm|native'." },
+        { "mods fallback vm none", "line 1: 'fallback = vm|none'." },
+        { "mods client jit", "line 1: 'jit' is not a runner: vm, wasm or native." },
+        { "mods fallback wasm", "line 1: fallback is 'vm' or 'none', not 'wasm'." },
+        { "mods run server=vm server=wasm", "line 1: 'server' is set twice: one setting says it." },
+        { "mods run all=vm client=wasm", "line 1: 'client' is set twice: one setting says it." },
+        { "mods server native\nmods run server=vm", "line 2: 'server' is set twice: one setting says it." },
+        { "mods run fallback=vm\nmods fallback none", "line 2: 'mods fallback' appears twice: one line says it." },
+        { "mods archive", "line 1: 'archive = <value>' takes one value." },
+        { "mods archive lots", "line 1: 'archive = lots' is not name = size (64MiB, 4096)." },
+        { "mods time forever", "line 1: 'time = forever' is not time = <duration> (30s, 500ms, 2min)." },
+        { "mods memory 1MiB", "line 1: 'memory = 1MiB': a mod's process needs at least 16MiB." },
+        { "mods limit files=1 files=2", "line 1: 'files' is set twice: one setting says it." },
+        { "mods limit files=2147483648", "line 1: 'files=2147483648': a mod holds at most 2147483647 files." },
+        { "mods files 3\nmods limit files=4", "line 2: 'files' is set twice: one setting says it." },
         { "mods game a\nmods game b", "line 2: 'mods game' appears twice: one line says it." },
         { "mods game a 1.0.0 extra", "line 1: 'mods game <name> [api-version]'." },
         { "mods game a 1.x", "line 1: '1.x' is not a version (1.4.0)." },
@@ -456,6 +475,131 @@ public sealed class FrogModRefusalTests
         Assert.Equal(FrogModRunner.Vm, Policy("mods run client=wasm").Server);
     }
 
+    private const string Key = "ed25519:0123456789abcdef0123456789abcdef01234567";
+
+    [Fact]
+    public void ThePolicyBlockOfProjectPadReadsAsTheLinesDo()
+    {
+        FrogModPolicy block = Policy($$"""
+            // The game's manifest.
+            project ecole_ace {
+                include std
+                mods {
+                    game = ecole_ace
+                    api = "1.4.0"
+                    allow = [game.world, "game.ui"]
+                    signatures = required
+                    trust = ["{{Key}}"]          // a key id holds ':', so it is quoted
+                    server = native
+                    client = wasm
+                    fallback = none
+                    archive = "3KiB"
+                    unpacked = "5MiB"
+                    files = 7
+                    code = 11
+                    instructions = 13
+                    time = "2min"
+                    memory = "1GiB"
+                    batch = 17
+                }
+            }
+            """);
+        FrogModPolicy lines = Policy($"""
+            mods game ecole_ace 1.4.0
+            mods allow game.world game.ui
+            mods signatures required
+            mods trust {Key}
+            mods run server=native client=wasm fallback=none
+            mods limit archive=3KiB unpacked=5MiB files=7 code=11 instructions=13 time=2min memory=1GiB batch=17
+            """);
+        // The record prints every value but the two lists, compared next.
+        Assert.Equal(lines.ToString(), block.ToString());
+        Assert.Equal(lines.AllowedModules, block.AllowedModules);
+        Assert.Equal(lines.TrustedKeys, block.TrustedKeys);
+        Assert.Equal(("ecole_ace", "1.4.0"), (block.Game, block.ApiVersion?.ToString()));
+
+        // A line is a statement in the block too (a word holding '=' quoted), and a block without 'mods' keeps the safe defaults.
+        FrogModPolicy statements = Policy("project g {\n    mods server native\n    mods run \"client=wasm\"\n}\n");
+        Assert.Equal((FrogModRunner.Native, FrogModRunner.Wasm), (statements.Server, statements.Client));
+        FrogModPolicy none = Policy("project g {\n    include std\n}\n");
+        Assert.Equal(FrogModPolicy.Default.ToString(), none.ToString());
+        Assert.Equal(["std"], none.AllowedModules);
+        Assert.Empty(none.TrustedKeys);
+    }
+
+    [Theory]
+    [InlineData("mods { colour = blue }", "line 2: unknown setting 'colour'")]
+    [InlineData("mods { server = jit }", "line 2: 'jit' is not a runner: vm, wasm or native.")]
+    [InlineData("mods { api = \"1.x\" }", "line 2: 'mods api <version>' (1.4.0).")]
+    [InlineData("mods { archive = \"0\" }", "line 2: 'archive = 0' is not name = size (64MiB, 4096).")]
+    [InlineData("mods { batch = 100000 }", "line 2: 'batch = 100000': a batch holds at most 65536 calls.")]
+    [InlineData("mods { server = vm }\n    mods run \"server=wasm\"", "line 3: 'server' is set twice: one setting says it.")]
+    [InlineData("mods { game = a, api = \"1.0.0\" }\n    mods game a 2.0.0", "line 3: 'mods game' appears twice: one line says it.")]
+    [InlineData("mods { signatures = off, trust = [\"" + Key + "\"] }", "'mods trust' lists keys and 'mods signatures off' reads none")]
+    public void ABadPolicyBlockIsRefusedAndTheDefaultsKept(string mods, string message)
+    {
+        FrogModPolicy policy = FrogModPolicy.Parse($"project g {{\n    {mods}\n}}\n", out IReadOnlyList<string> errors);
+        Assert.True(errors.Any(error => error.StartsWith(message, StringComparison.Ordinal)), string.Join('\n', errors));
+        Assert.Equal(FrogModPolicy.Default, policy);
+    }
+
+    [Fact]
+    public void AManifestErrorOutsideTheModsBlockKeepsTheDefaultsAndIsReported()
+    {
+        FrogModPolicy policy = FrogModPolicy.Parse("project g {\n    mods { server = native }\n    version = 3\n}\n",
+            out IReadOnlyList<string> errors);
+        Assert.NotEmpty(errors);
+        Assert.Equal(FrogModPolicy.Default, policy);
+        Assert.Throws<ArgumentNullException>(() => FrogModPolicy.Parse(null!, out _));
+    }
+
+    // ───────────────────────────── a mod's own manifest ─────────────────────────────
+
+    [Fact]
+    public void AModProjectReadsItsBlockAsItsLines()
+    {
+        FrogModProject block = ModProject("""
+            project my_mod {
+                version = "1.0.0"
+                mod {
+                    game = ecole_ace
+                    versions = ">=1.4.0 <2.0.0"
+                    api = "game-api.json"
+                    assets = "data"
+                }
+            }
+            """);
+        Assert.Equal(new FrogModProject("ecole_ace", ">=1.4.0 <2.0.0", "game-api.json", "data"), block);
+        Assert.Equal(block, ModProject("mod game ecole_ace >=1.4.0 <2.0.0\nmod api game-api.json\nmod assets data\n"));
+        Assert.Equal(block, ModProject("mod game ecole_ace\nmod versions >=1.4.0 <2.0.0\nmod api game-api.json\nmod assets data\n"));
+        Assert.Equal(FrogModProject.None, ModProject("project my_mod {\n    version = \"1.0.0\"\n}\n"));
+        Assert.Equal(FrogModProject.None, ModProject("name my_mod\n"));
+    }
+
+    [Theory]
+    [InlineData("mod game Bad", "line 1 of froglet.fletproj: 'Bad' is not a game name (lowercase letters, digits, '_').")]
+    [InlineData("mod game a nonsense", "line 1 of froglet.fletproj: 'nonsense' is not a version range: ")]
+    [InlineData("mod versions", "line 1 of froglet.fletproj: 'mod game <name> [api-range]', 'mod versions <api-range>'")]
+    [InlineData("mod", "line 1 of froglet.fletproj: 'mod game <name> [api-range]'")]
+    [InlineData("mod api a b", "line 1 of froglet.fletproj: 'mod game <name> [api-range]'")]
+    [InlineData("mod api a\nmod api b", "line 2 of froglet.fletproj: 'mod api' appears twice: one setting says it.")]
+    [InlineData("mod game a ^1.0.0\nmod versions ^2.0.0", "line 2 of froglet.fletproj: 'mod versions' appears twice")]
+    [InlineData("mod versions ^2.0.0\nmod game a ^1.0.0", "line 2 of froglet.fletproj: the API versions appear twice")]
+    [InlineData("project m {\n    mod { colour = blue }\n}\n", "line 2 of project.pad: 'mod game <name> [api-range]'")]
+    [InlineData("project m {\n    mod { game = a, game = b }\n}\n", "line 2 of project.pad: 'mod game' appears twice")]
+    public void EachModProjectErrorSaysWhereAndWhatToWrite(string text, string message)
+    {
+        FrogModProject.Parse(text, out IReadOnlyList<string> errors);
+        Assert.True(errors.Any(error => error.StartsWith(message, StringComparison.Ordinal)), string.Join('\n', errors));
+    }
+
+    private static FrogModProject ModProject(string text)
+    {
+        FrogModProject project = FrogModProject.Parse(text, out IReadOnlyList<string> errors);
+        Assert.Empty(errors);
+        return project;
+    }
+
     // ───────────────────────────── the loader ─────────────────────────────
 
     [Fact]
@@ -488,7 +632,7 @@ public sealed class FrogModRefusalTests
     private static FrogModPolicy Policy(string text)
     {
         FrogModPolicy policy = FrogModPolicy.Parse(text, out IReadOnlyList<string> errors);
-        Assert.Empty(errors);
+        Assert.True(errors.Count == 0, string.Join('\n', errors));
         return policy;
     }
 

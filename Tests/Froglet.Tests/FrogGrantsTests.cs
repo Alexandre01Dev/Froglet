@@ -52,6 +52,40 @@ public sealed class FrogGrantsTests : IDisposable
     });
 
     [Fact(Timeout = Timeout)]
+    public Task TheProjectBlockGrantsTheSameWithQuotedValuesAndSuggestsThem() => Run(() =>
+    {
+        // PACKAGES.md's example, with an origin that a comment would cut short if it were not quoted.
+        string app = Path.Combine(_root, "projects", "block");
+        Directory.CreateDirectory(app);
+        string path = Path.Combine(app, FletProjectManifest.DefaultFileName);
+        File.WriteAllText(path, "project app {\n" +
+            "    include std\n" +
+            "    capability net \"localhost:8080\", \"*.example.com:443\", \"https://api.test.org\"  // endpoints\n" +
+            "    capability fs \"saves\"\n" +
+            "    capability fs-read \"assets\", \"config\"\n" +
+            "    capability env HOME, \"FROG_*\"\n" +
+            "}\n");
+        FletProjectManifestResult parsed = FletProjectManifest.Parse(File.ReadAllText(path), path);
+        Assert.True(parsed.IsSuccess, string.Join("\n", parsed.Diagnostics.Select(diagnostic => diagnostic.Message)));
+        FletRuntimeGrants grants = FletRuntimeGrants.FromManifest(parsed.Manifest!, out IReadOnlyList<string> errors);
+        Assert.Empty(errors);
+        Assert.Equal(["localhost:8080", "*.example.com:443", "api.test.org:443"], grants.Net!.Select(grant => grant.ToString()));
+        Assert.Equal([Path.Combine(app, "saves")], grants.WriteFolders);
+        Assert.Equal([Path.Combine(app, "assets"), Path.Combine(app, "config")], grants.ReadFolders);
+        Assert.Equal(["HOME", "FROG_*"], grants.Env);
+        Assert.Equal(FletProjectManifest.DefaultFileName, grants.ManifestName);
+        FletRuntimeGrants empty = FletRuntimeGrants.FromManifest(FletProjectManifest.Parse("project app {\n}\n", path).Manifest!, out _);
+        Assert.Equal("the network (other.org:1) is not granted: add 'capability net \"other.org:1\"' to project.pad.",
+            empty.CheckNet("other.org", 1));
+
+        // The legacy file is answered in its own form: a line, unquoted.
+        FletRuntimeGrants legacy = FletRuntimeGrants.FromManifest(Manifest(Project("legacy", "include std\n")), out _);
+        Assert.Equal(FletProjectManifest.LegacyFileName, legacy.ManifestName);
+        Assert.EndsWith("add 'capability net other.org:1' to froglet.fletproj.", legacy.CheckNet("other.org", 1));
+        Assert.EndsWith("add 'capability fs <folder>' to froglet.fletproj.", legacy.CheckWrite("a.txt"));
+    });
+
+    [Fact(Timeout = Timeout)]
     public Task WithoutALineNothingIsGrantedAndWithoutWordsEverything() => Run(() =>
     {
         FletRuntimeGrants none = FletRuntimeGrants.FromManifest(Manifest(Project("none", "include std\n")), out _);
@@ -101,7 +135,7 @@ public sealed class FrogGrantsTests : IDisposable
         foreach (string lines in new[] { "forbid net\ncapability net localhost:80\n", "capability fs-read ./a\nforbid fs\n", "forbid env\ncapability env HOME\n" })
         {
             Diagnostic diagnostic = Assert.Single(FletProjectManifest.Parse("include std\n" + lines).Diagnostics);
-            Assert.Equal("FLET1522", diagnostic.Code);
+            Assert.Equal("FLET1526", diagnostic.Code);
             Assert.Contains("grants it ('capability ", diagnostic.Message);
         }
     });
@@ -463,9 +497,9 @@ public sealed class FrogGrantsTests : IDisposable
     [Fact(Timeout = Timeout)]
     public Task RefusalsSayWhatWasAskedAndWhatToAdd() => Run(() =>
     {
-        Assert.Equal("the network (example.com) is not granted: add 'capability net example.com' to froglet.fletproj.",
+        Assert.Equal("the network (example.com) is not granted: add 'capability net \"example.com\"' to project.pad.",
             FletRuntimeGrants.None.CheckNet("example.com", null));
-        Assert.Equal("the network (example.com:80) is not granted: add 'capability net example.com:80' to froglet.fletproj.",
+        Assert.Equal("the network (example.com:80) is not granted: add 'capability net \"example.com:80\"' to project.pad.",
             FletRuntimeGrants.None.CheckNet("example.com", 80));
         FletRuntimeGrants net = FletRuntimeGrants.Create(_root, net: ["localhost:1"]);
         Assert.StartsWith("other.org is not among the endpoints granted (localhost:1): add it to the 'capability net' line",
@@ -474,16 +508,16 @@ public sealed class FrogGrantsTests : IDisposable
 
         FletRuntimeGrants env = FletRuntimeGrants.Create(_root, env: ["HOME", "PATH"]);
         Assert.Null(env.CheckEnv("PATH"));
-        Assert.Equal("the variable 'X' is not among those granted (HOME, PATH): add it to the 'capability env' line of froglet.fletproj.",
+        Assert.Equal("the variable 'X' is not among those granted (HOME, PATH): add it to the 'capability env' line of project.pad.",
             env.CheckEnv("X"));
 
         Directory.CreateDirectory(Path.Combine(_root, "a"));
         Directory.CreateDirectory(Path.Combine(_root, "b"));
         FletRuntimeGrants read = FletRuntimeGrants.Create(_root, readFolders: ["a", "b"]);
-        Assert.Equal("'b/x.txt' may only be read: it is in a 'capability fs-read' folder; add 'capability fs <folder>' to " +
-            "froglet.fletproj to change it.", read.CheckWrite("b/x.txt"));
-        Assert.EndsWith("add 'capability fs-read <folder> (or capability fs <folder>)' to froglet.fletproj.", read.CheckRead("c.txt"));
-        Assert.Equal("files are not granted: 'a.txt' cannot be written; add 'capability fs <folder>' to froglet.fletproj.",
+        Assert.Equal("'b/x.txt' may only be read: it is in a 'capability fs-read' folder; add 'capability fs \"<folder>\"' to " +
+            "project.pad to change it.", read.CheckWrite("b/x.txt"));
+        Assert.EndsWith("add 'capability fs-read \"<folder>\" (or capability fs \"<folder>\")' to project.pad.", read.CheckRead("c.txt"));
+        Assert.Equal("files are not granted: 'a.txt' cannot be written; add 'capability fs \"<folder>\"' to project.pad.",
             FletRuntimeGrants.None.CheckWrite("a.txt"));
         Assert.StartsWith("files are not granted: 'a.txt' cannot be read;", FletRuntimeGrants.None.CheckRead("a.txt"));
     });

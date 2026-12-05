@@ -2530,7 +2530,7 @@ the process down. Calling native code is therefore opt-in, twice:
   process the library is loaded into. Without it every `extern` declaration is `FLET1850`, and
   `FletHost.AllowsNativeLibraries` is false. A module compiled on another host still cannot call native code on
   this one: the call fails with `FLET3101`.
-- **The project** lists each library its code may load, when the compilation is governed by `froglet.fletproj`:
+- **The project** lists each library its code may load, when the compilation is governed by `project.pad`:
 
   ```text
   include std
@@ -2744,8 +2744,25 @@ dependencies, and native module type imports remain future work.
 
 ### 15.1 Project Manifest, Auto-Includes, and Startup
 
-A physical Froglet entry file discovers the nearest `froglet.fletproj` file in its directory or a parent directory.
-The manifest is line-oriented:
+A physical Froglet entry file discovers the nearest `project.pad` file in its directory or a parent directory; in a
+folder without one, a `froglet.fletproj` (the manifest's former name) is read instead, with warning `FLET1523`, until
+the line format's end of support. A `.pad` file is never a source module. The manifest is one declarative block in Froglet's syntax, data only (`Docs/MANIFEST.md` gives its grammar, its
+limits and where every declaration of this section goes):
+
+```froglet
+project game {
+    // Native modules made visible in every source module.
+    include std, core
+    features { core.ecs = [runtime] }
+    startup { file = "Scripts/Game.flet", function = main }
+}
+```
+
+Each entry of the block is the declaration of the line format below that it replaces: a property `key = value`, a
+nested block `key { … }`, or a statement `key a, b`. A malformed block is `FLET1522`, a known key in the wrong shape
+`FLET1524`, a limit exceeded `FLET1525`; every other check is the declaration's own, reported at the value. The
+**line format** that follows is still read, with the warning `FLET1523`, until **2027-03-31**; `frog migrate`
+converts a manifest, comments included. Its grammar is kept here as the meaning of each declaration:
 
 ```text
 # Native modules made visible in every source module.
@@ -2880,8 +2897,8 @@ host by id; a manifest referencing an unknown, incompatible, or insufficiently a
 the parser, the type checker, or any backend. The VM, the IL backend, and the future AOT backend compile only the
 lowered standard tree; no backend knows any extension keyword.
 
-The standalone runner accepts either a `.flet` or `.fletproj` input. A direct `.flet` remains an explicit entry and
-does not inherit the manifest startup selection. A `.fletproj` requires `startup`; `--root`, `--function`, and
+The standalone runner accepts either a `.flet` or a manifest (`project.pad`, or the legacy `froglet.fletproj`) as input. A direct `.flet` remains an explicit entry and
+does not inherit the manifest startup selection. A manifest requires `startup`; `--root`, `--function`, and
 `--event` override its kind while retaining its file. `--arg` values are parsed against function or event parameter
 types. The VM and typed IL module backends preserve the same initialization-before-invocation behavior.
 
@@ -2966,7 +2983,7 @@ A project can depend on Froglet libraries published to a registry, and publish i
 (`Tools/FrogCli`) resolves, installs and publishes; the compiler only reads its results. The complete reference —
 commands, registry protocol, archive format — is `Docs/PACKAGES.md`.
 
-**Manifest.** The package lines extend `froglet.fletproj`:
+**Manifest.** The package lines extend `project.pad`:
 
 ```text
 name        json                      # lowercase identifier, not a keyword; also the import root
@@ -2994,7 +3011,9 @@ reads the names, which authorize the library for `extern` (§14.6), and nothing 
 `Docs/PACKAGES.md` (Native libraries) has the rules. Diagnostics: `FLET1513` name, `FLET1514`
 version, `FLET1515` language version, `FLET1516` dependency, `FLET1512` native line (shared with the `native
 <library>` authorization form of the C FFI), `FLET1517` repeated or empty metadata line, `FLET1518` registry,
-`FLET1519` capabilities, `FLET1520` upstream (an http(s), git or ssh URL and a version; repeatable).
+`FLET1519` capabilities, `FLET1520` upstream (an http(s), git or ssh URL and a version; repeatable); for the
+project block (`Docs/MANIFEST.md`), `FLET1522` syntax, `FLET1523` the line format (a warning until 2027-03-31),
+`FLET1524` a key in the wrong shape, `FLET1525` a limit exceeded.
 `FletProjectManifest.ParsePackageManifest` reads a dependency's manifest tolerantly, skipping host-claimed
 directive lines.
 
@@ -3130,12 +3149,12 @@ FLET1501 invalid project-manifest declaration or module name
 FLET1502 duplicate project auto-include
 FLET1503 project manifest cannot be read
 FLET1504 auto-included native module is not registered by the host
-FLET1507 invalid feature authorization in froglet.fletproj
-FLET1508 duplicate feature authorization in froglet.fletproj
+FLET1507 invalid feature authorization in project.pad
+FLET1508 duplicate feature authorization in project.pad
 FLET1512 invalid or duplicate native library line
-FLET1513 invalid package name in froglet.fletproj
-FLET1514 invalid package version in froglet.fletproj
-FLET1515 invalid or unsupported Froglet language version in froglet.fletproj
+FLET1513 invalid package name in project.pad
+FLET1514 invalid package version in project.pad
+FLET1515 invalid or unsupported Froglet language version in project.pad
 FLET1516 invalid, duplicate or self-referencing dependency
 FLET1517 repeated or empty package metadata line
 FLET1518 invalid registry line
@@ -3173,7 +3192,7 @@ FLET1743 package id, name or identifier outside its strict alphabet
 FLET1744 package redefines or shadows a core keyword or the built-in @allow
 FLET1745 two packages claim the same syntax keyword or annotation name
 FLET1746 extension lowering exceeded its expansion budget, or generated text too long
-FLET1602 feature is not authorized by froglet.fletproj
+FLET1602 feature is not authorized by project.pad
 FLET1603 feature requires an ungranted permission
 FLET1604 feature requires a missing include module
 FLET1605 incompatible features are active together
@@ -3284,7 +3303,7 @@ rest with a diagnostic at the source line:
 One source tree builds for every target (§15.3). This section adds the operating systems: how a project names the
 platforms it ships on, how code that differs from one platform to another is written and checked, and how the
 settings the systems require — permissions and their reasons, identity, the files a store reads — come from
-`froglet.fletproj`.
+`project.pad`.
 
 Three axes, decided at different times:
 
@@ -3558,7 +3577,7 @@ Two manifest words, two questions:
 
 - `capabilities` (§15.1.2) says what a **package's code** may reach — a supply-chain rule, checked when compiling.
 - `capability` says what an **application** asks of the system it runs on — the user's approval, a permission
-  prompt, the declarations a store reads. LilyFrame's hosts already read these lines from `froglet.fletproj`
+  prompt, the declarations a store reads. LilyFrame's hosts already read these lines from `project.pad`
   (`capability fs <folder>`, `capability net <origin>…`, `capability pty`; `lilyframe-host/src/grants.rs`): a line
   is a request, granted only once the user approves it.
 
@@ -3602,9 +3621,12 @@ whose words the host alone reads. A name neither table knows is `FLET4201`, with
 Four of those names Froglet reads itself, whatever the host registers: `net`, `fs`, `fs-read` and `env` are the
 **run-time grants** of `http`, `std.fs` and `std.env` (`FletRuntimeGrants`). Their words are endpoints
 (`localhost:8080`, `*.example.com:443`, an origin), folders (relative to the manifest) and variable names (a trailing
-`*` is a prefix); without words, every endpoint, the manifest's folder, every variable. `frog` grants nothing without a
-line, and a host module refuses anything else with the run-time error `FLET3006` (Docs/PACKAGES.md, "What a running
-program may reach"). A `forbid` line and a `capability` line for the same capability contradict (`FLET1522`).
+`*` is a prefix); without words, every endpoint, the manifest's folder, every variable. In the project block each
+value is quoted (`capability net "localhost:8080", "https://api.example.com"`), since `//` starts a comment there; a
+legacy `froglet.fletproj` line keeps them bare. `frog` grants nothing without a statement, and a host module refuses
+anything else with the run-time error `FLET3006`, which suggests the statement to add in the form of the program's
+manifest (Docs/PACKAGES.md, "What a running program may reach"). A `forbid` statement and a `capability` statement
+for the same capability contradict (`FLET1526`).
 
 Checks, each on the programs selected for the targeted platforms:
 
@@ -3746,7 +3768,7 @@ A Windows executable, a `.deb`, an AppImage and a tarball declare nothing: their
 microphone or the position for all desktop applications at once, in the system's settings. The web build declares
 nothing either: the browser asks at run time.
 
-**(d) Fragments.** What the manifest cannot say goes in `platforms/<platform>/`, beside `froglet.fletproj`:
+**(d) Fragments.** What the manifest cannot say goes in `platforms/<platform>/`, beside `project.pad`:
 
 | File | Merged how |
 |---|---|
@@ -3791,7 +3813,7 @@ compiler reads the lines; `frog` reads the fragments, at `frog check` and `frog 
 - On `FLET4122` and `FLET4121` it offers three fixes: **Implement for linux** (adds `@platform(linux)` and the base's
   signature after the group's last variant, with a body that calls `panic("not implemented on linux")`),
   **Implement in a new file** (creates `camera.linux.flet` with the contract's exports and the same bodies), and
-  **Remove linux from platforms** (edits `froglet.fletproj`). On `FLET4140` it adds the missing arm.
+  **Remove linux from platforms** (edits `project.pad`). On `FLET4140` it adds the missing arm.
 - It completes platform names in `@platform(…)`, in arms and in the `platforms` line, capability names, and each
   platform's keys; code for a platform that is not targeted is shown faded (`FLET4110`).
 
@@ -3842,7 +3864,7 @@ whenPlatform       = "when", "platform", "{", separators,
                      platformArm, {matchSeparator, platformArm}, [matchSeparator], "}" ;
 platformArm        = (platformName, {",", platformName} | "_"), "=>", (block | expression) ;
 
-(* froglet.fletproj, one declaration per line; WORD is a run of non-blanks or a double-quoted string *)
+(* project.pad, one declaration per line; WORD is a run of non-blanks or a double-quoted string *)
 platformsLine      = "platforms", platformName, {platformName} ;
 capabilityLine     = "capability", NAME, {WORD} ;
 appLine            = "app", KEY, WORD, {WORD} ;
@@ -3988,18 +4010,21 @@ A mod is a `.fletmod` archive: `manifest.json`, `code.fletbc`, files under `asse
 native code: entries are refused by extension and by magic bytes (`FLET6022`). Its rights are the game modules it
 calls; `std` is implicit, and no capability is ever a right.
 
-A game states its policy in its manifest with `mods` lines (`game`, `allow`, `signatures`, `trust`, `run`, `limit`;
-`FLET6020`), defaulting to the standard library only, optional signatures, the VM, and bounded sizes and instruction
-budget. Loading checks, in order: the archive's size, entries and names (`FLET6021`), native files, the manifest
+A game states its policy in its manifest with a `mods` block (`game`, `api`, `allow`, `signatures`, `trust`,
+`server`, `client`, `fallback`, and the limits `archive`, `unpacked`, `files`, `code`, `instructions`, `time`,
+`memory`, `batch`; a legacy `froglet.fletproj` writes them as `mods` lines, the runners under `run`, the limits under
+`limit`; each setting said once; `FLET6020`), defaulting to the standard library only, optional signatures, the VM,
+and bounded sizes and instruction budget. A mod's own manifest names its game in a `mod` block (`game`, `versions`,
+`api`, `assets`). Loading checks, in order: the archive's size, entries and names (`FLET6021`), native files, the manifest
 (`FLET6025`, strict and canonical), each file's digest (`FLET6023`), the signature (`FLET6024`), the game and its API
 version (`FLET6026`), the bytecode against the game's host, the declared rights against the code and the policy
 (`FLET6027`), and the verifier. `frog build --mod` builds a mod against the description a game exports
 (`FrogModApi`), whose stub functions fail with `FLET6028` outside the game.
 
-A mod runs on the runner the game's `mods run` line names for its server and its clients: the VM within an
+A mod runs on the runner the game's policy names for its server and its clients: the VM within an
 instruction budget, or native code that the game compiles from the verified bytecode through the C backend, without
 floating-point contraction, cached by the mod's digest, the compiler's version, the target and the flags, and ended
-past a time limit (`FLET6030`). A mod the asked runner cannot take runs on the VM, or is refused with `fallback=none`
+past a time limit (`FLET6030`). A mod the asked runner cannot take runs on the VM, or is refused with `fallback = none`
 (`FLET6029`). Every runner gives the VM's output and error codes. A native mod's process is confined before the
 mod's first instruction, within the policy's memory limit: on Linux it confines itself (Landlock, then a seccomp
 filter that leaves only a computation's system calls), on Windows the runner starts it in an AppContainer with no
@@ -4008,7 +4033,7 @@ confined runs nothing (`FLET6031`). Docs/MODS.md, "Confinement of native mods", 
 
 A native mod reaches the game's functions through its process's pipes: a host function the C backend has no C
 implementation of is called by name when its arguments and result are null, Bool, Int, Float or String, and the
-game runs the calls in order. Calls that return nothing go in batches (`mods limit batch=`, 256 by default); a
+game runs the calls in order. Calls that return nothing go in batches (`batch`, 256 by default); a
 failing call stops the mod with the game's error, and the calls queued after it are not run. A mod that exchanges
 other values with the game runs on the VM.
 

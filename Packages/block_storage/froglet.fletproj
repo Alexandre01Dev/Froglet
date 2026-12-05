@@ -1,9 +1,0 @@
-# froglet.fletproj — the narrow storage interface of the paged collections, and its in-memory implementation.
-name        block_storage
-version     0.1.0
-froglet     0.1
-description A narrow storage interface (a flat folder of named byte files) with an in-memory implementation
-license     MIT
-keywords    storage files memory interface
-
-include std

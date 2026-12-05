@@ -119,6 +119,13 @@ MUTANTS = [
     ("M80", "Froglet.Packages/FrogResolver.cs", "(Yanked is { Count: > 0 }\n                    ? $\"\\n  Yanked", "(false\n                    ? $\"\\n  Yanked", "the yanked versions never listed"),
     ("M81", "Froglet.Packages/FrogResolver.cs", "(Available.Count > 0", "(Available.Count >= 0", "an empty list said to be the published versions"),
     ("M25", "Froglet.Registry/Web/WebAuth.cs", "!remote.MapToIPv6().Equals(proxy.MapToIPv6())", "false", "X-Forwarded-For believed from anyone"),
+    ("M82", "Froglet.Registry/Store/Repository.cs", "\"WHERE r.name = @n OR r.name LIKE '%*'\"", "\"WHERE r.name = @n\"", "prefix reservations never found"),
+    ("M83", "Froglet.Registry/Store/Repository.cs", "OR r.name LIKE '%*'\"", "OR r.name LIKE '%'\"", "an exact reservation holds longer names as a prefix"),
+    ("M84", "Froglet.Registry/Store/Repository.cs", "name.StartsWith(row.Name[..^1], StringComparison.Ordinal) &&", "true &&", "a prefix reservation holds every name"),
+    ("M85", "Froglet.Registry/Store/Repository.cs", "(held is null || row.Name.Length > held.Value.Name.Length)", "held is null", "the first prefix found wins over the longest"),
+    ("M86", "Froglet.Registry/Store/Repository.cs", "                if (row.Name == name)\n                    return row;\n", "", "an exact reservation loses to a prefix"),
+    ("M87", "Froglet.Registry/Program.cs", "return stem.Length is > 0 and <= 64 && stem[0] is >= 'a' and <= 'z' &&", "return stem.Length <= 64 &&", "'*' alone (every name) reservable"),
+    ("M88", "Froglet.Registry/Program.cs", "string stem = name.EndsWith('*') ? name[..^1] : name;", "string stem = name.TrimEnd('*');", "'frog**' reservable"),
 ]
 
 

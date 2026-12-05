@@ -667,8 +667,8 @@ internal sealed class FletPlatformFile
         }
     }
 
-    private static readonly Regex Punctuation = new(@"\s*([(),:=<>\[\]?{}.|&])\s*", RegexOptions.CultureInvariant);
-    private static readonly Regex Blanks = new(@"\s+", RegexOptions.CultureInvariant);
+    private static readonly Regex Punctuation = new(@"\s*([(),:=<>\[\]?{}.|&])\s*", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+    private static readonly Regex Blanks = new(@"\s+", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
     internal static string Normalize(string text) =>
         Blanks.Replace(Punctuation.Replace(text, "$1"), " ").Trim().Replace(",", ", ").Replace(":", ": ");

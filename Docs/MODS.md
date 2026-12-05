@@ -40,36 +40,63 @@ even if a game lists them: a module that stands for a capability is refused by t
 
 ## The game: its policy
 
-The game writes its policy as `mods` lines in its own `froglet.fletproj`, and registers `FrogModPolicyDirective`
-with its host builder so the compiler accepts them. Every line is optional; without any, the defaults are safe.
+The game writes its policy as the `mods` block of its own `project.pad`, and registers `FrogModPolicyDirective`
+with its host builder so the compiler accepts it. Every setting is optional; without any, the defaults are safe.
 
 ```
-mods game ecole_ace 1.4.0           # this game's name and the version of its mod API
-mods allow game.world game.ui       # modules mods may call; std is always allowed
-mods signatures required            # off | optional (default) | required
-mods trust ed25519:4f1c…            # keys whose signatures are accepted (none listed: any valid signature)
-mods run server=vm client=vm fallback=vm    # how mods run (only the VM exists today: see below)
-mods limit archive=64MiB unpacked=256MiB files=4096 code=16MiB instructions=10000000
+project ecole_ace {
+    mods {
+        game = ecole_ace                 // this game's name
+        api = "1.4.0"                    // the version of its mod API
+        allow = [game.world, game.ui]    // modules mods may call; std is always allowed
+        signatures = required            // off | optional (default) | required
+        trust = ["ed25519:4f1c…"]        // keys whose signatures are accepted (none listed: any valid signature)
+        server = vm                      // how mods run on each side: vm (default) | wasm | native
+        client = vm
+        fallback = vm                    // vm (default) | none
+        archive = "64MiB"                // the limits below, each by its name
+        instructions = 10000000
+    }
+}
 ```
+
+A value that is neither a name (words joined by `.` or `-`, as `game.world`) nor a plain number is quoted: a key
+id (its `:`), a size with its unit, a duration, a version.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `game <name> [version]` | none | A mod built for another game is refused; a mod's API range must contain `version` |
-| `allow <module>…` | `std` | The game modules a mod may declare and call; repeatable |
+| `game` | none | A mod built for another game is refused |
+| `api` | none | The game's API version: a mod's API range must contain it |
+| `allow` | `std` | The game modules a mod may declare and call |
 | `signatures` | `optional` | `required`: unsigned mods are refused. `optional`: a signature, if present, must be valid. `off`: signatures are ignored |
-| `trust <key-id>…` | none | With keys listed, only their signatures count; `frog key show` prints a key id |
-| `run server=… client=… fallback=…` | `vm`, `vm`, `vm` | `vm`, `wasm` or `native` for each side, and whether to fall back to the VM |
-| `limit archive=` | 64 MiB | The archive's size |
-| `limit unpacked=` | 256 MiB | The sum of the files once unpacked (a zip bomb stops here, read through a bounded stream) |
-| `limit files=` | 4096 | The number of entries |
-| `limit code=` | 16 MiB | The size of `code.fletbc` |
-| `limit instructions=` | 10,000,000 | The budget of a run on the VM |
-| `limit time=` | 30s | The longest a run of native code may take (`ms`, `s`, `min`); its process is then ended |
-| `limit memory=` | 1 GiB | The memory a native mod's process may take, at least 16 MiB; past it, allocations fail |
-| `limit batch=` | 256 | How many calls to game functions that return nothing a native mod queues before it sends them (1 to 65536; below) |
+| `trust` | none | With keys listed, only their signatures count; `frog key show` prints a key id |
+| `server`, `client` | `vm` | `vm`, `wasm` or `native` for each side |
+| `fallback` | `vm` | `vm`: a mod the runner cannot take runs on the VM; `none`: it is refused |
+| `archive` | 64 MiB | The archive's size |
+| `unpacked` | 256 MiB | The sum of the files once unpacked (a zip bomb stops here, read through a bounded stream) |
+| `files` | 4096 | The number of entries |
+| `code` | 16 MiB | The size of `code.fletbc` |
+| `instructions` | 10,000,000 | The budget of a run on the VM |
+| `time` | 30s | The longest a run of native code may take (`ms`, `s`, `min`); its process is then ended |
+| `memory` | 1 GiB | The memory a native mod's process may take, at least 16 MiB; past it, allocations fail |
+| `batch` | 256 | How many calls to game functions that return nothing a native mod queues before it sends them (1 to 65536; below) |
 
-A setting given twice is an error, and so is `signatures off` with `trust` keys. Sizes accept `KiB`, `MiB` and
-`GiB`. In code: `FrogModPolicy.Parse(text, out errors)`, or `FrogModPolicy.Default`.
+A setting given twice is an error, whichever form gives it (`allow` and `trust` add up), and so is
+`signatures = off` with `trust` keys. Sizes accept `KiB`, `MiB` and `GiB`. A game whose manifest is still the
+legacy `froglet.fletproj` writes the same settings as lines, the runners and the limits grouped:
+
+```
+mods game ecole_ace 1.4.0
+mods allow game.world game.ui
+mods signatures required
+mods trust ed25519:4f1c…
+mods run server=vm client=vm fallback=vm
+mods limit archive=64MiB unpacked=256MiB files=4096 code=16MiB instructions=10000000
+```
+
+Inside the block, such a line is a statement whose words holding `=` are quoted (`mods run "server=native"`).
+In code: `FrogModPolicy.Parse(text, out errors)` reads either format (a whole block manifest, whose errors it returns
+with the safe defaults), or `FrogModPolicy.Default`.
 
 ## The game: describing its API, loading a mod
 
@@ -100,15 +127,22 @@ what the game shows the player before enabling it.
 The mod is a Froglet project. Besides `name`, `version` and `author`, its manifest says which game it is for:
 
 ```
-name trees
-version 1.2.0
-author Frog Author
-include std
-startup main.flet root
-mod game ecole_ace ^1.4          # the game, and the versions of its API this mod works with
-mod api ecole_ace-api.json       # the description the game exported
-mod assets assets                # the data folder (default: 'assets', if it exists)
+project trees {
+    version = "1.2.0"
+    authors = ["Frog Author"]
+    include std
+    startup = "main.flet"
+    mod {
+        game = ecole_ace                 // the game
+        versions = "^1.4"                // the versions of its API this mod works with (default: any)
+        api = "ecole_ace-api.json"       // the description the game exported
+        assets = "assets"                // the data folder (default: 'assets', if it exists)
+    }
+}
 ```
+
+A legacy `froglet.fletproj` says it in lines: `mod game ecole_ace ^1.4`, `mod api ecole_ace-api.json`,
+`mod assets assets` (`mod versions ^1.4` also works). Each setting is said once.
 
 ```
 frog build --mod [--strip] [--no-sign] [--key file] [-o folder]
@@ -146,9 +180,9 @@ computed from the code. It writes `build/<name>-<version>.fletmod` and prints it
 ## Runners
 
 `FrogModRunners.RunAsync(mod, gameHost, policy, side, options)` (Froglet.Packages.Native) runs a loaded mod's
-top-level code on the runner the policy's `mods run` line names for the server or the client:
+top-level code on the runner the policy names for the server or the client (`server`, `client`):
 
-- **`vm`** (default): the bytecode VM, stopped past `limit instructions=` (`FLET5001`).
+- **`vm`** (default): the bytecode VM, stopped past `instructions` (`FLET5001`).
 - **`native`**: the game compiles the verified bytecode itself, through the C backend, with the C compiler it finds
   (`FROGLET_CC`, `CC`, then clang, gcc, cc). The mod's author never supplies a binary. The build is cached under
   `~/.frog/cache/mods/<key>`. The key covers the mod's digest, the compiler and its `--version`, the target, the
@@ -260,7 +294,7 @@ each is refused, or runs within its instruction budget without taking the host d
 | FLET6010 | verifier | a table is inconsistent |
 | FLET6011 | verifier | the code is not well formed |
 | FLET6012 | verifier | a native call to a module mods may not call |
-| FLET6020 | policy | a `mods` line is not understood |
+| FLET6020 | policy | a `mods` setting of the game, or a `mod` setting of a mod's manifest, is not understood |
 | FLET6021 | archive | size, entries, names or layout |
 | FLET6022 | archive | a native binary or a program |
 | FLET6023 | archive | a file's size or digest differs from the manifest, or a file is unlisted or missing |

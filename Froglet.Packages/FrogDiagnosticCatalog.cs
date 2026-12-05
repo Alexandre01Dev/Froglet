@@ -1,3 +1,4 @@
+using Froglet.ProjectSystem;
 using Froglet.Compilation.Il;
 
 namespace Froglet.Packages;
@@ -206,7 +207,7 @@ public static class FrogDiagnosticCatalog
             "14" => (Families.Declarations, "A function, class, struct or interface is declared in a way Froglet refuses: " +
                 "a missing body, a misplaced constructor, a private or unknown member.",
                 "Follow the declaration rules the message states.", compile),
-            "15" => (Families.Project, "A line of froglet.fletproj is not understood, or the package metadata (name, " +
+            "15" => (Families.Project, $"A line of {FletProjectManifest.DefaultFileName} is not understood, or the package metadata (name, " +
                 "version, dependency, native, capabilities, upstream) is invalid.",
                 "Fix the manifest line the message points at; frog help init shows a valid manifest.", compile),
             "16" => (Families.Features, "A 'feature' authorization or a 'use' activation in the source does not match " +
@@ -215,13 +216,13 @@ public static class FrogDiagnosticCatalog
                 "not match the manifest), its code reaches more than the capabilities it declares and frog.lock grants it " +
                 "(net, fs, process, env, ffi), or a language extension is invalid.",
                 "Run frog install; import only packages listed as 'dependency' in the manifest. A package lists what its " +
-                "code reaches in its own froglet.fletproj ('capabilities net'), and frog install asks before granting more.",
+                $"code reaches in its own {FletProjectManifest.DefaultFileName} ('capabilities net'), and frog install asks before granting more.",
                 compile),
             "18" => (Families.Externs, "An extern (C) function declaration, or a strict-mode rule, is not respected.",
                 "Follow the message: an extern needs a library name and no body, and strict mode needs explicit types.",
                 compile),
             "19" => (Families.Tooling, "The project or its syntax could not be analysed by the tooling.",
-                "Check that froglet.fletproj can be read.", compile),
+                $"Check that {FletProjectManifest.DefaultFileName} can be read.", compile),
             "20" => (Families.Calls, "A call failed while the program ran: the value called is not a function, or the " +
                 "number of arguments is wrong.", "Check what is called and with how many arguments.", runtime),
             "24" => (Families.Objects, "An object could not be created or used while the program ran.",
@@ -235,7 +236,7 @@ public static class FrogDiagnosticCatalog
             "30" => (Families.Library, "A standard library function received an argument it cannot take.",
                 "The message says which argument and what it accepts.", runtime),
             "31" => (Families.Native, "A native library could not be loaded or called.",
-                "List the library with a 'native' line in froglet.fletproj and check it exists for this platform.", runtime),
+                $"List the library with a 'native' line in {FletProjectManifest.DefaultFileName} and check it exists for this platform.", runtime),
             "32" => (Families.Http, "An http server could not listen, or a request or response was used after its " +
                 "handler returned.", "Pick a free port (frog run --port 0), and answer each request inside its handler.",
                 runtime),
@@ -251,8 +252,8 @@ public static class FrogDiagnosticCatalog
                 "two variants or arms for one platform, a signature that differs, or a declaration used where it is not " +
                 "available.",
                 "The message names the platforms: add the missing variant (@platform(linux)), file (name.linux.flet) " +
-                "or arm, or remove the platform from the 'platforms' line of froglet.fletproj.", compile),
-            "42" => (Families.Capabilities, "A 'capability', 'app' or platform settings line of froglet.fletproj, a " +
+                $"or arm, or remove the platform from the 'platforms' line of {FletProjectManifest.DefaultFileName}.", compile),
+            "42" => (Families.Capabilities, $"A 'capability', 'app' or platform settings line of {FletProjectManifest.DefaultFileName}, a " +
                 "fragment of platforms/<platform>/, or a std.permissions call is wrong (FROGLET_SPEC.md §15.4.8-9): an " +
                 "unknown name or key, a missing reason, a module used without its capability line.",
                 "Fix the line the message points at: capability camera \"<why your app uses it>\", app id com.example.app, " +
@@ -262,7 +263,7 @@ public static class FrogDiagnosticCatalog
                 "Raise or drop --max-instructions, or move the operation out of the real-time callback.", runtime),
             "60" => (Families.Mods, "A bytecode file (.fletbc) or a mod (.fletmod) was refused: malformed or of another " +
                 "format version (FLET6001-6004), bytecode the load-time verifier rejects (FLET6010 tables, FLET6011 code, " +
-                "FLET6012 a module mods may not call), a 'mods' line of the game's manifest (FLET6020), or a mod's " +
+                "FLET6012 a module mods may not call), a 'mods' setting of the game's manifest (FLET6020), or a mod's " +
                 "archive, native file, digest, signature, manifest, game version or rights (FLET6021-6027); FLET6028 is " +
                 "a game function called outside the game, FLET6029 a runner the game asks for that cannot take the " +
                 "mod, FLET6030 a native mod past its time limit, FLET6031 a native mod's process the system would " +
@@ -639,7 +640,7 @@ public static class FrogDiagnosticCatalog
             "An id or a name in a package uses characters outside its strict alphabet. Package, dependency and syntax " +
             "ids use [a-z0-9._-]; feature names are dotted lower-case names (vendor.feature); keywords, captures, " +
             "annotations and parameters are ASCII identifiers. ASCII only, so no two names can look alike.",
-            "Rename it in the package and in the 'feature' line of froglet.fletproj.",
+            $"Rename it in the package and in the 'feature' line of {FletProjectManifest.DefaultFileName}.",
             TwiceExample(feature: "Acme.Twice"),
             TwiceExample());
         yield return Compile("FLET1744", Families.Packages,
@@ -656,8 +657,9 @@ public static class FrogDiagnosticCatalog
             Files(
                 ("first-package.json", TwicePackage("acme.twice", "acme.twice", "twice", ValueCapture, TimesTwo)),
                 ("second-package.json", TwicePackage("other.twice", "other.twice", "twice", ValueCapture, TimesTwo)),
-                ("froglet.fletproj",
-                    "include std\npackage first-package.json\npackage second-package.json\nfeature acme.twice\nfeature other.twice\n"),
+                (FletProjectManifest.DefaultFileName,
+                    "project {\n    include std\n    extensions = [\"first-package.json\", \"second-package.json\"]\n" +
+                    "    features { acme.twice = [], other.twice = [] }\n}\n"),
                 ("main.flet", "use acme.twice;\nprint(twice 21);\n")),
             TwiceExample());
         yield return Compile("FLET1746", Families.Packages,
@@ -696,7 +698,8 @@ public static class FrogDiagnosticCatalog
         string expression = TimesTwo,
         string? use = null) => Files(
             ("froglet-package.json", TwicePackage("acme.twice", feature, keyword, pattern, expression)),
-            ("froglet.fletproj", $"include std\npackage froglet-package.json\nfeature {feature}\n"),
+            (FletProjectManifest.DefaultFileName,
+                $"project {{\n    include std\n    extensions = [\"froglet-package.json\"]\n    features {{ {feature} = [] }}\n}}\n"),
             ("main.flet", $"use {feature};\n" + (use ?? $"print({keyword} 21);\n")));
 
     private static string TwicePackage(string id, string feature, string keyword, string pattern, string expression) =>

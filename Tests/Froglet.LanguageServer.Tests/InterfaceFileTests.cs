@@ -1,3 +1,4 @@
+using Froglet.ProjectSystem;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Froglet.Hosting;
@@ -35,6 +36,35 @@ public sealed class InterfaceFileTests : IDisposable
 
     private static string CoreInterfacePath => Path.Combine(
         RepositoryLayout.Root, "Editors", "VSCode", "interfaces", "core.fleti");
+
+    [Fact]
+    public void Its_patterns_run_in_bounded_time()
+    {
+        foreach (Type owner in new[] { typeof(InterfaceFileReader), typeof(Froglet.LanguageServer.Registry.LanguageManifest),
+                     typeof(Froglet.LanguageServer.Registry.FileNamePattern) })
+        {
+            System.Text.RegularExpressions.Regex[] patterns = owner
+                .GetFields(System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)
+                .Where(field => field.FieldType == typeof(System.Text.RegularExpressions.Regex))
+                .Select(field => (System.Text.RegularExpressions.Regex)field.GetValue(null)!)
+                .ToArray();
+            Assert.NotEmpty(patterns);
+            Assert.All(patterns, pattern => Assert.True(
+                (pattern.Options & System.Text.RegularExpressions.RegexOptions.NonBacktracking) != 0 ||
+                pattern.MatchTimeout != System.Text.RegularExpressions.Regex.InfiniteMatchTimeout,
+                $"{owner.Name}: {pattern} is unbounded."));
+        }
+    }
+
+    [Fact]
+    public void A_line_that_stalls_a_pattern_is_skipped_not_thrown()
+    {
+        System.Text.RegularExpressions.Regex catastrophic = new("^(a+)+$", System.Text.RegularExpressions.RegexOptions.None,
+            TimeSpan.FromMilliseconds(20));
+        System.Text.RegularExpressions.Match match = InterfaceFileReader.MatchLine(catastrophic, new string('a', 64) + "!");
+        Assert.False(match.Success);
+        Assert.True(InterfaceFileReader.MatchLine(catastrophic, "aaa").Success);
+    }
 
     [Fact]
     public void The_real_core_interface_file_parses()
@@ -230,7 +260,7 @@ public sealed class InterfaceFileTests : IDisposable
         Directory.CreateDirectory(interfaces);
 
         File.Copy(CoreInterfacePath, Path.Combine(interfaces, "core.fleti"));
-        await File.WriteAllTextAsync(Path.Combine(scripts, "froglet.fletproj"), "include std\ninclude core\n");
+        await File.WriteAllTextAsync(Path.Combine(scripts, $"{FletProjectManifest.DefaultFileName}"), "include std\ninclude core\n");
 
         const string script = """
             Sprite player = createSprite(100, 100);

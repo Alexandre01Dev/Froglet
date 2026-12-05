@@ -4,7 +4,7 @@ using Froglet.Extensions;
 namespace Froglet.ProjectSystem;
 
 /// <summary>
-/// The library-package part of a <c>froglet.fletproj</c> manifest. A project becomes a publishable
+/// The library-package part of a <c>project.pad</c> manifest. A project becomes a publishable
 /// library once it declares a <see cref="Name"/> and a <see cref="Version"/>; any project, library or
 /// application, may declare dependencies. Every value is validated by the manifest loader.
 /// </summary>

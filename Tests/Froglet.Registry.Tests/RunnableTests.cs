@@ -1,3 +1,4 @@
+using Froglet.ProjectSystem;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -88,7 +89,7 @@ public sealed class RunnableTests
             new FrogRunnablePackage("text", "0.1.0", FrogArchive.Integrity(text), text),
         ]);
         Assert.Equal(Path.Combine(root, FrogRunnableWorkspace.EntryFileName), entry);
-        Assert.Contains("include std", File.ReadAllText(Path.Combine(root, "froglet.fletproj")));
+        Assert.Contains("include std", File.ReadAllText(Path.Combine(root, $"{FletProjectManifest.DefaultFileName}")));
 
         // As the playground compiles it: the example imports the package and its dependency.
         const string Example = "import json.{quote};\nimport text.{bracket};\nprint(quote(\"frog\"));\nprint(bracket(\"x\"));\n";

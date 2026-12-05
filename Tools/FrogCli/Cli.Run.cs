@@ -67,21 +67,21 @@ internal sealed partial class Cli
                 throw new CliUsageException($"'{file}' is not a Froglet file (.flet).");
             // The project is the one governing the file, wherever frog is launched from — or none at all.
             string? root = FrogProject.FindRoot(Path.GetDirectoryName(entry)!);
-            project = root is null ? null : FrogProject.LoadExact(root);
+            project = root is null ? null : LoadProjectExact(root);
         }
         else
         {
             string root = FrogProject.FindRoot(Environment.CurrentDirectory) ?? throw new FrogPackageException(
                 "Nothing to run here: no file given and no Froglet project in this folder.",
                 "Run a file directly (frog run hello.flet), or create a project: frog init");
-            project = FrogProject.LoadExact(root);
+            project = LoadProjectExact(root);
             entry = project.Manifest.Startup is { } startup
                 ? Path.Combine(project.Directory, startup.FilePath)
                 : Path.Combine(project.Directory, "main.flet");
             if (!File.Exists(entry))
             {
                 throw new FrogPackageException($"Nothing to run: '{DisplayPath(entry)}' does not exist.",
-                    "Give a file (frog run game.flet) or add a 'startup' line to froglet.fletproj.");
+                    $"Give a file (frog run game.flet) or add startup = \"game.flet\" to {FletProjectManifest.DefaultFileName}.");
             }
         }
 
@@ -137,9 +137,9 @@ internal sealed partial class Cli
         FletRuntimeGrants grants = FletRuntimeGrants.FromManifest(project.Manifest, out IReadOnlyList<string> errors);
         if (errors.Count > 0)
         {
-            throw new FrogPackageException("The capability lines of froglet.fletproj cannot be granted:\n" +
+            throw new FrogPackageException($"The capability statements of {grants.ManifestName} cannot be granted:\n" +
                 string.Join("\n", errors.Select(error => "  " + error)),
-                "Fix these lines: 'capability net host:port', 'capability fs <folder>', 'capability fs-read <folder>', " +
+                "Fix them: 'capability net \"host:port\"', 'capability fs \"<folder>\"', 'capability fs-read \"<folder>\"', " +
                 "'capability env NAME'.");
         }
         return grants;
@@ -394,7 +394,7 @@ internal sealed partial class Cli
             if (declared is null)
             {
                 return RefusedTier(run, $"There is no function '{function}' to start from",
-                    $"--entry or the manifest's 'startup … function' line names '{function}', which this program " +
+                    $"--entry or the manifest's 'startup' function names '{function}', which this program " +
                     "does not declare.");
             }
             if (declared.ParameterCount != 0)
@@ -525,7 +525,7 @@ internal sealed partial class Cli
         Match match = Regex.Match(source,
             @"^(?:FROGLET_MAYBE_UNUSED\s+)?(?:static\s+)?(?<type>[A-Za-z_][A-Za-z0-9_ \*]*?)\s*\b" + Regex.Escape(name) +
             @"\((?<parameters>[^)]*)\);",
-            RegexOptions.Multiline);
+            RegexOptions.Multiline | RegexOptions.NonBacktracking);
         if (!match.Success)
             return false;
         string parameters = match.Groups["parameters"].Value.Trim();
@@ -671,7 +671,7 @@ internal sealed partial class Cli
         using Process process = Process.Start(info) ?? throw new FrogPackageException($"Cannot start {binary}.");
         string error = process.StandardError.ReadToEnd();
         process.WaitForExit();
-        Match failure = Regex.Match(error, @"^(?<code>FLET[A-Z]*\d+): (?<message>.*)$", RegexOptions.Multiline);
+        Match failure = Regex.Match(error, @"^(?<code>FLET[A-Z]*\d+): (?<message>.*)$", RegexOptions.Multiline | RegexOptions.NonBacktracking);
         if (process.ExitCode == RuntimeErrorExitCode && failure.Success)
         {
             string code = failure.Groups["code"].Value;

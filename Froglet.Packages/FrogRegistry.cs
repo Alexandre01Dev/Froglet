@@ -78,11 +78,46 @@ public sealed class FrogFolderRegistry : IFrogRegistry
     /// <summary>The clock publish times are stamped with; tests set it to publish "in the past".</summary>
     public Func<DateTimeOffset> Clock { get; init; } = () => DateTimeOffset.UtcNow;
 
-    private string PackageFolder(string name) => Path.Combine(Root, "packages", name);
+    /// <summary>
+    /// <c>packages/&lt;name&gt;</c>. Callers check the name first; this checks again, after <see cref="Path.GetFullPath(string)"/>,
+    /// that the folder is a direct child of <c>packages/</c>, so no name ("..", "a/../b", a rooted path) can reach
+    /// outside the registry.
+    /// </summary>
+    internal string PackageFolder(string name)
+    {
+        string packages = Path.Combine(Root, "packages");
+        return Contained(Path.Combine(packages, name), packages, name);
+    }
 
     private string IndexPath(string name) => Path.Combine(PackageFolder(name), "index.json");
 
-    private string ArchivePath(string name, string version) => Path.Combine(PackageFolder(name), version + ".zip");
+    /// <summary><c>packages/&lt;name&gt;/&lt;version&gt;.zip</c>, checked as <see cref="PackageFolder"/> is.</summary>
+    internal string ArchivePath(string name, string version)
+    {
+        string folder = PackageFolder(name);
+        return Contained(Path.Combine(folder, version + ".zip"), folder, $"{name} {version}");
+    }
+
+    /// <summary><paramref name="path"/>, made absolute, when it is a plain entry right inside <paramref name="parent"/>.</summary>
+    private static string Contained(string path, string parent, string what)
+    {
+        string full;
+        try
+        {
+            full = Path.GetFullPath(path);
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            throw new FrogPackageException($"'{what}' does not name a path inside the registry.", exception);
+        }
+        string name = Path.GetFileName(full);
+        if (name.Length == 0 || name.Any(char.IsControl) ||
+            !string.Equals(Path.GetDirectoryName(full), Path.GetFullPath(parent), StringComparison.Ordinal))
+        {
+            throw new FrogPackageException($"'{what}' does not name a path inside the registry.");
+        }
+        return full;
+    }
 
     public Task<FrogPackageIndex?> GetIndexAsync(string name, CancellationToken cancellationToken = default)
     {
@@ -204,7 +239,7 @@ public sealed class FrogFolderRegistry : IFrogRegistry
             {
                 throw new FrogPublishConflictException(
                     $"{name} {published.Version} is already published: a published version never changes.",
-                    "Raise the version in froglet.fletproj (the 'version' line), then publish again.");
+                    $"Raise the version in {FletProjectManifest.DefaultFileName}, then publish again.");
             }
 
             if (index is { Owners.Count: > 0 } && (publisher is null || !index.Owners.Contains(publisher, StringComparer.Ordinal)))
@@ -286,7 +321,7 @@ public sealed class FrogFolderRegistry : IFrogRegistry
 
         FletPackageMetadata package = result.Manifest!.Package;
         if (package.Name is null || package.Version is null)
-            throw new FrogPackageException("A published package must declare 'name' and 'version' in froglet.fletproj.");
+            throw new FrogPackageException($"A published package must declare 'name' and 'version' in {FletProjectManifest.DefaultFileName}.");
         name = package.Name;
         FrogPublishRules.Validate(package, entries);
         return new FrogPublishedVersion(

@@ -60,6 +60,22 @@ internal sealed partial class PackageSymbols
     [GeneratedRegex(@"^\s*import\s+([A-Za-z_][\w.]*?)(?:\.\{([^}]*)\}|\.\*)?\s*;?\s*$", RegexOptions.Multiline)]
     private static partial Regex ImportLine();
 
+    // The caret's line and the text before a call are the user's own, but a pathological one must not freeze the page:
+    // past this a pattern gives up and the request gets no package help (Complete, CallAt).
+    private const int MatchTimeoutMilliseconds = 1000;
+
+    [GeneratedRegex(@"^\s*import\s+([A-Za-z_][\w.]*)\.\{[^}]*$", RegexOptions.None, MatchTimeoutMilliseconds)]
+    private static partial Regex ImportBraceBeforeCaret();
+
+    [GeneratedRegex(@"^\s*import\s+[\w.]*$", RegexOptions.None, MatchTimeoutMilliseconds)]
+    private static partial Regex ImportModuleBeforeCaret();
+
+    [GeneratedRegex(@"([A-Za-z_][\w.]*)\.(\w*)$", RegexOptions.None, MatchTimeoutMilliseconds)]
+    private static partial Regex MemberBeforeCaret();
+
+    [GeneratedRegex(@"(?:([A-Za-z_][\w.]*)\.)?([A-Za-z_]\w*)\s*$", RegexOptions.None, MatchTimeoutMilliseconds)]
+    private static partial Regex CalleeBeforeParenthesis();
+
     /// <summary>The imports of a source: each module, and the names it brings (null for <c>import m;</c>, all for <c>m.*</c>).</summary>
     public IReadOnlyList<(string Module, IReadOnlyList<string>? Names)> Imports(string source)
     {
@@ -115,6 +131,18 @@ internal sealed partial class PackageSymbols
     /// </returns>
     public (IReadOnlyList<Symbol> Symbols, IReadOnlyList<string> Modules, bool Exclusive)? Complete(string source, int offset)
     {
+        try
+        {
+            return CompleteBefore(source, offset);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return null;
+        }
+    }
+
+    private (IReadOnlyList<Symbol> Symbols, IReadOnlyList<string> Modules, bool Exclusive)? CompleteBefore(string source, int offset)
+    {
         if (IsEmpty)
             return null;
         int lineStart = source.LastIndexOf('\n', Math.Max(0, offset - 1)) + 1;
@@ -122,13 +150,13 @@ internal sealed partial class PackageSymbols
             lineStart = 0;
         string before = source[lineStart..offset];
 
-        Match brace = Regex.Match(before, @"^\s*import\s+([A-Za-z_][\w.]*)\.\{[^}]*$");
+        Match brace = ImportBraceBeforeCaret().Match(before);
         if (brace.Success)
             return (Exports(brace.Groups[1].Value).ToArray(), [], true);
-        if (Regex.IsMatch(before, @"^\s*import\s+[\w.]*$"))
+        if (ImportModuleBeforeCaret().IsMatch(before))
             return ([], ModuleNames.ToArray(), true);
 
-        Match member = Regex.Match(before, @"([A-Za-z_][\w.]*)\.(\w*)$");
+        Match member = MemberBeforeCaret().Match(before);
         if (member.Success && ModuleFor(source, member.Groups[1].Value) is { } module)
             return (Exports(module).ToArray(), [], true);
 
@@ -147,6 +175,18 @@ internal sealed partial class PackageSymbols
     /// closing one matches, outside strings.
     /// </summary>
     public (Symbol Symbol, int Argument)? CallAt(string source, int offset)
+    {
+        try
+        {
+            return CallBefore(source, offset);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return null;
+        }
+    }
+
+    private (Symbol Symbol, int Argument)? CallBefore(string source, int offset)
     {
         int depth = 0;
         int commas = 0;
@@ -178,7 +218,7 @@ internal sealed partial class PackageSymbols
                     depth--;
                     continue;
                 }
-                Match callee = Regex.Match(source[..index], @"(?:([A-Za-z_][\w.]*)\.)?([A-Za-z_]\w*)\s*$");
+                Match callee = CalleeBeforeParenthesis().Match(source[..index]);
                 if (!callee.Success)
                     return null;
                 Symbol? symbol = Resolve(source, callee.Groups[1].Success ? callee.Groups[1].Value : null, callee.Groups[2].Value);

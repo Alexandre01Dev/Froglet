@@ -54,7 +54,7 @@ done
 
 echo "== frog doc, frog publish --dry-run (placeholder licence, in the copy only)"
 rm -f example_*.flet
-sed -i 's/^capabilities ffi$/license     LicenseRef-frog-memory-undecided\ncapabilities ffi/' froglet.fletproj
+sed -i 's/^capabilities ffi$/license     LicenseRef-frog-memory-undecided\ncapabilities ffi/' project.pad
 printf 'Placeholder written by tools/test.sh: frog-memory has no licence yet (question Q1).\n' >LICENSE
 if "$FROG" doc --output "$WORK/doc" >"$WORK/doc.log" 2>&1 && "$FROG" publish --dry-run --plain >"$WORK/publish.log" 2>&1; then
     echo "ok    $(ls "$WORK/doc" | wc -l) doc entries; $(grep -c . "$WORK/publish.log") lines of archive listing"

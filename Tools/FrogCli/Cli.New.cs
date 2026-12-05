@@ -29,7 +29,7 @@ internal sealed partial class Cli
         if (Directory.Exists(directory) && Directory.EnumerateFileSystemEntries(directory).Any())
         {
             throw new FrogPackageException($"The folder '{DisplayPath(directory)}' already exists and is not empty.",
-                File.Exists(Path.Combine(directory, FletProjectManifest.DefaultFileName))
+                FletProjectManifest.ExistsIn(directory)
                     ? $"It already holds a Froglet project: cd {requested} && frog run"
                     : $"Pick another name, or turn that folder into a project: cd {requested} && frog init");
         }
@@ -57,7 +57,7 @@ internal sealed partial class Cli
         FrogTemplateKind kind = SelectTemplate();
         string name = PackageNameFrom(Path.GetFileName(directory.TrimEnd(Path.DirectorySeparatorChar)));
 
-        if (File.Exists(Path.Combine(directory, FletProjectManifest.DefaultFileName)))
+        if (FletProjectManifest.ExistsIn(directory))
         {
             throw new FrogPackageException($"There is already a Froglet project in '{DisplayPath(directory)}'.",
                 "Add dependencies to it with frog add <package>.");

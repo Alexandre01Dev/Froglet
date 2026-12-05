@@ -6,6 +6,7 @@ using Froglet.Hosting;
 using Froglet.Mods;
 using Froglet.Packages;
 using Froglet.Packages.Mods;
+using Froglet.ProjectSystem;
 using Froglet.StandardLibrary;
 
 namespace Froglet.Cli;
@@ -23,11 +24,13 @@ internal sealed partial class Cli
     private int BuildMod()
     {
         FrogProject project = CurrentProject("build a mod from", "Run frog build --mod inside the mod's project.");
+        string manifestName = Path.GetFileName(project.ManifestPath);
+        bool block = FletManifestSyntax.IsBlock(project.ManifestText);
         FrogModProject mod = FrogModProject.Parse(project.ManifestText, out IReadOnlyList<string> errors);
         if (errors.Count > 0)
-            throw new FrogPackageException($"The mod lines of {FletProjectManifestName} are invalid:\n  " + string.Join("\n  ", errors));
+            throw new FrogPackageException($"The mod settings of {manifestName} are invalid:\n  " + string.Join("\n  ", errors));
         if (project.Package.Version is not { } version)
-            throw new FrogPackageException("A mod needs a version: add 'version 1.0.0' to froglet.fletproj.");
+            throw new FrogPackageException($"A mod needs a version: add {(block ? "'version = \"1.0.0\"'" : "'version 1.0.0'")} to {manifestName}.");
 
         FrogModApi? api = null;
         if (mod.ApiFile is { } apiFile)
@@ -99,7 +102,7 @@ internal sealed partial class Cli
 
         FrogModManifest manifest = new()
         {
-            Name = project.Package.Name ?? throw new FrogPackageException("A mod needs a name: add 'name <name>' to froglet.fletproj."),
+            Name = project.Package.Name ?? throw new FrogPackageException($"A mod needs a name: {(block ? "'project <name> { … }'" : "'name <name>'")} in {manifestName}."),
             Version = version.ToString(),
             Author = string.Join(", ", project.Package.Authors),
             Description = project.Package.Description ?? "",
@@ -130,6 +133,4 @@ internal sealed partial class Cli
         Succeed($"Built the mod {manifest.Name} {manifest.Version}", details);
         return 0;
     }
-
-    private const string FletProjectManifestName = "froglet.fletproj";
 }

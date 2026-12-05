@@ -172,7 +172,7 @@ public sealed class FletGeneratedModuleInputs
             }
         }
         builder.Append('$');
-        return new Regex(builder.ToString(), RegexOptions.CultureInvariant);
+        return new Regex(builder.ToString(), RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
     }
 }
 

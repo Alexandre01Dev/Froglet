@@ -238,6 +238,30 @@ public sealed partial class WebSecurityTests
         Assert.Throws<FormatException>(() => Secrets.ParseScopes("admin"));
     }
 
+    [Theory]
+    [InlineData(false, null, false)]
+    [InlineData(false, "http://localhost:8080/", false)]
+    [InlineData(true, null, true)]
+    [InlineData(false, "https://frogpkg.example/", true)]
+    [InlineData(false, "HTTPS://frogpkg.example/", true)]
+    public void CookiesAreSecureWheneverBrowsersReachTheRegistryOverHttps(bool requestIsHttps, string? publicUrl, bool secure)
+    {
+        // Behind a TLS-terminating proxy the request itself is plain HTTP: the public URL tells.
+        Microsoft.AspNetCore.Http.DefaultHttpContext context = new();
+        context.Request.IsHttps = requestIsHttps;
+        Assert.Equal(secure, Froglet.Registry.Web.WebAuth.IsServedOverHttps(context, publicUrl is null ? null : new Uri(publicUrl)));
+    }
+
+    [Fact]
+    public async Task BehindATlsProxyTheFormCookieIsSecure()
+    {
+        await using RegistryFixture registry = await RegistryFixture.StartAsync(options => options.PublicUrl = new Uri("https://frogpkg.example/"));
+        RegistryFixture.Browser browser = registry.NewBrowser();
+        await browser.GetAsync("/login");
+        string csrf = Assert.Single(browser.SetCookieHeaders, header => header.StartsWith("frogpkg_csrf=", StringComparison.Ordinal));
+        Assert.Contains("; secure", csrf, StringComparison.OrdinalIgnoreCase);
+    }
+
     [Fact]
     public async Task SignInSetsAStrictHttpOnlyCookieAndRefusesWrongPasswordsTheSameWay()
     {

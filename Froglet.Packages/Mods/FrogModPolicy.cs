@@ -33,27 +33,37 @@ public enum FrogModRunner
 }
 
 /// <summary>
-/// What a game allows its mods: the one place a game configures modding, as <c>mods</c> lines of its
-/// <c>froglet.fletproj</c> (or of any text file read with <see cref="Parse"/>). Every value has a safe default:
-/// mods call only the standard library, run on the virtual machine, and have no capability.
+/// What a game allows its mods: the one place a game configures modding, as the <c>mods</c> block of its
+/// <c>project.pad</c>, or the <c>mods</c> lines of a legacy <c>froglet.fletproj</c> (or of any text read with
+/// <see cref="Parse"/>). Every value has a safe default: mods call only the standard library, run on the virtual
+/// machine, and have no capability.
 /// </summary>
 /// <remarks>
 /// <code>
-/// mods game ecole_ace 1.4.0              # the game and the version of its API mods are checked against
-/// mods allow game.world game.ui          # the native modules mods may call ('std' always may)
-/// mods signatures required               # off | optional (default) | required
-/// mods trust ed25519:4f1c…               # keys whose signatures are accepted (any valid one when none is listed)
-/// mods run server=native client=wasm fallback=vm
-/// mods limit archive=64MiB unpacked=256MiB files=4096 code=16MiB instructions=10000000
+/// project ecole_ace {
+///     mods {
+///         game = ecole_ace                 // the game mods name in their manifest
+///         api = "1.4.0"                    // the version of its API mods are checked against
+///         allow = [game.world, game.ui]    // the native modules mods may call ('std' always may)
+///         signatures = required            // off | optional (default) | required
+///         trust = ["ed25519:4f1c…"]        // keys whose signatures are accepted (any valid one when none is listed)
+///         server = native                  // vm (default) | wasm | native; client the same
+///         fallback = vm                    // vm (default) | none: where a mod the runner cannot take runs
+///         archive = "64MiB"                // and unpacked, files, code, instructions, time, memory, batch
+///     }
+/// }
 /// </code>
+/// The legacy lines say the same: <c>mods game ecole_ace 1.4.0</c>, <c>mods allow game.world game.ui</c>,
+/// <c>mods run server=native client=wasm fallback=vm</c>, <c>mods limit archive=64MiB files=4096</c>. Each setting is
+/// said once, whichever form says it; <c>allow</c> and <c>trust</c> add up.
 /// A module that declares a capability (network, files, processes, environment, ffi) is never allowed, whatever
-/// these lines say: a mod reaches the world through the game's API only.
+/// these settings say: a mod reaches the world through the game's API only.
 /// </remarks>
 public sealed record FrogModPolicy
 {
     public const string Keyword = "mods";
 
-    /// <summary>FLET6020: a <c>mods</c> line that cannot be read.</summary>
+    /// <summary>FLET6020: a <c>mods</c> setting (or a <c>mod</c> setting of a mod's manifest) that cannot be read.</summary>
     public const string LineCode = "FLET6020";
 
     public static FrogModPolicy Default { get; } = new();
@@ -109,9 +119,24 @@ public sealed record FrogModPolicy
     /// </summary>
     public int HostCallBatch { get; init; } = 256;
 
-    /// <summary>The policy of the <c>mods</c> lines of <paramref name="text"/> (other lines are ignored).</summary>
+    /// <summary>
+    /// The policy of <paramref name="text"/>: the <c>mods</c> block of a manifest in the block format (the whole
+    /// manifest is read, and its errors are returned too, the safe defaults with them), else its <c>mods</c> lines
+    /// (other lines are ignored).
+    /// </summary>
     public static FrogModPolicy Parse(string text, out IReadOnlyList<string> errors)
     {
+        ArgumentNullException.ThrowIfNull(text);
+        if (FletManifestSyntax.IsBlock(text))
+        {
+            FletProjectManifestResult result = FletProjectManifest.Parse(text, FletProjectManifest.DefaultFileName,
+                [new FrogModPolicyDirective()]);
+            errors = result.Diagnostics.Where(diagnostic => diagnostic.Severity == FletDiagnosticSeverity.Error)
+                .Select(diagnostic => diagnostic.Message).ToArray();
+            return result.Manifest?.TryGetDirective(Keyword, out FrogModPolicy? read) == true && read is not null
+                ? read
+                : Default;
+        }
         List<FletManifestDirective> directives = [];
         string[] lines = text.ReplaceLineEndings("\n").Split('\n');
         int offset = 0;
@@ -170,13 +195,42 @@ public sealed record FrogModPolicy
                         Error("'mods game <name> [api-version]'.");
                         break;
                     }
-                    FletSemanticVersion? api = null;
+                    FletSemanticVersion? api = policy.ApiVersion;
                     if (words.Count == 3 && !FletSemanticVersion.TryParse(words[2].Text, out api))
                     {
                         Error($"'{words[2].Text}' is not a version (1.4.0).", words[2].Span);
                         break;
                     }
+                    if (words.Count == 3 && !seen.Add("api"))
+                    {
+                        Error("the API version appears twice: 'mods game' and 'mods api' both give it.", words[2].Span);
+                        break;
+                    }
                     policy = policy with { Game = words[1].Text, ApiVersion = api };
+                    break;
+                case "api":
+                    if (words.Count != 2 || !FletSemanticVersion.TryParse(words[1].Text, out FletSemanticVersion? version))
+                    {
+                        Error("'mods api <version>' (1.4.0).", words.Count == 2 ? words[1].Span : null);
+                        break;
+                    }
+                    policy = policy with { ApiVersion = version };
+                    break;
+                case "server" or "client" or "fallback":
+                    if (words.Count != 2)
+                    {
+                        Error(setting == "fallback" ? "'fallback = vm|none'." : $"'{setting} = vm|wasm|native'.");
+                        break;
+                    }
+                    policy = ApplyRun(policy, setting, words[1].Text, words[1].Span, Error, seen: null);
+                    break;
+                case "archive" or "unpacked" or "files" or "code" or "instructions" or "time" or "memory" or "batch":
+                    if (words.Count != 2)
+                    {
+                        Error($"'{setting} = <value>' takes one value.");
+                        break;
+                    }
+                    policy = ApplyLimit(policy, setting, words[1].Text, " = ", words[1].Span, Error);
                     break;
                 case "allow":
                     if (words.Count < 2)
@@ -219,13 +273,14 @@ public sealed record FrogModPolicy
                     policy = policy with { TrustedKeys = keys };
                     break;
                 case "run":
-                    policy = ParseRun(policy, words.Skip(1).ToArray(), Error);
+                    policy = ParseRun(policy, words.Skip(1).ToArray(), Error, seen);
                     break;
                 case "limit":
-                    policy = ParseLimits(policy, words.Skip(1).ToArray(), Error);
+                    policy = ParseLimits(policy, words.Skip(1).ToArray(), Error, seen);
                     break;
                 default:
-                    Error($"unknown setting '{setting}': game, allow, signatures, trust, run or limit.", words[0].Span);
+                    Error($"unknown setting '{setting}': game, api, allow, signatures, trust, run (server, client, " +
+                        "fallback) or limit (archive, unpacked, files, code, instructions, time, memory, batch).", words[0].Span);
                     break;
             }
         }
@@ -234,7 +289,8 @@ public sealed record FrogModPolicy
         return policy;
     }
 
-    private static FrogModPolicy ParseRun(FrogModPolicy policy, FletManifestToken[] words, Action<string, TextSpan?> error)
+    private static FrogModPolicy ParseRun(FrogModPolicy policy, FletManifestToken[] words, Action<string, TextSpan?> error,
+        HashSet<string> seen)
     {
         if (words.Length == 0)
             error("'mods run server=vm|wasm|native client=vm|wasm|native fallback=vm|none'.", null);
@@ -246,102 +302,135 @@ public sealed record FrogModPolicy
                 error($"'{word.Text}' is not key=value.", word.Span);
                 continue;
             }
-            if (parts[0] == "fallback")
-            {
-                if (parts[1] is "vm" or "none")
-                    policy = policy with { FallbackToVm = parts[1] == "vm" };
-                else
-                    error($"fallback is 'vm' or 'none', not '{parts[1]}'.", word.Span);
-                continue;
-            }
-            FrogModRunner? runner = parts[1] switch
-            {
-                "vm" => FrogModRunner.Vm,
-                "wasm" => FrogModRunner.Wasm,
-                "native" => FrogModRunner.Native,
-                _ => null
-            };
-            if (runner is null)
-            {
-                error($"'{parts[1]}' is not a runner: vm, wasm or native.", word.Span);
-                continue;
-            }
-            switch (parts[0])
-            {
-                case "server":
-                    policy = policy with { Server = runner.Value };
-                    break;
-                case "client":
-                    policy = policy with { Client = runner.Value };
-                    break;
-                case "all":
-                    policy = policy with { Server = runner.Value, Client = runner.Value };
-                    break;
-                default:
-                    error($"'{parts[0]}' is not a side: server, client or all.", word.Span);
-                    break;
-            }
+            policy = ApplyRun(policy, parts[0], parts[1], word.Span, error, seen);
         }
         return policy;
     }
 
-    private static FrogModPolicy ParseLimits(FrogModPolicy policy, FletManifestToken[] words, Action<string, TextSpan?> error)
+    /// <summary>
+    /// One runner setting: <paramref name="side"/> is server, client, all (the line form only) or fallback. With
+    /// <paramref name="seen"/> (the line form), a side said before is refused here; the block's keys are checked by
+    /// the caller.
+    /// </summary>
+    private static FrogModPolicy ApplyRun(FrogModPolicy policy, string side, string value, TextSpan span,
+        Action<string, TextSpan?> error, HashSet<string>? seen)
+    {
+        string[] sides = side == "all" ? ["server", "client"] : [side];
+        if (seen is not null && side is "server" or "client" or "all" or "fallback")
+        {
+            foreach (string each in sides)
+            {
+                if (!seen.Add(each))
+                {
+                    error($"'{each}' is set twice: one setting says it.", span);
+                    return policy;
+                }
+            }
+        }
+        if (side == "fallback")
+        {
+            if (value is "vm" or "none")
+                return policy with { FallbackToVm = value == "vm" };
+            error($"fallback is 'vm' or 'none', not '{value}'.", span);
+            return policy;
+        }
+        FrogModRunner? runner = value switch
+        {
+            "vm" => FrogModRunner.Vm,
+            "wasm" => FrogModRunner.Wasm,
+            "native" => FrogModRunner.Native,
+            _ => null
+        };
+        if (runner is null)
+        {
+            error($"'{value}' is not a runner: vm, wasm or native.", span);
+            return policy;
+        }
+        switch (side)
+        {
+            case "server":
+                return policy with { Server = runner.Value };
+            case "client":
+                return policy with { Client = runner.Value };
+            case "all":
+                return policy with { Server = runner.Value, Client = runner.Value };
+            default:
+                error($"'{side}' is not a side: server, client or all.", span);
+                return policy;
+        }
+    }
+
+    private static FrogModPolicy ParseLimits(FrogModPolicy policy, FletManifestToken[] words, Action<string, TextSpan?> error,
+        HashSet<string> seen)
     {
         if (words.Length == 0)
             error("'mods limit archive=64MiB unpacked=256MiB files=4096 code=16MiB instructions=10000000'.", null);
         foreach (FletManifestToken word in words)
         {
             string[] parts = word.Text.Split('=', 2);
-            if (parts[0] == "time")
+            if (IsLimit(parts[0]) && !seen.Add(parts[0]))
             {
-                if (parts.Length == 2 && ParseDuration(parts[1]) is { } duration)
-                    policy = policy with { TimeLimit = duration };
-                else
-                    error($"'{word.Text}' is not time=<duration> (30s, 500ms, 2min).", word.Span);
+                error($"'{parts[0]}' is set twice: one setting says it.", word.Span);
                 continue;
             }
-            long? value = parts.Length == 2 ? ParseSize(parts[1]) : null;
-            if (value is not > 0)
-            {
-                error($"'{word.Text}' is not name=size (64MiB, 4096).", word.Span);
-                continue;
-            }
-            switch (parts[0])
-            {
-                case "archive":
-                    policy = policy with { MaxArchiveBytes = value.Value };
-                    break;
-                case "unpacked":
-                    policy = policy with { MaxUnpackedBytes = value.Value };
-                    break;
-                case "files" when value <= int.MaxValue:
-                    policy = policy with { MaxFiles = (int)value.Value };
-                    break;
-                case "code":
-                    policy = policy with { MaxCodeBytes = value.Value };
-                    break;
-                case "instructions":
-                    policy = policy with { InstructionBudget = value.Value };
-                    break;
-                case "memory" when value >= 16L << 20:
-                    policy = policy with { MaxMemoryBytes = value.Value };
-                    break;
-                case "memory":
-                    error($"'{word.Text}': a mod's process needs at least 16MiB.", word.Span);
-                    break;
-                case "batch" when value <= 65536:
-                    policy = policy with { HostCallBatch = (int)value.Value };
-                    break;
-                case "batch":
-                    error($"'{word.Text}': a batch holds at most 65536 calls.", word.Span);
-                    break;
-                default:
-                    error($"unknown limit '{parts[0]}': archive, unpacked, files, code, instructions, time, memory or " +
-                        "batch.", word.Span);
-                    break;
-            }
+            policy = ApplyLimit(policy, parts[0], parts.Length == 2 ? parts[1] : null, "=", word.Span, error);
         }
         return policy;
+    }
+
+    private static bool IsLimit(string name) =>
+        name is "archive" or "unpacked" or "files" or "code" or "instructions" or "time" or "memory" or "batch";
+
+    /// <summary>
+    /// One limit, <paramref name="name"/> and its <paramref name="text"/> (null when the line wrote no '='), quoted in
+    /// messages as written: <c>archive=64MiB</c> in a line, <c>archive = 64MiB</c> in the block.
+    /// </summary>
+    private static FrogModPolicy ApplyLimit(FrogModPolicy policy, string name, string? text, string separator, TextSpan span,
+        Action<string, TextSpan?> error)
+    {
+        string shown = text is null ? name : name + separator + text;
+        if (name == "time")
+        {
+            if (text is not null && ParseDuration(text) is { } duration)
+                return policy with { TimeLimit = duration };
+            error($"'{shown}' is not time{separator}<duration> (30s, 500ms, 2min).", span);
+            return policy;
+        }
+        long? value = text is null ? null : ParseSize(text);
+        if (value is not > 0)
+        {
+            error($"'{shown}' is not name{separator}size (64MiB, 4096).", span);
+            return policy;
+        }
+        switch (name)
+        {
+            case "archive":
+                return policy with { MaxArchiveBytes = value.Value };
+            case "unpacked":
+                return policy with { MaxUnpackedBytes = value.Value };
+            case "files" when value <= int.MaxValue:
+                return policy with { MaxFiles = (int)value.Value };
+            case "files":
+                error($"'{shown}': a mod holds at most 2147483647 files.", span);
+                return policy;
+            case "code":
+                return policy with { MaxCodeBytes = value.Value };
+            case "instructions":
+                return policy with { InstructionBudget = value.Value };
+            case "memory" when value >= 16L << 20:
+                return policy with { MaxMemoryBytes = value.Value };
+            case "memory":
+                error($"'{shown}': a mod's process needs at least 16MiB.", span);
+                return policy;
+            case "batch" when value <= 65536:
+                return policy with { HostCallBatch = (int)value.Value };
+            case "batch":
+                error($"'{shown}': a batch holds at most 65536 calls.", span);
+                return policy;
+            default:
+                error($"unknown limit '{name}': archive, unpacked, files, code, instructions, time, memory or batch.", span);
+                return policy;
+        }
     }
 
     /// <summary>A count, or a size with KiB, MiB or GiB.</summary>
@@ -378,7 +467,10 @@ public sealed record FrogModPolicy
         AllowedModules.Append("std").Distinct(StringComparer.Ordinal).ToArray();
 }
 
-/// <summary>Lets a game's <c>froglet.fletproj</c> carry its <c>mods</c> lines (register it with the host builder).</summary>
+/// <summary>
+/// Lets a game's manifest carry its <c>mods</c> block (<c>project.pad</c>) or lines (<c>froglet.fletproj</c>):
+/// register it with the host builder.
+/// </summary>
 public sealed class FrogModPolicyDirective : IFletManifestDirectiveProvider
 {
     public string Keyword => FrogModPolicy.Keyword;

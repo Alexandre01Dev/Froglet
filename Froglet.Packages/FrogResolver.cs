@@ -291,7 +291,7 @@ public static class FrogResolver
             string? hint = conflict?.Kind switch
             {
                 FrogConflictKind.NotFound => "Check the name, or search for it: frog search " + conflict.Package,
-                FrogConflictKind.NoMatchingVersion => "Relax one of the ranges in froglet.fletproj, or update the package that imposes it.",
+                FrogConflictKind.NoMatchingVersion => $"Relax one of the ranges in {FletProjectManifest.DefaultFileName}, or update the package that imposes it.",
                 FrogConflictKind.LanguageTooOld => "Update Froglet, or ask for an older version of the package.",
                 FrogConflictKind.TooNew =>
                     $"Wait, name the exact version to take it now (frog add {conflict.Package}@{conflict.TooNew![0].Version}), " +
@@ -426,7 +426,7 @@ public static class FrogResolver
                 {
                     throw new FrogResolutionException(
                         "Resolution is exploring too many combinations: the dependency graph is over-constrained.", null,
-                        "Pin the versions of a few dependencies in froglet.fletproj.");
+                        $"Pin the versions of a few dependencies in {FletProjectManifest.DefaultFileName}.");
                 }
                 if (!constraints.All(constraint => constraint.Range.IsSatisfiedBy(semantic)))
                     continue;
