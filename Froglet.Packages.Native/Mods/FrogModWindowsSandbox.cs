@@ -19,7 +19,7 @@ namespace Froglet.Packages.Native.Mods;
 /// ended with the job (the runner's handle) and on an unhandled exception instead of a dialog, no clipboard, no
 /// desktop switch, no global atom, no handle of another process's window, no change to system settings;</item>
 /// <item>child processes refused by the process creation policy too, a second fence besides the job;</item>
-/// <item>standard input at its end, standard output and error to the runner's pipes, the only handles inherited;
+/// <item>standard input, output and error to the runner's pipes, the only handles inherited;
 /// no console (a container cannot attach to one: Windows ends it with STATUS_DLL_INIT_FAILED); an environment
 /// holding only <c>SystemRoot</c> and the container's own <c>LOCALAPPDATA</c>, <c>TEMP</c> and <c>TMP</c>; an
 /// empty working folder, which the container may list but not write to.</item>
@@ -40,17 +40,22 @@ public sealed class FrogModWindowsSandbox : IDisposable
     private readonly SafeProcessHandle _process;
     private readonly SafeWaitHandle _job;
 
-    private FrogModWindowsSandbox(SafeProcessHandle process, SafeWaitHandle job, StreamReader output, StreamReader error)
+    private FrogModWindowsSandbox(SafeProcessHandle process, SafeWaitHandle job, Stream input, StreamReader output,
+        StreamReader error)
     {
         _process = process;
         _job = job;
         StandardOutput = output;
         StandardError = error;
+        StandardInput = input;
     }
 
     public StreamReader StandardOutput { get; }
 
     public StreamReader StandardError { get; }
+
+    /// <summary>What the process reads: the game's replies to its calls. Closing it is its end of input.</summary>
+    public Stream StandardInput { get; }
 
     /// <summary>The container's SID as a string (S-1-15-2-…).</summary>
     public static string ContainerSid()
@@ -91,7 +96,6 @@ public sealed class FrogModWindowsSandbox : IDisposable
             (inputRead, inputWrite) = Pipe(childReads: true);
             (outputRead, outputWrite) = Pipe(childReads: false);
             (errorRead, errorWrite) = Pipe(childReads: false);
-            inputWrite.Dispose();
 
             nuint size = 0;
             InitializeProcThreadAttributeList(IntPtr.Zero, 3, 0, ref size);
@@ -152,17 +156,19 @@ public sealed class FrogModWindowsSandbox : IDisposable
             }
 
             UTF8Encoding utf8 = new(false);
-            FrogModWindowsSandbox sandbox = new(process, job,
+            FrogModWindowsSandbox sandbox = new(process, job, new FileStream(inputWrite, FileAccess.Write, 1),
                 new StreamReader(new FileStream(outputRead, FileAccess.Read, 1), utf8),
                 new StreamReader(new FileStream(errorRead, FileAccess.Read, 1), utf8));
             job = null;
             outputRead = null;
             errorRead = null;
+            inputWrite = null;
             return sandbox;
         }
         finally
         {
             inputRead?.Dispose();
+            inputWrite?.Dispose();
             outputWrite?.Dispose();
             errorWrite?.Dispose();
             outputRead?.Dispose();
@@ -205,6 +211,7 @@ public sealed class FrogModWindowsSandbox : IDisposable
 
     public void Dispose()
     {
+        StandardInput.Dispose();
         StandardOutput.Dispose();
         StandardError.Dispose();
         _process.Dispose();

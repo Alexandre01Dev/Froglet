@@ -96,8 +96,18 @@ public sealed record FrogModPolicy
     /// </summary>
     public TimeSpan TimeLimit { get; init; } = TimeSpan.FromSeconds(30);
 
-    /// <summary>The address space a native mod's process may map (Linux and macOS); past it, allocations fail.</summary>
+    /// <summary>
+    /// The memory a native mod's process may take (its address space on Linux and macOS, what it commits on
+    /// Windows); past it, allocations fail.
+    /// </summary>
     public long MaxMemoryBytes { get; init; } = 1L << 30;
+
+    /// <summary>
+    /// How many calls to game functions that return nothing a native mod may queue before it sends them and waits
+    /// (<c>limit batch=</c>). A queued call's error reaches the mod when the batch is sent, at the latest at its next
+    /// call that returns a value, its next print or its end; 1 sends every call at once, as the VM makes it.
+    /// </summary>
+    public int HostCallBatch { get; init; } = 256;
 
     /// <summary>The policy of the <c>mods</c> lines of <paramref name="text"/> (other lines are ignored).</summary>
     public static FrogModPolicy Parse(string text, out IReadOnlyList<string> errors)
@@ -319,8 +329,15 @@ public sealed record FrogModPolicy
                 case "memory":
                     error($"'{word.Text}': a mod's process needs at least 16MiB.", word.Span);
                     break;
+                case "batch" when value <= 65536:
+                    policy = policy with { HostCallBatch = (int)value.Value };
+                    break;
+                case "batch":
+                    error($"'{word.Text}': a batch holds at most 65536 calls.", word.Span);
+                    break;
                 default:
-                    error($"unknown limit '{parts[0]}': archive, unpacked, files, code, instructions, time or memory.", word.Span);
+                    error($"unknown limit '{parts[0]}': archive, unpacked, files, code, instructions, time, memory or " +
+                        "batch.", word.Span);
                     break;
             }
         }

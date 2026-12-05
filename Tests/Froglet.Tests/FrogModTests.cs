@@ -383,8 +383,11 @@ public sealed class FrogModTests
     }
 
     /// <summary>A game: the standard library, files and environment (which mods never get) and its own API.</summary>
-    internal static FletHost GameHost(TextWriter log) => new FletHostBuilder()
-        .AddModule(new StandardFletModule(log), exposeGlobally: true)
+    internal static FletHost GameHost(TextWriter log) => GameHost(log, log);
+
+    /// <summary>The game, with what mods print in <paramref name="output"/> and its own log in <paramref name="log"/>.</summary>
+    internal static FletHost GameHost(TextWriter output, TextWriter log) => new FletHostBuilder()
+        .AddModule(new StandardFletModule(output), exposeGlobally: true)
         .AddModule(new StandardFsModule())
         .AddModule(new StandardEnvModule())
         .AddModule(new GameWorldModule(log))
@@ -407,7 +410,18 @@ public sealed class FrogModTests
             module.NativeFunction("say", 1, 1, Say, realTimeSafe: false, mayAllocate: false,
                 new FletNativeFunctionInterface("Writes a line in the game's log.", "Void",
                     [new FletNativeParameterInfo("text", "String")]));
-            module.NativeEvent("tick", new FletNativeEventInterface("Every frame.", [new FletNativeParameterInfo("dt", "Float")]));
+            module.NativeFunction("keep", 1, 1, Keep, realTimeSafe: false, mayAllocate: false,
+                new FletNativeFunctionInterface("Keeps any value.", "Void", [new FletNativeParameterInfo("value", "Any")]));
+            module.NativeFunction("fail", 1, 1, Fail, realTimeSafe: false, mayAllocate: false,
+                new FletNativeFunctionInterface("Fails with GAME042 and the text.", "Void",
+                    [new FletNativeParameterInfo("text", "String")]));
+            module.NativeFunction("scale", 2, 2, Scale, realTimeSafe: false, mayAllocate: false,
+                new FletNativeFunctionInterface("x * factor, and whether it is above 1.", "String",
+                [
+                    new FletNativeParameterInfo("x", "Float"),
+                    new FletNativeParameterInfo("big", "Bool")
+                ]));
+            module.NativeEvent("tick",new FletNativeEventInterface("Every frame.", [new FletNativeParameterInfo("dt", "Float")]));
         }
 
         private FletCallResult Spawn(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
@@ -420,6 +434,23 @@ public sealed class FrogModTests
         {
             log.WriteLine(arguments[0].AsString());
             return FletCallResult.Success(FletValue.Null);
+        }
+
+        private FletCallResult Keep(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+        {
+            log.WriteLine("kept " + arguments[0].Kind);
+            return FletCallResult.Success(FletValue.Null);
+        }
+
+        private static FletCallResult Fail(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+            FletCallResult.Failure("GAME042", "the game refused: " + arguments[0].AsString());
+
+        private FletCallResult Scale(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+        {
+            double scaled = arguments[0].AsFloat() * (arguments[1].AsBoolean() ? 1.5 : 0.1);
+            log.WriteLine(FormattableString.Invariant($"scaled to {scaled:R}"));
+            return FletCallResult.Success(FletValue.FromString(
+                "é\U0001F438 " + scaled.ToString("R", System.Globalization.CultureInfo.InvariantCulture)));
         }
     }
 

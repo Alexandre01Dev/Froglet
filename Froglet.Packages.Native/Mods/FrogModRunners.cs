@@ -51,6 +51,15 @@ public sealed record FrogModRunResult(
     bool FromCache = false)
 {
     public bool IsSuccess => ErrorCode is null;
+
+    /// <summary>A native mod: how many game functions it called.</summary>
+    public long GameCalls { get; init; }
+
+    /// <summary>
+    /// A native mod: how many times it sent its calls and waited, once per batch of calls that return nothing
+    /// (<c>limit batch=</c>) and once per call that returns a value.
+    /// </summary>
+    public long RoundTrips { get; init; }
 }
 
 /// <summary>
@@ -104,7 +113,7 @@ public static class FrogModRunners
             }
             return RunOnVm(mod, game, policy, asked, unavailable);
         }
-        return await RunNativeAsync(build, policy, asked, options, cancellationToken).ConfigureAwait(false);
+        return await RunNativeAsync(build, game, policy, asked, options, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -138,7 +147,7 @@ public static class FrogModRunners
         FrogModPolicy policy,
         FrogModRunOptions options, CancellationToken cancellationToken)
     {
-        FletCCompilationResult emitted = new FletCCompiler(mod.Module, game).CompileProgram();
+        FletCCompilationResult emitted = new FletCCompiler(mod.Module, game) { HostCalls = true }.CompileProgram();
         if (!emitted.IsSuccess)
             return (null, $"the C backend does not compile it ({emitted.FailureReason!.Code}: {emitted.FailureReason.Message})");
         FrogTool? compiler;
@@ -155,7 +164,7 @@ public static class FrogModRunners
 
         string version = await FrogNativeTools.VersionAsync(compiler, cancellationToken).ConfigureAwait(false);
         string? target = await FrogNativeTools.TargetAsync(compiler.Path, cancellationToken).ConfigureAwait(false);
-        string source = emitted.Source + MainSource(emitted.EntryPointName!, policy.MaxMemoryBytes);
+        string source = emitted.Source + MainSource(emitted.EntryPointName!, policy.MaxMemoryBytes, policy.HostCallBatch);
         IReadOnlyList<string> link = FrogNativeTools.LinkArguments(target, []);
         string key = CacheKey(mod.Digest, compiler.Path, version, target, link, source);
         string directory = Path.Combine(options.CacheDirectory ?? Path.Combine(FrogPaths.Cache, "mods"), key);
@@ -198,11 +207,12 @@ public static class FrogModRunners
     }
 
     /// <summary>
-    /// Runs the native build in an empty folder, with no variable but what the C runtime needs to start and no input,
-    /// ended past the policy's time limit. A Froglet error arrives on standard error as "CODE: message" (exit code 2).
+    /// Runs the native build in an empty folder, with no variable but what the C runtime needs to start, ended past
+    /// the policy's time limit, serving its calls into the game meanwhile (<see cref="HostSource"/>). A Froglet error
+    /// arrives on standard error, after the frames, as "CODE: message" (exit code 2).
     /// </summary>
-    private static async Task<FrogModRunResult> RunNativeAsync(NativeBuild build, FrogModPolicy policy, FrogModRunner asked,
-        FrogModRunOptions options, CancellationToken cancellationToken)
+    private static async Task<FrogModRunResult> RunNativeAsync(NativeBuild build, FletHost game, FrogModPolicy policy,
+        FrogModRunner asked, FrogModRunOptions options, CancellationToken cancellationToken)
     {
         string folder = Path.Combine(Path.GetTempPath(), "frog-mod-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
@@ -220,7 +230,8 @@ public static class FrogModRunners
             }
             using IModProcess started = process;
             Task<string> output = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
-            Task<string> error = process.StandardError.ReadToEndAsync(CancellationToken.None);
+            FrogModHostChannel channel = new(game, process.StandardError.BaseStream, process.StandardInput, process.Kill);
+            Task<string> error = Task.Run(channel.ServeAsync, CancellationToken.None);
             using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             limit.CancelAfter(policy.TimeLimit);
             try
@@ -240,14 +251,8 @@ public static class FrogModRunners
             }
             await (options.Output ?? Console.Out).WriteAsync(await output.ConfigureAwait(false)).ConfigureAwait(false);
             string errorText = await error.ConfigureAwait(false);
-            if (process.ExitCode == 0)
-                return new FrogModRunResult(asked, asked, null, null, null, build.FromCache);
-            Match failure = Regex.Match(errorText, @"^(?<code>FLET[A-Z]*\d+): (?<message>.*)$", RegexOptions.Multiline);
-            return failure.Success && process.ExitCode == 2
-                ? new FrogModRunResult(asked, asked, null, failure.Groups["code"].Value, failure.Groups["message"].Value.TrimEnd(),
-                    build.FromCache)
-                : new FrogModRunResult(asked, asked, null, "FLET9001",
-                    $"the native mod stopped with exit code {process.ExitCode}: {errorText.Trim()}", build.FromCache);
+            FrogModRunResult ran = Outcome(asked, build, channel, process.ExitCode, errorText);
+            return ran with { GameCalls = channel.Calls, RoundTrips = channel.RoundTrips };
         }
         finally
         {
@@ -263,9 +268,29 @@ public static class FrogModRunners
     }
 
     /// <summary>
+    /// How a native run ended. Its error is the last "CODE: message" line on standard error with exit code 2, the
+    /// line main writes last (a game function's error keeps the game's code, as on the VM).
+    /// </summary>
+    private static FrogModRunResult Outcome(FrogModRunner asked, NativeBuild build, FrogModHostChannel channel,
+        int exitCode, string errorText)
+    {
+        if (channel.Broken is { } broken)
+            return new FrogModRunResult(asked, asked, null, "FLET9001", broken, build.FromCache);
+        if (exitCode == 0)
+            return new FrogModRunResult(asked, asked, null, null, null, build.FromCache);
+        MatchCollection failures = Regex.Matches(errorText, @"^(?<code>[^\s:]+): (?<message>.*)$", RegexOptions.Multiline);
+        return failures.Count > 0 && exitCode == 2
+            ? new FrogModRunResult(asked, asked, null, failures[^1].Groups["code"].Value,
+                failures[^1].Groups["message"].Value.TrimEnd(), build.FromCache)
+            : new FrogModRunResult(asked, asked, null, "FLET9001",
+                $"the native mod stopped with exit code {exitCode}: {errorText.Trim()}", build.FromCache);
+    }
+
+    /// <summary>
     /// A native mod's process: on Windows started confined (<see cref="FrogModWindowsSandbox"/>), elsewhere a plain
     /// process that confines itself first thing (<see cref="ConfinementSource"/>). Either way it has no variable but
-    /// what the C runtime needs to start (<c>SystemRoot</c> on Windows) and its input is at its end.
+    /// what the C runtime needs to start (<c>SystemRoot</c> on Windows), and its input carries only the game's replies
+    /// to its calls.
     /// </summary>
     private static IModProcess StartNative(string binary, string folder, long memoryLimit)
     {
@@ -283,7 +308,6 @@ public static class FrogModRunners
         };
         info.Environment.Clear();
         Process process = Process.Start(info) ?? throw new FrogPackageException($"Cannot start {binary}.");
-        process.StandardInput.Close();
         return new PlainProcess(process);
     }
 
@@ -291,6 +315,7 @@ public static class FrogModRunners
     {
         StreamReader StandardOutput { get; }
         StreamReader StandardError { get; }
+        Stream StandardInput { get; }
         Task WaitForExitAsync(CancellationToken cancellationToken);
         void Kill();
         int ExitCode { get; }
@@ -300,6 +325,7 @@ public static class FrogModRunners
     {
         public StreamReader StandardOutput => process.StandardOutput;
         public StreamReader StandardError => process.StandardError;
+        public Stream StandardInput => process.StandardInput.BaseStream;
         public Task WaitForExitAsync(CancellationToken cancellationToken) => process.WaitForExitAsync(cancellationToken);
         public void Kill() => process.Kill(entireProcessTree: true);
         public int ExitCode => process.ExitCode;
@@ -311,6 +337,7 @@ public static class FrogModRunners
     {
         public StreamReader StandardOutput => sandbox.StandardOutput;
         public StreamReader StandardError => sandbox.StandardError;
+        public Stream StandardInput => sandbox.StandardInput;
         public Task WaitForExitAsync(CancellationToken cancellationToken) => sandbox.WaitForExitAsync(cancellationToken);
         public void Kill() => sandbox.Kill();
         public int ExitCode => sandbox.ExitCode;
@@ -321,18 +348,26 @@ public static class FrogModRunners
     /// The program's main, appended to the emitted unit: the process confines itself (<see cref="ConfinementSource"/>),
     /// then runs the top-level code and reports its error if any. A process that cannot confine itself runs nothing.
     /// </summary>
-    private static string MainSource(string program, long memoryLimit) => ConfinementSource(memoryLimit) + $$"""
+    private static string MainSource(string program, long memoryLimit, int batch) =>
+        ConfinementSource(memoryLimit) + HostSource(batch) + $$"""
 
         /* ───── Added by the mod runner: the mod's main. ───── */
-        #include <stdio.h>
-
         int main(void) {
+        #if defined(_WIN32)
+            _setmode(_fileno(stdin), _O_BINARY);
+            _setmode(_fileno(stderr), _O_BINARY);
+        #endif
             if (froglet_mod_confine() != 0) {
                 fprintf(stderr, "{{ConfinementCode}}: this system refused to confine the mod's process\n");
                 return 2;
             }
             FrogletStatus status = FROGLET_OK;
             {{program}}(&status);
+            /* The calls still queued ran before whatever failed after them, so their error is the one to report. */
+            FrogletStatus queued = FROGLET_OK;
+            froglet_host_flush(&queued);
+            if (queued.code != NULL)
+                status = queued;
             int exit_code = 0;
             if (status.code != NULL) {
                 fflush(stdout);
@@ -341,6 +376,286 @@ public static class FrogModRunners
             }
             flet_program_release();
             return exit_code;
+        }
+
+        """;
+
+    /// <summary>
+    /// The mod's side of its calls into the game (<see cref="FletCCompiler.HostCalls"/>), over the process's standard
+    /// error (frames to the game) and input (the game's replies); its output stays its printed text. A frame is
+    /// <c>0x1E</c>, a kind, a 32-bit little-endian length and that many bytes:
+    /// <list type="bullet">
+    /// <item><c>C</c> a call whose result the mod waits for, <c>V</c> a call that returns nothing, queued: a 16-bit name
+    /// length, the name in UTF-8, a count, then the values; <c>F</c> (empty) sends the queue and waits.</item>
+    /// <item>A value is <c>n</c>; <c>b</c> and a byte; <c>i</c> or <c>f</c> and 8 bytes (an Int, a Float's bits); or
+    /// <c>s</c>, a 32-bit count and that many UTF-16 code units, so every string crosses unchanged.</item>
+    /// <item>The reply to <c>C</c> and <c>F</c> is <c>r</c> and a value, or <c>e</c>, then the error's code and message,
+    /// each a 32-bit length and UTF-8. The error of a queued call is the reply to the next <c>C</c> or <c>F</c>; the game
+    /// runs none of the calls queued after it.</item>
+    /// </list>
+    /// The queue is sent when it holds <paramref name="batch"/> calls or 64 KiB, before a call that returns a value,
+    /// before a print and at the end. Text on standard error that is not a frame (the final error, a runtime's
+    /// complaint) ends the frames.
+    /// </summary>
+    private static string HostSource(int batch) => $$"""
+
+        /* ───── Added by the mod runner: calls into the game, over standard error and input. ───── */
+        #include <stdio.h>
+        #include <stdlib.h>
+        #include <string.h>
+        #if defined(_WIN32)
+        #include <fcntl.h>
+        #include <io.h>
+        #endif
+
+        #define FROGLET_HOST_BATCH {{batch}}
+        #define FROGLET_HOST_QUEUE_BYTES 65536u
+        static unsigned char *froglet_host_queue;
+        static size_t froglet_host_queued, froglet_host_capacity;
+        static int froglet_host_queued_calls;
+
+        static int froglet_host_reserve(size_t more) {
+            if (froglet_host_queued + more <= froglet_host_capacity)
+                return 1;
+            size_t capacity = froglet_host_capacity == 0 ? 4096u : froglet_host_capacity;
+            while (capacity < froglet_host_queued + more)
+                capacity *= 2;
+            unsigned char *grown = (unsigned char *)realloc(froglet_host_queue, capacity);
+            if (grown == NULL)
+                return 0;
+            froglet_host_queue = grown;
+            froglet_host_capacity = capacity;
+            return 1;
+        }
+
+        static void froglet_host_put(const void *bytes, size_t length) {
+            memcpy(froglet_host_queue + froglet_host_queued, bytes, length);
+            froglet_host_queued += length;
+        }
+
+        static void froglet_host_put_le(uint64_t value, int bytes) {
+            for (int at = 0; at < bytes; at++)
+                froglet_host_queue[froglet_host_queued++] = (unsigned char)(value >> (8 * at));
+        }
+
+        static size_t froglet_host_value_size(FrogletValue value) {
+            switch (value.kind) {
+            case FROGLET_BOOL: return 2;
+            case FROGLET_INTEGER: case FROGLET_FLOAT: return 9;
+            case FROGLET_STRING: return 5 + 2 * (size_t)froglet_as_text(value)->length;
+            default: return 1;
+            }
+        }
+
+        static void froglet_host_put_value(FrogletValue value) {
+            switch (value.kind) {
+            case FROGLET_BOOL:
+                froglet_host_put("b", 1);
+                froglet_host_put_le(froglet_as_bool(value) ? 1u : 0u, 1);
+                break;
+            case FROGLET_INTEGER:
+                froglet_host_put("i", 1);
+                froglet_host_put_le(value.payload.bits, 8);
+                break;
+            case FROGLET_FLOAT:
+                froglet_host_put("f", 1);
+                froglet_host_put_le(value.payload.bits, 8);
+                break;
+            case FROGLET_STRING: {
+                const FrogletString *text = froglet_as_text(value);
+                froglet_host_put("s", 1);
+                froglet_host_put_le((uint64_t)text->length, 4);
+                for (int64_t index = 0; index < text->length; index++)
+                    froglet_host_put_le(froglet_text_unit(text, index), 2);
+                break;
+            }
+            default:
+                froglet_host_put("n", 1);
+                break;
+            }
+        }
+
+        /* Queues one frame; 0 when memory or a size runs out. */
+        static int froglet_host_frame(char kind, const char *name, int32_t count, const FrogletValue *arguments) {
+            size_t name_length = name != NULL ? strlen(name) : 0;
+            size_t size = name != NULL ? 3 + name_length : 0;
+            for (int32_t index = 0; index < count; index++) {
+                if (arguments[index].kind != FROGLET_NULL && arguments[index].kind != FROGLET_BOOL &&
+                    arguments[index].kind != FROGLET_INTEGER && arguments[index].kind != FROGLET_FLOAT &&
+                    arguments[index].kind != FROGLET_STRING)
+                    return 0;
+                size += froglet_host_value_size(arguments[index]);
+            }
+            if (name_length > 0xFFFFu || count > 255 || size > 0x7FFFFFFFu || !froglet_host_reserve(6 + size))
+                return 0;
+            froglet_host_put("\x1E", 1);
+            froglet_host_put(&kind, 1);
+            froglet_host_put_le(size, 4);
+            if (name != NULL) {
+                froglet_host_put_le(name_length, 2);
+                froglet_host_put(name, name_length);
+                froglet_host_put_le((uint64_t)count, 1);
+                for (int32_t index = 0; index < count; index++)
+                    froglet_host_put_value(arguments[index]);
+            }
+            return 1;
+        }
+
+        static int froglet_host_send(void) {
+            size_t length = froglet_host_queued;
+            froglet_host_queued = 0;
+            froglet_host_queued_calls = 0;
+            if (length == 0)
+                return 1;
+            return fwrite(froglet_host_queue, 1, length, stderr) == length && fflush(stderr) == 0;
+        }
+
+        static int froglet_host_read(void *bytes, size_t length) {
+            return length == 0 || fread(bytes, 1, length, stdin) == length;
+        }
+
+        static int froglet_host_read_le(uint64_t *value, int bytes) {
+            unsigned char buffer[8];
+            if (!froglet_host_read(buffer, (size_t)bytes))
+                return 0;
+            *value = 0;
+            for (int at = 0; at < bytes; at++)
+                *value |= (uint64_t)buffer[at] << (8 * at);
+            return 1;
+        }
+
+        static void froglet_host_lost(FrogletStatus *status) {
+            froglet_fail(status, "FLET9001", "The game closed the channel of the mod's calls.");
+        }
+
+        static FrogletValue froglet_host_read_value(FrogletStatus *status) {
+            unsigned char tag;
+            uint64_t bits;
+            if (!froglet_host_read(&tag, 1)) {
+                froglet_host_lost(status);
+                return froglet_null();
+            }
+            switch (tag) {
+            case 'n':
+                return froglet_null();
+            case 'b':
+                if (!froglet_host_read_le(&bits, 1)) break;
+                return froglet_from_bool(bits != 0);
+            case 'i':
+                if (!froglet_host_read_le(&bits, 8)) break;
+                return froglet_from_i64((int64_t)bits);
+            case 'f': {
+                if (!froglet_host_read_le(&bits, 8)) break;
+                FrogletValue value = froglet_from_i64(0);
+                value.payload.bits = bits;
+                value.kind = FROGLET_FLOAT;
+                return value;
+            }
+            case 's': {
+                uint64_t length;
+                if (!froglet_host_read_le(&length, 4)) break;
+                if ((int64_t)length > FROGLET_TEXT_MAX_LENGTH) break;
+                if (length == 0)
+                    return froglet_text_empty();
+                uint16_t *units = (uint16_t *)malloc((size_t)length * 2);
+                if (units == NULL) {
+                    froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A string from the game did not fit in memory.");
+                    return froglet_null();
+                }
+                int wide = 0;
+                for (uint64_t index = 0; index < length; index++) {
+                    if (!froglet_host_read_le(&bits, 2)) {
+                        free(units);
+                        froglet_host_lost(status);
+                        return froglet_null();
+                    }
+                    units[index] = (uint16_t)bits;
+                    if (bits > 0xFFu)
+                        wide = 1;
+                }
+                FrogletString *text = froglet_text_allocate((int64_t)length, wide, status);
+                if (text != NULL) {
+                    for (uint64_t index = 0; index < length; index++) {
+                        if (wide)
+                            froglet_text_wide_units(text)[index] = units[index];
+                        else
+                            froglet_text_bytes(text)[index] = (uint8_t)units[index];
+                    }
+                    text->length = (int64_t)length;
+                }
+                free(units);
+                return text != NULL ? froglet_from_text(text) : froglet_null();
+            }
+            default:
+                break;
+            }
+            froglet_host_lost(status);
+            return froglet_null();
+        }
+
+        static char *froglet_host_read_text(void) {
+            uint64_t length;
+            if (!froglet_host_read_le(&length, 4) || length > (1u << 20))
+                return NULL;
+            char *text = (char *)malloc((size_t)length + 1);
+            if (text == NULL || !froglet_host_read(text, (size_t)length)) {
+                free(text);
+                return NULL;
+            }
+            text[length] = '\0';
+            return text;
+        }
+
+        /* The game's reply: a value, or its error put in the status (code and message kept until the end). */
+        static FrogletValue froglet_host_reply(FrogletStatus *status) {
+            unsigned char kind;
+            if (!froglet_host_send() || !froglet_host_read(&kind, 1)) {
+                froglet_host_lost(status);
+                return froglet_null();
+            }
+            if (kind == 'r')
+                return froglet_host_read_value(status);
+            if (kind == 'e') {
+                char *code = froglet_host_read_text();
+                char *message = code != NULL ? froglet_host_read_text() : NULL;
+                if (message == NULL) {
+                    free(code);
+                    froglet_host_lost(status);
+                } else {
+                    froglet_fail(status, code, message);
+                }
+                return froglet_null();
+            }
+            froglet_host_lost(status);
+            return froglet_null();
+        }
+
+        void froglet_host_flush(FrogletStatus *status) {
+            if (froglet_host_queued_calls == 0)
+                return;
+            if (!froglet_host_frame('F', NULL, 0, NULL)) {
+                froglet_fail(status, FROGLET_OUT_OF_MEMORY, "The mod's calls into the game did not fit in memory.");
+                return;
+            }
+            FrogletValue ignored = froglet_host_reply(status);
+            (void)ignored;
+        }
+
+        void froglet_host_call_void(const char *name, int32_t count, const FrogletValue *arguments, FrogletStatus *status) {
+            if (!froglet_host_frame('V', name, count, arguments)) {
+                froglet_fail(status, FROGLET_OUT_OF_MEMORY, "The mod's calls into the game did not fit in memory.");
+                return;
+            }
+            if (++froglet_host_queued_calls >= FROGLET_HOST_BATCH || froglet_host_queued >= FROGLET_HOST_QUEUE_BYTES)
+                froglet_host_flush(status);
+        }
+
+        FrogletValue froglet_host_call(const char *name, int32_t count, const FrogletValue *arguments, FrogletStatus *status) {
+            if (!froglet_host_frame('C', name, count, arguments)) {
+                froglet_fail(status, FROGLET_OUT_OF_MEMORY, "The mod's calls into the game did not fit in memory.");
+                return froglet_null();
+            }
+            return froglet_host_reply(status);
         }
 
         """;
@@ -354,8 +669,9 @@ public static class FrogModRunners
     /// <list type="bullet">
     /// <item>Linux: no new privileges; an address-space limit of <paramref name="memoryLimit"/> bytes; Landlock (where
     /// the kernel has it) handling every filesystem access and allowing none; then a seccomp filter that lets through
-    /// only what a computation and its output need (write, memory, futex, signals' return, exit, the clock, random
-    /// bytes, fstat, close, lseek) and fails every other call with EPERM: no open, no socket, no exec, no fork, no
+    /// only what a computation and its output need (write, read from standard input where the game's replies come,
+    /// memory, futex, signals' return, exit, the clock, random bytes, fstat, close, lseek) and fails every other call
+    /// with EPERM: no open, no socket, no exec, no fork, no
     /// ptrace. A call through another ABI (32-bit x86 on x86-64) kills the process; on another architecture than
     /// x86-64 or arm64 the process refuses to run.</item>
     /// <item>macOS: the address-space limit, then the system sandbox's pure-computation profile.</item>
@@ -428,6 +744,12 @@ public static class FrogModRunners
                 BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, FROGLET_MOD_ARCH, 1, 0),
                 BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS),
                 BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
+                /* read only from standard input, where the game's replies come (the low word of the first argument). */
+                BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_read, 0, 4),
+                BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, args[0])),
+                BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, 0, 0, 1),
+                BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+                BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | (EPERM & SECCOMP_RET_DATA)),
                 FROGLET_MOD_ALLOW(SYS_write),
                 FROGLET_MOD_ALLOW(SYS_writev),
                 FROGLET_MOD_ALLOW(SYS_brk),

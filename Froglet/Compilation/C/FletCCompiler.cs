@@ -82,6 +82,15 @@ public sealed class FletCCompiler
     }
 
     /// <summary>
+    /// Off by default. On, a host function the C backend has no C implementation of is called back through the
+    /// host by name, when its arguments and result are null, Bool, Int, Float or String: the unit then calls
+    /// <c>froglet_host_call</c>, <c>froglet_host_call_void</c> and <c>froglet_host_flush</c>, which the embedder
+    /// defines (a game's mod runner, over the pipe of the mod's confined process). See
+    /// CFunctionEmitter.HostCalls.cs.
+    /// </summary>
+    public bool HostCalls { get; init; }
+
+    /// <summary>
     /// The native runtime header, read from the assembly so the emitted C and the shipped
     /// <c>froglet-rt.h</c> cannot drift apart.
     /// </summary>
@@ -426,6 +435,7 @@ public sealed class FletCCompiler
                     objects)
                 {
                     NativeFunction = NativeFunction,
+                    HostCalls = HostCalls,
                     KnownParameterClosures = known,
                     Name = name ?? CTypeNames.FunctionName(typed.Function.Name, functionId),
                     PrivateLinkage = library is not null

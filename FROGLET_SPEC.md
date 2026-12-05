@@ -4006,6 +4006,12 @@ filter that leaves only a computation's system calls), on Windows the runner sta
 capability and a job of one process, on macOS it enters the pure-computation sandbox. A process that cannot be
 confined runs nothing (`FLET6031`). Docs/MODS.md, "Confinement of native mods", gives the details.
 
+A native mod reaches the game's functions through its process's pipes: a host function the C backend has no C
+implementation of is called by name when its arguments and result are null, Bool, Int, Float or String, and the
+game runs the calls in order. Calls that return nothing go in batches (`mods limit batch=`, 256 by default); a
+failing call stops the mod with the game's error, and the calls queued after it are not run. A mod that exchanges
+other values with the game runs on the VM.
+
 ## 16. Indicative Grammar
 
 ```ebnf

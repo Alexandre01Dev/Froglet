@@ -65,6 +65,8 @@ mods limit archive=64MiB unpacked=256MiB files=4096 code=16MiB instructions=1000
 | `limit code=` | 16 MiB | The size of `code.fletbc` |
 | `limit instructions=` | 10,000,000 | The budget of a run on the VM |
 | `limit time=` | 30s | The longest a run of native code may take (`ms`, `s`, `min`); its process is then ended |
+| `limit memory=` | 1 GiB | The memory a native mod's process may take, at least 16 MiB; past it, allocations fail |
+| `limit batch=` | 256 | How many calls to game functions that return nothing a native mod queues before it sends them (1 to 65536; below) |
 
 A setting given twice is an error, and so is `signatures off` with `trust` keys. Sizes accept `KiB`, `MiB` and
 `GiB`. In code: `FrogModPolicy.Parse(text, out errors)`, or `FrogModPolicy.Default`.
@@ -167,9 +169,33 @@ when there is no compiler, when the build fails, or for WebAssembly today. With 
 (`FLET6029`). A mod that fails *while running* is never run a second time on another runner, so nothing it did is
 done twice.
 
-The C backend does not call the game's own functions yet: a mod that calls `game.world` runs on the VM. Only mods
-that need nothing but the standard library run natively today. The VM and native code give the same output and the
-same error codes. A test checks this on the corpus programs that the C backend compiles, run as mods.
+The VM and native code give the same output and the same error codes. A test checks this on the corpus programs
+that the C backend compiles, run as mods, and on mods that call the game.
+
+### Game functions from native code
+
+A native mod calls the game's functions through its process's pipes (`FletCCompiler.HostCalls`, on for mods): a
+host function the C backend has no C implementation of becomes a call by name, which the runner
+(`FrogModHostChannel`) runs on the game's host (`FletHost.InvokeFunction`), one at a time and in order, and answers.
+Only null, `Bool`, `Int`, `Float` and `String` cross, as arguments and as results, so a value arrives exactly as it
+left: a string travels as its UTF-16 code units. A mod that passes or expects anything else (a list, an object, a
+callback) is not compiled natively and runs on the VM (`FLETC1502`, under the fallback rule above).
+
+A call whose result the mod uses waits for the game. A call to a function that returns nothing is queued, and the
+queue goes in one write, at `limit batch=` calls or 64 KiB, before a call that returns a value, before a `print`
+and at the end; the mod then waits for the game to have run them. When a queued call fails, the game runs none of
+the calls queued after it, and the mod stops with the game's error, where it would have stopped on the VM: same
+code, same message, same output. The one difference: the mod learns of that error when the queue is sent, so a mod
+that *catches* errors from game functions that return nothing may run a few instructions of pure computation past
+the failing call before its handler. `limit batch=1` sends every call at once, as the VM makes it.
+`FrogModRunResult.GameCalls` and `RoundTrips` count the calls and the waits.
+
+The mod's printed lines and its calls are each in order; the runner hands the printed text to `options.Output`
+when the mod ends.
+
+The protocol, on the mod's standard error (frames) and input (replies), is documented on `FrogModRunners.HostSource`.
+The runner ends a process whose frames break it (`FLET9001`). Only modules the mod declared reach the game, as on the
+VM: the verifier refused the others before any C was emitted.
 
 ### Confinement of native mods
 
@@ -179,7 +205,7 @@ rights. `limit memory=` (default 1 GiB, at least 16 MiB) bounds its memory on ev
 
 | System | How | What the process can still do |
 |---|---|---|
-| Linux | The process confines itself before the mod's first instruction: `RLIMIT_AS`, no child process (`RLIMIT_NPROC` 0), no new privileges, Landlock (when the kernel has it) handling every filesystem access and allowing none, then a seccomp filter that allows only a computation's system calls (write, memory, futex, signal return, clock, random bytes, fstat, close, lseek, exit) and fails every other with `EPERM`. A call through another ABI kills it; on an architecture other than x86-64 and arm64 it refuses to run. | compute, allocate within the limit, write to its standard output and error |
+| Linux | The process confines itself before the mod's first instruction: `RLIMIT_AS`, no child process (`RLIMIT_NPROC` 0), no new privileges, Landlock (when the kernel has it) handling every filesystem access and allowing none, then a seccomp filter that allows only a computation's system calls (write, read from standard input only, memory, futex, signal return, clock, random bytes, fstat, close, lseek, exit) and fails every other with `EPERM`. A call through another ABI kills it; on an architecture other than x86-64 and arm64 it refuses to run. | compute, allocate within the limit, write to its standard output and error, read the game's replies |
 | Windows | A process cannot take its rights away there, so the runner starts it confined (`FrogModWindowsSandbox`): an AppContainer `Froglet.Mods` with no capability, a job object (one process, the memory limit, ended with the runner's handle, no clipboard or desktop access), child processes refused by the creation policy too, no console, only the three pipe handles inherited. The process is created suspended and put in the job before it runs. It checks that it is in an AppContainer and in a job, and refuses to run otherwise. The first start creates the container's profile for the user (`%LOCALAPPDATA%\Packages\froglet.mods`). | the same, plus reading what every AppContainer may read (the system's DLLs) and writing into the container's own folder |
 | macOS | The process confines itself: `RLIMIT_AS`, then the system sandbox's pure-computation profile. Written, not yet run on a Mac. | compute, allocate, write to its output |
 | other | The process refuses to run. | nothing |
@@ -252,9 +278,11 @@ each is refused, or runs within its instruction budget without taking the host d
 ## Not done yet
 
 - **WebAssembly**, as described under [Runners](#runners).
-- **Game functions from native code**: the C backend has no call into the game yet. It needs a host-call fallback
-  for calls it has no C implementation of.
+- **Richer values across the pipe.** Lists, maps, objects and callbacks between a native mod and the game; a mod
+  that exchanges them runs on the VM.
 - **Confinement on macOS** is written but has not run on a Mac yet.
-- **VM mods out of the game's process.** A mod on the VM shares the game's process; a mod host process, confined
-  as above and fed through a pipe with batched calls, is the next step.
+- **VM mods out of the game's process.** A native mod runs in its own confined process and reaches the game through
+  a pipe with batched calls; a mod on the VM still shares the game's process, under its instruction budget. A VM
+  host process (the .NET runtime) needs a wider confinement than the native one: its runtime files must stay
+  readable.
 - The API description does not carry native globals or supertypes yet.

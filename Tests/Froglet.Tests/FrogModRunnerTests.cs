@@ -48,25 +48,93 @@ public sealed class FrogModRunnerTests : IDisposable
         Assert.Equal("FLET5001", run.ErrorCode);
     }
 
+    /// <summary>A game function given a list cannot be called from native code: the VM runs the mod, or it is refused.</summary>
     [Fact]
     public async Task AModTheNativeRunnerCannotTakeFallsBackToTheVmOrIsRefused()
     {
         StringWriter log = new();
         FletHost game = FrogModTests.GameHost(log);
-        FrogLoadedMod mod = LoadOn(game, "include game.world as world;\nworld.say(\"from the mod\");", ["game.world"]);
+        FrogLoadedMod mod = LoadOn(game, "include game.world as world;\nworld.keep([1, 2]);", ["game.world"]);
 
         FrogModRunResult run = await FrogModRunners.RunAsync(mod, game, Policy("mods allow game.world\nmods run all=native"),
             FrogModSide.Client, Options(log));
         Assert.True(run.IsSuccess, run.ErrorMessage);
         Assert.Equal((FrogModRunner.Native, FrogModRunner.Vm), (run.Asked, run.Ran));
         Assert.Contains("FLETC1502", run.FallbackReason);
-        Assert.Equal("from the mod\n", Text(log));
+        Assert.Contains("'game.world.keep' cannot be called from native code: argument 1", run.FallbackReason);
+        Assert.Equal("kept List\n", Text(log));
 
         FrogModException refused = await Assert.ThrowsAsync<FrogModException>(() => FrogModRunners.RunAsync(mod, game,
             Policy("mods allow game.world\nmods run all=native fallback=none"), FrogModSide.Server, Options(log)));
         Assert.Equal(FrogModRunners.UnavailableCode, refused.Code);
         Assert.Contains("cannot run as native code: the C backend does not compile it (FLETC1502", refused.Message);
-        Assert.Equal("from the mod\n", Text(log));
+        Assert.Equal("kept List\n", Text(log));
+    }
+
+    /// <summary>
+    /// A native mod calls the game's functions over its pipe: the game's log, the mod's output, the values both ways
+    /// (Int, Float, Bool, a String with characters outside Latin-1 and a surrogate pair) are the VM's. The calls that
+    /// return nothing go in batches: 600 of them with batch=256 take 3 round trips, with batch=1 one each.
+    /// </summary>
+    [Fact]
+    public async Task ANativeModCallsTheGameAsOnTheVm()
+    {
+        if (!HasCompiler())
+            return;
+        const string source = """
+            include game.world as world;
+            var id = world.spawn("tree", 3);
+            world.say("planted " + str(id));
+            var label = world.scale(2.5, true);
+            print(label + " " + str(label.length));
+            for (i in 0..600) { world.say("line " + str(i)); }
+            print("done");
+            """;
+        (string Log, string Output, FrogModRunResult Run) vm = await RunWithGame(source, "mods allow game.world");
+        Assert.True(vm.Run.IsSuccess, vm.Run.ErrorMessage);
+        (string Log, string Output, FrogModRunResult Run) native =
+            await RunWithGame(source, "mods allow game.world\nmods run all=native fallback=none");
+        Assert.True(native.Run.IsSuccess, native.Run.ErrorMessage);
+        Assert.Equal(FrogModRunner.Native, native.Run.Ran);
+        Assert.Equal(vm.Log, native.Log);
+        Assert.Equal(vm.Output, native.Output);
+        Assert.StartsWith("spawned tree at 3\nplanted 1\nscaled to 3.75\nline 0\n", native.Log);
+        Assert.StartsWith("é\U0001F438 3.75 8\n", native.Output);
+        Assert.Equal(603, native.Run.GameCalls);
+        Assert.Equal(2 + 3, native.Run.RoundTrips); // spawn, scale (with "planted" before it); says in batches of 256, 256 and 88.
+
+        (_, _, FrogModRunResult single) =
+            await RunWithGame(source, "mods allow game.world\nmods run all=native fallback=none\nmods limit batch=1");
+        Assert.Equal(603, single.RoundTrips);
+    }
+
+    /// <summary>
+    /// A game function's error stops a native mod where it stops it on the VM, with the game's own code: the calls
+    /// queued before it ran, those after it did not, whatever the batch.
+    /// </summary>
+    [Fact]
+    public async Task AGameFunctionsErrorEndsANativeModAsOnTheVm()
+    {
+        if (!HasCompiler())
+            return;
+        const string source = """
+            include game.world as world;
+            world.say("before");
+            world.fail("no");
+            world.say("after");
+            print("printed after");
+            """;
+        (string Log, string Output, FrogModRunResult Run) vm = await RunWithGame(source, "mods allow game.world");
+        Assert.Equal(("GAME042", "the game refused: no"), (vm.Run.ErrorCode, vm.Run.ErrorMessage));
+        foreach (string batch in new[] { "256", "1" })
+        {
+            (string Log, string Output, FrogModRunResult Run) native = await RunWithGame(source,
+                $"mods allow game.world\nmods run all=native fallback=none\nmods limit batch={batch}");
+            Assert.Equal(FrogModRunner.Native, native.Run.Ran);
+            Assert.Equal((vm.Run.ErrorCode, vm.Run.ErrorMessage), (native.Run.ErrorCode, native.Run.ErrorMessage));
+            Assert.Equal("before\n", native.Log);
+            Assert.Equal(vm.Output, native.Output);
+        }
     }
 
     [Fact]
@@ -352,7 +420,11 @@ public sealed class FrogModRunnerTests : IDisposable
         Assert.Equal(TimeSpan.FromMinutes(2), Policy("mods limit time=2min").TimeLimit);
         Assert.Equal(1L << 30, FrogModPolicy.Default.MaxMemoryBytes);
         Assert.Equal(256L << 20, Policy("mods limit memory=256MiB").MaxMemoryBytes);
-        foreach (string bad in new[] { "time=0s", "time=5", "time=-1s", "time=2h", "time=100000min", "time", "memory=1MiB" })
+        Assert.Equal(256, FrogModPolicy.Default.HostCallBatch);
+        Assert.Equal(1, Policy("mods limit batch=1").HostCallBatch);
+        Assert.Equal(65536, Policy("mods limit batch=65536").HostCallBatch);
+        foreach (string bad in new[] { "time=0s", "time=5", "time=-1s", "time=2h", "time=100000min", "time", "memory=1MiB",
+                     "batch=0", "batch=65537", "batch" })
         {
             FrogModPolicy.Parse("mods limit " + bad, out IReadOnlyList<string> errors);
             Assert.True(errors.Count == 1, bad);
@@ -378,6 +450,16 @@ public sealed class FrogModRunnerTests : IDisposable
     {
         FletHost game = FletBytecodeFileTests.Host(output);
         return (LoadOn(game, source, []), game);
+    }
+
+    /// <summary>A game.world mod run under <paramref name="policyLines"/>: the game's log, what it printed, the result.</summary>
+    private async Task<(string Log, string Output, FrogModRunResult Run)> RunWithGame(string source, string policyLines)
+    {
+        StringWriter output = new(), log = new();
+        FletHost game = FrogModTests.GameHost(output, log);
+        FrogLoadedMod mod = LoadOn(game, source, ["game.world"]);
+        FrogModRunResult run = await FrogModRunners.RunAsync(mod, game, Policy(policyLines), FrogModSide.Server, Options(output));
+        return (Text(log), Text(output), run);
     }
 
     private static FrogLoadedMod LoadOn(FletHost game, string source, IReadOnlyList<string> rights)
