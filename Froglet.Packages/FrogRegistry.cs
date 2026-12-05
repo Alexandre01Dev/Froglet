@@ -40,13 +40,20 @@ public interface IFrogRegistry : IFrogIndexSource
 
 public static class FrogRegistries
 {
-    /// <summary>Opens a registry from a URL (<c>http://</c>, <c>https://</c>) or a folder path.</summary>
-    public static IFrogRegistry Open(string location, string? baseDirectory = null)
+    /// <summary>
+    /// Opens a registry from a URL (<c>http://</c>, <c>https://</c>) or a folder path. An HTTP registry presents the token
+    /// <paramref name="tokens"/> binds to its exact address, if any (<see cref="FrogTokenSource"/>); a URL with user
+    /// information, a query or a fragment is refused, so no secret travels inside an address.
+    /// </summary>
+    public static IFrogRegistry Open(string location, string? baseDirectory = null, FrogTokenSource? tokens = null,
+        Action<string>? warn = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(location);
-        if (location.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
-            location.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-            return new FrogHttpRegistry(new Uri(location));
+        if (FrogRegistryAddress.IsHttp(location))
+        {
+            string address = FrogRegistryAddress.NormalizeOrThrow(location);
+            return new FrogHttpRegistry(new Uri(address), token: tokens?.TokenFor(address), warn: warn);
+        }
         string path = location.StartsWith("file://", StringComparison.OrdinalIgnoreCase)
             ? new Uri(location).LocalPath
             : location;

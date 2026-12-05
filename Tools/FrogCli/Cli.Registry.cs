@@ -223,7 +223,7 @@ internal sealed partial class Cli
                 using RegistryScope scope = new(OpenRegistry(TryLoadProject()));
                 if (scope.Registry is not FrogHttpRegistry http)
                     throw new FrogPackageException("Keys are registered on an HTTP registry (frogpkg).", "Pass --registry <url>.");
-                await http.RegisterKeyAsync(Convert.ToBase64String(publicKey), _args.Value("label"), Token());
+                await http.RegisterKeyAsync(Convert.ToBase64String(publicKey), _args.Value("label"), Token(scope.Registry));
                 Succeed("Registered the signing key", [FrogSignatures.Fingerprint(publicKey), "on " + DisplayRegistry(scope.Registry)]);
                 return 0;
             }
@@ -262,7 +262,7 @@ internal sealed partial class Cli
         using RegistryScope scope = new(OpenRegistry(TryLoadProject()));
         if (scope.Registry is not FrogHttpRegistry http)
             throw new FrogPackageException("Yanking goes through an HTTP registry (frogpkg).", "Pass --registry <url>.");
-        await http.YankAsync(name, version, undo, Token());
+        await http.YankAsync(name, version, undo, Token(scope.Registry));
         Succeed(undo ? $"Restored {name} {version}" : $"Yanked {name} {version}",
         [
             undo

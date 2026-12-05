@@ -69,6 +69,7 @@ internal static class FletProjectManifestLoader
             ReadLines(state, text);
         }
 
+        state.Package.Finish(source, state.Diagnostics);
         FletProjectPlatforms platformSettings = state.Platforms.Finish(state.Diagnostics);
         Dictionary<string, object?> directives = RunDirectiveProviders(
             source,
@@ -168,7 +169,7 @@ internal static class FletProjectManifestLoader
     private static readonly HashSet<string> BuiltInKeywords = new(StringComparer.Ordinal)
     {
         // "project" opens the project block (Docs/MANIFEST.md); the rest are the line format's words.
-        "project", "dependencies", "features", "extensions", "authors",
+        "project", "dependencies", "registries", "features", "extensions", "authors",
         "include", "feature", "package", "startup", "edition", "blackbox",
         "name", "version", "froglet", "description", "license", "author", "repository", "keywords",
         "dependency", "native", "registry", "capabilities", "upstream",

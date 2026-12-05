@@ -23,6 +23,12 @@ public sealed class FrogRegistryServerOptions
     /// </summary>
     public long MaxPublishBytes { get; init; } = FrogArchive.MaxArchiveBytes;
 
+    /// <summary>
+    /// Every read needs a token (<c>--private</c>), even before any read token exists. Reads are private anyway as soon as
+    /// a shared read token is given or <c>tokens.json</c> holds a token with the read scope.
+    /// </summary>
+    public bool Private { get; init; }
+
     /// <summary>The longest request target (path and query) served; longer ones get 414.</summary>
     public int MaxUrlLength { get; init; } = 2048;
 
@@ -82,6 +88,7 @@ public sealed class FrogRegistryServer : IAsyncDisposable
 {
     private readonly FrogFolderRegistry _storage;
     private readonly FrogRegistryTokens? _sharedToken;
+    private readonly FrogRegistryTokens? _sharedReadToken;
     private readonly FrogRateLimiter _publishLimiter;
     private readonly FrogRegistryServerOptions _options;
     private HttpListener _listener = new();
@@ -91,11 +98,19 @@ public sealed class FrogRegistryServer : IAsyncDisposable
     private DateTime _fileTokensStamp;
     private Task? _loop;
 
-    public FrogRegistryServer(FrogFolderRegistry storage, string? token = null, FrogRegistryServerOptions? options = null)
+    /// <param name="storage">The folder the packages live in.</param>
+    /// <param name="token">A shared publish token (<c>--token</c>): everyone holding it is one anonymous publisher.</param>
+    /// <param name="options">Limits and the private mode.</param>
+    /// <param name="readToken">A shared read token (<c>--read-token</c>): reads then need it or a token of tokens.json.</param>
+    public FrogRegistryServer(FrogFolderRegistry storage, string? token = null, FrogRegistryServerOptions? options = null,
+        string? readToken = null)
     {
         _storage = storage ?? throw new ArgumentNullException(nameof(storage));
         // Hashed at once: the clear token is not kept, even in memory.
         _sharedToken = string.IsNullOrEmpty(token) ? null : FrogRegistryTokens.InMemory(token, owner: null);
+        _sharedReadToken = string.IsNullOrEmpty(readToken)
+            ? null
+            : FrogRegistryTokens.InMemory(readToken, owner: null, FrogTokenScopes.Read);
         options ??= new FrogRegistryServerOptions();
         options.Validate();
         _options = options;
@@ -103,8 +118,14 @@ public sealed class FrogRegistryServer : IAsyncDisposable
         FileTokens();
     }
 
-    /// <summary>Whether publishing needs a token: <c>--token</c> was given or <c>tokens.json</c> holds one.</summary>
-    public bool RequiresToken => _sharedToken is not null || FileTokens().Count > 0;
+    /// <summary>
+    /// Whether publishing needs a token: <c>--token</c> or <c>--read-token</c> was given, or <c>tokens.json</c> holds a
+    /// token of any scope — a registry with tokens never publishes anonymously.
+    /// </summary>
+    public bool RequiresToken => _sharedToken is not null || _sharedReadToken is not null || FileTokens().Count > 0;
+
+    /// <summary>Whether reads need a token: <c>--private</c>, a shared read token, or a read token in <c>tokens.json</c>.</summary>
+    public bool ReadsArePrivate => _options.Private || _sharedReadToken is not null || FileTokens().HasReadTokens;
 
     /// <summary>The tokens of <c>tokens.json</c>, reread when the file changes, so a token added while serving works at once.</summary>
     private FrogRegistryTokens FileTokens()
@@ -344,8 +365,23 @@ public sealed class FrogRegistryServer : IAsyncDisposable
         if (request.HasEntityBody && !(request.HttpMethod == "PUT" && segments is ["v1", "packages"]))
             return await WriteError(response, 413, "This route takes no request body.").ConfigureAwait(false);
 
+        // A private registry answers no read without a token; a token limited to some packages sees only those, and
+        // the others as missing (404), so it does not learn which private names exist.
+        FrogRegistryTokens.Entry? reader = null;
+        if (request.HttpMethod == "GET" && ReadsArePrivate)
+        {
+            reader = Identify(request.Headers["Authorization"]);
+            if (reader is null)
+            {
+                response.Headers["WWW-Authenticate"] = "Bearer";
+                return await WriteError(response, 401, "This registry needs a token to read: frog login <its address>.")
+                    .ConfigureAwait(false);
+            }
+        }
+        bool MayRead(string package) => reader is null || reader.MayRead(package);
+
         if (request.HttpMethod == "GET" && segments.Length == 0)
-            return await WriteHome(response, cancellation).ConfigureAwait(false);
+            return await WriteHome(response, MayRead, cancellation).ConfigureAwait(false);
 
         if (segments.Length < 2 || segments[0] != "v1")
             return await WriteError(response, 404, "Unknown route.").ConfigureAwait(false);
@@ -354,12 +390,13 @@ public sealed class FrogRegistryServer : IAsyncDisposable
         {
             IReadOnlyList<FrogSearchHit> hits = await _storage.SearchAsync(request.QueryString["q"] ?? "", cancellation)
                 .ConfigureAwait(false);
-            return await WriteJson(response, 200, FrogJson.Serialize(hits.ToArray())).ConfigureAwait(false);
+            return await WriteJson(response, 200, FrogJson.Serialize(hits.Where(hit => MayRead(hit.Name)).ToArray()))
+                .ConfigureAwait(false);
         }
 
         if (request.HttpMethod == "GET" && segments is ["v1", "packages", var name])
         {
-            FrogPackageIndex? index = await _storage.GetIndexAsync(name, cancellation).ConfigureAwait(false);
+            FrogPackageIndex? index = MayRead(name) ? await _storage.GetIndexAsync(name, cancellation).ConfigureAwait(false) : null;
             return index is null
                 ? await WriteError(response, 404, $"Package '{name}' does not exist in this registry.").ConfigureAwait(false)
                 : await WriteJson(response, 200, FrogJson.Serialize(index)).ConfigureAwait(false);
@@ -371,7 +408,7 @@ public sealed class FrogRegistryServer : IAsyncDisposable
             string version = file[..^4];
             if (!FletPackageMetadata.IsValidName(package) || !FletPackageMetadata.TryParseVersion(version, out _))
                 return await WriteError(response, 400, "Invalid name or version.").ConfigureAwait(false);
-            FrogPackageIndex? index = await _storage.GetIndexAsync(package, cancellation).ConfigureAwait(false);
+            FrogPackageIndex? index = MayRead(package) ? await _storage.GetIndexAsync(package, cancellation).ConfigureAwait(false) : null;
             if (index?.Find(version) is null)
                 return await WriteError(response, 404, $"{package} {version} does not exist in this registry.").ConfigureAwait(false);
             byte[] archive = await _storage.DownloadAsync(package, version, cancellation).ConfigureAwait(false);
@@ -394,14 +431,28 @@ public sealed class FrogRegistryServer : IAsyncDisposable
                     $"{FrogFormat.Age(_publishLimiter.Window)}. Try again in {FrogFormat.Age(TimeSpan.FromSeconds(seconds))}.")
                     .ConfigureAwait(false);
             }
-            string? publisher = null;
-            if (RequiresToken && !TryAuthenticate(request.Headers["Authorization"], out publisher))
-                return await WriteError(response, 401, "Missing or invalid publish token.").ConfigureAwait(false);
+            FrogRegistryTokens.Entry? identity = null;
+            if (RequiresToken)
+            {
+                identity = Identify(request.Headers["Authorization"]);
+                if (identity is null)
+                    return await WriteError(response, 401, "Missing or invalid publish token.").ConfigureAwait(false);
+                if (!identity.Scopes.HasFlag(FrogTokenScopes.Publish))
+                    return await WriteError(response, 403, "This token may not publish (its scope is read).").ConfigureAwait(false);
+            }
             if (request.ContentLength64 > _options.MaxPublishBytes)
                 return await WriteError(response, 413, ArchiveTooLarge).ConfigureAwait(false);
             byte[]? body = await ReadBody(request, _options.MaxPublishBytes, cancellation).ConfigureAwait(false);
             if (body is null)
                 return await WriteError(response, 413, ArchiveTooLarge).ConfigureAwait(false);
+            if (identity?.Packages is not null)
+            {
+                FrogFolderRegistry.Describe(body, out string packageName);
+                if (!identity.MayPublish(packageName))
+                    return await WriteError(response, 403, $"This token may not publish '{packageName}'.").ConfigureAwait(false);
+            }
+            // The owner of a tokens.json token publishes as that owner; a shared token is anonymous.
+            string? publisher = identity is { Owner.Length: > 0 } ? identity.Owner : null;
             // A signature is kept when it is valid (the folder registry checks it); a malformed header is refused.
             string? signatureHeader = request.Headers[FrogSignatures.Header];
             FrogSignature? signature = signatureHeader is null ? null : FrogSignatures.FromHeader(signatureHeader) ??
@@ -414,24 +465,21 @@ public sealed class FrogRegistryServer : IAsyncDisposable
     }
 
     /// <summary>
-    /// Checks the bearer token against the shared token and <c>tokens.json</c>, by SHA-256 in constant time.
-    /// <paramref name="publisher"/> is the owner of a <c>tokens.json</c> token, null for the shared one.
+    /// The token a bearer header presents, checked against <c>tokens.json</c> and the shared tokens by SHA-256 in
+    /// constant time (all of them, whichever matches), or null. A <c>tokens.json</c> token wins over a shared one.
     /// </summary>
-    private bool TryAuthenticate(string? header, out string? publisher)
+    private FrogRegistryTokens.Entry? Identify(string? header)
     {
-        publisher = null;
         const string prefix = "Bearer ";
         if (header is null || !header.StartsWith(prefix, StringComparison.Ordinal))
-            return false;
+            return null;
         string presented = header[prefix.Length..].Trim();
-        string? shared = _sharedToken?.Authenticate(presented);
-        string? owner = FileTokens().Authenticate(presented);
-        if (owner is not null)
-        {
-            publisher = owner;
-            return true;
-        }
-        return shared is not null;
+        if (presented.Length == 0)
+            return null;
+        FrogRegistryTokens.Entry? shared = _sharedToken?.Identify(presented);
+        FrogRegistryTokens.Entry? sharedRead = _sharedReadToken?.Identify(presented);
+        FrogRegistryTokens.Entry? owned = FileTokens().Identify(presented);
+        return owned ?? shared ?? sharedRead;
     }
 
     private string ArchiveTooLarge => $"The archive is over the registry limit of {FrogFormat.Bytes(_options.MaxPublishBytes)}.";
@@ -461,9 +509,10 @@ public sealed class FrogRegistryServer : IAsyncDisposable
         return buffer.ToArray();
     }
 
-    private async Task<int> WriteHome(HttpListenerResponse response, CancellationToken cancellation)
+    private async Task<int> WriteHome(HttpListenerResponse response, Func<string, bool> mayRead, CancellationToken cancellation)
     {
-        IReadOnlyList<FrogSearchHit> all = await _storage.SearchAsync("", cancellation).ConfigureAwait(false);
+        IReadOnlyList<FrogSearchHit> all = (await _storage.SearchAsync("", cancellation).ConfigureAwait(false))
+            .Where(hit => mayRead(hit.Name)).ToArray();
         StringBuilder page = new();
         page.Append(FrogArt.RegistryBannerPlain);
         page.Append('\n');

@@ -16,14 +16,30 @@ namespace Froglet.Packages;
 /// </summary>
 public sealed class FrogHttpRegistry : IFrogRegistry, IDisposable
 {
+    private const int MaxRedirects = 5;
+    private static readonly HashSet<string> WarnedOrigins = new(StringComparer.Ordinal);
+
     private readonly HttpClient _client;
     private readonly Uri _base;
+    private readonly string? _token;
+    private readonly Action<string>? _warn;
 
-    public FrogHttpRegistry(Uri baseUri, HttpMessageHandler? handler = null)
+    /// <param name="baseUri">The registry's address.</param>
+    /// <param name="handler">The HTTP handler (tests); by default one that follows no redirect by itself.</param>
+    /// <param name="token">
+    /// The token presented on every request, reads included, for a registry that requires one: see
+    /// <see cref="FrogTokenSource"/> for which registry gets which token. Never sent over plain HTTP outside the local
+    /// network, nor along a redirect to another origin.
+    /// </param>
+    /// <param name="warn">Receives the warning about a token sent over plain HTTP on a local network (once per run).</param>
+    public FrogHttpRegistry(Uri baseUri, HttpMessageHandler? handler = null, string? token = null, Action<string>? warn = null)
     {
         ArgumentNullException.ThrowIfNull(baseUri);
         _base = baseUri.AbsoluteUri.EndsWith('/') ? baseUri : new Uri(baseUri.AbsoluteUri + "/");
-        _client = handler is null ? new HttpClient() : new HttpClient(handler);
+        _token = string.IsNullOrEmpty(token) ? null : token;
+        _warn = warn;
+        // Redirects are followed by Send, which decides what may travel along with them.
+        _client = new HttpClient(handler ?? new SocketsHttpHandler { AllowAutoRedirect = false });
         _client.Timeout = TimeSpan.FromSeconds(100);
         _client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("frog", FrogVersion.Text));
     }
@@ -37,7 +53,7 @@ public sealed class FrogHttpRegistry : IFrogRegistry, IDisposable
         using HttpResponseMessage response = await Send(HttpMethod.Get, $"v1/packages/{name}", null, null, cancellationToken);
         if (response.StatusCode == HttpStatusCode.NotFound)
             return null;
-        byte[] body = await Read(response, cancellationToken);
+        byte[] body = await Read(response, cancellationToken, reading: true);
         try
         {
             return FrogJson.ReadIndex(body);
@@ -54,14 +70,14 @@ public sealed class FrogHttpRegistry : IFrogRegistry, IDisposable
             cancellationToken);
         if (response.StatusCode == HttpStatusCode.NotFound)
             throw new FrogPackageException($"The archive of {name} {version} is not on {Location}.");
-        return await Read(response, cancellationToken);
+        return await Read(response, cancellationToken, reading: true);
     }
 
     public async Task<IReadOnlyList<FrogSearchHit>> SearchAsync(string query, CancellationToken cancellationToken = default)
     {
         using HttpResponseMessage response = await Send(HttpMethod.Get,
             "v1/search?q=" + Uri.EscapeDataString(query), null, null, cancellationToken);
-        return FrogJson.ReadHits(await Read(response, cancellationToken));
+        return FrogJson.ReadHits(await Read(response, cancellationToken, reading: true));
     }
 
     public Task<FrogPublishedVersion> PublishAsync(byte[] archive, string? token, CancellationToken cancellationToken = default) =>
@@ -124,34 +140,101 @@ public sealed class FrogHttpRegistry : IFrogRegistry, IDisposable
         HttpMethod method, string relative, HttpContent? content, string? token, CancellationToken cancellationToken,
         string? signatureHeader = null)
     {
-        using HttpRequestMessage request = new(method, new Uri(_base, relative)) { Content = content };
-        if (token is not null)
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        if (signatureHeader is not null)
-            request.Headers.TryAddWithoutValidation(FrogSignatures.Header, signatureHeader);
-        try
+        token ??= _token;
+        Uri target = new(_base, relative);
+        string origin = FrogRegistryAddress.Origin(target);
+        for (int redirects = 0; ; redirects++)
         {
-            return await _client.SendAsync(request, cancellationToken).ConfigureAwait(false);
-        }
-        catch (HttpRequestException exception)
-        {
-            throw new FrogPackageException($"The registry {Location} is unreachable: {exception.Message}", exception,
-                UnreachableHint());
-        }
-        catch (TaskCanceledException exception) when (!cancellationToken.IsCancellationRequested)
-        {
-            throw new FrogPackageException($"The registry {Location} does not answer.", exception, UnreachableHint());
+            // The token goes only where it was meant to: the registry's own origin, over a transport that keeps it.
+            string? presented = token is not null && FrogRegistryAddress.Origin(target) == origin ? token : null;
+            if (presented is not null)
+                CheckTransport(target);
+            HttpResponseMessage response;
+            using (HttpRequestMessage request = new(method, target) { Content = content })
+            {
+                if (presented is not null)
+                    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", presented);
+                if (signatureHeader is not null)
+                    request.Headers.TryAddWithoutValidation(FrogSignatures.Header, signatureHeader);
+                try
+                {
+                    response = await _client.SendAsync(request, cancellationToken).ConfigureAwait(false);
+                }
+                catch (HttpRequestException exception)
+                {
+                    throw new FrogPackageException($"The registry {Location} is unreachable: {exception.Message}", exception,
+                        UnreachableHint());
+                }
+                catch (TaskCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+                {
+                    throw new FrogPackageException($"The registry {Location} does not answer.", exception, UnreachableHint());
+                }
+            }
+            // Only reads follow a redirect: a publish's body is not sent twice.
+            if (!IsRedirect(response.StatusCode) || (method != HttpMethod.Get && method != HttpMethod.Head))
+                return response;
+            Uri? next = response.Headers.Location is { } location ? new Uri(target, location) : null;
+            response.Dispose();
+            if (next is null || redirects >= MaxRedirects)
+                throw new FrogPackageException($"{Location} redirects without end, or without saying where.");
+            if (next.Scheme != Uri.UriSchemeHttps && next.Scheme != Uri.UriSchemeHttp)
+                throw new FrogPackageException($"{Location} redirected to an address frog does not fetch ({next.Scheme}:).");
+            if (target.Scheme == Uri.UriSchemeHttps && next.Scheme != Uri.UriSchemeHttps)
+            {
+                throw new FrogPackageException(
+                    $"{Location} redirected an HTTPS request to plain HTTP ({FrogRegistryAddress.Redact(next.GetLeftPart(UriPartial.Path))}): " +
+                    "frog does not follow it.");
+            }
+            target = next;
         }
     }
 
-    private async Task<byte[]> Read(HttpResponseMessage response, CancellationToken cancellationToken)
+    private static bool IsRedirect(HttpStatusCode status) =>
+        status is HttpStatusCode.MovedPermanently or HttpStatusCode.Found or HttpStatusCode.SeeOther or
+            HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect;
+
+    /// <summary>Refuses a token over plain HTTP to the internet; warns, once per run and origin, on a local network.</summary>
+    private void CheckTransport(Uri target)
+    {
+        switch (FrogRegistryAddress.TransportFor(target))
+        {
+            case FrogTokenTransport.Refused:
+                throw new FrogPackageException(
+                    $"frog does not send the token of {Location} over plain HTTP to a host outside your local network: " +
+                    "anyone on the way could read it.",
+                    "Use the registry's https:// address.");
+            case FrogTokenTransport.LocalNetwork:
+                bool first;
+                lock (WarnedOrigins)
+                    first = WarnedOrigins.Add(FrogRegistryAddress.Origin(target));
+                if (first)
+                    _warn?.Invoke($"the token for {Location} travels over plain HTTP: anyone on that network can read it.");
+                break;
+        }
+    }
+
+    private async Task<byte[]> Read(HttpResponseMessage response, CancellationToken cancellationToken, bool reading = false)
     {
         byte[] body = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
         if (response.IsSuccessStatusCode)
             return body;
         string message = FrogJson.ReadError(body) ?? $"HTTP status {(int)response.StatusCode}";
+        if (reading && response.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            throw _token is null
+                ? new FrogPackageException($"{Location} needs a token to read its packages: {message}",
+                    $"Store your token for it once: frog login {Location}")
+                : new FrogPackageException($"{Location} refused the token frog sent (expired, revoked or mistyped): {message}",
+                    $"Replace it: frog login {Location}");
+        }
+        if (reading && response.StatusCode == HttpStatusCode.Forbidden)
+        {
+            throw new FrogPackageException($"{Location}: this token may not read here: {message}",
+                "Ask the registry's administrator for a token with the 'read' scope (or 'publish') that covers the package.");
+        }
         string? hint = response.StatusCode == HttpStatusCode.Unauthorized
-            ? "Pass the registry token with --token or the FROG_TOKEN variable."
+            ? $"Name the registry and give its token (--registry {Location} with --token or FROG_TOKEN), or store it once: " +
+              $"frog login {Location}"
             : null;
         // The refusals keep their meaning across the wire, so frog explains them as the folder registry would.
         throw response.StatusCode switch

@@ -11,7 +11,7 @@ internal sealed class CliArguments
 {
     private static readonly HashSet<string> ValueOptions = new(StringComparer.Ordinal)
     {
-        "registry", "token", "root", "port", "host", "max-instructions", "entry", "server-command", "template",
+        "registry", "token", "read-token", "scope", "packages", "root", "port", "host", "max-instructions", "entry", "server-command", "template",
         "output", "name", "cc", "cxx", "cargo", "target", "extension", "malloc", "key", "label",
         "from", "only"
     };

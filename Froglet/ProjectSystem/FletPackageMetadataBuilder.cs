@@ -35,6 +35,9 @@ internal sealed partial class FletPackageMetadataBuilder
     private readonly List<string> _nativeNames = [];
     private readonly HashSet<string> _nativeAuthorizations = new(StringComparer.Ordinal);
     private string? _registry;
+    private bool _registrySeen;
+    private readonly Dictionary<string, string> _registries = new(StringComparer.Ordinal);
+    private readonly List<(FletProjectDependency Dependency, TextSpan Span)> _namedRegistryUses = [];
     private readonly List<string> _capabilities = [];
     private bool _declaresCapabilities;
     private readonly List<FletPackageUpstream> _upstreams = [];
@@ -44,7 +47,7 @@ internal sealed partial class FletPackageMetadataBuilder
         _name is null && _version is null && _froglet is null && _description is null && _license is null &&
         _authors.Count == 0 && _repository is null && _keywords.Count == 0 && _dependencies.Count == 0 &&
         _natives.Count == 0 && _nativeNames.Count == 0 && _registry is null && !_declaresCapabilities &&
-        _upstreams.Count == 0 && _downloads.Count == 0 && _sources.Count == 0
+        _upstreams.Count == 0 && _downloads.Count == 0 && _sources.Count == 0 && _registries.Count == 0
             ? FletPackageMetadata.Empty
             : new FletPackageMetadata(_name, _version, _froglet, _description, _license, _authors.ToArray(),
                 _repository, _keywords.ToArray(), _dependencies.ToArray(), _natives.ToArray(), _registry,
@@ -52,8 +55,88 @@ internal sealed partial class FletPackageMetadataBuilder
             {
                 DeclaresCapabilities = _declaresCapabilities,
                 NativeDownloads = _downloads.ToArray(),
-                NativeSources = _sources.ToArray()
+                NativeSources = _sources.ToArray(),
+                Registries = new Dictionary<string, string>(_registries, StringComparer.Ordinal)
             };
+
+    /// <summary>
+    /// The checks that need the whole manifest: every <c>registry = name</c> of a dependency names an entry of
+    /// <c>registries { }</c>, wherever in the file it is declared.
+    /// </summary>
+    public void Finish(SourceText source, DiagnosticBag diagnostics)
+    {
+        foreach ((FletProjectDependency dependency, TextSpan span) in _namedRegistryUses)
+        {
+            if (!_registries.ContainsKey(dependency.Registry!))
+            {
+                diagnostics.Report("FLET1516",
+                    $"'{dependency.Name}' comes from the registry '{dependency.Registry}', which registries {{ }} does not declare" +
+                    (_registries.Count == 0 ? "." : $" (it declares {string.Join(", ", _registries.Keys.Order(StringComparer.Ordinal))})."),
+                    source, span);
+            }
+        }
+    }
+
+    /// <summary>
+    /// <c>registry &lt;url-or-folder&gt;</c>, the default registry, or <c>registry &lt;name&gt; &lt;url-or-folder&gt;</c>, one
+    /// entry of <c>registries { }</c>. An HTTP address with credentials, a query or a fragment is refused.
+    /// </summary>
+    private void ParseRegistry(string[] parts, SourceText source, TextSpan span, DiagnosticBag diagnostics)
+    {
+        if (parts.Length == 2)
+        {
+            if (_registrySeen)
+            {
+                diagnostics.Report("FLET1517", "The manifest already declares 'registry'.", source, span);
+                return;
+            }
+            _registrySeen = true;
+            if (CheckLocation(parts[1], "registry", source, span, diagnostics))
+                _registry = parts[1];
+            return;
+        }
+        if (parts.Length != 3)
+        {
+            diagnostics.Report("FLET1518",
+                "Expected registry = \"<url-or-folder>\", or a named registry: registries { work = \"https://…\" }.", source, span);
+            return;
+        }
+        string name = parts[1];
+        if (!FletRegistryAddress.IsValidName(name))
+        {
+            diagnostics.Report("FLET1518",
+                $"'{name}' cannot name a registry: use lowercase letters, digits, '_' and '-', starting with a letter " +
+                "(path, git and default are reserved).", source, span);
+            return;
+        }
+        if (_registries.ContainsKey(name))
+        {
+            diagnostics.Report("FLET1518", $"The registry '{name}' is declared twice.", source, span);
+            return;
+        }
+        if (CheckLocation(parts[2], $"the registry '{name}'", source, span, diagnostics))
+            _registries[name] = parts[2];
+    }
+
+    private static bool CheckLocation(string location, string what, SourceText source, TextSpan span, DiagnosticBag diagnostics)
+    {
+        if (FletRegistryAddress.IsHttp(location))
+        {
+            if (FletRegistryAddress.Normalize(location, out string? error) is null)
+            {
+                diagnostics.Report("FLET1518", $"Invalid address for {what}: {error}.", source, span);
+                return false;
+            }
+            return true;
+        }
+        if (location.Contains("://", StringComparison.Ordinal) && !location.StartsWith("file://", StringComparison.OrdinalIgnoreCase))
+        {
+            diagnostics.Report("FLET1518",
+                $"Invalid address for {what}: '{FletRegistryAddress.Redact(location)}' is neither http(s) nor a folder.", source, span);
+            return false;
+        }
+        return true;
+    }
 
     /// <summary>Whether <paramref name="name"/> can name a package: a lowercase Froglet identifier.</summary>
     public static bool IsValidPackageName(string? name) =>
@@ -84,7 +167,7 @@ internal sealed partial class FletPackageMetadataBuilder
         DiagnosticBag diagnostics)
     {
         string keyword = parts[0];
-        bool repeatable = keyword is "author" or "dependency" or "native" or "upstream";
+        bool repeatable = keyword is "author" or "dependency" or "native" or "upstream" or "registry";
         if (!repeatable && !_seen.Add(keyword))
         {
             diagnostics.Report("FLET1517", $"The manifest already declares '{keyword}'.", source, span);
@@ -172,12 +255,7 @@ internal sealed partial class FletPackageMetadataBuilder
                 return;
 
             case "registry":
-                if (parts.Length != 2)
-                {
-                    diagnostics.Report("FLET1518", "Expected 'registry <url-or-folder>'.", source, span);
-                    return;
-                }
-                _registry = parts[1];
+                ParseRegistry(parts, source, span, diagnostics);
                 return;
 
             case "dependency":
@@ -274,7 +352,48 @@ internal sealed partial class FletPackageMetadataBuilder
             diagnostics.Report("FLET1516", $"Dependency '{name}' is already declared.", source, span);
             return;
         }
+        // dependency mylib path ../mylib: a folder, for local development.
+        if (parts.Length >= 4 && parts[2] == "path")
+        {
+            string folder = string.Join(' ', parts.Skip(3));
+            if (CheckDependencyPath(folder) is { } pathError)
+            {
+                diagnostics.Report("FLET1516", $"Invalid path for '{name}': {pathError}", source, span);
+                return;
+            }
+            _dependencies.Add(new FletProjectDependency(name, FletVersionRange.Parse("*"), line) { Path = folder.Replace('\\', '/') });
+            return;
+        }
+        // dependency acme.tools ^1.2 registry work: from that registry only.
+        string? registry = null;
+        if (parts.Length >= 5 && parts[^2] == "registry")
+        {
+            registry = parts[^1];
+            parts = parts[..^2];
+            if (!FletRegistryAddress.IsValidName(registry))
+            {
+                diagnostics.Report("FLET1516", $"Invalid registry name '{registry}' for '{name}'.", source, span);
+                return;
+            }
+        }
         string rangeText = string.Join(' ', parts.Skip(2));
+        if (registry is not null)
+        {
+            if (FletGitSource.LooksLikeGit(rangeText))
+            {
+                diagnostics.Report("FLET1516", $"Invalid version range for '{name}': a Git source comes from no registry.", source, span);
+                return;
+            }
+            if (!FletVersionRange.TryParse(rangeText, out FletVersionRange? named, out string? namedError))
+            {
+                diagnostics.Report("FLET1516", $"Invalid version range for '{name}': {namedError}", source, span);
+                return;
+            }
+            FletProjectDependency dependency = new(name, named!, line) { Registry = registry };
+            _dependencies.Add(dependency);
+            _namedRegistryUses.Add((dependency, span));
+            return;
+        }
         if (FletGitSource.LooksLikeGit(rangeText))
         {
             if (!FletGitSource.TryParse(rangeText, out FletGitSource? git, out string? gitError))
@@ -291,6 +410,21 @@ internal sealed partial class FletPackageMetadataBuilder
             return;
         }
         _dependencies.Add(new FletProjectDependency(name, range!, line));
+    }
+
+    /// <summary>
+    /// Why <paramref name="folder"/> cannot be a path dependency's folder, or null: a folder on this machine, relative to
+    /// the manifest or absolute, without a URL scheme or control characters.
+    /// </summary>
+    public static string? CheckDependencyPath(string folder)
+    {
+        if (string.IsNullOrWhiteSpace(folder) || folder.Length > 1024)
+            return "give the folder of the package, for example path = \"../mylib\".";
+        if (folder.Any(char.IsControl))
+            return "a folder name has no control characters.";
+        if (folder.Contains("://", StringComparison.Ordinal) || folder.StartsWith("git+", StringComparison.Ordinal))
+            return "a path dependency is a folder on this machine; a repository is written \"git+https://…@v1.0.0\".";
+        return null;
     }
 
     /// <summary>Whether <paramref name="text"/> is a complete <c>major.minor.patch</c> SemVer version.</summary>

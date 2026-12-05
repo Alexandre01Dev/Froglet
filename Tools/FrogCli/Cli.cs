@@ -76,6 +76,8 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             "doc" => Doc(),
             "key" => await Key(),
             "yank" => await Yank(),
+            "login" => Login(),
+            "logout" => Logout(),
             "lower" => Lower(),
             _ => throw new CliUsageException(SuggestCommand(command))
         };
@@ -91,7 +93,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     private static readonly string[] Commands =
     [
         "new", "init", "migrate", "run", "build", "check", "test", "explain", "add", "remove", "install", "update", "publish", "search", "list",
-        "registry", "mcp", "ai", "debug", "trace", "doc", "key", "yank", "setup", "doctor", "help", "lower"
+        "registry", "login", "logout", "mcp", "ai", "debug", "trace", "doc", "key", "yank", "setup", "doctor", "help", "lower"
     ];
 
     public static bool IsCommand(string name) => Commands.Contains(name) || name is "fmt" or "format";
@@ -197,18 +199,50 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     {
         string? flag = _args.Value("registry");
         if (flag is not null)
-            return FrogRegistries.Open(flag);
+        {
+            // --registry work: a registry the project names, at the address the project gives it.
+            if (project?.Package.Registries.TryGetValue(flag, out string? named) == true)
+                return FrogRegistries.Open(named!, project.Directory, Tokens, Warn);
+            return FrogRegistries.Open(flag, null, Tokens, Warn);
+        }
         string? environment = Environment.GetEnvironmentVariable("FROG_REGISTRY");
         if (!string.IsNullOrWhiteSpace(environment))
-            return FrogRegistries.Open(environment);
+            return FrogRegistries.Open(environment, null, Tokens, Warn);
         if (project?.Package.Registry is { } pinned)
-            return FrogRegistries.Open(pinned, project.Directory);
+            return FrogRegistries.Open(pinned, project.Directory, Tokens, Warn);
         if (FrogUserConfig.Load().Registry is { } configured)
-            return FrogRegistries.Open(configured);
+            return FrogRegistries.Open(configured, null, Tokens, Warn);
         return FrogRegistries.Open(FrogPaths.DefaultRegistry);
     }
 
-    private string? Token() => _args.Value("token") ?? Environment.GetEnvironmentVariable("FROG_TOKEN");
+    /// <summary>
+    /// Which token goes where (<see cref="FrogTokenSource"/>): <c>--token</c> and <c>FROG_TOKEN</c> only to the registry the
+    /// user named by address (<c>--registry &lt;url&gt;</c>, else <c>FROG_REGISTRY</c>); every other registry only the
+    /// token <c>frog login</c> stored for its exact address. A name a project declares is not the user naming an address.
+    /// </summary>
+    private FrogTokenSource Tokens => _tokens ??= new FrogTokenSource(
+        UserRegistryAddress(),
+        _args.Value("token"),
+        Environment.GetEnvironmentVariable("FROG_TOKEN"),
+        () => FrogCredentials.Load());
+
+    private FrogTokenSource? _tokens;
+
+    private string? UserRegistryAddress()
+    {
+        string? flag = _args.Value("registry");
+        if (flag is not null)
+            return FrogRegistryAddress.IsHttp(flag) ? flag : null;
+        string? environment = Environment.GetEnvironmentVariable("FROG_REGISTRY");
+        return string.IsNullOrWhiteSpace(environment) ? null : environment;
+    }
+
+    /// <summary>The token to give <paramref name="target"/> for a write (publish, yank, keys).</summary>
+    private string? Token(IFrogRegistry target)
+    {
+        Tokens.CheckExplicitTarget(target.Location);
+        return FrogRegistryAddress.IsHttp(target.Location) ? Tokens.TokenFor(target.Location) : null;
+    }
 
     private static string DisplayRegistry(IFrogRegistry registry) => FrogPaths.Display(registry.Location);
 
@@ -654,8 +688,8 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             loader.Report(0.6, "Uploading", DisplayRegistry(scope.Registry));
             byte[]? signingKey = SigningKey();
             FrogPublishedVersion published = signingKey is null
-                ? await FrogPublisher.PublishAsync(preview, scope.Registry, Token())
-                : await FrogPublisher.PublishSignedAsync(preview, scope.Registry, Token(), signingKey);
+                ? await FrogPublisher.PublishAsync(preview, scope.Registry, Token(scope.Registry))
+                : await FrogPublisher.PublishSignedAsync(preview, scope.Registry, Token(scope.Registry), signingKey);
             loader.Complete(success: true);
             Succeed($"Published {preview.Name} {published.Version}",
             [

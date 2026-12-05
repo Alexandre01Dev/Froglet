@@ -83,6 +83,13 @@ public sealed class FletPackageMetadata
     public string? Registry { get; }
 
     /// <summary>
+    /// The registries the manifest names (<c>registries { work = "https://…" }</c>), by name: the address as written (an
+    /// HTTP URL, or a folder relative to the manifest). A dependency with <c>registry = work</c> comes from there only.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> Registries { get; internal init; } =
+        new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>
     /// What this package's own code may reach (<c>capabilities net fs</c>), as <see cref="FletCapabilities"/>
     /// names in documented order. Empty: pure code. A dependency's code is held to it by the compiler, and a
     /// project that declares the line holds its own code to it too.
@@ -153,8 +160,24 @@ public sealed record FletProjectDependency(string Name, FletVersionRange Range, 
     /// </summary>
     public FletGitSource? Git { get; init; }
 
-    /// <summary>What the line asks for, as <c>frog.lock</c> records it: the Git source's spelling, else the range.</summary>
-    public string Requirement => Git?.Spec ?? Range.Text;
+    /// <summary>
+    /// The registry the dependency comes from, by the name <c>registries { }</c> gives it (<c>registry = work</c>), or null
+    /// for the default registry. A named dependency is looked for there only, never elsewhere.
+    /// </summary>
+    public string? Registry { get; init; }
+
+    /// <summary>
+    /// The folder the package is read from, as written (<c>path = "../mylib"</c>, relative to the manifest, '/'
+    /// separators), for local development; its <see cref="Range"/> is then <c>*</c>. Never in a published package.
+    /// </summary>
+    public string? Path { get; init; }
+
+    /// <summary>
+    /// What the line asks for, as <c>frog.lock</c> records it: the Git source's spelling, <c>path:&lt;folder&gt;</c>,
+    /// <c>&lt;registry&gt;:&lt;range&gt;</c> for a named registry, else the range.
+    /// </summary>
+    public string Requirement =>
+        Git?.Spec ?? (Path is not null ? "path:" + Path : Registry is not null ? Registry + ":" + Range.Text : Range.Text);
 }
 
 /// <summary>

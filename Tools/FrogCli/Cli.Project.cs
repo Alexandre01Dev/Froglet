@@ -71,7 +71,8 @@ internal sealed partial class Cli
             ("search <text>", "search for a package"),
             ("publish [--dry-run]", "publish this project as a library"),
             ("registry serve", "host an HTTP registry on this machine"),
-            ("registry token add <owner>", "create a publish token for that registry"),
+            ("registry token add <owner>", "create a publish or read token for that registry"),
+            ("login [<url>] / logout", "store or remove your token for a registry"),
             ("yank <package>@<version>", "stop ranges from picking a version (--undo)"),
             ("key generate | register", "your Ed25519 signing key for publishing"),
             ("doc [--json]", "the documentation package of this library"),
@@ -375,16 +376,35 @@ internal sealed partial class Cli
             "Ranges no longer pick the version; projects whose frog.lock holds it still install it.",
             "--undo restores it. Needs a token with the 'yank' scope, from an owner.",
         ]),
-        ["registry"] = ("registry serve [--root <folder>] [--port 4873] [--host localhost] [--token <token>]",
+        ["login"] = ("login [<registry url>] [--registry <url|name>]",
+        [
+            "Stores your token for one HTTP registry in ~/.frog/credentials.json (readable by",
+            "you only), under the registry's exact address. The token is read from standard",
+            "input: typed without echo, or piped (echo $TOKEN | frog login https://…).",
+            "frog sends it to that address only. Without an address: this project's registry.",
+            "",
+            "Which token goes where: --token and FROG_TOKEN go only to the registry you name",
+            "(--registry <url> or FROG_REGISTRY); any other registry, such as one a project.pad",
+            "names, gets only the token frog login stored for its address.",
+        ]),
+        ["logout"] = ("logout [<registry url>] [--registry <url|name>]",
+        [
+            "Removes the stored token of that registry. Revoke it on the registry too if it leaked.",
+        ]),
+        ["registry"] = ("registry serve [--root <folder>] [--port 4873] [--host localhost] [--token <token>] [--private] [--read-token <token>]",
         [
             "Hosts an HTTP registry. Packages are stored in --root",
             $"(default {DisplayPath(FrogPaths.DefaultRegistry)}), in the same layout as a folder registry.",
             "With --token (or FROG_REGISTRY_TOKEN), publishing requires that token.",
+            "Reading is open unless --private, --read-token (or FROG_REGISTRY_READ_TOKEN) is",
+            "given or tokens.json holds a read token: then every request needs a token.",
             "",
-            "registry token add <owner> [--root <folder>]",
-            "    creates a token that publishes as <owner>, prints it once and stores only its",
-            "    SHA-256 in <root>/tokens.json. An owner owns the names it publishes first;",
-            "    others cannot publish them, nor a name one letter away from them.",
+            "registry token add <owner> [--scope publish|read|read,publish] [--packages a,acme.*] [--root <folder>]",
+            "    creates a token for <owner>, prints it once and stores only its SHA-256 in",
+            "    <root>/tokens.json. The scope is publish by default; publish also reads what it",
+            "    may publish. --packages limits the token to those names (owner.* for an owner).",
+            "    An owner owns the names it publishes first; others cannot publish them, nor a",
+            "    name one letter away from them.",
             "registry token list | remove <owner>",
             "",
             "Each client may try to publish 10 times a minute; further attempts get HTTP 429.",
@@ -407,10 +427,12 @@ internal sealed partial class Cli
         if (_args.Value("port") is { } portText && (!int.TryParse(portText, out port) || port is < 0 or > 65535))
             throw new CliUsageException("--port needs a number between 0 and 65535.");
         string? token = _args.Value("token") ?? Environment.GetEnvironmentVariable("FROG_REGISTRY_TOKEN");
+        string? readToken = _args.Value("read-token") ?? Environment.GetEnvironmentVariable("FROG_REGISTRY_READ_TOKEN");
 
         Directory.CreateDirectory(root);
         FrogFolderRegistry storage = new(root);
-        await using FrogRegistryServer server = new(storage, token);
+        await using FrogRegistryServer server = new(storage, token,
+            new FrogRegistryServerOptions { Private = _args.Flag("private") }, readToken);
         server.RequestLogged = (method, path, status) =>
         {
             string time = DateTime.Now.ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
@@ -445,7 +467,10 @@ internal sealed partial class Cli
             ? _out.Yellow("open to anyone (no --token, no tokens.json)")
             : "token required" + (owners > 0 ? $" · {FrogFormat.Count(owners, "owner", "owners")} in tokens.json" : "");
         _out.Line($"  {_out.Bold("Publishing")}  {publishing}");
+        _out.Line($"  {_out.Bold("Reading")}     {(server.ReadsArePrivate ? "token required (read or publish scope)" : _out.Yellow("open to anyone who reaches it"))}");
         _out.Line($"  {_out.Bold("To use it")}   {Code($"frog add <package> --registry {server.Address.AbsoluteUri.TrimEnd('/')}")}");
+        if (server.ReadsArePrivate)
+            _out.Line($"  {_out.Bold("Each reader")} {Code($"frog login {server.Address.AbsoluteUri.TrimEnd('/')}")}");
         _out.Line(_out.Dim("  Ctrl+C to stop."));
         _out.Line();
 
@@ -475,12 +500,29 @@ internal sealed partial class Cli
         switch (action)
         {
             case "add" when owner is not null:
-                string token = tokens.Add(owner);
-                Succeed($"Created a publish token for '{owner}'",
+                FrogTokenScopes scopes;
+                IReadOnlyList<string>? packages = null;
+                try
+                {
+                    scopes = FrogRegistryTokens.ParseScopes((_args.Value("scope") ?? "publish")
+                        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+                    if (_args.Value("packages") is { } list)
+                        packages = FrogRegistryTokens.CheckPackages(list.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+                }
+                catch (FormatException exception)
+                {
+                    throw new CliUsageException(exception.Message + ".");
+                }
+                string token = tokens.Add(owner, scopes, packages);
+                bool publishes = scopes.HasFlag(FrogTokenScopes.Publish);
+                Succeed($"Created a {(publishes ? "publish" : "read")} token for '{owner}'" +
+                        (packages is null ? "" : " (" + string.Join(", ", packages) + ")"),
                 [
                     _out.Bold(token),
                     _out.Dim("Shown once: the registry keeps only its SHA-256, in " + DisplayPath(tokens.FilePath!) + "."),
-                    _out.Dim("Publish with: ") + Code("frog publish --registry <url> --token <token>") + _out.Dim(" (or FROG_TOKEN)."),
+                    publishes
+                        ? _out.Dim("Publish with: ") + Code("frog publish --registry <url> --token <token>") + _out.Dim(" (or FROG_TOKEN).")
+                        : _out.Dim("Store it on each machine that reads: ") + Code("frog login <url>") + _out.Dim(" (reads now need a token)."),
                 ]);
                 return 0;
             case "remove" when owner is not null:
@@ -495,8 +537,16 @@ internal sealed partial class Cli
                     _out.Line($"No tokens in {DisplayPath(tokens.FilePath!)}: create one with frog registry token add <owner>.");
                     return 0;
                 }
-                foreach (string name in tokens.Owners)
-                    _out.Line("  " + name);
+                foreach (FrogRegistryTokens.Entry entry in tokens.Entries.OrderBy(entry => entry.Owner, StringComparer.Ordinal))
+                {
+                    string scope = entry.Scopes switch
+                    {
+                        FrogTokenScopes.Read => "read",
+                        FrogTokenScopes.Publish => "publish",
+                        _ => "read, publish"
+                    };
+                    _out.Line($"  {entry.Owner,-24} {scope,-14} {(entry.Packages is null ? "every package" : string.Join(", ", entry.Packages))}");
+                }
                 return 0;
             default:
                 throw new CliUsageException("expected 'frog registry token add <owner>', 'list' or 'remove <owner>'.");
