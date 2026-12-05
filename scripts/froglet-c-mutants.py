@@ -51,7 +51,8 @@ def mutable_lines(lines, sections):
 def function_lines(lines, names):
     """Indices of the code lines inside the bodies of the named functions (definitions, not declarations)."""
     chosen = []
-    pattern = re.compile(r"^[A-Za-z].*\b(" + "|".join(map(re.escape, names)) + r")\(")
+    # A definition starts a line, or is a `static` one indented inside a macro (the checked arithmetic's).
+    pattern = re.compile(r"^(?:[A-Za-z]|\s+static\b).*\b(" + "|".join(map(re.escape, names)) + r")\(")
     index = 0
     while index < len(lines):
         if pattern.match(lines[index]) and not lines[index].rstrip().endswith(";"):
@@ -80,10 +81,12 @@ def mutants(lines, indices):
             for match in re.finditer(pattern, line):
                 new = line[:match.start()] + replacement + line[match.end():]
                 found.append((index, f"{match.group(0)!r} -> {replacement!r}", new))
-        stripped = line.strip()
+        stripped = line.strip().rstrip("\\").strip()
         if stripped.endswith(";") and not stripped.startswith(("return", "case", "default", "break", "continue")) \
                 and "=" not in stripped.split("(")[0] or re.match(r"^\s*[\w>.\-\[\]]+\s*(\+\+|--|[+\-]?=)", line):
-            found.append((index, "statement deleted", re.sub(r"\S.*", "/* deleted */;", line, count=1)))
+            # A line of a macro keeps its continuation.
+            deleted = re.sub(r"\S.*", "/* deleted */;", line, count=1) + (" \\" if line.rstrip().endswith("\\") else "")
+            found.append((index, "statement deleted", deleted))
     return found
 
 
@@ -165,6 +168,19 @@ class Program:
                            check=True, capture_output=True)
         self.key = (self.compiler, tuple(compile_flags))
 
+    def rebuild(self, header):
+        """--header: the unit and main compiled again against a (mutated) assembled header. False if they do not
+        compile, which kills the mutant."""
+        with open(os.path.join(self.work, "froglet-rt.h"), "w") as handle:
+            handle.write(header)
+        compile_flags = [flag for flag in self.flags if flag not in ("-lm",)]
+        for name in ("unit", "main"):
+            built = subprocess.run([self.compiler, *compile_flags, "-c", name + ".c", "-o", name + ".o"], cwd=self.work,
+                                   capture_output=True)
+            if built.returncode != 0:
+                return False
+        return True
+
     def behaves(self, runtime_object, timeout, explain=False):
         binary = os.path.join(self.work, "program")
         if os.path.exists(binary):
@@ -209,7 +225,12 @@ def runtime_objects(programs, source, work):
     return objects
 
 
-def survives(programs, source, work, timeout):
+def survives(programs, source, work, timeout, header=None):
+    if header is not None:
+        # The header is compiled into every unit and into the runtime: each is rebuilt on the mutant.
+        for program in programs:
+            if not program.rebuild(header):
+                return False
     objects = runtime_objects(programs, source, work)
     for program in programs:
         runtime = objects[program.key]
@@ -229,10 +250,37 @@ def main():
     parser.add_argument("--timeout", type=float, default=60)
     parser.add_argument("--functions", default="",
                         help="comma-separated function names: mutate only their bodies (default: the memory sections)")
+    parser.add_argument("--header", action="store_true",
+                        help="mutate the kept programs' assembled froglet-rt.h (the inline runtime: collections, "
+                             "arithmetic) instead of froglet-rt.c; --functions then names functions of the header")
+    parser.add_argument("--select", default="",
+                        help="a regular expression the kept programs' folder names must match")
+    parser.add_argument("--uses", default="",
+                        help="only the kept programs whose generated unit contains this text (a runtime call)")
     options = parser.parse_args()
 
     with open(options.runtime) as handle:
-        original = handle.read()
+        runtime_source = handle.read()
+    kept = load_programs(options.kept)
+    if options.select:
+        kept = [entry for entry in kept if re.search(options.select, os.path.basename(entry[0]))]
+    if options.uses:
+        def uses(entry):
+            with open(os.path.join(entry[0], "unit.c")) as handle:
+                return options.uses in handle.read()
+        kept = [entry for entry in kept if uses(entry)]
+    if not kept:
+        sys.exit("no kept program in " + options.kept)
+    if options.header:
+        with open(os.path.join(kept[0][0], "froglet-rt.h")) as handle:
+            original = handle.read()
+        # Only programs assembled with the same header: another one would not be the code the mutant changed.
+        def same_header(entry):
+            with open(os.path.join(entry[0], "froglet-rt.h")) as handle:
+                return handle.read() == original
+        kept = [entry for entry in kept if same_header(entry)]
+    else:
+        original = runtime_source
     lines = original.split("\n")
     sections = {
         "start": ["/* ==== worlds:", "/* ---- releasing a dead cell", "/* ---- the root buffer", "/* ---- trial deletion"],
@@ -243,9 +291,6 @@ def main():
         candidates = mutants(lines, function_lines(lines, names))
     else:
         candidates = mutants(lines, mutable_lines(lines, sections))
-    kept = load_programs(options.kept)
-    if not kept:
-        sys.exit("no kept program in " + options.kept)
     rng = random.Random(options.seed)
     rng.shuffle(candidates)
     work = tempfile.mkdtemp(prefix="froglet-mutants-")
@@ -253,8 +298,9 @@ def main():
         chosen = rng.sample(kept, min(options.programs, len(kept)))
         programs = [Program(folder, arguments, runs, os.path.join(work, "programs")) for folder, arguments, runs in chosen]
         # The unmutated runtime must reproduce every recorded run: otherwise a "kill" would mean nothing.
-        if not survives(programs, original, work, options.timeout):
-            objects = runtime_objects(programs, original, work)
+        header = original if options.header else None
+        if not survives(programs, runtime_source, work, options.timeout, header):
+            objects = runtime_objects(programs, runtime_source, work)
             for program in programs:
                 if objects[program.key] is None or not program.behaves(objects[program.key], options.timeout, explain=True):
                     print("  does not reproduce: " + os.path.basename(program.folder))
@@ -265,7 +311,8 @@ def main():
             if time.time() > deadline:
                 break
             mutated = "\n".join(lines[:index] + [new] + lines[index + 1:])
-            if survives(programs, mutated, work, options.timeout):
+            if survives(programs, runtime_source if options.header else mutated, work, options.timeout,
+                        mutated if options.header else None):
                 survived.append((index + 1, description, lines[index].strip()))
             else:
                 killed += 1
@@ -274,7 +321,8 @@ def main():
               f"({sum(len(p.runs) for p in programs)} runs): {killed} killed, {len(survived)} survived "
               f"({100.0 * killed / max(total, 1):.0f} % killed)")
         for line, description, text in survived:
-            print(f"  survived: froglet-rt.c:{line}: {description}: {text}")
+            print(f"  survived: {'froglet-rt.h (assembled)' if options.header else 'froglet-rt.c'}:{line}: "
+                  f"{description}: {text}")
     finally:
         shutil.rmtree(work, ignore_errors=True)
 

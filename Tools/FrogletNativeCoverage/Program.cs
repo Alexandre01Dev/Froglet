@@ -39,6 +39,13 @@ if (args.Length >= 2 && args[0] == "--emit")
     return 0;
 }
 // --functions [--md path]: per-function census (FunctionCensus.cs).
+// --alloc root... [--tsv path]: what each program that compiles whole allocates natively (AllocationCensus).
+if (args.Contains("--alloc"))
+{
+    int at = Array.IndexOf(args, "--tsv");
+    string? tsv = at >= 0 && at + 1 < args.Length ? args[at + 1] : null;
+    return AllocationCensus.Run(args.Where((argument, index) => argument is not ("--alloc" or "--tsv") && (at < 0 || index != at + 1)).ToArray(), tsv);
+}
 if (args.Contains("--functions"))
 {
     int md = Array.IndexOf(args, "--md");

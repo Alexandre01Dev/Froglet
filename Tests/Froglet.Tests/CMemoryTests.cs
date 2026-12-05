@@ -128,6 +128,136 @@ public sealed class CMemoryTests
             """, 3000, "ok 4513500" },
     };
 
+    // Shapes with no cycle, whose counts alone must leave the world empty: the collector need not run.
+    public static TheoryData<string, string, long, string, Allocator> AcyclicPrograms()
+    {
+        TheoryData<string, string, long, string, Allocator> programs = new();
+        foreach (Allocator allocator in new[] { Allocator.SystemWithSanitizers, Allocator.Mimalloc })
+        foreach ((string shape, string source, long argument, string expected) in s_acyclic)
+            programs.Add(shape, source, argument, expected, allocator);
+        return programs;
+    }
+
+    private static readonly (string Shape, string Source, long Argument, string Expected)[] s_acyclic =
+    [
+        // Persistent versions written in place when the local held the only count (`x = x.set(...)`), shared
+        // with versions saved along the way, with counted String elements replaced in place: not a cycle, but the
+        // count of every node and element must stay exact for the world to end empty.
+        ( "persistent versions reused in place", """
+            // Reading by position flattens the map while its only count is the caller's; a later set in place must drop that order.
+            fun keySum(map: PersistentMap<Int, String>): Int {
+                Int sum = 0;
+                for (k in map) { sum += k % 7; }
+                return sum;
+            }
+            fun kernel(iterations: Int): Int {
+                PersistentList<String> names = PersistentList<String>();
+                PersistentMap<Int, String> byKey = PersistentMap<Int, String>();
+                PersistentList<Int> numbers = PersistentList<Int>();
+                PersistentList<String> savedNames = names;
+                PersistentMap<Int, String> savedMap = byKey;
+                PersistentList<Int> savedNumbers = numbers;
+                Int total = 0;
+                Int index = 0;
+                while (index < iterations) {
+                    String name = "n" + str(index % 97);
+                    if (names.length < 300) {
+                        names = names.add(name);
+                        numbers = numbers.add(index);
+                    } else {
+                        names = names.set((index * 31) % 300, name);
+                        numbers = numbers.set((index * 17) % 300, index);
+                    }
+                    byKey = byKey.set(index % 211, name);
+                    if (index % 3 == 0) { byKey = byKey.remove((index * 7) % 211); }
+                    // Six keys whose .NET hash is the same: a collision node, its entries replaced in place.
+                    byKey = byKey.set((index % 6 + 1) * 4294967297, name);
+                    if (index % 7 == 0) { byKey = byKey.remove((index % 6 + 1) * 4294967297); }
+                    if (index % 100 == 0) { total += keySum(byKey); }
+                    if (index % 50 == 0) {
+                        savedNames = names;
+                        savedMap = byKey;
+                        savedNumbers = numbers;
+                    }
+                    total += names[index % names.length].length + numbers[index % numbers.length] % 13 +
+                        (byKey.get(index % 211) ?? "").length + savedNames.length + savedNumbers.length + savedMap.length;
+                    index += 1;
+                }
+                return total;
+            }
+            """, 5000, "ok 3863045"),
+        // Checked +, - and * overflowing, and MIN % -1, inside a try: the error is caught and the loop goes on, so the
+        // failing branch of every checked operation runs, and leaves nothing behind.
+        ("arithmetic overflow caught", """
+            fun step(a: Int, b: Int, op: Int): Int {
+                if (op == 0) { return a + b; }
+                if (op == 1) { return a - b; }
+                if (op == 2) { return a * b; }
+                return a % b;
+            }
+            fun kernel(iterations: Int): Int {
+                Int caught = 0;
+                Int total = 0;
+                Int index = 0;
+                while (index < iterations) {
+                    Int op = index % 4;
+                    Int a = index;
+                    Int b = 7;
+                    if (index % 3 == 0) {
+                        a = 9223372036854775807 - index % 2;
+                        if (op == 1 || op == 3) { a = -9223372036854775807 - 1; }
+                        b = 2;
+                        if (op == 3 && index % 24 == 3) { b = -1; }
+                        if (op == 3 && index % 24 != 3) { b = 3; }
+                    }
+                    try {
+                        total = (total + step(a, b, op) % 1000) % 1000000;
+                    } catch (e) {
+                        caught += 1;
+                    }
+                    index += 1;
+                }
+                return caught * 1000000 + total;
+            }
+            """, 600, "ok 175106948"),
+    ];
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void AnAcyclicShapeLeaksNothingWhenAnAllocationFails(int shape)
+    {
+        // Each shape run with allocations failing one at a time at a sample of points and at random from five seeds,
+        // under ASan and UBSan: whatever the run's answer, nothing it built is left alive — an element handed to a
+        // persistent collection whose copy failed included.
+        (string name, string source, long argument, _) = s_acyclic[shape];
+        if (Build(source, Allocator.SystemWithSanitizers, MainReporting) is not { } program)
+            return;
+        using (program)
+        {
+            long allocations = program.Run(argument).Value("allocations");
+            List<Dictionary<string, string>> runs = [];
+            for (long at = 1; at <= allocations; at += Math.Max(1, allocations / 40))
+                runs.Add(new() { ["FROGLET_FAIL_ALLOC_AT"] = at.ToString(System.Globalization.CultureInfo.InvariantCulture) });
+            for (int seed = 1; seed <= 5; seed++)
+                runs.Add(new() { ["FROGLET_FAIL_ALLOC_ONE_IN"] = "50", ["FROGLET_FAIL_ALLOC_SEED"] = seed.ToString(System.Globalization.CultureInfo.InvariantCulture) });
+            foreach (Dictionary<string, string> environment in runs)
+            {
+                string setting = string.Join(" ", environment.Select(pair => pair.Key + "=" + pair.Value));
+                Report report = program.Run(argument, environment);
+                Assert.DoesNotContain("AddressSanitizer", report.Output);
+                Assert.DoesNotContain("runtime error:", report.Output);
+                Assert.True(report.Leaked == 0, $"{name} with {setting} leaked:\n{report.Output}");
+                Assert.True(report.Value("drained_live_blocks") == 0, $"{name} with {setting}:\n{report.Output}");
+            }
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(AcyclicPrograms))]
+    public void NoAcyclicShapeLeaks(string shape, string source, long argument, string expected, Allocator allocator) =>
+        AssertNoLeak(shape, source, argument, expected, allocator, cycles: false);
+
     [Theory]
     [MemberData(nameof(LeakPrograms))]
     public void NoCycleShapeLeaksOnTheCLibrarysMalloc(string shape, string source, long argument, string expected) =>
@@ -138,7 +268,8 @@ public sealed class CMemoryTests
     public void NoCycleShapeLeaksOnMimalloc(string shape, string source, long argument, string expected) =>
         AssertNoLeak(shape, source, argument, expected, Allocator.Mimalloc);
 
-    private static void AssertNoLeak(string shape, string source, long argument, string expected, Allocator allocator)
+    private static void AssertNoLeak(string shape, string source, long argument, string expected, Allocator allocator,
+        bool cycles = true)
     {
         if (Build(source, allocator, MainReporting) is not { } program)
             return;
@@ -147,7 +278,8 @@ public sealed class CMemoryTests
             Report report = program.Run(argument);
             Assert.True(expected == report.Answer, $"{shape}: {report.Answer}\n{report.Output}");
             Assert.True(report.Leaked == 0, $"{shape} leaked:\n{report.Output}");
-            Assert.True(report.Value("collections") > 0, $"{shape}: the collector never ran\n{report.Output}");
+            if (cycles)
+                Assert.True(report.Value("collections") > 0, $"{shape}: the collector never ran\n{report.Output}");
             // Every block of the world was given back: what is left once the pool is drained is nothing at all.
             Assert.True(report.Value("drained_live_blocks") == 0, $"{shape}:\n{report.Output}");
             Assert.Equal(0, report.Value("drained_bytes"));
