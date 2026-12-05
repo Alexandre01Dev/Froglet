@@ -77,6 +77,7 @@ typedef struct ffm_gov_state {
     int64_t events_dropped;
     int32_t woken;
     int32_t level;
+    uint32_t resets; /* how many times ffm_govern reset the level */
 } ffm_gov_state;
 
 static ffm_mutex ffm_mu = FFM_MUTEX_INIT; /* one lock for the slots: every callback is short */
@@ -205,13 +206,15 @@ FFM_EXPORT int32_t ffm_gov_woken(int64_t gov) {
  * another is needed). The pressure level is reset too, so that after the pass ffm_gov_level says what this pass took
  * into account (FM_EV_PRESSURE sets it): a system signal is one-shot, consumed by the next pass, and re-sent by the
  * watcher while the pressure lasts. When no pass ran (another thread's is running), the level is put back, unless
- * that pass has set it meanwhile. */
+ * another ffm_govern has reset it since (the running pass's level is then the one to keep). */
 FFM_EXPORT int32_t ffm_govern(int64_t gov) {
     ffm_lock(&ffm_mu);
     ffm_gov_state *s = ffm_find_locked(gov);
     int32_t before = FM_PRESSURE_NONE;
+    uint32_t mine = 0;
     if (s) {
         before = s->level;
+        mine = ++s->resets;
         s->woken = 0;
         s->level = FM_PRESSURE_NONE;
     }
@@ -220,7 +223,7 @@ FFM_EXPORT int32_t ffm_govern(int64_t gov) {
     if (r == FM_E_BUSY) {
         ffm_lock(&ffm_mu);
         s = ffm_find_locked(gov);
-        if (s && s->level == FM_PRESSURE_NONE) s->level = before;
+        if (s && s->resets == mine && s->level == FM_PRESSURE_NONE) s->level = before;
         ffm_unlock(&ffm_mu);
     }
     return r;

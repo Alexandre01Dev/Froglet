@@ -5,6 +5,15 @@ import frog_memory.{Governor, Node, Account, currentThread};
 
 fun decoder(gov: Int, toMain: WorkerChannel<Int>, fromMain: WorkerChannel<Int>): String {
     var view = Governor.attach(gov, 2);             // this thread's tag: 2
+    try {
+        return decode(view, toMain, fromMain);
+    } catch (error: Error) {
+        view.dispose();                             // a view is disposed on every exit path
+        throw error;
+    }
+}
+
+fun decode(view: Governor, toMain: WorkerChannel<Int>, fromMain: WorkerChannel<Int>): String {
     var tiles = view.root().account("decoded tiles");
     Int me = currentThread();
     Bool onThisThread = false;
@@ -32,7 +41,7 @@ Int workerThread = toMain.receiveBlocking();
 print("the worker is another thread:", workerThread != currentThread());
 gov.govern();                                       // 900 > 800: a release of 100, posted for thread 2
 print("jobs the main thread runs:", gov.runJobs());
-print("jobs waiting for the worker:", Governor.attach(gov.handle, 2).waiting());
+print("jobs waiting for the worker:", Governor.attach(gov.handle, 2).waiting());   // a view that only reads
 fromMain.sendBlocking(1);
 print("jobs the worker ran:", toMain.receiveBlocking());
 fromMain.sendBlocking(0);

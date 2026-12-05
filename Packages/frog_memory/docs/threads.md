@@ -52,11 +52,15 @@ In this package:
   watcher's thread do the same. The pass itself runs where `tick()` or `govern()` is called.
 - **One pass at a time.** `govern()` returns false when another thread's pass is running; `tick()` on that thread
   will post the jobs.
-- **One live view per tag.** Jobs are queued by tag, and the view that takes a job runs the function registered
-  through it: two views of the same tag take each other's jobs, and a job taken by the view that does not have its
-  function gives nothing back (a stop taken that way is lost). Give each worker its own tag.
-- **A view's `dispose()` removes what it registered.** The releasers and stops registered through it are removed
-  in frog-memory too (the accounts and nodes stay, without them), so no job is posted for a tag nobody drains.
+- **One working view per tag.** Jobs are queued by tag, and the view that takes a job runs the function registered
+  through it: two views of the same tag that run jobs or register functions take each other's jobs, and a job taken
+  by the view that does not have its function gives nothing back (a stop taken that way is lost). Give each worker
+  its own tag. A view used only to read (`waiting()`, `stats()`) takes nothing and is harmless.
+- **Dispose a view on every exit path.** Its `dispose()` removes the releasers and stops registered through it, in
+  frog-memory too (the accounts and nodes stay, without them). A view never disposed, say by a worker that stops on
+  an error, leaves them registered: frog-memory goes on asking those accounts, and their jobs wait for a tag nobody
+  drains, so they take the deficit from the live releasers until each job times out, pass after pass. Catch,
+  dispose, and throw again, as below.
 - **The owner outlives its views.** `Governor.dispose()` on the owner destroys the governor; a worker's view must be
   done with it first (`examples/worker.flet` joins the worker before disposing).
 - **An error in a releaser** ends its job with 0 bytes given back (so the account is asked again at a later pass),
@@ -67,14 +71,19 @@ In this package:
 ```froglet
 fun decoder(gov: Int, ready: WorkerChannel<Int>, go: WorkerChannel<Int>): Int {
     var view = Governor.attach(gov, 2);          // this thread's tag
-    var tiles = view.root().account("tiles");     // tag 2
-    tiles.setReleaser(fun(max: Int): Int { tiles.sub(max); return max; });
-    tiles.add(900);
-    ready.sendBlocking(1);
-    go.receiveBlocking();
-    Int ran = view.runJobs();                     // runs here, on the worker's OS thread
-    view.dispose();                               // a view only forgets
-    return ran;
+    try {
+        var tiles = view.root().account("tiles"); // tag 2
+        tiles.setReleaser(fun(max: Int): Int { tiles.sub(max); return max; });
+        tiles.add(900);
+        ready.sendBlocking(1);
+        go.receiveBlocking();
+        Int ran = view.runJobs();                 // runs here, on the worker's OS thread
+        view.dispose();                           // removes the releaser it registered
+        return ran;
+    } catch (error: Error) {
+        view.dispose();                           // on every exit path
+        throw error;
+    }
 }
 ```
 
