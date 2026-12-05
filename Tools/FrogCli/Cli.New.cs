@@ -22,6 +22,13 @@ internal sealed partial class Cli
         if (_args.Positionals.Count > 1)
             throw new CliUsageException($"one project at a time: frog new {_args.Positionals[0]}");
         string? given = _args.Positionals.FirstOrDefault();
+        // frog new --gui: the same questions in the project window, which then runs frog new --from-json.
+        if (_args.Flag("gui"))
+        {
+            if (_args.Flag("from-json") || _args.Flag("wizard"))
+                throw new CliUsageException("--gui opens the project window: it takes neither --wizard nor --from-json.");
+            return await ProjectWindow(creating: true);
+        }
         // frog new [folder] --from-json: the project window's form, as JSON on the standard input.
         if (_args.Flag("from-json"))
         {

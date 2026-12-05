@@ -197,6 +197,24 @@ public sealed class FrogProjectCreatorCliTests : IDisposable
         Assert.Contains("run frog new in a terminal to answer a few questions", run.Error);
     }
 
+    [Fact(Timeout = Timeout)]
+    public async Task GuiOpensTheProjectWindowForANewProjectAndForSettings()
+    {
+        // The window is not built yet: both say so, write nothing, and point at the terminal's equivalent.
+        FrogRun creating = await Frog(null, null, "new", "--gui");
+        ExpectExit(1, creating);
+        Assert.Contains("frog new asks the same questions in the terminal", creating.Error);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(_folder.Path).Where(entry => !entry.EndsWith("frog-home", StringComparison.Ordinal)));
+
+        ExpectExit(0, await Frog(null, null, "new", "pond"));
+        FrogRun editing = await Frog("pond", null, "config", "--gui");
+        ExpectExit(1, editing);
+        Assert.Contains("frog config edits the same settings in the terminal", editing.Error);
+
+        FrogRun both = await Frog(null, "{}", "new", "--gui", "--from-json");
+        ExpectExit(64, both);
+    }
+
     private static string[] Items(JsonElement value) =>
         value.TryGetProperty("items", out JsonElement items) ? items.EnumerateArray().Select(item => item.GetString()!).ToArray() : [];
 

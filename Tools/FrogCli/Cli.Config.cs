@@ -437,11 +437,22 @@ internal sealed partial class Cli
 
     // ───────────────────────────── the window ─────────────────────────────
 
-    /// <summary><c>frog config --gui</c>: the project window (Tools/FrogProjects), in FrogLight.</summary>
-    private Task<int> ConfigWindow()
+    /// <summary><c>frog config --gui</c>: the project window on this project's settings.</summary>
+    private Task<int> ConfigWindow() => ProjectWindow(creating: false);
+
+    /// <summary>
+    /// The project window (Tools/FrogProjects, .fletx and MOSS) in FrogLight: <c>frog new --gui</c> opens it on a new
+    /// project's form, <c>frog config --gui</c> on the current project's settings. It changes nothing itself: it asks
+    /// this frog (<c>frog new --from-json</c>, <c>frog config list|apply --json</c>), so it agrees with the terminal.
+    /// </summary>
+    private Task<int> ProjectWindow(bool creating)
     {
-        Fail("The project window is not installed", "frog config --gui opens the project window in FrogLight.",
-            "Install it with frog setup; until then, frog config edits the same settings in the terminal.");
+        string command = creating ? "frog new --gui" : "frog config --gui";
+        string terminal = creating
+            ? "until then, frog new asks the same questions in the terminal."
+            : "until then, frog config edits the same settings in the terminal.";
+        Fail("The project window is not installed", $"{command} opens the project window in FrogLight.",
+            "Install it with frog setup; " + terminal);
         return Task.FromResult(FailureExitCode);
     }
 }

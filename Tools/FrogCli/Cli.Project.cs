@@ -136,6 +136,7 @@ internal sealed partial class Cli
             "  --wizard                     ask the questions even with a name or no terminal",
             "  --json                       print what was made as JSON",
             "  --from-json                  read the answers as JSON on stdin (the project window's form)",
+            "  --gui                        ask them in the project window instead (frog config --gui edits later)",
             "",
             "frog new language <id> [--extension .ext] adds a language package to the current",
             "project: .froglet/languages/<id>/, served by froglet-lsp in every editor.",
