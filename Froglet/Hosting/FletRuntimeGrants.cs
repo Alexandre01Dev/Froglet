@@ -207,6 +207,8 @@ public sealed class FletRuntimeGrants
         if (_unrestricted)
             return null;
         string verb = write ? "write" : "read";
+        if (path.Contains('\0'))
+            return $"'{path.Replace("\0", "\\0", StringComparison.Ordinal)}' is not a path: it holds a NUL character.";
         if (IsDeviceOrShare(path))
             return $"'{path}' is a device or a network share, which is never granted.";
         string resolved;
@@ -228,13 +230,18 @@ public sealed class FletRuntimeGrants
         if (write && _readFolders.Any(folder => IsUnder(resolved, folder)))
             return $"'{path}' may only be read: it is in a 'capability fs-read' folder; add '{line}' to froglet.fletproj to change it.";
         if (folders.Count == 0)
-            return $"files are not granted: '{path}' cannot be {verb}; add '{line}' to froglet.fletproj.";
+            return $"files are not granted: '{path}' cannot be {(write ? "written" : "read")}; add '{line}' to froglet.fletproj.";
         return $"'{path}' is outside the folders granted to {verb} ({string.Join(", ", folders)}); add '{line}' to froglet.fletproj.";
     }
 
     private static bool TryResolveFolder(string word, string baseDirectory, out string? folder, out string? error)
     {
         folder = null;
+        if (word.Contains('\0'))
+        {
+            error = $"'{word.Replace("\0", "\\0", StringComparison.Ordinal)}' is not a folder: it holds a NUL character.";
+            return false;
+        }
         if (IsDeviceOrShare(word))
         {
             error = $"'{word}' is a device or a network share, which is never granted.";
