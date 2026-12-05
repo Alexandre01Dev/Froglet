@@ -33,8 +33,12 @@ counts, dates and addresses formatted and checked there, the components only lay
 reaches them as a tree of a closed list of kinds (`SafeMarkdown.Model`), never as HTML. Building the registry needs a
 LilyFrame checkout (`LILYFRAME_ROOT`) for the Froglet web compiler and MOSS. Light by default, dark by
 `prefers-color-scheme` or the reader's toggle, AA contrast, down to 360 px, reduced motion respected. `theme-init.js` and `app.js` only enrich pages (copy buttons, the theme toggle, `/` and
-Ctrl+K to search); every page works without them, and they build elements without HTML strings. The CSP allows
-scripts, styles and images from the site's own files only (`script-src 'self'`, nothing inline, no `eval`). Froglet
+Ctrl+K to search, suggestions under both search boxes); every page works without them, and they build elements
+without HTML strings. The suggestions are `GET /search/suggest?q=` (JSON: the query as read, cut to 200 characters,
+and the search's first 8 hits in its order, each with its name, latest version and description); the boxes become
+ARIA comboboxes (arrows, Enter opens the package, Escape closes), each option a copy of the list's hidden
+model option, filled as text. The CSP allows scripts, styles and images from the site's own files
+only (`script-src 'self'`, nothing inline, no `eval`), and requests to the site only (`connect-src 'self'`). Froglet
 code is coloured on the server by the compiler's own lexer (`Web/Ui.cs`, `FrogletHighlighter`). Package pages have
 tabs (Readme, Versions, Dependencies, Dependents, Docs) and a metadata card; docs pages three columns (navigation,
 content at 75 characters, On this page). `Web/frog-docs-style.css` is the same design for frog-docs' own

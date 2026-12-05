@@ -596,6 +596,7 @@ public static partial class RegistryApp
         Pages pages = app.Services.GetRequiredService<Pages>();
         app.MapGet("/", Run(pages.Home));
         app.MapGet("/search", Run(pages.Search));
+        app.MapGet("/search/suggest", Run(pages.Suggest));
         app.MapGet("/packages/{name}", (HttpContext context, string name) => pages.Package(context, name, null));
         app.MapGet("/packages/{name}/settings", (HttpContext context, string name) => pages.Settings(context, name));
         app.MapGet("/packages/{name}/{version}", (HttpContext context, string name, string version) => pages.Package(context, name, version));

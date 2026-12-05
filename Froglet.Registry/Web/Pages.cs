@@ -67,6 +67,29 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
         return Show("Search " + query, "SearchPage", model);
     }
 
+    /// <summary>How many suggestions a search box shows under it.</summary>
+    public const int SuggestLimit = 8;
+
+    /// <summary>
+    /// The search boxes' suggestions (app.js), as JSON: the first packages the search page would list for the same
+    /// text, in the same order, with what their cards show of them. The query comes back as it was read (cut to 200
+    /// characters), so that the script keeps only the answer to what the box holds now. An empty query has none.
+    /// </summary>
+    public async Task<IResult> Suggest(HttpContext context)
+    {
+        string query = context.Request.Query["q"].ToString();
+        if (query.Length > 200)
+            query = query[..200];
+        List<Suggestion> hits = [];
+        if (query.Trim().Length > 0)
+        {
+            foreach (PackageSummary hit in await Store.SearchAsync(query, SuggestLimit, context.RequestAborted))
+                if (hit.Latest is not null)
+                    hits.Add(new Suggestion(hit.Name, hit.Latest, hit.Description ?? ""));
+        }
+        return Results.Text(SiteUi.ToJson(new Suggestions(query, hits)), "application/json; charset=utf-8");
+    }
+
     // ───────────────────────────── package page ─────────────────────────────
 
     private static readonly string[] TabKeys = ["readme", "code", "versions", "dependencies", "dependents"];

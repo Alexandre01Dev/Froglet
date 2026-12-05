@@ -130,9 +130,13 @@ MUTANTS = [
     ("M86", "Froglet.Registry/Store/Repository.cs", "                if (row.Name == name)\n                    return row;\n", "", "an exact reservation loses to a prefix"),
     ("M87", "Froglet.Registry/Program.cs", "return stem.Length is > 0 and <= 64 && stem[0] is >= 'a' and <= 'z' &&", "return stem.Length <= 64 &&", "'*' alone (every name) reservable"),
     ("M88", "Froglet.Registry/Program.cs", "string stem = name.EndsWith('*') ? name[..^1] : name;", "string stem = name.TrimEnd('*');", "'frog**' reservable"),
-    ("M89", "Froglet.Registry/Security/SafeMarkdownModel.cs", "            if (_depth >= MaxModelDepth)\n                return Text(\"…\");", "            if (false)\n                return Text(\"…\");", "a Markdown model nested without bound"),
-    ("M90", "Froglet.Registry/Security/SafeMarkdownModel.cs", "        catch (ArgumentException)\n", "        catch (ArgumentException) when (false)\n", "Markdown nested past Markdig's limit fails the page"),
-    ("M91", "Froglet.Registry/Security/SafeMarkdownModel.cs", "private bool Full => _nodes > MaxModelNodes;", "private bool Full => false;", "a Markdown model of any size"),
+    ("M120", "Froglet.Registry/Security/SafeMarkdownModel.cs", "            if (_depth >= MaxModelDepth)\n                return Text(\"…\");", "            if (false)\n                return Text(\"…\");", "a Markdown model nested without bound"),
+    ("M121", "Froglet.Registry/Security/SafeMarkdownModel.cs", "        catch (ArgumentException)\n", "        catch (ArgumentException) when (false)\n", "Markdown nested past Markdig's limit fails the page"),
+    ("M122", "Froglet.Registry/Security/SafeMarkdownModel.cs", "private bool Full => _nodes > MaxModelNodes;", "private bool Full => false;", "a Markdown model of any size"),
+    ("M123", "Froglet.Registry/Web/WebAuth.cs", "connect-src 'self'; form-action", "connect-src *; form-action", "a page's scripts may send requests anywhere"),
+    ("M124", "Froglet.Registry/Web/WebAuth.cs", "font-src 'self'; connect-src 'self'; form-action", "font-src 'self'; form-action", "a page's requests left to default-src (the suggestions refused)"),
+    ("M125", "Froglet.Registry/Web/Pages.cs", "        if (query.Length > 200)\n            query = query[..200];\n        List<Suggestion> hits", "        List<Suggestion> hits", "a suggestion query of any length, echoed whole"),
+    ("M126", "Froglet.Registry/Web/Pages.cs", "\"application/json; charset=utf-8\"", "\"text/html; charset=utf-8\"", "the suggestions' answer (the query echoed) served as a document"),
 ]
 
 

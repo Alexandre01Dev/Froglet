@@ -3,7 +3,7 @@ include std.dom;
 include std.ui;
 include "site.moss" as s;
 include model as m;
-import parts.{Icon, Install, Hash, Empty, PillOf};
+import parts.{Icon, Install, Hash, Empty, PillOf, SuggestList};
 
 /// Package cards in a grid, or what to do when there is none.
 export fun Cards(cards: List<m.Card>): Node {
@@ -22,7 +22,7 @@ export fun HomeBody(model: m.HomeModel): List<Node> {
         <section class={s.hero}>
             <h1 class={s.heroTitle}>Packages for Froglet</h1>
             <p class={s.heroLead}>Libraries signed by their publishers and checked by <code>frog</code> before anything is installed. Nothing runs at install time.</p>
-            <form class={s.heroForm} action="/search" method="get" role="search"><Icon name="search" cls={s.heroIcon}/><label class={s.srOnly} for="hero-search">Search packages</label><input id="hero-search" class={s.heroInput} type="search" name="q" placeholder="Search packages by name, keyword or description" maxlength="200"/></form>
+            <form class={s.heroForm} action="/search" method="get" role="search"><Icon name="search" cls={s.heroIcon}/><label class={s.srOnly} for="hero-search">Search packages</label><input id="hero-search" class={s.heroInput} type="search" name="q" placeholder="Search packages by name, keyword or description" maxlength="200" autocomplete="off" data-suggest="hero-search-list"/><SuggestList id="hero-search-list" hero={true}/></form>
             <Install command="frog add <package>" hero={true}/>
             <dl class={s.stats}>
                 <div class={s.stat}><dt class={s.statLabel}>Packages</dt><dd class={s.statValue}>{model.packages}</dd></div>

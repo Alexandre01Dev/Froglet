@@ -58,7 +58,79 @@ async function headerSearch(page, url) {
   return problems;
 }
 
-const CHECKS = { "header-search": headerSearch };
+/**
+ * The suggestions under both search boxes (app.js): typing "lz" lists lz4_block under the box, as wide as the box and
+ * inside the page; the arrows select it (aria-selected, aria-activedescendant), Enter opens its page, Escape closes the
+ * list; and the page's policy lets the request through (no CSP report in the console). Needs the fixture's packages.
+ */
+async function searchSuggest(page, url) {
+  const problems = [];
+  const refused = [];
+  page.on("console", (message) => { if (/Content Security Policy|Refused to connect/i.test(message.text())) refused.push(message.text()); });
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const box of ["site-search", "hero-search"]) {
+      const where = `${width} px #${box}`;
+      await page.goto(url + "/");
+      const input = page.locator("#" + box);
+      await input.click();
+      await input.pressSequentially("lz", { delay: 30 });
+      const list = page.locator(`#${box}-list`);
+      try {
+        await list.locator('[role="option"]').first().waitFor({ state: "visible", timeout: 5000 });
+      } catch {
+        problems.push(`${where}: no suggestion shown for "lz"`);
+        continue;
+      }
+      const shown = await page.evaluate((id) => {
+        const input = document.getElementById(id);
+        const list = document.getElementById(id + "-list");
+        const field = input.getBoundingClientRect();
+        const box = list.getBoundingClientRect();
+        const first = list.querySelector('[role="option"]');
+        return {
+          names: [...list.querySelectorAll('[role="option"] [data-name]')].map((name) => name.textContent),
+          href: first.querySelector("a").getAttribute("href"),
+          expanded: input.getAttribute("aria-expanded"),
+          field: { left: field.left, right: field.right, bottom: field.bottom },
+          box: { left: box.left, right: box.right, top: box.top },
+          inside: box.left >= 0 && box.right <= document.documentElement.clientWidth,
+          onTop: document.elementFromPoint(box.left + box.width / 2, box.top + 12)?.closest("#" + id + "-list") !== null,
+        };
+      }, box);
+      if (shown.names[0] !== "lz4_block") problems.push(`${where}: the first suggestion is ${JSON.stringify(shown.names[0])}, not lz4_block`);
+      if (shown.href !== "/packages/lz4_block") problems.push(`${where}: the first suggestion links to ${shown.href}`);
+      if (shown.expanded !== "true") problems.push(`${where}: aria-expanded is ${shown.expanded} with the list shown`);
+      if (shown.box.top < shown.field.bottom) problems.push(`${where}: the list starts at ${shown.box.top}, over the box (bottom ${shown.field.bottom})`);
+      if (Math.abs(shown.box.left - shown.field.left) > 1 || Math.abs(shown.box.right - shown.field.right) > 1)
+        problems.push(`${where}: the list spans ${shown.box.left}–${shown.box.right}, the box ${shown.field.left}–${shown.field.right}`);
+      if (!shown.inside) problems.push(`${where}: the list leaves the page (${shown.box.left}–${shown.box.right})`);
+      if (!shown.onTop) problems.push(`${where}: something is drawn over the list`);
+
+      await input.press("ArrowDown");
+      const chosen = await page.evaluate((id) => {
+        const input = document.getElementById(id);
+        const first = document.querySelector(`#${id}-list [role="option"]`);
+        return { selected: first.getAttribute("aria-selected"), active: input.getAttribute("aria-activedescendant"), id: first.id };
+      }, box);
+      if (chosen.selected !== "true" || chosen.active !== chosen.id)
+        problems.push(`${where}: ArrowDown left aria-selected ${chosen.selected}, aria-activedescendant ${chosen.active} (option ${chosen.id})`);
+
+      await input.press("Escape");
+      if (await list.isVisible()) problems.push(`${where}: Escape left the list shown`);
+      if ((await input.inputValue()) !== "lz") problems.push(`${where}: Escape changed the box's text`);
+
+      // Closed, the first ArrowDown opens the list on its first option.
+      await input.press("ArrowDown");
+      await Promise.all([page.waitForURL(url + "/packages/lz4_block", { timeout: 5000 }).catch(() => {}), input.press("Enter")]);
+      if (new URL(page.url()).pathname !== "/packages/lz4_block") problems.push(`${where}: Enter on the first suggestion went to ${page.url()}`);
+    }
+  }
+  if (refused.length > 0) problems.push(`the page's policy refused: ${refused[0]}`);
+  return problems;
+}
+
+const CHECKS = { "header-search": headerSearch, "search-suggest": searchSuggest };
 
 async function main() {
   const options = parse(process.argv.slice(2));

@@ -62,7 +62,10 @@ public sealed partial class WebSecurityTests
     [GeneratedRegex("href=\"([^\"]*)\"")]
     private static partial Regex Href();
 
-    /// <summary>Scripts from the site's own files only: never inline, never eval, never from elsewhere.</summary>
+    /// <summary>
+    /// Scripts from the site's own files only: never inline, never eval, never from elsewhere; requests (the search
+    /// suggestions) to the site only.
+    /// </summary>
     internal static void AssertStrictPolicy(string csp)
     {
         // A page may frame the run origin (runnable examples), and nothing else from elsewhere.
@@ -70,6 +73,9 @@ public sealed partial class WebSecurityTests
         Assert.True(frames.Success, csp);
         Assert.Matches("^('none'|https?://run\\.[a-z0-9.-]+(:[0-9]+)?)$", frames.Groups[1].Value);
         csp = csp.Replace(frames.Value, "", StringComparison.Ordinal);
+        System.Text.RegularExpressions.Match connect = System.Text.RegularExpressions.Regex.Match(csp, "connect-src ([^;]*);");
+        Assert.True(connect.Success, csp);
+        Assert.Equal("'self'", connect.Groups[1].Value);
         Assert.Contains("default-src 'none'", csp);
         Assert.Contains("script-src 'self';", csp);
         Assert.DoesNotContain("unsafe-inline", csp);

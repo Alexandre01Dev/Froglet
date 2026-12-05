@@ -20,6 +20,12 @@ public static class SiteModels
 
     public sealed record SearchModel(Chrome Chrome, string Query, string Count, IReadOnlyList<Card> Hits);
 
+    /// <summary>One suggestion under a search box (not a page's model: <see cref="Pages.Suggest"/>'s JSON).</summary>
+    public sealed record Suggestion(string Name, string Version, string Description);
+
+    /// <summary>What <c>/search/suggest</c> answers: the query it read and its first hits.</summary>
+    public sealed record Suggestions(string Query, IReadOnlyList<Suggestion> Hits);
+
     public sealed record KeyRow(string KeyId, string Short, string Label, string Created, string? Revoked, string Csrf);
 
     public sealed record PublisherModel(Chrome Chrome, string Name, bool Verified, string Since, string VerifiedOn,

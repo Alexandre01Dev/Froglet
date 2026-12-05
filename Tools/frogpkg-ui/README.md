@@ -136,8 +136,9 @@ Run it with the OLD build on both sides (two servers, two copies): every pair mu
 
 ## Layout checks
 
-A pixel comparison proves that nothing moved; it cannot say that something sits where it should. `layout-checks.mjs`
-measures that on one running build (any store, the fixture's copy will do), in the same Chromium:
+A pixel comparison proves that nothing moved; it cannot say that something sits where it should, or that it
+answers the keys. `layout-checks.mjs` checks that on one running build serving a copy of the fixture, in the same
+Chromium:
 
 ```bash
 cd $H
@@ -149,6 +150,7 @@ Each check prints `ok` or what is wrong, with the measures; the exit code is 1 w
 | Check | What it requires |
 |---|---|
 | `header-search` | at 1280 and 390 px, on the home page and on a search with a long query: the header's search text starts at least 4 px right of the magnifier and, where the `/` key is shown, ends at least 4 px left of it |
+| `search-suggest` | at 1280 and 390 px, in the header's box and the home page's: typing `lz` lists `lz4_block` first (the fixture's packages), linked to its page, under the box, as wide as it, inside the page and over the rest; `aria-expanded` true; ArrowDown selects it (`aria-selected`, `aria-activedescendant`); Escape hides the list and keeps the text; Enter on it opens `/packages/lz4_block`; the page's policy refuses no request |
 
 A check is written to fail on the build that had the bug: `header-search` fails on the site before the fix (the text
 started under the magnifier and ran under the `/` key).
