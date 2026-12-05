@@ -234,6 +234,101 @@ public sealed class WebBuildTests
         }
         """, expectedError: "FLET2029");
 
+    // ───────────────────────────── List.sort and now() ─────────────────────────────
+
+    [Fact]
+    public async Task ListSort_OrdersAsTheVirtualMachineCallForCall() => await AssertSamePrints(
+        """
+        record Entry { key: Int, tag: String }
+        fun byLength(a: String, b: String): Int { return a.length - b.length; }
+        export fun main() {
+            List<Int> ints = [5, -3, 9, 0, 9, -3, 2, -9223372036854775807, 9223372036854775807];
+            ints.sort();
+            List<Float> floats = [2.5, -1.0, 0.0, -0.0, 3.25, -7.5, 1000000.5, -0.001];
+            floats.sort();
+            List<String> words = ["pear", "Apple", "apple", "", "Zebra", "é", "zz", "app", "日本", "€"];
+            words.sort();
+            List<Int> none = [];
+            none.sort();
+            List<String> one = ["solo"];
+            one.sort();
+            print(ints);
+            print(floats);
+            print(words);
+            print(none, one, none.length, one.length);
+            var entries = [Entry(key: 2, tag: "a"), Entry(key: 1, tag: "b"), Entry(key: 2, tag: "c"),
+                Entry(key: 1, tag: "d"), Entry(key: 0, tag: "e"), Entry(key: 2, tag: "f")];
+            entries.sort(fun(x: Entry, y: Entry): Int { return x.key - y.key; });
+            var tags = "";
+            for (entry in entries) { tags = tags + entry.tag; }
+            print(tags);
+            List<Int> descending = [3, 1, 2, 3, 1];
+            descending.sort(fun(a, b) => b - a);
+            print(descending);
+            var calls = 0;
+            var seen = "";
+            List<String> names = ["delta", "alpha", "charlie", "bravo", "echo", "fox"];
+            names.sort(fun(a: String, b: String): Int {
+                calls += 1;
+                seen = seen + a.substring(0, 1) + b.substring(0, 1) + " ";
+                return a.length - b.length;
+            });
+            print(names, calls, seen);
+            List<String> sizes = ["ccc", "a", "bb", "d", "ee"];
+            sizes.sort(byLength);
+            print(sizes);
+            List<Int> keys = [];
+            for (i in 0..2000) { keys.add((i * 7919) % 1000); }
+            keys.sort(fun(a: Int, b: Int): Int { return a / 10 - b / 10; });
+            var stable = true;
+            for (i in 1..2000) {
+                if (keys[i - 1] / 10 > keys[i] / 10) { stable = false; }
+            }
+            print(stable, keys[0], keys[1], keys[2], keys[1999]);
+        }
+        """);
+
+    [Fact]
+    public async Task ListSort_AFailingComparatorFailsAsTheVirtualMachine() => await AssertSamePrints(
+        """
+        export fun main() {
+            List<Int> values = [3, 1, 2];
+            print("before");
+            values.sort(fun(a: Int, b: Int): Int {
+                if (a == 2 || b == 2) { panic("no twos"); }
+                return a - b;
+            });
+            print(values);
+        }
+        """, expectedError: "FLET2010");
+
+    [Theory]
+    [InlineData("List<Int> values = [3, 1, 2];\nvalues.sort(fun(a: Int, b: Int): Int { values.add(0); return a - b; });", "FLET2504")]
+    [InlineData("List<Int> values = [3, 1, 2];\nAny later = fun(a, b) => \"later\";\nvalues.sort(later);", "FLET3002")]
+    [InlineData("List<Int> values = [3, 1, 2];\nAny five = 5;\nvalues.sort(five);", "FLET2028")]
+    [InlineData("List<Any> mixed = [1, \"one\"];\nmixed.sort();", "FLET2508")]
+    [InlineData("List<Int> values = [2, 1];\nfor (value in values) { values.sort(); }", "FLET2504")]
+    public async Task ListSort_RefusesAsTheVirtualMachine(string body, string code) =>
+        await AssertSamePrints("export fun main() {\n" + body + "\n}", expectedError: code);
+
+    [Fact]
+    public async Task Now_CountsSecondsForwardFromItsFirstReading()
+    {
+        // The clock's readings differ from run to run, so only what they mean is compared: a Duration in seconds,
+        // never negative and never going backwards (the VM counts from its first use in the test process).
+        const string source = """
+            export fun main() {
+                var first = now();
+                var total = 0;
+                for (i in 0..2000) { total += i; }
+                var second = now();
+                print(first >= 0s, second >= first, second - first < 5s, total);
+            }
+            """;
+        await AssertSamePrints(source);
+        Assert.Contains("$nw", Compile(source));
+    }
+
     // ───────────────────────────── what is refused, and where ─────────────────────────────
 
     [Theory]

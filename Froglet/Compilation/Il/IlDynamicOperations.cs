@@ -1048,6 +1048,9 @@ public static class IlDynamicOperations
             : message;
     }
 
+    /// <summary>The failure of a function a native member called, on its way back through the native (InvokeNative).</summary>
+    private sealed class IlCallbackException(Exception inner) : Exception(inner.Message, inner);
+
     /// <summary>
     /// A Froglet value thrown out of generated code. Its message is the error's own <c>"FLETxxxx: message"</c>,
     /// the form every other runtime error takes, so a host reading an uncaught <c>throw</c>, <c>panic</c> or
@@ -1451,6 +1454,25 @@ public static class IlDynamicOperations
                 ? FletValue.FromObject(value.AsObject().Copy(_nextIdentity++))
                 : value;
 
+        /// <summary>
+        /// A function value called from inside a native member (List.sort's comparator). A failure of the function
+        /// travels wrapped through the native, which lets it pass, and InvokeNative throws it again unwrapped, so the
+        /// generated code around the native's call catches what the function threw. A limit reached (a budget, the
+        /// call depth) is not wrapped: it ends the run as it would anywhere.
+        /// </summary>
+        FletValue IFletObjectRuntime.CallFunction(FletValue function, ReadOnlySpan<FletValue> arguments)
+        {
+            try
+            {
+                return CallFunctionValue(function, arguments.ToArray());
+            }
+            catch (Exception exception) when (IsCatchableByScript(exception))
+            {
+                throw new IlCallbackException(
+                    exception is TargetInvocationException { InnerException: { } inner } ? inner : exception);
+            }
+        }
+
         public NativeMemberDescriptor ResolveNativeMember(
             FletValue receiver,
             string memberName,
@@ -1736,6 +1758,12 @@ public static class IlDynamicOperations
             try
             {
                 result = implementation(ref callContext, values);
+            }
+            // A function the native called failed (List.sort's comparator): its own failure goes on from here.
+            catch (IlCallbackException callback)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(callback.InnerException!);
+                throw;
             }
             // Not what a script must not catch (a budget run out in a toString the native called, the host out of
             // memory): that goes on as it is.

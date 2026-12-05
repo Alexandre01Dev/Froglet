@@ -5807,10 +5807,67 @@ internal sealed partial class BytecodeCompiler
         CallExpressionSyntax call,
         MemberAccessExpressionSyntax memberAccess)
     {
+        if (memberAccess.NameToken.Text == "sort")
+        {
+            ValidateListSortArguments(call, memberAccess);
+            return;
+        }
         if (memberAccess.NameToken.Text != "add" || call.Arguments.Count == 0)
             return;
 
         ValidateListElementAssignment(memberAccess.Receiver, call.Arguments[0]);
+    }
+
+    /// <summary>
+    /// <c>list.sort()</c> orders numbers or Strings, so on a List whose element type is known to be neither it is
+    /// FLET1249, as a SortedSet of such keys is; a type parameter, a newtype or <c>Any</c> is left to the run-time check
+    /// (FLET2508). <c>list.sort(compare)</c> takes a function of two parameters that each accept the element type and an
+    /// Int result (or <c>Any</c>, checked when it returns, FLET3002), so an unannotated <c>fun(a, b) =&gt; a - b</c> is a
+    /// comparator; a value statically known to be anything else is FLET1216, as any member argument of the wrong type.
+    /// </summary>
+    private void ValidateListSortArguments(CallExpressionSyntax call, MemberAccessExpressionSyntax memberAccess)
+    {
+        string receiverType = FletTypeFacts.GetNonNullableTypeName(InferExpressionType(memberAccess.Receiver));
+        if (!FletTypeFacts.TryGetListElementType(receiverType, out string element))
+        {
+            if (receiverType is not (FletTypeFacts.Any or FletTypeFacts.List))
+                return;
+            element = FletTypeFacts.Any;
+        }
+        if (call.Arguments.Count == 0)
+        {
+            if (element == FletTypeFacts.Any || IsTypeParameterInScope(element) ||
+                _currentModule.Newtypes.ContainsKey(element) ||
+                FletTypeFacts.IsOrderableKeyType(element) || element is FletTypeFacts.Duration or FletTypeFacts.Angle)
+            {
+                return;
+            }
+            Report(
+                "FLET1249",
+                $"sort() orders numbers or Strings, so it cannot order the '{element}' values of this List; " +
+                $"give it a comparator: sort(fun(a: {element}, b: {element}): Int {{ ... }}).",
+                memberAccess.NameToken.Span);
+            return;
+        }
+
+        ExpressionSyntax argument = call.Arguments[0] is ReferenceExpressionSyntax reference
+            ? reference.Target
+            : call.Arguments[0];
+        string compareType = InferExpressionType(argument);
+        if (compareType == FletTypeFacts.Any)
+            return;
+        if (FletTypeFacts.TryGetFunctionType(compareType, out string[] parameters, out string result) &&
+            parameters.Length == 2 &&
+            parameters.All(parameter => IsTypeAssignableTo(element, parameter)) &&
+            (result == FletTypeFacts.Any || FletTypeFacts.IsIntegerType(result)))
+        {
+            return;
+        }
+        Report(
+            "FLET1216",
+            $"Argument for member parameter 'compare' expects 'fun({element}, {element}): Int', " +
+            $"but received '{compareType}'.",
+            call.Arguments[0].Span);
     }
 
     private void ValidateTypedMapMemberArguments(
