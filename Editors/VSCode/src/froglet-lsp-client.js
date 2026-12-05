@@ -168,7 +168,7 @@ async function start(context, output) {
   }
 
   // A contract already open when the server comes up is guarded now rather than on the next editor switch.
-  guardActiveContract();
+  guardActiveContract().catch((error) => console.warn("froglet: could not guard the active contract:", error));
 
   context.subscriptions.push({ dispose: () => stop() });
 
