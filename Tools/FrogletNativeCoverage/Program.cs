@@ -14,6 +14,30 @@ using Froglet.Hosting;
 // program under each reason instead of two examples.
 bool listAll = args.Contains("--all");
 args = args.Where(argument => argument != "--all").ToArray();
+// --emit file.flet [function]: the C the backend emits for one function (default `kernel`), with the benchmark
+// suite's `Int iterationCount = 1;` prepended when the file reads it.
+if (args.Length >= 2 && args[0] == "--emit")
+{
+    string source = File.ReadAllText(args[1]);
+    if (source.Contains("iterationCount") && !source.Contains("Int iterationCount ="))
+        source = "Int iterationCount = 1;\n" + source;
+    FletHost emitHost = new FletHostBuilder().AddStandardLoweringHandlers()
+        .AddModule(new Froglet.StandardLibrary.StandardFletModule(TextWriter.Null), exposeGlobally: true).Build();
+    FletCompilationResult compiledForEmit = FletCompilation.Create(source, Path.GetFullPath(args[1])).Compile(emitHost);
+    if (!compiledForEmit.IsSuccess) { Console.Error.WriteLine(string.Join("\n", compiledForEmit.Diagnostics)); return 1; }
+    FletCCompilationResult unit = new FletCCompiler(compiledForEmit.Module!, emitHost).CompileFunction(args.Length > 2 ? args[2] : "kernel");
+    if (!unit.IsSuccess) { Console.Error.WriteLine(unit.FailureReason); return 1; }
+    Console.Write(unit.Source);
+    return 0;
+}
+// --functions [--md path]: per-function census (FunctionCensus.cs).
+if (args.Contains("--functions"))
+{
+    int md = Array.IndexOf(args, "--md");
+    string? markdown = md >= 0 && md + 1 < args.Length ? args[md + 1] : null;
+    string[] roots = args.Where((argument, index) => argument != "--functions" && argument != "--md" && (md < 0 || index != md + 1)).ToArray();
+    return FunctionCensus.Run(roots, listAll, markdown);
+}
 Dictionary<string, (int Count, List<string> Where)> reasons = new();
 int programs = 0, compiled = 0, functions = 0, native = 0, fullyNative = 0;
 foreach (string root in args)
@@ -49,6 +73,7 @@ Console.WriteLine($"native programs {native} of {compiled} ({100.0 * native / Ma
 Console.WriteLine();
 foreach (var (reason, (count, where)) in reasons.OrderByDescending(pair => pair.Value.Count))
     Console.WriteLine($"{count,5}  {reason}\n         e.g. {string.Join("; ", listAll ? where : where.Take(2))}");
+return 0;
 
 void Note(string reason, string where)
 {

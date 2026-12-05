@@ -240,6 +240,7 @@ internal sealed class SuiteRunner(SuiteSettings settings, TextWriter log)
                 NativeBinary.Counters counters = binary.RunCounted(iterations, settings.Warmups);
                 measurement.AllocatedBytes = counters.AllocatedBytes;
                 measurement.ReusedCells = counters.ReusedCells;
+                measurement.Blocks = counters.Blocks;
                 if (counters.LiveCells != 0)
                 {
                     measurement.Fail(
