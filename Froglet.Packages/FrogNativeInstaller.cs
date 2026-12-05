@@ -209,7 +209,7 @@ public sealed class FrogNativeInstaller
                 requiredBy: Lock.Packages.Where(other => other.Dependencies.ContainsKey(package.Name))
                     .Select(other => other.Name).FirstOrDefault());
         }
-        Lock = new FletDependencyLock(Lock.Requires, packages);
+        Lock = new FletDependencyLock(Lock.Requires, packages, Lock.Aliases);
 
         FletPackageMetadata own = _project.Package;
         if (own.HasNativeCode)

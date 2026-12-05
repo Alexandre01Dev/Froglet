@@ -352,6 +352,35 @@ public sealed class RegistryDb : IAsyncDisposable
           count BIGINT NOT NULL,
           PRIMARY KEY (package, version, day));
         """,
+        // 2: owners (Docs/FROGPKG.md, "Owners"). Packages are named owner.name; an owner is an account or an
+        // organisation (one namespace for both); a verified domain is a badge on the owner; an old name is an alias.
+        $"""
+        CREATE TABLE organisations (
+          id {Dialect.Identity},
+          name TEXT NOT NULL UNIQUE,
+          display_name TEXT,
+          created_at BIGINT NOT NULL);
+        CREATE TABLE organisation_members (
+          organisation_id BIGINT NOT NULL REFERENCES organisations(id),
+          user_id BIGINT NOT NULL REFERENCES users(id),
+          role TEXT NOT NULL,
+          added_at BIGINT NOT NULL,
+          PRIMARY KEY (organisation_id, user_id));
+        CREATE INDEX organisation_members_user ON organisation_members(user_id);
+        CREATE TABLE owner_domains (
+          owner TEXT PRIMARY KEY,
+          domain TEXT NOT NULL,
+          challenge TEXT NOT NULL,
+          requested_at BIGINT NOT NULL,
+          verified_at BIGINT,
+          verified_by TEXT);
+        CREATE TABLE package_aliases (
+          alias TEXT PRIMARY KEY,
+          target TEXT NOT NULL,
+          created_at BIGINT NOT NULL,
+          created_by TEXT);
+        CREATE INDEX package_aliases_target ON package_aliases(target);
+        """,
     ];
 
     /// <summary>Brings the schema to the current version; safe to call from every node at start.</summary>

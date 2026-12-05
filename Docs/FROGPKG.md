@@ -61,10 +61,20 @@ signing key, two packages published signed, the site and the docs, an applicatio
 | `--no-worker`, `--no-mirror` | | a node that serves only; no static copy of v1 in the bucket |
 
 Every option also reads `FROGPKG_<OPTION>` (`FROGPKG_DB`, `FROGPKG_BLOBS`…). `frogpkg help` lists the admin
-commands: `user add`, `token add`, `verify`, `reserve`, `jobs`, `audit`, and `frogpkg backup`. `reserve` takes a name or
-a prefix ending in `*`: `frogpkg admin reserve 'frog_*' --owner frogengine` gives every new `frog_` name to that
-publisher and refuses it to everyone else, administrators included; an exact reservation, then the longest prefix,
-decides.
+commands: `user add`, `token add`, `verify`, `reserve`, `org`, `alias`, `domain`, `jobs`, `audit`, and `frogpkg backup`
+([Owners](#owners) covers `org`, `alias` and `domain`). `RegistryOptions.LegacyNames` (no command-line switch, off)
+lets new packages take a name without an owner again; only the tests turn it on.
+
+### Reservations of names from before owners
+
+`reserve` takes a name or a prefix ending in `*`: `frogpkg admin reserve 'frog_*' --owner frogengine` gives every new
+`frog_` name to that publisher and refuses it to everyone else, administrators included; an exact reservation, then the
+longest prefix, decides. The built-in prefixes `frog_`, `lilyframe_` and `froglet_` (and the names in
+`ReservedNames`) are kept for administrators. All of this concerns **names without an owner** only: with owners, a
+name is held by its owner, and `frogengine.*` is the organisation `frogengine`'s. They keep working while packages
+without an owner exist, that is until the migration below is complete; then they are retired: the `reserve` command,
+the `reservations` table, `ReservedNames` and `ReservedPrefixes` go, and `ReservedOwners` (below) is what remains.
+An exact reservation of an `owner.name` still refuses that name to the owner's other members until then.
 
 Reservations are matched letter for letter today, which is enough for the project's registry on the local network,
 where accounts are by invitation (the user's decision of 2026-12-05). The look-alike check (`FrogNames.AreConfusable`)
@@ -73,6 +83,63 @@ only compares a new name with packages that already exist, so `fr0g_gpu` or `1il
 **Before any public registry**, the reservation check will compare normalised names instead, keeping `_` as the
 boundary of a prefix: case ignored, `0` read as `o`, `1` as `l`, `-` as `_`. Then `frog_*` refuses `fr0g_gpu` to
 others from the start, while `froggy` stays free, because without the `_` it is not under the prefix.
+
+## Owners
+
+A package is named `owner.name` ([PACKAGES.md](PACKAGES.md#package-names)). The owner is an **account** or an
+**organisation**; both share one namespace. A new `owner.name` is published by the account `owner`, or by a member
+of the organisation `owner`; so is every later version. The per-package owner list (`package_owners`) governs only
+the packages without an owner. A name without an owner is refused for a new package (`has no owner`); an existing
+one keeps publishing until it is moved.
+
+**Owners nobody takes.** An account or organisation name is refused (sign-up, `user add`, `org add`) when it is:
+
+* `std` or `froglet`, the language's (to everyone, administrators included; no package can be published under them);
+* one of `ReservedOwners` (`frog`, `frogpkg`, `frogengine`, `lilyframe`, `lily`, and route names such as `admin`,
+  `api`, `docs`), unless an administrator creates it;
+* taken by an account or an organisation;
+* the name of a package without an owner, or of an alias: `import paged_map.…` would then read two ways;
+* a look-alike (`FrogNames.AreConfusable`: a typo, `0`/`o`, `1`/`l`, a dropped `_`) of an existing owner, of the
+  language's owners, or (unless an administrator) of a reserved owner. Two owners never look alike, so
+  `alice.json` beside `bob.json` is no typosquatting, and package names need no look-alike check of their own.
+
+**Organisations.** `frogpkg admin org add <name> --admin-user <account> [--display "Name"]` creates one with its
+first admin; `org member <org> <account> [--role admin|member]` adds a member or changes a role; `org remove <org>
+<account>` removes one; `org show <name>` lists members, badge and packages. An organisation always keeps an admin:
+the last one can be neither removed nor made a member. Members publish under the organisation; admins manage it.
+
+**Verified domains.** A domain is a badge on the owner, never part of a name. `frogpkg admin domain claim <owner>
+<domain>` makes a fresh challenge and prints the record to create: a TXT record at `_frogpkg.<domain>` whose value
+is `frogpkg-owner=<owner> <challenge>` (owner and challenge, so a record made for one owner proves nothing for
+another; `RegistryService.DomainRecordMatches`). A new claim drops the previous badge. The registry on the local
+network makes no outgoing request: an administrator reads the record (`dig +short TXT _frogpkg.example.com`) and
+records the result, `frogpkg admin domain verified <owner>` (or `unverified`), kept as `admin:<who>`. A public
+registry would read the record itself (`dns`) and check it again from time to time.
+
+**Aliases: moving the packages that have no owner.** `frogpkg admin alias <old> <owner.name>` makes an old name stand
+for an existing `owner.name` package. From then on:
+
+* `/v1/packages/<old>` keeps its versions (frogs from before owners still install them) and gains `movedTo`; frog
+  resolves the new package for the old name, warns that it is deprecated, and pins the canonical name in `frog.lock`;
+* nothing more is published under the old name, and no new version may depend on it (the refusal names the new one);
+* an alias is one step: its target exists, has not moved, and no name points at the alias itself.
+
+**Moving the project's packages.** The packages published before owners (lilyframe_webview, lilyframe_jsbridge,
+paged_map, paged_list, paged_queue, file_storage, bounded_cache, append_log, block_storage, byte_buffer, lz4_block)
+move to the organisation `frogengine`, one at a time and in dependency order (leaves first):
+
+1. `frogpkg admin org add frogengine --admin-user <publisher>` (once; `frogengine` is a reserved owner);
+2. in the package's sources: `frog migrate --owner frogengine` (the `name` line and its own imports; its dependencies
+   already moved are rewritten too), raise the version, `frog publish`: a new signature over the new name, since a
+   signature binds the name;
+3. `frogpkg admin alias <name> frogengine.<name>`;
+4. projects run `frog migrate`.
+
+Once every package has moved and the projects that matter have migrated, the reservations above are retired.
+
+**API.** `GET /api/v2/owners/{name}`: `name`, `kind` (`user` or `organisation`), `displayName`, `verified`, `domain`
+(`{name, verifiedAt, by}` once verified, else null), `members` (`{name, role}`), `packages`. `GET
+/api/v2/packages/{name}` gains `owner` (null without one), `movedTo` and `aliases` (the old names pointing at it).
 
 ## Two profiles, one binary
 
@@ -95,7 +162,8 @@ configuration of each profile. The project's own registry runs on the local netw
 
 **v1** is unchanged: `GET /v1/packages/{name}`, `GET /v1/packages/{name}/{version}.zip`, `GET /v1/search?q=`,
 `PUT /v1/packages` (Docs/PACKAGES.md). The index has one more optional field per version, `signature`
-(`{algorithm, keyId, publicKey, value}`), which older clients ignore. A publish may carry the header
+(`{algorithm, keyId, publicKey, value}`), and one at its top, `movedTo` (the `owner.name` an old name now stands
+for, [Owners](#owners)); older clients ignore both. A publish may carry the header
 `Frog-Signature: keyid=…, pub=…, sig=…`.
 
 **v2** lives under `/api/v2` (`GET /api/v2` describes it): package details with each version's yank state, signer,
@@ -208,6 +276,7 @@ the project's rules. What guards each surface, and the tests that hold it (`Test
 | Tokens | 256 random bits, stored as SHA-256, scopes, package lists, expiry, revocation, last use | `WebSecurityTests` |
 | Paths | blob keys never become paths (each blob is stored under the SHA-256 of its key), docs paths validated, the theme folder bounded | `WebSecurityTests` (12 traversal forms) |
 | Names | reserved names and prefixes, owners only, confusable names refused to others | `SignatureAndNameTests` |
+| Owners | owner.name published by its owner or members; language, reserved and look-alike owners refused; aliases one step, never published under nor depended on; an organisation keeps an admin; domain badge only once verified | `OwnerTests`, `FrogOwnerNameTests`, mutants M89 to M113 |
 | Limits | publishes counted per address before the token is read, and per account; Kestrel limits on bodies, forms, headers | `WebSecurityTests`, `ArchiveSecurityTests` |
 
 Fuzzing: `FuzzTests` mutate archives, package JSON, the lock, the token file, the signature header, Markdown and the

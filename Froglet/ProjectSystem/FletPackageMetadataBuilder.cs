@@ -57,12 +57,11 @@ internal sealed partial class FletPackageMetadataBuilder
                 NativeSources = _sources.ToArray()
             };
 
-    /// <summary>Whether <paramref name="name"/> can name a package: a lowercase Froglet identifier.</summary>
-    public static bool IsValidPackageName(string? name) =>
-        name is { Length: > 0 and <= MaxNameLength } &&
-        name[0] is >= 'a' and <= 'z' &&
-        name.All(character => character is >= 'a' and <= 'z' or >= '0' and <= '9' or '_') &&
-        SyntaxFacts.GetKeywordKind(name) == SyntaxKind.IdentifierToken;
+    /// <summary>
+    /// Whether <paramref name="name"/> can name a package: <c>owner.name</c>, or a legacy single segment
+    /// (<see cref="FletPackageNaming"/>).
+    /// </summary>
+    public static bool IsValidPackageName(string? name) => FletPackageNaming.IsValid(name);
 
     /// <summary>Parses a <c>froglet</c> line value: <c>major.minor</c>.</summary>
     public static bool TryParseLanguageVersion(string text, out Version version)
@@ -77,13 +76,19 @@ internal sealed partial class FletPackageMetadataBuilder
         return true;
     }
 
+    /// <summary>
+    /// Checks one setting and records it. A diagnostic about the setting goes on <c>span</c> (the line, or the block's
+    /// value); one about a dependency's name on <c>nameSpan</c> when given (<c>Json</c> in
+    /// <c>dependencies { Json = "^1.0.0" }</c>), so the name is underlined and not the range.
+    /// </summary>
     public void ParseLine(
         string[] parts,
         string rest,
         int line,
         SourceText source,
         TextSpan span,
-        DiagnosticBag diagnostics)
+        DiagnosticBag diagnostics,
+        TextSpan? nameSpan = null)
     {
         string keyword = parts[0];
         bool repeatable = keyword is "author" or "dependency" or "native" or "upstream";
@@ -119,8 +124,10 @@ internal sealed partial class FletPackageMetadataBuilder
                 if (parts.Length != 2 || !IsValidPackageName(parts[1]))
                 {
                     diagnostics.Report("FLET1513",
-                        $"Invalid package name '{rest}': use lowercase letters, digits and '_', starting with a letter " +
-                        $"(at most {MaxNameLength} characters), and not a Froglet keyword.", source, span);
+                        $"Invalid package name '{rest}': " + (parts.Length == 2
+                            ? FletPackageNaming.Refusal(parts[1])
+                            : "a name is one word, written owner.name (for example 'frogengine.paged_map')."),
+                        source, span);
                     return;
                 }
                 _name = parts[1];
@@ -183,7 +190,7 @@ internal sealed partial class FletPackageMetadataBuilder
                 return;
 
             case "dependency":
-                ParseDependency(parts, line, source, span, diagnostics);
+                ParseDependency(parts, line, source, span, nameSpan ?? span, diagnostics);
                 return;
 
             case "native":
@@ -257,7 +264,7 @@ internal sealed partial class FletPackageMetadataBuilder
         char.IsAsciiLetterOrDigit(text[0]) &&
         text.All(character => char.IsAsciiLetterOrDigit(character) || character is '.' or '-' or '_' or '+');
 
-    private void ParseDependency(string[] parts, int line, SourceText source, TextSpan span, DiagnosticBag diagnostics)
+    private void ParseDependency(string[] parts, int line, SourceText source, TextSpan span, TextSpan nameSpan, DiagnosticBag diagnostics)
     {
         if (parts.Length < 3)
         {
@@ -268,17 +275,17 @@ internal sealed partial class FletPackageMetadataBuilder
         string name = parts[1];
         if (!IsValidPackageName(name))
         {
-            diagnostics.Report("FLET1516", $"Invalid dependency name '{name}'.", source, span);
+            diagnostics.Report("FLET1516", $"Invalid dependency name '{name}': {FletPackageNaming.Refusal(name)}", source, nameSpan);
             return;
         }
         if (_name is not null && string.Equals(_name, name, StringComparison.Ordinal))
         {
-            diagnostics.Report("FLET1516", $"Package '{name}' cannot depend on itself.", source, span);
+            diagnostics.Report("FLET1516", $"Package '{name}' cannot depend on itself.", source, nameSpan);
             return;
         }
         if (_dependencies.Any(existing => string.Equals(existing.Name, name, StringComparison.Ordinal)))
         {
-            diagnostics.Report("FLET1516", $"Dependency '{name}' is already declared.", source, span);
+            diagnostics.Report("FLET1516", $"Dependency '{name}' is already declared.", source, nameSpan);
             return;
         }
         string rangeText = string.Join(' ', parts.Skip(2));

@@ -373,7 +373,8 @@ internal static class FletProjectManifestLoader
 
         if (FletPackageMetadataBuilder.Keywords.Contains(keyword))
         {
-            state.Package.ParseLine(parts, entry.Rest, entry.Line, source, span, diagnostics);
+            state.Package.ParseLine(parts, entry.Rest, entry.Line, source, span, diagnostics,
+                entry.Words.Count > 1 ? entry.Words[1].Span : null);
             return;
         }
 

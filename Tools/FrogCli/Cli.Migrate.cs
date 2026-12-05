@@ -31,14 +31,26 @@ internal sealed partial class Cli
     }
 
     /// <summary>
-    /// <c>frog migrate [folder] [--recursive] [--check]</c>: rewrites a manifest of the old kind as a project block in
-    /// <see cref="FletProjectManifest.DefaultFileName"/> (Docs/MANIFEST.md §6): the line format is converted, the legacy
-    /// file name replaced. The new text is proved to give the same manifest before anything is written.
+    /// <c>frog migrate [folder] [--recursive] [--check] [--owner &lt;owner&gt;] [--offline] [--no-install]</c>: brings a
+    /// project up to date in one pass, one file written per manifest.
+    /// <list type="bullet">
+    /// <item>The format (Docs/MANIFEST.md §6): a manifest of the old kind is rewritten as a project block in
+    /// <see cref="FletProjectManifest.DefaultFileName"/>, the legacy file name replaced. The new text is proved to give the
+    /// same manifest before anything is written.</item>
+    /// <item>The names (Docs/PACKAGES.md, "Moving to owner.name"): the packages it depends on under a name without an
+    /// owner that moved (<c>paged_map</c> → <c>frogengine.paged_map</c>, from the lock's aliases and the registry), and
+    /// with <c>--owner</c> its own name, are renamed in the converted text and in the imports of its sources
+    /// (<see cref="FrogNameMigration"/>).</item>
+    /// </list>
+    /// For one project whose names changed, the lock is written again under the new names by an install, unless
+    /// <c>--no-install</c>.
     /// </summary>
-    private int Migrate()
+    private async Task<int> Migrate()
     {
         string start = Path.GetFullPath(_args.Positionals.FirstOrDefault() ?? Environment.CurrentDirectory);
         bool check = _args.Flag("check");
+        string? owner = _args.Value("owner");
+        bool offline = _args.Flag("offline");
         List<string> folders;
         if (_args.Flag("recursive"))
         {
@@ -63,7 +75,8 @@ internal sealed partial class Cli
             folders = [root];
         }
 
-        int converted = 0, current = 0, failed = 0;
+        int migrated = 0, current = 0, failed = 0;
+        string? renamedProject = null;
         foreach (string folder in folders)
         {
             string target = Path.Combine(folder, FletProjectManifest.DefaultFileName);
@@ -89,42 +102,120 @@ internal sealed partial class Cli
                 PrintDiagnostics(result.Diagnostics);
                 continue;
             }
-            if (!result.Changed && !rename)
+
+            Dictionary<string, string> renames;
+            try
+            {
+                renames = await FindRenames(folder, owner, offline);
+            }
+            catch (FrogPackageException error)
+            {
+                failed++;
+                _out.Error(_out.Red("✗ ") + shown + ": " + error.Message);
+                continue;
+            }
+
+            // The names are renamed in the converted text: one write of the manifest, in its new format and file.
+            string manifest = FrogNameMigration.RewriteManifest(result.Text!, renames, out int manifestNames);
+            bool format = result.Changed || rename;
+            if (!check && (format || manifestNames > 0))
+            {
+                File.WriteAllText(target, manifest, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                if (rename)
+                    File.Delete(legacy);
+            }
+            IReadOnlyList<FrogMigratedFile> sources = FrogNameMigration.RewriteSources(folder, renames, write: !check);
+            bool names = manifestNames > 0 || sources.Count > 0;
+
+            if (!format && !names)
             {
                 current++;
                 if (folders.Count == 1)
-                    _out.Line(_out.Green("✓ ") + shown + _out.Dim(" is already a project block"));
+                {
+                    _out.Line(_out.Green("✓ ") + shown + _out.Dim(renames.Count == 0
+                        ? " is already a project block, and every name it uses is current"
+                        : " is already a project block, and its files already use the new names"));
+                }
                 continue;
             }
-            converted++;
-            string what = (result.Changed, rename) switch
-            {
-                (true, true) => $"in the line format, under the old name",
-                (true, false) => "in the line format",
-                _ => "under the old name",
-            };
+
+            migrated++;
+            if (names && folders.Count == 1)
+                renamedProject = folder;
             if (check)
             {
-                _out.Line(_out.Yellow("• ") + shown + _out.Dim(" is " + what));
-                continue;
+                List<string> needs = [];
+                if (format)
+                    needs.Add(result.Changed ? (rename ? "in the line format, under the old file name" : "in the line format") : "under the old file name");
+                if (names)
+                    needs.Add("uses old package names");
+                _out.Line(_out.Yellow("• ") + shown + _out.Dim(" is " + string.Join(", and ", needs)));
             }
-            File.WriteAllText(target, result.Text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-            if (rename)
-                File.Delete(legacy);
-            _out.Line(_out.Green("✓ ") + shown + _out.Dim(rename
-                ? $" → {FletProjectManifest.DefaultFileName}{(result.Changed ? ", converted to the project block" : "")}"
-                : " converted to the project block"));
+            else if (format)
+            {
+                _out.Line(_out.Green("✓ ") + shown + _out.Dim(rename
+                    ? $" → {FletProjectManifest.DefaultFileName}{(result.Changed ? ", converted to the project block" : "")}"
+                    : " converted to the project block"));
+            }
+            else
+            {
+                _out.Line(_out.Green("✓ ") + shown + _out.Dim(" renamed"));
+            }
+            if (names)
+            {
+                foreach ((string from, string to) in renames.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+                    _out.Line("  " + _out.Yellow("~ ") + from + " → " + _out.Bold(to));
+                if (manifestNames > 0)
+                    _out.Line(_out.Dim($"    {FletProjectManifest.DefaultFileName} ({FrogFormat.Count(manifestNames, "name", "names")})"));
+                foreach (FrogMigratedFile file in sources)
+                    _out.Line(_out.Dim($"    {file.Path} ({FrogFormat.Count(file.Changes, "name", "names")})"));
+            }
         }
 
         if (folders.Count != 1 || failed > 0)
         {
             _out.Line(_out.Dim(
-                $"{FrogFormat.Count(converted, check ? "manifest to migrate" : "manifest migrated", check ? "manifests to migrate" : "manifests migrated")}, " +
+                $"{FrogFormat.Count(migrated, check ? "manifest to migrate" : "manifest migrated", check ? "manifests to migrate" : "manifests migrated")}, " +
                 $"{current} already current, {failed} with errors."));
         }
         if (failed > 0)
             return FailureExitCode;
-        return check && converted > 0 ? FailureExitCode : 0;
+        if (check)
+        {
+            if (migrated > 0)
+                _out.Line("  " + _out.Dim("Run ") + Code("frog migrate") + _out.Dim(" to rewrite them."));
+            return migrated > 0 ? FailureExitCode : 0;
+        }
+
+        // The lock still holds the old names: install from the rewritten manifest writes it under the new ones.
+        if (renamedProject is not null)
+        {
+            FrogProject project = FrogProject.LoadExact(renamedProject);
+            if (project.Manifest.Dependencies.Count > 0)
+            {
+                if (_args.Flag("no-install"))
+                {
+                    _out.Line("  " + _out.Dim("Run ") + Code("frog install") + _out.Dim(" to write frog.lock with the new names."));
+                    return 0;
+                }
+                return await Install(update: null, verb: "install", project, title: "Migrated");
+            }
+        }
+        return 0;
+    }
+
+    /// <summary>
+    /// The renames of the project in <paramref name="folder"/> (<see cref="FrogNameMigration.FindRenamesAsync"/>): the
+    /// registry is asked only when a dependency still has a name without an owner that the lock does not resolve, and
+    /// never with <c>--offline</c>.
+    /// </summary>
+    private async Task<Dictionary<string, string>> FindRenames(string folder, string? owner, bool offline)
+    {
+        FrogProject project = FrogProject.LoadExact(folder);
+        if (offline || !FrogNameMigration.NeedsRegistry(project))
+            return await FrogNameMigration.FindRenamesAsync(project, registry: null, owner);
+        using RegistryScope scope = new(OpenRegistry(project));
+        return await FrogNameMigration.FindRenamesAsync(project, scope.Registry, owner);
     }
 
     /// <summary>Installed packages and build outputs are not the project's own manifests.</summary>

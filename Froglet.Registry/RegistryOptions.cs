@@ -74,8 +74,25 @@ public sealed class RegistryOptions
     public IReadOnlyList<string> ReservedNames { get; set; } =
         ["std", "http", "dom", "froglet", "frog", "frogpkg", "frogengine", "lilyframe", "lily", "admin", "api", "docs", "static"];
 
-    /// <summary>Prefixes reserved the same way: <c>lilyframe.*</c> of D21 is <c>lilyframe_*</c> in Froglet names.</summary>
+    /// <summary>
+    /// Prefixes reserved the same way, for legacy names only (<c>frog_gpu</c>): with owners, <c>frogengine.gpu</c>
+    /// belongs to <c>frogengine</c> by its name, and these retire once the old packages have moved (Docs/FROGPKG.md).
+    /// </summary>
     public IReadOnlyList<string> ReservedPrefixes { get; set; } = ["lilyframe_", "frog_", "froglet_", "frogengine_"];
+
+    /// <summary>
+    /// Owners only an administrator may create (as an account or an organisation): the project's own names. The
+    /// language's owners (<c>std</c>, <c>froglet</c>, <see cref="Froglet.ProjectSystem.FletPackageNaming.LanguageOwners"/>)
+    /// are refused to everyone, administrators included.
+    /// </summary>
+    public IReadOnlyList<string> ReservedOwners { get; set; } =
+        ["frog", "frogpkg", "frogengine", "lilyframe", "lily", "http", "dom", "admin", "api", "docs", "static", "run", "owners", "users"];
+
+    /// <summary>
+    /// Whether a new package may still take a legacy name without an owner (<c>paged_map</c>). Off: every new package is
+    /// <c>owner.name</c>. Existing legacy packages keep publishing until they move (an alias), whatever this says.
+    /// </summary>
+    public bool LegacyNames { get; set; }
 
     /// <summary>Publish attempts per client address per minute (per node).</summary>
     public int PublishPerMinute { get; set; } = 10;

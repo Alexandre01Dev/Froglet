@@ -117,7 +117,7 @@ project weather {                          // package name, required to publish
 
 | Entry | Value | Rules |
 |------|-------|-------|
-| `project <name> {` | package name | lowercase letters, digits and `_`, starting with a letter, ≤ 64 chars, not a Froglet keyword. It is also the **import root** of the package (`import weather.…`). An application without a package name writes `project {`. `FLET1513` |
+| `project <name> {` | package name | `owner.name`, each part lowercase letters, digits and `_`, starting with a letter, not a Froglet keyword (owner ≤ 32 chars, name ≤ 64). It is also the **import root** of the package (`import ada.weather.…`). A single part is a name from before owners, still read. An application without a package name writes `project {`. See [Package names](#package-names). `FLET1513` |
 | `version` | SemVer string | full `major.minor.patch[-prerelease][+build]`; a number (`1.2`) is refused. `FLET1514` |
 | `froglet` | `"major.minor"` | the language version the package needs; a newer value than the compiler implements is an error. `FLET1515` |
 | `description`, `license`, `repository` | string | free text. |
@@ -142,6 +142,49 @@ manifest before writing it; the language server offers the same conversion as a 
 Entries a host claims through `IFletManifestDirectiveProvider` (the Studio's `web`, …) are allowed in a package:
 when a package is consumed as a dependency, or read by `frog`, its manifest is parsed tolerantly and those entries
 are skipped (`FletProjectManifest.ParsePackageManifest`).
+
+### Package names
+
+A package is named **`owner.name`**: exactly two parts, never more (`frogengine.paged_map`, `ada.weather`). The owner
+is a registry account or organisation, and only it (or the organisation's members) publishes under it; the whole name
+is the package's import path (`import frogengine.paged_map.{PagedMap}`, `import frogengine.paged_map.codecs`).
+Each part is a lowercase Froglet identifier that is not a keyword; the owner has at most 32 characters, the name 64
+(`FletPackageNaming`).
+
+* `std` and `froglet` belong to the language: no account, organisation or package may use them, on any registry, so
+  no package can stand in for a standard module. Host modules resolve before packages in any case.
+* A package's files sit under its **short name** whatever its owner: `frogengine.paged_map` ships `paged_map.flet` and
+  `paged_map/codecs.flet`, and its own modules may import each other as `frogengine.paged_map.codecs`.
+* A single part (`paged_map`) is a **name from before owners**. Manifests, locks and registries still read them, and
+  a folder registry or `frog registry serve` still takes them (`frog publish` warns); frogpkg gives no new package
+  one. Those packages move to an owner (`paged_map` → `frogengine.paged_map`) and their old names become **aliases**
+  for a transition: an old name still resolves and installs, with a deprecation note, the lock records the canonical
+  name, and `frog migrate` rewrites a project ([Moving to owner.name](#moving-to-ownername)).
+* A verified domain is a badge shown on the owner, never part of a name ([FROGPKG.md](FROGPKG.md#owners)).
+
+### Moving to owner.name
+
+When a registry marks an old name as moved (frogpkg: `frogpkg admin alias <old> <owner.name>`; a folder registry:
+`frog registry move <old> <owner.name>`), the old name's index says where it went (`movedTo`) and keeps its versions
+for frogs from before owners. frog then:
+
+* resolves the new package for the old name, one step only (a name that moved twice is refused);
+* pins the canonical name in `frog.lock` and records the old one under `aliases`, so the old import paths keep
+  compiling (`import paged_map.codecs` reads the same file as `import frogengine.paged_map.codecs`);
+* says, at each install, that the old name is deprecated;
+* refuses a manifest that names the package twice, under both names.
+
+`frog migrate` rewrites the project: the keys of its `dependencies` blocks, the first part of every `import` and
+`include` path in its `.flet` files and in the ```` ```froglet ```` blocks of its Markdown files, then installs so that
+the lock carries no alias. The same command converts a manifest of the old kind to `project.pad`
+([Docs/MANIFEST.md](MANIFEST.md) §6): the names are renamed in the converted text, so the manifest is written once.
+It leaves `.frog/`, `bin/`, `obj/`, hidden folders and nested projects alone, and a package's files keep their layout.
+`--owner <owner>` also renames the project's own package from an old name (`project paged_list {` →
+`project frogengine.paged_list {`, and its own imports); `--check` changes nothing and fails when a name is old or the
+manifest is of the old kind (for CI); `--offline` reads only the lock's aliases (the registry is asked only for a
+dependency whose name has no owner and that the lock does not resolve); `--no-install` skips the install;
+`--recursive` migrates every project below the folder, without installing. `frog add <old>` writes the new name. The sample [Examples/FrogPackages/migrate-names](../Examples/FrogPackages/migrate-names/README.md)
+shows the whole move.
 
 ### Version ranges
 
@@ -472,6 +515,10 @@ download crates waits for `--allow-network-build` (or your yes), then builds `--
   * `signer` — the key id (`ed25519:` and 40 hex digits) that signed this version in the registry. Pinned: a later
     version signed by another key, or no longer signed, is refused until `--allow-signer-change`
     ([Signatures](#signatures)).
+* `aliases` — only when present: the old names this resolution met and the `owner.name` package each stands for
+  (`{ "paged_map": "frogengine.paged_map" }`). `packages` and every package's `dependencies` always use the canonical
+  name; `requires` keeps the manifest's names as written. An alias points one step at a package the lock pins, and is
+  never itself pinned. `frog migrate` leaves none ([Moving to owner.name](#moving-to-ownername)).
 
 The bytes are a pure function of the content: keys in ordinal order, two-space indentation, LF, final
 newline. The same resolution writes the same file on every machine, regardless of manifest order or registry
@@ -502,8 +549,9 @@ namespace of its name. For a dotted module path:
 
 1. the importing module's own root wins: the project's entry folder for project modules, the package folder for
    package modules (unchanged behaviour for existing projects);
-2. otherwise, if the first segment names an installed package, the module resolves inside that package
-   (`json` → `json.flet`, `json.format` → `json/format.flet`), **provided the importer declares it**: the
+2. otherwise, if the first two segments (`owner.name`), else the first (a name from before owners, or an alias the
+   lock records), name an installed package, the module resolves inside that package's folder under its short name
+   (`alice.json` → `json.flet`, `alice.json.format` → `json/format.flet`), **provided the importer declares it**: the
    project its manifest's dependencies, a package its own. Importing a merely transitive package is an error
    (`FLET1734`) that suggests `frog add`.
 
@@ -552,6 +600,7 @@ natives".
 | `frog fmt` | Not available yet: Froglet has no formatter, and frog will reuse the language server's. |
 | `frog add <package>[@range]… \| git+<url>@<tag> \| github:<user>/<repo>@<tag> [--allow-new]` | Adds or replaces entries of `dependencies` (a `dependency` line in the line format), then installs. Without a range: `^<latest version>` — the latest outside the cooldown. Grants the packages it brings in the capabilities they declare, and prints them. The manifest edit is rolled back if the install fails. A Git source names the package by its own manifest. A native package's licence, upstream and native code are printed, and a Rust crate's cargo grant. |
 | `frog remove <package>…` | Removes the lines, then installs (which prunes what is no longer needed). |
+| `frog migrate [--owner O] [--check] [--offline] [--no-install]` | Rewrites old package names to `owner.name` in the manifest, the imports and the Markdown code blocks, then installs. See [Moving to owner.name](#moving-to-ownername). |
 | `frog install [--frozen] [--allow-capability C]… [--allow-new] [--from-source\|--prebuilt] [--allow-network-build] [--cc P] [--cxx P] [--cargo P]` | Makes `frog.lock` and `.frog/packages` match the manifest. A matching lock is used as is, without contacting the registry when the cache has the archives. Otherwise resolution prefers the locked versions that still fit. `--frozen` fails instead of changing the lock (for CI). A package that would hold a capability the lock does not grant is refused unless allowed. |
 | `frog update [package[@version]…] [--allow-capability C]… [--allow-new]` | Re-resolves everything, or only the named packages, to the newest versions the ranges allow and the cooldown lets through; `json@1.4.0` takes that exact version. Refuses a version that declares a capability not granted before, unless allowed; reports packages that changed hands or add `extern` functions. |
 | `frog list` | The dependency tree from the lock, with each package's granted capabilities (`json 1.2.0 [net]`), flagging packages that are not unpacked. |
@@ -562,7 +611,8 @@ natives".
 | `frog doc [folder] [--json] [--output path]` | The documentation package of a library — what `frog publish` puts in the archive under `docs/` (`frogdoc.json`, the pages, `api.json`, examples) and frogpkg shows — written to `.frog/doc` after the registry's checks; `--json` prints its `api.json` (frog-docs' model, from the sources by the parser: nothing compiled or run). See [FROGPKG.md](FROGPKG.md#documentation-packages). |
 | `frog run [file.flet] [--vm\|--il\|--native] [--entry F] [--port N] [--invoke E [--arg V]…] [--max-instructions N]` | Runs a file — inside a project or not — or, without a file, the project's `startup` line, else its `main.flet`. In a project, installs dependencies first if needed. See [Running programs](#running-programs). |
 | `frog registry serve [--root D] [--port 4873] [--host H] [--token T]` | Serves a folder registry over HTTP. |
-| `frog registry token add <owner> \| list \| remove <owner> [--root D]` | Publish tokens of a served registry: shown once, stored as SHA-256 in `<root>/tokens.json`. |
+| `frog registry token add <owner> \| list \| remove <owner> [--root D]` | Publish tokens of a served registry: shown once, stored as SHA-256 in `<root>/tokens.json`. With tokens, an `owner.name` package is published by the token whose owner is `owner`. |
+| `frog registry move <old> <owner.name> [--root D]` | Marks an old name of a folder registry as moved to an existing `owner.name` package ([Moving to owner.name](#moving-to-ownername)). |
 | `frog help [command]`, `frog --version` | Help. |
 
 Global options: `--registry <url|folder>`, `--token <token>` (or `FROG_TOKEN`), `--plain` / `--no-color`,

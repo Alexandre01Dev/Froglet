@@ -110,7 +110,7 @@ public sealed class FrogGitSources : IFrogRegistry
     public FletDependencyLock Annotate(FletDependencyLock resolved) =>
         new(resolved.Requires, resolved.Packages.Select(package => _packages.TryGetValue(package.Name, out FrogGitPackage? git)
             ? package with { Source = git.Source.Spec, Commit = git.Commit }
-            : package));
+            : package), resolved.Aliases);
 
     /// <summary>Checks a source out (at the locked commit when the lock already pins this very source), packs it, reads it.</summary>
     private async Task<FrogGitPackage> ReadAsync(string name, FletGitSource source, string requiredBy,
