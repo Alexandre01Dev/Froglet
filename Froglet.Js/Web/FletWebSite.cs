@@ -21,6 +21,8 @@ public static partial class FletWebSite
         Shake(JsRuntimeLibrary.Resource("Froglet.Js.Web.froglet-page.js"), parts);
 
     /// <summary>The parts of the page runtime the build may leave out, with the effects that need each one.</summary>
+    private static readonly char[] FieldSeparators = ['\t', '\n'];
+
     private static readonly (string Part, string[] Effects)[] PARTS =
     [
         ("timer", ["timer", "cancel"]),
@@ -81,8 +83,7 @@ public static partial class FletWebSite
         foreach ((string part, string[] effects) in PARTS)
         {
             // An effect is named by a constant holding its name as a whole field: "timer\t…", "…\ntimer", "timer".
-            if (constants.Any(constant => effects.Any(effect =>
-                    Regex.IsMatch(constant, "(^|[\\t\\n])" + effect + "($|[\\t\\n])", RegexOptions.CultureInvariant))))
+            if (constants.Any(constant => constant.Split(FieldSeparators).Intersect(effects, StringComparer.Ordinal).Any()))
             {
                 yield return part;
             }

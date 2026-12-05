@@ -6,9 +6,10 @@ namespace Froglet.Extensions;
 /// <summary>SemVer precedence, including prerelease identifiers; build metadata does not affect precedence.</summary>
 public sealed class FletSemanticVersion : IComparable<FletSemanticVersion>
 {
+    // \z, not $: $ also matches before a final line feed, and "1.2.3\n" is not a version.
     private static readonly Regex Pattern = new(
-        @"^(0|[1-9][0-9]*)(?:\.(0|[1-9][0-9]*))?(?:\.(0|[1-9][0-9]*))?(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$",
-        RegexOptions.CultureInvariant);
+        @"^(0|[1-9][0-9]*)(?:\.(0|[1-9][0-9]*))?(?:\.(0|[1-9][0-9]*))?(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?\z",
+        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
     private FletSemanticVersion(int major, int minor, int patch, string? prerelease, string? metadata)
     {

@@ -124,5 +124,5 @@ public static class FletAppSettingsSchema
         return -1;
     }
 
-    private static Regex Rx(string pattern) => new(pattern, RegexOptions.CultureInvariant);
+    private static Regex Rx(string pattern) => new(pattern, RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 }

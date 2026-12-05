@@ -133,8 +133,8 @@ function repositoryCli(repository, fileSystem = fs) {
     .map((configuration) => path.join(repository, "Tools", "FrogCli", "bin", configuration, "net10.0", "frog.dll"))
     .filter((candidate) => fileSystem.existsSync(candidate));
   if (builds.length > 0) {
-    const newest = builds.reduce((best, candidate) =>
-      fileSystem.statSync(candidate).mtimeMs > fileSystem.statSync(best).mtimeMs ? candidate : best);
+    const newest = builds.slice(1).reduce((best, candidate) =>
+      fileSystem.statSync(candidate).mtimeMs > fileSystem.statSync(best).mtimeMs ? candidate : best, builds[0]);
     return { command: "dotnet", args: [newest], origin: "build of Tools/FrogCli in this folder" };
   }
   const project = path.join(repository, "Tools", "FrogCli", "FrogCli.csproj");
