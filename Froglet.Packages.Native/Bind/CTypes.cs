@@ -38,6 +38,9 @@ public sealed class CType
     /// <summary>A plain, signed or unsigned <c>char</c>: the element of a C string or a byte buffer.</summary>
     public bool IsCharacter { get; init; }
 
+    /// <summary>Plain <c>char</c> (neither signed nor unsigned): the element of a C string, not of a byte buffer.</summary>
+    public bool IsPlainChar { get; init; }
+
     /// <summary>An enum type, which crosses as its 32-bit integer.</summary>
     public bool IsEnum { get; init; }
 
@@ -221,6 +224,7 @@ public sealed partial class CTypeResolver
         Scalar = resolved.Scalar,
         ScalarSpelling = resolved.Kind == CTypeKind.Scalar ? StripConst(spelling) : resolved.ScalarSpelling,
         IsCharacter = resolved.IsCharacter,
+        IsPlainChar = resolved.IsPlainChar,
         IsEnum = resolved.IsEnum,
         Pointee = resolved.Pointee,
         Record = resolved.Record,
@@ -259,7 +263,14 @@ public sealed partial class CTypeResolver
         if (isDouble)
             return longs > 0 ? Unsupported(spelling, "long double has no Froglet type") : Scalar(spelling, "Float", "double", isConst, false);
         if (isChar)
-            return Scalar(spelling, unsigned ? "UInt8" : "Int8", canonical, isConst, true);
+        {
+            CType character = Scalar(spelling, unsigned ? "UInt8" : "Int8", canonical, isConst, true);
+            return unsigned || signed ? character : new CType
+            {
+                Kind = character.Kind, Spelling = spelling, Scalar = character.Scalar, ScalarSpelling = canonical, IsConst = isConst,
+                IsCharacter = true, IsPlainChar = true
+            };
+        }
         if (isShort)
             return Scalar(spelling, unsigned ? "UInt16" : "Int16", canonical, isConst, false);
         if (longs == 2)

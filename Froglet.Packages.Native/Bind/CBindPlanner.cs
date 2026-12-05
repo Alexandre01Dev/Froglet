@@ -389,7 +389,7 @@ public sealed class CBindPlanner(FrogBindSettings settings, FrogBindRules rules,
             }
             case CTypeKind.Void when countFollows:
                 return ($"{name}: List<UInt8>", $"{paramRule} List<UInt8>  # default: a {type.Spelling} followed by its size_t count is one byte list", true);
-            case CTypeKind.Scalar when pointee.IsCharacter && pointee.IsConst && pointee.Scalar == "Int8":
+            case CTypeKind.Scalar when pointee.IsPlainChar && pointee.IsConst:
                 return ($"{name}: String?", null, false);
             case CTypeKind.Scalar when pointee.IsCharacter:
                 return ($"ref {name}: List<UInt8>", $"{paramRule} ref List<UInt8>  # default: a {type.Spelling} is a byte buffer whose size is given elsewhere", false);
@@ -415,7 +415,7 @@ public sealed class CBindPlanner(FrogBindSettings settings, FrogBindRules rules,
         }
     }
 
-    private static string ElementOf(CType scalar) => scalar.IsCharacter && scalar.ScalarSpelling == "char" ? "UInt8" : scalar.Scalar!;
+    private static string ElementOf(CType scalar) => scalar.IsPlainChar ? "UInt8" : scalar.Scalar!;
 
     private (string Result, string? Free, string? Comment) PointerResult(CFunction function, CType type, bool handlesAllowed)
     {
@@ -423,7 +423,7 @@ public sealed class CBindPlanner(FrogBindSettings settings, FrogBindRules rules,
         BindRule? freeRule = rules.OfKind("free").FirstOrDefault(rule => rule[0] == function.Name);
         BindRule? borrowed = rules.OfKind("borrowed").FirstOrDefault(rule => rule[0] == function.Name);
         BindRule? owned = rules.OfKind("owned").FirstOrDefault(rule => rule[0] == function.Name);
-        if (type.Depth == 1 && pointee is { Kind: CTypeKind.Scalar, IsCharacter: true })
+        if (type.Depth == 1 && pointee is { Kind: CTypeKind.Scalar, IsPlainChar: true })
         {
             if (freeRule is not null)
             {
