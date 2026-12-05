@@ -1,3 +1,4 @@
+using Froglet.ProjectSystem;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Froglet.LanguageServer.Mcp.Engine;
@@ -28,7 +29,7 @@ public sealed class AgentSkillsTests : IDisposable
 
     private void WriteProject(string edition = "strict")
     {
-        _folder.Write("froglet.fletproj", $"include std\nedition {edition}\nstartup main.flet function main\n");
+        _folder.Write($"{FletProjectManifest.DefaultFileName}", $"include std\nedition {edition}\nstartup main.flet function main\n");
         _folder.Write("main.flet", "fun main(): Int {\n    return 1\n}\n");
         _folder.Write("main_test.flet", "fun testMain() {\n}\n");
     }
@@ -65,7 +66,7 @@ public sealed class AgentSkillsTests : IDisposable
         _folder.Write("obj/Froglet/interfaces/noise.fleti",
             "module noise;\n\n/// Two-dimensional noise.\nnative fun perlin2d(x: Number, y: Number): Float;\n\n" +
             "native type Sampler {\n    native fun sample(x: Float): Float;\n}\n");
-        _folder.Write("Scripts/froglet.fletproj", "include std\n");
+        _folder.Write($"Scripts/{FletProjectManifest.DefaultFileName}", "include std\n");
         _folder.Write("Scripts/main.flet", "print(1)\n");
 
         AgentSkills.Write(new AgentSkillsOptions
@@ -121,7 +122,7 @@ public sealed class AgentSkillsTests : IDisposable
         File.WriteAllText(_folder.Full(AgentSkills.SkillRelativePath), edited);
 
         // The project changes: the generated project section must follow, the edited one must not.
-        _folder.Write("froglet.fletproj", "include std\nedition strict\n");
+        _folder.Write($"{FletProjectManifest.DefaultFileName}", "include std\nedition strict\n");
         AgentSkillsReport report = Generate();
 
         string skill = Skill;
@@ -176,7 +177,7 @@ public sealed class AgentSkillsTests : IDisposable
         _folder.Write("script.flet", "print(1)\n");
         AgentSkillsReport report = Generate();
         Assert.Null(report.Project.ManifestPath);
-        Assert.Contains("No `froglet.fletproj` here", Skill);
+        Assert.Contains($"No `{FletProjectManifest.DefaultFileName}` here", Skill);
     }
 
     [Fact]

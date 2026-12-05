@@ -11,7 +11,7 @@ file-name pattern, and adds options the analyzer receives.
 |---|---|---|---|---|
 | `froglet` | language | `*.flet` | `froglet` | Froglet |
 | `froglet-interface` | variant of froglet | `*.fleti` | `froglet-interface` | Froglet, `contract` |
-| `froglet-project` | language | `froglet.fletproj` | `froglet-project` | none (the extension's own checks) |
+| `froglet-project` | language | `project.pad` | `froglet-project` | none (the extension's own checks) |
 | `froglet-web`, `froglet-native` | variants | `*.web.flet(x)`, `*.native.flet(x)` | the base's | Froglet, `target` web or native |
 | `froglet-mobile`, `-tablet`, `-desktop` | variants | `*.mobile.flet(x)`, ... | the base's | Froglet, `formFactor` |
 | `fletx` | variant, reserved | `*.fletx` | `fletx` | Froglet, `markup` (not parsed yet: FROG2101) |
@@ -93,7 +93,7 @@ packages are data read by the server's own analyzers, never a plugin-loading mec
 Editor integrations share a reviewed language description in `Language/froglet-language.json`. Schema version 14
 tracks a curated set of implemented syntax, canonical/native types and interfaces, real-time/allocation properties,
 both variable layouts, modules, classes, typed constructors, List/Map expressions, collection and integer-range loops,
-`break`/`continue`, `froglet.fletproj` auto-includes, per-file `exclude`, snippets, and diagnostics. Native functions and
+`break`/`continue`, `project.pad` auto-includes, per-file `exclude`, snippets, and diagnostics. Native functions and
 members carry structured signatures, ordered parameter documentation, variadic flags, safety metadata, and `.fleti`
 discovery information. This metadata is not a complete compiler-syntax inventory or a promise of full grammar, semantic,
 or LSP support in every editor. Current compiler features not fully described by it include interpolated strings, unit

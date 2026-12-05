@@ -9,7 +9,7 @@ nothing here calls it.
 | `ecs.flet` | The runtime: `Entity`, `World`, `Column`, `Query`, `System`, `Schedule`. Plain Froglet, no sugar. |
 | `core-ecs/froglet-package.json` | The `core.ecs` feature: the `system`, `component` and `query` syntax. |
 | `main.flet` | The demo: 2 000 particles with a position, a velocity and a lifetime, despawned and replaced. |
-| `froglet.fletproj` | The demo project, which is also how a project uses the package. |
+| `project.pad` | The demo project, which is also how a project uses the package. |
 
 ```bash
 frog run main.flet --vm

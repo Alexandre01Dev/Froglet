@@ -1,3 +1,4 @@
+using Froglet.ProjectSystem;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Froglet.LanguageServer.Tests.Harness;
@@ -20,7 +21,7 @@ public sealed class NativeNavigationTests : IDisposable
 
     public NativeNavigationTests()
     {
-        File.WriteAllText(Path.Combine(_project, "froglet.fletproj"), "include std\n");
+        File.WriteAllText(Path.Combine(_project, $"{FletProjectManifest.DefaultFileName}"), "include std\n");
     }
 
     public void Dispose()
@@ -284,7 +285,7 @@ public sealed class NativeNavigationTests : IDisposable
         const string contract = "module twin;\n\nnative fun twinValue(): Int;\n";
         string first = Write(Path.Combine("Editors", "VSCode", "interfaces", "twin.fleti"), contract);
         Write(Path.Combine("Froglet", "Interfaces", "twin.fleti"), contract);
-        Write("froglet.fletproj", "include std\ninclude twin\n");
+        Write($"{FletProjectManifest.DefaultFileName}", "include std\ninclude twin\n");
         (LspTestClient client, string uri, string text) = await OpenAsync("main.flet", "var v = twinValue()\nprint(missing)\n");
         await using LspTestClient owned = client;
 
@@ -303,7 +304,7 @@ public sealed class NativeNavigationTests : IDisposable
     {
         string shipped = Write(Path.Combine(".frog", "packages", "sensors", "interfaces", "sensors.fleti"),
             "module sensors;\n\n/// Degrees Celsius.\nnative fun temperature(): Float;\n");
-        Write(Path.Combine(".frog", "packages", "sensors", "froglet.fletproj"), "name sensors\nversion 1.0.0\n");
+        Write(Path.Combine(".frog", "packages", "sensors", $"{FletProjectManifest.DefaultFileName}"), "name sensors\nversion 1.0.0\n");
         (LspTestClient client, string uri, string text) = await OpenAsync("main.flet", "var t = temperature()\n");
         await using LspTestClient owned = client;
 
@@ -322,7 +323,7 @@ public sealed class NativeNavigationTests : IDisposable
             "export fun field(name: String, value: String): String {\n    return quote(name) + value\n}\n");
         string format = Write(Path.Combine(".frog", "packages", "json", "json", "format.flet"),
             "export fun object(first: String): String {\n    return first\n}\n");
-        Write(Path.Combine(".frog", "packages", "json", "froglet.fletproj"), "name json\nversion 1.0.0\n");
+        Write(Path.Combine(".frog", "packages", "json", $"{FletProjectManifest.DefaultFileName}"), "name json\nversion 1.0.0\n");
         // A project file declaring the same name must not win over the import.
         Write("other.flet", "fun field(a, b) {\n    return a\n}\n");
         const string source =

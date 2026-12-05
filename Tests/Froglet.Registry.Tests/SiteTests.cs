@@ -1,3 +1,4 @@
+using Froglet.ProjectSystem;
 using System.Net;
 using System.Text.Json;
 using Froglet.Packages;
@@ -68,7 +69,7 @@ public sealed class SiteTests
         Assert.Contains("aria-current=\"page\">", code);
         Assert.Contains(">Code <span>", code);
         // Every file of the archive, the package's own module shown first, coloured by the compiler's lexer.
-        foreach (string file in new[] { "froglet.fletproj", "greet.flet", "README.md", "greet/format.flet" })
+        foreach (string file in new[] { $"{FletProjectManifest.DefaultFileName}", "greet.flet", "README.md", "greet/format.flet" })
             Assert.Contains($"?tab=code&amp;file={Uri.EscapeDataString(file)}", code);
         Assert.Contains("<div><span>greet.flet</span>", code);
         Assert.Contains("<span class=\"tok-kw\">export</span>", code);
@@ -131,7 +132,7 @@ public sealed class SiteTests
         Directory.CreateDirectory(Path.Combine(folder, "lib"));
         try
         {
-            File.WriteAllText(Path.Combine(folder, "froglet.fletproj"), "name lib\nversion 2.0.0\nlicense MIT\ndescription Shapes\n");
+            File.WriteAllText(Path.Combine(folder, $"{FletProjectManifest.DefaultFileName}"), "name lib\nversion 2.0.0\nlicense MIT\ndescription Shapes\n");
             File.WriteAllText(Path.Combine(folder, "README.md"), "# Lib");
             File.WriteAllText(Path.Combine(folder, "lib.flet"), """
                 /// The lib module.

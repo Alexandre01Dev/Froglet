@@ -334,7 +334,7 @@ public static class FletSystemFragments
                 if (line is not null)
                 {
                     ReportAtLine(diagnostics, fragment, parsed.KeyLines.GetValueOrDefault(key, 1),
-                        $"'{key}' replaces the value froglet.fletproj generates: set it with {line} instead.", "FLET4222");
+                        $"'{key}' replaces the value {FletProjectManifest.DefaultFileName} generates: set it with {line} instead.", "FLET4222");
                 }
             }
             target.MergeSet(key, target.Get(key), value);
@@ -449,7 +449,7 @@ public static class FletSystemFragments
             if (attribute.Name == "package" || attribute.Name == android + "versionCode" || attribute.Name == android + "versionName")
             {
                 ReportAtLine(diagnostics, fragment, LineOf(root),
-                    $"'{attribute.Name.LocalName}' replaces the value froglet.fletproj generates: set it with " +
+                    $"'{attribute.Name.LocalName}' replaces the value {FletProjectManifest.DefaultFileName} generates: set it with " +
                     $"{(attribute.Name == "package" ? "app id" : attribute.Name.LocalName == "versionCode" ? "app build" : "version")} instead.",
                     "FLET4222");
             }

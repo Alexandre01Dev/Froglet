@@ -1,0 +1,15 @@
+// project.pad — size measurements of a realistic process history. Not a package: run by ../run-tests.sh.
+project {
+    froglet = "0.1"
+
+    include std
+    include fory
+
+    dependencies {
+        byte_buffer   = "^0.1.0"
+        block_storage = "^0.1.0"
+        append_log    = "^0.1.0"
+        paged_list    = "^0.1.0"
+        lz4_block     = "^0.1.0"
+    }
+}

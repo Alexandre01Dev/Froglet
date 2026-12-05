@@ -4,7 +4,7 @@ using Froglet.Extensions;
 namespace Froglet.ProjectSystem;
 
 /// <summary>
-/// An npm-style SemVer range used by library dependencies in <c>froglet.fletproj</c>: alternatives
+/// An npm-style SemVer range used by library dependencies in <c>project.pad</c>: alternatives
 /// separated by <c>||</c>, each a conjunction of comparators (<c>&gt;=1.2.0 &lt;2.0.0</c>), caret
 /// (<c>^1.2</c>), tilde (<c>~1.2.3</c>), wildcard (<c>1.x</c>, <c>1.2.*</c>, <c>*</c>), partial
 /// (<c>1.2</c>), exact (<c>1.2.3</c>) and hyphen (<c>1.2.0 - 1.4.0</c>) forms.

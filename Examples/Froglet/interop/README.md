@@ -6,7 +6,7 @@ programs run on the virtual machine, the typed IL tier and natively (`frog run -
 `Tests/Froglet.Tests/ForeignLibraryTests.cs` checks that all three agree. Who allocates and frees what across the
 boundary is in [`Docs/froglet/ffi-ownership.md`](../../../Docs/froglet/ffi-ownership.md).
 
-Each folder's `froglet.fletproj` lists the libraries its externs may load (`native sqlite3`), and a host has to
+Each folder's `project.pad` lists the libraries its externs may load (`native sqlite3`), and a host has to
 allow native code at all (`FletHostBuilder.AllowNativeLibraries`; the `frog` CLI does).
 
 | Folder | Library | How to build it | What it shows |

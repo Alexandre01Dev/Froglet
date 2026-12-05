@@ -155,7 +155,7 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
 
     private static readonly HashSet<string> TextExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".flet", ".fleti", ".fletproj", ".md", ".txt", ".json", ".toml", ".yml", ".yaml", ".lock", ".c", ".h", ".rs", ".cs", ".js", ".css", ".html", ".svg",
+        ".flet", ".fleti", ".fletproj", FletProjectManifest.FileExtension, ".md", ".txt", ".json", ".toml", ".yml", ".yaml", ".lock", ".c", ".h", ".rs", ".cs", ".js", ".css", ".html", ".svg",
     };
 
     /// <summary>The files of a version's archive and their sizes, or none when the archive cannot be read.</summary>

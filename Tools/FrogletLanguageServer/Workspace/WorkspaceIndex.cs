@@ -1,3 +1,4 @@
+using Froglet.ProjectSystem;
 using System.Collections.Concurrent;
 using Froglet.LanguageServer.Documents;
 using Froglet.LanguageServer.Language;
@@ -81,7 +82,7 @@ public sealed class WorkspaceIndex
                 if (directory.GetFiles("*.frogproj").Length > 0)
                     return directory.FullName;
 
-                if (fletRoot is null && directory.GetFiles("froglet.fletproj").Length > 0)
+                if (fletRoot is null && FletProjectManifest.ExistsIn(directory.FullName))
                     fletRoot = directory;
 
                 directory = directory.Parent;

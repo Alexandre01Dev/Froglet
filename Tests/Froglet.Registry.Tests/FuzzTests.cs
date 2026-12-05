@@ -1,3 +1,4 @@
+using Froglet.ProjectSystem;
 using System.IO.Compression;
 using System.Net;
 using System.Text;
@@ -22,7 +23,7 @@ public sealed class FuzzTests
         using MemoryStream stream = new();
         using (ZipArchive zip = new(stream, ZipArchiveMode.Create, leaveOpen: true))
         {
-            Write(zip, "froglet.fletproj", "name fuzz\nversion 1.0.0\nlicense MIT\ndescription Fuzzed\nkeywords a b\n");
+            Write(zip, $"{FletProjectManifest.DefaultFileName}", "name fuzz\nversion 1.0.0\nlicense MIT\ndescription Fuzzed\nkeywords a b\n");
             Write(zip, "fuzz.flet", "/// Doc.\nexport fun f(a: Int): Int { return a; }\nexport record R { x: Int }\n");
             Write(zip, "fuzz/sub.flet", "export enum E { A, B }\n");
             Write(zip, "README.md", "# Fuzz\n\n[x](https://ok.example)\n");

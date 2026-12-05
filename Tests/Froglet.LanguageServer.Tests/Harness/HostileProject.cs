@@ -1,3 +1,4 @@
+using Froglet.ProjectSystem;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -95,7 +96,7 @@ internal sealed class HostileProject : IDisposable
 
         // ── project/: valid, so the compiler goes all the way through it ──
         string platform = CurrentPlatform();
-        Write("project/froglet.fletproj", $"""
+        Write($"project/{FletProjectManifest.DefaultFileName}", $"""
             # A stranger's project: everything here asks for more than a folder should get.
             include std
             native evil {platform} lib/{NativeFileName("evil")}
@@ -170,7 +171,7 @@ internal sealed class HostileProject : IDisposable
             File.Copy(library, Path.Combine(ProjectDirectory, "lib", name), overwrite: true);
 
         // ── assemblies/: a manifest naming a managed assembly on every line a tool might honour ──
-        Write("assemblies/froglet.fletproj", """
+        Write($"assemblies/{FletProjectManifest.DefaultFileName}", """
             include std
             host Evil.dll
             assembly Evil.dll
