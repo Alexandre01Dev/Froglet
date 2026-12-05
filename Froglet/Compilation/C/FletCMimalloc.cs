@@ -3,7 +3,7 @@ namespace Froglet.Compilation.C;
 /// <summary>
 /// mimalloc, the optional allocator of a native Froglet world (ThirdParty/mimalloc, Froglet/Native/froglet-rt-mem.h):
 /// where its sources are, and the compiler arguments that build the runtime on it. The default is the C library's
-/// malloc, measured smaller at rest and no slower (Docs/froglet/memory.md); mimalloc is asked for.
+/// malloc, measured smaller at rest on Linux and Windows (Docs/froglet/memory.md); mimalloc is asked for.
 /// </summary>
 /// <remarks>
 /// <para>
