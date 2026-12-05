@@ -1818,8 +1818,33 @@
   lowering:
     'name'@0+7 'app'@8+3 rest 'app' span@8+3 line 1 block
     'dependency'@18+12 'frogengine.gpu'@33+14 q'^0.3'@50+6 rest 'frogengine.gpu ^0.3' span@50+6 line 2 block
-  read: refused as Block
-    Error FLET1516 2:37 @50+6 «"^0.3"» Invalid dependency name 'frogengine.gpu'.
+  read: ok as Block
+    includes: []
+    features: []
+    startup: -
+    packages: []
+    edition: Gradual
+    blackbox: True 
+    name: app
+    version: 
+    froglet: 
+    description: 
+    license: 
+    authors: []
+    repository: 
+    keywords: []
+    registry: 
+    capabilities: False []
+    dependencies: [frogengine.gpu ^0.3  ]
+    natives: []
+    files: []
+    downloads: []
+    sources: []
+    upstreams: []
+    platforms: -
+    capability: []
+    settings: []
+    warnings: []
   legacy project.pad: none
   legacy froglet.fletproj: 
     Warning FLET1523 1:1 @0+7 «project» froglet.fletproj is the manifest's old name, read until 2027-03-31. Rename it project.pad ('frog migrate' does it).
@@ -3999,8 +4024,8 @@
   text: name my-app.v2\ndependency 9lives ^1.0.0\nfeature core.ecs Run-time\n
   isBlock: False
   read: refused as Lines
-    Error FLET1513 1:1 @0+14 «name my-app.v2» Invalid package name 'my-app.v2': use lowercase letters, digits and '_', starting with a letter (at most 64 characters), and not a Froglet keyword.
-    Error FLET1516 2:1 @15+24 «dependency 9lives ^1.0.0» Invalid dependency name '9lives'.
+    Error FLET1513 1:1 @0+14 «name my-app.v2» Invalid package name 'my-app.v2': 'my-app' is not a valid owner: lowercase letters, digits and '_', starting with a letter, at most 32 characters, and not a Froglet keyword.
+    Error FLET1516 2:12 @26+6 «9lives» Invalid dependency name '9lives': '9lives' is not a valid package name: write owner.name, each part lowercase letters, digits and '_', starting with a letter, and not a Froglet keyword.
     Error FLET1507 3:1 @40+25 «feature core.ecs Run-time» Expected 'feature <qualified-name> [declarative] [runtime] [compiler] [native]'.
   legacy project.pad: 
     Warning FLET1523 1:1 @0+14 «name my-app.v2» project.pad is written in the line format, which is read until 2027-03-31. Convert it to the project block with 'frog migrate' (Docs/MANIFEST.md).
@@ -4009,8 +4034,8 @@
   legacy dir/froglet.fletproj: 
     Warning FLET1523 1:1 @0+14 «name my-app.v2» froglet.fletproj is the old manifest: its name and its line format are read until 2027-03-31. 'frog migrate' converts it to the project block in project.pad (Docs/MANIFEST.md).
   migrate: success False, changed False, error The manifest has errors; fix them, then migrate it.
-    Error FLET1513 1:1 @0+14 «name my-app.v2» Invalid package name 'my-app.v2': use lowercase letters, digits and '_', starting with a letter (at most 64 characters), and not a Froglet keyword.
-    Error FLET1516 2:1 @15+24 «dependency 9lives ^1.0.0» Invalid dependency name '9lives'.
+    Error FLET1513 1:1 @0+14 «name my-app.v2» Invalid package name 'my-app.v2': 'my-app' is not a valid owner: lowercase letters, digits and '_', starting with a letter, at most 32 characters, and not a Froglet keyword.
+    Error FLET1516 2:12 @26+6 «9lives» Invalid dependency name '9lives': '9lives' is not a valid package name: write owner.name, each part lowercase letters, digits and '_', starting with a letter, and not a Froglet keyword.
     Error FLET1507 3:1 @40+25 «feature core.ecs Run-time» Expected 'feature <qualified-name> [declarative] [runtime] [compiler] [native]'.
 ### lines: quoting
   text: description a \\ b " c\ttab ${x} $y\nlicense "MIT"\n
