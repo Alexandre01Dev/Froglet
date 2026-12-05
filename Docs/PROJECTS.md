@@ -1,0 +1,133 @@
+# Creating and setting up a project
+
+`frog new` creates a project and `frog config` changes its settings afterwards. Both go through one model of the
+manifest (`Froglet.Packages/Projects`), and so will the project window. A setting therefore has the same name, the same
+choices and the same checks wherever you change it. Hand edits stay too: comments, blank lines, alignment, order and
+line endings are kept, and only the entry a change owns is rewritten.
+
+## 1. A new project in two minutes
+
+In a terminal, `frog new` without a name asks its questions one at a time. Each has a default in brackets; Enter
+takes it.
+
+```text
+$ frog new
+? Name of the project
+  lower-case letters, digits and _ · also the folder's name
+  [my_project] › marsh
+
+? What are you making?
+   1 ● Application       a program, a reusable module and its test
+   2 ○ Library           a library to publish, with a try-out and a test
+   3 ○ Game              a game loop in the terminal, rules kept apart and tested
+   4 ○ Web site          a web site served by the http module
+   5 ○ Language package  a language for editors (.froglet/languages/<id>), served by froglet-lsp
+  [app] › game
+
+? Where does it run?
+  numbers or names, separated by commas
+   1 ● VM      the bytecode virtual machine: starts at once, the debugger's target
+   2 ○ IL      typed .NET IL: fast, for long-running programs
+   3 ○ Native  C compiled by the system's compiler: a program or a library with no runtime to install
+   4 ○ Web     JavaScript for browsers (frog build --target web)
+  [vm] › 1,3
+
+? Give it a window? (.fletx components with MOSS styles)
+  [y/N] › y
+…  (platforms, what it may never use, license, packages)
+
+The same without questions:
+  frog new marsh --kind game --targets vm,native --ui --platforms desktop --forbid net,ffi --license Apache-2.0
+```
+
+The last line is the point of the wizard. It shows the command that makes the same project with no questions, ready
+for a script, a README or CI. The test suite checks that both give byte-for-byte the same files.
+
+| Flag | What it sets | Default |
+|---|---|---|
+| `--kind app\|lib\|game\|site\|language` | the template | `app` |
+| `--targets vm,il,native,web` | where it runs (`targets` in the manifest) | `vm` (`web` for a site) |
+| `--ui` / `--no-ui` | an interface: `ui/app.fletx` and `ui/app.moss` | none |
+| `--platforms windows,linux,desktop,…` | what it ships on | the machine it is built on |
+| `--forbid net,process,…` | capabilities nothing in the project may use, dependencies included | none |
+| `--license <spdx> \| none` | the license | `MIT` |
+| `--description "…"` | one sentence | the kind's own |
+| `--dep json[@^1.2.0]` (repeatable) | packages added with `frog add` once it exists | none |
+| `--extension .toy` | a language package's file extension | `.<name>` |
+| `--json` | prints what was made as JSON | |
+| `--from-json` | reads the answers as JSON on stdin (§4) | |
+
+`frog new marsh` with only a name still works as before: an application, every answer at its default.
+
+## 2. Changing settings afterwards: `frog config`
+
+Inside a project (`--root <folder>` from elsewhere):
+
+```bash
+frog config                          # a menu: pick a setting, change it, `a` shows the advanced ones
+frog config list [--advanced]        # every setting and its value, by section
+frog config get license
+frog config set version 0.2.0
+frog config set targets vm,native
+frog config add forbid process       # one more item of a list
+frog config remove forbid process
+frog config unset license            # back to its default: the entry is removed
+frog config set app.orientation portrait
+```
+
+The sections are General, Build, Safety, Dependencies, Application and Advanced. Advanced holds natives, language
+packages, the registry, the language edition, and each platform's settings (`windows.*`, `ios.*`, …).
+
+What `frog config` will not do:
+
+- **Write a value the setting refuses.** It says why and writes nothing: `'jvm' is not a choice of Targets: vm, il,
+  native, web.` A misspelt setting gets the nearest one suggested.
+- **Write a manifest the compiler would refuse.** The new text is read back by the compiler's own reader before
+  anything is saved. A setting this frog's compiler does not read yet is listed as unavailable and refused.
+- **Edit dependencies itself.** Dependencies go through `frog add` / `frog remove`, so they are resolved, granted and
+  installed as usual.
+
+Each change is written atomically: the new manifest goes to a temporary file that then replaces the old one.
+
+## 3. What it looks like in the file
+
+`frog new` starts from an empty project block and writes each setting with the same writer `frog config` uses. A new
+project's manifest is exactly what editing an empty one would give:
+
+```froglet
+// froglet.fletproj: the manifest of 'marsh'. Edit it by hand or with frog config;
+// either way your comments stay.
+project marsh {
+    version = "0.1.0"
+    froglet = "0.1"
+    description = "A Froglet game"
+    license = "Apache-2.0"
+    targets vm, native
+    platforms desktop
+    startup = "main.flet"
+    include std
+    forbid net, ffi
+}
+```
+
+A new entry goes after the last entry that comes before it in the usual order, at its neighbours' indentation. An
+inline block (`dependencies { json = "^1.2.0" }`) stays inline. A block that a removal empties goes away unless it
+holds a comment. [MANIFEST.md](MANIFEST.md) lists every key.
+
+## 4. For tools: the JSON protocol (version 1)
+
+The project window, and any other tool, talks to the same model through `frog` rather than editing the file:
+
+- `frog config schema --json` gives every setting, with its section, kind, choices, help and default.
+- `frog config list --json` gives the same with each value: `{"version": 1, "manifest", "directory", "sections",
+  "settings": [{"id", "section", "label", "help", "kind", "storage", "advanced", "available", "openChoices",
+  "default", "choices", "value": {"text" | "items" | "entries"}}]}`.
+- `frog config apply --json` reads changes on stdin, either `[{"id": "license", "op": "set", "value": {"text":
+  "MIT"}}, {"id": "forbid", "op": "add", "item": "net"}]` or `{"changes": […]}`. The ops are `set`, `unset`, `add`
+  and `remove`. They are applied all together or not at all, and the state is printed back.
+- `frog new --from-json` reads `{"name": "pond", "kind": "game", "targets": ["vm"], "ui": true, "platforms": [],
+  "forbid": ["net"], "license": "MIT", "description": "…", "dependencies": ["json@^1.2.0"], "extension": ".toy"}`.
+  Every field but the name may be left out; `"license": null` writes none.
+
+Both readers refuse unknown fields, take at most 64 KiB and 256 changes, and exit with 1 and a message on stderr
+when they refuse. A tool should show `available: false` settings greyed out.

@@ -57,6 +57,7 @@ both work. `osx-arm64`, `osx-x64`, `linux-x64`, `linux-arm64`, `win-x64` and `wi
 ## Quick start
 
 ```bash
+frog new                   # answers a few questions (kind, targets, window, safety…), then creates it
 frog new weather           # a new project in ./weather (or `frog init` in an existing folder)
 cd weather
 frog add json              # adds `dependency json ^<latest>` and installs it
@@ -525,6 +526,8 @@ natives".
 | Command | What it does |
 |---------|--------------|
 | `frog new <name> [--template app\|lib\|game\|web]` | Creates a project in a new folder from a template: the manifest, `main.flet`, a module with its `*_test.flet`, a README and a `.gitignore` with `.frog/`. It runs and passes its tests as created. `--lib` is `--template lib`. |
+| `frog new` (no name, in a terminal) | Asks what to make, step by step, each question with a default, and prints the same command without questions (`frog new marsh --kind game --targets vm,native --ui …`). Every answer is also a flag: `--kind`, `--targets`, `--ui`, `--platforms`, `--forbid`, `--license`, `--description`, `--dep`; `--from-json` reads them as JSON. See [PROJECTS.md](PROJECTS.md). |
+| `frog config [list\|get\|set\|unset\|add\|remove\|apply\|schema]` | Reads and changes a project's settings afterwards, advanced ones included, through the same model as `frog new`: your comments and layout stay. Without a verb in a terminal, a menu. `frog project` is the same command. See [PROJECTS.md](PROJECTS.md). |
 | `frog init [folder] [--template …]` | Makes a project of the current (or named) folder: one that already holds `.flet` files only gains a manifest and a `.gitignore`; an empty one gets the whole template. |
 | `frog check [file.flet…]` | Compiles without running: the project's entry points (the file `frog run` starts, `<name>.flet`, every test file) and all they import, or the files given. Prints each diagnostic with its source line. |
 | `frog test [file\|folder…] [--max-instructions N]` | Runs the `*_test.flet` files. Each top-level function named `test…` without parameters is a test, run on a fresh VM after the file's top-level code; it fails by throwing (the standard library has no `assert` yet). What a test prints is shown when it fails. |
