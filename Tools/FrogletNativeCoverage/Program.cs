@@ -14,12 +14,20 @@ using Froglet.Hosting;
 // program under each reason instead of two examples.
 bool listAll = args.Contains("--all");
 args = args.Where(argument => argument != "--all").ToArray();
+// --runtime dir: writes froglet-rt.h and froglet-rt.c, as a unit from --emit is built with.
+if (args.Length >= 2 && args[0] == "--runtime")
+{
+    Directory.CreateDirectory(args[1]);
+    File.WriteAllText(Path.Combine(args[1], "froglet-rt.h"), FletCCompiler.RuntimeHeaderSource);
+    File.WriteAllText(Path.Combine(args[1], "froglet-rt.c"), FletCCompiler.RuntimeSource);
+    return 0;
+}
 // --emit file.flet [function]: the C the backend emits for one function (default `kernel`), with the benchmark
 // suite's `Int iterationCount = 1;` prepended when the file reads it.
 if (args.Length >= 2 && args[0] == "--emit")
 {
     string source = File.ReadAllText(args[1]);
-    if (source.Contains("iterationCount") && !source.Contains("Int iterationCount ="))
+    if (source.Contains("iterationCount") && !System.Text.RegularExpressions.Regex.IsMatch(source, "^Int iterationCount =", System.Text.RegularExpressions.RegexOptions.Multiline))
         source = "Int iterationCount = 1;\n" + source;
     FletHost emitHost = new FletHostBuilder().AddStandardLoweringHandlers()
         .AddModule(new Froglet.StandardLibrary.StandardFletModule(TextWriter.Null), exposeGlobally: true).Build();
