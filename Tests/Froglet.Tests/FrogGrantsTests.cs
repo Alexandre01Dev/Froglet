@@ -443,6 +443,179 @@ public sealed class FrogGrantsTests : IDisposable
         Assert.False(Directory.Exists(Path.Combine(app, ".frog", "packages", "weather")));
     }
 
+    // ───────────────────────────── edges the mutants found ─────────────────────────────
+
+    [Fact(Timeout = Timeout)]
+    public Task UnrestrictedGrantsEverythingAndPathsAreTakenFromTheBaseFolder() => Run(() =>
+    {
+        Assert.Empty(FletRuntimeGrants.Unrestricted.Net!);
+        Assert.Empty(FletRuntimeGrants.Unrestricted.Env!);
+        Assert.Equal(Path.GetFullPath("x.txt"), FletRuntimeGrants.Unrestricted.FullPath("x.txt"));
+        Assert.Equal(Path.Combine(_root, "x.txt"), FletRuntimeGrants.Create(_root).FullPath("x.txt"));
+        Assert.Throws<ArgumentNullException>(() => FletRuntimeGrants.FromManifest(null!, out _));
+        Assert.Throws<ArgumentException>(() => FletRuntimeGrants.Create(" "));
+        Assert.Throws<ArgumentException>(() => FletRuntimeGrants.Create(_root, env: ["HO-ME"]));
+        Assert.Throws<ArgumentException>(() => FletRuntimeGrants.Create(_root, readFolders: ["a\0b"]));
+        Assert.Equal(["A"], FletRuntimeGrants.Create(_root, env: ["A"]).Env);
+        Assert.Contains("is not a path: it holds a NUL character", FletRuntimeGrants.Create(_root, readFolders: ["."]).CheckRead("a\0b"));
+    });
+
+    [Fact(Timeout = Timeout)]
+    public Task RefusalsSayWhatWasAskedAndWhatToAdd() => Run(() =>
+    {
+        Assert.Equal("the network (example.com) is not granted: add 'capability net example.com' to froglet.fletproj.",
+            FletRuntimeGrants.None.CheckNet("example.com", null));
+        Assert.Equal("the network (example.com:80) is not granted: add 'capability net example.com:80' to froglet.fletproj.",
+            FletRuntimeGrants.None.CheckNet("example.com", 80));
+        FletRuntimeGrants net = FletRuntimeGrants.Create(_root, net: ["localhost:1"]);
+        Assert.StartsWith("other.org is not among the endpoints granted (localhost:1): add it to the 'capability net' line",
+            net.CheckNet("other.org", null));
+        Assert.StartsWith("other.org:80 is not among", net.CheckNet("other.org", 80));
+
+        FletRuntimeGrants env = FletRuntimeGrants.Create(_root, env: ["HOME", "PATH"]);
+        Assert.Null(env.CheckEnv("PATH"));
+        Assert.Equal("the variable 'X' is not among those granted (HOME, PATH): add it to the 'capability env' line of froglet.fletproj.",
+            env.CheckEnv("X"));
+
+        Directory.CreateDirectory(Path.Combine(_root, "a"));
+        Directory.CreateDirectory(Path.Combine(_root, "b"));
+        FletRuntimeGrants read = FletRuntimeGrants.Create(_root, readFolders: ["a", "b"]);
+        Assert.Equal("'b/x.txt' may only be read: it is in a 'capability fs-read' folder; add 'capability fs <folder>' to " +
+            "froglet.fletproj to change it.", read.CheckWrite("b/x.txt"));
+        Assert.EndsWith("add 'capability fs-read <folder> (or capability fs <folder>)' to froglet.fletproj.", read.CheckRead("c.txt"));
+        Assert.Equal("files are not granted: 'a.txt' cannot be written; add 'capability fs <folder>' to froglet.fletproj.",
+            FletRuntimeGrants.None.CheckWrite("a.txt"));
+        Assert.StartsWith("files are not granted: 'a.txt' cannot be read;", FletRuntimeGrants.None.CheckRead("a.txt"));
+    });
+
+    [Theory(Timeout = Timeout)]
+    [InlineData("[::1]", "::1", null)]
+    [InlineData("[::1]:80", "::1", 80)]
+    [InlineData("localhost:1", "localhost", 1)]
+    [InlineData("localhost:65535", "localhost", 65535)]
+    [InlineData("https://x.org:*", "x.org", null)]
+    [InlineData("https://api.org/v1/path", "api.org", 443)]
+    [InlineData("ws://api.org", "api.org", 80)]
+    [InlineData("*.example.com", "*.example.com", null)]
+    [InlineData("a", "a", null)]
+    public Task AnEndpointIsReadAsWritten(string word, string host, int? port) => Run(() =>
+    {
+        Assert.True(FletNetGrant.TryParse(word, out FletNetGrant? grant, out string? error), error);
+        Assert.Equal(new FletNetGrant(host, port), grant);
+    });
+
+    [Theory(Timeout = Timeout)]
+    [InlineData(":80")]
+    [InlineData("localhost:65536")]
+    [InlineData("*.")]
+    [InlineData("://x.org")]
+    [InlineData("https://")]
+    public Task AMalformedEndpointIsRefused(string word) => Run(() =>
+        Assert.False(FletNetGrant.TryParse(word, out _, out _)));
+
+    [Fact(Timeout = Timeout)]
+    public Task AWildcardNeedsAtLeastOneLabelBeforeTheDomain() => Run(() =>
+    {
+        FletNetGrant grant = new("*.example.com", null);
+        Assert.False(grant.Matches(".example.com", 443));
+        Assert.True(grant.Matches("a.example.com", 443));
+    });
+
+    [Fact(Timeout = Timeout)]
+    public Task MoreThanFortyLinksInAPathAreRefused() => Run(() =>
+    {
+        string chain = Directory.CreateDirectory(Path.Combine(_root, "chain")).FullName;
+        string[] folders = Enumerable.Range(0, 42).Select(index => Directory.CreateDirectory(Path.Combine(chain, "d" + index)).FullName).ToArray();
+        try
+        {
+            for (int index = 0; index < 41; index++)
+                Directory.CreateSymbolicLink(Path.Combine(folders[index], "n"), folders[index + 1]);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return; // Windows without the privilege to create links.
+        }
+        FletRuntimeGrants grants = FletRuntimeGrants.Create(chain, readFolders: ["."]);
+        string Through(int links) => Path.Combine(["d0", .. Enumerable.Repeat("n", links), "file.txt"]);
+        Assert.Null(grants.CheckRead(Through(40)));
+        Assert.Contains("cannot be resolved: too many links", grants.CheckRead(Through(41)));
+    });
+
+    [Fact(Timeout = Timeout)]
+    public Task AGrantedFolderOrAPathThatLeadsToADeviceIsRefused() => Run(() =>
+    {
+        if (OperatingSystem.IsWindows())
+            return; // Devices are names there, tested above.
+        string app = Project("devices", "include std\n");
+        Directory.CreateSymbolicLink(Path.Combine(app, "devices"), "/dev");
+        ArgumentException folder = Assert.Throws<ArgumentException>(() => FletRuntimeGrants.Create(app, readFolders: ["devices"]));
+        Assert.Contains("'devices' leads to a device ('/dev')", folder.Message);
+        Assert.Equal("'devices/null' leads to a device ('/dev/null'), which is never granted.",
+            FletRuntimeGrants.Create(app, readFolders: ["."]).CheckRead("devices/null"));
+    });
+
+    [Fact(Timeout = Timeout)]
+    public Task StdFsWritesWithoutABomListsInOrderAndReportsWhatFails() => Run(() =>
+    {
+        string app = Project("stdfs-more", "include std\n", ("main.flet", """
+            include std.fs as fs;
+            fs.writeText("saves/b.txt", "é");
+            fs.writeText("saves/a.txt", "a");
+            print(fs.list("saves"));
+            """));
+        Directory.CreateDirectory(Path.Combine(app, "saves"));
+        FletRuntimeGrants grants = FletRuntimeGrants.Create(app, writeFolders: ["saves"]);
+        (string output, string? error) = Execute(app, grants, il: false);
+        Assert.True(error is null, error);
+        Assert.Equal("[a.txt, b.txt]\n", output);
+        Assert.Equal([0xC3, 0xA9], File.ReadAllBytes(Path.Combine(app, "saves", "b.txt")));
+
+        File.WriteAllText(Path.Combine(app, "main.flet"), "include std.fs as fs;\nprint(fs.list(\"saves/a.txt\"));\n");
+        Assert.Contains("'saves/a.txt' cannot be listed", Execute(app, grants, il: false).Error);
+        File.WriteAllText(Path.Combine(app, "main.flet"), "include std.fs as fs;\nfs.writeText(\"saves/none/a.txt\", \"x\");\n");
+        Assert.Contains("'saves/none/a.txt' cannot be written", Execute(app, grants, il: false).Error);
+        File.WriteAllText(Path.Combine(app, "main.flet"), "include std.env as env;\nprint(env.get(\"A=B\") ?? \"unset\");\n");
+        (_, string? badName) = Execute(app, FletRuntimeGrants.Create(app, env: ["A*"]), il: false);
+        Assert.Contains("FLET3002", badName);
+        Assert.Contains("without '=' or NUL", badName);
+    });
+
+    [Fact(Timeout = Timeout)]
+    public Task APortTheHostImposesIsNotCheckedAgainstTheGrantedPorts() => Run(() =>
+    {
+        string app = Project("imposed", "include std\n", ("main.flet",
+            "include http;\nvar server = HttpServer();\nserver.listen(8099);\nserver.stop();\nprint(\"listened\");\n"));
+        System.Net.Sockets.TcpListener probe = new(System.Net.IPAddress.Loopback, 0);
+        probe.Start();
+        int free = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
+        probe.Stop();
+        StringWriter output = new();
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(output), exposeGlobally: true)
+            .AddModule(new HttpFletModule(new FletEventLoop()) { PortOverride = free })
+            .UseGrants(FletRuntimeGrants.Create(app, net: ["localhost:9000"]))
+            .Build();
+        string entry = Path.Combine(app, "main.flet");
+        FletCompilationResult result = FletCompilation.Create(File.ReadAllText(entry), entry).Compile(host);
+        using FletVirtualMachine vm = new(result.Module!, host);
+        FletExecutionResult run = vm.Execute();
+        Assert.True(run.IsSuccess, run.Error?.ToString());
+        Assert.Equal("listened\n", output.ToString().ReplaceLineEndings("\n"));
+    });
+
+    [Fact(Timeout = Timeout)]
+    public async Task AnIndexThatDisagreesWithTheArchiveOnCapabilitiesIsRefused()
+    {
+        FrogFolderRegistry registry = Registry();
+        await Publish(registry, Lib("weather", "1.0.0", "net", "include http;\nexport fun forecast(): String { return escapeHtml(\"sunny\"); }\n"));
+        string app = Project("app", "include std\ndependency weather ^1.0.0\n", ("main.flet", "print(1);\n"));
+        FrogPackageException refused = await Assert.ThrowsAsync<FrogPackageException>(() =>
+            Install(app, new OptionalLyingRegistry(registry), adding: ["weather"]));
+        Assert.Contains("The registry index says weather 1.0.0 declares 'capabilities net?', but its archive declares " +
+            "'capabilities net'", refused.Message);
+        Assert.False(Directory.Exists(Path.Combine(app, ".frog", "packages", "weather")));
+    }
+
     // ───────────────────────────── helpers ─────────────────────────────
 
     private static Task Run(Action body) => Task.Run(body);
