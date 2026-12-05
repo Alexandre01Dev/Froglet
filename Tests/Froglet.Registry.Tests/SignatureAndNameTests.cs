@@ -226,7 +226,7 @@ public sealed class SignatureAndNameTests
         string bobToken = await registry.TokenAsync(bob);
         await registry.Store.ReserveAsync("frog_*", alice.Id, "the project's packages");
         await registry.Store.ReserveAsync("lilyframe*", alice.Id, "the project's packages");
-        await registry.Store.ReserveAsync("acme*", alice.Id, "a brand of alice's");
+        await registry.Store.ReserveAsync("acme*", alice.Id, "a brand of alice");
         await registry.Store.ReserveAsync("frog_bob*", bob.Id, "a narrower grant");
 
         // The holder takes names under its prefixes, built-in reserved ones included, and the bare name before a '*'.
@@ -235,7 +235,7 @@ public sealed class SignatureAndNameTests
         // Anyone else is refused there, even outside the built-in prefixes, and an administrator too.
         HttpResponseMessage refused = await registry.PublishAsync(bobToken, registry.Archive("acme_rockets"));
         Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
-        Assert.Contains("a brand of alice's", await refused.Content.ReadAsStringAsync());
+        Assert.Contains("a brand of alice", await refused.Content.ReadAsStringAsync());
         Assert.Equal(HttpStatusCode.Forbidden, (await registry.PublishAsync(bobToken, registry.Archive("frog_sound"))).StatusCode);
         string admin = await registry.TokenAsync(await registry.UserAsync("root", admin: true));
         Assert.Equal(HttpStatusCode.Forbidden, (await registry.PublishAsync(admin, registry.Archive("acme_admin"))).StatusCode);
