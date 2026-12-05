@@ -117,6 +117,8 @@ public sealed class FletNativeLibraries
         try
         {
             found = NativeLibrary.TryGetExport(handle, symbol, out address);
+            if (!found && OperatingSystem.IsWindows() && WindowsCrtName(library, symbol) is { } underscored)
+                found = NativeLibrary.TryGetExport(handle, underscored, out address);
         }
         catch (Exception exception) when (exception is PlatformNotSupportedException or NotSupportedException)
         {
@@ -161,8 +163,58 @@ public sealed class FletNativeLibraries
         }
         // Bare file names last: the platform loader searches its own path for them.
         candidates.AddRange(fileNames);
+        if (OperatingSystem.IsWindows())
+        {
+            IEnumerable<string> path = (Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
+                .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            candidates.AddRange(WindowsAbiNamedFiles(library, directories.Concat(path)));
+            if (WindowsOwnName(library) is { } own)
+                candidates.Add(own);
+        }
         return candidates;
     }
+
+    /// <summary>
+    /// The DLLs MinGW names after their ABI version, <c>lib{name}-{digits}.dll</c> (<c>libsqlite3-0.dll</c>,
+    /// <c>libcurl-4.dll</c>), found in <paramref name="directories"/> in that order, each directory's sorted by name.
+    /// The loader cannot search for a pattern, so the directories are listed.
+    /// </summary>
+    internal static IEnumerable<string> WindowsAbiNamedFiles(string library, IEnumerable<string> directories)
+    {
+        string prefix = $"lib{library}-";
+        foreach (string directory in directories.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            string[] files;
+            try
+            {
+                files = Directory.GetFiles(directory, prefix + "*.dll");
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                continue;
+            }
+            Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+            foreach (string file in files)
+            {
+                string name = Path.GetFileNameWithoutExtension(file);
+                string version = name.Length > prefix.Length ? name[prefix.Length..] : string.Empty;
+                if (name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && version.Length > 0 &&
+                    version.All(char.IsAsciiDigit))
+                    yield return file;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The name the Windows C runtime exports a POSIX function under — <c>_strdup</c> for <c>strdup</c>, as MSVC's
+    /// oldnames.lib and MinGW's import library alias them for a linked program — for a symbol of <c>c</c> or
+    /// <c>m</c> that is not found as written; null for any other library or an already underscored name.
+    /// </summary>
+    internal static string? WindowsCrtName(string library, string symbol) =>
+        library is "c" or "m" && !symbol.StartsWith('_') ? "_" + symbol : null;
+
+    /// <summary>A library's own Windows file name when it follows neither convention: zlib's is <c>zlib1.dll</c>.</summary>
+    internal static string? WindowsOwnName(string library) => library == "z" ? "zlib1.dll" : null;
 
     /// <summary>
     /// The linker arguments that make a native binary link against the libraries a C unit calls: <c>-lm</c> for

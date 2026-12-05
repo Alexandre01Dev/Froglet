@@ -261,6 +261,13 @@ internal sealed partial class CFunctionEmitter
         }
         if (native.Definition is { } definition)
             _unitDefinitions.TryAdd(native.CFunction, definition);
+        // A list the C implementation creates or reads is one of the unit's list definitions (std.toUtf8's
+        // flet_list_uint8), defined before the unit's definitions that name it.
+        foreach (IlValueType type in native.Parameters.Append(native.Result))
+        {
+            if (CValueModel.TryGetListElement(module, type.DynamicTypeName) is { } element)
+                UseList(element);
+        }
 
         List<string> values = [];
         for (int argument = 0; argument < arguments; argument++)
@@ -450,6 +457,7 @@ internal sealed partial class CFunctionEmitter
         {
             "length" => $"froglet_text_length({text})",
             "isEmpty" => $"(froglet_text_length({text}) == 0)",
+            "utf8Length" => $"froglet_text_utf8_length({text})",
             _ => null
         };
         if (expression is null)
@@ -457,7 +465,9 @@ internal sealed partial class CFunctionEmitter
             reason = UnsupportedText($"the String property '{MemberName(instruction)}'");
             return false;
         }
-        IlValueType type = MemberName(instruction) == "length" ? IntegerType : BooleanType;
+        if (MemberName(instruction) == "utf8Length")
+            _unitDefinitions.TryAdd("froglet_text_utf8_length", FletCUtf8.Measure);
+        IlValueType type = MemberName(instruction) is "length" or "utf8Length" ? IntegerType : BooleanType;
         ForgetSlot(depth - 1);
         return TryStore(index, depth - 1, expression, type, owned: false, out reason);
     }

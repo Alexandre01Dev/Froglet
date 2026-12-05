@@ -155,30 +155,39 @@ internal sealed partial class CFunctionEmitter
             }
 
             case ("get", 1 or 2, true):
-            {
-                if (TrySortedKey(index, state, receiver + 1, keys, out reason) is not { } key)
-                    return false;
-                string fallback = "froglet_null()";
-                if (arguments == 2)
-                {
-                    if (!TryPeek(state, receiver + 2, out string? raw, out reason) ||
-                        !TryConvert(raw!, Effective(state, receiver + 2), IlValueType.Dynamic, out string? boxed,
-                            out reason))
-                        return false;
-                    fallback = boxed!;
-                }
-                string address = DeclareAddress(index);
-                _body.Append("    ").Append(address).Append(" = froglet_sorted_lookup(").Append(cell).Append(", ")
-                    .Append(definition).Append(", &").Append(key).AppendLine(");");
-                ForgetSlot(receiver);
-                return TryStoreLookupResult(index, state, receiver, arguments, address, ValueAt(address, keys), keys,
-                    fallback, out reason);
-            }
+                return TryEmitKeyedGet(index, state, receiver, arguments, keys, "froglet_sorted_lookup", cell, definition,
+                    address => ValueAt(address, keys), out reason);
 
             default:
                 reason = UnsupportedCollection($"the {layout.Collection} method '{name}' with {arguments} argument(s)");
                 return false;
         }
+    }
+
+    /// <summary>
+    /// <c>get(key)</c> or <c>get(key, fallback)</c> on a keyed collection: <paramref name="find"/>, a C function of
+    /// the cell, the definition and the key's address, answers the entry or NULL; <paramref name="valueAt"/> reads
+    /// the value from that entry's address.
+    /// </summary>
+    private bool TryEmitKeyedGet(int index, FlowState state, int receiver, int arguments, CValueModel.MapLayout keys,
+        string find, string cell, string definition, Func<string, string> valueAt, out FletCFallbackReason? reason)
+    {
+        if (TrySortedKey(index, state, receiver + 1, keys, out reason) is not { } key)
+            return false;
+        string fallback = "froglet_null()";
+        if (arguments == 2)
+        {
+            if (!TryPeek(state, receiver + 2, out string? raw, out reason) ||
+                !TryConvert(raw!, Effective(state, receiver + 2), IlValueType.Dynamic, out string? boxed, out reason))
+                return false;
+            fallback = boxed!;
+        }
+        string address = DeclareAddress(index);
+        _body.Append("    ").Append(address).Append(" = ").Append(find).Append('(').Append(cell).Append(", ")
+            .Append(definition).Append(", &").Append(key).AppendLine(");");
+        ForgetSlot(receiver);
+        return TryStoreLookupResult(index, state, receiver, arguments, address, valueAt(address), keys, fallback,
+            out reason);
     }
 
     /// <summary>

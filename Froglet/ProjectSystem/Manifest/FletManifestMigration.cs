@@ -154,6 +154,9 @@ public static class FletManifestMigration
     private static List<OldLine> SplitLines(string text)
     {
         List<OldLine> lines = [];
+        // An empty text has no line, not one blank line that would open the converted block.
+        if (text.Length == 0)
+            return lines;
         int lineStart = 0;
         while (lineStart <= text.Length)
         {

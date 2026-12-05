@@ -941,40 +941,8 @@ public readonly partial struct FletValue : IEquatable<FletValue>
         }
     }
 
-    private static string FormatMap(FletMap value, FletValueDisplayContext context, int depth)
-    {
-        if (!context.EnterComposite(value))
-            return context.Append("{...}");
-        try
-        {
-            StringBuilder result = new();
-            result.Append(context.Append("{"));
-            bool first = true;
-            foreach (KeyValuePair<FletValue, FletValue> entry in value.Entries)
-            {
-                if (context.IsLimited)
-                    break;
-                if (!first)
-                    result.Append(context.Append(", "));
-                first = false;
-                if (context.IsLimited)
-                    break;
-                result.Append(entry.Key.ToDisplayString(context, depth + 1));
-                if (context.IsLimited)
-                    break;
-                result.Append(context.Append(": "));
-                if (!context.IsLimited)
-                    result.Append(entry.Value.ToDisplayString(context, depth + 1));
-            }
-            if (!context.IsLimited)
-                result.Append(context.Append("}"));
-            return result.ToString();
-        }
-        finally
-        {
-            context.LeaveComposite(value);
-        }
-    }
+    private static string FormatMap(FletMap value, FletValueDisplayContext context, int depth) =>
+        FormatEntries(value, "{", value.Entries, context, depth);
 
     private static string FormatSequence(
         object identity,
