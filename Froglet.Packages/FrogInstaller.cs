@@ -275,8 +275,9 @@ public static class FrogInstaller
         }
         request.Progress?.Report(FrogPhase.Download, 1, FrogFormat.Bytes(downloadedBytes));
 
+        List<string> grantNotices = [];
         (FletDependencyLock target, List<FrogCapabilityGrant> granted) =
-            GrantCapabilities(request, project, current, resolved, resolution, archives);
+            GrantCapabilities(request, project, current, resolved, resolution, archives, grantNotices);
         // Native libraries: recorded in the lock, refused or allowed, and this platform's files downloaded and
         // verified — all before anything is unpacked.
         FrogNativeInstaller natives = FrogNativeInstaller.Plan(request, current, target, archives);
@@ -293,7 +294,7 @@ public static class FrogInstaller
         await natives.FetchAsync(cancellationToken).ConfigureAwait(false);
 
         // What a person should see before trusting the new versions: computed while the old ones are still unpacked.
-        List<string> notices = [.. MaintainerChanges(current, target, resolution), .. NewExterns(request, project, current, toInstall, archives)];
+        List<string> notices = [.. grantNotices, .. MaintainerChanges(current, target, resolution), .. NewExterns(request, project, current, toInstall, archives)];
 
         Directory.CreateDirectory(project.PackagesDirectory);
         // Forgotten before unpacking, so an install that fails from here on (a native build, a full disk) is
@@ -433,24 +434,37 @@ public static class FrogInstaller
         FletDependencyLock? current,
         FletDependencyLock resolved,
         FrogResolution? resolution,
-        Dictionary<string, byte[]> archives)
+        Dictionary<string, byte[]> archives,
+        List<string> notices)
     {
         List<FletLockedLibrary> packages = [];
         List<FrogCapabilityGrant> granted = [];
         List<FrogCapabilityRequest> asks = [];
         HashSet<string> broughtByAdd = Reachable(resolved, request.Adding);
+        FletProjectForbids forbids = project.Manifest.Forbids;
         foreach (FletLockedLibrary package in resolved.Packages)
         {
-            IReadOnlyList<string> declared = DeclaredCapabilities(project, package, archives);
-            CheckForbids(project.Manifest.Forbids, resolved, package, declared, archives);
+            FletPackageMetadata metadata = DeclaredMetadata(project, package, archives);
+            IReadOnlyList<string> optional = metadata.OptionalCapabilities;
+            // A forbidden optional capability is left out of the grant; a forbidden required one refuses the package.
+            CheckForbids(forbids, resolved, package, metadata.RequiredCapabilities, archives);
             FrogPublishedVersion? published = resolution?.Packages.FirstOrDefault(entry => entry.Name == package.Name)?.Published;
-            if (published is not null && !published.DeclaredCapabilities.SequenceEqual(declared))
+            if (published is not null && (!published.DeclaredCapabilities.SequenceEqual(metadata.Capabilities) ||
+                                          !published.DeclaredOptionalCapabilities.SequenceEqual(optional)))
             {
                 throw new FrogPackageException(
                     $"The registry index says {package.Name} {package.Version} declares " +
-                    $"{Describe(published.DeclaredCapabilities)}, but its archive declares {Describe(declared)}.",
+                    $"{Describe(published.DeclaredCapabilities, published.DeclaredOptionalCapabilities)}, but its archive " +
+                    $"declares {Describe(metadata.Capabilities, optional)}.",
                     "The registry is inconsistent or has been tampered with; nothing was installed.");
             }
+            IReadOnlyList<string> leftOut = optional.Where(capability => forbids.Capability(capability) is not null).ToArray();
+            foreach (string capability in leftOut)
+            {
+                notices.Add($"{package.Name} {package.Version} works without its optional '{capability}', which this project " +
+                    $"forbids ({forbids.Capability(capability)!.Origin}): the code of it that needs '{capability}' will not compile.");
+            }
+            IReadOnlyList<string> declared = metadata.Capabilities.Except(leftOut, StringComparer.Ordinal).ToArray();
 
             FletLockedLibrary? before = current?.Find(package.Name);
             IReadOnlyList<string> added = FletCapabilities.Missing(declared, before?.GrantedCapabilities ?? []);
@@ -534,11 +548,14 @@ public static class FrogInstaller
         return seen;
     }
 
-    private static string Describe(IReadOnlyList<string> capabilities) =>
-        capabilities.Count == 0 ? "no capability" : "'capabilities " + string.Join(" ", capabilities) + "'";
+    private static string Describe(IReadOnlyList<string> capabilities, IReadOnlyList<string>? optional = null) =>
+        capabilities.Count == 0
+            ? "no capability"
+            : "'capabilities " + string.Join(" ", capabilities.Select(capability =>
+                optional?.Contains(capability, StringComparer.Ordinal) == true ? capability + "?" : capability)) + "'";
 
     /// <summary>What a package's manifest declares: from its verified archive, or from its unpacked folder when it is not being replaced.</summary>
-    private static IReadOnlyList<string> DeclaredCapabilities(FrogProject project, FletLockedLibrary package,
+    private static FletPackageMetadata DeclaredMetadata(FrogProject project, FletLockedLibrary package,
         Dictionary<string, byte[]> archives)
     {
         string text;
@@ -559,7 +576,7 @@ public static class FrogInstaller
             throw new FrogPackageException($"The manifest of {package.Name} {package.Version} is invalid: " +
                 string.Join("; ", result.Diagnostics.Select(diagnostic => diagnostic.Message)));
         }
-        return result.Manifest!.Package.Capabilities;
+        return result.Manifest!.Package;
     }
 
     /// <summary>Packages whose new version was published by someone other than the one who published the old.</summary>

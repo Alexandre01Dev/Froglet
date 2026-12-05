@@ -1,2 +1,5 @@
 # Native modules available to every source file in this example project.
 include std
+
+# web_server/server.flet listens there; frog refuses any other endpoint (FLET3006).
+capability net localhost:8080

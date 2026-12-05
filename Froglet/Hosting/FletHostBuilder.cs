@@ -4,6 +4,7 @@ public sealed class FletHostBuilder
 {
     private IFletScheduler? _scheduler;
     private FletClock _clock = FletClock.System;
+    private FletRuntimeGrants _grants = FletRuntimeGrants.Unrestricted;
     private FletWorkerTier _workerTier = FletWorkerTier.VirtualMachine;
     private readonly List<ModuleRegistration> _modules = [];
     private readonly List<FletFeatureManifest> _features = [];
@@ -44,6 +45,17 @@ public sealed class FletHostBuilder
     public FletHostBuilder UseClock(FletClock clock)
     {
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
+        return this;
+    }
+
+    /// <summary>
+    /// What programs on this host may reach at run time (<see cref="FletRuntimeGrants"/>): the network endpoints,
+    /// folders and environment variables the host modules let through. <see cref="FletRuntimeGrants.Unrestricted"/>
+    /// by default, an embedder's own decision; <c>frog</c> passes the project's <c>capability</c> lines.
+    /// </summary>
+    public FletHostBuilder UseGrants(FletRuntimeGrants grants)
+    {
+        _grants = grants ?? throw new ArgumentNullException(nameof(grants));
         return this;
     }
 
@@ -401,6 +413,7 @@ public sealed class FletHostBuilder
 
         host.Scheduler = _scheduler;
         host.Clock = _clock;
+        host.Grants = _grants;
         host.WorkerTier = _workerTier;
         host.BuildTarget = _buildTarget;
         host.Platform = _platform ?? FletPlatforms.DefaultFor(_buildTarget);

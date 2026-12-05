@@ -36,6 +36,7 @@ internal sealed partial class FletPackageMetadataBuilder
     private readonly HashSet<string> _nativeAuthorizations = new(StringComparer.Ordinal);
     private string? _registry;
     private readonly List<string> _capabilities = [];
+    private readonly List<string> _optionalCapabilities = [];
     private bool _declaresCapabilities;
     private readonly List<FletPackageUpstream> _upstreams = [];
     private readonly HashSet<string> _seen = new(StringComparer.Ordinal);
@@ -51,6 +52,7 @@ internal sealed partial class FletPackageMetadataBuilder
                 _nativeNames.ToArray(), FletCapabilities.Normalize(_capabilities), _upstreams.ToArray())
             {
                 DeclaresCapabilities = _declaresCapabilities,
+                OptionalCapabilities = FletCapabilities.Normalize(_optionalCapabilities),
                 NativeDownloads = _downloads.ToArray(),
                 NativeSources = _sources.ToArray()
             };
@@ -202,8 +204,11 @@ internal sealed partial class FletPackageMetadataBuilder
     private void ParseCapabilities(string[] parts, SourceText source, TextSpan span, DiagnosticBag diagnostics)
     {
         _declaresCapabilities = true;
-        foreach (string capability in parts.Skip(1))
+        foreach (string word in parts.Skip(1))
         {
+            // 'net?': optional, the package works without it (its users may refuse or forbid it).
+            bool optional = word.Length > 1 && word.EndsWith('?');
+            string capability = optional ? word[..^1] : word;
             if (!FletCapabilities.IsKnown(capability))
             {
                 diagnostics.Report("FLET1519",
@@ -217,6 +222,8 @@ internal sealed partial class FletPackageMetadataBuilder
                 continue;
             }
             _capabilities.Add(capability);
+            if (optional)
+                _optionalCapabilities.Add(capability);
         }
     }
 
