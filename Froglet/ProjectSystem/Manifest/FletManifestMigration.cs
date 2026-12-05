@@ -74,9 +74,8 @@ public static class FletManifestMigration
         }
         else
         {
-            int start = text.IndexOf("project", StringComparison.Ordinal);
-            if (start >= 0)
-                span = new TextSpan(start, "project".Length);
+            // The keyword IsBlock found, after the blanks and comments: not a "project" written in a comment.
+            span = new TextSpan(FletManifestSyntax.SkipBlanksAndComments(text, 0), "project".Length);
         }
 
         string name = Path.GetFileName(filePath);

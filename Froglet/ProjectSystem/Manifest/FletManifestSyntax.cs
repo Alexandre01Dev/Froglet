@@ -194,7 +194,7 @@ public static class FletManifestSyntax
         return next is ' ' or '\t' or '{' or '\r' or '\n' or '/';
     }
 
-    private static int SkipBlanksAndComments(string text, int index)
+    internal static int SkipBlanksAndComments(string text, int index)
     {
         while (index < text.Length)
         {

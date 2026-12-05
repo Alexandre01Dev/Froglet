@@ -1,0 +1,168 @@
+// Port of Froglet/Text/SourceText.cs.
+//
+// C# reads a character with `_text[index]`; a Froglet String has no indexing and no character codes (GAPS.md §1),
+// so a SourceText keeps the UTF-16 code units of its text beside it (`codes`), computed once from the UTF-8 bytes.
+// `charAt(index)` is the C# indexer; `charText(index)` is the one-character String C# gets from `_text[index]`.
+import Text.TextSpan.{TextSpan};
+import Text.TextPosition.{TextPosition};
+import Host.Chars.{codeUnitsOf};
+
+export class SourceText {
+    private var text: String = "";
+    private var codes: List<Int> = [];
+    private var lineStarts: List<Int> = [];
+    var filePath: String = "";
+
+    init(text: String, codes: List<Int>, filePath: String) {
+        this.text = text;
+        this.codes = codes;
+        this.filePath = filePath;
+        this.lineStarts = SourceText.buildLineStarts(codes, 0, codes.length);
+    }
+
+    init withLineStarts(text: String, codes: List<Int>, filePath: String, lineStarts: List<Int>) {
+        this.text = text;
+        this.codes = codes;
+        this.filePath = filePath;
+        this.lineStarts = lineStarts;
+    }
+
+    /// A text that keeps the lines of `linesOf` over its length, and splits whatever lies beyond it as usual.
+    static fun withLinesOf(text: String, codes: List<Int>, filePath: String, linesOf: SourceText): SourceText {
+        if (codes.length < linesOf.length()) {
+            return SourceText(text, codes, filePath);
+        }
+        List<Int> starts = linesOf.lineStarts[:];
+        if (codes.length > linesOf.length()) {
+            List<Int> suffix = SourceText.buildLineStarts(codes, linesOf.length(), codes.length);
+            for (i in 1..suffix.length) {
+                starts.add(suffix[i] + linesOf.length());
+            }
+        }
+        return SourceText.withLineStarts(text, codes, filePath, starts);
+    }
+
+    /// The same characters followed by `suffix`, the lines of this text kept.
+    fun append(suffix: String): SourceText {
+        List<Int> joined = this.codes[:];
+        for (code in codeUnitsOf(suffix)) {
+            joined.add(code);
+        }
+        return SourceText.withLinesOf(this.text + suffix, joined, this.filePath, this);
+    }
+
+    fun length(): Int {
+        return this.codes.length;
+    }
+
+    /// Number of lines, counting a trailing newline as opening one more.
+    fun lineCount(): Int {
+        return this.lineStarts.length;
+    }
+
+    /// Absolute offset at which the given zero-based line starts.
+    fun getLineStart(lineIndex: Int): Int {
+        if (lineIndex < 0 || lineIndex >= this.lineStarts.length) {
+            throw Error("ArgumentOutOfRange", "Specified argument was out of the range of valid values. (Parameter 'lineIndex')");
+        }
+        return this.lineStarts[lineIndex];
+    }
+
+    /// Absolute offset just past the end of the given zero-based line, newline excluded.
+    fun getLineEnd(lineIndex: Int): Int {
+        if (lineIndex < 0 || lineIndex >= this.lineStarts.length) {
+            throw Error("ArgumentOutOfRange", "Specified argument was out of the range of valid values. (Parameter 'lineIndex')");
+        }
+        Int end = if (lineIndex + 1 < this.lineStarts.length) this.lineStarts[lineIndex + 1] else this.length();
+        if (end > this.lineStarts[lineIndex] && end <= this.length() && end > 0 && this.codes[end - 1] == 10) {
+            end -= 1;
+        }
+        if (end > this.lineStarts[lineIndex] && end > 0 && this.codes[end - 1] == 13) {
+            end -= 1;
+        }
+        return end;
+    }
+
+    /// The C# indexer `this[int index]`: the UTF-16 code unit at index.
+    fun charAt(index: Int): Int {
+        return this.codes[index];
+    }
+
+    /// `_text[index].ToString()`: the code unit at index as a one-character String.
+    fun charText(index: Int): String {
+        return this.text.substring(index, 1);
+    }
+
+    static fun from(text: String, filePath: String = "<memory>"): SourceText {
+        if (filePath.trim().length == 0) {
+            throw Error("Argument", "The value cannot be an empty string or composed entirely of whitespace. (Parameter 'filePath')");
+        }
+        return SourceText(text, codeUnitsOf(text), filePath);
+    }
+
+    /// SourceText.From for a text whose code units are already known (a file read through Host.Files).
+    static fun fromCodes(text: String, codes: List<Int>, filePath: String): SourceText {
+        if (filePath.trim().length == 0) {
+            throw Error("Argument", "The value cannot be an empty string or composed entirely of whitespace. (Parameter 'filePath')");
+        }
+        return SourceText(text, codes, filePath);
+    }
+
+    fun getText(span: TextSpan): String {
+        if (span.start < 0 || span.end() > this.length()) {
+            throw Error("ArgumentOutOfRange", "Specified argument was out of the range of valid values. (Parameter 'span')");
+        }
+        return this.text.substring(span.start, span.length);
+    }
+
+    fun getPosition(absolutePosition: Int): TextPosition {
+        if (absolutePosition < 0 || absolutePosition > this.length()) {
+            throw Error("ArgumentOutOfRange", "Specified argument was out of the range of valid values. (Parameter 'absolutePosition')");
+        }
+        Int lineIndex = SourceText.binarySearch(this.lineStarts, absolutePosition);
+        if (lineIndex < 0) {
+            lineIndex = -lineIndex - 1 - 1;
+        }
+        return TextPosition(lineIndex + 1, absolutePosition - this.lineStarts[lineIndex] + 1);
+    }
+
+    fun toString(): String {
+        return this.text;
+    }
+
+    // Array.BinarySearch: the index of value, or the bitwise complement of the index of the first larger element.
+    static fun binarySearch(values: List<Int>, value: Int): Int {
+        var low = 0;
+        var high = values.length - 1;
+        while (low <= high) {
+            Int middle = low + (high - low) / 2;
+            Int current = values[middle];
+            if (current == value) {
+                return middle;
+            }
+            if (current < value) {
+                low = middle + 1;
+            } else {
+                high = middle - 1;
+            }
+        }
+        return -low - 1;
+    }
+
+    // BuildLineStarts over codes[from:to], offsets relative to `from`.
+    static fun buildLineStarts(codes: List<Int>, from: Int, to: Int): List<Int> {
+        List<Int> starts = [0];
+        var index = from;
+        while (index < to) {
+            Int current = codes[index];
+            if (current == 13 && index + 1 < to && codes[index + 1] == 10) {
+                index += 1;
+                starts.add(index + 1 - from);
+            } else if (current == 13 || current == 10) {
+                starts.add(index + 1 - from);
+            }
+            index += 1;
+        }
+        return starts;
+    }
+}

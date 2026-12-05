@@ -52,6 +52,7 @@ internal sealed partial class Cli
             ("build --lib [file.flet]", "a C library of the exported functions, and its header"),
             ("build --target web [site]", "a site or module as plain HTML, CSS and JavaScript"),
             ("check [file.flet…]", "compile without running and show every problem"),
+            ("lower <file> [--map]", "the Froglet a file of a workbench language becomes"),
             ("test [file|folder…]", "run the *_test.flet files"),
             ("explain <code>", "what a diagnostic means, with an example and its fix"),
             ("debug", "the debug adapter an editor starts (Debug Adapter Protocol)"),
@@ -149,6 +150,14 @@ internal sealed partial class Cli
             "",
             "--recursive migrates every project below the folder; --check writes nothing",
             "and exits with 1 when a manifest is still in the line format or a name is old.",
+        ]),
+        ["lower"] = ("lower <file> [--map]",
+        [
+            "Prints the typed Froglet a file of a workbench language becomes (a language declared",
+            "as data in a .fgram file: Docs/DESIGN-LANG-WORKBENCH.md), as frog compiles it when a",
+            ".flet file includes it. --map prints the source map instead: which generated text",
+            "comes from which source text. Languages are found in the project's",
+            ".froglet/languages, its packages' languages, FROGLET_LANGUAGES and beside frog.",
         ]),
         ["check"] = ("check [file.flet…]",
         [
