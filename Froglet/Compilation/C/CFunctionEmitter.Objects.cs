@@ -1623,21 +1623,25 @@ internal sealed partial class CFunctionEmitter
 
         // The virtual machine finds the method by name on the receiver's own class, whatever the static type
         // said: a receiver of any class with a method of this name runs that method. So every such class
-        // counts, and they must agree on the C signature the call is made with.
+        // counts, and they must agree on the C signature the call is made with. A class whose method of this name
+        // takes another number of arguments is no target: the virtual machine enters it and fails with FLET9009,
+        // which a test for that class says before the dispatch (EmitOtherArityChecks).
         List<FletClass> allWithName = module.Classes.Where(definition =>
             !definition.IsInterface && !definition.IsAbstract && !definition.IsStruct &&
             definition.FindMethod(methodName) is { FunctionId: >= 0, IsAbstract: false }).ToList();
+        List<FletClass> otherArity = allWithName
+            .Where(definition => definition.FindMethod(methodName)!.ParameterCount != argumentCount).ToList();
+        allWithName.RemoveAll(otherArity.Contains);
         bool everyClassHasIt = module.Classes.Where(definition =>
             !definition.IsInterface && !definition.IsAbstract && !definition.IsStruct).All(allWithName.Contains);
         foreach (FletClass definition in allWithName)
         {
-            FletMethod named = definition.FindMethod(methodName)!;
-            if (named.ParameterCount != argumentCount)
-            {
-                reason = ObjectsUnsupported($"a call to '{methodName}', which classes declare with different arities");
+            targets.Add(definition.FindMethod(methodName)!.FunctionId);
+            if (!TryGetClass(definition.Id, out _, out reason))
                 return false;
-            }
-            targets.Add(named.FunctionId);
+        }
+        foreach (FletClass definition in otherArity)
+        {
             if (!TryGetClass(definition.Id, out _, out reason))
                 return false;
         }
@@ -1667,6 +1671,9 @@ internal sealed partial class CFunctionEmitter
         if (!TryPeek(state, receiverDepth, out string? receiver, out reason))
             return false;
         receiver = ObjectReceiver(receiver!);
+        // Before the arguments' checks: the virtual machine counts the arguments on entering the method, before
+        // any parameter contract.
+        EmitOtherArityChecks(receiver, methodName, argumentCount, otherArity);
         if (!TryRenderArguments(representative, state, receiverDepth, 1, out string? rest, out reason))
             return false;
 
@@ -1700,6 +1707,28 @@ internal sealed partial class CFunctionEmitter
         string pointerType = $"{returnType} (*)({string.Join(", ", parameterTypes!)}, FrogletStatus *)";
         return TryEmitCallResult(index, state, receiverDepth, representative,
             $"(({pointerType}){method})({receiver}, {rest}status)", out reason);
+    }
+
+    /// <summary>
+    /// A receiver of a class whose method <paramref name="methodName"/> takes another number of arguments fails as
+    /// the virtual machine fails it: it finds the method by name, enters it, and reports FLET9009 for the arity, with
+    /// the function's own parameter count (its <c>this</c> included) and what the call supplied.
+    /// </summary>
+    private void EmitOtherArityChecks(string receiver, string methodName, int argumentCount, IReadOnlyList<FletClass> otherArity)
+    {
+        foreach (FletClass definition in otherArity)
+        {
+            FletMethod method = definition.FindMethod(methodName)!;
+            FletFunction function = module.Functions[method.FunctionId];
+            string message = CValueModel.TryRenderCString(
+                $"Function '{function.Name}' expected {function.ParameterCount} argument(s), but bytecode supplied {argumentCount + 1}.")
+                ?? "\"A method was called with the wrong number of arguments.\"";
+            _body.Append("    if (froglet_is_object_of(").Append(receiver).Append(", &")
+                .Append(CObjectModel.ClassDefinitionName(definition.Id)).AppendLine(")) {");
+            _body.Append("        froglet_fail(status, \"FLET9009\", ").Append(message).AppendLine(");");
+            _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
+            _body.AppendLine("    }");
+        }
     }
 
     /// <summary>

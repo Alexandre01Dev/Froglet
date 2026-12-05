@@ -240,6 +240,33 @@ public sealed class CBackendObjectTests
             return tally.count * 100000 + tally.weighted;
         }
         """, 25)]
+    // A method name two unrelated classes declare with different arities (block_storage's `read(name, offset,
+    // count)` and append_log's `read(position)`): each call dispatches among the classes of its own arity.
+    [InlineData("""
+        interface Source { fun read(at: Int, count: Int): Int }
+        class Disk : Source {
+            var base: Int = 3;
+            fun read(at: Int, count: Int): Int { return this.base + at * count; }
+        }
+        class Memory : Source {
+            var scale: Int = 2;
+            fun read(at: Int, count: Int): Int { return at * this.scale - count; }
+        }
+        class Log {
+            var last: Int = 0;
+            fun read(position: Int): Int { this.last = position; return position + 1; }
+        }
+        fun total(source: Source, rounds: Int): Int {
+            Int sum = 0;
+            Int index = 0;
+            while (index < rounds) { sum += source.read(index, 2); index += 1; }
+            return sum;
+        }
+        fun kernel(iterations: Int): Int {
+            Log log = Log();
+            return total(Disk(), iterations) * 10000 + total(Memory(), iterations) * 100 + log.read(iterations);
+        }
+        """, 6)]
     public void ObjectSemanticsAgreeWithTheVirtualMachine(string source, long argument) =>
         AssertAgrees(source, argument);
 
