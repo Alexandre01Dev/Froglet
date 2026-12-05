@@ -158,6 +158,7 @@ internal sealed class SourceModuleGraphBuilder
     private readonly HashSet<string> _validatedPackages = new(StringComparer.Ordinal);
     private readonly HashSet<SourceModule> _generatedModules = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<SourceModule, string> _generatedModuleNames = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<string, FletInstalledPackage> _languagePackages = new(StringComparer.Ordinal);
 
     private readonly FletExtensionPipeline? _extensions;
     private readonly FletPlatformSelection? _platforms;
@@ -677,10 +678,12 @@ internal sealed class SourceModuleGraphBuilder
                 _diagnostics.AddRange(tree.Diagnostics);
                 return null;
             }
-            SourceModule sourceModule = CreateModule(tree, isEntry: false);
-            // A module lowered from a file the user wrote, holes included, is held to the project's capabilities like
-            // the project's own code (DESIGN-LANG-WORKBENCH.md §7.2); only host-generated text is unrestricted.
-            if (result.SourceMap is null)
+            // A module lowered by a language belongs to the language's folder: it and its runtime may include only the
+            // folder's files, and are held to the grant of the package that ships the language, or to no capability
+            // (DESIGN-LANG-WORKBENCH.md §7.2). Only host-generated text without an owner is unrestricted.
+            FletInstalledPackage? owner = result.OwnerDirectory is { } ownerDirectory ? LanguagePackage(ownerDirectory) : null;
+            SourceModule sourceModule = CreateModule(tree, isEntry: false, owner);
+            if (result.SourceMap is null && owner is null)
                 _generatedModules.Add(sourceModule);
             _generatedModuleNames[sourceModule] = include.ModuleQualifiedName;
             string moduleKey = CanonicalKey(virtualPath + "#" + key);
@@ -933,6 +936,31 @@ internal sealed class SourceModuleGraphBuilder
             .Select(statement => statement is ExportDeclarationSyntax export ? export.Declaration : statement)
             .OfType<ExternHandleDeclarationSyntax>();
 
+    /// <summary>
+    /// The package a language's code belongs to: the installed package whose folder holds the language, or else a
+    /// package of the language's folder alone, with no capability and the project's capability-free auto-includes
+    /// (<c>include std</c> and the like), so that its runtime reads like the project's code but reaches nothing more.
+    /// </summary>
+    private FletInstalledPackage LanguagePackage(string languageFolder)
+    {
+        string folder = Path.GetFullPath(languageFolder);
+        foreach (FletInstalledPackage installed in _projectSettings.InstalledPackages.Packages)
+        {
+            if (IsInside(installed.RootDirectory, folder))
+                return installed;
+        }
+        string key = CanonicalKey(folder);
+        if (_languagePackages.TryGetValue(key, out FletInstalledPackage? known))
+            return known;
+        FletAutoInclude[] includes = _projectSettings.AutoIncludes
+            .Where(include => CapabilityOf(include.ModuleName) is null)
+            .ToArray();
+        FletProjectManifest manifest = new(Path.Combine(folder, "language.json"), includes, [], startup: null);
+        FletInstalledPackage package = new("language:" + Path.GetFileName(folder), "0.0.0", folder, [], manifest, []);
+        _languagePackages[key] = package;
+        return package;
+    }
+
     private string DisplayName(SourceModule module) =>
         _generatedModuleNames.TryGetValue(module, out string? name)
             ? name
@@ -941,6 +969,17 @@ internal sealed class SourceModuleGraphBuilder
     private void ReportCapability(SourceModule module, string capability, string what, TextSpan span)
     {
         string need = $"the '{capability}' capability ({FletCapabilities.Describe(capability)})";
+        if (module.Package is { } languagePackage && _languagePackages.ContainsValue(languagePackage))
+        {
+            Report(
+                "FLET1736",
+                $"The code of the language in '{languagePackage.RootDirectory}' (its runtime, or a hole of the file) " +
+                $"reaches {what}, which needs {need}; a language that no installed package ships gets no capability. " +
+                "Do that work in a .flet file of the project and hand its result to the language's file.",
+                module,
+                span);
+            return;
+        }
         if (module.Package is { } package)
         {
             Report(
