@@ -33,7 +33,7 @@ public sealed record ContractLocation(string FilePath, SourceText Text, TextSpan
 /// <b>A contract that only lives in the server</b> — a module a host registers in code, with no file
 /// anywhere — is rendered by the compiler's own generator (<see cref="FletLibraryInterfaceGenerator"/>) into a
 /// read-only cached file: <c>obj/Froglet/language-server/&lt;module&gt;.fleti</c> under the project, or a
-/// per-content folder of the system's temporary directory for a loose script. A cached file rather than a
+/// per-content folder of the server's private temporary folder for a loose script. A cached file rather than a
 /// virtual document: every editor opens a <c>file://</c> location with no client code, while a custom URI
 /// scheme needs a content provider written three times — in the VS Code extension, the JetBrains plugin and
 /// the Neovim configuration. The copy is rewritten only when the host's contract changes, and marked
@@ -161,7 +161,7 @@ public sealed class NativeContractLocator
 
         string? cache = CachePathFor(sourceFilePath, target.ModuleName, text);
         string? path = (cache is null ? null : Write(cache, text))
-            ?? Write(TemporaryPathFor(target.ModuleName, text), text);
+            ?? (TemporaryPathFor(target.ModuleName, text) is { } temporary ? Write(temporary, text) : null);
         if (path is null)
             return null;
 
@@ -213,12 +213,21 @@ public sealed class NativeContractLocator
 
     /// <summary>
     /// A folder per content, so two loose scripts with different hosts never share a copy, while the tab still
-    /// reads <c>module.fleti</c>.
+    /// reads <c>module.fleti</c>; under this server's private temporary folder (<see cref="ContractAccess.RenderedDirectory"/>),
+    /// never a shared one. Null when the temporary folder refuses it.
     /// </summary>
-    private static string TemporaryPathFor(string moduleName, string text)
+    private static string? TemporaryPathFor(string moduleName, string text)
     {
         string hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..12];
-        return Path.Combine(Path.GetTempPath(), "froglet-lsp", "contracts", hash, $"{moduleName}.fleti");
+        try
+        {
+            return Path.Combine(ContractAccess.RenderedDirectory, hash, $"{moduleName}.fleti");
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            ServerLog.Warning($"no private temporary folder for rendered contracts: {exception.Message}");
+            return null;
+        }
     }
 
     /// <summary>Writes a rendered contract read-only, unless the same text is already there.</summary>
