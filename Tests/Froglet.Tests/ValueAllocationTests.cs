@@ -14,6 +14,80 @@ namespace Froglet.Tests;
 /// </summary>
 public sealed class ValueAllocationTests
 {
+    private static FletRecordDefinition Definition(int count) =>
+        new(0, "R", [.. Enumerable.Range(0, count).Select(index => new FletRecordFieldDefinition($"f{index}", "Any"))]);
+
+    private static FletValue[] Values(int count) =>
+        [.. Enumerable.Range(0, count).Select(index => index % 2 == 0
+            ? FletValue.FromInteger(index * 10)
+            : FletValue.FromString($"s{index}"))];
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(9)]
+    public void AnInlineRecordIsTheRecordItsFieldsMake(int count)
+    {
+        FletRecordDefinition definition = Definition(count);
+        FletValue[] fields = Values(count);
+        FletRecordValue inline = FletInlineRecordValue.Create(definition, fields);
+        FletRecordValue array = FletRecordValue.Adopt(definition, [.. fields]);
+
+        Assert.Equal(count is >= 1 and <= FletInlineRecordValue.MaximumFields, inline is FletInlineRecordValue);
+        Assert.Same(definition, inline.Definition);
+        Assert.Equal(count, inline.Count);
+        Assert.Equal(fields, inline.Fields);
+        Assert.Equal(count, inline.Fields.Count);
+        for (int index = 0; index < count; index++)
+        {
+            Assert.Equal(fields[index], inline.GetField(index));
+            Assert.Equal(fields[index], inline.Fields[index]);
+        }
+        Assert.Throws<IndexOutOfRangeException>(() => inline.GetField(count));
+        Assert.Throws<IndexOutOfRangeException>(() => inline.GetField(-1));
+
+        // Equal to the array form, field for field, hash and text included, in both directions.
+        Assert.True(inline.Equals(array));
+        Assert.True(array.Equals(inline));
+        Assert.Equal(array.GetHashCode(), inline.GetHashCode());
+        Assert.Equal(array.ToDisplayString(), inline.ToDisplayString());
+
+        FletRecordValue duplicate = inline.Duplicate();
+        Assert.NotSame(inline, duplicate);
+        Assert.Equal(inline.GetType(), duplicate.GetType());
+        Assert.True(duplicate.Equals(inline));
+
+        // A copy with each field replaced in turn changes that field alone and leaves the original as it was.
+        for (int index = 0; index < count; index++)
+        {
+            FletRecordValue changed = inline.WithField(index, FletValue.FromInteger(-1));
+            Assert.Equal(inline.GetType(), changed.GetType());
+            for (int field = 0; field < count; field++)
+                Assert.Equal(field == index ? FletValue.FromInteger(-1) : fields[field], changed.GetField(field));
+            Assert.Equal(fields[index], inline.GetField(index));
+            Assert.False(changed.Equals(inline));
+        }
+        Assert.ThrowsAny<IndexOutOfRangeException>(() => inline.WithField(count, FletValue.Null));
+    }
+
+    [Fact]
+    public void TwoInlineRecordsDifferingInOneFieldDiffer()
+    {
+        FletRecordDefinition definition = Definition(4);
+        FletRecordValue left = FletInlineRecordValue.Create(definition, Values(4));
+        for (int index = 0; index < 4; index++)
+        {
+            FletValue[] other = Values(4);
+            other[index] = FletValue.FromInteger(999);
+            Assert.False(left.Equals(FletInlineRecordValue.Create(definition, other)));
+        }
+        Assert.Equal(Values(4), (IEnumerable<FletValue>)left.Fields);
+    }
+
     private static FletHost CreateHost() =>
         new FletHostBuilder().AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true).Build();
 
