@@ -40,8 +40,9 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
 
         return command switch
         {
-            "new" => New(),
+            "new" => await New(),
             "init" => Init(),
+            "config" or "project" => await Config(),
             "check" => await Check(),
             "test" => await Test(),
             "explain" => Explain(),
@@ -77,11 +78,11 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
 
     private static readonly string[] Commands =
     [
-        "new", "init", "run", "build", "check", "test", "explain", "add", "remove", "install", "update", "publish", "search", "list",
+        "new", "init", "config", "run", "build", "check", "test", "explain", "add", "remove", "install", "update", "publish", "search", "list",
         "registry", "mcp", "ai", "debug", "trace", "doc", "key", "yank", "help"
     ];
 
-    public static bool IsCommand(string name) => Commands.Contains(name) || name is "fmt" or "format";
+    public static bool IsCommand(string name) => Commands.Contains(name) || name is "fmt" or "format" or "project";
 
     /// <summary>
     /// <c>frog fmt</c> has a name but no formatter yet: Froglet has none, not even in the language server,

@@ -78,8 +78,5 @@ public sealed record FrogProjectChange(string Id, FrogProjectOperation Operation
     public static FrogProjectChange Remove(string id, string item) => new(id, FrogProjectOperation.Remove, Item: item);
 }
 
-/// <summary>A setting refused, or a manifest that cannot be read: the message is shown as it is.</summary>
-public sealed class FrogProjectException(string message, string? help = null) : Exception(message)
-{
-    public string? Help { get; } = help;
-}
+/// <summary>A setting refused, or a manifest that cannot be read: the message is shown as it is, the hint after it.</summary>
+public sealed class FrogProjectException(string message, string? hint = null) : FrogPackageException(message, hint);

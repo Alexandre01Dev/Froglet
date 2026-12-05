@@ -9,7 +9,7 @@ namespace Froglet.Tests;
 /// </summary>
 public sealed class FrogProjectSettingsTests
 {
-    private const string Commented = """
+    private static readonly string Commented = """
         // The manifest of 'pond', kept by hand.
         project pond {
             version     = "0.1.0"   // bumped at each release
@@ -24,7 +24,7 @@ public sealed class FrogProjectSettingsTests
             }
         }
 
-        """;
+        """.ReplaceLineEndings("\n");
 
     private static string Apply(string text, params FrogProjectChange[] changes) => FrogProjectSettings.Apply(text, changes);
 
@@ -169,14 +169,14 @@ public sealed class FrogProjectSettingsTests
     {
         FrogProjectException error = Assert.Throws<FrogProjectException>(() =>
             Apply("name pond\nversion 0.1.0\n", FrogProjectChange.SetText("version", "0.2.0")));
-        Assert.Contains("frog migrate", error.Help);
+        Assert.Contains("frog migrate", error.Hint);
     }
 
     [Fact]
     public void AnUnknownSettingNamesTheList()
     {
         FrogProjectException error = Assert.Throws<FrogProjectException>(() => Apply(Commented, FrogProjectChange.SetText("versions", "1.0.0")));
-        Assert.Contains("version", error.Help);
+        Assert.Contains("version", error.Hint);
     }
 
     [Fact]

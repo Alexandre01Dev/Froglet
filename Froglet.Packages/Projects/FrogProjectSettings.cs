@@ -178,7 +178,7 @@ public static class FrogProjectSettings
         if (setting.Id == "grant")
             return GrantWords(word) is null ? $"'{word}' is not a grant: write a capability then what it is limited to (net \"api.example.org:443\")." : null;
         if (setting.Pattern is { } pattern && !(setting.IsChoice(word)) && !pattern.IsMatch(word))
-            return $"'{word}' is not a valid {setting.Label.ToLowerInvariant()}. {setting.Help}";
+            return $"'{word}' is not a valid {setting.Label.ToLowerInvariant()}.";
         return null;
     }
 
