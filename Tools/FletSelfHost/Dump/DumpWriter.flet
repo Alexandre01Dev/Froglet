@@ -1,0 +1,92 @@
+// The canonical text dumps both compilers print for the parity tests (FletSelfHostDump.cs on the C# side writes
+// the same format). Not a port of a C# file.
+import Host.StringBuilder.{StringBuilder};
+import Text.TextSpan.{TextSpan};
+import Text.TextPosition.{TextPosition};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Lexing.UnitLiteralTokenValue.{UnitLiteralTokenValue};
+import Lexing.InterpolatedStringTokenValue.{InterpolatedStringTokenValue, InterpolatedStringTokenPart, InterpolatedStringTextTokenPart, InterpolatedStringExpressionTokenPart};
+
+/// A String as the dump writes it: quoted, with backslash, quote, CR, LF and tab escaped.
+export fun quote(text: String): String {
+    String escaped = text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\r", "\\r");
+    escaped = escaped.replace("\n", "\\n").replace("\t", "\\t");
+    return "\"" + escaped + "\"";
+}
+
+export fun formatFloat(value: Float): String {
+    return str(value);
+}
+
+export class DumpWriter {
+    var builder: StringBuilder;
+    var indent: Int = 0;
+
+    init() {
+        this.builder = StringBuilder();
+    }
+
+    fun line(text: String) {
+        for (i in 0..this.indent) {
+            this.builder.append("  ");
+        }
+        this.builder.append(text);
+        this.builder.append("\n");
+    }
+
+    fun toString(): String {
+        return this.builder.toString();
+    }
+
+    fun value(value: Any?): String {
+        if (value == null) {
+            return "-";
+        }
+        String type = typeOf(value);
+        if (type == "Bool") {
+            return "b:${value}";
+        }
+        if (type == "Int") {
+            return "i:${value}";
+        }
+        if (type == "Float") {
+            return "f:" + formatFloat(value as Float);
+        }
+        if (type == "String") {
+            return "s:" + quote(value as String);
+        }
+        if (value is UnitLiteralTokenValue unitValue) {
+            return "u:" + formatFloat(unitValue.originalValue) + "|" + unitValue.unit + "|" +
+                formatFloat(unitValue.normalizedValue) + "|" + str(unitValue.dimension);
+        }
+        if (value is InterpolatedStringTokenValue) {
+            return "interp";
+        }
+        return "?" + type;
+    }
+
+    fun token(token: SyntaxToken) {
+        this.line("${str(token.kind)} ${token.position} ${token.text.length} ${quote(token.text)} ${this.value(token.value)}");
+        if (token.value is InterpolatedStringTokenValue interpolated) {
+            this.indent += 1;
+            for (part in interpolated.parts) {
+                if (part is InterpolatedStringTextTokenPart text) {
+                    this.line("text ${text.span.start} ${text.span.length} ${quote(text.value)}");
+                } else if (part is InterpolatedStringExpressionTokenPart expression) {
+                    this.line("expr ${expression.span.start} ${expression.span.length} ${expression.expressionSpan.start} ${expression.expressionSpan.length}");
+                    this.indent += 1;
+                    for (inner in expression.tokens) {
+                        this.token(inner);
+                    }
+                    this.indent -= 1;
+                }
+            }
+            this.indent -= 1;
+        }
+    }
+
+    fun diagnostic(diagnostic: Diagnostic) {
+        this.line("diag ${diagnostic.code} ${diagnostic.span.start} ${diagnostic.span.length} ${diagnostic.position.line}:${diagnostic.position.column} ${quote(diagnostic.message)}");
+    }
+}
