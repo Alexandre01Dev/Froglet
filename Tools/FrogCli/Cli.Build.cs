@@ -4,6 +4,7 @@ using Froglet.Compilation;
 using Froglet.Compilation.C;
 using Froglet.Hosting;
 using Froglet.Packages;
+using Froglet.Packages.Native;
 using Froglet.ProjectSystem;
 using Froglet.StandardLibrary.Http;
 
@@ -195,7 +196,8 @@ internal sealed partial class Cli
                     arguments.AddRange(["-Wl,-install_name,@rpath/" + shared, "-Wl,-x"]);
                 else if (!OperatingSystem.IsWindows())
                     arguments.AddRange(["-Wl,-soname," + shared, "-s"]);
-                arguments.AddRange(linker);
+                // A MinGW toolchain's runtime is linked in, so the DLL needs only the system's (FrogNativeTools.LinkArguments).
+                arguments.AddRange(FrogNativeTools.LinkArguments(await FrogNativeTools.TargetAsync(compiler), linker));
                 if (!OperatingSystem.IsWindows())
                     arguments.Add("-lm");
                 (int code, string error) = await Execute(compiler, arguments, sources, null);

@@ -462,6 +462,8 @@ internal sealed partial class Cli
         IReadOnlyList<string> linkerArguments = run.Host.NativeLibraries?.GetLinkerArguments(
             emitted.NativeLibraries, Path.GetDirectoryName(run.Entry)) ?? [];
         linkerArguments = [.. linkerArguments, .. RunPathArguments(linkerArguments)];
+        // A MinGW toolchain's runtime is linked in: the program runs without MinGW on PATH (FrogNativeTools.LinkArguments).
+        linkerArguments = FrogNativeTools.LinkArguments(await FrogNativeTools.TargetAsync(compiler), linkerArguments);
         // FROGLET_STANDALONE: a program on its own has no page host, so its std.trace has none of the page runtime.
         string[] flags = ["-std=c11", "-O2", "-DFROGLET_STANDALONE=1"];
         Dictionary<string, string> extraFiles = [];

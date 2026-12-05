@@ -533,6 +533,22 @@ public sealed class FletExtensionLowerer
 
         if (active.Definition.Handler is { } reference)
         {
+            if (target is FunctionDeclarationSyntax function &&
+                _handlers.TryGetValue(reference.Id, out IFletLoweringHandler? candidate) &&
+                candidate is IFletFunctionLoweringHandler)
+            {
+                FunctionDeclarationSyntax? rewrittenFunction =
+                    InvokeFunctionHandler(reference, active.FeatureName, function, arguments, annotation.Span);
+                if (rewrittenFunction is not null)
+                {
+                    produced[targetIndex] = isExported
+                        ? new ExportDeclarationSyntax(
+                            ((ExportDeclarationSyntax)produced[targetIndex]).ExportKeyword,
+                            rewrittenFunction)
+                        : rewrittenFunction;
+                }
+                return;
+            }
             if (target is not ClassDeclarationSyntax targetClass)
             {
                 _diagnostics.Report(
@@ -641,6 +657,59 @@ public sealed class FletExtensionLowerer
         _ => false
     };
 
+    private FunctionDeclarationSyntax? InvokeFunctionHandler(
+        FletHandlerReference reference,
+        string featureName,
+        FunctionDeclarationSyntax function,
+        IReadOnlyDictionary<string, object?> annotationArguments,
+        TextSpan originSpan)
+    {
+        if (!TryResolveHandler(reference, featureName, originSpan, out IFletLoweringHandler? resolved) ||
+            resolved is not IFletFunctionLoweringHandler handler)
+            return null;
+        if (function.Body is null)
+        {
+            _diagnostics.Report(
+                "FLET1713",
+                $"Lowering handler '{reference.Id}' needs a function with a body.",
+                _source,
+                originSpan);
+            return null;
+        }
+
+        FletFunctionLoweringContext context = new(
+            featureName,
+            function,
+            _source.GetText(function.Span),
+            originSpan,
+            annotationArguments,
+            new FletSyntaxFactory(originSpan.Start),
+            (code, message, span) => _diagnostics.Report(code, message, _source, span));
+        BlockStatementSyntax? body = handler.RewriteFunction(context);
+        if (body is null || !Spend(body.Statements.Count, originSpan))
+            return null;
+        return new FunctionDeclarationSyntax(
+            function.OverrideKeyword,
+            function.AbstractKeyword,
+            function.StaticKeyword,
+            function.FunKeyword,
+            function.Identifier,
+            function.OpenParenthesisToken,
+            function.Parameters,
+            function.CloseParenthesisToken,
+            function.ReturnTypeColonToken,
+            function.ReturnType,
+            body,
+            function.ExternKeyword,
+            function.ExternLibrary,
+            function.ExternAsKeyword,
+            function.ExternSymbol,
+            function.TypeParameters,
+            function.AsyncKeyword,
+            function.ExternFreeKeyword,
+            function.ExternFreeSymbol);
+    }
+
     private IReadOnlyList<StatementSyntax>? InvokeHandler(
         FletHandlerReference reference,
         string featureName,
@@ -650,7 +719,29 @@ public sealed class FletExtensionLowerer
         IReadOnlyDictionary<string, object?> annotationArguments,
         TextSpan originSpan)
     {
-        if (!_handlers.TryGetValue(reference.Id, out IFletLoweringHandler? handler))
+        if (!TryResolveHandler(reference, featureName, originSpan, out IFletLoweringHandler? handler))
+            return null;
+
+        FletLoweringHandlerContext context = new(
+            featureName,
+            targetName,
+            originSpan,
+            extensionNode?.Captures ?? [],
+            existingMembers,
+            annotationArguments,
+            new FletSyntaxFactory(originSpan.Start),
+            (code, message) => _diagnostics.Report(code, message, _source, originSpan));
+        IReadOnlyList<StatementSyntax> members = handler!.GenerateMembers(context);
+        return Spend(members.Count, originSpan) ? members : [];
+    }
+
+    private bool TryResolveHandler(
+        FletHandlerReference reference,
+        string featureName,
+        TextSpan originSpan,
+        out IFletLoweringHandler? handler)
+    {
+        if (!_handlers.TryGetValue(reference.Id, out handler))
         {
             _diagnostics.Report(
                 "FLET1715",
@@ -658,7 +749,7 @@ public sealed class FletExtensionLowerer
                 "registered by any installed plugin.",
                 _source,
                 originSpan);
-            return null;
+            return false;
         }
         if (handler.Version.Major != reference.Version.Major || handler.Version < reference.Version)
         {
@@ -668,7 +759,7 @@ public sealed class FletExtensionLowerer
                 $"requested version {reference.Version}.",
                 _source,
                 originSpan);
-            return null;
+            return false;
         }
         FletFeaturePermission granted = _grantedPermissions.TryGetValue(
             featureName,
@@ -684,20 +775,9 @@ public sealed class FletExtensionLowerer
                 $"'froglet.fletproj' does not grant to feature '{featureName}'.",
                 _source,
                 originSpan);
-            return null;
+            return false;
         }
-
-        FletLoweringHandlerContext context = new(
-            featureName,
-            targetName,
-            originSpan,
-            extensionNode?.Captures ?? [],
-            existingMembers,
-            annotationArguments,
-            new FletSyntaxFactory(originSpan.Start),
-            (code, message) => _diagnostics.Report(code, message, _source, originSpan));
-        IReadOnlyList<StatementSyntax> members = handler.GenerateMembers(context);
-        return Spend(members.Count, originSpan) ? members : [];
+        return true;
     }
 
     private SyntaxToken? ResolveNameToken(

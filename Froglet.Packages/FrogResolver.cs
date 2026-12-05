@@ -31,7 +31,8 @@ public sealed record FrogConflict(
     IReadOnlyList<FrogRequirement> Requirements,
     IReadOnlyList<string> Available,
     string? RequiredFroglet = null,
-    IReadOnlyList<FrogHeldBackVersion>? TooNew = null)
+    IReadOnlyList<FrogHeldBackVersion>? TooNew = null,
+    IReadOnlyList<string>? Yanked = null)
 {
     /// <summary>An explanation over several lines, ready to print.</summary>
     public string Explain()
@@ -54,11 +55,19 @@ public sealed record FrogConflict(
                     ? $"No version of '{Package}' satisfies all of these at once:\n"
                     : $"No version of '{Package}' satisfies this requirement:\n") +
                 requirements + "\n" +
-                (Available.Count == 0
-                    ? "  No version is published."
-                    : $"  Published versions: {string.Join(", ", Available.Count > 12 ? Available.TakeLast(12).Prepend("…") : Available)}")
+                (Available.Count > 0
+                    ? $"  Published versions: {List(Available)}"
+                    : Yanked is { Count: > 0 }
+                        ? "  Every published version is yanked."
+                        : "  No version is published.") +
+                (Yanked is { Count: > 0 }
+                    ? $"\n  Yanked (a range never picks them; a frog.lock that holds one still installs it): {List(Yanked)}"
+                    : "")
         };
     }
+
+    private static string List(IReadOnlyList<string> versions) =>
+        string.Join(", ", versions.Count > 12 ? versions.TakeLast(12).Prepend("…") : versions);
 }
 
 /// <summary>Resolution failed; <see cref="Conflict"/> says where and why.</summary>
@@ -385,7 +394,7 @@ public static class FrogResolver
                     {
                         FrogPackageIndex? other = await Index(dependency).ConfigureAwait(false);
                         Record(depth + 1, new FrogConflict(FrogConflictKind.NoMatchingVersion, dependency, Origins(list),
-                            Available(other)));
+                            Available(other), Yanked: Yanked(other)));
                         consistent = false;
                         break;
                     }
@@ -407,7 +416,8 @@ public static class FrogResolver
                 Record(depth, new FrogConflict(FrogConflictKind.TooNew, next, Origins(constraints), Available(index),
                     TooNew: tooNew));
             else if (!matched)
-                Record(depth, new FrogConflict(FrogConflictKind.NoMatchingVersion, next, Origins(constraints), Available(index)));
+                Record(depth, new FrogConflict(FrogConflictKind.NoMatchingVersion, next, Origins(constraints), Available(index),
+                    Yanked: Yanked(index)));
             else if (requiredFroglet is not null)
                 Record(depth, new FrogConflict(FrogConflictKind.LanguageTooOld, next, Origins(constraints), Available(index),
                     requiredFroglet));
@@ -483,10 +493,15 @@ public static class FrogResolver
     private static IReadOnlyList<FrogRequirement> Origins(IEnumerable<(FletVersionRange Range, FrogRequirement Origin)> constraints) =>
         constraints.Select(constraint => constraint.Origin).ToArray();
 
-    private static IReadOnlyList<string> Available(FrogPackageIndex? index) =>
+    private static IReadOnlyList<string> Available(FrogPackageIndex? index) => Versions(index, yanked: false);
+
+    /// <summary>The yanked versions, which a range never picks: said when they are why nothing fits.</summary>
+    private static IReadOnlyList<string> Yanked(FrogPackageIndex? index) => Versions(index, yanked: true);
+
+    private static IReadOnlyList<string> Versions(FrogPackageIndex? index, bool yanked) =>
         index is null
             ? []
-            : index.Versions.Where(version => !version.Yanked)
+            : index.Versions.Where(version => version.Yanked == yanked)
                 .Select(version => (version.Version, Semantic: FletSemanticVersion.TryParse(version.Version, out FletSemanticVersion v) ? v : null))
                 .Where(entry => entry.Semantic is not null)
                 .OrderBy(entry => entry.Semantic)
