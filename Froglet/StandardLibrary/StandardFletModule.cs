@@ -223,6 +223,23 @@ public sealed class StandardFletModule : IFletModule
                 [Parameter("value", FletTypeFacts.Any, "Value to convert.")]),
             FletStandardFunction.String);
 
+        // A function, as fromUtf8 is: the typed tier calls a String's members without a runtime to own a List.
+        module.NativeFunction("toUtf8", 1, 1,
+            ToUtf8,
+            realTimeSafe: false, mayAllocate: true,
+            new FletNativeFunctionInterface(
+                "Encodes a String as a new List<UInt8> of UTF-8 bytes; a lone surrogate is U+FFFD, EF BF BD.",
+                FletTypeFacts.MakeListType(FletTypeFacts.UInt8),
+                [Parameter("text", FletTypeFacts.String, "The String to encode.")]));
+
+        module.NativeFunction("fromUtf8", 1, 1,
+            FromUtf8,
+            realTimeSafe: false, mayAllocate: true,
+            new FletNativeFunctionInterface(
+                "Decodes UTF-8 bytes into a String; ill-formed bytes become U+FFFD, one per maximal subpart.",
+                FletTypeFacts.String,
+                [Parameter("bytes", FletTypeFacts.MakeListType(FletTypeFacts.UInt8), "The UTF-8 bytes.")]));
+
         module.NativeFunction("range", 2, 3,
             (ref FletCallContext context, ReadOnlySpan<FletValue> arguments) => FletStandardFunctions.Range(
                 context.Runtime,
@@ -349,6 +366,60 @@ public sealed class StandardFletModule : IFletModule
             Method("Returns an invariant uppercase String.", FletTypeFacts.String));
         module.NativeMethod(FletTypeFacts.String, "toLower", 0, 0, StringToLower, false, true,
             Method("Returns an invariant lowercase String.", FletTypeFacts.String));
+        // UTF-8, as a String crosses to C (FROGLET_SPEC.md §14.6.2): a lone surrogate is U+FFFD, EF BF BD.
+        module.NativeProperty(FletTypeFacts.String, "utf8Length", StringUtf8Length, false, false,
+            Property("Returns the number of bytes of this String in UTF-8, a lone surrogate counting as U+FFFD.",
+                FletTypeFacts.Int));
+    }
+
+    /// <summary>
+    /// <c>fromUtf8(bytes)</c>: UTF-8 decoded as .NET's Encoding.UTF8 decodes it, the native runtime's
+    /// froglet_text_from_utf8 too — ill-formed bytes are one U+FFFD per maximal subpart. An element outside 0 to 255,
+    /// which a List&lt;UInt8&gt; built with add can hold on the virtual machine, is FLET2005, as handing it to C is.
+    /// </summary>
+    private static FletCallResult FromUtf8(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        if (arguments[0].Kind != FletValueKind.List)
+        {
+            return FletCallResult.Failure(FletStandardFunctions.TypeContractCode,
+                $"fromUtf8 expects a List<UInt8>, found '{FletTypeFacts.GetTypeName(arguments[0])}'.");
+        }
+        FletList list = arguments[0].AsList();
+        byte[] bytes = new byte[list.Count];
+        for (int index = 0; index < bytes.Length; index++)
+        {
+            FletValue element = list.GetUnchecked(index);
+            if (element.Kind != FletValueKind.Integer || element.AsInteger() is < 0 or > 255)
+            {
+                return FletCallResult.Failure(FletStandardFunctions.TypeContractCode,
+                    $"fromUtf8 expects bytes from 0 to 255; element {index} is not one.");
+            }
+            bytes[index] = (byte)element.AsInteger();
+        }
+        return FletCallResult.Success(FletValue.FromString(System.Text.Encoding.UTF8.GetString(bytes)));
+    }
+
+    private static FletCallResult StringUtf8Length(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromInteger(System.Text.Encoding.UTF8.GetByteCount(arguments[0].AsString())));
+
+    /// <summary><c>toUtf8(text)</c>: what Encoding.UTF8.GetBytes writes, as a String crosses to C (§14.6.2).</summary>
+    private static FletCallResult ToUtf8(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        if (arguments[0].Kind != FletValueKind.String)
+        {
+            return FletCallResult.Failure(FletStandardFunctions.TypeContractCode,
+                $"toUtf8 expects a String, found '{FletTypeFacts.GetTypeName(arguments[0])}'.");
+        }
+        if (context.Runtime is not { } runtime)
+        {
+            return FletCallResult.Failure(FletStandardFunctions.MissingRuntimeCode,
+                "toUtf8 was called without a runtime to own its List.");
+        }
+        byte[] bytes = System.Text.Encoding.UTF8.GetBytes(arguments[0].AsString());
+        long[] values = new long[bytes.Length];
+        for (int index = 0; index < bytes.Length; index++)
+            values[index] = bytes[index];
+        return FletCallResult.Success(runtime.AdoptIntegerList(values));
     }
 
     /// <summary>
@@ -392,6 +463,51 @@ public sealed class StandardFletModule : IFletModule
                 FletTypeFacts.Any));
         module.NativeProperty(FletTypeFacts.List, "last", ListLast, true, false,
             Property("Returns the last value without removing it. Fails on an empty List.", FletTypeFacts.Any));
+        module.NativeMethod(FletTypeFacts.List, "resize", 2, 2, ListResize, false, true,
+            Method("Makes this List length values long: appends fill until it is, or removes the values past it.",
+                FletTypeFacts.Void,
+                Parameter("length", FletTypeFacts.Int, "The new length, 0 or more."),
+                Parameter("fill", FletTypeFacts.Any, "The value appended while the List is shorter.")));
+        module.NativeMethod(FletTypeFacts.List, "truncate", 1, 1, ListTruncate, false, false,
+            Method("Removes the values from position length on; a List no longer than length is left as it is.",
+                FletTypeFacts.Void,
+                Parameter("length", FletTypeFacts.Int, "The length to keep, 0 or more.")));
+    }
+
+    /// <summary>A List length argument: an Int from 0 to the largest List, else FLET3002 naming the member.</summary>
+    private static bool TryListLength(FletValue value, string member, out int length, out FletCallResult failure)
+    {
+        length = 0;
+        failure = default;
+        if (value.Kind != FletValueKind.Integer || value.AsInteger() < 0 || value.AsInteger() > Array.MaxLength)
+        {
+            failure = FletCallResult.Failure(FletStandardFunctions.InvalidArgumentCode,
+                $"{member} expects a length from 0 to {Array.MaxLength}.");
+            return false;
+        }
+        length = (int)value.AsInteger();
+        return true;
+    }
+
+    private static FletCallResult ListResize(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        if (!TryListLength(arguments[1], "resize", out int length, out FletCallResult failure))
+            return failure;
+        FletList list = arguments[0].AsList();
+        if (!list.Truncate(length))
+        {
+            while (list.Count < length)
+                list.Add(arguments[2]);
+        }
+        return FletCallResult.Success(FletValue.Null);
+    }
+
+    private static FletCallResult ListTruncate(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        if (!TryListLength(arguments[1], "truncate", out int length, out FletCallResult failure))
+            return failure;
+        arguments[0].AsList().Truncate(length);
+        return FletCallResult.Success(FletValue.Null);
     }
 
     private static void RegisterMapMembers(FletModuleBuilder module)
