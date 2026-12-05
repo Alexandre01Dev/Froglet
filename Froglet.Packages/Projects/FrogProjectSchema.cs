@@ -89,6 +89,8 @@ public sealed record FrogProjectChoice(string Value, string Label, string Help);
 /// <param name="Default">What applies when the manifest does not say, as text, or null.</param>
 /// <param name="Advanced">Shown only under Advanced (wizard: <c>--advanced</c>; window: the Advanced tab).</param>
 /// <param name="OpenChoices">A <see cref="FrogProjectValueKind.Choice"/> that also takes a word outside the list (a license).</param>
+/// <param name="Bare">Written as a name or a number, not a string: <c>files = 4096</c>, <c>allow = [game.world]</c>.</param>
+/// <param name="Pending">Why the setting is not written yet although its word is read (what it waits for), or null.</param>
 public sealed record FrogProjectSetting(
     string Id,
     FrogProjectSection Section,
@@ -101,7 +103,8 @@ public sealed record FrogProjectSetting(
     string? Default = null,
     bool Advanced = false,
     bool OpenChoices = false,
-    bool Bare = false)
+    bool Bare = false,
+    string? Pending = null)
 {
     /// <summary>The block a <see cref="FrogProjectStorage.OwnedProperty"/> lives in (<c>app</c> for <c>app.id</c>).</summary>
     public string? Owner => Storage == FrogProjectStorage.OwnedProperty ? Id[..Id.IndexOf('.')] : null;
@@ -117,14 +120,17 @@ public sealed record FrogProjectSetting(
     {
         FrogProjectStorage.Header => "project",
         FrogProjectStorage.OwnedProperty => Owner!,
+        _ when Id == "grant" => "capability",
         _ => Id.StartsWith("forbid.", StringComparison.Ordinal) ? "forbid" : Id
     };
 
     /// <summary>
     /// Whether this frog's compiler reads the setting. A setting another piece of work adds to the manifest reader
-    /// (<c>grant</c>, <c>mods</c>) is shown as unavailable until that reader is here: writing it would break the build.
+    /// (<c>mods</c>) is shown as unavailable until that reader is here: writing it would break the build. A
+    /// <see cref="Pending"/> setting (the fine grants) is unavailable whatever the reader knows: its word exists, its
+    /// meaning not yet.
     /// </summary>
-    public bool IsAvailable => Storage == FrogProjectStorage.Files || FletProjectManifest.IsKnownSetting(TopKey);
+    public bool IsAvailable => Pending is null && (Storage == FrogProjectStorage.Files || FletProjectManifest.IsKnownSetting(TopKey));
 }
 
 /// <summary>
@@ -320,9 +326,10 @@ public static class FrogProjectSchema
                 "What a library says it uses, so that a project forbidding it refuses it at frog add.",
                 FrogProjectValueKind.Choices, FrogProjectStorage.Statement, ForbiddenCapabilities, Advanced: true),
             new("grant", FrogProjectSection.Safety, "Fine grants (experimental)",
-                "What net, fs, fs-read or env is limited to, one statement each, checked when the program runs: " +
-                "net \"api.example.org:443\", fs \"saves/\", env HOME, \"FROG_*\".",
-                FrogProjectValueKind.List, FrogProjectStorage.Statement, Pattern: OneLine, Advanced: true),
+                "What net, fs, fs-read or env is limited to, one capability statement each (FROGLET_SPEC.md §15.4.8), checked when the program runs: " +
+                "net \"api.example.org:443\", fs \"saves\", env HOME, \"FROG_*\"; a name alone grants all (every endpoint, the manifest's folder, every variable).",
+                FrogProjectValueKind.List, FrogProjectStorage.Statement, Pattern: OneLine, Advanced: true,
+                Pending: "it comes with feat/caps-grants"),
 
             new("dependencies", FrogProjectSection.Dependencies, "Dependencies",
                 "Packages from frogpkg and their version ranges (^1.2.0), or a Git source (git+https://…@v1.0.0).",

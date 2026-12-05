@@ -66,7 +66,7 @@ public static class FrogProjectSettings
                     IEnumerable<FletManifestValue> arguments = prefix is null ? statement.Arguments : statement.Arguments.Skip(1);
                     if (setting.Id == "grant")
                     {
-                        // One capability a statement: grant env HOME, "FROG_*" reads as env HOME, "FROG_*".
+                        // One name a statement: capability env HOME, "FROG_*" reads as env HOME, "FROG_*".
                         List<string> words = arguments.Select(argument =>
                             argument.Kind == FletManifestValueKind.String ? FrogManifestTreeEditor.Quote(argument.Text) : argument.Text).ToList();
                         if (words.Count > 0)
@@ -145,7 +145,7 @@ public static class FrogProjectSettings
                     return $"{setting.Label} lists a value twice.";
                 if (setting.Id == "grant" &&
                     value.Items.GroupBy(item => item.Trim().Split(' ')[0], StringComparer.Ordinal).FirstOrDefault(group => group.Count() > 1) is { } twice)
-                    return $"one grant statement for each capability: '{twice.Key}' is given twice (list its values in one: env HOME, \"FROG_*\").";
+                    return $"one capability statement for each name: '{twice.Key}' is given twice (list its values in one: env HOME, \"FROG_*\").";
                 return null;
             }
             case FrogProjectValueKind.Map:
@@ -215,7 +215,9 @@ public static class FrogProjectSettings
             if (!setting.IsAvailable)
             {
                 throw new FrogProjectException(
-                    $"this frog's compiler does not read '{setting.TopKey}' yet: writing {setting.Id} would break the build.",
+                    setting.Pending is { } pending
+                        ? $"{setting.Id} is not written yet: this frog's compiler does not give it its meaning ({pending})."
+                        : $"this frog's compiler does not read '{setting.TopKey}' yet: writing {setting.Id} would break the build.",
                     "It comes with a newer frog; frog config list shows the settings this one reads.");
             }
             text = Write(text, setting, next);
@@ -363,19 +365,20 @@ public static class FrogProjectSettings
     }
 
     /// <summary>
-    /// A grant as its statement's arguments: <c>env HOME, FROG_*</c> → <c>env HOME, "FROG_*"</c> (a variable that is not a
-    /// name is quoted, a server or a folder always is); null when it is not a grant: one of <see cref="FrogProjectSchema.GrantCapabilities"/>, then one
-    /// or more values separated by commas, each on one line.
+    /// A grant as its <c>capability</c> statement's arguments: <c>env HOME, FROG_*</c> → <c>env HOME, "FROG_*"</c> (a
+    /// variable that is not a name is quoted, a server or a folder always is); <c>net</c> alone grants every endpoint
+    /// (fs: the manifest's folder, env: every variable). Null when it is not a grant: one of
+    /// <see cref="FrogProjectSchema.GrantCapabilities"/>, then values separated by commas, each on one line.
     /// </summary>
     internal static string? GrantStatement(string item)
     {
         string trimmed = item.Trim();
         int space = trimmed.IndexOf(' ');
-        if (space <= 0)
-            return null;
-        string capability = trimmed[..space];
+        string capability = space < 0 ? trimmed : trimmed[..space];
         if (!FrogProjectSchema.GrantCapabilities.Contains(capability, StringComparer.Ordinal))
             return null;
+        if (space < 0)
+            return capability;
         List<string> values = [];
         foreach (string part in SplitOutsideQuotes(trimmed[(space + 1)..]))
         {
@@ -387,7 +390,7 @@ public static class FrogProjectSettings
             // A variable may be a name (HOME); a server or a folder is always a string.
             values.Add(capability == "env" ? Word(target) : FrogManifestTreeEditor.Quote(target));
         }
-        return values.Count == 0 ? null : capability + " " + string.Join(", ", values);
+        return capability + " " + string.Join(", ", values);
     }
 
     /// <summary>Splits on commas that are not inside a quoted string.</summary>
@@ -416,6 +419,8 @@ public static class FrogProjectSettings
     {
         "forbid.module" => ("forbid", "module"),
         "forbid.package" => ("forbid", "package"),
+        // Fine grants are capability statements of FROGLET_SPEC.md §15.4.8 naming net, fs, fs-read or env.
+        "grant" => ("capability", null),
         _ => (setting.Id, null)
     };
 
@@ -425,6 +430,9 @@ public static class FrogProjectSettings
         string? first = statement.Arguments.Count > 0 ? statement.Arguments[0].Text : null;
         if (prefix is not null)
             return first == prefix;
+        // capability net "…": a grant; capability camera "Why.": an application's device capability, not ours.
+        if (statement.Key.Text == "capability")
+            return first is not null && FrogProjectSchema.GrantCapabilities.Contains(first, StringComparer.Ordinal);
         // forbid net, process: the capability statements, not forbid module / forbid package.
         return statement.Key.Text != "forbid" || first is not ("module" or "package");
     }

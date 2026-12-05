@@ -135,28 +135,32 @@ public sealed class FrogProjectSettingsTests
     [Fact]
     public void GrantsAreOneStatementForEachCapability()
     {
-        const string granted = "project a {\n    grant net \"api.example.org:443\"\n    grant fs \"data\"\n    grant env HOME, \"FROG_*\"\n}\n";
-        Assert.Equal(["net \"api.example.org:443\"", "fs \"data\"", "env HOME, \"FROG_*\""], FrogProjectSettings.Get(granted, "grant").Items);
+        // Fine grants are capability statements (FROGLET_SPEC.md §15.4.8); an application's device capability is not one.
+        const string granted = "project a {\n    capability net \"api.example.org:443\"\n    capability fs \"data\"\n" +
+                               "    capability env HOME, \"FROG_*\"\n    capability fs-read\n}\n";
+        Assert.Equal(["net \"api.example.org:443\"", "fs \"data\"", "env HOME, \"FROG_*\"", "fs-read"],
+            FrogProjectSettings.Get(granted.Replace("    capability fs-read\n", "    capability fs-read\n    capability camera \"To scan.\"\n"), "grant").Items);
 
         // What frog config writes for a grant typed by hand: servers and folders quoted, a variable bare when a name.
         Assert.Equal("fs \"data\"", FrogProjectSettings.GrantStatement("fs data"));
         Assert.Equal("env HOME, \"FROG_*\"", FrogProjectSettings.GrantStatement("env HOME, FROG_*"));
         Assert.Equal("fs-read \"a, b/\", \"c\"", FrogProjectSettings.GrantStatement("fs-read \"a, b/\", c"));
+        Assert.Equal("net", FrogProjectSettings.GrantStatement("net"));
         Assert.Null(FrogProjectSettings.GrantStatement("process anything"));
-        Assert.Null(FrogProjectSettings.GrantStatement("net"));
+        Assert.Null(FrogProjectSettings.GrantStatement("camera"));
         Assert.Contains("given twice", FrogProjectSettings.Check(FrogProjectSchema.Find("grant")!,
             FrogProjectValue.OfItems(["env HOME", "env PATH"])));
 
         FrogProjectChange[] changes =
         [
             FrogProjectChange.Add("grant", "net \"api.example.org:443\""), FrogProjectChange.Add("grant", "fs data"),
-            FrogProjectChange.Add("grant", "env HOME, FROG_*")
+            FrogProjectChange.Add("grant", "env HOME, FROG_*"), FrogProjectChange.Add("grant", "fs-read")
         ];
         if (!FrogProjectSchema.Find("grant")!.IsAvailable)
         {
-            // Until the compiler reads grant (session froglet-caps-mods), nothing writes it: the build would break.
+            // Until the compiler gives them their meaning (feat/caps-grants), nothing writes them.
             FrogProjectException refused = Assert.Throws<FrogProjectException>(() => Apply("project a {\n}\n", changes));
-            Assert.Contains("does not read 'grant' yet", refused.Message);
+            Assert.Contains("grant is not written yet", refused.Message);
             return;
         }
         Assert.Equal(granted, Apply("project a {\n}\n", changes));
