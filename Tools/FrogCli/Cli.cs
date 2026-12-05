@@ -64,6 +64,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             "doc" => Doc(),
             "key" => await Key(),
             "yank" => await Yank(),
+            "bind" => await Bind(),
             _ => throw new CliUsageException(SuggestCommand(command))
         };
     }
@@ -77,7 +78,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
 
     private static readonly string[] Commands =
     [
-        "new", "init", "run", "build", "check", "test", "explain", "add", "remove", "install", "update", "publish", "search", "list",
+        "new", "init", "run", "build", "check", "test", "explain", "bind", "add", "remove", "install", "update", "publish", "search", "list",
         "registry", "mcp", "ai", "debug", "trace", "doc", "key", "yank", "help"
     ];
 

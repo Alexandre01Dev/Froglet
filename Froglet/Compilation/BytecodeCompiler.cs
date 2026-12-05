@@ -118,7 +118,7 @@ internal sealed partial class BytecodeCompiler
                         ValidateExternHandle(handle);
                         break;
                     case ExternConstantDeclarationSyntax constant:
-                        DeclareExternConstant(constant, statement is ExportDeclarationSyntax);
+                        DeclareExternConstant(constant);
                         break;
                 }
             }
@@ -290,6 +290,8 @@ internal sealed partial class BytecodeCompiler
 
             foreach (ResolvedModuleImport import in sourceModule.Imports)
             {
+                if (LinkExternConstantImport(module, import))
+                    continue;
                 if (import.SourceModule is not null)
                 {
                     ModuleState sourceTarget = _modules[import.SourceModule];
