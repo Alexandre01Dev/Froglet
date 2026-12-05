@@ -1,0 +1,8 @@
+project notes {
+    version = "1.4.0"
+    include std
+    startup = "main.flet"
+    platforms windows
+    app { id = "com.example.notes" }
+    capability camera
+}

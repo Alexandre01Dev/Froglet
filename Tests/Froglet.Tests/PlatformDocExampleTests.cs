@@ -52,7 +52,7 @@ public sealed class PlatformDocExampleTests
         try
         {
             string projectDirectory = Path.GetDirectoryName(Path.Combine(root, page))!;
-            if (File.Exists(Path.Combine(projectDirectory, "froglet.fletproj")))
+            if (File.Exists(Path.Combine(projectDirectory, $"{FletProjectManifest.DefaultFileName}")))
             {
                 foreach (string file in Directory.EnumerateFiles(projectDirectory))
                     File.Copy(file, Path.Combine(directory, Path.GetFileName(file)));
@@ -123,7 +123,7 @@ public sealed class PlatformDocExampleTests
             $"```xml {platform} {Regex.Escape(file)}\n(?<lines>.*?)```", RegexOptions.Singleline);
         Assert.True(excerpt.Success, $"no ```xml {platform} {file} block in the README");
 
-        string manifestPath = Path.Combine(project, "froglet.fletproj");
+        string manifestPath = Path.Combine(project, $"{FletProjectManifest.DefaultFileName}");
         FletProjectManifestResult manifest = FletProjectManifest.Parse(File.ReadAllText(manifestPath), manifestPath);
         Assert.True(manifest.IsSuccess, string.Join("; ", manifest.Diagnostics));
         FletSystemFilesResult files = FletSystemFiles.Generate(manifest.Manifest!, platform, project);

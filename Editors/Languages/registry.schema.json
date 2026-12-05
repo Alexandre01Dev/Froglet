@@ -229,9 +229,10 @@
       ]
     },
     "analyzer": {
-      "description": "The analyzer compiled into the server that handles these files (diagnostics, hover, completion, semantic tokens). A variant inherits its base's. none: editors know the file type, the server does not claim it.",
+      "description": "The analyzer compiled into the server that handles these files (diagnostics, hover, completion, semantic tokens). A variant inherits its base's. froglet-project: froglet.fletproj (Docs/MANIFEST.md). none: editors know the file type, the server does not claim it.",
       "enum": [
         "froglet",
+        "froglet-project",
         "moss",
         "declarative",
         "none"

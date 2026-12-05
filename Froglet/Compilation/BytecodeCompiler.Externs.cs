@@ -21,7 +21,7 @@ namespace Froglet.Compilation;
 /// </para>
 /// <para>
 /// Native code is opt-in twice. The host has to allow it (<c>FletHostBuilder.AllowNativeLibraries</c>), because
-/// the host is the process the library is loaded into; and a project governed by <c>froglet.fletproj</c> has to
+/// the host is the process the library is loaded into; and a project governed by <c>project.pad</c> has to
 /// list each library with <c>native &lt;name&gt;</c>. A library package lists the libraries its own externs bind in
 /// its own manifest, and the project consents by granting it the <c>ffi</c> capability (<c>frog.lock</c>), so a
 /// dependency cannot start loading native code without the project saying so.

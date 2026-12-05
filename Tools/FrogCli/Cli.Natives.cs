@@ -38,7 +38,7 @@ internal sealed partial class Cli
         if (!FletGitSource.TryParse(spec, out FletGitSource? source, out string? error))
             throw new CliUsageException(error!);
         FrogGitCheckout checkout = await GitFetcher.CheckoutAsync(source!, null, CancellationToken.None);
-        string manifest = Path.Combine(checkout.Directory, FletProjectManifest.DefaultFileName);
+        string manifest = FletProjectManifest.PathIn(checkout.Directory);
         if (!File.Exists(manifest))
             throw new FrogPackageException($"{source!.Spec} is not a Froglet package: it has no {FletProjectManifest.DefaultFileName}.");
         FletPackageMetadata? metadata = FletProjectManifest.ParsePackageManifest(File.ReadAllText(manifest), manifest).Manifest?.Package;
@@ -116,7 +116,7 @@ internal sealed partial class Cli
     /// </summary>
     private static string? Provenance(FrogProject project, string package)
     {
-        string manifest = Path.Combine(FletPackageLayout.PackageDirectory(project.Directory, package), FletProjectManifest.DefaultFileName);
+        string manifest = FletProjectManifest.PathIn(FletPackageLayout.PackageDirectory(project.Directory, package));
         if (!File.Exists(manifest))
             return null;
         FletPackageMetadata? metadata = FletProjectManifest.ParsePackageManifest(File.ReadAllText(manifest), manifest).Manifest?.Package;

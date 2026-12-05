@@ -1,3 +1,4 @@
+using Froglet.ProjectSystem;
 using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -577,13 +578,13 @@ public sealed class ExternFunctionTests(ExternFunctionTests.TestLibrary library)
     public void AProjectHasToListEveryNativeLibraryItLoads()
     {
         // The project half of the opt-in: a dependency cannot start loading native code without the project
-        // naming the library in froglet.fletproj.
+        // naming the library in project.pad.
         string directory = Directory.CreateTempSubdirectory("froglet-extern-project").FullName;
         try
         {
             string sourcePath = Path.Combine(directory, "main.flet");
             File.WriteAllText(sourcePath, "extern \"m\" fun cos(x: Float): Float\nvar y = cos(0.0);");
-            File.WriteAllText(Path.Combine(directory, "froglet.fletproj"), "include std\n");
+            File.WriteAllText(Path.Combine(directory, $"{FletProjectManifest.DefaultFileName}"), "include std\n");
             FletHost host = library.CreateHost();
 
             FletCompilationResult refused = FletCompilation.Create(File.ReadAllText(sourcePath), sourcePath)
@@ -592,7 +593,7 @@ public sealed class ExternFunctionTests(ExternFunctionTests.TestLibrary library)
             Assert.Equal("FLET1851", diagnostic.Code);
             Assert.Contains("native m", diagnostic.Message);
 
-            File.WriteAllText(Path.Combine(directory, "froglet.fletproj"), "include std\nnative m\n");
+            File.WriteAllText(Path.Combine(directory, $"{FletProjectManifest.DefaultFileName}"), "include std\nnative m\n");
             FletCompilationResult accepted = FletCompilation.Create(File.ReadAllText(sourcePath), sourcePath)
                 .Compile(host);
             Assert.True(accepted.IsSuccess, string.Join(Environment.NewLine, accepted.Diagnostics));

@@ -1,3 +1,4 @@
+using Froglet.ProjectSystem;
 using System.Diagnostics;
 using Froglet.Mcp.Tests.Harness;
 using Froglet.Packages;
@@ -90,7 +91,7 @@ public sealed class FrogSupplyChainCliTests : IDisposable
         ExpectExit(1, young);
         Assert.Contains("Every version of 'escaper' was published less than 24 hours ago (the newest, 1.0.0,", young.Error);
         Assert.Contains("→ Name it to take it now: frog add escaper@1.0.0 (or pass --allow-new).", young.Error);
-        Assert.DoesNotContain("escaper", _folder.Read("app/froglet.fletproj"));
+        Assert.DoesNotContain("escaper", _folder.Read($"app/{FletProjectManifest.DefaultFileName}"));
 
         ExpectExit(0, await Frog("app", "add", "escaper@1.0.0", "--registry", url));
         ExpectExit(0, await Frog("app", "add", "escaper@^1.0.0", "--registry", url));
@@ -165,7 +166,7 @@ public sealed class FrogSupplyChainCliTests : IDisposable
 
     private void WriteApp(string folder, string dependency = "escaper")
     {
-        _folder.Write(folder + "/froglet.fletproj", "include std\nstartup main.flet root\n");
+        _folder.Write(folder + $"/{FletProjectManifest.DefaultFileName}", "include std\nstartup main.flet root\n");
         _folder.Write(folder + "/main.flet", $"import {dependency}.{{shout}};\nprint(shout(\"<hi>\"));\n");
     }
 
@@ -173,7 +174,7 @@ public sealed class FrogSupplyChainCliTests : IDisposable
         string? registry = null, string? token = null, bool expectSuccess = true)
     {
         string folder = $"lib-{name}-{version}";
-        _folder.Write(folder + "/froglet.fletproj",
+        _folder.Write(folder + $"/{FletProjectManifest.DefaultFileName}",
             $"name {name}\nversion {version}\nfroglet 0.1\nlicense MIT\ndescription {name}\ninclude std\n{extraManifest}");
         _folder.Write($"{folder}/{name}.flet", source);
         List<string> arguments = ["publish"];

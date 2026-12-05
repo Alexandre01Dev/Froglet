@@ -88,7 +88,7 @@
           "type": "string",
           "default": "",
           "scope": "resource",
-          "description": "Path to the Froglet entry .flet or froglet.fletproj file, relative to the workspace folder. Source imports are resolved from its directory. When empty, the nearest parent containing main.flet or froglet.fletproj is used."
+          "description": "Path to the Froglet entry .flet or project.pad file, relative to the workspace folder. Source imports are resolved from its directory. When empty, the nearest parent containing main.flet or project.pad (or the legacy froglet.fletproj) is used."
         },
         "froglet.interfacePaths": {
           "type": "array",
@@ -134,13 +134,13 @@
           "type": "string",
           "default": "",
           "scope": "resource",
-          "description": "Optional --root override when running a froglet.fletproj. The path is relative to the manifest and is mutually exclusive with function and event overrides."
+          "description": "Optional --root override when running a project.pad. The path is relative to the manifest and is mutually exclusive with function and event overrides."
         },
         "froglet.runner.event": {
           "type": "string",
           "default": "",
           "scope": "resource",
-          "description": "Optional qualified --event override when running a froglet.fletproj. It is mutually exclusive with root and function overrides; repeatable --arg values are supported."
+          "description": "Optional qualified --event override when running a project.pad. It is mutually exclusive with root and function overrides; repeatable --arg values are supported."
         },
         "froglet.runner.arguments": {
           "type": "array",
@@ -310,7 +310,11 @@
           "Froglet Project",
           "froglet-project"
         ],
+        "extensions": [
+          ".pad"
+        ],
         "filenames": [
+          "project.pad",
           "froglet.fletproj"
         ],
         "icon": {
@@ -386,7 +390,7 @@
             "properties": {
               "program": {
                 "type": "string",
-                "description": "The .flet file to debug, or a project: its froglet.fletproj or its folder (the manifest's startup entry then runs after the module).",
+                "description": "The .flet file to debug, or a project: its project.pad or its folder (the manifest's startup entry then runs after the module).",
                 "default": "${file}"
               },
               "stopOnEntry": {
@@ -431,12 +435,12 @@
           },
           {
             "label": "Froglet: Debug a project",
-            "description": "Debug a project through its froglet.fletproj (its startup entry runs after the module).",
+            "description": "Debug a project through its project.pad (its startup entry runs after the module).",
             "body": {
               "type": "froglet",
               "request": "launch",
               "name": "Debug Froglet project",
-              "program": "^\"\\${workspaceFolder}/froglet.fletproj\""
+              "program": "^\"\\${workspaceFolder}/project.pad\""
             }
           }
         ]

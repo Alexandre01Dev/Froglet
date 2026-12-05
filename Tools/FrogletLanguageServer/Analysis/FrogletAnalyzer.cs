@@ -3,6 +3,7 @@ using Froglet.Compilation;
 using Froglet.Diagnostics;
 using Froglet.Hosting;
 using Froglet.LanguageServer.Documents;
+using Froglet.ProjectSystem;
 using Froglet.StandardLibrary;
 using Froglet.Syntax;
 using Froglet.Text;
@@ -467,7 +468,7 @@ public sealed class FrogletAnalyzer
     private static bool IsProjectFile(string path)
     {
         string extension = Path.GetExtension(path);
-        return extension is ".fletproj" or ".frogproj";
+        return FletProjectManifest.IsManifestFileName(path) || extension is ".fletproj" or ".frogproj";
     }
 
     /// <summary>
@@ -487,7 +488,7 @@ public sealed class FrogletAnalyzer
             return documentPath;
 
         // A complaint about the project manifest belongs on the file the user is looking at.
-        // Left on the manifest's own URI it is invisible — nobody has froglet.fletproj open —
+        // Left on the manifest's own URI it is invisible — nobody has project.pad open —
         // while the script it silences shows nothing and looks perfectly fine.
         if (IsProjectFile(diagnosticPath))
             return documentPath;

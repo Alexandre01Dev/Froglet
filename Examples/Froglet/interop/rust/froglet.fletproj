@@ -1,3 +1,0 @@
-# The Rust example binds its own crate, built with cargo (see README.md).
-include std
-native frogrs
