@@ -81,7 +81,7 @@ internal sealed partial class Cli
             if (!File.Exists(entry))
             {
                 throw new FrogPackageException($"Nothing to run: '{DisplayPath(entry)}' does not exist.",
-                    "Give a file (frog run game.flet) or add a 'startup' line to froglet.fletproj.");
+                    "Give a file (frog run game.flet) or add startup = \"game.flet\" to froglet.fletproj.");
             }
         }
 
@@ -375,7 +375,7 @@ internal sealed partial class Cli
             if (declared is null)
             {
                 return RefusedTier(run, $"There is no function '{function}' to start from",
-                    $"--entry or the manifest's 'startup … function' line names '{function}', which this program " +
+                    $"--entry or the manifest's 'startup' function names '{function}', which this program " +
                     "does not declare.");
             }
             if (declared.ParameterCount != 0)

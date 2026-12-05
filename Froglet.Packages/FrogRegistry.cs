@@ -239,7 +239,7 @@ public sealed class FrogFolderRegistry : IFrogRegistry
             {
                 throw new FrogPublishConflictException(
                     $"{name} {published.Version} is already published: a published version never changes.",
-                    "Raise the version in froglet.fletproj (the 'version' line), then publish again.");
+                    "Raise the version in froglet.fletproj, then publish again.");
             }
 
             if (index is { Owners.Count: > 0 } && (publisher is null || !index.Owners.Contains(publisher, StringComparer.Ordinal)))

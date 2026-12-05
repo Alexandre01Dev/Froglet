@@ -198,7 +198,7 @@ public sealed class FrogNativeInstaller
                     $"{package.Name} {package.Version} downloads or builds native code but does not declare " +
                     $"'capabilities {FletCapabilities.Ffi}': frog fetches or builds native code only for a package that " +
                     "says it calls it.",
-                    "Ask the package's author to add the line; registries refuse such a package.");
+                    "Ask the package's author to declare it; registries refuse such a package.");
             }
 
             string folder = FletPackageLayout.PackageDirectory(_project.Directory, package.Name);

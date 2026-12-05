@@ -650,8 +650,8 @@ public static class FrogPublisher
         if (package.Name is null || package.Version is null)
         {
             throw new FrogPackageException(
-                "This project is not a library yet: it needs 'name' and 'version' lines in froglet.fletproj.",
-                "Add for example the lines 'name my_package' and 'version 0.1.0'.");
+                "This project is not a library yet: its froglet.fletproj needs a name and a version.",
+                "Write for example: project my_package { version = \"0.1.0\" }");
         }
 
         bool rootModule = File.Exists(Path.Combine(project.Directory, package.Name + ".flet"));
@@ -666,7 +666,7 @@ public static class FrogPublisher
 
         List<string> warnings = [];
         if (package.FrogletVersion is null)
-            warnings.Add("No 'froglet' line: add for example 'froglet 0.1' to state the language version the package targets.");
+            warnings.Add("No 'froglet' entry: add for example froglet = \"0.1\" to state the language version the package targets.");
         if (package.Description is null)
             warnings.Add("No 'description': it is what frog search shows.");
         foreach (FletNativeLibrary native in package.NativeLibraries)
@@ -687,7 +687,7 @@ public static class FrogPublisher
         // The registry applies the same rules to what it receives; checking here first means nothing is sent.
         FrogPublishRules.Validate(package, files);
         if (!FrogPublishRules.HasLicenseFile(files))
-            warnings.Add($"No LICENSE file: the 'license {package.License}' line is required, the full text is recommended.");
+            warnings.Add($"No LICENSE file: license = \"{package.License}\" is required, the full text is recommended.");
         return new FrogPackPreview(package.Name, package.Version.ToString(), archive, FrogArchive.Integrity(archive),
             files, warnings);
     }

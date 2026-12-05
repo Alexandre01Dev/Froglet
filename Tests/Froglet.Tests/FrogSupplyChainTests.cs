@@ -704,7 +704,7 @@ public sealed class FrogSupplyChainTests : IDisposable
         string package = Project("nolicense", "name nolicense\nversion 1.0.0\ninclude std\n", ("nolicense.flet", Pure));
         FrogPackageException local = Assert.Throws<FrogPackageException>(() => FrogPublisher.Pack(FrogProject.Load(package)));
         Assert.Contains("does not state its license", local.Message);
-        Assert.Equal("Add a 'license' line to froglet.fletproj with an SPDX identifier, for example 'license MIT'.", local.Hint);
+        Assert.Equal("Add a license to froglet.fletproj with an SPDX identifier, for example license = \"MIT\".", local.Hint);
 
         // The registry applies the same rule to an archive packed by anything else.
         FrogPackageException remote = await Assert.ThrowsAsync<FrogPackageException>(() => Registry().PublishAsync(FrogArchive.Pack(package), null));

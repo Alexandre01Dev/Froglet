@@ -93,7 +93,7 @@ internal sealed partial class Cli
             ("-h, --help", "detailed help: frog help <command>"),
         ]);
         _out.Line();
-        _out.Line(_out.Dim("  Default registry: FROG_REGISTRY, else the manifest's 'registry' line, else the"));
+        _out.Line(_out.Dim("  Default registry: FROG_REGISTRY, else the manifest's 'registry' entry, else the"));
         _out.Line(_out.Dim($"  'registry' of {DisplayPath(FrogUserConfig.DefaultPath)} (frog setup writes it), else the local"));
         _out.Line(_out.Dim($"  folder {DisplayPath(FrogPaths.DefaultRegistry)} (works offline)."));
         _out.Line();
@@ -183,7 +183,7 @@ internal sealed partial class Cli
         ]),
         ["add"] = ("add <package>[@range]… | git+https://host/user/repo@<tag> | github:user/repo@<tag> [--allow-new]",
         [
-            "Adds a 'dependency' line to the manifest, then installs.",
+            "Adds the package to the manifest's dependencies, then installs.",
             "Without a range, takes the latest published version with a '^': json → json ^1.4.0.",
             "Examples: frog add json   frog add json@~1.2   frog add text@\">=0.3 <0.5\"",
             "",
@@ -279,18 +279,18 @@ internal sealed partial class Cli
         ["publish"] = ("publish [--dry-run] [--token <token>] [--no-sign] [--key file]",
         [
             "Checks that <name>.flet compiles as its users will compile it — held to the",
-            "manifest's 'capabilities' line — packs the project and sends it to the registry.",
+            "manifest's 'capabilities' entry — packs the project and sends it to the registry.",
             "A published version never changes: raise 'version' to publish again.",
             "--dry-run shows the archive without sending anything.",
             "",
-            "Registries require a 'license' line. A package that ships native binaries or",
-            "C/C++/Rust sources is repackaged code: it needs 'upstream <source-url> <version>'",
+            "Registries require a 'license' entry. A package that ships native binaries or",
+            "C/C++/Rust sources is repackaged code: it needs upstream { url = …, version = … }",
             "and the upstream's LICENSE file at its root.",
         ]),
         ["run"] = ("run [file.flet] [--vm | --il | --native] [--entry <function>] [--port <n>] [--max-instructions <n>]",
         [
             "Compiles and runs a Froglet file, inside a project or not.",
-            "Without a file: the manifest's 'startup' line, else the project's main.flet.",
+            "Without a file: the manifest's 'startup' entry, else the project's main.flet.",
             "In a project, dependencies are installed first when needed.",
             "",
             "--vm       the virtual machine (default): runs every Froglet program.",

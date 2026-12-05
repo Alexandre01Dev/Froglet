@@ -182,7 +182,7 @@ public sealed class FrogGitSourceTests : IDisposable
         FrogPackageException misnamed = await Assert.ThrowsAsync<FrogPackageException>(() =>
             Install(App($"dependency other git+{url}@v1.2.0\n", "misnamed")));
         Assert.Contains("holds the package 'gitlib'", misnamed.Message);
-        Assert.Contains("dependency gitlib", misnamed.Hint);
+        Assert.Contains("dependencies { gitlib = ", misnamed.Hint);
 
         // A full commit hash works as well as a tag.
         string byCommit = App($"dependency gitlib git+{url}@{commits["v1.2.0"]}\n", "by-commit");

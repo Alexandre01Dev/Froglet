@@ -140,7 +140,7 @@ public sealed class FrogGitSources : IFrogRegistry
         {
             throw new FrogPackageException(
                 $"{source.Spec} holds the package '{metadata.Name ?? "(no name)"}', but {requiredBy} asks for it as '{name}'.",
-                $"Write the dependency line as 'dependency {metadata.Name} {source.Spec}'.");
+                $"Write the dependency as dependencies {{ {metadata.Name} = \"{source.Spec}\" }}.");
         }
         if (metadata.Version is null)
             throw new FrogPackageException($"{source.Spec} declares no 'version' in its {FletProjectManifest.DefaultFileName}.");
