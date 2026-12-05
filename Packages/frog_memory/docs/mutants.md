@@ -1,7 +1,7 @@
 # Mutation pass of frog_memory
 
 `python3 -I tools/mutate.py --frog <frog> --jobs 2 --report <file>` mutates the Froglet functions of
-`frog_memory.flet` and every code line of `csrc/ffm.c` (not the text of a trailing `/* comment */`), and runs
+`frog_memory.flet` named in its `FUNCTIONS` list and every code line of `csrc/ffm.c` (not the text of a trailing `/* comment */`), and runs
 `frog_memory_test.flet` against each mutant. frog-memory's own sources (`csrc/fm/`) are mutated in the frog-memory
 repository.
 

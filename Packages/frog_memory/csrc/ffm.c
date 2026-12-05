@@ -52,7 +52,8 @@ static void ffm_unlock(ffm_mutex *m) { pthread_mutex_unlock(m); }
 #define FFM_TLS _Thread_local
 #endif
 
-#define FFM_GOVS 16    /* frog-memory has at most 16 governors at a time */
+#define FFM_GOVS 32    /* frog-memory has at most 16 governors at a time; a slot is freed after frog-memory's, so
+                        * twice as many leaves room for a create while other threads are destroying */
 #define FFM_JOBS 1024  /* posted and not yet taken, per governor; a job that does not fit is lost (FM_EV_JOB_LOST) */
 #define FFM_EVENTS 256 /* the last events of a governor; older ones are dropped and counted */
 
@@ -93,6 +94,15 @@ static ffm_gov_state *ffm_find_locked(int64_t gov) {
 static void ffm_dispatch(void *user, uint32_t thread, fm_job job) {
     ffm_gov_state *s = (ffm_gov_state *)user;
     ffm_lock(&ffm_mu);
+    /* A job for a target already queued replaces it: the older one expired (its ticket is stale), and a tag that
+     * nobody drains must not fill the queue with them. */
+    for (int i = 0; i < s->njobs; i++) {
+        if (s->jobs[i].job.target != job.target) continue;
+        s->jobs[i].thread = thread;
+        s->jobs[i].job = job;
+        ffm_unlock(&ffm_mu);
+        return;
+    }
     if (s->njobs < FFM_JOBS) {
         s->jobs[s->njobs].thread = thread;
         s->jobs[s->njobs].job = job;
@@ -194,16 +204,26 @@ FFM_EXPORT int32_t ffm_gov_woken(int64_t gov) {
 /* A pass. The wake flag is lowered first: this pass is the one that was asked for (frog-memory raises it again if
  * another is needed). The pressure level is reset too, so that after the pass ffm_gov_level says what this pass took
  * into account (FM_EV_PRESSURE sets it): a system signal is one-shot, consumed by the next pass, and re-sent by the
- * watcher while the pressure lasts. */
+ * watcher while the pressure lasts. When no pass ran (another thread's is running), the level is put back, unless
+ * that pass has set it meanwhile. */
 FFM_EXPORT int32_t ffm_govern(int64_t gov) {
     ffm_lock(&ffm_mu);
     ffm_gov_state *s = ffm_find_locked(gov);
+    int32_t before = FM_PRESSURE_NONE;
     if (s) {
+        before = s->level;
         s->woken = 0;
         s->level = FM_PRESSURE_NONE;
     }
     ffm_unlock(&ffm_mu);
-    return fm_govern((fm_gov)gov);
+    int32_t r = fm_govern((fm_gov)gov);
+    if (r == FM_E_BUSY) {
+        ffm_lock(&ffm_mu);
+        s = ffm_find_locked(gov);
+        if (s && s->level == FM_PRESSURE_NONE) s->level = before;
+        ffm_unlock(&ffm_mu);
+    }
+    return r;
 }
 
 /* The pressure level the last ffm_govern took into account, FM_PRESSURE_NONE if none. */

@@ -178,7 +178,7 @@ true
 
 ## `class Governor : Disposable`
 
-<!-- frog_memory.flet:255 -->
+<!-- frog_memory.flet:264 -->
 ```froglet
 var gov = Governor(64 * 1024 * 1024);   // 64 MiB: soft limit at 80 %, 51.2 MiB
 gov.govern();
@@ -192,7 +192,7 @@ gov.dispose();
 
 ## `init(budget: Int, thread: Int = 1)`
 
-<!-- frog_memory.flet:278 -->
+<!-- frog_memory.flet:287 -->
 ```froglet
 var gov = Governor(1000, thread: 7);
 print(gov.handle != 0, gov.thread, gov.owner);   // true 7 true
@@ -205,7 +205,7 @@ true 7 true
 
 ## `init attach(handle: Int, thread: Int)`
 
-<!-- frog_memory.flet:297 -->
+<!-- frog_memory.flet:305 -->
 ```froglet
 var gov = Governor(1000);
 var view = Governor.attach(gov.handle, 2);
@@ -219,7 +219,7 @@ gov.dispose();
 
 ## `fun root(): Node`
 
-<!-- frog_memory.flet:324 -->
+<!-- frog_memory.flet:330 -->
 ```froglet
 var gov = Governor(1000);
 gov.govern();
@@ -233,7 +233,7 @@ app 1000
 
 ## `fun node(handle: Int): Node`
 
-<!-- frog_memory.flet:339 -->
+<!-- frog_memory.flet:346 -->
 ```froglet
 var gov = Governor(0);
 var page = gov.root().child("page");
@@ -247,7 +247,7 @@ page
 
 ## `fun account(handle: Int): Account`
 
-<!-- frog_memory.flet:352 -->
+<!-- frog_memory.flet:375 -->
 ```froglet
 var gov = Governor(0);
 var a = gov.root().account("a");
@@ -262,7 +262,7 @@ gov.dispose();
 
 ## `fun setBudget(bytes: Int)`
 
-<!-- frog_memory.flet:367 -->
+<!-- frog_memory.flet:391 -->
 ```froglet
 var gov = Governor(1000);
 gov.setBudget(2000);
@@ -277,7 +277,7 @@ gov.dispose();
 
 ## `fun setTimeouts(jobTimeoutMs: Int, stopGraceMs: Int)`
 
-<!-- frog_memory.flet:381 -->
+<!-- frog_memory.flet:405 -->
 ```froglet
 var gov = Governor(1000);
 gov.setTimeouts(5000, 0);
@@ -291,7 +291,7 @@ ok
 
 ## `fun setPressureSettings(refireMs: Int = 0, low: Int = 0, moderate: Int = 0, critical: Int = 0, psiSomeLow: Int = 0, psiFullModerate: Int = 0, psiFullCritical: Int = 0, cgroupLow: Int = 0, cgroupModerate: Int = 0)`
 
-<!-- frog_memory.flet:394 -->
+<!-- frog_memory.flet:418 -->
 ```froglet
 var gov = Governor(0);
 var a = gov.root().account("a");
@@ -310,7 +310,7 @@ gov.dispose();
 
 ## `fun govern(): Bool`
 
-<!-- frog_memory.flet:413 -->
+<!-- frog_memory.flet:437 -->
 ```froglet
 var gov = Governor(1000);
 gov.root().account("a").add(900);
@@ -324,7 +324,7 @@ true 0
 
 ## `fun runJobs(): Int`
 
-<!-- frog_memory.flet:432 -->
+<!-- frog_memory.flet:456 -->
 ```froglet
 var gov = Governor(1000);
 var a = gov.root().account("a");
@@ -346,7 +346,7 @@ asked 100
 
 ## `fun waiting(): Int`
 
-<!-- frog_memory.flet:479 -->
+<!-- frog_memory.flet:503 -->
 ```froglet
 var gov = Governor(1000);
 var a = gov.root().account("a");
@@ -363,7 +363,7 @@ gov.dispose();
 
 ## `fun tick(): Int`
 
-<!-- frog_memory.flet:495 -->
+<!-- frog_memory.flet:519 -->
 ```froglet
 var gov = Governor(1000);
 var a = gov.root().account("a");
@@ -378,7 +378,7 @@ true 1 800
 
 ## `fun signalPressure(level: Pressure)`
 
-<!-- frog_memory.flet:513 -->
+<!-- frog_memory.flet:537 -->
 ```froglet
 var gov = Governor(0);
 gov.signalPressure(Pressure.Critical);
@@ -393,7 +393,7 @@ Critical
 
 ## `fun pressure(): Pressure`
 
-<!-- frog_memory.flet:527 -->
+<!-- frog_memory.flet:551 -->
 ```froglet
 var gov = Governor(0);
 print(gov.pressure());   // None
@@ -406,7 +406,7 @@ None
 
 ## `fun watchSystem(periodMs: Int = 1000)`
 
-<!-- frog_memory.flet:539 -->
+<!-- frog_memory.flet:563 -->
 ```froglet
 var gov = Governor(0);
 gov.watchSystem(500);
@@ -421,7 +421,7 @@ watched
 
 ## `fun stopWatching()`
 
-<!-- frog_memory.flet:552 -->
+<!-- frog_memory.flet:576 -->
 ```froglet
 var gov = Governor(0);
 gov.watchSystem();
@@ -436,7 +436,7 @@ stopped
 
 ## `fun events(): List<Event>`
 
-<!-- frog_memory.flet:566 -->
+<!-- frog_memory.flet:590 -->
 ```froglet
 var gov = Governor(1000);
 var a = gov.root().account("a");
@@ -456,7 +456,7 @@ Release 100 100
 
 ## `fun droppedJobs(): Int`
 
-<!-- frog_memory.flet:593 -->
+<!-- frog_memory.flet:617 -->
 ```froglet
 var gov = Governor(0);
 print(gov.droppedJobs());   // 0
@@ -469,7 +469,7 @@ gov.dispose();
 
 ## `fun droppedEvents(): Int`
 
-<!-- frog_memory.flet:604 -->
+<!-- frog_memory.flet:628 -->
 ```froglet
 var gov = Governor(0);
 print(gov.droppedEvents());   // 0
@@ -482,7 +482,7 @@ gov.dispose();
 
 ## `fun dispose()`
 
-<!-- frog_memory.flet:616 -->
+<!-- frog_memory.flet:641 -->
 ```froglet
 var gov = Governor(0);
 gov.dispose();
@@ -496,7 +496,7 @@ print(gov.handle);   // 0
 
 ## `class Node`
 
-<!-- frog_memory.flet:637 -->
+<!-- frog_memory.flet:672 -->
 ```froglet
 var gov = Governor(10000);
 var page = gov.root().child("page", hard: 3000);
@@ -512,7 +512,7 @@ gov.dispose();
 
 ## `fun child(name: String, hard: Int = 0, softPct: Int = 0, sharePct: Int = 0): Node`
 
-<!-- frog_memory.flet:664 -->
+<!-- frog_memory.flet:699 -->
 ```froglet
 var gov = Governor(1000);
 var page = gov.root().child("page", hard: 300, softPct: 50);
@@ -528,7 +528,7 @@ gov.dispose();
 
 ## `fun account(name: String): Account`
 
-<!-- frog_memory.flet:681 -->
+<!-- frog_memory.flet:716 -->
 ```froglet
 var gov = Governor(0);
 var a = gov.root().account("textures");
@@ -542,7 +542,7 @@ textures 1
 
 ## `fun setLimits(hard: Int = 0, softPct: Int = 0, sharePct: Int = 0)`
 
-<!-- frog_memory.flet:695 -->
+<!-- frog_memory.flet:730 -->
 ```froglet
 var gov = Governor(10000);
 var page = gov.root().child("page");
@@ -558,7 +558,7 @@ gov.dispose();
 
 ## `fun setStop(stop: fun(Int, Int): Bool)`
 
-<!-- frog_memory.flet:711 -->
+<!-- frog_memory.flet:746 -->
 ```froglet
 var gov = Governor(10000);
 gov.setTimeouts(2000, 0);
@@ -581,7 +581,7 @@ stop 700 500
 
 ## `fun clearStop()`
 
-<!-- frog_memory.flet:738 -->
+<!-- frog_memory.flet:773 -->
 ```froglet
 var gov = Governor(0);
 var page = gov.root().child("page");
@@ -597,7 +597,7 @@ cleared
 
 ## `fun stats(): NodeStats`
 
-<!-- frog_memory.flet:753 -->
+<!-- frog_memory.flet:788 -->
 ```froglet
 var gov = Governor(0);
 var page = gov.root().child("page");
@@ -613,7 +613,7 @@ page 10 1 0
 
 ## `fun destroy()`
 
-<!-- frog_memory.flet:771 -->
+<!-- frog_memory.flet:806 -->
 ```froglet
 var gov = Governor(0);
 var page = gov.root().child("page");
@@ -629,7 +629,7 @@ gov.dispose();
 
 ## `class Account`
 
-<!-- frog_memory.flet:799 -->
+<!-- frog_memory.flet:843 -->
 ```froglet
 var gov = Governor(0);
 var a = gov.root().account("decoded images");
@@ -645,7 +645,7 @@ gov.dispose();
 
 ## `fun add(bytes: Int): Bool`
 
-<!-- frog_memory.flet:825 -->
+<!-- frog_memory.flet:869 -->
 ```froglet
 var gov = Governor(1000);
 var a = gov.root().account("a");
@@ -660,7 +660,7 @@ false true
 
 ## `fun sub(bytes: Int)`
 
-<!-- frog_memory.flet:838 -->
+<!-- frog_memory.flet:882 -->
 ```froglet
 var gov = Governor(0);
 var a = gov.root().account("a");
@@ -676,7 +676,7 @@ gov.dispose();
 
 ## `fun set(bytes: Int): Bool`
 
-<!-- frog_memory.flet:853 -->
+<!-- frog_memory.flet:897 -->
 ```froglet
 var gov = Governor(1000);
 var a = gov.root().account("world");
@@ -691,7 +691,7 @@ false true 900
 
 ## `fun tryAdd(bytes: Int): Bool`
 
-<!-- frog_memory.flet:867 -->
+<!-- frog_memory.flet:911 -->
 ```froglet
 var gov = Governor(10000);
 var page = gov.root().child("page", hard: 100);
@@ -707,7 +707,7 @@ true false 80
 
 ## `fun usage(): Int`
 
-<!-- frog_memory.flet:886 -->
+<!-- frog_memory.flet:930 -->
 ```froglet
 var gov = Governor(0);
 var a = gov.root().account("a");
@@ -722,7 +722,7 @@ gov.dispose();
 
 ## `fun setReleaser(release: fun(Int): Int, cost: Cost? = null, visibility: Visibility? = null)`
 
-<!-- frog_memory.flet:902 -->
+<!-- frog_memory.flet:946 -->
 ```froglet
 var gov = Governor(1000);
 var thumbnails = gov.root().account("thumbnails");
@@ -742,7 +742,7 @@ gov.dispose();
 
 ## `fun clearReleaser()`
 
-<!-- frog_memory.flet:932 -->
+<!-- frog_memory.flet:976 -->
 ```froglet
 var gov = Governor(0);
 var a = gov.root().account("a");
@@ -758,7 +758,7 @@ cleared
 
 ## `fun stats(): AccountStats`
 
-<!-- frog_memory.flet:947 -->
+<!-- frog_memory.flet:991 -->
 ```froglet
 var gov = Governor(0);
 var a = gov.root().account("a");
@@ -773,7 +773,7 @@ gov.dispose();
 
 ## `fun destroy()`
 
-<!-- frog_memory.flet:964 -->
+<!-- frog_memory.flet:1008 -->
 ```froglet
 var gov = Governor(0);
 var a = gov.root().account("a");

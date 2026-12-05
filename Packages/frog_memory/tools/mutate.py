@@ -24,7 +24,9 @@ from mutants import function_ranges, mutations_of  # noqa: E402  (Packages/tools
 
 FUNCTIONS = ["check", "levelCode", "levelOf", "kindOf", "live", "node", "account", "govern", "runJobs", "waiting",
              "tick", "events", "droppedJobs", "dispose", "child", "setStop", "clearStop", "destroy", "add", "set", "tryAdd",
-             "setReleaser", "clearReleaser", "stats"]
+             "setReleaser", "clearReleaser", "stats", "checkTag", "mine", "root", "sub", "usage", "setBudget",
+             "setTimeouts", "setPressureSettings", "setLimits", "signalPressure", "pressure", "watchSystem",
+             "stopWatching", "droppedEvents", "processMemory", "statusText", "currentThread"]
 SKIP_C = ("#include", "#define", "#if", "#else", "#endif", "typedef", "/*", "*", "static FFM_TLS", "FFM_EXPORT")
 
 

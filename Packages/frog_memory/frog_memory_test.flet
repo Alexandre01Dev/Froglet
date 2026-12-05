@@ -117,8 +117,9 @@ fun testTreeLimitsAndSums() {
     check(throws(fun(): Any { page.setLimits(softPct: -1); return 0; }, "invalid argument"), "limits soft -1");
     var far = Governor.attach(gov.handle, 4294967295);   // the largest tag a node can carry
     far.root().child("far").destroy();
-    var beyond = Governor.attach(gov.handle, 4294967296);
-    check(throws(fun(): Any { return beyond.root().child("x"); }, "invalid argument"), "a tag beyond 32 bits");
+    check(throws(fun(): Any { return Governor.attach(gov.handle, 4294967296); }, "thread tags are 32 bits"),
+        "a tag beyond 32 bits");
+    check(throws(fun(): Any { return Governor(0, thread: 4294967296); }, "thread tags are 32 bits"), "an owner's too");
     check(gov.node(page.handle).stats().name == "page", "node by handle");
     check(throws(fun(): Any { return gov.node(12345); }, "invalid or destroyed handle"), "a bogus node");
     page.destroy();
@@ -728,5 +729,81 @@ fun testAConcurrentPassIsFalseNotAnError() {
     }
     busy = busy + worker.joinBlocking();
     check(busy >= 0, "never an error (${busy} passes found another running)");
+    gov.dispose();
+}
+
+// A view's dispose removes in frog-memory the releasers and stops registered through it: no job is posted any more
+// for its tag, so the live releasers are asked instead.
+fun testAViewsDisposeUnregisters() {
+    var gov = Governor(1000);
+    var view = Governor.attach(gov.handle, 2);
+    var tiles = view.root().account("tiles");
+    tiles.setReleaser(giveAll(tiles));
+    var page = view.root().child("page", hard: 100);
+    page.setStop(fun(usage: Int, hard: Int): Bool { return true; });
+    tiles.add(800);
+    view.dispose();
+    check(tiles.stats().usage == 800, "the account stays");
+    var mine = gov.root().account("mine");
+    mine.setReleaser(giveAll(mine));
+    mine.add(500);
+    page.account("x").add(200);   // over the page's hard limit: a stop would be posted, had it one
+    gov.govern();
+    check(ffm_jobs_waiting(gov.handle, 2) == 0, "nothing for tag 2: ${ffm_jobs_waiting(gov.handle, 2)}");
+    check(gov.runJobs() == 1 && mine.usage() < 500, "the live releaser was asked: ${mine.usage()}");
+    gov.dispose();
+}
+
+// A handle of another governor is refused by node() and account().
+fun testHandlesOfAnotherGovernor() {
+    var one = Governor(0);
+    var two = Governor(0);
+    var page = two.root().child("page");
+    var a = page.child("frame").account("a");
+    check(throws(fun(): Any { return one.node(page.handle); }, "another governor"), "node");
+    check(throws(fun(): Any { return one.account(a.handle); }, "another governor"), "account");
+    check(two.account(a.handle).usage() == 0 && two.node(page.handle).stats().name == "page", "its own");
+    one.dispose();
+    two.dispose();
+}
+
+// Destroying a node forgets the stops of its whole subtree, as it does the releasers.
+fun testNodeDestroyForgetsItsSubtreesStops() {
+    var gov = Governor(0);
+    var page = gov.root().child("page");
+    var frame = page.child("frame");
+    frame.setStop(fun(usage: Int, hard: Int): Bool { return true; });
+    page.setStop(fun(usage: Int, hard: Int): Bool { return true; });
+    var other = gov.root().child("other");
+    other.setStop(fun(usage: Int, hard: Int): Bool { return true; });
+    check(gov.stops.length == 3, "three");
+    page.destroy();
+    check(gov.stops.length == 1 && gov.stops.containsKey(other.handle), "the page's and the frame's went");
+    gov.dispose();
+}
+
+// A job nobody takes expires and is posted again: the queue holds it once, not once per expiry.
+fun testAnExpiredJobIsReplacedInTheQueue() {
+    var gov = Governor(1000);
+    gov.setTimeouts(1, 0);
+    var view = Governor.attach(gov.handle, 2);
+    var a = view.root().account("a");
+    a.setReleaser(giveAll(a));
+    a.add(900);
+    gov.govern();
+    Int lost = 0;
+    Int passes = 0;
+    while (lost < 3 && passes < 100000) {
+        gov.govern();
+        passes = passes + 1;
+        for (e in gov.events()) {
+            if (e.kind == EventKind.JobLost) {
+                lost = lost + 1;
+            }
+        }
+    }
+    check(lost >= 3, "expired and posted again (${passes} passes)");
+    check(view.waiting() == 1 && ffm_jobs_waiting(gov.handle, -1) == 1, "once: ${view.waiting()}");
+    check(view.runJobs() == 1 && a.usage() == 800, "and it runs");
     gov.dispose();
 }

@@ -243,6 +243,15 @@ fun kindOf(code: Int): EventKind {
     return kinds[code - 1];
 }
 
+fun checkTag(thread: Int) {
+    if (thread < 1) {
+        throw Error("FrogMemory", "thread tags start at 1 (0 means any thread, where a callback cannot run)");
+    }
+    if (thread > 4294967295) {
+        throw Error("FrogMemory", "thread tags are 32 bits: ${thread} is beyond 4294967295");
+    }
+}
+
 // ---- the governor ----
 
 /// A governor: a budget for the whole program, the root of the node tree, and the queue of the jobs it posts.
@@ -281,9 +290,7 @@ export class Governor : Disposable {
     /// gov.dispose();
     /// ```
     init(budget: Int, thread: Int = 1) {
-        if (thread < 1) {
-            throw Error("FrogMemory", "thread tags start at 1 (0 means any thread, where a callback cannot run)");
-        }
+        checkTag(thread);
         Int made = 0;
         check(ffm_gov_create(budget, ref made), "Governor(${budget})");
         this.handle = made;
@@ -292,7 +299,8 @@ export class Governor : Disposable {
     }
 
     /// A view of the governor `handle` (made on another thread) for thread `thread`. A view never destroys the
-    /// governor; the owner must outlive it.
+    /// governor; the owner must outlive it. Give each live view its own tag: two views of one tag take each other's
+    /// jobs, and a job taken by the view without its function gives nothing back (a stop is lost).
     ///
     /// ```froglet
     /// var gov = Governor(1000);
@@ -301,9 +309,7 @@ export class Governor : Disposable {
     /// gov.dispose();
     /// ```
     init attach(handle: Int, thread: Int) {
-        if (thread < 1) {
-            throw Error("FrogMemory", "thread tags start at 1 (0 means any thread, where a callback cannot run)");
-        }
+        checkTag(thread);
         Int root = 0;
         check(fm_gov_root(handle, ref root), "Governor.attach");
         this.handle = handle;
@@ -333,7 +339,8 @@ export class Governor : Disposable {
         return Node(this, root, 0);
     }
 
-    /// The node `handle` (made through another view, or read from an `Event`) seen through this view. Its thread is
+    /// The node `handle` of this governor (made through another view, or read from an `Event`; another governor's
+    /// is refused) seen through this view. Its thread is
     /// not known (-1), so it cannot take a stop: register a stop on the `Node` that `child` returned.
     ///
     /// ```froglet
@@ -343,11 +350,27 @@ export class Governor : Disposable {
     /// gov.dispose();
     /// ```
     fun node(handle: Int): Node {
-        check(ffm_node_stats(handle).status, "node");
+        this.mine(handle, "node");
         return Node(this, handle, -1);
     }
 
-    /// The account `handle` (made through another view, or read from an `Event`) seen through this view.
+    /// Internal: throws unless the node `handle` is in this governor's tree (its root is this governor's).
+    fun mine(handle: Int, what: String) {
+        var f = ffm_node_stats(handle);
+        check(f.status, what);
+        Int node = handle;
+        while (f.parent != 0) {
+            node = f.parent;
+            f = ffm_node_stats(node);
+            check(f.status, what);
+        }
+        if (node != this.root().handle) {
+            throw Error("FrogMemory", "${what}: the handle belongs to another governor");
+        }
+    }
+
+    /// The account `handle` of this governor (made through another view, or read from an `Event`; another
+    /// governor's is refused) seen through this view.
     ///
     /// ```froglet
     /// var gov = Governor(0);
@@ -359,6 +382,7 @@ export class Governor : Disposable {
     fun account(handle: Int): Account {
         var f = ffm_account_stats(handle);
         check(f.status, "account");
+        this.mine(f.node, "account");
         return Account(this, handle, f.thread);
     }
 
@@ -611,7 +635,8 @@ export class Governor : Disposable {
     }
 
     /// The owner destroys the governor, its tree and its accounts (no other thread may use it any more); a view
-    /// only forgets it. Disposing twice does nothing.
+    /// removes the releasers and stops registered through it (the accounts and nodes stay), then forgets the
+    /// governor. Disposing twice does nothing.
     ///
     /// ```froglet
     /// var gov = Governor(0);
@@ -622,6 +647,16 @@ export class Governor : Disposable {
     fun dispose() {
         if (this.handle != 0 && this.owner) {
             check(ffm_gov_destroy(this.handle), "dispose");
+        }
+        if (this.handle != 0 && !this.owner) {
+            // What this view registered goes with it: no job is posted any more for a tag nobody will drain.
+            // An account or node destroyed meanwhile refuses, which is fine.
+            for (account in this.releasers) {
+                ffm_account_set_releaser(account, false, 0, 0);
+            }
+            for (node in this.stops) {
+                ffm_node_set_stop(node, false);
+            }
         }
         this.handle = 0;
         this.releasers.clear();
@@ -778,7 +813,7 @@ export class Node {
     /// ```
     fun destroy() {
         check(fm_node_destroy(this.handle), "destroy");
-        this.gov.stops.remove(this.handle);
+        // The subtree went with it: forget the releasers and stops of every account and node that is gone.
         List<Int> gone = [];
         for (account in this.gov.releasers) {
             if (ffm_account_stats(account).status != 0) {
@@ -787,6 +822,15 @@ export class Node {
         }
         for (account in gone) {
             this.gov.releasers.remove(account);
+        }
+        List<Int> stopped = [];
+        for (node in this.gov.stops) {
+            if (ffm_node_stats(node).status != 0) {
+                stopped.add(node);
+            }
+        }
+        for (node in stopped) {
+            this.gov.stops.remove(node);
         }
     }
 }

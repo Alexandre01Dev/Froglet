@@ -52,6 +52,11 @@ In this package:
   watcher's thread do the same. The pass itself runs where `tick()` or `govern()` is called.
 - **One pass at a time.** `govern()` returns false when another thread's pass is running; `tick()` on that thread
   will post the jobs.
+- **One live view per tag.** Jobs are queued by tag, and the view that takes a job runs the function registered
+  through it: two views of the same tag take each other's jobs, and a job taken by the view that does not have its
+  function gives nothing back (a stop taken that way is lost). Give each worker its own tag.
+- **A view's `dispose()` removes what it registered.** The releasers and stops registered through it are removed
+  in frog-memory too (the accounts and nodes stay, without them), so no job is posted for a tag nobody drains.
 - **The owner outlives its views.** `Governor.dispose()` on the owner destroys the governor; a worker's view must be
   done with it first (`examples/worker.flet` joins the worker before disposing).
 - **An error in a releaser** ends its job with 0 bytes given back (so the account is asked again at a later pass),
