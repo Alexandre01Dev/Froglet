@@ -125,6 +125,13 @@ public sealed class FletHost
     /// </summary>
     public FletClock Clock { get; internal set; } = FletClock.System;
 
+    /// <summary>
+    /// What the running program may reach of the network, the files and the environment, given to
+    /// <see cref="FletHostBuilder.UseGrants"/>; <see cref="FletRuntimeGrants.Unrestricted"/> unless the host chose.
+    /// The host modules check it where each operation is done, on the VM and on IL alike.
+    /// </summary>
+    public FletRuntimeGrants Grants { get; internal set; } = FletRuntimeGrants.Unrestricted;
+
     /// <summary>Whether Froglet code on this host may declare and call <c>extern</c> functions.</summary>
     public bool AllowsNativeLibraries => NativeLibraries is not null;
 

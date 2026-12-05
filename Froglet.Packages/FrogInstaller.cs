@@ -153,6 +153,9 @@ public sealed record FrogInstallReport(
     /// <summary>Newer versions the cooldown held back.</summary>
     public IReadOnlyList<FrogHeldBackVersion> HeldBack { get; init; } = [];
 
+    /// <summary>Packages kept at an older version because the newest that fits declares a capability the project forbids.</summary>
+    public IReadOnlyList<FrogForbiddenVersion> KeptBack { get; init; } = [];
+
     /// <summary>Every native library the install made loadable on this platform, and how.</summary>
     public IReadOnlyList<FrogNativeOutcome> Natives { get; init; } = [];
 
@@ -185,8 +188,11 @@ public static class FrogInstaller
         IFrogRegistry registry = FrogGitSources.Wrap(request.Registry, request.Git, request.Cache, roots, current);
         FrogGitSources? git = registry as FrogGitSources;
 
+        FletProjectForbids forbids = project.Manifest.Forbids;
+        // A lock that holds a package the manifest now forbids is resolved again: an older version may be allowed.
         bool mustResolve = current is null || !current.MatchesManifest(roots) || request.Update is not null ||
-                           request.Exact is { Count: > 0 };
+                           request.Exact is { Count: > 0 } ||
+                           current.Packages.Any(locked => forbids.Refuses(locked.Name, locked.GrantedCapabilities) is not null);
         FletDependencyLock resolved;
         FrogResolution? resolution = null;
         if (mustResolve)
@@ -212,6 +218,7 @@ public static class FrogInstaller
                 Cooldown = request.Cooldown,
                 Now = request.Now ?? DateTimeOffset.UtcNow,
                 Exact = request.Exact ?? new Dictionary<string, string>(),
+                Forbids = forbids,
                 IndexRead = (read, known, name) =>
                     request.Progress?.Report(FrogPhase.Resolve, Math.Min(0.95, read / (double)Math.Max(known + 1, 2)), name)
             }, cancellationToken).ConfigureAwait(false);
@@ -267,8 +274,9 @@ public static class FrogInstaller
         }
         request.Progress?.Report(FrogPhase.Download, 1, FrogFormat.Bytes(downloadedBytes));
 
+        List<string> grantNotices = [];
         (FletDependencyLock target, List<FrogCapabilityGrant> granted) =
-            GrantCapabilities(request, project, current, resolved, resolution, archives);
+            GrantCapabilities(request, project, current, resolved, resolution, archives, grantNotices);
         // Native libraries: recorded in the lock, refused or allowed, and this platform's files downloaded and
         // verified — all before anything is unpacked.
         FrogNativeInstaller natives = FrogNativeInstaller.Plan(request, current, target, archives);
@@ -285,7 +293,7 @@ public static class FrogInstaller
         await natives.FetchAsync(cancellationToken).ConfigureAwait(false);
 
         // What a person should see before trusting the new versions: computed while the old ones are still unpacked.
-        List<string> notices = [.. MaintainerChanges(current, target, resolution), .. NewExterns(request, project, current, toInstall, archives)];
+        List<string> notices = [.. grantNotices, .. MaintainerChanges(current, target, resolution), .. NewExterns(request, project, current, toInstall, archives)];
 
         Directory.CreateDirectory(project.PackagesDirectory);
         // Forgotten before unpacking, so an install that fails from here on (a native build, a full disk) is
@@ -344,6 +352,7 @@ public static class FrogInstaller
             Granted = granted,
             Notices = notices,
             HeldBack = resolution?.HeldBack ?? [],
+            KeptBack = resolution?.Forbidden ?? [],
             Natives = natives.Outcomes,
             CargoGranted = natives.CargoGranted
         };
@@ -424,23 +433,37 @@ public static class FrogInstaller
         FletDependencyLock? current,
         FletDependencyLock resolved,
         FrogResolution? resolution,
-        Dictionary<string, byte[]> archives)
+        Dictionary<string, byte[]> archives,
+        List<string> notices)
     {
         List<FletLockedLibrary> packages = [];
         List<FrogCapabilityGrant> granted = [];
         List<FrogCapabilityRequest> asks = [];
         HashSet<string> broughtByAdd = Reachable(resolved, request.Adding);
+        FletProjectForbids forbids = project.Manifest.Forbids;
         foreach (FletLockedLibrary package in resolved.Packages)
         {
-            IReadOnlyList<string> declared = DeclaredCapabilities(project, package, archives);
+            FletPackageMetadata metadata = DeclaredMetadata(project, package, archives);
+            IReadOnlyList<string> optional = metadata.OptionalCapabilities;
+            // A forbidden optional capability is left out of the grant; a forbidden required one refuses the package.
+            CheckForbids(forbids, resolved, package, metadata.RequiredCapabilities, archives);
             FrogPublishedVersion? published = resolution?.Packages.FirstOrDefault(entry => entry.Name == package.Name)?.Published;
-            if (published is not null && !published.DeclaredCapabilities.SequenceEqual(declared))
+            if (published is not null && (!published.DeclaredCapabilities.SequenceEqual(metadata.Capabilities) ||
+                                          !published.DeclaredOptionalCapabilities.SequenceEqual(optional)))
             {
                 throw new FrogPackageException(
                     $"The registry index says {package.Name} {package.Version} declares " +
-                    $"{Describe(published.DeclaredCapabilities)}, but its archive declares {Describe(declared)}.",
+                    $"{Describe(published.DeclaredCapabilities, published.DeclaredOptionalCapabilities)}, but its archive " +
+                    $"declares {Describe(metadata.Capabilities, optional)}.",
                     "The registry is inconsistent or has been tampered with; nothing was installed.");
             }
+            IReadOnlyList<string> leftOut = optional.Where(capability => forbids.Capability(capability) is not null).ToArray();
+            foreach (string capability in leftOut)
+            {
+                notices.Add($"{package.Name} {package.Version} works without its optional '{capability}', which this project " +
+                    $"forbids ({forbids.Capability(capability)!.Origin}): the code of it that needs '{capability}' will not compile.");
+            }
+            IReadOnlyList<string> declared = metadata.Capabilities.Except(leftOut, StringComparer.Ordinal).ToArray();
 
             FletLockedLibrary? before = current?.Find(package.Name);
             IReadOnlyList<string> added = FletCapabilities.Missing(declared, before?.GrantedCapabilities ?? []);
@@ -459,6 +482,55 @@ public static class FrogInstaller
         return (new FletDependencyLock(resolved.Requires, packages), granted);
     }
 
+    /// <summary>
+    /// Refuses, before anything is unpacked, a package the project's <c>forbid</c> lines exclude: by name, by a capability
+    /// its archive's manifest declares (the index may have said nothing, or lied), or by a forbidden module its sources
+    /// name. No flag and no prompt gets past it; only the manifest does.
+    /// </summary>
+    private static void CheckForbids(FletProjectForbids forbids, FletDependencyLock graph, FletLockedLibrary package,
+        IReadOnlyList<string> declared, Dictionary<string, byte[]> archives)
+    {
+        if (forbids.IsEmpty)
+            return;
+        FletForbid? forbid = forbids.Refuses(package.Name, declared);
+        if (forbid is null && archives.TryGetValue(package.Name, out byte[]? archive) &&
+            forbids.Entries.Any(entry => entry.Kind == FletForbidKind.Module))
+        {
+            forbid = FrogSourceScan.ModulesInArchive(archive).Select(forbids.Module).FirstOrDefault(found => found is not null);
+        }
+        if (forbid is not null)
+            throw new FrogForbiddenException(package.Name, forbid, ChainTo(graph, package.Name));
+    }
+
+    /// <summary>How <paramref name="name"/> comes into <paramref name="graph"/>: "your project", "a 1.0.0", …, the package.</summary>
+    internal static IReadOnlyList<string> ChainTo(FletDependencyLock graph, string name)
+    {
+        Dictionary<string, string?> parent = new(StringComparer.Ordinal);
+        Queue<string> pending = new();
+        foreach (string root in graph.Requires.Keys.Order(StringComparer.Ordinal))
+        {
+            if (parent.TryAdd(root, null))
+                pending.Enqueue(root);
+        }
+        while (pending.Count > 0)
+        {
+            string current = pending.Dequeue();
+            if (current == name)
+                break;
+            foreach (string dependency in (graph.Find(current)?.Dependencies.Keys ?? []).Order(StringComparer.Ordinal))
+            {
+                if (parent.TryAdd(dependency, current))
+                    pending.Enqueue(dependency);
+            }
+        }
+        List<string> chain = [];
+        for (string? step = parent.ContainsKey(name) ? name : null; step is not null; step = parent[step])
+            chain.Add(graph.Find(step) is { } locked ? $"{step} {locked.Version}" : step);
+        chain.Add("your project");
+        chain.Reverse();
+        return chain;
+    }
+
     /// <summary>The packages of <paramref name="graph"/> reachable from <paramref name="roots"/>, roots included.</summary>
     private static HashSet<string> Reachable(FletDependencyLock graph, IReadOnlyCollection<string> roots)
     {
@@ -475,11 +547,14 @@ public static class FrogInstaller
         return seen;
     }
 
-    private static string Describe(IReadOnlyList<string> capabilities) =>
-        capabilities.Count == 0 ? "no capability" : "'capabilities " + string.Join(" ", capabilities) + "'";
+    private static string Describe(IReadOnlyList<string> capabilities, IReadOnlyList<string>? optional = null) =>
+        capabilities.Count == 0
+            ? "no capability"
+            : "'capabilities " + string.Join(" ", capabilities.Select(capability =>
+                optional?.Contains(capability, StringComparer.Ordinal) == true ? capability + "?" : capability)) + "'";
 
     /// <summary>What a package's manifest declares: from its verified archive, or from its unpacked folder when it is not being replaced.</summary>
-    private static IReadOnlyList<string> DeclaredCapabilities(FrogProject project, FletLockedLibrary package,
+    private static FletPackageMetadata DeclaredMetadata(FrogProject project, FletLockedLibrary package,
         Dictionary<string, byte[]> archives)
     {
         string text;
@@ -500,7 +575,7 @@ public static class FrogInstaller
             throw new FrogPackageException($"The manifest of {package.Name} {package.Version} is invalid: " +
                 string.Join("; ", result.Diagnostics.Select(diagnostic => diagnostic.Message)));
         }
-        return result.Manifest!.Package.Capabilities;
+        return result.Manifest!.Package;
     }
 
     /// <summary>Packages whose new version was published by someone other than the one who published the old.</summary>

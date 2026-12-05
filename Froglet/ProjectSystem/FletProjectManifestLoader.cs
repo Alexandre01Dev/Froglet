@@ -9,8 +9,8 @@ internal static class FletProjectManifestLoader
 {
     /// <summary>
     /// <c>forbid net, process</c>: capabilities, host modules or packages nobody in the project may use. The block
-    /// grammar knows it (a statement of names); its enforcement comes with the capabilities work, and until then a
-    /// manifest that uses it is refused (FLET1501).
+    /// grammar knows it (a statement of names), the line format reads it as a line; both go to
+    /// <see cref="FletProjectForbidsReader"/> (FLET1526). No host may claim the word: a forbid is always enforced.
     /// </summary>
     public const string ForbidKeyword = "forbid";
 
@@ -76,6 +76,9 @@ internal static class FletProjectManifestLoader
             state.Claimed,
             state.Diagnostics);
 
+        FletPackageMetadata packageMetadata = state.Package.Build();
+        FletProjectForbidsReader.CheckContradictions(state.Forbids, packageMetadata, state.Includes, source, state.Diagnostics,
+            platformSettings.Capabilities);
         if (state.Diagnostics.Count > 0)
             return new FletProjectManifestResult(null, [.. state.Diagnostics, .. state.Warnings], format);
 
@@ -87,11 +90,12 @@ internal static class FletProjectManifestLoader
             state.PackageReferences,
             state.Edition ?? FletEdition.Gradual,
             directives,
-            state.Package.Build(),
+            packageMetadata,
             state.Blackbox,
             platformSettings)
         {
-            Format = format
+            Format = format,
+            Forbids = state.Forbids.Count == 0 ? FletProjectForbids.None : new FletProjectForbids(state.Forbids)
         };
         return new FletProjectManifestResult(
             manifest,
@@ -138,6 +142,7 @@ internal static class FletProjectManifestLoader
         public List<string> PackageReferences { get; } = [];
         public FletPackageMetadataBuilder Package { get; } = new();
         public FletProjectPlatformsReader Platforms { get; } = new(source);
+        public List<FletForbid> Forbids { get; } = [];
         public FletEdition? Edition;
         public FletBlackboxSetting? Blackbox;
         public FletProjectStartup? Startup;
@@ -171,7 +176,7 @@ internal static class FletProjectManifestLoader
         "project", "dependencies", "features", "extensions", "authors",
         "include", "feature", "package", "startup", "edition", "blackbox",
         "name", "version", "froglet", "description", "license", "author", "repository", "keywords",
-        "dependency", "native", "registry", "capabilities", "upstream",
+        "dependency", "native", "registry", "capabilities", "upstream", ForbidKeyword,
         // FROGLET_SPEC.md §15.4: the platforms, the application's capabilities and its settings.
         "platforms", "capability", "app", "windows", "macos", "linux", "android", "ios"
     };
@@ -358,6 +363,14 @@ internal static class FletProjectManifestLoader
             return;
         }
 
+        if (string.Equals(keyword, ForbidKeyword, StringComparison.Ordinal))
+        {
+            // Read, never skipped, not even by a tolerant reader, and never a host's: a forbid that is not enforced
+            // would let in what the project means to keep out.
+            FletProjectForbidsReader.ParseEntry(entry, source, state.Forbids, diagnostics);
+            return;
+        }
+
         if (FletPackageMetadataBuilder.Keywords.Contains(keyword))
         {
             state.Package.ParseLine(parts, entry.Rest, entry.Line, source, span, diagnostics);
@@ -376,19 +389,6 @@ internal static class FletProjectManifestLoader
                 entry.Line,
                 entry.Words.Select(word => new FletManifestToken(word.Text, word.Span)).ToArray(),
                 span));
-            return;
-        }
-
-        if (string.Equals(keyword, ForbidKeyword, StringComparison.Ordinal))
-        {
-            // Unless a host claims it (above): read, never skipped, not even by a tolerant reader — a forbid that is
-            // not enforced would let in what the project means to keep out.
-            diagnostics.Report(
-                "FLET1501",
-                $"'{ForbidKeyword}' is not enforced by this version of Froglet, so the manifest is refused rather " +
-                "than letting in what it forbids. Update Froglet, or remove the line.",
-                source,
-                entry.Words[0].Span);
             return;
         }
 

@@ -87,7 +87,7 @@ B block, S statement.
 | `registry <url>` | `registry = "<url>"` | P | |
 | `edition strict` | `edition = strict` | P | |
 | `capabilities net fs` | `capabilities net, fs` | S | |
-| `forbid …` (session froglet-caps-mods) | `forbid net, process` | S | semantics owned by that session; until they land a manifest using it is refused (`FLET1501`, « not enforced »), never read as if it were absent |
+| `forbid net fs`, `forbid module m`, `forbid package p` | `forbid net, process`, `forbid module std.process`, `forbid package left_pad` | S | repeatable; enforced at `frog add`/`update`/`install` and by the compiler (Docs/PACKAGES.md, « Forbidding what nobody in the project may use »); `FLET1526`; no host may claim the word, a tolerant reader never skips it |
 | `include std` | `include std, core` | S | repeatable |
 | `feature core.ecs runtime native` | `features { core.ecs = [runtime, native] }` | B | `[]` = declarative only |
 | `package ext/units` | `extensions = ["ext/units"]` | P | JSON language-extension packages |
@@ -103,6 +103,7 @@ B block, S statement.
 | `blackbox on hitch 50` | `blackbox { enabled = true, hitch = 50 }` | B | `hitch` in ms, optional |
 | `platforms desktop mobile` | `platforms desktop, mobile` | S | |
 | `capability camera "Why."` | `capability camera "Why."` | S | words exactly as §15.4.8: first string = reason, then options |
+| `capability net localhost:8080` | `capability net "localhost:8080", "https://api.example.org"` | S | the run-time grants `net`, `fs`, `fs-read`, `env` (PACKAGES.md « What a running program may reach »): each value quoted, since `//` starts a comment; a bare variable name is allowed; no word grants everything |
 | `app id dev.x.y` | `app { id = "dev.x.y", orientation = [portrait] }` | B | a repeatable key (`scheme`, `link`) takes a list: one setting per element |
 | `ios min-os 26.0` | `ios { min-os = "26.0", devices = [phone, tablet] }` | B | same for `android`, `macos`, `windows`, `linux` |
 | host word (`web route / index`) | `web route "/" index` or `web { target = x }` | S or B | see below |
@@ -117,8 +118,11 @@ spans of the tokens they come from.
 block `web { target = static }` gives one directive per property (`web target static`). `project` becomes a built-in
 word no host may claim.
 
-**Reserved for the session froglet-caps-mods**: `forbid` (S) and the fine grants; they plug into the entry list and
-are written in this syntax (proposal: `grant net "api.example.org:443"` (S), one per grant).
+**`forbid`** is read by `FletProjectForbidsReader.ParseEntry` from the entry's words, in both formats, each wrong
+name underlined on its own word. The fine grants are no new word: they stay the `capability net|fs|fs-read|env`
+statements (the table above), read by `FletRuntimeGrants.FromManifest` from the same capability requests, in both
+formats; its refusals (`FLET3006`) name the manifest the program came from and suggest the statement in that file's
+form (quoted in `project.pad`, bare in `froglet.fletproj`).
 
 ## 4. Diagnostics
 

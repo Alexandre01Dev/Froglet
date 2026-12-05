@@ -3711,6 +3711,16 @@ A name that is not in this table is a **host capability**: one the host register
 `storage`, `clipboard-read`, `clipboard-write`, `trusted-bytecode`, `open-external`, `plugin`, `froglet-native`),
 whose words the host alone reads. A name neither table knows is `FLET4201`, with the nearest name.
 
+Four of those names Froglet reads itself, whatever the host registers: `net`, `fs`, `fs-read` and `env` are the
+**run-time grants** of `http`, `std.fs` and `std.env` (`FletRuntimeGrants`). Their words are endpoints
+(`localhost:8080`, `*.example.com:443`, an origin), folders (relative to the manifest) and variable names (a trailing
+`*` is a prefix); without words, every endpoint, the manifest's folder, every variable. In the project block each
+value is quoted (`capability net "localhost:8080", "https://api.example.com"`), since `//` starts a comment there; a
+legacy `froglet.fletproj` line keeps them bare. `frog` grants nothing without a statement, and a host module refuses
+anything else with the run-time error `FLET3006`, which suggests the statement to add in the form of the program's
+manifest (Docs/PACKAGES.md, "What a running program may reach"). A `forbid` statement and a `capability` statement
+for the same capability contradict (`FLET1526`).
+
 Checks, each on the programs selected for the targeted platforms:
 
 - A module stands for the device capability its `FletModuleInfo.Capability` names (`camera` for a camera module, as

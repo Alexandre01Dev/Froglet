@@ -113,7 +113,7 @@ public static class FrogTemplates
 
     // ───────────────────────────── shared pieces ─────────────────────────────
 
-    private static FrogTemplateFile Manifest(string name, string description, bool startup) => new(
+    private static FrogTemplateFile Manifest(string name, string description, bool startup, string grants = "") => new(
         FletProjectManifest.DefaultFileName,
         $$"""
         // {{FletProjectManifest.DefaultFileName}} — the manifest of '{{name}}' (Docs/MANIFEST.md).
@@ -125,7 +125,7 @@ public static class FrogTemplates
 
             // Native modules available in every file.
             include std
-        {{(startup ? "\n    // What 'frog run' starts.\n    startup = \"main.flet\"\n" : "")}}
+        {{(startup ? "\n    // What 'frog run' starts.\n    startup = \"main.flet\"\n" : "")}}{{grants}}
             // Dependencies, added by 'frog add <package>':
             dependencies { }
         }
@@ -412,7 +412,8 @@ public static class FrogTemplates
 
     private static IReadOnlyList<FrogTemplateFile> Web(string name) =>
     [
-        Manifest(name, Description(FrogTemplateKind.Web), startup: true),
+        Manifest(name, Description(FrogTemplateKind.Web), startup: true,
+            grants: "\n    // What the program may reach when it runs; frog refuses the rest (FLET3006).\n    capability net \"localhost:8080\"\n"),
         new("main.flet",
             $$"""
             // The web server of {{name}}. Run it with: frog run   then open http://127.0.0.1:8080

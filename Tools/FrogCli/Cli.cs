@@ -298,6 +298,8 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                 $"(published {FrogFormat.Age(held.Age)} ago); take it now with ") +
                 Code($"frog update {held.Name}@{held.Version}"));
         }
+        foreach (FrogForbiddenVersion kept in report.KeptBack)
+            _out.Line("  " + _out.Dim(kept.Describe()));
         foreach (string warning in report.Warnings)
             Warn(warning);
         return 0;
@@ -380,6 +382,9 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                 (string name, string? range) = ParseSpec(spec);
                 if (name == project.Package.Name)
                     throw new FrogPackageException($"Project '{name}' cannot depend on itself.");
+                FletProjectForbids forbids = project.Manifest.Forbids;
+                if (forbids.Package(name) is { } nameForbid)
+                    throw new FrogForbiddenException(name, nameForbid, ["your project", name]);
                 if (range is null)
                 {
                     FrogPackageIndex? index = await scope.Registry.GetIndexAsync(name) ?? throw new FrogResolutionException(
@@ -387,6 +392,23 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                         "Search for it: frog search " + name);
                     if (index.Latest is null)
                         throw new FrogPackageException($"'{name}' has no published version.");
+                    // Start from the newest version the project's forbid lines allow; refuse when none is.
+                    FrogPackageIndex allowed = index with
+                    {
+                        Versions = index.Versions.Where(version => forbids.FirstCapability(version.RequiredCapabilities) is null).ToArray()
+                    };
+                    if (allowed.Latest is null)
+                    {
+                        throw new FrogForbiddenException(name, forbids.FirstCapability(index.Latest.RequiredCapabilities)!,
+                            ["your project", name]);
+                    }
+                    if (allowed.Latest.Version != index.Latest.Version)
+                    {
+                        headline.Add(_out.Dim($"{name} {index.Latest.Version} needs " +
+                            $"'{forbids.FirstCapability(index.Latest.RequiredCapabilities)?.Name}', which this project " +
+                            $"forbids: started from {allowed.Latest.Version}."));
+                    }
+                    index = allowed;
                     (FrogPublishedVersion? usable, IReadOnlyList<FrogHeldBackVersion> held) =
                         FrogCooldown.Latest(index, cooldown, DateTimeOffset.UtcNow);
                     if (usable is null && held.Count > 0)
@@ -580,6 +602,20 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         FrogProject? project = projectRoot is null ? null : TryLoad(projectRoot);
         using RegistryScope scope = new(OpenRegistry(project));
         IReadOnlyList<FrogSearchHit> hits = await scope.Registry.SearchAsync(query);
+        // A project's forbid lines hide what it could not add, unless --all asks to see everything.
+        FrogSearchFilter.Result? filtered = null;
+        if (project is not null && !project.Manifest.Forbids.IsEmpty && !_args.Flag("all"))
+        {
+            filtered = await FrogSearchFilter.ApplyAsync(hits, project.Manifest.Forbids, scope.Registry);
+            hits = filtered.Shown;
+        }
+        if (filtered is { Hidden.Count: > 0 })
+        {
+            _out.Line(_out.Dim($"  {FrogFormat.Count(filtered.Hidden.Count, "package is", "packages are")} hidden by this " +
+                "project's forbid lines (frog search --all shows them):"));
+            foreach (FrogSearchFilter.HiddenHit hidden in filtered.Hidden)
+                _out.Line(_out.Dim($"    {hidden.Name}: {hidden.Reason}"));
+        }
         if (hits.Count == 0)
         {
             _out.Line(query.Length == 0
@@ -704,10 +740,11 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     /// The host every frog command compiles and runs with: the standard library, the <c>http</c> module
     /// (a file opts in with <c>include http;</c>), and native libraries allowed — the project still has to
     /// list each one with a <c>native</c> line — with the files installed packages ship for this platform
-    /// mapped to their logical names.
+    /// mapped to their logical names. What a run may reach of the network, the files and the environment is
+    /// <paramref name="grants"/>: nothing unless given (<see cref="GrantsOf"/> reads the project's lines).
     /// </summary>
     private static FletHost CreateHost(TextWriter output, IReadOnlyList<FletNativeLibrary>? packageLibraries,
-        HttpFletModule http, string? platform = null, string? projectRoot = null)
+        HttpFletModule http, string? platform = null, string? projectRoot = null, FletRuntimeGrants? grants = null)
     {
         FletHostBuilder builder = new();
         // include "tavern.dlg" as tavern;  — a file of a language declared as data (Docs/DESIGN-LANG-WORKBENCH.md).
@@ -716,10 +753,12 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         // compilation still checks each platform the project's 'platforms' line targets.
         if (platform is not null)
             builder.ForPlatform(platform);
-        // LilyFrame's hosts read these capability lines (lilyframe-host/src/grants.rs); frog knows their names.
+        // LilyFrame's hosts read these capability lines (lilyframe-host/src/grants.rs); frog knows their names
+        // (net, fs, fs-read and env the compiler knows itself: frog grants them at run time, FletRuntimeGrants).
         foreach (string capability in Froglet.ProjectSystem.FletDeviceCapabilities.LilyFrameHostCapabilities)
             builder.AddCapability(capability);
         return builder
+            .UseGrants(grants ?? FletRuntimeGrants.None)
             .AddStandardLoweringHandlers()
             .AddModule(new StandardFletModule(output), exposeGlobally: true)
             .AddModule(http)
@@ -728,6 +767,9 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             .AddModule(new Froglet.StandardLibrary.Trace.StandardTraceModule())
             // std.process: the system's programs; a project requests it with 'capability process' (FLET4202).
             .AddModule(new Froglet.StandardLibrary.Process.StandardProcessModule())
+            // std.fs and std.env: files and variables, within the project's 'capability fs|fs-read|env' lines.
+            .AddModule(new Froglet.StandardLibrary.Files.StandardFsModule())
+            .AddModule(new Froglet.StandardLibrary.Files.StandardEnvModule())
             .AddForyModules()
             .AllowNativeLibraries(options =>
             {

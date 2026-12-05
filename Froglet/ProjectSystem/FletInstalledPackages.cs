@@ -166,7 +166,20 @@ public sealed class FletInstalledPackageSet
                 continue;
             }
 
-            IReadOnlyList<string> ungranted = FletCapabilities.Missing(metadata.Capabilities, locked.GrantedCapabilities);
+            if (manifest.Forbids.Refuses(locked.Name, [.. metadata.RequiredCapabilities, .. locked.GrantedCapabilities]) is { } forbid)
+            {
+                string why = forbid.Kind == FletForbidKind.Package
+                    ? $"the project forbids package '{locked.Name}'"
+                    : $"it {(metadata.RequiredCapabilities.Contains(forbid.Name, StringComparer.Ordinal) ? "declares" : "is granted")} " +
+                      $"the '{forbid.Name}' capability ({FletCapabilities.Describe(forbid.Name)}), which the project forbids";
+                diagnostics.Report("FLET1747",
+                    $"Package '{locked.Name}' {locked.Version} is installed, but {why} ({forbid.Origin}). Remove the " +
+                    $"dependency that brings it in ('frog list' shows the chain) and run 'frog install', or edit that line.",
+                    manifestSource, FletProjectForbidsReader.SpanOfLine(manifestSource, forbid.Line));
+                continue;
+            }
+
+            IReadOnlyList<string> ungranted = FletCapabilities.Missing(metadata.RequiredCapabilities, locked.GrantedCapabilities);
             if (ungranted.Count > 0)
             {
                 string list = string.Join(", ", ungranted.Select(capability => $"'{capability}'"));

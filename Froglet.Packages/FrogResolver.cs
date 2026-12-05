@@ -21,7 +21,10 @@ public enum FrogConflictKind
     LanguageTooOld,
 
     /// <summary>Matching versions exist, but each was published inside the cooldown.</summary>
-    TooNew
+    TooNew,
+
+    /// <summary>The package, or every version that fits, is forbidden by a <c>forbid</c> line of the project.</summary>
+    Forbidden
 }
 
 /// <summary>The most informative dead end the search met: a package and the requirements that clash.</summary>
@@ -34,6 +37,12 @@ public sealed record FrogConflict(
     IReadOnlyList<FrogHeldBackVersion>? TooNew = null,
     IReadOnlyList<string>? Yanked = null)
 {
+    /// <summary>For <see cref="FrogConflictKind.Forbidden"/>: the manifest line that forbids it.</summary>
+    public FletForbid? Forbid { get; init; }
+
+    /// <summary>For <see cref="FrogConflictKind.Forbidden"/>: how the package comes in, from the project down.</summary>
+    public IReadOnlyList<string> Chain { get; init; } = [];
+
     /// <summary>An explanation over several lines, ready to print.</summary>
     public string Explain()
     {
@@ -41,6 +50,7 @@ public sealed record FrogConflict(
             $"  • {Package} {requirement.Range}   ← required by {requirement.RequiredBy}"));
         return Kind switch
         {
+            FrogConflictKind.Forbidden => FrogForbidMessages.Refusal(Package, Forbid!, Chain),
             FrogConflictKind.NotFound =>
                 $"Package '{Package}' does not exist in the registry.\n{requirements}",
             FrogConflictKind.LanguageTooOld =>
@@ -163,6 +173,9 @@ public sealed class FrogResolution
     /// <summary>The root ranges, by name.</summary>
     public IReadOnlyDictionary<string, string> Roots { get; }
 
+    /// <summary>Packages kept at an older version because the newest that fits declares a forbidden capability.</summary>
+    public IReadOnlyList<FrogForbiddenVersion> Forbidden { get; init; } = [];
+
     /// <summary>The deterministic <c>frog.lock</c> for this resolution.</summary>
     public FletDependencyLock ToLock() => new(
         Roots,
@@ -217,6 +230,13 @@ public sealed class FrogResolveOptions
     /// package, exempt from the cooldown, and still required to fit every range.
     /// </summary>
     public IReadOnlyDictionary<string, string> Exact { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>
+    /// The project's <c>forbid</c> lines: a forbidden package is never a candidate, nor a version whose index entry
+    /// declares a forbidden capability — so an update keeps an older version rather than take one that adds it, and a
+    /// new dependency is refused before anything is downloaded. Nothing exempts a candidate from it.
+    /// </summary>
+    public FletProjectForbids Forbids { get; init; } = FletProjectForbids.None;
 }
 
 /// <summary>
@@ -276,8 +296,11 @@ public static class FrogResolver
                 FrogConflictKind.TooNew =>
                     $"Wait, name the exact version to take it now (frog add {conflict.Package}@{conflict.TooNew![0].Version}), " +
                     "or pass --allow-new.",
+                FrogConflictKind.Forbidden => FrogForbidMessages.Hint(conflict.Forbid!),
                 _ => null
             };
+            if (conflict is { Kind: FrogConflictKind.Forbidden, Forbid: { } forbid })
+                throw new FrogForbiddenException(conflict.Package, forbid, conflict.Chain);
             throw new FrogResolutionException(message, conflict, hint);
         }
 
@@ -291,7 +314,42 @@ public static class FrogResolver
         }
         return new FrogResolution(packages,
             roots.ToDictionary(root => root.Name, root => root.Requirement, StringComparer.Ordinal),
-            HeldBack(chosen), indexes);
+            HeldBack(chosen), indexes)
+        {
+            Forbidden = KeptBack(chosen)
+        };
+
+        // Newer versions every final requirement would accept but that declare a forbidden capability: an update kept
+        // the older version rather than take them.
+        List<FrogForbiddenVersion> KeptBack(Dictionary<string, (FrogPublishedVersion Version, FletSemanticVersion Semantic)> picked)
+        {
+            List<FrogForbiddenVersion> kept = [];
+            if (options.Forbids.IsEmpty)
+                return kept;
+            foreach ((string name, (FrogPublishedVersion version, FletSemanticVersion semantic)) in
+                     picked.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+            {
+                if (!indexes.TryGetValue(name, out FrogPackageIndex? index) || index is null)
+                    continue;
+                List<FletVersionRange> ranges = [.. roots.Where(root => root.Name == name).Select(root => root.Range)];
+                foreach ((FrogPublishedVersion requirer, _) in picked.Values)
+                {
+                    if (requirer.Dependencies.TryGetValue(name, out string? text) && FletVersionRange.TryParse(text, out FletVersionRange? range))
+                        ranges.Add(range!);
+                }
+                FrogPublishedVersion? newest = index.Versions
+                    .Where(candidate => !candidate.Yanked && candidate.SemanticVersion.CompareTo(semantic) > 0 &&
+                                        ranges.All(range => range.IsSatisfiedBy(candidate.SemanticVersion)) &&
+                                        options.Forbids.FirstCapability(candidate.RequiredCapabilities) is not null)
+                    .MaxBy(candidate => candidate.SemanticVersion);
+                if (newest is not null)
+                {
+                    kept.Add(new FrogForbiddenVersion(name, version.Version, newest.Version,
+                        options.Forbids.FirstCapability(newest.RequiredCapabilities)!));
+                }
+            }
+            return kept;
+        }
 
         // Young versions newer than the chosen one that every final requirement on the package would accept.
         List<FrogHeldBackVersion> HeldBack(Dictionary<string, (FrogPublishedVersion Version, FletSemanticVersion Semantic)> picked)
@@ -339,8 +397,19 @@ public static class FrogResolver
             if (next is null)
                 return picked;
 
-            FrogPackageIndex? index = await Index(next).ConfigureAwait(false);
             List<(FletVersionRange Range, FrogRequirement Origin)> constraints = needed[next];
+            // A forbidden package is refused by name, before its index is even read.
+            if (options.Forbids.Package(next) is { } nameForbid)
+            {
+                Record(int.MaxValue, new FrogConflict(FrogConflictKind.Forbidden, next, Origins(constraints), [])
+                {
+                    Forbid = nameForbid,
+                    Chain = Chain(next, needed)
+                });
+                return null;
+            }
+
+            FrogPackageIndex? index = await Index(next).ConfigureAwait(false);
             if (index is null || index.Versions.Count == 0)
             {
                 Record(depth, new FrogConflict(FrogConflictKind.NotFound, next, Origins(constraints), []));
@@ -350,6 +419,7 @@ public static class FrogResolver
             bool matched = false;
             string? requiredFroglet = null;
             List<FrogHeldBackVersion> tooNew = [];
+            FletForbid? forbidden = null;
             foreach ((FrogPublishedVersion candidate, FletSemanticVersion semantic, bool young) in Candidates(index, next))
             {
                 if (++steps > options.MaxSteps)
@@ -360,6 +430,11 @@ public static class FrogResolver
                 }
                 if (!constraints.All(constraint => constraint.Range.IsSatisfiedBy(semantic)))
                     continue;
+                if (options.Forbids.FirstCapability(candidate.RequiredCapabilities) is { } capabilityForbid)
+                {
+                    forbidden ??= capabilityForbid;
+                    continue;
+                }
                 if (young)
                 {
                     tooNew.Add(FrogCooldown.Hold(next, candidate, options.Cooldown, options.Now));
@@ -412,7 +487,16 @@ public static class FrogResolver
                     return result;
             }
 
-            if (!matched && tooNew.Count > 0)
+            if (!matched && tooNew.Count == 0 && forbidden is not null)
+            {
+                // Every version that fits is forbidden: the clearest dead end there is, whatever its depth.
+                Record(int.MaxValue, new FrogConflict(FrogConflictKind.Forbidden, next, Origins(constraints), Available(index))
+                {
+                    Forbid = forbidden,
+                    Chain = Chain(next, needed)
+                });
+            }
+            else if (!matched && tooNew.Count > 0)
                 Record(depth, new FrogConflict(FrogConflictKind.TooNew, next, Origins(constraints), Available(index),
                     TooNew: tooNew));
             else if (!matched)
@@ -481,6 +565,28 @@ public static class FrogResolver
                     known.UnionWith(version.Dependencies.Keys);
             }
             return known.Count;
+        }
+
+        // How a package comes in, from the project down: "your project", "weather 1.2.0", "geo ^0.3" — following, from the
+        // package up, the first requirement made on each package until the project's own.
+        IReadOnlyList<string> Chain(string package, Dictionary<string, List<(FletVersionRange Range, FrogRequirement Origin)>> needed)
+        {
+            List<string> chain = [];
+            HashSet<string> seen = new(StringComparer.Ordinal);
+            string current = package;
+            while (seen.Add(current) && needed.TryGetValue(current, out List<(FletVersionRange Range, FrogRequirement Origin)>? list) &&
+                   list.Count > 0)
+            {
+                FrogRequirement origin = list[0].Origin;
+                chain.Add($"{current} {origin.Range}");
+                if (string.Equals(origin.RequiredBy, options.RootLabel, StringComparison.Ordinal))
+                    break;
+                int space = origin.RequiredBy.IndexOf(' ');
+                current = space < 0 ? origin.RequiredBy : origin.RequiredBy[..space];
+            }
+            chain.Add(options.RootLabel);
+            chain.Reverse();
+            return chain;
         }
 
         void Record(int depth, FrogConflict conflict)

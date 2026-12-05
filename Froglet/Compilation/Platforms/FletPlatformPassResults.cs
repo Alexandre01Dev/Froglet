@@ -180,11 +180,14 @@ internal static class FletCapabilityChecks
         DiagnosticBag diagnostics = new();
         foreach (FletCapabilityRequest request in platforms.Capabilities)
         {
-            if (request.IsDevice || host.HostCapabilities.Contains(request.Name, StringComparer.Ordinal))
+            // net, fs, fs-read and env are Froglet's own run-time grants (FletRuntimeGrants), whatever the host registers.
+            if (request.IsDevice || host.HostCapabilities.Contains(request.Name, StringComparer.Ordinal) ||
+                FletRuntimeGrants.Names.Contains(request.Name, StringComparer.Ordinal))
                 continue;
             string? nearest = FletPlatforms.Nearest(
                 request.Name,
-                FletDeviceCapabilities.All.Select(capability => capability.Name).Concat(host.HostCapabilities),
+                FletDeviceCapabilities.All.Select(capability => capability.Name).Concat(host.HostCapabilities)
+                    .Concat(FletRuntimeGrants.Names),
                 maximumDistance: Math.Max(2, request.Name.Length / 3));
             diagnostics.Report(
                 "FLET4201",

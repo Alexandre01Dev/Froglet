@@ -127,6 +127,7 @@ project weather {                          // package name, required to publish
 | `native` | `native m, kernel32`, or `native <library> { … }` | see [Native libraries](#native-libraries). `FLET1512` |
 | `capabilities` | `net` `fs` `process` `env` `ffi` | what the package's own code may reach; none without the entry. See [Supply-chain defences](#supply-chain-defences). `FLET1519` |
 | `upstream { url = …, version = … }` | source URL and upstream version | where repackaged code comes from (an http(s), git or ssh URL); repeatable. Required by registries for a package that ships native binaries or C/C++/Rust sources. `FLET1520` |
+| `forbid` | capabilities, `module <name>…` or `package <name>…` | what neither the project nor any dependency may use: `forbid net, process`; repeatable. See [Forbidding what nobody in the project may use](#forbidding-what-nobody-in-the-project-may-use). `FLET1526` |
 
 Single-value entries may appear once (`FLET1517`). A project becomes publishable once it has a name and a
 `version`; an application may declare dependencies without either. A syntax error is `FLET1522`, a known key in the
@@ -523,6 +524,9 @@ downloads anything:
 | `FLET1736` | a package's code reaches a host module or an `extern` beyond its `capabilities` (also a project that declares the line, and every library at `frog publish`) |
 | `FLET1737` | an installed package declares a capability `frog.lock` does not grant it |
 | `FLET1738` | a package's path include (`include "../x.flet"`) leaves the package folder |
+| `FLET1739` | code of the project or of a package reaches a capability or a host module the project's `forbid` lines forbid |
+| `FLET1747` | an installed package is forbidden by the project's `forbid` lines (by name, or by a capability it declares or is granted) |
+| `FLET3006` | at run time, an endpoint, a file or a variable that the project's `capability` lines (net, fs, fs-read, env) do not grant |
 
 Each message ends with what to run (`frog install`, `frog add …`). Projects without dependencies and without a
 lock compile exactly as before.
@@ -710,9 +714,9 @@ A library package declares what its own code reaches outside the program, and no
 | Capability | What needs it |
 |------------|---------------|
 | `net` | including or importing a host module that declares `net`: `http` today; `std.net`, `std.tls` and a `fetch` client when they exist |
-| `fs` | a module declaring `fs` (a future `std.fs`) |
-| `process` | a module declaring `process` (a future `std.process`) |
-| `env` | a module declaring `env` (environment variables) |
+| `fs` | a module declaring `fs`: `std.fs` |
+| `process` | a module declaring `process`: `std.process` |
+| `env` | a module declaring `env`: `std.env` (environment variables) |
 | `ffi` | any `extern "library" fun …` declaration — native code can do everything the others guard, so it is its own capability |
 
 `std` and `std.sync` need none: computation, collections, text and `print`. The module states its own capability
@@ -753,6 +757,16 @@ A project's own code is unrestricted, unless its manifest has a `capabilities` l
 and `frog publish` compiles a library exactly as its users will (`FletCompilation.CompileAsPackage`): no
 `capabilities` line means none, so a library that reaches more than it declares is never published.
 
+**Optional capabilities.** A `?` after a capability (`capabilities fs net?`) says the package works without it: the
+parts of it that need it are modules of their own (`weather.live`), which the package's main module does not import.
+A project that forbids `net` still installs `weather`: resolution, the archive check and `frog search` count only the
+required capabilities, `frog install` leaves the forbidden optional one out of the grant and says so
+(`weather 1.0.0 works without its optional 'net', which this project forbids …`), and only code that imports
+`weather.live` is refused (`FLET1739`). Without a ban the optional capability is granted like any other; when the
+lock does not grant it (an older lock), the code that reaches it is `FLET1736`, which names it optional, and `FLET1737`
+is not raised for it. The registry index carries the optional ones in `optionalCapabilities`; an index that calls a
+capability optional when the archive requires it is caught at the archive check.
+
 **Why compile time is enough, and what was checked.** Froglet has no reflection, no `eval`, no dynamic import and no
 way to name a module in a string, so what a module can reach is written in its declarations. The holes examined:
 
@@ -772,6 +786,108 @@ way to name a module in a string, so what a module can reach is written in its d
   test exists. Hosts outside the Froglet assembly (Core, the Studio, the playground) classify their own modules.
 * *The language server* builds its host from `.fleti` contracts, which carry no capability yet: the editor does not
   underline FLET1736 in a package's code; `frog check` and every build do.
+
+### Forbidding what nobody in the project may use
+
+A project can forbid capabilities, host modules and packages to itself **and to all its dependencies, direct or
+transitive**, with `forbid` statements in its `project.pad`. This is the one place where it is configured, and the
+default is nothing forbidden.
+
+```text
+project weather {
+    forbid net, fs                 // capabilities: net fs process env ffi (and the device capabilities)
+    forbid module std.process      // a host module, and the modules under it (std.process.child)
+    forbid package left_pad        // a package, wherever it would come from
+}
+```
+
+A manifest still in the line format writes the same as lines (`forbid net fs`). The statement is repeatable; a word
+that is none of these (`forbid gpu`), a name twice, or a manifest that forbids what it also asks for (`capabilities
+net` with `forbid net`, a dependency on `left_pad` with `forbid package left_pad`, `include http` with `forbid module
+http`) is `FLET1526`, reported on the word, or on the `forbid` statement for a contradiction. No host may claim the
+word `forbid`, and a dependency's manifest never skips it.
+
+Each ban is enforced where it can first be seen, and again later:
+
+* **`frog add`, before anything is downloaded.** A forbidden name is refused before its index is read. Otherwise the
+  capabilities each version declares come from the registry index (`capabilities` of each version), and resolution
+  never picks a version that declares a forbidden one. Without a range, `frog add` starts from the newest version
+  without it, and says so. When no version fits, frog refuses with the chain of dependencies that brings the package
+  in and what to do:
+
+  ```text
+  error: Package 'geo' needs the 'net' capability (network access: servers, sockets, HTTP), which this project
+         forbids (line 3 of project.pad ('forbid net')): every version that fits declares it.
+    How it comes in: your project → weather ^1.0.0 → geo ^1.0.0
+    → Choose a package that does not need 'net' (frog search hides the ones that do), or one that declares it
+      optional. Only editing line 3 of project.pad lifts the ban; no option does.
+  ```
+
+* **Transitive dependencies** are held to the same lines, by the same resolution.
+* **`frog update`** never takes a version that adds a forbidden capability: it keeps the newest version without it
+  (often the one already locked) and prints `weather stays at 1.1.0: 1.2.0 declares 'net' …`.
+* **The archive, before unpacking.** An index may say nothing of capabilities (an older registry) or lie: each
+  downloaded archive's own manifest is checked again, and its sources are parsed (only parsed) for the modules they
+  name, against `forbid module`. A refusal leaves `frog.lock` and `.frog/packages` untouched.
+* **A lock written before the ban.** `frog install` resolves again when the lock holds a package the manifest now
+  forbids, moving to an allowed version when there is one.
+* **The compiler, on every backend.** The module graph every build goes through (`frog run`, `check`, `test`,
+  `build` for the VM, IL, native C and the web, and the language server) refuses any code — the project's own or a
+  package's — that reaches a forbidden capability or host module, through `include`, `import`, the manifest's
+  `include` lines, a host-generated module (charged with everything it reaches), or an `extern` under `forbid ffi`:
+  `FLET1739`. An installed package that the lines refuse (by name, or by a capability it declares or is granted)
+  is `FLET1747`, reported on the manifest's `forbid` line.
+* **`frog search`**, in a project with `forbid` lines, hides the packages it could not add and lists them with the
+  reason; `--all` shows everything.
+* **The editor.** The language server serves the manifest: `FLET1526` and `FLET1747` are underlined where they
+  are written, hover explains `forbid`, and completion offers the capabilities after it.
+
+**No silent override.** `--allow-capability`, a `yes` on the terminal and `frog add` itself grant only what is not
+forbidden: nothing but editing the manifest lifts a `forbid`, so lifting one shows up in review like any change.
+
+Only the root project's `forbid` lines count. A library's own lines apply when it is built on its own (its tests,
+`frog publish`), not to the projects that use it: those decide for themselves.
+
+### What a running program may reach
+
+The compile-time checks decide which code may reach `http`, `std.fs` or `std.env` at all. What that code may reach
+once it runs — which endpoints, folders and variables — is granted by the application's `capability` lines, the same
+lines LilyFrame's hosts read (FROGLET_SPEC.md §15.4.8), and checked by the host modules where each operation is done,
+on the VM and on IL alike (`FletRuntimeGrants`, `FletHost.Grants`):
+
+```text
+project app {
+    // endpoints: host:port, host (any port), *:port, *.domain, [::1]:port,
+    // or an origin ("https://api.example.com" is port 443)
+    capability net "localhost:8080", "*.example.com:443"
+    capability fs "saves"                       // read and write, in that folder and below
+    capability fs-read "assets", "config"       // read only
+    capability env HOME, "FROG_*"               // these variables; a trailing * is a prefix
+}
+```
+
+* **Quoted values.** In the project block, an endpoint, a folder or a pattern is written in double quotes: `//`
+  starts a comment there, so an unquoted origin would be cut short. A plain variable name may stay bare. The legacy
+  `froglet.fletproj` still reads the same statements as lines, unquoted (`capability net localhost:8080`), and the
+  refusals below suggest the form of the file the program came from.
+* **Safe by default.** `frog run` and `frog test` grant only what these lines write: no line, no network, no file,
+  no variable. A file run outside any project gets nothing. `capability net` without words grants every endpoint,
+  `capability fs` and `fs-read` without words the manifest's folder, `capability env` without words every variable.
+* **Refused at run time** with `FLET3006`, saying what to add: `listen refused: 127.0.0.1:9000 is not among the
+  endpoints granted (localhost:8080): add it to the 'capability net' line of project.pad.` A port that
+  `frog run --port` imposes is the host's choice: only the address is checked then.
+* **Folders** are compared once every link and junction in both paths is resolved, a dangling link included, so a
+  link in a granted folder that leads outside is outside. Device and share paths are never granted (`\server\share`,
+  `\?\`, `NUL` and `COM1` on Windows; `/dev`, `/proc`, `/sys` elsewhere). Relative paths are taken from the
+  manifest's folder, not from where frog was started. Not covered: a hard link to a file outside, and a link swapped
+  between the check and the open.
+* **Variables** are matched by exact name (case included) or by prefix; a name not granted is refused whether or not
+  it is set.
+* `forbid net` with a `capability net` statement, or `forbid fs` with `capability fs-read`, contradict: `FLET1526`.
+* `std.process` starts programs, which reach whatever the user can: no run-time grant applies to them; refuse it with
+  `forbid process` (or leave out `capability process`).
+* An embedder that builds its own host (`FletHostBuilder`) gets `FletRuntimeGrants.Unrestricted` unless it calls
+  `UseGrants`: its own program, its own decision.
 
 ### Escalation is visible and refused
 
@@ -895,6 +1011,8 @@ prefixed with `error:` on standard error; progress lines go to standard error to
 | Signatures, the documentation model | `Froglet.Packages/FrogSignatures.cs`, `FrogDocModel.cs`; `frog doc`, `frog key`, `frog yank` in `Tools/FrogCli/Cli.Registry.cs` |
 | frogpkg, the hosted registry and its site | `Froglet.Registry/` ([FROGPKG.md](FROGPKG.md)); tests `Tests/Froglet.Registry.Tests/` |
 | Capabilities: names, manifest line, lock grant, compiler check | `Froglet/ProjectSystem/FletCapabilities.cs`, `FletPackageMetadataBuilder.cs`, `FletDependencyLock.cs`, `FletInstalledPackages.cs`; `Froglet/Compilation/SourceModuleGraph.cs` (`CheckCapabilities`) |
+| `forbid` lines: manifest, resolution, archive check, compiler, search, editor | `Froglet/ProjectSystem/FletProjectForbids.cs`, `FletProjectForbidsReader.cs`, `FletInstalledPackages.cs` (FLET1747); `Froglet/Compilation/SourceModuleGraph.cs` (`CheckForbidden`, FLET1739); `Froglet.Packages/FrogResolver.cs` (`FrogResolveOptions.Forbids`), `FrogInstaller.cs` (`CheckForbids`), `FrogForbidMessages.cs`, `FrogSearchFilter.cs`; `Tools/FrogletLanguageServer/Analysis/ManifestDocumentAnalyzer.cs`; tests `Tests/Froglet.Tests/FrogForbidTests.cs` |
+| Run-time grants and optional capabilities | `Froglet/Hosting/FletRuntimeGrants.cs` (FLET3006), `FletHost.Grants`, `FletHostBuilder.UseGrants`; `Froglet/StandardLibrary/Files/StandardFsModule.cs`, `StandardEnvModule.cs`; `HttpFletModule.Listen`; `FletPackageMetadata.OptionalCapabilities`, `FrogPublishedVersion.RequiredCapabilities`, `FrogInstaller.GrantCapabilities`; `Tools/FrogCli/Cli.Run.cs` (`GrantsOf`); tests `Tests/Froglet.Tests/FrogGrantsTests.cs` |
 | Cooldown, escalation, publish rules, tokens, rate limit, extern scan | `FrogResolver.cs` (`FrogCooldown`), `FrogInstaller.cs` (`GrantCapabilities`), `FrogPublishRules.cs` (`FrogNames`), `FrogRegistryTokens.cs` (`FrogRateLimiter`), `FrogSourceScan.cs` |
 | Templates, test runner, diagnostic explanations | `Froglet.Packages/FrogTemplates.cs`, `FrogTestRunner.cs`, `FrogDiagnosticCatalog.cs` |
 | The CLI | `Tools/FrogCli/` (assembly `frog`); standalone builds `Tools/FrogCli/publish.sh`, install `installer/frog/install.sh` and `install.ps1`; `Tools/FrogletCli` forwards to it |

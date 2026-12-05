@@ -440,6 +440,10 @@ public sealed class HttpFletModule : IFletModule, IDisposable
         }
 
         int port = PortOverride ?? (int)arguments[1].AsInteger();
+        // The project's 'capability net' endpoints (FletRuntimeGrants); a port the host imposed is the host's choice,
+        // so only the address is checked then.
+        if (context.Host.Grants.CheckNet(addressText, PortOverride is null ? port : null) is { } refused)
+            return FletCallResult.Failure(FletRuntimeGrants.RefusedCode, "listen refused: " + refused);
         try
         {
             server!.Listen(address, port);

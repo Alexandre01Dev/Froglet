@@ -99,6 +99,17 @@ public sealed class FletPackageMetadata
     public bool DeclaresCapabilities { get; internal init; }
 
     /// <summary>
+    /// The capabilities of <see cref="Capabilities"/> written with a <c>?</c> (<c>capabilities fs net?</c>): the
+    /// package works without them, in the modules that do not reach them. A project that forbids one, or does not
+    /// grant it, still installs the package; the compiler refuses only the code that reaches it.
+    /// </summary>
+    public IReadOnlyList<string> OptionalCapabilities { get; internal init; } = [];
+
+    /// <summary>The capabilities the package cannot work without: <see cref="Capabilities"/> less the optional ones.</summary>
+    public IReadOnlyList<string> RequiredCapabilities =>
+        Capabilities.Where(capability => !OptionalCapabilities.Contains(capability, StringComparer.Ordinal)).ToArray();
+
+    /// <summary>
     /// Prebuilt native files <c>frog install</c> downloads, one per (library, platform), each pinned by its SHA-256
     /// (<c>native fnv osx-arm64 https://… sha256:…</c>). Only the installing platform's file is ever fetched.
     /// </summary>
