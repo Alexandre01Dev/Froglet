@@ -37,7 +37,7 @@ on this PC, so gcc is the only compiler measured. A UCRT toolchain (llvm-mingw, 
 **The Segment Heap** is opted into by an executable's manifest (`heapType` = `SegmentHeap`, Windows 10 2004 and
 later). The benchmarks link that manifest in as a resource (`windres`). With it, both the process heap and
 `msvcrt.dll`'s own heap become segment heaps: their signature at offset 0x10 reads `ddeeddee` instead of `ffeeffee`.
-This was checked with a probe before measuring.
+This was checked with a probe before measuring. The choice is per process: a Froglet library (`frog build --lib`, FrogLight's `scalpel.dll`) runs on whatever heap its host's manifest asks for, and cannot pick one itself.
 
 **Ordering.** Every comparison alternates its builds: the suite's rounds alternate malloc and mimalloc, and the threads
 and at-rest benchmarks rotate the build order from run to run. The exception is the Segment Heap's three suite rounds,
