@@ -70,7 +70,7 @@ struct FrogletLibHandle {
 };
 
 /* The library's runtime while one exists: its globals are this translation unit's, so there is one at a time. */
-FROGLET_MAYBE_UNUSED static FrogletLibRuntime *froglet_lib_current;
+FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE FrogletLibRuntime *froglet_lib_current;
 
 /* ---- errors -------------------------------------------------------------------------------------------- */
 
