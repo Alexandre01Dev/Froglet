@@ -26,7 +26,8 @@ const {
   getAutoImportCandidates,
   parseProjectManifest,
   parseFeatureManifest,
-  parseModule
+  parseModule,
+  isProjectBlock,
 } = require("./froglet-modules");
 const {
   inferUnambiguousAnnotation
@@ -60,7 +61,7 @@ function serverOwns(feature) {
 function activate(context) {
   // What remains here is not a language server's business:
   //   - the run command and its settings;
-  //   - `.fletproj` files, outside the server's document selector;
+  //   - the manifest's line-format diagnostics while the server is not running (the server reads both formats);
   //   - formatting, which the server deliberately does not offer (FROGLET_SPEC.md defines
   //     no canonical style);
   //   - code actions.
@@ -76,6 +77,7 @@ function activate(context) {
     lspOutput.appendLine(`froglet-lsp: could not start — ${error.message}`);
   });
   lspClient.restartWhenTrusted(context, lspOutput);
+  lspClient.registerCommands(context, lspOutput);
 
   // The debugger: `froglet debug` drives the program on the VM; see src/froglet-debug.js.
   frogletDebug.register(context, lspClient.readLoginShellPath);
@@ -144,6 +146,7 @@ function activate(context) {
     { language: "froglet-project", scheme: "file" },
     {
       async provideCompletionItems(document, position) {
+        if (serverOwns("completion") || isProjectBlock(document.getText())) return [];
         const prefix = document.lineAt(position.line).text.slice(0, position.character);
         const startup = await startupCompletionItems(document, prefix, context);
         if (startup) return startup;
@@ -210,6 +213,12 @@ function activate(context) {
 
   const refreshProject = (document) => {
     if (document?.languageId !== "froglet-project" || document.uri.scheme !== "file") return;
+    // The server reads both formats of the manifest; this reader knows only the line format, and would report
+    // every line of a project block (FLET1501).
+    if (serverOwns("diagnostics") || isProjectBlock(document.getText())) {
+      projectDiagnostics.delete(document.uri);
+      return;
+    }
     publishProjectDiagnostics(document, projectDiagnostics, context).catch((error) =>
       console.error("Unable to refresh Froglet project diagnostics.", error));
   };
@@ -371,7 +380,7 @@ async function runFrogletFile(context) {
   const document = editor?.document;
   const isProjectManifest = document?.languageId === "froglet-project";
   if (!document || (!isProjectManifest && document.languageId !== "froglet") || document.uri.scheme !== "file") {
-    await vscode.window.showErrorMessage("Open a physical .flet or froglet.fletproj file before running Froglet.");
+    await vscode.window.showErrorMessage(`Open a physical .flet or ${language.modules.projectManifest.fileName} file before running Froglet.`);
     return;
   }
   if (document.isDirty && !await document.save()) return;
@@ -659,7 +668,13 @@ async function discoverProjectManifest(entryDirectory, interfaceIndex) {
   for (const symbol of interfaceIndex.allFunctions()) registered.add(symbol.module);
   let directory = path.resolve(entryDirectory);
   while (true) {
-    const manifestPath = path.join(directory, language.modules.projectManifest.fileName);
+    // project.pad, else its legacy name while it is read.
+    let manifestPath = path.join(directory, language.modules.projectManifest.fileName);
+    try {
+      await fs.access(manifestPath);
+    } catch {
+      manifestPath = path.join(directory, language.modules.projectManifest.legacyFileName);
+    }
     try {
       const source = await fs.readFile(manifestPath, "utf8");
       const projectFiles = await fs.readdir(directory, { recursive: true, withFileTypes: true });

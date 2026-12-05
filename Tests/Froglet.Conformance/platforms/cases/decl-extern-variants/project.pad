@@ -1,0 +1,7 @@
+project {
+    include std
+    startup = "main.flet"
+    native kernel32
+    native c
+    platforms windows, linux
+}

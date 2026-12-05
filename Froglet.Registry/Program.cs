@@ -20,7 +20,7 @@ namespace Froglet.Registry
               frogpkg admin user add <name> [--admin]      creates an account, prints a one-time password
               frogpkg admin token add <user> [--scopes publish,yank,keys] [--days 90] [--packages a,b]
               frogpkg admin verify <user> | unverify <user>
-              frogpkg admin reserve <name> [--owner user] [--reason text]
+              frogpkg admin reserve <name|prefix*> [--owner user] [--reason text]   'frog_*' holds every frog_ name
               frogpkg admin jobs                            runs every pending job (docs, mirror) now
               frogpkg admin audit [--target t]              the last audit lines
               frogpkg backup                                copies a SQLite store to the blob store now
@@ -51,6 +51,14 @@ namespace Froglet.Registry
                 Console.Error.WriteLine("error: " + exception.Message);
                 return 1;
             }
+        }
+
+        /// <summary>A package name, or a prefix of one followed by <c>*</c>; never <c>*</c> alone, which would hold every name.</summary>
+        internal static bool IsReservableName(string name)
+        {
+            string stem = name.EndsWith('*') ? name[..^1] : name;
+            return stem.Length is > 0 and <= 64 && stem[0] is >= 'a' and <= 'z' &&
+                   stem.All(ch => ch is >= 'a' and <= 'z' or >= '0' and <= '9' or '_');
         }
 
         private static int Print(string text, int code)
@@ -129,6 +137,9 @@ namespace Froglet.Registry
                         return 0;
                     case ("reserve", { } name):
                     {
+                        if (!IsReservableName(name))
+                            throw new ArgumentException(
+                                "Reserve a package name, or a prefix ending in '*' (frog_*): lowercase letters, digits and '_', starting with a letter.");
                         long? owner = arguments.Value("owner") is { } ownerName
                             ? (await repository.UserAsync(ownerName) ?? throw new ArgumentException($"No account '{ownerName}'.")).Id
                             : null;

@@ -63,7 +63,7 @@ internal sealed class ForeignLibraryHarness
 
     /// <summary>
     /// <see cref="RunEverywhere"/> for a program compiled as if it were the file <paramref name="path"/>, so its
-    /// <c>include</c> lines and the folder's <c>froglet.fletproj</c> apply; nothing is written there.
+    /// <c>include</c> lines and the folder's <c>project.pad</c> apply; nothing is written there.
     /// </summary>
     public string RunEverywhereIn(string source, string path, long argument = 1)
     {

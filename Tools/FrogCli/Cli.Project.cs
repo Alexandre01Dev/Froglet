@@ -44,6 +44,7 @@ internal sealed partial class Cli
         [
             ("new <name>", "create a project in a new folder (--template app|lib|game|web)"),
             ("init [folder]", "make a project of an existing folder"),
+            ("migrate [folder]", $"rewrite {FletProjectManifest.DefaultFileName} as a project block (--recursive, --check)"),
         ]);
         Section("Develop",
         [
@@ -75,6 +76,12 @@ internal sealed partial class Cli
             ("doc [--json]", "the documentation package of this library"),
         ]);
         Section("AI agents", AiHelpRows);
+        Section("Toolchain",
+        [
+            ("doctor", "what is installed around frog, and what is missing"),
+            ("setup [--only <parts>]", "install the language server, VS Code extension, FrogLight"),
+            ("update --self", "update frog and what frog setup installed"),
+        ]);
         Section("Options",
         [
             ("--registry <url|folder>", "the registry to use"),
@@ -86,8 +93,9 @@ internal sealed partial class Cli
             ("-h, --help", "detailed help: frog help <command>"),
         ]);
         _out.Line();
-        _out.Line(_out.Dim("  Default registry: FROG_REGISTRY, else the manifest's 'registry' line,"));
-        _out.Line(_out.Dim($"  else the local folder {DisplayPath(FrogPaths.DefaultRegistry)} (works offline)."));
+        _out.Line(_out.Dim("  Default registry: FROG_REGISTRY, else the manifest's 'registry' entry, else the"));
+        _out.Line(_out.Dim($"  'registry' of {DisplayPath(FrogUserConfig.DefaultPath)} (frog setup writes it), else the local"));
+        _out.Line(_out.Dim($"  folder {DisplayPath(FrogPaths.DefaultRegistry)} (works offline)."));
         _out.Line();
         return 0;
 
@@ -123,6 +131,15 @@ internal sealed partial class Cli
             "Makes a project of a folder: the current one, or the one named.",
             "A folder that already holds .flet files only gains a manifest and a .gitignore;",
             "an empty one gets the whole template, as frog new would write it.",
+        ]),
+        ["migrate"] = ("migrate [folder] [--recursive] [--check]",
+        [
+            $"Rewrites {FletProjectManifest.DefaultFileName} from the line format (name ecs, version 0.1.0…) to the",
+            "project block (project ecs { version = \"0.1.0\" … }), keeping every comment.",
+            "The new text is read back and must say exactly what the old one said, or",
+            $"nothing is written. The line format is read until {FletManifestMigration.EndOfSupport:yyyy-MM-dd}.",
+            "--recursive converts every project below the folder; --check writes nothing",
+            "and exits with 1 when a manifest is still in the line format.",
         ]),
         ["check"] = ("check [file.flet…]",
         [
@@ -166,7 +183,7 @@ internal sealed partial class Cli
         ]),
         ["add"] = ("add <package>[@range]… | git+https://host/user/repo@<tag> | github:user/repo@<tag> [--allow-new]",
         [
-            "Adds a 'dependency' line to the manifest, then installs.",
+            "Adds the package to the manifest's dependencies, then installs.",
             "Without a range, takes the latest published version with a '^': json → json ^1.4.0.",
             "Examples: frog add json   frog add json@~1.2   frog add text@\">=0.3 <0.5\"",
             "",
@@ -216,6 +233,31 @@ internal sealed partial class Cli
             "A new version that declares a capability it was not granted before is refused",
             "unless you answer yes on a terminal or pass --allow-capability <c>. frog also says",
             "when a package changes hands or adds extern (native) functions.",
+            "",
+            "frog update --self (or frog update outside a project) updates frog itself, then",
+            "the language server and FrogLight that frog setup installed and the VS Code",
+            "extension, from the newest frog release, asking first (--yes does not ask).",
+        ]),
+        ["setup"] = ("setup [--only registry,lsp,vscode,froglight] [--yes] [--from <release>] [--force]",
+        [
+            "Installs what goes around frog, asking before each part:",
+            $"registry   the package registry {FrogToolchain.RegistryUrl}, written to {DisplayPath(FrogUserConfig.DefaultPath)}",
+            $"lsp        the language server froglet-lsp, in {DisplayPath(FrogToolchain.Bin)} (no .NET needed)",
+            "vscode     the VS Code extension (code --install-extension)",
+            $"froglight  FrogLight, LilyFrame pages in a window, in {DisplayPath(FrogToolchain.Bin)}",
+            "Then it checks the C compiler that --native needs; it never installs one.",
+            "",
+            "Parts already there are left alone (--force installs them again). The files come",
+            $"from the Windows setup's copy in {DisplayPath(FrogToolchain.Share)}, else --from <folder|https URL>,",
+            $"else {FrogToolchain.DownloadBaseVariable}, else the newest frog release of the forge; each is",
+            $"checked against the release's SHA-256. {FrogToolchain.DownloadTokenVariable} is sent to the forge only.",
+        ]),
+        ["doctor"] = ("doctor",
+        [
+            "Lists each part around frog — frog on the PATH, the registry, the language",
+            "server, the VS Code extension, FrogLight, a C compiler — with the command that",
+            "fixes what is missing. Exits with 1 when a needed part is missing; the optional",
+            "ones (FrogLight, the C compiler, an unreachable registry) only warn.",
         ]),
         ["trace"] = ("trace [app] [--list]",
         [
@@ -237,18 +279,18 @@ internal sealed partial class Cli
         ["publish"] = ("publish [--dry-run] [--token <token>] [--no-sign] [--key file]",
         [
             "Checks that <name>.flet compiles as its users will compile it — held to the",
-            "manifest's 'capabilities' line — packs the project and sends it to the registry.",
+            "manifest's 'capabilities' entry — packs the project and sends it to the registry.",
             "A published version never changes: raise 'version' to publish again.",
             "--dry-run shows the archive without sending anything.",
             "",
-            "Registries require a 'license' line. A package that ships native binaries or",
-            "C/C++/Rust sources is repackaged code: it needs 'upstream <source-url> <version>'",
+            "Registries require a 'license' entry. A package that ships native binaries or",
+            "C/C++/Rust sources is repackaged code: it needs upstream { url = …, version = … }",
             "and the upstream's LICENSE file at its root.",
         ]),
         ["run"] = ("run [file.flet] [--vm | --il | --native] [--entry <function>] [--port <n>] [--max-instructions <n>]",
         [
             "Compiles and runs a Froglet file, inside a project or not.",
-            "Without a file: the manifest's 'startup' line, else the project's main.flet.",
+            "Without a file: the manifest's 'startup' entry, else the project's main.flet.",
             "In a project, dependencies are installed first when needed.",
             "",
             "--vm       the virtual machine (default): runs every Froglet program.",

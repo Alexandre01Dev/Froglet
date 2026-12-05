@@ -2090,7 +2090,7 @@ public sealed partial class FletVirtualMachine
 
             count += instruction.Length;
             ip += instruction.Length;
-            continue;
+            continue; // NOSONAR: back to the dispatch loop's head for the next instruction; the goto-reached blocks confuse S1751
 
         EnterCall:
             {
@@ -2131,7 +2131,7 @@ public sealed partial class FletVirtualMachine
                 cells = null;
                 count++;
                 ip = callee.EntryPoint;
-                continue;
+                continue; // NOSONAR: back to the dispatch loop's head for the next instruction; the goto-reached blocks confuse S1751
             }
 
         InvokeHandler:
@@ -2172,7 +2172,7 @@ public sealed partial class FletVirtualMachine
                     localCount = 0;
                     cells = null;
                 }
-                continue;
+                continue; // NOSONAR: back to the dispatch loop's head for the next instruction; the goto-reached blocks confuse S1751
             }
         }
 
@@ -2481,7 +2481,7 @@ public sealed partial class FletVirtualMachine
                     equal = left.RawBits == right.RawBits;
                     return true;
                 case FletValueKind.Float:
-                    equal = left.RawFloat.Equals(right.RawFloat);
+                    equal = left.RawFloat.Equals(right.RawFloat); // NOSONAR: the VM's == on Float is exact, as the reference loop
                     return true;
                 case FletValueKind.String:
                     equal = string.Equals(
@@ -2498,7 +2498,7 @@ public sealed partial class FletVirtualMachine
         {
             double x = leftKind == FletValueKind.Integer ? left.RawBits : left.RawFloat;
             double y = rightKind == FletValueKind.Integer ? right.RawBits : right.RawFloat;
-            equal = x.Equals(y);
+            equal = x.Equals(y); // NOSONAR: the VM's == on Int and Float is exact, as the reference loop
             return true;
         }
 

@@ -35,6 +35,26 @@ internal sealed partial class DynamicMethodEmitter
         if (!receiver.IsDynamic)
             return false;
 
+        EmitGuardedFieldRead(il, instruction, result, staticLayout.Type, () =>
+        {
+            il.Emit(OpCodes.Ldfld, field);
+            EmitConversion(il, storage, result);
+        });
+        return true;
+    }
+
+    /// <summary>
+    /// A field read on a dynamic value: when the value holds an object of <paramref name="type"/>,
+    /// <paramref name="readField"/> reads the field from it (on the stack) as <paramref name="result"/>; anything
+    /// else goes to the runtime helper, which raises the virtual machine's errors.
+    /// </summary>
+    private void EmitGuardedFieldRead(
+        ILGenerator il,
+        Instruction instruction,
+        IlValueType result,
+        Type type,
+        Action readField)
+    {
         LocalBuilder value = il.DeclareLocal(typeof(FletValue));
         LocalBuilder read = il.DeclareLocal(ToSystemType(result));
         Label slow = il.DefineLabel();
@@ -42,11 +62,10 @@ internal sealed partial class DynamicMethodEmitter
         il.Emit(OpCodes.Stloc, value);
         il.Emit(OpCodes.Ldloca, value);
         il.Emit(OpCodes.Ldfld, IlTypedOperations.FletValueReferenceField);
-        il.Emit(OpCodes.Isinst, staticLayout.Type);
+        il.Emit(OpCodes.Isinst, type);
         il.Emit(OpCodes.Dup);
         il.Emit(OpCodes.Brfalse, slow);
-        il.Emit(OpCodes.Ldfld, field);
-        EmitConversion(il, storage, result);
+        readField();
         il.Emit(OpCodes.Stloc, read);
         il.Emit(OpCodes.Br, done);
         il.MarkLabel(slow);
@@ -59,7 +78,6 @@ internal sealed partial class DynamicMethodEmitter
         il.Emit(OpCodes.Stloc, read);
         il.MarkLabel(done);
         il.Emit(OpCodes.Ldloc, read);
-        return true;
     }
 
     /// <summary>
@@ -463,31 +481,12 @@ internal sealed partial class DynamicMethodEmitter
         if (!receiver.IsDynamic)
             return false;
 
-        LocalBuilder value = il.DeclareLocal(typeof(FletValue));
-        LocalBuilder read = il.DeclareLocal(ToSystemType(result));
-        Label slow = il.DefineLabel();
-        Label done = il.DefineLabel();
-        il.Emit(OpCodes.Stloc, value);
-        il.Emit(OpCodes.Ldloca, value);
-        il.Emit(OpCodes.Ldfld, IlTypedOperations.FletValueReferenceField);
-        il.Emit(OpCodes.Isinst, layout.BoxType);
-        il.Emit(OpCodes.Dup);
-        il.Emit(OpCodes.Brfalse, slow);
-        il.Emit(OpCodes.Ldflda, layout.BoxValueField);
-        il.Emit(OpCodes.Ldfld, layout.Fields[slot]);
-        EmitConversion(il, layout.FieldTypes[slot], result);
-        il.Emit(OpCodes.Stloc, read);
-        il.Emit(OpCodes.Br, done);
-        il.MarkLabel(slow);
-        il.Emit(OpCodes.Pop);
-        il.Emit(OpCodes.Ldloc, value);
-        il.Emit(OpCodes.Ldc_I4, instruction.Operand);
-        il.Emit(OpCodes.Ldc_I4, instruction.Operand2);
-        il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.GetObjectField)));
-        EmitConversion(il, IlValueType.Dynamic, result);
-        il.Emit(OpCodes.Stloc, read);
-        il.MarkLabel(done);
-        il.Emit(OpCodes.Ldloc, read);
+        EmitGuardedFieldRead(il, instruction, result, layout.BoxType, () =>
+        {
+            il.Emit(OpCodes.Ldflda, layout.BoxValueField);
+            il.Emit(OpCodes.Ldfld, layout.Fields[slot]);
+            EmitConversion(il, layout.FieldTypes[slot], result);
+        });
         return true;
     }
 

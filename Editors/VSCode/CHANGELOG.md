@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- The manifest is `project.pad` (Docs/MANIFEST.md): the language `froglet-project` covers `project.pad`, any `*.pad`
+  file and the legacy `froglet.fletproj`, with the frog icon of `.flet` files; its grammar colours the project block.
+  A valid project block no longer shows `FLET1501` on every line: the extension's own line-format reader now speaks
+  only while the language server is down, and never on a block. The server offers the quick fix « Rename to
+  project.pad and convert to the project block » on an old manifest.
+- The `.vsix` carries the language server (`server/`, a portable build run with `dotnet`; `npm run package` publishes
+  it), used when nothing else is found: the extension works in any folder with only the .NET 10 runtime installed,
+  instead of failing with `spawn froglet-lsp ENOENT`. `FrogletLanguageServer`, the name `dotnet publish` gives the
+  launcher, is found on the PATH as well as `froglet-lsp`, and `froglet.lsp.path` may name the folder holding the
+  server. `dotnet` is found by its absolute path (PATH, `DOTNET_ROOT`, the installers' folders).
+- Before starting the server, the extension checks its file, `dotnet` and the .NET runtime it asks for; what is
+  missing is said in words with buttons (choose the server, open the settings, get .NET, build it in a checkout).
+  New command: **Froglet: Restart Language Server**.
+
 - Run works outside the engine: where no `Core/Core.csproj` is above the file (the froglet repository, a project of
   one's own), the Froglet CLI runs it through `frog run` — `froglet.cli.path`, the checkout's build of
   `Tools/FrogCli` (else `dotnet run --project Tools/FrogCli`), or `frog` on the PATH, with the workspace trust rules

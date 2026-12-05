@@ -1,3 +1,4 @@
+using Froglet.ProjectSystem;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Froglet.LanguageServer.Mcp;
@@ -20,7 +21,7 @@ public sealed class NativeNavigationToolTests : IDisposable
 {
     private readonly TestFolder _folder = new();
 
-    public NativeNavigationToolTests() => _folder.Write("froglet.fletproj", "include std\n");
+    public NativeNavigationToolTests() => _folder.Write($"{FletProjectManifest.DefaultFileName}", "include std\n");
 
     public void Dispose() => _folder.Dispose();
 
@@ -212,7 +213,7 @@ public sealed class NativeNavigationToolTests : IDisposable
             "export fun field(name: String, value: String): String {\n    return quote(name) + value\n}\n");
         string format = _folder.Write(".frog/packages/json/json/format.flet",
             "export fun object(first: String): String {\n    return first\n}\n");
-        _folder.Write(".frog/packages/json/froglet.fletproj", "name json\nversion 1.0.0\n");
+        _folder.Write($".frog/packages/json/{FletProjectManifest.DefaultFileName}", "name json\nversion 1.0.0\n");
         // A project file declaring the same name must not win over the import.
         _folder.Write("other.flet", "fun field(a, b) {\n    return a\n}\n");
         string text =

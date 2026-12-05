@@ -1,3 +1,4 @@
+using Froglet.ProjectSystem;
 using System.Net;
 using System.Text;
 using Froglet.Packages;
@@ -28,7 +29,7 @@ public sealed class ArchiveSecurityTests
     {
         await using RegistryFixture registry = await RegistryFixture.StartAsync();
         string token = await registry.TokenAsync(await registry.UserAsync("alice"));
-        byte[] archive = RegistryFixture.RawZip(("froglet.fletproj", RegistryFixture.Manifest("evil")), ("evil.flet", Source),
+        byte[] archive = RegistryFixture.RawZip(($"{FletProjectManifest.DefaultFileName}", RegistryFixture.Manifest("evil")), ("evil.flet", Source),
             (name, Encoding.UTF8.GetBytes("pwned")));
         HttpResponseMessage response = await registry.PublishAsync(token, archive);
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
@@ -43,7 +44,7 @@ public sealed class ArchiveSecurityTests
     {
         await using RegistryFixture registry = await RegistryFixture.StartAsync();
         string token = await registry.TokenAsync(await registry.UserAsync("alice"));
-        byte[] archive = RegistryFixture.RawZip(("froglet.fletproj", RegistryFixture.Manifest("dup")), ("dup.flet", Source),
+        byte[] archive = RegistryFixture.RawZip(($"{FletProjectManifest.DefaultFileName}", RegistryFixture.Manifest("dup")), ("dup.flet", Source),
             ("Dup.flet", Encoding.UTF8.GetBytes("export fun g(): Int { return 2; }")));
         Assert.Equal(HttpStatusCode.BadRequest, (await registry.PublishAsync(token, archive)).StatusCode);
     }
@@ -52,7 +53,7 @@ public sealed class ArchiveSecurityTests
     public async Task AnEntryThatLiesAboutItsSizeIsRefusedWhenRead()
     {
         // A small declared size over a large compressed payload: the classic zip bomb trick.
-        byte[] archive = RegistryFixture.RawZip(("froglet.fletproj", RegistryFixture.Manifest("bomb")), ("bomb.flet", Source),
+        byte[] archive = RegistryFixture.RawZip(($"{FletProjectManifest.DefaultFileName}", RegistryFixture.Manifest("bomb")), ("bomb.flet", Source),
             ("payload.txt", new byte[1024 * 1024]));
         byte[] lying = SetDeclaredSize(archive, "payload.txt", 10);
         Assert.NotEqual(archive, lying);
@@ -85,7 +86,7 @@ public sealed class ArchiveSecurityTests
         await using RegistryFixture registry = await RegistryFixture.StartAsync();
         string token = await registry.TokenAsync(await registry.UserAsync("alice"));
         HttpResponseMessage response = await registry.PublishAsync(token, SetDeclaredSize(
-            RegistryFixture.RawZip(("froglet.fletproj", RegistryFixture.Manifest("bomb")), ("bomb.flet", new byte[1024 * 1024])), "bomb.flet", 10));
+            RegistryFixture.RawZip(($"{FletProjectManifest.DefaultFileName}", RegistryFixture.Manifest("bomb")), ("bomb.flet", new byte[1024 * 1024])), "bomb.flet", 10));
         Assert.True(response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Created, response.StatusCode.ToString());
         if (response.StatusCode == HttpStatusCode.Created)
         {
@@ -100,7 +101,7 @@ public sealed class ArchiveSecurityTests
     public void ABombDeclaringItsRealSizeIsRefusedBeforeAnythingIsUnpacked()
     {
         // 210 MiB of zeros compress to a few hundred kilobytes; the declared total is over the 200 MiB bound.
-        byte[] archive = RegistryFixture.RawZip(("froglet.fletproj", RegistryFixture.Manifest("bomb")), ("bomb.flet", Source),
+        byte[] archive = RegistryFixture.RawZip(($"{FletProjectManifest.DefaultFileName}", RegistryFixture.Manifest("bomb")), ("bomb.flet", Source),
             ("a.bin", new byte[110 * 1024 * 1024]), ("b.bin", new byte[100 * 1024 * 1024]));
         Assert.True(archive.Length < 2 * 1024 * 1024);
         string target = Path.Combine(Path.GetTempPath(), "bomb-" + Guid.NewGuid().ToString("N"));
@@ -113,7 +114,7 @@ public sealed class ArchiveSecurityTests
     public void ACorruptCentralDirectoryIsARefusalNotACrash()
     {
         // Regression (FuzzTests, seed 20261202): the entry count of the end record no longer matches the directory.
-        byte[] archive = RegistryFixture.RawZip(("froglet.fletproj", RegistryFixture.Manifest("corrupt")), ("corrupt.flet", Source));
+        byte[] archive = RegistryFixture.RawZip(($"{FletProjectManifest.DefaultFileName}", RegistryFixture.Manifest("corrupt")), ("corrupt.flet", Source));
         int end = archive.Length - 22; // the end-of-central-directory record, without comment
         Assert.Equal(0x06054b50u, BitConverter.ToUInt32(archive, end));
         archive[end + 10] = 7; // total entries
@@ -126,7 +127,7 @@ public sealed class ArchiveSecurityTests
     [Fact]
     public void TooManyEntriesAreRefused()
     {
-        (string, byte[])[] entries = [("froglet.fletproj", RegistryFixture.Manifest("many")), .. Enumerable.Range(0, FrogArchive.MaxEntries + 1)
+        (string, byte[])[] entries = [($"{FletProjectManifest.DefaultFileName}", RegistryFixture.Manifest("many")), .. Enumerable.Range(0, FrogArchive.MaxEntries + 1)
             .Select(index => ($"f{index}.txt", Array.Empty<byte>()))];
         Assert.Throws<FrogPackageException>(() => FrogArchive.ListEntries(RegistryFixture.RawZip(entries)));
     }
@@ -174,10 +175,10 @@ public sealed class ArchiveSecurityTests
     [Fact]
     public void TheDocModelIsBoundedOnUntrustedArchives()
     {
-        byte[] big = RegistryFixture.RawZip(("froglet.fletproj", RegistryFixture.Manifest("big")),
+        byte[] big = RegistryFixture.RawZip(($"{FletProjectManifest.DefaultFileName}", RegistryFixture.Manifest("big")),
             ("big.flet", Encoding.UTF8.GetBytes(new string('/', FrogDocModel.MaxModuleBytes + 1))));
         Assert.Throws<FrogPackageException>(() => FrogDocModel.FromArchive(big));
-        (string, byte[])[] modules = [("froglet.fletproj", RegistryFixture.Manifest("wide")),
+        (string, byte[])[] modules = [($"{FletProjectManifest.DefaultFileName}", RegistryFixture.Manifest("wide")),
             .. Enumerable.Range(0, FrogDocModel.MaxModules + 1).Select(index => ($"wide/m{index}.flet", Source))];
         Assert.Throws<FrogPackageException>(() => FrogDocModel.FromArchive(RegistryFixture.RawZip(modules)));
     }

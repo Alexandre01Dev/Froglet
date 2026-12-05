@@ -56,7 +56,7 @@ in the folder the server was started in.
 ## `frog ai skills`
 
 `frog ai skills [folder] [--force] [--server-command <command>]`, run in a project (the folder holding
-`froglet.fletproj`, found upward from the current folder):
+`project.pad`, found upward from the current folder):
 
 - **SKILL.md** — front matter (`name: froglet`, a description), then sections: `language` (the essentials;
   every `froglet` block is compiled and run by the tests), `project` (manifest, edition and what it enforces,

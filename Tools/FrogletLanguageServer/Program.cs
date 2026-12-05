@@ -110,6 +110,7 @@ try
         .WithHandler<ReferencesRequestHandler>()
         .WithHandler<RenameRequestHandler>()
         .WithHandler<SignatureHelpRequestHandler>()
+        .WithHandler<CodeActionRequestHandler>()
         .OnRequest<IntrospectDocumentParams, IntrospectDocumentResult>(
             IntrospectionEndpoints.DocumentMethod,
             request => Task.FromResult(introspection.Describe(request)))
