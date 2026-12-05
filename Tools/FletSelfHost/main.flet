@@ -1,0 +1,69 @@
+// The entry point of the self-hosted compiler: reads the list file named by FLETSH_LIST (one "input<TAB>output"
+// per line), runs the stage named by FLETSH_MODE (lex) on each input and writes its dump to the output.
+// Froglet programs receive no command-line arguments (GAPS.md §2), hence the environment.
+import Host.Files.{readAllText, writeAllText, environmentVariable, FileText};
+import Text.SourceText.{SourceText};
+import Lexing.Lexer.{Lexer};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Dump.DumpWriter.{DumpWriter};
+
+fun lexDump(source: SourceText): String {
+    Lexer lexer = Lexer(source);
+    var tokens = lexer.lexAll();
+    DumpWriter writer = DumpWriter();
+    for (token in tokens) {
+        writer.token(token);
+    }
+    for (diagnostic in lexer.diagnostics.items) {
+        writer.diagnostic(diagnostic);
+    }
+    return writer.toString();
+}
+
+fun run(): Int {
+    String mode = environmentVariable("FLETSH_MODE") ?? "lex";
+    String? listPath = environmentVariable("FLETSH_LIST");
+    if (listPath == null) {
+        print("FLETSH_LIST is not set.");
+        return 2;
+    }
+    FileText? list = readAllText(listPath);
+    if (list == null) {
+        print("Cannot read ${listPath}.");
+        return 2;
+    }
+    var failures = 0;
+    var count = 0;
+    String remaining = list.text;
+    while (remaining.length > 0) {
+        Int newline = remaining.indexOf("\n");
+        String line = if (newline >= 0) remaining.substring(0, newline) else remaining;
+        remaining = if (newline >= 0) remaining.substring(newline + 1) else "";
+        line = line.trim();
+        if (line.length == 0) {
+            continue;
+        }
+        Int tab = line.indexOf("\t");
+        String input = line.substring(0, tab);
+        String output = line.substring(tab + 1);
+        FileText? file = readAllText(input);
+        if (file == null) {
+            print("Cannot read ${input}.");
+            failures += 1;
+            continue;
+        }
+        SourceText source = SourceText.fromCodes(file.text, file.codes, input);
+        String dump = if (mode == "lex") lexDump(source) else "unknown mode ${mode}\n";
+        if (!writeAllText(output, dump)) {
+            print("Cannot write ${output}.");
+            failures += 1;
+        }
+        count += 1;
+    }
+    print("${count} file(s), ${failures} failure(s).");
+    return if (failures == 0) 0 else 1;
+}
+
+run();

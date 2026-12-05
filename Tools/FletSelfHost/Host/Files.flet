@@ -1,0 +1,85 @@
+// System.IO.File for the self-hosted compiler: Froglet's standard library has no file access (GAPS.md §2), so files
+// are read and written through the C runtime. Not a port of a C# file.
+import Host.Chars.{utf8Bytes, utf8Decode, stringFromUtf8};
+
+extern "c" fun fopen(path: String, mode: String): Pointer?
+extern "c" fun fclose(stream: Pointer): Int32
+extern "c" fun fread(ref buffer: List<UInt8>, size: Int, count: Int, stream: Pointer): Int
+extern "c" fun fwrite(ref buffer: List<UInt8>, size: Int, count: Int, stream: Pointer): Int
+extern "c" fun getenv(name: String): String?
+
+/// The text of a file as File.ReadAllText(path, Encoding.UTF8) returns it: the String and its UTF-16 code units.
+export class FileText {
+    var text: String;
+    var codes: List<Int>;
+    init(text: String, codes: List<Int>) {
+        this.text = text;
+        this.codes = codes;
+    }
+}
+
+/// The bytes of the file `path`, or null when it cannot be opened.
+export fun readAllBytes(path: String): List<UInt8>? {
+    Pointer? stream = fopen(path, "rb");
+    if (stream == null) {
+        return null;
+    }
+    List<UInt8> all = [];
+    List<UInt8> chunk = [];
+    Int size = 65536;
+    for (i in 0..size) {
+        chunk.add(0);
+    }
+    while (true) {
+        Int read = fread(ref chunk, 1, size, stream);
+        for (i in 0..read) {
+            all.add(chunk[i]);
+        }
+        if (read < size) {
+            break;
+        }
+    }
+    fclose(stream);
+    return all;
+}
+
+/// File.ReadAllText(path, Encoding.UTF8): a UTF-8 byte order mark is dropped, ill-formed bytes become U+FFFD.
+/// A file holding a zero byte cannot become a String through the C runtime and is refused (null).
+export fun readAllText(path: String): FileText? {
+    List<UInt8>? bytes = readAllBytes(path);
+    if (bytes == null) {
+        return null;
+    }
+    var start = 0;
+    if (bytes.length >= 3 && bytes[0] == 239 && bytes[1] == 187 && bytes[2] == 191) {
+        start = 3;
+    }
+    for (i in start..bytes.length) {
+        if (bytes[i] == 0) {
+            return null;
+        }
+    }
+    String text = stringFromUtf8(bytes, start, bytes.length);
+    List<Int> codes = utf8Decode(bytes, start, bytes.length);
+    return FileText(text, codes);
+}
+
+/// Writes `text` to `path` as UTF-8 without a byte order mark; false when the file cannot be written.
+export fun writeAllText(path: String, text: String): Bool {
+    Pointer? stream = fopen(path, "wb");
+    if (stream == null) {
+        return false;
+    }
+    List<UInt8> bytes = utf8Bytes(text);
+    var written = 0;
+    if (bytes.length > 0) {
+        written = fwrite(ref bytes, 1, bytes.length, stream);
+    }
+    fclose(stream);
+    return written == bytes.length;
+}
+
+/// An environment variable, or null.
+export fun environmentVariable(name: String): String? {
+    return getenv(name);
+}
