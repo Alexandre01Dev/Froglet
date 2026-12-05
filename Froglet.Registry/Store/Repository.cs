@@ -391,13 +391,28 @@ public sealed class Repository(RegistryDb db)
 
     // ───────────────────────────── reserved names ─────────────────────────────
 
+    /// <summary>
+    /// The reservation that holds <paramref name="name"/>: its own, else the longest prefix reservation it starts with
+    /// (a reserved name ending in <c>*</c>: <c>frog_*</c> holds <c>frog_gpu</c>), else null.
+    /// </summary>
     public Task<(string Name, string? Owner, string Reason)?> ReservationAsync(string name, CancellationToken c = default) =>
         db.ReadAsync(async s =>
         {
-            List<(string, string?, string)> rows = await s.QueryAsync(
-                "SELECT r.name, u.name, r.reason FROM reserved_names r LEFT JOIN users u ON u.id = r.owner_id WHERE r.name = @n",
+            List<(string Name, string? Owner, string Reason)> rows = await s.QueryAsync(
+                "SELECT r.name, u.name, r.reason FROM reserved_names r LEFT JOIN users u ON u.id = r.owner_id " +
+                "WHERE r.name = @n OR r.name LIKE '%*'",
                 r => (r.GetString(0), r.TextOrNull(1), r.GetString(2)), "@n", name);
-            return rows.Count == 0 ? ((string, string?, string)?)null : rows[0];
+            (string Name, string? Owner, string Reason)? held = null;
+            foreach ((string Name, string? Owner, string Reason) row in rows)
+            {
+                if (row.Name == name)
+                    return row;
+                // Every other row ends in '*' (the query's LIKE).
+                if (name.StartsWith(row.Name[..^1], StringComparison.Ordinal) &&
+                    (held is null || row.Name.Length > held.Value.Name.Length))
+                    held = row;
+            }
+            return held;
         }, c);
 
     public Task ReserveAsync(string name, long? ownerId, string reason, CancellationToken c = default) =>

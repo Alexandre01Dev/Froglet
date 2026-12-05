@@ -217,6 +217,70 @@ public sealed class SignatureAndNameTests
     }
 
     [Fact]
+    public async Task APrefixReservationGivesAFamilyOfNamesToOnePublisher()
+    {
+        await using RegistryFixture registry = await RegistryFixture.StartAsync(options => options.PublishPerMinute = 100);
+        User alice = await registry.UserAsync("alice");
+        string aliceToken = await registry.TokenAsync(alice);
+        User bob = await registry.UserAsync("bob");
+        string bobToken = await registry.TokenAsync(bob);
+        await registry.Store.ReserveAsync("frog_*", alice.Id, "the project's packages");
+        await registry.Store.ReserveAsync("lilyframe*", alice.Id, "the project's packages");
+        await registry.Store.ReserveAsync("acme*", alice.Id, "a brand of alice");
+        await registry.Store.ReserveAsync("frog_bob*", bob.Id, "a narrower grant");
+
+        // The holder takes names under its prefixes, built-in reserved ones included, and the bare name before a '*'.
+        foreach (string name in new[] { "frog_gpu", "lilyframe", "lilyframe_webview", "acme", "acme_tools" })
+            Assert.Equal(HttpStatusCode.Created, (await registry.PublishAsync(aliceToken, registry.Archive(name))).StatusCode);
+        // Anyone else is refused there, even outside the built-in prefixes, and an administrator too.
+        HttpResponseMessage refused = await registry.PublishAsync(bobToken, registry.Archive("acme_rockets"));
+        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        Assert.Contains("a brand of alice", await refused.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.Forbidden, (await registry.PublishAsync(bobToken, registry.Archive("frog_sound"))).StatusCode);
+        string admin = await registry.TokenAsync(await registry.UserAsync("root", admin: true));
+        Assert.Equal(HttpStatusCode.Forbidden, (await registry.PublishAsync(admin, registry.Archive("acme_admin"))).StatusCode);
+        // The longest prefix wins, and a prefix holds only the names that start with it.
+        Assert.Equal(HttpStatusCode.Created, (await registry.PublishAsync(bobToken, registry.Archive("frog_bobcat"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await registry.PublishAsync(aliceToken, registry.Archive("frog_bobsled"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await registry.PublishAsync(bobToken, registry.Archive("ac"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await registry.PublishAsync(bobToken, registry.Archive("printer"))).StatusCode);
+        // An exact reservation is not a prefix.
+        await registry.Store.ReserveAsync("brand", null, "trademark");
+        Assert.Equal(HttpStatusCode.Created, (await registry.PublishAsync(bobToken, registry.Archive("brandy"))).StatusCode);
+        // An exact reservation beats a prefix, even one with the same stem.
+        await registry.Store.ReserveAsync("zeta*", alice.Id, "a family of alice");
+        await registry.Store.ReserveAsync("zeta", bob.Id, "bob's own");
+        Assert.Equal(HttpStatusCode.Forbidden, (await registry.PublishAsync(aliceToken, registry.Archive("zeta"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await registry.PublishAsync(bobToken, registry.Archive("zeta"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await registry.PublishAsync(aliceToken, registry.Archive("zeta_tools"))).StatusCode);
+        // froglet_* was never granted: still the project's alone.
+        Assert.Equal(HttpStatusCode.Forbidden, (await registry.PublishAsync(aliceToken, registry.Archive("froglet_std"))).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("frog_*", true)]
+    [InlineData("lilyframe*", true)]
+    [InlineData("frog_gpu", true)]
+    [InlineData("a", true)]
+    [InlineData("*", false)]
+    [InlineData("", false)]
+    [InlineData("frog*_", false)]
+    [InlineData("_frog*", false)]
+    [InlineData("1frog*", false)]
+    [InlineData("Frog_*", false)]
+    [InlineData("frog-*", false)]
+    [InlineData("frog**", false)]
+    public void TheAdministratorReservesANameOrAPrefixNeverEverything(string name, bool reservable) =>
+        Assert.Equal(reservable, FrogpkgCli.IsReservableName(name));
+
+    [Fact]
+    public void AReservedNameOrPrefixHasAtMostSixtyFourCharacters()
+    {
+        Assert.True(FrogpkgCli.IsReservableName(new string('a', 64) + "*"));
+        Assert.False(FrogpkgCli.IsReservableName(new string('a', 65)));
+    }
+
+    [Fact]
     public async Task OnlyOwnersPublishAndConfusableNamesAreRefusedToOthers()
     {
         await using RegistryFixture registry = await RegistryFixture.StartAsync(options => options.PublishPerMinute = 100);

@@ -329,6 +329,64 @@ public sealed class WebBuildTests
         Assert.Contains("$nw", Compile(source));
     }
 
+    /// <summary>
+    /// String.trim ($st in froglet-lib.js) strips exactly what the virtual machine's <see cref="string.Trim()"/> strips
+    /// (<see cref="char.IsWhiteSpace(char)"/>: \x85 yes, \u200b and \ufeff no, unlike JavaScript's own trim), from both
+    /// ends and nowhere else; and it stays linear on text a page may receive from anyone. Regression: the regex it was
+    /// (<c>^[ws]+|[ws]+$</c>) took seconds on 100 000 spaces between two letters.
+    /// </summary>
+    [Fact]
+    public async Task StringTrim_StripsTheVirtualMachinesWhitespaceInLinearTime()
+    {
+        int[] whitespace = Enumerable.Range(0, 0x10000).Where(unit => char.IsWhiteSpace((char)unit)).ToArray();
+        Assert.Contains(0x85, whitespace);
+        Assert.DoesNotContain(0x200B, whitespace);
+        Assert.DoesNotContain(0xFEFF, whitespace);
+        // A few texts with the virtual machine's own answer, as UTF-16 code units (lone surrogates included).
+        string[] samples =
+        [
+            "", " ", "  \t\n ", "a", " a ", "\u3000a b\u2029", "\u200ba\u200b", "\ufeffa\ufeff", "\u0085\u00a0a\u0085\u00a0",
+            "\ud800 \ud800", " \udfff", "a\u2000\u200a\u200bb", "\u180e a \u180e", "\u0009\u000a\u000b\u000c\u000d\u001c"
+        ];
+        int[][] inputs = samples.Select(text => text.Select(unit => (int)unit).ToArray()).ToArray();
+        int[][] trimmed = samples.Select(text => text.Trim().Select(unit => (int)unit).ToArray()).ToArray();
+
+        string module = Compile("export fun trimmed(text: String): String { return text.trim(); }\n");
+        string script = $$"""
+            const ws = new Set({{JsonSerializer.Serialize(whitespace)}});
+            const inputs = {{JsonSerializer.Serialize(inputs)}}, trimmed = {{JsonSerializer.Serialize(trimmed)}};
+            const text = units => String.fromCharCode(...units);
+            const wrong = [];
+            for (let i = 0; i < inputs.length; i++)
+                if (m.trimmed(text(inputs[i])) !== text(trimmed[i])) wrong.push("sample " + i);
+            // Every code unit at both ends and in the middle: stripped at the ends exactly when it is whitespace.
+            for (let unit = 0; unit < 0x10000; unit++) {
+                const c = String.fromCharCode(unit);
+                const expected = ws.has(unit) ? "a" + c + "b" : c + c + "a" + c + "b" + c;
+                if (m.trimmed(c + c + "a" + c + "b" + c) !== expected) wrong.push("unit " + unit.toString(16));
+            }
+            const all = [...ws].map(unit => String.fromCharCode(unit)).join("");
+            if (m.trimmed(all + all) !== "") wrong.push("only whitespace");
+            if (m.trimmed(all + "x" + all + "y" + all) !== "x" + all + "y") wrong.push("whitespace inside");
+            // The pathological inputs of a backtracking regex: long whitespace runs not at the end.
+            const n = 100000, started = performance.now();
+            const results = [
+                m.trimmed("a" + " ".repeat(n) + "a"), m.trimmed(" ".repeat(n) + "a" + " ".repeat(n)),
+                m.trimmed("a" + "\u3000\t".repeat(n) + "a" + "\u200b"), m.trimmed(" ".repeat(n))
+            ];
+            const ms = performance.now() - started;
+            if (results[0].length !== n + 2 || results[1] !== "a" || results[2].length !== 2 * n + 3 || results[3] !== "")
+                wrong.push("long runs");
+            process.stdout.write(JSON.stringify({ wrong: wrong.slice(0, 20), ms }));
+            """;
+        NodeRun run = await RunModule(module, script);
+        Assert.True(run.ExitCode == 0, run.Error);
+        using JsonDocument result = JsonDocument.Parse(run.Output);
+        Assert.Empty(result.RootElement.GetProperty("wrong").EnumerateArray().Select(item => item.GetString()));
+        double ms = result.RootElement.GetProperty("ms").GetDouble();
+        Assert.True(ms < 500, $"trimming 100 000-unit whitespace runs took {ms:F0} ms");
+    }
+
     // ───────────────────────────── what is refused, and where ─────────────────────────────
 
     [Theory]

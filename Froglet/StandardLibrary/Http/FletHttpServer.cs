@@ -92,7 +92,8 @@ internal sealed class FletHttpServer
             _endpoint = (IPEndPoint)listener.LocalEndPoint!;
             CancellationToken token = _shutdown.Token;
             SemaphoreSlim slots = _connectionSlots;
-            _ = Task.Run(() => AcceptLoopAsync(listener, slots, token));
+            // The loop takes the token and returns on it; a token on Task.Run would only skip a loop that returns at once.
+            _ = Task.Run(() => AcceptLoopAsync(listener, slots, token), CancellationToken.None);
             return _endpoint;
         }
     }
@@ -206,7 +207,7 @@ internal sealed class FletHttpServer
                     client.Dispose();
                     slots.Release();
                 }
-            });
+            }, CancellationToken.None); // always started: only it disposes the accepted socket and releases its slot
         }
     }
 

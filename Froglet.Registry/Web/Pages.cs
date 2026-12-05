@@ -718,6 +718,10 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
     [System.Text.RegularExpressions.GeneratedRegex("<article class=\"symbol\" id=\"([A-Za-z0-9_.-]{1,200})\" data-toc=\"([^\"]*)\"")]
     private static partial System.Text.RegularExpressions.Regex TopSymbol();
 
+    // Linear in the heading's length, whatever a package's documentation puts in it.
+    private static readonly System.Text.RegularExpressions.Regex MarkupTag = new("<[^>]+>",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.NonBacktracking);
+
     /// <summary>
     /// "On this page": the h2 and h3 of the content that carry an id (Markdig's identifiers on pages) and the top-level
     /// symbols of an API page (DocSite marks them with data-toc). Both are the registry's own output; ids re-checked.
@@ -728,7 +732,7 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
         List<(int Depth, string Id, string Text)> entries = [];
         foreach (System.Text.RegularExpressions.Match match in HeadingWithId().Matches(html))
         {
-            string text = System.Net.WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Replace(match.Groups[3].Value, "<[^>]+>", "")).Trim();
+            string text = System.Net.WebUtility.HtmlDecode(MarkupTag.Replace(match.Groups[3].Value, "")).Trim();
             entries.Add((match.Groups[1].Value == "3" ? 3 : 2, match.Groups[2].Value, text));
         }
         foreach (System.Text.RegularExpressions.Match match in TopSymbol().Matches(html))

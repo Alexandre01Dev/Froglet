@@ -237,9 +237,16 @@ internal sealed class IlGeneratedTypes
         // (null is returned to it here) and the records on the cycle keep a finite layout.
         if (_recordInProgress[recordId])
             return null;
+        IlRecordLayout layout;
         _recordInProgress[recordId] = true;
-        IlRecordLayout layout = DefineRecord(_module.Records[recordId]);
-        _recordInProgress[recordId] = false;
+        try
+        {
+            layout = DefineRecord(_module.Records[recordId]);
+        }
+        finally
+        {
+            _recordInProgress[recordId] = false;
+        }
         _records[recordId] = layout;
         _recordResolved[recordId] = true;
         return layout;

@@ -59,10 +59,10 @@ public static class FletDeviceCapabilities
         new("contacts", "the user's contacts, to read", [], null, Apple, true, true),
         new("background-audio", "playing audio in the background", [], null, FletPlatformSet.Empty, false, false),
         new("background-tasks", "work the system schedules in the background", [],
-            new Regex(@"^[A-Za-z][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)+$", RegexOptions.CultureInvariant),
+            new Regex(@"^[A-Za-z][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)+$", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking),
             FletPlatformSet.Empty, false, false),
         new("local-network", "devices on the local network, discovery included", [],
-            new Regex(@"^_[A-Za-z0-9-]{1,15}\._(tcp|udp)$", RegexOptions.CultureInvariant), Apple, false, false),
+            new Regex(@"^_[A-Za-z0-9-]{1,15}\._(tcp|udp)$", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking), Apple, false, false),
         // Not a device but the system itself: the programs std.process starts (uname, cmd, sw_vers). No system asks the
         // user, so it needs no reason; the application still requests it, so that what its code may start is written
         // in its manifest.

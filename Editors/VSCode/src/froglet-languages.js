@@ -14,6 +14,9 @@
 
 const generated = require("./generated-registry");
 
+// Patterns are ordered by UTF-16 code unit, as sort() with no compare function orders strings, and alike everywhere.
+const byCodeUnit = (left, right) => Number(left > right) - Number(left < right);
+
 /** The token types every VS Code theme knows. */
 const STANDARD_TOKEN_TYPES = new Set([
   "namespace", "class", "enum", "interface", "struct", "typeParameter", "type", "parameter", "variable", "property",
@@ -48,7 +51,7 @@ function extraLanguages(result, registry = generated) {
     for (const pattern of match.patterns ?? []) record.patterns.push(`**/${pattern}`);
   }
   return [...byId.values()]
-    .map((record) => ({ ...record, patterns: [...new Set(record.patterns)].filter(isSafeGlob).sort() }))
+    .map((record) => ({ ...record, patterns: [...new Set(record.patterns)].filter(isSafeGlob).sort(byCodeUnit) }))
     .filter((record) => record.patterns.length > 0)
     .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
 }

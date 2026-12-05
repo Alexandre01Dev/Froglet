@@ -61,7 +61,18 @@ signing key, two packages published signed, the site and the docs, an applicatio
 | `--no-worker`, `--no-mirror` | | a node that serves only; no static copy of v1 in the bucket |
 
 Every option also reads `FROGPKG_<OPTION>` (`FROGPKG_DB`, `FROGPKG_BLOBS`…). `frogpkg help` lists the admin
-commands: `user add`, `token add`, `verify`, `reserve`, `jobs`, `audit`, and `frogpkg backup`.
+commands: `user add`, `token add`, `verify`, `reserve`, `jobs`, `audit`, and `frogpkg backup`. `reserve` takes a name or
+a prefix ending in `*`: `frogpkg admin reserve 'frog_*' --owner frogengine` gives every new `frog_` name to that
+publisher and refuses it to everyone else, administrators included; an exact reservation, then the longest prefix,
+decides.
+
+Reservations are matched letter for letter today, which is enough for the project's registry on the local network,
+where accounts are by invitation (the user's decision of 2026-12-05). The look-alike check (`FrogNames.AreConfusable`)
+only compares a new name with packages that already exist, so `fr0g_gpu` or `1ilyframe_core` is refused once
+`frog_gpu` or `lilyframe_core` is published, not before: until then, anyone may take the name that imitates it.
+**Before any public registry**, the reservation check will compare normalised names instead, keeping `_` as the
+boundary of a prefix: case ignored, `0` read as `o`, `1` as `l`, `-` as `_`. Then `frog_*` refuses `fr0g_gpu` to
+others from the start, while `froggy` stays free, because without the `_` it is not under the prefix.
 
 ## Two profiles, one binary
 
@@ -77,7 +88,8 @@ jobs, download counts (batched every 30 s) all live in the database. The bucket 
 protocol v1 (`v1/packages/<name>` and `v1/packages/<name>/<version>.zip`, written by the `mirror` job), so a CDN in
 front of it keeps `frog install` working with every node down; frog checks each archive against the SHA-256 the
 index gives, and the signature against the key `frog.lock` pinned. `deploy/frogpkg/` has a commented
-configuration of each profile. Nothing is deployed by this repository (see `QUESTIONS.md`, Q4).
+configuration of each profile. The project's own registry runs on the local network only, on the agents VM
+(`deploy/frogpkg/lan/`, http://192.168.0.81:8790/; `QUESTIONS.md`, Q4).
 
 ## Protocol
 

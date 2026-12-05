@@ -27,6 +27,12 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
 
     public async Task<int> RunAsync()
     {
+        // What frog update --self moved aside on Windows (a running program can be renamed, not overwritten): only
+        // beside an installed frog, never in the folder of the `dotnet` that runs a build.
+        if (Environment.ProcessPath is { } self && Path.GetFileNameWithoutExtension(self).Equals("frog", StringComparison.OrdinalIgnoreCase) &&
+            Path.GetDirectoryName(self) is { } selfFolder)
+            FrogToolchain.CleanReplaced(selfFolder);
+
         if (_args.Flag("version") && _args.Command is null)
         {
             _out.Line($"frog {FrogVersion.Text} · Froglet {FletLanguageVersion.Current.ToString(2)}");
@@ -49,7 +55,12 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             "add" => await Add(),
             "remove" or "rm" => await Remove(),
             "install" or "i" => await Install(update: null, verb: "install"),
-            "update" or "up" => await Update(),
+            // Outside a project, with nothing named, there are no dependencies to update: frog itself is meant.
+            "update" or "up" => _args.Flag("self") || (_args.Positionals.Count == 0 && TryLoadProject() is null)
+                ? await UpdateSelf()
+                : await Update(),
+            "setup" => await Setup(),
+            "doctor" => await Doctor(),
             "publish" => await Publish(),
             "search" => await Search(),
             "list" or "ls" => List(),
@@ -78,7 +89,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     private static readonly string[] Commands =
     [
         "new", "init", "run", "build", "check", "test", "explain", "add", "remove", "install", "update", "publish", "search", "list",
-        "registry", "mcp", "ai", "debug", "trace", "doc", "key", "yank", "help"
+        "registry", "mcp", "ai", "debug", "trace", "doc", "key", "yank", "setup", "doctor", "help"
     ];
 
     public static bool IsCommand(string name) => Commands.Contains(name) || name is "fmt" or "format";
@@ -177,7 +188,8 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
 
     /// <summary>
     /// The registry to use: <c>--registry</c>, then <c>FROG_REGISTRY</c>, then the manifest's
-    /// <c>registry</c> line, then the user's local folder registry.
+    /// <c>registry</c> line, then the <c>registry</c> of <c>~/.frog/config</c> (which the installers and
+    /// <c>frog setup</c> write), then the user's local folder registry.
     /// </summary>
     private IFrogRegistry OpenRegistry(FrogProject? project)
     {
@@ -189,6 +201,8 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             return FrogRegistries.Open(environment);
         if (project?.Package.Registry is { } pinned)
             return FrogRegistries.Open(pinned, project.Directory);
+        if (FrogUserConfig.Load().Registry is { } configured)
+            return FrogRegistries.Open(configured);
         return FrogRegistries.Open(FrogPaths.DefaultRegistry);
     }
 

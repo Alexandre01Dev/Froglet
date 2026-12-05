@@ -12,7 +12,8 @@ internal sealed class CliArguments
     private static readonly HashSet<string> ValueOptions = new(StringComparer.Ordinal)
     {
         "registry", "token", "root", "port", "host", "max-instructions", "entry", "server-command", "template",
-        "output", "name", "cc", "cxx", "cargo", "target", "extension", "malloc", "key", "label", "page"
+        "output", "name", "cc", "cxx", "cargo", "target", "extension", "malloc", "key", "label", "page",
+        "from", "only"
     };
 
     /// <summary>Options that may appear several times, kept in command-line order: <c>--invoke e --arg v</c>.</summary>
@@ -22,7 +23,8 @@ internal sealed class CliArguments
     {
         "plain", "no-color", "help", "version", "frozen", "dry-run", "lib", "showcase-frames", "vm", "il", "native", "ccmel", "force", "json",
         "allow-new", "allow-native", "static", "shared", "from-source", "prebuilt", "allow-network-build", "list",
-        "no-sign", "undo", "allow-signer-change", "print-native-files"
+        "no-sign", "undo", "allow-signer-change", "print-native-files",
+        "yes", "self"
     };
 
     private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal);
@@ -56,6 +58,11 @@ internal sealed class CliArguments
             if (argument is "-h")
             {
                 result._flags.Add("help");
+                continue;
+            }
+            if (argument is "-y")
+            {
+                result._flags.Add("yes");
                 continue;
             }
             if (argument is "-v" or "-V")

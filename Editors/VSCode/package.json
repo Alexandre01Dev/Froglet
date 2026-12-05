@@ -52,6 +52,8 @@
     "metadata:test": "node ../Language/test-metadata.mjs",
     "test": "node --test test/*.test.js && npm run generate:check && npm run metadata:test",
     "check": "node --check src/extension.js && node --check src/froglet-symbols.js && node --check src/froglet-modules.js && node --check src/froglet-diagnostic-state.js && node --check src/froglet-interfaces.js && node --check src/froglet-formatting.js && node --check src/froglet-runner.js && node --check src/froglet-lsp-client.js && node --check src/froglet-lsp-resolve.js && node --check src/froglet-debug.js && node --check src/froglet-debug-resolve.js && node --check src/froglet-trust.js && npm test",
+    "bundle-server": "node scripts/bundle-server.js",
+    "vscode:prepublish": "npm run bundle-server",
     "package": "npx @vscode/vsce package"
   },
   "contributes": {
@@ -67,7 +69,7 @@
           "type": "string",
           "default": "",
           "scope": "machine-overridable",
-          "description": "Path to froglet-lsp. A path ending in .dll runs with `dotnet`. Empty: the FROGLET_LSP variable, then the PATH, then (in a trusted folder, after you agree) a build inside the repository. A value from the folder's own settings is ignored in Restricted Mode and asked about once otherwise."
+          "description": "Path to froglet-lsp: a launcher, FrogletLanguageServer.dll (run with `dotnet`) or the folder holding them. Empty: the FROGLET_LSP variable, then froglet-lsp or FrogletLanguageServer on the PATH, then (in a trusted folder, after you agree) a build inside the repository, then the server bundled with the extension (needs the .NET 10 runtime). A value from the folder's own settings is ignored in Restricted Mode and asked about once otherwise."
         },
         "froglet.lsp.logLevel": {
           "type": "string",
@@ -228,6 +230,11 @@
       }
     },
     "commands": [
+      {
+        "command": "froglet.restartLanguageServer",
+        "title": "Restart Language Server",
+        "category": "Froglet"
+      },
       {
         "command": "froglet.runFile",
         "title": "Run Froglet File or Project...",
