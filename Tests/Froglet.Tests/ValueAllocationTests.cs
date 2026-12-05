@@ -111,6 +111,25 @@ public sealed class ValueAllocationTests
         Assert.True(perCall <= 80, $"{perCall} bytes per call");
     }
 
+    [Theory]
+    [InlineData("str(range(0, 5))", "[0, 1, 2, 3, 4]")]
+    [InlineData("str(range(5, 0, -2))", "[5, 3, 1]")]
+    [InlineData("str(range(3, 3))", "[]")]
+    [InlineData("str(range(9223372036854775806, 9223372036854775807))", "[9223372036854775806]")]
+    public void RangeIsAListOfIntsInTheIntForm(string expression, string expected)
+    {
+        FletHost host = CreateHost();
+        BytecodeModule module = Compile(
+            $"fun kernel(n: Int): String {{ List<Int> values = range(0, 3); values.add(n); return {expression}; }}\n" +
+            "fun form(n: Int): List<Int> { return range(0, n); }\n" +
+            "String reached = kernel(1);\nList<Int> formed = form(1);", host);
+        Assert.Equal(expected, OnVm(module, host, "kernel", 1));
+        Assert.Equal(expected, OnIl(module, host, "kernel", 1));
+        using FletVirtualMachine machine = new(module, host);
+        Assert.True(machine.Execute().IsSuccess);
+        Assert.Equal(FletListForm.Int64, machine.InvokeFunction("form", [FletValue.FromInteger(4)]).Value.AsList().Form);
+    }
+
     // A function contract is checked on every call of a function that takes one; with its signature remembered, a
     // value of another signature is still refused, on the first call and on the next.
     [Fact]
