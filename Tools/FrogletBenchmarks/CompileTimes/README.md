@@ -10,6 +10,8 @@ is as written and still unrun.
 | `count_lines.py` | Counts lines the same way for every language: lines that are neither blank nor a comment alone. |
 | `measure.py` | Times whole processes (wall time, and CPU time of the process and its children) and appends JSON rows to `results.jsonl`. Its modes: `gen`, `froglet`, `rustc`, `cc`, `go`, `startup`. It covers cold builds, a warm C# build server, and an incremental build: a one-line edit in module 1's leaf function (`7 + 1)`, then `7 + 2)`, `7 + 3)`…, never a text seen before, so no content-addressed cache can answer it). |
 | `run-all.sh` | Runs every stage: startup, the 13 suite kernels that have a Rust counterpart (from the unmerged `perf/bench-rust` branch), the real projects (hello, ecs, paged_list's tests with their dependencies through `Packages/run-tests.sh`), then the small, medium and large generated programs. |
+| `profile.sh` | The report's second pass, after run-all.sh: the in-process phases with the runtime's counters (JIT time, allocations, collections), the C compiler on the emitted C (with a main), and frog check with a ReadyToRun frog. |
+| `measure.py variants` | Several frog builds (or one under other `DOTNET_*` settings: `name=path\|VAR=value`) on the same inputs, interleaved round by round so a passing load falls on all of them. |
 | `summarize.py` | Turns `results.jsonl` into Markdown tables: medians with their ranges, the load, and the in-process phases. |
 | `go-kernels/` | Go ports of `calls`, `sort` and `map-int`. They print the same checksums as the Froglet kernels at 1000 iterations. |
 

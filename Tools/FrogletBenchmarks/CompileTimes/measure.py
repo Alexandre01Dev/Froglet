@@ -6,6 +6,7 @@
     measure.py rustc <file.rs> --label L          one Rust file (a library crate) with rustc, opt-level 0 and 3
     measure.py cc <file.c> --label L [--include dir]   one C file with clang -c, -O0 and -O2
     measure.py emitted <c-dir> --label L          the C compiler on the backend's output (compile-times --c-out)
+    measure.py variants [name=entry.flet]… --frog a=path --frog b=path   frog builds compared, interleaved
     measure.py go <dir> --label L                 one Go main package, cold cache (std pre-built) and rebuilt
     measure.py startup --label L                  the compilers' start-up alone
 
@@ -451,6 +452,30 @@ def command_emitted(args):
     cc_emitted(os.path.abspath(args.dir))
 
 
+def command_variants(args):
+    """Several builds of frog on the same inputs, interleaved: each round runs every build once on each input, so a
+    load that comes and goes falls on all of them alike. Rows: tier "check <name>", scenario = the input's name."""
+    # name=path, or name=path|VAR=value;VAR=value for the same frog under other runtime settings (DOTNET_gcServer…).
+    builds = []
+    for item in args.frog:
+        name, rest = item.split("=", 1)
+        path, _, settings = rest.partition("|")
+        env = dict(ENV, **dict(kv.split("=", 1) for kv in settings.split(";") if kv))
+        builds.append((name, path, env))
+    empty = os.path.join(BUILD, "empty")
+    os.makedirs(empty, exist_ok=True)
+    open(os.path.join(empty, "empty.flet"), "w").close()
+    entries = [("empty file", os.path.join(empty, "empty.flet"))]
+    for entry in args.entries:
+        name, _, path = entry.rpartition("=")
+        entries.append((name or os.path.basename(path), os.path.abspath(path)))
+    for run in range(RUNS):
+        for scenario, entry in entries:
+            for name, frog, env in builds:
+                sample("froglet", f"check {name}", scenario, [frog, "check", entry], os.path.dirname(entry), run,
+                       env=env)
+
+
 def command_rustc(args):
     source = os.path.abspath(args.file)
     out = tempfile.mkdtemp(dir=BUILD)
@@ -532,6 +557,10 @@ def main():
     p = sub.add_parser("emitted")
     p.add_argument("dir", help="a folder holding program.c, froglet-rt.c and froglet-rt.h (compile-times --c-out)")
     p.add_argument("--label", required=True)
+    p = sub.add_parser("variants")
+    p.add_argument("entries", nargs="*", help="name=path.flet (the empty file is always first)")
+    p.add_argument("--label", default="frog-variants")
+    p.add_argument("--frog", action="append", required=True, help="name=path of a frog build; give several")
     p = sub.add_parser("rustc")
     p.add_argument("file")
     p.add_argument("--label", required=True)
@@ -551,7 +580,7 @@ def main():
     os.makedirs(FROG_HOME, exist_ok=True)
     with open(args.results, "a", encoding="utf-8") as RESULTS:
         globals()["RESULTS"] = RESULTS
-        {"gen": command_gen, "froglet": command_froglet, "emitted": command_emitted, "rustc": command_rustc, "cc": command_cc,
+        {"gen": command_gen, "froglet": command_froglet, "emitted": command_emitted, "variants": command_variants, "rustc": command_rustc, "cc": command_cc,
          "go": command_go, "startup": command_startup}[args.command](args)
 
 
