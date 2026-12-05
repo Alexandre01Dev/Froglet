@@ -27,7 +27,17 @@ frees those, possibly after the world is gone.
 library that built and dropped 200 000 strings: 9.1 MB resident after the call, 7.0 MB after a trim, against 2.0 MB on
 `malloc` with the automatic trim). Its delayed purge is the cause, and `MIMALLOC_PURGE_DELAY=0` fixes the memory
 (2.7 MB) at four times the time on a kernel that grows a list. It stays an option for what only a heap per world gives:
-destroying a world in one piece, and an arena as a hard ceiling under a large quota. Windows is still to be measured.
+destroying a world in one piece, and an arena as a hard ceiling under a large quota.
+
+**Windows keeps `malloc` too** (measured 2026-12-05, MinGW gcc 13.1, Ryzen 7 5700X3D:
+[the report](../../Tools/FrogletBenchmarks/Reports/allocator-windows-2026-12-05.md)). There mimalloc *is* faster —
+×0.947 over 39 kernels, ×0.44 to ×0.85 on the six that allocate most, ×0.81 on 1 to 16 threads — because the
+Windows heap returns every block above about 508 KiB to the system at once and its small-block front end shares
+buckets between threads. It still holds 1.4 to 1.9 MB more private bytes at rest after a trim (0.9 MB at best with its
+options), and about 1 MB more per worker thread at the peak, so the rule of `QUESTIONS-froglet-memory.md` Q2 (mimalloc
+only if at least 1 MB lower at rest) keeps `malloc`. On Windows, `--malloc mimalloc` is worth taking for a
+compute-heavy program that can spend those megabytes. Windows' Segment Heap (an executable's manifest, not a library's
+choice) was measured as well: no faster, and 13 MB kept after a burst that `_heapmin` does not return.
 
 `frog build --lib --malloc mimalloc` (or `FROGLET_MIMALLOC=1` for `frog run`, or compiling with
 `-DFROGLET_MIMALLOC`) builds on mimalloc. It is compiled from its single-file build next to the runtime
