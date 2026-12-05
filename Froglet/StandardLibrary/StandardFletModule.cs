@@ -392,6 +392,14 @@ public sealed class StandardFletModule : IFletModule
                 FletTypeFacts.Any));
         module.NativeProperty(FletTypeFacts.List, "last", ListLast, true, false,
             Property("Returns the last value without removing it. Fails on an empty List.", FletTypeFacts.Any));
+        module.NativeMethod(FletTypeFacts.List, "sort", 0, 1, ListSort, false, true,
+            Method(
+                "Sorts this List in place, ascending and stable: numbers or Strings in their natural order, or by a " +
+                "comparator that answers negative, zero or positive.",
+                FletTypeFacts.Void,
+                Parameter("compare", FletTypeFacts.Any,
+                    "A fun(a, b): Int, negative when a goes first, positive when b does, zero for a tie.",
+                    isOptional: true)));
     }
 
     private static void RegisterMapMembers(FletModuleBuilder module)
@@ -739,6 +747,11 @@ public sealed class StandardFletModule : IFletModule
         arguments[0].AsList().Clear();
         return FletCallResult.Success(FletValue.Null);
     }
+
+    private static FletCallResult ListSort(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments) =>
+        FletListSort.Sort(context.Runtime, arguments[0].AsList(), arguments.Length > 1 ? arguments[1] : null);
 
     private static FletCallResult ListPop(
         ref FletCallContext context,

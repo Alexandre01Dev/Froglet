@@ -738,6 +738,7 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
         _exceptionHandlers.Clear();
         _caughtErrors.Clear();
         _unhandledErrorValue = null;
+        _callbackFailure = null;
         if (clearGlobals)
         {
             Array.Clear(_globals);
@@ -2567,6 +2568,13 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
         {
             callResult = member.Implementation(ref context, invocationArguments);
         }
+        // A function the native called failed (List.sort's comparator): that failure, the value thrown included, is
+        // thrown again here, at the native's call (TryHandleThrownError picks the value up).
+        catch (NativeCallbackException callback)
+        {
+            _callbackFailure = callback.Thrown;
+            return callback.Thrown.RuntimeError;
+        }
         catch (Exception exception)
         {
             return Error(
@@ -2907,8 +2915,20 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
             ? value.AsString()
             : fallback;
 
-    private bool TryHandleThrownError(FletRuntimeError error, out int catchInstructionPointer) =>
-        TryHandleThrownError(new FletThrownError(FletValue.FromError(error), error), out catchInstructionPointer);
+    private bool TryHandleThrownError(FletRuntimeError error, out int catchInstructionPointer)
+    {
+        // The failure of a function a native called carries the value that was thrown, which a catch receives.
+        FletThrownError thrown = new(FletValue.FromError(error), error);
+        bool fromCallback = _callbackFailure is { } failure && ReferenceEquals(failure.RuntimeError, error);
+        if (fromCallback)
+            thrown = _callbackFailure!.Value;
+        _callbackFailure = null;
+        if (TryHandleThrownError(thrown, out catchInstructionPointer))
+            return true;
+        if (fromCallback)
+            _unhandledErrorValue = thrown.Value;
+        return false;
+    }
 
     private bool TryHandleThrownError(FletThrownError error, out int catchInstructionPointer)
     {

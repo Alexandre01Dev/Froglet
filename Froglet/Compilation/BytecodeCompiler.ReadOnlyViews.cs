@@ -20,7 +20,7 @@ internal sealed partial class BytecodeCompiler
 {
     private static readonly HashSet<string> MutatingListMembers = new(StringComparer.Ordinal)
     {
-        "add", "removeAt", "pop", "clear"
+        "add", "removeAt", "pop", "clear", "sort"
     };
 
     private static readonly HashSet<string> MutatingMapMembers = new(StringComparer.Ordinal)

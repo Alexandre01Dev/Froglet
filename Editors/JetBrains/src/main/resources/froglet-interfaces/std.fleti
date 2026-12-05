@@ -217,6 +217,11 @@ native type List {
     /// @param index Zero-based index to remove.
     /// Real-time: unsafe. Allocation: none.
     native fun removeAt(index: Int): Any;
+
+    /// Sorts this List in place, ascending and stable: numbers or Strings in their natural order, or by a comparator that answers negative, zero or positive.
+    /// @param compare A fun(a, b): Int, negative when a goes first, positive when b does, zero for a tie.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun sort(compare?: Any): Void;
 }
 
 native type Map {
