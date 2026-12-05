@@ -48,6 +48,7 @@ playground), and `FletHostBuilder.Build` adds seven generated modules whenever `
 | `fory` | `std.fory` (Q2) | `include fory` | VM/IL (`Froglet.Fory`); refused in C | none | `fory.fleti`; `Froglet.Fory/README.md`; spec §14.7 |
 | `codec` | `std.codec` (Q2) | `include codec` | VM/IL (`Froglet.Fory/Codecs`) | none | `codec.fleti` |
 | lowering handlers `froglet.lowering.lazyInstance`, `froglet.lowering.generateEquality` | `froglet.lowering` | used by language-feature packages (`features { … }`), never imported | C# `FletLoweringHandlers` | none | spec §15.1 |
+| `.fgram` languages (`WorkbenchSourceModuleProvider`, on main since 1faa9c3; `frog lower`, the language server) | `froglet.workbench` | a project's own small languages, lowered to Froglet | C# `Froglet.Workbench` | none | `Docs/DESIGN-LANG-WORKBENCH.md` |
 
 Hidden helpers (`nativeplatform`, `nativememory`, `webplatform`) become **internal modules** of `std.platform` and
 `std.memory`: listed in their manifest, not shown as packages, not importable by name once the alias period of §4.3
@@ -59,7 +60,6 @@ ends (they are includable today, by accident).
 |---|---|---|
 | `feat/fletx-moss` | `.fletx` markup; MOSS provider (`include "app.moss" as s`, needs LilyFrame); `std.ui` (Froglet over std.dom); `std.system` (new capability `system`) | `froglet.fletx`, `froglet.moss`, `std.ui`, `std.system` |
 | `feat/caps-grants`, `feat/caps-fletmod` | `std.fs` (`fs`), `std.env` (`env`); runtime grants | `std.fs`, `std.env` |
-| `feat/lang-workbench` | `.fgram` grammars, `WorkbenchSourceModuleProvider`; `std.lang` in the design only | `froglet.workbench` (and `std.lang` when it exists) |
 | `feat/froglet-tracy` | Tracy behind `std.trace` in C | part of `std.trace` (its C tier) |
 
 ### 1.3 Not bundled
@@ -105,19 +105,19 @@ Bundled/
 
 ## 3. The manifest
 
-A bundled package's `project.pad` is the project block, with three differences that only `std` and `froglet` may use:
+A bundled package's `project.pad` is the project block, with keys only `std` and `froglet` may use (as built in
+phase 1, `FletBundledManifestReader`):
 
 ```flet
-project std.dom {
+project std.platform {
     bundled
-    description  = "The page's elements, events and styles, from Froglet"
-    license      = "Froglet"                 // the toolchain's licence (LICENSE at the root)
-    modules      std.dom
+    description = "What the build of the program runs on, so one source builds for every target"
+    license     = "Froglet"                  // the toolchain's licence (LICENSE at the root)
+    modules       std.platform
+    internal      nativeplatform, webplatform
     implementation {
-        vm  = "Froglet.StandardLibrary.Dom.StandardDomModule"
-        il  = vm
-        c   = "Froglet.Compilation.C.FletCDom"
-        web = "Froglet.Js.Web.JsPageNatives"
+        generated = "Froglet.StandardLibrary.Platform.StandardPlatformModule"
+        module    = ["Froglet.StandardLibrary.Platform.NativePlatformModule", "Froglet.Js.Web.WebPlatformModule"]
     }
 }
 ```
@@ -125,28 +125,32 @@ project std.dom {
 ```flet
 project std.http {
     bundled
-    description  = "An HTTP server and client"
-    license      = "Froglet"
-    capabilities net
-    modules      std.http
-    aliases      http                        // the import path of before (§4.3)
-    implementation { vm = "Froglet.StandardLibrary.Http.HttpFletModule"  il = vm }
+    description = "A small HTTP/1.1 server whose routes are Froglet functions"
+    license     = "Froglet"
+    capabilities  net
+    modules       std.http
+    aliases       http                       // the import path of before (§4.3), from phase 2
+    implementation { module = "Froglet.StandardLibrary.Http.HttpFletModule" }
 }
 ```
 
 - **`bundled`** says the toolchain provides the package. There is no `version` and no `froglet` key: both are the
-  toolchain's (§5). `frog publish` and the registry refuse `bundled` from any other owner, and refuse to publish a
-  manifest that has it at all.
-- **`modules`** lists the module paths the package provides (internal ones as `internal nativeplatform`). The
-  catalog test (§9) checks that every module a Froglet host can register is claimed by exactly one package.
-- **`implementation`** says how each tier runs it: `vm`, `il`, `c`, `web`, each naming the C# type that provides
-  the natives or emits the code. A tier left out means the package does not exist there, and using it on that tier
-  is one clear error that names the package and the tiers it runs on. These names are data checked by a test; no
-  code is loaded from a manifest. frogpkg shows them as « Runs on: VM, typed IL, native C, web ».
+  toolchain's (§5). Also refused, each with its reason: `dependencies`, `native`, `startup`, `upstream`, `registry`,
+  `include`, `features`, `forbid`. `frog publish` and the registry refuse `bundled` from any other owner, and refuse
+  to publish a manifest that has it at all.
+- **`kind`**: `library` (the default), `syntax` (a source-module provider, a grammar), `feature` (lowering handlers).
+  A library lists at least one module.
+- **`modules`** lists the module paths a program imports or includes; **`internal`** the ones the package uses
+  itself; **`aliases`** older paths of its modules. A module is claimed by one package only.
+- **`implementation`** names the C# types behind the package, by role: `module` (`IFletModule`, the natives the VM
+  and typed IL call), `generated` (`IFletGeneratedModuleProvider`, Froglet source served as a module), `provider`
+  (`IFletSourceModuleProvider`) and `lowering` (`IFletLoweringHandler`); a role takes one type or a list. These names
+  are data: nothing is loaded from a manifest. The catalog test checks them against the assemblies that ship (§9).
+- **Where a package runs** (« Runs on: VM, typed IL, native C, web ») is not written by hand: phase 3 adds a `tiers`
+  key checked by compiling the package's examples on each tier it claims.
 - **`capabilities`** and **`platforms`** are the existing keys. Today the truth is `FletModuleInfo.Capability` and
   `Platforms` in C#; the test requires the manifest to say the same, so the C# value can never drift from the page.
-- Everything else is the ordinary block (`description`, `license`, `keywords`, `repository`, `include`).
-
+- Also read: `description`, `license` (both required) and `keywords`.
 ## 4. The compiler, the checker and `frog`
 
 ### 4.1 Finding a bundled package
@@ -322,7 +326,7 @@ five minutes where possible (the module's suite; heavy suites and mutants on the
 5. **Pages.** Badge, « Ships with Froglet », tabs, owner pages, in fletx + MOSS, after `feat/frogpkg-ui` is on main.
 6. **Deploy.** The LAN deploy script runs the import; the coordinator (or the frogpkg-live session) redeploys.
 
-Branch pieces (§1.2): when `feat/fletx-moss`, `feat/caps-grants` or `feat/lang-workbench` reaches main, the catalog
+Branch pieces (§1.2): when `feat/fletx-moss` or `feat/caps-grants` reaches main (and `std.lang` when it exists), the catalog
 test fails until its modules have a `Bundled/` folder; I add them (or their session does, with this document as the
 recipe).
 

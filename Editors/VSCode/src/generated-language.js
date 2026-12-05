@@ -248,7 +248,7 @@ module.exports = {
       {
         "name": "std",
         "fileName": "std.fleti",
-        "sourcePath": "Froglet/Interfaces/std.fleti"
+        "sourcePath": "Bundled/std.core/interfaces/std.fleti"
       },
       {
         "name": "core",
@@ -258,7 +258,7 @@ module.exports = {
       {
         "name": "http",
         "fileName": "http.fleti",
-        "sourcePath": "Froglet/Interfaces/http.fleti"
+        "sourcePath": "Bundled/std.http/interfaces/http.fleti"
       }
     ]
   },

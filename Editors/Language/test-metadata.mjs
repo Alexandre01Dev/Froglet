@@ -97,7 +97,7 @@ const interfaceGrammar = JSON.parse(await readFile(
   path.join(repositoryRoot, "Editors/VSCode/syntaxes/froglet-interface.tmLanguage.json"),
   "utf8"
 ));
-const standardInterface = await readFile(path.join(repositoryRoot, "Froglet/Interfaces/std.fleti"), "utf8");
+const standardInterface = await readFile(path.join(repositoryRoot, "Bundled/std.core/interfaces/std.fleti"), "utf8");
 const coreInterface = await readFile(
   path.join(repositoryRoot, "EngineContracts/core.fleti"),
   "utf8"

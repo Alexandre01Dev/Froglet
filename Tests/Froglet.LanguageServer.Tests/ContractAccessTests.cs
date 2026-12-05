@@ -69,7 +69,7 @@ public sealed class ContractAccessTests : IDisposable
                  {
                      "mine.fleti",
                      Path.Combine("interfaces", "garden.fleti"),
-                     Path.Combine("Froglet", "Interfaces", "std.fleti"),
+                     Path.Combine("Bundled", "std.core", "interfaces", "std.fleti"),
                      // Folders that merely resemble the read-only ones.
                      Path.Combine("objects", "Froglet", "x.fleti"),
                      Path.Combine("frog", "packages", "x", "x.fleti"),

@@ -269,13 +269,13 @@ function validateMetadata(value) {
   assert.deepEqual(value.interfaces.keywords, ["module", "native", "fun", "init", "type", "property", "event", "ref"]);
   assert.ok(value.interfaces.modules.some((entry) =>
     entry.name === "std" && entry.fileName === "std.fleti" &&
-    entry.sourcePath === "Froglet/Interfaces/std.fleti"));
+    entry.sourcePath === "Bundled/std.core/interfaces/std.fleti"));
   assert.ok(value.interfaces.modules.some((entry) =>
     entry.name === "core" && entry.fileName === "core.fleti" &&
     entry.sourcePath === "EngineContracts/core.fleti"));
   assert.ok(value.interfaces.modules.some((entry) =>
     entry.name === "http" && entry.fileName === "http.fleti" &&
-    entry.sourcePath === "Froglet/Interfaces/http.fleti"));
+    entry.sourcePath === "Bundled/std.http/interfaces/http.fleti"));
 
   assert.equal(value.variables.supportsNameFirst, true);
   assert.equal(value.variables.supportsTypeFirst, true);

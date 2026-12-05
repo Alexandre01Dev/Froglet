@@ -18,13 +18,8 @@ public sealed class StandardSyncModule : IFletGeneratedModuleProvider
     public const string Name = "std.sync";
 
     private static readonly Lazy<string> Source = new(() =>
-    {
-        using Stream stream = typeof(StandardSyncModule).Assembly.GetManifestResourceStream(
-                "Froglet.StandardLibrary.Sync.sync.flet") ??
-            throw new InvalidOperationException("The std.sync source is missing from the Froglet assembly.");
-        using StreamReader reader = new(stream);
-        return reader.ReadToEnd();
-    });
+        Froglet.ProjectSystem.Bundled.FletBundledCatalog.ReadShippedFile("std.sync/sync.flet") ??
+        throw new InvalidOperationException("The std.sync source is missing from the Froglet assembly."));
 
     /// <inheritdoc />
     public string ModuleName => Name;

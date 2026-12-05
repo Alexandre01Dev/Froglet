@@ -18,13 +18,8 @@ public sealed class StandardActorsModule : IFletGeneratedModuleProvider
     public const string Name = "std.actors";
 
     private static readonly Lazy<string> Source = new(() =>
-    {
-        using Stream stream = typeof(StandardActorsModule).Assembly.GetManifestResourceStream(
-                "Froglet.StandardLibrary.Actors.actors.flet") ??
-            throw new InvalidOperationException("The std.actors source is missing from the Froglet assembly.");
-        using StreamReader reader = new(stream);
-        return reader.ReadToEnd();
-    });
+        Froglet.ProjectSystem.Bundled.FletBundledCatalog.ReadShippedFile("std.actors/actors.flet") ??
+        throw new InvalidOperationException("The std.actors source is missing from the Froglet assembly."));
 
     /// <inheritdoc />
     public string ModuleName => Name;

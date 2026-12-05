@@ -33,8 +33,8 @@ public sealed class NativeContractTests : IDisposable
 
     public static TheoryData<string> FirstPartyContracts() => new()
     {
-        Path.Combine("Froglet", "Interfaces", "std.fleti"),
-        Path.Combine("Froglet", "Interfaces", "http.fleti"),
+        Path.Combine("Bundled", "std.core", "interfaces", "std.fleti"),
+        Path.Combine("Bundled", "std.http", "interfaces", "http.fleti"),
         Path.Combine("EngineContracts", "core.fleti"),
         Path.Combine("EngineContracts", "studio.fleti"),
     };

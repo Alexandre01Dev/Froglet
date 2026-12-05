@@ -1,0 +1,11 @@
+project std.memory {
+    bundled
+    description = "Collect cycles now or for a bounded time, the bytes a program holds, and its memory pressure"
+    license     = "Froglet"
+    modules       std.memory
+    internal      nativememory
+    implementation {
+        generated = "Froglet.StandardLibrary.Memory.StandardMemoryModule"
+        module    = "Froglet.StandardLibrary.Memory.NativeMemoryModule"
+    }
+}

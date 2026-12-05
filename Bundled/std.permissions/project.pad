@@ -1,0 +1,9 @@
+project std.permissions {
+    bundled
+    description = "Ask the system at run time for a device capability the manifest requests"
+    license     = "Froglet"
+    modules       std.permissions
+    implementation {
+        generated = "Froglet.StandardLibrary.Permissions.StandardPermissionsModule"
+    }
+}

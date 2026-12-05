@@ -41,7 +41,7 @@ public sealed class ContractConstructorTests : IDisposable
     }
 
     private static string HttpContract =>
-        File.ReadAllText(Path.Combine(RepositoryLayout.Root, "Froglet", "Interfaces", "http.fleti"));
+        File.ReadAllText(Path.Combine(RepositoryLayout.Root, "Bundled", "std.http", "interfaces", "http.fleti"));
 
     /// <summary>The host the language server builds for a project whose contracts declare <paramref name="contract"/>.</summary>
     private static FletHost ContractHost(string contract, string moduleName) =>

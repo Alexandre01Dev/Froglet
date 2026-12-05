@@ -1,0 +1,12 @@
+// The module is still named http; it becomes std.http, with http kept as an alias
+// (Docs/DESIGN-BUNDLED-PACKAGES.md §4.3, question Q2).
+project std.http {
+    bundled
+    description = "A small HTTP/1.1 server whose routes are Froglet functions"
+    license     = "Froglet"
+    capabilities  net
+    modules       http
+    implementation {
+        module = "Froglet.StandardLibrary.Http.HttpFletModule"
+    }
+}

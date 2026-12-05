@@ -23,13 +23,10 @@
          so the C backend emits against exactly the header that ships rather than against a copy of it. -->
     <EmbeddedResource Include="Native/froglet-rt.h" LogicalName="Froglet.Native.froglet-rt.h" />
     <EmbeddedResource Include="Native/froglet-rt.c" LogicalName="Froglet.Native.froglet-rt.c" />
-    <!-- std.sync is Froglet source, served to every host that has std (StandardLibrary/Sync). -->
-    <EmbeddedResource Include="StandardLibrary/Sync/sync.flet" LogicalName="Froglet.StandardLibrary.Sync.sync.flet" />
-    <!-- std.actors and std.streams are Froglet source over std.sync, served the same way. -->
-    <EmbeddedResource Include="StandardLibrary/Actors/actors.flet" LogicalName="Froglet.StandardLibrary.Actors.actors.flet" />
-    <EmbeddedResource Include="StandardLibrary/Streams/streams.flet" LogicalName="Froglet.StandardLibrary.Streams.streams.flet" />
-    <!-- std.workers is Froglet source over the built-in Worker and WorkerChannel (StandardLibrary/Workers). -->
-    <EmbeddedResource Include="StandardLibrary/Workers/workers.flet" LogicalName="Froglet.StandardLibrary.Workers.workers.flet" />
+    <!-- The bundled packages (Docs/DESIGN-BUNDLED-PACKAGES.md): every file of ../Bundled, read by FletBundledCatalog
+         under Froglet.Bundled/<package>/<path>. std.sync, std.actors, std.streams and std.workers are Froglet source
+         served from there to every host that has std. -->
+    <EmbeddedResource Include="../Bundled/**/*" Exclude="../Bundled/*" LogicalName="Froglet.Bundled/%(RecursiveDir)%(Filename)%(Extension)" />
     <EmbeddedResource Include="Native/froglet-rt-mem.h" LogicalName="Froglet.Native.froglet-rt-mem.h" />
     <EmbeddedResource Include="Native/froglet-rt-text.h" LogicalName="Froglet.Native.froglet-rt-text.h" />
     <EmbeddedResource Include="Native/froglet-rt-collections.h" LogicalName="Froglet.Native.froglet-rt-collections.h" />
@@ -37,7 +34,7 @@
     <EmbeddedResource Include="Native/froglet-rt-lib.h" LogicalName="Froglet.Native.froglet-rt-lib.h" />
   </ItemGroup>
   <ItemGroup>
-    <Content Include="Interfaces/*.fleti" Pack="true"
+    <Content Include="../Bundled/std.core/interfaces/std.fleti;../Bundled/std.http/interfaces/http.fleti" Pack="true"
              PackagePath="contentFiles/any/any/Froglet/Interfaces/%(Filename)%(Extension)"
              PackageCopyToOutput="true">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

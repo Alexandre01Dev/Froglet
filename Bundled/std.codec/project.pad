@@ -1,0 +1,10 @@
+// The module is still named codec; it becomes std.codec, with codec kept as an alias (question Q2).
+project std.codec {
+    bundled
+    description = "Values to bytes and back through the codecs a host knows, by name: Json, Binary, Raw"
+    license     = "Froglet"
+    modules       codec
+    implementation {
+        module = "Froglet.Fory.Codecs.CodecFletModule"
+    }
+}
