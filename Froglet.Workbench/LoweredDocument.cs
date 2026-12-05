@@ -92,17 +92,15 @@ public static class WorkbenchEngine
         string? runtimeInclude = language.RuntimePath is null
             ? null
             : "../" + Path.GetRelativePath(language.Folder, language.RuntimePath).Replace('\\', '/');
-        WorkbenchLowerer lowerer = new(language, tokens, diagnostics, fileName, runtimeInclude);
-        (string text, List<FletSourceMapSegment> segments) = lowerer.Lower(root);
-        string? froglet = text;
-        FletSourceMap? map = new(generatedPath, source, segments);
-        int cap = Math.Max(MinimumOutputCap, source.Length * OutputFactor);
-        if (text.Length > cap)
+        // The cap is spent as the lowering writes, so a runaway template stops early instead of filling memory.
+        int cap = (int)Math.Min(int.MaxValue / 2, Math.Max(MinimumOutputCap, (long)source.Length * OutputFactor));
+        WorkbenchLowerer lowerer = new(language, tokens, diagnostics, fileName, runtimeInclude, cap);
+        string? froglet = null;
+        FletSourceMap? map = null;
+        if (lowerer.Lower(root) is ({ } text, { } segments))
         {
-            diagnostics.Add(new WorkbenchDiagnostic(WorkbenchCodes.Output,
-                $"the lowering wrote {text.Length} characters, more than {cap}", new TextSpan(0, 0)));
-            froglet = null;
-            map = null;
+            froglet = text;
+            map = new FletSourceMap(generatedPath, source, segments);
         }
 
         return new LoweredDocument
