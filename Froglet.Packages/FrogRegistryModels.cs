@@ -71,7 +71,8 @@ public sealed record FrogSearchHit(
     string Version,
     string? Description,
     IReadOnlyList<string>? Keywords,
-    int VersionCount);
+    int VersionCount,
+    IReadOnlyList<string>? Capabilities = null);
 
 /// <summary>The registry wire format: the same JSON is served over HTTP and stored on disk.</summary>
 [JsonSourceGenerationOptions(

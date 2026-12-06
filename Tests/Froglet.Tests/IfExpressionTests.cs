@@ -237,18 +237,28 @@ public sealed class IfExpressionTests
     }
 
     [Fact]
-    public void Il_ReportsStructuredFallbackForAnIncompatibleClrStackJoin()
+    public void Il_JoinsAnIntAndNullFromAnIfExpressionAsTheVirtualMachineDoes()
     {
+        // The branches leave an Int and a null, which the IL holds differently; both edges into the join convert.
         const string source = "fun pick(flag: Bool): Int? { return if (flag) 7 else null; }";
         FletCompilationResult compilation = Compile(source);
         FletIlCompilationResult il = new FletIlCompiler(compilation.Module!, Host).CompileFunction("pick");
 
-        Assert.False(il.IsSuccess);
-        Assert.Equal(FletIlFallbackCode.ControlFlowStackMismatch, il.Reason?.Code);
+        Assert.True(il.IsSuccess, il.Reason?.ToString());
+        Assert.Equal(FletValue.FromInteger(7), AsValue(il.Function!.Invoke(true)));
+        Assert.Equal(FletValue.Null, AsValue(il.Function!.Invoke(false)));
         using FletVirtualMachine vm = StartVm(compilation);
         Assert.Equal(FletValue.FromInteger(7), vm.InvokeFunction("pick", [FletValue.True]).Value);
         Assert.Equal(FletValue.Null, vm.InvokeFunction("pick", [FletValue.False]).Value);
     }
+
+    private static FletValue AsValue(object? result) => result switch
+    {
+        FletValue value => value,
+        long integer => FletValue.FromInteger(integer),
+        null => FletValue.Null,
+        _ => throw new InvalidOperationException($"Unexpected IL result {result.GetType()}.")
+    };
 
     [Fact]
     public void CompileAndExecute_CoalescingEvaluatesLeftOnceAndFallsBackOnlyOnNull()

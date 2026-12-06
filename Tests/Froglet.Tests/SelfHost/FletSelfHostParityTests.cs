@@ -107,6 +107,43 @@ public sealed class FletSelfHostParityTests
         }
     }
 
+    /// <summary>How many shards <see cref="EveryTestLiteralLexesAndParsesAsInCSharp"/> splits the literal corpus into.</summary>
+    private const int LiteralShards = 4;
+
+    public static TheoryData<int> LiteralShardIndexes => [.. Enumerable.Range(0, LiteralShards)];
+
+    /// <summary>
+    /// Every string literal of the C# tests (<see cref="FletSelfHostTestLiterals"/>), extracted now, so that syntax a new
+    /// test writes only inside a string is compared too. About 6,600 files on the virtual machine: 25 seconds to a minute
+    /// a shard, as the machine is loaded, hence the trait: <c>dotnet test --filter "Category=SelfHostLiterals"</c> runs only this, and
+    /// <c>--filter "FullyQualifiedName~SelfHost&amp;Category!=SelfHostLiterals"</c> leaves it out. Shard
+    /// <paramref name="shard"/> takes every <see cref="LiteralShards"/>th literal.
+    /// </summary>
+    [Theory]
+    [Trait("Category", "SelfHostLiterals")]
+    [MemberData(nameof(LiteralShardIndexes))]
+    public void EveryTestLiteralLexesAndParsesAsInCSharp(int shard)
+    {
+        List<string> literals = FletSelfHostTestLiterals.Extract(Path.Combine(RepositoryRoot(), "Tests", "Froglet.Tests"));
+        Assert.True(literals.Count > 1000, $"Only {literals.Count} literals were found.");
+        string directory = Directory.CreateTempSubdirectory("froglet-selfhost-literals").FullName;
+        try
+        {
+            List<string> files = [];
+            for (int index = shard; index < literals.Count; index += LiteralShards)
+            {
+                string path = Path.Combine(directory, $"{index:D5}.flet");
+                File.WriteAllText(path, literals[index], new UTF8Encoding(false));
+                files.Add(path);
+            }
+            AssertParity(files, directory);
+        }
+        finally
+        {
+            DeleteDirectory(directory);
+        }
+    }
+
     /// <summary>Host/UnicodeTables.flet is what <see cref="GenerateUnicodeTables"/> writes from this .NET.</summary>
     [Fact]
     public void TheUnicodeTablesMatchSystemChar()
@@ -167,6 +204,15 @@ public sealed class FletSelfHostParityTests
             Table("digitRanges", "digits", char.IsDigit) + "}\n";
     }
 
+    /// <summary>
+    /// <paramref name="dump"/> as it reads back from a UTF-8 file, the way the Froglet dump reaches the test. The two
+    /// differ only where the dump holds a lone surrogate: the lexer cuts a character outside the BMP (🐸 in a test
+    /// literal) into two one-unit BadTokens, whose texts are its halves. A Froglet String reaches the port's own code
+    /// only through UTF-8 (Host/Chars.flet, GAPS.md §1), where a lone surrogate is U+FFFD, so the port cannot print it
+    /// either. The token's kind, position and length are still compared as they are.
+    /// </summary>
+    private static string ThroughUtf8(string dump) => Encoding.UTF8.GetString(Encoding.UTF8.GetBytes(dump));
+
     /// <summary>Dumps every file with both compilers, in both modes, and fails on the first files that differ.</summary>
     private static void AssertParity(IReadOnlyList<string> files, string directory)
     {
@@ -185,22 +231,43 @@ public sealed class FletSelfHostParityTests
             for (int index = 0; index < files.Count; index++)
             {
                 string text = File.ReadAllText(files[index], Encoding.UTF8);
-                string expected = mode == "lex" ? FletSelfHostDump.Lex(text, files[index]) : FletSelfHostDump.Parse(text, files[index]);
+                string expected = ThroughUtf8(
+                    mode == "lex" ? FletSelfHostDump.Lex(text, files[index]) : FletSelfHostDump.Parse(text, files[index]));
                 string actual = File.ReadAllText(Path.Combine(directory, $"{mode}-{index}.flet.txt"), Encoding.UTF8);
                 if (expected == actual)
                     continue;
-                string[] expectedLines = expected.Split('\n');
-                string[] actualLines = actual.Split('\n');
-                int line = 0;
-                while (line < expectedLines.Length && line < actualLines.Length && expectedLines[line] == actualLines[line])
-                    line++;
-                differences.Add($"{mode} {files[index]} line {line + 1}:\n  C#:      " +
-                    (line < expectedLines.Length ? expectedLines[line] : "<end>") + "\n  Froglet: " +
-                    (line < actualLines.Length ? actualLines[line] : "<end>"));
+                differences.Add($"{mode} {FirstDifference(files[index], expected, actual)}");
             }
             Assert.True(differences.Count == 0,
                 $"{differences.Count} of {files.Count} dumps differ:\n" + string.Join("\n", differences.Take(10)));
         }
+    }
+
+    /// <summary>
+    /// The first line where two dumps differ, and around the first column where they part: a dump line can be long (a
+    /// token's text, a whole file), so its start alone may not show the difference.
+    /// </summary>
+    internal static string FirstDifference(string path, string expected, string actual)
+    {
+        string[] expectedLines = expected.Split('\n');
+        string[] actualLines = actual.Split('\n');
+        int line = 0;
+        while (line < expectedLines.Length && line < actualLines.Length && expectedLines[line] == actualLines[line])
+            line++;
+        string expectedLine = line < expectedLines.Length ? expectedLines[line] : "<end>";
+        string actualLine = line < actualLines.Length ? actualLines[line] : "<end>";
+        int column = 0;
+        while (column < expectedLine.Length && column < actualLine.Length && expectedLine[column] == actualLine[column])
+            column++;
+        return $"{path} line {line + 1}, column {column + 1}:\n  C#:      " + Window(expectedLine, column) +
+               "\n  Froglet: " + Window(actualLine, column);
+    }
+
+    private static string Window(string line, int column)
+    {
+        int start = Math.Max(0, column - 80);
+        int end = Math.Min(line.Length, column + 120);
+        return (start > 0 ? "..." : "") + line[start..end] + (end < line.Length ? "..." : "");
     }
 
     /// <summary>Compiles a call of Driver.flet's runList next to it and runs it on the virtual machine.</summary>

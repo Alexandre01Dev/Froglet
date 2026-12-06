@@ -15,7 +15,8 @@ public sealed record ManifestMigration(string? Text, string? RenameTo);
 /// The manifest in the editor (<c>project.pad</c>, or <c>froglet.fletproj</c> while it is read; Docs/MANIFEST.md §8):
 /// the reader's own diagnostics at their exact spans, the old manifest's warning and its quick fix
 /// (<see cref="Migration"/>), completion of keys and of the values with a fixed set, hover on keys, and semantic
-/// tokens of the project block.
+/// tokens of the project block. A malformed or contradictory <c>forbid</c> is FLET1526 where it is written, and an
+/// installed package the <c>forbid</c> statements refuse is FLET1747 on the statement that refuses it.
 /// </summary>
 /// <remarks>
 /// The manifest is read as a dependency's is (<see cref="FletProjectManifest.ParsePackageManifest"/>): the server does
@@ -45,7 +46,30 @@ public sealed class ManifestDocumentAnalyzer : IDocumentLanguageAnalyzer
                        $"{FletProjectManifest.DefaultFileName}.",
             });
         }
+        if (result.Manifest is { Forbids.IsEmpty: false } manifest && File.Exists(document.FilePath))
+        {
+            // What is installed, against the buffer's forbid statements: only the refusals, which belong on this file.
+            DiagnosticBag installed = new();
+            FletInstalledPackageSet.Load(manifest, installed);
+            diagnostics.AddRange(installed.Where(diagnostic => diagnostic.Code == "FLET1747").Select(diagnostic =>
+                OnThisDocument(diagnostic, document)));
+        }
         return diagnostics;
+    }
+
+    /// <summary>A diagnostic of this manifest, on the open document's path (the buffer may be unsaved).</summary>
+    private static FrogletDiagnostic OnThisDocument(FrogletDiagnostic diagnostic, TextDocumentState document)
+    {
+        if (!string.Equals(Path.GetFullPath(diagnostic.FilePath), Path.GetFullPath(document.FilePath), StringComparison.OrdinalIgnoreCase))
+        {
+            return diagnostic with
+            {
+                FilePath = document.FilePath,
+                Span = new TextSpan(0, Math.Min(1, document.Content.Length)),
+                Position = new TextPosition(1, 1)
+            };
+        }
+        return diagnostic with { FilePath = document.FilePath };
     }
 
     /// <summary>
@@ -223,6 +247,8 @@ public sealed class ManifestDocumentAnalyzer : IDocumentLanguageAnalyzer
 
     public IReadOnlyList<LanguageCompletion> Complete(TextDocumentState document, ResolvedLanguage language, int offset)
     {
+        if (ForbidCompletion(document.Content, offset) is { } forbidden)
+            return forbidden;
         FletManifestDocument? block = Block(document);
         if (block is null)
         {
@@ -257,6 +283,28 @@ public sealed class ManifestDocumentAnalyzer : IDocumentLanguageAnalyzer
         return [];
     }
 
+    /// <summary>
+    /// After <c>forbid </c>, in either format: the capabilities, then <c>module</c> and <c>package</c>; nothing after
+    /// <c>forbid module </c> or <c>forbid package </c>, whose names are the author's. Null elsewhere.
+    /// </summary>
+    private static IReadOnlyList<LanguageCompletion>? ForbidCompletion(string text, int offset)
+    {
+        offset = Math.Clamp(offset, 0, text.Length);
+        int start = offset == 0 ? 0 : text.LastIndexOf('\n', offset - 1) + 1;
+        string before = text[start..offset].TrimStart();
+        if (!before.StartsWith("forbid ", StringComparison.Ordinal))
+            return null;
+        if (before.StartsWith("forbid module ", StringComparison.Ordinal) || before.StartsWith("forbid package ", StringComparison.Ordinal))
+            return [];
+        return
+        [
+            .. FletCapabilities.All.Select(capability =>
+                new LanguageCompletion(capability, CompletionEntryKind.Keyword, FletCapabilities.Describe(capability))),
+            new LanguageCompletion("module", CompletionEntryKind.Keyword, "forbid module std.process"),
+            new LanguageCompletion("package", CompletionEntryKind.Keyword, "forbid package left_pad")
+        ];
+    }
+
     private static bool LooksEmpty(string text) =>
         text.Split('\n').All(line => line.Trim().Length == 0 || line.TrimStart().StartsWith("//", StringComparison.Ordinal));
 
@@ -277,7 +325,7 @@ public sealed class ManifestDocumentAnalyzer : IDocumentLanguageAnalyzer
         new("registry", CompletionEntryKind.Property, "registry <url>", "the registry dependencies come from."),
         new("edition", CompletionEntryKind.Property, "edition strict", "the language edition: `edition = strict`."),
         new("capabilities", CompletionEntryKind.Keyword, "capabilities net fs", "what the package may use: `capabilities net, fs`."),
-        new("forbid", CompletionEntryKind.Keyword, "forbid net process", "capabilities nobody in the project may use, not even a dependency: `forbid net, process`. Not enforced by this version of Froglet yet, which refuses the manifest rather than ignore it."),
+        new("forbid", CompletionEntryKind.Keyword, "forbid net process", "what nobody in the project may use, not even a dependency: capabilities (`forbid net, process`), host modules (`forbid module std.process`) or packages (`forbid package left_pad`). Refused at `frog add` before download, at `frog update` (the old version is kept) and by the compiler; no command-line option lifts it."),
         new("include", CompletionEntryKind.Keyword, "include std", "native modules available in every file: `include std, core`."),
         new("features", CompletionEntryKind.Module, "feature core.ecs runtime", "language features: `features { core.ecs = [runtime, native] }`."),
         new("extensions", CompletionEntryKind.Property, "package ext/units", "JSON language-extension packages: `extensions = [\"ext/units\"]`."),
