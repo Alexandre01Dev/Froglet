@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Tests LilyFrame's packages against their native libraries: each package's tests (frog test), then its README's
-# example run on each Froglet tier (frog run --vm, --il, --native), which must all print the same thing.
+# Tests LilyFrame's packages against their native libraries: each package's tests (frog test), then every runnable
+# example of its README and docs pages (```froglet run) on each Froglet tier (frog run --vm, --il, --native): each
+# must print its ```output block, or, without one, the same thing on every tier. frog publish does not run them (a
+# package with native code has its examples shown without Run), so this is what keeps the pages true.
 #
 #   Packages/lilyframe/run-tests.sh                   # every package
 #   Packages/lilyframe/run-tests.sh jsbridge host     # the named ones
@@ -34,10 +36,25 @@ export FROG_HOME="$WORK/home"
 unset FROG_REGISTRY FROG_TOKEN
 trap '[[ "${KEEP:-0}" == "1" ]] && echo "kept: $WORK" || rm -rf "$WORK"' EXIT
 
-# The first ```froglet block of a README, as a program.
-example_of() {
-    awk '/^```froglet$/ { inside = 1; next } inside && /^```$/ { exit } inside { print }' "$1"
+# Writes each ```froglet run block of the pages as <dir>/doc_example_NN.flet, the ```output block that follows it
+# (blank lines between allowed) as doc_example_NN.expected, and where it comes from as doc_example_NN.where.
+split_examples() {
+    local dir="$1"; shift
+    awk -v dir="$dir" '
+        FNR == 1 { page = FILENAME; sub(".*/", "", page) }
+        /^```froglet run/ { n++; inside = 1; base = sprintf("%s/doc_example_%02d", dir, n)
+                            printf "" > (base ".flet"); print page ":" FNR > (base ".where"); next }
+        inside && /^```$/ { inside = 0; waiting = 1; next }
+        inside { print > (base ".flet"); next }
+        waiting && /^```output$/ { output = 1; waiting = 0; printf "" > (base ".expected"); next }
+        output && /^```$/ { output = 0; next }
+        output { print > (base ".expected"); next }
+        waiting && NF { waiting = 0 }
+    ' "$@"
 }
+
+# The pages of the C API are what the raw modules and the headers give.
+python3 -I "$HERE/tools/c-api-pages.py" --check
 
 failed=0
 skipped=()
@@ -64,25 +81,39 @@ for name in "${WANTED[@]}"; do
         || { cat "$WORK/$name.install.log"; echo "FAILED install: $name"; failed=1; continue; }
     # frog run and frog test do not map the project's own native library yet (FLET3102): the loader is told where.
     export "$LIBPATH_VAR=$dir/native/$RID${!LIBPATH_VAR:+:${!LIBPATH_VAR}}"
+    # Nor does frog run --native pass it to the linker (-l<lib> without its folder): the compiler driver is told.
+    export LIBRARY_PATH="$dir/native/$RID${LIBRARY_PATH:+:$LIBRARY_PATH}"
     echo "== $name"
     timeout 280 "$FROG" test --plain || { echo "FAILED tests: $name"; failed=1; }
 
-    example_of "$dir/README.md" > "$dir/readme_example.flet"
-    first=""
-    for tier in $TIERS; do
-        out="$WORK/$name.$tier.out"
-        if ! timeout 280 "$FROG" run --plain "--$tier" readme_example.flet > "$out" 2>&1; then
-            echo "FAILED README example on --$tier: $name"; sed 's/^/    /' "$out" | head -20; failed=1; continue
-        fi
-        if [[ -z "$first" ]]; then
-            first="$tier"
-            echo "   README example (--$tier):"; sed 's/^/    /' "$out"
-        elif ! diff -q "$WORK/$name.$first.out" "$out" > /dev/null; then
-            echo "FAILED README example: --$tier prints otherwise than --$first ($name)"
-            diff "$WORK/$name.$first.out" "$out" | head -20; failed=1
-        else
-            echo "   README example (--$tier): the same"
-        fi
+    # Every runnable example of the README and the docs pages (```froglet run), with the ```output block after it.
+    split_examples "$dir" "$dir/README.md" "$dir"/docs/*.md
+    for example in "$dir"/doc_example_*.flet; do
+        [[ -f "$example" ]] || continue
+        base="${example%.flet}"
+        label="$(head -1 "$base.where")"
+        first=""
+        # An example that says "// Not on --<tier> ..." in a comment line of its own is not run on that tier.
+        not_on=" $(sed -n 's|^ *// Not on --\([a-z]*\).*|\1|p' "$example" | tr '\n' ' ')"
+        ran=""
+        for tier in $TIERS; do
+            [[ "$not_on" == *" $tier "* ]] && continue
+            ran="$ran $tier"
+            out="$base.$tier.out"
+            if ! timeout 280 "$FROG" run --plain "--$tier" "$(basename "$example")" > "$out" 2> "$base.$tier.err"; then
+                echo "FAILED example $label on --$tier ($name)"; sed 's/^/    /' "$out" "$base.$tier.err" | head -20
+                failed=1; continue
+            fi
+            if [[ -f "$base.expected" ]] && ! diff -q "$base.expected" "$out" > /dev/null; then
+                echo "FAILED example $label on --$tier ($name): it prints otherwise than its output block"
+                diff "$base.expected" "$out" | head -20; failed=1
+            elif [[ -n "$first" ]] && ! diff -q "$base.$first.out" "$out" > /dev/null; then
+                echo "FAILED example $label: --$tier prints otherwise than --$first ($name)"
+                diff "$base.$first.out" "$out" | head -20; failed=1
+            fi
+            [[ -n "$first" ]] || first="$tier"
+        done
+        echo "   example $label: ran on$ran"
     done
     cd "$HERE"
 done

@@ -1,15 +1,16 @@
-// ui.flet — lilyframe.ui: LilyFrame's UI core (native/lilyframe-ui) for Froglet.
-// lilyframe_ui_raw.flet is the C API as frog bind read it from include/lilyframe_ui.h: regenerated, never edited.
-// This file is written by hand.
-//
-// What this version gives: LilyFrame's SVG engine (an SVG document's natural size, and its picture as RGBA pixels).
-// The rest of the C API (layout batches, retained documents, text, paint lists) passes arrays of structs by pointer,
-// which frog bind cannot bind yet (Packages/lilyframe/README.md, "What is not bound yet"); the raw module still
-// declares what it could bind (versions, contexts and documents made and freed, fonts added and removed).
-//
-// Threads: the SVG functions are stateless and may be called from several threads at once.
+/// LilyFrame's UI core. This version gives its SVG engine: an SVG document's natural size, and its picture as RGBA
+/// pixels.
+///
+/// The rest of the C API (layout batches, retained documents, text, paint lists) passes arrays of structs by pointer,
+/// which frog bind cannot bind yet; the raw module still declares what it could bind (versions, contexts and
+/// documents made and freed, fonts added and removed).
+///
+/// Threads: the SVG functions keep no state and may be called from several threads at once.
 
-import lilyframe_ui_raw.*;
+// Written by hand. ui/lilyframe_ui_raw.flet is the C API as frog bind read it from
+// include/lilyframe_ui.h with the rules in bind.rules: regenerated, never edited.
+
+import lilyframe.ui.lilyframe_ui_raw.*;
 
 /// The C ABI versions the library was built with: the layout core's, the retained document's, text's and SVG's.
 export fun abiVersion(): Int {

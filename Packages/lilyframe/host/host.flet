@@ -1,18 +1,17 @@
-// host.flet — lilyframe.host: LilyFrame's page host (native/lilyframe-host) for Froglet.
-// lilyframe_host_raw.flet is the C API as frog bind read it from include/lilyframe_host.h, with the rules in
-// bind.rules: regenerated, never edited. This file is written by hand.
-//
-// What this version gives: the process's settings for the pages it compiles (colour scheme, device, safe area, memory
-// budget), and a page bundle (.lfb, written by LilyFrameDesktop) opened, laid out at a size and read back: how many
-// quads and clips its draw list holds, its title, its scroll, its cursor, its scripts' navigation requests. Drawing
-// needs the host's engine calls (glyphs, textures) as a table of C function pointers, and the draw list is a C array
-// of structs: neither crosses from Froglet yet, so this version lays pages out without drawing them
-// (Packages/lilyframe/README.md, "What is not bound yet").
-//
-// Threads: a view is used from the thread that opened it, one call at a time (the library refuses others); the
-// memory budget from the thread that made it. Pages are compiled on the calling thread, which needs 1 MiB of stack.
+/// LilyFrame's page host: the process's settings for the pages it compiles (colour scheme, device, safe area, memory
+/// budget), and a page bundle (.lfb, written by LilyFrameDesktop) opened, laid out at a size and read back: how many
+/// quads and clips its draw list holds, its title, its scroll, its cursor, its scripts' navigation requests.
+///
+/// Drawing needs the host's engine calls (glyphs, textures) as a table of C function pointers, and the draw list is a
+/// C array of structs: neither crosses from Froglet yet, so this version lays pages out without drawing them.
+///
+/// Threads: a view is used from the thread that opened it, one call at a time (the library refuses others); the
+/// memory budget from the thread that made it. Pages are compiled on the calling thread, which needs 1 MiB of stack.
 
-import lilyframe_host_raw.*;
+// Written by hand. host/lilyframe_host_raw.flet is the C API as frog bind read it from
+// include/lilyframe_host.h with the rules in bind.rules: regenerated, never edited.
+
+import lilyframe.host.lilyframe_host_raw.*;
 
 /// The C ABI version the library was built with. This package is written for version 3 (`LFH_ABI_VERSION`).
 export fun abiVersion(): Int {
@@ -161,8 +160,9 @@ fun takeText(view: LfhView, which: Int): Result<String, String> {
     return Err("the text kept growing");
 }
 
+/// An open page bundle, made by `openBundle`, freed by `dispose()` (or `using`).
 export class View : Disposable {
-    var raw: LfhView;
+    private var raw: LfhView;
 
     init(raw: LfhView) {
         this.raw = raw;
@@ -229,6 +229,7 @@ export class View : Disposable {
         return done(lfh_view_set_virtual_clock(this.raw, v));
     }
 
+    /// Frees it. Called once, by `using` or by hand.
     fun dispose() {
         this.raw.dispose();
     }

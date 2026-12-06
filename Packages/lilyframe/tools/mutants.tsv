@@ -15,9 +15,8 @@ jsbridge	jsbridge.flet	return Ok(Int(ran));	return Ok(0);
 jsbridge	jsbridge.flet	return lfjs_pending(this.raw) != 0;	return false;
 jsbridge	jsbridge.flet	return Int(lfjs_memory_used(this.raw));	return 0;
 jsbridge	jsbridge.flet	return Int(lfjs_bytecode_hits(this.raw));	return 0;
-jsbridge	jsbridge.flet	if (status == LFJS_INTERRUPTED) {	if (status == 99) {
 jsbridge	jsbridge.flet	return lfjs_error(world, ref length) ?? "the script threw";	return "the script threw";
-jsbridge	jsbridge.flet	return Ok(lfjs_text(this.raw, ref length) ?? "");	return Ok("");
+jsbridge	jsbridge.flet	return Ok(lfjs_text(world, ref length) ?? "");	return Ok("");
 compiler	compiler.flet	if (lfc_abi_version() != 2) {	if (lfc_abi_version() != 3) {
 compiler	compiler.flet	if (!isAbsolute(folder)) {	if (false) {
 compiler	compiler.flet	if (path.startsWith("/") || path.startsWith("\\\\")) {	if (path.startsWith("/")) {
@@ -43,7 +42,22 @@ host	host.flet	return Err(statusText(status) + ": " + path);	return Err(statusTe
 host	host.flet	ColorScheme.Dark => { return done(lfh_set_color_scheme(2)); }	ColorScheme.Dark => { return done(lfh_set_color_scheme(7)); }
 host	host.flet	return done(lfh_set_device(platform, formFactor, t, m));	return Ok(true);
 host	host.flet	return done(lfh_set_safe_area(top, right, bottom, left));	return Ok(true);
-host	host.flet	if (status == LFH_OPEN_FAILED) {	if (status == 99) {
 host	host.flet	if (status == LFH_OK) {	if (true) {
 host	host.flet	return "the host answered ${status}";	return "";
-host	host.flet	if (status == LFH_INVALID_ARGUMENT) {	if (status == 99) {
+webview	webview.flet	if (lfwv_abi_version() != 1) {	if (lfwv_abi_version() != 2) {
+webview	webview.flet	LifeEvent.Suspended => { return 3; },	LifeEvent.Suspended => { return 4; },
+webview	webview.flet	LifeEvent.SuspendFailed => { return 4; },	LifeEvent.SuspendFailed => { return 3; },
+webview	webview.flet	LifeEvent.Navigate => { return 5; }	LifeEvent.Navigate => { return 1; }
+webview	webview.flet	if (c == LFWV_DO_SUSPEND) {	if (c == 99) {
+webview	webview.flet	if (c == LFWV_DO_RESUME) {	if (c == 99) {
+webview	webview.flet	if (c == LFWV_DO_UNLOAD) {	if (c == 99) {
+webview	webview.flet	if (c == LFWV_DO_RESTORE) {	if (c == 99) {
+webview	webview.flet	shown = 1;	shown = 0;
+webview	webview.flet	if (s == LFWV_STATE_SUSPENDED) {	if (s == 99) {
+webview	webview.flet	if (at < 0.0) {	if (at < -1.0) {
+webview	webview.flet	return lfwv_life_watching(this.raw) != 0;	return true;
+webview	webview.flet	lfwv_life_remember(this.raw, toUtf8(address), scroll.x, scroll.y);	lfwv_life_remember(this.raw, toUtf8(address), scroll.y, scroll.x);
+webview	webview.flet	return lfwv_life_address(this.raw, ref length) ?? "";	return "";
+cronet	cronet.flet	if (lfnet_abi_version() != 1) {	if (lfnet_abi_version() != 2) {
+cronet	cronet.flet	return lfnet_chromium_version() ?? "";	return "";
+cronet	cronet.flet	if (netError < -2147483648 || netError > 2147483647) {	if (netError < -2147483648) {

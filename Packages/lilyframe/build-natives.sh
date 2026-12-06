@@ -9,19 +9,16 @@
 # lilyframe.cronet's real library (liblfnet, Chromium's //net) is not built here: no build of it exists. LilyFrame's
 # stand-in (plain HTTP/1.1) is built instead and put in cronet/.native-test/<platform>/, which run-tests.sh uses and
 # frog publish does not pack, so the stand-in is never published.
-# On Windows, run build-natives.ps1 (the same steps, with MSVC's Rust toolchain).
+# On Windows, run build-natives.ps1 (the same steps, with MSVC's Rust toolchain); it also gathers the DLLs in
+# Packages/lilyframe/.natives/win-x64/, a folder to copy as it is to the machine that publishes, where
+#
+#   FROM=/path/to/win-x64 RID=win-x64 Packages/lilyframe/build-natives.sh
+#
+# puts libraries built elsewhere in their packages (each package's native/<RID>/; lfnet, the stand-in, in
+# cronet/.native-test/<RID>/), building nothing.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-LILYFRAME="${LILYFRAME:?set LILYFRAME to a LilyFrame checkout}"
-TARGET="${CARGO_TARGET_DIR:-$LILYFRAME/target}"
-export CARGO_TARGET_DIR="$TARGET"
-
-case "$(uname -s)-$(uname -m)" in
-    Linux-x86_64) RID=linux-x64; PREFIX=lib; SUFFIX=.so ;;
-    Darwin-arm64) RID=osx-arm64; PREFIX=lib; SUFFIX=.dylib ;;
-    *) echo "use build-natives.ps1 on Windows; no LilyFrame build for $(uname -s)-$(uname -m)" >&2; exit 64 ;;
-esac
 
 # package folder : cargo package : library file name stem
 CRATES=(
@@ -31,6 +28,40 @@ CRATES=(
     "webview:lilyframe-webview:lilyframe_webview"
     "host:lilyframe-host:lilyframe_host"
 )
+
+if [[ -n "${FROM:-}" ]]; then
+    RID="${RID:?set RID (win-x64, linux-x64, osx-arm64) with FROM}"
+    case "$RID" in
+        win-*) PREFIX=""; SUFFIX=.dll ;;
+        linux-*) PREFIX=lib; SUFFIX=.so ;;
+        osx-*) PREFIX=lib; SUFFIX=.dylib ;;
+        *) echo "unknown platform $RID" >&2; exit 64 ;;
+    esac
+    for entry in "${CRATES[@]}"; do
+        IFS=: read -r folder crate stem <<< "$entry"
+        file="$FROM/$PREFIX$stem$SUFFIX"
+        [[ -f "$file" ]] || { echo "missing: $file" >&2; exit 1; }
+        mkdir -p "$HERE/$folder/native/$RID"
+        cp "$file" "$HERE/$folder/native/$RID/"
+    done
+    if [[ -f "$FROM/${PREFIX}lfnet$SUFFIX" ]]; then
+        mkdir -p "$HERE/cronet/.native-test/$RID"
+        cp "$FROM/${PREFIX}lfnet$SUFFIX" "$HERE/cronet/.native-test/$RID/"
+    fi
+    for entry in "${CRATES[@]}"; do ls -l "$HERE/${entry%%:*}/native/$RID/"; done
+    exit 0
+fi
+
+LILYFRAME="${LILYFRAME:?set LILYFRAME to a LilyFrame checkout}"
+TARGET="${CARGO_TARGET_DIR:-$LILYFRAME/target}"
+export CARGO_TARGET_DIR="$TARGET"
+echo "== LilyFrame $(git -C "$LILYFRAME" rev-parse HEAD 2>/dev/null || echo '(not a git checkout)')"
+
+case "$(uname -s)-$(uname -m)" in
+    Linux-x86_64) RID=linux-x64; PREFIX=lib; SUFFIX=.so ;;
+    Darwin-arm64) RID=osx-arm64; PREFIX=lib; SUFFIX=.dylib ;;
+    *) echo "use build-natives.ps1 on Windows; no LilyFrame build for $(uname -s)-$(uname -m)" >&2; exit 64 ;;
+esac
 
 for entry in "${CRATES[@]}"; do
     IFS=: read -r folder crate stem <<< "$entry"

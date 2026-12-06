@@ -9,7 +9,7 @@ frog add lilyframe.ui           # the project grants it the ffi capability (frog
 
 ## Example
 
-```froglet
+```froglet run
 import lilyframe.ui.{SvgSize, svgNaturalSize, renderSvg};
 
 String svg = "<svg xmlns='http://www.w3.org/2000/svg' width='40' height='20'><rect width='40' height='20' fill='#2a7'/></svg>";
@@ -23,6 +23,11 @@ match (renderSvg(svg, 80, 40)) {                                // drawn at twic
 }
 ```
 
+```output
+40 x 20
+12800
+```
+
 ## What it gives
 
 | | |
@@ -34,7 +39,7 @@ match (renderSvg(svg, 80, 40)) {                                // drawn at twic
 ## Not bound yet
 
 The rest of the C API (layout batches, retained documents, text, paint lists: 20 functions) passes arrays of structs
-by pointer, which `frog bind` cannot bind yet; `lilyframe_ui_raw.flet` lists each one it skipped and why. What it
+by pointer, which `frog bind` cannot bind yet; the page "The C API" lists each one it skipped and why. What it
 could bind is there: versions, contexts and documents made and freed, fonts added and removed.
 
 ## Threads

@@ -1,15 +1,16 @@
-// compiler.flet — lilyframe.compiler: LilyFrame's HTML/CSS compiler (native/lilyframe-compiler) for Froglet.
-// lilyframe_compiler_raw.flet is the C API as frog bind read it from include/lilyframe_compiler.h, with the rules in
-// bind.rules: regenerated, never edited. This file is written by hand.
-//
-// A static site's page is compiled as LilyFrameDesktop compiles it, in a window of the given size, into the core's
-// node records. What this version can say: whether the page compiled, and how many bytes each section holds. The
-// bytes themselves are not readable from Froglet yet: the library hands back a pointer and a length, which frog
-// bind binds as a Pointer (Packages/lilyframe/README.md, "What is not bound yet").
-//
-// Threads: any thread; a page is used by one thread at a time.
+/// LilyFrame's HTML and CSS compiler: a static site's page compiled, as LilyFrameDesktop compiles it, in a window of
+/// the given size, into the node records LilyFrame's UI core lays out.
+///
+/// What this version can say: whether the page compiled, and how many bytes each section holds. The bytes themselves
+/// are not readable from Froglet yet: the library hands back a pointer and a length, which frog bind binds as a bare
+/// pointer.
+///
+/// Threads: any thread; a page is used by one thread at a time.
 
-import lilyframe_compiler_raw.*;
+// Written by hand. compiler/lilyframe_compiler_raw.flet is the C API as frog bind read it from
+// include/lilyframe_compiler.h with the rules in bind.rules: regenerated, never edited.
+
+import lilyframe.compiler.lilyframe_compiler_raw.*;
 
 /// The C ABI version the library was built with. This package is written for version 2 (`LFC_ABI_VERSION`).
 export fun abiVersion(): Int {
@@ -70,8 +71,9 @@ export fun compileSite(folder: String, page: String?, width: Float, height: Floa
     return Ok(Page(raw));
 }
 
+/// A compiled page, made by `compileSite`, freed by `dispose()` (or `using`).
 export class Page : Disposable {
-    var raw: LfcPage;
+    private var raw: LfcPage;
 
     init(raw: LfcPage) {
         this.raw = raw;
@@ -89,6 +91,7 @@ export class Page : Disposable {
         return Int(length);
     }
 
+    /// Frees what the compiler made. Called once, by `using` or by hand.
     fun dispose() {
         this.raw.dispose();
     }

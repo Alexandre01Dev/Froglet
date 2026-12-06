@@ -41,9 +41,10 @@ The life is pure logic over the caller's clock, the same on every system.
 
 ## Not bound yet
 
-The view itself (`lfwv_view_*`) is in `lilyframe_webview_raw.flet` but not wrapped: showing a page needs
-`lfwv_view_load` and reading its events `lfwv_view_poll`, which pass structs by pointer, which `frog bind` cannot bind
-yet. A life's own settings (`lfwv_life_new`'s config) wait for the same reason: `newLife()` takes the defaults.
+The view itself (`lfwv_view_*`) is in the raw module `lilyframe.webview.lilyframe_webview_raw` but not wrapped:
+showing a page needs `lfwv_view_load` and reading its events `lfwv_view_poll`, which pass structs by pointer, which
+`frog bind` cannot bind yet. A life's own settings (`lfwv_life_new`'s config) wait for the same reason: `newLife()`
+takes the defaults.
 
 ## Threads, systems
 

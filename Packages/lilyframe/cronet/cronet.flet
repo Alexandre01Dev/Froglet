@@ -1,15 +1,16 @@
-// cronet.flet — lilyframe.cronet: Chromium's network stack as LilyFrame packages it (lfnet.h) for Froglet.
-// lfnet_raw.flet is the C API as frog bind read it from include/lfnet.h, with the rules in bind.rules: regenerated,
-// never edited. This file is written by hand.
-//
-// What this version gives: the library's versions, Chromium's names of its net errors, and an engine (connection
-// pools, QUIC sessions, the cache) started with every default and stopped. Starting a request needs
-// lfnet_request_start, which takes its options as a struct by pointer, which frog bind cannot bind yet
-// (Packages/lilyframe/README.md, "What is not bound yet"): until it can, this package fetches nothing.
-//
-// Threads: the library runs its own network thread; an engine and its requests may be used from any thread.
+/// Chromium's network stack as LilyFrame packages it (lfnet.h). This version gives the library's versions,
+/// Chromium's names of its net errors, and an engine (connection pools, QUIC sessions, the cache) started with every
+/// default and stopped.
+///
+/// Starting a request needs lfnet_request_start, which takes its options as a struct by pointer, which frog bind
+/// cannot bind yet: until it can, this package fetches nothing.
+///
+/// Threads: the library runs its own network thread; an engine and its requests may be used from any thread.
 
-import lfnet_raw.*;
+// Written by hand. cronet/lfnet_raw.flet is the C API as frog bind read it from
+// include/lfnet.h with the rules in bind.rules: regenerated, never edited.
+
+import lilyframe.cronet.lfnet_raw.*;
 
 /// The C ABI version the library was built with. This package is written for version 1 (`LFNET_ABI_VERSION`).
 export fun abiVersion(): Int {
@@ -62,8 +63,9 @@ export fun startEngine(): Result<Engine, String> {
     return Ok(Engine(raw));
 }
 
+/// A network engine, made by `startEngine`: one Chromium network context on the library's network thread.
 export class Engine : Disposable {
-    var raw: LfnetEngine;
+    private var raw: LfnetEngine;
 
     init(raw: LfnetEngine) {
         this.raw = raw;

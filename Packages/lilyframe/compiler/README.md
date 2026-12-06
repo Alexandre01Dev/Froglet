@@ -34,7 +34,8 @@ match (compileSite("/srv/my-site", null, 1280.0, 800.0)) {     // index.html, fo
 | `isAbsolute(path)` | the check `compileSite` makes before the library sees the path |
 | `abiVersion()` | the library's C ABI (this package: 2) |
 
-The raw module, `lilyframe_compiler_raw.flet`, has the header's five functions (`frog bind`, rules in `bind.rules`).
+The raw module, `lilyframe.compiler.lilyframe_compiler_raw`, has the header's five functions (`frog bind`, rules in
+`bind.rules`); the page "The C API" documents it.
 
 ## Ownership, threads
 

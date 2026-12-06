@@ -25,7 +25,7 @@ match (openBundle("/srv/app/page.lfb")) {
             print(view.title());
         }
     },
-    Err(message) => { print(message); }   // the bundle could not be read, or the core refused its page: /srv/app/page.lfb
+    Err(message) => { print(message); }   // "the bundle could not be read, …: /srv/app/page.lfb"
 }
 ```
 
@@ -49,7 +49,7 @@ match (openBundle("/srv/app/page.lfb")) {
   bundle written beforehand.
 - **Events** (pointer, keys, text, window state), the inspector, `lfh_memory_stats`: structs by pointer.
 
-`lilyframe_host_raw.flet` lists each skipped function and why.
+The page "The C API" (the raw module `lilyframe.host.lilyframe_host_raw`) lists each skipped function and why.
 
 ## Ownership, threads
 

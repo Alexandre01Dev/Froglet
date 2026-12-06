@@ -1,22 +1,23 @@
-// jsbridge.flet — lilyframe.jsbridge: LilyFrame's JavaScript worlds (QuickJS, and optionally an emulated DOM).
-// lilyframe_jsbridge_raw.flet is the C API as frog bind read it from include/lilyframe_jsbridge.h, with the rules in
-// bind.rules: regenerated, never edited. This file is written by hand; nothing outside it sees a status code.
-//
-// A world is one QuickJS runtime and context of its own: no file, network or process access unless granted, a
-// memory limit, a stack limit, a time budget per call. Froglet cannot pass a function to C yet, so a world made here
-// has no host callback: what its scripts ask of a host (console, fetch, script.load, focus) is refused, and its
-// workers' news is read with `pending()` rather than signalled. Everything else of the C API is here.
-//
-// Threads: a world is used from the thread that made it, one call at a time.
+/// LilyFrame's JavaScript worlds: QuickJS, and optionally LilyFrame's emulated DOM.
+///
+/// A world is one QuickJS runtime and context of its own: no file, network or process access unless granted, a
+/// memory limit, a stack limit, a time budget per call. Froglet cannot pass a function to C yet, so a world made here
+/// has no host callback: what its scripts ask of a host (console, fetch, script.load, focus) is refused, and its
+/// workers' news is read with `pending()` rather than signalled.
+///
+/// Threads: a world is used from the thread that made it, one call at a time.
 
-import lilyframe_jsbridge_raw.*;
+// Written by hand. jsbridge/lilyframe_jsbridge_raw.flet is the C API as frog bind read it from
+// include/lilyframe_jsbridge.h with the rules in bind.rules: regenerated, never edited.
+
+import lilyframe.jsbridge.lilyframe_jsbridge_raw.*;
 
 /// The C ABI version the library was built with. This package is written for version 1 (`LFJS_ABI_VERSION`).
 export fun abiVersion(): Int {
     return Int(lfjs_abi_version());
 }
 
-/// The JavaScript engine and its version, as the library names it ("quickjs-ng 0.18.0", for example).
+/// The JavaScript engine's version as the library gives it: "0.18.0" for quickjs-ng 0.18.0, the default build.
 export fun engineVersion(): String {
     return lfjs_engine_version() ?? "";
 }
@@ -66,8 +67,18 @@ fun describe(world: Lfjs, status: Int32): String {
     return "the JS bridge answered ${status}";
 }
 
+/// An evaluation's text when it succeeded, else what its status means.
+fun finished(world: Lfjs, status: Int32): Result<String, String> {
+    if (status == LFJS_OK) {
+        UInt64 length = 0;
+        return Ok(lfjs_text(world, ref length) ?? "");
+    }
+    return Err(describe(world, status));
+}
+
+/// A JavaScript world, made by `open`: one QuickJS runtime and context, freed by `dispose()` (or `using`).
 export class World : Disposable {
-    var raw: Lfjs;
+    private var raw: Lfjs;
 
     init(raw: Lfjs) {
         this.raw = raw;
@@ -95,17 +106,17 @@ export class World : Disposable {
     /// Runs a script and gives its completion value as text, as JavaScript's String() writes it ("2,4,6" for an
     /// array), "" for undefined.
     fun eval(code: String): Result<String, String> {
-        return this.finish(lfjs_eval(this.raw, toUtf8(code), "<froglet>", 0));
+        return finished(this.raw, lfjs_eval(this.raw, toUtf8(code), "<froglet>", 0));
     }
 
     /// Runs a module (its imports are refused: a world made here has no host to load them).
     fun evalModule(code: String, filename: String): Result<String, String> {
-        return this.finish(lfjs_eval(this.raw, toUtf8(code), filename, 1));
+        return finished(this.raw, lfjs_eval(this.raw, toUtf8(code), filename, 1));
     }
 
     /// Calls a global function, or one of the emulated DOM's `__lily_` functions, with one string argument.
     fun call(name: String, argument: String): Result<String, String> {
-        return this.finish(lfjs_call(this.raw, name, toUtf8(argument)));
+        return finished(this.raw, lfjs_call(this.raw, name, toUtf8(argument)));
     }
 
     /// Runs the promise jobs that are due and gives how many ran (QuickJS counts them; V8's bridge says 0). Err when
@@ -133,14 +144,7 @@ export class World : Disposable {
         return Int(lfjs_bytecode_hits(this.raw));
     }
 
-    fun finish(status: Int32): Result<String, String> {
-        if (status == LFJS_OK) {
-            UInt64 length = 0;
-            return Ok(lfjs_text(this.raw, ref length) ?? "");
-        }
-        return Err(describe(this.raw, status));
-    }
-
+    /// Frees the world and everything its scripts made. Called once, by `using` or by hand.
     fun dispose() {
         this.raw.dispose();
     }

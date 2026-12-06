@@ -1,16 +1,16 @@
-// webview.flet — lilyframe.webview: LilyFrame's native web view (native/lilyframe-webview) for Froglet.
-// lilyframe_webview_raw.flet is the C API as frog bind read it from include/lilyframe_webview.h, with the rules in
-// bind.rules: regenerated, never edited. This file is written by hand.
-//
-// What this version gives: the life cycle that decides when a web view starts, sleeps and goes (pure logic over the
-// caller's clock, the same on every system), and whether a web view can start on this machine. The view itself
-// (lfwv_view_*) is in the raw module but not wrapped yet: showing a page needs lfwv_view_load and reading its events
-// lfwv_view_poll, which pass structs by pointer, which frog bind cannot bind yet (Packages/lilyframe/README.md).
-// Web views run on Windows (WebView2); on macOS and Linux `unavailable()` says why not.
-//
-// Threads: a Life is used by one thread at a time.
+/// LilyFrame's native web view. This version gives the life cycle that decides when a web view starts, sleeps and
+/// goes (pure logic over the caller's clock, the same on every system), and whether a web view can start here.
+///
+/// The view itself (lfwv_view_*) is in the raw module but not wrapped yet: showing a page needs lfwv_view_load and
+/// reading its events lfwv_view_poll, which pass structs by pointer, which frog bind cannot bind yet. Web views run
+/// on Windows (WebView2); on macOS and Linux `unavailable()` says why not.
+///
+/// Threads: a Life is used by one thread at a time.
 
-import lilyframe_webview_raw.*;
+// Written by hand. webview/lilyframe_webview_raw.flet is the C API as frog bind read it from
+// include/lilyframe_webview.h with the rules in bind.rules: regenerated, never edited.
+
+import lilyframe.webview.lilyframe_webview_raw.*;
 
 /// The C ABI version the library was built with. This package is written for version 1 (`LFWV_ABI_VERSION`).
 export fun abiVersion(): Int {
@@ -110,8 +110,9 @@ export fun newLife(): Result<Life, String> {
     return Ok(Life(raw));
 }
 
+/// A web view's life, made by `newLife`, freed by `dispose()` (or `using`).
 export class Life : Disposable {
-    var raw: LfwvLife;
+    private var raw: LfwvLife;
 
     init(raw: LfwvLife) {
         this.raw = raw;
@@ -182,6 +183,7 @@ export class Life : Disposable {
         return Scroll(x: x, y: y);
     }
 
+    /// Frees it. Called once, by `using` or by hand.
     fun dispose() {
         this.raw.dispose();
     }

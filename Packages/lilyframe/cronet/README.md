@@ -38,7 +38,7 @@ match (startEngine()) {
 `lfnet_request_start` takes its options (url, method, headers, body) as a struct by pointer with text fields, and the
 engine's own options are the same kind of struct: `frog bind` cannot bind either yet, so no request can start and an
 engine takes the defaults. The request functions that follow a start (`wait_head`, `read`, `resume`, `cancel`) are in
-`lfnet_raw.flet`, ready for then.
+`lilyframe.cronet.lfnet_raw` (the page "The C API"), ready for then.
 
 ## Native library
 

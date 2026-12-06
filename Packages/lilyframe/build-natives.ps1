@@ -55,6 +55,15 @@ $testDest = Join-Path $here "cronet\.native-test\$rid"
 New-Item -ItemType Directory -Force $testDest | Out-Null
 Copy-Item (Join-Path $target 'release\examples\lfnet_stand_in.dll') (Join-Path $testDest 'lfnet.dll') -Force
 
+# Every DLL in one folder too, to copy as it is to the machine that publishes, where
+# `FROM=<that folder> RID=win-x64 Packages/lilyframe/build-natives.sh` puts each in its package.
+$gathered = Join-Path $here ".natives\$rid"
+New-Item -ItemType Directory -Force $gathered | Out-Null
+foreach ($c in $crates) { Copy-Item (Join-Path $here "$($c[0])\native\$rid\$($c[2]).dll") $gathered -Force }
+Copy-Item (Join-Path $testDest 'lfnet.dll') $gathered -Force
+Write-Output "== LilyFrame $(git -C $lilyframe rev-parse HEAD)"
+Write-Output "== gathered in $gathered"
+
 Write-Output "== native\$rid"
 foreach ($c in $crates) { Get-ChildItem (Join-Path $here "$($c[0])\native\$rid") | Format-Table Name, Length -HideTableHeaders }
 Get-ChildItem $testDest | Format-Table Name, Length -HideTableHeaders

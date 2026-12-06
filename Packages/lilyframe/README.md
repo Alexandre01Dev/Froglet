@@ -40,10 +40,29 @@ function it skipped:
 They are reported to the `frog bind` work; when it can, `frog bind --out .` in each folder regenerates the raw module
 and the facades grow.
 
-**Regenerating a raw module.** `frog bind --out .` in a package's folder rewrites `<lib>_raw.flet`, `abi_check.c` and
-`bind.rules` (the same bytes as committed, checked on 06/12), and also writes `froglet.fletproj` and `<lib>.flet`, its
-own manifest and facade: delete those two, `project.pad` and the hand-written facade are the package's.
-`frog bind --check` cannot run here yet, because it looks for `froglet.fletproj`.
+**Where the raw module lives.** A package's other modules are imported as `lilyframe.<name>.<module>` and read from
+the folder named after the package, so each raw module is `<name>/<lib>_raw.flet`: the facade imports it as
+`lilyframe.<name>.<lib>_raw`, and so can a program that needs a function the facade does not wrap (checked from a
+project that installed the package from a folder registry, on `--vm` and `--native`).
+
+**Regenerating a raw module.** `frog bind --out .` in a package's folder rewrites `<lib>_raw.flet` beside
+`project.pad`, `abi_check.c` and `bind.rules` (the same bytes as committed, checked on 06/12), and also writes
+`froglet.fletproj` and `<lib>.flet`, its own manifest and facade: move `<lib>_raw.flet` into `<name>/` and delete the
+other two (`project.pad` and the hand-written facade are the package's). `frog bind --check` cannot run here yet,
+because it looks for `froglet.fletproj`. Then `python3 -I tools/c-api-pages.py` writes the pages of the C API again.
+
+## Documentation
+
+Each package documents itself as frogpkg shows it: its README as the first page, then `docs/01-guide.md` (what it is
+for, how it works, what is not bound, threads and platforms), `docs/02-examples.md` (one example per public
+declaration, with what it prints) and `docs/03-c-api.md` (the raw module, written by `tools/c-api-pages.py` from it
+and the C header). `frog doc`'s API lists the raw module too, but by signature only: the header's comments reach the
+raw module as `//`, which `frog doc` does not read, and the rules applied are not there. `frog doc` in a package's
+folder shows the result in `.frog/doc` (checked: four pages and two modules a package).
+
+A package with native code has its examples shown without a Run button, and `frog publish` does not run them:
+`run-tests.sh` runs every `froglet run` block of the README and the pages on each tier, and compares what it prints
+with the `output` block under it.
 
 ## Ownership, threads, callbacks
 
@@ -70,13 +89,15 @@ the real library is built.
 
 ```sh
 LILYFRAME=~/src/lilyframe Packages/lilyframe/build-natives.sh   # each library into <package>/native/<platform>/
-Packages/lilyframe/run-tests.sh                                 # frog test in each, then its README example on --vm, --il, --native
+Packages/lilyframe/run-tests.sh                                 # frog test, then every runnable example on each tier
 ```
 
 `run-tests.sh` works in a temporary folder with its own `FROG_HOME`. Two things it does that a package's user does
 not have to: it writes the compiler tests' site folder as an absolute path (`compiler/testdata/site_folder.flet`
-stays empty here), and it tells the system's loader where the package's own library is, because `frog run` and `frog
-test` do not map a project's own native library yet (FLET3102).
+stays empty here), and it tells the system's loader and the C compiler where the package's own library is, because
+`frog run`, `frog test` and `frog run --native` do not find a project's own native library yet (FLET3102, and `-l`
+without its folder). A project that installed the package is not concerned: its `frog run` finds the library on
+`--vm` and `--native` (checked from a folder registry).
 
 ## Licences
 
