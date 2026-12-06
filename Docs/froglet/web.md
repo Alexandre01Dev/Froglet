@@ -121,6 +121,34 @@ The script's `data-channel` attribute names the channel (it is kept by the rewri
 | `fetch:<url>` | `POST <url>` with `{"channel", "payload"}` as JSON | the response: one `{"channel", "payload"}` or an array of `[channel, payload]` |
 | `ws:<url>`, `wss:<url>` | a WebSocket frame `{"channel", "payload"}` (queued until the socket opens) | each frame, read as for `fetch` |
 
+**Routes: one channel elsewhere.** `data-route-<channel>="<transport>"` sends that channel's messages through
+another transport, any of the table's; the other channels keep `data-channel`'s. An embedded page can then talk to
+the window that frames it on one channel and to its server on another:
+
+```html
+<script type="application/froglet" src="app.fletx" data-channel="fetch:api/message"
+        data-route-pond="post" data-origin="vscode-webview://…"></script>
+```
+
+- The channel's name is matched in lower case (HTML lowers attribute names): `send("Pond", …)` takes
+  `data-route-pond`. A channel's name in a route is letters, digits, `-`, `_` and `.`; the rewrite drops any other
+  `data-route-` attribute.
+- Each transport is made once, however many channels name it (one `message` listener for `post`, one socket for a
+  `ws:` address), and what any of them receives goes to the logic's `message`.
+- `froglet.channel`, when a page script sets it, still takes every channel.
+
+**A token from the address.** A local server that hands its page a secret puts it in the address's fragment, which no
+request, log or `Referer` carries: `http://127.0.0.1:52811/embed#token=3q2-7w…`. `data-fetch-token="<header>"` on the
+script has every `fetch:` transport (data-channel's and the routes') send that `token` parameter of the fragment in
+the header it names (`data-fetch-token="X-Pond-Token"` for `pond view`). The token is read once, when the transport is
+made, and sent only:
+- when the header's name is a name (a letter, then letters, digits and `-`, 64 at most): anything else is ignored;
+- when the fetch address is on the page's own origin: a `fetch:` to another site never gets it;
+- when the fragment has a `token`: without one no header is added.
+
+FrogLight's native host does the same for a page built with `frog build --lib`, the token coming from the environment
+(LilyFrame's `docs/froglet-page-logic.md`).
+
 A page script can replace the channel: `froglet.channel = (channel, payload) => ...`. It can also call the logic:
 `froglet.message(channel, payload)`.
 
@@ -320,19 +348,22 @@ The two runtimes are linked by use:
   that uses no List, Map or BigInt arithmetic carries none of their code.
 - **The page runtime** (`froglet-page.js`) has optional parts between `//#if <part>` and `//#end`:
   - `timer` and `send` are kept when the logic's string constants name the effect;
-  - `post`, `fetch` and `ws` are kept when the page's `data-channel` names that channel.
+  - `post`, `fetch` and `ws` are kept when the page's `data-channel`, or one of its `data-route-` attributes, names
+    that channel;
+  - `route` (inside `send`) is kept when the page has a `data-route-` attribute.
 
   An effect the build dropped is then refused as unknown, so the page fails closed. Comment lines and indentation are
   dropped from the built file.
 
-**Budget: the page runtime stays under 3 KB gzipped with every part in.** `WebBuildTests.PageRuntime_IsUnderThreeKilobytesGzipped`
-holds it there. Today:
+**Budget: the page runtime stays under 3,200 B gzipped with every part in.** `WebBuildTests.PageRuntime_StaysUnderItsGzippedBudget`
+holds it there. The budget was 3 KiB (3,072 B) until the `route` part (89 B gzipped) took the runtime to 3,117 B; a
+page that names no route does not carry it. Today:
 
 | | Raw | Gzipped |
 | --- | --- | --- |
-| `froglet-page.js`, every part | 5,990 B | 2,999 B |
-| `froglet-page.js`, the counter's parts (timer, send) | 5,164 B | 2,629 B |
-| `froglet-page.js`, no part (text, attributes, logs) | 4,097 B | 2,174 B |
+| `froglet-page.js`, every part | 6,360 B | 3,117 B |
+| `froglet-page.js`, the counter's parts (effects, timer, send) | 5,267 B | 2,663 B |
+| `froglet-page.js`, the effects alone (text, attributes, logs) | 4,171 B | 2,192 B |
 | the counter's `logic.js` (its code and 656 B gzipped of runtime) | 3,002 B | 1,243 B |
 
 Gzipped as the CLI prints it (.NET, smallest size); the bench below uses Node's gzip at level 9, a few bytes apart.

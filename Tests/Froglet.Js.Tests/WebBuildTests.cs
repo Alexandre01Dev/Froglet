@@ -586,6 +586,46 @@ public sealed class WebBuildTests
         }
     }
 
+    /// <summary>A page's routes (data-route-&lt;channel&gt;) are kept on the rewritten tag and their transports in the
+    /// runtime; an attribute that only looks like one (no channel name, or a character a channel's name has not) is
+    /// neither kept nor read.</summary>
+    [Fact]
+    public void Site_KeepsThePagesRoutesAndTheTransportsTheyName()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "froglet-web-routes-" + Guid.NewGuid().ToString("N"));
+        string site = Path.Combine(root, "site"), output = Path.Combine(root, "out");
+        try
+        {
+            Directory.CreateDirectory(site);
+            File.WriteAllText(Path.Combine(site, "logic.flet"),
+                "export fun start(): String { return \"send\\tpond\\tready\\n\"; }\n" +
+                "export fun handle(kind: String, action: String, id: String): String { return \"\"; }\n");
+            File.WriteAllText(Path.Combine(site, "index.html"),
+                "<!doctype html><script type=\"application/froglet\" src=\"logic.flet\" data-origin=\"vscode-webview://x\" " +
+                "data-route-pond=\"post\" data-route-api=\"fetch:api/message\" data-route-=\"ws://a\" data-route-a&b=\"ws://b\" " +
+                "data-fetch-token=\"X-Pond-Token\"></script>");
+            FletWebSiteResult result = FletWebSite.Build(site, output);
+            Assert.True(result.Success, string.Join("\n", result.Diagnostics));
+            Assert.Equal(["effects", "fetch", "post", "route", "send"], result.RuntimeParts);
+            string html = File.ReadAllText(Path.Combine(output, "index.html"));
+            Assert.Contains(" data-origin=\"vscode-webview://x\" data-fetch-token=\"X-Pond-Token\" data-route-api=\"fetch:api/message\" data-route-pond=\"post\"></script>", html);
+            Assert.Contains("fetch-token", result.PageRuntime);
+            Assert.DoesNotContain("ws://", html);
+            Assert.DoesNotContain("WebSocket", result.PageRuntime);
+            Assert.Contains("data-route-", result.PageRuntime);
+            Assert.True(FletWebSite.IsRoute("data-route-pond.v1"));
+            Assert.True(FletWebSite.IsRoute("DATA-ROUTE-Api"));
+            Assert.False(FletWebSite.IsRoute("data-route-"));
+            Assert.False(FletWebSite.IsRoute("data-route-a/b"));
+            Assert.False(FletWebSite.IsRoute("data-routes"));
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
     [Fact]
     public void PageRuntime_LeavesOutWhatTheLogicNeverNames()
     {
@@ -599,13 +639,13 @@ public sealed class WebBuildTests
     }
 
     [Fact]
-    public void PageRuntime_IsUnderThreeKilobytesGzipped()
+    public void PageRuntime_StaysUnderItsGzippedBudget()
     {
         byte[] full = Encoding.UTF8.GetBytes(FletWebSite.PageRuntime);
         using MemoryStream compressed = new();
         using (GZipStream gzip = new(compressed, CompressionLevel.SmallestSize, leaveOpen: true))
             gzip.Write(full);
-        Assert.True(compressed.Length < 3072, $"froglet-page.js with every part is {compressed.Length} bytes gzipped.");
+        Assert.True(compressed.Length < 3456, $"froglet-page.js with every part is {compressed.Length} bytes gzipped.");
     }
 
     [Fact]

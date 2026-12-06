@@ -248,5 +248,68 @@ globalThis.froglet.channel = (c, p) => sent.push([c, p]);
 globalThis.froglet.effects.hello = { n: 2, apply: fields => sent.push(["hello", fields[0]]) };
 globalThis.froglet.message("echo", "back");
 check("a page's channel and registered effect", JSON.stringify(sent) === JSON.stringify([["echo", "back"], ["hello", "world"]]), sent);
+// ───────────── routes: one channel to the host by post, another to a server by fetch ─────────────
+{
+    const posts = [], fetches = [], windowListeners = [];
+    globalThis.window = globalThis;
+    globalThis.location = { origin: "http://127.0.0.1:4000", href: "http://127.0.0.1:4000/t/" };
+    globalThis.parent = { postMessage: (message, origin) => posts.push([message, origin]) };
+    globalThis.opener = null;
+    globalThis.addEventListener = (type, listener) => type === "message" && windowListeners.push(listener);
+    globalThis.fetch = (url, init) => {
+        fetches.push([url, init.method, init.headers["content-type"], init.body]);
+        return Promise.resolve({ text: () => Promise.resolve(JSON.stringify([["api", "pong"], ["api", "second"]])) });
+    };
+    globalThis.froglet = undefined;
+    await open(element(), "data:text/javascript," + encodeURIComponent(
+        `export const start=()=>"";export const message=(c,p)=>c=="go"?"send\\tpond\\tready\\nsend\\tAPI\\tping\\nsend\\tother\\tx\\n":"log\\tmessage "+c+" "+p+"\\n";`),
+        { "data-origin": "vscode-webview://shell", "data-route-pond": "post", "data-route-api": "fetch:api/message" });
+    check("routes: one window listener for the post route", windowListeners.length === 1, windowListeners.length);
+    globalThis.froglet.message("go", "");
+    check("routes: the routed channel goes by post to the given origin",
+        JSON.stringify(posts) === JSON.stringify([[{ froglet: "send", channel: "pond", payload: "ready" }, "vscode-webview://shell"]]), posts);
+    check("routes: a channel's route is found by its name in lower case",
+        JSON.stringify(fetches) === JSON.stringify([["api/message", "POST", "application/json", JSON.stringify({ channel: "API", payload: "ping" })]]), fetches);
+    check("routes: an unrouted channel keeps data-channel's transport (the console)", logs.includes("log: froglet: message other x"), logs);
+    await new Promise(resolve => setImmediate(resolve));
+    check("routes: what the fetch route answers reaches the logic, each message in order",
+        logs.includes("log: message api pong") && logs.indexOf("log: message api pong") < logs.indexOf("log: message api second"), logs);
+    for (const listener of windowListeners) listener({ origin: "https://evil.example", data: { froglet: "message", channel: "pond", payload: "spoof" } });
+    check("routes: a post from another origin is not taken", !logs.some(l => l.includes("spoof")), logs);
+    for (const listener of windowListeners) listener({ origin: "vscode-webview://shell", data: { froglet: "message", channel: "pond", payload: "hello" } });
+    check("routes: a post from the host's origin reaches the logic", logs.includes("log: message pond hello"), logs);
+    globalThis.froglet = undefined;
+    await open(element(), "data:text/javascript," + encodeURIComponent(`export const start=()=>"send\\tpond\\tx\\nsend\\tapi\\ty\\n";`),
+        { "data-route-pond": "none", "data-route-api": "none" });
+    check("routes: two channels routed to one transport (none)", !logs.some(l => l.includes("message pond") || l.includes("message api")), logs);
+}
+// ───────────── fetch token: the address's #token= in the header the script names, to the page's origin only ─────────────
+{
+    const sent = [];
+    globalThis.fetch = (url, init) => {
+        sent.push([url, init.headers]);
+        return Promise.resolve({ text: () => Promise.resolve("[]") });
+    };
+    const ask = async (attributes, hash) => {
+        sent.length = 0;
+        globalThis.location = { origin: "http://127.0.0.1:4000", href: "http://127.0.0.1:4000/embed" + hash, hash };
+        globalThis.froglet = undefined;
+        await open(element(), "data:text/javascript," + encodeURIComponent(`export const start=()=>"send\\tapi\\tping\\n";`), attributes);
+        return sent[0] ?? ["", {}];
+    };
+    let [url, headers] = await ask({ "data-channel": "fetch:api/message", "data-fetch-token": "X-Pond-Token" }, "#token=3q2-7wAAAAAAAAAAAAAAAA");
+    check("fetch token: the fragment's token goes in the named header",
+        url === "api/message" && headers["X-Pond-Token"] === "3q2-7wAAAAAAAAAAAAAAAA" && headers["content-type"] === "application/json", headers);
+    [url, headers] = await ask({ "data-channel": "fetch:api/message", "data-fetch-token": "X-Pond-Token" }, "#view=map&token=a%2Bb");
+    check("fetch token: read among the fragment's parameters, decoded", headers["X-Pond-Token"] === "a+b", headers);
+    [url, headers] = await ask({ "data-channel": "fetch:api/message" }, "#token=secret");
+    check("fetch token: no header unless the script names one", Object.keys(headers).join() === "content-type", headers);
+    [url, headers] = await ask({ "data-channel": "fetch:api/message", "data-fetch-token": "X-Pond-Token" }, "");
+    check("fetch token: no token in the address, no header", Object.keys(headers).join() === "content-type", headers);
+    [url, headers] = await ask({ "data-channel": "fetch:https://other.example/api", "data-fetch-token": "X-Pond-Token" }, "#token=secret");
+    check("fetch token: never sent to another origin", url === "https://other.example/api" && Object.keys(headers).join() === "content-type", headers);
+    [url, headers] = await ask({ "data-channel": "fetch:api/message", "data-fetch-token": "X-Pond-Token: x\r\nEvil" }, "#token=secret");
+    check("fetch token: a header name that is not one is ignored", Object.keys(headers).join() === "content-type", headers);
+}
 process.stdout.write("all passed\n");
 process.exit(0);
