@@ -30,7 +30,7 @@ internal sealed class CliArguments
         "allow-new", "allow-native", "static", "shared", "from-source", "prebuilt", "allow-network-build", "list", "tracy", "tracy-wait",
         "no-sign", "undo", "allow-signer-change", "print-native-files", "all", "mod", "strip",
         "yes", "self", "recursive", "check", "map", "no-install", "offline", "shim", "prune", "no-packages", "syntax-only",
-        "ui", "no-ui", "wizard", "gui", "advanced", "from-json"
+        "ui", "no-ui", "wizard", "gui", "advanced", "from-json", "dev"
     };
 
     private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal);

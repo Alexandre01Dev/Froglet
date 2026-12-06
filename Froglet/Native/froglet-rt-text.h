@@ -118,9 +118,9 @@ static inline size_t froglet_text_block_size(int64_t capacity, int wide) {
 
 /* The empty string. Static, so every operation that yields "" yields it without allocating. */
 /* The empty string's units are eight bytes nothing reads, so no access to them is through a null pointer. */
-FROGLET_MAYBE_UNUSED static uint8_t froglet_empty_units[8];
-FROGLET_MAYBE_UNUSED static FrogletString froglet_empty_text =
-    { FROGLET_TEXT_IMMORTAL, 0, 0, froglet_empty_units, 8, 0, 0, 1, 0 };
+FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE uint8_t froglet_empty_units[8];
+FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE FrogletString froglet_empty_text
+    FROGLET_UNIT_STATE_INIT({ FROGLET_TEXT_IMMORTAL, 0, 0, froglet_empty_units, 8, 0, 0, 1, 0 });
 
 static inline FrogletValue froglet_text_empty(void) {
     froglet_empty_text.references++;
@@ -379,10 +379,10 @@ static inline FrogletValue froglet_text_from_i64(int64_t value, FrogletTextBuffe
     return froglet_from_text(text);
 }
 
-FROGLET_MAYBE_UNUSED static struct { FrogletString header; uint8_t units[8]; } froglet_true_text =
-    { { FROGLET_TEXT_IMMORTAL, 0, 4, froglet_true_text.units, 8, 0, 0, 1, 0 }, { 't', 'r', 'u', 'e', 0, 0, 0, 0 } };
-FROGLET_MAYBE_UNUSED static struct { FrogletString header; uint8_t units[8]; } froglet_false_text =
-    { { FROGLET_TEXT_IMMORTAL, 0, 5, froglet_false_text.units, 8, 0, 0, 1, 0 }, { 'f', 'a', 'l', 's', 'e', 0, 0, 0 } };
+FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE struct { FrogletString header; uint8_t units[8]; } froglet_true_text
+    FROGLET_UNIT_STATE_INIT({ { FROGLET_TEXT_IMMORTAL, 0, 4, froglet_true_text.units, 8, 0, 0, 1, 0 }, { 't', 'r', 'u', 'e', 0, 0, 0, 0 } });
+FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE struct { FrogletString header; uint8_t units[8]; } froglet_false_text
+    FROGLET_UNIT_STATE_INIT({ { FROGLET_TEXT_IMMORTAL, 0, 5, froglet_false_text.units, 8, 0, 0, 1, 0 }, { 'f', 'a', 'l', 's', 'e', 0, 0, 0 } });
 
 /*
  * A Float's display string, as .NET's double.ToString("G", CultureInfo.InvariantCulture) writes it — which is
