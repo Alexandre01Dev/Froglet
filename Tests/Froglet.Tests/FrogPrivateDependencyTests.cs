@@ -226,12 +226,15 @@ public sealed class FrogPrivateDependencyTests : IDisposable
     }
 
     [Theory]
-    [InlineData("ftp://work.example/json")]
-    [InlineData("file:///etc/passwd")]
-    public async Task ARedirectToAnotherSchemeIsNotFollowed(string location)
+    [InlineData(Work, "ftp://work.example/json")]
+    [InlineData(Work, "file:///etc/passwd")]
+    // From plain http, the https-to-http guard does not apply: the scheme check alone must stop these.
+    [InlineData("http://127.0.0.1:8790", "ftp://127.0.0.1/json")]
+    [InlineData("http://127.0.0.1:8790", "file:///etc/passwd")]
+    public async Task ARedirectToAnotherSchemeIsNotFollowed(string address, string location)
     {
         RecordingHandler handler = new(_ => Redirect(location));
-        using FrogHttpRegistry registry = new(new Uri(Work), handler, Token);
+        using FrogHttpRegistry registry = new(new Uri(address), handler, Token);
         await Assert.ThrowsAsync<FrogPackageException>(() => registry.GetIndexAsync("json"));
         Assert.Single(handler.Requests);
     }

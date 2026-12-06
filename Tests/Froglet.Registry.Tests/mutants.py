@@ -150,8 +150,9 @@ MUTANTS = [
     ("M100", "Froglet.Packages/FrogRegistryAddress.cs", "        if (uri.IsLoopback)\n            return FrogTokenTransport.Loopback;\n", "", "loopback warned about like a network"),
     ("M101", "Froglet/ProjectSystem/FletRegistryAddress.cs", "if (uri.UserInfo.Length > 0 || text.Contains('@'))", "if (false)", "a registry address carrying credentials accepted"),
     ("M102", "Froglet/ProjectSystem/FletRegistryAddress.cs", "if (uri.Query.Length > 0 || uri.Fragment.Length > 0 || text.Contains('?') || text.Contains('#'))", "if (false)", "a registry address with a query accepted"),
-    ("M103", "Froglet.Packages/FrogResolver.cs", "if (constraints.Any(constraint => constraint.Source != from))", "if (false)", "two sources for one name: the first wins"),
-    ("M104", "Froglet.Packages/FrogResolver.cs", "if (list.Any(constraint => constraint.Source != origin))", "if (false)", "a dependency's source clash not seen while expanding"),
+    # M103 and M104 are two layers of one guard (a clash seen while expanding a dependency, then again when the name
+    # is picked): each alone survives, the other catching it. They are judged together as M132.
+    ("M132", "Froglet.Packages/FrogResolver.cs", ("if (constraints.Any(constraint => constraint.Source != from))", "if (list.Any(constraint => constraint.Source != origin))"), ("if (false)", "if (false)"), "two sources for one name: the first wins"),
     ("M105", "Froglet.Packages/FrogSourceRouter.cs", "if (metadata.Name != name)\n            throw NotThatPackage", "if (false)\n            throw NotThatPackage", "a folder holding another package accepted"),
     ("M106", "Froglet.Packages/FrogSourceRouter.cs", "if (SameAddress(own, wanted))\n            return FrogPackageOrigin.Default;", "if (true)\n            return FrogPackageOrigin.Default;", "a registry the project does not name searched as its default"),
     ("M107", "Froglet.Packages/FrogRegistryModels.cs", "!FletVersionRange.TryParse(pair.Value, out _)))", "false))", "an index dependency that is a path or a source accepted"),
@@ -194,13 +195,18 @@ def main():
             continue
         file = ROOT / path
         original = file.read_text(encoding="utf-8")
-        if original.count(old) != 1:
-            report.append(f"{name} NOT APPLIED ({original.count(old)} matches) {path}: {what}")
+        # A mutant may make several replacements in its file (old and new as tuples): two layers of one guard.
+        olds, news = (old, new) if isinstance(old, tuple) else ((old,), (new,))
+        if any(original.count(part) != 1 for part in olds):
+            report.append(f"{name} NOT APPLIED ({[original.count(part) for part in olds]} matches) {path}: {what}")
             print(report[-1], flush=True)
             continue
+        mutated = original
+        for part, replacement in zip(olds, news):
+            mutated = mutated.replace(part, replacement)
         started = time.time()
         try:
-            file.write_text(original.replace(old, new), encoding="utf-8")
+            file.write_text(mutated, encoding="utf-8")
             node = [test for test in NODE_TESTS if path.endswith(".js") and run(["node", test]).returncode != 0]
             if path.startswith(PLAYGROUND_CS):
                 out = ROOT / "Web/Froglet.Playground.Wasm/bin/mutant-publish"
