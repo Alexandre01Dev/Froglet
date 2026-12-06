@@ -1602,10 +1602,15 @@ internal sealed partial class CFunctionEmitter(
     private bool TryEmitGetIndex(int index, FlowState state, int depth, out FletCFallbackReason? reason)
     {
         reason = null;
+        bool nullable = false;
         if (!TryGetListAt(state, depth - 2, out CValueModel.ListElement? element))
         {
-            reason = UnsupportedList($"indexing into '{Effective(state, depth - 2).DisplayName}'");
-            return false;
+            if (!TryGetNullableListAt(state, depth - 2, out element))
+            {
+                reason = UnsupportedList($"indexing into '{Effective(state, depth - 2).DisplayName}'");
+                return false;
+            }
+            nullable = true;
         }
         if (CValueModel.TryGetCType(module, Effective(state, depth - 1)) != "int64_t")
         {
@@ -1615,11 +1620,39 @@ internal sealed partial class CFunctionEmitter(
         if (!TryPeek(state, depth - 2, out string? list, out reason) ||
             !TryPeek(state, depth - 1, out string? position, out reason))
             return false;
+        if (nullable)
+        {
+            // What the virtual machine says when the receiver is null (TryReadIndex's last case).
+            _body.Append("    if (").Append(list).Append(".kind == FROGLET_NULL) { froglet_fail(status, \"FLET2503\", ")
+                .Append("\"Type 'Null' does not support indexing.\"); goto ").Append(EpilogueLabel).AppendLine("; }");
+        }
         int? loanRoot = IsBorrowed(depth - 2) && _loanRoots.TryGetValue(depth - 2, out int root) ? root : null;
 
         string slot = EmitListSlot(index, list!, position!, "FROGLET_LIST_INDEX", "List index must be an Int within bounds.",
             loanRoot, LoanRootAt(depth - 1));
         return TryPushElement(index, depth - 2, list!, slot, element!, out reason);
+    }
+
+    /// <summary>
+    /// A <c>List&lt;T&gt;?</c> whose <c>List&lt;T&gt;</c> the backend holds by type. After a null test
+    /// (<c>if (xs == null) return …; xs[i]</c>) the bytecode keeps the declared type, and the value is the same
+    /// FrogletValue as a <c>List&lt;T&gt;</c>'s, so it is indexed as one once a null check has run.
+    /// </summary>
+    private bool TryGetNullableListAt(FlowState state, int depth, out CValueModel.ListElement? element)
+    {
+        element = null;
+        IlValueType type = Effective(state, depth);
+        string? typeName = type.DynamicTypeName;
+        if (typeName is null || !typeName.EndsWith('?') || !IsDynamicValue(type) ||
+            CValueModel.IsGradualList(typeName[..^1]))
+        {
+            return false;
+        }
+        element = CValueModel.TryGetListElement(module, typeName[..^1]);
+        if (element is null)
+            return false;
+        UseList(element);
+        return true;
     }
 
     private bool TryEmitSetIndex(int index, FlowState state, int depth, out FletCFallbackReason? reason)
