@@ -1,0 +1,11 @@
+// The Froglet virtual machine written in Froglet (FletVm), a port of Froglet/Runtime and Froglet/Bytecode.
+project fletvm {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "The Froglet bytecode virtual machine ported from C# to Froglet, to run mods without .NET"
+    license     = "MIT OR Apache-2.0"
+    include std
+    // The C runtime: the bytes of a file (fopen, fread) and the environment (getenv). Froglet's standard library
+    // reads no file as bytes and gives a program no arguments (GAPS.md §2).
+    native c
+}

@@ -1,0 +1,37 @@
+// What main.flet runs, apart so that a host can call it: the parity test compiles a call of runFile next to it
+// (Tests/Froglet.Tests/FletVm) and runs it on the C# machine, the IL tier and natively.
+import Host.Files.{readAllBytes};
+import Bytecode.Serialization.FletBytecodeReader.{readBytecode};
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult};
+import Runtime.Values.{FletRuntimeError};
+import StandardLibrary.StandardFletModule.{StandardFletModule};
+
+/// Reads the bytecode file at `path`, runs it with the standard module, and prints what it printed. A failed run ends
+/// with the line `#fletvm-error CODE: message`; a refusal's code starts with FLETVM. Returns 0 when the program ran to
+/// its end, 1 when it failed or was refused, 2 when the file could not be read.
+export fun runFile(path: String): Int {
+    List<UInt8>? bytes = readAllBytes(path);
+    if (bytes == null) {
+        print("Cannot read ${path}.");
+        return 2;
+    }
+    var module: BytecodeModule? = null;
+    try {
+        module = readBytecode(bytes);
+    } catch (error: Error) {
+        print("#fletvm-error ${error.code}: ${error.message}");
+        return 1;
+    }
+    if (module == null) {
+        return 1;
+    }
+    FletVirtualMachine vm = FletVirtualMachine(module, StandardFletModule());
+    FletExecutionResult result = vm.execute();
+    FletRuntimeError? failure = result.error;
+    if (!result.isSuccess && failure != null) {
+        print("#fletvm-error ${failure.code}: ${failure.message}");
+        return 1;
+    }
+    return 0;
+}

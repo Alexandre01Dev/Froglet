@@ -1,0 +1,707 @@
+// Port of the part of Froglet/StandardLibrary/StandardFletModule.cs and FletStandardFunctions.cs that a mod's
+// program reaches without a device: print and str, the conversions, len, typeOf, range, min, max, clamp, panic,
+// assert, and the members of String, List, Map and Error. What C# registers beside these (the clock, the workers,
+// the other collections, toFixed, utf8Length, List.resize and truncate) is refused: resolveFunction and resolveMember
+// answer -2, and the machine stops with FLETVM02 (COMPARISON.md lists them).
+import Runtime.FletVirtualMachine.{FletVirtualMachine, IFletHostModule};
+import Runtime.Values.{FletList, FletMap, FletRuntimeError};
+import Runtime.FletTypeFacts.{typeNameOf};
+import Host.Floats.{isNaN};
+
+fun functionId(qualifiedName: String): Int {
+    match (qualifiedName) {
+        "std.print" => { return 0; }
+        "std.str" => { return 1; }
+        "std.typeOf" => { return 2; }
+        "std.len" => { return 3; }
+        "std.Int" => { return 4; }
+        "std.Float" => { return 5; }
+        "std.String" => { return 6; }
+        "std.range" => { return 7; }
+        "std.min" => { return 8; }
+        "std.max" => { return 9; }
+        "std.clamp" => { return 10; }
+        "std.panic" => { return 11; }
+        "std.assert" => { return 12; }
+        _ => { return -2; }
+    }
+}
+
+/// The member ids: String 100s, List 200s, Map 300s, Error 400s; -1 for a name C# has on no such type, -2 for one
+/// it has that this module does not.
+fun memberId(typeName: String, name: String, isProperty: Bool): Int {
+    var id = -1;
+    var property = false;
+    if (typeName == "String") {
+        match (name) {
+            "length" => { id = 100; property = true; }
+            "isEmpty" => { id = 101; property = true; }
+            "contains" => { id = 102; }
+            "startsWith" => { id = 103; }
+            "endsWith" => { id = 104; }
+            "indexOf" => { id = 105; }
+            "substring" => { id = 106; }
+            "replace" => { id = 107; }
+            "trim" => { id = 108; }
+            "toUpper" => { id = 109; }
+            "toLower" => { id = 110; }
+            "utf8Length" => { return -2; }
+            _ => { return -1; }
+        }
+    } else if (typeName == "List") {
+        match (name) {
+            "length" => { id = 200; property = true; }
+            "add" => { id = 201; }
+            "removeAt" => { id = 202; }
+            "contains" => { id = 203; }
+            "indexOf" => { id = 204; }
+            "clear" => { id = 205; }
+            "pop" => { id = 206; }
+            "last" => { id = 207; property = true; }
+            "join" => { id = 208; }
+            "resize" => { return -2; }
+            "truncate" => { return -2; }
+            _ => { return -1; }
+        }
+    } else if (typeName == "Map") {
+        match (name) {
+            "length" => { id = 300; property = true; }
+            "containsKey" => { id = 301; }
+            "get" => { id = 302; }
+            "set" => { id = 303; }
+            "remove" => { id = 304; }
+            "clear" => { id = 305; }
+            _ => { return -1; }
+        }
+    } else if (typeName == "Error") {
+        match (name) {
+            "code" => { id = 400; property = true; }
+            "message" => { id = 401; property = true; }
+            "filePath" => { id = 402; property = true; }
+            _ => { return -1; }
+        }
+    } else if (typeName == "Int" || typeName == "Float") {
+        if (name == "toFixed") {
+            return -2;
+        }
+        return -1;
+    } else {
+        return -1;
+    }
+    // A property asked for as a method (or the reverse) is no member: FLET3004, as C# says.
+    if (property != isProperty) {
+        return -1;
+    }
+    return id;
+}
+
+fun expectedString(vm: FletVirtualMachine, value: Any?): Any? {
+    return vm.fail("FLET2005", "Expected a value of type 'String', found '${typeNameOf(value)}'.");
+}
+
+fun notANumber(vm: FletVirtualMachine, function: String, value: Any?): Any? {
+    return vm.fail("FLET3002", "${function} expects a number, but received '${typeNameOf(value)}'.");
+}
+
+fun isNumberValue(value: Any?): Bool {
+    return value is Int || value is Float;
+}
+
+fun floatOf(value: Any?): Float {
+    if (value is Int i) {
+        return Float(i);
+    }
+    if (value is Float f) {
+        return f;
+    }
+    return 0.0;
+}
+
+/// Whether a Float is -0 (its sign is all that tells it from 0, and Froglet reads no bits: GAPS.md §5).
+fun isNegativeZero(value: Float): Bool {
+    return value == 0.0 && "${value}" == "-0";
+}
+
+/// Math.Max and Math.Min on doubles: NaN wins, and 0 is larger than -0.
+fun pickFloat(a: Float, b: Float, maximum: Bool): Float {
+    if (isNaN(a)) {
+        return a;
+    }
+    if (isNaN(b)) {
+        return b;
+    }
+    if (a == b) {
+        if (a == 0.0) {
+            if (maximum) {
+                if (isNegativeZero(a)) {
+                    return b;
+                }
+                return a;
+            }
+            if (isNegativeZero(a)) {
+                return a;
+            }
+            return b;
+        }
+        return a;
+    }
+    if (maximum) {
+        if (a > b) {
+            return a;
+        }
+        return b;
+    }
+    if (a < b) {
+        return a;
+    }
+    return b;
+}
+
+fun pickNumber(left: Any?, right: Any?, maximum: Bool): Any? {
+    if (left is Int x) {
+        if (right is Int y) {
+            if (maximum) {
+                if (x > y) {
+                    return x;
+                }
+                return y;
+            }
+            if (x < y) {
+                return x;
+            }
+            return y;
+        }
+    }
+    return pickFloat(floatOf(left), floatOf(right), maximum);
+}
+
+fun extremeName(maximum: Bool): String {
+    if (maximum) {
+        return "max";
+    }
+    return "min";
+}
+
+/// The Int range's text, as FletStandardFunctions.OutOfIntRange writes it.
+fun outOfIntRange(value: String): String {
+    Int smallest = -9223372036854775807 - 1;
+    Int largest = 9223372036854775807;
+    return "Cannot convert ${value} to Int: it is outside the Int range ${smallest}..${largest}.";
+}
+
+export class StandardFletModule : IFletHostModule {
+    init() {}
+
+    fun resolveFunction(qualifiedName: String): Int {
+        return functionId(qualifiedName);
+    }
+
+    fun resolveMember(typeName: String, name: String, isProperty: Bool): Int {
+        return memberId(typeName, name, isProperty);
+    }
+
+    fun memberMinimumArguments(id: Int): Int {
+        match (id) {
+            102 => { return 1; }
+            103 => { return 1; }
+            104 => { return 1; }
+            105 => { return 1; }
+            106 => { return 1; }
+            107 => { return 2; }
+            201 => { return 1; }
+            202 => { return 1; }
+            203 => { return 1; }
+            204 => { return 1; }
+            301 => { return 1; }
+            302 => { return 1; }
+            303 => { return 2; }
+            304 => { return 1; }
+            _ => { return 0; }
+        }
+    }
+
+    fun memberMaximumArguments(id: Int): Int {
+        match (id) {
+            106 => { return 2; }
+            208 => { return 1; }
+            302 => { return 2; }
+            _ => { return this.memberMinimumArguments(id); }
+        }
+    }
+
+    fun memberQualifiedName(id: Int): String {
+        match (id) {
+            100 => { return "String.length"; }
+            101 => { return "String.isEmpty"; }
+            102 => { return "String.contains"; }
+            103 => { return "String.startsWith"; }
+            104 => { return "String.endsWith"; }
+            105 => { return "String.indexOf"; }
+            106 => { return "String.substring"; }
+            107 => { return "String.replace"; }
+            108 => { return "String.trim"; }
+            109 => { return "String.toUpper"; }
+            110 => { return "String.toLower"; }
+            200 => { return "List.length"; }
+            201 => { return "List.add"; }
+            202 => { return "List.removeAt"; }
+            203 => { return "List.contains"; }
+            204 => { return "List.indexOf"; }
+            205 => { return "List.clear"; }
+            206 => { return "List.pop"; }
+            207 => { return "List.last"; }
+            208 => { return "List.join"; }
+            300 => { return "Map.length"; }
+            301 => { return "Map.containsKey"; }
+            302 => { return "Map.get"; }
+            303 => { return "Map.set"; }
+            304 => { return "Map.remove"; }
+            305 => { return "Map.clear"; }
+            400 => { return "Error.code"; }
+            401 => { return "Error.message"; }
+            _ => { return "Error.filePath"; }
+        }
+    }
+
+    fun callFunction(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
+        match (id) {
+            0 => { return this.print(vm, arguments); }
+            1 => { return vm.toDisplayString(arguments[0]); }
+            2 => { return typeNameOf(arguments[0]); }
+            3 => { return this.length(vm, arguments[0]); }
+            4 => { return this.toInt(vm, arguments[0]); }
+            5 => { return this.toFloat(vm, arguments[0]); }
+            6 => { return vm.toDisplayString(arguments[0]); }
+            7 => {
+                if (arguments.length == 3) {
+                    return this.range(vm, arguments[0], arguments[1], arguments[2]);
+                }
+                return this.range(vm, arguments[0], arguments[1], 1);
+            }
+            8 => { return this.extreme(vm, arguments, false); }
+            9 => { return this.extreme(vm, arguments, true); }
+            10 => { return this.clamp(vm, arguments[0], arguments[1], arguments[2]); }
+            11 => {
+                Any? message = arguments[0];
+                if (message is String text) {
+                    return vm.fail("FLET2010", text);
+                }
+                return expectedString(vm, message);
+            }
+            12 => { return this.assertion(vm, arguments); }
+            _ => { return vm.fail("FLETVM02", "Native function ${id} is not supported by this virtual machine."); }
+        }
+    }
+
+    /// Print: the values' displays separated by spaces, one line.
+    fun print(vm: FletVirtualMachine, arguments: List<Any?>): Any? {
+        var line = "";
+        for (index in 0..arguments.length) {
+            if (index > 0) {
+                line = line + " ";
+            }
+            line = line + vm.toDisplayString(arguments[index]);
+            if (vm.abortError != null) {
+                return null;
+            }
+        }
+        print(line);
+        return null;
+    }
+
+    fun length(vm: FletVirtualMachine, value: Any?): Any? {
+        if (value is String text) {
+            return text.length;
+        }
+        if (value is FletList list) {
+            return list.items.length;
+        }
+        if (value is FletMap map) {
+            return map.keys.length;
+        }
+        return vm.fail("FLET3002", "len expects a String or a collection, but received '${typeNameOf(value)}'.");
+    }
+
+    fun toInt(vm: FletVirtualMachine, value: Any?): Any? {
+        if (value is Int) {
+            return value;
+        }
+        if (value is Float number) {
+            // -2^63 and 2^63 are exact doubles; NaN fails both tests.
+            if (number >= -9223372036854775808.0 && number < 9223372036854775808.0) {
+                return Int(number);
+            }
+            if (isNaN(number) || !(number - number == 0.0)) {
+                return vm.fail("FLET2009", "Cannot convert ${number} to Int.");
+            }
+            return vm.fail("FLET2009", outOfIntRange("${number}"));
+        }
+        return notANumber(vm, "Int", value);
+    }
+
+    fun toFloat(vm: FletVirtualMachine, value: Any?): Any? {
+        if (value is Int i) {
+            return Float(i);
+        }
+        if (value is Float) {
+            return value;
+        }
+        return notANumber(vm, "Float", value);
+    }
+
+    fun range(vm: FletVirtualMachine, start: Any?, end: Any?, step: Any?): Any? {
+        List<Any?> bounds = [start, end, step];
+        for (bound in bounds) {
+            if (!(bound is Int)) {
+                return vm.fail("FLET2005", "Expected a value of type 'Int', found '${typeNameOf(bound)}'.");
+            }
+        }
+        if (start is Int first) {
+            if (end is Int limit) {
+                if (step is Int increment) {
+                    return this.rangeOf(vm, first, limit, increment);
+                }
+            }
+        }
+        return null;
+    }
+
+    fun rangeOf(vm: FletVirtualMachine, first: Int, limit: Int, increment: Int): Any? {
+        if (increment == 0) {
+            return vm.fail("FLET2505", "A range step cannot be zero.");
+        }
+        // C# counts in Int128. Here: the distance, when it fits an Int, divided by the step's size; a distance past
+        // Int is more values than a List holds anyway (GAPS.md §14 for the count the message then gives).
+        Int largest = 9223372036854775807;
+        var count = 0;
+        var tooMany = false;
+        Bool empty = (increment > 0 && limit <= first) || (increment < 0 && first <= limit);
+        if (!empty) {
+            var distance = 0;
+            if (increment > 0) {
+                if (first < 0 && limit > largest + first) {
+                    tooMany = true;
+                } else {
+                    distance = limit - first;
+                }
+            } else if (limit < 0 && first > largest + limit) {
+                tooMany = true;
+            } else {
+                distance = first - limit;
+            }
+            if (!tooMany) {
+                if (increment == -9223372036854775807 - 1) {
+                    count = 1;
+                } else {
+                    var magnitude = increment;
+                    if (magnitude < 0) {
+                        magnitude = 0 - magnitude;
+                    }
+                    count = distance / magnitude;
+                    if (distance % magnitude != 0) {
+                        count += 1;
+                    }
+                }
+            }
+        }
+        if (tooMany || count > 2147483591) {
+            var countText = "${count}";
+            if (tooMany) {
+                countText = "more than ${largest}";
+            }
+            return vm.fail("FLET3002", "range(${first}, ${limit}, ${increment}) would hold ${countText} values, more than a List can.");
+        }
+        List<Any?> values = [];
+        var current = first;
+        for (index in 0..count) {
+            values.add(current);
+            if (index + 1 < count) {
+                current += increment;
+            }
+        }
+        return vm.newList(values);
+    }
+
+    fun extreme(vm: FletVirtualMachine, arguments: List<Any?>, maximum: Bool): Any? {
+        String name = extremeName(maximum);
+        if (arguments.length == 2) {
+            Any? left = arguments[0];
+            Any? right = arguments[1];
+            if (!isNumberValue(left) || !isNumberValue(right)) {
+                return vm.fail("FLET3002", "${name} expects two numbers or one List, Set or Deque of numbers, but received '${typeNameOf(left)}' and '${typeNameOf(right)}'.");
+            }
+            return pickNumber(left, right, maximum);
+        }
+        Any? values = arguments[0];
+        if (values is FletList list) {
+            if (list.items.length == 0) {
+                return vm.fail("FLET2507", "${name}() requires a non-empty collection.");
+            }
+            var result: Any? = null;
+            for (index in 0..list.items.length) {
+                Any? element = list.items[index];
+                if (!isNumberValue(element)) {
+                    return vm.fail("FLET3002", "${name} expects a collection of numbers, but it holds a '${typeNameOf(element)}'.");
+                }
+                if (index == 0) {
+                    result = element;
+                } else {
+                    result = pickNumber(result, element, maximum);
+                }
+            }
+            return result;
+        }
+        return vm.fail("FLET3002", "${name} with one argument expects a List, Set or Deque of numbers, but received '${typeNameOf(values)}'.");
+    }
+
+    fun clamp(vm: FletVirtualMachine, value: Any?, minimum: Any?, maximum: Any?): Any? {
+        if (!isNumberValue(value) || !isNumberValue(minimum) || !isNumberValue(maximum)) {
+            return vm.fail("FLET3002", "clamp expects three numbers, but received '${typeNameOf(value)}', '${typeNameOf(minimum)}' and '${typeNameOf(maximum)}'.");
+        }
+        if (value is Int v) {
+            if (minimum is Int lo) {
+                if (maximum is Int hi) {
+                    if (lo > hi) {
+                        return vm.fail("FLET3002", "clamp requires minimum <= maximum, neither of them NaN, but received ${lo} and ${hi}.");
+                    }
+                    var result = v;
+                    if (result < lo) {
+                        result = lo;
+                    }
+                    if (result > hi) {
+                        result = hi;
+                    }
+                    return result;
+                }
+            }
+        }
+        Float x = floatOf(value);
+        Float low = floatOf(minimum);
+        Float high = floatOf(maximum);
+        if (isNaN(low) || isNaN(high) || low > high) {
+            return vm.fail("FLET3002", "clamp requires minimum <= maximum, neither of them NaN, but received ${low} and ${high}.");
+        }
+        return pickFloat(pickFloat(x, low, true), high, false);
+    }
+
+    fun assertion(vm: FletVirtualMachine, arguments: List<Any?>): Any? {
+        Any? condition = arguments[0];
+        if (condition is Bool holds) {
+            if (holds) {
+                return null;
+            }
+            if (arguments.length < 2) {
+                return vm.fail("FLET2011", "Assertion failed");
+            }
+            Any? message = arguments[1];
+            if (message is String text) {
+                return vm.fail("FLET2011", text);
+            }
+            return expectedString(vm, message);
+        }
+        return vm.fail("FLET2005", "Expected a value of type 'Bool', found '${typeNameOf(condition)}'.");
+    }
+
+    fun callMember(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
+        Any? receiver = arguments[0];
+        if (id < 200) {
+            if (receiver is String text) {
+                return this.stringMember(vm, id, text, arguments);
+            }
+        } else if (id < 300) {
+            if (receiver is FletList list) {
+                return this.listMember(vm, id, list, arguments);
+            }
+        } else if (id < 400) {
+            if (receiver is FletMap map) {
+                return this.mapMember(vm, id, map, arguments);
+            }
+        } else if (receiver is FletRuntimeError runtimeError) {
+            if (id == 400) {
+                return runtimeError.code;
+            }
+            if (id == 401) {
+                return runtimeError.message;
+            }
+            return runtimeError.filePath;
+        }
+        return vm.fail("FLET3002", "${this.memberQualifiedName(id)} requires a receiver of its type.");
+    }
+
+    fun stringArgument(arguments: List<Any?>, index: Int): String? {
+        Any? value = arguments[index];
+        if (value is String text) {
+            return text;
+        }
+        return null;
+    }
+
+    /// TryIndex: an Int from 0 to int.MaxValue, or -1.
+    fun index(value: Any?): Int {
+        if (value is Int i) {
+            if (i >= 0 && i <= 2147483647) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    fun stringMember(vm: FletVirtualMachine, id: Int, value: String, arguments: List<Any?>): Any? {
+        if (id == 100) {
+            return value.length;
+        }
+        if (id == 101) {
+            return value.length == 0;
+        }
+        if (id >= 102 && id <= 104) {
+            String? search = this.stringArgument(arguments, 1);
+            if (search == null) {
+                var method = "contains";
+                if (id == 103) {
+                    method = "startsWith";
+                } else if (id == 104) {
+                    method = "endsWith";
+                }
+                return vm.fail("FLET3002", "${method} expects a String argument.");
+            }
+            if (id == 102) {
+                return value.contains(search);
+            }
+            if (id == 103) {
+                return value.startsWith(search);
+            }
+            return value.endsWith(search);
+        }
+        if (id == 105) {
+            String? search = this.stringArgument(arguments, 1);
+            if (search == null) {
+                return vm.fail("FLET3002", "indexOf expects a String argument.");
+            }
+            return value.indexOf(search);
+        }
+        if (id == 106) {
+            Int start = this.index(arguments[1]);
+            if (start < 0 || start > value.length) {
+                return vm.fail("FLET3002", "substring start must be within the String bounds.");
+            }
+            if (arguments.length == 2) {
+                return value.substring(start);
+            }
+            Int length = this.index(arguments[2]);
+            if (length < 0 || length > value.length - start) {
+                return vm.fail("FLET3002", "substring length must remain within the String bounds.");
+            }
+            return value.substring(start, length);
+        }
+        if (id == 107) {
+            String? oldValue = this.stringArgument(arguments, 1);
+            String? newValue = this.stringArgument(arguments, 2);
+            if (oldValue == null || newValue == null || oldValue.length == 0) {
+                return vm.fail("FLET3002", "replace expects two Strings and a non-empty search value.");
+            }
+            return value.replace(oldValue, newValue);
+        }
+        if (id == 108) {
+            return value.trim();
+        }
+        if (id == 109) {
+            return value.toUpper();
+        }
+        return value.toLower();
+    }
+
+    fun listMember(vm: FletVirtualMachine, id: Int, list: FletList, arguments: List<Any?>): Any? {
+        if (id == 200) {
+            return list.items.length;
+        }
+        if (id == 201) {
+            list.append(arguments[1]);
+            return null;
+        }
+        if (id == 202) {
+            Int position = vm.listIndex(arguments[1], list.items.length);
+            if (position < 0) {
+                return vm.fail("FLET3002", "removeAt index must be within the List bounds.");
+            }
+            return list.removeAtIndex(position);
+        }
+        if (id == 203 || id == 204) {
+            var found = -1;
+            for (index in 0..list.items.length) {
+                if (vm.valuesEqual(list.items[index], arguments[1])) {
+                    found = index;
+                    break;
+                }
+            }
+            if (id == 203) {
+                return found >= 0;
+            }
+            return found;
+        }
+        if (id == 205) {
+            list.clearAll();
+            return null;
+        }
+        if (id == 206) {
+            if (list.items.length == 0) {
+                return vm.fail("FLET2507", "pop() requires a non-empty List.");
+            }
+            return list.removeAtIndex(list.items.length - 1);
+        }
+        if (id == 207) {
+            if (list.items.length == 0) {
+                return vm.fail("FLET2507", "last requires a non-empty List.");
+            }
+            return list.items[list.items.length - 1];
+        }
+        var separator = "";
+        if (arguments.length > 1) {
+            String? given = this.stringArgument(arguments, 1);
+            if (given == null) {
+                return vm.fail("FLET3002", "join expects a String separator.");
+            }
+            separator = given;
+        }
+        var joined = "";
+        for (index in 0..list.items.length) {
+            Any? item = list.items[index];
+            if (item is String text) {
+                if (index > 0) {
+                    joined = joined + separator;
+                }
+                joined = joined + text;
+            } else {
+                return vm.fail("FLET3002", "join expects a List of Strings.");
+            }
+        }
+        return joined;
+    }
+
+    fun mapMember(vm: FletVirtualMachine, id: Int, map: FletMap, arguments: List<Any?>): Any? {
+        if (id == 300) {
+            return map.keys.length;
+        }
+        if (id == 301) {
+            return vm.mapFind(map, arguments[1]) >= 0;
+        }
+        if (id == 302) {
+            Int position = vm.mapFind(map, arguments[1]);
+            if (position >= 0) {
+                return map.values[position];
+            }
+            if (arguments.length == 3) {
+                return arguments[2];
+            }
+            return null;
+        }
+        if (id == 303) {
+            vm.mapSet(map, arguments[1], arguments[2]);
+            return arguments[2];
+        }
+        if (id == 304) {
+            return vm.mapRemove(map, arguments[1]);
+        }
+        map.clearAll();
+        return null;
+    }
+}

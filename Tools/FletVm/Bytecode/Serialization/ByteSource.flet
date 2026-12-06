@@ -1,0 +1,262 @@
+// Port of the ByteSource class of Froglet/Bytecode/Serialization/FletBytecodeReader.cs: a bounded window on the
+// file's bytes. Every read checks the bound; nothing reads past it.
+//
+// The integers are LEB128 (zigzag for signed ones). Froglet has no shift or mask (GAPS.md §1): a byte's low seven
+// bits are `b % 128`, its continuation bit `b >= 128`, and a group is weighed by a power of 128.
+import Host.Floats.{floatFromBytes};
+import Host.Text.{isWellFormedUtf8, decodeUtf8};
+
+/// FletBytecodeFormatException: the code, then the message with the byte at which reading stopped.
+export fun formatError(code: String, message: String, offset: Int): Error {
+    if (offset >= 0) {
+        return Error(code, "${message} (at byte ${offset})");
+    }
+    return Error(code, message);
+}
+
+/// The decimal text of an unsigned integer given as base-128 groups, least significant first (for messages about a
+/// value too large for an Int).
+fun unsignedText(groups: List<Int>): String {
+    List<Int> digits = [];
+    for (group in groups) {
+        digits.add(group);
+    }
+    List<String> decimal = [];
+    var nonZero = true;
+    while (nonZero) {
+        // Divides the base-128 number by ten, most significant group first.
+        var remainder = 0;
+        var index = digits.length - 1;
+        nonZero = false;
+        while (index >= 0) {
+            Int current = remainder * 128 + digits[index];
+            digits[index] = current / 10;
+            remainder = current % 10;
+            if (digits[index] != 0) {
+                nonZero = true;
+            }
+            index -= 1;
+        }
+        decimal.add("${remainder}");
+    }
+    List<String> reversed = [];
+    var at = decimal.length - 1;
+    while (at >= 0) {
+        reversed.add(decimal[at]);
+        at -= 1;
+    }
+    return reversed.join("");
+}
+
+export class ByteSource {
+    var data: List<UInt8>;
+    var position: Int;
+    var end: Int;
+
+    init(data: List<UInt8>, start: Int, end: Int) {
+        this.data = data;
+        this.position = start;
+        this.end = end;
+    }
+
+    fun offset(): Int {
+        return this.position;
+    }
+
+    fun atEnd(): Bool {
+        return this.position >= this.end;
+    }
+
+    fun remaining(): Int {
+        return this.end - this.position;
+    }
+
+    fun truncated(): Error {
+        return formatError("FLET6001", "the file ends in the middle of a value.", this.position);
+    }
+
+    fun skip(count: Int) {
+        if (count > this.remaining()) {
+            throw this.truncated();
+        }
+        this.position += count;
+    }
+
+    fun slice(length: Int): ByteSource {
+        if (length > this.remaining()) {
+            throw this.truncated();
+        }
+        ByteSource section = ByteSource(this.data, this.position, this.position + length);
+        this.position += length;
+        return section;
+    }
+
+    fun expectEnd() {
+        if (!this.atEnd()) {
+            throw formatError("FLET6001", "${this.remaining()} unread byte(s) at the end of a section.", this.position);
+        }
+    }
+
+    fun readByte(): Int {
+        if (this.remaining() < 1) {
+            throw this.truncated();
+        }
+        Int value = this.data[this.position];
+        this.position += 1;
+        return value;
+    }
+
+    fun readBool(): Bool {
+        Int offset = this.position;
+        Int value = this.readByte();
+        if (value == 0) {
+            return false;
+        }
+        if (value == 1) {
+            return true;
+        }
+        throw formatError("FLET6001", "a boolean byte of ${value}.", offset);
+    }
+
+    fun readUInt16(): Int {
+        if (this.remaining() < 2) {
+            throw this.truncated();
+        }
+        Int low = this.data[this.position];
+        Int high = this.data[this.position + 1];
+        this.position += 2;
+        return low + high * 256;
+    }
+
+    fun readUInt32(): Int {
+        if (this.remaining() < 4) {
+            throw this.truncated();
+        }
+        var value = 0;
+        var index = 3;
+        while (index >= 0) {
+            Int next = this.data[this.position + index];
+            value = value * 256 + next;
+            index -= 1;
+        }
+        this.position += 4;
+        return value;
+    }
+
+    fun readDouble(): Float {
+        if (this.remaining() < 8) {
+            throw this.truncated();
+        }
+        Float value = floatFromBytes(this.data, this.position);
+        this.position += 8;
+        return value;
+    }
+
+    /// ULong: the base-128 groups of an unsigned LEB128 integer, least significant first, in its shortest form.
+    fun readGroups(): List<Int> {
+        Int offset = this.position;
+        List<Int> groups = [];
+        var shift = 0;
+        while (shift < 64) {
+            Int next = this.readByte();
+            if (shift == 63 && next > 1) {
+                break;
+            }
+            groups.add(next % 128);
+            if (next < 128) {
+                // The shortest form only: one value, one encoding.
+                if (next == 0 && shift > 0) {
+                    throw formatError("FLET6001", "an integer with a needless trailing byte.", offset);
+                }
+                return groups;
+            }
+            shift += 7;
+        }
+        throw formatError("FLET6001", "an integer longer than 64 bits.", offset);
+    }
+
+    /// Long: a zigzag-encoded signed integer.
+    fun readLong(): Int {
+        List<Int> groups = this.readGroups();
+        // raw >> 1, by weighing each group by half its power of 128; it stays below 2^63, so nothing overflows.
+        var half = groups[0] / 2;
+        var weight = 64;
+        for (i in 1..groups.length) {
+            half += groups[i] * weight;
+            if (i < groups.length - 1) {
+                weight = weight * 128;
+            }
+        }
+        if (groups[0] % 2 == 1) {
+            return 0 - half - 1;
+        }
+        return half;
+    }
+
+    /// Index: an index or a size, at most Int32.MaxValue.
+    fun readIndex(): Int {
+        Int offset = this.position;
+        List<Int> groups = this.readGroups();
+        if (groups.length > 5) {
+            throw formatError("FLET6001", "${unsignedText(groups)} is too large for an index.", offset);
+        }
+        var value = 0;
+        var index = groups.length - 1;
+        while (index >= 0) {
+            value = value * 128 + groups[index];
+            index -= 1;
+        }
+        if (value > 2147483647) {
+            throw formatError("FLET6001", "${value} is too large for an index.", offset);
+        }
+        return value;
+    }
+
+    /// Int: a signed operand, within Int32.
+    fun readInt(): Int {
+        Int offset = this.position;
+        Int value = this.readLong();
+        if (value < -2147483648 || value > 2147483647) {
+            throw formatError("FLET6001", "${value} is too large for an operand.", offset);
+        }
+        return value;
+    }
+
+    /// Count: a count of items still to read. Each item takes at least one byte, so a count above the bytes left is a
+    /// lie told to make the reader allocate: refused before anything is allocated.
+    fun readCount(): Int {
+        Int offset = this.position;
+        Int count = this.readIndex();
+        if (count > this.remaining()) {
+            throw formatError("FLET6001", "a count of ${count} with ${this.remaining()} byte(s) left.", offset);
+        }
+        return count;
+    }
+
+    /// CountPlusOne: a count written plus one, 0 standing for "absent": -1 for absent.
+    fun readCountPlusOne(): Int {
+        Int offset = this.position;
+        Int raw = this.readIndex();
+        if (raw == 0) {
+            return -1;
+        }
+        if (raw - 1 > this.remaining()) {
+            throw formatError("FLET6001", "a count of ${raw - 1} with ${this.remaining()} byte(s) left.", offset);
+        }
+        return raw - 1;
+    }
+
+    fun readUtf8(): String {
+        Int offset = this.position;
+        Int length = this.readIndex();
+        if (length > this.remaining()) {
+            throw this.truncated();
+        }
+        if (!isWellFormedUtf8(this.data, this.position, length)) {
+            throw formatError("FLET6001", "a string that is not valid UTF-8.", offset);
+        }
+        String value = decodeUtf8(this.data, this.position, length);
+        this.position += length;
+        return value;
+    }
+}

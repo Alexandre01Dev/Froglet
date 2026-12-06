@@ -1,0 +1,238 @@
+using System.Text;
+using Froglet.Bytecode;
+using Froglet.Bytecode.Serialization;
+using Froglet.Compilation;
+using Froglet.Compilation.Il;
+using Froglet.Hosting;
+using Froglet.Runtime;
+using Froglet.StandardLibrary;
+using Xunit;
+
+namespace Froglet.Tests.FletVm;
+
+/// <summary>
+/// The virtual machine written in Froglet (Tools/FletVm, the C# machine ported to Froglet) against the C# one. Every
+/// program of the corpus (Tests/Froglet.Corpus) is compiled, written as a .fletbc file and run by the C# machine; then
+/// the Froglet machine reads that file and runs it, itself running on the C# machine and on the typed IL tier. Both must
+/// print the same lines and end with the same error (code and message), which Tools/FletVm/Driver.flet prints as a last
+/// line <c>#fletvm-error CODE: message</c>.
+/// <para>
+/// A program that uses what the port does not have (the collections beside List and Map, futures, workers) is refused
+/// with a code starting with FLETVM: <see cref="Refused"/> lists those programs and why, so that a refusal appearing
+/// anywhere else fails, and what such a program printed before the refusal must still match.
+/// </para>
+/// </summary>
+public sealed class FletVmParityTests
+{
+    /// <summary>The corpus programs the port refuses, with the refusal code each ends with.</summary>
+    private static readonly IReadOnlyDictionary<string, string> Refused = new Dictionary<string, string>
+    {
+        ["collections-persistent"] = "FLETVM03",
+        ["collections-priority-queue"] = "FLETVM03",
+        ["collections-slot-map"] = "FLETVM03",
+        ["collections-sorted"] = "FLETVM03",
+        ["collections-stack-set-deque"] = "FLETVM03",
+        ["example-ds-deque-maze-bfs"] = "FLETVM03",
+        ["example-ds-map-set-words"] = "FLETVM03",
+        ["example-ds-persistent-history"] = "FLETVM03",
+        ["example-ds-priority-queue-routes"] = "FLETVM03",
+        ["example-ds-slot-map-entities"] = "FLETVM03",
+        ["example-ds-sorted-map-race"] = "FLETVM03",
+        ["stdlib-collections"] = "FLETVM03",
+        // Workers are a host facility a sandboxed mod does not get.
+        ["example-workers-move"] = "FLETVM02",
+    };
+
+    public static TheoryData<string> ProgramIds()
+    {
+        TheoryData<string> ids = [];
+        foreach ((string id, _, _, _) in CorpusTests.Programs())
+            ids.Add(id);
+        return ids;
+    }
+
+    private static readonly Lazy<PortOnVm> VmPort = new(() => new PortOnVm());
+
+    private static readonly Lazy<PortOnIl> IlPort = new(() => new PortOnIl());
+
+    [Theory]
+    [MemberData(nameof(ProgramIds))]
+    public void AProgramRunsOnTheFrogletMachineAsOnTheCSharpOne(string id)
+    {
+        (string expected, string bytecodePath) = Prepare(id);
+        try
+        {
+            AssertSameRun(id, expected, VmPort.Value.Run(bytecodePath));
+        }
+        finally
+        {
+            File.Delete(bytecodePath);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(ProgramIds))]
+    public void AProgramRunsOnTheFrogletMachineCompiledToIlAsOnTheCSharpOne(string id)
+    {
+        (string expected, string bytecodePath) = Prepare(id);
+        try
+        {
+            AssertSameRun(id, expected, IlPort.Value.Run(bytecodePath));
+        }
+        finally
+        {
+            File.Delete(bytecodePath);
+        }
+    }
+
+    /// <summary>
+    /// What the port refuses is refused cleanly: an opcode it does not run stops the run with FLETVM01 and a message
+    /// that names the opcode, never a crash or a wrong result.
+    /// </summary>
+    [Fact]
+    public void AnUnsupportedOpcodeIsRefusedByName()
+    {
+        string source = "Future<Int> f = Future.resolved(3);\nprint(\"before\");\n";
+        (string expected, string bytecodePath) = PrepareSource("future-refused", source);
+        try
+        {
+            string actual = VmPort.Value.Run(bytecodePath);
+            Assert.StartsWith("#fletvm-error FLETVM01: The opcode '", actual);
+            Assert.Contains("is not supported by this virtual machine.", actual);
+            Assert.NotEqual(expected, actual);
+        }
+        finally
+        {
+            File.Delete(bytecodePath);
+        }
+    }
+
+    private static void AssertSameRun(string id, string expected, string actual)
+    {
+        int refusal = actual.IndexOf("#fletvm-error FLETVM", StringComparison.Ordinal);
+        if (Refused.TryGetValue(id, out string? code))
+        {
+            Assert.True(refusal >= 0, $"{id} was expected to be refused with {code}, and ran:\n{actual}");
+            Assert.StartsWith($"#fletvm-error {code}:", actual[refusal..]);
+            Assert.StartsWith(actual[..refusal], expected);
+            return;
+        }
+        if (refusal >= 0)
+            Assert.Fail($"{id} was refused:\n{actual[refusal..]}");
+        if (expected != actual)
+            Assert.Fail(global::Froglet.Tests.SelfHost.FletSelfHostParityTests.FirstDifference(id, expected, actual));
+    }
+
+    /// <summary>The program's expected output (with its error line) and the path of its .fletbc file.</summary>
+    private static (string Expected, string BytecodePath) Prepare(string id)
+    {
+        (string _, string path, string _, string? _) = CorpusTests.Programs().Single(program => program.Id == id);
+        return PrepareSource(id, File.ReadAllText(path), path);
+    }
+
+    private static (string Expected, string BytecodePath) PrepareSource(string id, string source, string? path = null)
+    {
+        path ??= Path.Combine(Path.GetTempPath(), id + ".flet");
+        StringWriter output = new();
+        FletHost host = CreateHost(output);
+        FletCompilationResult compilation = FletCompilation.Create(source, path).Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+        BytecodeModule module = compilation.Module!;
+        byte[] bytes = FletBytecodeFile.Write(module, host, new FletBytecodeWriteOptions { SourceRoot = Path.GetDirectoryName(path) });
+        string bytecodePath = Path.Combine(Path.GetTempPath(), $"fletvm-{id}-{Guid.NewGuid():N}.fletbc");
+        File.WriteAllBytes(bytecodePath, bytes);
+
+        using FletVirtualMachine machine = new(module, host);
+        FletExecutionResult result = machine.Execute();
+        StringBuilder expected = new(output.ToString().ReplaceLineEndings("\n"));
+        if (result.Error is { } error)
+            expected.Append($"#fletvm-error {error.Code}: {error.Message}\n");
+        return (expected.ToString(), bytecodePath);
+    }
+
+    private static FletHost CreateHost(TextWriter output) => new FletHostBuilder()
+        .AddModule(new StandardFletModule(output), exposeGlobally: true)
+        .Build();
+
+    private const string DriverSource =
+        "import Driver.{runFile};\n\nfun parity(path: String): Int {\n    return runFile(path);\n}\n";
+
+    private static string DriverPath() => Path.Combine(RepositoryRoot(), "Tools", "FletVm", "parity_driver.flet");
+
+    private static FletHost CreatePortHost(TextWriter output) => new FletHostBuilder()
+        .AddModule(new StandardFletModule(output), exposeGlobally: true)
+        .AllowNativeLibraries()
+        .Build();
+
+    /// <summary>Tools/FletVm compiled once and run on the C# machine; each program is a call of its runFile.</summary>
+    private sealed class PortOnVm
+    {
+        private readonly StringWriter _output = new();
+        private readonly FletVirtualMachine _machine;
+        private readonly object _gate = new();
+
+        public PortOnVm()
+        {
+            FletHost host = CreatePortHost(_output);
+            FletCompilationResult compilation = FletCompilation.Create(DriverSource, DriverPath()).Compile(host);
+            Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+            _machine = new FletVirtualMachine(compilation.Module!, host);
+            FletExecutionResult initialization = _machine.Execute(Unlimited);
+            Assert.True(initialization.IsSuccess, initialization.Error?.ToString());
+        }
+
+        public string Run(string bytecodePath)
+        {
+            lock (_gate)
+            {
+                _output.GetStringBuilder().Clear();
+                FletExecutionResult call = _machine.InvokeFunction("parity", [FletValue.FromString(bytecodePath)], Unlimited);
+                Assert.True(call.IsSuccess, call.Error?.ToString() + _output);
+                return _output.ToString().ReplaceLineEndings("\n");
+            }
+        }
+    }
+
+    /// <summary>Tools/FletVm compiled once by the typed IL tier; each program is a call of its runFile.</summary>
+    private sealed class PortOnIl
+    {
+        private readonly StringWriter _output = new();
+        private readonly FletIlCompiledModule _module;
+        private readonly object _gate = new();
+
+        public PortOnIl()
+        {
+            FletHost host = CreatePortHost(_output);
+            FletCompilationResult compilation = FletCompilation.Create(DriverSource, DriverPath()).Compile(host);
+            Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+            FletIlModuleCompilationResult il = new FletIlCompiler(compilation.Module!, host).CompileModule("parity");
+            Assert.True(il.IsSuccess, $"The IL tier refused Tools/FletVm: {il.Reason?.Id} {il.Reason}");
+            _module = il.Module!;
+            _module.Initialize();
+        }
+
+        public string Run(string bytecodePath)
+        {
+            lock (_gate)
+            {
+                _output.GetStringBuilder().Clear();
+                FletExecutionResult call = _module.InvokeFunction("parity", [FletValue.FromString(bytecodePath)], Unlimited);
+                Assert.True(call.IsSuccess, call.Error?.ToString() + _output);
+                return _output.ToString().ReplaceLineEndings("\n");
+            }
+        }
+    }
+
+    // No instruction budget, as `frog run` gives none.
+    private static readonly FletExecutionOptions Unlimited = new() { InstructionBudget = long.MaxValue };
+
+    private static string RepositoryRoot()
+    {
+        for (DirectoryInfo? directory = new(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+        {
+            if (File.Exists(Path.Combine(directory.FullName, "Froglet.sln")))
+                return directory.FullName;
+        }
+        throw new InvalidOperationException("The repository root was not found above the test assembly.");
+    }
+}

@@ -1,0 +1,59 @@
+// Port of Froglet/Bytecode/FletFunction.cs, FletParameterInfo.cs and FletCapture.cs.
+//
+// C# records with init-only properties become classes with positional constructors and fields (GAPS.md §4).
+
+/// FletParameterInfo: a parameter's name, its written and runtime contracts, and whether it takes a ref.
+export class FletParameterInfo {
+    var name: String;
+    var typeName: String?;
+    var runtimeTypeName: String?;
+    var isReference: Bool;
+
+    init(name: String, typeName: String?, runtimeTypeName: String?, isReference: Bool) {
+        this.name = name;
+        this.typeName = typeName;
+        this.runtimeTypeName = runtimeTypeName;
+        this.isReference = isReference;
+    }
+}
+
+/// FletCaptureSource as Ints (GAPS.md §3): 0 Local, 1 Upvalue, 2 Global, the file's tags.
+/// FletCapture: a closure's cell binding, indexed in the enclosing frame.
+export class FletCapture {
+    var source: Int;
+    var slot: Int;
+
+    init(source: Int, slot: Int) {
+        this.source = source;
+        this.slot = slot;
+    }
+}
+
+export class FletFunction {
+    var name: String;
+    var entryPoint: Int;
+    var parameters: List<FletParameterInfo>;
+    var localCount: Int;
+    var returnTypeName: String?;
+    /// Nominal runtime return contract, separate from the source-visible return type.
+    var runtimeReturnTypeName: String?;
+    /// Local slots promoted to shared cells for closures.
+    var capturedLocals: List<Int>;
+    /// Cell bindings copied from the enclosing activation when this function is created.
+    var captures: List<FletCapture>;
+
+    init(name: String, entryPoint: Int, parameters: List<FletParameterInfo>, localCount: Int, returnTypeName: String?, runtimeReturnTypeName: String?, capturedLocals: List<Int>, captures: List<FletCapture>) {
+        this.name = name;
+        this.entryPoint = entryPoint;
+        this.parameters = parameters;
+        this.localCount = localCount;
+        this.returnTypeName = returnTypeName;
+        this.runtimeReturnTypeName = runtimeReturnTypeName;
+        this.capturedLocals = capturedLocals;
+        this.captures = captures;
+    }
+
+    fun parameterCount(): Int {
+        return this.parameters.length;
+    }
+}
