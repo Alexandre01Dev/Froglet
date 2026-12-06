@@ -436,6 +436,30 @@ public sealed partial class CBackendTests
         AssertTiersAgree(File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Examples", "Froglet", "data_structures",
             file)));
 
+    // ───────────── a List<T>? narrowed to List<T>: the check is only the null test ─────────────
+
+    [Fact]
+    public void ANullableListNarrowedToItsListTypeIsCheckedForNullOnly() => AssertTiersAgree("""
+        record Diag { message: String, line: Int }
+        record Graph { name: String, diagnostics: List<Diag>? }
+        fun diagnostics(g: Graph): List<Diag> {
+            const some = g.diagnostics;
+            const empty: List<Diag> = [];
+            if (some == null) { return empty; }
+            const all: List<Diag> = some;
+            return all;
+        }
+        fun counted(xs: List<Int>?): Int {
+            if (xs == null) { return -1; }
+            const all: List<Int> = xs;
+            return all.length;
+        }
+        var g = Graph(name: "a", diagnostics: [Diag(message: "x", line: 3), Diag(message: "y", line: 5)]);
+        var none = Graph(name: "b", diagnostics: null);
+        print(diagnostics(g).length, diagnostics(none).length, counted([1, 2, 3]), counted(null));
+        for (d in diagnostics(g)) { print(d.message, d.line); }
+        """);
+
     // ───────────── the harness ─────────────
 
     private static BytecodeModule CompileProgram(string source)
