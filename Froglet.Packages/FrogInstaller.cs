@@ -730,8 +730,7 @@ public static class FrogPublisher
             };
             archive = FrogArchive.Pack(project.Directory, withSkill);
         }
-        IReadOnlyList<FrogAiReviewedSkill> aiSkills = FrogAiSkills.FromArchive(archive, FrogAiContext.For(package.Name, package.Version.ToString(),
-            package.Upstreams.Select(upstream => (string?)upstream.Url).Append(package.Repository)));
+        IReadOnlyList<FrogAiReviewedSkill> aiSkills = FrogAiSkills.Review(archive, package);
         if (docs is { Pages.Count: 0 })
             warnings.Add("No documentation page: add a README.md or docs/*.md; the registry shows the API reference alone.");
         IReadOnlyList<string> files = FrogArchive.ListEntries(archive);

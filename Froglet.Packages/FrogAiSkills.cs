@@ -142,6 +142,34 @@ public static partial class FrogAiSkills
         return Check(files, context);
     }
 
+    /// <summary>
+    /// The review every registry and <c>frog publish</c> make of an archive about to be published: each skill checked
+    /// (<see cref="FromArchive"/>), the hosts allowed being the package's upstreams, its repository and
+    /// <paramref name="registryUrls"/>; and the generated skill compared with what <see cref="FrogAiSkillGenerator"/>
+    /// makes of the archive's own docs and manifest, byte for byte (FAI030), so the "generated from API docs" badge is
+    /// checked rather than declared.
+    /// </summary>
+    public static IReadOnlyList<FrogAiReviewedSkill> Review(byte[] archive, Froglet.ProjectSystem.FletPackageMetadata package,
+        IEnumerable<string?>? registryUrls = null)
+    {
+        FrogAiContext context = FrogAiContext.For(package.Name!, package.Version!.ToString(),
+            package.Upstreams.Select(upstream => (string?)upstream.Url).Append(package.Repository).Concat(registryUrls ?? []));
+        IReadOnlyList<FrogAiReviewedSkill> skills = FromArchive(archive, context);
+        if (skills.FirstOrDefault(skill => skill.Skill.Path == GeneratedPath) is { } generated)
+        {
+            FrogDocPackage? docs = FrogDocPackage.FromArchive(archive);
+            byte[]? expected = docs is null ? null : FrogAiSkillGenerator.Generate(package, docs);
+            if (expected is null || !expected.AsSpan().SequenceEqual(generated.Skill.Bytes))
+            {
+                throw Refusal([(GeneratedPath, Refuse("FAI030", 0, 0, "",
+                    expected is null
+                        ? "a generated skill in a package whose docs/api.json documents nothing: frog publish writes it only from the API docs"
+                        : $"this generated skill is not what {FrogAiSkillGenerator.Name} makes of the archive's docs/api.json and manifest: it was edited by hand"))]);
+            }
+        }
+        return skills;
+    }
+
     /// <summary>Checks a section given as its files (archive path → bytes). See <see cref="FromArchive"/>.</summary>
     public static IReadOnlyList<FrogAiReviewedSkill> Check(IReadOnlyDictionary<string, byte[]> files, FrogAiContext context)
     {
