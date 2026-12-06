@@ -1,5 +1,6 @@
 using System.Text;
 using Froglet.Packages;
+using Froglet.Packages.Projects;
 using Froglet.ProjectSystem;
 
 namespace Froglet.Cli;
@@ -12,18 +13,61 @@ internal sealed partial class Cli
     /// <c>frog new &lt;name&gt; [--template app|lib|game|web]</c>: a new folder holding a project that runs
     /// with <c>frog run</c> and passes <c>frog test</c> as created.
     /// </summary>
-    private int New()
+    private async Task<int> New()
     {
         // frog new language <id>: a language package, not a project (Cli.NewLanguage.cs). A project named
         // "language" is still frog new ./language.
         if (_args.Positionals is ["language", _, ..])
             return NewLanguage();
-        string requested = _args.Positionals.FirstOrDefault() ??
-            throw new CliUsageException("give the project a name: frog new hello  (or frog new hello --template web)");
         if (_args.Positionals.Count > 1)
-            throw new CliUsageException($"one project at a time: frog new {requested}");
-        FrogTemplateKind kind = SelectTemplate();
+            throw new CliUsageException($"one project at a time: frog new {_args.Positionals[0]}");
+        string? given = _args.Positionals.FirstOrDefault();
+        // frog new --gui: the same questions in the project window, which then runs frog new --from-json.
+        if (_args.Flag("gui"))
+        {
+            if (_args.Flag("from-json") || _args.Flag("wizard"))
+                throw new CliUsageException("--gui opens the project window: it takes neither --wizard nor --from-json.");
+            return await ProjectWindow(creating: true);
+        }
+        // frog new [folder] --from-json: the project window's form, as JSON on the standard input.
+        if (_args.Flag("from-json"))
+        {
+            FrogProjectSpec form = FrogProjectJson.ReadSpec(await ReadBoundedStdin(FrogProjectJson.MaxChangesBytes));
+            string folder = given ?? form.Name;
+            string target = Path.GetFullPath(folder);
+            CheckNewFolder(target, folder);
+            return await CreateProject(form, target, folder);
+        }
+        if (given is null && !WantsWizard)
+        {
+            throw new CliUsageException("give the project a name: frog new hello  (or frog new hello --kind game), " +
+                                        "or run frog new in a terminal to answer a few questions.");
+        }
+
+        FrogProjectSpec? spec;
+        if (WantsWizard)
+        {
+            spec = RunWizard(given is null ? null : NameOfFolder(given));
+            if (spec is null)
+            {
+                _out.Line("Nothing created.");
+                return 0;
+            }
+        }
+        else
+        {
+            spec = SpecFromFlags(NameOfFolder(given!));
+        }
+
+        string requested = given ?? spec.Name;
         string directory = Path.GetFullPath(requested);
+        CheckNewFolder(directory, requested);
+        return await CreateProject(spec, directory, requested);
+    }
+
+    /// <summary>Refuses a folder that is a file or already holds something.</summary>
+    private void CheckNewFolder(string directory, string requested)
+    {
         if (File.Exists(directory))
             throw new FrogPackageException($"'{DisplayPath(directory)}' is a file, not a folder.", "Pick another name.");
         if (Directory.Exists(directory) && Directory.EnumerateFileSystemEntries(directory).Any())
@@ -33,16 +77,11 @@ internal sealed partial class Cli
                     ? $"It already holds a Froglet project: cd {requested} && frog run"
                     : $"Pick another name, or turn that folder into a project: cd {requested} && frog init");
         }
-
-        string name = PackageNameFrom(Path.GetFileName(directory.TrimEnd(Path.DirectorySeparatorChar)));
-        Directory.CreateDirectory(directory);
-        List<string> created = [];
-        foreach (FrogTemplateFile file in FrogTemplates.Files(kind, name))
-            Write(directory, file, created);
-
-        Announce(kind, name, directory, created, requested);
-        return 0;
     }
+
+    /// <summary>The package name a folder gives: <c>frog new "My Game"</c> → my_game.</summary>
+    private static string NameOfFolder(string folder) =>
+        PackageNameFrom(Path.GetFileName(Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar)));
 
     /// <summary>
     /// <c>frog init [folder] [--template …]</c>: makes a project of an existing folder. A folder that already
