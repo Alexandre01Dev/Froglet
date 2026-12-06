@@ -139,7 +139,9 @@ console.log(`  language server: ${changeMs.toFixed(1)} ms per analysed change, $
 // The weight budget of the first Run (and Edit: the same files) in Brotli, counted as the registry counts it for the
 // Run button (RunHost.FirstRunFiles and the runtime's _framework files). A change that grows it past the budget fails
 // here: raise the budget only on purpose, with the reason in the commit.
-const RUN_BUDGET_BYTES = 1_950_000;
+// 1.95 MB until Froglet.CodeRun (one runner for pages and CI: several files, validation, diagnostics with spans,
+// tiers): main measured 1,951,136 B before it, 1,965,864 B with it.
+const RUN_BUDGET_BYTES = 1_980_000;
 const FIRST_RUN_FILES = ["froglet-runnable.js", "froglet-embed.js", "froglet-code.js", "froglet-code.css", "runtime.html", "runtime-frame.js",
     "froglet-playground.js", "froglet-worker.js", "froglet-runtime.js"];
 const sent = file => existsSync(file + ".br") ? statSync(file + ".br").size : existsSync(file) ? statSync(file).size : 0;
