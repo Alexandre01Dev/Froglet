@@ -410,7 +410,7 @@ public sealed class FrogletAnalyzer
             document, GroupByFile(document, combined), parse.SyntaxTree, duration, appliedSuppressions);
     }
 
-    private static IReadOnlyDictionary<string, IReadOnlyList<Diagnostic>> GroupByFile(
+    private static Dictionary<string, IReadOnlyList<Diagnostic>> GroupByFile(
         TextDocumentState document,
         IReadOnlyList<Diagnostic> diagnostics)
     {

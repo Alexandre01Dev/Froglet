@@ -247,7 +247,7 @@ internal sealed class KernelTranslator
         return result;
     }
 
-    private KStmt? TranslateDeclaration(VariableDeclarationSyntax declaration)
+    private KDeclare? TranslateDeclaration(VariableDeclarationSyntax declaration)
     {
         if (declaration.IsReference || declaration.IsStatic)
         {
@@ -388,7 +388,7 @@ internal sealed class KernelTranslator
         _ => kind.ToString().Replace("Statement", "", StringComparison.Ordinal)
     };
 
-    private KStmt? TranslateAssignment(AssignmentExpressionSyntax assignment)
+    private KAssign? TranslateAssignment(AssignmentExpressionSyntax assignment)
     {
         string name = assignment.IdentifierToken.Text;
         if (Lookup(name) is not { } found)
@@ -426,7 +426,7 @@ internal sealed class KernelTranslator
         _ => Refuse($"The assignment '{op.Text}' does not exist in a kernel.", span)
     };
 
-    private KStmt? TranslateStore(IndexAssignmentExpressionSyntax store)
+    private KStore? TranslateStore(IndexAssignmentExpressionSyntax store)
     {
         if (ListParam(store.Target.Receiver) is not { } list)
             return null;

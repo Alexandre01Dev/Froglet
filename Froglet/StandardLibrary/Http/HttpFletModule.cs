@@ -493,7 +493,7 @@ public sealed class HttpFletModule : IFletModule, IDisposable
         return FletCallResult.Success(value is null ? FletValue.Null : FletValue.FromString(value));
     }
 
-    private static IEnumerable<KeyValuePair<string, string>> ParseForm(HttpExchange exchange)
+    private static List<KeyValuePair<string, string>> ParseForm(HttpExchange exchange)
     {
         if (HttpText.MediaType(exchange.Head.Header("content-type")) != "application/x-www-form-urlencoded")
             return [];

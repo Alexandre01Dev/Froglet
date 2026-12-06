@@ -140,7 +140,7 @@ internal sealed partial class Cli
     /// <summary>An event to dispatch after initialization: <c>--invoke name --arg value…</c>.</summary>
     internal sealed record EventInvocation(string EventName, IReadOnlyList<FletValue> Arguments);
 
-    private IReadOnlyList<EventInvocation> ParseInvocations()
+    private EventInvocation[] ParseInvocations()
     {
         List<(string Name, List<FletValue> Arguments)> invocations = [];
         foreach ((string option, string value) in _args.Repeated)

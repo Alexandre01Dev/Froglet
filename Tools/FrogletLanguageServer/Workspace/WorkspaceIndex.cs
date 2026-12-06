@@ -202,7 +202,7 @@ public sealed class WorkspaceIndex
     }
 
     /// <summary>The indexed files of every project a question starting at <paramref name="filePath"/> can concern.</summary>
-    private IReadOnlyList<IndexedFile> FilesAround(string filePath)
+    private IndexedFile[] FilesAround(string filePath)
     {
         List<string> roots = [];
         if (Engine.InterfaceFileReader.ProjectDirectoryOf(filePath) is { } project)

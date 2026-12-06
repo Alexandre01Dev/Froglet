@@ -318,7 +318,7 @@ public sealed class FletDependencyLock
         return cargo.GetBoolean();
     }
 
-    private static IReadOnlyList<FletLockedNativeFile> ReadNativeFiles(JsonElement entry, string name)
+    private static FletLockedNativeFile[] ReadNativeFiles(JsonElement entry, string name)
     {
         if (!entry.TryGetProperty("natives", out JsonElement natives))
             return [];

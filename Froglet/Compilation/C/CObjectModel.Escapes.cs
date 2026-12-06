@@ -426,7 +426,7 @@ internal sealed partial class CObjectModel
     }
 
     /// <summary>The methods a CallObjectMethod can run, as the emitter resolves them.</summary>
-    private IReadOnlyList<int> MethodTargets(TypedFunction typed, int index, Instruction instruction)
+    private List<int> MethodTargets(TypedFunction typed, int index, Instruction instruction)
     {
         string name = _module.Constants[instruction.Operand].AsString();
         int receiverDepth = (typed.States[index - typed.Function.EntryPoint]?.Stack.Count ?? 0) - instruction.Operand2 - 1;

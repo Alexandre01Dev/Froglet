@@ -306,7 +306,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     private bool CanAsk => _out.Interactive && !Console.IsInputRedirected;
 
     /// <summary>The capabilities <c>--allow-capability</c> allows (repeatable, or comma-separated).</summary>
-    private IReadOnlyCollection<string> AllowedCapabilities()
+    private HashSet<string> AllowedCapabilities()
     {
         HashSet<string> allowed = new(StringComparer.Ordinal);
         foreach ((string name, string value) in _args.Repeated)

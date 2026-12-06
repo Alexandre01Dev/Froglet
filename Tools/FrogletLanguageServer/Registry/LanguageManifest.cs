@@ -365,7 +365,7 @@ public sealed record LanguageManifest
         return text;
     }
 
-    private static IReadOnlyList<string> StringArray(JsonElement element, string name, int maximum)
+    private static List<string> StringArray(JsonElement element, string name, int maximum)
     {
         if (!element.TryGetProperty(name, out JsonElement value) || value.ValueKind == JsonValueKind.Null)
             return [];

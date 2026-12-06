@@ -794,7 +794,7 @@ internal sealed partial class BytecodeCompiler
     }
 
     /// <summary>The overloads of a module function this module can call: its own, and the exported ones of others.</summary>
-    private IReadOnlyList<FunctionBuilder> VisibleOverloads(FunctionBuilder representative)
+    private List<FunctionBuilder> VisibleOverloads(FunctionBuilder representative)
     {
         if (representative.Overloads is not { Count: > 1 } set)
             return [representative];

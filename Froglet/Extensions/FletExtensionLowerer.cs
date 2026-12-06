@@ -1216,7 +1216,7 @@ public sealed class FletExtensionLowerer
         }
     }
 
-    private IReadOnlyList<MatchArmSyntax> RewriteMatchArms(IReadOnlyList<MatchArmSyntax> arms, int depth) =>
+    private MatchArmSyntax[] RewriteMatchArms(IReadOnlyList<MatchArmSyntax> arms, int depth) =>
         arms.Select(arm => new MatchArmSyntax(arm.Pattern, arm.Wildcard, arm.Arrow,
             arm.Value is null ? null : RewriteExpression(arm.Value, depth),
             arm.Body is null ? null : (BlockStatementSyntax)RewriteStatement(arm.Body, depth),

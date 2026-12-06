@@ -132,10 +132,10 @@ try
             // Positions stay UTF-16: the protocol layer offers no way to announce anything
             // else, and a server that silently used another encoding would be off by a column
             // on the first accented character. Warn if the client cannot speak it.
-            IReadOnlyList<string> offered = request.Capabilities?.General?.PositionEncodings
+            string[] offered = request.Capabilities?.General?.PositionEncodings
                 ?.Select(encoding => encoding.ToString()).ToArray() ?? [];
 
-            if (offered.Count > 0 && !offered.Contains(PositionEncodingNames.Utf16))
+            if (offered.Length > 0 && !offered.Contains(PositionEncodingNames.Utf16))
             {
                 ServerLog.Warning(
                     $"client offers position encodings [{string.Join(", ", offered)}] but not " +

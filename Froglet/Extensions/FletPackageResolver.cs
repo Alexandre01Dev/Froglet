@@ -29,7 +29,7 @@ public sealed class FletPackageSet
         ContentHash = string.Join("|", packages.Select(package => $"{package.Id}@{package.ContentHash}"));
     }
 
-    private readonly IReadOnlyDictionary<string, FletResolvedFeature> _featuresByName;
+    private readonly Dictionary<string, FletResolvedFeature> _featuresByName;
 
     public IReadOnlyList<FletPackage> Packages { get; }
 

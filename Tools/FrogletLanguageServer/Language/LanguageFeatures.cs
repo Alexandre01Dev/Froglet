@@ -362,7 +362,7 @@ public sealed class LanguageFeatures
     private static string FormatSummary(string? summary) =>
         string.IsNullOrWhiteSpace(summary) ? string.Empty : $"\n\n{summary}";
 
-    private static IReadOnlyList<CompletionEntry> Deduplicate(IEnumerable<CompletionEntry> entries)
+    private static CompletionEntry[] Deduplicate(IEnumerable<CompletionEntry> entries)
     {
         Dictionary<string, CompletionEntry> unique = new(StringComparer.Ordinal);
 

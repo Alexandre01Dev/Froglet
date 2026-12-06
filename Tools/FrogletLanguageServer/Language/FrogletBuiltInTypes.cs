@@ -109,7 +109,7 @@ public static class FrogletBuiltInTypes
     };
 
     // What the numeric table cannot know: which alias the literals default to.
-    private static readonly IReadOnlyDictionary<string, string> NumericNotes = new Dictionary<string, string>(StringComparer.Ordinal)
+    private static readonly Dictionary<string, string> NumericNotes = new(StringComparer.Ordinal)
     {
         [FletTypeFacts.Int] = "The type of integer literals, such as `42`.",
         [FletTypeFacts.Float] = "The type of decimal literals, such as `3.14`.",

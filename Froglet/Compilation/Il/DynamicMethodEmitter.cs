@@ -2929,7 +2929,7 @@ internal sealed partial class DynamicMethodEmitter(
         return entryMethod;
     }
 
-    private IReadOnlyDictionary<int, int> CalculateBasicBlockCosts(TypedFunction function)
+    private Dictionary<int, int> CalculateBasicBlockCosts(TypedFunction function)
     {
         int entryPoint = function.Function.EntryPoint;
         SortedSet<int> leaders = [entryPoint];

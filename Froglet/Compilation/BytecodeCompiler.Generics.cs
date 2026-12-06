@@ -55,7 +55,7 @@ internal sealed partial class BytecodeCompiler
     // ---------------------------------------------------------------- declarations and scope
 
     /// <summary>Validates a declaration's type parameter list and returns its names.</summary>
-    private IReadOnlyList<string> ValidateTypeParameterList(TypeParameterListSyntax? list, string owner)
+    private List<string> ValidateTypeParameterList(TypeParameterListSyntax? list, string owner)
     {
         if (list is null)
             return [];
@@ -110,7 +110,7 @@ internal sealed partial class BytecodeCompiler
         _functionTypeParameters.TryGetValue(function, out IReadOnlyList<string>? parameters) && parameters.Count > 0;
 
     /// <summary>The type parameters visible in a function body: its own and every enclosing function's.</summary>
-    private IReadOnlyList<string> GetTypeParameterScope(FunctionBuilder function)
+    private List<string> GetTypeParameterScope(FunctionBuilder function)
     {
         List<string> scope = [];
         for (FunctionBuilder? current = function; current is not null; current = current.Parent)
@@ -396,7 +396,7 @@ internal sealed partial class BytecodeCompiler
         return resolved;
     }
 
-    private IReadOnlyDictionary<string, string> CompleteInstantiation(
+    private Dictionary<string, string> CompleteInstantiation(
         SyntaxNode node,
         string? expectedType,
         IReadOnlyList<string> parameters,
@@ -477,7 +477,7 @@ internal sealed partial class BytecodeCompiler
             declaredReturn, function.Module, FletTypeFacts.Any);
     }
 
-    private static IReadOnlyDictionary<string, string> CreateExplicitTypeArguments(
+    private static Dictionary<string, string> CreateExplicitTypeArguments(
         IReadOnlyList<string> parameters, IReadOnlyList<TypeReferenceSyntax> arguments)
     {
         Dictionary<string, string> map = new(StringComparer.Ordinal);

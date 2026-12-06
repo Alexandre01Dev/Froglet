@@ -11,7 +11,7 @@ public sealed class FletIlCompiledModule : IFletRuntimeExports, IFletRuntimeHand
 {
     private readonly BytecodeModule _bytecodeModule;
     private readonly IReadOnlyDictionary<int, FletIlCompiledFunction> _functions;
-    private readonly IReadOnlyDictionary<string, FletIlCompiledFunction> _eventHandlers;
+    private readonly Dictionary<string, FletIlCompiledFunction> _eventHandlers;
     private readonly IReadOnlyDictionary<string, IReadOnlyList<FletIlCompiledFunction>> _eventHandlerGroups;
     private readonly FieldInfo?[] _globalFields;
     private readonly IlDynamicOperations.IlContextLease _contextLease;
