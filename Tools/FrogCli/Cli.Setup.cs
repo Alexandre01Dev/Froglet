@@ -414,6 +414,13 @@ internal sealed partial class Cli
         string candidate = Path.Combine(unpacked, executable);
         if (!File.Exists(candidate))
             throw new FrogPackageException($"{archive} holds no {executable}.");
+        // The libraries it loads from beside itself first (FrogLight's engine): a machine without FrogEngine has them
+        // nowhere else. Signed on macOS like the program, which could not load them otherwise.
+        foreach (string library in Directory.GetFiles(unpacked).Where(f => FrogToolchain.IsCompanionLibrary(Path.GetFileName(f))))
+        {
+            MakeExecutable(library);
+            FrogToolchain.Replace(library, Path.Combine(FrogToolchain.Bin, Path.GetFileName(library)));
+        }
         MakeExecutable(candidate);
         string target = Path.Combine(FrogToolchain.Bin, executable);
         FrogToolchain.Replace(candidate, target);
