@@ -10,8 +10,8 @@ internal sealed partial class Cli
     // ───────────────────────────── new / init ─────────────────────────────
 
     /// <summary>
-    /// <c>frog new &lt;name&gt; [--template app|lib|game|web]</c>: a new folder holding a project that runs
-    /// with <c>frog run</c> and passes <c>frog test</c> as created.
+    /// <c>frog new &lt;name&gt; [--template app|lib|game|web|pack]</c>: a new folder holding a project that runs
+    /// with <c>frog run</c> and passes <c>frog test</c> as created, or a pack, which has no code to run.
     /// </summary>
     private async Task<int> New()
     {
@@ -116,6 +116,11 @@ internal sealed partial class Cli
 
         Directory.CreateDirectory(directory);
         bool adopting = Directory.EnumerateFiles(directory, "*.flet", SearchOption.TopDirectoryOnly).Any();
+        if (adopting && kind == FrogTemplateKind.Pack)
+        {
+            throw new FrogPackageException($"'{DisplayPath(directory)}' holds Froglet code, and a pack has none.",
+                "Make it a library (frog init --template lib), then bring it from a pack of its own.");
+        }
         List<string> created = [];
         if (adopting)
         {
@@ -165,7 +170,12 @@ internal sealed partial class Cli
     /// <summary>The banner, the files written, and the commands to type next.</summary>
     private void Announce(FrogTemplateKind kind, string name, string directory, List<string> created, string? requested)
     {
-        string title = kind == FrogTemplateKind.Lib ? $"Library '{name}' created" : $"Project '{name}' created";
+        string title = kind switch
+        {
+            FrogTemplateKind.Lib => $"Library '{name}' created",
+            FrogTemplateKind.Pack => $"Pack '{name}' created",
+            _ => $"Project '{name}' created"
+        };
         string where = $"{DisplayPath(directory)} · template {FrogTemplates.NameOf(kind)}";
         if (_out.Interactive)
         {
@@ -186,6 +196,14 @@ internal sealed partial class Cli
         List<(string Command, string Text)> next = [];
         if (requested is not null && Path.GetFullPath(requested) != Environment.CurrentDirectory)
             next.Add(("cd " + requested, "enter the project"));
+        if (kind == FrogTemplateKind.Pack)
+        {
+            // A pack has nothing to run or test: it is filled, then published.
+            next.Add(("frog add <owner.name>", "bring a package"));
+            next.Add(("frog publish --dry-run", "check what it brings against the registry"));
+            WriteNext(next);
+            return;
+        }
         // A folder adopted by frog init may have no main.flet: then frog run needs a file.
         string run = File.Exists(Path.Combine(directory, "main.flet"))
             ? "frog run"
@@ -204,6 +222,11 @@ internal sealed partial class Cli
             ? ("frog publish --dry-run", "see what publishing would send")
             : ("frog add <package>", "add a dependency"));
 
+        WriteNext(next);
+    }
+
+    private void WriteNext(List<(string Command, string Text)> next)
+    {
         _out.Line(_out.Bold("Next"));
         foreach ((string command, string text) in next)
             _out.Line("  " + Terminal.PadVisible(Code(command), 24) + "  " + text);

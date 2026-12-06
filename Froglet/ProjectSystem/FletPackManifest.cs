@@ -7,7 +7,7 @@ namespace Froglet.ProjectSystem;
 /// </summary>
 public static class FletPackManifest
 {
-    /// <summary>A pack's manifest holds what a pack cannot, or misses what it needs.</summary>
+    /// <summary>A pack's manifest holds what a pack cannot, or a project's holds a pack's <c>packages { }</c>.</summary>
     public const string Code = "FLET1749";
 
     /// <summary>The block of a pack's members: <c>packages { owner.name = "^1.0.0" }</c>.</summary>

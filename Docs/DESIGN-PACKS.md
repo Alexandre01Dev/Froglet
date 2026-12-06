@@ -230,9 +230,14 @@ version, packs of Git sources, a lock shared between the pack and its users, and
 
 Where the code differs from the text above, and why:
 
-- **Codes.** The refusals of §1 are `FLET1749` (a pack's manifest holds what a pack cannot, brings no package, or a
-  project has `packages { }`), not `FLET1524`, which keeps its meaning (a known key in the wrong shape); the 64
-  members are `FLET1525` as planned. `import <pack>` is `FLET1748`.
+- **Codes.** The refusals of §1 are `FLET1749` (a pack's manifest holds what a pack cannot, or a project has
+  `packages { }`), not `FLET1524`, which keeps its meaning (a known key in the wrong shape); the 64 members are
+  `FLET1525` as planned. `import <pack>` is `FLET1748`.
+- **An empty pack loads.** `frog new kit --kind pack` (or `--template pack`) writes the manifest with an empty
+  `packages { }`, a README and a `.gitignore`, no code; `frog add owner.name` fills it. A pack that brings nothing is
+  refused by `FrogPublishRules.Validate`, so by `frog publish` and by every registry, not when it loads. The kind
+  refuses what only code has (`--ui`, `--targets`, `--platforms`) and `--forbid`; `--dep` takes names in full;
+  `frog init --template pack` refuses a folder that holds Froglet code.
 - **The bound covers everything a pack brings**, its members' own dependencies included, at publish and at install
   (§4 said "members"): a member's dependency that starts to reach the network is the same escalation as the member
   doing it, and the pack's line is what its users read.
@@ -240,8 +245,7 @@ Where the code differs from the text above, and why:
   whatever `frog publish` packs there (pages, and the API reference of a package that has no code), which runs nothing.
 - **The registry's `pack` field** resolves the newest versions the ranges take, without the cooldown, and marks
   each `young` when it falls within it: a brand-new pack's page shows what it brings rather than an error.
-- **Not done**: `frog new --template pack` (every template must compile, run and pass its tests as generated, and a
-  pack needs published members to load); the registry's pages (session `frogpkg-ui`, from the API fields of §5).
+- **Not done here**: the registry's pages (session `frogpkg-ui`, from the API fields of §5).
 - **The example** is `Examples/FrogPackages/packs/`, beside the other package samples: four libraries (one brought
   only through another), the pack, and an app; `run.sh` drives the real `frog`, `FrogPackTests` checks it.
 - **Merging `feat/owner-names` with `feat/caps-forbid`**: resolving an old name read the index of every name, a

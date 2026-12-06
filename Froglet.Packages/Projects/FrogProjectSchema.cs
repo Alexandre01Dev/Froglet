@@ -180,6 +180,7 @@ public static class FrogProjectSchema
         new("lib", "Library", FrogTemplates.Summary(FrogTemplateKind.Lib)),
         new("game", "Game", FrogTemplates.Summary(FrogTemplateKind.Game)),
         new("site", "Web site", FrogTemplates.Summary(FrogTemplateKind.Web)),
+        new("pack", "Pack", FrogTemplates.Summary(FrogTemplateKind.Pack)),
         new("language", "Language package", "a language for editors (.froglet/languages/<id>), served by froglet-lsp")
     ];
 

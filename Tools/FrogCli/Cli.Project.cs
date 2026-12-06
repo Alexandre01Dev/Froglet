@@ -128,7 +128,7 @@ internal sealed partial class Cli
 
     private static readonly Dictionary<string, (string Usage, string[] Text)> CommandHelp = new(StringComparer.Ordinal)
     {
-        ["new"] = ("new [<name>] [--kind app|lib|game|site|language] [options…]",
+        ["new"] = ("new [<name>] [--kind app|lib|game|site|pack|language] [options…]",
         [
             "Creates a project in a new folder: a manifest, main.flet, a module with its test,",
             "a README and a .gitignore. It runs with frog run and passes frog test as created.",
@@ -141,6 +141,7 @@ internal sealed partial class Cli
             $"lib       {FrogTemplates.Summary(FrogTemplateKind.Lib)} (or --lib)",
             $"game      {FrogTemplates.Summary(FrogTemplateKind.Game)}",
             $"site      {FrogTemplates.Summary(FrogTemplateKind.Web)} (--template web)",
+            $"pack      {FrogTemplates.Summary(FrogTemplateKind.Pack)}",
             "language  a language package for editors (.froglet/languages/<name>)",
             "",
             "Every question is also an option, for scripts and CI:",
