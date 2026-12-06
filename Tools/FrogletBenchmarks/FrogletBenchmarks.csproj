@@ -11,6 +11,13 @@
     <ProjectReference Include="../../Froglet.Fory/Froglet.Fory.csproj" />
   </ItemGroup>
 
+  <!-- selfhost-phases times the C# side of the self-hosted compiler's parity tests: the same compilation and host. -->
+  <ItemGroup>
+    <Compile Include="../../Tests/Froglet.Tests/SelfHost/FletSelfHostReference.cs" Link="CompileTimes/SelfHost/FletSelfHostReference.cs" />
+    <Compile Include="../../Tests/Froglet.Tests/SelfHost/FletSelfHostHostSurface.cs" Link="CompileTimes/SelfHost/FletSelfHostHostSurface.cs" />
+    <Compile Include="../../Tests/Froglet.Tests/SelfHost/FletSelfHostTestLiterals.cs" Link="CompileTimes/SelfHost/FletSelfHostTestLiterals.cs" />
+  </ItemGroup>
+
   <!-- The suite's Froglet kernels and their hand-written C counterparts are real files, so they can be read,
        highlighted and built on their own; they reach the program as resources named by file name. -->
   <ItemGroup>

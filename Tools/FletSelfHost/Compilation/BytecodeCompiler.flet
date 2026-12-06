@@ -10,6 +10,7 @@ import Bytecode.FletFunction.{FletCaptureSource, FletCapture, FletEnumDefinition
 import Bytecode.Instruction.{Instruction};
 import Bytecode.OpCode.{OpCode};
 import Compilation.AsyncLowerer.{AsyncLowerer};
+import Compilation.FletExternGlueSynthesis.{FletExternGlueSynthesis, GluePlan, GlueProblem, GlueHandleEntry};
 import Compilation.Semantics.ControlFlowAnalyzer.{ConstructorFlow, ControlFlowAnalyzer};
 import Compilation.Semantics.FletNarrowingAnalysis.{FletLostNarrowing, FletNarrowingAnalysis, FletNarrowingFact};
 import Compilation.Semantics.GenericTypeNames.{GenericTypeNames, TypeShape};
@@ -33,7 +34,7 @@ import Runtime.FletNumericType.{FletNumericType};
 import Runtime.FletTypeFacts.{FletTypeFacts};
 import Runtime.FletValue.{FletLengthUnit, FletLength, FletValueKind, FletValue};
 import Syntax.SyntaxKind.{SyntaxKind};
-import Syntax.SyntaxNodes.{AnnotationStatementSyntax, AnonymousFunctionExpressionSyntax, AssignmentExpressionSyntax, AwaitExpressionSyntax, BinaryExpressionSyntax, BlockStatementSyntax, BreakStatementSyntax, CallExpressionSyntax, CastExpressionSyntax, CatchClauseSyntax, ChildBlockSyntax, ClassDeclarationSyntax, CompilationUnitSyntax, ConstructorDeclarationSyntax, ContextualMemberAccessExpressionSyntax, ContinueStatementSyntax, DeferStatementSyntax, EmitStatementSyntax, EnumDeclarationSyntax, EnumVariantPatternSyntax, EnumVariantSyntax, EventContractDeclarationSyntax, EventDeclarationSyntax, ExcludeDeclarationSyntax, ExportDeclarationSyntax, ExpressionStatementSyntax, ExpressionSyntax, ExtensionDeclarationSyntax, FinallyClauseSyntax, ForStatementSyntax, FunctionDeclarationSyntax, FutureCompletionStatementSyntax, GenericConstructionExpressionSyntax, IFletClosureCreatingSyntax, IfExpressionSyntax, IfStatementSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, IndexAssignmentExpressionSyntax, IndexExpressionSyntax, InterfaceDeclarationSyntax, InterpolatedStringExpressionPartSyntax, InterpolatedStringExpressionSyntax, InterpolatedStringPartSyntax, InterpolatedStringTextPartSyntax, IsExpressionSyntax, ListExpressionSyntax, LiteralExpressionSyntax, LoweredAwaitStatementSyntax, LoweredAwaitedValueStatementSyntax, LoweredCheckStatementSyntax, LoweredCompletionStatementSyntax, LoweredFutureCreationExpressionSyntax, LoweredIterationExpressionSyntax, LoweredIterationPart, LoweredPropagationExpressionSyntax, LoweredRangeValueExpressionSyntax, LoweredRootReturnStatementSyntax, LoweredTypedDeclarationSyntax, MapEntrySyntax, MapExpressionSyntax, MatchArmSyntax, MatchBindingPatternSyntax, MatchExpressionSyntax, MatchLiteralPatternSyntax, MatchPatternSyntax, MatchStatementSyntax, MatchWildcardPatternSyntax, MemberAccessExpressionSyntax, MemberAssignmentExpressionSyntax, MoveExpressionSyntax, NameExpressionSyntax, NamedArgumentSyntax, NewtypeDeclarationSyntax, ParameterSyntax, ParenthesizedExpressionSyntax, RangeExpressionSyntax, RecordDeclarationSyntax, RecordFieldPatternSyntax, RecordFieldSyntax, RecordPatternSyntax, RecordWithExpressionSyntax, ReferenceExpressionSyntax, ResultPropagationExpressionSyntax, ReturnStatementSyntax, SliceExpressionSyntax, StatementSyntax, SyntaxNode, ThrowExpressionSyntax, ThrowStatementSyntax, TryStatementSyntax, TypeParameterListSyntax, TypePatternSyntax, TypeReferenceSyntax, UnaryExpressionSyntax, UseDeclarationSyntax, UsingStatementSyntax, VariableDeclarationSyntax, WhileStatementSyntax};
+import Syntax.SyntaxNodes.{AnnotationStatementSyntax, AnonymousFunctionExpressionSyntax, AssignmentExpressionSyntax, AwaitExpressionSyntax, BinaryExpressionSyntax, BlockStatementSyntax, BreakStatementSyntax, CallExpressionSyntax, CastExpressionSyntax, CatchClauseSyntax, ChildBlockSyntax, ClassDeclarationSyntax, CompilationUnitSyntax, ConstructorDeclarationSyntax, ContextualMemberAccessExpressionSyntax, ContinueStatementSyntax, DeferStatementSyntax, EmitStatementSyntax, EnumDeclarationSyntax, EnumVariantPatternSyntax, EnumVariantSyntax, EventContractDeclarationSyntax, EventDeclarationSyntax, ExcludeDeclarationSyntax, ExportDeclarationSyntax, ExpressionStatementSyntax, ExpressionSyntax, ExtensionDeclarationSyntax, ExternBlockSyntax, ExternConstantDeclarationSyntax, ExternHandleDeclarationSyntax, FinallyClauseSyntax, ForStatementSyntax, FunctionDeclarationSyntax, FutureCompletionStatementSyntax, GenericConstructionExpressionSyntax, IFletClosureCreatingSyntax, IfExpressionSyntax, IfStatementSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, IndexAssignmentExpressionSyntax, IndexExpressionSyntax, InterfaceDeclarationSyntax, InterpolatedStringExpressionPartSyntax, InterpolatedStringExpressionSyntax, InterpolatedStringPartSyntax, InterpolatedStringTextPartSyntax, IsExpressionSyntax, ListExpressionSyntax, LiteralExpressionSyntax, LoweredAwaitStatementSyntax, LoweredAwaitedValueStatementSyntax, LoweredCheckStatementSyntax, LoweredCompletionStatementSyntax, LoweredFutureCreationExpressionSyntax, LoweredIterationExpressionSyntax, LoweredIterationPart, LoweredPropagationExpressionSyntax, LoweredRangeValueExpressionSyntax, LoweredRootReturnStatementSyntax, LoweredTypedDeclarationSyntax, MapEntrySyntax, MapExpressionSyntax, MatchArmSyntax, MatchBindingPatternSyntax, MatchExpressionSyntax, MatchLiteralPatternSyntax, MatchPatternSyntax, MatchStatementSyntax, MatchWildcardPatternSyntax, MemberAccessExpressionSyntax, MemberAssignmentExpressionSyntax, MoveExpressionSyntax, NameExpressionSyntax, NamedArgumentSyntax, NewtypeDeclarationSyntax, ParameterSyntax, ParenthesizedExpressionSyntax, RangeExpressionSyntax, RecordDeclarationSyntax, RecordFieldPatternSyntax, RecordFieldSyntax, RecordPatternSyntax, RecordWithExpressionSyntax, ReferenceExpressionSyntax, ResultPropagationExpressionSyntax, ReturnStatementSyntax, SliceExpressionSyntax, StatementSyntax, SyntaxNode, ThrowExpressionSyntax, ThrowStatementSyntax, TryStatementSyntax, TypeParameterListSyntax, TypePatternSyntax, TypeReferenceSyntax, UnaryExpressionSyntax, UseDeclarationSyntax, UsingStatementSyntax, VariableDeclarationSyntax, WhileStatementSyntax};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Text.SourceText.{SourceText};
@@ -88,11 +89,11 @@ export class BytecodeCompiler {
     }
 
     fun report(code: String, message: String, span: TextSpan) {
-        this.diagnostics.report(code, message, this.currentModule.source.syntaxTree.text, span);
+        this.diagnostics.report(code, message, this.currentModule.source.syntaxTree.text, this.mapGlueSpan(span));
     }
 
     fun canAccessField(field: FieldBuilder, classBuilder: ClassBuilder): Bool {
-        return !field.isPrivate || this.getLexicalDeclaringClass() == field.declaringType;
+        return !field.isPrivate || this.getLexicalDeclaringClass() == field.declaringType || this.isGlueAccess(field);
     }
 
     fun canWriteField(field: FieldBuilder, classBuilder: ClassBuilder): Bool {
@@ -164,6 +165,10 @@ export class BytecodeCompiler {
                     this.validateRecordDeclaration(recordDeclaration);
                 } else if (declaration is NewtypeDeclarationSyntax newtypeDeclaration) {
                     this.validateNewtypeDeclaration(newtypeDeclaration);
+                } else if (declaration is ExternHandleDeclarationSyntax handle) {
+                    this.validateExternHandle(handle);
+                } else if (declaration is ExternConstantDeclarationSyntax constant) {
+                    this.declareExternConstant(constant, statement is ExportDeclarationSyntax);
                 }
             }
         }
@@ -451,6 +456,10 @@ export class BytecodeCompiler {
             if (this.currentFunction != null || this.scopes.length != 1) {
                 this.report("FLET1288", "Newtype declarations are only allowed at module scope.", newtypeDeclaration.span());
             }
+        } else if (statement is ExternHandleDeclarationSyntax || statement is ExternConstantDeclarationSyntax) {
+            // Declared with the module (BytecodeCompiler.ExternBlocks.cs); only a block at module scope has them.
+        } else if (statement is ExternBlockSyntax block) {
+            this.report("FLET1854", "An extern block (extern \"${block.libraryName() ?? ""}\" { ... }) must be declared at module scope, not " + "inside a function or block.", TextSpan.fromBounds(block.externKeyword.span().start, block.openBraceToken.span().end()));
         } else if (statement is EventContractDeclarationSyntax eventContract) {
             this.compileEventContractDeclaration(eventContract);
         } else if (statement is EmitStatementSyntax emitStatement) {
@@ -885,7 +894,9 @@ export class BytecodeCompiler {
             this.report("FLET1432", "Method '${name}' marked override must be declared inside a class.", function.span());
         }
         if (function.isExtern()) {
-            this.declareExternFunction(function, isExported);
+            if (!this.tryDeclareLoweredExtern(function, isExported)) {
+                this.declareExternFunction(function, isExported);
+            }
             return;
         }
         if (!function.hasBody()) {
@@ -2877,6 +2888,10 @@ export class BytecodeCompiler {
             return;
         }
 
+        if (this.tryCompileExternConstant(name)) {
+            return;
+        }
+
         if (this.tryCompileConstantName(name)) {
             return;
         }
@@ -2907,7 +2922,11 @@ export class BytecodeCompiler {
         String name = assignment.identifierToken.text;
         VariableSymbol? found = this.tryLookupVariable(name);
         if (found == null) {
-            this.report("FLET1202", "Undefined name '${name}'.", assignment.identifierToken.span());
+            if (this.isExternConstantName(name)) {
+                this.report("FLET1206", "Cannot assign to constant '${name}'.", assignment.identifierToken.span());
+            } else {
+                this.report("FLET1202", "Undefined name '${name}'.", assignment.identifierToken.span());
+            }
             this.compileExpression(assignment.expression);
             if (!valueRequired) {
                 this.emitOp(OpCode.Pop, assignment.span());
@@ -5317,11 +5336,14 @@ export class BytecodeCompiler {
     }
 
     fun validateTypedListMemberArguments(call: CallExpressionSyntax, memberAccess: MemberAccessExpressionSyntax) {
-        if (memberAccess.nameToken.text != "add" || call.arguments.length == 0) {
+        // add's value and resize's fill become elements: what the element type takes.
+        String member = memberAccess.nameToken.text;
+        Int element = if (member == "add") 0 else if (member == "resize") 1 else -1;
+        if (element < 0 || call.arguments.length <= element) {
             return;
         }
 
-        this.validateListElementAssignment(memberAccess.receiver, call.arguments[0]);
+        this.validateListElementAssignment(memberAccess.receiver, call.arguments[element]);
     }
 
     fun validateTypedMapMemberArguments(call: CallExpressionSyntax, memberAccess: MemberAccessExpressionSyntax) {
@@ -5364,6 +5386,12 @@ export class BytecodeCompiler {
     /// C#'s switch expression: each arm is tried in order, a type test then its `when` guard; a guard that fails
     /// goes on to the next arm.
     fun inferExpressionType(expression: ExpressionSyntax): String {
+        if (expression is NameExpressionSyntax externName) {
+            String? externConstantType = this.tryInferExternConstantType(externName);
+            if (externConstantType != null) {
+                return externConstantType;
+            }
+        }
         if (expression is NameExpressionSyntax || expression is MemberAccessExpressionSyntax) {
             String? constantType = this.tryInferConstantType(expression);
             if (constantType != null) {
@@ -9879,7 +9907,7 @@ export class BytecodeCompiler {
 
     var externs: List<FletExternFunction> = [];
 
-    fun declareExternFunction(function: FunctionDeclarationSyntax, isExported: Bool = false) {
+    fun declareExternFunction(function: FunctionDeclarationSyntax, isExported: Bool = false, refused: Bool = false) {
         String name = function.identifier.text;
         if (function.hasBody()) {
             this.report("FLET1854", "Extern function '${name}' cannot have a body: its implementation is the native symbol.", (function.body as BlockStatementSyntax).span());
@@ -9889,7 +9917,7 @@ export class BytecodeCompiler {
         this.validateParameterDefaults(function.parameters, true);
         this.validateTypeReference(function.returnType);
 
-        FletExternFunction? declaration = this.tryCreateExtern(function);
+        FletExternFunction? declaration = if (refused) null else this.tryCreateExtern(function);
         Int externId = if (declaration != null) this.addExtern(declaration, function) else -1;
 
         FunctionBuilder builder = FunctionBuilder(this.functionBuilders.length, name, function.parameters, BytecodeCompiler.syntheticExternBody(function), this.currentModule, function.returnType);
@@ -9908,7 +9936,7 @@ export class BytecodeCompiler {
     fun tryCreateExtern(function: FunctionDeclarationSyntax): FletExternFunction? {
         String name = function.identifier.text;
         SyntaxToken externLibrary = function.externLibrary as SyntaxToken;
-        TextSpan headerSpan = TextSpan.fromBounds((function.externKeyword as SyntaxToken).span().start, externLibrary.span().end());
+        TextSpan headerSpan = function.externHeaderSpan();
         var valid = true;
 
         String? library = function.externLibraryName();
@@ -10111,7 +10139,7 @@ export class BytecodeCompiler {
             return null;
         }
 
-        FletExternFunction declaration = FletExternFunction(name, library as String, symbol, parameters, returnType, this.currentModule.source.sourceIndex, function.span(), freeSymbol);
+        FletExternFunction declaration = FletExternFunction(name, library as String, symbol, parameters, returnType, this.currentModule.source.sourceIndex, this.mapGlueSpan(function.span()), freeSymbol);
         declaration.foreignLanguage = if (foreign) foreignLanguage else null;
         declaration.foreignOwner = if (foreign) foreignOwner else null;
         declaration.foreignMethod = if (foreign) foreignMethod else null;
@@ -10207,7 +10235,8 @@ export class BytecodeCompiler {
 
     /// The body of the function an extern compiles to: its parameters, the native call, and the result.
     fun compileExternBody(function: FunctionBuilder) {
-        TextSpan span = function.body.closeBraceToken.span();
+        // Glue's raw extern fails at the declaration the glue was written for (FletExternGlueSynthesis).
+        TextSpan span = this.mapGlueSpan(function.body.closeBraceToken.span());
         if (function.externId < 0) {
             // Already reported; the module is not produced, but the function still needs a well-formed body.
             this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), span);
@@ -14077,6 +14106,8 @@ export class BytecodeCompiler {
         members.add("removeAt");
         members.add("pop");
         members.add("clear");
+        members.add("resize");
+        members.add("truncate");
         BytecodeCompiler.mutatingListMembersCache = members;
         return members;
     }
@@ -14090,6 +14121,8 @@ export class BytecodeCompiler {
         members.add("set");
         members.add("remove");
         members.add("clear");
+        members.add("resize");
+        members.add("truncate");
         BytecodeCompiler.mutatingMapMembersCache = members;
         return members;
     }
@@ -17181,6 +17214,292 @@ export class BytecodeCompiler {
             return text;
         }
         return text.substring(0, 1).toUpper() + text.substring(1);
+    }
+    // ==== Froglet/Compilation/BytecodeCompiler.ExternBlocks.cs ====
+    // The members of `extern "library" { ... }` that are not functions: `handle Name close release` and
+    // `const NAME: Type = literal` (FROGLET_SPEC.md §14.6.1–14.6.2).
+    //
+    // A handle is Froglet code the compiler appended to the module (FletExternGlueSynthesis): a class, and for each
+    // extern naming it a function of the declared signature over a raw extern of Pointers. The compiler's part is
+    // small. It declares no function for the extern the glue replaces; it lets the glue's functions read the glue's
+    // private pointer fields, and nothing else read them; it points every diagnostic about the glue at the declaration
+    // the glue was written for; and it refuses a handle used where it cannot cross (FLET1860).
+    //
+    // A constant is a literal written at each use, as a constant module's member is, so a module that cannot run
+    // top-level code (an included one) can still name its library's numbers. A Pointer constant is the only way to
+    // write a sentinel address, and only from a non-zero integer literal.
+    //
+    // C#'s dictionaries keyed by ModuleState are keyed here by the module's source index, as `modules` is.
+
+    var glueStarts: Map<Int, Int> = {};
+    var externConstants: Map<Int, Map<String, ExternConstant>> = {};
+    var externHandles: Map<Int, Map<String, ExternHandleDeclarationSyntax>> = {};
+
+    /// Where the module's extern glue starts, or -1 when it has none.
+    fun glueStartOf(module: ModuleState): Int {
+        Int key = module.source.sourceIndex;
+        Int? known = this.glueStarts.get(key);
+        if (known != null) {
+            return known as Int;
+        }
+        Int start = FletExternGlueSynthesis.glueStart(module.source.syntaxTree);
+        this.glueStarts[key] = start;
+        return start;
+    }
+
+    fun isInGlue(module: ModuleState, position: Int): Bool {
+        Int start = this.glueStartOf(module);
+        return start >= 0 && position >= start;
+    }
+
+    /// A span inside the current module's glue, moved to the declaration the glue was written for.
+    fun mapGlueSpan(span: TextSpan): TextSpan {
+        Int start = this.glueStartOf(this.currentModule);
+        if (start < 0 || span.start < start) {
+            return span;
+        }
+        return FletExternGlueSynthesis.ownerSpan(this.currentModule.source.syntaxTree.text, start, span.start) ?? span;
+    }
+
+    /// Whether the function being compiled is a module's extern glue reading a private field of that glue's own handle
+    /// class: the one place a handle's pointer is read.
+    fun isGlueAccess(field: FieldBuilder): Bool {
+        FunctionBuilder? function = this.currentFunction ?? this.currentValidationFunction;
+        while (true) {
+            if (function == null) {
+                break;
+            }
+            FunctionBuilder current = function as FunctionBuilder;
+            if (current.parent == null) {
+                break;
+            }
+            function = current.parent;
+        }
+        if (function == null) {
+            return false;
+        }
+        FunctionBuilder outermost = function as FunctionBuilder;
+        ClassBuilder owner = field.declaringType;
+        if (owner.module != outermost.module) {
+            return false;
+        }
+        return this.isInGlue(outermost.module, outermost.declarationSpan.start) && this.isInGlue(owner.module, owner.nameSpan.start);
+    }
+
+    fun handlesOf(module: ModuleState): Map<String, ExternHandleDeclarationSyntax> {
+        Int key = module.source.sourceIndex;
+        Map<String, ExternHandleDeclarationSyntax>? known = this.externHandles.get(key);
+        if (known != null) {
+            return known as Map<String, ExternHandleDeclarationSyntax>;
+        }
+        Map<String, ExternHandleDeclarationSyntax> handles = {};
+        GluePlan? plan = FletExternGlueSynthesis.planOf(module.source.syntaxTree.root);
+        if (plan != null) {
+            for (entry in (plan as GluePlan).handles) {
+                if (!handles.containsKey(entry.handle.identifier.text)) {
+                    handles[entry.handle.identifier.text] = entry.handle;
+                }
+            }
+        }
+        this.externHandles[key] = handles;
+        return handles;
+    }
+
+    /// An extern of the program's own text naming one of the module's handles: the glue declares its function, so the
+    /// compiler declares none, unless the handle cannot cross there (FLET1860), when the extern is declared broken so
+    /// that its callers still resolve. Returns whether the extern was handled here.
+    fun tryDeclareLoweredExtern(function: FunctionDeclarationSyntax, isExported: Bool): Bool {
+        if (this.isInGlue(this.currentModule, function.span().start)) {
+            return false;
+        }
+        Map<String, ExternHandleDeclarationSyntax> handles = this.handlesOf(this.currentModule);
+        if (handles.length == 0 || !FletExternGlueSynthesis.namesHandle(function, FletExternGlueSynthesis.keySet(handles))) {
+            return false;
+        }
+        GlueProblem? problem = FletExternGlueSynthesis.problem(function, handles);
+        if (problem == null) {
+            return true;
+        }
+        GlueProblem found = problem as GlueProblem;
+        this.report("FLET1860", found.message, found.span);
+        this.declareExternFunction(function, isExported, true);
+        return true;
+    }
+
+    fun validateExternHandle(handle: ExternHandleDeclarationSyntax) {
+        String name = handle.identifier.text;
+        Map<String, ExternHandleDeclarationSyntax> handles = this.handlesOf(this.currentModule);
+        ExternHandleDeclarationSyntax? first = handles.get(name);
+        if (first != null && first != handle) {
+            this.report("FLET1860", "Handle '${name}' is already declared in this module.", handle.identifier.span());
+        }
+        if (FletTypeFacts.isBuiltIn(name)) {
+            this.report("FLET1860", "'${name}' is a built-in type and cannot name a handle.", handle.identifier.span());
+        }
+        // A close symbol that is not a C name is FLET1853 once, from the release extern the glue writes for it.
+    }
+
+    // ------------------------------------------------------------------------------------------------- constants
+
+    fun declareExternConstant(constant: ExternConstantDeclarationSyntax, isExported: Bool) {
+        String name = constant.identifier.text;
+        if (isExported) {
+            this.report("FLET1861", "Extern constant '${name}' cannot be exported yet: it is private to its module. Export a function " + "that uses it, or declare the constant where it is used.", constant.span());
+        }
+        Int key = this.currentModule.source.sourceIndex;
+        Map<String, ExternConstant>? existing = this.externConstants.get(key);
+        if (existing == null) {
+            Map<String, ExternConstant> created = {};
+            this.externConstants[key] = created;
+            existing = created;
+        }
+        Map<String, ExternConstant> constants = existing as Map<String, ExternConstant>;
+        if (constants.containsKey(name) || BytecodeCompiler.isDeclaredUserTypeName(this.currentModule, name)) {
+            this.report("FLET1861", "Extern constant '${name}' conflicts with an existing declaration.", constant.identifier.span());
+            return;
+        }
+
+        String typeName = constant.type.name();
+        ExternConstantEvaluation evaluation = BytecodeCompiler.tryEvaluateExternConstant(constant, typeName);
+        if (evaluation.problem == null) {
+            constants[name] = ExternConstant(name, typeName, evaluation.value, constant.span());
+        } else {
+            this.report("FLET1861", evaluation.problem as String, constant.value.span());
+        }
+    }
+
+    /// TryEvaluateExternConstant: the value, or the problem where C# returns false.
+    static fun tryEvaluateExternConstant(constant: ExternConstantDeclarationSyntax, typeName: String): ExternConstantEvaluation {
+        String name = constant.identifier.text;
+        ExternLiteral literal = BytecodeCompiler.externLiteralOf(constant.value);
+
+        if (typeName == FletTypeFacts.pointer) {
+            if (literal.kind != ExternLiteralKind.Integer) {
+                return ExternConstantEvaluation.failed("Pointer constant '${name}' needs an integer literal: the sentinel address, such as -1.");
+            }
+            if (literal.integer == 0) {
+                return ExternConstantEvaluation.failed("Pointer constant '${name}' cannot be 0, which is NULL: declare the parameter 'Pointer?' " + "and pass null.");
+            }
+            return ExternConstantEvaluation.succeeded(FletValue.fromInteger(literal.integer));
+        }
+        if (typeName == FletTypeFacts.bool) {
+            if (literal.kind != ExternLiteralKind.Bool) {
+                return ExternConstantEvaluation.failed("Bool constant '${name}' needs true or false.");
+            }
+            return ExternConstantEvaluation.succeeded(FletValue.fromBoolean(literal.flag));
+        }
+        if (typeName == FletTypeFacts.string) {
+            if (literal.kind != ExternLiteralKind.String) {
+                return ExternConstantEvaluation.failed("String constant '${name}' needs a string literal without interpolation.");
+            }
+            return ExternConstantEvaluation.succeeded(FletValue.fromString(literal.text));
+        }
+        FletNumericType? found = FletTypeFacts.tryGetNumericType(typeName);
+        if (found != null) {
+            FletNumericType numeric = found as FletNumericType;
+            if (numeric.isInteger) {
+                if (literal.kind != ExternLiteralKind.Integer || !numeric.containsInteger(literal.integer)) {
+                    if (literal.kind == ExternLiteralKind.Integer) {
+                        return ExternConstantEvaluation.failed("${literal.integer} is outside the range of ${typeName}, the type of constant '${name}'.");
+                    }
+                    return ExternConstantEvaluation.failed("${typeName} constant '${name}' needs an integer literal.");
+                }
+                return ExternConstantEvaluation.succeeded(FletValue.fromInteger(literal.integer));
+            }
+            if (literal.kind == ExternLiteralKind.Float) {
+                return ExternConstantEvaluation.succeeded(FletValue.fromFloat(literal.real));
+            }
+            if (literal.kind == ExternLiteralKind.Integer) {
+                return ExternConstantEvaluation.succeeded(FletValue.fromFloat(Float(literal.integer)));
+            }
+            return ExternConstantEvaluation.failed("${typeName} constant '${name}' needs a number literal.");
+        }
+        return ExternConstantEvaluation.failed("Extern constant '${name}' has type '${typeName}'; a constant is a Bool, a number type, a String or " + "a Pointer.");
+    }
+
+    /// LiteralOf: the value of a literal, a negated number literal, or nothing (ExternLiteralKind.None) for anything
+    /// else. C#'s boxed `object?` becomes a kind and a field per kind.
+    static fun externLiteralOf(expression: ExpressionSyntax): ExternLiteral {
+        if (expression is LiteralExpressionSyntax literal) {
+            Any? value = literal.value();
+            if (value == null) {
+                return ExternLiteral(ExternLiteralKind.Null);
+            }
+            String type = typeOf(value);
+            if (type == "Int") {
+                return ExternLiteral.ofInteger(value as Int);
+            }
+            if (type == "Float") {
+                return ExternLiteral.ofFloat(value as Float);
+            }
+            if (type == "Bool") {
+                ExternLiteral flag = ExternLiteral(ExternLiteralKind.Bool);
+                flag.flag = value as Bool;
+                return flag;
+            }
+            if (type == "String") {
+                ExternLiteral text = ExternLiteral(ExternLiteralKind.String);
+                text.text = value as String;
+                return text;
+            }
+            // A unit literal or anything else the lexer gives a value: not one of the kinds a constant takes.
+            return ExternLiteral(ExternLiteralKind.Other);
+        }
+        if (expression is ParenthesizedExpressionSyntax parenthesized) {
+            return BytecodeCompiler.externLiteralOf(parenthesized.expression);
+        }
+        if (expression is UnaryExpressionSyntax negated) {
+            if (negated.operatorToken.kind == SyntaxKind.MinusToken) {
+                ExternLiteral operand = BytecodeCompiler.externLiteralOf(negated.operand);
+                Int longMin = -9223372036854775807 - 1;
+                if (operand.kind == ExternLiteralKind.Integer && operand.integer != longMin) {
+                    return ExternLiteral.ofInteger(-operand.integer);
+                }
+                if (operand.kind == ExternLiteralKind.Float) {
+                    return ExternLiteral.ofFloat(-operand.real);
+                }
+            }
+            return ExternLiteral(ExternLiteralKind.None);
+        }
+        return ExternLiteral(ExternLiteralKind.None);
+    }
+
+    /// The extern constant a name reads, unless a variable of that name is in scope and shadows it.
+    fun tryResolveExternConstant(name: NameExpressionSyntax): ExternConstant? {
+        String identifier = name.identifierToken.text;
+        Map<String, ExternConstant>? constants = this.externConstants.get(this.currentModule.source.sourceIndex);
+        if (constants == null) {
+            return null;
+        }
+        ExternConstant? found = (constants as Map<String, ExternConstant>).get(identifier);
+        if (found == null || this.tryLookupVariable(identifier) != null) {
+            return null;
+        }
+        return found;
+    }
+
+    fun tryCompileExternConstant(name: NameExpressionSyntax): Bool {
+        ExternConstant? constant = this.tryResolveExternConstant(name);
+        if (constant == null) {
+            return false;
+        }
+        this.emitOp(OpCode.LoadConstant, this.addConstant((constant as ExternConstant).value), name.span());
+        return true;
+    }
+
+    /// TryInferExternConstantType: the constant's type, or null where C# returns false.
+    fun tryInferExternConstantType(name: NameExpressionSyntax): String? {
+        ExternConstant? constant = this.tryResolveExternConstant(name);
+        if (constant == null) {
+            return null;
+        }
+        return (constant as ExternConstant).typeName;
+    }
+
+    /// A name the program cannot assign: an extern constant is a literal, not a variable.
+    fun isExternConstantName(identifier: String): Bool {
+        Map<String, ExternConstant>? constants = this.externConstants.get(this.currentModule.source.sourceIndex);
+        return constants != null && (constants as Map<String, ExternConstant>).containsKey(identifier) && this.tryLookupVariable(identifier) == null;
     }
 }
 
@@ -20427,4 +20746,66 @@ class ClassifyMovableResult {
 /// a static var here, GAPS.md §24): the Worker constructor's argument count.
 class StandardWorkers {
     static var spawnArguments: Int = 5;
+}
+// ==== Froglet/Compilation/BytecodeCompiler.ExternBlocks.cs (nested types) ====
+
+/// ExternConstant(Name, TypeName, Value, Span).
+export class ExternConstant {
+    var name: String;
+    var typeName: String;
+    var value: FletValue;
+    var span: TextSpan;
+
+    init(name: String, typeName: String, value: FletValue, span: TextSpan) {
+        this.name = name;
+        this.typeName = typeName;
+        this.value = value;
+        this.span = span;
+    }
+}
+
+/// TryEvaluateExternConstant's out parameters: the value, or the problem.
+export class ExternConstantEvaluation {
+    var value: FletValue;
+    var problem: String? = null;
+
+    init(value: FletValue, problem: String?) {
+        this.value = value;
+        this.problem = problem;
+    }
+
+    static fun succeeded(value: FletValue): ExternConstantEvaluation {
+        return ExternConstantEvaluation(value, null);
+    }
+
+    static fun failed(problem: String): ExternConstantEvaluation {
+        return ExternConstantEvaluation(FletValue.nullValue(), problem);
+    }
+}
+
+/// What LiteralOf's object? held: None for C#'s null result, Null for the literal null.
+export enum ExternLiteralKind { None, Null, Integer, Float, Bool, String, Other }
+
+export class ExternLiteral {
+    var kind: ExternLiteralKind;
+    var integer: Int = 0;
+    var real: Float = 0.0;
+    var flag: Bool = false;
+    var text: String = "";
+
+    init(kind: ExternLiteralKind) {
+        this.kind = kind;
+    }
+
+    static fun ofInteger(value: Int): ExternLiteral {
+        ExternLiteral literal = ExternLiteral(ExternLiteralKind.Integer);
+        literal.integer = value;
+        return literal;
+    }
+
+    static fun ofFloat(value: Float): ExternLiteral {
+        ExternLiteral literal = ExternLiteral(ExternLiteralKind.Float);
+        literal.real = value;
+        return literal;
+    }
 }

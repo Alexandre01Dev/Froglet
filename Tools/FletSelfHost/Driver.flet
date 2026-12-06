@@ -1,25 +1,17 @@
-// What the entry point runs, apart from reading the environment, so that a host can call it directly (the parity
-// tests in Tests/Froglet.Tests/SelfHost compile `runList(...)` and `runCompileList(...)` against this module). Not a
-// port of a C# file.
+// What the entry point runs for the lex and parse stages, apart from reading the environment, so that a host can
+// call it directly (the parity tests in Tests/Froglet.Tests/SelfHost compile `runList(...)` against this module).
+// The compile stage is CompileDriver.flet: kept apart so that the lex and parse stages do not import, and their tests
+// do not compile, the bytecode compiler. Not a port of a C# file.
 import Host.Files.{readAllText, writeAllText, FileText};
 import Text.SourceText.{SourceText};
 import Lexing.Lexer.{Lexer};
-import Diagnostics.DiagnosticBag.{DiagnosticBag};
-import Diagnostics.Diagnostic.{Diagnostic};
-import Syntax.SyntaxToken.{SyntaxToken};
 import Dump.DumpWriter.{DumpWriter};
 import Dump.TreeDump.{dumpTree};
-import Dump.ModuleDump.{writeModuleDump};
 import Syntax.SyntaxTree.{SyntaxTree};
+import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxNodes.{SyntaxNode, CompilationUnitSyntax};
-import Hosting.FletHost.{FletHost, NativeMemberDescriptor};
-import ProjectSystem.FletEdition.{FletEdition};
-import ProjectSystem.FletProjectSettings.{FletProjectSettings};
-import Compilation.SourceModuleGraph.{SourceModuleGraph, SourceModuleGraphBuilder, SourceModuleGraphResult, EmptyExtensionPipeline, DefaultPlatformSelection};
-import Compilation.FletSourceSynthesisDetection.{FletSourceSynthesisDetection};
-import Text.TextSpan.{TextSpan};
-import Hosting.FletHost.{FletBuildTarget};
-import Compilation.BytecodeCompiler.{BytecodeCompiler, FletCompilationResult};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Diagnostics.Diagnostic.{Diagnostic};
 
 /// The tokens of `source`, then the lexer's diagnostics (FletSelfHostDump.Lex).
 export fun lexDump(source: SourceText): String {
@@ -41,55 +33,10 @@ export fun parseDump(source: SourceText): String {
     return dumpTree(tree.root, tree.diagnostics);
 }
 
-/// The module `source` compiles to and the diagnostics, as FletSelfHostBytecodeTests.Compile compiles it in C#: what
-/// FletCompilation does for a file with no manifest, on the compilation platform's pass (CompilePlatform). The entry
-/// is parsed; the extension pipeline is the one over an empty package set; the platform selection is the one of a
-/// project with no 'platforms' line; the module graph has the default standard library; the bytecode compiler runs in
-/// the gradual edition. What the port leaves out is a FLETSH diagnostic (SourceModuleGraph.flet's header).
-export fun compileDump(source: SourceText, host: FletHost): String {
-    SyntaxTree parsed = SyntaxTree.parse(source);
-    FletProjectSettings settings = FletProjectSettings.withDefaultStandardLibrary(source);
-    if (parsed.diagnostics.length > 0) {
-        return writeModuleDump(null, parsed.diagnostics);
-    }
-
-    DefaultPlatformSelection selection = DefaultPlatformSelection.forPlatform(host.platform);
-    EmptyExtensionPipeline pipeline = EmptyExtensionPipeline();
-    DiagnosticBag loweringDiagnostics = DiagnosticBag();
-    SourceText? selectedEntry = selection.select(source, fun(text: SourceText): SyntaxTree => pipeline.parseWithSyntaxes(text));
-    if (selectedEntry == null) {
-        DiagnosticBag unported = DiagnosticBag();
-        unported.report("FLETSH02", "This module may hold platform constructs (@platform, abstract declarations, when platform) of FROGLET_SPEC.md §15.4; selecting the program of one platform is not ported to the self-hosted compiler.", source, TextSpan(0, 0));
-        return writeModuleDump(null, unported.toArray());
-    }
-    // ReparseAndLowerEntry: with no installed extension, the parsed tree unless it holds extension nodes.
-    SyntaxTree entryTree = pipeline.parseAndLower(source, loweringDiagnostics);
-    if (entryTree.diagnostics.length > 0) {
-        return writeModuleDump(null, entryTree.diagnostics);
-    }
-    if (loweringDiagnostics.count() > 0) {
-        return writeModuleDump(null, loweringDiagnostics.toArray());
-    }
-    if (FletSourceSynthesisDetection.isNeeded(entryTree, host.buildTarget)) {
-        DiagnosticBag unported = DiagnosticBag();
-        unported.report("FLETSH03", "This module needs source the compiler writes for it (json.decode<T>, std.dom's bind or list, std.trace's measure); that synthesis is not ported to the self-hosted compiler.", source, TextSpan(0, 0));
-        return writeModuleDump(null, unported.toArray());
-    }
-
-    SourceModuleGraphResult graph = SourceModuleGraphBuilder.build(entryTree, host, settings, pipeline, selection);
-    if (!graph.isSuccess()) {
-        return writeModuleDump(null, graph.diagnostics);
-    }
-    BytecodeCompiler compiler = BytecodeCompiler(graph.graph as SourceModuleGraph, host, FletEdition.Gradual);
-    compiler.selectedPlatform = selection.platform;
-    FletCompilationResult result = compiler.compile();
-    return writeModuleDump(result.module, result.diagnostics);
-}
-
-/// Reads the list file `listPath` (one "input<TAB>output" per line), runs the stage `mode` (lex, parse, compile) on
-/// each input and writes its dump to the output; `compile` needs `host`. Returns 0 when every file was read and
-/// written, 1 otherwise, 2 when the list cannot be read.
-fun processList(listPath: String, mode: String, host: FletHost?): Int {
+/// Reads the list file `listPath` (one "input<TAB>output" per line), runs `stage` on each input and writes the dump
+/// it returns to the output. Returns 0 when every file was read and written, 1 otherwise, 2 when the list cannot be
+/// read.
+export fun processList(listPath: String, stage: fun(SourceText): String): Int {
     FileText? list = readAllText(listPath);
     if (list == null) {
         print("Cannot read ${listPath}.");
@@ -116,14 +63,7 @@ fun processList(listPath: String, mode: String, host: FletHost?): Int {
             continue;
         }
         SourceText source = SourceText.fromCodes(file.text, file.codes, input);
-        var dump = "unknown mode ${mode}\n";
-        if (mode == "lex") {
-            dump = lexDump(source);
-        } else if (mode == "parse") {
-            dump = parseDump(source);
-        } else if (mode == "compile" && host != null) {
-            dump = compileDump(source, host);
-        }
+        String dump = stage(source);
         if (!writeAllText(output, dump)) {
             print("Cannot write ${output}.");
             failures += 1;
@@ -136,36 +76,12 @@ fun processList(listPath: String, mode: String, host: FletHost?): Int {
 
 /// The lex or parse stage over a list file (see processList).
 export fun runList(listPath: String, mode: String): Int {
-    return processList(listPath, mode, null);
-}
-
-/// The compile stage over a list file, against the host whose native surface FletSelfHostHostSurface.Write wrote to
-/// `surfacePath`.
-export fun runCompileList(listPath: String, surfacePath: String): Int {
-    FletHost? host = FletHost.load(surfacePath);
-    if (host == null) {
-        print("Cannot read the host surface ${surfacePath}.");
-        return 2;
+    if (mode == "lex") {
+        return processList(listPath, fun(source: SourceText): String => lexDump(source));
     }
-    return processList(listPath, "compile", host);
-}
-
-/// How many entries each table of the host read from `surfacePath` holds, one "name count" line each, written to
-/// `outputPath` (FletSelfHostBytecodeTests.TheHostSurfaceReadsBack compares it with the C# host's tables).
-export fun hostSurfaceSummary(surfacePath: String, outputPath: String): Int {
-    FletHost? host = FletHost.load(surfacePath);
-    if (host == null) {
-        print("Cannot read the host surface ${surfacePath}.");
-        return 2;
+    if (mode == "parse") {
+        return processList(listPath, fun(source: SourceText): String => parseDump(source));
     }
-    var memberNameCount = 0;
-    for (name in host.membersByName) {
-        memberNameCount += (host.membersByName.get(name) as List<NativeMemberDescriptor>).length;
-    }
-    String text = "target ${str(host.buildTarget)}\nplatform ${host.platform}\nnativeLibraries ${host.allowsNativeLibraries}\n" +
-        "functions ${host.functionsById.length}\nfunctionNames ${host.functionsByName.length}\n" +
-        "members ${host.membersByType.length}\nmemberNames ${memberNameCount}\ntypes ${host.nativeTypes.length}\n" +
-        "events ${host.eventsByName.length}\nmodules ${host.modules.length}\nfeatures ${host.features.length}\n" +
-        "sourceModuleProviders ${host.sourceModuleProviderCount}\ngeneratedModuleProviders ${host.generatedModuleProviderCount}\n";
-    return if (writeAllText(outputPath, text)) 0 else 1;
+    print("Unknown mode ${mode}.");
+    return 2;
 }

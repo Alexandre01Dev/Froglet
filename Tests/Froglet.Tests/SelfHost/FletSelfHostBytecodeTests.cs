@@ -35,52 +35,7 @@ public sealed class FletSelfHostBytecodeTests(ITestOutputHelper log)
 {
     /// <summary>The compilation the port reproduces, in C#: its module (null when it fails) and diagnostics.</summary>
     public static (BytecodeModule? Module, IReadOnlyList<Diagnostic> Diagnostics) Compile(string path, FletHost host)
-    {
-        SourceText text = SourceText.From(File.ReadAllText(path, Encoding.UTF8), path);
-        SyntaxTree parsed = SyntaxTree.Parse(text);
-        FletProjectSettings settings = FletProjectSettings.WithDefaultStandardLibrary(text);
-        DiagnosticBag packageDiagnostics = new();
-        FletPackageSet packageSet = FletPackageResolver.Resolve(
-            [.. host.Packages], packageDiagnostics, text, new TextSpan(0, 0));
-        if (packageDiagnostics.Count > 0)
-            return (null, packageDiagnostics.ToArray());
-        if (parsed.Diagnostics.Count > 0 && packageSet.Features.Count == 0)
-            return (null, parsed.Diagnostics);
-
-        FletPlatformSet targeted = FletProjectPlatforms.None(path).TargetedFor(host.Platform);
-        FletPlatformSelection selection = new(targeted, host.Platform, explicitTargets: false);
-        FletPlatformPassResults passes = new(targeted);
-        selection.BeginPass(host.Platform);
-        FletExtensionPipeline pipeline = new(packageSet, settings, host.LoweringHandlers);
-        DiagnosticBag loweringDiagnostics = new();
-        SourceText selectedEntry = selection.Select(text, pipeline.ParseWithSyntaxes);
-        SyntaxTree entryTree = ReferenceEquals(selectedEntry, text)
-            ? pipeline.ReparseAndLowerEntry(parsed, loweringDiagnostics)
-            : pipeline.ParseAndLower(selectedEntry, loweringDiagnostics);
-        if (entryTree.Diagnostics.Count > 0)
-            return (null, entryTree.Diagnostics);
-        if (loweringDiagnostics.Count > 0)
-            return (null, loweringDiagnostics.ToArray());
-        if (FletSourceSynthesis.Generate(entryTree, host.BuildTarget) is { } decoders)
-        {
-            entryTree = pipeline.ParseAndLower(entryTree.Text.Append("\n" + decoders), loweringDiagnostics);
-            if (loweringDiagnostics.Count > 0)
-                return (null, loweringDiagnostics.ToArray());
-        }
-        if (entryTree.Diagnostics.Count > 0)
-            return (null, entryTree.Diagnostics);
-
-        SourceModuleGraphResult graph = SourceModuleGraphBuilder.Build(entryTree, host, settings, pipeline, selection);
-        if (!graph.IsSuccess)
-            return (null, [.. graph.Diagnostics, .. pipeline.AllowDiagnostics]);
-        BytecodeCompiler compiler = new(graph.Graph!, host, FletEdition.Gradual)
-        {
-            TypeProbes = passes.ArmProbes(selection),
-            SelectedPlatform = selection.Platform
-        };
-        FletCompilationResult result = compiler.Compile();
-        return (result.Module, [.. result.Diagnostics, .. pipeline.AllowDiagnostics]);
-    }
+        => FletSelfHostReference.Compile(SourceText.From(File.ReadAllText(path, Encoding.UTF8), path), host);
 
     /// <summary>The dump of <see cref="Compile"/>.</summary>
     public static string Reference(string path, FletHost host)
@@ -101,7 +56,7 @@ public sealed class FletSelfHostBytecodeTests(ITestOutputHelper log)
             string summaryPath = Path.Combine(directory, "summary.txt");
             File.WriteAllText(surfacePath, FletSelfHostHostSurface.Write(host), new UTF8Encoding(false));
             long exitCode = FletSelfHostPaths.RunDriver(
-                "hostSurfaceSummary", [FletValue.FromString(surfacePath), FletValue.FromString(summaryPath)], out string output);
+                "hostSurfaceSummary", [FletValue.FromString(surfacePath), FletValue.FromString(summaryPath)], out string output, "CompileDriver");
             Assert.True(exitCode == 0, $"hostSurfaceSummary returned {exitCode}: {output}");
             Assert.Equal(FletSelfHostHostSurface.Summary(host), File.ReadAllText(summaryPath, Encoding.UTF8));
         }
@@ -188,7 +143,7 @@ public sealed class FletSelfHostBytecodeTests(ITestOutputHelper log)
             File.WriteAllText(listPath, list.ToString());
 
             long exitCode = FletSelfHostPaths.RunDriver(
-                "runCompileList", [FletValue.FromString(listPath), FletValue.FromString(surfacePath)], out string output);
+                "runCompileList", [FletValue.FromString(listPath), FletValue.FromString(surfacePath)], out string output, "CompileDriver");
             Assert.True(exitCode == 0, $"runCompileList returned {exitCode}: {output}");
 
             List<string> differences = [];

@@ -28,6 +28,17 @@ export class FletTypeFacts {
     static var uInt32: String = "UInt32";
     static var uInt64: String = "UInt64";
     static var byte: String = "Byte";
+
+    /// C's `long`, for an extern (FROGLET_SPEC.md §14.6.2): an alias, as Byte is, of Int64 where C's `long` is 64 bits
+    /// (macOS, Linux) and of Int32 on Windows, where it is 32 bits.
+    static var cLong: String = "CLong";
+
+    /// C's `unsigned long`: UInt64 on macOS and Linux, UInt32 on Windows (see cLong).
+    static var cULong: String = "CULong";
+
+    /// OperatingSystem.IsWindows(): Froglet has no way to ask, so the port takes Windows's answer, as
+    /// Host/FileSystem.flet takes Windows's paths; the C# compiler the port is compared with runs on Windows (GAPS.md §39).
+    static var compilesOnWindows: Bool = true;
     static var float: String = "Float";
     static var float32: String = "Float32";
     static var float64: String = "Float64";
@@ -109,6 +120,8 @@ export class FletTypeFacts {
             "UInt32" => FletTypeFacts.uInt32Type,
             "UInt64" => FletTypeFacts.uInt64Type,
             "Byte" => FletTypeFacts.uInt8Type,
+            "CLong" => if (FletTypeFacts.compilesOnWindows) FletTypeFacts.int32Type else FletTypeFacts.int64Type,
+            "CULong" => if (FletTypeFacts.compilesOnWindows) FletTypeFacts.uInt32Type else FletTypeFacts.uInt64Type,
             "Float" => FletTypeFacts.float64Type,
             "Float32" => FletTypeFacts.float32Type,
             "Float64" => FletTypeFacts.float64Type,
@@ -118,7 +131,7 @@ export class FletTypeFacts {
 
     /// NumericTypesByName.Keys, in the dictionary's insertion order.
     static fun numericTypeNames(): List<String> {
-        return ["Int", "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64", "Byte", "Float", "Float32", "Float64"];
+        return ["Int", "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64", "Byte", "CLong", "CULong", "Float", "Float32", "Float64"];
     }
 
     /// Gets all canonical numeric representations supported by Froglet.

@@ -112,7 +112,7 @@ class ModuleWriter {
     fun module(module: BytecodeModule) {
         this.line("module sources ${module.sources.length}");
         for (source in module.sources) {
-            // Concatenated: interpolating a String longer than 16,370 characters truncates it (GAPS.md).
+            // Concatenated: interpolating a String longer than 16,370 characters truncates it (GAPS.md, Bugs found).
             this.line("source " + q(source.filePath) + " " + q(source.toString()));
         }
 

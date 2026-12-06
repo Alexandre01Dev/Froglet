@@ -1,7 +1,7 @@
 // Port of Froglet/Runtime/FletNumericType.cs.
 // C# keeps the bounds as decimals, for UInt64's maximum, which no Int holds. The port keeps their decimal text (the
 // compiler prints it in FLET1206's message) beside the bounds clamped to Int, which are what C# compares with.
-// ClrType (a System.Type) is left out: only the IL and extern paths read it (GAPS.md §31).
+// ClrType (a System.Type) is left out: only the IL and extern paths read it (GAPS.md §58).
 export class FletNumericType {
     var canonicalName: String = "";
     var bitWidth: Int = 0;

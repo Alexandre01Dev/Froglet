@@ -34,7 +34,7 @@ export enum FletValueKind {
 
 // LengthUnit and Length are built-in type names of Froglet: a source that declares its own runs into FLET2403
 // ("expects 'LengthUnit', but received 'LengthUnit'"), so the port names them FletLengthUnit and FletLength
-// (GAPS.md).
+// (GAPS.md, Bugs found).
 export enum FletLengthUnit { Px, Em, Rem, Vw, Vh, Percent, Fr }
 
 /// Length.cs: a CSS length.

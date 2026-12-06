@@ -67,7 +67,8 @@ export class DumpWriter {
     }
 
     fun token(token: SyntaxToken) {
-        // A token can be longer than the 16,370 characters an interpolated String keeps (GAPS.md): concatenate it.
+        // A token can be longer than the 16,370 characters an interpolated String keeps (GAPS.md, Bugs found):
+        // concatenate it.
         this.line("${str(token.kind)} ${token.position} ${token.text.length} " + quote(token.text) + " " + this.value(token.value));
         if (token.value is InterpolatedStringTokenValue interpolated) {
             this.indent += 1;

@@ -1,6 +1,6 @@
 // Port of Froglet/Bytecode/FletExternFunction.cs: the C signature of an `extern "c"` function. ClrScalarType (a
 // System.Type, read by the IL backend only) is left out; TryMapScalar maps a numeric type by its canonical name where
-// C# compares its ClrType, which is the same one-to-one table (GAPS.md §31).
+// C# compares its ClrType, which is the same one-to-one table (GAPS.md §58).
 import Text.TextSpan.{TextSpan};
 import Runtime.FletTypeFacts.{FletTypeFacts};
 import Runtime.FletNumericType.{FletNumericType};

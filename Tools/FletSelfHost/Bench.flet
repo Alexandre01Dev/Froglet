@@ -1,0 +1,69 @@
+// Times the port's phases inside one run, for Tools/FrogletBenchmarks/CompileTimes/selfhost-times.sh. The inputs are
+// read once; each round then runs the phase over every input and prints one JSON line. The first `warmups` rounds are
+// marked as warm-up. The C# side is FrogletBenchmarks' selfhost-phases command, which times the C# compiler the same
+// way. Not a port of a C# file.
+import Host.Files.{readAllText, FileText};
+import Text.SourceText.{SourceText};
+import Lexing.Lexer.{Lexer};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Hosting.FletHost.{FletHost};
+import CompileDriver.{compileSource};
+
+/// Runs `phase` (lex, parse or compile) over the files of `listPath` (one path per line; what follows a tab is
+/// ignored), `warmups` + `runs` times. The compile phase reads the host's native surface from `surfacePath`. Returns 0,
+/// or 2 when a file cannot be read.
+export fun benchList(listPath: String, phase: String, warmups: Int, runs: Int, surfacePath: String): Int {
+    FileText? list = readAllText(listPath);
+    if (list == null) {
+        print("Cannot read ${listPath}.");
+        return 2;
+    }
+    List<SourceText> sources = [];
+    String remaining = list.text;
+    while (remaining.length > 0) {
+        Int newline = remaining.indexOf("\n");
+        String line = if (newline >= 0) remaining.substring(0, newline) else remaining;
+        remaining = if (newline >= 0) remaining.substring(newline + 1) else "";
+        line = line.trim();
+        if (line.length == 0) {
+            continue;
+        }
+        Int tab = line.indexOf("\t");
+        String input = if (tab >= 0) line.substring(0, tab) else line;
+        FileText? file = readAllText(input);
+        if (file == null) {
+            print("Cannot read ${input}.");
+            return 2;
+        }
+        sources.add(SourceText.fromCodes(file.text, file.codes, input));
+    }
+
+    FletHost? host = null;
+    if (phase == "compile") {
+        host = FletHost.load(surfacePath);
+        if (host == null) {
+            print("Cannot read the host surface ${surfacePath}.");
+            return 2;
+        }
+    }
+
+    for (round in 0..(warmups + runs)) {
+        var started = now();
+        // What each phase produced, summed and printed, so that no tier can skip the work.
+        var work = 0;
+        for (source in sources) {
+            if (phase == "lex") {
+                Lexer lexer = Lexer(source);
+                work += lexer.lexAll().length;
+            } else if (phase == "parse") {
+                work += SyntaxTree.parse(source).diagnostics.length + 1;
+            } else {
+                work += compileSource(source, host as FletHost).diagnostics.length + 1;
+            }
+        }
+        var elapsed = now() - started;
+        Bool warmup = round < warmups;
+        print("{\"phase\":\"${phase}\",\"round\":${round},\"warmup\":${warmup},\"seconds\":${elapsed},\"files\":${sources.length},\"work\":${work}}");
+    }
+    return 0;
+}

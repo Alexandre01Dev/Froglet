@@ -21,7 +21,8 @@
 //   modules FletCompilation's MapUses turns into FLET4123, which is not ported).
 // - FLETSH03. FletSourceSynthesis.Generate (json.decode<T>, std.dom's bind and list, std.trace's measure): its
 //   decision is ported (Compilation/FletSourceSynthesisDetection.flet); a module that needs the appended text is
-//   FLETSH03.
+//   FLETSH03. The last of its parts, the extern glue of a module's handles (FletExternGlueSynthesis), is ported: a
+//   module that needs only that is compiled with it appended, as C# compiles it.
 // - FLETSH04. Source and generated module providers run C# code; the port's host only knows how many a C# host
 //   registered. With none, the lookups find nothing, as C#'s do; with some, a lookup C# would make (a non-.flet
 //   string-path include, or any module import or include that reaches the generated-provider lookup) is FLETSH04.
@@ -34,7 +35,7 @@
 // entry before it is enumerated, except the visiting set of Footprint, which is never enumerated.
 import Syntax.SyntaxTree.{SyntaxTree};
 import Syntax.SyntaxToken.{SyntaxToken};
-import Syntax.SyntaxNodes.{SyntaxNode, StatementSyntax, CompilationUnitSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, EventContractDeclarationSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, RecordDeclarationSyntax, NewtypeDeclarationSyntax, EnumDeclarationSyntax, VariableDeclarationSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, UseDeclarationSyntax, ExcludeDeclarationSyntax, EventDeclarationSyntax, ExtensionDeclarationSyntax, AnnotationStatementSyntax, BlockStatementSyntax, ConstructorDeclarationSyntax, IfStatementSyntax, WhileStatementSyntax, ForStatementSyntax, UsingStatementSyntax, TryStatementSyntax, CatchClauseSyntax, FinallyClauseSyntax};
+import Syntax.SyntaxNodes.{SyntaxNode, StatementSyntax, CompilationUnitSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, EventContractDeclarationSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, RecordDeclarationSyntax, NewtypeDeclarationSyntax, EnumDeclarationSyntax, VariableDeclarationSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, UseDeclarationSyntax, ExcludeDeclarationSyntax, EventDeclarationSyntax, ExtensionDeclarationSyntax, AnnotationStatementSyntax, BlockStatementSyntax, ConstructorDeclarationSyntax, IfStatementSyntax, WhileStatementSyntax, ForStatementSyntax, UsingStatementSyntax, TryStatementSyntax, CatchClauseSyntax, FinallyClauseSyntax, ExternHandleDeclarationSyntax, ExternConstantDeclarationSyntax};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Diagnostics.Diagnostic.{Diagnostic};
@@ -48,6 +49,7 @@ import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetada
 import ProjectSystem.FletInstalledPackages.{FletInstalledPackage, FletInstalledPackageSet};
 import ProjectSystem.FletCapabilities.{FletCapabilities};
 import Compilation.FletSourceSynthesisDetection.{FletSourceSynthesisDetection};
+import Compilation.FletExternGlueSynthesis.{FletExternGlueSynthesis};
 import Host.Files.{readAllText, FileText};
 import Host.FileSystem.{fileExists, getFullPath, getDirectoryName, combine, combineAll, getExtension, getFileNameWithoutExtension, isPathRooted, endsWithIgnoreCase, lastIndexOf};
 import Host.Ordinal.{orderByOrdinal};
@@ -543,11 +545,25 @@ export class SourceModuleGraphBuilder {
         if (statement is EnumDeclarationSyntax) {
             return true;
         }
+        if (statement is ExternHandleDeclarationSyntax) {
+            return true;
+        }
+        if (statement is ExternConstantDeclarationSyntax) {
+            return true;
+        }
         return false;
     }
 
     fun scanDeclarations(module: SourceModule) {
         for (statement in module.syntaxTree.root.statements) {
+            if (statement is ExportDeclarationSyntax exportedExtern) {
+                if (exportedExtern.declaration is ExternHandleDeclarationSyntax || exportedExtern.declaration is ExternConstantDeclarationSyntax) {
+                    // An exported handle is exported by the class its glue declares (FletExternGlueSynthesis); an
+                    // exported constant is refused by the compiler (FLET1861).
+                    continue;
+                }
+            }
+
             if (statement is ExportDeclarationSyntax exportValue) {
                 StatementSyntax declaration = exportValue.declaration;
                 String? exportName = SourceModuleGraphBuilder.exportNameOf(declaration);
@@ -885,15 +901,13 @@ export class SourceModuleGraphBuilder {
                 continue;
             }
             for (extern_ in SourceModuleGraphBuilder.topLevelExterns(module)) {
-                SyntaxToken externKeyword = extern_.externKeyword as SyntaxToken;
-                Int end = externKeyword.span().end();
-                SyntaxToken? externLibrary = extern_.externLibrary;
-                if (externLibrary != null) {
-                    end = externLibrary.span().end();
-                }
-                TextSpan span = TextSpan.fromBounds(externKeyword.span().start, end);
+                TextSpan span = extern_.externHeaderSpan();
                 String libraryName = extern_.externLibraryName() ?? "";
                 this.reportCapability(module, FletCapabilities.ffi, "native code (extern \"${libraryName}\" fun ${extern_.identifier.text})", span);
+            }
+            for (handle in SourceModuleGraphBuilder.topLevelHandles(module)) {
+                String handleLibrary = handle.libraryName() ?? "";
+                this.reportCapability(module, FletCapabilities.ffi, "native code (extern \"${handleLibrary}\" handle ${handle.identifier.text})", handle.span());
             }
         }
     }
@@ -985,7 +999,9 @@ export class SourceModuleGraphBuilder {
     }
 
     static fun topLevelExterns(module: SourceModule): List<FunctionDeclarationSyntax> {
-        // Externs exist only at module scope (FLET1854 refuses one in a block), so the top level is all of them.
+        // Externs exist only at module scope (FLET1854 refuses one in a block), so the top level is all of them:
+        // the program's own, for the glue of its handles binds the same libraries again (FletExternGlueSynthesis).
+        Int glue = FletExternGlueSynthesis.glueStart(module.syntaxTree);
         List<FunctionDeclarationSyntax> externs = [];
         for (statement in module.syntaxTree.root.statements) {
             StatementSyntax declaration = statement;
@@ -993,12 +1009,26 @@ export class SourceModuleGraphBuilder {
                 declaration = exportValue.declaration;
             }
             if (declaration is FunctionDeclarationSyntax function) {
-                if (function.isExtern()) {
+                if (function.isExtern() && (glue < 0 || function.span().start < glue)) {
                     externs.add(function);
                 }
             }
         }
         return externs;
+    }
+
+    static fun topLevelHandles(module: SourceModule): List<ExternHandleDeclarationSyntax> {
+        List<ExternHandleDeclarationSyntax> handles = [];
+        for (statement in module.syntaxTree.root.statements) {
+            StatementSyntax declaration = statement;
+            if (statement is ExportDeclarationSyntax exportValue) {
+                declaration = exportValue.declaration;
+            }
+            if (declaration is ExternHandleDeclarationSyntax handle) {
+                handles.add(handle);
+            }
+        }
+        return handles;
     }
 
     fun displayName(module: SourceModule): String {
@@ -1379,11 +1409,20 @@ export class SourceModuleGraphBuilder {
         }
         SyntaxTree tree = parsed as SyntaxTree;
         // json.decode<T>: the module again, with the decoders it asks for appended (FletJsonDecodeSynthesis).
-        if (!FletSourceSynthesisDetection.isNeeded(tree, this.host.buildTarget)) {
+        if (FletSourceSynthesisDetection.isNeeded(tree, this.host.buildTarget)) {
+            this.diagnostics.report("FLETSH03", "This module needs source the compiler writes for it (json.decode<T>, std.dom's bind or list, std.trace's measure); that synthesis is not ported to the self-hosted compiler.", text, TextSpan(0, 0));
             return tree;
         }
-        this.diagnostics.report("FLETSH03", "This module needs source the compiler writes for it (json.decode<T>, std.dom's bind or list, std.trace's measure); that synthesis is not ported to the self-hosted compiler.", text, TextSpan(0, 0));
-        return tree;
+        // The extern glue of the module's handles, the one part of FletSourceSynthesis.Generate the port writes.
+        String? glue = FletExternGlueSynthesis.generate(tree);
+        if (glue == null) {
+            return tree;
+        }
+        SourceText augmented = text.append("\n" + (glue as String));
+        if (extensions == null) {
+            return SyntaxTree.parse(augmented);
+        }
+        return (extensions as EmptyExtensionPipeline).parseAndLower(augmented, this.diagnostics);
     }
 
     fun loadIncludedModule(modulePath: String, includingModule: SourceModule, includeValue: IncludeDeclarationSyntax, package: FletInstalledPackage?): SourceModule? {
