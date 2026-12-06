@@ -16,9 +16,9 @@ the product: accounts, signed packages, a site, docs, and a storage that grows f
 | Readers | Home (search, recently updated, most downloaded), package pages (README rendered safely, versions, dependencies, dependents, capabilities and what changed since the previous version, licence, upstream, size, SHA-256, signature, yanked and cooldown state), publisher pages (verified badge, signing keys, packages) |
 | Docs | each version's **documentation package** (`docs/` in the archive: `frogdoc.json`, Markdown pages, `api.json`, examples), validated at publish time and shown by the registry: guide pages, the API by module with links between symbols, a search, the examples |
 | AI agents | `/llms.txt` for the registry, `/docs/<p>/llms.txt` per package, and per version `llms.txt`, each page's `.md`, `api.json` as shipped and `api.md` |
-| Publishers | Accounts, API tokens with scopes (`publish`, `yank`, `keys`), an optional list of packages and an expiry; Ed25519 signing keys; owners; yank and restore |
+| Publishers | Accounts, API tokens with scopes (`publish`, `yank`, `keys`, `read`), an optional list of packages (`acme.*` for an owner's) and an expiry; Ed25519 signing keys; owners; yank and restore |
 | `frog` | Protocol v1 unchanged (any frog speaks to frogpkg), plus `frog key`, `frog yank`, signed `frog publish`, signatures checked and pinned in `frog.lock`, `frog doc --json` |
-| Operators | One binary, SQLite or Postgres, disk or any S3 bucket, a static mirror of v1 for a CDN, backups, jobs shared by every node, health and readiness routes |
+| Operators | One binary, SQLite or Postgres, disk or any S3 bucket, a static mirror of v1 for a CDN, backups, jobs shared by every node, health and readiness routes; a private mode where reading needs a token (`--private`) |
 
 ## The site
 
@@ -59,6 +59,7 @@ signing key, two packages published signed, the site and the docs, an applicatio
 | `--backup-every` | — | minutes between SQLite backups to the blob store |
 | `--open-registration` | off | accounts are created by an administrator until moderation exists |
 | `--no-worker`, `--no-mirror` | | a node that serves only; no static copy of v1 in the bucket |
+| `--private` | off | reading needs a token: see [Private registries](#private-registries); implies `--no-mirror`, refuses `--archive-base` and `--playground` |
 
 Every option also reads `FROGPKG_<OPTION>` (`FROGPKG_DB`, `FROGPKG_BLOBS`…). `frogpkg help` lists the admin
 commands: `user add`, `token add`, `verify`, `reserve`, `jobs`, `audit`, and `frogpkg backup`. `reserve` takes a name or
@@ -193,6 +194,34 @@ and registers its public half (`frog key register`, or the account page). From t
 
 The cryptography is BouncyCastle's Ed25519 (RFC 8032); nothing of it is written here.
 
+## Private registries
+
+`frogpkg serve --private` hosts packages only some people may read (a company's, a team's):
+
+```bash
+frogpkg serve --private --allow-remote --public-url https://pkg.example.com
+frogpkg admin token add ci --scopes read --packages acme.*      # reads acme's packages, nothing else
+frogpkg admin token add alice --scopes publish,yank,keys         # publishes, and reads what it may publish
+```
+
+* Every route of the protocol (`/v1`, `/api`) needs `Authorization: Bearer <token>`: none, or an unknown, expired or
+  revoked one, answers `401` with « reading it needs a token. Run: frog login <registry-url> ». A token reads with the
+  `read` scope or the `publish` scope (a publisher reads what it may publish); a token with neither answers `403`.
+* A token's package list (`a`, `acme.*`) limits what it reads: a package outside it answers `404`, the same answer as a
+  name that does not exist, so a token learns no private name it was not given. Search and dependents list only the
+  packages it covers; a route about no package in particular that would list names (a publisher's page) answers
+  `403` to a limited token.
+* The site, the docs and `llms.txt` need a signed-in account (anything else redirects to `/login`); a signed-in account
+  sees every package. `/healthz`, `/readyz`, `/.well-known/frogpkg.json` (which says `"private": true`), the login and
+  registration pages and `/static` stay open.
+* Nothing hands an archive out behind the gate: `--private` turns the static mirror off, and refuses `--archive-base`
+  (a public bucket) and `--playground` (runnable examples load archives without a token). Answers carry
+  `Cache-Control: private` and no CORS header.
+
+On the reader's side, `frog login https://pkg.example.com` stores the token for that address only, and a project names
+the registry under `registries` (PACKAGES.md, [Private libraries](PACKAGES.md#private-libraries)). `frog registry
+serve --private` gives the same to a folder registry served by frog itself, with tokens of `--scope read`.
+
 ## Security
 
 The registry takes archives from publishers it does not trust and serves pages to readers who trust it: class A in
@@ -206,6 +235,7 @@ the project's rules. What guards each surface, and the tests that hold it (`Test
 | Accounts | PBKDF2-SHA256 600 000 iterations, sessions of 256 random bits stored hashed, cookies HttpOnly, SameSite=Strict, `__Host-` and Secure over HTTPS; sign-in limited per address and per account (across nodes) | `WebSecurityTests` |
 | CSRF | a token per session (double-submit before sign-in), Origin and Sec-Fetch-Site checked | `WebSecurityTests` |
 | Tokens | 256 random bits, stored as SHA-256, scopes, package lists, expiry, revocation, last use | `WebSecurityTests` |
+| Reading (`--private`) | every protocol route behind a token with the read or publish scope, a package outside its list answered as absent, names filtered from search and dependents, the site behind an account, no mirror, CDN or playground | `PrivateRegistryTests` |
 | Paths | blob keys never become paths (each blob is stored under the SHA-256 of its key), docs paths validated, the theme folder bounded | `WebSecurityTests` (12 traversal forms) |
 | Names | reserved names and prefixes, owners only, confusable names refused to others | `SignatureAndNameTests` |
 | Limits | publishes counted per address before the token is read, and per account; Kestrel limits on bodies, forms, headers | `WebSecurityTests`, `ArchiveSecurityTests` |

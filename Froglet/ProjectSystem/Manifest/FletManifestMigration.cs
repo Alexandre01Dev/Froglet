@@ -335,6 +335,7 @@ public static class FletManifestMigration
         {
             "author" => "authors",
             "dependency" => "dependencies",
+            "registry" when words.Count == 3 => "registries",
             "feature" => "features",
             "package" => "extensions",
             "native" when words.Count > 2 => "native " + words[1].Text,
@@ -447,8 +448,12 @@ public static class FletManifestMigration
         if (group == "dependencies")
         {
             opener = "dependencies";
-            children = member => [new OutLine(2, Bare(member.Words![1].Text),
-                Quote(string.Join(' ', member.Words.Skip(2).Select(word => word.Text))), member.Comment)];
+            children = member => [Dependency(member)];
+        }
+        else if (group == "registries")
+        {
+            opener = "registries";
+            children = member => [new OutLine(2, Bare(member.Words![1].Text), Quote(member.Words[2].Text), member.Comment)];
         }
         else if (group == "features")
         {
@@ -492,6 +497,21 @@ public static class FletManifestMigration
                 yield return child;
         }
         yield return new OutLine(1, null, "}", null);
+    }
+
+    /// <summary>
+    /// One dependency line: <c>dependency json ^1.2</c> → <c>json = "^1.2"</c>; <c>dependency x ^1 registry work</c> →
+    /// <c>x { version = "^1", registry = work }</c>; <c>dependency x path ../x</c> → <c>x { path = "../x" }</c>.
+    /// </summary>
+    private static OutLine Dependency(OldLine member)
+    {
+        IReadOnlyList<FletManifestWord> words = member.Words!;
+        string name = Bare(words[1].Text);
+        if (words.Count == 4 && words[2].Text == "path")
+            return new OutLine(2, null, $"{name} {{ path = {Quote(words[3].Text)} }}", member.Comment);
+        if (words.Count == 5 && words[3].Text == "registry")
+            return new OutLine(2, null, $"{name} {{ version = {Quote(words[2].Text)}, registry = {Bare(words[4].Text)} }}", member.Comment);
+        return new OutLine(2, name, Quote(string.Join(' ', words.Skip(2).Select(word => word.Text))), member.Comment);
     }
 
     private static IEnumerable<OutLine> NativeChildren(OldLine member)
@@ -652,9 +672,10 @@ public static class FletManifestMigration
         Line("repository", package.Repository);
         Line("keywords", Join(package.Keywords, keyword => keyword));
         Line("registry", package.Registry);
+        Line("registries", Join(package.Registries.OrderBy(pair => pair.Key, StringComparer.Ordinal), pair => $"{pair.Key}={pair.Value}"));
         Line("capabilities", $"{package.DeclaresCapabilities} " + Join(package.Capabilities, capability => capability));
         Line("dependencies", Join(package.Dependencies, dependency =>
-            $"{dependency.Name} {dependency.Range.Text} {dependency.Git?.Url} {dependency.Git?.Ref}"));
+            $"{dependency.Name} {dependency.Range.Text} {dependency.Git?.Url} {dependency.Git?.Ref} registry={dependency.Registry} path={dependency.Path}"));
         Line("natives", Join(package.NativeLibraryNames, name => name));
         Line("files", Join(package.NativeLibraries, library => $"{library.Name} {library.Platform} {library.Path}"));
         Line("downloads", Join(package.NativeDownloads, download =>

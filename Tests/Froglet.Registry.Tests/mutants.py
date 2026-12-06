@@ -24,7 +24,15 @@ NODE_TESTS = ["Web/Froglet.Playground.Wasm/test/embed-protocol.mjs", "Web/Frogle
 CORE = ("Froglet/", "Tests/Froglet.Tests/Froglet.Tests.csproj", "FullyQualifiedName~ValueTraceTests|FullyQualifiedName~DebuggerTests")
 # A mutant of the resolver is judged by Froglet's package tests (resolver, end to end).
 RESOLVER = ("Froglet.Packages/FrogResolver.cs", "Tests/Froglet.Tests/Froglet.Tests.csproj",
-            "FullyQualifiedName~FrogPackageResolverTests|FullyQualifiedName~FrogPackageEndToEndTests")
+            "FullyQualifiedName~FrogPackageResolverTests|FullyQualifiedName~FrogPackageEndToEndTests|FullyQualifiedName~FrogPrivateDependencyTests")
+# A mutant of private libraries' client side (tokens, transports, sources, lock, git) is judged by Froglet's tests of them.
+PRIVATE = (("Froglet.Packages/FrogCredentials.cs", "Froglet.Packages/FrogHttpRegistry.cs", "Froglet.Packages/FrogRegistryAddress.cs",
+            "Froglet.Packages/FrogSourceRouter.cs", "Froglet.Packages/FrogRegistryModels.cs", "Froglet.Packages/FrogRegistryTokens.cs",
+            "Froglet.Packages/FrogRegistryServer.cs", "Froglet.Packages.Native/FrogGitFetcher.cs",
+            "Froglet/ProjectSystem/FletDependencyLock.cs", "Froglet/ProjectSystem/FletGitSource.cs",
+            "Froglet/ProjectSystem/FletRegistryAddress.cs"),
+           "Tests/Froglet.Tests/Froglet.Tests.csproj",
+           "FullyQualifiedName~FrogPrivateDependencyTests|FullyQualifiedName~FrogPackageResolverTests|FullyQualifiedName~FrogGitSource")
 # With FROGLET_WWWROOT naming a built playground (see runtime-frame.mjs), a mutant of the frame's scripts is copied
 # there too and the runtime frame is exercised for real.
 WWWROOT = os.environ.get("FROGLET_WWWROOT")
@@ -126,6 +134,51 @@ MUTANTS = [
     ("M86", "Froglet.Registry/Store/Repository.cs", "                if (row.Name == name)\n                    return row;\n", "", "an exact reservation loses to a prefix"),
     ("M87", "Froglet.Registry/Program.cs", "return stem.Length is > 0 and <= 64 && stem[0] is >= 'a' and <= 'z' &&", "return stem.Length <= 64 &&", "'*' alone (every name) reservable"),
     ("M88", "Froglet.Registry/Program.cs", "string stem = name.EndsWith('*') ? name[..^1] : name;", "string stem = name.TrimEnd('*');", "'frog**' reservable"),
+    # Private libraries (Docs/PACKAGES.md "Private libraries"): tokens bound to addresses the user chose, transports,
+    # one source per name, folder dependencies, git over ssh, reading a private registry.
+    ("M89", "Froglet.Packages/FrogCredentials.cs", "if (_userAddress is not null && normal == _userAddress)", "if (true)", "FROG_TOKEN sent to any registry, a project's included"),
+    ("M90", "Froglet.Packages/FrogCredentials.cs", "if (normal is null || normal != _userAddress)", "if (false)", "--token sent to a registry the project named"),
+    ("M91", "Froglet.Packages/FrogCredentials.cs", "        _loaded ??= _credentials();\n        return _loaded.TokenFor(normal);", "        _loaded ??= _credentials();\n        return _loaded.TokenFor(normal) ?? _environmentToken;", "FROG_TOKEN the fallback of every registry"),
+    ("M92", "Froglet.Packages/FrogHttpRegistry.cs", "string? presented = token is not null && FrogRegistryAddress.Origin(target) == origin ? token : null;", "string? presented = token;", "the token follows a redirect to another origin"),
+    ("M93", "Froglet.Packages/FrogHttpRegistry.cs", "if (target.Scheme == Uri.UriSchemeHttps && next.Scheme != Uri.UriSchemeHttps)", "if (false)", "an https redirect to plain http followed"),
+    ("M94", "Froglet.Packages/FrogHttpRegistry.cs", "            if (presented is not null)\n                CheckTransport(target);\n", "", "the token sent over any transport"),
+    ("M95", "Froglet.Packages/FrogHttpRegistry.cs", "if (next is null || redirects >= MaxRedirects)", "if (next is null)", "redirects followed without end"),
+    ("M96", "Froglet.Packages/FrogHttpRegistry.cs", "if (next.Scheme != Uri.UriSchemeHttps && next.Scheme != Uri.UriSchemeHttp)", "if (false)", "a redirect to another scheme followed"),
+    ("M97", "Froglet.Packages/FrogHttpRegistry.cs", "if (!IsRedirect(response.StatusCode) || (method != HttpMethod.Get && method != HttpMethod.Head))", "if (!IsRedirect(response.StatusCode))", "a publish follows a redirect, its body and token with it"),
+    ("M98", "Froglet.Packages/FrogHttpRegistry.cs", "if (first)\n                    _warn?.Invoke(", "if (true)\n                    _warn?.Invoke(", "the plain-HTTP warning repeated at every request"),
+    ("M99", "Froglet.Packages/FrogRegistryAddress.cs", "return FrogToolchain.IsLocalNetworkHost(uri) ? FrogTokenTransport.LocalNetwork : FrogTokenTransport.Refused;", "return FrogTokenTransport.LocalNetwork;", "a token over plain HTTP to the internet, with a warning only"),
+    ("M100", "Froglet.Packages/FrogRegistryAddress.cs", "        if (uri.IsLoopback)\n            return FrogTokenTransport.Loopback;\n", "", "loopback warned about like a network"),
+    ("M101", "Froglet/ProjectSystem/FletRegistryAddress.cs", "if (uri.UserInfo.Length > 0 || text.Contains('@'))", "if (false)", "a registry address carrying credentials accepted"),
+    ("M102", "Froglet/ProjectSystem/FletRegistryAddress.cs", "if (uri.Query.Length > 0 || uri.Fragment.Length > 0 || text.Contains('?') || text.Contains('#'))", "if (false)", "a registry address with a query accepted"),
+    ("M103", "Froglet.Packages/FrogResolver.cs", "if (constraints.Any(constraint => constraint.Source != from))", "if (false)", "two sources for one name: the first wins"),
+    ("M104", "Froglet.Packages/FrogResolver.cs", "if (list.Any(constraint => constraint.Source != origin))", "if (false)", "a dependency's source clash not seen while expanding"),
+    ("M105", "Froglet.Packages/FrogSourceRouter.cs", "if (metadata.Name != name)\n            throw NotThatPackage", "if (false)\n            throw NotThatPackage", "a folder holding another package accepted"),
+    ("M106", "Froglet.Packages/FrogSourceRouter.cs", "if (SameAddress(own, wanted))\n            return FrogPackageOrigin.Default;", "if (true)\n            return FrogPackageOrigin.Default;", "a registry the project does not name searched as its default"),
+    ("M107", "Froglet.Packages/FrogRegistryModels.cs", "!FletVersionRange.TryParse(pair.Value, out _)))", "false))", "an index dependency that is a path or a source accepted"),
+    ("M108", "Froglet.Packages/FrogRegistryModels.cs", "FrogRegistryAddress.Normalize(pair.Value, out _) != pair.Value) == true)", "false) == true)", "an index names any registry address"),
+    ("M109", "Froglet/ProjectSystem/FletDependencyLock.cs", 'Expect(path is not null ? !entry.TryGetProperty("integrity", out _) : IsIntegrity(integrity),', "Expect(path is not null ? true : IsIntegrity(integrity),", "a folder entry of the lock carrying an integrity"),
+    ("M110", "Froglet/ProjectSystem/FletGitSource.cs", "word.Length is > 0 and <= 253 && word[0] != '-' && word[0] != '.' &&", "word.Length is > 0 and <= 253 &&", "an ssh host or login starting with '-' (ssh options)"),
+    ("M111", "Froglet/ProjectSystem/FletGitSource.cs", "segment.Length == 0 || segment[0] == '-' || segment is \".\" or \"..\")", "segment.Length == 0 || segment is \".\" or \"..\")", "an ssh path segment starting with '-'"),
+    # M112 (no shell characters), M113 (no password) and M131 (the gate decoding names again) are equivalent and left
+    # out: IsSshWord and the path's own character check refuse every one of those characters a second time, and a valid
+    # package name has no '%', so decoding it again changes nothing.
+    ("M114", "Froglet.Packages.Native/FrogGitFetcher.cs", '"-c", "protocol.allow=never", ', "", "git may use any transport"),
+    ("M115", "Froglet.Packages.Native/FrogGitFetcher.cs", '["GIT_ALLOW_PROTOCOL"] = scheme', '["GIT_ALLOW_PROTOCOL"] = "ext:fd:file:ssh:http:https"', "ext:: and fd:: allowed"),
+    ("M116", "Froglet.Packages.Native/FrogGitFetcher.cs", '"-c", "fetch.recurseSubmodules=false", ', "", "submodules fetched"),
+    ("M117", "Froglet.Packages.Native/FrogGitFetcher.cs", 'command.Trim() + " -o BatchMode=yes"', "command.Trim()", "ssh may prompt"),
+    ("M118", "Froglet.Packages/FrogRegistryTokens.cs", "? package.Length > pattern.Length - 1 && package.StartsWith(pattern[..^1], StringComparison.Ordinal)", "? package.StartsWith(pattern[..^2], StringComparison.Ordinal)", "'acme.*' covers acmex.tools"),
+    ("M119", "Froglet.Packages/FrogRegistryServer.cs", 'if (request.HttpMethod == "GET" && ReadsArePrivate)', "if (false)", "frog registry serve reads without a token"),
+    ("M120", "Froglet.Packages/FrogRegistryServer.cs", "FrogJson.Serialize(hits.Where(hit => MayRead(hit.Name)).ToArray())", "FrogJson.Serialize(hits.ToArray())", "frog registry serve's search lists every name"),
+    ("M121", "Froglet.Registry/RegistryApp.cs", "        if (options.Private)\n            app.Use(PrivateGate(app, registry));\n", "", "frogpkg --private reads without a token"),
+    ("M122", "Froglet.Registry/RegistryApp.cs", "if (package is not null && !caller.MayRead(package))", "if (false)", "a token reads packages outside its list"),
+    ("M123", "Froglet.Registry/RegistryApp.cs", "if (!caller.MayReadAny)", "if (false)", "a token with neither read nor publish reads"),
+    ("M124", "Froglet.Registry/RegistryApp.cs", 'if (package is null && caller.Token?.Packages is not null && !IsSearch(path) && path != "/api/v2")', "if (false)", "a listed token reads routes that list names"),
+    ("M125", "Froglet.Registry/RegistryApp.cs", "hits.Where(hit => hit.Latest is not null && Visible(context, hit.Name))", "hits.Where(hit => hit.Latest is not null)", "frogpkg's search lists names outside the token's list"),
+    ("M126", "Froglet.Registry/RegistryApp.cs", "dependents.Where(d => Visible(context, d.Package)).Select(", "dependents.Select(", "dependents name packages outside the token's list"),
+    ("M127", "Froglet.Registry/RegistryApp.cs", "            if (!IsApi(context))\n            {\n                if (await auth.CurrentAsync(context).ConfigureAwait(false) is null)", "            if (!IsApi(context))\n            {\n                if (false)", "the private site open to visitors"),
+    ("M128", "Froglet.Registry/RegistryApp.cs", 'path == "/login" || path == "/logout" || path == "/register" || path.StartsWithSegments("/static");', 'path == "/login" || path == "/logout" || path == "/register" || path.StartsWithSegments("/static") || path.StartsWithSegments("/v1");', "protocol v1 open on a private registry"),
+    ("M129", "Froglet.Registry/Store/Repository.cs", "(Scopes & (TokenScopes.Read | TokenScopes.Publish)) != 0 && Covers(package);", "(Scopes & (TokenScopes.Read | TokenScopes.Publish)) != 0;", "a listed token reads every package"),
+    ("M130", "Froglet.Registry/RegistryOptions.cs", "        if (StaticMirror)\n            throw", "        if (false)\n            throw", "a private registry keeps its public mirror"),
 ]
 
 
@@ -165,7 +218,7 @@ def main():
                 shutil.copyfile(file, pathlib.Path(WWWROOT) / file.name)
                 if run(["node", FRAME_TEST, "Debug"]).returncode != 0:
                     node.append(FRAME_TEST)
-            route = next((r for r in (CORE, RESOLVER) if path.startswith(r[0])), None)
+            route = next((r for r in (PRIVATE, CORE, RESOLVER) if path.startswith(r[0])), None)
             tests, test_filter = (route[1], ["--filter", route[2]]) if route else (TESTS, [])
             build = None if node else run(["dotnet", "build", tests, "-nologo", "-v", "q", "-m:2"])
             if node:
@@ -185,7 +238,7 @@ def main():
         report.append(f"{name} {verdict} — {what} ({path}, {time.time() - started:.0f} s)")
         print(report[-1], flush=True)
     run(["dotnet", "build", TESTS, "-nologo", "-v", "q", "-m:2"])  # leave the tree built from the real sources
-    if any(path.startswith((CORE[0], RESOLVER[0])) for name, path, *_ in MUTANTS if not wanted or name in wanted):
+    if any(path.startswith((CORE[0], RESOLVER[0], *PRIVATE[0])) for name, path, *_ in MUTANTS if not wanted or name in wanted):
         run(["dotnet", "build", CORE[1], "-nologo", "-v", "q", "-m:2"])
     (ROOT / "Tests/Froglet.Registry.Tests/mutants-report.txt").write_text("\n".join(report) + "\n", encoding="utf-8")
     survivors = [line for line in report if "SURVIVED" in line or "NOT APPLIED" in line]

@@ -199,7 +199,8 @@ public static partial class RegistryApp
         if (rest is null)
             return null;
         int slash = rest.IndexOf('/');
-        return Uri.UnescapeDataString(slash < 0 ? rest : rest[..slash]);
+        // As routing sees it: the path is decoded once already, so a second decoding would check another name than the one served.
+        return slash < 0 ? rest : rest[..slash];
     }
 
     /// <summary>On a private registry, whether the caller the gate let in may see <paramref name="package"/> (search hits).</summary>
@@ -472,7 +473,7 @@ public static partial class RegistryApp
             List<Dependent> dependents = FletPackageMetadata.IsValidName(name)
                 ? await registry.Repository.DependentsAsync(name, 200, context.RequestAborted)
                 : [];
-            await Json(context, 200, JsonSerializer.SerializeToUtf8Bytes(dependents.Select(d => new { package = d.Package, version = d.Version, range = d.Range })));
+            await Json(context, 200, JsonSerializer.SerializeToUtf8Bytes(dependents.Where(d => Visible(context, d.Package)).Select(d => new { package = d.Package, version = d.Version, range = d.Range })));
         });
 
         async Task Yank(HttpContext context, string name, string version, bool yanked)

@@ -81,30 +81,38 @@ public sealed class FrogGitFetcher(string? git = null, TimeSpan? timeout = null)
         CancellationToken cancellationToken, params string[] arguments)
     {
         string scheme = Scheme(source);
-        Dictionary<string, string> environment = new()
-        {
-            ["GIT_TERMINAL_PROMPT"] = "0",
-            ["GIT_LFS_SKIP_SMUDGE"] = "1",
-            ["GIT_CONFIG_NOSYSTEM"] = "1",
-            // Only the source's own transport: no ext::, fd:: or a redirect to another scheme.
-            ["GIT_ALLOW_PROTOCOL"] = scheme
-        };
+        Dictionary<string, string> environment = FetchEnvironment(scheme);
         if (scheme == "ssh" && await SshCommandAsync(tool, directory, cancellationToken).ConfigureAwait(false) is { } ssh)
             environment["GIT_SSH_COMMAND"] = ssh;
         string hooks = Path.Combine(_root, ".no-hooks");
         Directory.CreateDirectory(hooks);
-        return await FrogProcess.RunAsync(tool.Path,
-            [
-                "-c", "core.autocrlf=false", "-c", "core.symlinks=false", "-c", "submodule.recurse=false",
-                "-c", "fetch.recurseSubmodules=false", "-c", "core.hooksPath=" + hooks,
-                "-c", "protocol.allow=never", "-c", $"protocol.{scheme}.allow=always",
-                .. arguments
-            ],
+        return await FrogProcess.RunAsync(tool.Path, [.. Options(scheme, hooks), .. arguments],
             directory, _timeout, environment, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>The environment of every git frog runs for a fetch over <paramref name="scheme"/>.</summary>
+    public static Dictionary<string, string> FetchEnvironment(string scheme) => new()
+    {
+        ["GIT_TERMINAL_PROMPT"] = "0",
+        ["GIT_LFS_SKIP_SMUDGE"] = "1",
+        ["GIT_CONFIG_NOSYSTEM"] = "1",
+        // Only the source's own transport: no ext::, fd:: or a redirect to another scheme.
+        ["GIT_ALLOW_PROTOCOL"] = scheme
+    };
+
+    /// <summary>
+    /// The options before every git command of a fetch over <paramref name="scheme"/>: no submodules, no hooks (an
+    /// empty folder of frog's), no transport but the source's own.
+    /// </summary>
+    public static string[] Options(string scheme, string hooks) =>
+    [
+        "-c", "core.autocrlf=false", "-c", "core.symlinks=false", "-c", "submodule.recurse=false",
+        "-c", "fetch.recurseSubmodules=false", "-c", "core.hooksPath=" + hooks,
+        "-c", "protocol.allow=never", "-c", $"protocol.{scheme}.allow=always"
+    ];
+
     /// <summary>The one transport a fetch of <paramref name="source"/> may use.</summary>
-    internal static string Scheme(FletGitSource source) =>
+    public static string Scheme(FletGitSource source) =>
         source.Url.StartsWith("ssh://", StringComparison.Ordinal) ? "ssh" :
         source.Url.StartsWith("file://", StringComparison.Ordinal) ? "file" :
         source.Url.StartsWith("http://", StringComparison.Ordinal) ? "http" : "https";
@@ -136,7 +144,7 @@ public sealed class FrogGitFetcher(string? git = null, TimeSpan? timeout = null)
     }
 
     /// <summary>The ssh command with <c>-o BatchMode=yes</c> after it (ssh takes the first value an option is given).</summary>
-    internal static string WithBatchMode(string command) => command.Trim() + " -o BatchMode=yes";
+    public static string WithBatchMode(string command) => command.Trim() + " -o BatchMode=yes";
 
     /// <summary>Deletes a folder git wrote, whose object files it marks read-only (which Windows refuses to delete).</summary>
     private static void DeleteTree(string path)

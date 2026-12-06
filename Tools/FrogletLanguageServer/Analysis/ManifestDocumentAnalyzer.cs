@@ -181,7 +181,7 @@ public sealed class ManifestDocumentAnalyzer : IDocumentLanguageAnalyzer
                 return markdown is null ? null : new LanguageHover(entry.Key.Span, markdown);
             }
             if (entry.OpenBrace is { } open && offset >= open.End && (entry.CloseBrace is not { } close || offset <= close.Start))
-                return HoverIn(entry.Entries, owner is null ? entry.Key.Text : owner, offset);
+                return HoverIn(entry.Entries, owner is null ? entry.Key.Text : owner == "dependencies" ? Dependency : owner, offset);
         }
         return null;
     }
@@ -213,8 +213,11 @@ public sealed class ManifestDocumentAnalyzer : IDocumentLanguageAnalyzer
         }
         return NestedKeys.TryGetValue(owner, out (string Key, string Meaning)[]? keys) &&
                keys.FirstOrDefault(candidate => candidate.Key == key) is { Key: not null } nested
-            ? $"**{owner} {nested.Key}** — {nested.Meaning}"
-            : owner == "dependencies" ? $"**{key}** — a dependency; its value is a version range (`\"^1.2.0\"`) or a Git source."
+            ? $"**{(owner == Dependency ? "dependency" : owner)} {nested.Key}** — {nested.Meaning}"
+            : owner == "dependencies" ? $"**{key}** — a dependency; its value is a version range (`\"^1.2.0\"`), a Git source, " +
+              "or a block: `{ version = \"^1.2.0\", registry = work }` (a named registry), `{ path = \"../lib\" }` (a folder)."
+            : owner == "registries" ? $"**{key}** — a named registry: dependencies written `{{ version = …, registry = {key} }}` come from it, " +
+              "and from it only. Its token, if it needs one, is the one `frog login <url>` stored for this exact address."
             : owner == "features" ? $"**{key}** — a language feature; its value lists its parts (`[runtime, native]`, `[]` for declarative only)."
             : null;
     }
@@ -252,6 +255,8 @@ public sealed class ManifestDocumentAnalyzer : IDocumentLanguageAnalyzer
                     setting.Default is null ? null : "default " + setting.Default, NestedHover(owner, setting.Key)))
                 .ToArray();
         }
+        if (chain.Count == 2 && owner == "dependencies")
+            return NestedKeys[Dependency].Select(key => new LanguageCompletion(key.Key, CompletionEntryKind.Property, Documentation: key.Meaning)).ToArray();
         if (NestedKeys.TryGetValue(owner, out (string Key, string Meaning)[]? keys))
             return keys.Select(key => new LanguageCompletion(key.Key, CompletionEntryKind.Property, Documentation: key.Meaning)).ToArray();
         return [];
@@ -274,7 +279,8 @@ public sealed class ManifestDocumentAnalyzer : IDocumentLanguageAnalyzer
         new("authors", CompletionEntryKind.Property, "author A", "the authors: `authors = [\"A\", \"B\"]`."),
         new("repository", CompletionEntryKind.Property, "repository <url>", "where the source lives."),
         new("keywords", CompletionEntryKind.Property, "keywords a b", "search words of the registry: `keywords = [\"a\", \"b\"]`."),
-        new("registry", CompletionEntryKind.Property, "registry <url>", "the registry dependencies come from."),
+        new("registry", CompletionEntryKind.Property, "registry <url>", "the registry dependencies come from, unless they name another one: `registry = \"https://frogpkg.example.org\"`."),
+        new("registries", CompletionEntryKind.Module, "registry <name> <url>", "other registries some dependencies come from, by name: `registries { work = \"https://pkg.example.com\" }`; a dependency then says `{ version = \"^1.0\", registry = work }`."),
         new("edition", CompletionEntryKind.Property, "edition strict", "the language edition: `edition = strict`."),
         new("capabilities", CompletionEntryKind.Keyword, "capabilities net fs", "what the package may use: `capabilities net, fs`."),
         new("forbid", CompletionEntryKind.Keyword, "forbid net process", "capabilities nobody in the project may use, not even a dependency: `forbid net, process`. Not enforced by this version of Froglet yet, which refuses the manifest rather than ignore it."),
@@ -290,9 +296,18 @@ public sealed class ManifestDocumentAnalyzer : IDocumentLanguageAnalyzer
         new("capability", CompletionEntryKind.Keyword, "capability camera \"Why.\"", "a device capability and the reason shown to the user: `capability camera \"Scans receipts.\"`."),
     ];
 
+    /// <summary>The owner of the keys inside one dependency's block (<c>dependencies { json { … } }</c>).</summary>
+    private const string Dependency = "dependencies.*";
+
     /// <summary>The keys of the nested blocks the reader knows.</summary>
     private static readonly Dictionary<string, (string Key, string Meaning)[]> NestedKeys = new(StringComparer.Ordinal)
     {
+        [Dependency] =
+        [
+            ("version", "the version range, quoted: `version = \"^1.2.0\"`."),
+            ("registry", "the named registry (declared in `registries`) the package comes from, and only it."),
+            ("path", "a folder holding the package's sources, relative to this file; read in place, locked without a hash, refused by `frog publish`."),
+        ],
         ["startup"] = [("file", "the file `frog run` starts."), ("function", "the function it calls."), ("event", "the event it waits for, e.g. `app.ready`.")],
         ["upstream"] = [("url", "the source's address."), ("version", "the version wrapped, quoted.")],
         ["blackbox"] = [("enabled", "`true` or `false`."), ("hitch", "a frame slower than this many milliseconds is recorded.")],

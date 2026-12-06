@@ -85,6 +85,7 @@ B block, S statement.
 | `author A` (repeated) | `authors = ["A", "B"]` | P | |
 | `keywords a b` | `keywords = ["a", "b"]` | P | |
 | `registry <url>` | `registry = "<url>"` | P | |
+| `registry work <url>` (repeated) | `registries { work = "<url or folder>" }` | B | named registries (PACKAGES.md, Private libraries); a name is lowercase, not `default` or `path`; one name and one address each; no login, password, query or fragment in an address |
 | `edition strict` | `edition = strict` | P | |
 | `capabilities net fs` | `capabilities net, fs` | S | |
 | `forbid …` (session froglet-caps-mods) | `forbid net, process` | S | semantics owned by that session; until they land a manifest using it is refused (`FLET1501`, « not enforced »), never read as if it were absent |
@@ -93,7 +94,9 @@ B block, S statement.
 | `package ext/units` | `extensions = ["ext/units"]` | P | JSON language-extension packages |
 | `startup main.flet root` | `startup = "main.flet"` | P | |
 | `startup s.flet function main` | `startup { file = "s.flet", function = main }` | B | `event = app.ready` for an event |
-| `dependency json ^1.2.0` | `dependencies { json = "^1.2.0" }` | B | Git: `lib = "git+https://…@v1.0.0"`; a key may be dotted (`frogengine.gpu = "^0.3"`, owner.name), read as one name |
+| `dependency json ^1.2.0` | `dependencies { json = "^1.2.0" }` | B | Git: `lib = "git+https://…@v1.0.0"` or `"git+ssh://git@host/path@v1.0.0"`; a key may be dotted (`frogengine.gpu = "^0.3"`, owner.name), read as one name |
+| `dependency x ^1.0 registry work` | `x { version = "^1.0", registry = work }` | B, in `dependencies` | from that named registry only; `registry` names an entry of `registries` (`FLET1516`) |
+| `dependency x path ../x` | `x { path = "../x" }` | B, in `dependencies` | a folder read in place; no `version` or `registry` beside it (`FLET1524`); a path with spaces has no line form |
 | `upstream <url> <version>` | `upstream { url = "<url>", version = "3.46.0" }` | B | repeatable |
 | `native m` | `native m, kernel32` | S | the C FFI authorization; a quoted path is allowed |
 | `native lib <platform> <path>` | `native lib { osx-arm64 = "native/libx.dylib" }` | B | |
@@ -180,7 +183,7 @@ guess which one the project means.
 ## 8. Editor support
 
 The language server analyses `project.pad` (and `froglet.fletproj`) itself: diagnostics with exact spans, completion of keys (by
-position: top level, `dependencies`, `native <lib>`, `app`, a platform), of values with a fixed set (`edition`,
+position: top level, `dependencies`, a dependency's block (`version`, `registry`, `path`), `native <lib>`, `app`, a platform), of values with a fixed set (`edition`,
 `capabilities`, `forbid`, platforms, capability names, settings choices), hover on keys (their meaning and the line
 they replace), and the quick fix of §5. The VS Code grammar `froglet-project.tmLanguage.json` highlights both formats.
 The editors register the language `froglet-project` for `project.pad`, any `*.pad` and `froglet.fletproj`, with the frog

@@ -329,7 +329,7 @@ public sealed class FrogPackageResolverTests
     }
 
     [Theory]
-    [InlineData("""{"formatVersion": 2, "packages": {}}""")]
+    [InlineData("""{"formatVersion": 3, "packages": {}}""")]
     [InlineData("""{"packages": {}}""")]
     [InlineData("""{"formatVersion": 1, "packages": {"a": {"version": "1.0.0", "integrity": "md5:abc"}}}""")]
     [InlineData("""{"formatVersion": 1, "packages": {"a": {"version": "1.0", "integrity": "sha256:0000000000000000000000000000000000000000000000000000000000000000"}}}""")]
@@ -402,7 +402,14 @@ public sealed class FrogPackageResolverTests
     [InlineData("native sqlite3 linux-x64 /abs/lib.so", "FLET1512")]
     [InlineData("native sqlite3 linux-x64", "FLET1512")]
     [InlineData("license MIT\nlicense GPL", "FLET1517")]
-    [InlineData("registry a b", "FLET1518")]
+    [InlineData("registry a b c", "FLET1518")]
+    [InlineData("registry Work https://work.example", "FLET1518")]
+    [InlineData("registry work https://work.example\nregistry work https://other.example", "FLET1518")]
+    [InlineData("registry work https://work.example\nregistry other https://WORK.example/", "FLET1518")]
+    [InlineData("registry work https://user:secret@work.example", "FLET1518")]
+    [InlineData("registry https://user:secret@work.example", "FLET1518")]
+    [InlineData("dependency json ^1 registry work", "FLET1516")]
+    [InlineData("dependency json path", "FLET1516")]
     public void InvalidPackageLinesAreDiagnosed(string manifest, string code)
     {
         FletProjectManifestResult result = FletProjectManifest.Parse(manifest);
