@@ -19,7 +19,7 @@ internal sealed partial class Cli
     private static (string Usage, string Text)[] AiSkillHelpRows =>
     [
         ("ai list", "the AI skills of the installed packages, and which are enabled"),
-        ("ai show <package>[/<skill>]", "a skill's text, invisible characters shown, its review and provenance"),
+        ("ai show <package>[/<skill>]", "a skill's text, invisible characters shown, its review and provenance; tool:<name> for a project tool's"),
         ("ai enable <package>[/<skill>]", "accept a skill after reading it; frog.lock records its hash"),
         ("ai disable <package>[/<skill>]", "withdraw a skill; its exported files are removed"),
         ("ai export [--to formats] [--check]", "write the enabled skills for the agents (agents, claude, agents-md, cursor, copilot)"),
@@ -53,22 +53,43 @@ internal sealed partial class Cli
         }
     }
 
-    private (string Package, string? Skill) Target()
+    /// <summary>The target: <c>&lt;package&gt;[/&lt;skill&gt;]</c>, or <c>tool:&lt;name&gt;[/&lt;skill&gt;]</c> for a project tool.</summary>
+    private (string Package, string? Skill, bool Tool) Target()
     {
         string? target = _args.Positionals.ElementAtOrDefault(1);
         if (target is null || _args.Positionals.Count > 2)
-            throw new CliUsageException("name one package, or one skill as <package>/<skill>: frog ai show alice.json/recipes");
+            throw new CliUsageException("name one package, or one skill as <package>/<skill> (tool:<name>/<skill> for a project tool): frog ai show alice.json/recipes");
+        bool tool = target.StartsWith(ToolPrefix, StringComparison.Ordinal);
+        if (tool)
+            target = target[ToolPrefix.Length..];
         int slash = target.IndexOf('/');
-        return slash < 0 ? (target, null) : (target[..slash], target[(slash + 1)..]);
+        return slash < 0 ? (target, null, tool) : (target[..slash], target[(slash + 1)..], tool);
+    }
+
+    private const string ToolPrefix = "tool:";
+
+    /// <summary>How a package's skills are named on the command line.</summary>
+    private static string Named(string package, bool tool) => tool ? ToolPrefix + package : package;
+
+    /// <summary>
+    /// The listed package <paramref name="target"/> names: a dependency, or a project tool. A name both a dependency
+    /// and a tool of the project must say <c>tool:</c> to mean the tool.
+    /// </summary>
+    private static FrogAiPackageSkills? Listed(IReadOnlyList<FrogAiPackageSkills> listed, FletDependencyLock lockFile,
+        (string Package, string? Skill, bool Tool) target)
+    {
+        if (target.Tool)
+            return listed.FirstOrDefault(entry => entry.Tool && entry.Package == target.Package);
+        return listed.FirstOrDefault(entry => !entry.Tool && entry.Package == lockFile.Canonical(target.Package)) ??
+               listed.FirstOrDefault(entry => entry.Tool && entry.Package == target.Package);
     }
 
     private static IReadOnlyList<FrogAiSkillEntry> Select(FrogProject project, FletDependencyLock lockFile, string?[] hosts,
-        (string Package, string? Skill) target)
+        (string Package, string? Skill, bool Tool) target)
     {
-        string canonical = lockFile.Canonical(target.Package);
-        FrogAiPackageSkills? package = FrogAiProject.List(project, lockFile, hosts).FirstOrDefault(entry => entry.Package == canonical);
+        FrogAiPackageSkills? package = Listed(FrogAiProject.List(project, lockFile, hosts), lockFile, target);
         if (package is null)
-            throw new FrogPackageException($"{target.Package} has no AI skills in this project.", "frog ai list shows the ones that do.");
+            throw new FrogPackageException($"{Named(target.Package, target.Tool)} has no AI skills in this project.", "frog ai list shows the ones that do.");
         if (package.Problem is not null)
             throw new FrogPackageException($"The AI skills of {package.Package} {package.Version} cannot be used: {package.Problem}");
         IReadOnlyList<FrogAiSkillEntry> skills = target.Skill is null
@@ -88,7 +109,7 @@ internal sealed partial class Cli
         List<string> lines = [];
         foreach (FrogAiPackageSkills package in packages)
         {
-            lines.Add(_out.Bold(package.Package) + " " + _out.Dim(package.Version));
+            lines.Add(_out.Bold(package.Package) + " " + _out.Dim(package.Version) + (package.Tool ? " " + _out.Dim("(project tool: tool:" + package.Package + ")") : ""));
             if (package.Problem is not null)
                 lines.Add("  " + _out.Red("refused: ") + package.Problem.Split('\n')[0]);
             foreach (FrogAiSkillEntry entry in package.Skills)
@@ -149,7 +170,7 @@ internal sealed partial class Cli
     private async Task<FrogPublishedVersion?> ShowSkill(FrogProject project, IFrogRegistry registry, FrogAiSkillEntry entry, bool verbose)
     {
         FrogAiSkill skill = entry.Skill.Skill;
-        FletLockedLibrary locked = project.ReadLock()!.Find(entry.Package)!;
+        FletLockedLibrary locked = FrogAiProject.Locked(project.ReadLock()!, entry.Package, entry.Tool)!;
         FrogPublishedVersion? published = await Published(registry, entry);
         FrogPublishedSkill? registered = published?.Ai?.FirstOrDefault(item => item.Name == skill.Name);
 
@@ -182,7 +203,7 @@ internal sealed partial class Cli
         foreach (FrogAiFinding finding in entry.Skill.Review.Findings)
             _out.Line("    " + _out.Yellow(finding.Code) + $" line {finding.Line}: {finding.Why}" + (finding.Excerpt.Length > 0 ? _out.Dim($" ({finding.Excerpt})") : ""));
 
-        if (ReadAcceptedCopy(project, entry.Package, skill.Name) is { } accepted && accepted != skill.Text)
+        if (ReadAcceptedCopy(project, entry.Package, entry.Tool, skill.Name) is { } accepted && accepted != skill.Text)
         {
             _out.Line();
             _out.Line(_out.Bold("  What changed since you last accepted it:"));
@@ -203,30 +224,31 @@ internal sealed partial class Cli
 
     /// <summary>The text of a skill as it was the last time this project accepted it, whatever the lock holds now: an
     /// update that changes a skill drops it from the lock, and this copy is what the next <c>show</c> compares with.</summary>
-    private static string? ReadAcceptedCopy(FrogProject project, string package, string skill)
+    private static string? ReadAcceptedCopy(FrogProject project, string package, bool tool, string skill)
     {
-        string path = AcceptedCopyPath(project, package, skill);
+        string path = AcceptedCopyPath(project, package, tool, skill);
         if (!File.Exists(path) || new FileInfo(path).Length > FrogAiSkills.MaxSkillBytes)
             return null;
         return new System.Text.UTF8Encoding(false, false).GetString(File.ReadAllBytes(path));
     }
 
-    private static void KeepAcceptedCopy(FrogProject project, string package, FrogAiSkill skill)
+    private static void KeepAcceptedCopy(FrogProject project, string package, bool tool, FrogAiSkill skill)
     {
-        string path = AcceptedCopyPath(project, package, skill.Name);
+        string path = AcceptedCopyPath(project, package, tool, skill.Name);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllBytes(path, skill.Bytes);
     }
 
-    // Package and skill names are checked names (letters, digits, '.', '_', '-'), so they are safe path segments.
-    private static string AcceptedCopyPath(FrogProject project, string package, string skill) =>
-        Path.Combine(project.Directory, AcceptedCopies, package, skill + ".md");
+    // Package and skill names are checked names (letters, digits, '.', '_', '-'), so they are safe path segments. A
+    // tool's copies are apart: a package may be both a dependency and a tool, at two versions.
+    private static string AcceptedCopyPath(FrogProject project, string package, bool tool, string skill) =>
+        Path.Combine(project.Directory, tool ? AcceptedCopies + "-tools" : AcceptedCopies, package, skill + ".md");
 
     // ───────────────────────────── enable / disable ─────────────────────────────
 
     private async Task<int> AiEnable(FrogProject project, FletDependencyLock lockFile, IFrogRegistry registry, string?[] hosts)
     {
-        (string Package, string? Skill) target = Target();
+        (string Package, string? Skill, bool Tool) target = Target();
         IReadOnlyList<FrogAiSkillEntry> skills = Select(project, lockFile, hosts, target);
         List<string> accepts = _args.Repeated.Where(pair => pair.Item1 == "accept").Select(pair => pair.Item2.Trim()).ToList();
         foreach (string accept in accepts)
@@ -235,7 +257,8 @@ internal sealed partial class Cli
                 !accept[7..].All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f'))
                 throw new CliUsageException($"--accept takes the hash frog ai show prints, 'sha256:' and at least 12 hex digits; got '{accept}'.");
         }
-        FletLockedLibrary locked = lockFile.Find(skills[0].Package)!;
+        bool tool = skills[0].Tool;
+        FletLockedLibrary locked = FrogAiProject.Locked(lockFile, skills[0].Package, tool)!;
         SortedDictionary<string, string> accepted = new(locked.AiSkills.ToDictionary(), StringComparer.Ordinal);
         List<string> enabled = [];
         foreach (FrogAiSkillEntry entry in skills)
@@ -243,7 +266,7 @@ internal sealed partial class Cli
             FrogAiSkill skill = entry.Skill.Skill;
             if (entry.State == FrogAiSkillState.Enabled)
             {
-                _out.Line(_out.Dim($"  {entry.Package}/{skill.Name} is already enabled."));
+                _out.Line(_out.Dim($"  {Named(entry.Package, tool)}/{skill.Name} is already enabled."));
                 continue;
             }
             FrogPublishedVersion? published = await ShowSkill(project, registry, entry, verbose: false);
@@ -251,10 +274,10 @@ internal sealed partial class Cli
             if (published is { Yanked: true })
                 throw new FrogPackageException($"{entry.Package} {entry.Version} is yanked: its skills cannot be enabled.", $"Update it: frog update {entry.Package}");
             if (registered is { Quarantined: true })
-                throw new FrogPackageException($"{entry.Package}/{skill.Name} is in quarantine on the registry: it cannot be enabled.",
+                throw new FrogPackageException($"{Named(entry.Package, tool)}/{skill.Name} is in quarantine on the registry: it cannot be enabled.",
                     "It was reported; an administrator reviews it. Look at the package's page on the registry.");
             if (published is not null && registered is not null && registered.Sha256 != skill.Sha256)
-                throw new FrogPackageException($"The registry reviewed other bytes for {entry.Package}/{skill.Name} than the installed ones.",
+                throw new FrogPackageException($"The registry reviewed other bytes for {Named(entry.Package, tool)}/{skill.Name} than the installed ones.",
                     "Reinstall (frog install) and report it to the registry if it persists.");
             if (published?.PublishedAt is { } at && !_args.Flag("allow-new") &&
                 DateTimeOffset.UtcNow - at < FrogCooldown.For(registry))
@@ -266,7 +289,7 @@ internal sealed partial class Cli
             if (accept is not null)
             {
                 if (flagged && !_args.Flag("accept-findings"))
-                    throw new FrogPackageException($"{entry.Package}/{skill.Name} has {entry.Skill.Review.FlaggedCount} flagged finding(s).",
+                    throw new FrogPackageException($"{Named(entry.Package, tool)}/{skill.Name} has {entry.Skill.Review.FlaggedCount} flagged finding(s).",
                         "Read them above; to enable it anyway add --accept-findings.");
             }
             else if (CanAsk && accepts.Count == 0)
@@ -274,7 +297,7 @@ internal sealed partial class Cli
                 Console.Out.Flush();
                 Console.Error.Write(flagged
                     ? $"\n  {_out.Yellow("⚠")} This skill has flagged findings. Type yes to enable it anyway: "
-                    : $"\n  Enable {entry.Package}/{skill.Name} for this project (it will be exported to your agents)? {_out.Dim("[y/N] ")}");
+                    : $"\n  Enable {Named(entry.Package, tool)}/{skill.Name} for this project (it will be exported to your agents)? {_out.Dim("[y/N] ")}");
                 string answer = Console.ReadLine()?.Trim() ?? "";
                 bool yes = flagged ? answer == "yes" : answer is { Length: > 0 } && answer[0] is 'y' or 'Y';
                 if (!yes)
@@ -285,17 +308,17 @@ internal sealed partial class Cli
             }
             else
             {
-                throw new FrogPackageException($"{entry.Package}/{skill.Name} is enabled only once you have read it.",
-                    $"Read it with frog ai show {entry.Package}/{skill.Name}, then pass --accept {skill.Sha256[..19]}" +
+                throw new FrogPackageException($"{Named(entry.Package, tool)}/{skill.Name} is enabled only once you have read it.",
+                    $"Read it with frog ai show {Named(entry.Package, tool)}/{skill.Name}, then pass --accept {skill.Sha256[..19]}" +
                     (flagged ? " --accept-findings" : "") + ".");
             }
             accepted[skill.Name] = skill.Sha256;
-            KeepAcceptedCopy(project, entry.Package, skill);
-            enabled.Add($"{entry.Package}/{skill.Name}");
+            KeepAcceptedCopy(project, entry.Package, tool, skill);
+            enabled.Add($"{Named(entry.Package, tool)}/{skill.Name}");
         }
         if (enabled.Count == 0)
             return 0;
-        FletDependencyLock updated = FrogAiProject.WithAccepted(lockFile, locked.Name, accepted);
+        FletDependencyLock updated = FrogAiProject.WithAccepted(lockFile, locked.Name, accepted, tool);
         FrogAiProject.WriteLock(project, updated);
         FrogAiExportReport report = FrogAiProject.Export(project, updated, null, check: false, hosts);
         Succeed(enabled.Count == 1 ? "Skill enabled" : "Skills enabled",
@@ -307,22 +330,25 @@ internal sealed partial class Cli
 
     private int AiDisable(FrogProject project, FletDependencyLock lockFile, string?[] hosts)
     {
-        (string package, string? skill) = Target();
-        FletLockedLibrary locked = lockFile.Find(package) ?? throw new FrogPackageException($"{package} is not in {FletPackageLayout.LockFileName}.");
+        (string package, string? skill, bool asTool) = Target();
+        // A dependency of that name first, then a project tool; tool: names the tool.
+        bool tool = asTool || (lockFile.Find(package) is null && lockFile.Tools.ContainsKey(package));
+        FletLockedLibrary locked = FrogAiProject.Locked(lockFile, tool ? package : lockFile.Canonical(package), tool) ??
+            throw new FrogPackageException($"{Named(package, tool)} is not in {FletPackageLayout.LockFileName}.");
         SortedDictionary<string, string> accepted = new(locked.AiSkills.ToDictionary(), StringComparer.Ordinal);
         List<string> removed = skill is null ? [.. accepted.Keys] : accepted.ContainsKey(skill) ? [skill] : [];
         if (removed.Count == 0)
         {
-            Succeed("Nothing to disable", [_out.Dim(skill is null ? $"{package} has no enabled skill." : $"{package}/{skill} is not enabled.")]);
+            Succeed("Nothing to disable", [_out.Dim(skill is null ? $"{Named(package, tool)} has no enabled skill." : $"{Named(package, tool)}/{skill} is not enabled.")]);
             return 0;
         }
         foreach (string name in removed)
             accepted.Remove(name);
-        FletDependencyLock updated = FrogAiProject.WithAccepted(lockFile, locked.Name, accepted);
+        FletDependencyLock updated = FrogAiProject.WithAccepted(lockFile, locked.Name, accepted, tool);
         FrogAiProject.WriteLock(project, updated);
         FrogAiExportReport report = FrogAiProject.Export(project, updated, null, check: false, hosts);
         Succeed(removed.Count == 1 ? "Skill disabled" : "Skills disabled",
-            [.. removed.Select(name => _out.Red("- ") + $"{locked.Name}/{name}"), .. ExportLines(report)]);
+            [.. removed.Select(name => _out.Red("- ") + $"{Named(locked.Name, tool)}/{name}"), .. ExportLines(report)]);
         foreach (string warning in report.Warnings)
             Warn(warning);
         return 0;

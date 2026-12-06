@@ -903,7 +903,8 @@ records its lock under `"tools"` in `frog.lock` (written only when there are too
 project and held to what `frog.lock` grants them. A tool `frog.lock` does not pin is an error telling you to run
 `frog install`: `frog x` never picks a version itself. A pinned tool missing from `.frog/tools` is put back from the
 lock — the same versions, checksums and signers. Two packages with the same command: `frog x alice.fmt:fmt`. A tool
-is never also a dependency (FLET1529).
+is never also a dependency (FLET1529). A tool's AI skills are read and enabled with `frog ai`, named
+`tool:alice.fmt/<skill>` ([Skills of a project's tools](#skills-of-a-projects-tools)).
 
 **Bare names.** `frog install` also puts each project tool's commands in your shell: `fmt src` in the project runs
 what `frog x fmt src` runs, as Volta and corepack do for Node. Every launcher of `~/.frog/bin` runs
@@ -1573,6 +1574,37 @@ frog ai disable acme.json                 # withdraw them; their exported files 
   what it wrote earlier and is no longer enabled, never a file it did not write (`.frog/ai-export.json` records
   them); `--check` writes nothing and fails when an export is out of date (for CI). Only enabled skills, with the
   accepted bytes, are exported.
+
+### Skills of a project's tools
+
+A tool the project declares (`tools { acme.pond = "^1.0" }`, see [Command-line tools](#command-line-tools)) is a
+package too, and may carry skills — typically how to use its `frog x` commands. They work as a dependency's do, with
+three differences:
+
+* **Named `tool:<name>`.** `frog ai list` shows them under the tool, marked `(project tool)`; `frog ai show
+  tool:acme.pond/usage`, `frog ai enable tool:acme.pond/usage` and `frog ai disable tool:acme.pond` name them. The
+  plain name works too when no package of the project's own graph has it; a tool that is also a library somewhere
+  in that graph (as a dependency of a dependency) needs `tool:` to mean the tool.
+* **Accepted in the tool's own entry.** `frog.lock` records the hash in the tool's lock under `"tools"`, on the
+  tool's package (`"tools": {"acme.pond": {…, "packages": {"acme.pond": {…, "aiSkills": {"usage": "sha256:…"}}}}}`).
+  Only the tool's own package is read, not the libraries it uses. The tool's folder (`.frog/tools/acme.pond`) keeps
+  its own lock without any acceptance: enabling or disabling a skill does not change what the install and its
+  trust are checked against, so `frog x` keeps running the tool without reinstalling it. A tool folder whose lock is
+  not the one `frog.lock` holds is not read ("not installed as frog.lock says: run frog install"). When `frog
+  install` puts a tool in place anew (another version, or a folder it no longer trusts), the accepted skills whose
+  installed bytes are the same are kept; a changed skill is disabled until you read it again, and a skill the
+  registry holds back is disabled, each with a warning — the install never asks.
+* **Only project tools.** A tool installed for you alone (`frog tool install`, under `~/.frog/tools`) is in no
+  project's lock, so its skills are never listed nor exported, in any project.
+
+Exported, a tool's skills go to their own files, `frogpkg-tool-<owner>-<name>` (for instance
+`.agents/skills/frogpkg-tool-acme-pond/SKILL.md`), under the same guard. frog never registers anything else for a
+tool: no MCP server is added to `.mcp.json` or to an agent's settings. A tool that serves MCP says so in its README,
+and you add it yourself, for instance with Claude Code:
+
+```bash
+claude mcp add --scope project pond -- frog x pond mcp
+```
 
 ### The guard
 

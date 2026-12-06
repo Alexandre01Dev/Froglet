@@ -234,6 +234,18 @@ public sealed class FletDependencyLock
     /// <summary>The same lock (requirements, registries, aliases and tools) over other packages.</summary>
     public FletDependencyLock WithPackages(IEnumerable<FletLockedLibrary> packages) => new(Requires, packages, Registries, Aliases) { Tools = Tools };
 
+    /// <summary>
+    /// The same lock without any accepted AI skill, its tools' included: what was installed, apart from what the
+    /// project chose to show its agents. A tool's folder and its trust are checked against this.
+    /// </summary>
+    public FletDependencyLock WithoutAiSkills() =>
+        new(Requires, Packages.Select(package => package.AiSkills.Count == 0 ? package : package with { AiSkills = Empty }), Registries, Aliases)
+        {
+            Tools = new SortedDictionary<string, FletDependencyLock>(Tools.ToDictionary(pair => pair.Key, pair => pair.Value.WithoutAiSkills()), StringComparer.Ordinal)
+        };
+
+    private static readonly IReadOnlyDictionary<string, string> Empty = new SortedDictionary<string, string>(StringComparer.Ordinal);
+
     /// <summary>The package pinned under <paramref name="name"/>, or under the name an alias gives it.</summary>
     public FletLockedLibrary? Find(string name) =>
         Packages.FirstOrDefault(package => string.Equals(package.Name, name, StringComparison.Ordinal)) ??
