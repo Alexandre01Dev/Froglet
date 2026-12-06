@@ -1,18 +1,21 @@
 // Times the port's phases inside one run, for Tools/FrogletBenchmarks/CompileTimes/selfhost-times.sh. The inputs are
-// read once; each round then runs the phase over every input and prints one JSON line. The first `warmups` rounds are
-// marked as warm-up. The C# side is FrogletBenchmarks' selfhost-phases command, which times the C# compiler the same
-// way. Not a port of a C# file.
+// read once; then, phase by phase, each round runs the phase over every input and prints one JSON line. The first
+// `warmups` rounds of a phase are marked as warm-up. All the phases share one run, so the port is compiled once. The C#
+// side is FrogletBenchmarks' selfhost-phases command, which times the C# compiler the same way. Not a port of a C# file.
 import Host.Files.{readAllText, FileText};
 import Text.SourceText.{SourceText};
 import Lexing.Lexer.{Lexer};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Hosting.FletHost.{FletHost};
+import Diagnostics.Diagnostic.{Diagnostic};
 import CompileDriver.{compileSource, CompiledSource};
 
-/// Runs `phase` (lex, parse or compile) over the files of `listPath` (one path per line; what follows a tab is
-/// ignored), `warmups` + `runs` times. The compile phase reads the host's native surface from `surfacePath`. Returns 0,
-/// or 2 when a file cannot be read.
-export fun benchList(listPath: String, phase: String, warmups: Int, runs: Int, surfacePath: String): Int {
+/// Runs each of `phases` (lex, parse, compile, separated by spaces) over the files of `listPath` (one path per line;
+/// what follows a tab is ignored), `warmups` + `runs` times. The compile phase reads the host's native surface from
+/// `surfacePath`, and only takes the files the port compiles whole: one compile of each file first leaves out those
+/// with a FLETSH diagnostic (GAPS.md), and prints a `compile-file <path>` line for each file it keeps, so that the C#
+/// side times the same files. Returns 0, or 2 when a file cannot be read.
+export fun benchList(listPath: String, phases: String, warmups: Int, runs: Int, surfacePath: String): Int {
     FileText? list = readAllText(listPath);
     if (list == null) {
         print("Cannot read ${listPath}.");
@@ -38,32 +41,58 @@ export fun benchList(listPath: String, phase: String, warmups: Int, runs: Int, s
         sources.add(SourceText.fromCodes(file.text, file.codes, input));
     }
 
-    FletHost? host = null;
-    if (phase == "compile") {
-        host = FletHost.load(surfacePath);
-        if (host == null) {
-            print("Cannot read the host surface ${surfacePath}.");
-            return 2;
-        }
-    }
-
-    for (round in 0..(warmups + runs)) {
-        var started = now();
-        // What each phase produced, summed and printed, so that no tier can skip the work.
-        var work = 0;
-        for (source in sources) {
-            if (phase == "lex") {
-                Lexer lexer = Lexer(source);
-                work += lexer.lexAll().length;
-            } else if (phase == "parse") {
-                work += SyntaxTree.parse(source).diagnostics.length + 1;
-            } else {
-                work += compileSource(source, host as FletHost).diagnostics.length + 1;
+    // String has no split method: the phases are cut at their spaces here.
+    String rest = phases.trim();
+    while (rest.length > 0) {
+        Int space = rest.indexOf(" ");
+        String phase = if (space >= 0) rest.substring(0, space) else rest;
+        rest = if (space >= 0) rest.substring(space + 1).trim() else "";
+        List<SourceText> inputs = sources;
+        FletHost? host = null;
+        if (phase == "compile") {
+            host = FletHost.load(surfacePath);
+            if (host == null) {
+                print("Cannot read the host surface ${surfacePath}.");
+                return 2;
             }
+            // A typed local: an untyped [] would be List<Any> (GAPS.md §22).
+            List<SourceText> whole = [];
+            for (source in sources) {
+                if (compilesWhole(compileSource(source, host as FletHost))) {
+                    whole.add(source);
+                    print("compile-file ${source.filePath}");
+                }
+            }
+            inputs = whole;
         }
-        var elapsed = now() - started;
-        Bool warmup = round < warmups;
-        print("{\"phase\":\"${phase}\",\"round\":${round},\"warmup\":${warmup},\"seconds\":${elapsed},\"files\":${sources.length},\"work\":${work}}");
+        for (round in 0..(warmups + runs)) {
+            var started = now();
+            // What each phase produced, summed and printed, so that no tier can skip the work.
+            var work = 0;
+            for (source in inputs) {
+                if (phase == "lex") {
+                    Lexer lexer = Lexer(source);
+                    work += lexer.lexAll().length;
+                } else if (phase == "parse") {
+                    work += SyntaxTree.parse(source).diagnostics.length + 1;
+                } else {
+                    work += compileSource(source, host as FletHost).diagnostics.length + 1;
+                }
+            }
+            var elapsed = now() - started;
+            Bool warmup = round < warmups;
+            print("{\"phase\":\"${phase}\",\"round\":${round},\"warmup\":${warmup},\"seconds\":${elapsed},\"files\":${inputs.length},\"work\":${work}}");
+        }
     }
     return 0;
+}
+
+/// False when the port left part of the file out (a FLETSH diagnostic, CompileDriver.flet).
+fun compilesWhole(compiled: CompiledSource): Bool {
+    for (diagnostic in compiled.diagnostics) {
+        if (diagnostic.code.startsWith("FLETSH")) {
+            return false;
+        }
+    }
+    return true;
 }

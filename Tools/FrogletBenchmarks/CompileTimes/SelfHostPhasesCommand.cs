@@ -40,6 +40,8 @@ internal static class SelfHostPhasesCommand
                 case "--runs": runs = int.Parse(args[++index], CultureInfo.InvariantCulture); break;
                 case "--write-surface": surfaceOut = args[++index]; break;
                 case "--write-literals": return WriteLiterals(args[++index]);
+                case "--sample": return Sample(args[index + 1], args[index + 2],
+                    int.Parse(args[index + 3], CultureInfo.InvariantCulture), int.Parse(args[index + 4], CultureInfo.InvariantCulture));
                 case "--summarize": return Summarize(args[++index]);
                 case "--describe": return Describe(args[(index + 1)..]);
                 default: throw new ArgumentException($"selfhost-phases: unknown option '{args[index]}'.");
@@ -103,6 +105,27 @@ internal static class SelfHostPhasesCommand
             File.WriteAllText(path, literals[index], new UTF8Encoding(false));
             Console.WriteLine(path);
         }
+        return 0;
+    }
+
+    /// <summary>
+    /// <c>--sample in.txt out.txt count seed</c>: writes <paramref name="count"/> lines of <paramref name="input"/>, drawn
+    /// with <see cref="Random"/> seeded by <paramref name="seed"/> (the same draw on every machine and .NET version), in
+    /// their order in the input. Fewer lines than <paramref name="count"/> are all kept.
+    /// </summary>
+    private static int Sample(string input, string output, int count, int seed)
+    {
+        List<string> lines = File.ReadAllLines(input).Where(line => line.Trim().Length > 0).ToList();
+        int[] order = Enumerable.Range(0, lines.Count).ToArray();
+        Random random = new(seed);
+        // A partial Fisher-Yates shuffle: the first `count` places of `order` are the draw.
+        int taken = Math.Min(count, lines.Count);
+        for (int index = 0; index < taken; index++)
+        {
+            int other = random.Next(index, order.Length);
+            (order[index], order[other]) = (order[other], order[index]);
+        }
+        File.WriteAllLines(output, order.Take(taken).Order().Select(index => lines[index]), new UTF8Encoding(false));
         return 0;
     }
 
@@ -177,6 +200,9 @@ internal static class SelfHostPhasesCommand
             output.AppendLine();
         }
 
+        foreach (System.Text.Json.JsonElement partial in rows.Where(row => row.TryGetProperty("partial", out _)))
+            output.AppendLine($"**Partial:** {partial.GetProperty("partial").GetString()}").AppendLine();
+
         string[] columns = ["csharp/in-process", "froglet/vm", "froglet/il", "froglet/native"];
         Dictionary<string, string> refused = rows
             .Where(row => row.TryGetProperty("refused", out _))
@@ -217,18 +243,22 @@ internal static class SelfHostPhasesCommand
             }
             output.AppendLine($"| {group.Key.Corpus} | {group.Key.Phase} | {files} | {string.Join(" | ", cells)} |");
         }
-        // What a process spent outside its timed rounds: for `frog run`, compiling the port itself and reading the inputs.
+        // What a process spent outside its timed rounds: for `frog run`, compiling the port itself, reading the inputs and
+        // choosing the files of the compile phase. Each process's rows carry its number (`process`) and wall time.
         foreach (IGrouping<string, System.Text.Json.JsonElement> process in rows
                      .Where(row => row.TryGetProperty("processSeconds", out _) && row.TryGetProperty("seconds", out _))
                      .GroupBy(row => $"{row.GetProperty("compiler").GetString()}/{row.GetProperty("tier").GetString()}"))
         {
             List<double> outside = process
-                .GroupBy(row => (row.GetProperty("corpus").GetString(), row.GetProperty("phase").GetString()))
+                .GroupBy(row => row.TryGetProperty("process", out System.Text.Json.JsonElement number)
+                    ? number.GetInt32().ToString(CultureInfo.InvariantCulture)
+                    : $"{row.GetProperty("corpus").GetString()}/{row.GetProperty("phase").GetString()}")
                 .Select(run => run.First().GetProperty("processSeconds").GetDouble() - run.Sum(row => row.GetProperty("seconds").GetDouble()))
                 .Order()
                 .ToList();
             output.AppendLine().Append($"Outside the timed rounds, {process.Key}: {Seconds(outside[outside.Count / 2])} a process " +
-                                       $"(median of {outside.Count}; start-up, compiling the program, reading the inputs).");
+                                       $"(median of {outside.Count}; start-up, compiling the program, reading the inputs, " +
+                                       "choosing the compile phase's files).");
         }
         output.AppendLine();
         foreach ((string column, string reason) in refused)

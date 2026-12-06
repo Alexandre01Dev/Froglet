@@ -1,43 +1,80 @@
 #!/usr/bin/env bash
-# The self-hosted compiler (Tools/FletSelfHost) against the C# one, phase by phase, on the corpora of the parity tests:
-# the repository's .flet files and the string literals of Tests/Froglet.Tests. The C# compiler runs in process
-# (FrogletBenchmarks selfhost-phases); the port runs under `frog run` on the virtual machine, the IL tier and the
-# native tier (Froglet -> C -> the C compiler), timing itself with now() (Bench.flet). Both sides read their inputs
-# once, then run WARMUPS + RUNS rounds over all of them; the summary gives the median of the RUNS rounds.
+# The self-hosted compiler (Tools/FletSelfHost) against the C# one, phase by phase (lex, parse, compile), on the corpora
+# of the parity tests: the repository's .flet files and the string literals of Tests/Froglet.Tests. The C# compiler
+# runs in process (FrogletBenchmarks selfhost-phases); the port runs under `frog run`, timing itself with now()
+# (Bench.flet), one process per corpus for all the phases. Both sides read their inputs once, then run WARMUPS + RUNS
+# rounds over all of them; the summary gives the median of the RUNS rounds.
 #
-#   Tools/FrogletBenchmarks/CompileTimes/selfhost-times.sh
-#   PHASES="lex parse" TIERS="vm il" RUNS=5 Tools/FrogletBenchmarks/CompileTimes/selfhost-times.sh   # narrower
+#   Tools/FrogletBenchmarks/CompileTimes/selfhost-times.sh          # at most 5 minutes, builds included
+#   Tools/FrogletBenchmarks/CompileTimes/selfhost-times.sh --full   # whole corpora, 2 + 5 rounds, every tier: long
+#
+# By default: a fixed sample of each corpus (SAMPLE_REPO=40 files, SAMPLE_LITERALS=300 literals, drawn with SEED=1),
+# one warm-up and 3 timed rounds, the virtual machine only, and a hard limit of BUDGET=300 seconds for the whole script:
+# when it runs out, the script stops the step under way and summarizes what it has, marked partial. The IL and native
+# tiers refuse the port (GAPS.md, Bugs found) and are recorded as refused without being run, unless TIERS names them.
 #
 # Environment: OUT (results folder, default ~/build/selfhost-times), FROG (a published frog, default
-# $OUT/frog-publish/frog[.exe], published here when missing), BENCH (FrogletBenchmarks, built here when missing),
-# PHASES (lex parse compile), TIERS (vm il native), CORPORA (repo literals), WARMUPS (2), RUNS (5).
-# The compile phase only takes the files the port compiles whole: a file it skips (a FLETSH diagnostic, GAPS.md) is
-# left out on both sides, chosen by one compile pass of the port on the virtual machine.
+# $OUT/frog-publish/frog[.exe], published here when missing), BENCH (FrogletBenchmarks, built here when unset), PHASES
+# (lex parse compile), TIERS (vm; --full: vm il native), CORPORA (repo literals), WARMUPS (1; --full: 2), RUNS (3;
+# --full: 5), SAMPLE_REPO, SAMPLE_LITERALS, SEED, BUDGET (seconds, 0 for none; --full: 0).
+# The compile phase only takes the files the port compiles whole: Bench.flet leaves out a file it reports a FLETSH
+# diagnostic for (GAPS.md), and the C# side times the files it kept.
 set -euo pipefail
 
+started_at=$(date +%s)
+full=0
+[ "${1:-}" = "--full" ] && full=1
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 cd "$root"
 OUT=${OUT:-$HOME/build/selfhost-times}
 PHASES=${PHASES:-"lex parse compile"}
-TIERS=${TIERS:-"vm il native"}
 CORPORA=${CORPORA:-"repo literals"}
-WARMUPS=${WARMUPS:-2}
-RUNS=${RUNS:-5}
+SEED=${SEED:-1}
+if [ "$full" = 1 ]; then
+    TIERS=${TIERS:-"vm il native"}; WARMUPS=${WARMUPS:-2}; RUNS=${RUNS:-5}; BUDGET=${BUDGET:-0}
+    SAMPLE_REPO=${SAMPLE_REPO:-0}; SAMPLE_LITERALS=${SAMPLE_LITERALS:-0}
+else
+    TIERS=${TIERS:-"vm"}; WARMUPS=${WARMUPS:-1}; RUNS=${RUNS:-3}; BUDGET=${BUDGET:-300}
+    SAMPLE_REPO=${SAMPLE_REPO:-40}; SAMPLE_LITERALS=${SAMPLE_LITERALS:-300}
+fi
+# Known refusals, recorded for a tier that is not run (GAPS.md, Bugs found).
+declare -A REFUSED=([il]="FLETIL1305: incompatible IL stacks at an if expression joining T and null (not run)"
+                    [native]="FLETC1503, from the same FLETIL1305 (not run)")
 mkdir -p "$OUT"
 exe=""
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) exe=".exe" ;; esac
 
+# The budget: the seconds left, less a reserve for the summary. `limited cmd...` runs a command under what is left and
+# fails with 124 when the budget runs out.
+partial=""
+left() {
+    if [ "$BUDGET" -le 0 ]; then echo 999999; return; fi
+    echo $(( BUDGET - 15 - ($(date +%s) - started_at) ))
+}
+limited() {
+    local seconds
+    seconds=$(left)
+    if [ "$seconds" -le 0 ]; then return 124; fi
+    timeout --kill-after=5 "$seconds" "$@"
+}
+out_of_time() {
+    partial="the ${BUDGET}-second budget ran out during: $1"
+    echo "out of time during: $1" >&2
+}
+
 if [ -z "${BENCH:-}" ]; then
     BENCH="$OUT/bench/FrogletBenchmarks$exe"
-    dotnet build -c Release Tools/FrogletBenchmarks/FrogletBenchmarks.csproj -o "$OUT/bench" -nodeReuse:false -m:2 -v:q -nologo
+    limited dotnet build -c Release Tools/FrogletBenchmarks/FrogletBenchmarks.csproj -o "$OUT/bench" -nodeReuse:false -m:2 -v:q -nologo \
+        || { echo "the benchmark program did not build in time" >&2; exit 1; }
 fi
 if [ -z "${FROG:-}" ]; then
     FROG="$OUT/frog-publish/frog$exe"
     if [ ! -x "$FROG" ]; then
         rid=linux-x64
         [ -n "$exe" ] && rid=win-x64
-        dotnet publish Tools/FrogCli/FrogCli.csproj -c Release -r "$rid" -p:SkipNativeEngineBuild=true \
-            -o "$OUT/frog-publish" -nodeReuse:false -m:2 -v:q -nologo
+        limited dotnet publish Tools/FrogCli/FrogCli.csproj -c Release -r "$rid" -p:SkipNativeEngineBuild=true \
+            -o "$OUT/frog-publish" -nodeReuse:false -m:2 -v:q -nologo \
+            || { echo "frog was not published in time" >&2; exit 1; }
     fi
 fi
 dotnet build-server shutdown > /dev/null 2>&1 || true
@@ -54,87 +91,122 @@ load() {
 
 results="$OUT/results.jsonl"
 : > "$results"
-# Where and what: the machine, the commit, the tools.
-"$BENCH" selfhost-phases --describe --commit "$(git rev-parse --short=8 HEAD)" --frog "$("$FROG" --version 2>&1 | head -1)" \
-    --warmups "$WARMUPS" --runs "$RUNS" --load-at-start "$(load)" >> "$results"
+mode="sample of $SAMPLE_REPO repository files and $SAMPLE_LITERALS literals, seed $SEED"
+[ "$full" = 1 ] && mode="full corpora"
+# Where and what: the machine, the commit, the tools, the sample.
+commit=$(git rev-parse --short=8 HEAD)
+# Uncommitted changes to tracked files are part of what is measured: say so.
+[ -z "$(git status --porcelain --untracked-files=no)" ] || commit="$commit with uncommitted changes"
+"$BENCH" selfhost-phases --describe --commit "$commit" --frog "$("$FROG" --version 2>&1 | head -1)" \
+    --warmups "$WARMUPS" --runs "$RUNS" --corpus "$mode" --load-at-start "$(load)" >> "$results"
 
 surface="$OUT/host-surface.txt"
 "$BENCH" selfhost-phases --write-surface "$surface"
 
-# The corpora, one path per line.
+# The corpora, one path per line, then their samples.
 lists="$OUT/lists"
 rm -rf "$lists"
 mkdir -p "$lists"
 for corpus in $CORPORA; do
     case "$corpus" in
-        repo) git ls-files '*.flet' | sed "s|^|$root/|" > "$lists/repo-all.txt" ;;
-        literals) "$BENCH" selfhost-phases --write-literals "$lists/literals" > "$lists/literals-all.txt" ;;
+        repo) git ls-files '*.flet' | sed "s|^|$root/|" > "$lists/repo-all.txt"; size=$SAMPLE_REPO ;;
+        literals) "$BENCH" selfhost-phases --write-literals "$lists/literals" > "$lists/literals-all.txt"; size=$SAMPLE_LITERALS ;;
         *) echo "unknown corpus $corpus" >&2; exit 2 ;;
     esac
-done
-
-# The files the port compiles whole, for the compile phase.
-case " $PHASES " in *" compile "*)
-    for corpus in $CORPORA; do
-        dumps="$lists/$corpus-dumps"
-        mkdir -p "$dumps"
-        awk -v d="$dumps" '{ printf "%s\t%s/%d.txt\n", $0, d, NR }' "$lists/$corpus-all.txt" > "$lists/$corpus-compile-pass.txt"
-        FLETSH_MODE=compile FLETSH_LIST="$lists/$corpus-compile-pass.txt" FLETSH_SURFACE="$surface" \
-            "$FROG" run --vm Tools/FletSelfHost/main.flet > "$lists/$corpus-compile-pass.log" 2>&1 || true
-        awk -v d="$dumps" '{ f = d "/" NR ".txt"; skip = 1; while ((getline line < f) > 0) { skip = 0; if (line ~ /^diag FLETSH/) { skip = 1; break } } close(f); if (!skip) print $0 }' \
-            "$lists/$corpus-all.txt" > "$lists/$corpus-compile.txt"
-        echo "$corpus: $(wc -l < "$lists/$corpus-compile.txt") of $(wc -l < "$lists/$corpus-all.txt") files compiled whole by the port"
-    done
-;; esac
-
-# A tier that refuses the port (GAPS.md, Bugs found) refuses it whatever the input: try each once, on no input, and
-# record the refusal instead of compiling the port again for every phase.
-: > "$lists/empty.txt"
-tiers=""
-for tier in $TIERS; do
-    probe="$OUT/probe-$tier.log"
-    FLETSH_MODE=bench FLETSH_PHASE=lex FLETSH_LIST="$lists/empty.txt" FLETSH_WARMUPS=0 FLETSH_RUNS=1 \
-        "$FROG" run "--$tier" Tools/FletSelfHost/main.flet > "$probe" 2>&1 || true
-    if grep -q '^{"phase"' "$probe"; then
-        tiers="$tiers $tier"
+    if [ "$size" -gt 0 ]; then
+        "$BENCH" selfhost-phases --sample "$lists/$corpus-all.txt" "$lists/$corpus.txt" "$size" "$SEED"
     else
-        # The tier's own refusal ([FLETIL1305] ..., FLETC1503: ...), its wrapped lines joined, up to the first quoted
-        # name (the function it refused); not a warning's code.
-        reason=$(tr '\n' ' ' < "$probe" | tr -s ' ' | grep -oE "(\[FLET(IL|C)[0-9]{4}\]|FLET(IL|C)[0-9]{4}:)[^']*'[^']*'" \
-            | head -1 | tr -d '\\"' | cut -c1-200)
-        echo "the $tier tier refuses the port: ${reason:-see $probe}"
-        printf '{"compiler":"froglet","tier":"%s","refused":"%s"}\n' "$tier" "${reason:-see $probe}" >> "$results"
+        cp "$lists/$corpus-all.txt" "$lists/$corpus.txt"
     fi
 done
 
-tag() { sed -n "s/^{\"phase\"/{\"compiler\":\"$1\",\"tier\":\"$2\",\"corpus\":\"$3\",\"processSeconds\":PROCESS,\"phase\"/p"; }
-
-for corpus in $CORPORA; do
-    for phase in $PHASES; do
-        list="$lists/$corpus-all.txt"
-        [ "$phase" = compile ] && list="$lists/$corpus-compile.txt"
-        echo "$(date +%H:%M:%S) $corpus $phase: C#"
-        started=$(date +%s.%N)
-        rows=$("$BENCH" selfhost-phases --list "$list" --phase "$phase" --warmups "$WARMUPS" --runs "$RUNS" | tag csharp in-process "$corpus")
-        elapsed=$(awk -v a="$started" -v b="$(date +%s.%N)" 'BEGIN { printf "%.3f", b - a }')
-        printf '%s\n' "$rows" | sed "s/PROCESS/$elapsed/" >> "$results"
-        for tier in $tiers; do
-            echo "$(date +%H:%M:%S) $corpus $phase: Froglet, $tier"
-            started=$(date +%s.%N)
-            rows=$(FLETSH_MODE=bench FLETSH_PHASE="$phase" FLETSH_LIST="$list" FLETSH_SURFACE="$surface" \
-                FLETSH_WARMUPS="$WARMUPS" FLETSH_RUNS="$RUNS" "$FROG" run "--$tier" Tools/FletSelfHost/main.flet 2>&1 \
-                | tee "$OUT/$corpus-$phase-$tier.log" | tag froglet "$tier" "$corpus") || true
-            elapsed=$(awk -v a="$started" -v b="$(date +%s.%N)" 'BEGIN { printf "%.3f", b - a }')
-            if [ -z "$rows" ]; then
-                echo "  no timing from the $tier tier: see $OUT/$corpus-$phase-$tier.log"
-                printf '{"compiler":"froglet","tier":"%s","corpus":"%s","phase":"%s","failed":true,"processSeconds":%s}\n' \
-                    "$tier" "$corpus" "$phase" "$elapsed" >> "$results"
+# A tier that refuses the port refuses it whatever the input: in --full, try each once on no input and record the
+# refusal; by default, record the known refusal of a tier that is not run.
+: > "$lists/empty.txt"
+tiers=""
+for tier in vm il native; do
+    case " $TIERS " in
+        *" $tier "*)
+            if [ "$full" = 0 ] || [ "$tier" = vm ]; then tiers="$tiers $tier"; continue; fi
+            probe="$OUT/probe-$tier.log"
+            FLETSH_MODE=bench FLETSH_PHASES=lex FLETSH_LIST="$lists/empty.txt" FLETSH_WARMUPS=0 FLETSH_RUNS=1 \
+                "$FROG" run "--$tier" Tools/FletSelfHost/main.flet > "$probe" 2>&1 || true
+            if grep -q '^{"phase"' "$probe"; then
+                tiers="$tiers $tier"
                 continue
             fi
-            printf '%s\n' "$rows" | sed "s/PROCESS/$elapsed/" >> "$results"
-        done
+            # The tier's own refusal ([FLETIL1305] ..., FLETC1503: ...), its wrapped lines joined, up to the first
+            # quoted name (the function it refused); not a warning's code.
+            reason=$(tr '\n' ' ' < "$probe" | tr -s ' ' | grep -oE "(\[FLET(IL|C)[0-9]{4}\]|FLET(IL|C)[0-9]{4}:)[^']*'[^']*'" \
+                | head -1 | tr -d '\\"' | cut -c1-200)
+            reason=${reason:-see $probe}
+            ;;
+        *)
+            [ -n "${REFUSED[$tier]:-}" ] || continue
+            reason=${REFUSED[$tier]}
+            ;;
+    esac
+    echo "the $tier tier refuses the port: $reason"
+    printf '{"compiler":"froglet","tier":"%s","refused":"%s"}\n' "$tier" "$reason" >> "$results"
+done
+
+process=0
+# Each process's rows: its compiler, tier and corpus, its number and its wall time (PROCESS, filled in afterwards).
+tag() {
+    sed -n "s/^{\"phase\"/{\"compiler\":\"$1\",\"tier\":\"$2\",\"corpus\":\"$3\",\"process\":$4,\"processSeconds\":PROCESS,\"phase\"/p"
+}
+now() { date +%s.%N; }
+since() { awk -v a="$1" -v b="$(now)" 'BEGIN { printf "%.3f", b - a }'; }
+
+for corpus in $CORPORA; do
+    list="$lists/$corpus.txt"
+    : > "$lists/$corpus-compile.txt"
+    # The port first: one process for all the phases, which also chooses the compile phase's files.
+    for tier in $tiers; do
+        [ -n "$partial" ] && break
+        process=$((process + 1))
+        log="$OUT/$corpus-$tier.log"
+        echo "$(date +%H:%M:%S) $corpus: Froglet, $tier"
+        started=$(now)
+        status=0
+        FLETSH_MODE=bench FLETSH_PHASES="$PHASES" FLETSH_LIST="$list" FLETSH_SURFACE="$surface" \
+            FLETSH_WARMUPS="$WARMUPS" FLETSH_RUNS="$RUNS" limited "$FROG" run "--$tier" Tools/FletSelfHost/main.flet > "$log" 2>&1 \
+            || status=$?
+        elapsed=$(since "$started")
+        tag froglet "$tier" "$corpus" "$process" < "$log" | sed "s/PROCESS/$elapsed/" >> "$results"
+        [ "$tier" = vm ] && sed -n 's/^compile-file //p' "$log" > "$lists/$corpus-compile.txt"
+        if [ "$status" = 124 ] || [ "$status" = 137 ]; then
+            out_of_time "$corpus, Froglet on the $tier tier"
+        elif ! grep -q '^{"phase"' "$log"; then
+            echo "  no timing from the $tier tier: see $log"
+            printf '{"compiler":"froglet","tier":"%s","corpus":"%s","failed":true}\n' "$tier" "$corpus" >> "$results"
+        fi
+    done
+    # Then C#, phase by phase, on the same files.
+    for phase in $PHASES; do
+        [ -n "$partial" ] && break
+        phase_list=$list
+        if [ "$phase" = compile ]; then
+            phase_list="$lists/$corpus-compile.txt"
+            # Without the port's choice (no VM run, or it ran out of time), C# compiles every file of the sample.
+            [ -s "$phase_list" ] || phase_list=$list
+        fi
+        process=$((process + 1))
+        echo "$(date +%H:%M:%S) $corpus $phase: C#"
+        started=$(now)
+        status=0
+        rows=$(limited "$BENCH" selfhost-phases --list "$phase_list" --phase "$phase" --warmups "$WARMUPS" --runs "$RUNS") || status=$?
+        elapsed=$(since "$started")
+        printf '%s\n' "$rows" | tag csharp in-process "$corpus" "$process" | sed "s/PROCESS/$elapsed/" >> "$results"
+        if [ "$status" = 124 ] || [ "$status" = 137 ]; then
+            out_of_time "$corpus $phase, C#"
+        fi
     done
 done
 
-"$BENCH" selfhost-phases --describe --load-at-end "$(load)" >> "$results"
+if [ -n "$partial" ]; then
+    printf '{"partial":"%s"}\n' "$partial" >> "$results"
+fi
+total=$(( $(date +%s) - started_at ))
+"$BENCH" selfhost-phases --describe --load-at-end "$(load)" --wall-seconds "$total" >> "$results"
 "$BENCH" selfhost-phases --summarize "$results" | tee "$OUT/summary.md"

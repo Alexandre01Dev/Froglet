@@ -141,6 +141,11 @@ Announced by branches in flight, not on main yet:
 | fix/vm-int-compare | Ints compared as Ints in the VM (removes a workaround of §What was hard) |
 | feat/owner-names | FletPackageNaming (new); SourceModuleGraph and FletInstalledPackages: owner.name imports, short-name file layout, lock aliases; FletDependencyLock aliases; FLET1513 and FLET1516 messages and spans |
 | fix/lang-workbench-review | SourceModuleGraph and FletModuleProviders: OwnerDirectory, a synthetic "language:&lt;folder&gt;" package, FLET1738 and FLET1736 variants; the Lexer's range constructor made public; FletSourceMap's lookups half-open |
+| fix/il-nullable-if-join | BytecodeCompiler.IfExpressions: an if expression whose branch types differ (a class and null, Int and null) ends its else branch with a Jump to the join, so that the IL and C tiers convert on both edges; this fixes the IL and native refusal of the port (GAPS.md, Bugs found) and changes the bytecode dump: the port's `compileIfExpression` follows it |
+| claude/frog-bind-96f1ad | FLET1861 for an exported extern constant is removed: such a constant is imported like a function (`import raw.{X}`, `raw.*`, `include raw`; FLET1308 on a name clash). BytecodeCompiler.ExternBlocks (DeclareExternConstant, LinkExternConstantImport), the import loop, SourceModuleGraph's exported names. The port reports FLET1861 today (BytecodeCompiler.flet) and follows it |
+| feat/caps-forbid, feat/caps-grants, feat/caps-fletmod | The manifest's `forbid` enforced at resolution (FLET1739, FLET1747: SourceModuleGraph.CheckForbidden, FletProjectManifest.Forbids, FletInstalledPackages), `capability net/fs/fs-read/env` lines, FletPackageMetadata. The port's manifest view, FletInstalledPackages and SourceModuleGraph follow; not ported: the runtime grants (FLET3006), std.fs and std.env, the .fletbc file and its verifier, the C backend's HostCalls |
+| feat/std-packages | Phase 1 (e096ed35): Froglet/ProjectSystem/Bundled, a catalog of the packages shipped with Froglet; no compiler change. Phase 2: http, fory and codec become std.http, std.fory and std.codec, the old names silent aliases (FletHost.CanonicalModuleName, ModuleAliases); SourceModuleGraph normalizes `exclude`, FLET1736 names the module as written. The port follows in FletHost (its surface needs the aliases), SourceModuleGraph and the bytecode compiler's `excludedAutoIncludes` check |
+| feat/tool-commands | The manifest's `commands`, `sandbox` and `tools` blocks (FLET1527 to FLET1529), std.cli (FLET3007), FLET3006's messages, frog.lock's tools. Nothing to port: the port does not read manifests, and std.cli reaches it through the host's surface |
 
 ## Size
 
@@ -216,16 +221,41 @@ adds Dump/ModuleDump.flet (309 lines), CompileDriver.flet and Bench.flet.
 
 ## Speed
 
-Machine: AMD Ryzen 7 5700X3D (8 cores), 32 GB, Windows 11, .NET 10.0.102. These are first measurements, one run each,
-taken from the parity harness. They are not medians. The timing pass, with medians on the VM, IL and native tiers,
-will be run as one block once the bytecode compiler is ported.
+`Tools/FrogletBenchmarks/CompileTimes/selfhost-times.sh` (one command, Git Bash or Linux) times both compilers phase by
+phase on the same files: the C# compiler in process (`FrogletBenchmarks selfhost-phases`), the port under `frog run`,
+timing itself with `now()` (Bench.flet). Each side reads its inputs once, then runs one warm-up round and 3 timed
+rounds over all of them; the table gives the median of the timed rounds, their range, and how many times the C# median
+it is. The compile phase takes the files the port compiles whole (a FLETSH diagnostic leaves a file out, on both
+sides). By default a run stays under 5 minutes, builds included: a fixed sample of each corpus, drawn with seed 1 (40
+of the 423 repository files, 300 of the 6,792 test literals), the VM tier only, and a hard limit of 300 seconds after
+which it summarizes what it has, marked partial. `--full` takes the whole corpora, 2 + 5 rounds and every tier, and is
+long (about an hour on this PC): it is run only when asked.
 
-| Work | C# compiler (in process) | Froglet compiler on the VM (`frog run`, compile included) |
-|---|---:|---:|
-| Lex the 383 repository files | 0.4 s | 8.7 s |
-| Lex and parse the 383 repository files | 1.2 s | 40 s |
-| Lex the 6,152 test literals | 2.8 s | 69 s |
-| Lex and parse the 6,152 test literals | 3.7 s | 91 s |
+Run on 6 December 2026, 02:15: AMD Ryzen 7 5700X3D (8 cores, 16 threads), 32 GB, Windows 11 (10.0.26300), .NET
+10.0.2, frog published Release from the same tree. Commit b81a0a97 with the harness changes of the commit that adds
+this section (Bench.flet, the script; the port's compiler itself unchanged). The machine was shared: CPU 91 % busy at
+the start, 61 % at the end (other sessions' test runs), so both sides ran under the same load, and the ratios are
+steadier than the times. The whole run took 118 seconds.
+
+| Corpus | Phase | Files | C# in process | Froglet, VM | Froglet, IL | Froglet, native |
+|---|---|---:|---:|---:|---:|---:|
+| repository sample | lex | 40 | 12 ms (11–14 ms) | 1.05 s (0.84–1.12 s), ×91 | refused | refused |
+| repository sample | lex + parse | 40 | 25 ms (24–26 ms) | 1.17 s (1.04–1.18 s), ×48 | refused | refused |
+| repository sample | compile | 25 | 18 ms (18–19 ms) | 432 ms (407–449 ms), ×24 | refused | refused |
+| literal sample | lex | 300 | 3 ms (3–3 ms) | 103 ms (94–276 ms), ×38 | refused | refused |
+| literal sample | lex + parse | 300 | 6 ms (6–7 ms) | 281 ms (281–323 ms), ×46 | refused | refused |
+| literal sample | compile | 294 | 66 ms (63–77 ms) | 1.21 s (1.16–1.21 s), ×18 | refused | refused |
+
+- **Outside the timed rounds,** a `frog run --vm` of the port spends 34 s (median of its 2 processes): the C# compiler
+  compiling the port's 28,600 lines to bytecode, the VM's start, reading the inputs, and the compile phase's choice of
+  files. The C# side spends 0.3 s a process.
+- **IL and native refuse the port** (GAPS.md, Bugs found): `T? t = if (c) next() else null;` stops the IL tier with
+  FLETIL1305 and so the native tier with FLETC1503. They are recorded as refused and not run; fix/il-nullable-if-join
+  fixes it, and the two tiers are to be timed when it lands (`TIERS="vm il native"`).
+- **Read with care:** these are the VM's interpreter against a JIT-compiled C# compiler. Why lexing is the furthest
+  behind (×38 to ×91) and compiling the closest (×18 to ×24) has not been profiled.
+- Not run: `--full`, and CT 211 (the agents VM was loaded when this was measured; the script is written for Linux too,
+  where it reads the load average, and has not been run there yet).
 
 ## What was hard to express
 
