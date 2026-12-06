@@ -266,6 +266,8 @@ internal static class FletExternGlueSynthesis
                     .Append(isHandle
                         ? parameter.IsReference || parameter.Type!.IsNullable ? "Pointer?" : "Pointer"
                         : text.GetText(parameter.Type!.Span));
+                if (parameter.CountType is { } count)
+                    glue.Append(" count ").Append(text.GetText(count.Span));
             }
             glue.Append(')');
             if (result is not null)

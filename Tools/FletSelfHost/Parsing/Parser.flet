@@ -1098,7 +1098,7 @@ export class Parser {
         SyntaxToken funKeyword = this.matchToken(SyntaxKind.FunKeyword);
         SyntaxToken identifier = this.matchToken(SyntaxKind.IdentifierToken);
         SyntaxToken openParenthesis = this.matchToken(SyntaxKind.OpenParenthesisToken);
-        List<ParameterSyntax> parameters = this.parseParameterList();
+        List<ParameterSyntax> parameters = this.parseParameterList(true);
         SyntaxToken closeParenthesis = this.matchToken(SyntaxKind.CloseParenthesisToken);
         ReturnTypeClause returnClause = this.parseOptionalReturnType();
         SyntaxToken? returnTypeColon = returnClause.colon;
@@ -1233,10 +1233,12 @@ export class Parser {
             closeParenthesis);
     }
 
-    fun parseParameterList(): List<ParameterSyntax> {
+    /// A parameter list; an extern's (`externParameters`) may give a list parameter its count's C type,
+    /// `bytes: List<UInt8> count UInt32`, where `count` is contextual like `free`.
+    fun parseParameterList(externParameters: Bool = false): List<ParameterSyntax> {
         List<ParameterSyntax> parameters = [];
         while (this.current().kind != SyntaxKind.CloseParenthesisToken && this.current().kind != SyntaxKind.EndOfFileToken) {
-            parameters.add(this.parseParameter());
+            parameters.add(this.parseParameter(externParameters));
             if (this.current().kind != SyntaxKind.CommaToken) {
                 break;
             }
@@ -1397,7 +1399,7 @@ export class Parser {
         return if (this.peek(offset + length).kind == SyntaxKind.QuestionToken) length + 1 else length;
     }
 
-    fun parseParameter(): ParameterSyntax {
+    fun parseParameter(externParameter: Bool = false): ParameterSyntax {
         SyntaxToken? refKeyword = if (this.current().kind == SyntaxKind.RefKeyword) this.nextToken() else null;
         SyntaxToken identifier = this.matchToken(SyntaxKind.IdentifierToken);
         SyntaxToken? colonToken = null;
@@ -1407,6 +1409,14 @@ export class Parser {
             type = this.parseTypeReference();
         }
 
+        SyntaxToken? countKeyword = null;
+        TypeReferenceSyntax? countType = null;
+        if (externParameter && type != null && this.current().kind == SyntaxKind.IdentifierToken &&
+            this.current().text == "count" && this.peek(1).kind == SyntaxKind.IdentifierToken) {
+            countKeyword = this.nextToken();
+            countType = this.parseTypeReference();
+        }
+
         SyntaxToken? equalsToken = null;
         ExpressionSyntax? defaultValue = null;
         if (this.current().kind == SyntaxKind.EqualsToken) {
@@ -1414,7 +1424,7 @@ export class Parser {
             defaultValue = this.parseBinaryExpression();
         }
 
-        return ParameterSyntax(identifier, colonToken, type, refKeyword, equalsToken, defaultValue);
+        return ParameterSyntax(identifier, colonToken, type, refKeyword, equalsToken, defaultValue, countKeyword, countType);
     }
 
     fun parseTypeReference(): TypeReferenceSyntax {

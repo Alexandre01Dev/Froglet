@@ -2926,6 +2926,8 @@ internal sealed partial class CFunctionEmitter(
         List<string> texts = [];
         // What the library left in a ref Pointer's cell, stored back into the variable.
         List<string> writeBacks = [];
+        // Whether a list's count was checked against a narrow count type, which fails before the call.
+        bool countChecked = false;
         call.Append('(');
         for (int argument = 0; argument < argumentCount; argument++)
         {
@@ -2960,7 +2962,8 @@ internal sealed partial class CFunctionEmitter(
                 }
                 if (!TryPeek(state, slot, out string? list, out reason))
                     return false;
-                call.Append(Items(list!, element)).Append(", (size_t)").Append(ListOf(list!)).Append("->count");
+                call.Append(Items(list!, element)).Append(", ").Append(ExternListCount(index, argument, parameter,
+                    ListOf(list!), ref countChecked));
                 if (parameter.Scalar == FletExternScalar.UInt64)
                     afterCall.Add($"froglet_native_list_u64({ListOf(list!)}, status);");
                 continue;
@@ -3003,13 +3006,18 @@ internal sealed partial class CFunctionEmitter(
         if (declaration.ForeignLanguage is not null)
             afterCall.Insert(0, "fletforeign_raise(status);");
 
-        // A string that could not be converted fails before the call, and every one allocated is freed first.
+        // A string that could not be converted, or a list too long for its count, fails before the call, and every
+        // string allocated is freed first.
         if (texts.Count > 0)
         {
             _body.Append("    if (status->code != NULL) { ");
             foreach (string text in texts)
                 _body.Append("free(").Append(text).Append("); ");
             _body.Append("goto ").Append(EpilogueLabel).AppendLine("; }");
+        }
+        else if (countChecked)
+        {
+            EmitStatusCheck();
         }
 
         int resultDepth = depth - argumentCount;
@@ -3104,6 +3112,30 @@ internal sealed partial class CFunctionEmitter(
         }
 
         return TryStore(index, resultDepth, result, resultType, owned: false, out reason);
+    }
+
+    /// <summary>
+    /// A list's element count as the library takes it: its <c>count</c> type, <c>size_t</c> by default. A list
+    /// holds at most 2147483591 elements, so only a count narrower than 32 bits can be too small for it, and
+    /// that one is checked before the call — FLET2005, as on the virtual machine, never a count cut short. A
+    /// failed check leaves the status set; the caller tests it once every argument is ready.
+    /// </summary>
+    private string ExternListCount(int index, int argument, FletExternType parameter, string list,
+        ref bool checkedCount)
+    {
+        string count = $"{list}->count";
+        if (parameter.CountMaximum >= int.MaxValue)
+            return $"({parameter.CountCName})({count})";
+        string narrowed = $"x{index}_{argument}n";
+        Declare(narrowed, parameter.CScalarNameOfCount, owned: false);
+        _body.Append("    if (").Append(count).Append(" > ").Append(parameter.CountMaximum.ToString(CultureInfo.InvariantCulture))
+            .Append(") froglet_fail(status, FROGLET_EXTERN_CONTRACT, \"A List passed to a native function is longer ")
+            .Append("than its count, a '").Append(parameter.CountCName).AppendLine("', can hold.\");");
+        _body.Append("    ").Append(narrowed).Append(" = (").Append(parameter.CScalarNameOfCount).Append(")(")
+            .Append(count).AppendLine(");");
+        // Checked once every argument is ready, so that the strings allocated before it are freed too.
+        checkedCount = true;
+        return narrowed;
     }
 
     /// <summary>
