@@ -154,8 +154,8 @@ public static class FrogProjectSettings
                     return $"{setting.Label} takes names and values.";
                 foreach ((string name, string text) in value.Entries)
                 {
-                    if (!FletPackageMetadata.IsValidName(name))
-                        return $"'{name}' is not a package name: lower-case letters, digits and _, starting with a letter.";
+                    if (FletPackageNaming.Refusal(name) is { } refusal)
+                        return refusal;
                     if (CheckWord(setting, text) is { } error)
                         return error;
                 }
@@ -180,6 +180,8 @@ public static class FrogProjectSettings
             return $"'{word}' is not a choice of {setting.Label}: " +
                    string.Join(", ", setting.Choices.Select(choice => choice.Value)) + ".";
         }
+        if (setting.Id == "name")
+            return FletPackageNaming.Refusal(word);
         if (setting.Id == "grant")
         {
             return GrantStatement(word) is null
@@ -385,7 +387,8 @@ public static class FrogProjectSettings
             string target = part.Trim();
             if (target.Length >= 2 && target[0] == '"' && target[^1] == '"')
                 target = target[1..^1].Replace("\\\"", "\"", StringComparison.Ordinal).Replace("\\\\", "\\", StringComparison.Ordinal);
-            if (target.Length == 0 || !FrogProjectSchema.OneLine.IsMatch(target))
+            // No server, folder or variable holds a quote: one left is a value that is not one string ("a" b).
+            if (target.Length == 0 || target.Contains('"') || !FrogProjectSchema.OneLine.IsMatch(target))
                 return null;
             // A variable may be a name (HOME); a server or a folder is always a string.
             values.Add(capability == "env" ? Word(target) : FrogManifestTreeEditor.Quote(target));

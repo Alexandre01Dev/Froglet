@@ -1,4 +1,5 @@
 using System.Text;
+using Froglet.Compilation.C;
 using Froglet.Diagnostics;
 using Froglet.Hosting;
 using Froglet.Text;
@@ -102,6 +103,7 @@ internal static class FletProjectManifestLoader
             platformSettings)
         {
             Format = format,
+            Allocator = state.Allocator ?? FletNativeAllocator.Auto,
             Forbids = state.Forbids.Count == 0 ? FletProjectForbids.None : new FletProjectForbids(state.Forbids),
             Targets = state.Targets ?? (IReadOnlyList<string>)["vm"],
             SourcesFolder = state.Folders.GetValueOrDefault("sources"),
@@ -155,10 +157,11 @@ internal static class FletProjectManifestLoader
         public FletPackageMetadataBuilder Package { get; } = new();
         public FletProjectPlatformsReader Platforms { get; } = new(source);
         public List<FletForbid> Forbids { get; } = [];
+        public List<string>? Targets;
         public bool IsPack;
         public int PackMembers;
-        public List<string>? Targets;
         public FletEdition? Edition;
+        public FletNativeAllocator? Allocator;
         public FletBlackboxSetting? Blackbox;
         public FletProjectStartup? Startup;
         public Dictionary<string, string> Folders { get; } = new(StringComparer.Ordinal);
@@ -195,7 +198,7 @@ internal static class FletProjectManifestLoader
         "project", "dependencies", "registries", "features", "extensions", "authors",
         // A pack's block (Docs/DESIGN-PACKS.md): its header and the list of what it brings.
         FletManifestSyntax.PackHeader, FletPackManifest.PackagesKey,
-        "include", "feature", "package", "startup", "edition", "blackbox",
+        "include", "feature", "package", "startup", "edition", "allocator", "blackbox",
         "name", "version", "froglet", "description", "license", "author", "repository", "keywords",
         "dependency", "native", "registry", "capabilities", "upstream", ForbidKeyword, "targets",
         // Docs/PACKAGES.md, "Command-line tools": the block's words and the lines they lower to.
@@ -377,6 +380,12 @@ internal static class FletProjectManifestLoader
         if (string.Equals(keyword, "edition", StringComparison.Ordinal))
         {
             ParseEdition(parts, source, span, ref state.Edition, diagnostics);
+            return;
+        }
+
+        if (string.Equals(keyword, AllocatorKeyword, StringComparison.Ordinal))
+        {
+            ParseAllocator(parts, source, span, ref state.Allocator, diagnostics);
             return;
         }
 
@@ -708,6 +717,38 @@ internal static class FletProjectManifestLoader
             return;
         }
         edition = parsed;
+    }
+
+    /// <summary>The keyword of the native allocator line, <c>allocator auto|malloc|mimalloc</c>.</summary>
+    internal const string AllocatorKeyword = "allocator";
+
+    /// <summary>
+    /// Reads <c>allocator auto|malloc|mimalloc</c> (block: <c>allocator = mimalloc</c>), the allocator of the project's
+    /// native builds. Any other value, a missing or extra word, or a second line reports FLET1530.
+    /// </summary>
+    private static void ParseAllocator(
+        IReadOnlyList<string> parts,
+        SourceText source,
+        TextSpan span,
+        ref FletNativeAllocator? allocator,
+        DiagnosticBag diagnostics)
+    {
+        if (allocator is not null)
+        {
+            diagnostics.Report("FLET1530", "The project already declares an allocator.", source, span);
+            return;
+        }
+
+        FletNativeAllocator? parsed = parts.Count == 2 ? FletCMimalloc.ParseManifestValue(parts[1]) : null;
+        if (parsed is null)
+        {
+            string written = parts.Count > 1 ? $"'{string.Join(' ', parts.Skip(1))}' is not an allocator" : "No allocator is named";
+            diagnostics.Report("FLET1530",
+                $"{written}: the allocator of native builds is {FletCMimalloc.ManifestValues} (allocator = mimalloc).",
+                source, span);
+            return;
+        }
+        allocator = parsed;
     }
 
     private static void ParseFeature(

@@ -205,9 +205,9 @@ public sealed class FrogResolution
             package.Published.Froglet,
             package.Dependencies)
         {
-            Kind = package.Published.IsPack ? FletLockedLibrary.PackKind : null,
             Registry = package.Origin.Kind == FrogOriginKind.Registry ? package.Origin.Name : null,
-            Path = package.Origin.Kind == FrogOriginKind.Path ? package.Origin.Location : null
+            Path = package.Origin.Kind == FrogOriginKind.Path ? package.Origin.Location : null,
+            Kind = package.Published.IsPack ? FletLockedLibrary.PackKind : null
         }),
         Packages.Where(package => package.Origin.Kind == FrogOriginKind.Registry)
             .GroupBy(package => package.Origin.Name!, StringComparer.Ordinal)
@@ -701,11 +701,6 @@ public static class FrogResolver
         }
     }
 
-    /// <summary>The pack among the requirers of <paramref name="conflict"/>, if one imposed a range (Docs/DESIGN-PACKS.md §3).</summary>
-    private static string? PackRequirer(FrogConflict conflict) =>
-        conflict.Requirements.Select(requirement => requirement.RequiredBy)
-            .FirstOrDefault(origin => origin.EndsWith(" (pack)", StringComparison.Ordinal))?.Split(' ')[0];
-
     /// <summary>One requirement during the search: its range, who made it, and where it wants the package from.</summary>
     private sealed record Constraint(FletVersionRange Range, FrogRequirement Origin, FrogPackageOrigin Source);
 
@@ -739,6 +734,11 @@ public static class FrogResolver
                     "and this resolution reads one registry only.")
                 : from;
     }
+
+    /// <summary>The pack among the requirers of <paramref name="conflict"/>, if one imposed a range (Docs/DESIGN-PACKS.md §3).</summary>
+    private static string? PackRequirer(FrogConflict conflict) =>
+        conflict.Requirements.Select(requirement => requirement.RequiredBy)
+            .FirstOrDefault(origin => origin.EndsWith(" (pack)", StringComparison.Ordinal))?.Split(' ')[0];
 
     private static FrogRequirement[] Origins(IEnumerable<Constraint> constraints) =>
         constraints.Select(constraint => constraint.Origin).ToArray();

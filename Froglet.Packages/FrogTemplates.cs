@@ -280,14 +280,17 @@ public static class FrogTemplates
 
     // ───────────────────────────── lib ─────────────────────────────
 
-    private static IReadOnlyList<FrogTemplateFile> Library(string name) =>
+    private static IReadOnlyList<FrogTemplateFile> Library(string name) => Library(name, FletPackageNaming.ShortName(name));
+
+    // A package's files sit under its short name whatever its owner: ada.weather ships weather.flet (Docs/PACKAGES.md).
+    private static IReadOnlyList<FrogTemplateFile> Library(string name, string file) =>
     [
         Manifest(name, Description(FrogTemplateKind.Lib), startup: false),
-        new(name + ".flet",
+        new(file + ".flet",
             $$"""
             // The public module of {{name}}: whatever is exported can be used with
             //   import {{name}}.{greet};
-            // Sub-modules go in the {{name}}/ folder: {{name}}/tools.flet → import {{name}}.tools.{…}
+            // Sub-modules go in the {{file}}/ folder: {{file}}/tools.flet → import {{name}}.tools.{…}
 
             export fun greet(name: String): String {
                 return "Hello, ${name}!";
@@ -304,9 +307,9 @@ public static class FrogTemplates
 
             """,
             "a local try-out of the library"),
-        new(name + "_test.flet",
+        new(file + "_test.flet",
             $$"""
-            {{TestHeader(name + ".flet")}}
+            {{TestHeader(file + ".flet")}}
             import {{name}}.{greet};
 
             fun testGreet() {
@@ -319,9 +322,9 @@ public static class FrogTemplates
             "its tests, run by frog test"),
         Readme(name, "A Froglet library created by `frog new --template lib`.",
         [
-            ($"{name}.flet", $"the public module: `import {name}.{{greet}};`"),
+            ($"{file}.flet", $"the public module: `import {name}.{{greet}};`"),
             ("main.flet", "a local try-out, started by `frog run`"),
-            ($"{name}_test.flet", "the tests: `frog test` calls every `test…` function"),
+            ($"{file}_test.flet", "the tests: `frog test` calls every `test…` function"),
         ],
         [
             "## Publishing",

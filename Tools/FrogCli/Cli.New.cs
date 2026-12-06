@@ -33,14 +33,14 @@ internal sealed partial class Cli
         if (_args.Flag("from-json"))
         {
             FrogProjectSpec form = FrogProjectJson.ReadSpec(await ReadBoundedStdin(FrogProjectJson.MaxChangesBytes));
-            string folder = given ?? form.Name;
+            string folder = given ?? form.ShortName;
             string target = Path.GetFullPath(folder);
             CheckNewFolder(target, folder);
             return await CreateProject(form, target, folder);
         }
         if (given is null && !WantsWizard)
         {
-            throw new CliUsageException("give the project a name: frog new hello  (or frog new hello --kind game), " +
+            throw new CliUsageException("give the project a name: frog new ada.hello  (or frog new ada.hello --kind game), " +
                                         "or run frog new in a terminal to answer a few questions.");
         }
 
@@ -59,7 +59,7 @@ internal sealed partial class Cli
             spec = SpecFromFlags(NameOfFolder(given!));
         }
 
-        string requested = given ?? spec.Name;
+        string requested = given is null ? spec.ShortName : FolderOf(given);
         string directory = Path.GetFullPath(requested);
         CheckNewFolder(directory, requested);
         return await CreateProject(spec, directory, requested);
@@ -79,9 +79,21 @@ internal sealed partial class Cli
         }
     }
 
-    /// <summary>The package name a folder gives: <c>frog new "My Game"</c> → my_game.</summary>
+    /// <summary>
+    /// The package name <c>frog new</c>'s word gives: <c>owner.name</c> as written (<c>frog new ada.weather</c>),
+    /// otherwise the folder's name made valid (<c>frog new "My Game"</c> → my_game).
+    /// </summary>
     private static string NameOfFolder(string folder) =>
-        PackageNameFrom(Path.GetFileName(Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar)));
+        FletPackageNaming.IsQualified(folder)
+            ? folder
+            : PackageNameFrom(Path.GetFileName(Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar)));
+
+    /// <summary>
+    /// The folder <c>frog new</c>'s word makes: the last part of <c>owner.name</c> (<c>ada.weather</c> → weather, as a
+    /// package's files sit under its short name), otherwise the word itself.
+    /// </summary>
+    private static string FolderOf(string given) =>
+        FletPackageNaming.IsQualified(given) ? FletPackageNaming.ShortName(given) : given;
 
     /// <summary>
     /// <c>frog init [folder] [--template …]</c>: makes a project of an existing folder. A folder that already

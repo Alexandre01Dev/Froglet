@@ -30,9 +30,11 @@ internal sealed partial class CObjectModel
 {
     private readonly BytecodeModule _module;
     private readonly IReadOnlyDictionary<int, TypedFunction> _functions;
-    private readonly Dictionary<string, int> _selectors = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Name, int Arity, string Signature), int> _selectors = [];
+    private readonly List<HashSet<int>> _selectorFunctions = [];
     private readonly Dictionary<string, string> _signatures = new(StringComparer.Ordinal);
     private readonly HashSet<int> _usedClasses = [];
+    private readonly HashSet<int> _boxedStructs = [];
     private readonly HashSet<int> _usedClassSets = [];
     private readonly HashSet<int> _usedLambdas = [];
     private readonly Dictionary<(int Function, int Slot), string> _cellTypes = [];
@@ -75,6 +77,48 @@ internal sealed partial class CObjectModel
     internal static string ClassSetName(int classId) => $"flet_class_set_{classId}";
 
     internal static string StructValueName(int classId) => $"flet_struct_{classId}_value";
+
+    /// <summary>A boxed struct's cell: the object header, then the value struct.</summary>
+    internal static string BoxedStructCellName(int classId) => $"flet_struct_{classId}_cell";
+
+    /// <summary>The class id a struct value's C name names, or -1.</summary>
+    internal static int StructIdOfValueName(string? cType) =>
+        cType is not null && cType.StartsWith("flet_struct_", StringComparison.Ordinal) &&
+        cType.EndsWith("_value", StringComparison.Ordinal) &&
+        int.TryParse(cType["flet_struct_".Length..^"_value".Length], out int classId)
+            ? classId
+            : -1;
+
+    /// <summary>
+    /// Whether a value of this type is held boxed wherever a dynamic value goes — a nullable slot, a list, a map,
+    /// a class field — while locals hold it unboxed: an enum held as a tagged struct, as its boxed cell, or a
+    /// struct of scalars, as an object cell of its class (BoxedStructCellName). Either is what the virtual
+    /// machine holds there.
+    /// </summary>
+    internal static bool IsBoxedValue(BytecodeModule module, string? typeName)
+    {
+        if (string.IsNullOrEmpty(typeName) || typeName.EndsWith('?'))
+            return false;
+        if (CValueModel.TryGetSumLayout(module, typeName) is not null)
+            return CValueModel.TryGetBoxedEnum(module, typeName) >= 0;
+        return TryResolveClass(module, typeName) is { IsStruct: true } definition &&
+            TryGetStructFieldTypes(module, definition) is not null && !HasValueHooks(definition);
+    }
+
+    /// <summary>
+    /// A struct declaring `equals`, `hashCode` or `toString`: the hooks take the struct by pointer, which a boxed
+    /// cell does not offer yet, so such a struct is not boxed.
+    /// </summary>
+    internal static bool HasValueHooks(FletClass definition) =>
+        definition.FindMethod("equals") is not null || definition.FindMethod("hashCode") is not null ||
+        definition.FindMethod("toString") is not null;
+
+    /// <summary>A struct boxed into a dynamic value somewhere in the unit: its cell, class and box functions.</summary>
+    internal void UseBoxedStruct(int classId)
+    {
+        UseClass(classId);
+        _boxedStructs.Add(classId);
+    }
 
     internal static string FieldName(int fieldIndex) => $"f{fieldIndex}";
 
@@ -189,10 +233,16 @@ internal sealed partial class CObjectModel
             return scalar;
         if (TryResolveClass(module, contract) is { IsStruct: true } structDefinition)
         {
-            return contract!.EndsWith('?') || TryGetStructFieldTypes(module, structDefinition) is null
+            // A nullable struct is null or its boxed cell (IsBoxedValue); a struct is held inline.
+            if (contract!.EndsWith('?'))
+                return IsBoxedValue(module, contract[..^1]) ? "FrogletValue" : null;
+            return TryGetStructFieldTypes(module, structDefinition) is null
                 ? null
                 : StructValueName(structDefinition.Id);
         }
+        // An enum a local holds as a tagged struct is kept in a field as its boxed cell, as the VM keeps it.
+        if (IsBoxedValue(module, contract))
+            return "FrogletValue";
         return string.IsNullOrEmpty(contract) || IsRepresentableReference(module, contract)
             ? "FrogletValue"
             : null;
@@ -208,6 +258,9 @@ internal sealed partial class CObjectModel
     /// <summary>The classes a value of a static class type can be: the class and every class assignable to it.</summary>
     internal IReadOnlyList<FletClass> ConcreteClassesOf(FletClass target)
     {
+        // A struct has no subclass: a value of it boxed is an object of its own class (IsBoxedValue).
+        if (target.IsStruct)
+            return IsBoxedValue(_module, target.Name) ? [target] : [];
         List<FletClass> classes = [];
         foreach (FletClass candidate in _module.Classes)
         {
@@ -250,7 +303,12 @@ internal sealed partial class CObjectModel
     {
         _usedClassSets.Add(target.Id);
         foreach (FletClass member in ConcreteClassesOf(target))
-            UseClass(member.Id);
+        {
+            if (member.IsStruct)
+                UseBoxedStruct(member.Id);
+            else
+                UseClass(member.Id);
+        }
         return ClassSetName(target.Id);
     }
 
@@ -258,13 +316,22 @@ internal sealed partial class CObjectModel
     internal int StructReceiverOf(int functionId) =>
         _structReceivers.TryGetValue(functionId, out int classId) ? classId : -1;
 
-    internal int Selector(string methodName)
+    /// <summary>
+    /// The method table slot of a name called with a number of arguments and a C signature. Classes may declare
+    /// methods of one name with different arities or C signatures, which one pointer type cannot call: each has
+    /// a slot of its own, holding only the <paramref name="functions"/> of its callers, and a class whose method
+    /// of that name is not among them has no entry there.
+    /// </summary>
+    internal int Selector(string methodName, int arity, string signature, IEnumerable<int> functions)
     {
-        if (!_selectors.TryGetValue(methodName, out int selector))
+        (string, int, string) key = (methodName, arity, signature);
+        if (!_selectors.TryGetValue(key, out int selector))
         {
             selector = _selectors.Count;
-            _selectors[methodName] = selector;
+            _selectors[key] = selector;
+            _selectorFunctions.Add([]);
         }
+        _selectorFunctions[selector].UnionWith(functions);
         return selector;
     }
 
@@ -732,6 +799,13 @@ internal sealed partial class CObjectModel
     /// <summary>A typed Map a record field's check names (Map&lt;String, Int&gt;): its definition is emitted and declared early.</summary>
     internal void UseCheckedMap(CValueModel.MapLayout layout) => _checkedMaps.TryAdd(layout.DefinitionName, layout);
 
+    private readonly SortedSet<int> _checkedEnums = [];
+
+    /// <summary>An enum a record field's check names: its variant table is emitted and declared early.</summary>
+    internal void UseCheckedEnum(int enumId) => _checkedEnums.Add(enumId);
+
+    internal IReadOnlyCollection<int> CheckedEnums => _checkedEnums;
+
     internal IReadOnlyCollection<CValueModel.ListElement> CheckedLists => _checkedLists.Values;
 
     internal IReadOnlyCollection<CValueModel.MapLayout> CheckedMaps => _checkedMaps.Values;
@@ -954,6 +1028,9 @@ internal sealed partial class CObjectModel
             builder.Append("FROGLET_MAYBE_UNUSED static const FrogletClassDef ").Append(ClassDefinitionName(classId)).AppendLine(";");
         }
 
+        foreach (int classId in _boxedStructs.Order())
+            RenderBoxedStruct(classId, builder);
+
         foreach (int classId in _usedClassSets.Order())
         {
             IReadOnlyList<FletClass> members = ConcreteClassesOf(_module.Classes[classId]);
@@ -978,6 +1055,50 @@ internal sealed partial class CObjectModel
     }
 
     /// <summary>
+    /// A struct boxed into a dynamic value: an object cell of its class holding its value struct, the value
+    /// struct's layout as a typed record's (which equality, hashing and display read, as the virtual machine
+    /// compares, hashes and displays a struct by its fields), and the functions that box a value and unbox one,
+    /// the latter checking the class as the virtual machine's contract does.
+    /// </summary>
+    private void RenderBoxedStruct(int classId, StringBuilder builder)
+    {
+        FletClass definition = _module.Classes[classId];
+        string[] types = TryGetStructFieldTypes(_module, definition)!;
+        string value = StructValueName(classId);
+        string cell = BoxedStructCellName(classId);
+        string klass = ClassDefinitionName(classId);
+        builder.Append("typedef struct ").Append(cell).Append(" { FrogletObject header; ").Append(value)
+            .Append(" value; } ").Append(cell).AppendLine(";");
+        builder.Append("FROGLET_MAYBE_UNUSED static const FrogletClassDef ").Append(klass).AppendLine(";");
+        builder.Append("static const FrogletFieldSlot ").Append(klass).Append("_slots[] = { ");
+        builder.Append(types.Length == 0
+            ? "{ 0, 0, NULL }"
+            : string.Join(", ", types.Select((type, field) =>
+                $"{{ (uint16_t)(sizeof(FrogletRecordHeader) + offsetof({value}, {FieldName(field)})), " +
+                $"{CValueModel.SlotKind(type)}, NULL }}")));
+        builder.AppendLine(" };");
+        builder.Append("static const FrogletRecordDef ").Append(klass).Append("_layout = { \"").Append(definition.Name)
+            .Append("\", ").Append(types.Length).Append(", NULL, (uint16_t)(sizeof(FrogletRecordHeader) + sizeof(")
+            .Append(value).Append(")), ").Append(klass).AppendLine("_slots };");
+        builder.Append("FROGLET_MAYBE_UNUSED static inline FrogletValue ").Append(value)
+            .Append("_box(").Append(value).AppendLine(" value, FrogletStatus *status) {");
+        builder.Append("    FrogletValue boxed = froglet_object_new(&").Append(klass).AppendLine(", status);");
+        builder.AppendLine("    if (boxed.kind == FROGLET_OBJECT)");
+        builder.Append("        ((").Append(cell).AppendLine(" *)boxed.payload.reference)->value = value;");
+        builder.AppendLine("    return boxed;");
+        builder.AppendLine("}");
+        builder.Append("FROGLET_MAYBE_UNUSED static inline ").Append(value).Append(' ').Append(value)
+            .AppendLine("_unbox(FrogletValue value, FrogletStatus *status) {");
+        builder.Append("    if (froglet_is_object_of(value, &").Append(klass).AppendLine("))");
+        builder.Append("        return ((const ").Append(cell).AppendLine(" *)value.payload.reference)->value;");
+        builder.Append("    froglet_fail(status, FROGLET_FIELD_CONTRACT, \"Expected a value of type '")
+            .Append(definition.Name).AppendLine("'.\");");
+        builder.Append("    ").Append(value).AppendLine(" empty = { 0 };");
+        builder.AppendLine("    return empty;");
+        builder.AppendLine("}");
+    }
+
+    /// <summary>
     /// What has to come after the prototypes: method tables and class definitions, which name methods, and
     /// each function value's entry for unknown calls with its definition.
     /// </summary>
@@ -987,7 +1108,8 @@ internal sealed partial class CObjectModel
         tables = null;
         reason = null;
         StringBuilder builder = new();
-        string[] selectors = _selectors.OrderBy(entry => entry.Value).Select(entry => entry.Key).ToArray();
+        (int Slot, string Name)[] selectors = _selectors.OrderBy(entry => entry.Value)
+            .Select(entry => (entry.Value, entry.Key.Name)).ToArray();
         foreach (int classId in _usedClasses.Order().Where(id => !_module.Classes[id].IsStruct))
         {
             FletClass definition = _module.Classes[classId];
@@ -1015,8 +1137,10 @@ internal sealed partial class CObjectModel
             {
                 builder.Append(string.Join(", ", selectors.Select(selector =>
                 {
-                    FletMethod? method = definition.FindMethod(selector);
-                    return method is { IsAbstract: false, FunctionId: >= 0 } && functionName(method.FunctionId) is { } target
+                    FletMethod? method = definition.FindMethod(selector.Name);
+                    return method is { IsAbstract: false, FunctionId: >= 0 } &&
+                           _selectorFunctions[selector.Slot].Contains(method.FunctionId) &&
+                           functionName(method.FunctionId) is { } target
                         ? $"(FrogletMethod){target}"
                         : "NULL";
                 })));
@@ -1086,7 +1210,22 @@ internal sealed partial class CObjectModel
                 .Append(references.Count).Append(", ").Append(IsCyclicClass(classId) ? "true" : "false").Append(", ")
                 .Append(name).Append("_references, ").Append(name).Append("_methods, ").Append(hook).Append(", ")
                 .Append(display).Append(", ").Append(ErrorFieldOffset(definition, "code")).Append(", ")
-                .Append(ErrorFieldOffset(definition, "message")).Append(", ").Append(hashHook).AppendLine(" };");
+                .Append(ErrorFieldOffset(definition, "message")).Append(", ").Append(hashHook).AppendLine(", NULL, 0 };");
+        }
+
+        // A boxed struct's class: no counted field, no method a dynamic call reaches, no hook (IsBoxedValue);
+        // its value struct, where its cell holds it, compared, hashed and displayed by its layout.
+        foreach (int classId in _boxedStructs.Order())
+        {
+            string name = ClassDefinitionName(classId);
+            string cell = BoxedStructCellName(classId);
+            builder.Append("FROGLET_MAYBE_UNUSED static const uint16_t ").Append(name).AppendLine("_references[] = { 0 };");
+            builder.Append("FROGLET_MAYBE_UNUSED static const FrogletMethod ").Append(name).Append("_methods[] = { ")
+                .Append(selectors.Length == 0 ? "NULL" : string.Join(", ", selectors.Select(_ => "NULL"))).AppendLine(" };");
+            builder.Append("FROGLET_MAYBE_UNUSED static const FrogletClassDef ").Append(name).Append(" = { \"")
+                .Append(_module.Classes[classId].Name).Append("\", (uint16_t)sizeof(").Append(cell).Append("), 0, false, ")
+                .Append(name).Append("_references, ").Append(name).Append("_methods, NULL, NULL, 0, 0, NULL, &")
+                .Append(name).Append("_layout, (uint16_t)offsetof(").Append(cell).AppendLine(", value) };");
         }
 
         foreach (int lambda in _usedLambdas.Order())

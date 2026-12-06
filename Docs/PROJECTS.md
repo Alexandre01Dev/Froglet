@@ -13,8 +13,8 @@ takes it.
 ```text
 $ frog new
 ? Name of the project
-  lower-case letters, digits and _ · also the folder's name
-  [my_project] › marsh
+  owner.name (ada.weather), or one word · the folder takes the last part
+  [my_project] › ada.marsh
 
 ? What are you making?
    1 ● Application       a program, a reusable module and its test
@@ -37,7 +37,7 @@ $ frog new
 …  (platforms, what it may never use, license, packages)
 
 The same without questions:
-  frog new marsh --kind game --targets vm,native --ui --platforms desktop --forbid net,ffi --license Apache-2.0
+  frog new ada.marsh --kind game --targets vm,native --ui --platforms desktop --forbid net,ffi --license Apache-2.0
 ```
 
 The last line is the point of the wizard. It shows the command that makes the same project with no questions, ready
@@ -52,13 +52,16 @@ for a script, a README or CI. The test suite checks that both give byte-for-byte
 | `--forbid net,process,…` | capabilities nothing in the project may use, dependencies included | none |
 | `--license <spdx> \| none` | the license | `MIT` |
 | `--description "…"` | one sentence | the kind's own |
-| `--dep json[@^1.2.0]` (repeatable) | packages added with `frog add` once it exists | none |
+| `--dep frogengine.gpu[@^1.2.0]` (repeatable) | packages added with `frog add` once it exists | none |
 | `--extension .toy` | a language package's file extension | `.<name>` |
 | `--json` | prints what was made as JSON | |
 | `--from-json` | reads the answers as JSON on stdin (§4) | |
 | `--gui` | asks them in the project window instead (`frog config --gui` opens it on an existing project) | |
 
-`frog new marsh` with only a name still works as before: an application, every answer at its default.
+`frog new ada.marsh` with only a name still works as before: an application, every answer at its default. The
+package is `ada.marsh` ([PACKAGES.md](PACKAGES.md#package-names)) and the folder `marsh`, its last part, under
+which a package's files sit. A single word (`frog new marsh`) is a name from before owners: still read, and also the
+folder's name.
 
 ## 2. Changing settings afterwards: `frog config`
 
@@ -90,15 +93,24 @@ What `frog config` will not do:
 
 Each change is written atomically: the new manifest goes to a temporary file that then replaces the old one.
 
+Two advanced settings of the Safety section:
+
+- **Fine grants** (`grant`) are `capability` statements, one for each of net, fs, fs-read and env (FROGLET_SPEC.md
+  §15.4.8). `frog config set grant net api.example.org:443 env HOME, FROG_*` writes two: each capability's name starts
+  one. Servers and folders are written as strings, a variable as a name when it is one. A name alone grants all.
+- **The mod policy** (`mods.*`, [MODS.md](MODS.md)) is read by the game's host, which registers
+  `FrogModPolicyDirective`, and not by frog's own compiler, which refuses a `mods` block. `frog config` leaves it out
+  of its lists (`"available": false` in the JSON) and writes none of it: the project would no longer pass `frog check`.
+
 ## 3. What it looks like in the file
 
 `frog new` starts from an empty project block in `project.pad` and writes each setting with the same writer
 `frog config` uses. A new project's manifest is exactly what editing an empty one would give:
 
 ```froglet
-// project.pad: the manifest of 'marsh'. Edit it by hand or with frog config;
+// project.pad: the manifest of 'ada.marsh'. Edit it by hand or with frog config;
 // either way your comments stay.
-project marsh {
+project ada.marsh {
     version = "0.1.0"
     froglet = "0.1"
     description = "A Froglet game"
@@ -112,8 +124,8 @@ project marsh {
 ```
 
 A new entry goes after the last entry that comes before it in the usual order, at its neighbours' indentation. An
-inline block (`dependencies { json = "^1.2.0" }`) stays inline. A block that a removal empties goes away unless it
-holds a comment. [MANIFEST.md](MANIFEST.md) lists every key. A project whose manifest is still `froglet.fletproj`
+inline block (`dependencies { frogengine.gpu = "^1.2.0" }`, whose dotted key is read as one name) stays inline. A
+block that a removal empties goes away unless it holds a comment. [MANIFEST.md](MANIFEST.md) lists every key. A project whose manifest is still `froglet.fletproj`
 is edited in that file, under that name.
 
 ## 4. For tools: the JSON protocol (version 1)
@@ -127,8 +139,8 @@ The project window, and any other tool, talks to the same model through `frog` r
 - `frog config apply --json` reads changes on stdin, either `[{"id": "license", "op": "set", "value": {"text":
   "MIT"}}, {"id": "forbid", "op": "add", "item": "net"}]` or `{"changes": […]}`. The ops are `set`, `unset`, `add`
   and `remove`. They are applied all together or not at all, and the state is printed back.
-- `frog new --from-json` reads `{"name": "pond", "kind": "game", "targets": ["vm"], "ui": true, "platforms": [],
-  "forbid": ["net"], "license": "MIT", "description": "…", "dependencies": ["json@^1.2.0"], "extension": ".toy"}`.
+- `frog new --from-json` reads `{"name": "ada.pond", "kind": "game", "targets": ["vm"], "ui": true, "platforms": [],
+  "forbid": ["net"], "license": "MIT", "description": "…", "dependencies": ["frogengine.gpu@^1.2.0"], "extension": ".toy"}`.
   Every field but the name may be left out; `"license": null` writes none.
 
 Both readers refuse unknown fields, take at most 64 KiB and 256 changes, and exit with 1 and a message on stderr

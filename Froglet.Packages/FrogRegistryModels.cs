@@ -63,6 +63,7 @@ public sealed record FrogPublishedVersion(
     IReadOnlyList<string>? OptionalCapabilities = null,
     IReadOnlyList<FrogPublishedCommand>? Commands = null,
     IReadOnlyDictionary<string, IReadOnlyList<string>>? Sandbox = null,
+    IReadOnlyList<FrogPublishedSkill>? Ai = null,
     string? Kind = null)
 {
     /// <summary>The <see cref="Kind"/> of a pack: a package with no code whose dependencies are its members.</summary>
@@ -92,6 +93,14 @@ public sealed record FrogPublishedVersion(
             ? parsed
             : throw new FormatException($"Invalid version '{Version}'.");
 }
+
+/// <summary>
+/// One AI skill of a published version, as the registry reviewed it (Docs/PACKAGES.md, AI skills): its name, whether it
+/// was generated from the API docs or written by hand, the SHA-256 of its file in the archive, how many findings its
+/// review flagged, and whether the registry holds it in quarantine. Absent from older indexes, which frog reads as
+/// "nothing known": the skills are still checked from the archive itself.
+/// </summary>
+public sealed record FrogPublishedSkill(string Name, string Origin, string Sha256, int Findings = 0, bool Quarantined = false);
 
 /// <summary>Where a repackaged package's code comes from: the upstream source and its version.</summary>
 public sealed record FrogUpstream(string Url, string Version);

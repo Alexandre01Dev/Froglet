@@ -303,6 +303,15 @@ internal static partial class CValueModel
 
         /// <summary>Whether the element type can reach back to the list, which makes the list a cycle candidate.</summary>
         internal bool Cyclic { get; init; }
+
+        /// <summary>
+        /// An enum a local holds as a tagged struct, held in the list as its boxed cell, as the virtual machine
+        /// holds it (CValueModel.Objects.cs): its elements are read and written as dynamic values.
+        /// </summary>
+        internal bool Boxed { get; init; }
+
+        /// <summary>The type an element is read as and converted to when it is stored.</summary>
+        internal IlValueType SlotType => Boxed ? IlValueType.Dynamic : ElementType;
     }
 
     /// <summary>
@@ -594,7 +603,9 @@ internal static partial class CValueModel
     {
         rendered = null;
         FletRuntimeTypeCheck resolved = module.GetRuntimeTypeCheck(contract);
-        string nullable = resolved.Nullable ? "true" : "false";
+        // A typed collection's contract resolves without its `?` (`List<String>?` is the kind List, not nullable):
+        // the written `?` is what makes null acceptable to it.
+        string nullable = resolved.Nullable || contract.EndsWith('?') ? "true" : "false";
 
         // A collection instance: its kind and its layout, which the virtual machine's erased check does not
         // look at but a native cell's elements depend on.
@@ -613,6 +624,18 @@ internal static partial class CValueModel
         if (objects is not null)
         {
             string bare = contract.EndsWith('?') ? contract[..^1] : contract;
+            // An enum (not a Result, whose type arguments the variant alone does not tell): a boxed enum whose
+            // variant is one of its table's, as FletTypeFacts.IsValueAssignableTo tests an enum value.
+            if (!FletTypeFacts.TryGetResultTypes(bare, out _, out _) && IndexOfEnum(module, bare) is >= 0 and var enumId &&
+                module.Enums[enumId].Name != FletTypeFacts.Result && TryGetBoxedEnum(module, bare) == enumId)
+            {
+                objects.UseCheckedEnum(enumId);
+                foreach (int record in RecordsOfEnum(module, enumId))
+                    useRecord(record);
+                rendered = $"{{ FROGLET_CHECK_ENUM, {module.Enums[enumId].Variants.Count}, {nullable}, " +
+                    $"{VariantTableName(enumId)} }}";
+                return true;
+            }
             if (FletTypeFacts.IsListType(bare) && !IsGradualList(bare) &&
                 TryGetListElement(module, bare) is { } element && !IsBareList(element))
             {
@@ -621,6 +644,17 @@ internal static partial class CValueModel
                     useRecord(element.RecordId);
                 rendered = $"{{ FROGLET_CHECK_COLLECTION, FROGLET_LIST, {nullable}, " +
                     $"(const FrogletRecordDef *)(const void *)&{element.DefinitionName} }}";
+                return true;
+            }
+            // `List<Any>` and `List<Any?>`, the gradual list written with its element: any list whose elements are
+            // held as dynamic values, laid out as the gradual list is (FROGLET_CHECK_COLLECTION fits a list laid
+            // out alike under another name: List<Node>, List<String>). A list of scalars, which the virtual
+            // machine accepts too, is refused rather than misread.
+            if (bare is "List<Any>" or "List<Any?>")
+            {
+                objects.UseCheckedList(BareListElement);
+                rendered = $"{{ FROGLET_CHECK_COLLECTION, FROGLET_LIST, {nullable}, " +
+                    $"(const FrogletRecordDef *)(const void *)&{BareListElement.DefinitionName} }}";
                 return true;
             }
             if (FletTypeFacts.IsMapType(bare) && bare != FletTypeFacts.Map &&

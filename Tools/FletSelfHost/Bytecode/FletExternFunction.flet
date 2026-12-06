@@ -1,0 +1,308 @@
+// Port of Froglet/Bytecode/FletExternFunction.cs: the C signature of an `extern "c"` function. ClrScalarType (a
+// System.Type, read by the IL backend only) is left out; TryMapScalar maps a numeric type by its canonical name where
+// C# compares its ClrType, which is the same one-to-one table (GAPS.md §58).
+import Text.TextSpan.{TextSpan};
+import Runtime.FletTypeFacts.{FletTypeFacts};
+import Runtime.FletNumericType.{FletNumericType};
+
+export enum FletExternScalar { Void, Bool, Int8, Int16, Int32, Int64, UInt8, UInt16, UInt32, UInt64, Float32, Float64, Pointer, String }
+
+export class FletExternType {
+    var scalar: FletExternScalar;
+    var isList: Bool = false;
+    var isNullable: Bool = false;
+    var isReference: Bool = false;
+    // The record's id plus one, so the default value is a scalar rather than record 0.
+    var recordSlot: Int = 0;
+    var recordFields: List<FletExternScalar>? = null;
+    var recordName: String? = null;
+
+    init(scalar: FletExternScalar, isList: Bool) {
+        this.scalar = scalar;
+        this.isList = isList;
+    }
+
+    static fun record(recordId: Int, recordName: String, fields: List<FletExternScalar>): FletExternType {
+        if (recordId < 0) {
+            throw "recordId ('${recordId}') must be a non-negative value. (Parameter 'recordId')";
+        }
+        FletTypeFacts.throwIfNullOrWhiteSpace(recordName, "recordName");
+        FletExternType type = FletExternType(FletExternScalar.Void, false);
+        type.recordSlot = recordId + 1;
+        type.recordName = recordName;
+        List<FletExternScalar> copy = [];
+        for (field in fields) {
+            copy.add(field);
+        }
+        type.recordFields = copy;
+        return type;
+    }
+
+    fun copy(): FletExternType {
+        FletExternType result = FletExternType(this.scalar, this.isList);
+        result.isNullable = this.isNullable;
+        result.isReference = this.isReference;
+        result.recordSlot = this.recordSlot;
+        result.recordFields = this.recordFields;
+        result.recordName = this.recordName;
+        return result;
+    }
+
+    fun isPointerShaped(): Bool {
+        return !this.isList && !this.isRecord() && (this.scalar == FletExternScalar.Pointer || this.scalar == FletExternScalar.String);
+    }
+
+    fun isPlainScalar(): Bool {
+        return !this.isList && !this.isRecord() && !this.isReference && !this.isPointerShaped();
+    }
+
+    fun isRecord(): Bool {
+        return this.recordSlot > 0;
+    }
+
+    fun recordId(): Int {
+        return this.recordSlot - 1;
+    }
+
+    fun getRecordFields(): List<FletExternScalar> {
+        List<FletExternScalar> none = [];
+        return this.recordFields ?? none;
+    }
+
+    /// Equals(FletExternType): the record's fields and name do not take part.
+    fun sameType(other: FletExternType): Bool {
+        return this.scalar == other.scalar && this.isList == other.isList && this.recordSlot == other.recordSlot &&
+            this.isNullable == other.isNullable && this.isReference == other.isReference;
+    }
+
+    fun fletTypeName(): String {
+        if (this.isRecord()) {
+            return this.recordName ?? "";
+        }
+        if (this.isList) {
+            return "${FletTypeFacts.list}<${FletExternType.scalarTypeName(this.scalar)}>";
+        }
+        if (this.isNullable) {
+            return "${FletExternType.scalarTypeName(this.scalar)}?";
+        }
+        return FletExternType.scalarTypeName(this.scalar);
+    }
+
+    fun cScalarName(): String {
+        return match (this.scalar) {
+            FletExternScalar.Void => "void",
+            FletExternScalar.Bool => "bool",
+            FletExternScalar.Int8 => "int8_t",
+            FletExternScalar.Int16 => "int16_t",
+            FletExternScalar.Int32 => "int32_t",
+            FletExternScalar.Int64 => "int64_t",
+            FletExternScalar.UInt8 => "uint8_t",
+            FletExternScalar.UInt16 => "uint16_t",
+            FletExternScalar.UInt32 => "uint32_t",
+            FletExternScalar.UInt64 => "uint64_t",
+            FletExternScalar.Float32 => "float",
+            FletExternScalar.Float64 => "double",
+            FletExternScalar.Pointer => "void *",
+            FletExternScalar.String => "const char *"
+        };
+    }
+
+    fun isFloatingPoint(): Bool {
+        return this.scalar == FletExternScalar.Float32 || this.scalar == FletExternScalar.Float64;
+    }
+
+    fun scalarSize(): Int {
+        return match (this.scalar) {
+            FletExternScalar.Void => 0,
+            FletExternScalar.Bool => 1,
+            FletExternScalar.Int8 => 1,
+            FletExternScalar.UInt8 => 1,
+            FletExternScalar.Int16 => 2,
+            FletExternScalar.UInt16 => 2,
+            FletExternScalar.Int32 => 4,
+            FletExternScalar.UInt32 => 4,
+            FletExternScalar.Float32 => 4,
+            _ => 8
+        };
+    }
+
+    static fun scalarTypeName(scalar: FletExternScalar): String {
+        return match (scalar) {
+            FletExternScalar.Void => FletTypeFacts.void,
+            FletExternScalar.Bool => FletTypeFacts.bool,
+            FletExternScalar.Int8 => FletTypeFacts.int8,
+            FletExternScalar.Int16 => FletTypeFacts.int16,
+            FletExternScalar.Int32 => FletTypeFacts.int32,
+            FletExternScalar.Int64 => FletTypeFacts.int64,
+            FletExternScalar.UInt8 => FletTypeFacts.uInt8,
+            FletExternScalar.UInt16 => FletTypeFacts.uInt16,
+            FletExternScalar.UInt32 => FletTypeFacts.uInt32,
+            FletExternScalar.UInt64 => FletTypeFacts.uInt64,
+            FletExternScalar.Float32 => FletTypeFacts.float32,
+            FletExternScalar.Float64 => FletTypeFacts.float64,
+            FletExternScalar.Pointer => FletTypeFacts.pointer,
+            FletExternScalar.String => FletTypeFacts.string
+        };
+    }
+
+    /// TryFromFletTypeName: the type, or null where C# returns false.
+    static fun tryFromFletTypeName(typeName: String?, allowVoid: Bool): FletExternType? {
+        if (typeName == null) {
+            return null;
+        }
+        if (typeName.length > 1 && typeName.endsWith("?") && !FletTypeFacts.isFunctionType(typeName)) {
+            String valueTypeName = typeName.substring(0, typeName.length - 1);
+            if (valueTypeName != FletTypeFacts.string && valueTypeName != FletTypeFacts.pointer) {
+                return null;
+            }
+            FletExternType nullable = FletExternType(if (valueTypeName == FletTypeFacts.string) FletExternScalar.String else FletExternScalar.Pointer, false);
+            nullable.isNullable = true;
+            return nullable;
+        }
+        if (typeName == FletTypeFacts.string) {
+            return FletExternType(FletExternScalar.String, false);
+        }
+        if (typeName == FletTypeFacts.pointer) {
+            return FletExternType(FletExternScalar.Pointer, false);
+        }
+        String? elementTypeName = FletTypeFacts.tryGetListElementType(typeName);
+        if (elementTypeName != null) {
+            FletExternScalar? element = FletExternType.tryMapScalar(elementTypeName);
+            if (element == null || element == FletExternScalar.Void) {
+                return null;
+            }
+            return FletExternType(element, true);
+        }
+        FletExternScalar? scalar = FletExternType.tryMapScalar(typeName);
+        if (scalar == null || (scalar == FletExternScalar.Void && !allowVoid)) {
+            return null;
+        }
+        return FletExternType(scalar, false);
+    }
+
+    static fun tryMapScalar(typeName: String): FletExternScalar? {
+        if (typeName == FletTypeFacts.void) {
+            return FletExternScalar.Void;
+        }
+        if (typeName == FletTypeFacts.bool) {
+            return FletExternScalar.Bool;
+        }
+        FletNumericType? numeric = FletTypeFacts.tryGetNumericType(typeName);
+        if (numeric == null) {
+            return null;
+        }
+        return match (numeric.canonicalName) {
+            "Int8" => FletExternScalar.Int8,
+            "Int16" => FletExternScalar.Int16,
+            "Int32" => FletExternScalar.Int32,
+            "Int64" => FletExternScalar.Int64,
+            "UInt8" => FletExternScalar.UInt8,
+            "UInt16" => FletExternScalar.UInt16,
+            "UInt32" => FletExternScalar.UInt32,
+            "UInt64" => FletExternScalar.UInt64,
+            "Float32" => FletExternScalar.Float32,
+            "Float64" => FletExternScalar.Float64,
+            _ => null
+        };
+    }
+
+    fun asReference(): FletExternType {
+        FletExternType result = this.copy();
+        result.isReference = true;
+        return result;
+    }
+
+    fun toString(): String {
+        if (this.isRecord()) {
+            return "struct ${this.recordName ?? ""}";
+        }
+        if (this.isReference) {
+            return FletExternType.pointerTo(this.cScalarName());
+        }
+        if (this.isList) {
+            return "${this.cScalarName()} *, size_t";
+        }
+        return this.cScalarName();
+    }
+
+    // `void *` becomes `void **`, `int32_t` becomes `int32_t *`.
+    static fun pointerTo(cType: String): String {
+        return if (cType.endsWith("*")) cType + "*" else cType + " *";
+    }
+
+    static fun cScalarNameOf(scalar: FletExternScalar): String {
+        return FletExternType(scalar, false).cScalarName();
+    }
+}
+
+export class FletExternFunction {
+    var name: String = "";
+    var library: String = "";
+    var symbol: String = "";
+    var parameters: List<FletExternType> = [];
+    var returnType: FletExternType;
+    var sourceIndex: Int = 0;
+    var span: TextSpan;
+    var freeSymbol: String? = null;
+    var foreignLanguage: String? = null;
+    var foreignOwner: String? = null;
+    var foreignMethod: String? = null;
+    var parameterNames: List<String> = [];
+
+    init(name: String, library: String, symbol: String, parameters: List<FletExternType>, returnType: FletExternType, sourceIndex: Int, span: TextSpan, freeSymbol: String?) {
+        this.name = name;
+        this.library = library;
+        this.symbol = symbol;
+        this.parameters = parameters;
+        this.returnType = returnType;
+        this.sourceIndex = sourceIndex;
+        this.span = span;
+        this.freeSymbol = freeSymbol;
+    }
+
+    fun cPrototype(): String {
+        var joined = "void";
+        if (this.parameters.length > 0) {
+            joined = "";
+            var first = true;
+            for (parameter in this.parameters) {
+                if (!first) {
+                    joined = joined + ", ";
+                }
+                joined = joined + parameter.toString();
+                first = false;
+            }
+        }
+        return "${this.cReturnTypeName()} ${this.symbol}(${joined})";
+    }
+
+    fun cReturnTypeName(): String {
+        if (this.freeSymbol != null && this.returnType.scalar == FletExternScalar.String) {
+            return "char *";
+        }
+        return this.returnType.cScalarName();
+    }
+
+    fun cFreePrototype(): String? {
+        String? free = this.freeSymbol;
+        if (free == null) {
+            return null;
+        }
+        return "void ${free}(void *)";
+    }
+
+    fun hasSameSignature(other: FletExternFunction): Bool {
+        if (this.symbol != other.symbol || !this.returnType.sameType(other.returnType) || this.freeSymbol != other.freeSymbol) {
+            return false;
+        }
+        if (this.parameters.length != other.parameters.length) {
+            return false;
+        }
+        for (i in 0..this.parameters.length) {
+            if (!this.parameters[i].sameType(other.parameters[i])) {
+                return false;
+            }
+        }
+        return true;
+    }
+}

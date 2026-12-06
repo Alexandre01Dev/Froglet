@@ -16,6 +16,8 @@ public static class Program
                 return Memory.MemoryBenchmark.Run(args);
             if (args.Length > 0 && args[0] == "compile-times")
                 return CompileTimes.CompileTimesCommand.Run(args);
+            if (args.Length > 0 && args[0] == "selfhost-phases")
+                return CompileTimes.SelfHostPhasesCommand.Run(args);
             if (args.Length > 0 && args[0] == "serialization")
                 return Serialization.SerializationBenchmark.Run(args);
             BenchmarkOptions options = BenchmarkOptions.Parse(args);

@@ -114,6 +114,52 @@ public sealed partial class FrogRunTierTests : IDisposable
         Assert.Contains($"(dev, {units} units, {units + 1} compiled)", error);
     }
 
+    [Fact]
+    public async Task ANativeProgramIsBuiltOnMimallocForWindowsUnlessToldOtherwise()
+    {
+        // allocator = auto (Docs/froglet/memory.md): a program built for Windows gets mimalloc, faster there; elsewhere
+        // the C library's malloc. --malloc and the manifest's allocator line choose otherwise, the command line first.
+        _folder.Write("globals.flet", "Int base = 40\nfun main(): Int {\n    return base + Int(2.9)\n}\n");
+        bool? auto = await BuildsOnMimalloc("run", "--plain", "--native", "globals.flet");
+        if (auto is null)
+            return;
+        Assert.Equal(OperatingSystem.IsWindows(), auto);
+        Assert.False(await BuildsOnMimalloc("run", "--plain", "--native", "--malloc", "malloc", "globals.flet"));
+        Assert.False(await BuildsOnMimalloc("run", "--plain", "--native", "--malloc", "system", "globals.flet"));
+        Assert.True(await BuildsOnMimalloc("run", "--plain", "--native", "--malloc", "mimalloc", "globals.flet"));
+        _folder.Write("project.pad", "project {\n    include std\n    allocator = malloc\n}\n");
+        Assert.False(await BuildsOnMimalloc("run", "--plain", "--native", "globals.flet"));
+        Assert.True(await BuildsOnMimalloc("run", "--plain", "--native", "--malloc", "mimalloc", "globals.flet"));
+        _folder.Write("project.pad", "project {\n    include std\n    allocator = mimalloc\n}\n");
+        Assert.True(await BuildsOnMimalloc("run", "--plain", "--native", "globals.flet"));
+        Assert.False(await BuildsOnMimalloc("run", "--plain", "--native", "--malloc", "malloc", "globals.flet"));
+
+        (int exitCode, string output, string error) = await RunFrog("run", "--plain", "--native", "--malloc", "tcmalloc",
+            "globals.flet");
+        Assert.Equal(64, exitCode);
+        Assert.Contains("--malloc 'tcmalloc' is not an allocator", output + error);
+    }
+
+    /// <summary>
+    /// Runs frog on an empty native cache, so that it builds; the program must print 42. Whether mimalloc is in the
+    /// program it built (its option names, <c>mimalloc_…</c>, which the C library's malloc has no reason to hold), or
+    /// null without a C compiler.
+    /// </summary>
+    private async Task<bool?> BuildsOnMimalloc(params string[] arguments)
+    {
+        string cache = Path.Combine(_folder.Path, ".frog-home", "cache", "native");
+        if (Directory.Exists(cache))
+            Directory.Delete(cache, recursive: true);
+        (int exitCode, string output, string error) = await RunFrog(arguments);
+        if (exitCode != 0 && error.Contains("No C compiler", StringComparison.OrdinalIgnoreCase))
+            return null;
+        Assert.True(exitCode == 0, output + error);
+        Assert.Equal("42", output.ReplaceLineEndings("\n").Trim().Split('\n')[^1]);
+        string program = Path.Combine(Assert.Single(Directory.EnumerateDirectories(cache)),
+            OperatingSystem.IsWindows() ? "program.exe" : "program");
+        return System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(program)).Contains("mimalloc_", StringComparison.Ordinal);
+    }
+
     private Task<(int ExitCode, string Output, string Error)> RunFrog(params string[] arguments) =>
         RunFrog(new Dictionary<string, string>(), arguments);
 

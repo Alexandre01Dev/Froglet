@@ -3193,6 +3193,11 @@ reports `FLET1509`, a second declaration `FLET1510`), and a source file may star
 recorded on the compilation result and the syntax tree. Either form requires `Bool` conditions in `if` expressions
 (§9); the broader strict rule set is a separate phase.
 
+**Native allocator.** `allocator auto|malloc|mimalloc` (block: `allocator = mimalloc`) chooses the allocator of the
+project's native builds (Docs/froglet/memory.md). `auto`, the default, is mimalloc for a program built for Windows and
+the C library's `malloc` for a `frog build --lib` library and on every other system; `--malloc malloc|mimalloc` and
+`FROGLET_MIMALLOC=1|0` win over the line. Any other value, or a second line, reports `FLET1530`.
+
 **Black box.** `blackbox on|off [hitch <ms>]` turns the engine's black box on or off for the project's program: the
 last 30 s of every thread's spans, markers, counters and logs, written as a report folder (`resume.md`, `logs.txt`,
 `trace.json`) on a slow frame, a crash, Ctrl+Alt+F12 or a `trace.report` call (`std.trace`, §13). Without a line the

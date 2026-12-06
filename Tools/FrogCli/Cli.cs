@@ -73,7 +73,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             "registry" => await RegistryCommand(),
             "showcase" => Showcase(),
             "mcp" => await Mcp(),
-            "ai" => Ai(),
+            "ai" => await Ai(),
             "debug" => Debug(),
             "trace" => Trace(),
             "diagnose" => await Diagnose(),
@@ -293,6 +293,13 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                         loader.Complete(success: false);
                         return AskCapabilities(requests);
                     }
+                    : null,
+                ConfirmAiSkills = CanAsk
+                    ? changes =>
+                    {
+                        loader.Complete(success: false);
+                        return AskAiSkillChanges(changes);
+                    }
                     : null
             });
             loader.Complete(success: true);
@@ -326,8 +333,8 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                     _out.Dim("(" + FletCapabilities.Describe(capability) + ")"))));
         }
         lines.AddRange(NativeLines(report));
-        lines.AddRange(PackLines(report));
         lines.AddRange(toolLines);
+        lines.AddRange(PackLines(report));
         // Where repackaged code comes from, for every package this install added or changed.
         foreach (FrogInstallChange change in report.Changes.Where(change => change.To is not null))
         {
@@ -531,34 +538,6 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         }
     }
 
-    /// <summary>
-    /// What each pack this install added or changed brings (Docs/DESIGN-PACKS.md §7): its packages with their
-    /// version, owner, signer and capabilities, then what they may use together, so a pack is never a blind trust.
-    /// </summary>
-    private List<string> PackLines(FrogInstallReport report)
-    {
-        List<string> lines = [];
-        HashSet<string> changed = [.. report.Changes.Where(change => change.To is not null).Select(change => change.Name)];
-        foreach (FletLockedLibrary pack in report.Lock.Packages.Where(package => package.IsPack && changed.Contains(package.Name)))
-        {
-            lines.Add($"{_out.Bold(pack.Name)} brings {FrogFormat.Count(pack.Dependencies.Count, "package", "packages")}:");
-            foreach ((string name, string version) in pack.Dependencies.OrderBy(pair => pair.Key, StringComparer.Ordinal))
-            {
-                FletLockedLibrary? member = report.Lock.Find(name);
-                string owner = name.Contains('.') ? name[..name.IndexOf('.')] : name;
-                string capabilities = member is null || member.IsPack ? "" :
-                    member.GrantedCapabilities.Count == 0 ? " · no capability" : " · " + string.Join(", ", member.GrantedCapabilities);
-                string signer = member?.Signer is { } key ? " · signed " + key : " · unsigned";
-                lines.Add("  " + name + " " + _out.Dim(version + " · " + owner + (member?.IsPack == true ? " · a pack" : "") +
-                    capabilities + signer));
-            }
-            IReadOnlyList<string> union = FletCapabilities.Normalize(FrogPackRules.Closure(report.Lock, pack)
-                .SelectMany(brought => brought.Package.GrantedCapabilities));
-            lines.Add(_out.Dim("  together they may use " + (union.Count == 0 ? "no capability" : string.Join(", ", union))));
-        }
-        return lines;
-    }
-
     private bool _registryFlagNamedSource;
 
     /// <summary>Whether an argument of <c>frog add</c> is a folder rather than a package name or a Git source.</summary>
@@ -586,6 +565,34 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             throw new FrogPackageException($"Project '{name}' cannot depend on itself.");
         string relative = Path.GetRelativePath(project.Directory, full).Replace('\\', '/');
         return (name, relative);
+    }
+
+    /// <summary>
+    /// What each pack this install added or changed brings (Docs/DESIGN-PACKS.md §7): its packages with their
+    /// version, owner, signer and capabilities, then what they may use together, so a pack is never a blind trust.
+    /// </summary>
+    private List<string> PackLines(FrogInstallReport report)
+    {
+        List<string> lines = [];
+        HashSet<string> changed = [.. report.Changes.Where(change => change.To is not null).Select(change => change.Name)];
+        foreach (FletLockedLibrary pack in report.Lock.Packages.Where(package => package.IsPack && changed.Contains(package.Name)))
+        {
+            lines.Add($"{_out.Bold(pack.Name)} brings {FrogFormat.Count(pack.Dependencies.Count, "package", "packages")}:");
+            foreach ((string name, string version) in pack.Dependencies.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+            {
+                FletLockedLibrary? member = report.Lock.Find(name);
+                string owner = name.Contains('.') ? name[..name.IndexOf('.')] : name;
+                string capabilities = member is null || member.IsPack ? "" :
+                    member.GrantedCapabilities.Count == 0 ? " · no capability" : " · " + string.Join(", ", member.GrantedCapabilities);
+                string signer = member?.Signer is { } key ? " · signed " + key : " · unsigned";
+                lines.Add("  " + name + " " + _out.Dim(version + " · " + owner + (member?.IsPack == true ? " · a pack" : "") +
+                    capabilities + signer));
+            }
+            IReadOnlyList<string> union = FletCapabilities.Normalize(FrogPackRules.Closure(report.Lock, pack)
+                .SelectMany(brought => brought.Package.GrantedCapabilities));
+            lines.Add(_out.Dim("  together they may use " + (union.Count == 0 ? "no capability" : string.Join(", ", union))));
+        }
+        return lines;
     }
 
     /// <summary>Asks whether to take a version younger than the cooldown; no is the default.</summary>
@@ -847,6 +854,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                     _out.Dim($"{FrogFormat.Count(preview.Files.Count, "file", "files")} · " +
                              $"{FrogFormat.Bytes(preview.Archive.LongLength)} · {preview.Integrity[..19]}…"),
                     _out.Dim(examples > 0 ? $"{FrogFormat.Count(examples, "runnable example", "runnable examples")} checked" : "no runnable example"),
+                    .. AiSkillLines(preview.AiSkills),
                     .. preview.Files.Select(file => "  " + file)
                 ];
                 Succeed($"Ready to publish {preview.Name} {preview.Version} (dry run)", lines);
@@ -870,6 +878,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                 published.Signature is { } signature ? _out.Dim("signed by " + signature.KeyId) : _out.Dim("unsigned (frog key generate)"),
                 .. packLines,
                 _checkedExamples > 0 ? _out.Dim($"{FrogFormat.Count(_checkedExamples, "runnable example", "runnable examples")} checked") : _out.Dim("no runnable example"),
+                .. AiSkillLines(preview.AiSkills),
                 _out.Dim("To use it: ") + Code($"frog add {preview.Name}"),
             ]);
             if (bumpWarning is not null)
@@ -878,6 +887,18 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         foreach (string warning in preview.Warnings)
             Warn(warning);
         return 0;
+    }
+
+    /// <summary>One line per AI skill an archive carries, with what its review flagged.</summary>
+    private IEnumerable<string> AiSkillLines(IReadOnlyList<FrogAiReviewedSkill> skills)
+    {
+        foreach (FrogAiReviewedSkill skill in skills)
+        {
+            yield return _out.Dim($"AI skill {skill.Skill.Name} ({skill.Skill.Origin})") +
+                         (skill.Review.FlaggedCount > 0 ? _out.Yellow($" · {skill.Review.FlaggedCount} flagged, shown with it on the registry") : "");
+            foreach (FrogAiFinding finding in skill.Review.Findings)
+                yield return "  " + _out.Yellow(finding.Code) + _out.Dim($" line {finding.Line}: {finding.Why}");
+        }
     }
 
     /// <summary>

@@ -106,12 +106,6 @@ public sealed class FletPackageMetadata
     public bool DeclaresCapabilities { get; internal init; }
 
     /// <summary>
-    /// Whether the package is a pack: no code of its own, and its <see cref="Dependencies"/> are the packages it
-    /// brings, which whoever depends on it may import by their own names (Docs/DESIGN-PACKS.md).
-    /// </summary>
-    public bool IsPack { get; internal init; }
-
-    /// <summary>
     /// The capabilities of <see cref="Capabilities"/> written with a <c>?</c> (<c>capabilities fs net?</c>): the
     /// package works without them, in the modules that do not reach them. A project that forbids one, or does not
     /// grant it, still installs the package; the compiler refuses only the code that reaches it.
@@ -121,6 +115,12 @@ public sealed class FletPackageMetadata
     /// <summary>The capabilities the package cannot work without: <see cref="Capabilities"/> less the optional ones.</summary>
     public IReadOnlyList<string> RequiredCapabilities =>
         Capabilities.Where(capability => !OptionalCapabilities.Contains(capability, StringComparer.Ordinal)).ToArray();
+
+    /// <summary>
+    /// Whether the package is a pack: no code of its own, and its <see cref="Dependencies"/> are the packages it
+    /// brings, which whoever depends on it may import by their own names (Docs/DESIGN-PACKS.md).
+    /// </summary>
+    public bool IsPack { get; internal init; }
 
     /// <summary>
     /// Prebuilt native files <c>frog install</c> downloads, one per (library, platform), each pinned by its SHA-256

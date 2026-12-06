@@ -740,6 +740,53 @@ static inline FrogletValue froglet_text_concat(FrogletValue left, FrogletValue r
 }
 
 /*
+ * `list.join(separator)` (StandardFletModule.ListJoin): the Strings of a list end to end, `separator` between
+ * each two, in one block sized by a first pass, so assembling a text from n pieces copies each unit once and
+ * allocates once. FLET3002 for an element that is not a String. One piece is shared, not copied, as .NET's
+ * string.Join returns it.
+ */
+static inline FrogletValue froglet_text_join(const FrogletList *list, FrogletValue separator,
+        FrogletTextBuffer *into, FrogletStatus *status) {
+    const FrogletValue *items = (const FrogletValue *)list->items;
+    int64_t count = list->count;
+    const FrogletString *between = froglet_as_text(separator);
+    int64_t length = count > 1 ? between->length * (count - 1) : 0;
+    int wide = count > 1 ? between->wide : 0;
+    for (int64_t index = 0; index < count; index++) {
+        if (items[index].kind != FROGLET_STRING) {
+            froglet_fail(status, FROGLET_NATIVE_ARGUMENT, "join expects a List of Strings.");
+            return froglet_null();
+        }
+        const FrogletString *piece = froglet_as_text(items[index]);
+        length += piece->length;
+        wide |= piece->wide;
+    }
+    if (length == 0)
+        return froglet_text_empty();
+    if (count == 1)
+        return froglet_text_share(items[0], into, status);
+    if (length > FROGLET_TEXT_MAX_LENGTH) {
+        froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet string would exceed the longest string.");
+        return froglet_null();
+    }
+    FrogletString *text = froglet_text_allocate_in(length, wide, into, status);
+    if (text == NULL)
+        return froglet_null();
+    int64_t at = 0;
+    for (int64_t index = 0; index < count; index++) {
+        if (index > 0 && between->length > 0) {
+            froglet_text_copy(text, at, between, 0, between->length);
+            at += between->length;
+        }
+        const FrogletString *piece = froglet_as_text(items[index]);
+        froglet_text_copy(text, at, piece, 0, piece->length);
+        at += piece->length;
+    }
+    text->length = length;
+    return froglet_from_text(text);
+}
+
+/*
  * Makes room for `needed` units in a string held only by the caller, moving it to a block twice as large
  * when it has to move at all, so a string appended to in a loop moves a logarithmic number of times.
  */
@@ -1652,10 +1699,18 @@ static inline FrogletValue froglet_expect_map(FrogletValue value, const FrogletM
     return value;
 }
 
-/* Reading a list out of a dynamic value, checked as froglet_expect_map checks a map. */
+/*
+ * Reading a list out of a dynamic value, checked as froglet_expect_map checks a map. A list laid out alike
+ * under another name fits, as FROGLET_CHECK_COLLECTION lets it through: a List<Node> read as the gradual
+ * List<Any?> it was cast to, whose elements are the same FrogletValue references.
+ */
 static inline FrogletValue froglet_expect_list(FrogletValue value, const FrogletListDef *definition,
         FrogletStatus *status) {
-    if (value.kind != FROGLET_LIST || ((const FrogletList *)value.payload.reference)->definition != definition) {
+    const FrogletListDef *have = value.kind == FROGLET_LIST
+        ? ((const FrogletList *)value.payload.reference)->definition : NULL;
+    if (have != definition && (have == NULL || have->element_kind != definition->element_kind ||
+            have->element_size != definition->element_size || have->record != definition->record ||
+            have->holds_references != definition->holds_references)) {
         froglet_fail(status, FROGLET_KIND_MISMATCH, "A Froglet value of the wrong kind reached a typed slot.");
         return froglet_null();
     }
@@ -1895,6 +1950,13 @@ FROGLET_MAYBE_UNUSED static uint64_t froglet_hash_mix(FrogletValue value) {
                 hash ^= hash >> 29;
             }
             return hash;
+        }
+        case FROGLET_OBJECT: {
+            /* A boxed struct hashes by its fields, as it compares by them (froglet_equals). */
+            const FrogletClassDef *klass = froglet_as_object(value)->klass;
+            if (klass->value_layout != NULL && klass->equals == NULL)
+                return froglet_hash_members(klass->value_layout, froglet_struct_members(value));
+            return (uint64_t)(uintptr_t)value.payload.reference;
         }
         default:
             return (uint64_t)(uintptr_t)value.payload.reference;
@@ -2696,6 +2758,12 @@ FROGLET_MAYBE_UNUSED static void froglet_display_value(FrogletDisplay *display, 
              * the inner display is another rendering: the interpreter's hook guard answers it with the marker. */
             if ((object->hooks & 2u) || !froglet_display_enter(display, object)) {
                 froglet_display_append(display, "<cycle>", 7);
+                return;
+            }
+            /* A boxed struct without a hook: FormatObjectFields, one level deeper as GetObjectDisplayString is. */
+            if (object->klass->to_string == NULL && object->klass->value_layout != NULL) {
+                froglet_display_members(display, object->klass->value_layout, froglet_struct_members(value), depth + 1);
+                froglet_display_leave(display);
                 return;
             }
             if (object->klass->to_string == NULL) {

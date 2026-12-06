@@ -1,0 +1,1811 @@
+// Port of Froglet/Compilation/SourceModuleGraph.cs: the module graph of a compilation (SourceModuleGraph,
+// SourceModule, ConstantModuleBinding, ResolvedModuleImport, SourceModuleGraphResult) and SourceModuleGraphBuilder,
+// which reads the entry's imports and includes, file by file.
+//
+// Scope decisions. The port compiles programs with no manifest-installed package, no `use` extension, the default
+// platform (the host's, FletHost.platform, with no 'platforms' line) and no module provider. What C# does outside
+// that scope is reported, never guessed, with diagnostics of the self-hosted compiler's own:
+// - FLETSH01. C#'s builder always gets a FletExtensionPipeline from FletCompilation. Its ParseAndLower, when the
+//   package set has no feature (HasInstalledExtensions false), parses with the empty syntax set and returns the tree
+//   as it is unless FletExtensionLowerer.ContainsExtensionNodes finds an extension declaration or an annotation
+//   statement, which only the lowering pass handles. The port's pipeline (EmptyExtensionPipeline, below) is that
+//   pipeline over an empty package set: SyntaxTree.parse(text), then FLETSH01 at the first top-level statement that
+//   holds such a node. Its TryGetFeature finds nothing (an empty FletPackageSet). FletAllowAnnotationProcessor.Collect
+//   (the @allow suppressions the pipeline keeps for FletCompilation) is not ported: @allow is an annotation statement,
+//   so it is FLETSH01 already.
+// - FLETSH02. FletCompilation passes a FletPlatformSelection. The port's (DefaultPlatformSelection, below) is the
+//   selection on the compilation platform: Select returns the text unchanged unless FletPlatformFile.MayHaveConstructs
+//   says the file may have constructs of FROGLET_SPEC.md §15.4 and it parses cleanly (C# then analyses it: FLETSH02,
+//   not ported); ResolveModuleFile returns the module's file when it has no per-platform file (name.<platform>.flet,
+//   name.<family>.flet, name.native.flet) and FLETSH02 otherwise; IsAvailable is ported (it records the absent
+//   modules FletCompilation's MapUses turns into FLET4123, which is not ported).
+// - FLETSH03. FletSourceSynthesis.Generate (json.decode<T>, std.dom's bind and list, std.trace's measure): its
+//   decision is ported (Compilation/FletSourceSynthesisDetection.flet); a module that needs the appended text is
+//   FLETSH03. The last of its parts, the extern glue of a module's handles (FletExternGlueSynthesis), is ported: a
+//   module that needs only that is compiled with it appended, as C# compiles it.
+// - FLETSH04. Source and generated module providers run C# code; the port's host only knows how many a C# host
+//   registered. With none, the lookups find nothing, as C#'s do; with some, a lookup C# would make (a non-.flet
+//   string-path include, or any module import or include that reaches the generated-provider lookup) is FLETSH04.
+//   LoadConstantModule and LoadGeneratedModule are therefore not ported; ValidateConstantExports and IsIdentifier are.
+// Files are read with Host/Files.flet (readAllText: a file holding a zero byte is refused, so it is FLET1302 where C#
+// reads it) and paths are Host/FileSystem.flet's (.NET's Windows semantics; see its header).
+//
+// Other conventions: ReferenceEqualityComparer sets and maps of SourceModule are keyed by SourceModule.sourceIndex
+// (unique per module of a graph). A HashSet<string> is a Set<String>; none of the builder's sets or maps loses an
+// entry before it is enumerated, except the visiting set of Footprint, which is never enumerated.
+import Syntax.SyntaxTree.{SyntaxTree};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Syntax.SyntaxNodes.{SyntaxNode, StatementSyntax, CompilationUnitSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, EventContractDeclarationSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, RecordDeclarationSyntax, NewtypeDeclarationSyntax, EnumDeclarationSyntax, VariableDeclarationSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, UseDeclarationSyntax, ExcludeDeclarationSyntax, EventDeclarationSyntax, ExtensionDeclarationSyntax, AnnotationStatementSyntax, BlockStatementSyntax, ConstructorDeclarationSyntax, IfStatementSyntax, WhileStatementSyntax, ForStatementSyntax, UsingStatementSyntax, TryStatementSyntax, CatchClauseSyntax, FinallyClauseSyntax, ExternHandleDeclarationSyntax, ExternConstantDeclarationSyntax};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Hosting.FletHost.{FletHost, NativeFunctionDescriptor, NativeEventDescriptor, FletFeatureManifest, FletModuleInfo, FletBuildTarget, FletFeaturePermission};
+import Hosting.FletFeatureRegistry.{FletFeatureRegistry};
+import Hosting.FletModuleProviders.{FletProviderModuleInfo};
+import Hosting.FletConstantModule.{FletConstantModule, FletConstantExport, FletConstantValue, FletConstantEntry};
+import ProjectSystem.FletProjectSettings.{FletProjectSettings};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletAutoInclude, FletProjectFeatureAuthorization, FletProjectForbids, FletForbid};
+import ProjectSystem.FletInstalledPackages.{FletInstalledPackage, FletInstalledPackageSet};
+import ProjectSystem.FletCapabilities.{FletCapabilities};
+import Compilation.FletSourceSynthesisDetection.{FletSourceSynthesisDetection};
+import Compilation.FletExternGlueSynthesis.{FletExternGlueSynthesis};
+import Host.Files.{readAllText, FileText};
+import Host.FileSystem.{fileExists, getFullPath, getDirectoryName, combine, combineAll, getExtension, getFileNameWithoutExtension, isPathRooted, endsWithIgnoreCase, lastIndexOf};
+import Host.Ordinal.{orderByOrdinal};
+import Host.Chars.{codeUnitsOf, isLetter, isLetterOrDigit};
+
+export class SourceModuleGraph {
+    /// The project settings this graph was resolved under, for project-level opt-ins.
+    var projectSettings: FletProjectSettings;
+    /// Provider-backed modules (constant and generated) the graph depends on.
+    var providerModules: List<FletProviderModuleInfo> = [];
+    var entry: SourceModule;
+    var modules: List<SourceModule> = [];
+    var sources: List<SourceText> = [];
+    var enforceAutoIncludes: Bool = false;
+    var features: FletFeatureRegistry;
+
+    init(entry: SourceModule, modules: List<SourceModule>, sources: List<SourceText>, enforceAutoIncludes: Bool, features: FletFeatureRegistry, providerModules: List<FletProviderModuleInfo>? = null, projectSettings: FletProjectSettings? = null) {
+        this.projectSettings = projectSettings ?? FletProjectSettings.forEmbeddedSource();
+        this.entry = entry;
+        this.modules = modules;
+        this.sources = sources;
+        this.enforceAutoIncludes = enforceAutoIncludes;
+        this.features = features;
+        List<FletProviderModuleInfo> none = [];
+        this.providerModules = providerModules ?? none;
+    }
+}
+
+export class SourceModule {
+    /// The installed library package this module belongs to; null for the project's own modules.
+    var package: FletInstalledPackage? = null;
+    var syntaxTree: SyntaxTree;
+    var sourceIndex: Int = 0;
+    var isEntry: Bool = false;
+    var exports: Map<String, StatementSyntax> = {};
+    var imports: List<ResolvedModuleImport> = [];
+    var moduleAliases: Set<String>;
+    var excludedAutoIncludes: Set<String>;
+    var activeFeatures: Map<String, FletFeatureManifest> = {};
+    /// Constant modules included by string path, by alias.
+    var constantModules: Map<String, ConstantModuleBinding> = {};
+
+    init(syntaxTree: SyntaxTree, sourceIndex: Int, isEntry: Bool, package: FletInstalledPackage? = null) {
+        this.syntaxTree = syntaxTree;
+        this.sourceIndex = sourceIndex;
+        this.isEntry = isEntry;
+        this.package = package;
+        this.moduleAliases = Set<String>();
+        this.excludedAutoIncludes = Set<String>();
+    }
+}
+
+/// A constant module bound to an alias by `include "file.ext" as alias`.
+export class ConstantModuleBinding {
+    var alias: String = "";
+    var module: FletConstantModule;
+    var filePath: String = "";
+    var includeSpan: TextSpan;
+    /// The module itself as an export whose members are the module exports.
+    var root: FletConstantExport;
+
+    init(alias: String, module: FletConstantModule, filePath: String, includeSpan: TextSpan) {
+        this.alias = alias;
+        this.module = module;
+        this.filePath = filePath;
+        this.includeSpan = includeSpan;
+        FletConstantValue? value = null;
+        if (module.exports.length == 0) {
+            List<FletConstantEntry> none = [];
+            value = FletConstantValue.fromMap(none);
+        }
+        this.root = FletConstantExport(alias, value, module.typeName, includeSpan, module.exports);
+    }
+}
+
+export class ResolvedModuleImport {
+    var span: TextSpan;
+    var localName: String = "";
+    var sourceModule: SourceModule? = null;
+    var sourceSymbolName: String? = null;
+    var nativeFunction: NativeFunctionDescriptor? = null;
+    var nativeEvent: NativeEventDescriptor? = null;
+    var isAutomatic: Bool = false;
+
+    init(span: TextSpan, localName: String, sourceModule: SourceModule?, sourceSymbolName: String?, nativeFunction: NativeFunctionDescriptor?, nativeEvent: NativeEventDescriptor?, isAutomatic: Bool) {
+        this.span = span;
+        this.localName = localName;
+        this.sourceModule = sourceModule;
+        this.sourceSymbolName = sourceSymbolName;
+        this.nativeFunction = nativeFunction;
+        this.nativeEvent = nativeEvent;
+        this.isAutomatic = isAutomatic;
+    }
+}
+
+export class SourceModuleGraphResult {
+    var graph: SourceModuleGraph? = null;
+    /// Provider modules read before the graph failed, so tools can still watch their inputs.
+    var providerModules: List<FletProviderModuleInfo> = [];
+    var diagnostics: List<Diagnostic> = [];
+
+    init(graph: SourceModuleGraph?, diagnostics: List<Diagnostic>, providerModules: List<FletProviderModuleInfo>? = null) {
+        this.graph = graph;
+        this.diagnostics = diagnostics;
+        List<FletProviderModuleInfo> none = [];
+        if (providerModules != null) {
+            this.providerModules = providerModules;
+        } else if (graph != null) {
+            this.providerModules = graph.providerModules;
+        } else {
+            this.providerModules = none;
+        }
+    }
+
+    fun isSuccess(): Bool {
+        return this.graph != null && this.diagnostics.length == 0;
+    }
+}
+
+/// FletExtensionPipeline over an empty package set (scope decision FLETSH01 in the header): what FletCompilation passes
+/// when the project installs no language-extension package.
+export class EmptyExtensionPipeline {
+    init() {
+    }
+
+    /// HasInstalledExtensions: Packages.Features.Count > 0, never here.
+    fun hasInstalledExtensions(): Bool {
+        return false;
+    }
+
+    /// Packages.TryGetFeature(name, out feature) ? feature.Manifest : null, on an empty package set.
+    fun tryGetFeature(featureName: String): FletFeatureManifest? {
+        return null;
+    }
+
+    /// ParseAndLower with no installed extension: the tree as parsed, unless it holds extension nodes, which only the
+    /// lowering pass (not ported) handles.
+    fun parseAndLower(source: SourceText, loweringDiagnostics: DiagnosticBag): SyntaxTree {
+        SyntaxTree tree = SyntaxTree.parse(source);
+        // FletAllowAnnotationProcessor.Collect(tree) is not ported: an @allow is an annotation statement, below.
+        for (statement in tree.root.statements) {
+            if (EmptyExtensionPipeline.containsExtensionNodes(statement)) {
+                loweringDiagnostics.report("FLETSH01", "This module has an extension declaration or an annotation (@...), which the extension lowering pass handles; that pass is not ported to the self-hosted compiler.", source, statement.span());
+                return tree;
+            }
+        }
+        return tree;
+    }
+
+    /// ParseWithSyntaxes: the empty syntax set.
+    fun parseWithSyntaxes(source: SourceText): SyntaxTree {
+        return SyntaxTree.parse(source);
+    }
+
+    /// FletExtensionLowerer.ContainsExtensionNodes(StatementSyntax).
+    static fun containsExtensionNodes(statement: StatementSyntax): Bool {
+        if (statement is ExtensionDeclarationSyntax) {
+            return true;
+        }
+        if (statement is AnnotationStatementSyntax) {
+            return true;
+        }
+        if (statement is ExportDeclarationSyntax exportValue) {
+            return EmptyExtensionPipeline.containsExtensionNodes(exportValue.declaration);
+        }
+        if (statement is BlockStatementSyntax block) {
+            return EmptyExtensionPipeline.anyContainsExtensionNodes(block.statements);
+        }
+        if (statement is ClassDeclarationSyntax classDeclaration) {
+            return EmptyExtensionPipeline.anyContainsExtensionNodes(classDeclaration.members);
+        }
+        if (statement is FunctionDeclarationSyntax function) {
+            BlockStatementSyntax? body = function.body;
+            if (body != null) {
+                return EmptyExtensionPipeline.containsExtensionNodes(body);
+            }
+            return false;
+        }
+        if (statement is ConstructorDeclarationSyntax constructor) {
+            return EmptyExtensionPipeline.containsExtensionNodes(constructor.body);
+        }
+        if (statement is EventDeclarationSyntax eventDeclaration) {
+            return EmptyExtensionPipeline.containsExtensionNodes(eventDeclaration.body);
+        }
+        if (statement is IfStatementSyntax ifStatement) {
+            if (EmptyExtensionPipeline.containsExtensionNodes(ifStatement.thenStatement)) {
+                return true;
+            }
+            StatementSyntax? elseStatement = ifStatement.elseStatement;
+            return elseStatement != null && EmptyExtensionPipeline.containsExtensionNodes(elseStatement);
+        }
+        if (statement is WhileStatementSyntax whileStatement) {
+            return EmptyExtensionPipeline.containsExtensionNodes(whileStatement.body);
+        }
+        if (statement is ForStatementSyntax forStatement) {
+            return EmptyExtensionPipeline.containsExtensionNodes(forStatement.body);
+        }
+        if (statement is UsingStatementSyntax usingStatement) {
+            return EmptyExtensionPipeline.containsExtensionNodes(usingStatement.body);
+        }
+        if (statement is TryStatementSyntax tryStatement) {
+            if (EmptyExtensionPipeline.containsExtensionNodes(tryStatement.tryBody)) {
+                return true;
+            }
+            for (clause in tryStatement.catchClauses) {
+                if (EmptyExtensionPipeline.containsExtensionNodes(clause.body)) {
+                    return true;
+                }
+            }
+            FinallyClauseSyntax? finallyClause = tryStatement.finallyClause;
+            return finallyClause != null && EmptyExtensionPipeline.containsExtensionNodes(finallyClause.body);
+        }
+        return false;
+    }
+
+    static fun anyContainsExtensionNodes(statements: List<StatementSyntax>): Bool {
+        for (statement in statements) {
+            if (EmptyExtensionPipeline.containsExtensionNodes(statement)) {
+                return true;
+            }
+        }
+        return false;
+    }
+}
+
+/// FletPlatformSelection on the compilation platform, in the port's scope (FLETSH02 in the header).
+export class DefaultPlatformSelection {
+    /// The platform whose program the pass checks (Platform), the compilation platform.
+    var platform: String = "";
+    /// Targeted: the targeted platforms as FletPlatformSet's mask (bit i for FletPlatforms.Platforms[i]).
+    var targetedMask: Int = 0;
+    /// _absentModules: the masks of the platforms a module that is absent here exists on, by the names a use
+    /// reaches it by. FletCompilation's MapUses (not ported) reads them for FLET4123.
+    var absentModules: Map<String, Int> = {};
+
+    init(platform: String, targetedMask: Int) {
+        this.platform = platform;
+        this.targetedMask = targetedMask;
+    }
+
+    /// The selection of a project with no 'platforms' line: only the compilation platform is targeted.
+    static fun forPlatform(platform: String): DefaultPlatformSelection {
+        Int index = DefaultPlatformSelection.platformNames().indexOf(platform);
+        return DefaultPlatformSelection(platform, if (index >= 0) DefaultPlatformSelection.bit(index) else 0);
+    }
+
+    /// FletPlatforms.Platforms.
+    static fun platformNames(): List<String> {
+        return ["windows", "macos", "linux", "android", "ios", "web"];
+    }
+
+    /// FletPlatforms.Platforms, then FletPlatforms.Families, then native: the names of per-platform files.
+    static fun variantNames(): List<String> {
+        return ["windows", "macos", "linux", "android", "ios", "web", "desktop", "mobile", "apple", "unix", "native"];
+    }
+
+    static fun bit(index: Int): Int {
+        var value = 1;
+        for (i in 0..index) {
+            value = value * 2;
+        }
+        return value;
+    }
+
+    static fun hasBit(mask: Int, index: Int): Bool {
+        return (mask / DefaultPlatformSelection.bit(index)) % 2 == 1;
+    }
+
+    /// Mask & other: no bitwise operator in Froglet.
+    static fun intersect(mask: Int, other: Int): Int {
+        var result = 0;
+        for (i in 0..6) {
+            if (DefaultPlatformSelection.hasBit(mask, i) && DefaultPlatformSelection.hasBit(other, i)) {
+                result = result + DefaultPlatformSelection.bit(i);
+            }
+        }
+        return result;
+    }
+
+    /// FletPlatformFile.MayHaveConstructs.
+    static fun mayHaveConstructs(text: String): Bool {
+        return text.contains("@platform") || text.contains("abstract") || (text.contains("when") && text.contains("platform"));
+    }
+
+    /// Select: the text itself when the file has no construct of §15.4 (or does not parse: C# leaves such a file as
+    /// it is); null where C# would analyse the file and select its text (not ported: FLETSH02).
+    fun select(text: SourceText, parse: fun(SourceText): SyntaxTree): SourceText? {
+        if (!DefaultPlatformSelection.mayHaveConstructs(text.toString())) {
+            return text;
+        }
+        SyntaxTree tree = parse(text);
+        if (tree.diagnostics.length > 0) {
+            return text;
+        }
+        return null;
+    }
+
+    /// ResolveModuleFile: `basePath` when the module has no per-platform file; null when it has one (choosing among
+    /// them, FLET4120, FLET4121 and FLET4128, is not ported: FLETSH02).
+    fun resolveModuleFile(basePath: String): String? {
+        if (!endsWithIgnoreCase(basePath, ".flet")) {
+            return basePath;
+        }
+        String stem = basePath.substring(0, basePath.length - ".flet".length);
+        for (name in DefaultPlatformSelection.variantNames()) {
+            if (fileExists(stem + "." + name + ".flet")) {
+                return null;
+            }
+        }
+        return basePath;
+    }
+
+    /// IsAvailable: whether the native module exists in this platform's program (§15.4.7).
+    fun isAvailable(info: FletModuleInfo, alias: String? = null): Bool {
+        Int available = info.availableOnMask;
+        Int index = DefaultPlatformSelection.platformNames().indexOf(this.platform);
+        if (index >= 0 && DefaultPlatformSelection.hasBit(available, index)) {
+            return true;
+        }
+        Int targetedHere = DefaultPlatformSelection.intersect(available, this.targetedMask);
+        Int where = if (targetedHere == 0) available else targetedHere;
+        // A use names the module by its alias, or by its name's first or last segment (std.process -> process).
+        String name = info.name;
+        Int firstDot = name.indexOf(".");
+        String first = if (firstDot < 0) name else name.substring(0, firstDot);
+        Int lastDot = lastIndexOf(name, ".");
+        String last = if (lastDot < 0) name else name.substring(lastDot + 1);
+        this.absentModules[name] = where;
+        this.absentModules[first] = where;
+        this.absentModules[last] = where;
+        this.absentModules[alias ?? name] = where;
+        return false;
+    }
+}
+
+/// TryLocateModule's out parameters.
+export class LocateModuleResult {
+    var path: String = "";
+    var owner: FletInstalledPackage? = null;
+
+    init(path: String, owner: FletInstalledPackage?) {
+        this.path = path;
+        this.owner = owner;
+    }
+}
+
+enum VisitState { Visiting, Visited }
+
+export class SourceModuleGraphBuilder {
+    var host: FletHost;
+    var projectSettings: FletProjectSettings;
+    var sourceRoot: String? = null;
+    var diagnostics: DiagnosticBag;
+    var modulesByPath: Map<String, SourceModule> = {};
+    var visitStates: Map<String, VisitState> = {};
+    var dependencyOrder: List<SourceModule> = [];
+    var sources: List<SourceText> = [];
+    var activeFeatures: Map<String, FletFeatureManifest> = {};
+    /// _constantModulesByPath: read by LoadConstantModule, not ported (FLETSH04).
+    var constantModulesByPath: Map<String, FletConstantModule?> = {};
+    var providerModules: List<FletProviderModuleInfo> = [];
+    var validatedPackages: Set<String>;
+    /// _generatedModules, by SourceModule.sourceIndex. Always empty in the port (FLETSH04).
+    var generatedModules: Set<Int>;
+    /// _generatedModuleNames, by SourceModule.sourceIndex.
+    var generatedModuleNames: Map<Int, String> = {};
+    var extensions: EmptyExtensionPipeline? = null;
+    var platforms: DefaultPlatformSelection? = null;
+
+    init(entryTree: SyntaxTree, host: FletHost, projectSettings: FletProjectSettings, extensions: EmptyExtensionPipeline?, platforms: DefaultPlatformSelection?) {
+        this.host = host;
+        this.projectSettings = projectSettings;
+        this.extensions = extensions;
+        this.platforms = platforms;
+        this.diagnostics = DiagnosticBag();
+        this.validatedPackages = Set<String>();
+        this.generatedModules = Set<Int>();
+        String entryPath = entryTree.text.filePath;
+        if (!SourceModuleGraphBuilder.isMemoryPath(entryPath)) {
+            this.sourceRoot = getDirectoryName(getFullPath(entryPath));
+        }
+
+        this.sources.add(entryTree.text);
+    }
+
+    static fun build(entryTree: SyntaxTree, host: FletHost, projectSettings: FletProjectSettings, extensions: EmptyExtensionPipeline? = null, platforms: DefaultPlatformSelection? = null): SourceModuleGraphResult {
+        SourceModuleGraphBuilder builder = SourceModuleGraphBuilder(entryTree, host, projectSettings, extensions, platforms);
+        builder.validateAutoIncludes();
+        builder.validateFeatureAuthorizations();
+        if (builder.diagnostics.count() > 0) {
+            return SourceModuleGraphResult(null, builder.diagnostics.toArray());
+        }
+
+        SourceModule entry = builder.loadEntry(entryTree);
+        if (builder.diagnostics.count() > 0) {
+            return SourceModuleGraphResult(null, builder.diagnostics.toArray(), builder.providerModules);
+        }
+
+        builder.checkCapabilities();
+        builder.checkForbidden();
+        if (builder.diagnostics.count() > 0) {
+            return SourceModuleGraphResult(null, builder.diagnostics.toArray(), builder.providerModules);
+        }
+
+        List<FletFeatureManifest> activeFeatures = [];
+        for (featureName in builder.activeFeatures) {
+            activeFeatures.add(builder.activeFeatures.get(featureName) as FletFeatureManifest);
+        }
+        SourceModuleGraph graph = SourceModuleGraph(entry, builder.dependencyOrder, builder.sources, projectSettings.enforceAutoIncludes, FletFeatureRegistry(activeFeatures), builder.providerModules, projectSettings);
+        List<Diagnostic> none = [];
+        return SourceModuleGraphResult(graph, none);
+    }
+
+    fun loadEntry(entryTree: SyntaxTree): SourceModule {
+        String key = SourceModuleGraphBuilder.canonicalKey(entryTree.text.filePath);
+        SourceModule entry = this.createModule(entryTree, true);
+        this.modulesByPath[key] = entry;
+        this.visitModule(entry, key);
+        return entry;
+    }
+
+    fun createModule(syntaxTree: SyntaxTree, isEntry: Bool, package: FletInstalledPackage? = null): SourceModule {
+        Int sourceIndex = if (isEntry) 0 else this.sources.length;
+        if (!isEntry) {
+            this.sources.add(syntaxTree.text);
+        }
+
+        SourceModule module = SourceModule(syntaxTree, sourceIndex, isEntry, package);
+        if (package != null) {
+            this.validatePackageAutoIncludes(module, package);
+        }
+        this.scanDeclarations(module);
+        return module;
+    }
+
+    /// The name an exported declaration is exported under, or null for a declaration that cannot be exported.
+    static fun exportNameOf(declaration: StatementSyntax): String? {
+        if (declaration is FunctionDeclarationSyntax function) {
+            return function.identifier.text;
+        }
+        if (declaration is EventContractDeclarationSyntax eventContract) {
+            return eventContract.identifier.text;
+        }
+        if (declaration is ClassDeclarationSyntax classDeclaration) {
+            return classDeclaration.identifier.text;
+        }
+        if (declaration is InterfaceDeclarationSyntax interfaceDeclaration) {
+            return interfaceDeclaration.identifier.text;
+        }
+        if (declaration is RecordDeclarationSyntax recordDeclaration) {
+            return recordDeclaration.identifier.text;
+        }
+        if (declaration is NewtypeDeclarationSyntax newtypeDeclaration) {
+            return newtypeDeclaration.identifier.text;
+        }
+        if (declaration is EnumDeclarationSyntax enumDeclaration) {
+            return enumDeclaration.identifier.text;
+        }
+        return null;
+    }
+
+    /// The statements an imported module may hold at its top level.
+    static fun isModuleLevelStatement(statement: StatementSyntax): Bool {
+        if (statement is ImportDeclarationSyntax) {
+            return true;
+        }
+        if (statement is IncludeDeclarationSyntax) {
+            return true;
+        }
+        if (statement is UseDeclarationSyntax) {
+            return true;
+        }
+        if (statement is ExcludeDeclarationSyntax) {
+            return true;
+        }
+        if (statement is FunctionDeclarationSyntax) {
+            return true;
+        }
+        if (statement is EventContractDeclarationSyntax) {
+            return true;
+        }
+        if (statement is ClassDeclarationSyntax) {
+            return true;
+        }
+        if (statement is InterfaceDeclarationSyntax) {
+            return true;
+        }
+        if (statement is RecordDeclarationSyntax) {
+            return true;
+        }
+        if (statement is NewtypeDeclarationSyntax) {
+            return true;
+        }
+        if (statement is EnumDeclarationSyntax) {
+            return true;
+        }
+        if (statement is ExternHandleDeclarationSyntax) {
+            return true;
+        }
+        if (statement is ExternConstantDeclarationSyntax) {
+            return true;
+        }
+        return false;
+    }
+
+    fun scanDeclarations(module: SourceModule) {
+        for (statement in module.syntaxTree.root.statements) {
+            if (statement is ExportDeclarationSyntax exportedExtern) {
+                if (exportedExtern.declaration is ExternHandleDeclarationSyntax || exportedExtern.declaration is ExternConstantDeclarationSyntax) {
+                    // An exported handle is exported by the class its glue declares (FletExternGlueSynthesis); an
+                    // exported constant is refused by the compiler (FLET1861).
+                    continue;
+                }
+            }
+
+            if (statement is ExportDeclarationSyntax exportValue) {
+                StatementSyntax declaration = exportValue.declaration;
+                String? exportName = SourceModuleGraphBuilder.exportNameOf(declaration);
+                if (exportName != null) {
+                    // Several exported functions of one name are an overload set; the compiler checks they are
+                    // disjoint. The first stands for the name here.
+                    var overload = false;
+                    if (declaration is FunctionDeclarationSyntax) {
+                        StatementSyntax? exported = module.exports.get(exportName);
+                        if (exported != null) {
+                            if (exported is FunctionDeclarationSyntax) {
+                                overload = true;
+                            }
+                        }
+                    }
+                    if (!overload) {
+                        if (module.exports.containsKey(exportName)) {
+                            this.report("FLET1304", "Export '${exportName}' is already declared.", module, declaration.span());
+                        } else {
+                            module.exports[exportName] = declaration;
+                        }
+                    }
+                    continue;
+                }
+
+                if (module.isEntry) {
+                    if (declaration is VariableDeclarationSyntax) {
+                        continue;
+                    }
+                }
+
+                this.report("FLET1305", "Only functions, event contracts, classes, structs, records, enums, newtypes, and interfaces " + "can be exported between source modules; variables can be exported from the entry module for " + "C# interop.", module, exportValue.span());
+                continue;
+            }
+
+            if (!module.isEntry && !SourceModuleGraphBuilder.isModuleLevelStatement(statement)) {
+                var message = "Imported modules cannot execute top-level statements yet.";
+                if (statement is EventDeclarationSyntax) {
+                    message = "Event declarations are only allowed in the entry module.";
+                }
+                this.report("FLET1307", message, module, statement.span());
+            }
+        }
+    }
+
+    fun visitModule(module: SourceModule, key: String) {
+        this.visitStates[key] = VisitState.Visiting;
+        Set<String> importedNames = Set<String>();
+
+        for (statement in module.syntaxTree.root.statements) {
+            if (statement is ExcludeDeclarationSyntax excludeValue) {
+                module.excludedAutoIncludes.add(excludeValue.moduleQualifiedName());
+            }
+        }
+
+        for (statement in module.syntaxTree.root.statements) {
+            if (statement is ImportDeclarationSyntax importValue) {
+                this.resolveImport(module, importValue, importedNames);
+            }
+        }
+
+        for (statement in module.syntaxTree.root.statements) {
+            if (statement is IncludeDeclarationSyntax includeValue) {
+                this.resolveInclude(module, includeValue, importedNames);
+            }
+        }
+
+        this.resolveAutoIncludes(module, importedNames);
+        this.resolveFeatures(module);
+
+        this.visitStates[key] = VisitState.Visited;
+        this.dependencyOrder.add(module);
+    }
+
+    fun resolveImport(module: SourceModule, importValue: ImportDeclarationSyntax, importedNames: Set<String>) {
+        if (!importValue.isGrouped() && !importValue.isWildcard() && importValue.pathSegments.length < 2) {
+            this.report("FLET1301", "An import must contain a module path and a symbol.", module, importValue.span());
+            return;
+        }
+
+        if (this.tryResolveNativeImport(module, importValue, importedNames)) {
+            return;
+        }
+
+        List<String> moduleSegments = [];
+        Int segmentCount = if (importValue.isGrouped() || importValue.isWildcard()) importValue.pathSegments.length else importValue.pathSegments.length - 1;
+        for (i in 0..segmentCount) {
+            moduleSegments.add(importValue.pathSegments[i].text);
+        }
+        String moduleName = SourceModuleGraphBuilder.join(".", moduleSegments);
+        SourceModule? target = null;
+        if (this.host.generatedModuleProviderCount > 0) {
+            // C#: _host.GeneratedModuleProviders.TryGetValue(moduleName, out generator) -> LoadGeneratedModule.
+            this.reportGeneratedProviders(module, moduleName, importValue.span());
+            return;
+        } else {
+            if (this.sourceRoot == null) {
+                this.report("FLET1301", "Source imports require an entry file path.", module, importValue.span());
+                return;
+            }
+
+            LocateModuleResult? located = this.tryLocateModule(module, moduleSegments, importValue.span(), SourceModuleGraphBuilder.pathSpan(importValue.pathSegments, moduleSegments.length));
+            if (located == null) {
+                return;
+            }
+            target = this.loadImportedModule(located.path, module, importValue, located.owner);
+        }
+        if (target == null) {
+            return;
+        }
+
+        List<String> symbols = [];
+        if (importValue.isWildcard()) {
+            symbols = SourceModuleGraphBuilder.orderedKeys(target.exports);
+        } else {
+            symbols = SourceModuleGraphBuilder.getRequestedSymbols(importValue);
+        }
+        for (symbolName in symbols) {
+            if (!target.exports.containsKey(symbolName)) {
+                this.report("FLET1306", "Module '${moduleName}' does not export '${symbolName}'.", module, importValue.span());
+                continue;
+            }
+
+            this.addResolvedImport(module, importValue.span(), symbolName, target, symbolName, null, null, importedNames, false);
+        }
+    }
+
+    fun resolveInclude(module: SourceModule, includeValue: IncludeDeclarationSyntax, importedNames: Set<String>) {
+        String moduleName = includeValue.moduleQualifiedName();
+        String? alias = null;
+        SyntaxToken? aliasToken = includeValue.alias;
+        if (aliasToken != null) {
+            alias = aliasToken.text;
+        }
+        if (alias != null) {
+            if (!this.reserveModuleAlias(module, includeValue, alias, importedNames)) {
+                return;
+            }
+        }
+
+        if (includeValue.isPathInclude()) {
+            this.resolvePathInclude(module, includeValue, alias, importedNames);
+            return;
+        }
+
+        FletModuleInfo? nativeInfo = this.host.tryGetModuleInfo(moduleName);
+        if (nativeInfo != null) {
+            // A module absent on the platform being checked is no error by itself; a use of it is (FLET4123, §15.4.7).
+            DefaultPlatformSelection? platforms = this.platforms;
+            if (platforms != null) {
+                if (!platforms.isAvailable(nativeInfo, alias)) {
+                    return;
+                }
+            }
+            List<NativeFunctionDescriptor> functions = orderByOrdinal(this.host.getFunctionsForModule(moduleName), fun(function: NativeFunctionDescriptor): String => function.name);
+            for (function in functions) {
+                this.addIncludedImport(module, includeValue.span(), alias, function.name, null, null, function, null, importedNames);
+            }
+
+            for (nativeEvent in this.host.getEventsForModule(moduleName)) {
+                this.addIncludedImport(module, includeValue.span(), alias, nativeEvent.name, null, null, null, nativeEvent, importedNames);
+            }
+            return;
+        }
+
+        SourceModule? target = null;
+        if (this.host.generatedModuleProviderCount > 0) {
+            // C#: _host.GeneratedModuleProviders.TryGetValue(moduleName, out generator) -> LoadGeneratedModule.
+            this.reportGeneratedProviders(module, moduleName, includeValue.span());
+            return;
+        } else {
+            if (this.sourceRoot == null) {
+                this.report("FLET1301", "Source includes require an entry file path.", module, includeValue.span());
+                return;
+            }
+
+            List<String> includeSegments = [];
+            for (segment in includeValue.pathSegments) {
+                includeSegments.add(segment.text);
+            }
+            LocateModuleResult? located = this.tryLocateModule(module, includeSegments, includeValue.span(), SourceModuleGraphBuilder.pathSpan(includeValue.pathSegments, includeSegments.length));
+            if (located == null) {
+                return;
+            }
+            target = this.loadIncludedModule(located.path, module, includeValue, located.owner);
+        }
+        if (target == null) {
+            return;
+        }
+
+        this.addSourceModuleExports(module, includeValue, alias, target, importedNames);
+    }
+
+    fun addSourceModuleExports(module: SourceModule, includeValue: IncludeDeclarationSyntax, alias: String?, target: SourceModule, importedNames: Set<String>) {
+        for (symbolName in SourceModuleGraphBuilder.orderedKeys(target.exports)) {
+            this.addIncludedImport(module, includeValue.span(), alias, symbolName, target, symbolName, null, null, importedNames);
+        }
+    }
+
+    /// Resolves `include "relative/path.ext" [as alias]`, relative to the including file.
+    fun resolvePathInclude(module: SourceModule, includeValue: IncludeDeclarationSyntax, alias: String?, importedNames: Set<String>) {
+        String relativePath = includeValue.filePath() ?? "";
+        TextSpan pathSpan = (includeValue.pathLiteral as SyntaxToken).span();
+        String includingPath = module.syntaxTree.text.filePath;
+        String? baseDirectory = null;
+        if (SourceModuleGraphBuilder.isMemoryPath(includingPath)) {
+            baseDirectory = this.sourceRoot;
+        } else {
+            baseDirectory = getDirectoryName(getFullPath(includingPath));
+        }
+        if (relativePath.length == 0 || isPathRooted(relativePath) || relativePath.contains(":")) {
+            this.report("FLET1190", "An include path must be a non-empty relative file path.", module, pathSpan);
+            return;
+        }
+        if (baseDirectory == null) {
+            this.report("FLET1301", "Source includes require an entry file path.", module, includeValue.span());
+            return;
+        }
+
+        String fullPath = getFullPath(combine(baseDirectory, relativePath));
+        FletInstalledPackage? owner = module.package;
+        if (owner != null) {
+            if (!SourceModuleGraphBuilder.isInside(owner.rootDirectory, fullPath)) {
+                // A package reads its own files only: reaching into the project (its .env, its sources) or into
+                // another package would bypass both the capability check and the dependency declarations.
+                this.report("FLET1738", "Package '${owner.name}' includes \"${relativePath}\", which is outside the package folder; a " + "package may only include its own files.", module, pathSpan);
+                return;
+            }
+        }
+        String extension = getExtension(fullPath);
+        // string.Equals(extension, ".flet", StringComparison.OrdinalIgnoreCase)
+        if (extension.length == ".flet".length && endsWithIgnoreCase(extension, ".flet")) {
+            SourceModule? target = this.loadIncludedModule(fullPath, module, includeValue, module.package);
+            if (target != null) {
+                this.addSourceModuleExports(module, includeValue, alias, target, importedNames);
+            }
+            return;
+        }
+
+        if (this.host.sourceModuleProviderCount == 0) {
+            // _host.SourceModuleProviders.TryGetValue(extension, ...) finds nothing in an empty table.
+            String claimed = "no extension is claimed by this host";
+            String handled = if (extension.length == 0) relativePath else extension;
+            this.report("FLET1280", "No source module provider handles '${handled}' files " + "(${claimed}).", module, pathSpan);
+            return;
+        }
+
+        // C# looks the extension up among the host's source module providers, then (FLET1281) wants an alias, loads
+        // the constant module (LoadConstantModule) and binds it: module.ConstantModules[alias] =
+        // new ConstantModuleBinding(alias, constantModule, fullPath, include.Span). Providers run C# code.
+        this.report("FLETSH04", "The host registers ${this.host.sourceModuleProviderCount} source module provider(s), which run C# code; the self-hosted compiler cannot tell whether one handles '${extension}' files, nor run it.", module, pathSpan);
+    }
+
+    /// LoadConstantModule's check of a provider's exports (ported; LoadConstantModule itself is not, FLETSH04).
+    fun validateConstantExports(exports: List<FletConstantExport>, source: SourceText, visiting: List<FletConstantExport>) {
+        Set<String> names = Set<String>();
+        for (exportValue in exports) {
+            Int start = clamp(exportValue.span.start, 0, source.length());
+            TextSpan span = TextSpan.fromBounds(start, clamp(exportValue.span.end(), start, source.length()));
+            if (!SourceModuleGraphBuilder.isIdentifier(exportValue.name)) {
+                this.diagnostics.report("FLET1283", "Export name '${exportValue.name}' is not a Froglet identifier.", source, span);
+                continue;
+            }
+            if (names.contains(exportValue.name)) {
+                this.diagnostics.report("FLET1283", "Export '${exportValue.name}' is declared more than once.", source, span);
+                continue;
+            }
+            names.add(exportValue.name);
+            // visiting is a HashSet<FletConstantExport> (reference equality): a list compared with ==.
+            if (visiting.contains(exportValue)) {
+                this.diagnostics.report("FLET1283", "Export '${exportValue.name}' contains itself.", source, span);
+                continue;
+            }
+            visiting.add(exportValue);
+            this.validateConstantExports(exportValue.members, source, visiting);
+            visiting.removeAt(visiting.indexOf(exportValue));
+        }
+    }
+
+    /// The FLETSH04 report that stands for C#'s lookup of a generated module provider.
+    fun reportGeneratedProviders(module: SourceModule, moduleName: String, span: TextSpan) {
+        this.report("FLETSH04", "The host registers ${this.host.generatedModuleProviderCount} generated module provider(s), which run C# code; the self-hosted compiler cannot tell whether '${moduleName}' is one, nor run it.", module, span);
+    }
+
+    // ───────────────────────────── capabilities ─────────────────────────────
+
+    /// Holds every library package's code (and the project's own, when its manifest declares `capabilities` or it is
+    /// compiled as a package) to its capabilities: what it reaches through include, import, its manifest's include
+    /// lines and extern. Host code it imports (generated modules) counts with everything that code reaches. FLET1736.
+    fun checkCapabilities() {
+        Map<Int, Set<String>> footprints = {};
+        for (module in this.dependencyOrder) {
+            List<String>? allowedOrNull = this.allowedCapabilities(module);
+            if (allowedOrNull == null) {
+                continue;
+            }
+            List<String> allowed = allowedOrNull;
+
+            Set<String> reported = Set<String>();
+            for (importValue in module.imports) {
+                String? nativeModule = SourceModuleGraphBuilder.nativeModuleOf(importValue);
+                if (nativeModule != null) {
+                    String? capability = this.capabilityOf(nativeModule);
+                    if (capability != null) {
+                        if (!allowed.contains(capability)) {
+                            if (SourceModuleGraphBuilder.setAdd(reported, capability + "|" + nativeModule)) {
+                                var what = "module '${nativeModule}'";
+                                if (importValue.isAutomatic) {
+                                    what = "module '${nativeModule}' (the 'include ${nativeModule}' line of its manifest)";
+                                }
+                                this.reportCapability(module, capability, what, importValue.span);
+                            }
+                        }
+                    }
+                    continue;
+                }
+
+                SourceModule? target = importValue.sourceModule;
+                if (target == null) {
+                    continue;
+                }
+                if (this.allowedCapabilities(target) != null) {
+                    continue;
+                }
+                for (capability in this.footprint(target, footprints, Set<Int>())) {
+                    if (!allowed.contains(capability)) {
+                        if (SourceModuleGraphBuilder.setAdd(reported, capability + "|" + this.displayName(target))) {
+                            this.reportCapability(module, capability, "module '${this.displayName(target)}', which needs it,", importValue.span);
+                        }
+                    }
+                }
+            }
+
+            if (allowed.contains(FletCapabilities.ffi)) {
+                continue;
+            }
+            for (extern_ in SourceModuleGraphBuilder.topLevelExterns(module)) {
+                TextSpan span = extern_.externHeaderSpan();
+                String libraryName = extern_.externLibraryName() ?? "";
+                this.reportCapability(module, FletCapabilities.ffi, "native code (extern \"${libraryName}\" fun ${extern_.identifier.text})", span);
+            }
+            for (handle in SourceModuleGraphBuilder.topLevelHandles(module)) {
+                String handleLibrary = handle.libraryName() ?? "";
+                this.reportCapability(module, FletCapabilities.ffi, "native code (extern \"${handleLibrary}\" handle ${handle.identifier.text})", handle.span());
+            }
+        }
+    }
+
+    /// `import.NativeFunction?.ModuleName ?? import.NativeEvent?.ModuleName`.
+    static fun nativeModuleOf(importValue: ResolvedModuleImport): String? {
+        NativeFunctionDescriptor? nativeFunction = importValue.nativeFunction;
+        if (nativeFunction != null) {
+            return nativeFunction.moduleName;
+        }
+        NativeEventDescriptor? nativeEvent = importValue.nativeEvent;
+        if (nativeEvent != null) {
+            return nativeEvent.moduleName;
+        }
+        return null;
+    }
+
+    /// Holds every module of the build (the project's own, every package's, direct or transitive) to the project's
+    /// `forbid` lines: no host module of a forbidden capability, no forbidden host module, no `extern` under
+    /// `forbid ffi`, no module of a forbidden package. Host-generated modules are charged where they are imported, with
+    /// everything they reach (the port has none: FLETSH04). FLET1739.
+    fun checkForbidden() {
+        FletProjectManifest? manifest = this.projectSettings.manifest;
+        if (manifest == null) {
+            return;
+        }
+        FletProjectForbids forbids = manifest.forbids;
+        if (forbids.isEmpty()) {
+            return;
+        }
+
+        Set<String> reportedPackages = Set<String>();
+        Map<Int, ForbiddenReach> reaches = {};
+        for (module in this.dependencyOrder) {
+            if (this.generatedModules.contains(module.sourceIndex)) {
+                continue;
+            }
+            FletInstalledPackage? owner = module.package;
+            if (owner != null) {
+                FletForbid? packageForbid = forbids.package(owner.name);
+                if (packageForbid != null) {
+                    if (SourceModuleGraphBuilder.setAdd(reportedPackages, owner.name)) {
+                        this.reportForbidden(module, packageForbid, "Package '${owner.name}' ${owner.version} is part of this build", TextSpan(0, 0));
+                    }
+                    continue;
+                }
+            }
+
+            Set<String> reported = Set<String>();
+            for (importValue in module.imports) {
+                String? nativeModule = SourceModuleGraphBuilder.nativeModuleOf(importValue);
+                if (nativeModule != null) {
+                    this.checkHostModule(module, nativeModule, null, importValue, forbids, reported);
+                    continue;
+                }
+                SourceModule? targetOrNull = importValue.sourceModule;
+                if (targetOrNull == null) {
+                    continue;
+                }
+                SourceModule target = targetOrNull;
+                if (!this.generatedModules.contains(target.sourceIndex)) {
+                    continue;
+                }
+                String generated = this.displayName(target);
+                FletForbid? generatedForbid = forbids.module(generated);
+                if (generatedForbid != null) {
+                    if (SourceModuleGraphBuilder.setAdd(reported, "module|" + generated)) {
+                        this.reportForbidden(module, generatedForbid, "${this.forbiddenWho(module)} imports module '${generated}'", importValue.span);
+                    }
+                }
+                ForbiddenReach reach = this.generatedReach(target, reaches, Set<Int>());
+                List<String> reachedModules = [];
+                for (reached in reach.modules) {
+                    reachedModules.add(reached);
+                }
+                for (reached in orderByOrdinal(reachedModules, fun(name: String): String => name)) {
+                    this.checkHostModule(module, reached, generated, importValue, forbids, reported);
+                }
+                List<String> reachedCapabilities = [];
+                for (capability in reach.capabilities) {
+                    reachedCapabilities.add(capability);
+                }
+                for (capability in FletCapabilities.normalize(reachedCapabilities)) {
+                    FletForbid? capabilityForbid = forbids.capability(capability);
+                    if (capabilityForbid != null) {
+                        if (SourceModuleGraphBuilder.setAdd(reported, "capability|" + capability)) {
+                            this.reportForbidden(module, capabilityForbid, "${this.forbiddenWho(module)} imports module '${generated}', which needs the '${capability}' capability (${FletCapabilities.describe(capability)})", importValue.span);
+                        }
+                    }
+                }
+            }
+
+            FletForbid? ffiForbid = forbids.capability(FletCapabilities.ffi);
+            if (ffiForbid == null) {
+                continue;
+            }
+            for (extern_ in SourceModuleGraphBuilder.topLevelExterns(module)) {
+                String libraryName = extern_.externLibraryName() ?? "";
+                this.reportForbidden(module, ffiForbid as FletForbid, "${this.forbiddenWho(module)} declares native code (extern \"${libraryName}\" fun ${extern_.identifier.text})", extern_.externHeaderSpan());
+            }
+        }
+    }
+
+    fun checkHostModule(module: SourceModule, hostModule: String, through: String?, importValue: ResolvedModuleImport, forbids: FletProjectForbids, reported: Set<String>) {
+        var via = "";
+        if (through != null) {
+            via = " through module '${through}'";
+        }
+        var how = "";
+        if (importValue.isAutomatic && through == null) {
+            how = " (an 'include' line of its manifest)";
+        }
+        FletForbid? moduleForbid = forbids.module(hostModule);
+        if (moduleForbid != null) {
+            if (SourceModuleGraphBuilder.setAdd(reported, "module|" + hostModule)) {
+                this.reportForbidden(module, moduleForbid, "${this.forbiddenWho(module)} reaches module '${hostModule}'${via}${how}", importValue.span);
+            }
+        }
+        String? capability = this.capabilityOf(hostModule);
+        if (capability != null) {
+            FletForbid? capabilityForbid = forbids.capability(capability);
+            if (capabilityForbid != null) {
+                if (SourceModuleGraphBuilder.setAdd(reported, "capability|" + capability)) {
+                    this.reportForbidden(module, capabilityForbid, "${this.forbiddenWho(module)} reaches module '${hostModule}'${via}${how}, which needs the '${capability}' capability (${FletCapabilities.describe(capability)})", importValue.span);
+                }
+            }
+        }
+    }
+
+    /// The host modules and capabilities a host-generated module reaches, through the generated modules it imports.
+    fun generatedReach(module: SourceModule, memo: Map<Int, ForbiddenReach>, visiting: Set<Int>): ForbiddenReach {
+        ForbiddenReach? known = memo.get(module.sourceIndex);
+        if (known != null) {
+            return known;
+        }
+        ForbiddenReach reach = ForbiddenReach();
+        if (visiting.contains(module.sourceIndex)) {
+            return reach;
+        }
+        visiting.add(module.sourceIndex);
+        for (importValue in module.imports) {
+            String? nativeModule = SourceModuleGraphBuilder.nativeModuleOf(importValue);
+            if (nativeModule != null) {
+                reach.modules.add(nativeModule);
+                String? capability = this.capabilityOf(nativeModule);
+                if (capability != null) {
+                    reach.capabilities.add(capability);
+                }
+            } else {
+                SourceModule? target = importValue.sourceModule;
+                if (target != null) {
+                    if (this.generatedModules.contains(target.sourceIndex)) {
+                        reach.modules.add(this.displayName(target));
+                        ForbiddenReach inner = this.generatedReach(target, memo, visiting);
+                        for (capability in inner.capabilities) {
+                            reach.capabilities.add(capability);
+                        }
+                        for (reached in inner.modules) {
+                            reach.modules.add(reached);
+                        }
+                    }
+                }
+            }
+        }
+        if (SourceModuleGraphBuilder.topLevelExterns(module).length > 0) {
+            reach.capabilities.add(FletCapabilities.ffi);
+        }
+        visiting.remove(module.sourceIndex);
+        memo[module.sourceIndex] = reach;
+        return reach;
+    }
+
+    /// C#'s Who: who a forbidden use is charged to.
+    fun forbiddenWho(module: SourceModule): String {
+        FletInstalledPackage? owner = module.package;
+        if (owner != null) {
+            return "Package '${owner.name}' ${owner.version}";
+        }
+        return "This project";
+    }
+
+    fun reportForbidden(module: SourceModule, forbid: FletForbid, what: String, span: TextSpan) {
+        var fix = "remove that code, or lift the ban by editing that line";
+        FletInstalledPackage? owner = module.package;
+        if (owner != null) {
+            fix = "remove the dependency that brings '${owner.name}' in ('frog list' shows the chain), or lift the ban by " + "editing that line";
+        }
+        this.report("FLET1739", "${what}, but the project forbids it (${forbid.origin()}): ${fix}. No command-line option overrides a 'forbid'.", module, span);
+    }
+
+    /// What a module may reach, or null when it is unrestricted: the project's own code (unless its manifest declares
+    /// `capabilities`, or the project is compiled as a package) and host-generated code.
+    fun allowedCapabilities(module: SourceModule): List<String>? {
+        FletInstalledPackage? owner = module.package;
+        if (owner != null) {
+            List<String> granted = [];
+            for (capability in owner.manifest.package.capabilities) {
+                if (owner.grantedCapabilities.contains(capability)) {
+                    granted.add(capability);
+                }
+            }
+            return granted;
+        }
+        if (this.generatedModules.contains(module.sourceIndex)) {
+            return null;
+        }
+        FletProjectManifest? manifest = this.projectSettings.manifest;
+        if (manifest == null) {
+            return null;
+        }
+        if (this.projectSettings.holdProjectToCapabilities || manifest.package.declaresCapabilities) {
+            return manifest.package.capabilities;
+        }
+        return null;
+    }
+
+    /// Everything an unrestricted module reaches, through the unrestricted modules it imports.
+    fun footprint(module: SourceModule, memo: Map<Int, Set<String>>, visiting: Set<Int>): Set<String> {
+        Set<String>? known = memo.get(module.sourceIndex);
+        if (known != null) {
+            return known;
+        }
+        if (visiting.contains(module.sourceIndex)) {
+            return Set<String>();
+        }
+        visiting.add(module.sourceIndex);
+
+        Set<String> capabilities = Set<String>();
+        for (importValue in module.imports) {
+            String? nativeModule = SourceModuleGraphBuilder.nativeModuleOf(importValue);
+            if (nativeModule != null) {
+                String? capability = this.capabilityOf(nativeModule);
+                if (capability != null) {
+                    capabilities.add(capability);
+                }
+            } else {
+                SourceModule? target = importValue.sourceModule;
+                if (target != null) {
+                    if (this.allowedCapabilities(target) == null) {
+                        for (capability in this.footprint(target, memo, visiting)) {
+                            capabilities.add(capability);
+                        }
+                    }
+                }
+            }
+        }
+        if (SourceModuleGraphBuilder.topLevelExterns(module).length > 0) {
+            capabilities.add(FletCapabilities.ffi);
+        }
+
+        visiting.remove(module.sourceIndex);
+        memo[module.sourceIndex] = capabilities;
+        return capabilities;
+    }
+
+    fun capabilityOf(moduleName: String): String? {
+        FletModuleInfo? info = this.host.tryGetModuleInfo(moduleName);
+        if (info == null) {
+            return null;
+        }
+        return info.capability;
+    }
+
+    static fun topLevelExterns(module: SourceModule): List<FunctionDeclarationSyntax> {
+        // Externs exist only at module scope (FLET1854 refuses one in a block), so the top level is all of them:
+        // the program's own, for the glue of its handles binds the same libraries again (FletExternGlueSynthesis).
+        Int glue = FletExternGlueSynthesis.glueStart(module.syntaxTree);
+        List<FunctionDeclarationSyntax> externs = [];
+        for (statement in module.syntaxTree.root.statements) {
+            StatementSyntax declaration = statement;
+            if (statement is ExportDeclarationSyntax exportValue) {
+                declaration = exportValue.declaration;
+            }
+            if (declaration is FunctionDeclarationSyntax function) {
+                if (function.isExtern() && (glue < 0 || function.span().start < glue)) {
+                    externs.add(function);
+                }
+            }
+        }
+        return externs;
+    }
+
+    static fun topLevelHandles(module: SourceModule): List<ExternHandleDeclarationSyntax> {
+        List<ExternHandleDeclarationSyntax> handles = [];
+        for (statement in module.syntaxTree.root.statements) {
+            StatementSyntax declaration = statement;
+            if (statement is ExportDeclarationSyntax exportValue) {
+                declaration = exportValue.declaration;
+            }
+            if (declaration is ExternHandleDeclarationSyntax handle) {
+                handles.add(handle);
+            }
+        }
+        return handles;
+    }
+
+    fun displayName(module: SourceModule): String {
+        String? name = this.generatedModuleNames.get(module.sourceIndex);
+        if (name != null) {
+            return name;
+        }
+        return getFileNameWithoutExtension(module.syntaxTree.text.filePath);
+    }
+
+    fun reportCapability(module: SourceModule, capability: String, what: String, span: TextSpan) {
+        String need = "the '${capability}' capability (${FletCapabilities.describe(capability)})";
+        FletInstalledPackage? owner = module.package;
+        if (owner != null) {
+            this.report("FLET1736", "Package '${owner.name}' ${owner.version} reaches ${what}, which needs ${need}, but the package does " + "not declare it, so it cannot be compiled into this project. Its ${FletProjectManifest.defaultFileName} must list it " + "('capabilities ${capability}'); if you did not write '${owner.name}', remove it or report it to its author.", module, span);
+            return;
+        }
+
+        FletPackageMetadata metadata = (this.projectSettings.manifest as FletProjectManifest).package;
+        var fix = "add the line 'capabilities ${capability}' (a library declares what its code reaches, and its users grant it)";
+        if (metadata.declaresCapabilities) {
+            fix = "add '${capability}' to its 'capabilities' line";
+        }
+        var who = "This project";
+        String? packageName = metadata.name;
+        if (packageName != null) {
+            who = "Package '${packageName}'";
+        }
+        this.report("FLET1736", "${who} reaches ${what}, which needs ${need}, but its ${FletProjectManifest.defaultFileName} does not declare it; ${fix}.", module, span);
+    }
+
+    /// Whether `path` (a full path) is inside `root`: Path.GetRelativePath(Path.GetFullPath(root), path) is neither
+    /// rooted nor `..` nor starts with `..\`. On Windows GetRelativePath compares ignoring case, and a path on another
+    /// drive comes back rooted; here the full root is compared with the path's start, ASCII case folded.
+    static fun isInside(root: String, path: String): Bool {
+        String fullRoot = getFullPath(root);
+        while (fullRoot.length > 3 && fullRoot.substring(fullRoot.length - 1, 1) == "\\") {
+            fullRoot = fullRoot.substring(0, fullRoot.length - 1);
+        }
+        String rootKey = fullRoot.toLower();
+        String pathKey = path.toLower();
+        if (pathKey == rootKey) {
+            return true;
+        }
+        if (rootKey.length > 0 && rootKey.substring(rootKey.length - 1, 1) == "\\") {
+            return pathKey.startsWith(rootKey);
+        }
+        return pathKey.startsWith(rootKey + "\\");
+    }
+
+    /// A letter or `_`, then letters, digits and `_` (char.IsLetter, char.IsLetterOrDigit on UTF-16 code units).
+    static fun isIdentifier(value: String): Bool {
+        List<Int> codes = codeUnitsOf(value);
+        if (codes.length == 0) {
+            return false;
+        }
+        if (!isLetter(codes[0]) && codes[0] != 95) {
+            return false;
+        }
+        for (i in 1..codes.length) {
+            if (!isLetterOrDigit(codes[i]) && codes[i] != 95) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    fun reserveModuleAlias(module: SourceModule, includeValue: IncludeDeclarationSyntax, alias: String, importedNames: Set<String>): Bool {
+        if (alias.length == 0 || !SourceModuleGraphBuilder.setAdd(importedNames, alias) || !SourceModuleGraphBuilder.setAdd(module.moduleAliases, alias)) {
+            this.report("FLET1308", "Import name '${alias}' is already declared.", module, includeValue.span());
+            return false;
+        }
+        return true;
+    }
+
+    fun addIncludedImport(module: SourceModule, span: TextSpan, alias: String?, symbolName: String, sourceModule: SourceModule?, sourceSymbolName: String?, nativeFunction: NativeFunctionDescriptor?, nativeEvent: NativeEventDescriptor?, importedNames: Set<String>) {
+        String localName = if (alias == null) symbolName else "${alias}.${symbolName}";
+        if (alias != null) {
+            module.imports.add(ResolvedModuleImport(span, localName, sourceModule, sourceSymbolName, nativeFunction, nativeEvent, false));
+            return;
+        }
+
+        this.addResolvedImport(module, span, localName, sourceModule, sourceSymbolName, nativeFunction, nativeEvent, importedNames, false);
+    }
+
+    fun tryResolveNativeImport(module: SourceModule, importValue: ImportDeclarationSyntax, importedNames: Set<String>): Bool {
+        if (!importValue.isGrouped() && !importValue.isWildcard()) {
+            NativeFunctionDescriptor? resolved = this.host.tryResolveFunction(importValue.qualifiedName());
+            if (resolved == null) {
+                return false;
+            }
+
+            this.addResolvedImport(module, importValue.span(), importValue.importedName(), null, null, resolved, null, importedNames, false);
+            return true;
+        }
+
+        String moduleName = importValue.moduleQualifiedName();
+        List<NativeFunctionDescriptor> functions = this.host.getFunctionsForModule(moduleName);
+        if (functions.length == 0) {
+            return false;
+        }
+
+        List<String> symbols = [];
+        if (importValue.isWildcard()) {
+            List<String> names = [];
+            for (function in functions) {
+                names.add(function.name);
+            }
+            symbols = orderByOrdinal(names, fun(name: String): String => name);
+        } else {
+            symbols = SourceModuleGraphBuilder.getRequestedSymbols(importValue);
+        }
+        for (symbolName in symbols) {
+            NativeFunctionDescriptor? found = null;
+            for (candidate in functions) {
+                if (candidate.name == symbolName) {
+                    found = candidate;
+                    break;
+                }
+            }
+            if (found == null) {
+                this.report("FLET1306", "Native module '${moduleName}' does not export '${symbolName}'.", module, importValue.span());
+                continue;
+            }
+
+            this.addResolvedImport(module, importValue.span(), symbolName, null, null, found, null, importedNames, false);
+        }
+        return true;
+    }
+
+    fun addResolvedImport(module: SourceModule, span: TextSpan, localName: String, sourceModule: SourceModule?, sourceSymbolName: String?, nativeFunction: NativeFunctionDescriptor?, nativeEvent: NativeEventDescriptor?, importedNames: Set<String>, isAutomatic: Bool) {
+        if (localName.length == 0 || !SourceModuleGraphBuilder.setAdd(importedNames, localName)) {
+            this.report("FLET1308", "Import name '${localName}' is already declared.", module, span);
+            return;
+        }
+
+        module.imports.add(ResolvedModuleImport(span, localName, sourceModule, sourceSymbolName, nativeFunction, nativeEvent, isAutomatic));
+    }
+
+    fun resolveAutoIncludes(module: SourceModule, importedNames: Set<String>) {
+        Set<String> explicitNames = Set<String>();
+        for (name in importedNames) {
+            explicitNames.add(name);
+        }
+        Set<String> automaticNames = Set<String>();
+        for (includeName in this.autoIncludesOf(module)) {
+            if (module.excludedAutoIncludes.contains(includeName)) {
+                continue;
+            }
+
+            List<NativeFunctionDescriptor> functions = this.host.getFunctionsForModule(includeName);
+            for (function in orderByOrdinal(functions, fun(candidate: NativeFunctionDescriptor): String => candidate.name)) {
+                if (explicitNames.contains(function.name)) {
+                    continue;
+                }
+
+                if (!SourceModuleGraphBuilder.setAdd(automaticNames, function.name)) {
+                    this.report("FLET1308", "Auto-included function name '${function.name}' is ambiguous.", module, TextSpan(0, 0));
+                    continue;
+                }
+
+                this.addResolvedImport(module, TextSpan(0, 0), function.name, null, null, function, null, importedNames, true);
+            }
+        }
+    }
+
+    fun validateAutoIncludes() {
+        for (autoInclude in this.projectSettings.autoIncludes) {
+            if (this.host.tryGetModuleInfo(autoInclude.moduleName) != null) {
+                continue;
+            }
+
+            this.diagnostics.report("FLET1504", "Auto-included native module '${autoInclude.moduleName}' is not registered by the host.", autoInclude.source, autoInclude.span);
+        }
+    }
+
+    /// TryGetInstalledManifest: the host's feature, else an installed extension package's.
+    fun tryGetInstalledManifest(featureName: String): FletFeatureManifest? {
+        FletFeatureManifest? manifest = this.host.tryGetFeatureManifest(featureName);
+        if (manifest != null) {
+            return manifest;
+        }
+        EmptyExtensionPipeline? extensions = this.extensions;
+        if (extensions != null) {
+            FletFeatureManifest? feature = extensions.tryGetFeature(featureName);
+            if (feature != null) {
+                return feature;
+            }
+        }
+        return null;
+    }
+
+    fun validateFeatureAuthorizations() {
+        for (authorization in this.projectSettings.authorizedFeatures) {
+            if (this.tryGetInstalledManifest(authorization.name) != null) {
+                continue;
+            }
+
+            this.diagnostics.report("FLET1601", "Feature manifest '${authorization.name}' is not installed in this host.", authorization.source, authorization.span);
+        }
+    }
+
+    fun resolveFeatures(module: SourceModule) {
+        Set<String> availableModules = Set<String>();
+        for (statement in module.syntaxTree.root.statements) {
+            if (statement is IncludeDeclarationSyntax includeValue) {
+                availableModules.add(includeValue.moduleQualifiedName());
+            }
+        }
+        for (includeName in this.autoIncludesOf(module)) {
+            if (!module.excludedAutoIncludes.contains(includeName)) {
+                availableModules.add(includeName);
+            }
+        }
+
+        for (statement in module.syntaxTree.root.statements) {
+            if (statement is UseDeclarationSyntax useValue) {
+                String featureName = useValue.featureQualifiedName();
+                if (module.activeFeatures.containsKey(featureName)) {
+                    this.report("FLET1606", "Feature '${featureName}' is already active in this module.", module, useValue.span());
+                    continue;
+                }
+
+                FletFeatureManifest? installed = this.tryGetInstalledManifest(featureName);
+                if (installed == null) {
+                    this.report("FLET1601", "Feature manifest '${featureName}' is not installed in this host.", module, useValue.span());
+                    continue;
+                }
+                FletFeatureManifest manifest = installed;
+
+                FletProjectFeatureAuthorization? authorization = null;
+                for (candidate in this.projectSettings.authorizedFeatures) {
+                    if (candidate.name == featureName) {
+                        authorization = candidate;
+                        break;
+                    }
+                }
+                if (!this.projectSettings.authorizeRegisteredFeatures && authorization == null) {
+                    this.report("FLET1602", "Feature '${featureName}' is installed but not authorized by ${FletProjectManifest.defaultFileName}.", module, useValue.span());
+                    continue;
+                }
+
+                var grantedPermissions = manifest.permissions;
+                if (!this.projectSettings.authorizeRegisteredFeatures) {
+                    grantedPermissions = (authorization as FletProjectFeatureAuthorization).permissions;
+                }
+                Int missingPermissions = SourceModuleGraphBuilder.permissionsExcept(manifest.permissions, grantedPermissions);
+                if (missingPermissions != FletFeaturePermission.none) {
+                    this.report("FLET1603", "Feature '${featureName}' requires project permission(s): " + "${SourceModuleGraphBuilder.formatPermissions(missingPermissions)}.", module, useValue.span());
+                    continue;
+                }
+
+                String? missingModule = null;
+                for (required in manifest.requiredModules) {
+                    if (!availableModules.contains(required)) {
+                        missingModule = required;
+                        break;
+                    }
+                }
+                if (missingModule != null) {
+                    this.report("FLET1604", "Feature '${featureName}' requires 'include ${missingModule}'.", module, useValue.span());
+                    continue;
+                }
+
+                FletFeatureManifest? incompatible = null;
+                for (activeName in module.activeFeatures) {
+                    FletFeatureManifest active = module.activeFeatures.get(activeName) as FletFeatureManifest;
+                    if (manifest.incompatibleFeatures.contains(active.name) || active.incompatibleFeatures.contains(manifest.name)) {
+                        incompatible = active;
+                        break;
+                    }
+                }
+                if (incompatible != null) {
+                    this.report("FLET1605", "Feature '${featureName}' is incompatible with active feature '${incompatible.name}'.", module, useValue.span());
+                    continue;
+                }
+
+                module.activeFeatures[featureName] = manifest;
+                if (!this.activeFeatures.containsKey(featureName)) {
+                    this.activeFeatures[featureName] = manifest;
+                }
+            }
+        }
+    }
+
+    /// `permissions & ~granted` over FletFeaturePermission's flags (no bitwise operator in Froglet).
+    static fun permissionsExcept(permissions: Int, granted: Int): Int {
+        var result = 0;
+        var flag = 1;
+        while (flag <= permissions) {
+            if (FletFeaturePermission.has(permissions, flag) && !FletFeaturePermission.has(granted, flag)) {
+                result = result + flag;
+            }
+            flag = flag * 2;
+        }
+        return result;
+    }
+
+    /// FletFeaturePermissionFacts.Format (Froglet/Hosting/FletFeatureManifest.cs): the known flags set, lower case,
+    /// comma-separated.
+    static fun formatPermissions(permissions: Int): String {
+        List<Int> flags = [FletFeaturePermission.declarative, FletFeaturePermission.runtime, FletFeaturePermission.compiler, FletFeaturePermission.native];
+        List<String> names = ["declarative", "runtime", "compiler", "native"];
+        var result = "";
+        var first = true;
+        for (i in 0..flags.length) {
+            if (FletFeaturePermission.has(permissions, flags[i])) {
+                if (!first) {
+                    result = result + ", ";
+                }
+                result = result + names[i];
+                first = false;
+            }
+        }
+        return result;
+    }
+
+    static fun getRequestedSymbols(importValue: ImportDeclarationSyntax): List<String> {
+        List<String> symbols = [];
+        if (importValue.isGrouped()) {
+            for (name in importValue.importedNames) {
+                symbols.add(name.text);
+            }
+            return symbols;
+        }
+        symbols.add(importValue.importedName());
+        return symbols;
+    }
+
+    fun loadImportedModule(modulePath: String, importingModule: SourceModule, importValue: ImportDeclarationSyntax, package: FletInstalledPackage?): SourceModule? {
+        String key = SourceModuleGraphBuilder.canonicalKey(modulePath);
+        SourceModule? existing = this.modulesByPath.get(key);
+        if (existing != null) {
+            if (this.visitStates.get(key) == VisitState.Visiting) {
+                this.report("FLET1303", "Import cycle detected through '${modulePath}'.", importingModule, importValue.span());
+            }
+            return existing;
+        }
+
+        FileText? source = readAllText(modulePath);
+        if (source == null) {
+            this.report("FLET1302", "Unable to read imported module '${modulePath}'.", importingModule, importValue.span());
+            return null;
+        }
+
+        SyntaxTree tree = this.parseModuleTree(source, modulePath);
+        if (tree.diagnostics.length > 0) {
+            this.diagnostics.addRange(tree.diagnostics);
+            return null;
+        }
+
+        SourceModule module = this.createModule(tree, false, package);
+        this.modulesByPath[key] = module;
+        this.visitModule(module, key);
+        return module;
+    }
+
+    /// ParseModuleTree(string source, string modulePath): `source` is the file as Host/Files.flet read it.
+    fun parseModuleTree(source: FileText, modulePath: String): SyntaxTree {
+        // The program of the platform being checked (FROGLET_SPEC.md §15.4.3): the same text, its other platforms'
+        // declarations and arms blanked out, its lines the file's.
+        SourceText text = SourceText.fromCodes(source.text, source.codes, modulePath);
+        DefaultPlatformSelection? platforms = this.platforms;
+        if (platforms != null) {
+            SourceText? selected = platforms.select(text, fun(unselected: SourceText): SyntaxTree => this.parseForPlatforms(unselected));
+            if (selected == null) {
+                this.diagnostics.report("FLETSH02", "This module may hold platform constructs (@platform, abstract declarations, when platform) of FROGLET_SPEC.md §15.4; selecting the program of one platform is not ported to the self-hosted compiler.", text, TextSpan(0, 0));
+            } else {
+                text = selected;
+            }
+        }
+        SyntaxTree? parsed = null;
+        EmptyExtensionPipeline? extensions = this.extensions;
+        if (extensions == null) {
+            parsed = SyntaxTree.parse(text);
+        } else {
+            parsed = extensions.parseAndLower(text, this.diagnostics);
+        }
+        SyntaxTree tree = parsed as SyntaxTree;
+        // json.decode<T>: the module again, with the decoders it asks for appended (FletJsonDecodeSynthesis).
+        if (FletSourceSynthesisDetection.isNeeded(tree, this.host.buildTarget)) {
+            this.diagnostics.report("FLETSH03", "This module needs source the compiler writes for it (json.decode<T>, std.dom's bind or list, std.trace's measure); that synthesis is not ported to the self-hosted compiler.", text, TextSpan(0, 0));
+            return tree;
+        }
+        // The extern glue of the module's handles, the one part of FletSourceSynthesis.Generate the port writes.
+        String? glue = FletExternGlueSynthesis.generate(tree);
+        if (glue == null) {
+            return tree;
+        }
+        SourceText augmented = text.append("\n" + (glue as String));
+        if (extensions == null) {
+            return SyntaxTree.parse(augmented);
+        }
+        return (extensions as EmptyExtensionPipeline).parseAndLower(augmented, this.diagnostics);
+    }
+
+    fun loadIncludedModule(modulePath: String, includingModule: SourceModule, includeValue: IncludeDeclarationSyntax, package: FletInstalledPackage?): SourceModule? {
+        String key = SourceModuleGraphBuilder.canonicalKey(modulePath);
+        SourceModule? existing = this.modulesByPath.get(key);
+        if (existing != null) {
+            if (this.visitStates.get(key) == VisitState.Visiting) {
+                this.report("FLET1303", "Import cycle detected through '${modulePath}'.", includingModule, includeValue.span());
+            }
+            return existing;
+        }
+
+        FileText? source = readAllText(modulePath);
+        if (source == null) {
+            this.report("FLET1302", "Unable to read imported module '${modulePath}'.", includingModule, includeValue.span());
+            return null;
+        }
+
+        SyntaxTree tree = this.parseModuleTree(source, modulePath);
+        if (tree.diagnostics.length > 0) {
+            this.diagnostics.addRange(tree.diagnostics);
+            return null;
+        }
+
+        SourceModule module = this.createModule(tree, false, package);
+        this.modulesByPath[key] = module;
+        this.visitModule(module, key);
+        return module;
+    }
+
+    /// Finds the file behind a dotted module path and the installed package owning it. The importing module's own
+    /// source root wins (the project folder, or its package folder); otherwise a first segment naming an installed
+    /// package resolves inside that package, provided the importer declares it as a dependency.
+    fun tryLocateModule(module: SourceModule, segments: List<String>, span: TextSpan, pathSpan: TextSpan? = null): LocateModuleResult? {
+        TextSpan givenPathSpan = pathSpan ?? TextSpan(0, 0);
+        TextSpan reportSpan = if (givenPathSpan.length > 0) givenPathSpan else span;
+        FletInstalledPackage? owner = module.package;
+        String root = "";
+        if (owner != null) {
+            root = owner.rootDirectory;
+        } else {
+            root = this.sourceRoot as String;
+        }
+        // A per-platform file (name.ios.flet, name.phone.flet, name.native.flet, name.web.flet) stands for the module
+        // in the program of the platforms it covers (FROGLET_SPEC.md §15.4.4).
+        String? path = this.tryResolvePlatformFile(getFullPath(combine(root, combineAll(segments)) + ".flet"), module, segments, reportSpan);
+        if (path == null) {
+            return null;
+        }
+        FletInstalledPackageSet installed = this.projectSettings.installedPackages;
+        if (fileExists(path)) {
+            return LocateModuleResult(path, owner);
+        }
+        FletInstalledPackage? target = installed.tryGet(segments[0]);
+        if (target == null || target == owner) {
+            return LocateModuleResult(path, owner);
+        }
+
+        List<String> visible = installed.directDependencies;
+        if (owner != null) {
+            visible = owner.dependencies;
+        }
+        if (!visible.contains(segments[0])) {
+            String moduleName = SourceModuleGraphBuilder.join(".", segments);
+            var message = "Module '${moduleName}' comes from package '${target.name}', which this project does not " + "depend on directly; add it with 'frog add ${target.name}'.";
+            if (owner != null) {
+                message = "Package '${owner.name}' imports '${moduleName}' from package '${target.name}' without " + "declaring it as a dependency.";
+            }
+            this.report("FLET1734", message, module, span);
+            return null;
+        }
+
+        // A package's own 'platforms' line says where it works (FROGLET_SPEC.md §15.4.7): the program of a platform it
+        // excludes may not include or import it.
+        DefaultPlatformSelection? platforms = this.platforms;
+        if (platforms != null) {
+            List<String>? works = target.manifest.platformsTargeted;
+            if (works != null) {
+                if (!works.contains(platforms.platform)) {
+                    String listed = if (works.length == 0) "no platform" else SourceModuleGraphBuilder.join(", ", works);
+                    this.report("FLET4123", "Package '${target.name}' is not available here: it works on ${listed} " + "('platforms' line of its manifest). Use it from a per-platform file, or a 'when platform' arm's code in one.", module, reportSpan);
+                    return null;
+                }
+            }
+        }
+        String? packagePath = this.tryResolvePlatformFile(getFullPath(combine(target.rootDirectory, combineAll(segments)) + ".flet"), module, segments, reportSpan);
+        if (packagePath == null) {
+            return null;
+        }
+        return LocateModuleResult(packagePath, target);
+    }
+
+    /// The file of the module `basePath` for the platform being checked, or null after a diagnostic.
+    fun tryResolvePlatformFile(basePath: String, module: SourceModule, segments: List<String>, pathSpan: TextSpan): String? {
+        DefaultPlatformSelection? platforms = this.platforms;
+        if (platforms == null) {
+            return SourceModuleGraphBuilder.resolveSourceFile(basePath, this.host.buildTarget);
+        }
+        String? resolved = platforms.resolveModuleFile(basePath);
+        if (resolved == null) {
+            this.report("FLETSH02", "Module '${SourceModuleGraphBuilder.join(".", segments)}' has per-platform files (name.<platform>.flet); choosing among them (FROGLET_SPEC.md §15.4.4) is not ported to the self-hosted compiler.", module, pathSpan);
+            return null;
+        }
+        return resolved;
+    }
+
+    /// FletBuildTargets.ResolveSourceFile: name.native.flet or name.web.flet when it exists, else the path.
+    static fun resolveSourceFile(path: String, target: FletBuildTarget): String {
+        if (!endsWithIgnoreCase(path, ".flet")) {
+            return path;
+        }
+        String targetName = if (target == FletBuildTarget.Web) "web" else "native";
+        String variant = path.substring(0, path.length - ".flet".length) + "." + targetName + ".flet";
+        return if (fileExists(variant)) variant else path;
+    }
+
+    /// Parses a file with its own syntaxes, as platform selection reads it before selecting.
+    fun parseForPlatforms(source: SourceText): SyntaxTree {
+        EmptyExtensionPipeline? extensions = this.extensions;
+        if (extensions == null) {
+            return SyntaxTree.parse(source);
+        }
+        return extensions.parseWithSyntaxes(source);
+    }
+
+    static fun pathSpan(segments: List<SyntaxToken>, count: Int): TextSpan {
+        if (segments.length == 0 || count <= 0) {
+            return TextSpan(0, 0);
+        }
+        return TextSpan.fromBounds(segments[0].span().start, segments[min(count, segments.length) - 1].span().end());
+    }
+
+    /// A package module gets its own manifest's auto-includes; project modules the project's.
+    fun autoIncludesOf(module: SourceModule): List<String> {
+        FletInstalledPackage? owner = module.package;
+        if (owner != null) {
+            return owner.manifest.autoIncludes;
+        }
+        List<String> names = [];
+        for (autoInclude in this.projectSettings.autoIncludes) {
+            names.add(autoInclude.moduleName);
+        }
+        return names;
+    }
+
+    fun validatePackageAutoIncludes(module: SourceModule, package: FletInstalledPackage) {
+        if (!SourceModuleGraphBuilder.setAdd(this.validatedPackages, package.name)) {
+            return;
+        }
+        for (includeName in package.manifest.autoIncludes) {
+            if (this.host.tryGetModuleInfo(includeName) != null) {
+                continue;
+            }
+            this.report("FLET1735", "Package '${package.name}' auto-includes native module '${includeName}', which this host does not register.", module, TextSpan(0, 0));
+        }
+    }
+
+    fun report(code: String, message: String, module: SourceModule, span: TextSpan) {
+        this.diagnostics.report(code, message, module.syntaxTree.text, span);
+    }
+
+    static fun isMemoryPath(path: String): Bool {
+        return path.length >= 2 && path.substring(0, 1) == "<" && path.substring(path.length - 1, 1) == ">";
+    }
+
+    static fun canonicalKey(path: String): String {
+        return if (SourceModuleGraphBuilder.isMemoryPath(path)) path else getFullPath(path);
+    }
+
+    // ---- helpers for C# library calls ----
+
+    /// HashSet<string>.Add: false when the value was there already.
+    static fun setAdd(set: Set<String>, value: String): Bool {
+        if (set.contains(value)) {
+            return false;
+        }
+        set.add(value);
+        return true;
+    }
+
+    /// string.Join(separator, parts).
+    static fun join(separator: String, parts: List<String>): String {
+        var result = "";
+        for (i in 0..parts.length) {
+            if (i > 0) {
+                result = result + separator;
+            }
+            result = result + parts[i];
+        }
+        return result;
+    }
+
+    /// map.Keys.OrderBy(name => name, StringComparer.Ordinal).
+    static fun orderedKeys(map: Map<String, StatementSyntax>): List<String> {
+        List<String> keys = [];
+        for (key in map) {
+            keys.add(key);
+        }
+        return orderByOrdinal(keys, fun(name: String): String => name);
+    }
+}
+
+/// What a host-generated module reaches (C#: the tuple GeneratedReach returns).
+class ForbiddenReach {
+    var capabilities: Set<String>;
+    var modules: Set<String>;
+
+    init() {
+        this.capabilities = Set<String>();
+        this.modules = Set<String>();
+    }
+}

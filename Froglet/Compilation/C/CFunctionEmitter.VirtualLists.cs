@@ -163,7 +163,7 @@ internal sealed partial class CFunctionEmitter
             PushInlineRecord(index, depth - 2, list.Element.RecordId, element);
             return true;
         }
-        return TryStore(index, depth - 2, element, list.Element.ElementType, owned: false, out reason);
+        return TryStore(index, depth - 2, element, list.Element.SlotType, owned: false, out reason);
     }
 
     private bool? TryReadVirtualListLength(int index, int depth, out FletCFallbackReason? reason)

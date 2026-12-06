@@ -89,6 +89,7 @@ B block, S statement.
 | `registry work <url>` (repeated) | `registries { work = "<url or folder>" }` | B | named registries (PACKAGES.md, Private libraries); a name is lowercase, not `default` or `path`; one name and one address each; no login, password, query or fragment in an address |
 | `sources src`, `site dist`, `public public` | `sources = "src"` … | P | the project's folders (FROGLET_SPEC.md §15.1.3) |
 | `edition strict` | `edition = strict` | P | |
+| `allocator mimalloc` | `allocator = mimalloc` | P | the allocator of native builds ([froglet/memory.md](froglet/memory.md)): `auto` without a line (mimalloc for a program built for Windows; the C library's `malloc` for a `frog build --lib` library and on other systems), `malloc` or `mimalloc`; `--malloc malloc|mimalloc` and `FROGLET_MIMALLOC=1|0` win over it; any other value, or a second line, `FLET1530`. A setting of the whole project, so a property, not a word under `native`, which authorizes C libraries |
 | `capabilities net fs` | `capabilities net, fs` | S | |
 | `forbid net fs`, `forbid module m`, `forbid package p` | `forbid net, process`, `forbid module std.process`, `forbid package left_pad` | S | repeatable; enforced at `frog add`/`update`/`install` and by the compiler (Docs/PACKAGES.md, « Forbidding what nobody in the project may use »); `FLET1526`; no host may claim the word, a tolerant reader never skips it |
 | `include std` | `include std, core` | S | repeatable |
@@ -145,8 +146,8 @@ form (quoted in `project.pad`, bare in `froglet.fletproj`).
 | `FLET1526` | error | a project folder (`sources`, `site`, `public`) that is not a relative folder inside the project, or one named twice |
 | `FLET1749` | error | a pack holds what a pack cannot (code, native libraries, `forbid`, `dependencies`); a project has `packages { }` |
 
-Every check of a setting keeps its code (`FLET1513` name, `FLET1516` dependency, `FLET4206` capability…), anchored at
-the value's span.
+Every check of a setting keeps its code (`FLET1513` name, `FLET1516` dependency, `FLET4206` capability, `FLET1530`
+allocator…), anchored at the value's span.
 
 ## 5. The transition
 

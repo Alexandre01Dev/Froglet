@@ -119,6 +119,11 @@ internal sealed class FletManifestLowering
                 if (RequireProperty(entry, "edition = strict") is { } edition && RequireWord(edition, "edition") is { } word)
                     Add([KeyWord(entry), word], edition.Span);
                 return;
+            case FletProjectManifestLoader.AllocatorKeyword:
+                if (RequireProperty(entry, "allocator = mimalloc") is { } allocator &&
+                    RequireWord(allocator, "allocator") is { } name)
+                    Add([KeyWord(entry), name], allocator.Span);
+                return;
             case "authors":
                 foreach (FletManifestValue author in RequireStringList(entry, "authors = [\"Ada Lovelace\"]"))
                     Add([KeyWord(entry, "author"), author.ToWord()], author.Span, author.Text);
@@ -160,6 +165,9 @@ internal sealed class FletManifestLowering
                 }
                 LowerDependencies(entry);
                 return;
+            case "registries":
+                LowerRegistries(entry);
+                return;
             case PackagesKey:
                 if (!_isPack)
                 {
@@ -170,9 +178,6 @@ internal sealed class FletManifestLowering
                     return;
                 }
                 LowerDependencies(entry, PackagesKey + " { frogengine.gpu = \"^0.3.0\" }");
-                return;
-            case "registries":
-                LowerRegistries(entry);
                 return;
             case "upstream":
                 LowerUpstream(entry);
@@ -484,8 +489,7 @@ internal sealed class FletManifestLowering
     }
 
     /// <summary>
-    /// <c>dependencies { json = "^1.2.0" }</c> (or a pack's <c>packages { }</c>, whose <paramref name="form"/> the
-    /// messages show), and the block form of a dependency with options:
+    /// <c>dependencies { json = "^1.2.0" }</c>, and the block form of a dependency with options:
     /// <c>acme.tools { version = "^1.2", registry = work }</c> lowers to <c>dependency acme.tools ^1.2 registry work</c>,
     /// <c>mylib { path = "../mylib" }</c> to <c>dependency mylib path ../mylib</c>.
     /// </summary>

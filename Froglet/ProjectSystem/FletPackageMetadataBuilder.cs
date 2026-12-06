@@ -60,8 +60,8 @@ internal sealed partial class FletPackageMetadataBuilder
                 _nativeNames.ToArray(), FletCapabilities.Normalize(_capabilities), _upstreams.ToArray())
             {
                 DeclaresCapabilities = _declaresCapabilities,
-                IsPack = _isPack,
                 OptionalCapabilities = FletCapabilities.Normalize(_optionalCapabilities),
+                IsPack = _isPack,
                 NativeDownloads = _downloads.ToArray(),
                 NativeSources = _sources.ToArray(),
                 Registries = new Dictionary<string, string>(_registries, StringComparer.Ordinal),

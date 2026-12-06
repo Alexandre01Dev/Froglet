@@ -1,0 +1,120 @@
+// Port of Froglet/ProjectSystem/FletCapabilities.cs, with the names and summaries of FletDeviceCapabilities.All
+// (Froglet/ProjectSystem/FletDeviceCapabilities.cs) that Describe and Normalize read. The rest of
+// FletDeviceCapabilities (options, free-option regexes, the platforms that show a reason) is left out: the compiler
+// does not read it. The C# constants are static vars in lower camel case (FletCapabilities.ffi for Ffi).
+import Host.Ordinal.{compareOrdinal};
+
+/// What a library package's own code may reach outside the program (net, fs, process, env, ffi, and the device
+/// capabilities of FROGLET_SPEC.md §15.4.8).
+export class FletCapabilities {
+    static var net: String = "net";
+    static var fs: String = "fs";
+    static var process: String = "process";
+    static var env: String = "env";
+    static var ffi: String = "ffi";
+
+    /// FletDeviceCapabilities.All's names, in the order of the spec's table.
+    static fun deviceNames(): List<String> {
+        return ["camera", "microphone", "location", "location-background", "photos", "photos-add", "notifications", "push", "bluetooth", "contacts", "background-audio", "background-tasks", "local-network", "process"];
+    }
+
+    /// FletDeviceCapabilities.All's summaries, in the same order.
+    static fun deviceSummaries(): List<String> {
+        return ["the cameras", "audio input", "the device's position while the app is in use", "the position while the app is in the background", "the user's photo library, to read", "the photo library, to add pictures only", "notifications the app posts", "notifications a server sends", "Bluetooth devices", "the user's contacts, to read", "playing audio in the background", "work the system schedules in the background", "devices on the local network, discovery included", "the system's programs, started by std.process"];
+    }
+
+    /// Every capability, in documented order: the five above, then the device capabilities that are not among them.
+    static fun all(): List<String> {
+        List<String> result = [FletCapabilities.net, FletCapabilities.fs, FletCapabilities.process, FletCapabilities.env, FletCapabilities.ffi];
+        for (name in FletCapabilities.deviceNames()) {
+            if (name != FletCapabilities.net && name != FletCapabilities.fs && name != FletCapabilities.process && name != FletCapabilities.env && name != FletCapabilities.ffi) {
+                result.add(name);
+            }
+        }
+        return result;
+    }
+
+    static fun isKnown(name: String?): Bool {
+        return name != null && FletCapabilities.all().contains(name);
+    }
+
+    /// A short explanation for people deciding whether to grant it.
+    static fun describe(capability: String): String {
+        if (capability == FletCapabilities.net) {
+            return "network access: servers, sockets, HTTP";
+        }
+        if (capability == FletCapabilities.fs) {
+            return "reading and writing files";
+        }
+        if (capability == FletCapabilities.process) {
+            return "starting programs";
+        }
+        if (capability == FletCapabilities.env) {
+            return "reading environment variables";
+        }
+        if (capability == FletCapabilities.ffi) {
+            return "native code through extern, which can do anything the program can";
+        }
+        // FletDeviceCapabilities.Find(capability)?.Summary ?? capability
+        Int index = FletCapabilities.deviceNames().indexOf(capability);
+        if (index >= 0) {
+            return FletCapabilities.deviceSummaries()[index];
+        }
+        return capability;
+    }
+
+    /// Sorts capability names in documented order, dropping duplicates; unknown names follow, ordinal order.
+    static fun normalize(capabilities: List<String>?): List<String> {
+        List<String> ordered = [];
+        if (capabilities == null) {
+            return ordered;
+        }
+        Set<String> set = Set<String>();
+        for (capability in capabilities) {
+            set.add(capability);
+        }
+        for (name in FletCapabilities.all()) {
+            if (set.contains(name)) {
+                ordered.add(name);
+            }
+        }
+        // set.Where(name => !IsKnown(name)).Order(StringComparer.Ordinal): an insertion sort, stable.
+        List<String> unknown = [];
+        for (name in set) {
+            if (!FletCapabilities.isKnown(name)) {
+                var index = unknown.length;
+                while (index > 0 && compareOrdinal(unknown[index - 1], name) > 0) {
+                    index -= 1;
+                }
+                List<String> shifted = [];
+                for (i in 0..index) {
+                    shifted.add(unknown[i]);
+                }
+                shifted.add(name);
+                for (i in index..unknown.length) {
+                    shifted.add(unknown[i]);
+                }
+                unknown = shifted;
+            }
+        }
+        for (name in unknown) {
+            ordered.add(name);
+        }
+        return ordered;
+    }
+
+    /// The capabilities of `wanted` that `granted` lacks, in documented order.
+    static fun missing(wanted: List<String>, granted: List<String>): List<String> {
+        Set<String> have = Set<String>();
+        for (name in granted) {
+            have.add(name);
+        }
+        List<String> lacking = [];
+        for (name in wanted) {
+            if (!have.contains(name)) {
+                lacking.add(name);
+            }
+        }
+        return FletCapabilities.normalize(lacking);
+    }
+}

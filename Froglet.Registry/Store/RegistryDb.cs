@@ -387,6 +387,50 @@ public sealed class RegistryDb : IAsyncDisposable
         """
         ALTER TABLE packages ADD COLUMN commands TEXT;
         """,
+        // 4: AI skills (Docs/FROGPKG.md, "AI skills"). Each published skill's review as the rules made it, the reports
+        // readers send about a skill, the quarantine of a skill (automatic or by an administrator), and the
+        // notifications its owners get.
+        $"""
+        CREATE TABLE skill_reviews (
+          package TEXT NOT NULL,
+          version TEXT NOT NULL,
+          skill TEXT NOT NULL,
+          origin TEXT NOT NULL,
+          sha256 TEXT NOT NULL,
+          review_json TEXT NOT NULL,
+          PRIMARY KEY (package, version, skill));
+        CREATE TABLE skill_reports (
+          id {Dialect.Identity},
+          package TEXT NOT NULL,
+          version TEXT NOT NULL,
+          skill TEXT NOT NULL,
+          reporter_id BIGINT NOT NULL REFERENCES users(id),
+          reporter_created_at BIGINT NOT NULL,
+          ip TEXT,
+          reason TEXT NOT NULL,
+          created_at BIGINT NOT NULL);
+        CREATE UNIQUE INDEX skill_reports_once ON skill_reports(package, version, skill, reporter_id);
+        CREATE INDEX skill_reports_reporter ON skill_reports(reporter_id, created_at);
+        CREATE TABLE skill_quarantine (
+          package TEXT NOT NULL,
+          version TEXT NOT NULL,
+          skill TEXT NOT NULL,
+          reason TEXT NOT NULL,
+          created_at BIGINT NOT NULL,
+          created_by TEXT NOT NULL,
+          released_at BIGINT,
+          released_by TEXT,
+          PRIMARY KEY (package, version, skill));
+        CREATE TABLE notifications (
+          id {Dialect.Identity},
+          user_id BIGINT NOT NULL REFERENCES users(id),
+          created_at BIGINT NOT NULL,
+          kind TEXT NOT NULL,
+          target TEXT NOT NULL,
+          text TEXT NOT NULL,
+          read_at BIGINT);
+        CREATE INDEX notifications_user ON notifications(user_id, created_at);
+        """,
     ];
 
     /// <summary>Brings the schema to the current version; safe to call from every node at start.</summary>

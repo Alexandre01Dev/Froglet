@@ -76,13 +76,13 @@ internal sealed partial class Cli
         FrogProjectSpec defaults = SpecFromFlags(givenName ?? "my_project");
 
         string name = givenName ?? ask.Text("Name of the project",
-            "lower-case letters, digits and _ · also the folder's name", defaults.Name,
-            answer => FletPackageMetadata.IsValidName(answer) ? FolderProblem(answer) : $"'{answer}' is not a package name: lower-case letters, digits and _, starting with a letter.");
+            "owner.name (ada.weather), or one word · the folder takes the last part", defaults.Name,
+            answer => FletPackageNaming.Refusal(answer) ?? FolderProblem(FletPackageNaming.ShortName(answer)));
 
         string kind = ask.Choose("What are you making?", FrogProjectSchema.Kinds, defaults.Kind);
         if (kind == "language")
         {
-            string extension = ask.Text("File extension of the language", "a dot then letters: .toy", defaults.LanguageExtension ?? "." + name,
+            string extension = ask.Text("File extension of the language", "a dot then letters: .toy", defaults.LanguageExtension ?? "." + FletPackageNaming.ShortName(name),
                 answer => FrogProjectCreator.IsExtension(answer) ? null : $"'{answer}' is not a file extension: a dot, then letters and digits.");
             string? languageLicense = AskLicense(ask, defaults.License);
             return Confirm(ask, defaults with { Name = name, Kind = kind, LanguageExtension = extension, License = languageLicense, Targets = ["vm"] });
@@ -115,12 +115,12 @@ internal sealed partial class Cli
         IReadOnlyList<string> forbid = ask.ChooseMany("What may it never use? (nor any of its dependencies)",
             FrogProjectSchema.ForbiddenCapabilities.Take(5).ToList(), defaults.Forbid, allowNone: true);
         string? license = AskLicense(ask, defaults.License);
-        string dependencies = ask.Text("Packages to add from frogpkg", "names, or name@range, separated by commas; - for none",
+        string dependencies = ask.Text("Packages to add from frogpkg", "owner.name, or owner.name@range, separated by commas; - for none",
             defaults.Dependencies.Count == 0 ? "-" : string.Join(",", defaults.Dependencies),
             answer => answer == "-" || answer.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .All(dependency => FrogProjectCreator.Check(defaults with { Name = name, Dependencies = [dependency] }) is null)
                 ? null
-                : "a name (json) or a name and a range (json@^1.2.0), separated by commas.");
+                : "owner.name (frogengine.gpu) or that and a range (frogengine.gpu@^1.2.0), separated by commas.");
 
         return Confirm(ask, defaults with
         {
@@ -167,7 +167,7 @@ internal sealed partial class Cli
         yield return ("kind", FrogProjectSchema.Kinds.First(kind => kind.Value == spec.Kind).Label);
         if (spec.Kind == "language")
         {
-            yield return ("extension", spec.LanguageExtension ?? "." + spec.Name);
+            yield return ("extension", spec.LanguageExtension ?? "." + spec.ShortName);
         }
         else if (spec.Kind == "pack")
         {
@@ -192,7 +192,7 @@ internal sealed partial class Cli
             line.Append(" --kind ").Append(spec.Kind);
         if (spec.Kind == "language")
         {
-            if (spec.LanguageExtension is { } extension && extension != "." + spec.Name)
+            if (spec.LanguageExtension is { } extension && extension != "." + spec.ShortName)
                 line.Append(" --extension ").Append(extension);
         }
         else if (spec.Kind == "pack")
@@ -248,7 +248,7 @@ internal sealed partial class Cli
         {
             try
             {
-                languageFiles = LanguagePackageTemplate.Files(spec.Name, spec.LanguageExtension ?? "." + spec.Name);
+                languageFiles = LanguagePackageTemplate.Files(spec.ShortName, spec.LanguageExtension ?? "." + spec.ShortName);
             }
             catch (ArgumentException exception)
             {
@@ -262,7 +262,7 @@ internal sealed partial class Cli
             Write(directory, file, created);
         foreach (LanguagePackageFile file in languageFiles)
         {
-            string relative = $".froglet/languages/{spec.Name}/{file.Path}";
+            string relative = $".froglet/languages/{spec.ShortName}/{file.Path}";
             Write(directory, new FrogTemplateFile(relative, file.Content, file.Description), created);
         }
 
@@ -274,12 +274,12 @@ internal sealed partial class Cli
         if (_args.Flag("json"))
         {
             _out.Line(CreationJson(spec, directory, files.Select(file => file.Path).Concat(
-                languageFiles.Select(file => $".froglet/languages/{spec.Name}/{file.Path}")), dependencyError));
+                languageFiles.Select(file => $".froglet/languages/{spec.ShortName}/{file.Path}")), dependencyError));
             return exit;
         }
         Announce(spec.Template, spec.Name, directory, created, requested);
         if (spec.Kind == "language")
-            _out.Line($"froglet-lsp serves *{spec.LanguageExtension ?? "." + spec.Name} the next time this folder is opened in an editor.");
+            _out.Line($"froglet-lsp serves *{spec.LanguageExtension ?? "." + spec.ShortName} the next time this folder is opened in an editor.");
         if (spec.Ui)
             _out.Line("The window: " + Code("frog build --target web ui -o out") + " for a browser, " +
                       Code("frog build --lib ui/app.fletx --shared") + " for FrogLight.");

@@ -1,0 +1,197 @@
+// Port of the decision FletSourceSynthesis.Generate makes (Froglet/Compilation/FletDomSynthesis.cs, with
+// FletJsonDecodeSynthesis.cs): whether a module needs text appended (json.decode<T>'s decoders, std.dom's bind and
+// list, std.trace's measure). The text itself is not ported: SourceModuleGraph reports FLETSH03 when a module needs
+// it. Each test below is C#'s, in C#'s order, up to the point where C# knows its Generate returns a non-null text.
+import Syntax.SyntaxTree.{SyntaxTree};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Syntax.SyntaxNodes.{SyntaxNode, StatementSyntax, ExpressionSyntax, ExportDeclarationSyntax, IncludeDeclarationSyntax, RecordDeclarationSyntax, RecordFieldSyntax, TypeReferenceSyntax, GenericConstructionExpressionSyntax, CallExpressionSyntax, NameExpressionSyntax, MemberAccessExpressionSyntax, CompilationUnitSyntax};
+import Text.SourceText.{SourceText};
+import Hosting.FletHost.{FletBuildTarget};
+
+export class FletSourceSynthesisDetection {
+    /// FletSourceSynthesis.Generate(tree, target) != null.
+    static fun isNeeded(tree: SyntaxTree, target: FletBuildTarget): Bool {
+        if (FletSourceSynthesisDetection.jsonDecodeNeeded(tree)) {
+            return true;
+        }
+        if (FletSourceSynthesisDetection.domNeeded(tree)) {
+            return true;
+        }
+        return target != FletBuildTarget.Web && FletSourceSynthesisDetection.traceNeeded(tree);
+    }
+
+    /// string.Join('.', segments.Select(segment => segment.Text)).
+    static fun joinSegments(segments: List<SyntaxToken>): String {
+        var result = "";
+        for (i in 0..segments.length) {
+            if (i > 0) {
+                result = result + ".";
+            }
+            result = result + segments[i].text;
+        }
+        return result;
+    }
+
+    /// `statement is ExportDeclarationSyntax export ? export.Declaration : statement`.
+    static fun declarationOf(statement: StatementSyntax): StatementSyntax {
+        if (statement is ExportDeclarationSyntax exportValue) {
+            return exportValue.declaration;
+        }
+        return statement;
+    }
+
+    /// The aliases a module includes `moduleName` under (the alias, or `bare` for an include without one).
+    static fun includeAliases(tree: SyntaxTree, moduleName: String, bareIsLastSegment: Bool): Set<String> {
+        Set<String> aliases = Set<String>();
+        for (statement in tree.root.statements) {
+            StatementSyntax declaration = FletSourceSynthesisDetection.declarationOf(statement);
+            if (declaration is IncludeDeclarationSyntax includeValue) {
+                if (FletSourceSynthesisDetection.joinSegments(includeValue.pathSegments) == moduleName) {
+                    SyntaxToken? alias = includeValue.alias;
+                    if (alias != null) {
+                        aliases.add(alias.text);
+                    } else if (bareIsLastSegment) {
+                        aliases.add(includeValue.pathSegments[includeValue.pathSegments.length - 1].text);
+                    } else {
+                        aliases.add("");
+                    }
+                }
+            }
+        }
+        return aliases;
+    }
+
+    /// The name a call reaches std.dom's or std.trace's functions by: `name(...)` when the module includes the
+    /// module without an alias, `alias.name(...)` through one of its aliases; else null.
+    static fun calledName(call: CallExpressionSyntax, aliases: Set<String>): String? {
+        ExpressionSyntax target = call.target;
+        if (target is NameExpressionSyntax bare) {
+            if (aliases.contains("")) {
+                return bare.identifierToken.text;
+            }
+            return null;
+        }
+        if (target is MemberAccessExpressionSyntax member) {
+            if (member.receiver is NameExpressionSyntax receiver) {
+                if (aliases.contains(receiver.identifierToken.text)) {
+                    return member.nameToken.text;
+                }
+            }
+        }
+        return null;
+    }
+
+    // ---- FletJsonDecodeSynthesis.Generate ----
+
+    static fun jsonDecodeNeeded(tree: SyntaxTree): Bool {
+        if (!tree.text.toString().contains(".decode<")) {
+            return false;
+        }
+        Set<String> aliases = FletSourceSynthesisDetection.includeAliases(tree, "std.json", true);
+        Map<String, RecordDeclarationSyntax> records = {};
+        for (statement in tree.root.statements) {
+            StatementSyntax declaration = FletSourceSynthesisDetection.declarationOf(statement);
+            if (declaration is RecordDeclarationSyntax record) {
+                if (record.typeParameters == null && !records.containsKey(record.identifier.text)) {
+                    records[record.identifier.text] = record;
+                }
+            }
+        }
+        if (aliases.length == 0) {
+            return false;
+        }
+        // Generator.Entry writes text for the first decode<T> of each type name whose type it can decode.
+        for (node in tree.root.descendantsAndSelf()) {
+            if (node is GenericConstructionExpressionSyntax call) {
+                TypeReferenceSyntax type = call.type;
+                if (type.pathSegments.length == 2 && aliases.contains(type.pathSegments[0].text) && type.pathSegments[1].text == "decode" && type.typeArguments.length == 1 && !type.isNullable()) {
+                    Set<String> visiting = Set<String>();
+                    if (FletSourceSynthesisDetection.canDecode(type.typeArguments[0], records, visiting)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /// Generator.CanDecode.
+    static fun canDecode(type: TypeReferenceSyntax, records: Map<String, RecordDeclarationSyntax>, visiting: Set<String>): Bool {
+        if (type.isFunction()) {
+            return false;
+        }
+        String baseName = type.baseName();
+        if (type.typeArguments.length == 0) {
+            if (baseName == "Int" || baseName == "Float" || baseName == "Bool" || baseName == "String" || baseName == "Json") {
+                return true;
+            }
+            RecordDeclarationSyntax? record = records.get(baseName);
+            if (record == null) {
+                return false;
+            }
+            if (visiting.contains(baseName)) {
+                return true;
+            }
+            visiting.add(baseName);
+            var all = true;
+            for (field in record.fields) {
+                if (!FletSourceSynthesisDetection.canDecode(field.type, records, visiting)) {
+                    all = false;
+                    break;
+                }
+            }
+            visiting.remove(baseName);
+            return all;
+        }
+        if (baseName == "List") {
+            return type.typeArguments.length == 1 && FletSourceSynthesisDetection.canDecode(type.typeArguments[0], records, visiting);
+        }
+        if (baseName == "Map") {
+            return type.typeArguments.length == 2 && type.typeArguments[0].name() == "String" && FletSourceSynthesisDetection.canDecode(type.typeArguments[1], records, visiting);
+        }
+        return false;
+    }
+
+    // ---- FletDomSynthesis.Generate ----
+
+    static fun domNeeded(tree: SyntaxTree): Bool {
+        String text = tree.text.toString();
+        if (!text.contains("bind(") && !text.contains("list(")) {
+            return false;
+        }
+        Set<String> aliases = FletSourceSynthesisDetection.includeAliases(tree, "std.dom", false);
+        if (aliases.length == 0) {
+            return false;
+        }
+        for (node in tree.root.descendantsAndSelf()) {
+            if (node is CallExpressionSyntax call) {
+                String? name = FletSourceSynthesisDetection.calledName(call, aliases);
+                if (name == "bind" || name == "list") {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // ---- FletTraceSynthesis.Generate ----
+
+    static fun traceNeeded(tree: SyntaxTree): Bool {
+        String text = tree.text.toString();
+        if (!text.contains("measure")) {
+            return false;
+        }
+        Set<String> aliases = FletSourceSynthesisDetection.includeAliases(tree, "std.trace", false);
+        if (aliases.length == 0) {
+            return false;
+        }
+        for (node in tree.root.descendantsAndSelf()) {
+            if (node is CallExpressionSyntax call) {
+                if (FletSourceSynthesisDetection.calledName(call, aliases) == "measure") {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+}

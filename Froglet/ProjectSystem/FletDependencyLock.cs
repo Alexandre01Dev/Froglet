@@ -91,6 +91,16 @@ public sealed record FletLockedLibrary(
     public string? Signer { get; init; }
 
     /// <summary>
+    /// The AI skills of this version the project accepted (Docs/PACKAGES.md, AI skills): skill name → <c>sha256:</c> of
+    /// the skill's file in the archive. Off by default: a skill is exported to the agents only while its exact bytes are
+    /// accepted here. A version whose skill changes is asked about again; <c>--frozen</c> refuses it. Written only when
+    /// present (and then the lock is format 2), so a lock without accepted skills keeps its bytes.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> AiSkills { get; init; } = Empty;
+
+    private static readonly IReadOnlyDictionary<string, string> Empty = new SortedDictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>
     /// <see cref="PackKind"/> for a pack (a package with no code whose dependencies are the packages it brings,
     /// Docs/DESIGN-PACKS.md), null for a library. Written only for a pack, so other locks keep their bytes; a frog
     /// older than packs ignores it.
@@ -224,9 +234,9 @@ public sealed class FletDependencyLock
     /// <summary>The named registries the packages come from: name → address (normalised URL, or folder as written).</summary>
     public IReadOnlyDictionary<string, string> Registries { get; }
 
-    /// <summary>The format this lock is written in: 2 when it names a registry or a folder, or holds tools; else 1.</summary>
+    /// <summary>The format this lock is written in: 2 when it names a registry or a folder, or holds tools or accepted AI skills; else 1.</summary>
     public int Format =>
-        Registries.Count > 0 || Tools.Count > 0 || Packages.Any(package => package.Registry is not null || package.Path is not null)
+        Registries.Count > 0 || Tools.Count > 0 || Packages.Any(package => package.Registry is not null || package.Path is not null || package.AiSkills.Count > 0)
             ? FormatVersionWithSources
             : FormatVersion;
 
@@ -335,12 +345,19 @@ public sealed class FletDependencyLock
                 }
                 if (package.Signer is not null)
                     writer.WriteString("signer", package.Signer);
-                if (package.Kind is not null)
-                    writer.WriteString("kind", package.Kind);
                 if (package.Registry is not null)
                     writer.WriteString("registry", package.Registry);
                 if (package.Path is not null)
                     writer.WriteString("path", package.Path);
+                if (package.AiSkills.Count > 0)
+                {
+                    writer.WriteStartObject("aiSkills");
+                    foreach ((string skill, string sha) in package.AiSkills.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+                        writer.WriteString(skill, sha);
+                    writer.WriteEndObject();
+                }
+                if (package.Kind is not null)
+                    writer.WriteString("kind", package.Kind);
                 writer.WriteEndObject();
             }
             writer.WriteEndObject();
@@ -457,9 +474,10 @@ public sealed class FletDependencyLock
                     Source = ReadGitSource(entry, name, out string? commit),
                     Commit = commit,
                     Signer = ReadSigner(entry, name),
-                    Kind = ReadKind(entry, name),
                     Registry = registry,
-                    Path = path
+                    Path = path,
+                    AiSkills = ReadAiSkills(entry, name, formatVersion),
+                    Kind = ReadKind(entry, name)
                 });
             }
 
@@ -522,15 +540,6 @@ public sealed class FletDependencyLock
         }
     }
 
-    private static string? ReadKind(JsonElement entry, string name)
-    {
-        if (!entry.TryGetProperty("kind", out JsonElement kind))
-            return null;
-        string? text = kind.ValueKind == JsonValueKind.String ? kind.GetString() : null;
-        Expect(text == FletLockedLibrary.PackKind, $"invalid kind for '{name}'");
-        return text;
-    }
-
     /// <summary>A <c>requires</c> value: a range, a Git source, <c>path:&lt;folder&gt;</c> or <c>&lt;registry&gt;:&lt;range&gt;</c> (format 2).</summary>
     private static bool IsRequirement(string text, IReadOnlyDictionary<string, string>? registries)
     {
@@ -582,6 +591,34 @@ public sealed class FletDependencyLock
         Expect(sources, $"'{name}' names a registry, which needs format version 2");
         string text = registry.ValueKind == JsonValueKind.String ? registry.GetString()! : "";
         Expect(registries.ContainsKey(text), $"'{name}' comes from the registry '{text}', which the lock does not record");
+        return text;
+    }
+
+    private static IReadOnlyDictionary<string, string> ReadAiSkills(JsonElement entry, string name, int formatVersion)
+    {
+        if (!entry.TryGetProperty("aiSkills", out JsonElement skills))
+            return new SortedDictionary<string, string>(StringComparer.Ordinal);
+        Expect(formatVersion >= FormatVersionWithSources, $"aiSkills of '{name}' needs lock format {FormatVersionWithSources}");
+        Expect(skills.ValueKind == JsonValueKind.Object, $"aiSkills of '{name}' must be an object");
+        SortedDictionary<string, string> accepted = new(StringComparer.Ordinal);
+        foreach (JsonProperty skill in skills.EnumerateObject())
+        {
+            string? sha = skill.Value.ValueKind == JsonValueKind.String ? skill.Value.GetString() : null;
+            Expect(skill.Name.Length is > 0 and <= 48 && skill.Name[0] is >= 'a' and <= 'z' &&
+                   skill.Name.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-'), $"invalid AI skill name '{skill.Name}' for '{name}'");
+            Expect(sha is not null && IsIntegrity(sha), $"invalid hash of the AI skill '{skill.Name}' of '{name}'");
+            Expect(accepted.TryAdd(skill.Name, sha!), $"the AI skill '{skill.Name}' of '{name}' is given twice");
+        }
+        Expect(accepted.Count > 0, $"aiSkills of '{name}' is empty");
+        return accepted;
+    }
+
+    private static string? ReadKind(JsonElement entry, string name)
+    {
+        if (!entry.TryGetProperty("kind", out JsonElement kind))
+            return null;
+        string? text = kind.ValueKind == JsonValueKind.String ? kind.GetString() : null;
+        Expect(text == FletLockedLibrary.PackKind, $"invalid kind for '{name}'");
         return text;
     }
 

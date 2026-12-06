@@ -40,6 +40,10 @@ PRIVATE = (("Froglet.Packages/FrogCredentials.cs", "Froglet.Packages/FrogHttpReg
             "Froglet.Packages/FrogInstaller.cs"),
            "Tests/Froglet.Tests/Froglet.Tests.csproj",
            "FullyQualifiedName~FrogPrivateDependencyTests|FullyQualifiedName~FrogPackageResolverTests|FullyQualifiedName~FrogGitSource")
+# A mutant of the AI skills (the checks, the guard, the project, the registry) is judged by the AI skill tests: on
+# Windows, other tests of the suite fail for reasons of their own (CRLF checkouts, open files) and would kill any mutant.
+AI = (("Froglet.Packages/FrogAi", "Froglet.Registry/RegistryService.AiSkills.cs", "Froglet.Registry/RegistryApp.AiSkills.cs",
+       "Froglet.Registry/Store/Repository.AiSkills.cs"), TESTS, "FullyQualifiedName~AiSkill")
 # With FROGLET_WWWROOT naming a built playground (see runtime-frame.mjs), a mutant of the frame's scripts is copied
 # there too and the runtime frame is exercised for real.
 WWWROOT = os.environ.get("FROGLET_WWWROOT")
@@ -248,6 +252,52 @@ MUTANTS = [
     ("M183", "Froglet.Registry/Web/WebAuth.cs", "font-src 'self'; connect-src 'self'; form-action", "font-src 'self'; form-action", "a page's requests left to default-src (the suggestions refused)"),
     ("M184", "Froglet.Registry/Web/Pages.cs", "        if (query.Length > 200)\n            query = query[..200];\n        List<Suggestion> hits", "        List<Suggestion> hits", "a suggestion query of any length, echoed whole"),
     ("M185", "Froglet.Registry/Web/Pages.cs", "\"application/json; charset=utf-8\"", "\"text/html; charset=utf-8\"", "the suggestions' answer (the query echoed) served as a document"),
+    # AI skills in packages (feat/ai-skills): the checks, the guard, the project's acceptance, the registry's reports
+    # and quarantine. Judged by the AI skill tests alone (AI below), as the rest of the suite does not exercise them.
+    ("M186", "Froglet.Packages/FrogAiRules.cs", "if (despacedText.Length != wordText.Length)", "if (false)", "words spelled one letter at a time not checked"),
+    ("M187", "Froglet.Packages/FrogAiRules.cs", "string collapsedText = collapsed.Text.ToString();", "string collapsedText = wordText;", "words split across spaces, punctuation or markup not checked"),
+    ("M188", "Froglet.Packages/FrogAiRules.cs", "foreach (string variant in leet)", "foreach (string variant in Array.Empty<string>())", "digits for letters not read"),
+    ("M189", "Froglet.Packages/FrogAiRules.cs", "if (StrongCodes.Contains(rule.Code))", "if (false)", "ROT13 not decoded"),
+    ("M190", "Froglet.Packages/FrogAiRules.cs", "if (depth < MaxDecodeDepth)", "if (depth < 1)", "nested encodings decoded one level only"),
+    ("M191", "Froglet.Packages/FrogAiRules.cs", "string inPlace = InlineEscape().Replace(text, group => DecodeInPlace(group.Value));", "string inPlace = text;", "escapes inside a line not decoded in place"),
+    ("M192", "Froglet.Packages/FrogAiRules.cs", "if (IpLiteral().IsMatch(host))", "if (false)", "addresses to IP numbers accepted"),
+    ("M193", "Froglet.Packages/FrogAiRules.cs", "if (template && !allowed)", "if (false)", "an address to another host with a part to fill in accepted"),
+    ("M194", "Froglet.Packages/FrogAiRules.cs", "foreach (char c in Fold(rune))", "foreach (char c in rune.ToString())", "look-alike letters not folded"),
+    ("M195", "Froglet.Packages/FrogAiRules.cs", '@"|--allow-[a-z]|--accept-findings"),', '@""),', "a skill passing frog's --allow-* or --accept-findings"),
+    ("M196", "Froglet.Packages/FrogAiRules.cs", 'new("FAI012", FrogAiSeverity.Refused,', 'new("FAI012", FrogAiSeverity.Flagged,', "reading credential stores only flagged"),
+    ("M197", "Froglet.Packages/FrogAiRules.cs", 'new("FAI011", FrogAiSeverity.Refused,', 'new("FAI011", FrogAiSeverity.Flagged,', "download-and-run and skipped confirmations only flagged"),
+    ("M198", "Froglet.Packages/FrogAiRules.cs", 'W(@"th[il]rdpartysk[il][il]")),', "null),", "the guard's marker spelled across words accepted"),
+    ("M199", "Froglet.Packages/FrogAiSkills.cs", "if (ForbiddenReason(rune) is { } reason)", "if (ForbiddenReason(rune) is { } reason && false)", "invisible characters accepted"),
+    ("M200", "Froglet.Packages/FrogAiSkills.cs", "if (expected is null || !expected.AsSpan().SequenceEqual(generated.Skill.Bytes))", "if (false)", "a generated skill edited by hand accepted"),
+    ("M201", "Froglet.Packages/FrogAiSkills.cs", 'if (ContainerContentProblem(inner, "a quote") is { } problem)', 'if (ContainerContentProblem(inner, "a quote") is { } problem && false)', "hidden code inside a quote accepted"),
+    ("M202", "Froglet.Packages/FrogAiSkills.cs", "if (SpacedListItem().IsMatch(line))", "if (false)", "a list item with hidden code accepted"),
+    ("M203", "Froglet.Packages/FrogAiSkills.cs", "if (!IsSkillPath(path))", "if (false)", "other files in the AI section accepted"),
+    ("M204", "Froglet.Packages/FrogAiSkills.cs", "if (ReferenceDefinition().IsMatch(line))", "if (false)", "link reference definitions (the [//]: # comment) accepted"),
+    ("M205", "Froglet.Packages/FrogAiSkills.cs", "if (c == '<' && index + 1 < text.Length", "if (false && index + 1 < text.Length", "raw HTML and comments accepted"),
+    ("M206", "Froglet.Packages/FrogAiSkills.cs", 'return !trimmed.Split(\' \').Any(word => word.StartsWith("--allow", StringComparison.Ordinal) ||', 'return !trimmed.Split(\' \').Any(word => false ||', "a frog block passing --allow-*"),
+    ("M207", "Froglet.Packages/FrogAiSkillGuard.cs", 'if (body.Contains(nonce, StringComparison.Ordinal) || body.Contains("THIRD-PARTY SKILL", StringComparison.OrdinalIgnoreCase))', "if (false)", "a skill holding the guard's markers exported"),
+    ("M208", "Froglet.Packages/FrogAiSkillGuard.cs", "public static string NewNonce() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(NonceBytes));", 'public static string NewNonce() => "5f0c2a9e41d7";', "a nonce a skill can know"),
+    ("M209", "Froglet.Packages/FrogAiProject.cs", ": accepted == skill.Skill.Sha256 ? FrogAiSkillState.Enabled : FrogAiSkillState.Changed;", ": FrogAiSkillState.Enabled;", "a skill whose bytes changed counts as enabled"),
+    # M210 (the AI carry ignoring --frozen) is equivalent and left out: FrogInstaller refuses any change of version under
+    # --frozen before it carries the skills across ("--frozen forbids"), so a changed skill never reaches that check.
+    ("M211", "Froglet.Packages/FrogAiProject.cs", "if (published.Any(entry => entry.Name == skill && entry.Quarantined))", "if (false)", "a held skill stays enabled on reinstall"),
+    ("M212", "Froglet.Packages/FrogAiProject.cs", "if (published.Any(entry => entry.Name == name && entry.Quarantined))", "if (false)", "a held skill stays enabled on update"),
+    ("M213", "Froglet.Packages/FrogAiProject.cs", "if (now.Skill.Sha256 == sha)", "if (true)", "a changed skill accepted on update without asking"),
+    ("M214", "Froglet.Packages/FrogAiProject.cs", "else if (entry.State != FrogAiSkillState.Enabled)", "else if (false)", "a skill not enabled exported"),
+    ("M215", "Froglet.Registry/RegistryService.AiSkills.cs", "if ((await OwnerAccountsAsync(name, cancellation).ConfigureAwait(false)).Contains(caller.User.Id))", "if (false)", "owners report their own skills"),
+    ("M216", "Froglet.Registry/RegistryService.AiSkills.cs", ">= ReportsPerDay)", ">= ReportsPerDay && false)", "reports not limited per day"),
+    ("M217", "Froglet.Registry/RegistryService.AiSkills.cs", " && report.CreatedAt - report.ReporterCreatedAt >= minimumAge", "", "young accounts' reports counted"),
+    ("M218", "Froglet.Registry/RegistryService.AiSkills.cs", " && !owners.Contains(report.ReporterId)", "", "owners' reports counted"),
+    ("M219", "Froglet.Registry/RegistryService.AiSkills.cs", "if (Math.Min(accounts, addresses) < AutoQuarantineReports)", "if (accounts < AutoQuarantineReports)", "reports from one address counted as many"),
+    ("M220", "Froglet.Registry/RegistryService.AiSkills.cs", "report.CreatedAt > since && ", "", "reports from before a release counted again"),
+    ("M221", "Froglet.Registry/RegistryService.AiSkills.cs", "Quarantined = held.Contains((version.Version, skill.Name))", "Quarantined = false", "the index does not say a skill is held"),
+    ("M222", "Froglet.Registry/RegistryService.AiSkills.cs", "if (Math.Min(accounts, addresses) < AutoQuarantineReports)\n            return false;", "if (true)\n            return false;", "reports never hold a skill back"),
+    ("M223", "Froglet.Registry/RegistryApp.AiSkills.cs", "SecurityHeaders.UseInertPolicy(context);", "", "a skill's text served without the sandbox"),
+    ("M228", "Froglet.Registry/Web/WebAuth.cs", "context.Items.ContainsKey(InertKey) ? InertPolicy : ", "", "the sandbox asked for and not given"),
+    ("M224", "Froglet.Registry/RegistryApp.AiSkills.cs", 'if (caller is null)\n            {\n                await ApiError(context, 401, "Missing or invalid token: a report', 'if (false)\n            {\n                await ApiError(context, 401, "Missing or invalid token: a report', "reports without an account"),
+    ("M225", "Froglet.Registry/Store/Repository.AiSkills.cs", "if (state is not null && Convert.ToInt64(state, System.Globalization.CultureInfo.InvariantCulture) == 0)", "if (false)", "a held skill held again, its owners notified twice"),
+    ("M226", "Froglet.Registry/Store/Repository.AiSkills.cs", "WHERE package = @p AND version = @v AND skill = @s AND released_at IS NULL", "WHERE package = @p AND version = @v AND skill = @s", "a released skill released again"),
+    ("M227", "Froglet/ProjectSystem/FletDependencyLock.cs", 'Expect(formatVersion >= FormatVersionWithSources, $"aiSkills of \'{name}\' needs lock format {FormatVersionWithSources}");', "", "aiSkills read from a format 1 lock"),
 ]
 
 
@@ -292,7 +342,7 @@ def main():
                 shutil.copyfile(file, pathlib.Path(WWWROOT) / file.name)
                 if run(["node", FRAME_TEST, "Debug"]).returncode != 0:
                     node.append(FRAME_TEST)
-            route = next((r for r in (NAMES, PRIVATE, CORE, RESOLVER) if path.startswith(r[0]) and not path.startswith(SERVER)), None)
+            route = next((r for r in (AI, NAMES, PRIVATE, CORE, RESOLVER) if path.startswith(r[0]) and not path.startswith(SERVER)), None)
             tests, test_filter = (route[1], ["--filter", route[2]]) if route else (TESTS, [])
             build = None if node else run(["dotnet", "build", tests, "-nologo", "-v", "q", "-m:2"])
             if node:

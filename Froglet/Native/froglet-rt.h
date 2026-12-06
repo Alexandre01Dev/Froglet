@@ -641,6 +641,14 @@ struct FrogletClassDef {
     uint16_t error_message;
     /* native-strings-maps: the `hashCode` hook, which a map of keys of any kind runs (froglet-rt-text.h). */
     int64_t (*hash_code)(FrogletValue self, FrogletStatus *status);
+    /*
+     * A struct boxed into a dynamic value: its value struct, held in the cell at `value_offset`, laid out as
+     * this typed record's members. A struct is a value, so two of one class without an `equals` hook are equal
+     * when their fields are, hash by them, and display as `Name(field, ...)`, as the virtual machine's
+     * AreObjectsEqual, GetObjectHashCode and GetObjectDisplayString treat a struct. NULL and 0 for a class.
+     */
+    const struct FrogletRecordDef *value_layout;
+    uint16_t value_offset;
 };
 
 /*
@@ -672,6 +680,12 @@ typedef struct FrogletObject {
     uint16_t reserved;
     const FrogletClassDef *klass;
 } FrogletObject;
+
+/* A boxed struct's value struct, where its cell holds it (FrogletClassDef.value_layout). */
+static inline const char *froglet_struct_members(FrogletValue value) {
+    const FrogletObject *object = (const FrogletObject *)value.payload.reference;
+    return (const char *)object + object->klass->value_offset;
+}
 
 /*
  * A captured variable's shared cell. A closure holds the cell, not the value, so a write through either side
@@ -1803,12 +1817,22 @@ static inline bool froglet_equals(FrogletValue left, FrogletValue right) {
             case FROGLET_RECORD:
             case FROGLET_ENUM:
                 break;
+            /* A boxed struct is a value: two of one struct are equal when their fields are. */
+            case FROGLET_OBJECT: {
+                if (left.payload.reference == right.payload.reference)
+                    return true;
+                const FrogletClassDef *klass = ((const FrogletObject *)left.payload.reference)->klass;
+                if (klass->value_layout != NULL && klass->equals == NULL &&
+                    klass == ((const FrogletObject *)right.payload.reference)->klass)
+                    return froglet_typed_payload_equals(klass->value_layout, froglet_struct_members(left),
+                        froglet_struct_members(right));
+                return false;
+            }
             case FROGLET_LIST:
             case FROGLET_MAP:
             /* native-objects: a function value has an identity too; a class instance without an `equals`
              * hook is compared by identity, and a unit with a hook compares through froglet_equals_hooked. */
             case FROGLET_FUNCTION:
-            case FROGLET_OBJECT:
             /* The mutable collections of froglet-rt-collections.h have an identity like a list's. */
             case FROGLET_SET:
             case FROGLET_DEQUE:
@@ -2289,6 +2313,9 @@ FROGLET_MAYBE_UNUSED static bool froglet_equals_hooked(FrogletValue left, Frogle
         const FrogletClassDef *klass = froglet_as_object(left)->klass;
         if (klass != froglet_as_object(right)->klass)
             return false;
+        if (klass->equals == NULL && klass->value_layout != NULL)
+            return froglet_typed_payload_equals(klass->value_layout, froglet_struct_members(left),
+                froglet_struct_members(right));
         return klass->equals != NULL && klass->equals(left, right, status);
     }
     if (left.kind != right.kind || (left.kind != FROGLET_RECORD && left.kind != FROGLET_ENUM))
@@ -2846,6 +2873,36 @@ FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE FrogletErrorObject *froglet_error_object
 
 /* A String as a C string in UTF-8, as .NET encodes one (see froglet_print_units); NULL when out of memory. */
 static inline char *froglet_text_to_cstr(const FrogletString *text) {
+    /* A narrow string's units are Latin-1: ASCII copies as it is, a unit above 0x7F takes two bytes. Taken
+     * before the general loop, which reads every unit through froglet_text_unit twice: writing a 2 MB dump
+     * through fopen/fwrite spent more time here than in the dump. */
+    if (!text->wide) {
+        const uint8_t *units = froglet_text_bytes(text);
+        size_t length = (size_t)text->length;
+        size_t high = 0;
+        for (size_t index = 0; index < length; index++)
+            high += units[index] >> 7;
+        char *out = (char *)malloc(length + high + 1);
+        if (out == NULL)
+            return NULL;
+        if (high == 0) {
+            memcpy(out, units, length);
+            out[length] = '\0';
+            return out;
+        }
+        size_t at = 0;
+        for (size_t index = 0; index < length; index++) {
+            uint8_t unit = units[index];
+            if (unit < 0x80u) {
+                out[at++] = (char)unit;
+            } else {
+                out[at++] = (char)(0xC0u | (unit >> 6));
+                out[at++] = (char)(0x80u | (unit & 0x3Fu));
+            }
+        }
+        out[at] = '\0';
+        return out;
+    }
     size_t bytes = 1;
     for (int pass = 0; pass < 2; pass++) {
         char *out = NULL;
@@ -3008,12 +3065,17 @@ static inline char *froglet_extern_text_arg(FrogletValue value, bool nullable, F
     if (status->code != NULL || (nullable && value.kind == FROGLET_NULL))
         return NULL;
     const FrogletString *text = froglet_as_text(value);
-    for (int64_t index = 0; index < text->length; index++) {
-        if (froglet_text_unit(text, index) == 0) {
-            froglet_fail(status, FROGLET_EXTERN_CONTRACT,
-                "A String passed to a native function contains U+0000, which a C string cannot hold.");
-            return NULL;
-        }
+    bool has_zero = false;
+    if (!text->wide) {
+        has_zero = text->length > 0 && memchr(froglet_text_bytes(text), 0, (size_t)text->length) != NULL;
+    } else {
+        for (int64_t index = 0; index < text->length && !has_zero; index++)
+            has_zero = froglet_text_unit(text, index) == 0;
+    }
+    if (has_zero) {
+        froglet_fail(status, FROGLET_EXTERN_CONTRACT,
+            "A String passed to a native function contains U+0000, which a C string cannot hold.");
+        return NULL;
     }
     char *bytes = froglet_text_to_cstr(text);
     if (bytes == NULL)

@@ -68,6 +68,10 @@ public sealed class FrogProjectCreatorCliTests : IDisposable
         Assert.Contains("frog new kit --kind pack", wizard.Output);
         Assert.DoesNotContain("Where does it run?", wizard.Output);
         Assert.Equal(manifest.Replace("Games, together", "A Froglet pack", StringComparison.Ordinal), _folder.Read($"asked/kit/{Manifest}"));
+
+        // A pack named in full, as it is published: the folder takes the last part, the manifest the whole name.
+        ExpectExit(0, await Frog("owned", null, "new", "ada.gamekit", "--kind", "pack"));
+        Assert.Contains("\npack ada.gamekit {\n", _folder.Read($"owned/gamekit/{Manifest}"));
     }
 
     [Fact(Timeout = Timeout)]
@@ -262,6 +266,24 @@ public sealed class FrogProjectCreatorCliTests : IDisposable
         ExpectExit(0, await Frog(null, null, "new", "toy", "--kind", "language", "--extension", ".ty"));
         Assert.Contains("\".ty\"", _folder.Read("toy/.froglet/languages/toy/language.json"));
         Assert.Contains("project toy {", _folder.Read($"toy/{Manifest}"));
+    }
+
+    [Fact(Timeout = Timeout)]
+    public async Task OwnerDotNameMakesTheFolderOfItsLastPartAndGrantsAreWrittenOneByOne()
+    {
+        // frog new ada.weather: the package is ada.weather, its folder and its files are under the short name.
+        ExpectExit(0, await Frog(null, null, "new", "ada.weather", "--kind", "lib"));
+        Assert.Contains("project ada.weather {", _folder.Read($"weather/{Manifest}"));
+        Assert.Contains("import ada.weather.{greet};", _folder.Read("weather/weather_test.flet"));
+        ExpectExit(0, await Frog("weather", null, "test"));
+
+        // Two grants typed as words: each capability's name starts one; the compiler reads them back.
+        ExpectExit(0, await Frog("weather", null, "config", "set", "grant", "net", "api.example.org:443", "env", "HOME,", "FROG_*"));
+        Assert.Contains("    capability net \"api.example.org:443\"\n    capability env HOME, \"FROG_*\"\n",
+            _folder.Read($"weather/{Manifest}").ReplaceLineEndings("\n"));
+        ExpectExit(0, await Frog("weather", null, "check"));
+        ExpectExit(0, await Frog("weather", null, "config", "remove", "grant", "env HOME, \"FROG_*\""));
+        Assert.DoesNotContain("capability env", _folder.Read($"weather/{Manifest}"));
     }
 
     [Fact(Timeout = Timeout)]

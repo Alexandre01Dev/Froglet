@@ -84,6 +84,13 @@ public sealed class FrogInstallRequest
     /// account shows. An invalid signature is refused whatever this says.
     /// </summary>
     public bool AllowSignerChange { get; init; }
+
+    /// <summary>
+    /// Asked when an AI skill the project accepted changes with a new version (Docs/PACKAGES.md, AI skills): returns
+    /// the keys (<see cref="FrogAiSkillChange.Key"/>) accepted again. Null, or a key left out, disables the skill with a
+    /// warning; with <see cref="Frozen"/> the install fails instead.
+    /// </summary>
+    public Func<IReadOnlyList<FrogAiSkillChange>, IReadOnlySet<string>>? ConfirmAiSkills { get; init; }
 }
 
 /// <summary>A package whose installed version changed: <see cref="From"/> is null when added, <see cref="To"/> when removed.</summary>
@@ -307,6 +314,8 @@ public static class FrogInstaller
                     pair.Value.Requires.TryGetValue(tool.Name, out string? range) && range == tool.Requirement))
                 .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal));
         }
+        // Accepted AI skills follow the bytes, not the package: a changed skill is asked about again.
+        target = FrogAiProject.Carry(request, current, target, resolution, archives, warnings);
         byte[] targetBytes = target.ToBytes();
         bool lockChanges = current is null || !targetBytes.AsSpan().SequenceEqual(current.ToBytes());
         if (request.Frozen && lockChanges)
@@ -357,7 +366,10 @@ public static class FrogInstaller
 
         WriteState(project, state);
         if (lockChanges)
+        {
             WriteAtomically(project.LockPath, targetBytes);
+            FrogAiProject.RefreshAfterInstall(project, target, request.Registry.Location, warnings);
+        }
         request.Progress?.Report(FrogPhase.Install, 1, "done");
 
         warnings.AddRange(natives.Warnings);
@@ -470,13 +482,12 @@ public static class FrogInstaller
         List<FrogCapabilityGrant> granted = [];
         List<FrogCapabilityRequest> asks = [];
         HashSet<string> broughtByAdd = Reachable(resolved, request.Adding);
-        Dictionary<string, IReadOnlyList<string>> declaredBy = new(StringComparer.Ordinal);
         FletProjectForbids forbids = project.Manifest.Forbids;
+        Dictionary<string, IReadOnlyList<string>> declaredBy = new(StringComparer.Ordinal);
         foreach (FletLockedLibrary resolvedPackage in resolved.Packages)
         {
             FletPackageMetadata metadata = DeclaredMetadata(project, resolvedPackage, archives);
             IReadOnlyList<string> optional = metadata.OptionalCapabilities;
-            // A pack's bound covers all that its packages declare, the optional capabilities included.
             declaredBy[resolvedPackage.Name] = metadata.Capabilities;
             // A forbidden optional capability is left out of the grant; a forbidden required one refuses the package.
             CheckForbids(forbids, resolved, resolvedPackage, metadata.RequiredCapabilities, archives);
@@ -797,7 +808,7 @@ public static class FrogInstaller
             FrogJsonContext.Default.DictionaryStringString));
     }
 
-    private static void WriteAtomically(string path, byte[] bytes)
+    internal static void WriteAtomically(string path, byte[] bytes)
     {
         string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         File.WriteAllBytes(temporary, bytes);
@@ -815,7 +826,11 @@ public static class FrogPublisher
         byte[] Archive,
         string Integrity,
         IReadOnlyList<string> Files,
-        IReadOnlyList<string> Warnings);
+        IReadOnlyList<string> Warnings)
+    {
+        /// <summary>The AI skills the archive carries, each with the review the registry will compute too.</summary>
+        public IReadOnlyList<FrogAiReviewedSkill> AiSkills { get; init; } = [];
+    }
 
     /// <summary>Validates the project as a library and packs it, without publishing.</summary>
     public static FrogPackPreview Pack(FrogProject project)
@@ -861,6 +876,23 @@ public static class FrogPublisher
         FrogDocPackage? docs = FrogDocPackage.FromArchive(archive);
         if (docs is not null && (docs.Name != package.Name || docs.Version != package.Version.ToString()))
             throw new FrogDocPackageException("FD009", $"docs/frogdoc.json describes {docs.Name} {docs.Version}, not {package.Name} {package.Version}.");
+
+        // The AI section (Docs/PACKAGES.md, AI skills): the skill generated from the API docs, then every skill checked
+        // as the registry will check it — a refused one stops the publish here, before anything is sent.
+        if (FrogArchive.ListFiles(project.Directory).Any(file => file.StartsWith(FrogAiSkills.Folder + "generated/", StringComparison.Ordinal)))
+        {
+            throw new FrogPackageException($"{FrogAiSkills.Folder}generated/ is written by frog publish from the API docs, not by hand.",
+                $"Move your skill to {FrogAiSkills.Folder}<name>.md.");
+        }
+        if (docs is not null && FrogAiSkillGenerator.Generate(package, docs) is { } generatedSkill)
+        {
+            Dictionary<string, byte[]> withSkill = new(FrogDocPackage.Build(project.Directory), StringComparer.Ordinal)
+            {
+                [FrogAiSkills.GeneratedPath] = generatedSkill,
+            };
+            archive = FrogArchive.Pack(project.Directory, withSkill);
+        }
+        IReadOnlyList<FrogAiReviewedSkill> aiSkills = FrogAiSkills.Review(archive, package);
         if (docs is { Pages.Count: 0 })
             warnings.Add("No documentation page: add a README.md or docs/*.md; the registry shows the API reference alone.");
         IReadOnlyList<string> files = FrogArchive.ListEntries(archive);
@@ -870,7 +902,7 @@ public static class FrogPublisher
         if (!FrogPublishRules.HasLicenseFile(files))
             warnings.Add($"No LICENSE file: license = \"{package.License}\" is required, the full text is recommended.");
         return new FrogPackPreview(package.Name, package.Version.ToString(), archive, FrogArchive.Integrity(archive),
-            files, warnings);
+            files, warnings) { AiSkills = aiSkills };
     }
 
     public static Task<FrogPublishedVersion> PublishAsync(
