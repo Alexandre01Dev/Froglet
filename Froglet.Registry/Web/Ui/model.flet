@@ -17,7 +17,7 @@ export record Notice { text: String, error: Bool }
 // ───────── home, search, publisher ─────────
 
 /// A package's card; `bundled`: it ships with Froglet (`latest` is the Froglet release), no downloads nor age.
-export record Card { name: String, href: String, latest: String, description: String, downloads: String, ago: String, owner: String, initial: String, tone: String, bundled: Bool }
+export record Card { name: String, href: String, latest: String, description: String, downloads: String, ago: String, owner: String, initial: String, tone: String, bundled: Bool, commands: String }
 
 export record HomeModel {
     chrome: Chrome, recent: List<Card>, popular: List<Card>, packages: String, versions: String, downloads: String,
@@ -96,13 +96,23 @@ export record Meta {
     install: String, signature: Signature, published: String, publisher: String, publisherHref: String,
     publisherVerified: Bool, downloads: String, license: String, capabilities: List<Capability>,
     upstreams: List<Upstream>, size: String, integrity: String, integrityShort: String, docs: String, docLinks: List<Link>,
-    owners: List<Link>, keywords: List<Link>
+    owners: List<Link>, keywords: List<Link>, repository: Link?, homepage: Link?, weekly: String, weeks: List<Bar>, chart: String,
+    toolInstall: String, commands: List<CommandRow>, sandbox: List<SandboxRow>
 }
+
+/// One week of the downloads chart: its height from "0" to "8" and what it counts.
+export record Bar { level: String, title: String }
+
+/// A command a version provides, and what it does.
+export record CommandRow { name: String, description: String }
+
+/// What a version's commands may reach: a sandbox key, its values, in words.
+export record SandboxRow { key: String, values: String, meaning: String }
 
 export record FileLink { path: String, size: String, href: String, current: Bool }
 
 export record CodeView {
-    state: String, path: String, lines: String, size: String, numbers: String, froglet: Bool,
+    state: String, path: String, lines: String, size: String, language: String, numbers: String, coloured: Bool,
     tokens: List<Token>, text: String, cut: String
 }
 

@@ -40,6 +40,13 @@
     <EmbeddedResource Include="Web/Assets/*.css;Web/Assets/*.js" LogicalName="frogpkg.assets.%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Code colouring (Web/Highlight): TextMate grammars, third-party ones listed with their licences in
+         Web/Grammars/THIRD-PARTY-NOTICES.txt, and Froglet's own languages and grammars from Editors/. -->
+    <EmbeddedResource Include="Web/Grammars/*.json" LogicalName="frogpkg.grammars.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../Editors/VSCode/syntaxes/*.tmLanguage.json" LogicalName="frogpkg.grammars.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../Editors/Languages/**/language.json" LogicalName="frogpkg.languages.%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="Froglet.Registry.Tests" />
   </ItemGroup>
 </Project>

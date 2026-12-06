@@ -292,6 +292,8 @@ public static class FrogProjectSchema
                 FrogProjectValueKind.List, FrogProjectStorage.Property, Pattern: OneLine),
             new("repository", FrogProjectSection.General, "Repository", "Where its source lives (an http(s) address).",
                 FrogProjectValueKind.Text, FrogProjectStorage.Property, Pattern: Url),
+            new("homepage", FrogProjectSection.General, "Homepage", "Its web page, if not the repository (an http(s) address).",
+                FrogProjectValueKind.Text, FrogProjectStorage.Property, Pattern: Url),
             new("keywords", FrogProjectSection.General, "Keywords", "Words frog search finds it by.",
                 FrogProjectValueKind.List, FrogProjectStorage.Property, Pattern: new Regex("^[a-z0-9-]{1,32}$", Options)),
 

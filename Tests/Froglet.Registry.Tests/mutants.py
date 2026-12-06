@@ -298,6 +298,20 @@ MUTANTS = [
     ("M225", "Froglet.Registry/Store/Repository.AiSkills.cs", "if (state is not null && Convert.ToInt64(state, System.Globalization.CultureInfo.InvariantCulture) == 0)", "if (false)", "a held skill held again, its owners notified twice"),
     ("M226", "Froglet.Registry/Store/Repository.AiSkills.cs", "WHERE package = @p AND version = @v AND skill = @s AND released_at IS NULL", "WHERE package = @p AND version = @v AND skill = @s", "a released skill released again"),
     ("M227", "Froglet/ProjectSystem/FletDependencyLock.cs", 'Expect(formatVersion >= FormatVersionWithSources, $"aiSkills of \'{name}\' needs lock format {FormatVersionWithSources}");', "", "aiSkills read from a format 1 lock"),
+    # Code colouring (feat/frogpkg-ui item 4; numbered M186 to M193 on its branch)
+    ("M229", "Froglet.Registry/Web/Highlight/Tokenizer.cs", "            if (clock.Elapsed > budget)\n            {", "            if (false)\n            {", "a publisher's file coloured for as long as it takes"),
+    ("M230", "Froglet.Registry/Web/Highlight/Tokenizer.cs", "if (length <= MaxLineLength)", "if (true)", "lines of any length matched against every pattern"),
+    ("M231", "Froglet.Registry/Web/Highlight/Grammar.cs", "Regex = new Regex(translated, RegexOptions.CultureInvariant, MatchTimeout),", "Regex = new Regex(translated, RegexOptions.CultureInvariant),", "a grammar's pattern backtracks without a timeout"),
+    ("M232", "Froglet.Registry/Web/Highlight/Tokenizer.cs", "if (stuck > 8 || next == position && !bestIsEnd && bestRule?.Begin is null)", "if (false)", "a rule matching nothing loops for ever"),
+    ("M233", "Froglet.Registry/Web/Highlight/Tokenizer.cs", "if (rule.Patterns.Count == 0 || depth >= MaxCaptureDepth)", "if (rule.Patterns.Count == 0)", "a capture scanning itself recurses without bound"),
+    ("M234", "Froglet.Registry/Web/Highlight/CodeHighlighter.cs", "language.Engine == CodeEngine.None || code.Length > MaxChars)", "language.Engine == CodeEngine.None)", "a text of any size coloured"),
+    ("M235", "Froglet.Registry/Web/Ui.cs", "if (code.Length <= SmallCode)", "if (true)", "Froglet's lexer on a 1 MB stack: nested interpolations end the process"),
+    ("M236", "Froglet.Registry/Web/Highlight/Tokenizer.cs", "!pattern.Anchored || position == anchor ? pattern.Regex : pattern.Unanchored", "pattern.Regex", "\\G matches wherever a search starts (rules never close)"),
+    # The package page's side card (feat/frogpkg-ui item 5): the publisher's links, what an update's commands gain
+    ("M237", "Froglet.Registry/Web/Pages.cs", "if (SafeUrl.External(url) is not { } href)", "if (url is not { } href)", "a repository or homepage of any scheme followed"),
+    ("M238", "Froglet.Registry/Web/Pages.cs", "foreach (string grant in SandboxOf(previous?.Entry).Added(SandboxOf(record.Entry)))", "foreach (string grant in Array.Empty<string>())", "an update whose commands reach further says nothing"),
+    ("M239", "Froglet.Registry/Web/Pages.cs", "foreach (FrogPublishedCommand command in commands.Where(command => oldCommands.All(old => old.Name != command.Name)))", "foreach (FrogPublishedCommand command in Array.Empty<FrogPublishedCommand>())", "an update's new commands not said"),
+    ("M240", "Froglet.Registry/Web/Pages.cs", "        if (IsNative(record.Entry))\n", "        if (false)\n", "native code not said"),
 ]
 
 

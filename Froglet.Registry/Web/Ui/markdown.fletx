@@ -16,6 +16,11 @@ export fun tokKind(k: String): TokKind {
     if (k == "type") { return TokKind.type; }
     if (k == "function") { return TokKind.function; }
     if (k == "punct") { return TokKind.punct; }
+    if (k == "constant") { return TokKind.constant; }
+    if (k == "heading") { return TokKind.heading; }
+    if (k == "strong") { return TokKind.strong; }
+    if (k == "emphasis") { return TokKind.emphasis; }
+    if (k == "deleted") { return TokKind.deleted; }
     return TokKind.plain;
 }
 

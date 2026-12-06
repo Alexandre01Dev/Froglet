@@ -411,6 +411,8 @@ public sealed class FrogFolderRegistry : IFrogRegistry
                     .ToDictionary(key => key, key => package.Sandbox.Get(key), StringComparer.Ordinal),
             Kind: package.IsPack ? FrogPublishedVersion.PackKind : null)
         {
+            Repository = package.Repository,
+            Homepage = package.Homepage,
             Ai = skills.Count == 0
                 ? null
                 : skills.Select(skill => new FrogPublishedSkill(skill.Skill.Name, skill.Skill.Origin, skill.Skill.Sha256, skill.Review.FlaggedCount)).ToArray(),

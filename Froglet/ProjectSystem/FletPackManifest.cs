@@ -26,7 +26,7 @@ public static class FletPackManifest
     public static readonly IReadOnlySet<string> AllowedKeywords = new HashSet<string>(StringComparer.Ordinal)
     {
         FletManifestSyntax.PackHeader, "name", "version", "froglet", "description", "license", "author", "repository",
-        "keywords", "registry", "capabilities", "dependency"
+        "homepage", "keywords", "registry", "capabilities", "dependency"
     };
 
     /// <summary>Why <paramref name="keyword"/> has no place in a pack, or null when it has one.</summary>

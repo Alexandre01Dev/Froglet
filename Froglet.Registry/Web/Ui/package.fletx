@@ -6,8 +6,9 @@ include std.ui;
 include "site.moss" as s;
 include model as m;
 import parts.{Icon, Install, Hash, Empty, PillOf};
-import markdown.{Prose, Tokens};
+import markdown.{Prose};
 import ai.{AiTab};
+import code.{Shown};
 
 fun VersionMenu(model: m.PackageModel): Node {
     return <details class={s.menu}><summary class={s.btn(sm: true, summary: true)}><Icon name="tag" cls={s.icon}/>{model.shown}<Icon name="chevron" cls={s.icon}/></summary>
@@ -53,6 +54,15 @@ fun ChangeLine(c: m.Change): Node {
     if (c.kind == "publisher") {
         return <li class={s.changesItem}><span class={s.pill(tone: PillTone.warn)}>publisher</span> published by {c.a}, the previous version by {c.b}</li>;
     }
+    if (c.kind == "command-new") {
+        return <li class={s.changesItem}><span class={s.pill(tone: PillTone.warn)}>command</span> new command <code>{c.a}</code>{if (c.b != "") ": " + c.b}</li>;
+    }
+    if (c.kind == "command-removed") {
+        return <li class={s.changesItem}><span class={s.pill}>command</span> <code>{c.a}</code> removed</li>;
+    }
+    if (c.kind == "sandbox-gained") {
+        return <li class={s.changesItem}><span class={s.pill(tone: PillTone.warn)}>sandbox</span> its commands may now reach <code>{c.a}</code></li>;
+    }
     return <li class={s.changesItem}><span class={s.pill(tone: PillTone.warn)}>signing key</span> {c.a} → {c.b}</li>;
 }
 
@@ -90,24 +100,7 @@ fun FileList(model: m.PackageModel): Node {
     return <ul class={s.codeFiles}>{items}</ul>;
 }
 
-fun Shown(code: m.CodeView): List<Node> {
-    var out: List<Node> = [];
-    if (code.state == "binary") {
-        out.add(Empty("Not shown", "This file is not text; it is in the archive."));
-        return out;
-    }
-    out.add(<div class={s.codeHead}><span class={s.mono}>{code.path}</span><span class={s.muted}>{code.lines} lines · {code.size}</span></div>);
-    if (code.froglet) {
-        out.add(<div class={s.codeFile}><pre class={s.codeFilePre(gutter: true)} aria-hidden="true">{code.numbers}</pre><pre class={s.codeFilePre(text: true)}><code class={s.preCode}>{Tokens(code.tokens)}</code></pre></div>);
-    } else {
-        out.add(<div class={s.codeFile}><pre class={s.codeFilePre(gutter: true)} aria-hidden="true">{code.numbers}</pre><pre class={s.codeFilePre(text: true)}><code class={s.preCode}>{code.text}</code></pre></div>);
-    }
-    if (code.cut != "") {
-        out.add(<p class={s.muted}>Cut after {code.cut}: the whole file is in the archive.</p>);
-    }
-    return out;
-}
-
+/// What the Code tab says of the file shown: its language when the site knows it, its lines and size.
 fun CodeTab(model: m.PackageModel): Node {
     const code = model.code;
     if (code == null) {
@@ -250,16 +243,66 @@ fun Links(links: List<m.Link>, pill: Bool): Node {
     return <div class={s.metaValue}>{out}</div>;
 }
 
+/// A link the publisher wrote: followed only when the server found it to be http(s), else plain text.
+fun Outside(l: m.Link): Node {
+    if (l.href == "") { return <div class={s.metaValue}>{l.text}</div>; }
+    return <div class={s.metaValue}><a href={l.href} rel="nofollow noopener noreferrer">{l.text}</a></div>;
+}
+
+fun barLevel(k: String): ChartBarLevel {
+    if (k == "1") { return ChartBarLevel.l1; }
+    if (k == "2") { return ChartBarLevel.l2; }
+    if (k == "3") { return ChartBarLevel.l3; }
+    if (k == "4") { return ChartBarLevel.l4; }
+    if (k == "5") { return ChartBarLevel.l5; }
+    if (k == "6") { return ChartBarLevel.l6; }
+    if (k == "7") { return ChartBarLevel.l7; }
+    if (k == "8") { return ChartBarLevel.l8; }
+    return ChartBarLevel.l0;
+}
+
+/// The weekly downloads: last week's count, the last weeks as bars (their counts in each bar's title), and the totals.
+fun Downloads(meta: m.Meta): List<Node> {
+    var bars: List<Node> = [];
+    for (b in meta.weeks) { bars.add(<span class={s.chartBar(level: barLevel(b.level))} title={b.title}></span>); }
+    const out: List<Node> = [
+        <div class={s.weekly}><span class={s.weeklyCount}>{meta.weekly}</span><span class={s.chart} role="img" aria-label={meta.chart}>{bars}</span></div>,
+        <div class={s.metaValue}>{meta.downloads}</div>
+    ];
+    return out;
+}
+
+/// The version's commands (frog tool install, frog x) and what they may reach when they run.
+fun Commands(meta: m.Meta): List<Node> {
+    var out: List<Node> = [];
+    if (meta.commands.length == 0) { return out; }
+    out.add(<section class={s.metaSection}><h3 class={s.metaTitle}>Commands</h3><ul class={s.commandList}>{for (c in meta.commands) <li><code>{c.name}</code>{if (c.description != "") <span class={s.muted}> {c.description}</span>}</li>}</ul></section>);
+    if (meta.sandbox.length == 0) {
+        out.add(<section class={s.metaSection}><h3 class={s.metaTitle}>Sandbox</h3><div class={s.metaValue}>nothing: no network, no file, no variable</div></section>);
+    } else {
+        out.add(<section class={s.metaSection}><h3 class={s.metaTitle}>Sandbox</h3><ul class={s.commandList}>{for (x in meta.sandbox) <li title={x.meaning}><span class={s.pill(tone: PillTone.warn)}>{x.key}</span> {x.values}</li>}</ul></section>);
+    }
+    return out;
+}
+
 fun MetaCard(model: m.PackageModel): Node {
     const meta = model.meta;
     var sections: List<Node> = [
-        <section class={s.metaSection}><h3 class={s.metaTitle}>Install</h3><Install command={meta.install} hero={false}/></section>,
-        <section class={s.metaSection}><h3 class={s.metaTitle}>Signature</h3>{SignatureOf(meta.signature)}</section>,
-        <section class={s.metaSection}><h3 class={s.metaTitle}>Published</h3>{Published(meta)}</section>,
-        <section class={s.metaSection}><h3 class={s.metaTitle}>Downloads</h3><div class={s.metaValue}>{meta.downloads}</div></section>,
-        <section class={s.metaSection}><h3 class={s.metaTitle}>Licence</h3><div class={s.metaValue}>{meta.license}</div></section>,
-        <section class={s.metaSection}><h3 class={s.metaTitle}>Capabilities</h3>{Capabilities(meta)}</section>
+        <section class={s.metaSection}><h3 class={s.metaTitle}>Install</h3><Install command={meta.install} hero={false}/></section>
     ];
+    if (meta.toolInstall != "") {
+        sections.add(<section class={s.metaSection}><h3 class={s.metaTitle}>Install its commands</h3><Install command={meta.toolInstall} hero={false}/></section>);
+    }
+    const repository = meta.repository;
+    if (repository != null) { sections.add(<section class={s.metaSection}><h3 class={s.metaTitle}>Repository</h3>{Outside(repository)}</section>); }
+    const homepage = meta.homepage;
+    if (homepage != null) { sections.add(<section class={s.metaSection}><h3 class={s.metaTitle}>Homepage</h3>{Outside(homepage)}</section>); }
+    sections.add(<section class={s.metaSection}><h3 class={s.metaTitle}>Weekly downloads</h3>{Downloads(meta)}</section>);
+    sections.add(<section class={s.metaSection}><h3 class={s.metaTitle}>Signature</h3>{SignatureOf(meta.signature)}</section>);
+    sections.add(<section class={s.metaSection}><h3 class={s.metaTitle}>Published</h3>{Published(meta)}</section>);
+    sections.add(<section class={s.metaSection}><h3 class={s.metaTitle}>Licence</h3><div class={s.metaValue}>{meta.license}</div></section>);
+    sections.add(<section class={s.metaSection}><h3 class={s.metaTitle}>Capabilities</h3>{Capabilities(meta)}</section>);
+    for (n in Commands(meta)) { sections.add(n); }
     const upstreams = Upstreams(meta);
     if (upstreams != null) { sections.add(upstreams); }
     sections.add(<section class={s.metaSection}><h3 class={s.metaTitle}>Size</h3><div class={s.metaValue}>{meta.size}</div></section>);

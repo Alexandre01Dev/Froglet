@@ -40,15 +40,8 @@ public static class FrogletHighlighter
         List<SiteModels.Token> pieces = [];
         if (code.Length > MaxChars)
             return Plain(pieces, code);
-        IReadOnlyList<SyntaxToken> tokens;
-        try
-        {
-            tokens = new Lexer(SourceText.From(code)).LexAll();
-        }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
-        {
+        if (Lex(code) is not { } tokens)
             return Plain(pieces, code);
-        }
         int position = 0;
         for (int index = 0; index < tokens.Count; index++)
         {
@@ -63,6 +56,41 @@ public static class FrogletHighlighter
         }
         Gap(pieces, code[position..]);
         return pieces;
+    }
+
+    /// <summary>
+    /// The stack the lexer runs on past <see cref="SmallCode"/> characters. The lexer goes down one level of recursion
+    /// for each interpolation opened inside a string inside an interpolation, and a publisher can nest them as deep as
+    /// <see cref="MaxChars"/> allows ("${ three characters a level): on a thread's usual 1 MB that overflows the stack,
+    /// which ends the whole process. This is room for <see cref="MaxChars"/> of the deepest nesting, many times over.
+    /// </summary>
+    internal const int InterpolationStackBytes = 256 * 1024 * 1024;
+
+    /// <summary>Code this short cannot nest deep enough to matter, and is lexed on the caller's thread.</summary>
+    internal const int SmallCode = 256;
+
+    /// <summary>The compiler's tokens, or null when the lexer fails.</summary>
+    private static IReadOnlyList<SyntaxToken>? Lex(string code)
+    {
+        if (code.Length <= SmallCode)
+            return LexHere(code);
+        IReadOnlyList<SyntaxToken>? tokens = null;
+        Thread thread = new(() => tokens = LexHere(code), InterpolationStackBytes) { IsBackground = true, Name = "frogpkg lexer" };
+        thread.Start();
+        thread.Join();
+        return tokens;
+    }
+
+    private static IReadOnlyList<SyntaxToken>? LexHere(string code)
+    {
+        try
+        {
+            return new Lexer(SourceText.From(code)).LexAll();
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return null;
+        }
     }
 
     private static IReadOnlyList<SiteModels.Token> Plain(List<SiteModels.Token> pieces, string code)
@@ -91,6 +119,11 @@ public static class FrogletHighlighter
         "comment" => "tok-com",
         "type" => "tok-type",
         "function" => "tok-fn",
+        "constant" => "tok-const",
+        "heading" => "tok-head",
+        "strong" => "tok-strong",
+        "emphasis" => "tok-em",
+        "deleted" => "tok-del",
         _ => "tok-punct",
     };
 

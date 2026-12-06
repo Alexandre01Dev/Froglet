@@ -381,8 +381,8 @@ public static partial class FletManifestMigration
         string? comment = line.Comment;
         switch (keyword)
         {
-            case "version" or "froglet" or "description" or "license" or "repository" or "registry" or "sources" or "site"
-                or "public":
+            case "version" or "froglet" or "description" or "license" or "repository" or "homepage" or "registry" or "sources"
+                or "site" or "public":
                 yield return new OutLine(1, keyword, Quote(line.Rest), comment);
                 yield break;
             case "edition" or FletProjectManifestLoader.AllocatorKeyword:
@@ -726,6 +726,8 @@ public static partial class FletManifestMigration
         Line("license", package.License);
         Line("authors", Join(package.Authors, author => author));
         Line("repository", package.Repository);
+        if (package.Homepage is not null) // only when there is one: the fingerprints of manifests without stay as they were
+            Line("homepage", package.Homepage);
         Line("keywords", Join(package.Keywords, keyword => keyword));
         Line("registry", package.Registry);
         if (package.Registries.Count > 0) // only when there are: the fingerprints of manifests without any stay as they were

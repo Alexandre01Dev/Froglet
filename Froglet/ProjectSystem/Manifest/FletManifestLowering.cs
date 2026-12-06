@@ -45,7 +45,7 @@ internal sealed class FletManifestLowering
     /// <summary>Top-level keys whose value is one string.</summary>
     private static readonly HashSet<string> StringProperties = new(StringComparer.Ordinal)
     {
-        "version", "froglet", "description", "license", "repository", "registry",
+        "version", "froglet", "description", "license", "repository", "homepage", "registry",
         // FROGLET_SPEC.md §15.1.3: the project's folders.
         "sources", "site", "public"
     };

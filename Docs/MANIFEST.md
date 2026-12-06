@@ -82,7 +82,7 @@ B block, S statement.
 | (none) | `pack frogengine.gamekit {` | header | a pack: no code, its packages in `packages { owner.name = "^1.0.0" }`; block format only ([PACKAGES.md](PACKAGES.md#packs)) |
 | `version 1.2.0` | `version = "1.2.0"` | P | |
 | `froglet 0.1` | `froglet = "0.1"` | P | a number (`0.1`) is refused: `0.10` ≠ `0.1` |
-| `description …`, `license …`, `repository …` | `description = "…"` … | P | |
+| `description …`, `license …`, `repository …`, `homepage …` | `description = "…"` … | P | `homepage`: the package's web page when it is not its repository; frogpkg links both only when they are http(s) |
 | `author A` (repeated) | `authors = ["A", "B"]` | P | |
 | `keywords a b` | `keywords = ["a", "b"]` | P | |
 | `registry <url>` | `registry = "<url>"` | P | |

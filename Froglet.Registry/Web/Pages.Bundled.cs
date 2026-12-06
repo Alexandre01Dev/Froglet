@@ -99,10 +99,12 @@ public sealed partial class Pages
             self + "?tab=code&file=" + Uri.EscapeDataString(path), path == chosen)).ToList();
         string content = Bundled.File(package, chosen) ?? "";
         int lines = content.Split('\n').Length - (content.EndsWith('\n') ? 1 : 0);
-        bool froglet = chosen.EndsWith(".flet", StringComparison.Ordinal) || chosen.EndsWith(".fleti", StringComparison.Ordinal);
+        Highlight.CodeLanguage? language = Highlight.CodeHighlighter.ForFile(chosen);
+        bool coloured = language is not null && language.Engine != Highlight.CodeEngine.None;
         return (links, new CodeView("text", chosen, lines.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            Format.Bytes(Encoding.UTF8.GetByteCount(content)), string.Join('\n', Enumerable.Range(1, Math.Max(1, lines))),
-            froglet, froglet ? FrogletHighlighter.Tokens(content) : [], froglet ? "" : content, ""));
+            Format.Bytes(Encoding.UTF8.GetByteCount(content)), language?.DisplayName ?? "",
+            string.Join('\n', Enumerable.Range(1, Math.Max(1, lines))),
+            coloured, coloured ? Highlight.CodeHighlighter.Tokens(language!, content) : [], coloured ? "" : content, ""));
     }
 
     /// <summary>The README of a package that ships none yet: what its manifest says, in prose.</summary>

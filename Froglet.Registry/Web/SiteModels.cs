@@ -20,7 +20,7 @@ public static class SiteModels
     /// <remarks><see cref="Bundled"/>: the package ships with Froglet (<see cref="Latest"/> is the Froglet release); the
     /// card shows a badge in place of downloads and age.</remarks>
     public sealed record Card(string Name, string Href, string Latest, string Description, string Downloads, string Ago,
-        string Owner, string Initial, string Tone, bool Bundled = false);
+        string Owner, string Initial, string Tone, bool Bundled = false, string Commands = "");
 
     /// <summary>
     /// The home page. <see cref="Bundled"/>: a few of the packages that ship with Froglet <see cref="Froglet"/>, and
@@ -108,11 +108,21 @@ public static class SiteModels
     public sealed record Meta(string Install, Signature Signature, string Published, string Publisher, string PublisherHref,
         bool PublisherVerified, string Downloads, string License, IReadOnlyList<Capability> Capabilities,
         IReadOnlyList<Upstream> Upstreams, string Size, string Integrity, string IntegrityShort, string Docs, IReadOnlyList<Link> DocLinks,
-        IReadOnlyList<Link> Owners, IReadOnlyList<Link> Keywords);
+        IReadOnlyList<Link> Owners, IReadOnlyList<Link> Keywords, Link? Repository, Link? Homepage, string Weekly,
+        IReadOnlyList<Bar> Weeks, string Chart, string ToolInstall, IReadOnlyList<CommandRow> Commands, IReadOnlyList<SandboxRow> Sandbox);
+
+    /// <summary>One week of the downloads chart: its height from 0 to 8 (of the busiest week shown) and what it counts.</summary>
+    public sealed record Bar(string Level, string Title);
+
+    /// <summary>A command a version provides (<c>frog tool install</c>, <c>frog x</c>): its name and what it does.</summary>
+    public sealed record CommandRow(string Name, string Description);
+
+    /// <summary>What a version's commands may reach in their sandbox: a key (net, fs, fs-read, env), its values, in words.</summary>
+    public sealed record SandboxRow(string Key, string Values, string Meaning);
 
     public sealed record FileLink(string Path, string Size, string Href, bool Current);
 
-    public sealed record CodeView(string State, string Path, string Lines, string Size, string Numbers, bool Froglet,
+    public sealed record CodeView(string State, string Path, string Lines, string Size, string Language, string Numbers, bool Coloured,
         IReadOnlyList<Token> Tokens, string Text, string Cut);
 
     public sealed record VersionRow(string Version, string Href, bool Current, bool Yanked, bool Signed, string Day,

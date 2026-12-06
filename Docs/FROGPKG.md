@@ -38,9 +38,40 @@ without HTML strings. The suggestions are `GET /search/suggest?q=` (JSON: the qu
 and the search's first 8 hits in its order, each with its name, latest version and description); the boxes become
 ARIA comboboxes (arrows, Enter opens the package, Escape closes), each option a copy of the list's hidden
 model option, filled as text. The CSP allows scripts, styles and images from the site's own files
-only (`script-src 'self'`, nothing inline, no `eval`), and requests to the site only (`connect-src 'self'`). Froglet
-code is coloured on the server by the compiler's own lexer (`Web/Ui.cs`, `FrogletHighlighter`). Package pages have
-tabs (Readme, Versions, Dependencies, Dependents, Docs) and a metadata card; docs pages three columns (navigation,
+only (`script-src 'self'`, nothing inline, no `eval`), and requests to the site only (`connect-src 'self'`).
+
+Code is coloured on the server, in a README's code blocks (by the block's info string: an id, an alias or an
+extension) and in the Code tab (by the file's name, then its extension, the language named above the file). Froglet
+and its variants (`.flet`, `.fleti`, `.fletx`, `*.web.flet`...) go through the compiler's own lexer (`Web/Ui.cs`,
+`FrogletHighlighter`). Every other language goes through its TextMate grammar (`Web/Highlight`): Froglet's languages
+of `Editors/Languages/*/language.json` with their grammars from `Editors/VSCode/syntaxes` (MOSS, project.pad; a
+language without a grammar is coloured from the comments and quotes its language.json declares), and those of
+`Web/Grammars/languages.json`: JSON, JSON with comments, TOML (the registry's own grammar), Markdown (with the
+languages of its code blocks), C, Rust, shell, PowerShell, Python, JavaScript, TypeScript, CSS, XML, INI, diff, C#,
+Lua. The third-party grammars are the files Visual Studio Code ships, listed with their upstream commit and licence
+in `Web/Grammars/THIRD-PARTY-NOTICES.txt`; all are built into frogpkg.dll. The grammars run on .NET's `Regex`, not
+Oniguruma: `Oniguruma.Translate` rewrites what the two read differently (`\h`, possessive quantifiers, `{,n}`,
+nested and POSIX classes, `(?m)`, named groups numbered in order, `$` before the line's end, `\g<name>` inlined two
+levels deep), and a pattern .NET cannot read (`\K`, `\X`, absent operators, class intersections) drops its rule,
+which colours less, never wrongly. A publisher's file is untrusted: every match has a
+40 ms timeout, a text 400 ms in all, a line past 4,000 characters and a text past 64 KB stay plain, and a rule that
+makes no progress is stepped over; past a limit the rest is plain, and the pieces always put back the text exactly.
+Scopes become a dozen kinds (keyword, string, number, comment, type, function, punctuation, constant, heading,
+strong, emphasis, deleted), coloured by the `syn*` tokens of each theme, light and dark.
+
+Package pages have tabs (Readme, Code, Versions, Dependencies, Dependents, AI skills when the version has some, Docs)
+and a side card, as npm's: the `frog add` line, and for a package with commands the `frog tool install` line; the
+repository and homepage of its manifest (`repository`, `homepage`), links only when they are http(s) addresses (with
+`rel="nofollow noopener noreferrer"`), plain text otherwise; the weekly downloads (the last seven days) and a chart of
+the last 12 weeks, each bar one of nine heights of the busiest week shown (style variants, no number written into the
+page), its count in its title; signature, publisher, licence, capabilities, upstream, size, SHA-256, docs, owners,
+keywords; for a package with commands, each command and what it does, and its sandbox, one line per key with what it
+grants in words (`nothing` when it grants nothing). A version that ships or builds native code (`ffi`, native
+libraries) carries a « native code » badge beside its name. Above the README, what changed since the previous
+version also lists the commands added and removed and every sandbox grant the commands gain (`fs cwd`, `net host`):
+an update that reaches further says so before it is installed. Cards carry a « commands » badge, the command names in
+its title. `GET /api/v2/packages/{name}` gives each version's `repository` and `homepage`. Docs pages have three
+columns (navigation,
 content at 75 characters, On this page). `Web/frog-docs-style.css` is the same design for frog-docs' own
 `assets/style.css`, proposed on the `docs-frogpkg` thread.
 

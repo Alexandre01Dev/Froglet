@@ -7,7 +7,8 @@ include std.ui;
 include "site.moss" as s;
 include model as m;
 import parts.{Icon, CopyButton, Empty};
-import markdown.{Prose, Tokens};
+import markdown.{Prose};
+import code.{Shown};
 
 fun TabLink(t: m.Tab): Node {
     if (t.count == "") {
@@ -33,16 +34,6 @@ fun FileList(model: m.BundledModel): Node {
         i += 1;
     }
     return <ul class={s.codeFiles}>{items}</ul>;
-}
-
-fun Shown(code: m.CodeView): List<Node> {
-    var out: List<Node> = [<div class={s.codeHead}><span class={s.mono}>{code.path}</span><span class={s.muted}>{code.lines} lines · {code.size}</span></div>];
-    if (code.froglet) {
-        out.add(<div class={s.codeFile}><pre class={s.codeFilePre(gutter: true)} aria-hidden="true">{code.numbers}</pre><pre class={s.codeFilePre(text: true)}><code class={s.preCode}>{Tokens(code.tokens)}</code></pre></div>);
-    } else {
-        out.add(<div class={s.codeFile}><pre class={s.codeFilePre(gutter: true)} aria-hidden="true">{code.numbers}</pre><pre class={s.codeFilePre(text: true)}><code class={s.preCode}>{code.text}</code></pre></div>);
-    }
-    return out;
 }
 
 fun CodeTab(model: m.BundledModel): Node {
