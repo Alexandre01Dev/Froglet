@@ -67,6 +67,16 @@ public sealed record FletLockedLibrary(
     /// changed (<c>--allow-signer-change</c>). Written only when present, so unsigned locks keep their bytes.
     /// </summary>
     public string? Signer { get; init; }
+
+    /// <summary>
+    /// The AI skills of this version the project accepted (Docs/PACKAGES.md, AI skills): skill name → <c>sha256:</c> of
+    /// the skill's file in the archive. Off by default: a skill is exported to the agents only while its exact bytes are
+    /// accepted here. A version whose skill changes is asked about again; <c>--frozen</c> refuses it. Written only when
+    /// present (and then the lock is format 2), so a lock without accepted skills keeps its bytes.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> AiSkills { get; init; } = Empty;
+
+    private static readonly IReadOnlyDictionary<string, string> Empty = new SortedDictionary<string, string>(StringComparer.Ordinal);
 }
 
 /// <summary>One downloaded native file recorded in <c>frog.lock</c>.</summary>
@@ -87,6 +97,16 @@ public sealed record FletLockedNativeFile(string Library, string Platform, strin
 public sealed class FletDependencyLock
 {
     public const int FormatVersion = 1;
+
+    /// <summary>
+    /// The format a lock takes once it holds a field frog 1 locks never had (accepted AI skills; private registries
+    /// and tool commands add theirs under the same number): an older frog then refuses the lock instead of dropping
+    /// what it does not know. A lock with none of them stays format 1, byte for byte.
+    /// </summary>
+    public const int FormatVersion2 = 2;
+
+    /// <summary>The format this lock is written in.</summary>
+    public int WrittenFormat => Packages.Any(package => package.AiSkills.Count > 0) ? FormatVersion2 : FormatVersion;
 
     public FletDependencyLock(
         IReadOnlyDictionary<string, string> requires,
@@ -150,7 +170,7 @@ public sealed class FletDependencyLock
                }))
         {
             writer.WriteStartObject();
-            writer.WriteNumber("formatVersion", FormatVersion);
+            writer.WriteNumber("formatVersion", WrittenFormat);
             writer.WriteStartObject("requires");
             foreach ((string name, string range) in Requires)
                 writer.WriteString(name, range);
@@ -201,6 +221,13 @@ public sealed class FletDependencyLock
                 }
                 if (package.Signer is not null)
                     writer.WriteString("signer", package.Signer);
+                if (package.AiSkills.Count > 0)
+                {
+                    writer.WriteStartObject("aiSkills");
+                    foreach ((string skill, string sha) in package.AiSkills.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+                        writer.WriteString(skill, sha);
+                    writer.WriteEndObject();
+                }
                 writer.WriteEndObject();
             }
             writer.WriteEndObject();
@@ -230,7 +257,8 @@ public sealed class FletDependencyLock
             Expect(root.ValueKind == JsonValueKind.Object, "the lock must be a JSON object");
             Expect(root.TryGetProperty("formatVersion", out JsonElement format) && format.ValueKind == JsonValueKind.Number,
                 "'formatVersion' is missing");
-            Expect(format.GetInt32() == FormatVersion, $"unsupported format version {format.GetInt32()}");
+            int formatVersion = format.GetInt32();
+            Expect(formatVersion is FormatVersion or FormatVersion2, $"unsupported format version {formatVersion}");
 
             Dictionary<string, string> requires = new(StringComparer.Ordinal);
             if (root.TryGetProperty("requires", out JsonElement requiresElement))
@@ -295,7 +323,8 @@ public sealed class FletDependencyLock
                     CargoAllowed = ReadCargoAllowed(entry, name),
                     Source = ReadGitSource(entry, name, out string? commit),
                     Commit = commit,
-                    Signer = ReadSigner(entry, name)
+                    Signer = ReadSigner(entry, name),
+                    AiSkills = ReadAiSkills(entry, name, formatVersion)
                 });
             }
 
@@ -335,6 +364,25 @@ public sealed class FletDependencyLock
             error = exception.Message;
             return null;
         }
+    }
+
+    private static IReadOnlyDictionary<string, string> ReadAiSkills(JsonElement entry, string name, int formatVersion)
+    {
+        if (!entry.TryGetProperty("aiSkills", out JsonElement skills))
+            return new SortedDictionary<string, string>(StringComparer.Ordinal);
+        Expect(formatVersion >= FormatVersion2, $"aiSkills of '{name}' needs lock format {FormatVersion2}");
+        Expect(skills.ValueKind == JsonValueKind.Object, $"aiSkills of '{name}' must be an object");
+        SortedDictionary<string, string> accepted = new(StringComparer.Ordinal);
+        foreach (JsonProperty skill in skills.EnumerateObject())
+        {
+            string? sha = skill.Value.ValueKind == JsonValueKind.String ? skill.Value.GetString() : null;
+            Expect(skill.Name.Length is > 0 and <= 48 && skill.Name[0] is >= 'a' and <= 'z' &&
+                   skill.Name.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-'), $"invalid AI skill name '{skill.Name}' for '{name}'");
+            Expect(sha is not null && IsIntegrity(sha), $"invalid hash of the AI skill '{skill.Name}' of '{name}'");
+            Expect(accepted.TryAdd(skill.Name, sha!), $"the AI skill '{skill.Name}' of '{name}' is given twice");
+        }
+        Expect(accepted.Count > 0, $"aiSkills of '{name}' is empty");
+        return accepted;
     }
 
     private static string? ReadSigner(JsonElement entry, string name)
