@@ -175,7 +175,7 @@ public sealed class FrogFolderRegistry : IFrogRegistry
             if (score > 0)
             {
                 matches.Add((score, new FrogSearchHit(index.Name, latest.Version, latest.Description, latest.Keywords,
-                    index.Versions.Count, latest.DeclaredCapabilities)));
+                    index.Versions.Count, latest.RequiredCapabilities)));
             }
         }
 
@@ -341,6 +341,7 @@ public sealed class FrogFolderRegistry : IFrogRegistry
             // Stamped here, never read from the archive: the cooldown trusts the registry's clock, not the publisher.
             DateTimeOffset.UtcNow,
             Capabilities: package.Capabilities.Count == 0 ? null : package.Capabilities,
+            OptionalCapabilities: package.OptionalCapabilities.Count == 0 ? null : package.OptionalCapabilities,
             Upstream: package.Upstreams.Count == 0
                 ? null
                 : package.Upstreams.Select(upstream => new FrogUpstream(upstream.Url, upstream.Version)).ToArray());

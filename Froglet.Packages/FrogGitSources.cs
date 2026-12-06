@@ -155,7 +155,8 @@ public sealed class FrogGitSources : IFrogRegistry
             metadata.Description,
             metadata.License,
             metadata.Keywords.Count == 0 ? null : metadata.Keywords,
-            Capabilities: metadata.Capabilities.Count == 0 ? null : metadata.Capabilities);
+            Capabilities: metadata.Capabilities.Count == 0 ? null : metadata.Capabilities,
+            OptionalCapabilities: metadata.OptionalCapabilities.Count == 0 ? null : metadata.OptionalCapabilities);
         return new FrogGitPackage(name, source, commit, archive, published);
     }
 

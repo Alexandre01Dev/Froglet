@@ -103,6 +103,7 @@ B block, S statement.
 | `blackbox on hitch 50` | `blackbox { enabled = true, hitch = 50 }` | B | `hitch` in ms, optional |
 | `platforms desktop mobile` | `platforms desktop, mobile` | S | |
 | `capability camera "Why."` | `capability camera "Why."` | S | words exactly as §15.4.8: first string = reason, then options |
+| `capability net localhost:8080` | `capability net "localhost:8080", "https://api.example.org"` | S | the run-time grants `net`, `fs`, `fs-read`, `env` (PACKAGES.md « What a running program may reach »): each value quoted, since `//` starts a comment; a bare variable name is allowed; no word grants everything |
 | `app id dev.x.y` | `app { id = "dev.x.y", orientation = [portrait] }` | B | a repeatable key (`scheme`, `link`) takes a list: one setting per element |
 | `ios min-os 26.0` | `ios { min-os = "26.0", devices = [phone, tablet] }` | B | same for `android`, `macos`, `windows`, `linux` |
 | host word (`web route / index`) | `web route "/" index` or `web { target = x }` | S or B | see below |
@@ -118,8 +119,10 @@ block `web { target = static }` gives one directive per property (`web target st
 word no host may claim.
 
 **`forbid`** is read by `FletProjectForbidsReader.ParseEntry` from the entry's words, in both formats, each wrong
-name underlined on its own word. **Reserved for the session froglet-caps-mods**: the fine grants; they plug into the
-entry list and are written in this syntax (proposal: `grant net "api.example.org:443"` (S), one per grant).
+name underlined on its own word. The fine grants are no new word: they stay the `capability net|fs|fs-read|env`
+statements (the table above), read by `FletRuntimeGrants.FromManifest` from the same capability requests, in both
+formats; its refusals (`FLET3006`) name the manifest the program came from and suggest the statement in that file's
+form (quoted in `project.pad`, bare in `froglet.fletproj`).
 
 ## 4. Diagnostics
 

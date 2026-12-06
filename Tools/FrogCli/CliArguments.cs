@@ -23,7 +23,7 @@ internal sealed class CliArguments
     {
         "plain", "no-color", "help", "version", "frozen", "dry-run", "lib", "showcase-frames", "vm", "il", "native", "ccmel", "force", "json",
         "allow-new", "allow-native", "static", "shared", "from-source", "prebuilt", "allow-network-build", "list", "tracy", "tracy-wait",
-        "no-sign", "undo", "allow-signer-change", "print-native-files", "all",
+        "no-sign", "undo", "allow-signer-change", "print-native-files", "all", "mod", "strip",
         "yes", "self", "recursive", "check", "map"
     };
 

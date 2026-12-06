@@ -49,11 +49,22 @@ public sealed record FrogPublishedVersion(
     IReadOnlyList<string>? Capabilities = null,
     string? Publisher = null,
     IReadOnlyList<FrogUpstream>? Upstream = null,
-    FrogSignature? Signature = null)
+    FrogSignature? Signature = null,
+    IReadOnlyList<string>? OptionalCapabilities = null)
 {
     /// <summary>The declared capabilities, never null, in documented order.</summary>
     [JsonIgnore]
     public IReadOnlyList<string> DeclaredCapabilities => FletCapabilities.Normalize(Capabilities);
+
+    /// <summary>The declared capabilities written with a '?': the package works without them.</summary>
+    [JsonIgnore]
+    public IReadOnlyList<string> DeclaredOptionalCapabilities =>
+        FletCapabilities.Normalize(OptionalCapabilities).Where(DeclaredCapabilities.Contains).ToArray();
+
+    /// <summary>What a project must allow to use this version at all: the declared capabilities less the optional ones.</summary>
+    [JsonIgnore]
+    public IReadOnlyList<string> RequiredCapabilities =>
+        DeclaredCapabilities.Except(DeclaredOptionalCapabilities, StringComparer.Ordinal).ToArray();
 
     [JsonIgnore]
     public Extensions.FletSemanticVersion SemanticVersion =>

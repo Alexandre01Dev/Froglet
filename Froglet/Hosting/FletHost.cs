@@ -125,6 +125,13 @@ public sealed class FletHost
     /// </summary>
     public FletClock Clock { get; internal set; } = FletClock.System;
 
+    /// <summary>
+    /// What the running program may reach of the network, the files and the environment, given to
+    /// <see cref="FletHostBuilder.UseGrants"/>; <see cref="FletRuntimeGrants.Unrestricted"/> unless the host chose.
+    /// The host modules check it where each operation is done, on the VM and on IL alike.
+    /// </summary>
+    public FletRuntimeGrants Grants { get; internal set; } = FletRuntimeGrants.Unrestricted;
+
     /// <summary>Whether Froglet code on this host may declare and call <c>extern</c> functions.</summary>
     public bool AllowsNativeLibraries => NativeLibraries is not null;
 
@@ -136,6 +143,31 @@ public sealed class FletHost
 
     public bool TryResolveFunction(string name, out NativeFunctionDescriptor? descriptor) =>
         _functionsByName.TryGetValue(name, out descriptor);
+
+    /// <summary>
+    /// Calls a native function by its qualified name, as the virtual machine does for a program it runs: an
+    /// exception from the function is FLET3001, an unknown name or an argument count out of range is FLET9001.
+    /// For an embedder whose program runs apart from the host (a game's native mod, whose calls come over a pipe).
+    /// The call has no runtime to lend, so a function that builds a collection is not one to call this way.
+    /// </summary>
+    public FletCallResult InvokeFunction(string qualifiedName, ReadOnlySpan<FletValue> arguments, string filePath = "")
+    {
+        if (!_functionsByName.TryGetValue(qualifiedName, out NativeFunctionDescriptor? function) ||
+            function.IsGlobalValue || function.IsConstructor)
+            return FletCallResult.Failure("FLET9001", $"'{qualifiedName}' is not a function of this host.");
+        if (arguments.Length < function.MinimumArguments || arguments.Length > function.MaximumArguments)
+            return FletCallResult.Failure("FLET9001", $"'{qualifiedName}' takes {function.MinimumArguments} to " +
+                $"{function.MaximumArguments} argument(s), not {arguments.Length}.");
+        FletCallContext context = new(this, filePath, default);
+        try
+        {
+            return function.Implementation(ref context, arguments);
+        }
+        catch (Exception exception)
+        {
+            return FletCallResult.Failure("FLET3001", $"Native function '{qualifiedName}' failed: {exception.Message}");
+        }
+    }
 
     /// <summary>Gets the documented native functions registered by a module.</summary>
     public IReadOnlyList<NativeFunctionDescriptor> GetFunctionsForModule(string moduleName) =>

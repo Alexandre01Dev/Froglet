@@ -3721,6 +3721,16 @@ A name that is not in this table is a **host capability**: one the host register
 `storage`, `clipboard-read`, `clipboard-write`, `trusted-bytecode`, `open-external`, `plugin`, `froglet-native`),
 whose words the host alone reads. A name neither table knows is `FLET4201`, with the nearest name.
 
+Four of those names Froglet reads itself, whatever the host registers: `net`, `fs`, `fs-read` and `env` are the
+**run-time grants** of `http`, `std.fs` and `std.env` (`FletRuntimeGrants`). Their words are endpoints
+(`localhost:8080`, `*.example.com:443`, an origin), folders (relative to the manifest) and variable names (a trailing
+`*` is a prefix); without words, every endpoint, the manifest's folder, every variable. In the project block each
+value is quoted (`capability net "localhost:8080", "https://api.example.com"`), since `//` starts a comment there; a
+legacy `froglet.fletproj` line keeps them bare. `frog` grants nothing without a statement, and a host module refuses
+anything else with the run-time error `FLET3006`, which suggests the statement to add in the form of the program's
+manifest (Docs/PACKAGES.md, "What a running program may reach"). A `forbid` statement and a `capability` statement
+for the same capability contradict (`FLET1526`).
+
 Checks, each on the programs selected for the targeted platforms:
 
 - A module stands for the device capability its `FletModuleInfo.Capability` names (`camera` for a camera module, as
@@ -4058,6 +4068,77 @@ export fun vibrate(milliseconds: Int32): Bool { return swiftVibrate(milliseconds
 - **Errors**: a Java exception, a Swift error, a string that is not UTF-8, or a `null` where a `String` is declared, is
   the run-time error `FLET3106`, whose message names the function and what happened
   (`dev.froglet.haptics.FrogletHaptics.vibrate threw java.lang.SecurityException: …`).
+
+### 15.5 Bytecode Files and Mods
+
+Code that nobody vouches for — a game's mods — reaches a host as bytecode in a file, never as source to compile or a
+native binary. Docs/MODS.md is the reference for games and authors; this section states the rules.
+
+#### 15.5.1 The bytecode file
+
+A `.fletbc` file is a `BytecodeModule` in a stable, versioned layout (`FletBytecodeFile`): the magic `FLBC`, a major
+and a minor format version, flags, then tagged sections (strings, sources, natives, constants, code, globals,
+functions, classes, enums, records, events; debug information as an optional section). Opcodes, value kinds, length
+units and other enumerations are written with frozen tags, independent of the compiler's enum order. A tag with bit
+`0x80` is optional: a reader skips one it does not know and refuses an unknown required one. A reader refuses a major
+version it does not read (`FLET6002`) and reads a later minor one.
+
+Natives are written by qualified name and bound to the reading host's functions when read (`FLET6003` for a name the
+host lacks or of another kind), so a file does not depend on module registration order. A reader checks every count
+against the bytes left, accepts canonical LEB128 integers and strict UTF-8 only, and checks every index and span
+(`FLET6001`). A module with an `extern` function cannot be written (`FLET6004`). A stripped file has no sources,
+spans or debug information. Writing the same module twice gives the same bytes.
+
+#### 15.5.2 The verifier
+
+Before a host runs bytecode it did not compile, `FletBytecodeVerifier` checks it, region by region (the module
+initializer, then each function up to the next entry point):
+
+- the tables are consistent (`FLET6010`): ids, ascending entry points inside the code, locals, captures, classes,
+  methods (an instance method's function takes `this` besides the method's parameters), constants of compiler kinds;
+- the code is well formed (`FLET6011`): one stack depth per instruction along every path, never below the frame, at
+  most 65,536; jumps and catch handlers (entered at the try's depth plus one) inside their region; no fall-through
+  past the end; `Halt` only as the initializer's last instruction; `Return`, locals and upvalues only in functions;
+  argument counts that match the callee or the native; valid closure captures and collection, error and future
+  operands; unreachable instructions checked as well;
+- imports are limited (`FLET6012`): every native's module is in the caller's allowed list, and a module that stands
+  for a capability (§15.4.8) is refused whatever the list.
+
+A module the verifier accepts never makes the VM read outside its stack, its frames or its code.
+
+#### 15.5.3 Mods
+
+A mod is a `.fletmod` archive: `manifest.json`, `code.fletbc`, files under `assets/` and an optional Ed25519
+`signature.json` over `fletmod-sig-v1`, the mod's name, version and the manifest's SHA-256 digest. It carries no
+native code: entries are refused by extension and by magic bytes (`FLET6022`). Its rights are the game modules it
+calls; `std` is implicit, and no capability is ever a right.
+
+A game states its policy in its manifest with a `mods` block (`game`, `api`, `allow`, `signatures`, `trust`,
+`server`, `client`, `fallback`, and the limits `archive`, `unpacked`, `files`, `code`, `instructions`, `time`,
+`memory`, `batch`; a legacy `froglet.fletproj` writes them as `mods` lines, the runners under `run`, the limits under
+`limit`; each setting said once; `FLET6020`), defaulting to the standard library only, optional signatures, the VM,
+and bounded sizes and instruction budget. A mod's own manifest names its game in a `mod` block (`game`, `versions`,
+`api`, `assets`). Loading checks, in order: the archive's size, entries and names (`FLET6021`), native files, the manifest
+(`FLET6025`, strict and canonical), each file's digest (`FLET6023`), the signature (`FLET6024`), the game and its API
+version (`FLET6026`), the bytecode against the game's host, the declared rights against the code and the policy
+(`FLET6027`), and the verifier. `frog build --mod` builds a mod against the description a game exports
+(`FrogModApi`), whose stub functions fail with `FLET6028` outside the game.
+
+A mod runs on the runner the game's policy names for its server and its clients: the VM within an
+instruction budget, or native code that the game compiles from the verified bytecode through the C backend, without
+floating-point contraction, cached by the mod's digest, the compiler's version, the target and the flags, and ended
+past a time limit (`FLET6030`). A mod the asked runner cannot take runs on the VM, or is refused with `fallback = none`
+(`FLET6029`). Every runner gives the VM's output and error codes. A native mod's process is confined before the
+mod's first instruction, within the policy's memory limit: on Linux it confines itself (Landlock, then a seccomp
+filter that leaves only a computation's system calls), on Windows the runner starts it in an AppContainer with no
+capability and a job of one process, on macOS it enters the pure-computation sandbox. A process that cannot be
+confined runs nothing (`FLET6031`). Docs/MODS.md, "Confinement of native mods", gives the details.
+
+A native mod reaches the game's functions through its process's pipes: a host function the C backend has no C
+implementation of is called by name when its arguments and result are null, Bool, Int, Float or String, and the
+game runs the calls in order. Calls that return nothing go in batches (`batch`, 256 by default); a
+failing call stops the mod with the game's error, and the calls queued after it are not run. A mod that exchanges
+other values with the game runs on the VM.
 
 ## 16. Indicative Grammar
 

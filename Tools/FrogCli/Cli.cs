@@ -396,17 +396,17 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                     // Start from the newest version the project's forbid lines allow; refuse when none is.
                     FrogPackageIndex allowed = index with
                     {
-                        Versions = index.Versions.Where(version => forbids.FirstCapability(version.DeclaredCapabilities) is null).ToArray()
+                        Versions = index.Versions.Where(version => forbids.FirstCapability(version.RequiredCapabilities) is null).ToArray()
                     };
                     if (allowed.Latest is null)
                     {
-                        throw new FrogForbiddenException(name, forbids.FirstCapability(index.Latest.DeclaredCapabilities)!,
+                        throw new FrogForbiddenException(name, forbids.FirstCapability(index.Latest.RequiredCapabilities)!,
                             ["your project", name]);
                     }
                     if (allowed.Latest.Version != index.Latest.Version)
                     {
                         headline.Add(_out.Dim($"{name} {index.Latest.Version} needs " +
-                            $"'{forbids.FirstCapability(index.Latest.DeclaredCapabilities)?.Name}', which this project " +
+                            $"'{forbids.FirstCapability(index.Latest.RequiredCapabilities)?.Name}', which this project " +
                             $"forbids: started from {allowed.Latest.Version}."));
                     }
                     index = allowed;
@@ -741,10 +741,11 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     /// The host every frog command compiles and runs with: the standard library, the <c>http</c> module
     /// (a file opts in with <c>include http;</c>), and native libraries allowed — the project still has to
     /// list each one with a <c>native</c> line — with the files installed packages ship for this platform
-    /// mapped to their logical names.
+    /// mapped to their logical names. What a run may reach of the network, the files and the environment is
+    /// <paramref name="grants"/>: nothing unless given (<see cref="GrantsOf"/> reads the project's lines).
     /// </summary>
     private static FletHost CreateHost(TextWriter output, IReadOnlyList<FletNativeLibrary>? packageLibraries,
-        HttpFletModule http, string? platform = null, string? projectRoot = null)
+        HttpFletModule http, string? platform = null, string? projectRoot = null, FletRuntimeGrants? grants = null)
     {
         FletHostBuilder builder = new();
         // include "tavern.dlg" as tavern;  — a file of a language declared as data (Docs/DESIGN-LANG-WORKBENCH.md).
@@ -753,10 +754,12 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         // compilation still checks each platform the project's 'platforms' line targets.
         if (platform is not null)
             builder.ForPlatform(platform);
-        // LilyFrame's hosts read these capability lines (lilyframe-host/src/grants.rs); frog knows their names.
+        // LilyFrame's hosts read these capability lines (lilyframe-host/src/grants.rs); frog knows their names
+        // (net, fs, fs-read and env the compiler knows itself: frog grants them at run time, FletRuntimeGrants).
         foreach (string capability in Froglet.ProjectSystem.FletDeviceCapabilities.LilyFrameHostCapabilities)
             builder.AddCapability(capability);
         return builder
+            .UseGrants(grants ?? FletRuntimeGrants.None)
             .AddStandardLoweringHandlers()
             .AddModule(new StandardFletModule(output), exposeGlobally: true)
             .AddModule(http)
@@ -765,6 +768,9 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             .AddModule(new Froglet.StandardLibrary.Trace.StandardTraceModule())
             // std.process: the system's programs; a project requests it with 'capability process' (FLET4202).
             .AddModule(new Froglet.StandardLibrary.Process.StandardProcessModule())
+            // std.fs and std.env: files and variables, within the project's 'capability fs|fs-read|env' lines.
+            .AddModule(new Froglet.StandardLibrary.Files.StandardFsModule())
+            .AddModule(new Froglet.StandardLibrary.Files.StandardEnvModule())
             .AddForyModules()
             .AllowNativeLibraries(options =>
             {

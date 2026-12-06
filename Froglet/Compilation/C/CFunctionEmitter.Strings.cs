@@ -240,6 +240,8 @@ internal sealed partial class CFunctionEmitter
             default:
                 if (name is not null && CNativeFunctions.TryGet(name, arguments, out CNativeFunctions.Native? native))
                     return TryEmitTableNative(index, state, depth, arguments, native!, out reason);
+                if (name is not null && HostCalls)
+                    return TryEmitHostCall(index, name, state, depth, arguments, out reason);
                 reason = new FletCFallbackReason(
                     "FLETC1502",
                     $"The C backend has no C implementation of the host function '{name ?? "(unknown)"}' with " +
@@ -411,6 +413,7 @@ internal sealed partial class CFunctionEmitter
     private bool TryEmitPrint(int index, FlowState state, int depth, int arguments, out FletCFallbackReason? reason)
     {
         reason = null;
+        EmitHostFlushBeforePrint();
         int first = depth - arguments;
         for (int argument = 0; argument < arguments; argument++)
         {
