@@ -2,6 +2,7 @@ project std.trace {
     bundled
     description = "Mark, measure and report to the host's black box"
     license     = "Froglet"
+    tiers         vm, il, c, web
     modules       std.trace
     implementation {
         module = "Froglet.StandardLibrary.Trace.StandardTraceModule"

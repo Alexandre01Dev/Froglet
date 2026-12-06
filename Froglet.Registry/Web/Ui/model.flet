@@ -124,8 +124,8 @@ export record PackageModel {
 
 /// Its side card: nothing about installing, since nothing is installed.
 export record BundledMeta {
-    ships: String, license: String, capabilities: List<Capability>, platforms: String, modules: List<String>,
-    aliases: List<String>, owner: Link, keywords: List<Link>
+    ships: String, license: String, capabilities: List<Capability>, platforms: String, tiers: String, modules: List<String>,
+    aliases: List<String>, owner: Link, keywords: List<Link>, docs: String
 }
 
 export record BundledModel {

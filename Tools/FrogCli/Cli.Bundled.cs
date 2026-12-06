@@ -54,7 +54,7 @@ internal sealed partial class Cli
 
             FletBundledPackage package = FindBundled(spec.Split('@')[0]);
             _out.Line($"{_out.Bold(package.Name)} ships with Froglet {FrogVersion.Text}: nothing to install. {HowToUse(package)}");
-            _out.Line(_out.Dim($"  capabilities: {Capabilities(package)}   runs on: {Platforms(package)}"));
+            _out.Line(_out.Dim($"  capabilities: {Capabilities(package)}   runs on: {Platforms(package)}   compiles to: {FletBundledTiers.Describe(package)}"));
             _out.Line(_out.Dim($"  docs: frog doc {package.Name}"));
         }
 
@@ -157,6 +157,7 @@ internal sealed partial class Cli
                 ["aliases"] = new JsonArray([.. package.Aliases.Select(alias => (JsonNode)alias)]),
                 ["capabilities"] = new JsonArray([.. package.Capabilities.Select(capability => (JsonNode)capability)]),
                 ["platforms"] = new JsonArray([.. package.Platforms.Select(platform => (JsonNode)platform)]),
+                ["tiers"] = new JsonArray([.. package.Tiers.Select(tier => (JsonNode)tier)]),
             };
             if (withFiles)
                 entry["files"] = new JsonArray([.. package.Files.Order(StringComparer.Ordinal).Select(path => (JsonNode)path)]);
@@ -204,7 +205,7 @@ internal sealed partial class Cli
         if (package.Modules.Count > 0)
             _out.Line("  modules: " + string.Join(", ", package.Modules) +
                       (package.Aliases.Count > 0 ? $" (also {string.Join(", ", package.Aliases)})" : ""));
-        _out.Line($"  capabilities: {Capabilities(package)}   runs on: {Platforms(package)}");
+        _out.Line($"  capabilities: {Capabilities(package)}   runs on: {Platforms(package)}   compiles to: {FletBundledTiers.Describe(package)}");
         _out.Line($"  license: {package.License}");
     }
 

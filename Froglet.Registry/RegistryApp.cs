@@ -870,6 +870,12 @@ public static partial class RegistryApp
         // pre-releases, yanked versions left out; versions.js for pages read from file://, where fetch is refused.
         async Task<(string Json, List<string> Versions)?> VersionsOf(HttpContext context, string name)
         {
+            // A package that ships with Froglet has one version: the release this registry was built with.
+            if (BundledPackages.Shipped.Find(name) is not null)
+            {
+                List<string> release = [BundledPackages.Shipped.FrogletVersion];
+                return (JsonSerializer.Serialize(new { package = name, latest = release[0], versions = release }), release);
+            }
             if (!FletPackageMetadata.IsValidName(name))
                 return null;
             List<VersionRecord> all = await registry.Repository.VersionsAsync(name, c: context.RequestAborted);
@@ -899,11 +905,23 @@ public static partial class RegistryApp
         });
         app.MapGet("/docs/{name}/{version}/{**path}", async Task<IResult> (HttpContext context, string name, string version, string? path) =>
         {
-            if (!FletPackageMetadata.IsValidName(name))
+            FletBundledPackage? shipped = BundledPackages.Shipped.Find(name);
+            if (shipped is null && !FletPackageMetadata.IsValidName(name))
                 return await pages.NotFound(context, "No such package.");
             path = path?.TrimEnd('/');
             if (!string.IsNullOrEmpty(path) && (!BlobKeys.IsValid(path) || DocBuilder.IsReserved(path)))
                 return await pages.NotFound(context, "No such page.");
+            if (shipped is not null)
+            {
+                // Rendered from the catalog of this build, in memory (BundledDocs): one version, the release's.
+                if (version == "latest")
+                    return Results.Redirect(BundledDocs.Url(name, BundledPackages.Shipped.FrogletVersion) + (path ?? ""));
+                if (version != BundledPackages.Shipped.FrogletVersion)
+                    return await pages.NotFound(context, $"{name} ships with Froglet {BundledPackages.Shipped.FrogletVersion}: it has no version {version}.");
+                BundledDocs.Rendered rendered = BundledDocs.For(BundledPackages.Shipped, shipped, registry.Options.PublicUrl);
+                return await ServeDocs(context, name, version, path, DocListing.Read(rendered.Listing),
+                    key => Task.FromResult(BundledDocs.Get(rendered, key)), BlobCache.Short);
+            }
             if (version == "latest")
             {
                 PackageSummary? package = await registry.Repository.PackageAsync(name, context.RequestAborted);
@@ -942,17 +960,26 @@ public static partial class RegistryApp
                 }
                 listing = DocListing.Read(listingBytes!);
             }
+            return await ServeDocs(context, name, version, path, listing,
+                key => registry.Blobs.GetAsync(BlobKeys.Doc(name, version, key), context.RequestAborted), BlobCache.Immutable);
+        });
+
+        // A version's docs from its files, wherever they are kept: the blob store (a published version) or memory (a
+        // package that ships with Froglet); the same pages either way.
+        async Task<IResult> ServeDocs(HttpContext context, string name, string version, string? path, DocListing listing,
+            Func<string, Task<byte[]?>> get, BlobCache rawCache)
+        {
             path = (path ?? "").TrimEnd('/');
 
             async Task<SiteModels.DocNav?> NavigationAsync()
             {
-                byte[]? nav = await registry.Blobs.GetAsync(BlobKeys.Doc(name, version, "_nav.json"), context.RequestAborted);
+                byte[]? nav = await get("_nav.json");
                 return nav is null ? null : JsonSerializer.Deserialize<SiteModels.DocNav>(nav, DocBuilder.ModelJson);
             }
 
             async Task<IResult> Framed(string key, string title)
             {
-                byte[]? stored = await registry.Blobs.GetAsync(BlobKeys.Doc(name, version, key), context.RequestAborted);
+                byte[]? stored = await get(key);
                 if (stored is null || JsonSerializer.Deserialize<SiteModels.DocBody>(stored, DocBuilder.ModelJson) is not { } body)
                     return await pages.NotFound(context, "No such page.");
                 // The registry's own models (SafeMarkdown.Model for the Markdown), stored by DocBuilder.
@@ -970,22 +997,22 @@ public static partial class RegistryApp
             if (path == "search")
             {
                 string query = context.Request.Query["q"].ToString();
-                byte[]? index = await registry.Blobs.GetAsync(BlobKeys.Doc(name, version, "_search.json"), context.RequestAborted);
+                byte[]? index = await get("_search.json");
                 List<SearchEntry> entries = index is null ? [] : JsonSerializer.Deserialize<List<SearchEntry>>(index) ?? [];
                 return await pages.DocsPage(context, name, version, "Search", await NavigationAsync(),
                     DocSearch.Model(entries, query.Length > 100 ? query[..100] : query));
             }
             if (listing.Files.Contains(path) && DocBuilder.ContentTypeOf(path) is { } type)
             {
-                byte[]? content = await registry.Blobs.GetAsync(BlobKeys.Doc(name, version, path), context.RequestAborted);
+                byte[]? content = await get(path);
                 if (content is null)
                     return await pages.NotFound(context, "No such page.");
-                context.Response.Headers.CacheControl = BlobKeys.CacheControl(BlobCache.Immutable);
+                context.Response.Headers.CacheControl = BlobKeys.CacheControl(rawCache);
                 return Results.Bytes(content, type);
             }
             if (listing.Files.Contains(path + ".md"))
                 return await Framed("_page/" + path + ".md.json", path);
             return await pages.NotFound(context, "No such page.");
-        });
+        }
     }
 }

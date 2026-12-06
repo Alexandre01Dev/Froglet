@@ -2,6 +2,7 @@ project std.math {
     bundled
     description = "Square roots, trigonometry, exponentials, rounding, PI and E, the same on every backend"
     license     = "Froglet"
+    tiers         vm, il, c, web
     modules       std.math
     internal      nativemath
     implementation {

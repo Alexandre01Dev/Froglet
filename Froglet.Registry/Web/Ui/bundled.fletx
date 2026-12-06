@@ -85,6 +85,8 @@ fun MetaCard(model: m.BundledModel): Node {
         Section("Ships with", <div class={s.metaValue}>{meta.ships}</div>),
         Section("Capabilities", Capabilities(meta)),
         Section("Runs on", <div class={s.metaValue}>{meta.platforms}</div>),
+        Section("Compiles to", <div class={s.metaValue}>{meta.tiers}</div>),
+        Section("Docs", <div class={s.metaValue}><a href={meta.docs}>API reference</a></div>),
         Section("Modules", Words(meta.modules, "none: nothing to import"))
     ];
     if (meta.aliases.length > 0) {
