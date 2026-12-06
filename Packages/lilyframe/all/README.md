@@ -1,9 +1,9 @@
 # lilyframe.all
 
-LilyFrame's six native libraries for Froglet, added together:
+LilyFrame's native libraries for Froglet, added together:
 
 ```sh
-frog add lilyframe.all          # adds the six packages below; each is granted ffi (frog add asks)
+frog add lilyframe.all          # adds the five packages below; each is granted ffi (frog add asks)
 ```
 
 | Package | What it gives |
@@ -13,7 +13,9 @@ frog add lilyframe.all          # adds the six packages below; each is granted f
 | [lilyframe.ui](../ui/README.md) | the UI core's SVG engine: natural sizes, RGBA pictures |
 | [lilyframe.webview](../webview/README.md) | the life cycle that starts, suspends and unloads web views |
 | [lilyframe.host](../host/README.md) | the page host's settings, and page bundles laid out and read back |
-| [lilyframe.cronet](../cronet/README.md) | Chromium's network stack: versions, net error names, engines (no requests yet) |
+
+[lilyframe.cronet](../cronet/README.md) (Chromium's network stack) is not in 0.1.0: it is published, and joins the pack,
+once its library, liblfnet, is built for Linux and Windows.
 
 A pack carries no code: import the packages themselves (`import lilyframe.jsbridge.{World, open};`); `import
 lilyframe.all` is refused. What each one does not bind yet is in its README and in

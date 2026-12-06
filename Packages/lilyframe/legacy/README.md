@@ -5,7 +5,12 @@ Windows only, made from FrogEngine-Csharp's `LilyFrame.JsBridge/package` and `Li
 now `lilyframe.jsbridge` and `lilyframe.webview`. The 0.1.0 versions are not yanked: projects that lock them keep
 installing them.
 
-This folder holds their 0.1.1, the last version under each old name. It is 0.1.0 plus a deprecation notice, in the
+**The 0.1.1 versions were published, then yanked (2026-12-06).** A frog from before `project.pad` cannot read their
+manifest, so a project on `^0.1.0` with such a frog would have resolved a version it cannot install. 0.1.0 stays the
+version under each old name, and the registry's aliases send frogs with owners to the new packages. The folders are
+kept as what was published.
+
+This folder holds their 0.1.1. It is 0.1.0 plus a deprecation notice, in the
 description (what `frog search` shows), the README and the module's comment. Two choices, and why:
 
 - **The same native libraries as 0.1.0, byte for byte.** A project on `^0.1.0` gets 0.1.1 on its next `frog update`.
