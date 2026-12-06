@@ -45,4 +45,43 @@ public sealed partial class CBackendTests
         Assert.True(program.IsSuccess, program.FailureReason?.ToString());
         AssertTiersAgree(source);
     }
+
+    /// <summary>
+    /// A class field holding a payload-less enum, set in init and matched, as the self-hosted compiler's
+    /// Diagnostic.severity: FLETC1501 "no representation for 'FletDiagnosticSeverity'" before.
+    /// </summary>
+    [Fact]
+    public void AnEnumFieldOfAClassCompilesAsC()
+    {
+        const string source = """
+            enum Severity { Error, Warning, Hint }
+            class Note {
+                Severity severity;
+                String text;
+                init(severity: Severity, text: String) {
+                    this.severity = severity;
+                    this.text = text;
+                }
+            }
+            fun rank(note: Note): Int {
+                return match (note.severity) {
+                    Severity.Error => 2,
+                    Severity.Warning => 1,
+                    Severity.Hint => 0,
+                };
+            }
+            Note warning = Note(Severity.Warning, "w");
+            Note error = Note(Severity.Error, "e");
+            error.severity = Severity.Hint;
+            print(rank(warning), rank(error), warning.severity == Severity.Warning);
+            """;
+
+        Assert.Equal("""
+            1 0 true
+            status ok
+            """.ReplaceLineEndings("\n"), RunWholeProgramOnVm(source, out BytecodeModule module));
+        FletCCompilationResult program = new FletCCompiler(module, Host).CompileProgram();
+        Assert.True(program.IsSuccess, program.FailureReason?.ToString());
+        AssertTiersAgree(source);
+    }
 }

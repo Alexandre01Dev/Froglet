@@ -193,6 +193,9 @@ internal sealed partial class CObjectModel
                 ? null
                 : StructValueName(structDefinition.Id);
         }
+        // An enum a local holds as a tagged struct is kept in a field as its boxed cell, as the VM keeps it.
+        if (CValueModel.TryGetSumLayout(module, contract) is not null && CValueModel.TryGetBoxedEnum(module, contract) >= 0)
+            return "FrogletValue";
         return string.IsNullOrEmpty(contract) || IsRepresentableReference(module, contract)
             ? "FrogletValue"
             : null;
