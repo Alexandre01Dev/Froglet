@@ -61,6 +61,8 @@ public sealed class FrogPackageResolverTests
     [InlineData(">=2147483647", "2147483647.1.0", true)]
     [InlineData("<2147483647", "2147483646.9.9", true)]
     [InlineData("^1.2147483647.0", "1.2147483647.5", true)]
+    [InlineData("1.2147483647.0", "1.2147483647.0", true)]
+    [InlineData(">1.2147483647.0", "1.2147483647.1", true)]
     public void RangesFollowNpmSemantics(string range, string version, bool expected)
     {
         Assert.True(FletVersionRange.TryParse(range, out FletVersionRange? parsed, out string? error), error);
