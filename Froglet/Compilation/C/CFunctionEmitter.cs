@@ -973,8 +973,21 @@ internal sealed partial class CFunctionEmitter(
                         out string? converted, out reason))
                     return false;
 
-                // The result is retained before the epilogue releases the slot it came from, so the count
-                // the caller receives is one this function hands over rather than one it is still using.
+                // A stack slot that owns its value hands its count over: nothing reads the slot after the
+                // return, so retaining the result and releasing the slot in the epilogue would cancel out. The
+                // release is not free: on a cell that may be part of a cycle it makes the cell a candidate for
+                // the cycle collector, and an accessor such as `peek()` did that on every call.
+                if (string.Equals(converted, result, StringComparison.Ordinal) && !IsBorrowed(depth - 1) &&
+                    CValueModel.TryGetCType(module, typed.ReturnType) == "FrogletValue")
+                {
+                    _body.Append("    froglet_move(&").Append(ResultName).Append(", froglet_take(&")
+                        .Append(result).AppendLine("));");
+                    _body.Append("    goto ").Append(EpilogueLabel).AppendLine(";");
+                    return true;
+                }
+
+                // Otherwise the result is retained before the epilogue releases the slot it came from, so the
+                // count the caller receives is one this function hands over rather than one it is still using.
                 StoreInto(ResultName, typed.ReturnType, converted!, owned: false, movedFrom: null,
                     declare: false);
                 _body.Append("    goto ").Append(EpilogueLabel).AppendLine(";");
