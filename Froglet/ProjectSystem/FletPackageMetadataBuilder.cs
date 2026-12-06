@@ -106,7 +106,7 @@ internal sealed partial class FletPackageMetadataBuilder
                 _ => "FLET1517"
             }, keyword == "capabilities"
                 ? $"'capabilities' needs at least one of {string.Join(", ", FletCapabilities.All)}; a package that " +
-                  "reaches nothing outside the program has no 'capabilities' line."
+                  "reaches nothing outside the program declares no capabilities."
                 : $"'{keyword}' needs a value.", source, span);
             return;
         }
@@ -226,9 +226,10 @@ internal sealed partial class FletPackageMetadataBuilder
         if (parts.Length != 3 || !IsSourceUrl(parts[1]) || !IsUpstreamVersion(parts[2]))
         {
             diagnostics.Report("FLET1520",
-                "Expected 'upstream <source-url> <version>', for example " +
-                "'upstream https://sqlite.org/2024/sqlite-amalgamation-3460000.zip 3.46.0': an http(s) or git URL " +
-                "and the upstream version, without spaces.", source, span);
+                "Expected an upstream source URL and version, for example " +
+                "upstream { url = \"https://sqlite.org/2024/sqlite-amalgamation-3460000.zip\", version = \"3.46.0\" } " +
+                "(line format: 'upstream <source-url> <version>'): an http(s) or git URL and the upstream version, " +
+                "without spaces.", source, span);
             return;
         }
         if (_upstreams.Any(existing => string.Equals(existing.Url, parts[1], StringComparison.Ordinal)))
@@ -253,7 +254,7 @@ internal sealed partial class FletPackageMetadataBuilder
     {
         if (parts.Length < 3)
         {
-            diagnostics.Report("FLET1516", "Expected 'dependency <name> <version-range>', for example 'dependency json ^1.2.0'.",
+            diagnostics.Report("FLET1516", "Expected a dependency name and version range, for example dependencies { json = \"^1.2.0\" } (line format: 'dependency json ^1.2.0').",
                 source, span);
             return;
         }

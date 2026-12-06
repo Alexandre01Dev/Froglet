@@ -33,7 +33,9 @@ for _, expect in ipairs(vim.fn.glob(root .. '/Editors/Languages/*/corpus/expect.
   end
 end
 check(corpus_files >= 10, 'the corpus has ' .. corpus_files .. ' files')
-check(vim.filetype.match({ filename = '/work/froglet.fletproj' }) == 'json', 'froglet.fletproj is json')
+check(vim.filetype.match({ filename = '/work/project.pad' }) == 'fletproj', 'project.pad is fletproj')
+check(vim.filetype.match({ filename = '/work/other.pad' }) == 'fletproj', '.pad is fletproj')
+check(vim.filetype.match({ filename = '/work/froglet.fletproj' }) == 'fletproj', 'the legacy froglet.fletproj is fletproj')
 check(vim.filetype.match({ filename = '/work/std.fleti' }) == 'froglet', '.fleti is froglet')
 
 -- .fletx reads as Froglet until its markup exists.

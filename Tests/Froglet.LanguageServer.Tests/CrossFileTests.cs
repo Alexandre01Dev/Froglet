@@ -1,3 +1,4 @@
+using Froglet.ProjectSystem;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Froglet.LanguageServer.Tests.Harness;
@@ -20,7 +21,7 @@ public sealed class CrossFileTests : IDisposable
 
     public CrossFileTests()
     {
-        File.WriteAllText(Path.Combine(_project, "froglet.fletproj"), "include std\n");
+        File.WriteAllText(Path.Combine(_project, $"{FletProjectManifest.DefaultFileName}"), "include std\n");
     }
 
     public void Dispose()

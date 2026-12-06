@@ -27,61 +27,16 @@ internal sealed record TestFileOutcome(
 /// error. A test file that declares no test function is one test: its top-level code.
 /// </summary>
 /// <remarks>
-/// The same rules as the runner of the one-CLI branch (<c>FrogTestRunner</c>, lf/frog-one-cli, not merged
-/// when this was written); once it is, this class should give way to it.
+/// Which files and functions are tests is <see cref="FletTestConventions"/>, the rules <c>frog test</c>'s runner
+/// (<c>FrogTestRunner</c>) reads too; this class runs them with the server's own host, filter and limits.
 /// </remarks>
 internal static class ProjectTests
 {
-    public const string FileSuffix = "_test.flet";
-
     /// <summary>Each test's instruction budget: real work fits, a runaway loop fails in seconds.</summary>
     public const long DefaultInstructionBudget = 1_000_000_000;
 
     /// <summary>The most a client may ask for one test: about a minute of VM time, never hours.</summary>
     public const long MaxInstructionBudget = 10_000_000_000;
-
-    public static bool IsTestFile(string path)
-    {
-        string name = Path.GetFileName(path);
-        return name.EndsWith(FileSuffix, StringComparison.OrdinalIgnoreCase) && name.Length > FileSuffix.Length;
-    }
-
-    /// <summary><c>test</c>, <c>testGreeting</c>, <c>test_greeting</c>, <c>test2</c> are test names; <c>testament</c> is not.</summary>
-    public static bool IsTestFunctionName(string name)
-    {
-        if (!name.StartsWith("test", StringComparison.Ordinal))
-            return false;
-        if (name.Length == 4)
-            return true;
-        char next = name[4];
-        return char.IsAsciiLetterUpper(next) || char.IsAsciiDigit(next) || next == '_';
-    }
-
-    /// <summary>The test functions the file itself declares (imported functions are linked in too, and are not tests).</summary>
-    public static IReadOnlyList<FletFunction> TestFunctions(BytecodeModule module, out IReadOnlyList<string> skipped)
-    {
-        List<FletFunction> tests = [];
-        List<string> refused = [];
-        HashSet<string> seen = new(StringComparer.Ordinal);
-        foreach (FletFunction function in module.Functions.OrderBy(function => function.EntryPoint))
-        {
-            if (!IsTestFunctionName(function.Name) || !seen.Add(function.Name))
-                continue;
-            if (function.EntryPoint < 0 || function.EntryPoint >= module.Instructions.Count ||
-                module.Instructions[function.EntryPoint].SourceIndex != 0)
-            {
-                continue;
-            }
-            if (function.ParameterCount != 0)
-            {
-                refused.Add(function.Name);
-                continue;
-            }
-            tests.Add(function);
-        }
-        skipped = refused;
-        return tests;
-    }
 
     /// <summary>
     /// Compiles one test file and runs the tests whose name contains <paramref name="filter"/>, with native libraries only
@@ -105,7 +60,7 @@ internal static class ProjectTests
             return new TestFileOutcome(path, compilation.Diagnostics, [], []);
 
         BytecodeModule module = compilation.Module!;
-        IReadOnlyList<FletFunction> functions = TestFunctions(module, out IReadOnlyList<string> skipped);
+        IReadOnlyList<FletFunction> functions = FletTestConventions.TestFunctions(module, out IReadOnlyList<string> skipped);
         List<TestCaseOutcome> cases = [];
         IEnumerable<string?> names = functions.Count == 0 ? [null] : functions.Select(function => (string?)function.Name);
         foreach (string? name in names)

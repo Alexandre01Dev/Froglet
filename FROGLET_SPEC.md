@@ -832,10 +832,16 @@ conversion and concatenation may allocate.
 
 The current reference implementation provides `length`, `isEmpty`, `contains`, `startsWith`, `endsWith`, `indexOf`,
 `substring`, `replace`, `trim`, `toUpper`, and `toLower`. Search operations are ordinal. Methods that produce a new
-String are not real-time safe. String indexing remains planned work.
+String are not real-time safe. String indexing remains planned work. `utf8Length` is the number of bytes the String
+takes in UTF-8, a lone surrogate counting as U+FFFD (three bytes): the length a C function receiving the String
+measures (§14.6.2). `toUtf8` and `fromUtf8` (§13.7) convert to and from the bytes.
 
 Lists are mutable and ordered. The implemented members are `length`, `add`, `removeAt`, `contains`, `indexOf`,
-`clear`, `pop`, and `last`. Negative indexes count backward from the end for indexed reads, writes, and `removeAt`;
+`clear`, `pop`, `last`, `resize`, and `truncate`. `resize(length, fill)` makes the List `length` values long,
+removing the values past it or appending `fill` until it is; `truncate(length)` removes the values from position
+`length` on and leaves a shorter List as it is. A length below 0 or above the largest List (2147483591) is `FLET3002`,
+and `fill` is checked as `add`'s argument is. Both are mutations: a List being iterated refuses them, and a
+read-only view does not have them. Negative indexes count backward from the end for indexed reads, writes, and `removeAt`;
 `-1` selects the last value. Non-integer and out-of-range indexes produce `FLET2501`. A List is also Froglet's stack:
 `pop()` removes and returns the last value and `last` reads it without removing it; both are real-time safe, and both
 produce `FLET2507` on an empty List. There is no separate Stack type.
@@ -2040,6 +2046,7 @@ clamp(value, minimum, maximum)
 panic(message)
 assert(condition, message = "Assertion failed")
 now()            sleep(duration)          (the host clock, §10.3)
+toUtf8(text)     fromUtf8(bytes)          (UTF-8, §13.7)
 ```
 
 Every one of them but `sleep`, which needs the VM's scheduler (§10.3), runs on the virtual machine and on typed IL
@@ -2170,6 +2177,8 @@ trace.measure("physics", fun() {                 // a named phase around a block
 if (trace.report("the player asked")) {          // a report now; true when one is being written
     print("report written");
 }
+trace.plot("enemies", enemies.length);           // a number at this instant, under a name
+trace.frame();                                   // a frame ends here; trace.frame("physics") names a frame set
 ```
 
 `trace.measure(name, body)` takes the block as a function value, `fun() { … }`: Froglet's trailing blocks (§10) give a
@@ -2178,14 +2187,33 @@ call a List of children, not a block to run later. The phase ends on every way o
 `defer` (`FletTraceSynthesis`). Only the block's synchronous part is measured. `trace.measure` reached other than by a
 direct call (as a function value) fails with `FLET3307`.
 
+`trace.plot(name, value)` takes an Int or a Float. `trace.plot` and `trace.frame` are for a profiler: they are
+Tracy's plots and frame marks in an instrumented native program (`frog diagnose`, `frog run --native --tracy`:
+Docs/froglet/tracy.md), where `measure` is also a zone and `mark` a message.
+
 Where the calls go depends on the backend:
 - **Virtual machine and typed IL**: the `IFletTraceSink` the host installs on `StandardTraceModule` (its constructor or
-  its `Sink` property): `Mark(name, detail)`, `BeginMeasure(name)`, `EndMeasure()`, `Report(reason)`. Without a sink
+  its `Sink` property): `Mark(name, detail)`, `BeginMeasure(name)`, `EndMeasure()`, `Report(reason)`, and
+  `Plot(name, value)` and `Frame(name)`, which a sink may leave out (they do nothing by default). Without a sink
   every call does nothing and `report` answers false; a sink's exception never fails the program.
 - **Native library** (`frog build --lib`): the page host's operations 180 to 183 (c-abi.md, Pages); without a host, or
   with one that refuses them, nothing happens and `report` answers false. The 64 innermost nested measures are sent.
-- **Web build**: `performance.mark(name, { detail })`, and a mark plus `performance.measure` for a phase; `report`
-  answers false. Every call is guarded, so a page never throws because of tracing.
+  `plot` and `frame` have no host operation yet and do nothing there.
+- **Native program** (`frog run --native`): nothing, unless the build is instrumented for Tracy; `report` answers
+  false.
+- **Web build**: `performance.mark(name, { detail })`, and a mark plus `performance.measure` for a phase; a plot is a
+  mark whose detail is the value, a frame a mark named `frame` (or by its own name); `report` answers false. Every call is guarded, so a page never throws because of tracing.
+
+### 13.7 UTF-8
+
+`toUtf8(text)` returns a new `List<UInt8>` of the String's UTF-8 bytes, exactly the bytes a C function receiving the
+String reads (§14.6.2) — a lone surrogate encoded as U+FFFD, `EF BF BD` — except that U+0000 is kept as a zero byte
+rather than refused. `fromUtf8(bytes)` decodes a `List<UInt8>` into a new String, ill-formed UTF-8 becoming one
+U+FFFD per maximal subpart, .NET's rule and the native runtime's decoder's: `[237, 160, 128]` (an encoded surrogate)
+is three U+FFFD, `[240, 159, 144]` (a truncated four-byte sequence) one. An element outside 0 to 255, which the VM's
+unchecked `add` can leave in a `List<UInt8>`, is `FLET2005`. `text.utf8Length == toUtf8(text).length` for every
+String. All three run on the VM, in typed IL and natively with the same results; both functions allocate and are not
+real-time safe.
 
 ## 14. C# Bindings and Extension API
 
@@ -2406,9 +2434,33 @@ extern "physics" fun integrate(position: Vec2, velocity: Vec2, dt: Float): Vec2
 var length = root(pow(3.0) + pow(4.0));   // 5.0
 ```
 
-```ebnf
-externDecl = "extern", STRING, "fun", IDENTIFIER, "(", [parameters], ")", [":", typeRef], ["as", STRING] ;
+A library's declarations can be written once, in a block:
+
+```haxe
+extern "sqlite3" {
+    handle Connection close sqlite3_close_v2
+    const SQLITE_OK: Int32 = 0
+    const SQLITE_TRANSIENT: Pointer = -1
+    fun sqlite3_open_v2(filename: String, ref database: Connection, flags: Int32, vfs: String?): Int32
+    fun sqlite3_errmsg(database: Connection): String
+}
 ```
+
+```ebnf
+externDecl   = "extern", STRING, ( externFun | "{", { externMember }, "}" ) ;
+externFun    = "fun", IDENTIFIER, "(", [parameters], ")", [":", typeRef], ["as", STRING], ["free", STRING] ;
+externMember = ["export"], ( externFun
+                           | "handle", IDENTIFIER, "close", IDENTIFIER
+                           | "const", IDENTIFIER, ":", typeRef, "=", constantLiteral ) ;
+constantLiteral = ["-"], (INTEGER | FLOAT) | STRING | "true" | "false" ;
+```
+
+- A `fun` in a block is the one-line extern of the block's library: `extern "m" { fun cos(x: Float): Float }` and
+  `extern "m" fun cos(x: Float): Float` declare the same function, and declaring both is `FLET1207`. Members are
+  separated by newlines or `;`. `export extern "lib" { ... }` exports every member; `export` before one exports it.
+  `handle`, `close` and `const` are keywords only inside a block. Anything else there is `FLET1103`.
+- `handle Name close release` declares an opaque handle type of the block's library (§14.6.2, "Handles").
+- `const NAME: Type = literal` names a constant of the library (§14.6.2, "Constants").
 
 - The string after `extern` names the library (§14.6.3). `as "symbol"` binds to an exported C symbol other than the
   Froglet name, for a symbol that is not a valid or convenient Froglet name or that collides with one; the symbol
@@ -2416,7 +2468,7 @@ externDecl = "extern", STRING, "fun", IDENTIFIER, "(", [parameters], ")", [":", 
 - `extern` is a contextual keyword: it starts a declaration only when a string literal follows, so `extern` remains
   usable as an ordinary name.
 - An extern has no body. It is a module-scope declaration (`export extern ...` exports it); inside a function or a
-  block it is `FLET1854`.
+  block it is `FLET1854`, and so is an extern block.
 - Every parameter has an explicit type, and so does the result; an omitted result type means `Void`.
 - An extern **is a Froglet function**. Calls bind named arguments and defaults at the call site, arity and argument
   types are checked statically and at the parameter contracts at runtime, and the extern can be passed as a
@@ -2429,6 +2481,7 @@ externDecl = "extern", STRING, "fun", IDENTIFIER, "(", [parameters], ")", [":", 
 | `Bool` | `bool` | one byte, 0 or 1; any non-zero byte returned is `true` |
 | `Int8`, `Int16`, `Int32`, `Int` / `Int64` | `int8_t` … `int64_t` | |
 | `Byte` / `UInt8`, `UInt16`, `UInt32`, `UInt64` | `uint8_t` … `uint64_t` | a `UInt64` result above `Int64.MaxValue` is `FLET2003` on the VM, as any dynamic `UInt64` is |
+| `CLong`, `CULong` | `long`, `unsigned long` | aliases of `Int64` and `UInt64` on macOS and Linux, of `Int32` and `UInt32` on Windows, where C's `long` is 32 bits |
 | `Float32` | `float` | never widened to `double` on the way |
 | `Float` / `Float64` | `double` | |
 | `Void` (result only) | `void` | the call's value is `null` |
@@ -2438,6 +2491,9 @@ externDecl = "extern", STRING, "fun", IDENTIFIER, "(", [parameters], ")", [":", 
 | `String?` | `const char *` | `null` is `NULL`, both ways |
 | `Pointer` | `void *` | an opaque address only a native function produces; a `NULL` result is `FLET3105` |
 | `Pointer?` | `void *` | `null` is `NULL`, both ways |
+| a handle `H` of the block's library (parameter, result) | `T *` | the pointer the handle holds; a handle used after `dispose()` is `FLET3107`, a `NULL` result `FLET3105` |
+| `H?` | `T *` | `null` is `NULL`, both ways |
+| `ref h: H` (parameter only) | `T **` | the handle's pointer, `NULL` while it holds none; what the library writes there is the handle's afterwards |
 | `ref x: T`, `T` a number type, `Bool` or `Pointer[?]` (parameter only) | `T *` | an out or in-out parameter: `ref n: Int` is `int64_t *`, `ref p: Pointer?` is `void **` |
 | `ref xs: List<T>` (parameter only) | `T *` | the elements **without** their count, for a function that takes the count elsewhere |
 
@@ -2454,8 +2510,55 @@ pointer to `void free(void *)` from the same library, exactly once, and never a 
 **Pointers.** `Pointer` is a built-in type for a C handle — `sqlite3 *`, a C++ object, a Rust `Box`. Nothing but a
 `Pointer` is assignable to one and it has no literal, constructor, member or arithmetic (`Pointer p = 5`,
 `Int a = p` and `p + 1` are compile errors); it is compared, stored and handed back. At runtime it is erased to its
-address as an `Int`, as a newtype is to its underlying type, so `str` shows the address. A facade wraps each handle
-in a `Disposable` class whose `dispose` releases it with the library's own function.
+address as an `Int`, as a newtype is to its underlying type, so `str` shows the address. A handle declared in an
+extern block (below) is the `Disposable` class a facade would otherwise write around a `Pointer`.
+
+**Handles.** `handle Connection close sqlite3_close_v2` declares `Connection`, a `Disposable` class of the module (an
+exported one when the member is exported) that holds one pointer of the library and nothing else. `Connection()` holds
+none. An extern of the same block, or of another block of the same library in the module, takes and returns it in place
+of a `Pointer`:
+
+- a `Connection` parameter passes the pointer it holds; a `Connection?` parameter passes `NULL` for `null`;
+- a `Connection` result is a new `Connection` holding the returned pointer (`FLET3105` for `NULL`), a `Connection?`
+  result is `null` for `NULL`;
+- a `ref database: Connection` parameter is the `sqlite3 **` an open function fills: the call is given the handle
+  itself, without `ref` (`sqlite3_open_v2(path, connection, flags, null)`), its pointer — `NULL` while it holds none —
+  is passed by address, and what the library leaves there is what the handle holds afterwards, `NULL` included. What
+  was there before is replaced, as in C: pass a handle that holds nothing.
+
+`dispose()` passes the pointer to the release function once — `void release(T *)`, or any result, which is dropped —
+and forgets it; a second `dispose()` does nothing, so `using` and an explicit `dispose()` combine. Passing a handle
+that holds no pointer (disposed, or never filled) to a non-`ref` parameter is the runtime error `FLET3107`, before the
+library is called, on every backend. The release function may also be declared as a `fun` of the block taking the
+handle (`fun sqlite3_close_v2(database: Connection): Int32`): calling it releases and forgets the pointer as
+`dispose()` does, gives the C result, and is itself a use (`FLET3107` once released).
+
+The pointer is private: nothing but the handle's own functions reads it, and a handle is neither a `Pointer` nor
+another handle — `Connection` and `Statement` of one library are two types, so passing one for the other is a
+compile error, as `Pointer` for either is. A handle crosses only as itself, and only to its own library: a handle of
+another library, `ref h: H?`, `List<H>` or any handle in a type argument, a handle result with `free`, two handles
+of one name and a handle named after a built-in type are `FLET1860`, reported on the declaration that misuses it; a
+record with a handle field is `FLET1852`, as a record with any non-scalar field is. A handle result is a new owner each time, so a function that returns a pointer it does not hand over
+(`void *memset(void *, int, size_t)` returns its argument) is declared returning `Pointer`, never the handle — two
+handles holding one pointer release it twice. Handles add no code to the native call itself: a handle is an ordinary
+Froglet object around a `Pointer`, and the three backends call the same C signature as for `Pointer`.
+
+**Constants.** `const SQLITE_ROW: Int32 = 100` in a block names a number the library defines. It is a literal written
+at every use — its type is the declared one, it is never a variable (assigning it is `FLET1206`), a local of the same
+name shadows it, and it exists in a module that cannot run top-level code, such as an included one. Its type is
+`Bool`, a number type or `String`, its value a literal of that type in range, a negated number included; anything
+else — an expression, an out-of-range value, an unsupported type, two constants of one name — is `FLET1861`.
+A `Pointer` constant is the one way to name a sentinel address, C's `((void *)-1)` for `SQLITE_TRANSIENT`: a non-zero
+integer literal, `0` being `NULL` (`Pointer?` and `null` say that). It is not arithmetic: no expression can compute a
+Pointer. Constants are private to their module for now (`export const` is `FLET1861`): a facade exports the functions
+that use them.
+
+**`long`.** `CLong` and `CULong` are C's `long` and `unsigned long`, whose width the platform decides: 64 bits on
+macOS and Linux, 32 on Windows. They are aliases of the integer type of that width on the platform that compiles and
+runs the program, so they cross as that type and have its range and contract — a value that needs 64 bits is
+`FLET2005` on Windows. A program meant for both keeps such values within 32 bits or checks them. The native backend
+computes with `UInt64` only as a value crossing to and from a library, so a `CULong` read as an `Int` is a checked
+conversion (`FLET2005` above `Int64.MaxValue`) and arithmetic on it is done after that conversion.
 
 **Out-parameters.** A `ref` parameter is one C pointer to the argument's storage, written back when the call returns:
 natively the variable's own address, on the VM and in IL a cell holding its value, stored back through the
@@ -2530,7 +2633,7 @@ the process down. Calling native code is therefore opt-in, twice:
   process the library is loaded into. Without it every `extern` declaration is `FLET1850`, and
   `FletHost.AllowsNativeLibraries` is false. A module compiled on another host still cannot call native code on
   this one: the call fails with `FLET3101`.
-- **The project** lists each library its code may load, when the compilation is governed by `froglet.fletproj`:
+- **The project** lists each library its code may load, when the compilation is governed by `project.pad`:
 
   ```text
   include std
@@ -2561,7 +2664,8 @@ declaration, never a crash, and the next call tries again:
 | `FLET3102` | the library could not be loaded; the message lists every file tried |
 | `FLET3103` | the library does not export the symbol |
 | `FLET3104` | the runtime cannot generate the native call stub (no dynamic code, e.g. NativeAOT) |
-| `FLET3105` | the library returned `NULL`, or left it in a `ref Pointer`, where the declaration promises a String or a Pointer |
+| `FLET3105` | the library returned `NULL`, or left it in a `ref Pointer`, where the declaration promises a String, a Pointer or a handle |
+| `FLET3107` | a handle that holds no pointer — disposed, released, or never filled — was passed to the library |
 
 Libraries are never unloaded: a function pointer held by generated code has no owner that could know its last
 call has returned.
@@ -2643,8 +2747,7 @@ platform. Those names carry function ids and change when the module does; `frog 
 
 Records with nested fields, structs passed by pointer and records holding a `String` or a `Pointer`, callbacks
 (a Froglet function as a C function pointer), variadic functions such as `printf` or `curl_easy_setopt`, strings
-written back through `char **`, C types whose width depends on the platform (`long`), and calling conventions other
-than the platform's C one. `Docs/froglet/ffi-ownership.md` says what each of these needs. Extern calls are not checked by the real-time validator: an extern called from a
+written back through `char **`, exported extern constants, and calling conventions other than the platform's C one. `Docs/froglet/ffi-ownership.md` says what each of these needs. Extern calls are not checked by the real-time validator: an extern called from a
 real-time callback is trusted to be real-time safe.
 
 ### 14.7 Native Functions with Type Parameters
@@ -2744,8 +2847,25 @@ dependencies, and native module type imports remain future work.
 
 ### 15.1 Project Manifest, Auto-Includes, and Startup
 
-A physical Froglet entry file discovers the nearest `froglet.fletproj` file in its directory or a parent directory.
-The manifest is line-oriented:
+A physical Froglet entry file discovers the nearest `project.pad` file in its directory or a parent directory; in a
+folder without one, a `froglet.fletproj` (the manifest's former name) is read instead, with warning `FLET1523`, until
+the line format's end of support. A `.pad` file is never a source module. The manifest is one declarative block in Froglet's syntax, data only (`Docs/MANIFEST.md` gives its grammar, its
+limits and where every declaration of this section goes):
+
+```froglet
+project game {
+    // Native modules made visible in every source module.
+    include std, core
+    features { core.ecs = [runtime] }
+    startup { file = "Scripts/Game.flet", function = main }
+}
+```
+
+Each entry of the block is the declaration of the line format below that it replaces: a property `key = value`, a
+nested block `key { … }`, or a statement `key a, b`. A malformed block is `FLET1522`, a known key in the wrong shape
+`FLET1524`, a limit exceeded `FLET1525`; every other check is the declaration's own, reported at the value. The
+**line format** that follows is still read, with the warning `FLET1523`, until **2027-03-31**; `frog migrate`
+converts a manifest, comments included. Its grammar is kept here as the meaning of each declaration:
 
 ```text
 # Native modules made visible in every source module.
@@ -2880,8 +3000,8 @@ host by id; a manifest referencing an unknown, incompatible, or insufficiently a
 the parser, the type checker, or any backend. The VM, the IL backend, and the future AOT backend compile only the
 lowered standard tree; no backend knows any extension keyword.
 
-The standalone runner accepts either a `.flet` or `.fletproj` input. A direct `.flet` remains an explicit entry and
-does not inherit the manifest startup selection. A `.fletproj` requires `startup`; `--root`, `--function`, and
+The standalone runner accepts either a `.flet` or a manifest (`project.pad`, or the legacy `froglet.fletproj`) as input. A direct `.flet` remains an explicit entry and
+does not inherit the manifest startup selection. A manifest requires `startup`; `--root`, `--function`, and
 `--event` override its kind while retaining its file. `--arg` values are parsed against function or event parameter
 types. The VM and typed IL module backends preserve the same initialization-before-invocation behavior.
 
@@ -2966,7 +3086,7 @@ A project can depend on Froglet libraries published to a registry, and publish i
 (`Tools/FrogCli`) resolves, installs and publishes; the compiler only reads its results. The complete reference —
 commands, registry protocol, archive format — is `Docs/PACKAGES.md`.
 
-**Manifest.** The package lines extend `froglet.fletproj`:
+**Manifest.** The package lines extend `project.pad`:
 
 ```text
 name        json                      # lowercase identifier, not a keyword; also the import root
@@ -2994,7 +3114,9 @@ reads the names, which authorize the library for `extern` (§14.6), and nothing 
 `Docs/PACKAGES.md` (Native libraries) has the rules. Diagnostics: `FLET1513` name, `FLET1514`
 version, `FLET1515` language version, `FLET1516` dependency, `FLET1512` native line (shared with the `native
 <library>` authorization form of the C FFI), `FLET1517` repeated or empty metadata line, `FLET1518` registry,
-`FLET1519` capabilities, `FLET1520` upstream (an http(s), git or ssh URL and a version; repeatable).
+`FLET1519` capabilities, `FLET1520` upstream (an http(s), git or ssh URL and a version; repeatable); for the
+project block (`Docs/MANIFEST.md`), `FLET1522` syntax, `FLET1523` the line format (a warning until 2027-03-31),
+`FLET1524` a key in the wrong shape, `FLET1525` a limit exceeded.
 `FletProjectManifest.ParsePackageManifest` reads a dependency's manifest tolerantly, skipping host-claimed
 directive lines.
 
@@ -3130,12 +3252,12 @@ FLET1501 invalid project-manifest declaration or module name
 FLET1502 duplicate project auto-include
 FLET1503 project manifest cannot be read
 FLET1504 auto-included native module is not registered by the host
-FLET1507 invalid feature authorization in froglet.fletproj
-FLET1508 duplicate feature authorization in froglet.fletproj
+FLET1507 invalid feature authorization in project.pad
+FLET1508 duplicate feature authorization in project.pad
 FLET1512 invalid or duplicate native library line
-FLET1513 invalid package name in froglet.fletproj
-FLET1514 invalid package version in froglet.fletproj
-FLET1515 invalid or unsupported Froglet language version in froglet.fletproj
+FLET1513 invalid package name in project.pad
+FLET1514 invalid package version in project.pad
+FLET1515 invalid or unsupported Froglet language version in project.pad
 FLET1516 invalid, duplicate or self-referencing dependency
 FLET1517 repeated or empty package metadata line
 FLET1518 invalid registry line
@@ -3173,7 +3295,7 @@ FLET1743 package id, name or identifier outside its strict alphabet
 FLET1744 package redefines or shadows a core keyword or the built-in @allow
 FLET1745 two packages claim the same syntax keyword or annotation name
 FLET1746 extension lowering exceeded its expansion budget, or generated text too long
-FLET1602 feature is not authorized by froglet.fletproj
+FLET1602 feature is not authorized by project.pad
 FLET1603 feature requires an ungranted permission
 FLET1604 feature requires a missing include module
 FLET1605 incompatible features are active together
@@ -3284,7 +3406,7 @@ rest with a diagnostic at the source line:
 One source tree builds for every target (§15.3). This section adds the operating systems: how a project names the
 platforms it ships on, how code that differs from one platform to another is written and checked, and how the
 settings the systems require — permissions and their reasons, identity, the files a store reads — come from
-`froglet.fletproj`.
+`project.pad`.
 
 Three axes, decided at different times:
 
@@ -3558,7 +3680,7 @@ Two manifest words, two questions:
 
 - `capabilities` (§15.1.2) says what a **package's code** may reach — a supply-chain rule, checked when compiling.
 - `capability` says what an **application** asks of the system it runs on — the user's approval, a permission
-  prompt, the declarations a store reads. LilyFrame's hosts already read these lines from `froglet.fletproj`
+  prompt, the declarations a store reads. LilyFrame's hosts already read these lines from `project.pad`
   (`capability fs <folder>`, `capability net <origin>…`, `capability pty`; `lilyframe-host/src/grants.rs`): a line
   is a request, granted only once the user approves it.
 
@@ -3739,7 +3861,7 @@ A Windows executable, a `.deb`, an AppImage and a tarball declare nothing: their
 microphone or the position for all desktop applications at once, in the system's settings. The web build declares
 nothing either: the browser asks at run time.
 
-**(d) Fragments.** What the manifest cannot say goes in `platforms/<platform>/`, beside `froglet.fletproj`:
+**(d) Fragments.** What the manifest cannot say goes in `platforms/<platform>/`, beside `project.pad`:
 
 | File | Merged how |
 |---|---|
@@ -3784,7 +3906,7 @@ compiler reads the lines; `frog` reads the fragments, at `frog check` and `frog 
 - On `FLET4122` and `FLET4121` it offers three fixes: **Implement for linux** (adds `@platform(linux)` and the base's
   signature after the group's last variant, with a body that calls `panic("not implemented on linux")`),
   **Implement in a new file** (creates `camera.linux.flet` with the contract's exports and the same bodies), and
-  **Remove linux from platforms** (edits `froglet.fletproj`). On `FLET4140` it adds the missing arm.
+  **Remove linux from platforms** (edits `project.pad`). On `FLET4140` it adds the missing arm.
 - It completes platform names in `@platform(…)`, in arms and in the `platforms` line, capability names, and each
   platform's keys; code for a platform that is not targeted is shown faded (`FLET4110`).
 
@@ -3835,7 +3957,7 @@ whenPlatform       = "when", "platform", "{", separators,
                      platformArm, {matchSeparator, platformArm}, [matchSeparator], "}" ;
 platformArm        = (platformName, {",", platformName} | "_"), "=>", (block | expression) ;
 
-(* froglet.fletproj, one declaration per line; WORD is a run of non-blanks or a double-quoted string *)
+(* project.pad, one declaration per line; WORD is a run of non-blanks or a double-quoted string *)
 platformsLine      = "platforms", platformName, {platformName} ;
 capabilityLine     = "capability", NAME, {WORD} ;
 appLine            = "app", KEY, WORD, {WORD} ;
@@ -3981,8 +4103,12 @@ typeFirstVariableDecl
                   "=", expression ;
 functionDecl    = ["async"], "fun", IDENTIFIER, [typeParameters], "(", [parameters], ")",
                   [":", typeRef], block ;       (* async is contextual; see §10.1 *)
-externDecl      = "extern", STRING, "fun", IDENTIFIER, "(", [parameters], ")",
-                  [":", typeRef], ["as", STRING] ;   (* module scope only; see §14.6 *)
+externDecl      = "extern", STRING, (externFun | "{", {externMember}, "}") ;   (* module scope only; §14.6 *)
+externFun       = "fun", IDENTIFIER, "(", [parameters], ")", [":", typeRef], ["as", STRING],
+                  ["free", STRING] ;
+externMember    = ["export"], (externFun | "handle", IDENTIFIER, "close", IDENTIFIER
+                  | "const", IDENTIFIER, ":", typeRef, "=", ["-"], (INTEGER | FLOAT) | STRING
+                  | "true" | "false") ;
 parameters      = parameter, {",", parameter} ;
 parameter       = ["ref"], IDENTIFIER, [":", typeRef], ["=", expression] ;
 typeRef         = IDENTIFIER, ["<", typeRef, {",", typeRef}, ">"], ["?"]

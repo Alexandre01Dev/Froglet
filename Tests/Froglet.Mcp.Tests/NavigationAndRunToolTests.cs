@@ -1,3 +1,4 @@
+using Froglet.ProjectSystem;
 using System.Text.Json.Nodes;
 using Froglet.LanguageServer.Mcp;
 using Froglet.Mcp.Tests.Harness;
@@ -17,7 +18,7 @@ public sealed class NavigationAndRunToolTests : IDisposable
 
     private void WriteProject()
     {
-        _folder.Write("froglet.fletproj", "include std\n");
+        _folder.Write($"{FletProjectManifest.DefaultFileName}", "include std\n");
         _folder.Write("game/math.flet",
             "/// True when the value is odd.\nexport fun isOdd(value: Int): Bool {\n    return value % 2 != 0\n}\n");
         _folder.Write("main.flet", "import game.math.isOdd\nvar total = 3\nprint(isOdd(total))\nprint(isOdd(4), total)\n");
@@ -155,7 +156,7 @@ public sealed class NavigationAndRunToolTests : IDisposable
     [Fact]
     public async Task TestsRunWithTheirOutputsAndFailures()
     {
-        _folder.Write("froglet.fletproj", "include std\n");
+        _folder.Write($"{FletProjectManifest.DefaultFileName}", "include std\n");
         _folder.Write("math_test.flet",
             "fun testAdds() {\n    print(\"adding\")\n    if (1 + 1 != 2) {\n        throw Error(\"MATH\", \"broken\")\n    }\n}\n" +
             "fun test_fails() {\n    throw Error(\"EXPECTED\", \"this one fails\")\n}\n" +

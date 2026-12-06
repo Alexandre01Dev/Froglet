@@ -153,6 +153,9 @@ public sealed record FrogInstallReport(
     /// <summary>Newer versions the cooldown held back.</summary>
     public IReadOnlyList<FrogHeldBackVersion> HeldBack { get; init; } = [];
 
+    /// <summary>Packages kept at an older version because the newest that fits declares a capability the project forbids.</summary>
+    public IReadOnlyList<FrogForbiddenVersion> KeptBack { get; init; } = [];
+
     /// <summary>Every native library the install made loadable on this platform, and how.</summary>
     public IReadOnlyList<FrogNativeOutcome> Natives { get; init; } = [];
 
@@ -185,8 +188,11 @@ public static class FrogInstaller
         IFrogRegistry registry = FrogGitSources.Wrap(request.Registry, request.Git, request.Cache, roots, current);
         FrogGitSources? git = registry as FrogGitSources;
 
+        FletProjectForbids forbids = project.Manifest.Forbids;
+        // A lock that holds a package the manifest now forbids is resolved again: an older version may be allowed.
         bool mustResolve = current is null || !current.MatchesManifest(roots) || request.Update is not null ||
-                           request.Exact is { Count: > 0 };
+                           request.Exact is { Count: > 0 } ||
+                           current.Packages.Any(locked => forbids.Refuses(locked.Name, locked.GrantedCapabilities) is not null);
         FletDependencyLock resolved;
         FrogResolution? resolution = null;
         if (mustResolve)
@@ -212,6 +218,7 @@ public static class FrogInstaller
                 Cooldown = request.Cooldown,
                 Now = request.Now ?? DateTimeOffset.UtcNow,
                 Exact = request.Exact ?? new Dictionary<string, string>(),
+                Forbids = forbids,
                 IndexRead = (read, known, name) =>
                     request.Progress?.Report(FrogPhase.Resolve, Math.Min(0.95, read / (double)Math.Max(known + 1, 2)), name)
             }, cancellationToken).ConfigureAwait(false);
@@ -229,15 +236,14 @@ public static class FrogInstaller
             throw new FrogPackageException(
                 current is null
                     ? $"There is no {FletPackageLayout.LockFileName}, and --frozen requires one."
-                    : $"{FletPackageLayout.LockFileName} is out of date with froglet.fletproj, and --frozen forbids changing it.",
+                    : $"{FletPackageLayout.LockFileName} is out of date with {FletProjectManifest.DefaultFileName}, and --frozen forbids changing it.",
                 "Run 'frog install' without --frozen, then commit the new lock.");
         }
 
         Dictionary<string, string> state = ReadState(project);
         List<FletLockedLibrary> toInstall = resolved.Packages
             .Where(package => !state.TryGetValue(package.Name, out string? integrity) || integrity != package.Integrity ||
-                              !File.Exists(Path.Combine(FletPackageLayout.PackageDirectory(project.Directory, package.Name),
-                                  FletProjectManifest.DefaultFileName)))
+                              !FletProjectManifest.ExistsIn(FletPackageLayout.PackageDirectory(project.Directory, package.Name)))
             .ToList();
 
         // Download (or take from the cache) everything first: nothing is unpacked until every
@@ -345,6 +351,7 @@ public static class FrogInstaller
             Granted = granted,
             Notices = notices,
             HeldBack = resolution?.HeldBack ?? [],
+            KeptBack = resolution?.Forbidden ?? [],
             Natives = natives.Outcomes,
             CargoGranted = natives.CargoGranted
         };
@@ -434,6 +441,7 @@ public static class FrogInstaller
         foreach (FletLockedLibrary package in resolved.Packages)
         {
             IReadOnlyList<string> declared = DeclaredCapabilities(project, package, archives);
+            CheckForbids(project.Manifest.Forbids, resolved, package, declared, archives);
             FrogPublishedVersion? published = resolution?.Packages.FirstOrDefault(entry => entry.Name == package.Name)?.Published;
             if (published is not null && !published.DeclaredCapabilities.SequenceEqual(declared))
             {
@@ -458,6 +466,55 @@ public static class FrogInstaller
         if (asks.Count > 0 && request.ConfirmCapabilities?.Invoke(asks) != true)
             throw new FrogCapabilityException(asks);
         return (new FletDependencyLock(resolved.Requires, packages), granted);
+    }
+
+    /// <summary>
+    /// Refuses, before anything is unpacked, a package the project's <c>forbid</c> lines exclude: by name, by a capability
+    /// its archive's manifest declares (the index may have said nothing, or lied), or by a forbidden module its sources
+    /// name. No flag and no prompt gets past it; only the manifest does.
+    /// </summary>
+    private static void CheckForbids(FletProjectForbids forbids, FletDependencyLock graph, FletLockedLibrary package,
+        IReadOnlyList<string> declared, Dictionary<string, byte[]> archives)
+    {
+        if (forbids.IsEmpty)
+            return;
+        FletForbid? forbid = forbids.Refuses(package.Name, declared);
+        if (forbid is null && archives.TryGetValue(package.Name, out byte[]? archive) &&
+            forbids.Entries.Any(entry => entry.Kind == FletForbidKind.Module))
+        {
+            forbid = FrogSourceScan.ModulesInArchive(archive).Select(forbids.Module).FirstOrDefault(found => found is not null);
+        }
+        if (forbid is not null)
+            throw new FrogForbiddenException(package.Name, forbid, ChainTo(graph, package.Name));
+    }
+
+    /// <summary>How <paramref name="name"/> comes into <paramref name="graph"/>: "your project", "a 1.0.0", …, the package.</summary>
+    internal static IReadOnlyList<string> ChainTo(FletDependencyLock graph, string name)
+    {
+        Dictionary<string, string?> parent = new(StringComparer.Ordinal);
+        Queue<string> pending = new();
+        foreach (string root in graph.Requires.Keys.Order(StringComparer.Ordinal))
+        {
+            if (parent.TryAdd(root, null))
+                pending.Enqueue(root);
+        }
+        while (pending.Count > 0)
+        {
+            string current = pending.Dequeue();
+            if (current == name)
+                break;
+            foreach (string dependency in (graph.Find(current)?.Dependencies.Keys ?? []).Order(StringComparer.Ordinal))
+            {
+                if (parent.TryAdd(dependency, current))
+                    pending.Enqueue(dependency);
+            }
+        }
+        List<string> chain = [];
+        for (string? step = parent.ContainsKey(name) ? name : null; step is not null; step = parent[step])
+            chain.Add(graph.Find(step) is { } locked ? $"{step} {locked.Version}" : step);
+        chain.Add("your project");
+        chain.Reverse();
+        return chain;
     }
 
     /// <summary>The packages of <paramref name="graph"/> reachable from <paramref name="roots"/>, roots included.</summary>
@@ -492,7 +549,7 @@ public static class FrogInstaller
         }
         else
         {
-            path = Path.Combine(FletPackageLayout.PackageDirectory(project.Directory, package.Name), FletProjectManifest.DefaultFileName);
+            path = FletProjectManifest.PathIn(FletPackageLayout.PackageDirectory(project.Directory, package.Name));
             text = File.ReadAllText(path);
         }
         FletProjectManifestResult result = FletProjectManifest.ParsePackageManifest(text, path);
@@ -553,7 +610,7 @@ public static class FrogInstaller
 
     private static string? InstalledVersion(string folder)
     {
-        string manifest = Path.Combine(folder, FletProjectManifest.DefaultFileName);
+        string manifest = FletProjectManifest.PathIn(folder);
         return File.Exists(manifest)
             ? FletProjectManifest.ParsePackageManifest(File.ReadAllText(manifest), manifest).Manifest?.Package.Version?.ToString()
             : null;
@@ -561,7 +618,7 @@ public static class FrogInstaller
 
     private static void VerifyExtracted(string folder, FletLockedLibrary package)
     {
-        string manifestPath = Path.Combine(folder, FletProjectManifest.DefaultFileName);
+        string manifestPath = FletProjectManifest.PathIn(folder);
         FletProjectManifestResult result = FletProjectManifest.ParsePackageManifest(
             File.Exists(manifestPath) ? File.ReadAllText(manifestPath) : "", manifestPath);
         FletPackageMetadata? metadata = result.Manifest?.Package;
@@ -650,8 +707,8 @@ public static class FrogPublisher
         if (package.Name is null || package.Version is null)
         {
             throw new FrogPackageException(
-                "This project is not a library yet: it needs 'name' and 'version' lines in froglet.fletproj.",
-                "Add for example the lines 'name my_package' and 'version 0.1.0'.");
+                $"This project is not a library yet: its {FletProjectManifest.DefaultFileName} needs a name and a version.",
+                "Write for example: project my_package { version = \"0.1.0\" }");
         }
 
         bool rootModule = File.Exists(Path.Combine(project.Directory, package.Name + ".flet"));
@@ -666,7 +723,7 @@ public static class FrogPublisher
 
         List<string> warnings = [];
         if (package.FrogletVersion is null)
-            warnings.Add("No 'froglet' line: add for example 'froglet 0.1' to state the language version the package targets.");
+            warnings.Add("No 'froglet' entry: add for example froglet = \"0.1\" to state the language version the package targets.");
         if (package.Description is null)
             warnings.Add("No 'description': it is what frog search shows.");
         foreach (FletNativeLibrary native in package.NativeLibraries)
@@ -687,7 +744,7 @@ public static class FrogPublisher
         // The registry applies the same rules to what it receives; checking here first means nothing is sent.
         FrogPublishRules.Validate(package, files);
         if (!FrogPublishRules.HasLicenseFile(files))
-            warnings.Add($"No LICENSE file: the 'license {package.License}' line is required, the full text is recommended.");
+            warnings.Add($"No LICENSE file: license = \"{package.License}\" is required, the full text is recommended.");
         return new FrogPackPreview(package.Name, package.Version.ToString(), archive, FrogArchive.Integrity(archive),
             files, warnings);
     }

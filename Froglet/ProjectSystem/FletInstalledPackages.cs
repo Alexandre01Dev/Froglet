@@ -130,7 +130,7 @@ public sealed class FletInstalledPackageSet
         if (!packageLock.MatchesManifest(declared))
         {
             diagnostics.Report("FLET1732",
-                $"{FletPackageLayout.LockFileName} does not match the dependencies of froglet.fletproj; run 'frog install'.",
+                $"{FletPackageLayout.LockFileName} does not match the dependencies of {FletProjectManifest.DefaultFileName}; run 'frog install'.",
                 manifestSource, declared.Count > 0 ? SpanOfLine(manifestSource, declared[0].Line) : anchor);
             return null;
         }
@@ -140,7 +140,7 @@ public sealed class FletInstalledPackageSet
         foreach (FletLockedLibrary locked in packageLock.Packages)
         {
             string root = FletPackageLayout.PackageDirectory(projectDirectory, locked.Name);
-            string packageManifestPath = Path.Combine(root, FletProjectManifest.DefaultFileName);
+            string packageManifestPath = FletProjectManifest.PathIn(root);
             if (!File.Exists(packageManifestPath))
             {
                 diagnostics.Report("FLET1733",
@@ -163,6 +163,19 @@ public sealed class FletInstalledPackageSet
                 diagnostics.Report("FLET1733",
                     $"The installed '{locked.Name}' is {metadata.Name ?? "?"} {metadata.Version?.ToString() ?? "?"}, " +
                     $"but {FletPackageLayout.LockFileName} pins {locked.Version}; run 'frog install'.", lockSource, anchor);
+                continue;
+            }
+
+            if (manifest.Forbids.Refuses(locked.Name, [.. metadata.Capabilities, .. locked.GrantedCapabilities]) is { } forbid)
+            {
+                string why = forbid.Kind == FletForbidKind.Package
+                    ? $"the project forbids package '{locked.Name}'"
+                    : $"it {(metadata.Capabilities.Contains(forbid.Name, StringComparer.Ordinal) ? "declares" : "is granted")} " +
+                      $"the '{forbid.Name}' capability ({FletCapabilities.Describe(forbid.Name)}), which the project forbids";
+                diagnostics.Report("FLET1747",
+                    $"Package '{locked.Name}' {locked.Version} is installed, but {why} ({forbid.Origin}). Remove the " +
+                    $"dependency that brings it in ('frog list' shows the chain) and run 'frog install', or edit that line.",
+                    manifestSource, FletProjectForbidsReader.SpanOfLine(manifestSource, forbid.Line));
                 continue;
             }
 

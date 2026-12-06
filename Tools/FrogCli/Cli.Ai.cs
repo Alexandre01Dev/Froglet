@@ -1,3 +1,4 @@
+using Froglet.ProjectSystem;
 using Froglet.LanguageServer.Mcp;
 using Froglet.LanguageServer.Mcp.Skills;
 using Froglet.Packages;
@@ -113,7 +114,7 @@ internal sealed partial class Cli
             _out.Dim($"MCP server: {command} {string.Join(' ', arguments)}"),
         ];
         if (report.Project.ManifestPath is null)
-            lines.Add(_out.Dim("No froglet.fletproj here: the skill describes loose files."));
+            lines.Add(_out.Dim($"No {FletProjectManifest.DefaultFileName} here: the skill describes loose files."));
         if (note is not null)
             lines.Add(_out.Dim(note));
         foreach (AgentFileReport file in new[] { report.Skill, report.McpConfiguration })

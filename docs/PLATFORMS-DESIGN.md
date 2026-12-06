@@ -43,7 +43,7 @@ one place.
 | `capability camera "reason"` | kept as is | LilyFrame already has the `capability` line, in the same form (words, double quotes, `off`). The word `capabilities` (plural) stays the package sandbox. |
 | `[ios]` sections | `ios <key> <value>` lines | The manifest is read line by line and the first word decides the line. For the web, FrogWeb already has `web target …` and `web route …`. |
 | `when platform`: the most specific wins | arms are disjoint | For declarations, "the most specific wins" comes from their number. In a `when`, overlapping arms would be read top-down like a `match`, and the reader would be misled. With disjoint arms the order no longer matters. |
-| two twin compilers | one Froglet compiler (C#) | `native/lilyframe-compiler` is LilyFrame's HTML/CSS compiler, not a Froglet compiler. I searched the 332 branches of LilyFrame and every repository on the VM: the Rust code only **reads** `froglet.fletproj` (`project.rs`, `grants.rs`) and loads the libraries `frog build --lib` produces. |
+| two twin compilers | one Froglet compiler (C#) | `native/lilyframe-compiler` is LilyFrame's HTML/CSS compiler, not a Froglet compiler. I searched the 332 branches of LilyFrame and every repository on the VM: the Rust code only **reads** `project.pad` (`project.rs`, `grants.rs`) and loads the libraries `frog build --lib` produces. |
 
 ## 1. What already exists (read on 2026-12-03)
 
@@ -92,7 +92,7 @@ one place.
 **LilyFrame (Rust, `origin/main` 4106db52):**
 
 - **`lilyframe-host/src/project.rs`**:
-  - it reads `froglet.fletproj`, but only `dependency` and `native <lib> <rid> <path>`;
+  - it reads `project.pad`, but only `dependency` and `native <lib> <rid> <path>`;
   - its `platform()` returns a RID `win`, `osx` or `linux`.
 - **`lilyframe-host/src/grants.rs`**:
   - it reads `capability <name> [words…]` lines (`fs`, `fs-read`, `pty`, `node`, `clipboard-*`, `trusted-bytecode`,
@@ -576,7 +576,7 @@ combination:
 ## 7. A complete example
 
 ```text
-# froglet.fletproj
+# project.pad
 name        notes
 version     1.4.0
 include     std

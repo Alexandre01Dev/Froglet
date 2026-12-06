@@ -2,12 +2,15 @@
 -- Froglet sources, interfaces, components and project files. MOSS has its own ftdetect/moss.lua (moss or css).
 vim.filetype.add({
   extension = {
+    dlg = "dialogue",
     fletx = "fletx",
     flet = "froglet",
     fleti = "froglet",
+    pad = "fletproj",
   },
   filename = {
-    ["froglet.fletproj"] = "json",
+    ["project.pad"] = "fletproj",
+    ["froglet.fletproj"] = "fletproj",
   },
   pattern = {
     [".*%.frogproj"] = "json",

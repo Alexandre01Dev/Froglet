@@ -36,9 +36,9 @@ function answer() {
 
 test("the static selector is the generated one: every contributed language the server analyses", () => {
   const selector = languages.staticSelector();
-  assert.deepEqual(selector.map((filter) => filter.language).sort(), ["fletx", "froglet", "froglet-interface", "moss"]);
+  assert.deepEqual(selector.map((filter) => filter.language).sort(), ["dialogue", "fletx", "froglet", "froglet-interface", "froglet-project", "moss"]);
   assert.ok(selector.every((filter) => filter.scheme === "file"));
-  assert.deepEqual(generated.servedLanguages.slice().sort(), ["fletx", "froglet", "froglet-interface", "moss"]);
+  assert.deepEqual(generated.servedLanguages.slice().sort(), ["dialogue", "fletx", "froglet", "froglet-interface", "froglet-project", "moss"]);
 });
 
 test("a language the server brought is claimed by its file patterns; known and unanalysed ones are not", () => {

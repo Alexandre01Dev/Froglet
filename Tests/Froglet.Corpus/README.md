@@ -2,7 +2,7 @@
 
 Self-contained Froglet programs used for differential testing: VM vs typed IL today, VM vs JS (Node) in
 phase A18 of LILYFRAME_PROMPT.md. Every program needs only the standard module (`std`, exposed globally),
-prints its results with `print`, and needs no engine host, native module or `froglet.fletproj`.
+prints its results with `print`, and needs no engine host, native module or `project.pad`.
 
 ## Layout
 

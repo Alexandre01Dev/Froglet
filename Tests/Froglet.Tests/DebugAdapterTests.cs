@@ -1,3 +1,4 @@
+using Froglet.ProjectSystem;
 using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -143,7 +144,7 @@ public sealed class DebugAdapterTests : IDisposable
     [Fact]
     public void Session_LaunchesAProjectThroughItsManifest()
     {
-        Write("froglet.fletproj", """
+        Write(FletProjectManifest.DefaultFileName, """
             include std
             startup game.flet function main
             """);

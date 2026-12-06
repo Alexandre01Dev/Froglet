@@ -439,6 +439,12 @@ internal sealed partial class CFunctionEmitter(
             return false;
 
         StringBuilder builder = new();
+        string zoneId = Name ?? CTypeNames.FunctionName(_function.Name, functionId);
+        if (Zone is { } zone)
+        {
+            builder.Append("FROGLET_ZONE_DECLARE(").Append(zoneId).Append(", ").Append(CStringLiteral(zone.Function))
+                .Append(", ").Append(CStringLiteral(zone.File)).Append(", ").Append(zone.Line).AppendLine(")");
+        }
         builder.Append(signature).AppendLine().AppendLine("{");
 
         // A parameter arrives borrowed from the caller, and this function's epilogue releases every slot it
@@ -510,6 +516,9 @@ internal sealed partial class CFunctionEmitter(
         if (dynamicParameters.Count > 0)
             builder.AppendLine();
         builder.Append(EmitCellPrologue()); // native-objects
+        if (Zone is not null)
+            builder.Append("    FROGLET_ZONE_ENTER(").Append(zoneId).AppendLine(");");
+        // Before the fuel check: its failure leaves through the epilogue, which leaves the zone.
         // Fuel (froglet-rt-mem.h): a function's entry takes 1, as FletIlBudgetMode.Safe charges it. Without
         // -DFROGLET_FUEL the condition is a constant 0 and the line compiles to nothing.
         // The program's entry point is a tick of its own: it starts with the world's whole budget.
@@ -536,10 +545,47 @@ internal sealed partial class CFunctionEmitter(
         foreach (string parameter in dynamicParameters)
             builder.Append("    froglet_release(&").Append(parameter).AppendLine(");");
         builder.Append(EmitObjectEpilogue()); // native-objects
+        if (Zone is not null)
+            builder.AppendLine("    FROGLET_ZONE_LEAVE();");
         builder.AppendLine(typed.ReturnType.IsVoid ? "    return;" : $"    return {ResultName};");
 
-        definition = builder.AppendLine("}").ToString();
+        builder.AppendLine("}");
+        // What follows the function is generated C again: the unit puts its own line number here.
+        if (Zone is not null)
+            builder.AppendLine(LineResetMarker);
+        definition = builder.ToString();
         return true;
+    }
+
+    /// <summary>A function's place in the Froglet source, for the profiler zone of an instrumented build.</summary>
+    /// <param name="Function">The name the profiler shows.</param>
+    /// <param name="File">The Froglet file.</param>
+    /// <param name="Line">The line, from 1; 0 when unknown.</param>
+    internal sealed record ZoneSite(string Function, string File, int Line);
+
+    /// <summary>
+    /// With a site, the function is emitted inside a profiler zone (froglet-tracy.h): declared before it, entered
+    /// after its declarations, left at its epilogue — its one way out, a failure included. Null emits nothing.
+    /// </summary>
+    internal ZoneSite? Zone { get; init; }
+
+    /// <summary>The line an instrumented function ends with; the unit replaces it with a <c>#line</c> of the generated C.</summary>
+    internal const string LineResetMarker = "#line 0 \"froglet generated C\"";
+
+    /// <summary>A C string literal of <paramref name="text"/> as UTF-8: every byte outside printable ASCII as an octal escape.</summary>
+    internal static string CStringLiteral(string text)
+    {
+        StringBuilder literal = new("\"");
+        foreach (byte value in Encoding.UTF8.GetBytes(text))
+        {
+            if (value is (byte)'"' or (byte)'\\')
+                literal.Append('\\').Append((char)value);
+            else if (value is >= 0x20 and < 0x7F and not (byte)'?')
+                literal.Append((char)value);
+            else
+                literal.Append('\\').Append(Convert.ToString(value, 8).PadLeft(3, '0'));
+        }
+        return literal.Append('"').ToString();
     }
 
     private bool IsParameterSlot(string name)
@@ -612,6 +658,14 @@ internal sealed partial class CFunctionEmitter(
 
             if (_fused.Contains(index))
                 continue;
+            // An instrumented build: the C that follows is this Froglet statement's, so a debugger and a profiler's
+            // call stacks show the Froglet file and line instead of the generated C.
+            if (Zone is not null && module.DebugInfo.TryGetSequencePointAt(index, out FletSequencePoint point) &&
+                (uint)point.SourceIndex < (uint)module.Sources.Count)
+            {
+                _body.Append("#line ").Append(point.Line).Append(' ')
+                    .AppendLine(CStringLiteral(module.Sources[point.SourceIndex].FilePath));
+            }
             if (!TryEmitWithSumTypes(index, module.Instructions[index], state, out reason))
             {
                 if (reason is { Where: null })
@@ -1946,6 +2000,60 @@ internal sealed partial class CFunctionEmitter(
                     .Append(ListOf(list!)).AppendLine(");");
                 ForgetSlot(receiverDepth);
                 return true;
+
+            // FletList.Truncate, and resize's appends after it: FLET3002 for a length outside 0 to Array.MaxLength,
+            // the version moved once by a truncation and once per value appended. Only for lists of values, whose
+            // removed elements hold nothing to release.
+            case ("truncate", 1) or ("resize", 2) when !element!.HoldsReferences:
+            {
+                // Any integer width converts to Int as the virtual machine reads it: a CULong length is checked.
+                int lengthDepth = receiverDepth + 1;
+                IlValueType lengthType = Effective(state, lengthDepth);
+                string? length = null;
+                if (NumericShape(CValueModel.TryGetCType(module, lengthType)) is not { Integer: true } lengthShape ||
+                    !TryPeek(state, lengthDepth, out string? raw, out reason) ||
+                    !TryConvert(raw!, lengthType, IntegerType, out length, out reason))
+                {
+                    reason ??= UnsupportedList($"{name} with a length that is not statically an integer");
+                    return false;
+                }
+                string? fill = null;
+                if (name == "resize" &&
+                    !TryElementValue(state, depth - 1, element, out fill, out reason, consumer: index))
+                    return false;
+                // Only the half of the check the length's own type can fail: an unsigned length is never negative,
+                // and one narrower than 32 bits never exceeds the bound, and a C compiler with -Wtype-limits
+                // refuses a comparison that is always false (a CULong is 32 bits on Windows).
+                List<string> outOfRange = [];
+                if (lengthShape.Signed)
+                    outOfRange.Add($"{length} < 0");
+                if (lengthShape.Bits >= 32)
+                    outOfRange.Add($"{length} > INT64_C({Array.MaxLength})");
+                if (outOfRange.Count > 0)
+                {
+                    _body.Append("    if (").Append(string.Join(" || ", outOfRange)).AppendLine(") {");
+                    _body.Append("        froglet_fail(status, FROGLET_LIST_REMOVE_INDEX, \"").Append(name)
+                        .Append(" expects a length from 0 to ").Append(Array.MaxLength).AppendLine(".\");");
+                    _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
+                    _body.AppendLine("    }");
+                }
+                _body.Append("    if (").Append(ListOf(list!)).Append("->count > ").Append(length).AppendLine(") {");
+                _body.Append("        ").Append(ListOf(list!)).Append("->count = ").Append(length).AppendLine(";");
+                _body.Append("        froglet_list_touch(").Append(ListOf(list!)).AppendLine(");");
+                _body.AppendLine("    }");
+                if (fill is not null)
+                {
+                    _body.Append("    while (").Append(ListOf(list!)).Append("->count < ").Append(length).AppendLine(") {");
+                    _body.Append("        if (!froglet_list_reserve_one(").Append(ListOf(list!)).Append(", status)) goto ")
+                        .Append(EpilogueLabel).AppendLine(";");
+                    _body.Append("        ").Append(Items(list!, element)).Append('[').Append(ListOf(list!))
+                        .Append("->count++] = ").Append(ElementWrite(element, fill)).AppendLine(";");
+                    _body.Append("        froglet_list_touch(").Append(ListOf(list!)).AppendLine(");");
+                    _body.AppendLine("    }");
+                }
+                ForgetSlot(receiverDepth);
+                return true;
+            }
 
             case ("removeAt", 1):
             {
@@ -3377,7 +3485,13 @@ internal sealed partial class CFunctionEmitter(
             if (IsLosslessInteger(source, destination))
                 converted = $"(({to})({expression}))";
             else if (!source.Signed && source.Bits == 64)
-                return false;
+            {
+                // A UInt64 (an extern's CULong, say) above Int64's range is FLET2005 before the narrower check.
+                string signed = $"froglet_narrow_i64_from_u64((uint64_t)({expression}), status)";
+                check = destination is { Signed: true, Bits: 64 }
+                    ? signed
+                    : $"froglet_narrow_{(destination.Signed ? 'i' : 'u')}{destination.Bits}({signed}, status)";
+            }
             else
                 check = $"froglet_narrow_{(destination.Signed ? 'i' : 'u')}{destination.Bits}((int64_t)({expression}), status)";
         }

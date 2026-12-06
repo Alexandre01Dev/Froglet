@@ -1,0 +1,40 @@
+{
+  "$schema": "../registry.schema.json",
+  "schemaVersion": 1,
+  "id": "dialogue",
+  "kind": "language",
+  "displayName": "Dialogue",
+  "aliases": [
+    "Dialogue",
+    "dlg"
+  ],
+  "description": "Scenes of lines and choices with Froglet in the holes: the example language of the language workbench (Docs/DESIGN-LANG-WORKBENCH.md), declared in dialogue.fgram and lowered to a typed Froglet module.",
+  "match": {
+    "extensions": [
+      ".dlg"
+    ]
+  },
+  "comments": {
+    "line": "#"
+  },
+  "brackets": [
+    [
+      "{",
+      "}"
+    ],
+    [
+      "(",
+      ")"
+    ]
+  ],
+  "quotes": [
+    "\""
+  ],
+  "grammar": {
+    "kind": "none"
+  },
+  "analyzer": "workbench",
+  "workbench": {
+    "grammar": "dialogue.fgram"
+  }
+}

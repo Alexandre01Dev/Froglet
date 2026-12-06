@@ -1,4 +1,0 @@
-include std
-startup main.flet root
-platforms mobile
-capability camera "Scan documents."

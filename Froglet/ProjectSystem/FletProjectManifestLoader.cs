@@ -7,6 +7,13 @@ namespace Froglet.ProjectSystem;
 
 internal static class FletProjectManifestLoader
 {
+    /// <summary>
+    /// <c>forbid net, process</c>: capabilities, host modules or packages nobody in the project may use. The block
+    /// grammar knows it (a statement of names), the line format reads it as a line; both go to
+    /// <see cref="FletProjectForbidsReader"/> (FLET1526). No host may claim the word: a forbid is always enforced.
+    /// </summary>
+    public const string ForbidKeyword = "forbid";
+
     public static FletProjectManifestResult Discover(
         string sourceFilePath,
         IReadOnlyList<IFletManifestDirectiveProvider>? providers = null)
@@ -15,8 +22,7 @@ internal static class FletProjectManifestLoader
         string? directoryPath = Path.GetDirectoryName(fullSourcePath);
         while (directoryPath is not null)
         {
-            string manifestPath = Path.Combine(directoryPath, FletProjectManifest.DefaultFileName);
-            if (File.Exists(manifestPath))
+            if (FletProjectManifest.FindIn(directoryPath) is { } manifestPath)
                 return Read(manifestPath, providers);
 
             DirectoryInfo? parent = Directory.GetParent(directoryPath);
@@ -47,47 +53,66 @@ internal static class FletProjectManifestLoader
         bool tolerateUnknownDirectives)
     {
         SourceText source = SourceText.From(text, filePath);
-        Dictionary<string, IFletManifestDirectiveProvider> providersByKeyword = IndexProviders(providers);
-        Dictionary<string, List<FletManifestDirective>> claimed = new(StringComparer.Ordinal);
-        FletEdition? edition = null;
-        FletBlackboxSetting? blackbox = null;
-        DiagnosticBag diagnostics = new();
-        List<Diagnostic> warnings = [];
-        List<FletAutoInclude> includes = [];
-        HashSet<string> includedModules = new(StringComparer.Ordinal);
-        List<FletProjectFeatureAuthorization> features = [];
-        HashSet<string> authorizedFeatures = new(StringComparer.Ordinal);
-        List<string> packageReferences = [];
-        FletProjectStartup? startup = null;
-        FletPackageMetadataBuilder package = new();
-        FletProjectPlatformsReader platforms = new(source);
-        int lineStart = 0;
+        ManifestState state = new(source, IndexProviders(providers), tolerateUnknownDirectives);
+        FletManifestFormat format = FletManifestSyntax.IsBlock(text) ? FletManifestFormat.Block : FletManifestFormat.Lines;
+        if (format == FletManifestFormat.Block)
+        {
+            FletManifestDocument? document = FletManifestSyntax.Parse(source, state.Diagnostics);
+            if (document is not null)
+            {
+                foreach (FletManifestEntry entry in FletManifestLowering.Lower(document, state.Diagnostics))
+                    ApplyEntry(state, entry);
+            }
+        }
+        else
+        {
+            ReadLines(state, text);
+        }
 
+        FletProjectPlatforms platformSettings = state.Platforms.Finish(state.Diagnostics);
+        Dictionary<string, object?> directives = RunDirectiveProviders(
+            source,
+            state.ProvidersByKeyword,
+            state.Claimed,
+            state.Diagnostics);
+
+        FletPackageMetadata packageMetadata = state.Package.Build();
+        FletProjectForbidsReader.CheckContradictions(state.Forbids, packageMetadata, state.Includes, source, state.Diagnostics);
+        if (state.Diagnostics.Count > 0)
+            return new FletProjectManifestResult(null, [.. state.Diagnostics, .. state.Warnings], format);
+
+        FletProjectManifest manifest = new(
+            filePath,
+            state.Includes,
+            state.Features,
+            state.Startup,
+            state.PackageReferences,
+            state.Edition ?? FletEdition.Gradual,
+            directives,
+            packageMetadata,
+            state.Blackbox,
+            platformSettings)
+        {
+            Format = format,
+            Forbids = state.Forbids.Count == 0 ? FletProjectForbids.None : new FletProjectForbids(state.Forbids)
+        };
+        return new FletProjectManifestResult(
+            manifest,
+            state.Warnings.Count == 0 ? Array.Empty<Diagnostic>() : state.Warnings.ToArray(),
+            format);
+    }
+
+    /// <summary>Reads the line format (FROGLET_SPEC.md §15.1), one directive per line.</summary>
+    private static void ReadLines(ManifestState state, string text)
+    {
+        int lineStart = 0;
         while (lineStart <= text.Length)
         {
             int lineEnd = text.IndexOfAny(['\r', '\n'], lineStart);
             if (lineEnd < 0)
                 lineEnd = text.Length;
 
-            ParseLine(
-                source,
-                lineStart,
-                lineEnd,
-                includes,
-                includedModules,
-                features,
-                authorizedFeatures,
-                packageReferences,
-                ref startup,
-                ref edition,
-                ref blackbox,
-                warnings,
-                package,
-                platforms,
-                tolerateUnknownDirectives,
-                providersByKeyword,
-                claimed,
-                diagnostics);
+            ParseLine(state, lineStart, lineEnd);
             if (lineEnd == text.Length)
                 break;
 
@@ -95,29 +120,31 @@ internal static class FletProjectManifestLoader
             if (text[lineEnd] == '\r' && lineStart < text.Length && text[lineStart] == '\n')
                 lineStart++;
         }
+    }
 
-        FletProjectPlatforms platformSettings = platforms.Finish(diagnostics);
-        Dictionary<string, object?> directives = RunDirectiveProviders(
-            source,
-            providersByKeyword,
-            claimed,
-            diagnostics);
-
-        if (diagnostics.Count > 0)
-            return new FletProjectManifestResult(null, [.. diagnostics, .. warnings]);
-
-        FletProjectManifest manifest = new(
-            filePath,
-            includes,
-            features,
-            startup,
-            packageReferences,
-            edition ?? FletEdition.Gradual,
-            directives,
-            package.Build(),
-            blackbox,
-            platformSettings);
-        return new FletProjectManifestResult(manifest, warnings.Count == 0 ? Array.Empty<Diagnostic>() : warnings.ToArray());
+    /// <summary>What one parse collects, whatever the manifest's format.</summary>
+    private sealed class ManifestState(
+        SourceText source,
+        Dictionary<string, IFletManifestDirectiveProvider> providersByKeyword,
+        bool tolerateUnknownDirectives)
+    {
+        public SourceText Source { get; } = source;
+        public Dictionary<string, IFletManifestDirectiveProvider> ProvidersByKeyword { get; } = providersByKeyword;
+        public bool TolerateUnknownDirectives { get; } = tolerateUnknownDirectives;
+        public Dictionary<string, List<FletManifestDirective>> Claimed { get; } = new(StringComparer.Ordinal);
+        public DiagnosticBag Diagnostics { get; } = new();
+        public List<Diagnostic> Warnings { get; } = [];
+        public List<FletAutoInclude> Includes { get; } = [];
+        public HashSet<string> IncludedModules { get; } = new(StringComparer.Ordinal);
+        public List<FletProjectFeatureAuthorization> Features { get; } = [];
+        public HashSet<string> AuthorizedFeatures { get; } = new(StringComparer.Ordinal);
+        public List<string> PackageReferences { get; } = [];
+        public FletPackageMetadataBuilder Package { get; } = new();
+        public FletProjectPlatformsReader Platforms { get; } = new(source);
+        public List<FletForbid> Forbids { get; } = [];
+        public FletEdition? Edition;
+        public FletBlackboxSetting? Blackbox;
+        public FletProjectStartup? Startup;
     }
 
     private static Dictionary<string, IFletManifestDirectiveProvider> IndexProviders(
@@ -144,9 +171,11 @@ internal static class FletProjectManifestLoader
 
     private static readonly HashSet<string> BuiltInKeywords = new(StringComparer.Ordinal)
     {
+        // "project" opens the project block (Docs/MANIFEST.md); the rest are the line format's words.
+        "project", "dependencies", "features", "extensions", "authors",
         "include", "feature", "package", "startup", "edition", "blackbox",
         "name", "version", "froglet", "description", "license", "author", "repository", "keywords",
-        "dependency", "native", "registry", "capabilities", "upstream",
+        "dependency", "native", "registry", "capabilities", "upstream", ForbidKeyword,
         // FROGLET_SPEC.md §15.4: the platforms, the application's capabilities and its settings.
         "platforms", "capability", "app", "windows", "macos", "linux", "android", "ios"
     };
@@ -244,32 +273,16 @@ internal static class FletProjectManifestLoader
         }
     }
 
-    private static void ParseLine(
-        SourceText source,
-        int lineStart,
-        int lineEnd,
-        List<FletAutoInclude> includes,
-        HashSet<string> includedModules,
-        List<FletProjectFeatureAuthorization> features,
-        HashSet<string> authorizedFeatures,
-        List<string> packageReferences,
-        ref FletProjectStartup? startup,
-        ref FletEdition? edition,
-        ref FletBlackboxSetting? blackbox,
-        List<Diagnostic> warnings,
-        FletPackageMetadataBuilder package,
-        FletProjectPlatformsReader platforms,
-        bool tolerateUnknownDirectives,
-        Dictionary<string, IFletManifestDirectiveProvider> providersByKeyword,
-        Dictionary<string, List<FletManifestDirective>> claimed,
-        DiagnosticBag diagnostics)
+    /// <summary>One line of the line format, turned into an entry.</summary>
+    private static void ParseLine(ManifestState state, int lineStart, int lineEnd)
     {
+        SourceText source = state.Source;
         string line = source.GetText(TextSpan.FromBounds(lineStart, lineEnd));
         // The platform lines carry quoted words, which may hold '#': their own reader splits them (§15.4).
         string firstWord = FirstWord(line);
         if (FletProjectPlatformsReader.Keywords.Contains(firstWord))
         {
-            platforms.AddLine(lineStart, lineEnd, diagnostics);
+            state.Platforms.AddLine(lineStart, lineEnd, state.Diagnostics);
             return;
         }
 
@@ -283,40 +296,63 @@ internal static class FletProjectManifestLoader
         if (declaration.Length == 0)
             return;
 
-        string[] parts = declaration.Split(
-            (char[]?)null,
-            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        IReadOnlyList<FletManifestWord> words = Tokenize(line, lineStart);
+        if (words.Count == 0)
+            return;
+        string rest = declaration[words[0].Text.Length..].Trim();
         TextSpan span = new(lineStart, Math.Max(1, lineEnd - lineStart));
-        if (string.Equals(parts[0], "startup", StringComparison.Ordinal))
+        ApplyEntry(state, new FletManifestEntry(words, rest, span, source.GetPosition(lineStart).Line, FromBlock: false));
+    }
+
+    /// <summary>Checks one setting and records it, whatever the format it was written in.</summary>
+    private static void ApplyEntry(ManifestState state, FletManifestEntry entry)
+    {
+        SourceText source = state.Source;
+        DiagnosticBag diagnostics = state.Diagnostics;
+        string[] parts = entry.Parts;
+        TextSpan span = entry.Span;
+        string keyword = parts[0];
+
+        if (entry.FromBlock && FletProjectPlatformsReader.Keywords.Contains(keyword))
         {
-            ParseStartup(parts, source, span, ref startup, diagnostics);
+            state.Platforms.AddWords(entry.Words);
             return;
         }
 
-        if (string.Equals(parts[0], "feature", StringComparison.Ordinal))
+        if (string.Equals(keyword, "startup", StringComparison.Ordinal))
         {
-            ParseFeature(parts, source, span, features, authorizedFeatures, diagnostics);
+            ParseStartup(parts, source, span, ref state.Startup, diagnostics);
             return;
         }
 
-        if (string.Equals(parts[0], "edition", StringComparison.Ordinal))
+        if (string.Equals(keyword, "feature", StringComparison.Ordinal))
         {
-            ParseEdition(parts, source, span, ref edition, diagnostics);
+            ParseFeature(parts, entry.Words.Count > 1 ? entry.Words[1].Span : span, source, span, state.Features,
+                state.AuthorizedFeatures, diagnostics);
             return;
         }
 
-        if (string.Equals(parts[0], "blackbox", StringComparison.Ordinal))
+        if (string.Equals(keyword, "edition", StringComparison.Ordinal))
+        {
+            ParseEdition(parts, source, span, ref state.Edition, diagnostics);
+            return;
+        }
+
+        if (string.Equals(keyword, "blackbox", StringComparison.Ordinal))
         {
             if (TryParseBlackbox(parts) is { } setting)
             {
-                blackbox = setting;
+                state.Blackbox = setting;
                 return;
             }
-            TextPosition position = source.GetPosition(lineStart);
-            warnings.Add(new Diagnostic(
+            TextPosition position = source.GetPosition(span.Start);
+            state.Warnings.Add(new Diagnostic(
                 "FLET1521",
-                $"Line {position.Line} is ignored: expected 'blackbox on' or 'blackbox off', optionally followed by " +
-                "'hitch <ms>' with a number of milliseconds from 1 to 600000.",
+                entry.FromBlock
+                    ? $"The blackbox block of line {entry.Line} is ignored: expected 'enabled = true' or 'enabled = false', " +
+                      "and optionally 'hitch = <ms>' with a number of milliseconds from 1 to 600000."
+                    : $"Line {position.Line} is ignored: expected 'blackbox on' or 'blackbox off', optionally followed by " +
+                      "'hitch <ms>' with a number of milliseconds from 1 to 600000.",
                 source.FilePath,
                 span,
                 position)
@@ -326,30 +362,36 @@ internal static class FletProjectManifestLoader
             return;
         }
 
-        if (FletPackageMetadataBuilder.Keywords.Contains(parts[0]))
+        if (string.Equals(keyword, ForbidKeyword, StringComparison.Ordinal))
         {
-            int lineNumber = source.GetPosition(lineStart).Line;
-            string rest = declaration[parts[0].Length..].Trim();
-            package.ParseLine(parts, rest, lineNumber, source, span, diagnostics);
+            // Read, never skipped, not even by a tolerant reader, and never a host's: a forbid that is not enforced
+            // would let in what the project means to keep out.
+            FletProjectForbidsReader.ParseEntry(entry, source, state.Forbids, diagnostics);
             return;
         }
 
-        if (providersByKeyword.ContainsKey(parts[0]))
+        if (FletPackageMetadataBuilder.Keywords.Contains(keyword))
         {
-            if (!claimed.TryGetValue(parts[0], out List<FletManifestDirective>? lines))
+            state.Package.ParseLine(parts, entry.Rest, entry.Line, source, span, diagnostics);
+            return;
+        }
+
+        if (state.ProvidersByKeyword.ContainsKey(keyword))
+        {
+            if (!state.Claimed.TryGetValue(keyword, out List<FletManifestDirective>? lines))
             {
                 lines = [];
-                claimed.Add(parts[0], lines);
+                state.Claimed.Add(keyword, lines);
             }
             lines.Add(new FletManifestDirective(
-                parts[0],
-                source.GetPosition(lineStart).Line,
-                Tokenize(line, lineStart),
+                keyword,
+                entry.Line,
+                entry.Words.Select(word => new FletManifestToken(word.Text, word.Span)).ToArray(),
                 span));
             return;
         }
 
-        if (string.Equals(parts[0], "package", StringComparison.Ordinal))
+        if (string.Equals(keyword, "package", StringComparison.Ordinal))
         {
             if (parts.Length != 2)
             {
@@ -360,7 +402,7 @@ internal static class FletProjectManifestLoader
                     span);
                 return;
             }
-            if (packageReferences.Contains(parts[1], StringComparer.Ordinal))
+            if (state.PackageReferences.Contains(parts[1], StringComparer.Ordinal))
             {
                 diagnostics.Report(
                     "FLET1706",
@@ -369,45 +411,43 @@ internal static class FletProjectManifestLoader
                     span);
                 return;
             }
-            packageReferences.Add(parts[1]);
+            state.PackageReferences.Add(parts[1]);
             return;
         }
 
-        if (parts.Length != 2 || !string.Equals(parts[0], "include", StringComparison.Ordinal))
+        if (parts.Length != 2 || !string.Equals(keyword, "include", StringComparison.Ordinal))
         {
-            if (tolerateUnknownDirectives && !string.Equals(parts[0], "include", StringComparison.Ordinal))
+            if (state.TolerateUnknownDirectives && !string.Equals(keyword, "include", StringComparison.Ordinal))
                 return;
             diagnostics.Report(
                 "FLET1501",
-                "Expected an 'include', 'feature', 'package', 'startup', 'edition', 'name', 'version', " +
-                "'froglet', 'dependency' or 'native' declaration in the Froglet project manifest.",
+                entry.FromBlock
+                    ? $"Unknown setting '{keyword}' in the project block (Docs/MANIFEST.md lists every setting)."
+                    : "Expected an 'include', 'feature', 'package', 'startup', 'edition', 'name', 'version', " +
+                      "'froglet', 'dependency' or 'native' declaration in the Froglet project manifest.",
                 source,
-                span);
+                entry.FromBlock ? entry.Words[0].Span : span);
             return;
         }
 
         string moduleName = parts[1];
         if (!IsQualifiedName(moduleName))
         {
-            diagnostics.Report("FLET1501", $"Invalid module name '{moduleName}'.", source, span);
+            diagnostics.Report("FLET1501", $"Invalid module name '{moduleName}'.", source, entry.Words[1].Span);
             return;
         }
 
-        if (!includedModules.Add(moduleName))
+        if (!state.IncludedModules.Add(moduleName))
         {
             diagnostics.Report(
                 "FLET1502",
                 $"Module '{moduleName}' is already auto-included.",
                 source,
-                span);
+                entry.FromBlock ? entry.Words[1].Span : span);
             return;
         }
 
-        int moduleOffset = line.IndexOf(moduleName, StringComparison.Ordinal);
-        includes.Add(new FletAutoInclude(
-            moduleName,
-            source,
-            new TextSpan(lineStart + Math.Max(0, moduleOffset), moduleName.Length)));
+        state.Includes.Add(new FletAutoInclude(moduleName, source, entry.Words[1].Span));
     }
 
     private static string FirstWord(string line)
@@ -421,13 +461,13 @@ internal static class FletProjectManifestLoader
         return line[start..end];
     }
 
-    private static IReadOnlyList<FletManifestToken> Tokenize(string line, int lineStart)
+    private static IReadOnlyList<FletManifestWord> Tokenize(string line, int lineStart)
     {
         string content = line.TrimEnd();
         if (content.EndsWith(';'))
             content = content[..^1];
 
-        List<FletManifestToken> tokens = [];
+        List<FletManifestWord> tokens = [];
         int index = 0;
         while (index < content.Length)
         {
@@ -437,7 +477,7 @@ internal static class FletProjectManifestLoader
             while (index < content.Length && !char.IsWhiteSpace(content[index]))
                 index++;
             if (index > start)
-                tokens.Add(new FletManifestToken(content[start..index], new TextSpan(lineStart + start, index - start)));
+                tokens.Add(new FletManifestWord(content[start..index], new TextSpan(lineStart + start, index - start), false));
         }
         return tokens;
     }
@@ -551,6 +591,7 @@ internal static class FletProjectManifestLoader
 
     private static void ParseFeature(
         IReadOnlyList<string> parts,
+        TextSpan nameSpan,
         SourceText source,
         TextSpan span,
         List<FletProjectFeatureAuthorization> features,
@@ -585,12 +626,12 @@ internal static class FletProjectManifestLoader
             permissions |= permission;
         }
 
-        int featureOffset = source.GetText(span).IndexOf(featureName, StringComparison.Ordinal);
+
         features.Add(new FletProjectFeatureAuthorization(
             featureName,
             permissions,
             source,
-            new TextSpan(span.Start + Math.Max(0, featureOffset), featureName.Length)));
+            nameSpan));
     }
 
     private static void ReportInvalidFeature(SourceText source, TextSpan span, DiagnosticBag diagnostics) =>

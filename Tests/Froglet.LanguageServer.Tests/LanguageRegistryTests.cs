@@ -1,3 +1,4 @@
+using Froglet.ProjectSystem;
 using Froglet.LanguageServer.Analysis;
 using Froglet.LanguageServer.Registry;
 using Froglet.LanguageServer.Tests.Harness;
@@ -45,7 +46,7 @@ public sealed class LanguageRegistryTests : IDisposable
 
         Assert.Empty(registry.Problems);
         Assert.Equal(
-            ["fletx", "froglet", "froglet-desktop", "froglet-interface", "froglet-mobile", "froglet-native",
+            ["dialogue", "fletx", "froglet", "froglet-desktop", "froglet-interface", "froglet-mobile", "froglet-native",
              "froglet-project", "froglet-tablet", "froglet-web", "moss"],
             registry.Entries.Select(entry => entry.Id).Order(StringComparer.Ordinal));
     }
@@ -60,7 +61,7 @@ public sealed class LanguageRegistryTests : IDisposable
     [InlineData("Card.tablet.fletx", "fletx", "froglet", "formFactor=tablet;markup=true")]
     [InlineData("std.fleti", "froglet-interface", "froglet", "contract=true")]
     [InlineData("app.moss", "moss", "moss", "")]
-    [InlineData("froglet.fletproj", "froglet-project", "none", "")]
+    [InlineData($"{FletProjectManifest.DefaultFileName}", "froglet-project", "froglet-project", "")]
     [InlineData("MAIN.FLET", "froglet", "froglet", "")]
     public void A_file_name_resolves_to_its_language_analyzer_and_options(
         string fileName, string language, string analyzer, string options)
@@ -99,7 +100,7 @@ public sealed class LanguageRegistryTests : IDisposable
     }
 
     [Fact]
-    public void The_document_selector_holds_every_served_file_name_and_not_the_manifest()
+    public void The_document_selector_holds_every_served_file_name_the_manifest_included()
     {
         IReadOnlyList<string> patterns = Shipped().DocumentPatterns();
 
@@ -108,7 +109,8 @@ public sealed class LanguageRegistryTests : IDisposable
         Assert.Contains("**/*.fletx", patterns);
         Assert.Contains("**/*.moss", patterns);
         Assert.Contains("**/*.web.flet", patterns);
-        Assert.DoesNotContain("**/froglet.fletproj", patterns);
+        // The manifest is analysed since the project block (Docs/MANIFEST.md §8).
+        Assert.Contains($"**/{FletProjectManifest.DefaultFileName}", patterns);
     }
 
     [Fact]

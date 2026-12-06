@@ -18,6 +18,8 @@
     <ProjectReference Include="../../Froglet/Froglet.csproj" />
     <!-- The web target: webplatform for std.platform, and the web emitter whose FLETJS diagnostics name.web.flet gets. -->
     <ProjectReference Include="../../Froglet.Js/Froglet.Js.csproj" />
+    <!-- Languages declared as data ("analyzer": "workbench", Docs/DESIGN-LANG-WORKBENCH.md). -->
+    <ProjectReference Include="../../Froglet.Workbench/Froglet.Workbench.csproj" />
   </ItemGroup>
 
   <!-- MOSS diagnostics, hover and completion come from LilyFrame's own MOSS compiler (src/LilyFrame.Style), referenced
@@ -38,6 +40,9 @@
 
   <!-- The language registry (LILYFRAME_FLETX_MOSS_PLAN.md §4.1), shipped beside the server as languages/<id>/. -->
   <ItemGroup>
+    <!-- A workbench language also needs its declaration and the runtime its lowering includes. -->
+    <Content Include="../../Editors/Languages/**/*.fgram;../../Editors/Languages/*/runtime/**/*.flet"
+             Link="languages/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../Editors/Languages/**/language.json" Link="languages/%(RecursiveDir)%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

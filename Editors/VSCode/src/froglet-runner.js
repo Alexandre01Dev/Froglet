@@ -7,6 +7,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { findOnPath, settingValues } = require("./froglet-lsp-resolve");
+const language = require("./generated-language");
 
 function buildRunnerArguments(options) {
   if (!options.entryFile || !options.coreProject) {
@@ -254,7 +255,9 @@ function buildFrogArguments(options) {
   }
   const entryFile = path.resolve(options.entryFile);
   const directory = path.dirname(entryFile);
-  const isManifest = path.extname(entryFile).toLowerCase() === ".fletproj";
+  const manifestNames = [language.modules.projectManifest.fileName, language.modules.projectManifest.legacyFileName];
+  const isManifest = manifestNames.includes(path.basename(entryFile).toLowerCase()) ||
+    path.extname(entryFile).toLowerCase() === ".fletproj";
   const rootFile = options.rootFile?.trim();
   const functionName = options.functionName?.trim();
   const eventName = options.eventName?.trim();
@@ -263,7 +266,7 @@ function buildFrogArguments(options) {
     throw new Error("Runner startup overrides --root, --function, and --event are mutually exclusive.");
   }
   if (rootFile && !isManifest) {
-    throw new Error("A root file override applies to a project manifest (froglet.fletproj).");
+    throw new Error(`A root file override applies to a project manifest (${language.modules.projectManifest.fileName}).`);
   }
   let file = entryFile;
   if (isManifest) {

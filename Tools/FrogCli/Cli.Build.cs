@@ -68,7 +68,7 @@ internal sealed partial class Cli
             await InstallBeforeRun(project);
 
         using HttpFletModule http = new(new FletEventLoop(), TextWriter.Null);
-        FletHost host = CreateHost(TextWriter.Null, InstalledNativeLibraries(project), http, platform);
+        FletHost host = CreateHost(TextWriter.Null, InstalledNativeLibraries(project), http, platform, project?.Directory);
         // The module, compiled with the glue its exported classes' members are called through (FletCLibrary.CompileSource).
         FletCLibraryResult library = FletCLibrary.CompileSource(File.ReadAllText(entry, Encoding.UTF8), entry, name, host,
             out FletCompilationResult compiled, Path.GetFileName(entry));
@@ -145,19 +145,19 @@ internal sealed partial class Cli
     /// <summary>
     /// <c>frog build --target &lt;platform&gt; --print-native-files</c> (FROGLET_SPEC.md §15.4.9): the systems' own files
     /// for the platform — Info.plist and entitlements, AndroidManifest.xml, a Windows manifest, a .desktop file and a
-    /// Flatpak manifest — made from froglet.fletproj and platforms/&lt;platform&gt;/, written under
+    /// Flatpak manifest — made from project.pad and platforms/&lt;platform&gt;/, written under
     /// .frog/build/&lt;platform&gt;/ and printed, without building anything.
     /// </summary>
     private int PrintNativeFiles(string? platform)
     {
         platform ??= FletPlatforms.DefaultFor(FletBuildTarget.Native);
         FrogProject project = CurrentProject("generate", "Run it inside a project: frog new hello, then frog build --target ios --print-native-files");
-        string manifestPath = Path.Combine(project.Directory, FletProjectManifest.DefaultFileName);
+        string manifestPath = FletProjectManifest.PathIn(project.Directory);
         FletProjectManifestResult manifest = FletProjectManifest.Parse(File.ReadAllText(manifestPath, Encoding.UTF8), manifestPath);
         if (!manifest.IsSuccess)
         {
             int manifestErrors = PrintDiagnostics(manifest.Diagnostics);
-            Fail($"froglet.fletproj has {FrogFormat.Count(manifestErrors, "error", "errors")}", null,
+            Fail($"{FletProjectManifest.DefaultFileName} has {FrogFormat.Count(manifestErrors, "error", "errors")}", null,
                 ExplainHint(manifest.Diagnostics) ?? "frog check lists every problem.");
             return FailureExitCode;
         }
@@ -202,13 +202,13 @@ internal sealed partial class Cli
             if (!entry.EndsWith(".flet", StringComparison.OrdinalIgnoreCase))
                 throw new CliUsageException($"'{file}' is not a Froglet file (.flet).");
             string? root = FrogProject.FindRoot(Path.GetDirectoryName(entry)!);
-            return (entry, root is null ? null : FrogProject.LoadExact(root));
+            return (entry, root is null ? null : LoadProjectExact(root));
         }
 
         string projectRoot = FrogProject.FindRoot(Environment.CurrentDirectory) ?? throw new FrogPackageException(
             "Nothing to build here: no file given and no Froglet project in this folder.",
             "Build a file directly (frog build --lib scoring.flet), or create a library: frog new mylib --lib");
-        FrogProject project = FrogProject.LoadExact(projectRoot);
+        FrogProject project = LoadProjectExact(projectRoot);
         string library = Path.Combine(project.Directory, (project.Package.Name ?? "") + ".flet");
         if (project.Package.Name is null || !File.Exists(library))
         {

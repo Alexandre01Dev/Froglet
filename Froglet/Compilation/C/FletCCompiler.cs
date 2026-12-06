@@ -82,6 +82,66 @@ public sealed class FletCCompiler
     }
 
     /// <summary>
+    /// The compiler switch of a profiling build (<c>frog run --native --tracy</c>, <c>frog diagnose</c>): every Froglet
+    /// function is emitted with a profiler zone that carries its Froglet file, line and name, and the unit includes
+    /// <c>froglet-tracy.h</c>. Off by default, and then the unit has no zone and no include: the switch adds lines,
+    /// it changes none (TracyInstrumentationTests), so a build without it compiles the same C as if it did not exist.
+    /// </summary>
+    /// <example>
+    /// <c>fun fib(n: Int): Int { … }</c> declared on line 10 of <c>game.flet</c> is emitted as:
+    /// <code>
+    /// FROGLET_ZONE_DECLARE(flet_fib_0, "fib", "game.flet", 10)
+    /// static int64_t flet_fib_0(int64_t v0, FrogletStatus *status)
+    /// {
+    ///     FROGLET_ZONE_ENTER(flet_fib_0);
+    /// #line 11 "game.flet"
+    ///     …
+    /// flet_done:;
+    ///     FROGLET_ZONE_LEAVE();
+    ///     return result;
+    /// }
+    /// </code>
+    /// </example>
+    public bool InstrumentFunctions { get; init; }
+
+    /// <summary>The header an instrumented unit includes (<see cref="InstrumentFunctions"/>): Tracy's side of the program.</summary>
+    public static string TracyHeaderSource { get; } = ReadEmbedded("Froglet.Native.froglet-tracy.h");
+
+    /// <summary>The line an instrumented unit starts with, before the runtime header.</summary>
+    internal const string TracyInclude = "#include \"froglet-tracy.h\"";
+
+    /// <summary>
+    /// Where a function is in the Froglet source, for its zone: the file and the line of its declaration when the
+    /// source shows it just before the body (its name, then a parenthesis), else of its first instruction. Null for
+    /// what the compiler wrote itself (std.trace's measure, whose zone is the measure's own).
+    /// </summary>
+    private CFunctionEmitter.ZoneSite? ZoneOf(FletFunction function, bool isInitializer)
+    {
+        if (!InstrumentFunctions || function.Name.StartsWith("__", StringComparison.Ordinal))
+            return null;
+        // The top-level code is the file itself: its first line.
+        if (isInitializer)
+            return new CFunctionEmitter.ZoneSite("<top level>", _module.Source.FilePath, 1);
+        string display = function.Name;
+        if ((uint)function.EntryPoint >= (uint)_module.Instructions.Count)
+            return new CFunctionEmitter.ZoneSite(display, _module.Source.FilePath, 0);
+        Instruction first = _module.Instructions[function.EntryPoint];
+        Text.SourceText source = (uint)first.SourceIndex < (uint)_module.Sources.Count
+            ? _module.Sources[first.SourceIndex]
+            : _module.Source;
+        int offset = Math.Clamp(first.Span.Start, 0, source.Length);
+        // The declaration: the nearest "name(" before the body, within the few lines a signature takes.
+        string simple = function.Name[(function.Name.LastIndexOf('.') + 1)..];
+        int from = Math.Max(0, offset - 2000);
+        int found = simple.Length == 0 || offset == from
+            ? -1
+            : source.ToString().LastIndexOf(simple + "(", offset - 1, offset - from, StringComparison.Ordinal);
+        if (found >= 0)
+            offset = found;
+        return new CFunctionEmitter.ZoneSite(display, source.FilePath, source.GetPosition(offset).Line);
+    }
+
+    /// <summary>
     /// The native runtime header, read from the assembly so the emitted C and the shipped
     /// <c>froglet-rt.h</c> cannot drift apart.
     /// </summary>
@@ -253,7 +313,7 @@ public sealed class FletCCompiler
         int initializerId = _module.Functions.Count;
         Dictionary<int, TypedFunction> typedFunctions = new() { [initializerId] = typedInitializer! };
         TypedBytecodeLowerer functionLowerer = new(_loweredModule, _host,
-            GlobalTypesForFunctions(typedInitializer!.GlobalTypes, _loweredModule.GetExtentEnd(0)), typedMaps: true, typedCells: true);
+            GlobalTypesForFunctions(_module, typedInitializer!.GlobalTypes, _loweredModule.GetExtentEnd(0)), typedMaps: true, typedCells: true);
         // native-objects: the `runtime.error` handlers the virtual machine runs after an unhandled failure,
         // and what they call; the program's entry point dispatches to them (CFunctionEmitter.Closures).
         HashSet<int> programFunctions = _loweredModule.CollectReachableFunctionIds(initializer);
@@ -331,19 +391,21 @@ public sealed class FletCCompiler
     /// initialised fails in the runtime's dynamic arithmetic with the interpreter's own FLET2001, instead of
     /// failing an unbox with a code the interpreter never reports.
     /// </summary>
-    private IlValueType?[] GlobalTypesForFunctions(IlValueType?[] established, int initializerEnd)
+    /// <remarks>The web build lowers its functions against the same globals (<c>FletWebCompiler</c>).</remarks>
+    internal static IlValueType?[] GlobalTypesForFunctions(
+        BytecodeModule module, IlValueType?[] established, int initializerEnd)
     {
         IlValueType?[] types = (IlValueType?[])established.Clone();
         HashSet<int> initialisedEarly = [];
         HashSet<int> targets = [];
         for (int index = 0; index < initializerEnd; index++)
         {
-            if (_module.Instructions[index] is { OpCode: OpCode.Jump or OpCode.JumpIfFalse } jump)
+            if (module.Instructions[index] is { OpCode: OpCode.Jump or OpCode.JumpIfFalse } jump)
                 targets.Add(jump.Operand);
         }
         for (int index = 0; index < initializerEnd; index++)
         {
-            Instruction instruction = _module.Instructions[index];
+            Instruction instruction = module.Instructions[index];
             if (targets.Contains(index) ||
                 instruction.OpCode is OpCode.Jump or OpCode.JumpIfFalse or OpCode.CallFlet or OpCode.CallValue
                     or OpCode.CallObjectMethod or OpCode.EnterTry)
@@ -428,6 +490,7 @@ public sealed class FletCCompiler
                     NativeFunction = NativeFunction,
                     KnownParameterClosures = known,
                     Name = name ?? CTypeNames.FunctionName(typed.Function.Name, functionId),
+                    Zone = ZoneOf(typed.Function, program && functionId == rootFunctionId),
                     PrivateLinkage = library is not null
                 };
                 if (!emitter.TryEmit(out definition, out FletCFallbackReason? bodyReason))
@@ -529,8 +592,14 @@ public sealed class FletCCompiler
             return FletCCompilationResult.Unsupported(externReason!);
 
         StringBuilder source = new();
-        source.AppendLine("/* Generated by the Froglet C backend. Do not edit. */")
-            .AppendLine("#include \"froglet-rt.h\"")
+        source.AppendLine("/* Generated by the Froglet C backend. Do not edit. */");
+        if (InstrumentFunctions)
+        {
+            // Before the runtime header, whose allocations the profiler's header routes through itself.
+            source.AppendLine(TracyInclude)
+                .Append("#define FROGLET_TRACY_PROGRAM_FILE ").AppendLine(CFunctionEmitter.CStringLiteral(_module.Source.FilePath));
+        }
+        source.AppendLine("#include \"froglet-rt.h\"")
             .AppendLine();
         source.Append(objectDeclarations);
         source.Append(CValueModel.RenderCollectionForwardDeclarations(objects.UsedCollections));
@@ -578,7 +647,23 @@ public sealed class FletCCompiler
         if (program)
             source.Append(RenderGlobalAccess(library is not null));
 
-        return FletCCompilationResult.Success(source.ToString(), names[rootFunctionId], externs!);
+        return FletCCompilationResult.Success(
+            InstrumentFunctions ? RestoreGeneratedLines(source.ToString()) : source.ToString(), names[rootFunctionId], externs!);
+    }
+
+    /// <summary>
+    /// An instrumented unit maps each Froglet statement's C to its Froglet line (<c>#line</c>); after each function
+    /// the generated C is itself again, at its real line in the unit.
+    /// </summary>
+    private static string RestoreGeneratedLines(string source)
+    {
+        string[] lines = source.Split('\n');
+        for (int index = 0; index < lines.Length; index++)
+        {
+            if (lines[index].TrimEnd('\r') == CFunctionEmitter.LineResetMarker)
+                lines[index] = "#line " + (index + 2).ToString(System.Globalization.CultureInfo.InvariantCulture) + " \"froglet generated C\"";
+        }
+        return string.Join('\n', lines);
     }
 
     /// <summary>The program's globals: zero-initialised, which for a uniform value is null.</summary>

@@ -6,15 +6,15 @@ check case's diagnostics on every compilation, its runs on the virtual machine, 
 (`FletSystemFiles`). The pieces have their own tests beside it (`PlatformTests`, `PlatformSystemFilesTests`), the
 same selected programs run on typed IL and native C there, and `FrogPlatformsCliTests` drives the real `frog`.
 
-Only one Froglet compiler exists, the C# one. LilyFrame's Rust code only reads `froglet.fletproj`
+Only one Froglet compiler exists, the C# one. LilyFrame's Rust code only reads `project.pad`
 (`lilyframe-host/src/project.rs`, `grants.rs`), so it is held only to the manifest cases. Those are the cases whose
-`froglet.fletproj` has a `capability` line, and it must keep reading them as it does today (device names are
+`project.pad` has a `capability` line, and it must keep reading them as it does today (device names are
 ignored there).
 
 ## Layout
 
 - `cases.json`: the manifest, `formatVersion` 1.
-- `cases/<id>/`: one project per case: `froglet.fletproj`, `main.flet` (the entry: `startup main.flet root`) and
+- `cases/<id>/`: one project per case: `project.pad`, `main.flet` (the entry: `startup main.flet root`) and
   the modules beside it.
 - `cases/<id>/expected.txt`: the expected result.
 - `cases/<id>/expected/`: for the `generate` cases, the expected native files.
