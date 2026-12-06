@@ -1,0 +1,6 @@
+error FLET2001: Operator '*' requires numeric operands, found Integer and Null.
+  --> main.flet:4:12
+  |
+4 |     return n * factor
+  |            ^^^^^^^^^^
+error: Runtime error

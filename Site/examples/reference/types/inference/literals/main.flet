@@ -1,0 +1,6 @@
+var whole = 3
+var real = 2.5
+var text = "frog"
+var flag = true
+var nothing = null
+print(typeOf(whole), typeOf(real), typeOf(text), typeOf(flag), typeOf(nothing))

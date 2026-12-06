@@ -1,0 +1,7 @@
+error FLET1268: Postfix '?' requires an enclosing function with an explicit Result<T, E> return type.
+  --> main.flet:4:23
+  |
+4 |     return parse(text)?
+  |                       ^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

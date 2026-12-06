@@ -1,0 +1,2 @@
+fun id<T>(value: T): T { return value }
+Int n = id<Int>("seven")

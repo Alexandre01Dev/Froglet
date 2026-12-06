@@ -1,0 +1,79 @@
+error FLET1103: Expected OpenBraceToken, found LessToken.
+  --> main.flet:1:10
+  |
+1 | class Box<T> {
+  |          ^
+
+error FLET1106: A class body can contain only fields, a constructor, and methods.
+  --> main.flet:1:10
+  |
+1 | class Box<T> {
+  |          ^
+
+error FLET1102: Expected an expression, found '<'.
+  --> main.flet:1:10
+  |
+1 | class Box<T> {
+  |          ^
+
+error FLET1101: Expected ';' or a line break between class members.
+  --> main.flet:1:11
+  |
+1 | class Box<T> {
+  |           ^
+
+error FLET1106: A class body can contain only fields, a constructor, and methods.
+  --> main.flet:1:11
+  |
+1 | class Box<T> {
+  |           ^
+
+error FLET1102: Expected an expression, found 'var'.
+  --> main.flet:2:5
+  |
+2 |     var value: T
+  |     ^^^
+
+error FLET1103: Expected ColonToken, found IdentifierToken.
+  --> main.flet:2:9
+  |
+2 |     var value: T
+  |         ^^^^^
+
+error FLET1103: Expected CloseBraceToken, found ColonToken.
+  --> main.flet:2:14
+  |
+2 |     var value: T
+  |              ^
+
+error FLET1101: Expected ';' or a line break between class members.
+  --> main.flet:2:14
+  |
+2 |     var value: T
+  |              ^
+
+error FLET1106: A class body can contain only fields, a constructor, and methods.
+  --> main.flet:2:14
+  |
+2 |     var value: T
+  |              ^
+
+error FLET1102: Expected an expression, found ':'.
+  --> main.flet:2:14
+  |
+2 |     var value: T
+  |              ^
+
+error FLET1101: Expected ';' or a line break between class members.
+  --> main.flet:2:16
+  |
+2 |     var value: T
+  |                ^
+
+error FLET1106: A class body can contain only fields, a constructor, and methods.
+  --> main.flet:2:16
+  |
+2 |     var value: T
+  |                ^
+error: Compilation failed: 13 errors
+  → frog explain FLET1103 shows why, with an example and its fix.

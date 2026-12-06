@@ -1,0 +1,21 @@
+enum Tree<T> {
+    Leaf(T),
+    Node(Tree<T>, Tree<T>),
+    Empty
+}
+
+fun leaves<T>(): Tree<T> {
+    return Tree.Empty
+}
+
+fun adder<T>(items: List<T>): fun(T): Int {
+    return fun(item: T): Int {
+        items.add(item)
+        return items.length
+    }
+}
+
+Tree<Int> tree = Tree.Node(Tree.Leaf(1), Tree.Empty)
+Tree<String> none = leaves()
+var add = adder([1, 2])
+print(tree, none, add(3))

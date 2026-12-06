@@ -1,0 +1,98 @@
+// covers: language.studio.nullability types.nullability types.nullability-delivered
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Term, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/types/overview"]}>
+        <p>
+            A type <code>T</code> never holds <code>null</code>. <code>T?</code> is the <Term id="nullable">nullable</Term> form
+            of <code>T</code>: a <code>T</code> or <code>null</code>. <code>{"Optional<T>"}</code> is another name for the same
+            values, with members to test and read them. The operators that work on nullable values are
+            in <Xref page="reference/expressions/null-operators">?. ?? and ??=</Xref>, the tests that narrow them
+            in <Xref page="reference/expressions/casts">Casts and is</Xref>; an introduction is
+            in <Xref page="book/ch04-02-nullability">the Book</Xref>.
+        </p>
+        <Code text={"nullableType = qualifiedName [ typeArguments ] \"?\" ;\noptionalType = \"Optional\" \"<\" typeRef \">\" ;"}/>
+
+        <h2>T and T?</h2>
+        <ul>
+            <li><code>null</code> is the only value of the type <code>Null</code>. It is assignable to every <code>T?</code> and
+                to <code>Void</code>; to a <code>T</code> it is <Diag code="FLET1215"/> (<Diag code="FLET1216"/> as an
+                argument).</li>
+            <li>A <code>T</code> is assignable to <code>T?</code>. A <code>T?</code> is not assignable to <code>T</code>, even
+                when it holds a value: test it first, or give a fallback with <code>??</code>.</li>
+            <li>A member of a <code>T?</code> is read with <code>?.</code>, or after a test that
+                narrows it to <code>T</code>; <code>x.member</code> is <Diag code="FLET1245"/>. There is no <code>!</code> that
+                asserts a value.</li>
+            <li>A <code>T?</code> declared without an initializer is <code>null</code>.</li>
+            <li>A value of unknown type that turns out to be null where a <code>T</code> is written stops the program
+                with <Diag code="FLET2005"/>.</li>
+            <li><code>print</code> and <code>str</code> refuse a nullable argument (<Diag code="FLET1216"/>);
+                interpolation writes <code>null</code>.</li>
+        </ul>
+        <Example id="reference/types/nullable/basics"/>
+        <Example id="reference/types/nullable/null-to-non-nullable"/>
+        <Example id="reference/types/nullable/nullable-to-plain"/>
+        <Example id="reference/types/nullable/member-on-nullable"/>
+        <Example id="reference/types/nullable/runtime-null"/>
+
+        <h2>Any and Any?</h2>
+        <p>
+            <code>Any</code> is any value except <code>null</code>; <code>Any?</code> is any value. They are two
+            types: <code>Any value = null</code> is <Diag code="FLET1215"/>, and an <code>Any?</code> is not assignable to a
+            typed place without a test (<Xref page="reference/types/any">Any and dynamic values</Xref>).
+        </p>
+        <Example id="reference/types/nullable/any-not-null"/>
+
+        <h2>Optional</h2>
+        <table>
+            <thead><tr><th>Form</th><th>Means</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"Optional<T>()"}</code>, a declaration without an initializer</td><td>absent: <code>null</code></td></tr>
+                <tr><td><code>{"Optional<T>(value)"}</code></td><td>present</td></tr>
+                <tr><td><code>hasValue: Bool</code></td><td>whether it is present</td></tr>
+                <tr><td><code>value: T</code></td><td>the value; on an absent Optional, <Diag code="FLET2005"/></td></tr>
+                <tr><td><code>orElse(fallback: T): T</code></td><td>the value, or the fallback</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li><code>{"Optional<T>"}</code> and <code>T?</code> are one representation: nothing is allocated to wrap the
+                value, and each is assignable to the other. <code>typeOf</code> gives the value's type,
+                or <code>Null</code>.</li>
+            <li>A function type cannot take <code>?</code>: in <code>fun(): Int?</code> the <code>?</code> belongs to the
+                result. A function that may be absent is an <code>{"Optional<fun(...): T>"}</code>.</li>
+            <li><code>print</code> refuses an Optional as it refuses a <code>T?</code>.</li>
+        </ul>
+        <Example id="reference/types/nullable/optional"/>
+        <Example id="reference/types/nullable/optional-absent"/>
+        <Example id="reference/types/nullable/function-optional"/>
+
+        <h2>Invalid forms</h2>
+        <p>
+            A nullable form that adds nothing is <Diag code="FLET1235"/>: <code>{"Optional<Int?>"}</code>, <code>{"Optional<Int>?"}</code>, <code>Null?</code>, <code>Void?</code>. <code>Int??</code> does not parse as a type: it
+            is read as an expression and reported as <Diag code="FLET1107"/>.
+        </p>
+        <Example id="reference/types/nullable/redundant"/>
+
+        <h2>Defaults and definite assignment</h2>
+        <p>
+            A variable or a field whose type is nullable may be declared without a value and starts
+            at <code>null</code>. A non-nullable one needs a value unless its type has a default: numbers, Bool,
+            Duration, Angle, Length, the collections, structs, and classes that have a constructor without
+            parameters (<Xref page="reference/items/variables">Variables and constants</Xref>). Each collection field gets its
+            own empty collection. A constructor must assign every field without a default on every path,
+            across <code>try</code>, <code>catch</code> and <code>finally</code> (see
+            the page <Xref page="reference/items/classes">Classes</Xref>).
+        </p>
+
+        <h2>Tiers</h2>
+        <ul>
+            <li>VM and typed IL: <code>T?</code> and <code>{"Optional<T>"}</code> are the value or null; typed IL
+                checks <code>.value</code> with the same code.</li>
+            <li>native C: nullable locals, parameters and record fields, Void functions and the checks
+                of <code>{"Optional<T>"}</code> compile. An optional type in an exported function of <code>frog build --lib</code> is
+                refused (<Diag code="FLETC1515"/>).</li>
+            <li>web: <code>T?</code> and the null operators compile; <code>{"Optional<T>"}</code> is refused (<Diag code="FLETJS006"/>).</li>
+        </ul>
+    </Page>;
+}

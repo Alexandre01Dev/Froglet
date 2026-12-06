@@ -1,0 +1,13 @@
+error FLET1258: Result requires exactly two type arguments: Result<T, E>.
+  --> main.flet:1:1
+  |
+1 | Result<Int> parsed = Ok(1)
+  | ^^^^^^^^^^^
+
+error FLET1215: Cannot assign a value of type 'Result<Int, Any>' to variable 'parsed' of type 'Result<Int>'.
+  --> main.flet:1:22
+  |
+1 | Result<Int> parsed = Ok(1)
+  |                      ^^^^^
+error: Compilation failed: 2 errors
+  → frog explain FLET1215 shows why, with an example and its fix.

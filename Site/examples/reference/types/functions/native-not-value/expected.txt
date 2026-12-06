@@ -1,0 +1,7 @@
+error FLET1202: Undefined name 'print'.
+  --> main.flet:1:11
+  |
+1 | var say = print
+  |           ^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1202 shows why, with an example and its fix.

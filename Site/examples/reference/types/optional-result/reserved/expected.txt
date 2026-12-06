@@ -1,0 +1,7 @@
+error FLET1257: Result is a built-in type and cannot be declared by user code.
+  --> main.flet:1:6
+  |
+1 | enum Result { Fine, Broken }
+  |      ^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

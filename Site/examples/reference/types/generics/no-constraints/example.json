@@ -1,0 +1,1 @@
+{ "id": "reference/types/generics/no-constraints", "expectCodes": ["FLET1103", "FLET1101", "FLET1102"], "expectExit": 1 }

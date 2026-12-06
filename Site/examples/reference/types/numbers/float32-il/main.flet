@@ -1,0 +1,5 @@
+Float32 tenth = 0.1
+Float wide = tenth
+print(wide)
+Float32 big = 16777217
+print(big)

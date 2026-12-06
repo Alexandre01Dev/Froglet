@@ -1,0 +1,5 @@
+fun count(text: String): Result<Int, String> {
+    String? maybe = text
+    var n = maybe?
+    return Ok(1)
+}

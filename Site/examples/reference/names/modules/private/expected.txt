@@ -1,0 +1,7 @@
+error FLET1306: Module 'game.math' does not export 'secret'.
+  --> main.flet:1:1
+  |
+1 | import game.math.secret
+  | ^^^^^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1306 shows why, with an example and its fix.

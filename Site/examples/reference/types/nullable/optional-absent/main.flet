@@ -1,0 +1,2 @@
+Optional<Int> nothing
+print(nothing.value)

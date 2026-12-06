@@ -1,0 +1,12 @@
+fun findAge(name: String): Int? {
+    if (name == "Kat") { return 3 }
+    return null
+}
+
+fun loadAge(name: String): Result<Int, String> {
+    var age = findAge(name)
+    if (age == null) { return Err("no age for ${name}") }
+    return Ok(age)
+}
+
+print(findAge("Lily") ?? -1, loadAge("Lily"), loadAge("Kat"))

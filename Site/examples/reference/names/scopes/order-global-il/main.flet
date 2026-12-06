@@ -1,0 +1,7 @@
+print(scaled(2))
+
+fun scaled(n: Int): Int {
+    return n * factor
+}
+
+var factor = 10

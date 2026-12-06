@@ -1,0 +1,19 @@
+export class Entity {
+    fun kind(): String {
+        return "entity"
+    }
+}
+
+export class Player extends Entity {
+    String name
+    private static Int created = 0
+
+    init(name: String) {
+        this.name = name
+        Player.created += 1
+    }
+
+    static fun total(): Int {
+        return Player.created
+    }
+}

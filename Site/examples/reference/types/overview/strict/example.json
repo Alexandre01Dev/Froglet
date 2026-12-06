@@ -1,0 +1,1 @@
+{ "id": "reference/types/overview/strict", "expectCodes": ["FLET1801"], "expectExit": 1 }

@@ -1,0 +1,6 @@
+error FLET2003: Integer arithmetic overflow.
+  --> main.flet:3:12
+  |
+3 |     return a + one
+  |            ^^^^^^^
+error: Runtime error

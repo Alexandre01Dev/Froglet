@@ -1,0 +1,2 @@
+var empty = []
+List<Int> ints = empty

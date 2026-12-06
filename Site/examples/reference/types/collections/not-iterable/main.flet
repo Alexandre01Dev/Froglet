@@ -1,0 +1,2 @@
+PriorityQueue<String> jobs = PriorityQueue()
+for (job in jobs) { print(job) }

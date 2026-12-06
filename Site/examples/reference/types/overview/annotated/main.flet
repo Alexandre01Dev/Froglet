@@ -1,0 +1,2 @@
+var speed: Float = 300.0
+speed = "fast"

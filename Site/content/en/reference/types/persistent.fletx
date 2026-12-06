@@ -1,0 +1,81 @@
+// covers: types.collections.persistent types.persistent-list types.persistent-map
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Term, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/types/collections"]}>
+        <p>
+            <code>{"PersistentList<T>"}</code> and <code>{"PersistentMap<K, V>"}</code> are collections that never change.
+            An update returns a new collection that shares most of its structure with the old one, so keeping every
+            version (an undo history, the states of a game) costs little. They are values, like records: equal
+            contents are equal. The other collections are in <Xref page="reference/types/collections">List, Map, Set and the other collections</Xref>;
+            their members in <Xref page="std/collections">std: collections</Xref>.
+        </p>
+
+        <h2>PersistentList</h2>
+        <ul>
+            <li>A 32-way trie with a tail, as Clojure's vector: an index read costs O(log<sub>32</sub> n), an <code>add</code> amortised
+                O(1).</li>
+            <li>Reads: <code>length</code>, <code>last</code>, <code>list[i]</code> (negative from the end; out of range
+                is <Diag code="FLET2501"/>), <code>contains</code>, iteration in order.</li>
+            <li>Updates return a new list: <code>add(value)</code>, <code>set(index, value)</code>, <code>removeLast()</code>.</li>
+        </ul>
+        <Example id="reference/types/persistent/list"/>
+
+        <h2>PersistentMap</h2>
+        <ul>
+            <li>A hash array mapped trie (CHAMP), O(log<sub>32</sub> n).</li>
+            <li>Reads: <code>length</code>, <code>containsKey</code>, <code>get(key)</code> (a <code>V?</code>), <code>get(key, fallback)</code>, <code>map[key]</code> (a
+                missing key is <Diag code="FLET2502"/>).</li>
+            <li>Updates return a new map: <code>set(key, value)</code>, <code>remove(key)</code>.</li>
+            <li>It iterates its keys in an order fixed by their hashes. Hashes are deterministic, so the order is the
+                same in every run; it is not the insertion order.</li>
+        </ul>
+        <Example id="reference/types/persistent/map"/>
+
+        <h2>Construction</h2>
+        <ul>
+            <li><code>{"PersistentList<T>()"}</code> is empty; <code>{"PersistentList<T>(source)"}</code> copies a List, a Set, a Deque or
+                another PersistentList. <code>{"PersistentMap<K, V>()"}</code> is empty; <code>{"PersistentMap<K, V>(source)"}</code> copies a Map
+                or another PersistentMap.</li>
+            <li>The type arguments may be left out: they come from the source, else from the expected type.</li>
+            <li>A declaration without an initializer holds an empty one.</li>
+        </ul>
+        <Example id="reference/types/persistent/sources"/>
+
+        <h2>Immutability</h2>
+        <p>
+            An indexed write is <Diag code="FLET1259"/>, and so is a call to an update whose result is dropped,
+            since it would do nothing: write <code>list = list.add(3)</code>. A loop may replace the variable it
+            walks: the loop goes on over the version it started with.
+        </p>
+        <Example id="reference/types/persistent/dropped-update"/>
+        <Example id="reference/types/persistent/indexed-write"/>
+        <Example id="reference/types/persistent/iterate-and-replace"/>
+
+        <h2>Values</h2>
+        <ul>
+            <li>Two persistent collections with equal contents are <code>==</code> and hash alike, so they can be
+                record fields compared by value and Map keys.</li>
+            <li><code>{"PersistentList<T>"}</code> is covariant in <code>T</code>, <code>{"PersistentMap<K, V>"}</code> in <code>V</code>; the
+                key type is exact. A numeric widening is not covariance: a <code>{"PersistentList<Int>"}</code> is
+                a <code>{"PersistentList<Number>"}</code> but not a <code>{"PersistentList<Float>"}</code>.</li>
+        </ul>
+        <Example id="reference/types/persistent/values"/>
+        <Example id="reference/types/persistent/covariance"/>
+        <Example id="reference/types/persistent/numeric-widening"/>
+
+        <h2>Costs, real time and tiers</h2>
+        <ul>
+            <li>A PersistentList built by repeated <code>add</code> allocates about 486 bytes per element over its life, about 50
+                when built from a source at once; a PersistentMap keeps about 71 bytes per entry
+                (<Xref page="perf/memory">Memory in practice</Xref>).</li>
+            <li>In a real-time callback the reads and iteration are allowed, the updates are not
+                (<Diag code="FLET5004"/>).</li>
+            <li>VM and typed IL: the same behaviour; every example above gives the same output on both.</li>
+            <li>native C: both compile, with keys of type Int or String only, and an element type that cannot lead
+                back to the collection itself (<Diag code="FLETC1513"/>).</li>
+            <li>web: refused (<Xref page="reference/diagnostics/web">FLETJS002</Xref>).</li>
+        </ul>
+    </Page>;
+}

@@ -1,0 +1,2 @@
+fun pick<T, T>(a: T): T { return a }
+fun wrap<String>(a: String): String { return a }

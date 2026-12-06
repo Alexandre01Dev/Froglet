@@ -1,0 +1,14 @@
+fun total(values: ReadList<Number>): Number {
+    var sum: Number = 0
+    for (v in values) { sum = sum + v }
+    return sum
+}
+
+List<Int> scores = [1, 2, 3]
+ReadList<Int> view = scores
+print(total(scores), view[-1], view[0:2])
+scores.add(4)
+print(view.length)
+Map<String, Int> ages = {kat: 3}
+ReadMap<String, Number> look = ages
+print(look.get("kat") ?? 0, look.containsKey("lily"))

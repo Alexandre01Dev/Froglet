@@ -1,0 +1,7 @@
+fun greet(name: String): String {
+    return "hello " + name
+}
+
+List row = ["Kat", null]
+print(greet(row[0]))
+print(greet(row[1]))

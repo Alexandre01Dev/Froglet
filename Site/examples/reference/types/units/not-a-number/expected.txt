@@ -1,0 +1,13 @@
+error FLET1215: Cannot assign a value of type 'Duration' to variable 'seconds' of type 'Float'.
+  --> main.flet:2:17
+  |
+2 | Float seconds = t
+  |                 ^
+
+error FLET1246: Operator '>' cannot mix dimensional types 'Duration' and 'Int'.
+  --> main.flet:3:7
+  |
+3 | print(t > 0)
+  |       ^^^^^
+error: Compilation failed: 2 errors
+  → frog explain FLET1215 shows why, with an example and its fix.

@@ -1,0 +1,6 @@
+fun first(items: List<Any>): Int {
+    return items[0]
+}
+
+List<Any> mixed = ["one", 2]
+print(first(mixed))

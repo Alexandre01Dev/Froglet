@@ -1,0 +1,6 @@
+var count = 0
+
+export fun add(points: Int): Int {
+    count += points
+    return count
+}

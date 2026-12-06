@@ -1,0 +1,5 @@
+var ok = Ok(1)
+Result<Int, String> r = ok
+var err = Err("lost")
+Result<Int, String> e = err
+print(r, e)

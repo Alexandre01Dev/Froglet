@@ -1,0 +1,4 @@
+fun area(width: Int, height: Int): Int { return width * height }
+fun(Int, Int): Int f = area
+print(f(2, 3))
+print(f(width: 2, height: 3))

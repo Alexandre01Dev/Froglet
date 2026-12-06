@@ -1,0 +1,7 @@
+fun describe<T>(value: T): String {
+    Any boxed = value
+    T? none = null
+    return "${value} ${none} ${typeOf(boxed)} ${value == value}"
+}
+
+print(describe(3), describe([1]))

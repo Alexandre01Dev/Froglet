@@ -1,0 +1,3 @@
+UInt64 count = 5
+Int step = 1
+UInt64 next = count + step

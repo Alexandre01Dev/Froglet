@@ -1,0 +1,14 @@
+var total = 0
+fun add(n: Int) {
+    total += n
+}
+fun local() {
+    var total = 100
+    total += 1
+    print(total)
+}
+
+add(2)
+add(3)
+local()
+print(total)

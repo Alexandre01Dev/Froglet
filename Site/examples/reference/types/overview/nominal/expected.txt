@@ -1,0 +1,7 @@
+error FLET1215: Cannot assign a value of type 'Seconds' to variable 'm' of type 'Meters'.
+  --> main.flet:4:12
+  |
+4 | Meters m = Seconds(value: 1.0)
+  |            ^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1215 shows why, with an example and its fix.

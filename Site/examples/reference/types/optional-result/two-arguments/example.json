@@ -1,0 +1,1 @@
+{ "id": "reference/types/optional-result/two-arguments", "expectCodes": ["FLET1258", "FLET1215"], "expectExit": 1 }

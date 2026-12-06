@@ -1,0 +1,19 @@
+error FLET1277: Method 'Store.keep' cannot declare type parameters; only module-level functions, records and enums are generic.
+  --> main.flet:2:13
+  |
+2 |     fun keep<T>(value: T): T { return value }
+  |             ^^^
+
+error FLET1214: Unknown type 'T'.
+  --> main.flet:2:24
+  |
+2 |     fun keep<T>(value: T): T { return value }
+  |                        ^
+
+error FLET1214: Unknown type 'T'.
+  --> main.flet:2:28
+  |
+2 |     fun keep<T>(value: T): T { return value }
+  |                            ^
+error: Compilation failed: 3 errors
+  → frog explain FLET1214 shows why, with an example and its fix.

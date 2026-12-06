@@ -1,0 +1,5 @@
+record Box<T> { value: T }
+Box<Int> exact = Box(value: 1)
+Box<String> text = exact
+List<Int> ints = [1]
+List<Number> numbers = ints

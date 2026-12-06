@@ -1,0 +1,4 @@
+List<Int> items = [1, 2]
+for (x in items) {
+    items.add(x)
+}

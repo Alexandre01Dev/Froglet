@@ -1,0 +1,5 @@
+exclude std
+import std.print
+
+print("print is back")
+print(str(2))

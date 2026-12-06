@@ -1,0 +1,7 @@
+2
+error FLET2005: Expected a value of type 'fun(String): Int', found 'Function'.
+  --> main.flet:5:18
+  |
+5 | fun(String): Int wrong = stored
+  |                  ^^^^^
+error: Runtime error

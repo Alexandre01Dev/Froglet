@@ -1,0 +1,20 @@
+List<fun(): Int> byFor = []
+for (i in 0..3) {
+    byFor.add(fun(): Int => i)
+}
+
+List<fun(): Int> byWhile = []
+var j = 0
+while (j < 3) {
+    byWhile.add(fun(): Int => j)
+    j += 1
+}
+
+List<fun(): Int> byDeclaration = []
+var k = 0
+while (k < 3) {
+    var copy = k
+    byDeclaration.add(fun(): Int => copy)
+    k += 1
+}
+print(byFor[0](), byFor[2](), byWhile[0](), byDeclaration[0]())

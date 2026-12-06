@@ -1,0 +1,5 @@
+List raw = [1, "a", true]
+List<Any?> holes = [1, null]
+holes.add(null)
+Map loose = {"name": "Kat", "age": 3}
+print(raw, holes.length, loose["age"] + 1)

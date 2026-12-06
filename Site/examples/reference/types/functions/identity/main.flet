@@ -1,0 +1,5 @@
+fun inc(x: Int): Int { return x + 1 }
+var a = inc
+var b = inc
+var c = a
+print(a == b, a == c)

@@ -1,0 +1,4 @@
+42 2 0.30000000000000004 -0 true text
+Point(1, 2) Off Level(3) a frog
+[1, 2] {k: v} 1.5 32px Ok(1)
+missing: null

@@ -1,0 +1,98 @@
+// covers: lang.functions.values types.function-types
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/items/functions", "reference/expressions/lambdas"]}>
+        <p>
+            Functions are values. A function type, <code>fun(A, B): R</code>, is the type of a function that takes
+            an <code>A</code> and a <code>B</code> and returns an <code>R</code>. Declaring functions is
+            in <Xref page="reference/items/functions">Functions</Xref>, lambdas and closures
+            in <Xref page="reference/expressions/lambdas">Lambdas and closures</Xref>.
+        </p>
+        <Code text={"functionType = \"fun\" \"(\" [ typeRef { \",\" typeRef } ] \")\" \":\" typeRef ;"}/>
+
+        <h2>Function values</h2>
+        <ul>
+            <li>These are values of a function type: the name of a function declared in Froglet, without a
+                call; a lambda; a local function; a named constructor, <code>Point.at</code>; the value of a
+                variable, field, parameter or element of a function type.</li>
+            <li>A function value can be stored in a variable, a field or a collection, passed and returned. A closure
+                keeps the variables it captures alive.</li>
+            <li>The result type is always written, <code>Void</code> for none: <code>fun(Int)</code> alone is a syntax
+                error.</li>
+            <li><code>typeOf</code> of a function value is <code>Function</code>, which is not a type that can be
+                written; it displays as <code>&lt;function&gt;</code>.</li>
+        </ul>
+        <Example id="reference/types/functions/values"/>
+
+        <h2>Assignability</h2>
+        <ul>
+            <li>Function types are exact: a function fits a function type only when its parameter types and its result
+                type are the same, in the same order. <code>fun(Int): Int</code> is neither a <code>fun(Number): Int</code> nor
+                a <code>fun(Int): Number</code> (<Diag code="FLET1215"/>).</li>
+            <li>Default values are not part of a function type: a function with an optional parameter keeps all its
+                parameters as a value.</li>
+            <li>A function type cannot say <code>ref</code>, and cannot be nullable: <code>fun(): Int?</code> returns
+                an <code>Int?</code>. An absent function is
+                an <code>{"Optional<fun(...): R>"}</code> (<Xref page="reference/types/nullable">Nullable types</Xref>).</li>
+            <li>A function value reaching a function type through <code>Any</code> is checked when it gets there,
+                against its exact signature (<Diag code="FLET2005"/>).</li>
+            <li>A lambda's untyped parameters are not inferred from the function type it is given to: they
+                are <code>Any?</code>, so the lambda is not a <code>fun(Int): Int</code> and fails that check when it
+                runs. Write the types (<Xref page="reference/expressions/lambdas">Lambdas</Xref>).</li>
+        </ul>
+        <Example id="reference/types/functions/invariant"/>
+        <Example id="reference/types/functions/defaults-dropped"/>
+        <Example id="reference/types/functions/dynamic-check"/>
+
+        <h2>Calls through a value</h2>
+        <ul>
+            <li>A call through a function value takes positional arguments only (<Diag code="FLET1294"/> for a named
+                one) and every parameter: defaults do not apply.</li>
+            <li>The count of arguments is checked against the function type when the program compiles
+                (<Diag code="FLET1205"/>), or when it runs for a value of unknown type (<Diag code="FLET2029"/>). A
+                value that is not a function is <Diag code="FLET2028"/>.</li>
+        </ul>
+        <Example id="reference/types/functions/positional"/>
+        <Example id="reference/types/functions/arity"/>
+        <Example id="reference/types/functions/arity-dynamic"/>
+
+        <h2>What cannot be a value</h2>
+        <ul>
+            <li>A generic function (<Diag code="FLET1279"/>): call it, or wrap the call in a function that is not
+                generic.</li>
+            <li>An overloaded name, unless a function type is expected where it stands: a typed variable or a
+                parameter picks the overload by its parameter types (<Diag code="FLET1443"/> otherwise).</li>
+            <li>A function of the standard library or of a host module, such
+                as <code>print</code> (<Diag code="FLET1202"/>): wrap it in a lambda.</li>
+            <li>The constructor of a record or a class's <code>init</code>; a named constructor is a value.</li>
+        </ul>
+        <Example id="reference/types/functions/generic-value"/>
+        <Example id="reference/types/functions/overloaded"/>
+        <Example id="reference/types/functions/native-not-value"/>
+
+        <h2>Equality</h2>
+        <p>
+            Function values have identity: two values are equal when they are the same value. Naming a function twice
+            gives two values that are not equal; copying a variable keeps the value. A function value can be a map
+            key, hashed by identity.
+        </p>
+        <Example id="reference/types/functions/identity"/>
+
+        <h2>Tiers</h2>
+        <ul>
+            <li>VM: every form on this page. A closure belongs to the VM instance that made it; calling it from
+                another is <Diag code="FLET2028"/>.</li>
+            <li>typed IL: builds and calls function values, and refuses a value from another module or VM
+                (<Diag code="FLET2028"/>). A capturing function used as an entry point or a direct call, and a function
+                value called with a <code>ref</code> argument, run on the VM (<Diag code="FLETIL1405"/>).</li>
+            <li>native C: a call through a function value has an <code>Any</code> result, so reading a List or Map
+                from it is refused (<Diag code="FLETC1510"/>); a lambda parameter whose type is a Map of functions has
+                no representation (<Diag code="FLETC1501"/>).</li>
+            <li>web: function values, lambdas and closures compile.</li>
+            <li>Real-time callbacks may not create a closure or call through a function value
+                (<Diag code="FLET5004"/>).</li>
+        </ul>
+    </Page>;
+}

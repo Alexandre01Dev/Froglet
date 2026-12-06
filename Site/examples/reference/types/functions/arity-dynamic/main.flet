@@ -1,0 +1,4 @@
+fun inc(x: Int): Int { return x + 1 }
+Any f = inc
+print(f(1))
+print(f(1, 2))

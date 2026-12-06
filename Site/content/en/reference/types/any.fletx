@@ -1,0 +1,76 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Term, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/types/overview"]}>
+        <p>
+            <code>Any</code> is the type of a value whose type is not known when the program compiles. Every value
+            except <code>null</code> is an <code>Any</code>; <code>Any?</code> also holds <code>null</code>. What is done
+            with such a value is checked when the line runs. This is the dynamic half of
+            the <Term id="gradual-typing">gradual typing</Term> described
+            in <Xref page="reference/types/overview">The type system</Xref>.
+        </p>
+
+        <h2>Where dynamic values come from</h2>
+        <ul>
+            <li>a variable, parameter, field or element written <code>Any</code> or <code>Any?</code>;</li>
+            <li>a parameter without a type: <code>fun twice(x)</code> takes an <code>Any?</code>;</li>
+            <li>the elements of a raw <code>List</code>, of a <code>{"List<Any>"}</code>, and the keys and values of a
+                raw <code>Map</code>;</li>
+            <li>what a host or a decoder gives back without a type, such as a parsed JSON document
+                (<Xref page="std/json">std: json</Xref>), or a host object exposed by C#
+                (<Xref page="ffi/dotnet">Froglet and .NET</Xref>), whose members are checked when they are used.</li>
+        </ul>
+        <p>
+            A variable declared with <code>var</code> and no type is dynamic too when its initializer is a number or
+            a Bool; with a record, a String, a collection or another reference kind it keeps the initializer's type
+            for its operators and members (<Xref page="reference/types/inference">Type inference</Xref>).
+        </p>
+
+        <h2>What a dynamic value allows</h2>
+        <ul>
+            <li>Any member read or method call, any index, any call, any operator compiles. When it runs, the value
+                must have that member (<Diag code="FLET3004"/>), be a function (<Diag code="FLET2028"/>), or fit
+                the operator (<Diag code="FLET2001"/>).</li>
+            <li><code>==</code> and <code>!=</code> never fail, and <code>typeOf</code> gives the value's kind.</li>
+            <li>An <code>Any</code> is assignable to every type: the value is checked against the type when it gets
+                there (<Diag code="FLET2005"/>; <Diag code="FLET2006"/> for a result). An <code>Any?</code> is not, since
+                it may be null (<Diag code="FLET1215"/>): test it first.</li>
+            <li>A test narrows it: after <code>value is Int n</code> or a non-null <code>as?</code>, the compiler knows
+                the type again (<Xref page="reference/expressions/casts">Casts and is</Xref>).</li>
+        </ul>
+        <Example id="reference/types/any/dynamic"/>
+        <Example id="reference/types/any/missing-member"/>
+        <Example id="reference/types/any/not-callable"/>
+        <Example id="reference/types/any/untyped-parameters"/>
+        <Example id="reference/types/any/to-typed"/>
+        <Example id="reference/types/any/nullable-any"/>
+        <Example id="reference/types/any/tests"/>
+
+        <h2>Raw collections</h2>
+        <ul>
+            <li><code>List</code> and <code>Map</code> without type arguments are the raw forms: their elements are <code>Any</code>,
+                and any non-null value can be added. <code>{"List<Any>"}</code> is the same, written out.</li>
+            <li>A raw collection refuses <code>null</code> as an element (<Diag code="FLET1216"/>), though a literal may hold
+                one; a <code>{"List<Any?>"}</code> takes it.</li>
+            <li>A typed List or Map is assignable to its raw form, and a raw one to a typed one, whose element
+                checks then apply (<Xref page="reference/types/collections">Collections</Xref>).</li>
+        </ul>
+        <Example id="reference/types/any/raw-collections"/>
+        <Example id="reference/types/any/raw-null"/>
+
+        <h2>Tiers</h2>
+        <ul>
+            <li>VM: every dynamic operation is checked with the codes above.</li>
+            <li>typed IL: a dynamic value is a boxed VM value; its operations call the VM's rules and give the same
+                codes. The examples above give the same output.</li>
+            <li>native C: dynamic values are tagged values checked by the runtime; some reads through <code>Any</code> are
+                refused when the program is built, such as a List or a Map read from
+                an <code>Any</code> (<Diag code="FLETC1510"/>, <Diag code="FLETC1512"/>).</li>
+            <li>web: operators on dynamic values follow the same rules, but a member read or a method call on a value of unknown type is not in the web build yet (<Diag code="FLETJS007"/>): give it a type first.</li>
+            <li>Real-time callbacks may not call through a dynamic function value
+                (<Xref page="reference/runtime/realtime">Real-time rules</Xref>).</li>
+        </ul>
+    </Page>;
+}

@@ -1,0 +1,7 @@
+error FLET1267: Event 'combat.damaged' can only be emitted by its declaring module.
+  --> main.flet:3:1
+  |
+3 | emit combat.damaged(3)
+  | ^^^^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

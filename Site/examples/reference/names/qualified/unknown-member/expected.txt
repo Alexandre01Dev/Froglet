@@ -1,0 +1,19 @@
+error FLET1214: Unknown type 'math.Point'.
+  --> main.flet:3:1
+  |
+3 | math.Point p = math.Vec(x: 1, y: 2)
+  | ^^^^
+
+error FLET1215: Cannot assign a value of type 'math.Vec' to variable 'p' of type 'math.Point'.
+  --> main.flet:3:16
+  |
+3 | math.Point p = math.Vec(x: 1, y: 2)
+  |                ^^^^^^^^^^^^^^^^^^^^
+
+error FLET1204: Undefined function 'math.secret'.
+  --> main.flet:4:7
+  |
+4 | print(math.secret())
+  |       ^^^^^^^^^^^
+error: Compilation failed: 3 errors
+  → frog explain FLET1214 shows why, with an example and its fix.

@@ -1,0 +1,3 @@
+include models.player as models
+
+Player kat = Player("Kat")

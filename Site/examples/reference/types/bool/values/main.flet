@@ -1,0 +1,4 @@
+Bool ready = true
+Bool unset
+print(ready, unset, !ready, ready && unset, ready || unset)
+print(typeOf(ready), str(false), ready == true, true == 1)

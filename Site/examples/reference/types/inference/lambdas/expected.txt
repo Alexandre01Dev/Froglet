@@ -1,0 +1,7 @@
+8 any
+error FLET2005: Expected a value of type 'fun(Int): Int', found 'Function'.
+  --> main.flet:5:15
+  |
+5 | fun(Int): Int g = loose
+  |               ^
+error: Runtime error

@@ -1,0 +1,7 @@
+record Point { x: Int, y: Int }
+class Frog { }
+Int8 small = 3
+Duration wait = 2s
+List<Int> items = [1, 2]
+print(typeOf(small), typeOf(wait), typeOf(items), typeOf(Point(x: 1, y: 2)), typeOf(Frog()))
+print(typeOf(Ok(1)), typeOf("a"), typeOf(true))

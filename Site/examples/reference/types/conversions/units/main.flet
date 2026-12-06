@@ -1,0 +1,6 @@
+Float seconds = 2.5
+Duration wait = seconds * 1s
+print(wait, wait + 500ms)
+Any raw = wait
+Float back = raw as Float
+print(back * 2)

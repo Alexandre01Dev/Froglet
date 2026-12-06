@@ -1,0 +1,1 @@
+PersistentList[1, 2] PersistentMap{kat: 3}

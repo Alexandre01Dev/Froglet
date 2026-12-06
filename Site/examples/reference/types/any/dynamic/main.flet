@@ -1,0 +1,8 @@
+Any text = "frog"
+Any items = [1, 2]
+Any double = fun(x: Int): Int => x * 2
+print(text.length, items[0], items.length, double(21))
+items.add(3)
+print(items, typeOf(items), text == "frog")
+Any n = 3
+print(n + 1.5, -n, n < 4)

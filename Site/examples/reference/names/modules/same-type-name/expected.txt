@@ -1,0 +1,7 @@
+error FLET1310: Type 'Player' conflicts with another imported type of the same name.
+  --> main.flet:2:1
+  |
+2 | include second.players as b
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

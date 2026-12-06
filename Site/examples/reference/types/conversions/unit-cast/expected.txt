@@ -1,0 +1,7 @@
+error FLET1472: 'as' does not convert numbers: a 'Duration' never becomes a 'Float' by a cast. Convert it with Float(x).
+  --> main.flet:2:17
+  |
+2 | Float seconds = wait as Float
+  |                 ^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1472 shows why, with an example and its fix.

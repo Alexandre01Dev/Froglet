@@ -1,0 +1,5 @@
+SortedSet<Any> keys = SortedSet()
+keys.add(2)
+keys.add(1.5)
+print(keys)
+keys.add("two")

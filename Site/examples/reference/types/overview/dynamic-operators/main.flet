@@ -1,0 +1,4 @@
+Any a = 3
+Any b = "x"
+print(a + 4)
+print(a + b)
