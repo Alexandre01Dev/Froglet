@@ -169,3 +169,14 @@ M237 killed by 1 test(s): TheSideCardLinksTheRepositoryAndHomepageOnlyWhenTheyAr
 M238 killed by 1 test(s): ANewVersionSaysWhichCommandsItAddsOrDropsAndWhatItsSandboxGains — an update whose commands reach further says nothing (Froglet.Registry/Web/Pages.cs, 28 s)
 M239 killed by 1 test(s): ANewVersionSaysWhichCommandsItAddsOrDropsAndWhatItsSandboxGains — an update's new commands not said (Froglet.Registry/Web/Pages.cs, 31 s)
 M240 killed by 1 test(s): NativeCodeIsSaidAtTheTopOfThePage — native code not said (Froglet.Registry/Web/Pages.cs, 164 s)
+
+# Frogdoc Markdown, 2026-12-06 (PC, Windows; judged by FrogdocMarkdownTests): 9/9 killed
+M241 killed by 3 test(s): png", path: null); png", path: null); png", path: null) — an asset path climbing out with '..' (Froglet.Registry/Web/Pages.cs, 36 s)
+M242 killed by 2 test(s): png", path: null); png", path: null) — an asset path with a scheme, a query or a backslash (Froglet.Registry/Web/Pages.cs, 14 s)
+M243 killed by 1 test(s): AnAssetIsServedInertAndForGoodOnlyWhenItsBytesAreAnImage — an asset served by its name whatever its bytes (Froglet.Registry/Web/Pages.cs, 13 s)
+M244 killed by 1 test(s): AnAssetIsServedInertAndForGoodOnlyWhenItsBytesAreAnImage — an asset of any size read and served (Froglet.Registry/Web/Pages.cs, 13 s)
+M245 killed by 1 test(s): TheReadmeShowsThePackagesOwnImagesAndLinksEveryOther — a README shows an image of any size (Froglet.Registry/Web/Pages.cs, 11 s)
+M246 killed by 1 test(s): ADocumentShowsAtMostItsShareOfImagesAndLinksTheRest — a document shows any number of images (Froglet.Registry/Security/SafeMarkdown.cs, 11 s)
+M247 killed by 1 test(s): AnAssetIsServedInertAndForGoodOnlyWhenItsBytesAreAnImage — a package's images never cached (Froglet.Registry/Web/WebAuth.cs, 11 s)
+M248 killed by 1 test(s): AGroupThatIsNotOnlyTabsOrHasTooManyIsShownAsItsContent — a tab group of any size (Froglet.Registry/Security/SafeMarkdownModel.cs, 11 s)
+M249 killed by 1 test(s): ABadgeIsDrawnFromItsTextAndFetchesNothing — a badge's text of any length (Froglet.Registry/Security/SafeMarkdownModel.cs, 12 s)

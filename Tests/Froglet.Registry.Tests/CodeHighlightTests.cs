@@ -46,6 +46,10 @@ public sealed class CodeHighlightTests(ITestOutputHelper output)
     {
         CodeLanguage language = CodeHighlighter.Languages.Single(item => item.Id == id);
         IReadOnlyList<SiteModels.Token> tokens = CodeHighlighter.Tokens(language, code);
+        // One plain piece is the fallback when time runs out (the 400 ms budget, a 40 ms match timeout): on a machine
+        // busy with the whole suite, a thread can be held that long. This test is about the grammars, so it asks again.
+        for (int attempt = 0; attempt < 3 && tokens is [{ K: "" }]; attempt++)
+            tokens = CodeHighlighter.Tokens(language, code);
         output.WriteLine(string.Join(" ", tokens.Select(token => (token.K.Length == 0 ? "" : token.K + ":") + Show(token.T))));
         Assert.Equal(code, string.Concat(tokens.Select(token => token.T)));
         foreach (string expectation in expected)

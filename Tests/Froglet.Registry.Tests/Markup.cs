@@ -89,6 +89,8 @@ internal static partial class Markup
         "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin", "d", "x", "y", "width", "height", "rx", "cx", "cy", "r",
         "data-copy-code", "colspan", "align", "hidden", "data-froglet-run", "data-package", "data-version", "data-surface",
         "data-values", "data-run-bar", "data-run", "data-edit", "data-run-note", "alt",
+        // Frogdoc Markdown's tabs (Docs/FROGDOC-MARKDOWN.md): marks app.js reads, and the tab list's roles.
+        "data-tabs", "data-tab", "data-tab-label", "data-tab-list", "data-tab-button", "role",
     };
 
     /// <summary>

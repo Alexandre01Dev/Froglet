@@ -1266,7 +1266,156 @@ style inlineCode {
     font-size: 0.88em
 }
 
-style proseImage { radius: 8px }
+style proseImage {
+    radius: 8px
+    max-width: 100%
+    height: auto
+    vertical-align: middle
+}
+
+// ───────── Frogdoc Markdown (Docs/FROGDOC-MARKDOWN.md) ─────────
+
+// An admonition: a soft panel in its colour, its title in bold.
+style admonition {
+    margin: 0 0 16px
+    // 1 px below: the last block's own margin is the space under it (the pixel keeps it inside the panel).
+    padding: 12px 16px 1px
+    radius: 8px
+    border-left: 3px solid infoFg
+    background: infoSoft
+    variant first { margin-top: 0 }
+    variant tone: note | tip | important | warning | caution {
+        tip {
+            border-left: 3px solid accent
+            background: accentSoft
+        }
+        important {
+            border-left: 3px solid violetFg
+            background: violetSoft
+        }
+        warning {
+            border-left: 3px solid warnFg
+            background: warnSoft
+        }
+        caution {
+            border-left: 3px solid dangerFg
+            background: dangerSoft
+        }
+    }
+}
+
+style admonitionTitle {
+    margin: 0 0 4px
+    font-weight: 600
+}
+
+// Tabs: stacked under their labels without script; app.js shows the list and one panel.
+style tabGroup {
+    margin: 0 0 16px
+    border: 1px solid line
+    radius: 8px
+    padding: 0 16px
+    variant first { margin-top: 0 }
+}
+
+style tabList {
+    display: flex
+    wrap: wrap
+    gap: 4px
+    margin: 0 -16px 12px
+    padding: 0 12px
+    border-bottom: 1px solid line
+    [hidden] { display: none }
+}
+
+style tabButton {
+    padding: 8px 10px
+    margin-bottom: -1px
+    border: 0
+    border-bottom: 2px solid transparent
+    background: none
+    color: fgMuted
+    font: inherit
+    font-size: 14px
+    cursor: pointer
+    :hover { color: fg }
+    [aria-selected=true] {
+        color: fg
+        border-bottom: 2px solid accent
+        font-weight: 600
+    }
+}
+
+style tabPanel {
+    padding: 12px 0 0
+    [hidden] { display: none }
+}
+
+style tabLabel {
+    margin: 0 0 8px
+    font-weight: 600
+    color: fgMuted
+    [hidden] { display: none }
+}
+
+// A badge drawn from its text: a grey label, then the message in its colour.
+style badge {
+    display: inline-flex
+    vertical-align: middle
+    radius: 6px
+    overflow: hidden
+    font-size: 12px
+    line-height: 20px
+    white-space: nowrap
+    margin-right: 4px
+}
+
+style badgeLabel {
+    padding: 0 6px
+    background: bgMuted
+    color: fgMuted
+}
+
+style badgeMessage {
+    padding: 0 6px
+    background: bgMuted
+    color: fg
+    font-weight: 500
+    variant tone: plain | ok | warn | bad | info {
+        ok {
+            background: accentSoft
+            color: accentSoftFg
+        }
+        warn {
+            background: warnSoft
+            color: warnFg
+        }
+        bad {
+            background: dangerSoft
+            color: dangerFg
+        }
+        info {
+            background: infoSoft
+            color: infoFg
+        }
+    }
+}
+
+// A code block with a title: the title on a bar above it.
+style codeTitled {
+    margin: 0 0 16px
+    variant first { margin-top: 0 }
+}
+
+style codeTitle {
+    padding: 6px 12px
+    border: 1px solid line
+    border-bottom: 0
+    radius: 8px 8px 0 0
+    background: bgSubtle
+    color: fgMuted
+    font: 12px 18px mono
+}
 
 style proseTable {
     margin-bottom: 16px
@@ -1296,6 +1445,11 @@ style codeBlock {
     variant note {
         margin-bottom: 0
         radius: 8px 8px 0 0
+    }
+    // Under its title (codeTitle).
+    variant titled {
+        margin: 0
+        radius: 0 0 8px 8px
     }
     // Under "Expected output".
     variant output {

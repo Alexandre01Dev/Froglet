@@ -70,8 +70,13 @@ grants in words (`nothing` when it grants nothing). A version that ships or buil
 libraries) carries a « native code » badge beside its name. Above the README, what changed since the previous
 version also lists the commands added and removed and every sandbox grant the commands gain (`fs cwd`, `net host`):
 an update that reaches further says so before it is installed. Cards carry a « commands » badge, the command names in
-its title. `GET /api/v2/packages/{name}` gives each version's `repository` and `homepage`. Docs pages have three
-columns (navigation,
+its title. `GET /api/v2/packages/{name}` gives each version's `repository` and `homepage`.
+
+READMEs and docs pages are Frogdoc Markdown (Docs/FROGDOC-MARKDOWN.md): CommonMark with GitHub's tables, the
+package's own images (a README's from `/packages/{name}/{version}/assets/{path}`, checked by their first bytes, served
+inert and cached for good), admonitions (`> [!NOTE]`), tabs (`:::: tabs`), badges drawn from their text
+(`![build: passing](badge:ok)`, `![](badge:version)`) and titled code blocks; never HTML, a script or a file from
+elsewhere. Docs pages have three columns (navigation,
 content at 75 characters, On this page). `Web/frog-docs-style.css` is the same design for frog-docs' own
 `assets/style.css`, proposed on the `docs-frogpkg` thread.
 
@@ -414,7 +419,7 @@ the project's rules. What guards each surface, and the tests that hold it (`Test
 | Surface | Guard | Tests |
 |---|---|---|
 | Archives | the same extraction as frog: no absolute, escaping, duplicate (case-insensitive) or unportable name (control characters, `<>:"\|?*`, trailing dots, Windows device names), at most 10 000 entries, 50 MiB packed, 200 MiB unpacked, never more read than an entry declares; the central directory read inside the guard | `ArchiveSecurityTests`, `FuzzTests` |
-| Pages | every hole of every page HTML-encoded by construction (`Html.Of`), Markdown with raw HTML disabled and links filtered in the syntax tree (`SafeMarkdown`), no image loaded from elsewhere, a Content-Security-Policy without script on the site | `WebSecurityTests` (30 payloads through README, doc comments, keywords, upstream, search) |
+| Pages | every hole of every page HTML-encoded by construction (`Html.Of`), Markdown with raw HTML disabled and links filtered in the syntax tree (`SafeMarkdown`), no image loaded from elsewhere (a README's own images served only when their bytes are PNG, JPEG, GIF or WebP, at most 1 MiB, nosniff, `default-src 'none'; sandbox`), a Content-Security-Policy without script on the site | `WebSecurityTests` (30 payloads through README, doc comments, keywords, upstream, search), `FrogdocMarkdownTests` |
 | Docs | the documentation package read like any archive content: paths checked, every size and count bounded (500 pages of 512 KiB, 20 000 symbols, 200 images of 2 MiB, 24 MiB in all), strict UTF-8, api.json checked (schema, references, modules of this package); pages rendered by `SafeMarkdown`, relative links resolved inside the package or to nothing, images only the package's own; no script on any docs page | `DocPackageTests` |
 | Accounts | PBKDF2-SHA256 600 000 iterations, sessions of 256 random bits stored hashed, cookies HttpOnly, SameSite=Strict, `__Host-` and Secure over HTTPS; sign-in limited per address and per account (across nodes) | `WebSecurityTests` |
 | CSRF | a token per session (double-submit before sign-in), Origin and Sec-Fetch-Site checked | `WebSecurityTests` |

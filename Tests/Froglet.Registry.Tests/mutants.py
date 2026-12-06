@@ -312,6 +312,16 @@ MUTANTS = [
     ("M238", "Froglet.Registry/Web/Pages.cs", "foreach (string grant in SandboxOf(previous?.Entry).Added(SandboxOf(record.Entry)))", "foreach (string grant in Array.Empty<string>())", "an update whose commands reach further says nothing"),
     ("M239", "Froglet.Registry/Web/Pages.cs", "foreach (FrogPublishedCommand command in commands.Where(command => oldCommands.All(old => old.Name != command.Name)))", "foreach (FrogPublishedCommand command in Array.Empty<FrogPublishedCommand>())", "an update's new commands not said"),
     ("M240", "Froglet.Registry/Web/Pages.cs", "        if (IsNative(record.Entry))\n", "        if (false)\n", "native code not said"),
+    # Frogdoc Markdown (feat/frogpkg-ui item 5b): a README's own images, served inert; the bounds of the new kinds
+    ("M241", "Froglet.Registry/Web/Pages.cs", 'path.Split(\'/\').Any(segment => segment is "" or "." or ".."))', 'path.Split(\'/\').Any(segment => segment is ""))', "an asset path climbing out with '..'"),
+    ("M242", "Froglet.Registry/Web/Pages.cs", "path.IndexOfAny(['\\\\', ':', '?', '#', '%']) >= 0 ||", "", "an asset path with a scheme, a query or a backslash"),
+    ("M243", "Froglet.Registry/Web/Pages.cs", "SniffImage(bytes) is not { } type || type != FrogDocPackage.ImageTypes[Path.GetExtension(asset)]", "FrogDocPackage.ImageTypes[Path.GetExtension(asset)] is not { } type", "an asset served by its name whatever its bytes"),
+    ("M244", "Froglet.Registry/Web/Pages.cs", "entry => entry == asset, MaxReadmeImageBytes, MaxReadmeImageBytes)", "entry => entry == asset, long.MaxValue, long.MaxValue)", "an asset of any size read and served"),
+    ("M245", "Froglet.Registry/Web/Pages.cs", " && file.Size <= MaxReadmeImageBytes", "", "a README shows an image of any size"),
+    ("M246", "Froglet.Registry/Security/SafeMarkdown.cs", "if (images < MaxImages && links?.Image", "if (links?.Image", "a document shows any number of images"),
+    ("M247", "Froglet.Registry/Web/WebAuth.cs", " &&\n            !context.Items.ContainsKey(InertKey))", ")", "a package's images never cached"),
+    ("M248", "Froglet.Registry/Security/SafeMarkdownModel.cs", "if (tabs.Count is 0 or > MaxTabs ||", "if (tabs.Count is 0 ||", "a tab group of any size"),
+    ("M249", "Froglet.Registry/Security/SafeMarkdownModel.cs", "string text = Label(PlainText(image), MaxBadgeText);", "string text = PlainText(image);", "a badge's text of any length"),
 ]
 
 

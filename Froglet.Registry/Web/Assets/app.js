@@ -92,6 +92,45 @@
     });
   }
 
+  // Tabs in a README or a guide (Docs/FROGDOC-MARKDOWN.md): the page stacks each tab under its label and hides the tab
+  // list; here the list shows, one panel at a time (ARIA tabs: the arrows, Home and End move between tabs).
+  document.querySelectorAll("[data-tabs]").forEach(function (group, g) {
+    var list = group.querySelector("[data-tab-list]");
+    var buttons = list ? Array.prototype.slice.call(list.querySelectorAll("[data-tab-button]")) : [];
+    var panels = Array.prototype.filter.call(group.children, function (child) { return child.hasAttribute("data-tab"); });
+    if (buttons.length === 0 || buttons.length !== panels.length) return;
+    function select(index, focus) {
+      buttons.forEach(function (button, i) {
+        var on = i === index;
+        button.setAttribute("aria-selected", on ? "true" : "false");
+        button.tabIndex = on ? 0 : -1;
+        panels[i].hidden = !on;
+      });
+      if (focus) buttons[index].focus();
+    }
+    buttons.forEach(function (button, i) {
+      var id = "frog-tab-" + g + "-" + i;
+      button.id = id;
+      button.setAttribute("aria-controls", id + "-panel");
+      panels[i].id = id + "-panel";
+      panels[i].setAttribute("role", "tabpanel");
+      panels[i].setAttribute("aria-labelledby", id);
+      var label = panels[i].querySelector("[data-tab-label]");
+      if (label) label.hidden = true;
+      button.addEventListener("click", function () { select(i, false); });
+      button.addEventListener("keydown", function (event) {
+        var next = event.key === "ArrowRight" ? (i + 1) % buttons.length :
+          event.key === "ArrowLeft" ? (i + buttons.length - 1) % buttons.length :
+          event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : -1;
+        if (next < 0) return;
+        event.preventDefault();
+        select(next, true);
+      });
+    });
+    list.hidden = false;
+    select(0, false);
+  });
+
   // Suggestions under the search boxes. A box with data-suggest names its list (hidden; parts.fletx's SuggestList).
   // As the reader types, /search/suggest answers with the first packages the search page would list, and each becomes
   // a copy of the list's hidden model option (data-suggest-model) whose parts get their text as text and whose link is

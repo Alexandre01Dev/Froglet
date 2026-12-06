@@ -816,6 +816,8 @@ public static partial class RegistryApp
         app.MapGet("/packages/{name}", (HttpContext context, string name) => pages.Package(context, name, null));
         app.MapGet("/packages/{name}/settings", (HttpContext context, string name) => pages.Settings(context, name));
         app.MapGet("/packages/{name}/{version}", (HttpContext context, string name, string version) => pages.Package(context, name, version));
+        app.MapGet("/packages/{name}/{version}/assets/{**path}", (HttpContext context, string name, string version, string? path) =>
+            pages.PackageAsset(context, name, version, path));
         app.MapPost("/packages/{name}/settings/yank", (HttpContext context, string name) => pages.SettingsAction(context, name, "yank"));
         app.MapPost("/packages/{name}/settings/unyank", (HttpContext context, string name) => pages.SettingsAction(context, name, "unyank"));
         app.MapPost("/packages/{name}/settings/owners/add", (HttpContext context, string name) => pages.SettingsAction(context, name, "owners/add"));
