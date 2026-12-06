@@ -1000,20 +1000,19 @@ FROGLET_MAYBE_UNUSED static void froglet_release_child(FrogletValue child) {
             froglet_cycle_candidate(child.payload.reference, child.kind);
         return;
     }
-    if (child.kind == FROGLET_LIST)
-        froglet_release_list(froglet_as_list(child));
-    else if (child.kind == FROGLET_RECORD || child.kind == FROGLET_ENUM || child.kind == FROGLET_ERROR)
-        froglet_release_cell(froglet_as_record(child));
-    else if (child.kind == FROGLET_STRING || child.kind == FROGLET_MAP)
+    /* A dying child that can hold references goes through the world's queue (froglet_release_dead), not by
+     * recursion: a chain nested through a list or a record's field would otherwise take one frame per link. */
+    if (child.kind == FROGLET_STRING || child.kind == FROGLET_MAP)
         froglet_release_text_or_map(child);
     else
         froglet_release_dead(child);
 }
 
 /*
- * Frees a cell whose count has reached zero, and whatever that frees in turn. A chain is walked
- * iteratively through its last field, so freeing a long one does not recurse once per link and overflow
- * the stack in the one place a program has already finished with the data.
+ * Frees a cell whose count has reached zero, and whatever that frees in turn. A chain through the last field is
+ * walked here, in a loop; any other field whose record dies is queued on the world (froglet_release_dead) and freed
+ * after, so no chain, through whichever field, recurses once per link and overflows the stack in the one place a
+ * program has already finished with the data.
  */
 FROGLET_MAYBE_UNUSED static void froglet_release_cell(FrogletRecord *record) {
     while (record != NULL) {
@@ -1040,12 +1039,11 @@ FROGLET_MAYBE_UNUSED static void froglet_release_cell(FrogletRecord *record) {
                         froglet_cycle_candidate(field.payload.reference, field.kind);
                     continue;
                 }
-                FrogletRecord *child = froglet_as_record(field);
-                /* The last field continues the loop instead of recursing, so a chain is walked flat. */
+                /* The last field continues the loop; another is queued. */
                 if (index + 1 == field_count)
-                    next = child;
+                    next = froglet_as_record(field);
                 else
-                    froglet_release_cell(child);
+                    froglet_release_dead(field);
             }
         }
 
