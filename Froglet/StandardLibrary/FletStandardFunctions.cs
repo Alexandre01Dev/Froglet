@@ -422,5 +422,5 @@ internal static class FletStandardFunctions
         TypeContractCode,
         $"Expected a value of type 'String', found '{FletTypeFacts.GetTypeName(value)}'.");
 
-    private static string FormatFloat(double value) => value.ToString("G", CultureInfo.InvariantCulture);
+    private static string FormatFloat(double value) => Froglet.Runtime.FletFloatText.Shortest(value);
 }

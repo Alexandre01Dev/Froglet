@@ -21,7 +21,7 @@ public sealed class SystemModuleTests : IDisposable
     public void Dispose() => Directory.Delete(_root, recursive: true);
 
     /// <summary>The entry file of a project whose manifest says <paramref name="manifest"/>.</summary>
-    private string Entry(string manifest = "include std\nplatforms linux\ncapability system\n")
+    private string Entry(string manifest = "include std\nplatforms windows macos linux\ncapability system\n")
     {
         File.WriteAllText(Path.Combine(_root, "froglet.fletproj"), manifest);
         return Path.Combine(_root, "main.flet");
@@ -261,7 +261,7 @@ public sealed class SystemModuleTests : IDisposable
     {
         const string source = "include std.system as system;\nprint(system.available());\n";
         FletHost host = CreateHost(TextWriter.Null, null);
-        string entry = Entry("include std\nplatforms linux\n");
+        string entry = Entry("include std\nplatforms windows macos linux\n");
         File.WriteAllText(entry, source);
         Diagnostic refused = Assert.Single(FletCompilation.Create(source, entry).Compile(host).Diagnostics);
         Assert.Equal(("FLET4202", 1, 9), (refused.Code, refused.Position.Line, refused.Position.Column));

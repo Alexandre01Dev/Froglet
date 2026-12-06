@@ -40,8 +40,10 @@ public sealed class FletCLibraryResult
     {
         Warnings = warnings ?? [];
         Name = name;
-        Header = header;
-        Source = source;
+        // The renderers mix '\n' with AppendLine, which is "\r\n" on Windows: the files are the same bytes everywhere.
+        // Only "\r\n" is undone: ReplaceLineEndings would also rewrite a U+2028 or U+0085 inside a string literal.
+        Header = header?.Replace("\r\n", "\n", StringComparison.Ordinal);
+        Source = source?.Replace("\r\n", "\n", StringComparison.Ordinal);
         ExportedSymbols = symbols;
         Functions = functions;
         Diagnostics = diagnostics;
@@ -914,13 +916,15 @@ internal sealed class CLibraryWriter
             .Append(" * may be NULL to ignore them. The ABI is Docs/froglet/c-abi.md in the Froglet repository.\n */\n");
         h.Append("#ifndef ").AppendLine(guard).Append("#define ").AppendLine(guard).AppendLine();
         h.AppendLine("#include <stdbool.h>").AppendLine("#include <stddef.h>").AppendLine("#include <stdint.h>").AppendLine();
-        h.Append("/* Exported symbols. Define ").Append(_macro)
-            .Append("_STATIC when linking the static library on Windows. */\n");
+        // A caller's declarations carry no __declspec(dllimport): the library exports functions only, and a call to a
+        // function reaches a DLL through its import library without it, while with it a caller linked to the static
+        // library (or to the .c itself) fails on __imp_ symbols. One header serves both ways of linking.
+        h.Append("/* Exported symbols: the DLL exports them; a caller links the DLL or the static library alike (")
+            .Append(_macro).Append("_STATIC is accepted, and changes nothing). */\n");
         h.AppendLine("#if defined(_WIN32) || defined(__CYGWIN__)");
-        h.Append("#  if defined(").Append(_macro).Append("_STATIC)\n#    define ").AppendLine(ApiMacro);
-        h.Append("#  elif defined(").Append(_macro).Append("_BUILD)\n#    define ").Append(ApiMacro)
-            .AppendLine(" __declspec(dllexport)");
-        h.Append("#  else\n#    define ").Append(ApiMacro).AppendLine(" __declspec(dllimport)").AppendLine("#  endif");
+        h.Append("#  if defined(").Append(_macro).Append("_BUILD) && !defined(").Append(_macro).Append("_STATIC)\n#    define ")
+            .Append(ApiMacro).AppendLine(" __declspec(dllexport)");
+        h.Append("#  else\n#    define ").AppendLine(ApiMacro).AppendLine("#  endif");
         h.AppendLine("#elif defined(__GNUC__) || defined(__clang__)");
         h.Append("#  define ").Append(ApiMacro).AppendLine(" __attribute__((visibility(\"default\")))");
         h.Append("#else\n#  define ").AppendLine(ApiMacro).AppendLine("#endif").AppendLine();

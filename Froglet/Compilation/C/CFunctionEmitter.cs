@@ -3944,7 +3944,7 @@ internal sealed partial class CFunctionEmitter(
                         ? "INFINITY"
                         : double.IsNegativeInfinity(value)
                             ? "-INFINITY"
-                            : value.ToString("R", CultureInfo.InvariantCulture);
+                            : Froglet.Runtime.FletFloatText.Shortest(value);
                 if (text.IndexOfAny(['.', 'e', 'E', 'N', 'I']) < 0)
                     text += ".0";
                 literal = pushed.IsDynamic ? $"froglet_from_f64({text})" : text;

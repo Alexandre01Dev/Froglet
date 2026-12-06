@@ -186,6 +186,6 @@ internal static class JsText
             return "-Infinity";
         if (value == 0)
             return double.IsNegative(value) ? "-0" : "0";
-        return value.ToString("R", CultureInfo.InvariantCulture);
+        return Froglet.Runtime.FletFloatText.Shortest(value);
     }
 }

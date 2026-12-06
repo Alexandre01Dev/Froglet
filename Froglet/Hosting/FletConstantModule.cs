@@ -97,7 +97,7 @@ public sealed class FletConstantValue
     {
         FletValueKind.List => "[" + string.Join(", ", Items) + "]",
         FletValueKind.Map => "{" + string.Join(", ", Entries.Select(entry => $"{entry.Key}: {entry.Value}")) + "}",
-        FletValueKind.Float => Scalar.AsFloat().ToString("G", CultureInfo.InvariantCulture),
+        FletValueKind.Float => Froglet.Runtime.FletFloatText.Shortest(Scalar.AsFloat()),
         _ => Scalar.ToDisplayString()
     };
 }

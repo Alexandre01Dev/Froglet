@@ -916,7 +916,7 @@ internal sealed partial class CFunctionEmitter
             return "((double)NAN)";
         if (double.IsInfinity(value))
             return value > 0 ? "INFINITY" : "-INFINITY";
-        string text = value.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+        string text = Froglet.Runtime.FletFloatText.Shortest(value);
         return text.IndexOfAny(['.', 'e', 'E']) < 0 ? text + ".0" : text;
     }
 

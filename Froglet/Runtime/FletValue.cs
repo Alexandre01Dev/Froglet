@@ -456,9 +456,9 @@ public readonly partial struct FletValue : IEquatable<FletValue>
             FletValueKind.Null => context.Append("null"),
             FletValueKind.Bool => context.Append(_bits != 0 ? "true" : "false"),
             FletValueKind.Integer => context.Append(_bits.ToString(CultureInfo.InvariantCulture)),
-            FletValueKind.Float => context.Append(FloatBits.ToString("G", CultureInfo.InvariantCulture)),
+            FletValueKind.Float => context.Append(FletFloatText.Shortest(FloatBits)),
             FletValueKind.Length => context.Append(
-                $"{FloatBits.ToString("G", CultureInfo.InvariantCulture)}{AsLength().UnitText}"),
+                $"{FletFloatText.Shortest(FloatBits)}{AsLength().UnitText}"),
             FletValueKind.LengthUnit => context.Append(LengthUnitText((LengthUnit)_bits)),
             FletValueKind.String => context.Append(ReferenceText!),
             FletValueKind.NativeObject => context.Append($"<{ReferenceText} #{_bits}>"),

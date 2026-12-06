@@ -107,6 +107,15 @@ typedef struct FrogletStatus {
 
 #define FROGLET_OK ((FrogletStatus){NULL, NULL})
 
+/* std.math's round: half away from zero, exact for every double. Not the C library's round, which some (MinGW's
+   libmingwex among them) compute as floor(x + 0.5): 1 for 0.49999999999999994, and the odd integer above 2^52 moved
+   to the next even one. x - trunc(x) is exact, so the comparison with 0.5 is too; NaN and the infinities pass
+   through, and -0.4 gives -0.0. */
+static inline double froglet_round(double x) {
+    double whole = trunc(x);
+    return fabs(x - whole) >= 0.5 ? whole + copysign(1.0, x) : whole;
+}
+
 static inline bool froglet_failed(const FrogletStatus *status) {
     return status != NULL && status->code != NULL;
 }
