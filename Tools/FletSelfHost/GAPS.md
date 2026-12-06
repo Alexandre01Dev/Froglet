@@ -44,9 +44,12 @@ canonical dump, and the module the port emits run on the C# virtual machine
 ### §3. StringBuilder and string.Join
 
 - **C#:** `StringBuilder` and `string.Join`.
-- **Froglet:** neither exists, and building a String with `+` in a loop is quadratic.
-- **The port:** Host/StringBuilder.flet keeps the parts in a list and joins them pairwise.
-- **Smallest fix:** `List<String>.join(separator)` in the standard library.
+- **Froglet:** `List.join(separator)` joins a List of Strings in one allocation, on every tier. There is no
+  StringBuilder class.
+- **The port:** Host/StringBuilder.flet keeps the parts in a list and calls `join` once in `toString`; Host's `join`
+  is `values.join(separator)`. Until `List.join` existed, the parts were joined pairwise, which was 40 % of the native
+  parse.
+- **Smallest fix:** none left for the port's needs.
 
 ### §6. Parsing a number from a String
 
