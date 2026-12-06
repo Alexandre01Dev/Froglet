@@ -42,7 +42,8 @@ public sealed class WorkbenchScope(string name, CstNode? node, WorkbenchScope? p
 public static class WorkbenchBinder
 {
     public static (IReadOnlyList<WorkbenchDefinition> Definitions, IReadOnlyList<WorkbenchReference> References, IReadOnlyDictionary<CstNode, WorkbenchScope> Scopes)
-        Bind(LanguageDeclaration language, CstNode root, IReadOnlyList<WorkbenchToken> tokens, List<WorkbenchDiagnostic> diagnostics)
+        Bind(LanguageDeclaration language, SourceText source, CstNode root, IReadOnlyList<WorkbenchToken> tokens,
+            List<WorkbenchDiagnostic> diagnostics)
     {
         WorkbenchScope file = new("file", null, null);
         Dictionary<CstNode, WorkbenchScope> scopes = new(ReferenceEqualityComparer.Instance);
@@ -85,7 +86,7 @@ public static class WorkbenchBinder
                             if (earlier is not null && define.Unique)
                             {
                                 diagnostics.Add(new WorkbenchDiagnostic(WorkbenchCodes.Duplicate,
-                                    $"{define.Kind} '{name.Text}' is already defined (line {LineOf(tokens, earlier.Span)})", name.Span));
+                                    $"{define.Kind} '{name.Text}' is already defined (line {LineOf(source, earlier.Span)})", name.Span));
                                 break;
                             }
                             WorkbenchDefinition definition = new(define.Kind, name.Text, name.Span, node, target, define.Export);
@@ -154,17 +155,9 @@ public static class WorkbenchBinder
         return null;
     }
 
-    private static int LineOf(IReadOnlyList<WorkbenchToken> tokens, TextSpan span)
-    {
-        int line = 1;
-        foreach (WorkbenchToken token in tokens)
-        {
-            if (token.Span.Start >= span.Start)
-                break;
-            line += token.Text.Count(character => character == '\n');
-        }
-        return line;
-    }
+    /// <summary>The 1-based line of a span, from the text itself: newlines are often skipped tokens, absent from the list.</summary>
+    private static int LineOf(SourceText source, TextSpan span) =>
+        source.GetPosition(Math.Clamp(span.Start, 0, source.Length)).Line;
 
     /// <summary>The candidate closest to <paramref name="name"/> by edit distance, when it is close enough.</summary>
     public static string? Closest(string name, IEnumerable<string> candidates)

@@ -1,7 +1,8 @@
 # Design: a language workbench for Froglet
 
-Status: design, for review. Nothing here is implemented yet; Part 2 (a prototype) waits for the user's go.
-Branch: `feat/lang-workbench`, cut from `origin/main` 0cac34d.
+Status: design. A prototype of part of it is on main since 1faa9c3; what that code accepts and does is the
+reference, [`LANG-WORKBENCH.md`](LANG-WORKBENCH.md). Everything else here is planned, not built.
+Branch of the prototype: `feat/lang-workbench`, cut from `origin/main` 0cac34d.
 
 ## 1. What this is
 

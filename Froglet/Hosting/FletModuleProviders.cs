@@ -80,13 +80,21 @@ public sealed class FletSourceModuleResult
     /// </summary>
     public FletSourceMap? SourceMap { get; private init; }
 
-    /// <summary>The same result with a source map for its <see cref="Source"/>.</summary>
+    /// <summary>
+    /// The folder whose code <see cref="Source"/> is (a language's folder, when a language workbench lowered the
+    /// file), or null. The module and everything it includes must stay inside it, and they are held to the
+    /// capabilities of the installed package that holds the folder, or to none (DESIGN-LANG-WORKBENCH.md §7.2): a
+    /// language reaches nothing its package was not granted, whoever includes its files.
+    /// </summary>
+    public string? OwnerDirectory { get; private init; }
+
+    /// <summary>The same result with a source map for its <see cref="Source"/>, and the folder its code belongs to.</summary>
     /// <example>
     /// <code>
-    /// return FletSourceModuleResult.SuccessSource(lowered.Froglet).WithSourceMap(lowered.Map);
+    /// return FletSourceModuleResult.SuccessSource(lowered.Froglet).WithSourceMap(lowered.Map, languageFolder);
     /// </code>
     /// </example>
-    public FletSourceModuleResult WithSourceMap(FletSourceMap sourceMap)
+    public FletSourceModuleResult WithSourceMap(FletSourceMap sourceMap, string? ownerDirectory = null)
     {
         ArgumentNullException.ThrowIfNull(sourceMap);
         if (Source is null)
@@ -97,6 +105,7 @@ public sealed class FletSourceModuleResult
             StyleSheet = StyleSheet,
             IsStyleModule = IsStyleModule,
             SourceMap = sourceMap,
+            OwnerDirectory = ownerDirectory is null ? null : Path.GetFullPath(ownerDirectory),
         };
     }
 

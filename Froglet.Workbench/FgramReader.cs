@@ -37,6 +37,17 @@ public static class FgramReader
     public const int MaximumModes = 64;
     public const int MaximumPatternLength = 256;
 
+    /// <summary>Groups, labels and lookaheads nest at most this deep in one rule.</summary>
+    public const int MaximumNesting = 64;
+
+    /// <summary>One element takes at most this many suffixes (<c>* + ?</c>).</summary>
+    public const int MaximumSuffixes = 2;
+
+    public const int MaximumAnnotationArguments = 16;
+
+    /// <summary>A refused declaration lists at most this many problems.</summary>
+    public const int MaximumProblems = 100;
+
     private static readonly HashSet<string> FrogletEntries = new(StringComparer.Ordinal)
     {
         "expression", "type", "parameters", "statements", "block",
@@ -66,6 +77,9 @@ public static class FgramReader
         private string? _start;
         private string? _runtime;
         private int _position;
+        private int _nesting;
+        private int[]? _lineStarts;
+        private HashSet<string>? _nullableRules;
 
         public LanguageDeclaration ReadAll()
         {
@@ -480,20 +494,38 @@ public static class FgramReader
             return ParseSuffix();
         }
 
+        /// <summary>
+        /// Every nesting goes through here (a group, a label, a lookahead), so the depth is counted here: the checks and
+        /// the parser walk the expressions recursively, and a declaration must not be able to overflow their stack.
+        /// </summary>
         private Expression ParseSuffix()
         {
-            Expression primary = ParsePrimary();
-            while (true)
+            if (_nesting >= MaximumNesting)
+                Fail(_position, $"a rule nests deeper than {MaximumNesting} groups, labels and lookaheads");
+            _nesting++;
+            try
             {
-                SkipInlineSpace();
-                if (TryChar('*'))
-                    primary = new RepeatExpression(primary, 0, true);
-                else if (TryChar('+'))
-                    primary = new RepeatExpression(primary, 1, true);
-                else if (TryChar('?'))
-                    primary = new RepeatExpression(primary, 0, false);
-                else
-                    return primary;
+                Expression primary = ParsePrimary();
+                int suffixes = 0;
+                while (true)
+                {
+                    SkipInlineSpace();
+                    int at = _position;
+                    if (TryChar('*'))
+                        primary = new RepeatExpression(primary, 0, true);
+                    else if (TryChar('+'))
+                        primary = new RepeatExpression(primary, 1, true);
+                    else if (TryChar('?'))
+                        primary = new RepeatExpression(primary, 0, false);
+                    else
+                        return primary;
+                    if (++suffixes > MaximumSuffixes)
+                        Fail(at, $"an element takes at most {MaximumSuffixes} suffixes (* + ?)");
+                }
+            }
+            finally
+            {
+                _nesting--;
             }
         }
 
@@ -532,6 +564,8 @@ public static class FgramReader
                 SkipSpace();
                 if (TryChar(')'))
                     break;
+                if (arguments.Count == MaximumAnnotationArguments)
+                    Fail(_position, $"an annotation takes at most {MaximumAnnotationArguments} arguments");
                 string first = Identifier("an argument");
                 SkipInlineSpace();
                 if (TryChar(':'))
@@ -755,7 +789,7 @@ public static class FgramReader
                         case LiteralExpression { Text: var literal } when !literals.Contains(literal):
                             Line(rule.Line, $"in rule '{rule.Name}': no token reads \"{literal}\"");
                             break;
-                        case RepeatExpression { Unbounded: true } repeat when Nullable(repeat.Item, []):
+                        case RepeatExpression { Unbounded: true } repeat when Nullable(repeat.Item):
                             Line(rule.Line, $"in rule '{rule.Name}': a repetition of something that can match nothing would never end");
                             break;
                     }
@@ -866,7 +900,7 @@ public static class FgramReader
                         foreach (Expression item in sequence.Items)
                         {
                             Add(item);
-                            if (!Nullable(item, []))
+                            if (!Nullable(item))
                                 break;
                         }
                         break;
@@ -890,15 +924,36 @@ public static class FgramReader
             }
         }
 
-        private bool Nullable(Expression expression, HashSet<string> visiting) => expression switch
+        /// <summary>Whether an expression can match without consuming a token, with the rules that can (a fixpoint).</summary>
+        private bool Nullable(Expression expression)
         {
-            SequenceExpression sequence => sequence.Items.All(item => Nullable(item, visiting)),
-            ChoiceExpression choice => choice.Alternatives.Any(item => Nullable(item, visiting)),
-            RepeatExpression repeat => repeat.Minimum == 0 || Nullable(repeat.Item, visiting),
+            if (_nullableRules is null)
+            {
+                // A rule is nullable when its body is, given the rules already known to be: grow the set until it stops.
+                HashSet<string> nullable = new(StringComparer.Ordinal);
+                bool grew = true;
+                while (grew)
+                {
+                    grew = false;
+                    foreach (RuleDeclaration rule in _rules.Values)
+                    {
+                        if (!nullable.Contains(rule.Name) && NullableGiven(rule.Body, nullable))
+                            grew |= nullable.Add(rule.Name);
+                    }
+                }
+                _nullableRules = nullable;
+            }
+            return NullableGiven(expression, _nullableRules);
+        }
+
+        private static bool NullableGiven(Expression expression, HashSet<string> nullableRules) => expression switch
+        {
+            SequenceExpression sequence => sequence.Items.All(item => NullableGiven(item, nullableRules)),
+            ChoiceExpression choice => choice.Alternatives.Any(item => NullableGiven(item, nullableRules)),
+            RepeatExpression repeat => repeat.Minimum == 0 || NullableGiven(repeat.Item, nullableRules),
             LookaheadExpression => true,
-            LabeledExpression labeled => Nullable(labeled.Item, visiting),
-            ReferenceExpression reference when _rules.TryGetValue(reference.Name, out RuleDeclaration? rule) =>
-                visiting.Add(reference.Name) && Nullable(rule.Body, visiting),
+            LabeledExpression labeled => NullableGiven(labeled.Item, nullableRules),
+            ReferenceExpression reference => nullableRules.Contains(reference.Name),
             _ => false,
         };
 
@@ -1139,15 +1194,21 @@ public static class FgramReader
 
         // ───────────────────────────── problems ─────────────────────────────
 
+        /// <summary>The 1-based line of a position: a binary search in the line starts, found once.</summary>
         private int LineOf(int position)
         {
-            int line = 1;
-            for (int index = 0; index < Math.Min(position, text.Length); index++)
+            if (_lineStarts is null)
             {
-                if (text[index] == '\n')
-                    line++;
+                List<int> starts = [0];
+                for (int index = 0; index < text.Length; index++)
+                {
+                    if (text[index] == '\n')
+                        starts.Add(index + 1);
+                }
+                _lineStarts = starts.ToArray();
             }
-            return line;
+            int found = Array.BinarySearch(_lineStarts, Math.Clamp(position, 0, text.Length));
+            return found >= 0 ? found + 1 : ~found;
         }
 
         private (int Line, int Column) Where(int position)
@@ -1159,11 +1220,17 @@ public static class FgramReader
 
         private void Problem(int position, string message)
         {
+            if (_problems.Count >= MaximumProblems)
+                return;
             (int line, int column) = Where(position);
             _problems.Add(new FgramProblem(line, column, message));
         }
 
-        private void Line(int line, string message) => _problems.Add(new FgramProblem(line, 1, message));
+        private void Line(int line, string message)
+        {
+            if (_problems.Count < MaximumProblems)
+                _problems.Add(new FgramProblem(line, 1, message));
+        }
 
         private void Fail(int position, string message) => throw Stop(position, message);
 

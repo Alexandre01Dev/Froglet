@@ -160,4 +160,49 @@ public sealed class DeclarationTests
         Assert.Null(lowered.Froglet);
         Assert.False(lowered.IsClean);
     }
+
+    private const string Nested = """
+        language nest {
+            start = File
+        }
+        tokens {
+            skip  ws = /[ \t\n]+/
+            token LP = "("
+            token RP = ")"
+        }
+        rules {
+            File = item:Item EOF
+            Item = LP inner:Item? RP
+        }
+        """;
+
+    [Fact]
+    public void A_template_that_splices_a_node_it_is_inside_of_is_a_diagnostic_not_a_stack_overflow()
+    {
+        // Item's template splices the File it is in, which lowers the Item again: without a guard, forever.
+        LanguageDeclaration nest = WorkbenchTestKit.Read(Nested + "\nlower {\n    Item = \"{File}\"\n}\n");
+
+        LoweredDocument lowered = WorkbenchEngine.Lower(nest, Froglet.Text.SourceText.From("(())", "self.test"));
+
+        WorkbenchDiagnostic diagnostic = Assert.Single(lowered.Diagnostics);
+        Assert.Equal(WorkbenchCodes.Output, diagnostic.Code);
+        Assert.Contains("the lowering of 'Item' splices 'File', which it is inside of", diagnostic.Message);
+        Assert.False(lowered.IsClean);
+    }
+
+    [Theory]
+    [InlineData("{inner}{inner}")]
+    [InlineData("x{inner}{inner}")]
+    public void A_template_that_doubles_its_work_at_each_level_stops_early(string template)
+    {
+        // 2^60 elements, with no output at all for the first template: the step budget stops it, not the output cap.
+        LanguageDeclaration nest = WorkbenchTestKit.Read(Nested + $"\nlower {{\n    Item = \"{template}\"\n}}\n");
+        string text = new string('(', 60) + new string(')', 60);
+
+        LoweredDocument lowered = WorkbenchEngine.Lower(nest, Froglet.Text.SourceText.From(text, "deep.test"));
+
+        WorkbenchDiagnostic diagnostic = Assert.Single(lowered.Diagnostics);
+        Assert.Equal(WorkbenchCodes.Output, diagnostic.Code);
+        Assert.Null(lowered.Froglet);
+    }
 }

@@ -16,7 +16,8 @@ public sealed class Lexer
     {
     }
 
-    private Lexer(SourceText source, int start, int limit)
+    /// <summary>Lexes <paramref name="source"/> from <paramref name="start"/> to <paramref name="limit"/>; token positions stay those of the whole text.</summary>
+    public Lexer(SourceText source, int start, int limit)
     {
         _source = source ?? throw new ArgumentNullException(nameof(source));
         if (start < 0 || limit < start || limit > source.Length)

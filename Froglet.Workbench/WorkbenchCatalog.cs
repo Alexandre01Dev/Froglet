@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace Froglet.Workbench;
 
@@ -13,6 +14,16 @@ public sealed record WorkbenchLanguageEntry(string Id, string Folder, string Gra
 /// </summary>
 public static class WorkbenchCatalog
 {
+    /// <summary>A manifest is read only up to this size, as the language server's registry reads it.</summary>
+    public const int MaximumManifestBytes = 256 * 1024;
+
+    // The registry's own rules (LanguageManifest): a plain file name in the language's folder, nothing a path or an
+    // alternate data stream could hide behind ("C:x.fgram", "a.txt:b.fgram").
+    private static readonly Regex GrammarName = new("^[A-Za-z0-9._-]+\\.fgram\\z", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+    private static readonly Regex IdPattern = new("^[a-z][a-z0-9]*(-[a-z0-9]+)*\\z", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+    private static readonly Regex ExtensionPattern = new("^\\.[A-Za-z0-9][A-Za-z0-9_-]*\\z", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+
+    // Keyed by the grammar and the extensions the manifest gives it: the declaration holds both.
     private static readonly ConcurrentDictionary<string, (DateTime Written, long Length, LanguageDeclaration? Declaration, FgramException? Problem)> Cache =
         new(StringComparer.Ordinal);
 
@@ -72,6 +83,8 @@ public static class WorkbenchCatalog
     {
         try
         {
+            if (new FileInfo(manifestPath).Length > MaximumManifestBytes)
+                return null;
             using JsonDocument document = JsonDocument.Parse(File.ReadAllText(manifestPath), new JsonDocumentOptions
             {
                 CommentHandling = JsonCommentHandling.Skip,
@@ -83,17 +96,18 @@ public static class WorkbenchCatalog
                 return null;
             if (!root.TryGetProperty("workbench", out JsonElement workbench) ||
                 !workbench.TryGetProperty("grammar", out JsonElement grammar) || grammar.GetString() is not { } grammarFile ||
-                grammarFile.Contains('/') || grammarFile.Contains('\\') || !grammarFile.EndsWith(".fgram", StringComparison.Ordinal))
+                grammarFile.Length > 128 || !GrammarName.IsMatch(grammarFile))
             {
                 return null;
             }
-            string id = root.GetProperty("id").GetString()!;
+            if (root.GetProperty("id").GetString() is not { Length: <= 64 } id || !IdPattern.IsMatch(id))
+                return null;
             List<string> extensions = [];
             if (root.TryGetProperty("match", out JsonElement match) && match.TryGetProperty("extensions", out JsonElement list))
             {
-                foreach (JsonElement extension in list.EnumerateArray())
+                foreach (JsonElement extension in list.EnumerateArray().Take(64))
                 {
-                    if (extension.GetString() is { } value)
+                    if (extension.GetString() is { Length: <= 32 } value && ExtensionPattern.IsMatch(value))
                         extensions.Add(value);
                 }
             }
@@ -115,12 +129,15 @@ public static class WorkbenchCatalog
         FileInfo file = new(entry.GrammarPath);
         if (!file.Exists)
             throw new FgramException(entry.GrammarPath, [new FgramProblem(1, 1, "the declaration file does not exist")]);
-        string key = file.FullName;
+        // A file far past the reader's cap is refused before it is read into memory.
+        if (file.Length > 4L * FgramReader.MaximumBytes)
+            throw new FgramException(entry.GrammarPath, [new FgramProblem(1, 1, $"the declaration is larger than {FgramReader.MaximumBytes} bytes")]);
+        string key = file.FullName + "|" + string.Join("|", entry.Extensions);
         if (Cache.TryGetValue(key, out var cached) && cached.Written == file.LastWriteTimeUtc && cached.Length == file.Length)
             return cached.Declaration ?? throw cached.Problem!;
         try
         {
-            LanguageDeclaration declaration = FgramReader.Read(File.ReadAllText(key), key, entry.Folder, entry.Extensions);
+            LanguageDeclaration declaration = FgramReader.Read(File.ReadAllText(file.FullName), file.FullName, entry.Folder, entry.Extensions);
             Cache[key] = (file.LastWriteTimeUtc, file.Length, declaration, null);
             return declaration;
         }
