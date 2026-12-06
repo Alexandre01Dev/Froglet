@@ -625,6 +625,29 @@ public sealed class WebBuildTests
         }
         """);
 
+    // A Float read from a record's field or a list's element is boxed on the web: compared with <, <=, > or >= to a
+    // raw Float or an Int it is a number, not NaN (a fit that took only its first box, every later p.x < x0 false).
+    [Fact]
+    public async Task Floats_FromRecordsAndListsCompareAsNumbers() => await AssertSamePrints(
+        """
+        record P { x: Float, y: Float }
+        export fun main() {
+            const ps = [P(x: 1.25, y: 2.0), P(x: -355.95, y: -46.0), P(x: 96.5, y: 6.0)];
+            var x0 = 0.0;
+            var x1 = 0.0;
+            var first = true;
+            for (p in ps) {
+                if (first || p.x < x0) { x0 = p.x; }
+                if (first || p.x > x1) { x1 = p.x; }
+                first = false;
+            }
+            print(x0, x1);
+            const xs: List<Float> = [2.5, -1.0];
+            const q = ps[1];
+            print(q.x < 0.0, q.x <= -355.95, q.y >= -46.0, q.y > 0, xs[0] < xs[1], xs[1] < 0, 3 < xs[0], q.x < q.y);
+        }
+        """);
+
     [Fact]
     public async Task Floats_ComputeAndPrintAsTheVirtualMachine() => await AssertSamePrints(
         """
