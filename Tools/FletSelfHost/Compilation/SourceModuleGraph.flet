@@ -45,7 +45,7 @@ import Hosting.FletFeatureRegistry.{FletFeatureRegistry};
 import Hosting.FletModuleProviders.{FletProviderModuleInfo};
 import Hosting.FletConstantModule.{FletConstantModule, FletConstantExport, FletConstantValue, FletConstantEntry};
 import ProjectSystem.FletProjectSettings.{FletProjectSettings};
-import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletAutoInclude, FletProjectFeatureAuthorization};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletAutoInclude, FletProjectFeatureAuthorization, FletProjectForbids, FletForbid};
 import ProjectSystem.FletInstalledPackages.{FletInstalledPackage, FletInstalledPackageSet};
 import ProjectSystem.FletCapabilities.{FletCapabilities};
 import Compilation.FletSourceSynthesisDetection.{FletSourceSynthesisDetection};
@@ -449,6 +449,7 @@ export class SourceModuleGraphBuilder {
         }
 
         builder.checkCapabilities();
+        builder.checkForbidden();
         if (builder.diagnostics.count() > 0) {
             return SourceModuleGraphResult(null, builder.diagnostics.toArray(), builder.providerModules);
         }
@@ -923,6 +924,179 @@ export class SourceModuleGraphBuilder {
             return nativeEvent.moduleName;
         }
         return null;
+    }
+
+    /// Holds every module of the build (the project's own, every package's, direct or transitive) to the project's
+    /// `forbid` lines: no host module of a forbidden capability, no forbidden host module, no `extern` under
+    /// `forbid ffi`, no module of a forbidden package. Host-generated modules are charged where they are imported, with
+    /// everything they reach (the port has none: FLETSH04). FLET1739.
+    fun checkForbidden() {
+        FletProjectManifest? manifest = this.projectSettings.manifest;
+        if (manifest == null) {
+            return;
+        }
+        FletProjectForbids forbids = manifest.forbids;
+        if (forbids.isEmpty()) {
+            return;
+        }
+
+        Set<String> reportedPackages = Set<String>();
+        Map<Int, ForbiddenReach> reaches = {};
+        for (module in this.dependencyOrder) {
+            if (this.generatedModules.contains(module.sourceIndex)) {
+                continue;
+            }
+            FletInstalledPackage? owner = module.package;
+            if (owner != null) {
+                FletForbid? packageForbid = forbids.package(owner.name);
+                if (packageForbid != null) {
+                    if (SourceModuleGraphBuilder.setAdd(reportedPackages, owner.name)) {
+                        this.reportForbidden(module, packageForbid, "Package '${owner.name}' ${owner.version} is part of this build", TextSpan(0, 0));
+                    }
+                    continue;
+                }
+            }
+
+            Set<String> reported = Set<String>();
+            for (importValue in module.imports) {
+                String? nativeModule = SourceModuleGraphBuilder.nativeModuleOf(importValue);
+                if (nativeModule != null) {
+                    this.checkHostModule(module, nativeModule, null, importValue, forbids, reported);
+                    continue;
+                }
+                SourceModule? targetOrNull = importValue.sourceModule;
+                if (targetOrNull == null) {
+                    continue;
+                }
+                SourceModule target = targetOrNull;
+                if (!this.generatedModules.contains(target.sourceIndex)) {
+                    continue;
+                }
+                String generated = this.displayName(target);
+                FletForbid? generatedForbid = forbids.module(generated);
+                if (generatedForbid != null) {
+                    if (SourceModuleGraphBuilder.setAdd(reported, "module|" + generated)) {
+                        this.reportForbidden(module, generatedForbid, "${this.forbiddenWho(module)} imports module '${generated}'", importValue.span);
+                    }
+                }
+                ForbiddenReach reach = this.generatedReach(target, reaches, Set<Int>());
+                List<String> reachedModules = [];
+                for (reached in reach.modules) {
+                    reachedModules.add(reached);
+                }
+                for (reached in orderByOrdinal(reachedModules, fun(name: String): String => name)) {
+                    this.checkHostModule(module, reached, generated, importValue, forbids, reported);
+                }
+                List<String> reachedCapabilities = [];
+                for (capability in reach.capabilities) {
+                    reachedCapabilities.add(capability);
+                }
+                for (capability in FletCapabilities.normalize(reachedCapabilities)) {
+                    FletForbid? capabilityForbid = forbids.capability(capability);
+                    if (capabilityForbid != null) {
+                        if (SourceModuleGraphBuilder.setAdd(reported, "capability|" + capability)) {
+                            this.reportForbidden(module, capabilityForbid, "${this.forbiddenWho(module)} imports module '${generated}', which needs the '${capability}' capability (${FletCapabilities.describe(capability)})", importValue.span);
+                        }
+                    }
+                }
+            }
+
+            FletForbid? ffiForbid = forbids.capability(FletCapabilities.ffi);
+            if (ffiForbid == null) {
+                continue;
+            }
+            for (extern_ in SourceModuleGraphBuilder.topLevelExterns(module)) {
+                String libraryName = extern_.externLibraryName() ?? "";
+                this.reportForbidden(module, ffiForbid as FletForbid, "${this.forbiddenWho(module)} declares native code (extern \"${libraryName}\" fun ${extern_.identifier.text})", extern_.externHeaderSpan());
+            }
+        }
+    }
+
+    fun checkHostModule(module: SourceModule, hostModule: String, through: String?, importValue: ResolvedModuleImport, forbids: FletProjectForbids, reported: Set<String>) {
+        var via = "";
+        if (through != null) {
+            via = " through module '${through}'";
+        }
+        var how = "";
+        if (importValue.isAutomatic && through == null) {
+            how = " (an 'include' line of its manifest)";
+        }
+        FletForbid? moduleForbid = forbids.module(hostModule);
+        if (moduleForbid != null) {
+            if (SourceModuleGraphBuilder.setAdd(reported, "module|" + hostModule)) {
+                this.reportForbidden(module, moduleForbid, "${this.forbiddenWho(module)} reaches module '${hostModule}'${via}${how}", importValue.span);
+            }
+        }
+        String? capability = this.capabilityOf(hostModule);
+        if (capability != null) {
+            FletForbid? capabilityForbid = forbids.capability(capability);
+            if (capabilityForbid != null) {
+                if (SourceModuleGraphBuilder.setAdd(reported, "capability|" + capability)) {
+                    this.reportForbidden(module, capabilityForbid, "${this.forbiddenWho(module)} reaches module '${hostModule}'${via}${how}, which needs the '${capability}' capability (${FletCapabilities.describe(capability)})", importValue.span);
+                }
+            }
+        }
+    }
+
+    /// The host modules and capabilities a host-generated module reaches, through the generated modules it imports.
+    fun generatedReach(module: SourceModule, memo: Map<Int, ForbiddenReach>, visiting: Set<Int>): ForbiddenReach {
+        ForbiddenReach? known = memo.get(module.sourceIndex);
+        if (known != null) {
+            return known;
+        }
+        ForbiddenReach reach = ForbiddenReach();
+        if (visiting.contains(module.sourceIndex)) {
+            return reach;
+        }
+        visiting.add(module.sourceIndex);
+        for (importValue in module.imports) {
+            String? nativeModule = SourceModuleGraphBuilder.nativeModuleOf(importValue);
+            if (nativeModule != null) {
+                reach.modules.add(nativeModule);
+                String? capability = this.capabilityOf(nativeModule);
+                if (capability != null) {
+                    reach.capabilities.add(capability);
+                }
+            } else {
+                SourceModule? target = importValue.sourceModule;
+                if (target != null) {
+                    if (this.generatedModules.contains(target.sourceIndex)) {
+                        reach.modules.add(this.displayName(target));
+                        ForbiddenReach inner = this.generatedReach(target, memo, visiting);
+                        for (capability in inner.capabilities) {
+                            reach.capabilities.add(capability);
+                        }
+                        for (reached in inner.modules) {
+                            reach.modules.add(reached);
+                        }
+                    }
+                }
+            }
+        }
+        if (SourceModuleGraphBuilder.topLevelExterns(module).length > 0) {
+            reach.capabilities.add(FletCapabilities.ffi);
+        }
+        visiting.remove(module.sourceIndex);
+        memo[module.sourceIndex] = reach;
+        return reach;
+    }
+
+    /// C#'s Who: who a forbidden use is charged to.
+    fun forbiddenWho(module: SourceModule): String {
+        FletInstalledPackage? owner = module.package;
+        if (owner != null) {
+            return "Package '${owner.name}' ${owner.version}";
+        }
+        return "This project";
+    }
+
+    fun reportForbidden(module: SourceModule, forbid: FletForbid, what: String, span: TextSpan) {
+        var fix = "remove that code, or lift the ban by editing that line";
+        FletInstalledPackage? owner = module.package;
+        if (owner != null) {
+            fix = "remove the dependency that brings '${owner.name}' in ('frog list' shows the chain), or lift the ban by " + "editing that line";
+        }
+        this.report("FLET1739", "${what}, but the project forbids it (${forbid.origin()}): ${fix}. No command-line option overrides a 'forbid'.", module, span);
     }
 
     /// What a module may reach, or null when it is unrestricted: the project's own code (unless its manifest declares
@@ -1622,5 +1796,16 @@ export class SourceModuleGraphBuilder {
             keys.add(key);
         }
         return orderByOrdinal(keys, fun(name: String): String => name);
+    }
+}
+
+/// What a host-generated module reaches (C#: the tuple GeneratedReach returns).
+class ForbiddenReach {
+    var capabilities: Set<String>;
+    var modules: Set<String>;
+
+    init() {
+        this.capabilities = Set<String>();
+        this.modules = Set<String>();
     }
 }

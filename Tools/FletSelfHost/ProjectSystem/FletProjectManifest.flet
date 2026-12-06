@@ -1,11 +1,12 @@
 // The compiler's view of Froglet/ProjectSystem/FletProjectManifest.cs and FletPackageMetadata.cs: the members the
 // module graph (SourceModuleGraph) and the bytecode compiler read, with FletAutoInclude and
-// FletProjectFeatureAuthorization, which C# declares in FletProjectManifest.cs. They live here and not in
-// FletProjectSettings.flet because the settings hold a manifest and Froglet refuses an import cycle.
+// FletProjectFeatureAuthorization, which C# declares in FletProjectManifest.cs, and FletProjectForbids.cs's types. They
+// live here and not in files of their own because the settings hold a manifest and Froglet refuses an import cycle.
 //
 // Not ported: reading a manifest (FletProjectManifestLoader, Discover, Parse), the startup, the black box setting, the
 // directives of manifest directive providers, the manifest format, the dependencies with their version ranges, and
-// FletProjectPlatforms beyond the platform names of its 'platforms' line (`platformsTargeted`). A driver that reads a
+// FletProjectPlatforms beyond the platform names of its 'platforms' line (`platformsTargeted`), reading `forbid` lines
+// (FletProjectForbidsReader) and the installer's side of FletProjectForbids (Capabilities, FirstCapability, Refuses). A driver that reads a
 // manifest builds this view; the parity corpus compiles programs whose manifest has no dependency.
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
@@ -84,6 +85,9 @@ export class FletProjectManifest {
     /// may load. A field, not a method, because the bytecode compiler's Externs part reads it as one; it is the same
     /// list as package.nativeLibraryNames.
     var nativeLibraries: List<String> = [];
+    /// The project's `forbid` lines: capabilities, host modules and packages that neither its code nor any dependency
+    /// may use. FletProjectForbids.none() without a line; C# sets it as the manifest is read (`internal init`).
+    var forbids: FletProjectForbids;
 
     init(filePath: String, autoIncludes: List<FletAutoInclude>, authorizedFeatures: List<FletProjectFeatureAuthorization>, packageReferences: List<String>?, edition: FletEdition, package: FletPackageMetadata?, platformsTargeted: List<String>?) {
         this.filePath = filePath;
@@ -100,5 +104,88 @@ export class FletProjectManifest {
         this.package = package ?? FletPackageMetadata.empty();
         this.platformsTargeted = platformsTargeted;
         this.nativeLibraries = this.package.nativeLibraryNames;
+        this.forbids = FletProjectForbids.none();
+    }
+}
+
+/// What one `forbid` line of a project manifest forbids: a FletCapabilities name (`forbid net fs`), a host module and
+/// the modules under it (`forbid module std.process`), or a package, direct or transitive (`forbid package left_pad`).
+export enum FletForbidKind { Capability, Module, Package }
+
+/// One forbidden name and the manifest line that forbids it (C#: the record FletForbid).
+export class FletForbid {
+    var kind: FletForbidKind;
+    /// The capability, module or package name.
+    var name: String;
+    /// The 1-based line of the manifest.
+    var line: Int;
+    /// The statement as written, comment removed.
+    var text: String;
+    /// The manifest's file name: project.pad, or the legacy name while a project still has it.
+    var fileName: String;
+
+    init(kind: FletForbidKind, name: String, line: Int, text: String) {
+        this.kind = kind;
+        this.name = name;
+        this.line = line;
+        this.text = text;
+        this.fileName = FletProjectManifest.defaultFileName;
+    }
+
+    /// Where it comes from, for messages: `line 4 of project.pad ('forbid net')`.
+    fun origin(): String {
+        return "line ${this.line} of ${this.fileName} ('${this.text}')";
+    }
+}
+
+/// The project's `forbid` lines. The compiler refuses any code that reaches what they forbid (FLET1739,
+/// SourceModuleGraph's checkForbidden). Only the root project's lines count.
+export class FletProjectForbids {
+    /// Every forbidden name, in manifest order.
+    var entries: List<FletForbid>;
+
+    init(entries: List<FletForbid>) {
+        this.entries = entries;
+    }
+
+    /// C#'s FletProjectForbids.None.
+    static fun none(): FletProjectForbids {
+        List<FletForbid> noEntries = [];
+        return FletProjectForbids(noEntries);
+    }
+
+    fun isEmpty(): Bool {
+        return this.entries.length == 0;
+    }
+
+    /// The line forbidding `capability`, or null.
+    fun capability(capability: String): FletForbid? {
+        for (entry in this.entries) {
+            if (entry.kind == FletForbidKind.Capability && entry.name == capability) {
+                return entry;
+            }
+        }
+        return null;
+    }
+
+    /// The line forbidding host module `moduleName`: one naming it, or a module it is under (`forbid module std.io`
+    /// forbids `std.io.files`), or null.
+    fun module(moduleName: String): FletForbid? {
+        for (entry in this.entries) {
+            if (entry.kind == FletForbidKind.Module && (entry.name == moduleName || moduleName.startsWith(entry.name + "."))) {
+                return entry;
+            }
+        }
+        return null;
+    }
+
+    /// The line forbidding package `name`, or null.
+    fun package(name: String): FletForbid? {
+        for (entry in this.entries) {
+            if (entry.kind == FletForbidKind.Package && entry.name == name) {
+                return entry;
+            }
+        }
+        return null;
     }
 }
