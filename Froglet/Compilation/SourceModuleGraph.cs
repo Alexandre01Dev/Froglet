@@ -1834,13 +1834,12 @@ internal sealed class SourceModuleGraphBuilder
                 pathSpan.Length > 0 ? pathSpan : span, out path);
         }
         FletInstalledPackageSet installed = _projectSettings.InstalledPackages;
-        bool isPackage = installed.TryResolveImport(segments, out FletInstalledPackage? target, out int consumed);
-        if (!isPackage && NotProvidedHere(string.Join('.', segments)) is { } notProvided)
+        if (!installed.TryResolveImport(segments, out _, out _) && NotProvidedHere(string.Join('.', segments)) is { } notProvided)
         {
             Report("FLET1725", notProvided, module, pathSpan.Length > 0 ? pathSpan : span);
             return false;
         }
-        if (!isPackage || target is null ||
+        if (!installed.TryResolveImport(segments, out FletInstalledPackage? target, out int consumed) || target is null ||
             ReferenceEquals(target, owner))
             return true;
 
