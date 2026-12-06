@@ -6,7 +6,8 @@ namespace Froglet.Packages;
 /// <summary>One requirement on a package and who made it.</summary>
 /// <param name="Range">The version range, as written.</param>
 /// <param name="RequiredBy">"your project", or the requiring package as <c>name version</c>.</param>
-public sealed record FrogRequirement(string Range, string RequiredBy);
+/// <param name="From">Where the requirement wants the package from, for a conflict between sources.</param>
+public sealed record FrogRequirement(string Range, string RequiredBy, string? From = null);
 
 /// <summary>Why resolution failed for one package.</summary>
 public enum FrogConflictKind
@@ -24,7 +25,10 @@ public enum FrogConflictKind
     TooNew,
 
     /// <summary>The package, or every version that fits, is forbidden by a <c>forbid</c> line of the project.</summary>
-    Forbidden
+    Forbidden,
+
+    /// <summary>The package is asked for from two sources (registries, folders, repositories): frog takes a name from one only.</summary>
+    SourceConflict
 }
 
 /// <summary>The most informative dead end the search met: a package and the requirements that clash.</summary>
@@ -35,7 +39,8 @@ public sealed record FrogConflict(
     IReadOnlyList<string> Available,
     string? RequiredFroglet = null,
     IReadOnlyList<FrogHeldBackVersion>? TooNew = null,
-    IReadOnlyList<string>? Yanked = null)
+    IReadOnlyList<string>? Yanked = null,
+    string? From = null)
 {
     /// <summary>For <see cref="FrogConflictKind.Forbidden"/>: the manifest line that forbids it.</summary>
     public FletForbid? Forbid { get; init; }
@@ -52,7 +57,12 @@ public sealed record FrogConflict(
         {
             FrogConflictKind.Forbidden => FrogForbidMessages.Refusal(Package, Forbid!, Chain),
             FrogConflictKind.NotFound =>
-                $"Package '{Package}' does not exist in the registry.\n{requirements}",
+                $"Package '{Package}' does not exist in {From ?? "the registry"}.\n{requirements}",
+            FrogConflictKind.SourceConflict =>
+                $"'{Package}' is asked for from more than one source, and frog takes a name from one source only, so that " +
+                "a package elsewhere with the same name never stands in for it:\n" +
+                string.Join("\n", Requirements.Select(requirement =>
+                    $"  • {Package} {requirement.Range} from {requirement.From ?? "the default registry"}   ← required by {requirement.RequiredBy}")),
             FrogConflictKind.LanguageTooOld =>
                 $"The versions of '{Package}' that fit require Froglet {RequiredFroglet}, " +
                 $"but this compiler implements Froglet {FletLanguageVersion.Current.ToString(2)}.\n{requirements}",
@@ -146,6 +156,9 @@ public sealed record FrogResolvedPackage(
     IReadOnlyDictionary<string, string> Dependencies)
 {
     public string Version => Published.Version;
+
+    /// <summary>Where the package was read from.</summary>
+    public FrogPackageOrigin Origin { get; init; } = FrogPackageOrigin.Default;
 }
 
 /// <summary>The outcome of a successful resolution: one version per package, ordered by name.</summary>
@@ -188,9 +201,16 @@ public sealed class FrogResolution
         Packages.Select(package => new FletLockedLibrary(
             package.Name,
             package.Version,
-            package.Published.Integrity,
+            package.Origin.Kind == FrogOriginKind.Path ? "" : package.Published.Integrity,
             package.Published.Froglet,
-            package.Dependencies)),
+            package.Dependencies)
+        {
+            Registry = package.Origin.Kind == FrogOriginKind.Registry ? package.Origin.Name : null,
+            Path = package.Origin.Kind == FrogOriginKind.Path ? package.Origin.Location : null
+        }),
+        Packages.Where(package => package.Origin.Kind == FrogOriginKind.Registry)
+            .GroupBy(package => package.Origin.Name!, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First().Origin.Location!, StringComparer.Ordinal),
         Aliases);
 }
 
@@ -265,15 +285,20 @@ public static class FrogResolver
         ArgumentNullException.ThrowIfNull(roots);
         ArgumentNullException.ThrowIfNull(source);
         options ??= new FrogResolveOptions();
+        IFrogRoutedIndexSource routed = source as IFrogRoutedIndexSource ?? new SingleSource(source);
 
-        Dictionary<string, FrogPackageIndex?> indexes = new(StringComparer.Ordinal);
+        // Indexes by package and origin: the same name read from two origins is two different packages.
+        Dictionary<(string Name, FrogPackageOrigin Origin), FrogPackageIndex?> indexes = new();
         // Old names met so far and the owner.name package each moved to; every key of the search is canonical.
         Dictionary<string, string> aliases = new(StringComparer.Ordinal);
-        Dictionary<string, List<(FletVersionRange Range, FrogRequirement Origin)>> requirements = new(StringComparer.Ordinal);
+        Dictionary<string, List<Constraint>> requirements = new(StringComparer.Ordinal);
         Dictionary<string, string> rootNames = new(StringComparer.Ordinal);
+        Dictionary<string, FrogPackageOrigin> rootOrigins = new(StringComparer.Ordinal);
         foreach (FletProjectDependency root in roots.OrderBy(root => root.Name, StringComparer.Ordinal))
         {
-            string name = await Canonical(root.Name).ConfigureAwait(false);
+            FrogPackageOrigin origin = routed.OriginOf(root);
+            rootOrigins[root.Name] = origin;
+            string name = await Canonical(root.Name, origin).ConfigureAwait(false);
             if (requirements.ContainsKey(name))
             {
                 throw new FrogResolutionException(rootNames[name] == root.Name
@@ -282,13 +307,16 @@ public static class FrogResolver
                     "Keep one line, with the new name: frog migrate rewrites old names.");
             }
             rootNames[name] = root.Name;
-            requirements[name] = [(root.Range, new FrogRequirement(root.Requirement, options.RootLabel))];
+            requirements[name] = [new Constraint(root.Range, new FrogRequirement(root.Requirement, options.RootLabel, origin.Describe()), origin)];
         }
 
         // A root range written as an exact version names that version on purpose: the cooldown does not apply to it.
         Dictionary<string, string> exempt = new(StringComparer.Ordinal);
         foreach ((string name, string version) in options.Exact)
-            exempt[await Canonical(name).ConfigureAwait(false)] = version;
+        {
+            FrogPackageOrigin origin = rootOrigins.GetValueOrDefault(name) ?? FrogPackageOrigin.Default;
+            exempt[await Canonical(name, origin).ConfigureAwait(false)] = version;
+        }
         Dictionary<string, string> exactOnly = new(exempt, StringComparer.Ordinal);
         foreach (FletProjectDependency root in roots)
         {
@@ -298,9 +326,8 @@ public static class FrogResolver
 
         int steps = 0;
         (int Depth, FrogConflict Conflict)? deepest = null;
-        Dictionary<string, (FrogPublishedVersion Version, FletSemanticVersion Semantic)>? chosen =
-            await Search(requirements, new Dictionary<string, (FrogPublishedVersion, FletSemanticVersion)>(StringComparer.Ordinal), 0)
-                .ConfigureAwait(false);
+        Dictionary<string, Pick>? chosen =
+            await Search(requirements, new Dictionary<string, Pick>(StringComparer.Ordinal), 0).ConfigureAwait(false);
 
         if (chosen is null)
         {
@@ -317,6 +344,9 @@ public static class FrogResolver
                     $"Wait, name the exact version to take it now (frog add {conflict.Package}@{conflict.TooNew![0].Version}), " +
                     "or pass --allow-new.",
                 FrogConflictKind.Forbidden => FrogForbidMessages.Hint(conflict.Forbid!),
+                FrogConflictKind.SourceConflict =>
+                    $"Make every requirement on '{conflict.Package}' name the same source, in {FletProjectManifest.DefaultFileName} " +
+                    "and in the packages that require it.",
                 _ => null
             };
             if (conflict is { Kind: FrogConflictKind.Forbidden, Forbid: { } forbid })
@@ -324,23 +354,25 @@ public static class FrogResolver
             throw new FrogResolutionException(message, conflict, hint);
         }
 
+        Dictionary<string, FrogPackageIndex?> chosenIndexes = chosen.ToDictionary(pair => pair.Key,
+            pair => indexes.GetValueOrDefault((pair.Key, pair.Value.Source)), StringComparer.Ordinal);
         List<FrogResolvedPackage> packages = [];
-        foreach ((string name, (FrogPublishedVersion version, _)) in chosen.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        foreach ((string name, Pick pick) in chosen.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
             SortedDictionary<string, string> dependencies = new(StringComparer.Ordinal);
-            foreach (string dependency in version.Dependencies.Keys)
+            foreach (string dependency in pick.Version.Dependencies.Keys)
             {
                 string canonical = aliases.GetValueOrDefault(dependency, dependency);
                 dependencies[canonical] = chosen[canonical].Version.Version;
             }
-            packages.Add(new FrogResolvedPackage(name, version, dependencies));
+            packages.Add(new FrogResolvedPackage(name, pick.Version, dependencies) { Origin = pick.Source });
         }
         // Only the aliases the final graph uses: a dead branch of the search may have met others.
         Dictionary<string, string> used = aliases.Where(pair => chosen.ContainsKey(pair.Value))
             .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
         return new FrogResolution(packages,
             roots.ToDictionary(root => root.Name, root => root.Requirement, StringComparer.Ordinal),
-            HeldBack(chosen), indexes)
+            HeldBack(chosen), chosenIndexes)
         {
             Forbidden = KeptBack(chosen),
             Aliases = used
@@ -348,34 +380,33 @@ public static class FrogResolver
 
         // Newer versions every final requirement would accept but that declare a forbidden capability: an update kept
         // the older version rather than take them.
-        List<FrogForbiddenVersion> KeptBack(Dictionary<string, (FrogPublishedVersion Version, FletSemanticVersion Semantic)> picked)
+        List<FrogForbiddenVersion> KeptBack(Dictionary<string, Pick> picked)
         {
             List<FrogForbiddenVersion> kept = [];
             if (options.Forbids.IsEmpty)
                 return kept;
-            foreach ((string name, (FrogPublishedVersion version, FletSemanticVersion semantic)) in
-                     picked.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+            foreach ((string name, Pick pick) in picked.OrderBy(pair => pair.Key, StringComparer.Ordinal))
             {
-                if (!indexes.TryGetValue(name, out FrogPackageIndex? index) || index is null)
+                if (chosenIndexes.GetValueOrDefault(name) is not { } index)
                     continue;
                 List<FletVersionRange> ranges =
                     [.. roots.Where(root => aliases.GetValueOrDefault(root.Name, root.Name) == name).Select(root => root.Range)];
-                foreach ((FrogPublishedVersion requirer, _) in picked.Values)
+                foreach (Pick requirer in picked.Values)
                 {
-                    foreach ((string dependency, string text) in requirer.Dependencies)
+                    foreach ((string dependency, string text) in requirer.Version.Dependencies)
                     {
                         if (aliases.GetValueOrDefault(dependency, dependency) == name && FletVersionRange.TryParse(text, out FletVersionRange? range))
                             ranges.Add(range!);
                     }
                 }
                 FrogPublishedVersion? newest = index.Versions
-                    .Where(candidate => !candidate.Yanked && candidate.SemanticVersion.CompareTo(semantic) > 0 &&
+                    .Where(candidate => !candidate.Yanked && candidate.SemanticVersion.CompareTo(pick.Semantic) > 0 &&
                                         ranges.All(range => range.IsSatisfiedBy(candidate.SemanticVersion)) &&
                                         options.Forbids.FirstCapability(candidate.DeclaredCapabilities) is not null)
                     .MaxBy(candidate => candidate.SemanticVersion);
                 if (newest is not null)
                 {
-                    kept.Add(new FrogForbiddenVersion(name, version.Version, newest.Version,
+                    kept.Add(new FrogForbiddenVersion(name, pick.Version.Version, newest.Version,
                         options.Forbids.FirstCapability(newest.DeclaredCapabilities)!));
                 }
             }
@@ -384,14 +415,17 @@ public static class FrogResolver
 
         // The name a package is resolved under: the owner.name an old name moved to (one step, never a chain), or the
         // name itself.
-        async Task<string> Canonical(string name)
+        async Task<string> Canonical(string name, FrogPackageOrigin origin)
         {
             if (aliases.TryGetValue(name, out string? known))
                 return known;
-            FrogPackageIndex? index = await Index(name).ConfigureAwait(false);
+            // A name the project forbids is refused by that name, its index never read (not even to see whether it moved).
+            if (options.Forbids.Package(name) is not null)
+                return name;
+            FrogPackageIndex? index = await Index(name, origin).ConfigureAwait(false);
             if (index?.MovedTo is not { } target)
                 return name;
-            FrogPackageIndex? moved = await Index(target).ConfigureAwait(false);
+            FrogPackageIndex? moved = await Index(target, origin).ConfigureAwait(false);
             if (moved?.MovedTo is not null)
             {
                 throw new FrogPackageException(
@@ -402,22 +436,21 @@ public static class FrogResolver
         }
 
         // Young versions newer than the chosen one that every final requirement on the package would accept.
-        List<FrogHeldBackVersion> HeldBack(Dictionary<string, (FrogPublishedVersion Version, FletSemanticVersion Semantic)> picked)
+        List<FrogHeldBackVersion> HeldBack(Dictionary<string, Pick> picked)
         {
             List<FrogHeldBackVersion> held = [];
             if (options.Cooldown <= TimeSpan.Zero)
                 return held;
-            foreach ((string name, (FrogPublishedVersion version, FletSemanticVersion semantic)) in
-                     picked.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+            foreach ((string name, Pick pick) in picked.OrderBy(pair => pair.Key, StringComparer.Ordinal))
             {
-                if (exempt.ContainsKey(name) || !indexes.TryGetValue(name, out FrogPackageIndex? index) || index is null)
+                if (exempt.ContainsKey(name) || chosenIndexes.GetValueOrDefault(name) is not { } index)
                     continue;
                 List<FletVersionRange> ranges = [];
                 foreach (FletProjectDependency root in roots.Where(root => aliases.GetValueOrDefault(root.Name, root.Name) == name))
                     ranges.Add(root.Range);
-                foreach ((FrogPublishedVersion requirer, _) in picked.Values)
+                foreach (Pick requirer in picked.Values)
                 {
-                    foreach ((string dependency, string text) in requirer.Dependencies)
+                    foreach ((string dependency, string text) in requirer.Version.Dependencies)
                     {
                         if (aliases.GetValueOrDefault(dependency, dependency) == name && FletVersionRange.TryParse(text, out FletVersionRange? range))
                             ranges.Add(range!);
@@ -427,7 +460,7 @@ public static class FrogResolver
                              .Where(candidate => !candidate.Yanked && FrogCooldown.IsTooNew(candidate, options.Cooldown, options.Now))
                              .OrderByDescending(candidate => candidate.SemanticVersion))
                 {
-                    if (candidate.SemanticVersion.CompareTo(semantic) > 0 &&
+                    if (candidate.SemanticVersion.CompareTo(pick.Semantic) > 0 &&
                         ranges.All(range => range.IsSatisfiedBy(candidate.SemanticVersion)))
                         held.Add(FrogCooldown.Hold(name, candidate, options.Cooldown, options.Now));
                 }
@@ -435,9 +468,7 @@ public static class FrogResolver
             return held;
         }
 
-        async Task<Dictionary<string, (FrogPublishedVersion, FletSemanticVersion)>?> Search(
-            Dictionary<string, List<(FletVersionRange Range, FrogRequirement Origin)>> needed,
-            Dictionary<string, (FrogPublishedVersion Version, FletSemanticVersion Semantic)> picked,
+        async Task<Dictionary<string, Pick>?> Search(Dictionary<string, List<Constraint>> needed, Dictionary<string, Pick> picked,
             int depth)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -450,7 +481,7 @@ public static class FrogResolver
             if (next is null)
                 return picked;
 
-            List<(FletVersionRange Range, FrogRequirement Origin)> constraints = needed[next];
+            List<Constraint> constraints = needed[next];
             // A forbidden package is refused by name, before its index is even read.
             if (options.Forbids.Package(next) is { } nameForbid)
             {
@@ -462,10 +493,20 @@ public static class FrogResolver
                 return null;
             }
 
-            FrogPackageIndex? index = await Index(next).ConfigureAwait(false);
+            // Every requirement on a name agrees on where it comes from, or nothing is read: a name is never looked
+            // for in a second place.
+            FrogPackageOrigin from = constraints[0].Source;
+            if (constraints.Any(constraint => constraint.Source != from))
+            {
+                Record(depth, new FrogConflict(FrogConflictKind.SourceConflict, next, Origins(constraints), []));
+                return null;
+            }
+
+            FrogPackageIndex? index = await Index(next, from).ConfigureAwait(false);
             if (index is null || index.Versions.Count == 0)
             {
-                Record(depth, new FrogConflict(FrogConflictKind.NotFound, next, Origins(constraints), []));
+                Record(depth, new FrogConflict(FrogConflictKind.NotFound, next, Origins(constraints), [],
+                    From: from.Kind == FrogOriginKind.Default ? null : from.Describe()));
                 return null;
             }
 
@@ -502,8 +543,8 @@ public static class FrogResolver
                     continue;
                 }
 
-                Dictionary<string, List<(FletVersionRange, FrogRequirement)>> expanded = new(StringComparer.Ordinal);
-                foreach ((string name, List<(FletVersionRange, FrogRequirement)> list) in needed)
+                Dictionary<string, List<Constraint>> expanded = new(StringComparer.Ordinal);
+                foreach ((string name, List<Constraint> list) in needed)
                     expanded[name] = [.. list];
                 string requirer = $"{next} {candidate.Version}";
                 bool consistent = true;
@@ -514,15 +555,21 @@ public static class FrogResolver
                         consistent = false;
                         break;
                     }
+                    FrogPackageOrigin origin = routed.DependencyOrigin(next, from, candidate, declared);
                     // A package published before owners names its dependencies by their old names.
-                    string dependency = await Canonical(declared).ConfigureAwait(false);
-                    if (!expanded.TryGetValue(dependency, out List<(FletVersionRange, FrogRequirement)>? list))
+                    string dependency = await Canonical(declared, origin).ConfigureAwait(false);
+                    if (!expanded.TryGetValue(dependency, out List<Constraint>? list))
                         expanded[dependency] = list = [];
-                    list.Add((range!, new FrogRequirement(range!.Text, requirer)));
-                    if (picked.TryGetValue(dependency, out (FrogPublishedVersion Version, FletSemanticVersion Semantic) already) &&
-                        !range.IsSatisfiedBy(already.Semantic))
+                    list.Add(new Constraint(range!, new FrogRequirement(range!.Text, requirer, origin.Describe()), origin));
+                    if (list.Any(constraint => constraint.Source != origin))
                     {
-                        FrogPackageIndex? other = await Index(dependency).ConfigureAwait(false);
+                        Record(depth + 1, new FrogConflict(FrogConflictKind.SourceConflict, dependency, Origins(list), []));
+                        consistent = false;
+                        break;
+                    }
+                    if (picked.TryGetValue(dependency, out Pick? already) && !range.IsSatisfiedBy(already.Semantic))
+                    {
+                        FrogPackageIndex? other = await Index(dependency, already.Source).ConfigureAwait(false);
                         Record(depth + 1, new FrogConflict(FrogConflictKind.NoMatchingVersion, dependency, Origins(list),
                             Available(other), Yanked: Yanked(other)));
                         consistent = false;
@@ -532,12 +579,11 @@ public static class FrogResolver
                 if (!consistent)
                     continue;
 
-                Dictionary<string, (FrogPublishedVersion, FletSemanticVersion)> branch = new(picked, StringComparer.Ordinal)
+                Dictionary<string, Pick> branch = new(picked, StringComparer.Ordinal)
                 {
-                    [next] = (candidate, semantic)
+                    [next] = new Pick(candidate, semantic, from)
                 };
-                Dictionary<string, (FrogPublishedVersion, FletSemanticVersion)>? result =
-                    await Search(expanded, branch, depth + 1).ConfigureAwait(false);
+                Dictionary<string, Pick>? result = await Search(expanded, branch, depth + 1).ConfigureAwait(false);
                 if (result is not null)
                     return result;
             }
@@ -597,21 +643,21 @@ public static class FrogResolver
             return ordered;
         }
 
-        async Task<FrogPackageIndex?> Index(string name)
+        async Task<FrogPackageIndex?> Index(string name, FrogPackageOrigin origin)
         {
-            if (indexes.TryGetValue(name, out FrogPackageIndex? cached))
+            if (indexes.TryGetValue((name, origin), out FrogPackageIndex? cached))
                 return cached;
-            FrogPackageIndex? index = await source.GetIndexAsync(name, cancellationToken).ConfigureAwait(false);
+            FrogPackageIndex? index = await routed.GetIndexAsync(name, origin, cancellationToken).ConfigureAwait(false);
             if (index is not null && !string.Equals(index.Name, name, StringComparison.Ordinal))
-                throw new FrogPackageException($"The registry returned the index of '{index.Name}' for '{name}'.");
-            indexes[name] = index;
+                throw new FrogPackageException($"{origin.Describe()} returned the index of '{index.Name}' for '{name}'.");
+            indexes[(name, origin)] = index;
             options.IndexRead?.Invoke(indexes.Count, Math.Max(indexes.Count, CountKnown()), name);
             return index;
         }
 
         int CountKnown()
         {
-            HashSet<string> known = new(indexes.Keys, StringComparer.Ordinal);
+            HashSet<string> known = new(indexes.Keys.Select(key => key.Name), StringComparer.Ordinal);
             foreach (FrogPackageIndex? index in indexes.Values)
             {
                 if (index is null)
@@ -624,12 +670,12 @@ public static class FrogResolver
 
         // How a package comes in, from the project down: "your project", "weather 1.2.0", "geo ^0.3" — following, from the
         // package up, the first requirement made on each package until the project's own.
-        IReadOnlyList<string> Chain(string package, Dictionary<string, List<(FletVersionRange Range, FrogRequirement Origin)>> needed)
+        IReadOnlyList<string> Chain(string package, Dictionary<string, List<Constraint>> needed)
         {
             List<string> chain = [];
             HashSet<string> seen = new(StringComparer.Ordinal);
             string current = package;
-            while (seen.Add(current) && needed.TryGetValue(current, out List<(FletVersionRange Range, FrogRequirement Origin)>? list) &&
+            while (seen.Add(current) && needed.TryGetValue(current, out List<Constraint>? list) &&
                    list.Count > 0)
             {
                 FrogRequirement origin = list[0].Origin;
@@ -651,7 +697,41 @@ public static class FrogResolver
         }
     }
 
-    private static FrogRequirement[] Origins(IEnumerable<(FletVersionRange Range, FrogRequirement Origin)> constraints) =>
+    /// <summary>One requirement during the search: its range, who made it, and where it wants the package from.</summary>
+    private sealed record Constraint(FletVersionRange Range, FrogRequirement Origin, FrogPackageOrigin Source);
+
+    /// <summary>A version the search picked, and where it was read from.</summary>
+    private sealed record Pick(FrogPublishedVersion Version, FletSemanticVersion Semantic, FrogPackageOrigin Source);
+
+    /// <summary>
+    /// A plain index source (one registry, or the Git overlay on it): every package comes from it. A project dependency
+    /// on a named registry or a folder, or a version that takes a dependency from another registry, is refused rather
+    /// than looked for here — that would be the fallback dependency confusion feeds on.
+    /// </summary>
+    private sealed class SingleSource(IFrogIndexSource inner) : IFrogRoutedIndexSource
+    {
+        public FrogPackageOrigin OriginOf(FletProjectDependency root) =>
+            root.Registry is not null || root.Path is not null
+                ? throw new FrogPackageException(
+                    $"'{root.Name}' comes from {(root.Path is not null ? "the folder " + root.Path : "the registry '" + root.Registry + "'")}, " +
+                    "and this resolution reads one registry only.")
+                : FrogPackageOrigin.Default;
+
+        public Task<FrogPackageIndex?> GetIndexAsync(string name, FrogPackageOrigin origin, CancellationToken cancellationToken = default) =>
+            inner.GetIndexAsync(name, cancellationToken);
+
+        public Task<FrogPackageIndex?> GetIndexAsync(string name, CancellationToken cancellationToken = default) =>
+            inner.GetIndexAsync(name, cancellationToken);
+
+        public FrogPackageOrigin DependencyOrigin(string package, FrogPackageOrigin from, FrogPublishedVersion version, string dependency) =>
+            version.Registries?.ContainsKey(dependency) == true
+                ? throw new FrogPackageException(
+                    $"{package} {version.Version} takes '{dependency}' from {FletRegistryAddress.Redact(version.Registries[dependency])}, " +
+                    "and this resolution reads one registry only.")
+                : from;
+    }
+
+    private static FrogRequirement[] Origins(IEnumerable<Constraint> constraints) =>
         constraints.Select(constraint => constraint.Origin).ToArray();
 
     private static string[] Available(FrogPackageIndex? index) => Versions(index, yanked: false);

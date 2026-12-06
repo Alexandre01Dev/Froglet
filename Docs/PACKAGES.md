@@ -124,7 +124,10 @@ project weather {                          // package name, required to publish
 | `description`, `license`, `repository` | string | free text. |
 | `authors`, `keywords` | list of strings | keywords: duplicates ignored. |
 | `registry` | URL or folder | relative folders resolve against the manifest. `FLET1518` |
+| `registries { <name> = "<url or folder>" }` | named registries | other registries this project takes some packages from; a name is lowercase, not `default` or `path`; an address appears once, with no login, password, query or fragment ([Private libraries](#private-libraries)). `FLET1518` |
 | `dependencies { <name> = "<range>" }` | range or `git+<url>@<tag-or-commit>` | one entry per package; a package cannot depend on itself; a Git source takes a tag or a commit, never a range ([Froglet packages from Git](#froglet-packages-from-git)). `frog add` and `frog remove` edit this block in place. `FLET1516` |
+| `<name> { version = "<range>", registry = <name> }` | from a named registry | inside `dependencies`: the package comes from that registry only ([Private libraries](#private-libraries)). `FLET1516`, `FLET1524` |
+| `<name> { path = "<folder>" }` | a folder on this machine | inside `dependencies`: the package is read in place from that folder, relative to the manifest; the folder's `project.pad` must name the same package. `frog publish` refuses it. `FLET1516`, `FLET1524` |
 | `native` | `native m, kernel32`, or `native <library> { … }` | see [Native libraries](#native-libraries). `FLET1512` |
 | `capabilities` | `net` `fs` `process` `env` `ffi` | what the package's own code may reach; none without the entry. See [Supply-chain defences](#supply-chain-defences). `FLET1519` |
 | `upstream { url = …, version = … }` | source URL and upstream version | where repackaged code comes from (an http(s), git or ssh URL); repeatable. Required by registries for a package that ships native binaries or C/C++/Rust sources. `FLET1520` |
@@ -344,6 +347,23 @@ float and is refused. A Git package may depend on registry packages and on other
 not depend on a Git one, so a registry stays self-contained. `git+file:///path/to/repo.git@v1.0.0` takes a
 repository on this machine.
 
+A private repository is reached over ssh, with the keys your ssh already uses:
+
+```bash
+frog add git+ssh://git@forge.example.com/team/colors.git@v1.2.0
+frog add git+ssh://forge.example.com:2222/team/colors@v1.2.0     # another port, your own login
+```
+
+frog runs git with `-o BatchMode=yes` added to your ssh command (`GIT_SSH_COMMAND`, else git's `core.sshCommand`,
+else `ssh`), so a missing key or an unknown host key fails instead of asking; host keys are checked as your ssh is set
+up (frog never adds `StrictHostKeyChecking=no`: add the host with `ssh-keyscan` or one interactive `ssh` first). A
+`GIT_SSH` program (PuTTY's plink) is used as it is. The fetch may use the source's own transport only
+(`GIT_ALLOW_PROTOCOL`, `protocol.allow=never` then `protocol.ssh.allow=always`): no `ext::`, no `fd::`, no submodule,
+no hook, no LFS. The address itself is checked so that nothing in it can reach a command line: the login is optional
+and carries no password, the host, the login and every path segment start with a letter or a digit (never `-`,
+CVE-2017-1000117), the path holds only letters, digits and `. _ ~ / -`, and percent escapes, spaces, quotes and shell
+characters are refused.
+
 ### A prebuilt binary, downloaded by hash
 
 The package points to binaries its CI built, one entry per platform; only the installing machine's is downloaded.
@@ -523,8 +543,39 @@ download crates waits for `--allow-network-build` (or your yes), then builds `--
 
 The bytes are a pure function of the content: keys in ordinal order, two-space indentation, LF, final
 newline. The same resolution writes the same file on every machine, regardless of manifest order or registry
-listing order. The lock records **no registry URL**: packages are content-addressed by their integrity, so any
-registry serving the same bytes satisfies it (as with Go's `go.sum`).
+listing order. A lock of the project's own registry records **no registry URL**: packages are content-addressed by
+their integrity, so any registry serving the same bytes satisfies it (as with Go's `go.sum`).
+
+**Format 2** is written only when the project names other registries or folders ([Private libraries](#private-libraries));
+a project that does neither keeps format 1, byte for byte. It adds:
+
+```json
+{
+  "formatVersion": 2,
+  "registries": { "work": "https://pkg.example.com" },
+  "requires": { "mylib": "path:../mylib", "secret": "work:^1.0.0" },
+  "packages": {
+    "mylib":  { "version": "0.1.0", "path": "../mylib", "dependencies": {} },
+    "secret": { "version": "1.0.0", "integrity": "sha256:…", "registry": "work", "dependencies": {} }
+  }
+}
+```
+
+* `registries` — each named registry the graph uses, by its normal address (an http(s) URL lowercased, without
+  default port or final `/`; a folder as written). A name whose address changed in `project.pad` makes the lock out of
+  date: nothing is installed from the new address until it is resolved again.
+* `registry` — the package came from that named registry, and only it may serve it again.
+* `path` — the package is read from that folder, relative to the project. It has **no integrity**: the folder is your
+  own work in progress, read as it stands at each build. A folder entry carries no `source`, `signer`, `natives` or
+  `cargoAllowed` either.
+* In `requires`, `work:^1.0.0` is a range in a named registry and `path:../mylib` a folder.
+
+Format 2 is shared: other optional fields came with it (a project's tools, a package's AI skills), and each of them,
+like these three, may be absent. A lock with none of them is written in format 1, byte for byte.
+
+A frog that reads only format 1 refuses a format 2 lock with a message rather than misreading it. A lock in a format
+newer than this frog reads is refused with "written by a newer frog … update frog" and the hint `frog update --self`
+— never with advice to delete the lock. No token is ever written in a lock.
 
 ## Installation layout and compilation
 
@@ -600,7 +651,7 @@ natives".
 | `frog explain [<code>] [--json]` | What a diagnostic code means and how to fix it; thirty common codes come with a failing and a fixed program. |
 | `frog trace [app] [--list]` | Prints the `resume.md` of the newest black box report the engine wrote (a slow frame, a crash, Ctrl+Alt+F12, `trace.report`), or of an app's newest; `--list` shows the five newest, name and time. Reads `FROG_TRACE_DIR`, else the engine's own folder (`%LOCALAPPDATA%\FrogEngine\traces`, `~/Library/Logs/FrogEngine/traces`, `$XDG_STATE_HOME` or `~/.local/state/FrogEngine/traces`); only folders holding `.frog-trace-report` count. |
 | `frog fmt` | Not available yet: Froglet has no formatter, and frog will reuse the language server's. |
-| `frog add <package>[@range]… \| git+<url>@<tag> \| github:<user>/<repo>@<tag> [--allow-new]` | Adds or replaces entries of `dependencies` (a `dependency` line in the line format), then installs. Without a range: `^<latest version>` — the latest outside the cooldown. Grants the packages it brings in the capabilities they declare, and prints them. The manifest edit is rolled back if the install fails. A Git source names the package by its own manifest. A native package's licence, upstream and native code are printed, and a Rust crate's cargo grant. |
+| `frog add <package>[@range]… \| git+<url>@<tag> \| github:<user>/<repo>@<tag> \| <folder> [--registry <name>] [--allow-new]` | Adds or replaces entries of `dependencies` (a `dependency` line in the line format), then installs. A folder (`frog add ../mylib`, anything starting with `.`, `/` or a drive) adds `mylib { path = "../mylib" }`, named by the folder's own manifest; `--registry <name>`, a name `registries` declares, adds `secret { version = "^1.0.0", registry = work }` ([Private libraries](#private-libraries)). Without a range: `^<latest version>` — the latest outside the cooldown. Grants the packages it brings in the capabilities they declare, and prints them. The manifest edit is rolled back if the install fails. A Git source names the package by its own manifest. A native package's licence, upstream and native code are printed, and a Rust crate's cargo grant. |
 | `frog remove <package>…` | Removes the lines, then installs (which prunes what is no longer needed). |
 | `frog migrate [--owner O] [--check] [--offline] [--no-install]` | Rewrites old package names to `owner.name` in the manifest, the imports and the Markdown code blocks, then installs. See [Moving to owner.name](#moving-to-ownername). |
 | `frog install [--frozen] [--allow-capability C]… [--allow-new] [--from-source\|--prebuilt] [--allow-network-build] [--cc P] [--cxx P] [--cargo P]` | Makes `frog.lock` and `.frog/packages` match the manifest. A matching lock is used as is, without contacting the registry when the cache has the archives. Otherwise resolution prefers the locked versions that still fit. `--frozen` fails instead of changing the lock (for CI). A package that would hold a capability the lock does not grant is refused unless allowed. |
@@ -612,12 +663,13 @@ natives".
 | `frog key generate \| show \| register [--label text]` | Your Ed25519 signing key (`~/.frog/keys/default.ed25519`, or `FROG_SIGNING_KEY`); `register` sends its public half to the registry (token scope `keys`). |
 | `frog doc [folder] [--json] [--output path]` | The documentation package of a library — what `frog publish` puts in the archive under `docs/` (`frogdoc.json`, the pages, `api.json`, examples) and frogpkg shows — written to `.frog/doc` after the registry's checks; `--json` prints its `api.json` (frog-docs' model, from the sources by the parser: nothing compiled or run). See [FROGPKG.md](FROGPKG.md#documentation-packages). |
 | `frog run [file.flet] [--vm\|--il\|--native] [--entry F] [--port N] [--invoke E [--arg V]…] [--max-instructions N]` | Runs a file — inside a project or not — or, without a file, the project's `startup` line, else its `main.flet`. In a project, installs dependencies first if needed. See [Running programs](#running-programs). |
-| `frog registry serve [--root D] [--port 4873] [--host H] [--token T]` | Serves a folder registry over HTTP. |
-| `frog registry token add <owner> \| list \| remove <owner> [--root D]` | Publish tokens of a served registry: shown once, stored as SHA-256 in `<root>/tokens.json`. With tokens, an `owner.name` package is published by the token whose owner is `owner`. |
+| `frog login [<url>] [--registry <url\|name>]`, `frog logout [<url>]` | Stores (removes) your token for one HTTP registry in `~/.frog/credentials.json`, under its exact address, readable by you only. The token is read from standard input, never from the command line. frog sends it to that address only ([Private libraries](#private-libraries)). |
+| `frog registry serve [--root D] [--port 4873] [--host H] [--token T] [--private] [--read-token T]` | Serves a folder registry over HTTP. Reading is open unless `--private`, `--read-token` (or `FROG_REGISTRY_READ_TOKEN`) is given or `tokens.json` holds a read token. |
+| `frog registry token add <owner> [--scope publish\|read\|read,publish] [--packages a,owner.*] \| list \| remove <owner> [--root D]` | Tokens of a served registry: shown once, stored as SHA-256 in `<root>/tokens.json`. `publish` (the default) also reads what it may publish; `--packages` limits a token to those names. With tokens, an `owner.name` package is published by the token whose owner is `owner`. |
 | `frog registry move <old> <owner.name> [--root D]` | Marks an old name of a folder registry as moved to an existing `owner.name` package ([Moving to owner.name](#moving-to-ownername)). |
 | `frog help [command]`, `frog --version` | Help. |
 
-Global options: `--registry <url|folder>`, `--token <token>` (or `FROG_TOKEN`), `--plain` / `--no-color`,
+Global options: `--registry <url|folder|name>`, `--token <token>` (or `FROG_TOKEN`; both go only to the registry `--registry` or `FROG_REGISTRY` names), `--plain` / `--no-color`,
 `--allow-capability <net|fs|process|env|ffi>` (repeatable, or comma-separated), `--allow-new`, `--allow-signer-change`.
 Exit codes: `0` success, `1` failure (a compile error, a failing test, an unknown code), `2` runtime error in
 `frog run`, `64` wrong usage.
@@ -646,7 +698,8 @@ files installed packages ship for the current platform are mapped to their logic
 
 **Which registry.** `--registry`, else `FROG_REGISTRY`, else the manifest's `registry` line, else the local folder
 `~/.frog/registry` (`$FROG_HOME/registry`), which works offline and makes `publish` → `add` work across the
-projects of one machine out of the box.
+projects of one machine out of the box. Packages declared with `registry = <name>` come from that named registry
+instead, and folder dependencies from their folder ([Private libraries](#private-libraries)).
 
 **What an install does.** Check Git sources out and pack them, if any → resolve if needed → fetch each missing
 archive (cache first, else registry, else the locked Git commit) → verify its SHA-256 against the lock (a mismatch
@@ -750,6 +803,101 @@ unportable names (control characters, `<>:"|?*`, trailing dots or spaces, Window
 `NUL`), a corrupt central directory, entries that lie about their size and oversized archives (50 MiB packed,
 200 MiB unpacked, 10 000 entries), and writes plain files without execute permission. Packages carry Froglet source and declared native files only; nothing is executed at install time. The
 rest of the defences — capabilities, the cooldown, owners and tokens — are the next chapter.
+
+## Private libraries
+
+A library you do not publish to everyone can come from four places, each kept apart from the others:
+
+| Where | Written | Reached with | Locked as |
+|---|---|---|---|
+| a Git repository | `colors = "git+ssh://git@forge.example.com/team/colors.git@v1.2.0"` | your ssh keys or https credentials, as git uses them | its commit and hash ([Froglet packages from Git](#froglet-packages-from-git)) |
+| a registry that needs a token to read | `registries { work = "https://pkg.example.com" }`, then `secret { version = "^1.0", registry = work }` | the token `frog login https://pkg.example.com` stored | `"registry": "work"` and its hash |
+| a folder registry (a shared drive, a mounted volume) | `registries { team = "/mnt/team/frog-registry" }` | the folder's permissions | `"registry": "team"` and its hash |
+| a folder holding the library's sources | `mylib { path = "../mylib" }` | nothing: it is on this machine | `"path": "../mylib"`, no hash |
+
+```froglet
+project game {
+    registry   = "https://frogpkg.example.org"        // where every other package comes from
+    registries {
+        work = "https://pkg.example.com"               // the company registry, private
+        team = "../shared/frog-registry"               // a folder registry, relative to this file
+    }
+    dependencies {
+        json   = "^1.2.0"                              // from the project's registry
+        secret { version = "^1.0.0", registry = work } // from work, and from work only
+        mylib  { path = "../mylib" }                   // read in place
+    }
+}
+```
+
+**One source per name.** A package comes from the place its requirement names, and from nowhere else: a name is
+never looked up in a second registry when the first lacks it, and never taken from the newest of several. So a
+public package called `secret` cannot replace your company's (dependency confusion): if `work` has no `secret`, the
+install fails with « Package 'secret' does not exist in the registry 'work' (https://pkg.example.com) ». Two
+requirements that name different places for one package are a conflict, reported as such, never a choice:
+
+```text
+'secret' is asked for from more than one source, and frog takes a name from one source only, so that a package
+elsewhere with the same name never stands in for it:
+  • secret ^1.0.0 from the registry 'work' (https://pkg.example.com)   ← required by game
+  • secret ^1.0.0 from the default registry   ← required by pub 1.0.0
+→ Make every requirement on 'secret' name the same source, in project.pad and in the packages that require it.
+```
+
+A registry package's dependencies come from **its own registry**, unless its index names another one for a
+dependency, by address. frog then takes that dependency from the registry your project declares at that address (by
+any name), or from your project's own registry if it is that one; a registry your project does not declare is
+refused, never searched: « takes 'x' from the registry https://… which project.pad does not name ». A Git package's
+and a folder package's dependencies follow their own manifest, read against the project's registries. A registry
+package still cannot depend on a Git package or a folder; `frog publish` refuses both, and a hand-made archive whose
+index carries one is refused when read.
+
+**Folder dependencies.** `frog add ../mylib` reads the folder's `project.pad`, which must declare a package with the
+same name and a `version`; a folder with no manifest, another package's, or the project itself is refused. The
+package is compiled from the folder as it stands at each build — nothing is copied under `.frog/packages`, and the lock
+holds no hash for it, since it is your work in progress. It is meant for developing a library and its user together
+on one machine: `frog publish` refuses a package with a folder dependency (« exists only on this machine »), and a
+folder package may not ship native code (build it as a registry or Git package instead). Its own folder dependencies
+are relative to its own manifest.
+
+**Tokens.** A registry that needs a token to read answers `401` without one and frog says what to do:
+
+```text
+error: https://pkg.example.com needs a token to read its packages: This registry is private: reading it needs a token.
+→ Store your token for it once: frog login https://pkg.example.com
+```
+
+`frog login <url>` reads the token from standard input (typed without echo, or piped:
+`echo "$WORK_TOKEN" | frog login https://pkg.example.com`) and stores it in `~/.frog/credentials.json` (`$FROG_HOME`),
+under the registry's normal address, in a file only you can read: frog refuses to use it if others may read it.
+Which token goes where:
+
+* `--token` and `FROG_TOKEN` go **only** to the registry you name for this run: `--registry <url>` or `FROG_REGISTRY`.
+  Never to an address read from `project.pad`: a project you cloned could name any address, and would receive your
+  token. In CI, set both: `FROG_REGISTRY=https://pkg.example.com FROG_TOKEN=… frog install`.
+* Every other registry — a project's `registry`, its `registries` — gets only the token `frog login` stored for its
+  exact address. `https://pkg.example.com.evil.example`, `http://pkg.example.com` or another port are other
+  addresses and get nothing.
+* `frog publish --token T` refuses to run when its registry came from the project rather than from you.
+* A token is never sent along a redirect that leaves the registry's address: another origin, or another path on the
+  same server (`https://h/teamA`'s token does not follow a redirect to `https://h/teamB`). An https request
+  redirected to plain http is not followed.
+* Over plain http, the decision is made on the addresses the host **resolves to**, never on its name (a `.lan` or
+  one-word name can resolve anywhere): all loopback, sent silently; all loopback or local-network (10/8, 172.16/12,
+  192.168/16, 100.64/10, 169.254/16, IPv6 unique- or link-local), sent with a warning, once per run; anything else,
+  or a name that does not resolve, refused. `FROG_ALLOW_HTTP_TOKEN` (registry addresses, separated by commas) is
+  your own opt-in for a plain-http registry on a public address: sent with the warning.
+* `frog login` and `frog logout` never echo an argument that is not an address or a folder: a token pasted as the
+  address is refused as such, not printed.
+* `~/.frog/credentials.json` is created private: on Unix the file is `0600` from its creation and a `~/.frog` frog
+  creates is `0700`; on Windows its access list names only you. frog refuses, on Unix, a file others may read.
+* A refused token (`401`) or a token that may not read the package (`403`) is said as such. No token is ever written
+  to `project.pad`, `frog.lock`, a log or a message.
+
+**Serving one.** `frog registry serve --private` (or a token added with `--scope read`, or `--read-token`) makes every
+read need a token: `frog registry token add ci --scope read --packages acme.*` creates one that reads acme's packages
+and nothing else, the other names answering `404` as if they did not exist. A `publish` token also reads what it may
+publish. frogpkg does the same with `frogpkg serve --private` ([FROGPKG.md](FROGPKG.md#private-registries)).
 
 ## Supply-chain defences
 

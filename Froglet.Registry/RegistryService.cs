@@ -28,6 +28,15 @@ public sealed record Caller(User User, ApiToken? Token)
     public bool May(TokenScopes scope) => Token is null || Token.Scopes.HasFlag(scope);
 
     public bool MayTouch(string package) => Token is null || Token.Covers(package);
+
+    /// <summary>
+    /// Whether the caller may read <paramref name="package"/> on a private registry: a signed-in account reads every
+    /// package, a token those it covers with the read or publish scope.
+    /// </summary>
+    public bool MayRead(string package) => Token is null || Token.MayRead(package);
+
+    /// <summary>Whether the caller may read at all on a private registry (a token with the read or publish scope).</summary>
+    public bool MayReadAny => Token is null || (Token.Scopes & (TokenScopes.Read | TokenScopes.Publish)) != 0;
 }
 
 /// <summary>
@@ -98,9 +107,9 @@ public sealed class RegistryService(RegistryOptions options, Repository reposito
         if (label.Length is 0 or > 80)
             throw new RegistryException(400, "A token needs a name of 1 to 80 characters.");
         if (scopes == TokenScopes.None)
-            throw new RegistryException(400, "A token needs at least one scope: publish, yank or keys.");
-        if (packages?.Any(name => !Froglet.ProjectSystem.FletPackageMetadata.IsValidName(name)) == true || packages?.Count > 50)
-            throw new RegistryException(400, "The package list holds an invalid name, or more than 50.");
+            throw new RegistryException(400, "A token needs at least one scope: publish, yank, keys or read.");
+        if (packages?.Any(name => !FrogRegistryTokens.IsPackagePattern(name)) == true || packages?.Count > 50)
+            throw new RegistryException(400, "The package list holds an invalid name (a name, or owner.*), or more than 50.");
         TimeSpan life = lifetime ?? options.DefaultTokenLifetime;
         if (life <= TimeSpan.Zero || life > TimeSpan.FromDays(366))
             throw new RegistryException(400, "A token lives between one day and one year.");

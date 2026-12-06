@@ -197,7 +197,7 @@ public sealed class FrogOwnerNameTests : IDisposable
     public void AnAliasMustNameAPackageTheLockPins()
     {
         Assert.Throws<ArgumentException>(() => new FletDependencyLock(
-            new Dictionary<string, string>(), [], new Dictionary<string, string> { ["old"] = "alice.new" }));
+            new Dictionary<string, string>(), [], aliases: new Dictionary<string, string> { ["old"] = "alice.new" }));
     }
 
     [Fact]

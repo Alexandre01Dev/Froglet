@@ -75,7 +75,12 @@ public enum TokenScopes
     Yank = 2,
     /// <summary>Register and revoke signing keys.</summary>
     Keys = 4,
-    All = Publish | Yank | Keys
+    /// <summary>
+    /// Read the index and archives of the packages the token covers on a private registry (<c>--private</c>). Publish
+    /// implies it for the packages it covers; yank and keys do not.
+    /// </summary>
+    Read = 8,
+    All = Publish | Yank | Keys | Read
 }
 
 /// <summary>Random secrets: API tokens, session ids, CSRF tokens. Only their SHA-256 is ever stored.</summary>
@@ -104,7 +109,7 @@ public static class Secrets
     }
 
     public static string FormatScopes(TokenScopes scopes) =>
-        string.Join(",", new[] { (TokenScopes.Publish, "publish"), (TokenScopes.Yank, "yank"), (TokenScopes.Keys, "keys") }
+        string.Join(",", new[] { (TokenScopes.Publish, "publish"), (TokenScopes.Yank, "yank"), (TokenScopes.Keys, "keys"), (TokenScopes.Read, "read") }
             .Where(pair => scopes.HasFlag(pair.Item1)).Select(pair => pair.Item2));
 
     public static TokenScopes ParseScopes(string? text)
@@ -117,7 +122,8 @@ public static class Secrets
                 "publish" => TokenScopes.Publish,
                 "yank" => TokenScopes.Yank,
                 "keys" => TokenScopes.Keys,
-                _ => throw new FormatException($"unknown scope '{part}' (publish, yank, keys)")
+                "read" => TokenScopes.Read,
+                _ => throw new FormatException($"unknown scope '{part}' (publish, yank, keys, read)")
             };
         }
         return scopes;

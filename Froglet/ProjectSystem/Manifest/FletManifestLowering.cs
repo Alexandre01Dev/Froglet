@@ -144,6 +144,9 @@ internal sealed class FletManifestLowering
             case "dependencies":
                 LowerDependencies(entry);
                 return;
+            case "registries":
+                LowerRegistries(entry);
+                return;
             case "upstream":
                 LowerUpstream(entry);
                 return;
@@ -444,20 +447,111 @@ internal sealed class FletManifestLowering
         }
     }
 
-    /// <summary><c>dependencies { json = "^1.2.0" }</c>.</summary>
+    /// <summary>
+    /// <c>dependencies { json = "^1.2.0" }</c>, and the block form of a dependency with options:
+    /// <c>acme.tools { version = "^1.2", registry = work }</c> lowers to <c>dependency acme.tools ^1.2 registry work</c>,
+    /// <c>mylib { path = "../mylib" }</c> to <c>dependency mylib path ../mylib</c>.
+    /// </summary>
     private void LowerDependencies(FletManifestEntrySyntax entry)
     {
         if (!RequireBlock(entry, "dependencies { json = \"^1.2.0\" }"))
             return;
         foreach (FletManifestEntrySyntax child in entry.Entries)
         {
+            if (child.Shape == FletManifestEntryShape.Block && child.Arguments.Count == 0)
+            {
+                LowerDependencyBlock(entry, child);
+                continue;
+            }
             if (child.Shape != FletManifestEntryShape.Property)
             {
-                Report(child.Key.Span, $"Write '{child.Key.Text} = \"^1.2.0\"': a dependency's name and its version range.");
+                Report(child.Key.Span, $"Write '{child.Key.Text} = \"^1.2.0\"': a dependency's name and its version range " +
+                    $"(or '{child.Key.Text} {{ version = \"^1.2.0\", registry = work }}', '{child.Key.Text} {{ path = \"../{child.Key.Text}\" }}').");
                 continue;
             }
             if (RequireString(child.Value!, "a version range") is { } range)
                 Add([KeyWord(entry, "dependency"), child.Key.ToWord(), range], child.Value!.Span);
+        }
+    }
+
+    /// <summary>The keys a dependency block takes.</summary>
+    internal static readonly IReadOnlyList<string> DependencyKeys = ["version", "registry", "path"];
+
+    private void LowerDependencyBlock(FletManifestEntrySyntax entry, FletManifestEntrySyntax child)
+    {
+        FletManifestValue? version = null;
+        FletManifestValue? registry = null;
+        FletManifestValue? path = null;
+        bool valid = true;
+        foreach (FletManifestEntrySyntax option in child.Entries)
+        {
+            if (option.Shape != FletManifestEntryShape.Property || !DependencyKeys.Contains(option.Key.Text))
+            {
+                Report(option.Key.Span, $"A dependency block takes {string.Join(", ", DependencyKeys.Select(key => key + " = …"))}: " +
+                    $"'{option.Key.Text}' is none of them.");
+                valid = false;
+                continue;
+            }
+            ref FletManifestValue? slot = ref option.Key.Text == "version" ? ref version : ref option.Key.Text == "registry" ? ref registry : ref path;
+            if (slot is not null)
+            {
+                Report(option.Key.Span, $"'{option.Key.Text}' is given twice.");
+                valid = false;
+                continue;
+            }
+            slot = option.Value;
+        }
+        if (!valid)
+            return;
+        FletManifestWord name = child.Key.ToWord();
+        if (path is not null)
+        {
+            if (version is not null || registry is not null)
+            {
+                Report((version ?? registry)!.Span, "A path dependency takes only 'path': the folder's own manifest gives its " +
+                    "version, and it comes from no registry.");
+                return;
+            }
+            if (RequireString(path, "a folder path") is { } folder)
+                Add([KeyWord(entry, "dependency"), name, new FletManifestWord("path", child.Key.Span, false), folder], path.Span);
+            return;
+        }
+        if (version is null)
+        {
+            Report(child.Key.Span, $"Give '{child.Key.Text}' a version range: {child.Key.Text} {{ version = \"^1.0.0\"" +
+                (registry is null ? "" : $", registry = {registry.Text}") + " }.");
+            return;
+        }
+        if (RequireString(version, "a version range") is not { } range)
+            return;
+        if (registry is null)
+        {
+            Add([KeyWord(entry, "dependency"), name, range], version.Span);
+            return;
+        }
+        if (registry.Kind != FletManifestValueKind.Name)
+        {
+            Report(registry.Span, $"Name the registry as a word declared in registries {{ }}: registry = {(registry.Kind == FletManifestValueKind.String ? registry.Text : "work")}.");
+            return;
+        }
+        Add([KeyWord(entry, "dependency"), name, range, new FletManifestWord("registry", registry.Span, false), registry.ToWord()],
+            child.Key.Span);
+    }
+
+    /// <summary><c>registries { work = "https://pkg.example" }</c>: each lowers to <c>registry work https://pkg.example</c>.</summary>
+    private void LowerRegistries(FletManifestEntrySyntax entry)
+    {
+        if (!RequireBlock(entry, "registries { work = \"https://pkg.example\" }"))
+            return;
+        foreach (FletManifestEntrySyntax child in entry.Entries)
+        {
+            if (child.Shape != FletManifestEntryShape.Property || child.Key.Kind == FletManifestValueKind.String)
+            {
+                Report(child.Key.Span, $"Write '{child.Key.Text} = \"https://…\"': a registry's name and its address.");
+                continue;
+            }
+            if (RequireString(child.Value!, "a registry address") is { } address)
+                Add([KeyWord(entry, "registry"), child.Key.ToWord() with { Quoted = false }, address], child.Value!.Span);
         }
     }
 

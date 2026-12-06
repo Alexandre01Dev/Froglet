@@ -15,8 +15,14 @@ public sealed record ApiToken(long Id, long UserId, string Label, TokenScopes Sc
 {
     public bool IsActive(long now) => RevokedAt is null && (ExpiresAt is null || ExpiresAt > now);
 
-    /// <summary>Whether the token may act on <paramref name="package"/>: no list means every package of its owner.</summary>
-    public bool Covers(string package) => Packages is null || Packages.Contains(package, StringComparer.Ordinal);
+    /// <summary>
+    /// Whether the token may act on <paramref name="package"/>: no list means every package of its owner; a list holds
+    /// names and <c>owner.*</c> patterns (<see cref="Froglet.Packages.FrogRegistryTokens.Covers"/>).
+    /// </summary>
+    public bool Covers(string package) => Froglet.Packages.FrogRegistryTokens.Covers(Packages, package);
+
+    /// <summary>Whether the token may read <paramref name="package"/> on a private registry: read or publish, and covered.</summary>
+    public bool MayRead(string package) => (Scopes & (TokenScopes.Read | TokenScopes.Publish)) != 0 && Covers(package);
 }
 
 public sealed record SigningKey(long Id, long UserId, string KeyId, string PublicKey, string? Label, long CreatedAt, long? RevokedAt);

@@ -298,4 +298,48 @@ public sealed class ManifestLanguageTests : IDisposable
         string markdown = hover.GetProperty("contents").GetProperty("value").GetString()!;
         Assert.Contains("version 1.2.0", markdown);
     }
+
+    [Fact]
+    public async Task Named_registries_and_dependency_blocks_are_completed_explained_and_checked()
+    {
+        const string text = "project app {\n" +
+                            "    registries { work = \"https://pkg.example.com\" }\n" +
+                            "    dependencies {\n" +
+                            "        secret { version = \"^1.0.0\", registry = work }\n" +
+                            "        mylib { path = \"../mylib\" }\n" +
+                            "        other {  }\n" +
+                            "    }\n" +
+                            "}\n";
+        (LspTestClient client, string uri, JsonElement[] diagnostics) = await OpenAsync(text);
+        await using LspTestClient owned = client;
+        // 'other { }' says neither a version nor a folder.
+        JsonElement error = Assert.Single(diagnostics);
+        Assert.Equal("FLET1524", error.GetProperty("code").GetString());
+        Assert.Equal(5, Start(error).Line);
+
+        string[] top = Labels(await client.RequestAsync("textDocument/completion", At(uri, 1, 4)));
+        Assert.Contains("registries", top);
+        string[] inBlock = Labels(await client.RequestAsync("textDocument/completion", At(uri, 5, 16)));
+        Assert.Equal(["path", "registry", "version"], inBlock.Order(StringComparer.Ordinal));
+        // After 'registry = ' (line 3, at 'work'): the registries this manifest declares.
+        Assert.Equal(["work"], Labels(await client.RequestAsync("textDocument/completion", At(uri, 3, 48))));
+
+        string Hover(JsonElement element) => element.GetProperty("contents").GetProperty("value").GetString()!;
+        Assert.Contains("named registry", Hover(await client.RequestAsync("textDocument/hover", At(uri, 3, 39))));
+        Assert.Contains("read in place", Hover(await client.RequestAsync("textDocument/hover", At(uri, 4, 17))));
+        Assert.Contains("frog login", Hover(await client.RequestAsync("textDocument/hover", At(uri, 1, 19))));
+        Assert.Contains("registries { work", Hover(await client.RequestAsync("textDocument/hover", At(uri, 1, 6))));
+    }
+
+    [Theory]
+    [InlineData("    dependencies { secret { version = \"^1.0.0\", registry = work } }\n", "FLET1516")]
+    [InlineData("    registries { work = \"https://user:secret@pkg.example.com\" }\n", "FLET1518")]
+    [InlineData("    dependencies { mylib { path = \"../mylib\", version = \"^1.0\" } }\n", "FLET1524")]
+    public async Task A_wrong_registry_or_dependency_block_is_diagnosed_in_the_editor(string body, string code)
+    {
+        (LspTestClient client, _, JsonElement[] diagnostics) = await OpenAsync("project app {\n" + body + "}\n");
+        await using LspTestClient owned = client;
+        Assert.Contains(diagnostics, diagnostic => diagnostic.GetProperty("code").GetString() == code);
+        Assert.DoesNotContain(diagnostics, diagnostic => diagnostic.GetProperty("message").GetString()!.Contains("secret@", StringComparison.Ordinal));
+    }
 }
