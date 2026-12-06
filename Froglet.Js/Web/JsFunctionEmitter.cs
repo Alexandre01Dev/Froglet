@@ -1035,6 +1035,12 @@ internal sealed class JsFunctionEmitter
         // Ints and Floats compare as JavaScript numbers (a BigInt with a Number exactly); NaN compares false.
         if (left is JsKind.Int or JsKind.Float && right is JsKind.Int or JsKind.Float)
         {
+            // A Float not held raw (a record's field, a list's element) is a boxed $F, which JavaScript's < would
+            // read as NaN: it is unboxed first. An Int stays itself, a BigInt comparing exactly with a Number.
+            if (left == JsKind.Float)
+                values[0] = Raw(values[0]);
+            if (right == JsKind.Float)
+                values[1] = Raw(values[1]);
             bool floats = values[0].F || values[1].F;
             Push(floats
                 ? Bool(values[0].Operand + symbol + values[1].Operand, "!(" + values[0].Operand + symbol + values[1].Operand + ")")
