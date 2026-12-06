@@ -57,37 +57,37 @@ public sealed class GpuEdgeTests
     /// <summary>The whole list of diagnostics: nothing more than the one expected.</summary>
     public static TheoryData<string, string, string, int, string> Exactly => new()
     {
-        { "a local of a closed block is gone", InLoop("{ var t = 1; }\n        xs[i] = t;"), "FLET1930", 7,
+        { "a local of a closed block is gone", InLoop("{ var t = 1; }\n        xs[i] = t;"), "FLET1950", 7,
             "'t' is neither a parameter nor a local of the function: a kernel does not read globals." },
-        { "break after a while", InLoop("while (false) { }\n        break;"), "FLET1920", 7,
+        { "break after a while", InLoop("while (false) { }\n        break;"), "FLET1940", 7,
             "`break` cannot stop the parallel loop: its iterations run at the same time." },
-        { "break after a for", InLoop("for (j in 0..1) { }\n        break;"), "FLET1920", 7,
+        { "break after a for", InLoop("for (j in 0..1) { }\n        break;"), "FLET1940", 7,
             "`break` cannot stop the parallel loop: its iterations run at the same time." },
         { "a statement after the loop, once", "@gpu\nfun k(xs: List<Float32>) {\n    for (i in 0..1) { }\n    xs[0] = 1.0;\n}\n",
-            "FLET1920", 6, "Nothing follows the parallel loop of a @gpu function: every iteration is independent, and " +
+            "FLET1940", 6, "Nothing follows the parallel loop of a @gpu function: every iteration is independent, and " +
             "the end of the computation is not ordered." },
-        { "length of a number", InLoop("var a = n.length;", "xs: List<Float32>, n: Int"), "FLET1930", 6,
+        { "length of a number", InLoop("var a = n.length;", "xs: List<Float32>, n: Int"), "FLET1950", 6,
             "In a kernel, only a list received as a parameter can be indexed, directly." },
-        { "count of a number", InLoop("var a = n.count;", "xs: List<Float32>, n: Int"), "FLET1930", 6,
+        { "count of a number", InLoop("var a = n.count;", "xs: List<Float32>, n: Int"), "FLET1950", 6,
             "In a kernel, only a list received as a parameter can be indexed, directly." },
-        { "a scalar type with arguments", InLoop("Int<Float> a = 1;"), "FLET1924", 6,
+        { "a scalar type with arguments", InLoop("Int<Float> a = 1;"), "FLET1944", 6,
             "A local of type 'Int<Float>' does not exist in a kernel: only numbers and Bool." },
-        { "named argument after a positional one", InLoop("var a = pow(2.0, y: 3.0);"), "FLET1930", 6,
+        { "named argument after a positional one", InLoop("var a = pow(2.0, y: 3.0);"), "FLET1950", 6,
             "The built-in functions of a kernel take positional arguments." },
-        { "a Bool second argument", InLoop("var a = pow(2.0, true);"), "FLET1930", 6, "`pow` takes numbers." },
-        { "a call through an index", InLoop("var a = xs[0](1);"), "FLET1925", 6,
+        { "a Bool second argument", InLoop("var a = pow(2.0, true);"), "FLET1950", 6, "`pow` takes numbers." },
+        { "a call through an index", InLoop("var a = xs[0](1);"), "FLET1945", 6,
             "A kernel calls only the built-in math functions (sqrt, sin, cos, tan, exp, log, pow, abs, floor, ceil, " +
             "min, max, clamp) and the conversions; `this call` is neither." },
-        { "gpu-qualified call", InLoop("var a = gpu.sqrt(1.0);"), "FLET1925", 6,
+        { "gpu-qualified call", InLoop("var a = gpu.sqrt(1.0);"), "FLET1945", 6,
             "A kernel calls only the built-in math functions (sqrt, sin, cos, tan, exp, log, pow, abs, floor, ceil, " +
             "min, max, clamp) and the conversions; `sqrt` is neither." },
-        { "await, an expression statement", InLoop("await(1);"), "FLET1927", 6,
+        { "await, an expression statement", InLoop("await(1);"), "FLET1947", 6,
             "The statement 'Expression' does not exist in a GPU kernel." },
-        { "defer", InLoop("defer helper();"), "FLET1927", 6, "The statement 'defer' does not exist in a GPU kernel." },
-        { "emit", InLoop("emit happened(1);"), "FLET1927", 6, "The statement 'emit' does not exist in a GPU kernel." },
-        { "ref local", InLoop("ref var a = xs[0];"), "FLET1927", 6,
+        { "defer", InLoop("defer helper();"), "FLET1947", 6, "The statement 'defer' does not exist in a GPU kernel." },
+        { "emit", InLoop("emit happened(1);"), "FLET1947", 6, "The statement 'emit' does not exist in a GPU kernel." },
+        { "ref local", InLoop("ref var a = xs[0];"), "FLET1947", 6,
             "A `ref` or `static` declaration does not exist in a kernel." },
-        { "async", "@gpu\nasync fun k(xs: List<Float32>) {\n    for (i in 0..1) { }\n}\n", "FLET1927", 4,
+        { "async", "@gpu\nasync fun k(xs: List<Float32>) {\n    for (i in 0..1) { }\n}\n", "FLET1947", 4,
             "A @gpu function cannot be async." },
     };
 
@@ -113,7 +113,7 @@ public sealed class GpuEdgeTests
 
     [Fact]
     public void ReparsingARefusedKernelSaysWhy() =>
-        Assert.Equal("frog.gpu: FLET1923 A string does not exist on the GPU.",
+        Assert.Equal("frog.gpu: FLET1943 A string does not exist on the GPU.",
             Assert.Throws<InvalidOperationException>(() =>
                 KernelTranslator.Parse("fun k(xs: List<Float32>) { for (i in 0..1) { var s = \"a\"; } }")).Message);
 
