@@ -1233,7 +1233,7 @@ internal sealed class JsFunctionEmitter
                 Push(Call(_context.Use("pf") + "()"));
                 return;
             // std.trace: the browser's performance timeline, every call guarded (froglet-lib.js, chunk tr).
-            case "std.trace.mark" or "std.trace.measure":
+            case "std.trace.mark" or "std.trace.measure" or "std.trace.plot" or "std.trace.frame":
                 Push(Call(_context.Use("tr") + "." + native.QualifiedName["std.trace.".Length..] + "(" + args + ")"));
                 return;
             case "std.trace.report":
