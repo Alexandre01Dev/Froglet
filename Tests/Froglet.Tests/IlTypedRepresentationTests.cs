@@ -879,7 +879,22 @@ public sealed class IlTypedRepresentationTests
                 return this.left as Leaf;
             }
         }
+        class Holder {
+            Leaf leaf;
+            init(leaf: Leaf) { this.leaf = leaf; }
+        }
         fun widen(leaf: Leaf): Node { return leaf; }
+        fun leafValue(leaf: Leaf): Int { return leaf.value; }
+        // Down again where the virtual machine checks a contract: an `is` binding passed on, built into an object
+        // and returned, each as the derived class the binding proved.
+        fun narrowed(node: Node): Int {
+            if (node is Leaf leaf) { return leafValue(leaf) + Holder(leaf).leaf.value; }
+            return -1;
+        }
+        fun asLeaf(node: Node): Leaf {
+            if (node is Leaf leaf) { return leaf; }
+            return Leaf(0);
+        }
         fun total(node: Node): Int { return node.kind(); }
         Node stored = Leaf(3);
         var branch = Branch(Leaf(5));
@@ -887,6 +902,7 @@ public sealed class IlTypedRepresentationTests
         Node local = branch;
         print(branch.first().kind(), Branch(null).first().kind(), total(Leaf(7)), widen(Leaf(9)).kind(), stored.kind());
         print(local.kind(), (branch.parent ?? stored).kind());
+        print(narrowed(Leaf(4)), narrowed(branch), asLeaf(stored).value, asLeaf(branch).value);
         """);
 
     internal static void AssertSameAsVm(string source)
