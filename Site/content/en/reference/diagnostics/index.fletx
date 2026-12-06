@@ -16,6 +16,23 @@ export fun App(): Node {
         <table>
             <thead><tr><th>Code</th><th>Family</th><th>Stage</th></tr></thead>
             <tbody>
+                <tr><td><a href={href("reference/diagnostics/docs") + "#FD001"}>FD001</a></td><td>{"Package documentation (frogdoc)"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/docs") + "#FD002"}>FD002</a></td><td>{"Package documentation (frogdoc)"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/docs") + "#FD003"}>FD003</a></td><td>{"Package documentation (frogdoc)"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/docs") + "#FD004"}>FD004</a></td><td>{"Package documentation (frogdoc)"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/docs") + "#FD005"}>FD005</a></td><td>{"Package documentation (frogdoc)"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/docs") + "#FD006"}>FD006</a></td><td>{"Package documentation (frogdoc)"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/docs") + "#FD007"}>FD007</a></td><td>{"Package documentation (frogdoc)"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/docs") + "#FD008"}>FD008</a></td><td>{"Package documentation (frogdoc)"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/docs") + "#FD010"}>FD010</a></td><td>{"Package documentation (frogdoc)"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/docs") + "#FD013"}>FD013</a></td><td>{"Package documentation (frogdoc)"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/docs") + "#FD014"}>FD014</a></td><td>{"Package documentation (frogdoc)"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/docs") + "#FD015"}>FD015</a></td><td>{"Package documentation (frogdoc)"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/docs") + "#FDW01"}>FDW01</a></td><td>{"Package documentation (frogdoc)"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/docs") + "#FDW02"}>FDW02</a></td><td>{"Package documentation (frogdoc)"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/docs") + "#FDW03"}>FDW03</a></td><td>{"Package documentation (frogdoc)"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/docs") + "#FDW04"}>FDW04</a></td><td>{"Package documentation (frogdoc)"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/docs") + "#FDW05"}>FDW05</a></td><td>{"Package documentation (frogdoc)"}</td><td>compile</td></tr>
                 <tr><td><a href={href("reference/diagnostics/lexical") + "#FLET1001"}>FLET1001</a></td><td>{"Characters, numbers and strings"}</td><td>compile</td></tr>
                 <tr><td><a href={href("reference/diagnostics/lexical") + "#FLET1002"}>FLET1002</a></td><td>{"Characters, numbers and strings"}</td><td>compile</td></tr>
                 <tr><td><a href={href("reference/diagnostics/lexical") + "#FLET1003"}>FLET1003</a></td><td>{"Characters, numbers and strings"}</td><td>compile</td></tr>
@@ -438,6 +455,25 @@ export fun App(): Node {
                 <tr><td><a href={href("reference/diagnostics/packages") + "#FLET5001"}>FLET5001</a></td><td>{"Budgets and real-time rules"}</td><td>runtime</td></tr>
                 <tr><td><a href={href("reference/diagnostics/packages") + "#FLET5002"}>FLET5002</a></td><td>{"Budgets and real-time rules"}</td><td>compile</td></tr>
                 <tr><td><a href={href("reference/diagnostics/packages") + "#FLET5004"}>FLET5004</a></td><td>{"Budgets and real-time rules"}</td><td>runtime</td></tr>
+                <tr><td><a href={href("reference/diagnostics/mods") + "#FLET6001"}>FLET6001</a></td><td>{"Mods and bytecode files"} (upcoming)</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/mods") + "#FLET6002"}>FLET6002</a></td><td>{"Mods and bytecode files"} (upcoming)</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/mods") + "#FLET6003"}>FLET6003</a></td><td>{"Mods and bytecode files"} (upcoming)</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/mods") + "#FLET6004"}>FLET6004</a></td><td>{"Mods and bytecode files"} (upcoming)</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/mods") + "#FLET6010"}>FLET6010</a></td><td>{"Mods and bytecode files"} (upcoming)</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/mods") + "#FLET6011"}>FLET6011</a></td><td>{"Mods and bytecode files"} (upcoming)</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/mods") + "#FLET6012"}>FLET6012</a></td><td>{"Mods and bytecode files"} (upcoming)</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/mods") + "#FLET6020"}>FLET6020</a></td><td>{"Mods and bytecode files"} (upcoming)</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/mods") + "#FLET6021"}>FLET6021</a></td><td>{"Mods and bytecode files"} (upcoming)</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/mods") + "#FLET6022"}>FLET6022</a></td><td>{"Mods and bytecode files"} (upcoming)</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/mods") + "#FLET6023"}>FLET6023</a></td><td>{"Mods and bytecode files"} (upcoming)</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/mods") + "#FLET6024"}>FLET6024</a></td><td>{"Mods and bytecode files"} (upcoming)</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/mods") + "#FLET6025"}>FLET6025</a></td><td>{"Mods and bytecode files"} (upcoming)</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/mods") + "#FLET6026"}>FLET6026</a></td><td>{"Mods and bytecode files"} (upcoming)</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/mods") + "#FLET6027"}>FLET6027</a></td><td>{"Mods and bytecode files"} (upcoming)</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/mods") + "#FLET6028"}>FLET6028</a></td><td>{"Mods and bytecode files"} (upcoming)</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/mods") + "#FLET6029"}>FLET6029</a></td><td>{"Mods and bytecode files"} (upcoming)</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/mods") + "#FLET6030"}>FLET6030</a></td><td>{"Mods and bytecode files"} (upcoming)</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/mods") + "#FLET6031"}>FLET6031</a></td><td>{"Mods and bytecode files"} (upcoming)</td><td>compile</td></tr>
                 <tr><td><a href={href("reference/diagnostics/packages") + "#FLET9001"}>FLET9001</a></td><td>{"Internal consistency"}</td><td>runtime</td></tr>
                 <tr><td><a href={href("reference/diagnostics/packages") + "#FLET9002"}>FLET9002</a></td><td>{"Internal consistency"}</td><td>runtime</td></tr>
                 <tr><td><a href={href("reference/diagnostics/packages") + "#FLET9003"}>FLET9003</a></td><td>{"Internal consistency"}</td><td>runtime</td></tr>
@@ -531,6 +567,37 @@ export fun App(): Node {
                 <tr><td><a href={href("reference/diagnostics/il") + "#FLETIL1606"}>FLETIL1606</a></td><td>{"The IL tier (frog run --il)"}</td><td>compile</td></tr>
                 <tr><td><a href={href("reference/diagnostics/il") + "#FLETIL1607"}>FLETIL1607</a></td><td>{"The IL tier (frog run --il)"}</td><td>compile</td></tr>
                 <tr><td><a href={href("reference/diagnostics/il") + "#FLETIL1608"}>FLETIL1608</a></td><td>{"The IL tier (frog run --il)"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/web") + "#FLETJS001"}>FLETJS001</a></td><td>{"The web build (frog build --target web)"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/web") + "#FLETJS002"}>FLETJS002</a></td><td>{"The web build (frog build --target web)"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/web") + "#FLETJS003"}>FLETJS003</a></td><td>{"The web build (frog build --target web)"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/web") + "#FLETJS005"}>FLETJS005</a></td><td>{"The web build (frog build --target web)"}</td><td>runtime</td></tr>
+                <tr><td><a href={href("reference/diagnostics/web") + "#FLETJS006"}>FLETJS006</a></td><td>{"The web build (frog build --target web)"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/web") + "#FLETJS007"}>FLETJS007</a></td><td>{"The web build (frog build --target web)"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/web") + "#FLETJS008"}>FLETJS008</a></td><td>{"The web build (frog build --target web)"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/web") + "#FLETJS009"}>FLETJS009</a></td><td>{"The web build (frog build --target web)"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/web") + "#FLETJS010"}>FLETJS010</a></td><td>{"The web build (frog build --target web)"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/web") + "#FLETJS011"}>FLETJS011</a></td><td>{"The web build (frog build --target web)"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/workbench") + "#FLW1000"}>FLW1000</a></td><td>{"The language workbench"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/workbench") + "#FLW1001"}>FLW1001</a></td><td>{"The language workbench"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/workbench") + "#FLW1002"}>FLW1002</a></td><td>{"The language workbench"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/workbench") + "#FLW1101"}>FLW1101</a></td><td>{"The language workbench"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/workbench") + "#FLW1102"}>FLW1102</a></td><td>{"The language workbench"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/workbench") + "#FLW1103"}>FLW1103</a></td><td>{"The language workbench"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/workbench") + "#FLW1201"}>FLW1201</a></td><td>{"The language workbench"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/docs") + "#FROGGEN101"}>FROGGEN101</a></td><td>{"The C# source generator"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/docs") + "#FROGGEN102"}>FROGGEN102</a></td><td>{"The C# source generator"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/docs") + "#FROGGEN103"}>FROGGEN103</a></td><td>{"The C# source generator"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/docs") + "#FROGGEN104"}>FROGGEN104</a></td><td>{"The C# source generator"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/docs") + "#FROGGEN105"}>FROGGEN105</a></td><td>{"The C# source generator"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/docs") + "#FROGGEN107"}>FROGGEN107</a></td><td>{"The C# source generator"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/docs") + "#FROGGEN108"}>FROGGEN108</a></td><td>{"The C# source generator"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/docs") + "#FROGGEN109"}>FROGGEN109</a></td><td>{"The C# source generator"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/docs") + "#FROGGEN110"}>FROGGEN110</a></td><td>{"The C# source generator"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/docs") + "#FROGGEN111"}>FROGGEN111</a></td><td>{"The C# source generator"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/docs") + "#FROGGEN112"}>FROGGEN112</a></td><td>{"The C# source generator"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/docs") + "#FROGGEN113"}>FROGGEN113</a></td><td>{"The C# source generator"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/docs") + "#FROGGEN114"}>FROGGEN114</a></td><td>{"The C# source generator"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/docs") + "#FROGGEN115"}>FROGGEN115</a></td><td>{"The C# source generator"}</td><td>compile</td></tr>
             </tbody>
         </table>
     </Page>;

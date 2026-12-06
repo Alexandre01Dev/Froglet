@@ -110,7 +110,25 @@ const pageOf = (code) => {
     if (block >= 60 && block <= 69) return "mods";
     return "packages";
 };
-const handWritten = new Set(["reading", "web", "workbench", "docs", "mods"]);
+const handWritten = new Set(["reading"]);
+
+// What a family page says before its codes, where the codes alone do not tell the whole story.
+const intros = {
+    web: [
+        "frog build --target web turns Froglet into plain JavaScript, with no plug-in and no WebAssembly. It compiles Int, Float, String, Bool, null, List, Map, records, enums, top-level functions, lambdas and closures (which capture by reference) and every loop. What it cannot represent in JavaScript is refused when the program is built, with one of the codes below, so a page never fails later for that reason: try/catch, classes and structs, async functions, list slices and the collections other than List and Map (FLETJS002), the sized numbers (FLETJS003), the host functions that have no JavaScript implementation (FLETJS001), the members it does not implement (FLETJS007), and the exports a page cannot call (FLETJS008).",
+        "These codes are not in frog explain yet: their text here comes from the web target's contract.",
+    ],
+    workbench: [
+        "The language workbench reads a language declared in a .fgram file, parses the files written in that language, and lowers them to Froglet. Its diagnostics point into the file being read, like the compiler's, and are reported when the file is lowered.",
+    ],
+    docs: [
+        "A package's documentation (its docs/ folder and frogdoc.json, the frogdoc/1 format) is checked when the package is published. An FD code refuses the package; an FDW code is a warning, and the package is accepted. FD009, FD011 and FD012 do not exist.",
+        "FROGGEN codes come from the C# source generator that turns a C# class marked as a Froglet native module into the code Froglet calls: they are reported by the C# compiler, when the C# project builds.",
+    ],
+    mods: [
+        "A game can load mods: bytecode files (.fletbc) and signed archives (.fletmod) that frog build --mod writes. The game checks each one before it runs anything of it, and refuses it with one of these codes.",
+    ],
+};
 
 const pages = new Map(fs.readFileSync(path.join(site, "coverage", "pages.tsv"), "utf8").split(/\r?\n/).slice(1)
     .filter((line) => line.trim()).map((line) => line.split("\t")).map(([id, , title]) => [id, title]));
@@ -204,6 +222,7 @@ for (const [page, list] of [...byPage].sort()) {
         "            text). <Xref page=\"reference/diagnostics/reading\">Reading a diagnostic</Xref> says how a diagnostic is",
         "            laid out; <Xref page=\"reference/diagnostics/index\">the index</Xref> lists every code.",
         "        </p>",
+        ...(intros[page] ?? []).map((paragraph) => `        <p>${literal(paragraph)}</p>`),
     ];
     // Codes grouped by family, the families in the order of their first code.
     const families = [...new Set(list.map((entry) => entry.family))];

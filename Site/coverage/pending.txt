@@ -190,10 +190,6 @@ reference/gpu
 reference/grammar
 reference/tiers
 reference/spec-differences
-reference/diagnostics/mods
-reference/diagnostics/web
-reference/diagnostics/workbench
-reference/diagnostics/docs
 reference/runtime/realtime
 std/index
 std/prelude
