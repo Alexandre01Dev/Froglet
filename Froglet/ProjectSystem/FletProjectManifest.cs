@@ -82,6 +82,12 @@ public sealed class FletProjectManifest
     public FletBlackboxSetting Blackbox { get; }
 
     /// <summary>
+    /// The project's <c>forbid</c> lines: capabilities, host modules and packages that neither its code nor any
+    /// dependency may use (see <see cref="FletProjectForbids"/>). <see cref="FletProjectForbids.None"/> without a line.
+    /// </summary>
+    public FletProjectForbids Forbids { get; internal init; } = FletProjectForbids.None;
+
+    /// <summary>
     /// What the manifest says of platforms (FROGLET_SPEC.md §15.4): the <c>platforms</c> line, the application's
     /// <c>capability</c> lines, its <c>app</c> lines and each platform's settings.
     /// </summary>

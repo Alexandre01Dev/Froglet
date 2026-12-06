@@ -1,0 +1,32 @@
+// What scripts/tracy-overhead.sh times, with and without the profiler: calls (the worst case for a zone per
+// function: fib does nothing but call), allocations, and a loop that calls nothing.
+record Point { x: Int, y: Int }
+
+fun fib(n: Int): Int {
+    if (n < 2) { return n; }
+    return fib(n - 1) + fib(n - 2);
+}
+
+fun allocate(count: Int): Int {
+    var total = 0;
+    for (i in 0..count) {
+        List<Point> points = [];
+        for (j in 0..8) {
+            points.add(Point(x: i, y: j));
+        }
+        total = total + points.length;
+    }
+    return total;
+}
+
+fun loop(count: Int): Int {
+    var total = 0;
+    for (i in 0..count) {
+        total = total + i % 7;
+    }
+    return total;
+}
+
+fun main(): Int {
+    return fib(30) + allocate(100000) + loop(200000000);
+}
