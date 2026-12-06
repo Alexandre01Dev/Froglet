@@ -543,7 +543,8 @@ public sealed class RunnableTests
         Assert.Contains("parseHostToRuntime(event.data)", runtime);
         Assert.Contains("credentials: \"omit\"", runtime);
         Assert.Contains("/^\\/v1\\/packages\\/", runtime);                          // archives from the registry's v1 only
-        Assert.Contains("timeoutMs: TIMEOUT_MS, maxOutputChars: MAX_OUTPUT_CHARS", runtime);
+        Assert.Contains("outputLimit: MAX_OUTPUT_CHARS, trace: request.trace,", runtime);
+        Assert.Contains("}, { timeoutMs: TIMEOUT_MS });", runtime);
 
         // The page's own script imports the component on a click, and from the build's folder only.
         string app = File.ReadAllText(Path.Combine(RepositoryRoot(), "Froglet.Registry", "Web", "Assets", "app.js"));

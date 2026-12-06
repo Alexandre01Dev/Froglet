@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// froglet-embed/1, the protocol between a host page and the frame that runs Froglet code
+// froglet-embed/2, the protocol between a host page and the frame that runs Froglet code
 // (Docs/froglet/embed-protocol.md): its parser, on the messages each side may send, on the ones it must drop, and on
 // seeded random input (every message a frame receives is untrusted). Needs nothing built.
 //
@@ -26,7 +26,7 @@ const show = value => JSON.stringify(value)?.slice(0, 200);
 
 // ── What each side may send ─────────────────────────────────────────────────
 
-check("the protocol is versioned", PROTOCOL === "froglet-embed/1");
+check("the protocol is versioned", PROTOCOL === "froglet-embed/2");
 check("console is the only surface today", SURFACES.length === 1 && SURFACES[0] === "console");
 
 let parsed = parseHostToRuntime(message("init", { package: { name: "json", version: "1.0.0" }, surfaces: ["console"] }));
@@ -43,6 +43,34 @@ parsed = parseHostToRuntime(message("stop", {}));
 check("stop without a run id stops whatever runs", parsed?.type === "stop" && parsed.runId === null, show(parsed));
 parsed = parseHostToRuntime(message("lsp", { requestId: "h1", message: { jsonrpc: "2.0", id: 1, method: "initialize" } }));
 check("lsp", parsed?.type === "lsp" && parsed.message.method === "initialize", show(parsed));
+
+// /2: several files, input, declared capabilities, a budget.
+parsed = parseHostToRuntime(message("run", {
+    runId: "r3", files: { "main.flet": "import util.{twice};\nprint(twice(readLine()));", "util.flet": "export fun twice(x) { return x + x; }", "_a9.flet": "" },
+    stdin: "ab\n", caps: ["net", "fs", "net"], budget: 5000,
+}));
+check("run with modules, input, capabilities and a budget", parsed?.type === "run" && Object.keys(parsed.files).length === 3 &&
+    parsed.files["util.flet"].startsWith("export") && parsed.stdin === "ab\n" && parsed.caps.join() === "net,fs" && parsed.budget === 5000, show(parsed));
+parsed = parseHostToRuntime(message("run", { runId: "r4", files: { "main.flet": "" } }));
+check("no capability and the runner's budget by default", parsed?.caps.length === 0 && parsed.budget === 0, show(parsed));
+parsed = parseHostToRuntime({ protocol: "froglet-embed/1", type: "run", runId: "r5", files: { "main.flet": "print(1);" } });
+check("a /1 message is a /2 message", parsed?.type === "run" && parsed.files["main.flet"] === "print(1);", show(parsed));
+parsed = parseHostToRuntime({ protocol: "froglet-embed/1", type: "init" });
+check("init says which protocol the host speaks", parsed?.protocol === "froglet-embed/1" &&
+    parseHostToRuntime(message("init", {}))?.protocol === PROTOCOL, show(parsed));
+check("the frame answers a /1 host in /1", message("event", { runId: "r1", kind: "started" }, "froglet-embed/1").protocol === "froglet-embed/1" &&
+    parseRuntimeToHost(message("event", { runId: "r1", kind: "started" }, "froglet-embed/1"))?.kind === "started");
+parsed = parseRuntimeToHost(message("event", { runId: "r1", kind: "diagnostics", diagnostics: [
+    { code: "FLET1301", message: "m", severity: "error", file: "util.flet", phase: "compile", line: 2, column: 3 },
+    { code: "FLET2002", message: "m", file: "", phase: "<b>", line: 1, column: 1 }] }));
+check("a diagnostic says its file and phase", parsed?.diagnostics[0].file === "util.flet" && parsed.diagnostics[0].phase === "compile" &&
+    parsed.diagnostics[1].file === "main.flet" && parsed.diagnostics[1].phase === null, show(parsed));
+for (const reason of ["invalid", "not-runnable"]) {
+    parsed = parseRuntimeToHost(message("event", { runId: "r1", kind: "exit", code: reason === "invalid" ? 65 : 69, reason }));
+    check(`exit reason ${reason}`, parsed?.reason === reason, show(parsed));
+}
+parsed = parseRuntimeToHost(message("event", { runId: "r1", kind: "exit", code: 0, reason: "<b>" }));
+check("an unknown exit reason is dropped, not the exit", parsed?.kind === "exit" && parsed.reason === null, show(parsed));
 
 parsed = parseRuntimeToHost(message("event", { runId: "r1", kind: "stdout", text: "hi\n", truncated: true }));
 check("stdout event", parsed?.kind === "stdout" && parsed.text === "hi\n" && parsed.truncated === true, show(parsed));
@@ -61,12 +89,25 @@ check("the editor frame's messages are gone", parseHostToRuntime(message("change
 
 const dropped = [
     ["no protocol", parseHostToRuntime({ type: "run", runId: "r1", files: { "main.flet": "" } })],
-    ["another protocol version", parseHostToRuntime({ protocol: "froglet-embed/2", type: "stop" })],
+    ["another protocol version", parseHostToRuntime({ protocol: "froglet-embed/3", type: "stop" })],
     ["an unknown type", parseHostToRuntime(message("eval", { code: "alert(1)" }))],
     ["a run id with markup", parseHostToRuntime(message("run", { runId: "<img src=x>", files: { "main.flet": "" } }))],
     ["a run id too long", parseHostToRuntime(message("run", { runId: "r".repeat(65), files: { "main.flet": "" } }))],
-    ["a file other than main.flet", parseHostToRuntime(message("run", { runId: "r1", files: { "../main.flet": "" } }))],
-    ["two files", parseHostToRuntime(message("run", { runId: "r1", files: { "main.flet": "", "other.flet": "" } }))],
+    ["a file name with a path", parseHostToRuntime(message("run", { runId: "r1", files: { "../main.flet": "" } }))],
+    ["files without main.flet", parseHostToRuntime(message("run", { runId: "r1", files: { "other.flet": "" } }))],
+    ...["Util.flet", "util.flet.flet", "a-b.flet", "1util.flet", "util.txt", "con.flet", "lpt1.flet", "dir/util.flet", "u\\v.flet", `${"a".repeat(65)}.flet`]
+        .map(name => [`a module named ${JSON.stringify(name)}`, parseHostToRuntime(message("run", { runId: "r1", files: { "main.flet": "", [name]: "" } }))]),
+    ["more files than allowed", parseHostToRuntime(message("run", { runId: "r1", files: Object.fromEntries(
+        Array.from({ length: LIMITS.maxFiles + 1 }, (_, index) => [index === 0 ? "main.flet" : `m${index}.flet`, ""])) }))],
+    ["files over the total", parseHostToRuntime(message("run", { runId: "r1", files: Object.fromEntries(
+        Array.from({ length: 5 }, (_, index) => [index === 0 ? "main.flet" : `m${index}.flet`, "x".repeat(LIMITS.maxSourceChars)])) }))],
+    ["an input over the limit", parseHostToRuntime(message("run", { runId: "r1", files: { "main.flet": "" }, stdin: "x".repeat(LIMITS.maxStdinChars + 1) }))],
+    ["an input that is not text", parseHostToRuntime(message("run", { runId: "r1", files: { "main.flet": "" }, stdin: 3 }))],
+    ["capabilities that are not a list", parseHostToRuntime(message("run", { runId: "r1", files: { "main.flet": "" }, caps: "net" }))],
+    ["a capability with markup", parseHostToRuntime(message("run", { runId: "r1", files: { "main.flet": "" }, caps: ["<b>"] }))],
+    ["too many capabilities", parseHostToRuntime(message("run", { runId: "r1", files: { "main.flet": "" }, caps: Array.from({ length: LIMITS.maxCapabilities + 1 }, (_, i) => `c${i}`) }))],
+    ...[-1, 0.5, LIMITS.maxBudget + 1, "100", NaN, Infinity].map(budget =>
+        [`a budget of ${String(budget)}`, parseHostToRuntime(message("run", { runId: "r1", files: { "main.flet": "" }, budget }))]),
     ["a __proto__ file", parseHostToRuntime(message("run", { runId: "r1", files: JSON.parse('{"__proto__": "x"}') }))],
     ["a source over the limit", parseHostToRuntime(message("run", { runId: "r1", files: { "main.flet": "x".repeat(LIMITS.maxSourceChars + 1) } }))],
     ["a source that is not text", parseHostToRuntime(message("run", { runId: "r1", files: { "main.flet": 42 } }))],
@@ -114,7 +155,7 @@ parsed = parseRuntimeToHost(message("event", { runId: "r1", kind: "values", valu
 check("a traced value keeps only its fields", parsed && Object.keys(parsed.values[0]).sort((a, b) => a.localeCompare(b)).join() === "count,last,line,more,name,values", show(parsed));
 
 check("message() cannot be told another protocol", message("run", { protocol: "x", type: "eval" }).protocol === PROTOCOL &&
-    message("run", { type: "eval" }).type === "run");
+    message("run", { type: "eval" }).type === "run" && message("run", {}, "froglet-embed/9").protocol === PROTOCOL);
 
 // ── Seeded random input: never a throw, and whatever parses is within the limits ─────────────────────────
 
@@ -130,7 +171,7 @@ const random = () => {
 const pick = items => items[Math.floor(random() * items.length)];
 const KEYS = ["protocol", "type", "runId", "requestId", "files", "source", "package", "name", "version", "surfaces", "kind",
     "text", "code", "diagnostics", "message", "messages", "jsonrpc", "height", "stdin", "state", "__proto__", "constructor", "main.flet",
-    "trace", "values", "line", "count", "last", "more", "truncated"];
+    "trace", "values", "line", "count", "last", "more", "truncated", "caps", "budget", "util.flet", "Util.flet", "con.flet", "file", "phase", "reason"];
 const TYPES = ["init", "run", "stop", "lsp", "ready", "status", "event", "change", "height", "set", "markers", "eval", ""];
 const KINDS = ["started", "stdout", "stderr", "values", "diagnostics", "exit", "html"];
 function value(depth) {
@@ -176,9 +217,16 @@ for (let round = 0; round < ROUNDS; round++) {
             check(`${name}: run ids are plain`, ID.test(result.runId), show(result));
         if (result.files) {
             const names = Object.keys(result.files);
-            check(`${name}: only main.flet`, names.length === 1 && names[0] === "main.flet" &&
-                typeof result.files["main.flet"] === "string" && result.files["main.flet"].length <= LIMITS.maxSourceChars, show(result));
+            const texts = Object.values(result.files);
+            check(`${name}: main.flet and modules within the limits`, names.includes("main.flet") && names.length <= LIMITS.maxFiles &&
+                names.every(file => /^[a-z_][a-z0-9_]{0,63}\.flet$/.test(file) && !/^(con|prn|aux|nul|com[0-9]|lpt[0-9])\.flet$/.test(file)) &&
+                texts.every(text => typeof text === "string" && text.length <= LIMITS.maxSourceChars) &&
+                texts.reduce((sum, text) => sum + text.length, 0) <= LIMITS.maxTotalChars, show(result));
         }
+        if (result.caps)
+            check(`${name}: capabilities are names`, result.caps.length <= LIMITS.maxCapabilities && result.caps.every(cap => /^[a-z][a-z0-9-]{0,31}$/.test(cap)), show(result));
+        if (result.budget !== undefined)
+            check(`${name}: a budget within the limit`, Number.isSafeInteger(result.budget) && result.budget >= 0 && result.budget <= LIMITS.maxBudget, show(result));
         if (typeof result.text === "string")
             check(`${name}: text capped`, result.text.length <= LIMITS.maxTextChars);
         if (typeof result.source === "string")

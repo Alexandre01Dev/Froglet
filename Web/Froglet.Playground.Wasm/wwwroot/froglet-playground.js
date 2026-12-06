@@ -260,6 +260,26 @@ export class FrogletPlayground {
     }
 
     /**
+     * Runs a whole Froglet.CodeRun request, as frog examples check runs it: several files, standard input, the
+     * capabilities the example declares (one this runtime does not give ends the run with exit 69 and reason
+     * "not-runnable"), an instruction budget, an output cap, a trace of values.
+     * @param {{ files: Record<string, string>, stdin?: string|null, caps?: string[], budget?: number,
+     *           outputLimit?: number, trace?: boolean }} request
+     * @param {object} [options]
+     * @param {number} [options.timeoutMs] Wall-clock limit (default 5000; worker isolation only).
+     * @returns {Promise<object>} The same answer as run(), plus reason when it was not run.
+     */
+    runRequest(request, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
+        return this._enqueue(async () => {
+            const started = performance.now();
+            const { result, failed } = await this._call("request", { request }, timeoutMs);
+            const answer = result ?? failed;
+            answer.wallMs = Math.round((performance.now() - started) * 1000) / 1000;
+            return answer;
+        });
+    }
+
+    /**
      * Gives every later compile, run and LSP request a project holding these packages, so that the source
      * may import them (frogpkg's runnable examples). Each archive is checked in the runtime against its
      * integrity, as frog install checks it, and unpacked as an install does; a mismatch refuses them all.

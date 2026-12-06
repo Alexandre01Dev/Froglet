@@ -1,18 +1,30 @@
-// The embed protocol, froglet-embed/1: what a host page and the frame that runs Froglet code say to each other
+// The embed protocol, froglet-embed/2: what a host page and the frame that runs Froglet code say to each other
 // with postMessage. Docs/froglet/embed-protocol.md is its specification; this module is its only parser, used
 // by both sides, so a message one side accepts is a message the other side could have sent.
 //
-// Every message is a plain object { protocol: "froglet-embed/1", type, ... }. A message that does not parse is
+// Every message is a plain object { protocol: "froglet-embed/2", type, ... }. A message that does not parse is
 // dropped without an answer. Nothing a message carries is ever turned into markup or a URL by either side.
+//
+// /2 is /1 with several files, declared capabilities and a budget on run, the file and phase of a diagnostic, and
+// the exit reasons "invalid" and "not-runnable". Every /1 message is a /2 message; a frame answers in the protocol
+// its host's init used, so a host page still on /1 (a cached copy) keeps understanding it.
 
-export const PROTOCOL = "froglet-embed/1";
+export const PROTOCOL = "froglet-embed/2";
+
+/** The versions this parser reads: every /1 message is also a /2 message. */
+export const PROTOCOLS = Object.freeze(["froglet-embed/1", PROTOCOL]);
 
 /** The output surfaces this version knows. A later one (a live preview) is added here and in the host. */
 export const SURFACES = Object.freeze(["console"]);
 
+/** The same limits as Froglet.CodeRun's (CodeRunLimits): what a page sends is what CI checked. */
 export const LIMITS = Object.freeze({
     maxSourceChars: 64 * 1024,
-    maxFiles: 1,
+    maxFiles: 16,
+    maxTotalChars: 256 * 1024,
+    maxStdinChars: 64 * 1024,
+    maxCapabilities: 16,
+    maxBudget: 100_000_000,
     maxIdChars: 64,
     maxMessageChars: 256 * 1024,
     maxDiagnostics: 200,
@@ -26,8 +38,13 @@ export const LIMITS = Object.freeze({
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const NAME = /^[a-z][a-z0-9_-]{0,63}$/;
 const VERSION = /^[0-9A-Za-z.+-]{1,64}$/;
-const FILE = /^[A-Za-z0-9_-]{1,64}\.flet$/;
+// A module name, as CodeRunValidation.IsValidFileName: no folder, no dot, no upper case, no Windows device name.
+const FILE = /^[a-z_][a-z0-9_]{0,63}\.flet$/;
+const DEVICE = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])\.flet$/;
+const CAPABILITY = /^[a-z][a-z0-9-]{0,31}$/;
 const VARIABLE = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
+const PHASES = ["compile", "runtime", "host"];
+const EXIT_REASONS = ["timeout", "stopped", "cancelled", "failed", "invalid", "not-runnable"];
 
 function isObject(value) {
     return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -41,18 +58,38 @@ function text(value, max) {
     return typeof value === "string" ? value.slice(0, max) : null;
 }
 
-/** files: { "main.flet": source }. This version accepts exactly main.flet; the shape leaves room for more. */
+/** files: { "main.flet": source, "util.flet": source, … }: main.flet runs, the others are its modules. */
 function files(value) {
     if (!isObject(value)) return null;
     const names = Object.keys(value);
-    if (names.length === 0 || names.length > LIMITS.maxFiles) return null;
+    if (names.length === 0 || names.length > LIMITS.maxFiles || !names.includes("main.flet")) return null;
     const result = {};
+    let total = 0;
     for (const name of names) {
-        if (!FILE.test(name) || name !== "main.flet" || typeof value[name] !== "string" || value[name].length > LIMITS.maxSourceChars)
+        if (!FILE.test(name) || DEVICE.test(name) || typeof value[name] !== "string" || value[name].length > LIMITS.maxSourceChars)
             return null;
+        total += value[name].length;
         result[name] = value[name];
     }
+    return total <= LIMITS.maxTotalChars ? result : null;
+}
+
+/** caps: the capabilities the example declares, names only; which ones a run gives is the runner's decision. */
+function capabilities(value) {
+    if (value === undefined || value === null) return [];
+    if (!Array.isArray(value) || value.length > LIMITS.maxCapabilities) return null;
+    const result = [];
+    for (const item of value) {
+        if (typeof item !== "string" || !CAPABILITY.test(item)) return null;
+        if (!result.includes(item)) result.push(item);
+    }
     return result;
+}
+
+/** budget: VM instructions, a positive integer up to LIMITS.maxBudget; absent is the runner's default. */
+function budget(value) {
+    if (value === undefined || value === null) return 0;
+    return Number.isSafeInteger(value) && value > 0 && value <= LIMITS.maxBudget ? value : null;
 }
 
 function surfaces(value) {
@@ -75,15 +112,16 @@ function packageRef(value) {
 }
 
 function common(data) {
-    return isObject(data) && data.protocol === PROTOCOL && typeof data.type === "string";
+    return isObject(data) && PROTOCOLS.includes(data.protocol) && typeof data.type === "string";
 }
 
 /**
  * A message the host page sends to the runtime frame, normalised; null when it does not parse.
  *   init  { package?: { name, version }, surfaces?: ["console"] }
- *   run   { runId, files: { "main.flet": source }, stdin?, trace?: boolean }
+ *   run   { runId, files: { "main.flet": source, … }, stdin?, caps?: [name], budget?, trace?: boolean }
  *   stop  { runId? }
  *   lsp   { requestId, message }   (a JSON-RPC object for the language server)
+ * Each carries the protocol it came in (protocol), so the frame can answer in it.
  */
 export function parseHostToRuntime(data) {
     if (!common(data)) return null;
@@ -92,15 +130,17 @@ export function parseHostToRuntime(data) {
             const pkg = packageRef(data.package);
             const wanted = surfaces(data.surfaces);
             if (pkg === undefined || wanted === null) return null;
-            return { type: "init", package: pkg, surfaces: wanted };
+            return { type: "init", protocol: data.protocol, package: pkg, surfaces: wanted };
         }
         case "run": {
             const runId = id(data.runId);
             const sources = files(data.files);
-            if (!runId || !sources) return null;
-            const stdin = data.stdin === undefined || data.stdin === null ? null : text(data.stdin, LIMITS.maxSourceChars);
-            if (stdin === null && data.stdin != null) return null;
-            return { type: "run", runId, files: sources, stdin, trace: data.trace === true };
+            const caps = capabilities(data.caps);
+            const instructions = budget(data.budget);
+            if (!runId || !sources || !caps || instructions === null) return null;
+            if (data.stdin != null && (typeof data.stdin !== "string" || data.stdin.length > LIMITS.maxStdinChars)) return null;
+            const stdin = data.stdin == null ? null : data.stdin;
+            return { type: "run", runId, files: sources, stdin, caps, budget: instructions, trace: data.trace === true };
         }
         case "stop": {
             const runId = data.runId === undefined ? null : id(data.runId);
@@ -170,7 +210,7 @@ export function parseRuntimeToHost(data) {
                     return {
                         type: "event", runId, kind: "exit", code: data.code,
                         wallMs: Number.isFinite(data.wallMs) ? data.wallMs : null,
-                        reason: ["timeout", "stopped", "cancelled", "failed"].includes(data.reason) ? data.reason : null,
+                        reason: EXIT_REASONS.includes(data.reason) ? data.reason : null,
                     };
                 default:
                     return null;
@@ -211,11 +251,14 @@ function diagnostic(value) {
         code: text(value.code, 32) ?? "",
         message: text(value.message, 2000) ?? "",
         severity: value.severity === "warning" ? "warning" : "error",
+        // The example's own file (main.flet, util.flet) or a package's; main.flet when it does not say.
+        file: typeof value.file === "string" && value.file.length > 0 && value.file.length <= 200 ? value.file : "main.flet",
+        phase: PHASES.includes(value.phase) ? value.phase : null,
         line: number("line"), column: number("column"), endLine: number("endLine"), endColumn: number("endColumn"),
     };
 }
 
-/** A message to send: the protocol stamp and the fields. */
-export function message(type, fields = {}) {
-    return { ...fields, protocol: PROTOCOL, type };
+/** A message to send: the protocol stamp (this version's, or the one the other side spoke) and the fields. */
+export function message(type, fields = {}, protocol = PROTOCOL) {
+    return { ...fields, protocol: PROTOCOLS.includes(protocol) ? protocol : PROTOCOL, type };
 }
