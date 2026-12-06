@@ -148,22 +148,52 @@ public sealed class FrogProjectSettingsTests
         Assert.Equal("net", FrogProjectSettings.GrantStatement("net"));
         Assert.Null(FrogProjectSettings.GrantStatement("process anything"));
         Assert.Null(FrogProjectSettings.GrantStatement("camera"));
+        // Two grants run together, or a string followed by more: not one value, refused rather than quoted again.
+        Assert.Null(FrogProjectSettings.GrantStatement("net \"api.example.org:443\" env HOME"));
+        Assert.Null(FrogProjectSettings.GrantStatement("fs a\"b"));
         Assert.Contains("given twice", FrogProjectSettings.Check(FrogProjectSchema.Find("grant")!,
             FrogProjectValue.OfItems(["env HOME", "env PATH"])));
 
-        FrogProjectChange[] changes =
-        [
+        // The compiler reads them (feat/caps-grants): frog config writes them and the manifest reads back as written.
+        Assert.True(FrogProjectSchema.Find("grant")!.IsAvailable);
+        string written = Apply("project a {\n}\n",
             FrogProjectChange.Add("grant", "net \"api.example.org:443\""), FrogProjectChange.Add("grant", "fs data"),
-            FrogProjectChange.Add("grant", "env HOME, FROG_*"), FrogProjectChange.Add("grant", "fs-read")
-        ];
-        if (!FrogProjectSchema.Find("grant")!.IsAvailable)
-        {
-            // Until the compiler gives them their meaning (feat/caps-grants), nothing writes them.
-            FrogProjectException refused = Assert.Throws<FrogProjectException>(() => Apply("project a {\n}\n", changes));
-            Assert.Contains("grant is not written yet", refused.Message);
-            return;
-        }
-        Assert.Equal(granted, Apply("project a {\n}\n", changes));
+            FrogProjectChange.Add("grant", "env HOME, FROG_*"), FrogProjectChange.Add("grant", "fs-read"));
+        Assert.Equal(granted, written);
+        Assert.True(Froglet.ProjectSystem.FletProjectManifest.Parse(written).IsSuccess);
+        Assert.Equal("project a {\n}\n", Apply(written, FrogProjectChange.Unset("grant")));
+    }
+
+    [Fact]
+    public void PackageNamesAreOwnerDotName()
+    {
+        // The project's own name: owner.name, or a single part from before owners; never three levels.
+        string named = Apply("project a {\n}\n", FrogProjectChange.SetText("name", "ada.weather"));
+        Assert.Equal("project ada.weather {\n}\n", named);
+        Assert.Equal("ada.weather", Froglet.ProjectSystem.FletProjectManifest.Parse(named).Manifest!.Package.Name);
+        FrogProjectSetting name = FrogProjectSchema.Find("name")!;
+        Assert.Null(FrogProjectSettings.Check(name, FrogProjectValue.OfText("weather")));
+        Assert.Contains("never more", FrogProjectSettings.Check(name, FrogProjectValue.OfText("ada.weather.extra")));
+        Assert.Contains("reserved for the language", FrogProjectSettings.Check(name, FrogProjectValue.OfText("std.weather")));
+        Assert.Contains("not a valid owner", FrogProjectSettings.Check(name, FrogProjectValue.OfText("Ada.weather")));
+
+        // A dependency's key is dotted and read as one name.
+        string depending = Apply(named, FrogProjectChange.Add("dependencies", "frogengine.gpu@^0.3.0"));
+        Assert.Equal("project ada.weather {\n    dependencies {\n        frogengine.gpu = \"^0.3.0\"\n    }\n}\n", depending);
+        Assert.Equal([new KeyValuePair<string, string>("frogengine.gpu", "^0.3.0")],
+            FrogProjectSettings.Get(depending, "dependencies").Entries);
+        Assert.Equal(["frogengine.gpu"], Froglet.ProjectSystem.FletProjectManifest.Parse(depending).Manifest!.Package.Dependencies
+            .Select(dependency => dependency.Name));
+        Assert.Equal(named, Apply(depending, FrogProjectChange.Remove("dependencies", "frogengine.gpu")));
+        Assert.Contains("never more", FrogProjectSettings.Check(FrogProjectSchema.Find("dependencies")!,
+            FrogProjectValue.OfEntries([new KeyValuePair<string, string>("a.b.c", "^1.0.0")])));
+
+        // A new project's spec: the name as given, its files under the short name.
+        FrogProjectSpec spec = new() { Name = "ada.weather", Kind = "lib", Dependencies = ["frogengine.gpu@^0.3.0"] };
+        Assert.Null(FrogProjectCreator.Check(spec));
+        Assert.Equal("weather", spec.ShortName);
+        Assert.Contains(FrogProjectCreator.Files(spec), file => file.Path == "weather.flet");
+        Assert.NotNull(FrogProjectCreator.Check(spec with { Dependencies = ["Frog.Gpu"] }));
     }
 
     [Fact]
@@ -197,14 +227,24 @@ public sealed class FrogProjectSettingsTests
         Assert.NotNull(FrogProjectSettings.Check(FrogProjectSchema.Find("mods.fallback")!, FrogProjectValue.OfText("wasm")));
         Assert.Null(FrogProjectSchema.Find("mods.runners"));
 
+        FrogProjectChange[] changes =
+        [
+            FrogProjectChange.SetText("mods.game", "ecole_ace"), FrogProjectChange.SetText("mods.files", "4096"),
+            FrogProjectChange.SetItems("mods.allow", ["game.world"])
+        ];
         if (FrogProjectSchema.Find("mods.game")!.IsAvailable)
         {
-            string written = Apply("project a {\n}\n", FrogProjectChange.SetText("mods.game", "ecole_ace"),
-                FrogProjectChange.SetText("mods.files", "4096"), FrogProjectChange.SetItems("mods.allow", ["game.world"]));
+            string written = Apply("project a {\n}\n", changes);
             Assert.Contains("    mods {\n        game = ecole_ace\n", written);
             Assert.Contains("files = 4096\n", written);
             Assert.Contains("allow = [game.world]\n", written);
+            return;
         }
+        // 'mods' is read by the game's host (FrogModPolicyDirective), not by frog's own compiler, which refuses it
+        // (FLET1501): written by frog config, the project would no longer pass frog check. Nothing is written.
+        Assert.False(Froglet.ProjectSystem.FletProjectManifest.Parse("project a {\n    mods { game = ecole_ace }\n}\n").IsSuccess);
+        FrogProjectException refused = Assert.Throws<FrogProjectException>(() => Apply("project a {\n}\n", changes));
+        Assert.Contains("does not read 'mods'", refused.Message);
     }
 
     [Fact]
