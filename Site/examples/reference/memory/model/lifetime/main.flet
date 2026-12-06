@@ -1,0 +1,14 @@
+class Log : Disposable {
+    var name = ""
+    init(name: String) { this.name = name }
+    fun dispose() { print("closed", this.name) }
+}
+fun work() {
+    using Log journal = Log("journal") {
+        print("writing to", journal.name)
+    }                                // dispose runs here, at a known point
+    var scratch = Log("scratch")     // no using: nothing runs when it is dropped
+    print("leaving work")
+}
+work()
+print("done")

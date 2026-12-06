@@ -1,0 +1,14 @@
+async fun ready(): Int {
+    return 1
+}
+fun total(): Int {                   // awaits, so async: callers get a Future<Int>
+    print("before the first await: runs in the caller")
+    var a = await ready()
+    print("after it: runs later, on the scheduler")
+    return a + 1
+}
+var answer = total()
+print("total() returned a", typeOf(answer))
+answer.then(fun(r) { print(r) })
+var lambda = async fun() => 3
+lambda().then(fun(r) { print("lambda", r) })

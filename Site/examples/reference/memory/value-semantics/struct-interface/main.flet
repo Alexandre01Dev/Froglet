@@ -1,0 +1,15 @@
+interface Counter { fun bump() }
+struct Tally : Counter {
+    var n: Int = 0
+    fun bump() { this.n += 1 }
+}
+fun bumpAsStruct(t: Tally) { t.bump() }
+fun bumpAsCounter(c: Counter) { c.bump() }
+Tally t = Tally()
+bumpAsStruct(t)
+print(t.n)                           // 0: the struct parameter was a copy
+bumpAsCounter(t)
+print(t.n)                           // 1: the interface parameter was not
+Counter c = t
+c.bump()
+print(t.n)                           // 2: nor is an interface variable

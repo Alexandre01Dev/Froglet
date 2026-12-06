@@ -1,0 +1,36 @@
+import paged_map.{PagedMap};
+import paged_list.{PageCodec, PagedListOptions};
+import paged_list.codecs.{intCodec};
+import block_storage.{MemoryStorage};
+include std.json as json;
+
+// Keys stay in memory, values go to storage. A key codec for Strings: a JSON array of them.
+fun encodeNames(items: List<String>): List<UInt8> {
+    var text = "["
+    for (i in 0..items.length) {
+        text += (if (i > 0) "," else "") + json.quote(items[i])
+    }
+    return toUtf8(text + "]")
+}
+
+fun decodeNames(bytes: List<UInt8>): List<String> {
+    return json.decode<List<String>>(fromUtf8(bytes))
+}
+
+var storage = MemoryStorage()
+var options = PagedListOptions()
+options.name = "scores"
+options.maxMemoryBytes = 32768
+var scores = PagedMap(storage, PageCodec(encodeNames, decodeNames), intCodec(), options)
+
+for (i in 0..20000) {
+    scores.set("player-${i}", i * 3 % 1000)
+}
+scores.set("player-42", 999)
+scores.remove("player-7")
+print(scores.length, scores.at("player-42"), scores.get("player-7") == null, scores.containsKey("player-19999"))
+print("memory under the ceiling:", scores.memoryBytes() <= 32768)
+
+scores.close()
+var reopened = PagedMap(storage, PageCodec(encodeNames, decodeNames), intCodec(), options)
+print("after reopening:", reopened.length, reopened.at("player-42"), reopened.at("player-19999"))

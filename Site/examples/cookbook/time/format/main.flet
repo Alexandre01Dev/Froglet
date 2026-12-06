@@ -1,0 +1,39 @@
+// A Duration's number comes out only through Any: Float(d) and d as Float are refused.
+fun seconds(d: Duration): Float {
+    Any boxed = d
+    Float value = boxed
+    return value
+}
+
+fun twoDigits(n: Int): String {
+    return if (n < 10) "0${n}" else str(n)
+}
+
+// 3725.5 s is "1:02:05.500"; under an hour, "2:05.500".
+fun clock(d: Duration): String {
+    var totalMs = Int(seconds(d) * 1000.0 + 0.5)
+    var ms = totalMs % 1000
+    var s = totalMs / 1000 % 60
+    var min = totalMs / 60000 % 60
+    var h = totalMs / 3600000
+    var fraction = "." + (if (ms < 10) "00" else if (ms < 100) "0" else "") + str(ms)
+    if (h > 0) {
+        return "${h}:${twoDigits(min)}:${twoDigits(s)}" + fraction
+    }
+    return "${min}:${twoDigits(s)}" + fraction
+}
+
+// Choose the unit that keeps the number readable.
+fun human(d: Duration): String {
+    var s = seconds(d)
+    if (s < 0.001) {
+        return (s * 1000000.0).toFixed(0) + " µs"
+    }
+    if (s < 1.0) {
+        return (s * 1000.0).toFixed(1) + " ms"
+    }
+    return s.toFixed(2) + " s"
+}
+
+print(clock(62min + 5.5s), clock(125.5s), clock(9ms))
+print(human(0.25ms), human(16.7ms), human(2min + 3s))

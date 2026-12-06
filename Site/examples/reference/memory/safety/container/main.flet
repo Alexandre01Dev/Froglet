@@ -1,0 +1,12 @@
+fun reset(ref items: List<Int>, ref first: Int) {
+    items.clear()
+    first = 0
+}
+fun grow(items: List<Int>, ref first: Int) {
+    items.add(first)
+}
+fun demo() {
+    List<Int> xs = [1, 2]
+    reset(ref xs, ref xs[0])
+    grow(xs, ref xs[0])
+}

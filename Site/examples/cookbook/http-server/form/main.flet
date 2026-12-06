@@ -1,0 +1,34 @@
+include http;
+
+// A page with a form, and the page its answer shows. What the visitor typed is escaped before it goes into HTML.
+List<String> messages = []
+
+fun page(body: String): String {
+    return "<!doctype html><meta charset=\"utf-8\"><title>Guest book</title>" + body
+}
+
+var server = HttpServer()
+
+server.get("/", fun(request: HttpRequest, response: HttpResponse) {
+    var list = ""
+    for (message in messages) {
+        list += "<li>" + escapeHtml(message) + "</li>"
+    }
+    response.html(page("<h1>Guest book</h1><ul>" + list + "</ul>" +
+        "<form method=\"post\" action=\"/sign\"><input name=\"name\"> <input name=\"text\"> <button>Sign</button></form>"))
+})
+
+server.post("/sign", fun(request: HttpRequest, response: HttpResponse) {
+    var name = str(request.form.get("name", "")).trim()
+    var text = str(request.form.get("text", "")).trim()
+    if (name.isEmpty || text.isEmpty) {
+        response.status(422).html(page("<p>A name and a message, please. <a href=\"/\">Back</a></p>"))
+        return
+    }
+    messages.add(name + ": " + text)
+    // After a POST, send the browser back to the page, so that reloading it does not sign twice.
+    response.status(303).header("Location", "/").text("signed")
+})
+
+server.listen(8091)
+print("guest book on", server.url)

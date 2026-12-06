@@ -1,0 +1,73 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Diag, Note, Upcoming, Xref};
+
+export fun App(): Node {
+    return <Page needs={["book/ch13-cli-project"]}>
+        <p>
+            A Froglet program run by <code>frog run</code> cannot read its command line today: there is no list of
+            arguments, and words written after the file name are not passed to it. Values reach a program in two
+            ways. <code>frog run --invoke event --arg value</code> runs the file's top-level code, then dispatches
+            the event with the values given; and environment variables, read through the C library or,
+            on a branch, <code>std.env</code>. The recipes below use both. <Xref page="tools/frog/run">frog
+            run</Xref> describes the options.
+        </p>
+
+        <h2>Pass values with an event</h2>
+        <Example id="cookbook/cli-args/event"/>
+        <p>
+            The page runs the file alone, so only the top-level code prints. With the event dispatched:
+        </p>
+        <Code text={"frog run main.flet --invoke start --arg lily --arg 3\nready: frog run main.flet --invoke start --arg <name> --arg <rounds>\nround 1 for lily\nround 2 for lily\nround 3 for lily\n\nfrog run main.flet --invoke start --arg lily --arg three\nready: frog run main.flet --invoke start --arg <name> --arg <rounds>\nerror FLET2005: Parameter 'rounds' expects 'Int', but received 'String'.\n  --> main.flet:4:1\n  |\n4 | on start(name, rounds) {\n  | ^^^^^^^^^^^^^^^^^^^^^^^^\nerror: Runtime error\n\nfrog run main.flet --invoke start --arg lily\nready: frog run main.flet --invoke start --arg <name> --arg <rounds>\nerror FLET4002: Event 'start' expects 2 argument(s), but received 1.\n  --> main.flet:4:1\n  |\n4 | on start(name, rounds) {\n  | ^^^^^^^^^^^^^^^^^^^^^^^^\nerror: Runtime error"}/>
+        <p>
+            Each <code>--arg</code> is read as <code>null</code>, <code>true</code> or <code>false</code>, an
+            integer, a float, else a String, and the handler's parameters check it: a word where an Int is expected
+            is <Diag code="FLET2005"/>, a wrong count of values <Diag code="FLET4002"/>, both at run time with exit
+            status 2. A digit-only name such as <code>42</code> arrives as an Int, so a String parameter refuses it.
+        </p>
+
+        <h2>Parse options from one argument</h2>
+        <Example id="cookbook/cli-args/options"/>
+        <p>
+            An event takes a fixed number of values, so a tool with optional flags takes them all in one String,
+            quoted on the command line, and splits it itself. Keeping the parsing in a function of a String lets the
+            program call it with plain values, as the last lines do, and lets tests do the same. A wrong word throws
+            an <code>Error</code> whose code, <code>Usage</code>, is the program's own.
+        </p>
+        <Code text={"frog run main.flet --invoke run --arg \"--name=max --loud\"\nHELLO, LILY\nhello, frog\nUsage 'lily' is not an option: write --key=value or --key\nHELLO, MAX"}/>
+
+        <h2>Run several commands in one call</h2>
+        <Example id="cookbook/cli-args/commands"/>
+        <p>
+            Each command is an event, and <code>--invoke</code> may be repeated: the events run in the order of the
+            command line, in one run of the program, so they share its variables. Dispatching stops at the first
+            handler that fails. The program's state lasts only for that run; keeping it between runs needs a file
+            (<Xref page="cookbook/files">files</Xref>).
+        </p>
+        <Code text={"frog run main.flet --invoke add --arg \"buy flies\" --invoke add --arg \"clean the pond\" --invoke done --arg 1 --invoke list\n[x] 1. buy flies\n[ ] 2. clean the pond"}/>
+
+        <h2>Read an environment variable</h2>
+        <Example id="cookbook/cli-args/env"/>
+        <p>
+            The C library's <code>getenv</code> answers NULL for a variable that is not set, which the
+            declared <code>String?</code> turns into null. The <code>native c</code> line
+            of <code>project.pad</code> allows the C library (<Xref page="reference/items/extern">extern
+            blocks</Xref>). The shell sets the variable for one command:
+        </p>
+        <Code text={"FROG_LEVEL=3 FROG_PLAYER=lily frog run main.flet\nlevel 3 for lily"}/>
+        <Upcoming branch="feat/caps-grants">
+            <code>std.env</code> reads environment variables without C, limited to the names
+            the <code>capability env</code> line grants; any other name is <Diag code="FLET3006"/>, set or not
+            (<Xref page="std/fs">std.fs and std.env</Xref>). The names of the line are quoted: <code>FROG_*</code> written bare is refused when the manifest is read.
+        </Upcoming>
+        <Example id="cookbook/cli-args/env-std"/>
+
+        <Note>
+            A program built as a library with <code>frog build --lib</code> is called from a C program, which has its
+            own <code>argv</code> and passes what it wants to the exported functions
+            (<Xref page="cookbook/expose-c">Expose Froglet to C</Xref>). The startup function and events a project
+            runs by default are set in <code>project.pad</code> (<Xref page="reference/runtime/startup">program
+            startup</Xref>).
+        </Note>
+    </Page>;
+}

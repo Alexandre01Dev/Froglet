@@ -1,0 +1,4 @@
+ok  #1: [INFO] api 18ms - health ok
+ok  #2: [ERROR] auth 142ms - token expired
+err #3: line 3: missing level, service, or ms
+err #4: invalid integer 'abc'

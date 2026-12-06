@@ -1,0 +1,39 @@
+// A game room under a supervisor: players join, move and leave, one message makes the room crash, and the
+// supervisor restarts it from its initial state while the players keep the same handle on it.
+import std.actors.{ ActorRef, Supervisor, Strategy, SupervisorEvent, spawn, send, call, restartCount }
+import game_room.{ Room, RoomMsg, emptyRoom, handleRoom }
+
+fun look(lobby: ActorRef<RoomMsg>): String {
+    String text = await call<RoomMsg, String>(lobby, fun(reply) => RoomMsg.Look(reply), timeout: 1s);
+    return text;
+}
+
+fun main() {
+    var rooms = Supervisor("rooms", Strategy.OneForOne, maxRestarts: 2, period: 10s);
+    rooms.onEvent(fun(happened) { print("supervisor: ${happened}"); });
+    var lobby = spawn(name: "lobby", initial: emptyRoom(), handle: handleRoom, supervisor: rooms);
+
+    await send(lobby, RoomMsg.Join("ana"));
+    await send(lobby, RoomMsg.Join("bo"));
+    await send(lobby, RoomMsg.Move("ana", 2, 1));
+    await send(lobby, RoomMsg.Move("bo", 0, 3));
+    print("look: ${await look(lobby)}");
+
+    print("-- a glitch crashes the room");
+    await send(lobby, RoomMsg.Glitch);
+    await send(lobby, RoomMsg.Move("bo", 1, 1));
+    print("look: ${await look(lobby)}");
+    print("restarts: ${restartCount(lobby)}");
+
+    print("-- the players come back");
+    await send(lobby, RoomMsg.Join("ana"));
+    await send(lobby, RoomMsg.Join("bo"));
+    await send(lobby, RoomMsg.Move("bo", 1, 1));
+    await send(lobby, RoomMsg.Leave("ana"));
+    print("look: ${await look(lobby)}");
+
+    await rooms.stop();
+    print("closed");
+}
+
+main().detach();

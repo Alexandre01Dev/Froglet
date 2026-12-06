@@ -1,0 +1,16 @@
+struct Vec { var x: Int = 0 }
+class Box { var x = 0 }
+record Tag { name: String }
+
+var v1 = Vec()
+var v2 = v1                          // a struct: copied
+v2.x = 5
+var b1 = Box()
+var b2 = b1                          // an object: shared
+b2.x = 5
+List<Int> l1 = [1]
+var l2 = l1                          // a collection: shared
+l2.add(2)
+print(v1.x, b1.x, l1)
+print(Tag(name: "a") == Tag(name: "a"), Vec() == Vec())   // structural
+print(Box() == Box(), [1] == [1])                          // identity

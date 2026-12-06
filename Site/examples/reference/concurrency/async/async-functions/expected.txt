@@ -1,0 +1,5 @@
+before the first await: runs in the caller
+total() returned a Future
+after it: runs later, on the scheduler
+lambda Ok(3)
+Ok(2)

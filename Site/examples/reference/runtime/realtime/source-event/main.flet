@@ -1,0 +1,6 @@
+event tick(dt: Float)
+on tick(dt) {
+    var names = ["a", "b"]           // a source event is never real-time
+    print(names.length, dt)
+}
+emit tick(0.016)

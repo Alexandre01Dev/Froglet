@@ -1,0 +1,13 @@
+import text.{bracket};
+
+export fun quote(value: String): String {
+    return "\"" + value + "\"";
+}
+
+export fun field(name: String, value: String): String {
+    return quote(name) + ": " + quote(value);
+}
+
+export fun decoratedField(name: String, value: String): String {
+    return quote(name) + ": " + quote(bracket(value));
+}

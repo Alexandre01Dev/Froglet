@@ -1,0 +1,2 @@
+export fun root(): String { return "the user's home folder" }
+export fun separator(): String { return "/" }

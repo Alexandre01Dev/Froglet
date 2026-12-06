@@ -1,0 +1,3 @@
+fun half(ref value: Float) { value = value / 2.0 }
+Int count = 4
+half(ref count)                      // Int storage cannot take a Float

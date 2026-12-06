@@ -1,0 +1,7 @@
+error FLET1801: An if expression condition must be Bool in strict code, but found 'Int'.
+  --> main.flet:2:20
+  |
+2 | String label = if (count) "some" else "none";
+  |                    ^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

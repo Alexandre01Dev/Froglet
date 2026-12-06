@@ -1,0 +1,7 @@
+error FLET4125: A variant has its group's signature exactly: 'scale' is 'export fun scale(factor: Int): Int' at line 1, and 'export fun scale(amount: Int): Int' here.
+  --> main.flet:3:12
+  |
+3 | export fun scale(amount: Int): Int { return amount * 2 }
+  |            ^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

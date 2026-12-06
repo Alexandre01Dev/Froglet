@@ -1,0 +1,19 @@
+include std.trace as trace;
+
+// Phases may nest: "load" holds "parse" and "build". frog run records nothing; a game's black box would.
+fun load(rooms: Int): Int {
+    var built = 0
+    trace.measure("load", fun() {
+        trace.measure("parse", fun() {
+            trace.mark("parsed", "${rooms} rooms")
+        })
+        trace.measure("build", fun() {
+            for (i in 0..rooms) {
+                built += 1
+            }
+        })
+    })
+    return built
+}
+
+print("rooms built:", load(42))

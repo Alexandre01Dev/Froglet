@@ -1,0 +1,7 @@
+fun double(n: Int): Int { return n * 2 }
+fun main() {
+    var f = double
+    var worker = Worker.spawn(f, 21)
+    print(await worker.join())
+}
+main().detach()

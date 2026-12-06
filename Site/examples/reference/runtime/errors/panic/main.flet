@@ -1,0 +1,5 @@
+fun mode(name: String): Int {
+    return if (name == "easy") 1 else panic("unknown mode " + name)
+}
+print(mode("easy"))
+print(mode("nightmare"))

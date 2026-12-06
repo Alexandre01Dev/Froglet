@@ -1,0 +1,125 @@
+// covers: lang.workers.crossing-move
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/concurrency/async", "reference/memory/value-semantics"]}>
+        <p>
+            A worker is an operating-system thread running a Froglet runtime of its own, with its own heap, statics,
+            scheduler and timers, over the same compiled program. Workers share no mutable memory: there is no data
+            race, no lock and no atomic count in the language. Values cross between them by copy when they are
+            immutable, by <code>move</code> when a mutable one is given up, and come back as a worker's result. This
+            page gives the rules the compiler and the runtime enforce; the API, <code>Worker</code>, <code>WorkerChannel</code>, <code>bands</code> and <code>Affinity</code>,
+            is in <Xref page="std/workers">std.workers</Xref>.
+        </p>
+        <Code text={"spawn    = \"Worker\" \".\" \"spawn\" \"(\" entry { \",\" crossing } [ \",\" \"affinity\" \":\" expression ] \")\" ;\nentry    = IDENT | anonymousFunction ;              (* a function declared at module scope, or a lambda written here *)\ncrossing = [ 'move' ] expression ;                   (* move: in Worker.spawn, send and sendBlocking only *)"}/>
+        <Note>
+            The programs that start a thread are shown with the output of <code>frog run</code>: the page's runner does
+            not start threads. The wrong programs, refused before anything runs, run here.
+        </Note>
+
+        <h2>What a worker sees</h2>
+        <ul>
+            <li>Its arguments, the values its lambda captured, and copies of the constants its code reads
+                (a <code>const</code> global or a <code>static const</code> holding an immutable value). Every other
+                static of its runtime is its own and starts empty.</li>
+            <li>The entry is a function declared at module scope, or a lambda written in the call: never a function
+                value held in a variable, nor a method, which would carry its object (<Diag code="FLET1981"/>). Its
+                arguments are checked against its parameters.</li>
+            <li>A spawned lambda captures only <code>const</code> locals holding immutable values (<Diag code="FLET1982"/>):
+                a <code>var</code> would diverge from the worker's copy.</li>
+            <li>The code a worker runs, its entry and all it can call or build, reads only constants holding immutable
+                values; reading or writing another static is <Diag code="FLET1983"/>.</li>
+        </ul>
+        <Example id="reference/concurrency/workers/entry-value"/>
+        <Example id="reference/concurrency/workers/capture-var"/>
+        <Example id="reference/concurrency/workers/static-read"/>
+
+        <h2>What crosses, and how</h2>
+        <table>
+            <thead><tr><th>Value</th><th>Crosses</th></tr></thead>
+            <tbody>
+                <tr><td><code>null</code>, Bool, numbers, String, Duration, Angle, Length, Error; records and enums of such values; Result and optionals; PersistentList and PersistentMap of such values; channels and worker handles</td><td>by copy (on the VM the value itself, since nothing can write through it)</td></tr>
+                <tr><td>a mutable List, Map, Set, Deque, PriorityQueue, SortedSet, SortedMap or SlotMap whose elements are immutable; an object of a self-contained class</td><td>by <code>move</code> only: the object itself goes, and the receiver owns it</td></tr>
+                <tr><td>a worker's result, whatever it is, but for the last row</td><td>handed back without a copy, since the worker's heap is gone</td></tr>
+                <tr><td>a function, a Future, a native object, a struct, a record with a mutable field, a mutable value without <code>move</code></td><td>never (<Diag code="FLET1980"/>)</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>A class is self-contained when every field holds an immutable value and no constructor or method of it
+                or its bases lets <code>this</code> escape (passes it to a function, stores it, returns it, captures it).</li>
+            <li>A <code>{"WorkerChannel<T>"}</code> whose <code>T</code> can cross neither way is <Diag code="FLET1980"/> too.</li>
+            <li>A result that is a function, a Future, a reference or a native object is <Diag code="FLET1991"/> when the
+                entry's return type says so. A mutable result belongs to the first runtime that joins
+                (<Diag code="FLET2044"/> for another); a worker cannot join itself (<Diag code="FLET2045"/>).</li>
+            <li>A value typed <code>Any</code> is checked when it crosses: one that cannot is <Diag code="FLET2040"/>,
+                one written <code>move x</code> that cannot move is <Diag code="FLET2043"/>.</li>
+        </ul>
+        <Example id="reference/concurrency/workers/crossing"/>
+        <Example id="reference/concurrency/workers/not-moved"/>
+        <Example id="reference/concurrency/workers/result-function"/>
+        <Example id="reference/concurrency/workers/any-value"/>
+
+        <h2>move</h2>
+        <p>
+            <code>move x</code> gives up the value of a local variable to another worker. It is a contextual word: followed by a
+            name it is the operator, and anywhere else a name (<code>fun move(dx: Int)</code>, <code>player.move(1, 2)</code>).
+            Its rules are checked along every path, through branches, loops, <code>break</code>, <code>continue</code>, <code>return</code>, <code>throw</code>, <code>try</code> and <code>defer</code>:
+        </p>
+        <ul>
+            <li>It is written only where a value crosses: an argument of <code>Worker.spawn</code>, the value
+                of <code>send</code> or <code>sendBlocking</code> (<Diag code="FLET1984"/>). Never with <code>trySend</code>,
+                which may refuse the value and lose it.</li>
+            <li>It names a local variable of the function: not a field, an element, a top-level variable or a variable
+                of an enclosing function (<Diag code="FLET1985"/>).</li>
+            <li>What it holds can move (<Diag code="FLET1986"/>): a mutable collection of immutable
+                elements (a <code>{"List<List<Int>>"}</code> cannot, its rows may be shared) or an object of a
+                self-contained class. Moving an immutable value, which crosses by copy anyway, is refused too.</li>
+            <li>The function holds the only reference (<Diag code="FLET1987"/>): the variable was made here, from a
+                literal, a constructor, a slice <code>items[:]</code> or a value received from a worker, and was not
+                stored, passed, assigned to another variable, captured or passed by <code>ref</code> since. A parameter
+                never qualifies. Reading the value in place keeps it movable: its members and elements, a <code>for … in</code> over
+                it, comparisons, <code>print</code>, <code>str</code>, <code>len</code>, <code>typeOf</code>, <code>assert</code>.</li>
+            <li>After the move the variable holds nothing until it is assigned again (<Diag code="FLET1988"/>), and a
+                value moves once (<Diag code="FLET1989"/>): a loop that moves must assign the variable again before
+                the next turn. The compiled code clears the variable.</li>
+        </ul>
+        <Example id="reference/concurrency/workers/move-elsewhere"/>
+        <Example id="reference/concurrency/workers/move-what"/>
+        <Example id="reference/concurrency/workers/not-only-reference"/>
+        <Example id="reference/concurrency/workers/after-move"/>
+        <p>
+            <code>move</code> is a limited transfer of ownership, not an ownership system: there is no <code>own</code> on
+            fields or parameters yet.
+        </p>
+
+        <h2>Errors, the end of a run, deadlock</h2>
+        <ul>
+            <li><code>join()</code> fails with the worker's error, same code and message, so a <code>catch</code> treats
+                it as its own.</li>
+            <li>An entry point returns only once every worker it spawned has ended, joined or not: no thread outlives
+                the run. A worker that failed while nothing joined it fails the run with <Diag code="FLET2041"/>.</li>
+            <li>When every runtime of the program waits, for a channel value or a worker's end, with nothing runnable,
+                no timer and no message in flight, the run fails with <Diag code="FLET2042"/> instead of hanging. A
+                thread blocked in <code>receiveBlocking</code> or <code>joinBlocking</code> is not counted, and a runtime
+                whose host drains its scheduler can always be called again: the check may miss a deadlock, never invent
+                one.</li>
+            <li>A worker runs under the instruction budget of the entry point that spawned it, counted apart, then runs
+                its own queue to the end. Under a test clock it has a test clock of its own, starting at its parent's time.</li>
+        </ul>
+        <Example id="reference/concurrency/workers/failure"/>
+        <Example id="reference/concurrency/workers/unjoined"/>
+        <Example id="reference/concurrency/workers/deadlock"/>
+
+        <h2>Tiers</h2>
+        <ul>
+            <li>VM: the parent runs on the VM, which awaits its workers. A host chooses where a worker's function runs
+                (<code>FletHostBuilder.RunWorkersOn</code>): on the worker's VM, the default, or on typed IL when the
+                function lowers there (typed, no capture, no await, no static read), each worker with an IL module of
+                its own. <code>worker.tier()</code> says which. Code on typed IL uses the blocking channel operations.</li>
+            <li>typed IL: cannot spawn a worker.</li>
+            <li>native C: a program that spawns a worker or makes a channel is refused whole (<Diag code="FLETC1530"/>).</li>
+            <li>web: refused: <code>Worker</code> has no JavaScript implementation (<Diag code="FLETJS001"/>), and async code is refused as well (<Diag code="FLETJS010"/>).</li>
+        </ul>
+    </Page>;
+}

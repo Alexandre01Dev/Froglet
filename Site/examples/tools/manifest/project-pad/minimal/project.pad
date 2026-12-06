@@ -1,0 +1,5 @@
+// project.pad: this folder is the project 'hello'.
+project hello {
+    version = "0.1.0"
+    include std
+}

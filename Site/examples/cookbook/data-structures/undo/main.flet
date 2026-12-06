@@ -1,0 +1,36 @@
+// Undo and redo: two stacks of the states left behind.
+List<String> undo = []
+List<String> redo = []
+var text = ""
+
+fun edit(next: String) {
+    undo.add(text)
+    redo.clear()
+    text = next
+}
+
+fun undoLast() {
+    if (undo.length > 0) {
+        redo.add(text)
+        text = undo.pop()
+    }
+}
+
+fun redoLast() {
+    if (redo.length > 0) {
+        undo.add(text)
+        text = redo.pop()
+    }
+}
+
+edit("frog")
+edit("frogs")
+edit("frogs jump")
+undoLast()
+undoLast()
+print("[" + text + "]", undo.length, redo.length)
+redoLast()
+print("[" + text + "]")
+edit("frogs sing")
+redoLast()
+print("[" + text + "]", "redo emptied by a new edit:", redo.length == 0)

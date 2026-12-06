@@ -1,0 +1,10 @@
+var counter = 0
+fun count(): Int {
+    counter += 1
+    return counter
+}
+fun main() {
+    var worker = Worker.spawn(count)
+    print(await worker.join())
+}
+main().detach()

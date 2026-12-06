@@ -1,0 +1,126 @@
+// covers: gpu.froglet-gpu-annotation gpu.gpu-annotation gpu.gpu-functions gpu.options-and-env
+// covers: gpu.subset-and-diagnostics
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/items/functions", "reference/items/attributes"]}>
+        <p>
+            An <code>@gpu</code> function runs its one parallel loop on the GPU when there is one, otherwise on every
+            CPU core, with the meaning of the sequential program. The annotation belongs to the package <code>frog.gpu</code>,
+            which a host installs; the API, <code>GpuArray</code> and the host's options are
+            in <Xref page="std/gpu">frog.gpu</Xref>, and how to make a kernel fast in <Xref page="perf/gpu">GPU computing with @gpu</Xref>.
+        </p>
+        <Code text={"gpuAnnotation = \"@\" 'gpu' [ \"(\" gpuOption { \",\" gpuOption } \")\" ] ;\ngpuOption     = ( 'mode' | 'minItems' | 'workgroup' ) \":\" literal ;\ngpuBody       = \"{\" { localDeclaration } parallelLoop \"}\" ;\nparallelLoop  = \"for\" \"(\" IDENT \"in\" expression \"..\" expression \")\" block ;   (* no step *)"}/>
+        <Note>
+            The programs that call an <code>@gpu</code> function are shown with the output the package's own tests check
+            on the VM, typed IL, the CPU cores and the GPU: <code>frog</code> does not install the package, so they
+            do not run in a page.
+        </Note>
+
+        <h2>Activation</h2>
+        <ul>
+            <li><code>use frog.gpu;</code> activates the package's feature, which declares the annotation. The host must
+                have installed the package (<code>FrogGpu.Register</code>), else the <code>use</code> is <Diag code="FLET1601"/>.
+                The commands <code>frog run</code>, <code>frog check</code> and <code>frog build</code> install it for no tier.</li>
+            <li><code>@gpu</code> without an active <code>use frog.gpu</code> is <Diag code="FLET1712"/>. When a file has both
+                problems, only <code>FLET1712</code> is reported.</li>
+            <li>The same body without the annotation is an ordinary sequential function: removing <code>@gpu</code> is
+                the way to run a kernel where the package is absent.</li>
+        </ul>
+        <Example id="reference/gpu/not-installed"/>
+        <Example id="reference/gpu/without-use"/>
+        <Example id="reference/gpu/plain-body"/>
+
+        <h2>Meaning</h2>
+        <ul>
+            <li>The body is local declarations, then exactly one <code>for (i in a..b)</code> loop, then nothing: the
+                parallel loop. Each index is one iteration; the iterations run at the same time, in no order.</li>
+            <li>The locals before the loop (the prologue) are computed once, from the parameters. Inside an iteration,
+                code is sequential: an inner loop runs as long as it needs.</li>
+            <li>The function is called like any other and returns nothing: its results are written into the lists it
+                receives. The result is that of the sequential loop, up to floating-point rounding.</li>
+            <li>An iteration writes its own elements. Writing a variable declared outside the loop, a local of the
+                prologue or a parameter, is <Diag code="FLET1929"/>. Two iterations that write the same element are not
+                detected: the element then holds one of the values.</li>
+            <li><code>continue</code> ends the iteration. <code>break</code> and <code>return</code> at the level of the
+                parallel loop are <Diag code="FLET1920"/>; <code>break</code> and <code>continue</code> work in an inner loop.</li>
+        </ul>
+        <Example id="reference/gpu/saxpy"/>
+        <Example id="reference/gpu/shared-write"/>
+        <Example id="reference/gpu/break-parallel"/>
+
+        <h2>Options</h2>
+        <table>
+            <thead><tr><th>Option</th><th>Default</th><th>Meaning</th></tr></thead>
+            <tbody>
+                <tr><td><code>mode: "auto"</code></td><td>yes</td><td>the CPU below <code>minItems</code> elements; at or above, the GPU is tried, then the per-element times measured on both tiers, transfers included, decide</td></tr>
+                <tr><td><code>mode: "gpu"</code></td><td></td><td>the GPU if there is one, else the CPU</td></tr>
+                <tr><td><code>mode: "cpu"</code></td><td></td><td>always the CPU cores</td></tr>
+                <tr><td><code>mode: "required"</code></td><td></td><td>the GPU, else the call fails with <Diag code="FLET2030"/></td></tr>
+                <tr><td><code>minItems</code></td><td>65536</td><td>the threshold of <code>auto</code></td></tr>
+                <tr><td><code>workgroup</code></td><td>64</td><td>invocations per GPU workgroup, a power of two from 1 to 1024</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>Another mode, or a workgroup out of range, is <Diag code="FLET1931"/>.</li>
+            <li>The environment variable <code>FROG_GPU_MODE</code> (<code>auto</code>, <code>gpu</code>, <code>cpu</code>, <code>required</code>, <code>vm</code>)
+                overrides every annotation. <code>vm</code> runs the original body on the VM: the sequential reference.</li>
+            <li><code>gpuLastTier()</code> says where the last call ran: <code>vm</code>, <code>cpu</code> or <code>gpu</code>.</li>
+        </ul>
+        <Example id="reference/gpu/bad-option"/>
+
+        <h2>The kernel subset</h2>
+        <p>
+            The body is checked when the program compiles; each rejection names the construct and its line.
+        </p>
+        <table>
+            <thead><tr><th>Allowed</th><th>Refused</th></tr></thead>
+            <tbody>
+                <tr><td>parameters <code>Int</code>, <code>Int32</code>, <code>UInt32</code>, <code>Float32</code>, <code>Float</code>, <code>Bool</code>; <code>{"List<Int | Int32 | UInt32 | Float32>"}</code>; <code>GpuArray</code></td><td>other types, <code>ref</code>, nullable, untyped, <code>{"List<Float64>"}</code> (<Diag code="FLET1921"/>); a string (<Diag code="FLET1923"/>)</td></tr>
+                <tr><td>locals of a number type or <code>Bool</code>, initialised where declared</td><td>a list, map or object, made or held (<Diag code="FLET1924"/>)</td></tr>
+                <tr><td><code>if</code>, <code>while</code>, <code>for</code> over a range with a constant step</td><td><code>for</code> over a list, <code>for await</code>, <code>try</code>, <code>throw</code>, <code>defer</code>, actors, workers, futures (<Diag code="FLET1927"/>)</td></tr>
+                <tr><td>arithmetic, comparisons, <code>&amp;&amp;</code>, <code>||</code>, <code>!</code></td><td>a returned value (<Diag code="FLET1922"/>); a closure or local function (<Diag code="FLET1926"/>)</td></tr>
+                <tr><td><code>sqrt sin cos tan exp log pow abs floor ceil min max clamp</code>, <code>Int(…)</code>, <code>Float(…)</code></td><td>any other call, recursion (<Diag code="FLET1925"/>); <code>print</code> and other input/output (<Diag code="FLET1928"/>)</td></tr>
+                <tr><td>a list parameter indexed, <code>xs[i]</code>, or its <code>xs.length</code></td><td>a global, <code>null</code>, another member, a mismatched type or operator (<Diag code="FLET1930"/>)</td></tr>
+            </tbody>
+        </table>
+        <Example id="reference/gpu/float64-list"/>
+        <Example id="reference/gpu/returns-value"/>
+        <Example id="reference/gpu/print-inside"/>
+
+        <h2>Numbers</h2>
+        <ul>
+            <li>On the CPU cores an <code>Int</code> keeps 64 bits and overflow fails with <Diag code="FLET2003"/>, as on the
+                VM; floats are computed in 32 bits, as on the GPU.</li>
+            <li>On the GPU integers are 32 bits and arithmetic wraps modulo 2<sup>32</sup>. A call whose lists, parameters or
+                range do not fit in 32 bits runs on the CPU cores instead: the result does not change.</li>
+        </ul>
+        <Example id="reference/gpu/integers"/>
+
+        <h2>Run-time errors</h2>
+        <ul>
+            <li>The codes are the VM's, on both tiers: an index out of a list <Diag code="FLET2031"/> (the GPU code checks
+                every access), an integer division by zero <Diag code="FLET2002"/>, an overflow <Diag code="FLET2003"/> (CPU
+                only), <code>mode: "required"</code> without a GPU <Diag code="FLET2030"/>.</li>
+        </ul>
+        <Example id="reference/gpu/out-of-range"/>
+
+        <h2>GpuArray</h2>
+        <p>
+            A <code>GpuArray</code> parameter is indexed like a list inside a kernel and stays in GPU memory between calls.
+            Outside a kernel it is read through <code>get</code>, <code>set</code>, <code>toList</code> and <code>length</code>, which
+            copy from the tier that wrote last; a function that receives one has no VM body.
+        </p>
+        <Example id="reference/gpu/gpu-array"/>
+
+        <h2>Platforms and tiers</h2>
+        <ul>
+            <li><code>@gpu</code> and <code>@platform</code> stack in either order: the handler lowers the function before
+                the platform choice, which keeps the <code>@platform</code> (<Xref page="platforms/index">Platforms</Xref>).</li>
+            <li>VM and typed IL, in a host that installed the package: the handler rewrites the body into a call to the
+                package's native <code>gpu</code> module, followed by the original body.</li>
+            <li>native C and web: no GPU tier; <code>frog build</code> refuses <code>use frog.gpu</code> with <Diag code="FLET1601"/>.</li>
+        </ul>
+    </Page>;
+}

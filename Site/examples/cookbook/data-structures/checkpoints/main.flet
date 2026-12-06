@@ -1,0 +1,16 @@
+// A SortedMap answers "which checkpoint did I pass last?" and "what lies between two places?".
+SortedMap<Int, String> checkpoints = SortedMap<Int, String>()
+checkpoints.set(0, "start")
+checkpoints.set(400, "lily pads")
+checkpoints.set(250, "reeds")
+checkpoints.set(900, "finish")
+checkpoints.set(650, "waterfall")
+
+for (metres in [120, 400, 777, 1000]) {
+    var passed = checkpoints.floor(metres)
+    var next = checkpoints.ceiling(metres + 1)
+    var ahead = if (next == null) "nothing" else "${checkpoints.get(next)} at ${next}"
+    print(metres, "m: last", "${checkpoints.get(passed ?? 0)}", "- next", ahead)
+}
+print("between 200 and 700:", checkpoints.range(200, 700))
+print("in order:", checkpoints.first, "to", checkpoints.last)

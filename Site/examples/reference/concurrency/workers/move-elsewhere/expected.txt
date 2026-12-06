@@ -1,0 +1,7 @@
+error FLET1984: 'move' hands a value to another worker, so it is written only where a value crosses: an argument of Worker.spawn, or the value of a WorkerChannel's send or sendBlocking. Here it would change nothing; drop it.
+  --> main.flet:3:17
+  |
+3 |     var other = move numbers
+  |                 ^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

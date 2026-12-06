@@ -1,0 +1,19 @@
+struct Vec { var x: Int = 0 }
+fun move(v: Vec): Vec {
+    v.x += 1                         // changes the parameter's own copy
+    return v                         // copied out
+}
+var a = Vec()
+var b = move(a)
+print(a.x, b.x)
+List<Vec> row = [a, a]               // each slot holds its own copy
+row[0].x = 7                         // changed in place, in the list
+a.x = 9
+print(row, a.x)
+for (v in row) {
+    v.x = 100                        // the loop variable is a copy
+}
+print(row)
+Any held = a                         // copied into an Any variable too
+a.x = 1
+print(held)

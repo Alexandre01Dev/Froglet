@@ -1,0 +1,19 @@
+error FLET1104: Expected a block after 'event declaration'.
+  --> main.flet:2:14
+  |
+2 | on scored(p) when p > 5 {
+  |              ^^^^
+
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:2:19
+  |
+2 | on scored(p) when p > 5 {
+  |                   ^
+
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:2:25
+  |
+2 | on scored(p) when p > 5 {
+  |                         ^
+error: Compilation failed: 3 errors
+  → frog explain FLET1104 shows why, with an example and its fix.

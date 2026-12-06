@@ -1,0 +1,4 @@
+event scored(p: Int)
+on scored(p) when p > 5 {
+    print(p)
+}

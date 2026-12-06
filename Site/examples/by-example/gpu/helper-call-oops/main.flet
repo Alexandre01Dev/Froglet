@@ -1,0 +1,16 @@
+use frog.gpu;
+
+fun smooth(x: Float32): Float32 {
+    return x * x * (3.0 - 2.0 * x);
+}
+
+@gpu(minItems: 0)
+fun ease(ts: List<Float32>) {
+    for (i in 0..ts.length) {
+        ts[i] = smooth(ts[i]);
+    }
+}
+
+List<Float32> ts = [0.0, 0.5, 1.0];
+ease(ts);
+print(ts);

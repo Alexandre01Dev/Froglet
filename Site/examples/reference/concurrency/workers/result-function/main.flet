@@ -1,0 +1,8 @@
+fun makeAdder(): fun(Int): Int {
+    return fun(n: Int): Int => n + 1
+}
+fun main() {
+    var worker = Worker.spawn(makeAdder)
+    var adder = await worker.join()
+}
+main().detach()

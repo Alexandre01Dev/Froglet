@@ -1,0 +1,4 @@
+café 4
+🐸 2
+tab	here 8
+"café 🐸\ttab"

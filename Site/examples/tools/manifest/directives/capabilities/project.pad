@@ -1,0 +1,4 @@
+project page {
+    include std, http
+    capabilities fs
+}

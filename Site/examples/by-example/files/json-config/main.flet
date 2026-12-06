@@ -1,0 +1,9 @@
+include std.fs as fs;
+include std.json as json;
+
+// A settings file read through a read-only grant, decoded into a record.
+record Settings { title: String, width: Int, height: Int, fullscreen: Bool }
+
+var settings = json.decode<Settings>(fs.readText("config/settings.json"))
+print(settings.title, "at", "${settings.width}x${settings.height}")
+print("fullscreen:", settings.fullscreen)

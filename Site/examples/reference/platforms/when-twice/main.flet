@@ -1,0 +1,6 @@
+var corner = when platform {
+    mobile => 12
+    ios => 10
+    desktop => 4
+    _ => 0
+}

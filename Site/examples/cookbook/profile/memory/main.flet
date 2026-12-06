@@ -1,0 +1,24 @@
+include std.memory as memory;
+
+record Sample { id: Int, tag: String }
+
+fun runFrame(frameIndex: Int): Int {
+    var batch: List<Sample> = [];
+    for (i in 0..50) {
+        batch.add(Sample(id: frameIndex * 50 + i, tag: "s-" + str(i)));
+    }
+    return batch.length;
+}
+
+var processed = 0;
+for (f in 0..5) {
+    processed = processed + runFrame(f);
+    // Spend at most 0.5 ms on incremental cycle collection at frame end
+    memory.collectFor(500);
+}
+
+const usedBytes = memory.bytes();
+const pressure = memory.underPressure();
+print("processed: " + str(processed));
+print("bytes tracked: " + str(usedBytes >= 0));
+print("under pressure: " + str(pressure));

@@ -1,0 +1,2 @@
+5 runs, best <= worst: true under a second: true
+result 2666466670000

@@ -1,0 +1,37 @@
+include std.trace as trace;
+
+fun buildIndex(count: Int): Map<String, Int> {
+    var index: Map<String, Int> = {};
+    for (i in 0..count) {
+        index.set("item-" + str(i), i * 3);
+    }
+    return index;
+}
+
+fun sumMatches(index: Map<String, Int>, queries: List<String>): Int {
+    var total = 0;
+    for (q in queries) {
+        const value = index.get(q);
+        if (value != null) {
+            total = total + value;
+        }
+    }
+    return total;
+}
+
+var index: Map<String, Int> = {};
+trace.measure("build-index", fun() {
+    index = buildIndex(400);
+});
+trace.plot("index_entries", index.length);
+
+const queries = ["item-10", "item-200", "item-399", "missing"];
+var total = 0;
+trace.measure("query-batch", fun() {
+    total = sumMatches(index, queries);
+});
+trace.mark("batch-done", "total=" + str(total));
+trace.frame();
+
+print("entries: " + str(index.length));
+print("total: " + str(total));

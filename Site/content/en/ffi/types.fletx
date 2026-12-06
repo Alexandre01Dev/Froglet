@@ -1,0 +1,208 @@
+// covers: ffi.pointer-type ffi.ref-out-parameters ffi.type-mapping-lists ffi.type-mapping-records ffi.type-mapping-scalars
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["ffi/extern-blocks", "reference/items/extern"]}>
+        <p>
+            Every parameter and result of an <code>extern</code> function must have an exact C representation. An
+            untyped parameter defaults to <code>Any</code> and is refused (<Diag code="FLET1852"/>), because C has no
+            tagged runtime value to receive it. This page is the full mapping for calling C from Froglet; the reverse
+            direction (Froglet as a C library) has its own mapping in <Xref page="ffi/c-abi">The C ABI of a Froglet
+            library</Xref>.
+        </p>
+
+        <h2>The type mapping table</h2>
+        <table>
+            <thead>
+                <tr><th>Froglet type</th><th>C parameter</th><th>C result</th><th>Notes</th></tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><code>Bool</code></td>
+                    <td><code>bool</code></td>
+                    <td><code>bool</code></td>
+                    <td>any non-zero returned byte becomes <code>true</code></td>
+                </tr>
+                <tr>
+                    <td><code>Int8</code>, <code>Int16</code>, <code>Int32</code>, <code>Int</code> / <code>Int64</code></td>
+                    <td><code>int8_t</code>, <code>int16_t</code>, <code>int32_t</code>, <code>int64_t</code></td>
+                    <td>same</td>
+                    <td>out-of-range arguments fail with <Diag code="FLET2005"/>, never truncated</td>
+                </tr>
+                <tr>
+                    <td><code>Byte</code> / <code>UInt8</code>, <code>UInt16</code>, <code>UInt32</code>, <code>UInt64</code></td>
+                    <td><code>uint8_t</code>, <code>uint16_t</code>, <code>uint32_t</code>, <code>uint64_t</code></td>
+                    <td>same</td>
+                    <td>a <code>UInt64</code> result above <code>Int64.MaxValue</code> fails with <Diag code="FLET2003"/> on the VM</td>
+                </tr>
+                <tr>
+                    <td><code>CLong</code>, <code>CULong</code></td>
+                    <td><code>long</code>, <code>unsigned long</code></td>
+                    <td>same</td>
+                    <td>64-bit on macOS and Linux, 32-bit on Windows</td>
+                </tr>
+                <tr>
+                    <td><code>Float32</code></td>
+                    <td><code>float</code></td>
+                    <td><code>float</code></td>
+                    <td>never widened to <code>double</code></td>
+                </tr>
+                <tr>
+                    <td><code>Float</code> / <code>Float64</code></td>
+                    <td><code>double</code></td>
+                    <td><code>double</code></td>
+                    <td>IEEE 754 binary64</td>
+                </tr>
+                <tr>
+                    <td><code>Void</code></td>
+                    <td>—</td>
+                    <td><code>void</code></td>
+                    <td>result only; evaluates to <code>null</code> in Froglet</td>
+                </tr>
+                <tr>
+                    <td><code>String</code></td>
+                    <td><code>const char *</code></td>
+                    <td><code>const char *</code></td>
+                    <td>UTF-8, NUL-terminated; <code>NULL</code> result is <Diag code="FLET3105"/></td>
+                </tr>
+                <tr>
+                    <td><code>String?</code></td>
+                    <td><code>const char *</code> (nullable)</td>
+                    <td><code>const char *</code> (nullable)</td>
+                    <td><code>null</code> maps to and from <code>NULL</code></td>
+                </tr>
+                <tr>
+                    <td><code>Pointer</code></td>
+                    <td><code>void *</code></td>
+                    <td><code>void *</code></td>
+                    <td>opaque address; <code>NULL</code> result is <Diag code="FLET3105"/></td>
+                </tr>
+                <tr>
+                    <td><code>Pointer?</code></td>
+                    <td><code>void *</code> (nullable)</td>
+                    <td><code>void *</code> (nullable)</td>
+                    <td><code>null</code> maps to and from <code>NULL</code></td>
+                </tr>
+                <tr>
+                    <td><code>{"List<T>"}</code> (scalar <code>T</code>)</td>
+                    <td><code>T *, size_t</code></td>
+                    <td>—</td>
+                    <td>two C parameters; parameter only</td>
+                </tr>
+                <tr>
+                    <td><code>{"ref xs: List<T>"}</code> (scalar <code>T</code>)</td>
+                    <td><code>T *</code></td>
+                    <td>—</td>
+                    <td>pointer only, no count; parameter only</td>
+                </tr>
+                <tr>
+                    <td><code>ref x: T</code> (scalar or <code>Pointer</code> / <code>Pointer?</code>)</td>
+                    <td><code>T *</code> / <code>void **</code></td>
+                    <td>—</td>
+                    <td>out/in-out parameter, written back on return</td>
+                </tr>
+                <tr>
+                    <td>scalar <code>record</code></td>
+                    <td><code>struct</code> by value</td>
+                    <td><code>struct</code> by value</td>
+                    <td>fields in declaration order with C alignment and padding</td>
+                </tr>
+                <tr>
+                    <td><code>handle H</code> / <code>H?</code></td>
+                    <td><code>T *</code></td>
+                    <td><code>T *</code></td>
+                    <td>owned <code>Disposable</code> pointer; see <Xref page="ffi/handles">Handles</Xref></td>
+                </tr>
+                <tr>
+                    <td><code>ref h: H</code></td>
+                    <td><code>T **</code></td>
+                    <td>—</td>
+                    <td>handle out-parameter (called without <code>ref</code>)</td>
+                </tr>
+            </tbody>
+        </table>
+        <p>
+            Anything outside this table — a class, a map, a function value, a <code>List</code> of strings or pointers,
+            a nested record, an empty record or a record with a <code>String</code>, <code>Pointer</code> or handle
+            field — is refused with <Diag code="FLET1852"/>. A <code>ref String</code> or <code>ref</code> record is
+            refused with <Diag code="FLET1855"/>.
+        </p>
+
+        <h2>Scalars and platform widths</h2>
+        <p>
+            Numeric arguments convert under Froglet's exact-width contracts: passing a value outside the target C type's
+            range throws <Diag code="FLET2005"/> before the call instead of silently truncating. On the VM, <code>Float32</code> values are held as range-checked doubles and rounded when crossing the boundary, while
+            typed IL and native C store them as 32-bit floats, so a computation such as <code>Float32 x = 0.1</code> can
+            differ in its last bits between tiers.
+        </p>
+        <p>
+            C's <code>long</code> and <code>unsigned long</code> are 64 bits on macOS and Linux and 32 bits on 64-bit
+            Windows. Declare them as <code>CLong</code> and <code>CULong</code> (aliases of <code>Int64</code>/<code>UInt64</code> on
+            Unix and <code>Int32</code>/<code>UInt32</code> on Windows): passing a value that needs 64 bits fails with <Diag code="FLET2005"/> on Windows, and reading a <code>CULong</code> as an <code>Int</code> performs a
+            checked conversion. C's <code>size_t</code> maps to <code>UInt64</code> or <code>Int</code> on Froglet's
+            64-bit targets.
+        </p>
+
+        <h2>Out-parameters with ref</h2>
+        <p>
+            A parameter declared <code>ref x: T</code> for a number type, <code>Bool</code>, <code>Pointer</code> or <code>Pointer?</code> becomes <code>T *</code> in C (<code>ref n: Int</code> is <code>int64_t *</code>, <code>ref p: Pointer?</code> is <code>void **</code>). Native C passes the variable's own address; the VM
+            and IL pass a temporary cell and store the result back through the variable's contract when the call returns.
+            If C writes a <code>UInt64</code> above <code>Int64.MaxValue</code>, write-back fails with <Diag code="FLET2003"/>; if C leaves <code>NULL</code> in a <code>ref Pointer</code>, it fails with <Diag code="FLET3105"/>.
+        </p>
+        <Example id="ffi/types/scalars-and-ref"/>
+
+        <h2>Lists and buffers</h2>
+        <p>
+            A <code>{"List<T>"}</code> parameter whose element type <code>T</code> is a scalar always becomes two C
+            arguments: the element pointer <code>T *</code> followed by the count <code>size_t</code>. For example, <code>{"List<Float32>"}</code> is <code>float *, size_t</code>, and an empty list (count 0) may pass <code>NULL</code> as its pointer. The pointer is valid only for the duration of the call; the library may
+            read and write elements in place and those writes are visible in Froglet afterwards on every backend, though
+            the library must never keep, resize or free the pointer.
+        </p>
+        <p>
+            When a C function takes only a pointer (or takes the count in a separate position, such as <code>memset</code> or zlib's <code>compress2</code>), declare the parameter <code>{"ref xs: List<T>"}</code> and
+            pass <code>ref xs</code> at the call site. Froglet passes <code>T *</code> with no implicit count argument.
+        </p>
+        <Example id="ffi/types/list-ref"/>
+        <p>
+            Natively, an exact-width list stores its elements at that exact C width with no copy, which makes vertex
+            buffers and byte buffers zero-copy. Indexed assignment checks the element's range (<Diag code="FLET2005"/> on
+            VM and native, <Diag code="FLET2003"/> on IL). On the VM, <code>add</code> and literals do not range-check
+            immediately, so handing an out-of-range element to C fails with <Diag code="FLET2005"/> on VM and IL, while
+            the C backend refuses storing out-of-range values (<Diag code="FLETC1510"/>).
+        </p>
+
+        <h2>Pointer and Pointer?</h2>
+        <p>
+            <code>Pointer</code> is an opaque <code>void *</code> that only a native function can produce (or a
+            sentinel <code>const</code> inside an extern block). It has no literal, constructor, member or pointer
+            arithmetic: <code>Pointer p = 5</code>, <code>Int a = p</code> and <code>p + 1</code> are compile errors. You
+            can compare pointers, store them in variables, fields or collections, and hand them back to the library. At
+            run time a <code>Pointer</code> is erased to its integer address, which <code>str</code> prints.
+        </p>
+        <p>
+            A <code>NULL</code> returned for a non-nullable <code>Pointer</code> throws <Diag code="FLET3105"/>; declare <code>Pointer?</code> whenever C may return <code>NULL</code> or accept <code>NULL</code>. Use <code>Pointer</code> — never a <Xref page="ffi/handles">handle</Xref> — when a function returns a borrowed
+            pointer it does not hand over to you (such as <code>memset</code> returning its first argument).
+        </p>
+        <Example id="ffi/types/pointer-null"/>
+
+        <h2>Records by value</h2>
+        <p>
+            A <code>record</code> whose fields are all scalar numbers or <code>Bool</code> crosses as a C <code>struct</code> with the same fields in declaration order, laid out according to the platform's C
+            alignment and padding rules:
+        </p>
+        <Code text={"record Vec2 { x: Float, y: Float }\nextern \"physics\" fun integrate(position: Vec2, velocity: Vec2, dt: Float): Vec2"}/>
+        <p>
+            Records pass and return by value according to the platform ABI (for example, homogeneous floating-point
+            aggregates in FP registers on arm64, eightbyte classes on SysV x64, or a hidden return pointer for large
+            structs). Field names do not cross; a returned struct constructs a new Froglet record. Exact-width field
+            contracts run before constructing the record (<code>Color(r: 300)</code> fails with <Diag code="FLET2005"/>),
+            and a <code>UInt64</code> field above <code>Int64.MaxValue</code> in a returned struct fails with <Diag code="FLET2003"/>.
+        </p>
+        <Warning>
+            The C compiler does not see your Froglet declaration. If your record's field order, widths or signedness
+            differ from the C header's <code>struct</code>, the call reads corrupted memory. Check every layout against
+            the header, or verify it with <code>abi_check.c</code> from <Xref page="ffi/bind">frog bind</Xref>.
+        </Warning>
+    </Page>;
+}

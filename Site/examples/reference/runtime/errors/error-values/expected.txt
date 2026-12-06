@@ -1,0 +1,4 @@
+FLET4000 / disk full
+IO / disk full
+Error(IO): disk full
+true

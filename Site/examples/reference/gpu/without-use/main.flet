@@ -1,0 +1,7 @@
+// Without `use frog.gpu`, the annotation is not declared.
+@gpu
+fun double(xs: List<Float32>) {
+    for (i in 0..xs.length) {
+        xs[i] = xs[i] * 2.0;
+    }
+}

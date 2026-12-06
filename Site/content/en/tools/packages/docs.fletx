@@ -1,0 +1,239 @@
+// covers: docs-tooling.docs-package docs-tooling.frogdoc.anchors docs-tooling.frogdoc.archive
+// covers: docs-tooling.frogdoc.callouts docs-tooling.frogdoc.conformance docs-tooling.frogdoc.images
+// covers: docs-tooling.frogdoc.language-tabs docs-tooling.frogdoc.links docs-tooling.frogdoc.markdown
+// covers: docs-tooling.frogdoc.package docs-tooling.frogdoc.tested-code docs-tooling.runnable-fences
+// covers: packages.doc-conventions packages.doc-examples packages.documentation-package toolchain-cli.doc
+include std.dom;
+import site.{Page, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/packages/overview"]}>
+        <p>
+            A package carries its documentation: its README, pages written in Markdown, and an API reference read
+            from its <code>///</code> comments. <code>frog publish</code> puts them under <code>docs/</code> in the
+            archive, as a documentation package, and the registry shows them with its own theme
+            (<Xref page="tools/frogpkg/using">frogpkg's pages</Xref>). <code>frog doc</code> writes the same files
+            without publishing, so an author sees what readers will get.
+        </p>
+
+        <h2>What an author writes</h2>
+        <Code text={"pond/\n  project.pad\n  pond.flet              /// comments on every public declaration\n  README.md              the first page\n  docs/\n    guide.md             more pages, in any sub-folder\n    examples/\n      two_ponds.flet     examples, shown as text\n    frogdoc.json         optional: the order of the pages"}/>
+        <Code text={"// pond.flet\n/// A pond and the frogs in it.\nexport record Pond { name: String, frogs: Int }\n\n/// The total number of frogs in several ponds.\nexport fun total(ponds: List<Pond>): Int { … }"}/>
+        <Code text={"# pond\n\nCounting frogs in ponds. [`total`] adds up several ponds; the [guide](docs/guide.md) says more.\n\n```froglet run\nimport pond.{Pond, grow, total};\nvar north = grow(Pond(name: \"north\", frogs: 3), 2);\nprint(total([north, Pond(name: \"south\", frogs: 4)]));\n```\n\n```output\n9\n```"}/>
+        <ul>
+            <li>The README becomes the page <code>index.md</code>, unless the package
+                writes <code>docs/index.md</code> itself.</li>
+            <li>Every <code>docs/**/*.md</code> is a page, titled by its first <code># heading</code>, else its file
+                name. Without a <code>docs/frogdoc.json</code>, the pages come in the order of their paths, after the
+                index.</li>
+            <li>Every file under <code>docs/examples/</code> is an example, shown as text.</li>
+            <li>A symbol is linked as <code>[`total`]</code> or <code>[`json.quote`]</code>; a relative link may
+                reach only the package's own pages, examples and images.</li>
+            <li>A fence <code>froglet run</code>, followed by an <code>output</code> fence, is a runnable example: <code>frog publish</code> runs
+                it and compares the output, and the registry shows it with a Run
+                button (<Xref page="tools/frogpkg/runnable">runnable examples</Xref>). A
+                plain <code>froglet</code> fence is only shown.</li>
+        </ul>
+
+        <h2>frog doc</h2>
+        <p>
+            In a library's folder, <code>frog doc</code> builds the documentation package
+            into <code>.frog/doc</code> (or <code>--output path</code>) after the registry's own checks, and prints
+            what it holds. Nothing is compiled or run: the symbols are read by the parser. With <code>--json</code> it
+            prints <code>api.json</code> alone. The flags are in <Xref page="tools/frog/publish">frog publish and
+            frog doc</Xref>.
+        </p>
+        <Code text={"frog doc\nDocumentation package of pond 0.1.0\n  in …/pond/.frog/doc\n  2 pages · 1 module · 5 symbols · 1 example\n    index.md  pond\n    guide.md  A guide to ponds\n  frog publish puts the same under docs/ in the archive; the registry shows it on /docs/<name>/<version>/."}/>
+        <p>
+            A package without a README and without pages gets the warning <code>No page: add a README.md or
+            docs/*.md</code>. <code>frog publish --dry-run</code> lists the files the archive will hold,
+            the <code>docs/</code> ones included.
+        </p>
+
+        <h2>The format frog writes</h2>
+        <Code text={"// docs/frogdoc.json\n{\n  \"format\": \"frogdoc/0\",\n  \"package\": {\n    \"name\": \"pond\",\n    \"version\": \"0.1.0\"\n  },\n  \"pages\": [\n    {\n      \"path\": \"index.md\",\n      \"title\": \"pond\"\n    },\n    {\n      \"path\": \"guide.md\",\n      \"title\": \"A guide to ponds\"\n    }\n  ],\n  \"api\": \"api.json\",\n  \"examples\": [\n    {\n      \"path\": \"examples/two_ponds.flet\",\n      \"title\": \"two_ponds\"\n    }\n  ]\n}"}/>
+        <ul>
+            <li><code>pages</code> is the navigation order; a package that writes its
+                own <code>docs/frogdoc.json</code> chooses it, and lists its examples itself.</li>
+            <li><code>api.json</code> is always generated again from the sources, in the
+                model <code>frog-docs-model/1</code>: the package, its modules, and a flat list of items, each with
+                an id such as <code>froglet:pond.total</code>, its kind, signature, summary, parameters, return type,
+                children and source line.</li>
+            <li>Images are png, jpg, gif or webp, never SVG, which can carry script.</li>
+        </ul>
+        <table>
+            <thead><tr><th>Limit</th><th>Value</th></tr></thead>
+            <tbody>
+                <tr><td>pages</td><td>500, of 512 KiB each</td></tr>
+                <tr><td><code>frogdoc.json</code></td><td>256 KiB</td></tr>
+                <tr><td><code>api.json</code></td><td>8 MiB, 20,000 symbols</td></tr>
+                <tr><td>examples</td><td>200, of 64 KiB each</td></tr>
+                <tr><td>images</td><td>200, of 2 MiB each</td></tr>
+                <tr><td>all of <code>docs/</code></td><td>24 MiB</td></tr>
+                <tr><td>a title</td><td>1 to 200 characters, no control character</td></tr>
+                <tr><td>a path</td><td>at most 8 segments of letters, digits, <code>.</code>, <code>_</code> and <code>-</code>; 300 characters</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Text must be UTF-8. An invalid documentation package is refused whole, by <code>frog doc</code>,
+            by <code>frog publish</code> and by the registry, with one of these codes:
+        </p>
+        <table>
+            <thead><tr><th>Code</th><th>When</th></tr></thead>
+            <tbody>
+                <tr><td><code>FD001</code></td><td>no <code>docs/frogdoc.json</code></td></tr>
+                <tr><td><code>FD002</code></td><td>malformed JSON, a wrong shape, a bad title, text that is not UTF-8</td></tr>
+                <tr><td><code>FD003</code></td><td>an unknown format</td></tr>
+                <tr><td><code>FD004</code></td><td>an invalid path</td></tr>
+                <tr><td><code>FD005</code></td><td>a limit exceeded</td></tr>
+                <tr><td><code>FD006</code></td><td>a listed file missing</td></tr>
+                <tr><td><code>FD007</code></td><td>a page listed twice</td></tr>
+                <tr><td><code>FD008</code></td><td>an invalid <code>api.json</code>: its schema, an unknown symbol, a module of another package</td></tr>
+                <tr><td><code>FD009</code></td><td>the documentation of another package or version</td></tr>
+            </tbody>
+        </table>
+        <Code text={"frog doc\nerror: Failed\n  The documentation package is invalid (FD006): the page 'docs/faq.md' is listed but missing.\n  → Run 'frog doc' to see what frog publishes, and fix docs/."}/>
+        <Warning>
+            These are the codes frog checks today, for <code>frogdoc/0</code>. The
+            catalogue of <Xref page="reference/diagnostics/docs">documentation diagnostics</Xref> gives the codes
+            of <code>frogdoc/1</code>, the format of the frog-docs tool, where the same numbers mean other things:
+            there, <code>FD002</code> is a wrong format. A <code>docs/frogdoc.json</code> written
+            as <code>frogdoc/1</code> is refused by frog today: <code>The documentation package is invalid (FD003):
+            unknown format 'frogdoc/1' (this registry reads frogdoc/0).</code>
+        </Warning>
+
+        <h2>The frogdoc/1 format</h2>
+        <p>
+            <Xref page="tools/frog-docs">frog-docs</Xref>, the documentation tool for C, Rust, C# and Froglet
+            libraries, writes version 1 of the format, dated 2026-12-03; an incompatible change will
+            be <code>frogdoc/2</code>. It travels under <code>docs/</code> in a package archive, or alone in
+            a <code>.frogdoc</code> archive.
+        </p>
+        <Code text={"frogdoc.json             the manifest (required)\nindex.md, guide/*.md …   the pages\napi.json                 the API reference (optional), frog-docs-model/1\n_assets/….png            the pages' images (optional)"}/>
+        <table>
+            <thead><tr><th>Field of frogdoc.json</th><th>Rule</th></tr></thead>
+            <tbody>
+                <tr><td><code>format</code></td><td>exactly <code>frogdoc/1</code></td></tr>
+                <tr><td><code>package.name</code>, <code>package.version</code></td><td>required, 1 to 100 characters</td></tr>
+                <tr><td><code>package.summary</code></td><td>optional, one sentence of plain text, at most 300 characters</td></tr>
+                <tr><td><code>package.license</code></td><td>optional, an SPDX expression, at most 100 characters</td></tr>
+                <tr><td><code>package.repository</code></td><td>optional, an <code>http(s)</code> address only</td></tr>
+                <tr><td><code>languages</code></td><td>optional: <code>c</code>, <code>rust</code>, <code>csharp</code>, <code>froglet</code>, <code>cpp</code></td></tr>
+                <tr><td><code>entry</code></td><td>optional: the home page, one of <code>pages</code>; the first page by default</td></tr>
+                <tr><td><code>pages</code></td><td>1 to 500, in navigation order: <code>path</code>, <code>title</code> (1 to 200 characters), an optional <code>group</code> heading whose pages are contiguous</td></tr>
+                <tr><td><code>api</code></td><td>optional: <code>api.json</code></td></tr>
+                <tr><td><code>generator</code></td><td>optional, informative</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>No other field, at any level. Paths are relative, <code>/</code>-separated, each
+                segment <code>[A-Za-z0-9._-]+</code> not starting with <code>.</code>, without <code>..</code>, at
+                most 200 bytes; two paths equal up to case are refused, so a package opens the same on every
+                system.</li>
+            <li>Pages are UTF-8 without a byte order mark, at most 512 KiB each, and 8 MiB for the whole
+                package.</li>
+            <li>A <code>.frogdoc</code> archive is a zip, stored or deflated, with <code>frogdoc.json</code> at its
+                root: no enclosing folder, no symbolic link, at most 2,000 entries and 12.25 MiB unpacked, counted on
+                the bytes read. frog-docs writes the entries sorted, with a fixed date: the same content gives the
+                same bytes, and sources, package, archive and package again give identical bytes.</li>
+        </ul>
+
+        <h3>Pages</h3>
+        <p>
+            CommonMark, with GFM's tables, strikethrough, task lists, footnotes and alerts, and the extensions below.
+            There is no raw HTML: a tag is shown as escaped text, with a warning. Punctuation is never made
+            typographic: the author's text is kept.
+        </p>
+        <Code text={"> [!NOTE]\n> Handles are integers.\n\n> [!WARNING]\n> Never call this from a releaser."}/>
+        <p>
+            Callouts take the kinds <code>NOTE</code>, <code>TIP</code>, <code>IMPORTANT</code>, <code>WARNING</code> and <code>CAUTION</code>;
+            the reader writes their title in its own language.
+            Consecutive code blocks whose info string carries <code>tab</code> form one group of tabs, labelled by
+            their language; a reader without tabs shows them one under the other:
+        </p>
+        <Code text={"```c tab\nfm_account_add(images, 4096);\n```\n```rust tab\nimages.add(4096)?;\n```\n```froglet tab\nimages.add(4096)\n```"}/>
+        <table>
+            <thead><tr><th>Info-string flag</th><th>Meaning</th></tr></thead>
+            <tbody>
+                <tr><td><code>tested</code></td><td>the tool that wrote the package compiled the block</td></tr>
+                <tr><td><code>tested=run</code></td><td>compiled and ran it</td></tr>
+                <tr><td><code>ignore</code></td><td>never compiled</td></tr>
+                <tr><td><code>compile</code></td><td>compiled even when it is not a whole program</td></tr>
+            </tbody>
+        </table>
+        <p>
+            frog-docs writes <code>tested</code> only after a compilation succeeded; an author never writes it by
+            hand. It is the publisher's statement: a registry that wants a guarantee compiles again.
+            The examples of <code>api.json</code> carry the same, as <code>tested</code>: <code>no</code>, <code>compiled</code> or <code>run</code>.
+        </p>
+        <table>
+            <thead><tr><th>Link</th><th>Goes to</th></tr></thead>
+            <tbody>
+                <tr><td><code>[text](other.md)</code>, <code>[text](../guide/x.md#anchor)</code></td><td>another page of the package</td></tr>
+                <tr><td><code>https</code>, <code>http</code>, <code>mailto</code></td><td>outside</td></tr>
+                <tr><td><code>[text](sym:c:fm_account_add)</code></td><td>a symbol of <code>api.json</code>, by id</td></tr>
+                <tr><td><code>[`name`]</code> without a definition</td><td>a symbol, by qualified name, then name, then id; <code>::</code> and <code>.</code> are equivalent</td></tr>
+                <tr><td>inline code that is exactly a symbol's name</td><td>that symbol, unless it is a field or a property</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Any other scheme, such as <code>javascript:</code>, <code>data:</code> or <code>file:</code>, is removed
+            and its text kept. A link to a missing page or an unknown symbol stays text, with a warning.
+        </p>
+        <ul>
+            <li>Heading anchors: the heading in lowercase ASCII, accents removed, letters, digits, <code>_</code> and <code>.</code> kept
+                (not first), any other run replaced by one <code>-</code>, trimmed, at most 80 characters;
+                duplicates get <code>-2</code>, <code>-3</code>; an empty heading gives <code>section</code>; an id
+                starting with <code>fd-</code> gets the prefix <code>x-</code>. Symbol pages
+                reserve <code>parameters</code>, <code>returns</code>, <code>errors</code>, <code>examples</code> and <code>members</code>.</li>
+            <li>Images: <code>![text](_assets/diagram.png)</code>, inside the package, png, jpg, jpeg, gif, webp or
+                avif, at most 1 MiB, with alternative text; never SVG and never an outside address.</li>
+        </ul>
+        <p>
+            Errors refuse the package and warnings let it in: FDW01 raw HTML, FDW02 a removed or broken link, FDW03
+            an unknown symbol, FDW04 an ignored file, FDW05 an image without alternative text. <code>frog-docs
+            validate</code> checks a folder or an archive; its conformance corpus holds valid and invalid packages
+            and archives (a path that escapes, a byte order mark, two paths equal up to case, an SVG image, an
+            unknown field, a future format…), each invalid one with the code a reader must give. The tests of the
+            documentation tooling are in <Xref page="internals/18-testing">testing</Xref>.
+        </p>
+
+        <h2>Runnable fences</h2>
+        <p>
+            The fence <code>froglet run</code> (or <code>flet run</code>) takes options:
+        </p>
+        <ul>
+            <li><code>surface=name</code>: where the example's output goes; <code>console</code> by default and the
+                only one that exists. Another surface, such as <code>native</code>, is kept, not checked, and
+                shown without Run, with a warning from <code>frog publish</code>.</li>
+            <li><code>values=off</code>: after a run, the page does not show the value each line computed.</li>
+        </ul>
+        <Code text={"```froglet run surface=native\nimport pond.{Pond};\n```"}/>
+
+        <h2>Conventions of the repository's packages</h2>
+        <p>
+            Froglet's own packages document themselves the same way, and are a model for a library
+            (<Xref page="build/library">writing a library</Xref>):
+        </p>
+        <table>
+            <thead><tr><th>Page</th><th>Says</th></tr></thead>
+            <tbody>
+                <tr><td><code>README.md</code></td><td>what the package is, a runnable example, its members</td></tr>
+                <tr><td><code>docs/how-it-works.md</code></td><td>the bytes on disk, the path of a write and of a read, what is in memory, the decisions, the limits</td></tr>
+                <tr><td><code>docs/design.md</code>, <code>docs/guarantees.md</code></td><td>for the storage packages: the decisions in full, and what happens to damaged files, a sudden stop, concurrent use</td></tr>
+                <tr><td><code>docs/packages.md</code></td><td>the family: which package rests on which, which to choose</td></tr>
+                <tr><td><code>docs/examples.md</code></td><td>one short example per public declaration, written out from the <code>///</code> comments</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Every public class and function carries a short example in its <code>///</code> comment, each print line
+            ending with a comment giving what it prints. A script writes them out as <code>docs/examples.md</code> as
+            runnable fences, so <code>frog publish</code> runs each one. An example that needs a real folder is
+            shown without Run and checked by the package's tests instead.
+        </p>
+        <Note>
+            The registry renders the pages, builds the API pages and the search index in a background job
+            (<Xref page="tools/frogpkg/operating">operating frogpkg</Xref>).
+        </Note>
+    </Page>;
+}

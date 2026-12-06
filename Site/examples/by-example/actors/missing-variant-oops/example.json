@@ -1,0 +1,1 @@
+{"id":"by-example/actors/missing-variant-oops","expectExit":1,"expectCodes":["FLET1254"]}

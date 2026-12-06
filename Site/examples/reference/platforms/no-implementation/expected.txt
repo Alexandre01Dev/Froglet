@@ -1,0 +1,7 @@
+error FLET4122: 'storageRoot' has no implementation for linux: add a variant '@platform(linux)', a per-platform file, or remove linux from 'platforms' (on linux).
+  --> main.flet:1:21
+  |
+1 | export abstract fun storageRoot(): String
+  |                     ^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

@@ -1,0 +1,7 @@
+error FLET1254: Match on 'Door' is not exhaustive; missing: Lock.
+  --> main.flet:6:5
+  |
+6 |     match (message) {
+  |     ^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

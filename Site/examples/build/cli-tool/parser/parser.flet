@@ -1,0 +1,77 @@
+export record LogEntry {
+    line: Int,
+    level: String,
+    service: String,
+    ms: Int,
+    msg: String
+}
+
+export fun parsePositiveInt(text: String): Result<Int, Error> {
+    if (text.length == 0) {
+        return Err(Error("expected an integer, got empty text"));
+    }
+    const digits = "0123456789";
+    var total = 0;
+    var i = 0;
+    while (i < text.length) {
+        const d = digits.indexOf(text.substring(i, 1));
+        if (d < 0) {
+            return Err(Error("invalid integer '${text}'"));
+        }
+        total = total * 10 + d;
+        i += 1;
+    }
+    return Ok(total);
+}
+
+export fun splitLines(text: String): List<String> {
+    var lines: List<String> = [];
+    var rest = text;
+    while (true) {
+        const nl = rest.indexOf("\n");
+        if (nl < 0) {
+            lines.add(rest);
+            return lines;
+        }
+        lines.add(rest.substring(0, nl));
+        rest = rest.substring(nl + 1, rest.length - nl - 1);
+    }
+    return lines;
+}
+
+fun extractField(line: String, key: String): String? {
+    const marker = key + "=";
+    const pos = line.indexOf(marker);
+    if (pos < 0) {
+        return null;
+    }
+    const start = pos + marker.length;
+    const rest = line.substring(start, line.length - start);
+    if (key == "msg") {
+        return rest.trim();
+    }
+    const sp = rest.indexOf(" ");
+    if (sp < 0) {
+        return rest.trim();
+    }
+    return rest.substring(0, sp);
+}
+
+export fun parseLine(lineNumber: Int, raw: String): Result<LogEntry, Error> {
+    const trimmed = raw.trim();
+    const level = extractField(trimmed, "level");
+    const service = extractField(trimmed, "service");
+    const msText = extractField(trimmed, "ms");
+    const msg = extractField(trimmed, "msg") ?? "";
+    if (level == null || service == null || msText == null) {
+        return Err(Error("line ${lineNumber}: missing level, service, or ms"));
+    }
+    const ms = parsePositiveInt(msText)?;
+    return Ok(LogEntry(
+        line: lineNumber,
+        level: level.toUpper(),
+        service: service,
+        ms: ms,
+        msg: msg
+    ));
+}

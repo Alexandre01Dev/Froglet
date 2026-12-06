@@ -1,0 +1,6 @@
+tags: [all, work, home, ideas]
+Showing 2 of 4 notes
+  #3 Bug triage (pinned=true)
+  #1 Release checklist (pinned=false)
+query 'frog': 1 match
+  #1 Release checklist

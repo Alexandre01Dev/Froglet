@@ -1,0 +1,7 @@
+error FLET1972: then needs a callback of type 'fun(Result<Int, Error>): Void', but this function does not accept a 'Result<Int, Error>'.
+  --> main.flet:1:25
+  |
+1 | Future.resolved(1).then(fun(value: Int) { print(value) })
+  |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

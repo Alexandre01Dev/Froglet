@@ -1,0 +1,20 @@
+// Each iteration writes only its own element. A histogram is written per bin: each bin counts its values.
+use frog.gpu;
+
+@gpu(minItems: 0)
+fun histogram(values: List<Int>, bins: List<Int>, width: Int) {
+    for (b in 0..bins.length) {
+        var count = 0;
+        for (v in 0..values.length) {
+            if (values[v] / width == b) {
+                count += 1;
+            }
+        }
+        bins[b] = count;
+    }
+}
+
+List<Int> ages = [3, 17, 25, 31, 38, 12, 9, 44, 29, 35];
+List<Int> decades = [0, 0, 0, 0, 0];
+histogram(ages, decades, 10);
+print(decades);

@@ -1,0 +1,20 @@
+include std.dom;
+include std.json as json;
+
+record Health { state: String, uptime: Int }
+
+export fun start(): Void {
+    const reply = document.getElementById("reply");
+
+    onMessage(fun(channel: String, payload: String) {
+        if (channel == "status") {
+            const h = json.decode<Health>(payload);
+            reply.textContent = h.state + " (" + str(h.uptime) + "s)";
+        }
+    });
+
+    document.getElementById("check").addEventListener("click", fun(e: Event) {
+        reply.textContent = "Checking...";
+        send("status:get", "{}");
+    });
+}

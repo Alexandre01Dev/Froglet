@@ -1,0 +1,152 @@
+// covers: docs-tooling.docsite.runnable-component docs-tooling.runnable-examples docs-tooling.runnable-workspace
+// covers: registry.runnable-examples registry.runnable.closure registry.runnable.compiled-wasm
+// covers: registry.runnable.hosting registry.runnable.page-behaviour registry.runnable.run-origin
+// covers: registry.runnable.surfaces toolchain-cli.publish-runnable-examples web.runnable-examples
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Planned, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/packages/docs"]}>
+        <p>
+            An example in a package's README or pages can be runnable: frogpkg shows a Run button beside it, and the
+            reader runs it, or edits and runs it, in the browser, with the package and its dependencies. The author
+            opts in for each example. <code>frog publish</code> runs every one first and refuses the publish when
+            one fails or prints something else, so the output a page shows is the output the code gives. The
+            registry itself never runs package code.
+        </p>
+
+        <h2>Writing one</h2>
+        <Code text={"```froglet run\nimport pond.{Pond, total};\nprint(total([Pond(name: \"a\", frogs: 1), Pond(name: \"b\", frogs: 2)]));\n```\n\n```output\n3\n```"}/>
+        <ul>
+            <li>A fence whose info string is <code>froglet run</code> or <code>flet run</code> is runnable. An <code>output</code> fence
+                right after it, blank lines allowed between, is what it prints; the comparison ignores line ends and
+                trailing blanks. Without one, the example only has to run.</li>
+            <li>A plain <code>froglet</code> fence is coloured and never run: use it for code that needs a file
+                system, a network or a desktop.</li>
+            <li>The fence takes <code>surface=name</code> and <code>values=off</code> (<Xref page="tools/packages/docs">runnable
+                fences</Xref>). Only the <code>console</code> surface exists: an example asking for another one is
+                kept, warned about by <code>frog publish</code>, and shown with "This example needs an output this
+                site cannot show yet."</li>
+            <li>A page holds at most 200 examples.</li>
+        </ul>
+
+        <h2>What frog publish checks</h2>
+        <p>
+            Every runnable fence of the root <code>README.md</code> and of <code>docs/**/*.md</code> is compiled and
+            run on the VM against the package as it is about to be published, with a budget of 100,000,000
+            instructions each. Any failure stops the publish, with the page and line:
+        </p>
+        <Code text={"frog publish --dry-run\nerror: Failed\n  The runnable example at README.md:5 prints something else than its ```output block; nothing was published.\n    expected: 10\n    printed:  9⏎\n  → Update the ```output block, or the example."}/>
+        <ul>
+            <li>The examples of a package the browser cannot run, one that declares a capability or native libraries,
+                are shown without Run and not checked.</li>
+            <li>The dependencies come from frog's cache, at the versions the lock pins; when one is missing the
+                message says <code>Run frog install, then publish again</code>.</li>
+            <li>The README is also the page <code>docs/index.md</code>, so its examples are counted twice in the
+                line <code>2 runnable examples checked</code>.</li>
+        </ul>
+
+        <h2>The workspace an example runs in</h2>
+        <p>
+            Whether in the browser or in <code>frog publish</code>, an example is compiled in a small project: a
+            manifest that depends on every package of the closure at its exact version, a <code>frog.lock</code>,
+            each package unpacked under <code>.frog/packages</code>, and the example as <code>main.flet</code>, so
+            its imports resolve exactly as in an installed project. Here is that project for an example of a
+            package <code>words</code>:
+        </p>
+        <Example id="tools/frogpkg/runnable/workspace"/>
+        <ul>
+            <li>Each archive is checked against its published integrity before anything is unpacked: one mismatch
+                refuses the example. Unpacking follows the rules for hostile archives
+                (<Xref page="tools/packages/overview">the archive</Xref>).</li>
+            <li>At most 64 packages and 32 MiB of archives.</li>
+            <li>Only pure Froglet packages run: a package of the closure that declares a capability
+                (<code>net</code>, <code>fs</code>, <code>process</code>, <code>env</code>, <code>ffi</code>, <code>device</code>)
+                or native libraries makes the example not runnable, and the page says why under it.</li>
+        </ul>
+
+        <h2>The closure</h2>
+        <p>
+            The page asks the registry which archives to load:
+        </p>
+        <Code text={"GET /api/v2/packages/words/0.1.0/runnable\n{\n  \"runnable\": true,\n  \"reason\": null,\n  \"packages\": [\n    { \"name\": \"words\", \"version\": \"0.1.0\", \"integrity\": \"sha256:…\", \"url\": \"/v1/packages/words/0.1.0.zip\" }\n  ]\n}"}/>
+        <p>
+            The closure is resolved as frog resolves it: the exact version asked for, the newest allowed versions
+            of its dependencies, without the cooldown, with the integrities the index publishes. The answer is
+            cached a minute per node and may be read from any site. It is not runnable when a package declares a
+            capability or native libraries, when there are more than 64 packages, or when resolution fails.
+        </p>
+
+        <h2>In the page</h2>
+        <ul>
+            <li>A page view loads nothing more. A bar under each example says "Runs in your browser, isolated from
+                this site. Nothing is downloaded until you run or edit.", and the Run button says what the first run
+                downloads.</li>
+            <li>Run, Edit or a click in the code loads, once for the page: the code editor, the runtime frame, the
+                .NET runtime with the compiler, the VM, the standard library and the language server (about 1.9 MB
+                compressed, once for the whole site), and the version's closure. One runtime serves every example
+                of the page; Stop or a time limit replaces it.</li>
+            <li>Runs keep the playground's budgets: instructions, 5 seconds, a cap on the output. The output appears
+                under the block; the author's block is labelled "Expected output".</li>
+            <li>After a run, each line shows in grey the value it assigned: the last one and the number of passes in a
+                loop, all of them on a click. An edit marks them stale; <code>values=off</code> turns them off.</li>
+            <li>Edit turns the block itself into an editor: line numbers, Tab and Shift+Tab, indentation, closing
+                brackets, undo, Ctrl+Enter to run, errors underlined, completion, hovers and signature help from the
+                language server. One editor at a time.</li>
+        </ul>
+        <p>
+            The page and the frames speak the versioned protocol <code>froglet-embed/1</code>:
+            messages <code>init</code>, <code>run</code>, <code>stop</code> and <code>lsp</code>, a single
+            file <code>main.flet</code> of at most 64 KiB, LSP messages of at most 256 KiB. Other sites can embed
+            the same runtime (<Xref page="web/embed">embedding Froglet</Xref>).
+        </p>
+
+        <h2>Hosting the runtime</h2>
+        <p>
+            Run buttons appear only when frogpkg is started with <code>--playground folder</code>, the published
+            playground (<code>dotnet publish Web/Froglet.Playground.Wasm -c Release</code>, its <code>wwwroot</code>).
+            The registry serves it itself:
+        </p>
+        <ul>
+            <li>from <code>/run/b/build/…</code>, where <code>build</code> is 16 hexadecimal digits of a hash of every
+                file's path, size and date, cached for a year; and from <code>/run/path</code> at a stable address
+                for embedding sites, cached five minutes (a day for <code>_framework/</code>);</li>
+            <li>with paths checked segment by segment, only the types <code>.html .js .mjs .json .wasm .dat .css
+                .ttf .woff2 .svg</code>, no symbolic link, Brotli files sent when the reader accepts them.</li>
+        </ul>
+        <p>
+            The runtime frame comes from a run origin, another host than the registry's, so the registry's cookies,
+            storage and pages stay out of its reach:
+        </p>
+        <ul>
+            <li><code>--run-origin https://run.example.org</code> names it: a bare <code>http(s)</code> origin, not
+                the registry's own host ("the frames would share its cookies. Use another host.").</li>
+            <li>A local registry without <code>--public-url</code> uses <code>http://run.localhost:port</code>; a
+                public one without <code>--run-origin</code> keeps its examples static.</li>
+            <li>The run host answers only reads of <code>/run/…</code>, the closure and the archives, with a policy
+                that sandboxes the frame, allows only its own scripts and WebAssembly, connects only to itself (and
+                the archive CDN), and may be framed only by the registry.</li>
+        </ul>
+        <Warning>
+            Without <code>--playground</code>, or on a public registry without a run origin, examples are shown as
+            static code with their expected output, without Run.
+            The other options are in <Xref page="tools/frogpkg/operating">operating frogpkg</Xref>.
+        </Warning>
+
+        <Planned>
+            <ul>
+                <li>A preview surface: a third sandboxed frame showing a page drawn by LilyFrame, or a WebGL2 canvas,
+                    with events beyond text (<code>froglet-embed/2</code>), runs of several files, and runs as one
+                    types.</li>
+                <li>A runnable-example component on frogpkg that depends on LilyFrame, for other sites; its name and
+                    how a LilyFrame preview runs in a browser are open.</li>
+                <li>Running an example without the compiler: compiled at publish time through the C backend and
+                    Emscripten into a few kilobytes of WebAssembly. It waits for the C backend's coverage and for
+                    value tracing in the C runtime (<Xref page="backends/wasm">WebAssembly</Xref>).</li>
+            </ul>
+        </Planned>
+        <Note>
+            The playground of this site works the same way (<Xref page="web/playground">the playground</Xref>).
+        </Note>
+    </Page>;
+}

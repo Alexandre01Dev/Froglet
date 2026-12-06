@@ -1,0 +1,7 @@
+save started
+error FLET2032: A Future failed and nothing awaited it: Disk: no space left for notes
+  --> main.flet:3:11
+  |
+3 |     throw Error("Disk", "no space left for " + name)
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Runtime error

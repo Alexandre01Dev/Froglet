@@ -1,0 +1,8 @@
+// apple is macOS and iOS: macOS is named twice.
+var kernel = when platform {
+    apple => "XNU"
+    macos => "XNU, on a Mac"
+    linux, android => "Linux"
+    windows => "NT"
+}
+print(kernel)

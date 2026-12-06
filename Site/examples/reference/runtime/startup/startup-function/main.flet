@@ -1,0 +1,5 @@
+print("top-level code")
+fun main(): String {
+    print("main() called")
+    return "main's result is printed"
+}

@@ -1,0 +1,25 @@
+export record Note {
+    id: Int,
+    title: String,
+    tag: String,
+    body: String,
+    pinned: Bool
+}
+
+export fun wordCount(text: String): Int {
+    var count = 0;
+    var inWord = false;
+    var i = 0;
+    while (i < text.length) {
+        const ch = text.substring(i, 1);
+        const isSpace = ch == " " || ch == "\n" || ch == "\t" || ch == "\r";
+        if (isSpace) {
+            inWord = false;
+        } else if (!inWord) {
+            count += 1;
+            inWord = true;
+        }
+        i += 1;
+    }
+    return count;
+}

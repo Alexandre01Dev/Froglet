@@ -1,0 +1,7 @@
+error FLET1113: Froglet has no C-style cast: write Int(ratio): a conversion, which fails instead of wrapping.
+  --> main.flet:2:13
+  |
+2 | var whole = (Int) ratio
+  |             ^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1113 shows why, with an example and its fix.

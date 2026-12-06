@@ -1,0 +1,4 @@
+project hello {
+    include std
+    colour = green
+}

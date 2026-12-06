@@ -1,0 +1,5 @@
+fun next(): Int {
+    return count + 1
+}
+print(next())
+Int count = 3

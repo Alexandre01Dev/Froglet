@@ -1,0 +1,7 @@
+spawned, never joined
+error FLET2041: Worker #1 (check) failed and nothing joined it: Negative: cannot check -1
+  --> main.flet:3:15
+  |
+3 |         throw Error("Negative", "cannot check ${n}")
+  |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Runtime error

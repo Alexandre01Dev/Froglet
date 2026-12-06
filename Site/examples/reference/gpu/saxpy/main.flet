@@ -1,0 +1,59 @@
+// frog.gpu, the first steps: a function annotated @gpu runs its `for (i in a..b)` loop in parallel. It runs on
+// the GPU when there is one and the data is large enough, otherwise on the CPU cores; the result is the same.
+use frog.gpu;
+
+// ys[i] = a * xs[i] + ys[i] for every i. Each iteration writes only its own element, so they can all run at once.
+// minItems: 0 lets even these 8 elements go to the GPU (the default, 65,536, keeps small inputs on the CPU).
+@gpu(minItems: 0)
+fun saxpy(a: Float32, xs: List<Float32>, ys: List<Float32>) {
+    for (i in 0..xs.length) {
+        ys[i] = a * xs[i] + ys[i];
+    }
+}
+
+List<Float32> xs = [0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0];
+List<Float32> ys = [1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0];
+saxpy(2.0, xs, ys);
+print(ys); // [2, 3, 4, 5, 7, 8, 9, 10]
+
+// Locals declared before the loop (the prologue) are computed once, from the parameters. Inside an iteration, a
+// loop is ordinary and sequential, and the built-in math functions are available (sqrt, sin, cos, tan, exp, log,
+// pow, abs, floor, ceil, min, max, clamp).
+@gpu(minItems: 0)
+fun lengths(points: List<Float32>, out: List<Float32>) {
+    var count = points.length / 2;
+    for (i in 0..count) {
+        var x = points[2 * i];
+        var y = points[2 * i + 1];
+        out[i] = sqrt(x * x + y * y);
+    }
+}
+
+List<Float32> points = [3.0, 4.0, 6.0, 8.0, 0.0, 2.5];
+List<Float32> out = [0.0, 0.0, 0.0];
+lengths(points, out);
+print(out); // [5, 10, 2.5]
+
+// An iteration can stop early with `continue`; `break` exists only in an inner loop. Here, the first index whose
+// running sum passes a limit, or -1.
+@gpu(minItems: 0)
+fun firstOver(rows: List<Int>, width: Int, limit: Int, found: List<Int>) {
+    for (r in 0..found.length) {
+        found[r] = -1;
+        var sum = 0;
+        for (c in 0..width) {
+            sum += rows[r * width + c];
+            if (sum > limit) {
+                found[r] = c;
+                break;
+            }
+        }
+    }
+}
+
+List<Int> rows = [1, 2, 3, 4,
+                  5, 5, 5, 5,
+                  0, 0, 0, 1];
+List<Int> found = [0, 0, 0];
+firstOver(rows, 4, 5, found);
+print(found); // [2, 1, -1]

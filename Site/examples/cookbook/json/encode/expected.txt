@@ -1,0 +1,2 @@
+{"game":"hop","finished":true,"scores":[{"player":"lily","points":120},{"player":"max","points":95}],"byLevel":{"pond":3,"marsh":1},"winner":"lily"}
+[{"player":"lily","points":120},{"player":"max","points":95}]

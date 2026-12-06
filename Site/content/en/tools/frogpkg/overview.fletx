@@ -1,0 +1,84 @@
+// covers: registry.frogpkg registry.frogpkg.published registry.frogpkg.ui-fletx-moss registry.overview
+// covers: registry.site-design registry.site-in-froglet
+include std.dom;
+import site.{Page, Code, Note, Upcoming, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/packages/overview"]}>
+        <p>
+            frogpkg is Froglet's hosted <Term id="registry">registry</Term> and its site, the way crates.io and
+            docs.rs are Rust's: people search and read packages on the site, <code>frog</code> installs them, and
+            every published version gets its documentation. It is one program, <code>frogpkg</code>, a C# server on
+            ASP.NET Core. It never runs package code.
+        </p>
+
+        <h2>What it gives</h2>
+        <table>
+            <thead><tr><th>For</th><th>What</th></tr></thead>
+            <tbody>
+                <tr><td>readers</td><td>a home page with search, recently updated and most downloaded packages; a page per package and version: README, code, versions, dependencies, dependents, capabilities and what changed since the previous version, size, SHA-256, signature, yank and cooldown state; publisher pages (<Xref page="tools/frogpkg/using">using frogpkg</Xref>)</td></tr>
+                <tr><td>documentation</td><td>each version's documentation package, checked at publish time and shown as guide pages, the API by module, a search and the examples, with Run buttons (<Xref page="tools/packages/docs">documenting a package</Xref>, <Xref page="tools/frogpkg/runnable">runnable examples</Xref>)</td></tr>
+                <tr><td>AI tools</td><td><code>llms.txt</code> for the registry, each package and each version, each page as Markdown, <code>api.json</code> and <code>api.md</code></td></tr>
+                <tr><td>publishers</td><td>accounts, API tokens with scopes, Ed25519 signing keys, owners, yank and restore (<Xref page="tools/frogpkg/publishing">publishing</Xref>, <Xref page="tools/frogpkg/signing">signatures</Xref>, <Xref page="tools/frogpkg/rules">the rules</Xref>)</td></tr>
+                <tr><td><code>frog</code></td><td>protocol v1, which every frog speaks, and v2 under <code>/api/v2</code> (<Xref page="tools/frogpkg/api">the API</Xref>)</td></tr>
+                <tr><td>operators</td><td>one program; SQLite or Postgres; the disk or an S3 bucket; a static copy of v1 for a CDN; backups; jobs shared by every node; health routes (<Xref page="tools/frogpkg/operating">operating frogpkg</Xref>)</td></tr>
+            </tbody>
+        </table>
+
+        <h2>frogpkg and frog registry serve</h2>
+        <p>
+            frog has its own small registry, <code>frog registry serve</code>: no dependency, a folder of archives,
+            tokens in a file, for a team or a laptop (<Xref page="tools/frogpkg/server">the small server</Xref>).
+            Both speak the same protocol v1, so <code>frog add</code>, <code>install</code>, <code>search</code> and <code>publish</code> work
+            the same against either; frogpkg adds the accounts, signatures, site, documentation and storage that
+            grow from one small machine to many.
+        </p>
+        <Code text={"dotnet build Froglet.Registry/Froglet.Registry.csproj -c Release\nfrogpkg admin user add alice                                # prints a one-time password\nfrogpkg admin token add alice --scopes publish,yank,keys    # prints a token, once\nfrogpkg serve\nfrogpkg on http://127.0.0.1:8790/ · store sqlite:… · blobs file:frogpkg-data/blobs\nCtrl+C to stop."}/>
+        <p>
+            It listens on the loopback address only unless told otherwise. <code>frogpkg help</code>, or no command,
+            prints the usage; an unknown command exits with 64, and a wrong argument prints <code>error:
+            message</code> and exits with 1. Pointing frog at it is <code>--registry</code>, <code>FROG_REGISTRY</code> or
+            the manifest's <code>registry</code> line (<Xref page="tools/frog/registry">frog registry</Xref>).
+        </p>
+
+        <h2>The site</h2>
+        <p>
+            The site is rendered on the server, without a framework, a CDN, or any outside font or script. Its look
+            is a set of design tokens (type, an 8 px space grid, radii, neutrals with frog green as the only accent,
+            syntax colours) shared with the documentation tool's theme; light by default, dark through the system's
+            setting or the reader's toggle, readable down to 360 px wide, with reduced motion respected. Froglet
+            code is coloured on the server by the compiler's own lexer. Two small scripts only enrich the pages
+            (copy buttons, the theme toggle, <code>/</code> and Ctrl+K to search): every page works without them,
+            and the content security policy allows only the site's own files.
+        </p>
+
+        <h2>Packages on it</h2>
+        <p>
+            The project's registry holds Froglet's own libraries, each at 0.1.0, signed, with their documentation
+            built: <code>byte_buffer</code>, <code>lz4_block</code>, <code>block_storage</code>, <code>append_log</code>, <code>bounded_cache</code>, <code>file_storage</code>, <code>paged_list</code>, <code>paged_map</code>, <code>paged_queue</code>,
+            and two that bring native libraries, <code>lilyframe_jsbridge</code> and <code>lilyframe_webview</code>.
+            A general piece written for a tool, such as an append-only log or a
+            capped cache, becomes its own package with documentation, examples and tests
+            (<Xref page="perf/paged-collections">paged collections</Xref>). With owner names they become <code>frogengine.name</code>,
+            the old names kept as aliases (<Xref page="tools/packages/names">package
+            names</Xref>).
+        </p>
+
+        <Upcoming branch="feat/frogpkg-ui">
+            <p>
+                The site is rewritten in Froglet: each page a <code>.fletx</code> component rendered on the server,
+                styled by one <code>site.moss</code> sheet, under the same strict content security policy. The first
+                phase reproduces every screen exactly (80 screens at 1280 and 390 pixels wide, light, dark and dark
+                by the system's setting). The second adds suggestions under the search boxes as one types
+                (<code>GET /search/suggest?q=</code>, the first 8 hits) and fixes the header's search field; owner
+                avatars, colouring of every language the registry shows, richer pages and tabs per version come
+                after. It is a large real site in <Xref page="ui/fletx">.fletx</Xref> and MOSS, and a reference for
+                one (<Xref page="ui/site-mode">site mode</Xref>).
+            </p>
+        </Upcoming>
+        <Note>
+            This part describes frogpkg from its sources; frogpkg is built separately from frog
+            (<code>dotnet build</code>), and its outputs on these pages are quoted from them.
+        </Note>
+    </Page>;
+}

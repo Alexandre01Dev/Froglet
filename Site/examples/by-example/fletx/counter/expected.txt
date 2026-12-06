@@ -1,0 +1,6 @@
+console: count is 0
+page:    One more | Clicked 0 times (double: 0)
+(two clicks)
+console: count is 1
+console: count is 2
+page:    One more | Clicked 2 times (double: 4) | Two or more

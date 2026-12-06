@@ -1,0 +1,4 @@
+ok check
+ok test
+FAILED lint: FLET3005 (frog-lint did not run)
+stopped

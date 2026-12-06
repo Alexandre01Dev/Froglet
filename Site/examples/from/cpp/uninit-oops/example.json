@@ -1,0 +1,1 @@
+{"id":"from/cpp/uninit-oops","expectExit":1,"expectCodes":["FLET1234"]}

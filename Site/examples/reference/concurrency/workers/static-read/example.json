@@ -1,0 +1,1 @@
+{"id":"reference/concurrency/workers/static-read","expectExit":1,"expectCodes":["FLET1983"]}

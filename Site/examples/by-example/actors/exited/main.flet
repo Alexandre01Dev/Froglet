@@ -1,0 +1,30 @@
+import std.actors.{ spawn, send, exited, isRunning }
+
+enum Job { Run(Int) }
+
+async fun runner(done: Int, message: Job): Int {
+    match (message) {
+        Job.Run(n) => {
+            if (n == 0) {
+                throw Error("Zero", "cannot run job 0")
+            }
+            print("ran job", n)
+            return done + 1
+        }
+    }
+}
+
+// No supervisor: whoever awaits exited() receives the error that ended the actor.
+fun main() {
+    var jobs = spawn(name: "jobs", initial: 0, handle: runner)
+    await send(jobs, Job.Run(1))
+    await send(jobs, Job.Run(0))
+    try {
+        await exited(jobs)
+    } catch (e) {
+        print("the actor ended:", e.code, "-", e.message)
+    }
+    print("running:", isRunning(jobs))
+}
+
+main().detach()

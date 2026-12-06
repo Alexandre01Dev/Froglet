@@ -1,0 +1,7 @@
+record Team { name: String, members: List<String> }
+List<String> people = ["ana"]
+var team = Team(name: "frogs", members: people)
+people.add("bo")                     // the list is shared, not frozen
+print(team)
+var renamed = team with { name: "toads" }
+print(team.name, renamed.name, renamed.members == team.members)

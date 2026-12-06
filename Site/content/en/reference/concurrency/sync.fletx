@@ -1,0 +1,69 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/concurrency/async"]}>
+        <p>
+            Froglet has no mutex, no lock, no condition variable and no atomic operation. Tasks in one runtime share a
+            thread and take turns only at an <code>await</code>; runtimes on other threads share nothing mutable.
+            What remains to coordinate is order, and that is done with Futures: a semaphore to bound how many tasks
+            are inside a section, a channel to pass values. The types are in <Xref page="std/sync">std.sync</Xref> for
+            one thread and <Xref page="std/workers">std.workers</Xref> between threads.
+        </p>
+
+        <h2>Where tasks interleave</h2>
+        <ul>
+            <li>A task runs without interruption from one <code>await</code> to the next. Code with no <code>await</code> in
+                it, a whole function or a <code>+=</code>, is never interleaved with another task of the same runtime.</li>
+            <li>At an <code>await</code> (and at the start of a <code>then</code> callback) any other ready task may
+                run. A value read before an <code>await</code> may be stale after it.</li>
+            <li>Tasks on other threads never touch this runtime's values, so they cannot interleave with it.</li>
+        </ul>
+        <Example id="reference/concurrency/sync/between-awaits"/>
+
+        <h2>Semaphore</h2>
+        <ul>
+            <li><code>Semaphore(n)</code> holds <code>n</code> permits. <code>acquire()</code> is a <code>{"Future<Permit>"}</code>:
+                complete at once while a permit is free, else when a holder releases one.</li>
+            <li>Waiters are served first in, first out: a release hands the permit to the longest waiter, and no
+                later task can take it first.</li>
+            <li>A <code>Permit</code> is <code>Disposable</code>. Held by <code>using</code>, it is released on every way
+                out of the block, an <code>await</code>, a <code>return</code> or an error included. Releasing it twice
+                releases it once.</li>
+            <li><code>Semaphore(1)</code> is the mutual exclusion of a section that awaits.</li>
+        </ul>
+        <Example id="reference/concurrency/sync/semaphore-section"/>
+        <Example id="reference/concurrency/sync/fifo"/>
+
+        <h2>Channel</h2>
+        <ul>
+            <li>A <code>Channel</code> passes values in the order sent. <code>send</code> hands a value straight to a waiting
+                receiver; a bounded channel makes <code>send</code> wait while full, which slows a producer to its
+                consumer's pace.</li>
+            <li><code>close()</code> ends the waiting receivers, fails the waiting senders with <code>ChannelClosed</code>,
+                and keeps the buffered values readable; <code>for await</code> reads until the channel is closed and
+                empty.</li>
+            <li>A Channel carries <code>Any</code> until classes can take type parameters. A <code>{"WorkerChannel<T>"}</code> has
+                the same surface between workers, with blocking forms for code without a scheduler.</li>
+        </ul>
+
+        <h2>Waiting forever</h2>
+        <p>
+            Within one runtime nothing detects a task that waits for a value nobody will send: once the queue is
+            empty and no timer is left, the entry point returns and the run ends, the waiting task with it, and the
+            exit status is 0. Between workers, a family of runtimes that all wait with nothing in flight fails
+            with <Diag code="FLET2042"/> (<Xref page="reference/concurrency/workers">Workers</Xref>).
+        </p>
+        <Example id="reference/concurrency/sync/never-sent"/>
+
+        <h2>Tiers</h2>
+        <ul>
+            <li>VM: everything on this page. std.sync is Froglet source served with <code>std</code>.</li>
+            <li>typed IL: a module that uses it stays on the VM (<Diag code="FLETIL1407"/>); the blocking operations
+                of a WorkerChannel serve code on typed IL.</li>
+            <li>native C: refused with async code (<Diag code="FLETC1502"/>, <Diag code="FLETC1503"/>).</li>
+            <li>web: refused with async code (<Diag code="FLETJS010"/>).</li>
+        </ul>
+    </Page>;
+}

@@ -1,0 +1,1 @@
+shortest path: 15 steps; 27 cells reached

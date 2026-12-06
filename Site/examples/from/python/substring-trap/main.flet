@@ -1,0 +1,3 @@
+var word = "hello"
+// In Python, word[2:5] is "llo". Here the 5 is a length, and only 3 characters are left.
+print(word.substring(2, 5))

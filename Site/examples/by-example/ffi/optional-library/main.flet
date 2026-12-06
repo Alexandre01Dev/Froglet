@@ -1,0 +1,17 @@
+// A library that may be absent: the failure is a runtime error, caught like any other.
+extern "fasthash" fun fastHash(text: String): Int32
+
+fun slowHash(text: String): Int32 {
+    return text.length
+}
+
+fun hash(text: String): Int32 {
+    try {
+        return fastHash(text)
+    } catch (e: Error) {
+        print("fasthash not found:", e.code)
+        return slowHash(text)
+    }
+}
+
+print(hash("frog"), hash("tadpole"))

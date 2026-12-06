@@ -1,0 +1,13 @@
+include std.memory as memory;
+class Room {
+    var name = ""
+    var next: Room? = null
+}
+for (i in 0..1000) {
+    var hall = Room()
+    var cellar = Room()
+    hall.next = cellar
+    cellar.next = hall               // a cycle of objects: legal
+}
+print("built 1000 cycles")
+print(memory.collect())              // 0 on the VM: .NET reclaims them on its own

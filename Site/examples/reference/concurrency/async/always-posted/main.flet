@@ -1,0 +1,3 @@
+var done = Future.resolved("already complete")
+done.then(fun(r) { print("2. callback:", r) })
+print("1. the code that registered it goes on first")

@@ -1,0 +1,23 @@
+// A kernel in the suite's shape. The suite writes the first line itself
+// (`Int iterationCount = N;`) and reads the global `checksum` after the run.
+Int iterationCount = 200;
+
+fun fib(n: Int): Int {
+    if (n < 2) {
+        return n;
+    }
+    return fib(n - 1) + fib(n - 2);
+}
+
+fun kernel(iterations: Int): Int {
+    Int checksum = 0;
+    Int index = 0;
+    while (index < iterations) {
+        checksum += fib(10 + index % 8);
+        index += 1;
+    }
+    return checksum;
+}
+
+Int checksum = kernel(iterationCount);
+print(checksum)

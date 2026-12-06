@@ -1,0 +1,30 @@
+// try / except / finally
+fun ratio(a: Int, b: Int): Int {
+    if (b == 0) {
+        throw Error("Ratio", "cannot share ${a} among nobody")
+    }
+    return a / b
+}
+
+try {
+    print(ratio(10, 2))
+    print(ratio(10, 0))
+} catch (error) {
+    print("caught", error.code, error.message)
+} finally {
+    print("done")
+}
+
+// A failure the caller must handle is often a value instead: Result, and ? to pass it on.
+fun half(n: Int): Result<Int, String> {
+    if (n % 2 != 0) {
+        return Err("${n} is odd")
+    }
+    return Ok(n / 2)
+}
+
+fun quarter(n: Int): Result<Int, String> {
+    return Ok(half(half(n)?)?)
+}
+
+print(quarter(20), quarter(10))

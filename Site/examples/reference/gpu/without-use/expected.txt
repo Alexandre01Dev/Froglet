@@ -1,0 +1,7 @@
+error FLET1712: Annotation '@gpu' is not declared by any active feature manifest; check the spelling and the corresponding 'use' activation.
+  --> main.flet:2:1
+  |
+2 | @gpu
+  | ^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

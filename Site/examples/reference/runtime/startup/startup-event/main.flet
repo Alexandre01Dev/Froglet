@@ -1,0 +1,4 @@
+event ready()
+on ready() { print("first handler") }
+on ready() { print("second handler") }
+print("top-level code")

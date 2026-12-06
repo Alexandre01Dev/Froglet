@@ -76,6 +76,13 @@ export fun App(): Node {
             record is {diag("FLET1855")}. The full table is in <Xref page="ffi/types">Type mapping across the boundary</Xref>.
         </p>
         <Example id="reference/items/extern/ref-string"/>
+        <p>
+            A <code>List</code> parameter always becomes two C arguments, the pointer to its first element and then
+            its count: declare it so only for a C function that takes both, in that order. For a C function that takes
+            the pointer alone, declare the parameter <code>ref</code> and pass <code>ref list</code>: the pointer is
+            passed without a count, and what C writes through it is seen in the list afterwards.
+        </p>
+        <Example id="reference/items/extern/list-ref"/>
 
         <h2>Blocks</h2>
         <ul>

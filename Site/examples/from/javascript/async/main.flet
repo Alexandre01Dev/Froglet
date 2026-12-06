@@ -1,0 +1,16 @@
+// async and await work as in JavaScript; a Future stands for a Promise.
+async fun fetchScore(player: String): Int {
+    await sleep(10ms)
+    return player.length * 10
+}
+
+async fun main() {
+    var kat = fetchScore("Kat")
+    var momo = fetchScore("Momo")
+    // Both waits overlap, as with Promise.all.
+    print(await kat, await momo)
+}
+
+// Top-level code cannot await: start the async function, and let it finish on its own.
+main().detach()
+print("started")

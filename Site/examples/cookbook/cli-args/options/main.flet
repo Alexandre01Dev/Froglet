@@ -1,0 +1,47 @@
+// Run it with: frog run main.flet --invoke run --arg "--name=lily --rounds=3 --loud"
+event run(options: String)
+
+// Words separated by spaces; each option is --key=value, or --key alone for a switch.
+fun parseOptions(line: String): Map<String, String> {
+    Map<String, String> options = {}
+    var rest = line.trim() + " "
+    var space = rest.indexOf(" ")
+    while (space >= 0) {
+        var word = rest.substring(0, space)
+        rest = rest.substring(space + 1)
+        space = rest.indexOf(" ")
+        if (word.isEmpty) {
+            continue
+        }
+        if (!word.startsWith("--")) {
+            throw Error("Usage", "'${word}' is not an option: write --key=value or --key")
+        }
+        var equals = word.indexOf("=")
+        if (equals < 0) {
+            options[word.substring(2)] = "true"
+        } else {
+            options[word.substring(2, equals - 2)] = word.substring(equals + 1)
+        }
+    }
+    return options
+}
+
+fun greet(line: String) {
+    var options = parseOptions(line)
+    var name = options.get("name", "frog")
+    var greeting = "hello, " + name
+    print(if (options.containsKey("loud")) greeting.toUpper() else greeting)
+}
+
+on run(options) {
+    greet(options)
+}
+
+// The same function, called here with the texts --arg would bring.
+greet("--name=lily --loud")
+greet("")
+try {
+    greet("lily")
+} catch (e: Error) {
+    print(e.code, e.message)
+}

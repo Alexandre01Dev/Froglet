@@ -1,0 +1,11 @@
+include std.memory as memory;
+
+// bytes() before and after: what 100,000 strings cost on this backend.
+var before = memory.bytes()
+List<String> names = []
+for (i in 0..100000) {
+    names.add("frog number ${i}")
+}
+var after = memory.bytes()
+print("more than a megabyte:", after - before > 1000000)
+print(names.length, "names kept")

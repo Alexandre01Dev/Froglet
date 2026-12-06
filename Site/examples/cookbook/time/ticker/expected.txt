@@ -1,0 +1,6 @@
+the ticks start after this line
+tick 1 on time: true
+tick 2 on time: true
+tick 3 on time: true
+tick 4 on time: true
+tick 5 on time: true

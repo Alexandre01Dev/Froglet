@@ -1,0 +1,1 @@
+https://api.example.org/search?q=frogs%20%26%20toads&lang=fr&near=%C3%A9tang

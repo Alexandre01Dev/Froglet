@@ -1,0 +1,12 @@
+include std.json as json;
+
+record Item { name: String, qty: Int }
+record Cart { owner: String, items: List<Item>, coupon: String? }
+
+// encode writes what decode reads back.
+var cart = Cart(owner: "ana", items: [Item(name: "fly", qty: 3), Item(name: "moth", qty: 1)], coupon: null)
+var text = json.encode<Cart>(cart)
+print(text)
+var back = json.decode<Cart>(text)
+print(back.owner, back.items[1], back.coupon ?? "no coupon")
+print(json.encode<Cart>(back) == text)

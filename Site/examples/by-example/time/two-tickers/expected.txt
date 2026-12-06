@@ -1,0 +1,7 @@
+fast 1
+fast 2
+slow 1
+fast 3
+fast 4
+slow 2
+both done

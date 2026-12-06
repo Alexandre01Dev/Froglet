@@ -1,0 +1,19 @@
+record Job { name: String, weight: Int }
+class Tally {
+    var count = 0                    // fields hold immutable values,
+    fun bump() { this.count += 1 }   // and this never escapes: self-contained
+}
+fun work(job: Job, scale: Float, samples: List<Int>, tally: Tally): List<Int> {
+    for (s in samples) { tally.bump() }
+    samples.add(job.weight)
+    return samples                   // handed back without a copy
+}
+fun main() {
+    List<Int> samples = [1, 2, 3]
+    var tally = Tally()
+    var job = Job(name: "sort", weight: 7)     // immutable: copied
+    var worker = Worker.spawn(work, job, 1.5, move samples, move tally)
+    print(await worker.join())
+    print(job.name)                  // still usable: it was copied
+}
+main().detach()

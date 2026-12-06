@@ -1,0 +1,5 @@
+error FLET5004: List literals allocate and are not allowed in a real-time callback.
+  --> main.flet:6:17
+  |
+6 |     var names = ["a", "b"]           // a list literal allocates
+  |                 ^^^^^^^^^^

@@ -1,0 +1,5 @@
+project clock {
+    include std
+    platforms desktop
+    native c
+}

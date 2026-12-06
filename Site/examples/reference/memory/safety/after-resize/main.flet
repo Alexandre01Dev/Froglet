@@ -1,0 +1,6 @@
+fun demo(items: List<Int>) {
+    ref var first = items[0]
+    first += 1                       // fine: before the change
+    items.add(9)                     // the list may move
+    first += 1
+}

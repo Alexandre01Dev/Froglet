@@ -1,0 +1,4 @@
+project settings {
+    include std
+    capability env "FROG_*"
+}

@@ -1,0 +1,2 @@
+4px
+no vibration on this platform

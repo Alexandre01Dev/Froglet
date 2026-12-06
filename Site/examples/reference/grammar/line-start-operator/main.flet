@@ -1,0 +1,7 @@
+var a = 10
+var b = a
+    - 3          // a line that starts with an operator is a statement of its own
+print(b)
+var c = a -
+    3            // after an operator the line goes on
+print(c)

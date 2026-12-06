@@ -1,0 +1,3 @@
+[frog.png, pond.png] 800
+frog.png: 300 bytes; map.png: -1
+removed at close: 2 []

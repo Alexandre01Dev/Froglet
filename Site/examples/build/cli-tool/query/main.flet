@@ -1,0 +1,32 @@
+import query.{Command, Format, parseQuery};
+
+fun formatName(f: Format): String {
+    return match (f) {
+        Format.Text => "text",
+        Format.Json => "json",
+        Format.Csv  => "csv"
+    };
+}
+
+fun commandName(c: Command): String {
+    return match (c) {
+        Command.Summary => "summary",
+        Command.Filter  => "filter",
+        Command.Slow    => "slow"
+    };
+}
+
+var cases: List<List<String>> = [
+    ["summary", "--format text"],
+    ["filter", "--level error --service auth --format csv"],
+    ["slow", "--min-ms 100 --format json"],
+    ["filter", "--min-ms fast"],
+    ["export", ""]
+];
+
+for (c in cases) {
+    match (parseQuery(c[0], c[1])) {
+        Ok(q) => print("ok:  ${commandName(q.command)} level='${q.level}' service='${q.service}' minMs=${q.minMs} format=${formatName(q.format)}"),
+        Err(e) => print("err: ${e.message}")
+    }
+}

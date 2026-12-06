@@ -1,0 +1,1 @@
+{"id":"reference/runtime/realtime/transitive","run":false,"reason":"game.update is a real-time event declared by the game engine's host (its core module); frog run declares no real-time event, so this program is FLET1262 there. The message shown is the compiler's message for this rule, read from its source, not a run."}

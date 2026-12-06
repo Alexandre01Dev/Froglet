@@ -1,0 +1,64 @@
+// A pool of workers takes jobs from one channel and sends results to another.
+record Job { id: Int, text: String }
+record Done { id: Int, words: Int }
+
+fun countWords(text: String): Int {
+    var count = 0
+    var inWord = false
+    for (i in 0..text.length) {
+        var space = text.substring(i, 1) == " "
+        if (!space && !inWord) {
+            count += 1
+        }
+        inWord = !space
+    }
+    return count
+}
+
+// Each worker takes jobs until the channel is closed and empty: receive then throws ChannelClosed.
+fun work(jobs: WorkerChannel<Job>, results: WorkerChannel<Done>): Int {
+    var handled = 0
+    while (true) {
+        try {
+            var job = await jobs.receive()
+            await results.send(Done(id: job.id, words: countWords(job.text)))
+            handled += 1
+        } catch (e: Error) {
+            if (e.code != "ChannelClosed") {
+                throw e
+            }
+            return handled
+        }
+    }
+}
+
+fun main() {
+    var jobs = WorkerChannel<Job>(capacity: 4)
+    var results = WorkerChannel<Done>()
+    List<Worker<Int>> pool = []
+    for (n in 0..3) {
+        pool.add(Worker.spawn(work, jobs, results))
+    }
+    List<String> texts = ["the pond is wide", "a frog", "it sits it waits it sings", "green", "lily pads float on the water", "night"]
+    for (i in 0..texts.length) {
+        await jobs.send(Job(id: i, text: texts[i]))
+    }
+    jobs.close()
+
+    // Results arrive in the order the workers finish them: put them back in the order of the jobs.
+    Map<Int, Int> words = {}
+    for (i in 0..texts.length) {
+        var done = await results.receive()
+        words[done.id] = done.words
+    }
+    var handled = 0
+    for (worker in pool) {
+        handled += await worker.join()
+    }
+    for (i in 0..texts.length) {
+        print(i, words[i], texts[i])
+    }
+    print(handled, "jobs handled by", pool.length, "workers")
+}
+
+main().detach()

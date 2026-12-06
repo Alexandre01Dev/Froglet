@@ -1,0 +1,34 @@
+include std.process as process;
+
+// The last commits of the repository the program runs in, read into records.
+record Commit { hash: String, date: String, subject: String }
+
+fun field(line: String, index: Int): String {
+    var rest = line
+    for (i in 0..index) {
+        rest = rest.substring(rest.indexOf("\t") + 1)
+    }
+    var tab = rest.indexOf("\t")
+    return if (tab < 0) rest else rest.substring(0, tab)
+}
+
+fun lastCommits(count: Int): List<Commit> {
+    // %h: short hash, %ad: date, %s: subject, separated by tabs, which a subject does not hold.
+    var text = process.output("git", ["log", "-${count}", "--date=short", "--format=%h%x09%ad%x09%s"])
+    List<Commit> commits = []
+    var rest = text
+    var end = rest.indexOf("\n")
+    while (end >= 0) {
+        var line = rest.substring(0, end)
+        commits.add(Commit(hash: field(line, 0), date: field(line, 1), subject: field(line, 2)))
+        rest = rest.substring(end + 1)
+        end = rest.indexOf("\n")
+    }
+    return commits
+}
+
+var branch = process.output("git", ["rev-parse", "--abbrev-ref", "HEAD"]).trim()
+print("on branch", branch)
+for (commit in lastCommits(3)) {
+    print(commit.date, commit.hash, commit.subject)
+}

@@ -1,0 +1,1 @@
+{"id":"by-example/fletx/wrong-prop-oops","expectExit":1,"expectCodes":["FLET1216"]}

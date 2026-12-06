@@ -1,0 +1,36 @@
+// The first of two Futures to complete wins; the timer that lost is cancelled.
+async fun slowJob(): String {
+    await sleep(300ms)
+    return "job result"
+}
+
+fun withTimeout(job: Future<String>, limit: Duration): Future<String> {
+    return Future.from(fun(complete: fun(Result<String, Error>): Void) {
+        var done = false
+        var timer = sleep(limit)
+        timer.then(fun(r) {
+            if (!done) {
+                done = true
+                complete(Err(Error("Timeout", "no answer within the limit")))
+            }
+        })
+        job.then(fun(r) {
+            if (!done) {
+                done = true
+                timer.cancel()
+                complete(r)
+            }
+        })
+    })
+}
+
+fun main() {
+    print(await withTimeout(slowJob(), 500ms))
+    try {
+        print(await withTimeout(slowJob(), 100ms))
+    } catch (e) {
+        print("caught", e.code, "-", e.message)
+    }
+}
+
+main().detach()

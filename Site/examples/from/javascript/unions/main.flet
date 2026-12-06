@@ -1,0 +1,18 @@
+// TypeScript: type Shape = { kind: "circle", r: number } | { kind: "rect", w: number, h: number }
+enum Shape {
+    Circle(Float),
+    Rect(Float, Float)
+}
+
+fun area(shape: Shape): Float {
+    // A match must handle every variant: forgetting one does not compile.
+    return match (shape) {
+        Shape.Circle(r) => 3.14159 * r * r,
+        Shape.Rect(w, h) => w * h
+    }
+}
+
+List<Shape> shapes = [Shape.Circle(1.0), Shape.Rect(2.0, 3.0)]
+for (shape in shapes) {
+    print(shape, area(shape).toFixed(2))
+}

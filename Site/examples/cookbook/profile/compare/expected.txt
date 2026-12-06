@@ -1,0 +1,2 @@
+same hits: true (100)
+measured both: true

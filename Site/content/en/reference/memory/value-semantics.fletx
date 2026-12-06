@@ -1,0 +1,96 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/memory/model"]}>
+        <p>
+            A type is either a value type, whose values are copied or never change, or a reference type, whose values
+            are shared: assigning, passing, storing or capturing one gives a second name for the same thing. The
+            kind follows from the type; no syntax chooses it.
+        </p>
+
+        <h2>Which types are which</h2>
+        <table>
+            <thead><tr><th>Type</th><th>Kind</th><th><code>==</code> compares</th></tr></thead>
+            <tbody>
+                <tr><td><code>Bool</code>, the numbers, <code>Duration</code>, <code>Angle</code>, <code>Length</code>, <code>null</code></td><td>value</td><td>the value</td></tr>
+                <tr><td><code>String</code></td><td>value: a String never changes; its methods return new Strings</td><td>the text</td></tr>
+                <tr><td>a <code>struct</code></td><td>value, copied (below)</td><td>the fields, or its <code>equals</code></td></tr>
+                <tr><td>a <code>record</code>, an <code>enum</code>, <code>Optional</code>, <code>Result</code>, <code>PersistentList</code>, <code>PersistentMap</code></td><td>value: immutable, shared without a copy</td><td>the fields, the variant and payload, the elements</td></tr>
+                <tr><td>a newtype</td><td>as its underlying type</td><td>as its underlying type</td></tr>
+                <tr><td>a <code>class</code></td><td>reference</td><td>identity, or its <code>equals</code></td></tr>
+                <tr><td><code>List</code>, <code>Map</code>, <code>Set</code>, <code>Deque</code>, <code>PriorityQueue</code>, <code>SortedSet</code>, <code>SortedMap</code>, <code>SlotMap</code></td><td>reference</td><td>identity</td></tr>
+                <tr><td>a function value, a <code>Future</code>, a native object</td><td>reference</td><td>identity</td></tr>
+            </tbody>
+        </table>
+        <Example id="reference/memory/value-semantics/kinds"/>
+
+        <h2>Where a struct is copied</h2>
+        <p>
+            A struct value is copied wherever it is given a new home: a variable's declaration or assignment
+            (a variable of the struct's type or of type <code>Any</code>), an argument that is not <code>ref</code>, a
+            returned value, a field of an object, an element stored in a collection, the variable of
+            a <code>for</code> loop. A change through one copy is never seen through another.
+        </p>
+        <ul>
+            <li>An element read and changed in place, <code>row[0].x = 7</code>, changes the element in the collection.</li>
+            <li>A <code>ref</code> parameter or alias reaches the original (<Xref page="reference/memory/safety">Reference safety</Xref>).</li>
+            <li>A method changes the struct it is called on.</li>
+        </ul>
+        <Example id="reference/memory/value-semantics/struct-copies"/>
+        <Warning>
+            A struct converted to an interface type is not copied: a parameter or a variable of an interface type
+            holds the struct itself, and a method called through it changes the original, on the VM and in typed IL
+            alike. The specification says a non-<code>ref</code> argument is a copy. Do not rely on either: copy the struct
+            into a local first when the difference matters.
+        </Warning>
+        <Example id="reference/memory/value-semantics/struct-interface"/>
+
+        <h2>Immutable values</h2>
+        <p>
+            Records, enums and the persistent collections never change after they are built, so sharing them is the
+            same as copying them, and they pass without a copy. A record field cannot be assigned or passed
+            by <code>ref</code> (<Diag code="FLET1274"/>); <code>with</code> makes an updated record
+            (<Xref page="reference/expressions/with">with expressions</Xref>).
+        </p>
+        <p>
+            The immutability is shallow: a record field that holds a List, a Map or an object holds a reference,
+            and a change to that collection or object is seen through every record that holds it. A struct inside a
+            record keeps its copies.
+        </p>
+        <Example id="reference/memory/value-semantics/records-shallow"/>
+        <Example id="reference/memory/value-semantics/record-field"/>
+
+        <h2>Closures</h2>
+        <p>
+            A lambda or local function captures the outer variables themselves, not their values: it sees later
+            writes to them, its own writes are seen outside, and two closures over one variable share it, even after
+            the function that declared it returned. Each turn of a <code>for</code> loop has a variable of its own,
+            and so has a local declaration reached again. A closure belongs to the runtime that made it: it cannot
+            be called in another runtime, nor sent to a worker
+            (<Xref page="reference/expressions/lambdas">Lambdas and closures</Xref>).
+        </p>
+        <Example id="reference/memory/value-semantics/captures"/>
+
+        <h2>Sharing across threads</h2>
+        <p>
+            Workers share nothing mutable. A value that crosses to another worker is copied when it is immutable,
+            moved with <code>move</code> when it is a mutable collection its sender gives up, and refused otherwise
+            (<Xref page="reference/concurrency/workers">Workers</Xref>).
+        </p>
+
+        <h2>Tiers</h2>
+        <ul>
+            <li>VM: a value is a 24-byte slot; objects and collections are .NET objects, and structs are copied at
+                the places above.</li>
+            <li>typed IL: numbers and Bools unboxed, records as .NET structs, structs as value types where they are
+                safe; the same copies.</li>
+            <li>native C: a value is a 16-byte tagged union; a struct is a C value. Objects, records and closures
+                live in counted cells (<Xref page="reference/memory/reference-counting">Reference counting and cycles</Xref>).
+                Some uses of structs are refused (<Diag code="FLETC1502"/>, see <Xref page="reference/items/structs">Structs</Xref>).</li>
+            <li>web: Ints are JavaScript numbers or BigInts, Strings JavaScript strings;
+                classes and structs are refused (<Diag code="FLETJS002"/>).</li>
+        </ul>
+    </Page>;
+}

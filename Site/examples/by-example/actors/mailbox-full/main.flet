@@ -1,0 +1,24 @@
+import std.actors.{ spawn, trySend, stop }
+
+enum Log { Line(String) }
+
+async fun writer(count: Int, message: Log): Int {
+    match (message) {
+        Log.Line(text) => {
+            await sleep(100ms)
+            print("wrote", text)
+            return count + 1
+        }
+    }
+}
+
+// A mailbox of 2: trySend answers false instead of waiting once it is full.
+fun main() {
+    var log = spawn(name: "log", initial: 0, handle: writer, capacity: 2)
+    for (n in 1..6) {
+        print("line", n, "accepted:", trySend(log, Log.Line("line ${n}")))
+    }
+    await stop(log)
+}
+
+main().detach()

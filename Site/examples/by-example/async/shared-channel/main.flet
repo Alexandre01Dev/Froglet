@@ -1,0 +1,25 @@
+import std.sync.{ Channel, Received };
+
+// Two workers read one channel: each value goes to one of them, the longest waiter first.
+var orders = Channel()
+
+async fun cook(name: String) {
+    for await (order in orders) {
+        print(name, "cooks", order)
+        await sleep(100ms)
+    }
+    print(name, "goes home")
+}
+
+fun main() {
+    var anna = cook("Anna")
+    var ben = cook("Ben")
+    for (dish in ["soup", "salad", "pie"]) {
+        await orders.send(dish)
+    }
+    orders.close()
+    await anna
+    await ben
+}
+
+main().detach()

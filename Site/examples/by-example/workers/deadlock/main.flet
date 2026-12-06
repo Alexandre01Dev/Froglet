@@ -1,0 +1,13 @@
+// The worker waits for a value nobody sends, and main waits for the worker.
+fun wait(inbox: WorkerChannel<Int>): Int {
+    return await inbox.receive()
+}
+
+fun main() {
+    var inbox = WorkerChannel<Int>()
+    var worker = Worker.spawn(wait, inbox)
+    print("joining")
+    print(await worker.join())
+}
+
+main().detach()

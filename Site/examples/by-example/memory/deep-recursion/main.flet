@@ -1,0 +1,10 @@
+// The virtual machine keeps its call frames in memory, not on the thread's stack:
+// a recursion 100,000 calls deep is fine.
+fun depth(n: Int): Int {
+    if (n == 0) {
+        return 0
+    }
+    return depth(n - 1) + 1
+}
+
+print(depth(100000))

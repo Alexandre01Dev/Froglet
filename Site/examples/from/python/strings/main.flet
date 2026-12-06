@@ -1,0 +1,15 @@
+var name = "Ribbit"
+var score = 42
+
+// f"{name} has {score} points"
+print("${name} has ${score} points")
+
+// name[1:4] is a start and an END; substring takes a start and a LENGTH.
+print(name.substring(1, 3))
+// name[2:]
+print(name.substring(2))
+// name.upper(), "bit" in name, name.find("b")
+print(name.toUpper(), name.contains("bit"), name.indexOf("b"))
+// len(name)
+print(name.length, len(name))
+// "-".join(...) and "a,b".split(",") do not exist: see the module example below.

@@ -1,0 +1,45 @@
+include std.json as json;
+
+// Write a parsed document again, one member per line, indented by two spaces.
+fun pretty(value: Json, indent: String): String {
+    var inner = indent + "  "
+    if (value.isObject) {
+        if (value.length == 0) {
+            return "{}"
+        }
+        var text = "{\n"
+        var first = true
+        for (name in value.keys()) {
+            if (!first) {
+                text += ",\n"
+            }
+            var member = value.get(name)
+            if (member != null) {
+                text += inner + json.quote(name) + ": " + pretty(member, inner)
+            }
+            first = false
+        }
+        return text + "\n" + indent + "}"
+    }
+    if (value.isArray) {
+        if (value.length == 0) {
+            return "[]"
+        }
+        var text = "[\n"
+        var first = true
+        for (element in value.items()) {
+            if (!first) {
+                text += ",\n"
+            }
+            text += inner + pretty(element, inner)
+            first = false
+        }
+        return text + "\n" + indent + "]"
+    }
+    if (value.isString) {
+        return json.quote(value.text)
+    }
+    return value.text
+}
+
+print(pretty(json.parse("{\"name\":\"lily\",\"age\":3,\"friends\":[\"max\",\"ana\"],\"home\":{\"pond\":\"north\",\"depth\":1.5},\"tags\":[],\"owner\":null}"), ""))

@@ -1,0 +1,45 @@
+// The C library's clock, in seconds since 1970-01-01 UTC. Windows exports it as _time64.
+extern "c" fun posixTime(out: Pointer?): Int as "time"
+extern "c" fun windowsTime(out: Pointer?): Int as "_time64"
+
+fun unixSeconds(): Int {
+    return when platform {
+        windows => windowsTime(null)
+        macos, linux => posixTime(null)
+    }
+}
+
+record Date { year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int }
+
+fun floorDiv(a: Int, b: Int): Int {
+    var q = a / b
+    return if (a % b < 0) q - 1 else q
+}
+
+// Days since 1970 to a calendar date (proleptic Gregorian, UTC).
+fun dateOf(unix: Int): Date {
+    var days = floorDiv(unix, 86400)
+    var rest = unix - days * 86400
+    var z = days + 719468
+    var era = floorDiv(z, 146097)
+    var doe = z - era * 146097
+    var yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    var doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    var mp = (5 * doy + 2) / 153
+    var day = doy - (153 * mp + 2) / 5 + 1
+    var month = if (mp < 10) mp + 3 else mp - 9
+    var year = yoe + era * 400 + (if (month <= 2) 1 else 0)
+    return Date(year: year, month: month, day: day, hour: rest / 3600, minute: rest / 60 % 60, second: rest % 60)
+}
+
+fun pad(n: Int): String {
+    return if (n < 10) "0${n}" else str(n)
+}
+
+fun iso(d: Date): String {
+    return "${d.year}-${pad(d.month)}-${pad(d.day)}T${pad(d.hour)}:${pad(d.minute)}:${pad(d.second)}Z"
+}
+
+print(iso(dateOf(0)), iso(dateOf(951782400)), iso(dateOf(1765000000)))
+var today = dateOf(unixSeconds())
+print("this year is at least 2026:", today.year >= 2026)

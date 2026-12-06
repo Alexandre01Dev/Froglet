@@ -1,0 +1,9 @@
+// Replaceable input boundary: swaps to std.fs.readText when feat/caps-grants lands.
+export fun sampleLog(): String {
+    return "level=INFO service=api ms=18 msg=health ok\n" +
+           "level=WARN service=auth ms=95 msg=slow lookup\n" +
+           "level=ERROR service=auth ms=142 msg=token expired\n" +
+           "level=INFO service=billing ms=210 msg=invoice sent\n" +
+           "malformed line ignored\n" +
+           "level=ERROR service=api ms=44 msg=bad payload";
+}

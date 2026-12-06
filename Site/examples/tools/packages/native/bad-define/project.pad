@@ -1,0 +1,5 @@
+project fnv {
+    include std
+    capabilities ffi
+    native fnv { source = "csrc", files = ["fnv1a.c"], defines = ["-O3"] }
+}

@@ -1,0 +1,5 @@
+async fun load(): Int {
+    return 42
+}
+load().then(fun(result) { print("then:", result) })
+print("the top-level code ends here")

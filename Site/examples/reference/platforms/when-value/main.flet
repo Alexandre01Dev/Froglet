@@ -1,0 +1,10 @@
+var corner = when platform {
+    ios => 12px
+    android => 8px
+    desktop, web => 4px
+}
+print(corner)
+when platform {
+    mobile => { print("vibrate") }
+    _ => { print("no vibration on this platform") }
+}

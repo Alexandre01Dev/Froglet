@@ -1,0 +1,21 @@
+include std.process as process;
+
+// Without -f, curl succeeds on any status. -w writes the status after the body, on a line of its own.
+record Answer { status: Int, body: String }
+
+fun request(method: String, url: String): Answer {
+    var raw = process.output("curl", ["-s", "--max-time", "10", "-X", method, "-w", "\n%{http_code}", url])
+    var cut = raw.length - 4
+    var code = 0
+    for (i in cut + 1..raw.length) {
+        code = code * 10 + "0123456789".indexOf(raw.substring(i, 1))
+    }
+    return Answer(status: code, body: raw.substring(0, cut))
+}
+
+for (path in ["/notes/1", "/notes/42", "/nowhere"]) {
+    var answer = request("GET", "http://127.0.0.1:8090" + path)
+    print(path, answer.status, answer.body)
+}
+var deleted = request("DELETE", "http://127.0.0.1:8090/notes/1")
+print("DELETE", deleted.status, "[" + deleted.body + "]")

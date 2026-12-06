@@ -1,0 +1,85 @@
+// covers: editors.vscode editors.vscode-lsp-out-of-box editors.vscode.code-actions
+// covers: editors.vscode.commands editors.vscode.debugging editors.vscode.extension
+// covers: editors.vscode.formatting editors.vscode.grammars editors.vscode.icons
+// covers: editors.vscode.language-configuration editors.vscode.language-packages editors.vscode.lsp-client
+// covers: editors.vscode.moss editors.vscode.project-pad-fallback editors.vscode.readonly-contracts
+// covers: editors.vscode.run editors.vscode.server-resolution editors.vscode.settings
+// covers: editors.vscode.snippets editors.vscode.workspace-trust
+include std.dom;
+import site.{Page, Code, Note, Warning, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/editors/overview"]}>
+        <p>The VS Code extension (<code>frogengine.froglet-language</code>, display name <em>Froglet Language</em>, version 0.9.0, requiring VS Code 1.90.0 or newer) pairs a thin LSP client for <code>froglet-lsp</code> with TextMate grammars, 46 snippets, a re-indenter, a Run command and a built-in debugger client. Its old client-side indexer and type checker were removed once <code>froglet-lsp</code> reached parity (see <Xref page="history/tried-and-dropped">Tried and dropped</Xref>).</p>
+
+        <h2>Installing and starting</h2>
+        <p>Install the extension with <code>frog setup --only vscode</code> (<Xref page="tools/frog/setup">frog setup, doctor and update</Xref>), from the command line, or from the Extensions view (<em>...</em> &gt; <em>Install from VSIX...</em>):</p>
+        <Code text={"code --install-extension froglet-language-0.9.0.vsix"}/>
+        <p>The <code>.vsix</code> (~4 MB) bundles a portable copy of <code>froglet-lsp</code> under <code>server/FrogletLanguageServer.dll</code>, so diagnostics, completion, hover and navigation work out of the box as soon as the .NET 10 runtime is installed. Running a file needs <code>dotnet</code> plus either a <code>Core/Core.csproj</code> above the file or <code>frog</code>; debugging needs <code>frog</code>.</p>
+        <p>The extension activates automatically when you open a <code>froglet</code>, <code>froglet-interface</code>, <code>froglet-project</code>, <code>fletx</code>, <code>moss</code> or <code>dialogue</code> file, when a workspace contains <code>.froglet/languages/*/language.json</code>, or when you run or debug Froglet code. To build and package from a checkout, run <code>npm run generate</code>, <code>npm test</code>, <code>npm run check</code> and <code>npm run package</code> (which runs <code>bundle-server</code> using <code>dotnet publish</code>; pass extra MSBuild flags after <code>--</code>, such as <code>-p:FrogletLspMoss=false</code>). See <Xref page="internals/18-testing">Testing Froglet</Xref> for the unit and end-to-end test suites.</p>
+
+        <h2>Language server resolution</h2>
+        <p>The client (id <code>froglet-lsp</code>, output channel <em>Froglet Language Server</em>, stdio transport) resolves the server in order and logs the chosen command and origin to its output channel:</p>
+        <ol>
+            <li>Workspace value of <code>froglet.lsp.path</code> (trusted folder and one-time modal consent only).</li>
+            <li>User value of <code>froglet.lsp.path</code> (accepts a launcher, <code>FrogletLanguageServer.dll</code> or a folder).</li>
+            <li><code>FROGLET_LSP</code> environment variable.</li>
+            <li><code>froglet-lsp</code> then <code>FrogletLanguageServer</code> on absolute <code>PATH</code> entries (trying <code>.exe</code> and <code>.cmd</code> on Windows), and on macOS/Linux the login shell's <code>PATH</code> (<code>$SHELL -lc</code>, 2-second timeout).</li>
+            <li>A repository build (<code>Tools/FrogletLanguageServer/bin/{"{Debug,Release}"}/net10.0/FrogletLanguageServer.dll</code> beside <code>Froglet.sln</code>, trusted folder and consent only).</li>
+            <li>The extension's bundled <code>server/FrogletLanguageServer.dll</code>.</li>
+        </ol>
+        <p>Before launching a <code>.dll</code> through <code>dotnet</code>, the extension runs a pre-flight check against <code>dotnet --list-runtimes</code> and the server's <code>runtimeconfig.json</code>. When the server or runtime is missing, a notification offers action buttons: <em>Choose the Server...</em>, <em>Open Settings</em>, <em>Get .NET</em>, and (in a trusted checkout) <em>Build the Server</em>. The server starts with working directory set to the user's home folder and arguments <code>--stdio --log-level &lt;froglet.lsp.logLevel&gt;</code>. If <code>serverInfo.version</code> is below <code>0.1.0</code>, a warning is shown while the session continues.</p>
+
+        <h2>Commands and menus</h2>
+        <table>
+            <thead><tr><th>Command</th><th>Title &amp; placement</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>froglet.restartLanguageServer</code></td><td><em>Froglet: Restart Language Server</em> (Command Palette)</td><td>Stops and restarts <code>froglet-lsp</code> with current settings.</td></tr>
+                <tr><td><code>froglet.runFile</code></td><td><em>Froglet: Run Froglet File or Project...</em> (editor title play icon and editor context menu on <code>froglet</code> and <code>froglet-project</code>)</td><td>Saves dirty files and runs the file or project in a dedicated terminal task.</td></tr>
+            </tbody>
+        </table>
+        <p>No custom keybindings are contributed (debugging uses VS Code's own <code>F5</code> and <code>Ctrl+F5</code>). Internal tasks of type <code>froglet</code> are created for Run and building the server, but there is no <code>taskDefinitions</code> contribution for <code>tasks.json</code>.</p>
+
+        <h2>Settings</h2>
+        <table>
+            <thead><tr><th>Setting</th><th>Default</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>froglet.lsp.enabled</code></td><td><code>true</code></td><td>Enable or disable the language server client.</td></tr>
+                <tr><td><code>froglet.lsp.path</code></td><td><code>""</code></td><td>Path to the server launcher, <code>.dll</code> or folder (restricted in untrusted workspaces).</td></tr>
+                <tr><td><code>froglet.lsp.logLevel</code></td><td><code>"information"</code></td><td><code>trace</code>, <code>debug</code>, <code>information</code>, <code>warning</code>, <code>error</code> or <code>none</code>.</td></tr>
+                <tr><td><code>froglet.cli.path</code></td><td><code>""</code></td><td>Path to <code>frog</code> for Run when no engine Core runner is present (restricted).</td></tr>
+                <tr><td><code>froglet.debug.adapterPath</code></td><td><code>""</code></td><td>Path to <code>frog</code> or a <code>.dll</code> for debugging (restricted).</td></tr>
+                <tr><td><code>froglet.runner.defaultMode</code></td><td><code>"vm"</code></td><td>Default Run mode: <code>vm</code> or <code>il</code>.</td></tr>
+                <tr><td><code>froglet.runner.function</code></td><td><code>""</code></td><td>Default function name for Run (deprecated alias: <code>ilFunction</code>).</td></tr>
+                <tr><td><code>froglet.runner.root</code></td><td><code>""</code></td><td>Default root file override when running a manifest.</td></tr>
+                <tr><td><code>froglet.runner.event</code></td><td><code>""</code></td><td>Default qualified event name to invoke.</td></tr>
+                <tr><td><code>froglet.runner.arguments</code></td><td><code>[]</code></td><td>JSON array of scalar arguments passed as <code>--arg</code> (deprecated alias: <code>ilArguments</code>).</td></tr>
+                <tr><td><code>froglet.runner.maxInstructions</code></td><td><code>0</code></td><td>Instruction budget for Run (<code>0</code> = unlimited).</td></tr>
+                <tr><td><code>froglet.runner.ilBudgetMode</code></td><td><code>"off"</code></td><td>IL instruction budget mode: <code>off</code>, <code>safe</code> or <code>exact</code>.</td></tr>
+                <tr><td><code>froglet.runner.width</code>, <code>height</code>, <code>title</code></td><td><code>0</code>, <code>0</code>, <code>""</code></td><td>Window size and title for the Core runner.</td></tr>
+                <tr><td><code>froglet.entryFile</code></td><td><code>""</code></td><td>Entry <code>.flet</code> or <code>project.pad</code> for client-side fallback and code actions.</td></tr>
+                <tr><td><code>froglet.interfacePaths</code></td><td><code>[]</code></td><td>Extra <code>.fleti</code> paths for client-side fallback and code actions.</td></tr>
+                <tr><td><code>froglet.featureManifests</code></td><td><code>[]</code></td><td>Feature manifest objects for client-side <code>project.pad</code> fallback completion.</td></tr>
+            </tbody>
+        </table>
+        <Note><code>froglet-lsp</code> does not read VS Code settings (it has no <code>workspace/configuration</code> handler). <code>froglet.entryFile</code>, <code>froglet.interfacePaths</code> and <code>froglet.featureManifests</code> only feed the extension's remaining local code actions and <code>project.pad</code> fallback. Likewise, the extension watches <code>**/*.{"{frogproj,frogscene,frogview,pad,fletproj,fleti}"}</code>, while the server relies on file write times rather than <code>didChangeWatchedFiles</code>.</Note>
+
+        <h2>Editor features</h2>
+        <ul>
+            <li><strong>Grammars, icons and language configuration:</strong> TextMate grammars colour <code>froglet</code>, <code>froglet-interface</code>, <code>froglet-project</code> (all generated), <code>fletx</code> (Froglet with embedded HTML) and <code>moss</code> (hand-maintained) before semantic tokens arrive. <code>dialogue</code> (<code>.dlg</code>) has no grammar and relies on semantic tokens. The frog icon marks <code>froglet</code>, <code>froglet-interface</code>, <code>froglet-project</code> and <code>fletx</code> files in the Explorer and editor tabs. Froglet, <code>.fletx</code> and <code>.fleti</code> share comment toggling (<code>//</code>, <code>/* */</code>), auto-closing pairs and brace/bracket indentation rules; MOSS adds single quotes and braces-only indentation; <code>project.pad</code> and <code>dialogue</code> have no language configuration.</li>
+            <li><strong>Snippets:</strong> 46 generated Froglet snippets (for example <code>class</code>, <code>struct</code>, <code>interface</code>, <code>fun</code>, <code>init</code>, <code>forrange</code>, <code>trycatch</code>, <code>coalesce</code>, <code>ongameupdate</code>, <code>valuehooks</code>).</li>
+            <li><strong>Client-side code actions and formatting:</strong> alongside the server's manifest migration quick fix, the extension offers QuickFix actions for <Diag code="FLET1204"/> (<em>Import '&lt;module.name&gt;'</em>) and unambiguous initializers (<em>Add type annotation '&lt;Type&gt;'</em>). <em>Format Document</em> on <code>.flet</code> and <code>.fleti</code> re-indents lines by brace and bracket depth using the editor's tab settings and rewrites <code>ref var x = ...</code> to <code>ref x = ...</code>; it does not enforce spacing or wrapping.</li>
+            <li><strong><code>project.pad</code> fallback:</strong> while <code>froglet-lsp</code> is running, the server owns <code>project.pad</code> diagnostics, completion, hover, tokens and migration quick fixes. Only when the server is stopped does the extension's line-format fallback provide <code>include</code>, <code>feature</code> and <code>startup</code> completion, Go to Definition and <Diag code="FLET1501"/>–<Diag code="FLET1506"/> diagnostics (never on a <code>project {"{ }"}</code> block).</li>
+            <li><strong>Read-only contracts:</strong> when the server announces <code>frogletContractAccess</code>, definition, type definition and references pointing to non-user <code>.fleti</code> files open under the read-only <code>froglet-contract:</code> scheme (and opening one from Explorer locks the editor tab for the session). In the window, the status bar displays a lock icon with <em>Read-only contract</em> and a tooltip giving the server's reason; typing shows VS Code's <em>Cannot edit in read-only editor</em> banner. User-owned <code>.fleti</code> files remain editable.</li>
+            <li><strong>Workspace language packages:</strong> when the server announces <code>frogletLanguages</code>, the client queries <code>froglet/languages</code>, stores any extra workspace language globs in <code>workspaceState</code> (key <code>froglet.lsp.extraLanguages</code>), restarts once so its selector claims them, and remaps custom semantic token types to their declared <code>superType</code>.</li>
+            <li><strong>MOSS files:</strong> <code>.moss</code> opens in language mode <code>moss</code> (typed MOSS grammar with server analysis when built with LilyFrame). To edit a <code>.moss</code> file as plain CSS, switch the language mode in the status bar or set <code>{"\"files.associations\": { \"*.moss\": \"css\" }"}</code>.</li>
+        </ul>
+
+        <h2>Running and debugging</h2>
+        <p><em>Froglet: Run Froglet File or Project...</em> opens quick picks for mode (VM or IL), optional manifest startup override (Root file, Function or Event), function or event name, a JSON array of scalar arguments, and IL budget settings (Off, Safe or Exact plus maximum instructions; exceeding the budget reports <Diag code="FLET5001"/>). When a <code>Core/Core.csproj</code> exists above the file, it runs the Core runner via <code>dotnet run</code>; otherwise it runs <code>frog run</code> (resolved from <code>froglet.cli.path</code>, a trusted checkout's <code>Tools/FrogCli</code> build, or <code>frog</code> on <code>PATH</code>), where VM/IL map to <code>--vm</code>/<code>--il</code>, function to <code>--entry</code> (no arguments), event to <code>--invoke</code> with <code>--arg</code>, and VM limit to <code>--max-instructions</code>.</p>
+        <p>Debugging is built in under debugger type <code>froglet</code> with snippets for the current file and for <code>{"\${workspaceFolder}/project.pad"}</code>. Pressing <code>F5</code> on a <code>.flet</code> or <code>project.pad</code> file without a <code>launch.json</code> starts debugging that file directly; hovering over a field while paused evaluates the full dotted path ending at the cursor (such as <code>player.position.x</code>). See <Xref page="tools/editors/debugger">The debugger</Xref> for breakpoints, stepping, variables and launch attributes.</p>
+
+        <h2>Workspace trust</h2>
+        <Warning>In VS Code Restricted Mode (<code>untrustedWorkspaces: limited</code>), <code>froglet.lsp.path</code>, <code>froglet.cli.path</code> and <code>froglet.debug.adapterPath</code> from workspace settings are ignored, repository builds inside the folder are skipped, and Run and Debug are refused with a <em>Manage Workspace Trust</em> prompt. The installed or bundled language server still runs because it only reads files. Once you trust a folder, any folder-chosen binary still asks once in a modal dialog (<em>Start it</em> or <em>Use the installed one</em>), remembered in VS Code's global state.</Warning>
+    </Page>;
+}

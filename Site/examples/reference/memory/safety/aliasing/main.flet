@@ -1,0 +1,10 @@
+fun swap(ref a: Int, ref b: Int) {
+    var t = a
+    a = b
+    b = t
+}
+fun shuffle(items: List<Int>, i: Int, j: Int) {
+    Int x = 1
+    swap(ref x, ref x)                       // the same storage twice
+    swap(ref items[i], ref items[j])         // i and j may be equal
+}

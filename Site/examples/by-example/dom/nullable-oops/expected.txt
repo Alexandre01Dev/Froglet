@@ -1,0 +1,7 @@
+error FLET1216: Argument for parameter 'title' expects 'Element', but received 'Element?'.
+  --> main.flet:8:11
+  |
+8 |     greet(document.getElementById("title"))
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1216 shows why, with an example and its fix.

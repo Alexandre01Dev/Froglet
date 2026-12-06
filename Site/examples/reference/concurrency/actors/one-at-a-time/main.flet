@@ -1,0 +1,24 @@
+import std.actors.{ ActorRef, spawn, send, stop }
+
+enum Job { Run(String) }
+
+async fun work(done: Int, message: Job): Int {
+    match (message) {
+        Job.Run(name) => {
+            print("start", name)
+            await sleep(10ms)            // the actor waits for this handler...
+            print("end", name)           // ...before it takes the next message
+            return done + 1
+        }
+    }
+}
+
+fun main() {
+    var worker = spawn(name: "", initial: 0, handle: work)
+    await send(worker, Job.Run("a"))
+    await send(worker, Job.Run("b"))
+    await send(worker, Job.Run("c"))
+    await stop(worker)                   // handles what is in the mailbox, then ends
+    print("stopped")
+}
+main().detach()

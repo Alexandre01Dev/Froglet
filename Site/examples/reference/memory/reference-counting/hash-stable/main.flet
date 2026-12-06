@@ -1,0 +1,9 @@
+record Key { name: String, notes: List<String> }
+List<String> notes = []
+var key = Key(name: "pond", notes: notes)
+Map<Key, Int> visits = {}
+visits[key] = 1
+notes.add("muddy")                   // the held list changes...
+print(visits[key])                   // ...the record's hash does not
+print(visits.containsKey(Key(name: "pond", notes: notes)))
+print(visits.containsKey(Key(name: "pond", notes: ["muddy"])))

@@ -1,0 +1,15 @@
+// Each worker has its own timers; join waits for its own worker only.
+async fun nap(name: String, millis: Int): String {
+    await sleep(millis * 1ms)
+    return name + " done"
+}
+
+fun main() {
+    var slow = Worker.spawn(nap, "slow", 300)
+    var quick = Worker.spawn(nap, "quick", 100)
+    print(await slow.join())
+    print("quick still running:", quick.isRunning())
+    print(await quick.join())
+}
+
+main().detach()

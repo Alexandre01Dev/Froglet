@@ -1,0 +1,19 @@
+// await load()? reads as (await load())?: await the Future, then unwrap the Result.
+fun parsePort(text: String): Future<Result<Int, String>> {
+    if (text == "8080") {
+        return Future.resolved(Ok(8080))
+    }
+    return Future.resolved(Err("not a port: " + text))
+}
+
+async fun connect(text: String): Result<String, String> {
+    Int port = await parsePort(text)?
+    return Ok("connected to port ${port}")
+}
+
+fun main() {
+    print(await connect("8080"))
+    print(await connect("http"))
+}
+
+main().detach()

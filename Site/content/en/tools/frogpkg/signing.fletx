@@ -1,0 +1,115 @@
+// covers: packages.signatures-client registry.key-rotation registry.signature-enforcement registry.signatures
+// covers: registry.signing-keys registry.signing-keys-walkthrough security.signature-format
+// covers: toolchain-cli.allow-signer-change toolchain-cli.key
+include std.dom;
+import site.{Page, Code, Note, Warning, Planned, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frogpkg/publishing"]}>
+        <p>
+            A publisher signs each version with an Ed25519 <Term id="signing-key">signing key</Term>. The registry
+            checks the signature when the version is published; frog checks it again when it installs the version,
+            and pins the signer's key id in <code>frog.lock</code>, trusting it on first use as SSH does. From then
+            on, a version signed by another key is refused until someone looks: a stolen token, a taken-over account
+            or a compromised registry cannot change the key that existing projects pinned.
+        </p>
+
+        <h2>Signing, step by step</h2>
+        <ol>
+            <li><code>frog key generate</code> creates the key in <code>~/.frog/keys/default.ed25519</code>, readable
+                by its owner only, and prints its public half and key id. It never overwrites an existing
+                key.</li>
+            <li><code>frog key register --label laptop</code> sends the public half to the registry, with a token
+                that has the <code>keys</code> scope; the account page takes a pasted public key too.</li>
+            <li>From then on, <code>frog publish</code> signs every version, and the registry refuses this account's
+                unsigned publishes: a stolen token alone publishes nothing.</li>
+            <li><code>frog add</code> and <code>frog install</code> check the signature and write the signer into the
+                lock.</li>
+        </ol>
+        <p>
+            The commands and their flags are in <Xref page="tools/frog/publish">frog key</Xref>. The key file is
+            found in <code>--key file</code>, else <code>FROG_SIGNING_KEY</code>, else the default path. A folder
+            registry and <code>frog registry serve</code> keep signatures in the index too, but do not require them;
+            keys are registered only on frogpkg.
+        </p>
+        <Code text={"Published words 0.2.0\n  …\n  signed by ed25519:cb3774797fb68962ac24fdf4862b0356507183c3"}/>
+        <Code text={"// frog.lock\n\"words\": {\n  \"version\": \"0.2.0\",\n  \"integrity\": \"sha256:e4982405…\",\n  \"signer\": \"ed25519:cb3774797fb68962ac24fdf4862b0356507183c3\"\n}"}/>
+
+        <h2>What the registry checks</h2>
+        <ul>
+            <li>A <code>Frog-Signature</code> header that does not parse: 400, "The Frog-Signature header is
+                malformed."</li>
+            <li>A key id that is not an active key of the publishing account, with the same public key:
+                403, <code>ed25519:… is not a signing key of 'alice': register it first (frog key
+                register).</code></li>
+            <li>A signature that does not verify: 403, <code>The signature of pond 0.1.0 is invalid:
+                reason.</code></li>
+            <li>No signature while the account has a key: 403, <code>'alice' signs their packages: this publish
+                carries no signature. Publish with frog and your signing key.</code> <code>frog publish
+                --no-sign</code> shows this refusal.</li>
+        </ul>
+        <p>
+            The signature is stored in the index, and checked again for the package page, which shows "signature
+            valid" or "signature INVALID", and "key revoked" or "key not registered" when that is the case.
+        </p>
+
+        <h2>What frog checks</h2>
+        <p>
+            For every package that is new or changed against the lock, frog verifies the index's signature and
+            records its key id as <code>signer</code>. A package the lock already holds at the same version and
+            integrity keeps its pinned signer without asking the registry.
+        </p>
+        <ul>
+            <li>An invalid signature is refused, whatever the flags.</li>
+            <li>A later version signed by another key, or no longer signed after a signed one, is refused
+                unless the command runs again with <code>--allow-signer-change</code>.</li>
+            <li>A version without a signature, in a lock that pins no signer for it, is installed as before, and the
+                lock records no <code>signer</code>.</li>
+        </ul>
+        <Code text={"frog add words@0.2.1\nerror: Failed\n  A package's signing key changed:\n    • words 0.2.0 → 0.2.1 is no longer signed (the lock pins ed25519:cb3774797fb68962ac24fdf4862b0356507183c3)\n    A new key, or a signature that disappears, is how a taken-over account or registry shows.\n  → Check with the publisher (their page on the registry lists their keys), then run the same command again with --allow-signer-change.\n\nfrog add words@0.2.1 --allow-signer-change\nAdded words 0.2.1\n  ~ words 0.2.0 → 0.2.1\n  1 package in 227 ms"}/>
+        <Warning>
+            Check with the publisher, through another channel than the registry, before
+            passing <code>--allow-signer-change</code>: this refusal is exactly what a taken-over account looks
+            like. <Xref page="security/supply-chain">The supply chain</Xref> puts it with the other checks.
+        </Warning>
+
+        <h2>The formats</h2>
+        <table>
+            <thead><tr><th>What</th><th>Format</th></tr></thead>
+            <tbody>
+                <tr><td>algorithm</td><td>Ed25519 (RFC 8032), from BouncyCastle; no home-made cryptography</td></tr>
+                <tr><td>the signed message</td><td><code>frogpkg-sig-v1</code>, the name, the version and the integrity, each followed by a new line: a signature cannot be replayed on another package, version or archive</td></tr>
+                <tr><td>key id</td><td><code>ed25519:</code> and the first 20 bytes of the public key's SHA-256, in hexadecimal; a key id that is not the key's fingerprint is a forgery</td></tr>
+                <tr><td>in the index</td><td><code>signature</code>: <code>{"{algorithm: \"ed25519\", keyId, publicKey, value}"}</code>, the public key in 32 bytes and the signature in 64, in base64</td></tr>
+                <tr><td>on a publish</td><td>the header <code>Frog-Signature: keyid=…, pub=…, sig=…</code></td></tr>
+                <tr><td>the private key file</td><td><code>frog-ed25519-private-v1</code> and the base64 seed</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Checking untrusted input answers false with a reason (a public key that is not 32 bytes, a key id that
+            does not match, a point not on the curve…), never an exception. Clients that predate signatures ignore
+            the field.
+        </p>
+
+        <h2>Keys on the registry</h2>
+        <ul>
+            <li>A key belongs to one account only. The publisher page lists each key, active or revoked with its
+                date, or says "This publisher's packages are unsigned".</li>
+            <li>A key is revoked on the account page. Only active keys count: an account that revokes every key
+                may publish unsigned again, while frog still refuses the change of signer
+                without <code>--allow-signer-change</code>.</li>
+        </ul>
+        <Planned>
+            <p>
+                Rotating a key: a rotation signed by the old key; without one, a reset by an administrator,
+                announced on the publisher's page, with frog asking for <code>--allow-signer-change</code>. Today a
+                publisher can only add keys and revoke them.
+            </p>
+        </Planned>
+        <Note>
+            The <Xref page="tools/frogpkg/api">API</Xref> registers keys with <code>POST /api/v2/me/keys</code> and
+            lists a publisher's keys; <Xref page="cookbook/publish">the cookbook</Xref> publishes a signed package
+            from the start.
+        </Note>
+    </Page>;
+}

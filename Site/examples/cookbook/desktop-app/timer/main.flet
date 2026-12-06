@@ -1,0 +1,3 @@
+// Build for FrogLight: frog build --lib app.fletx --shared --name app -o site/.lily/froglet
+// Build for a browser: frog build --target web . -o out
+import app.{App};

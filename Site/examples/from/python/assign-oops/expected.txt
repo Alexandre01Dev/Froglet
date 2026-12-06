@@ -1,0 +1,19 @@
+error FLET1202: Undefined name 'count'.
+  --> main.flet:1:1
+  |
+1 | count = 0
+  | ^^^^^
+
+error FLET1202: Undefined name 'count'.
+  --> main.flet:2:1
+  |
+2 | count += 1
+  | ^^^^^
+
+error FLET1202: Undefined name 'count'.
+  --> main.flet:3:7
+  |
+3 | print(count)
+  |       ^^^^^
+error: Compilation failed: 3 errors
+  → frog explain FLET1202 shows why, with an example and its fix.

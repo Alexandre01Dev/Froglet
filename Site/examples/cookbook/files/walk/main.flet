@@ -1,0 +1,33 @@
+include std.fs as fs;
+
+// list answers the names in a folder; on a file it throws FLET3005, which tells the two apart.
+fun children(path: String): List<String>? {
+    try {
+        return fs.list(path)
+    } catch (e: Error) {
+        return null
+    }
+}
+
+// Prints the tree under a folder and collects the paths of its files.
+fun walk(folder: String, names: List<String>, indent: String, files: List<String>) {
+    for (name in names) {
+        var path = folder + "/" + name
+        var below = children(path)
+        if (below == null) {
+            print(indent + name)
+            files.add(path)
+        } else {
+            print(indent + name + "/")
+            walk(path, below, indent + "  ", files)
+        }
+    }
+}
+
+List<String> files = []
+walk("data", fs.list("data"), "", files)
+var size = 0
+for (file in files) {
+    size += fs.readText(file).length
+}
+print(files.length, "files,", size, "characters")

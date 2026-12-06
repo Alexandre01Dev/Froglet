@@ -1,0 +1,127 @@
+// covers: packages.yank-client registry.frogpkg.prefix-reservations registry.immutable-versions-and-yank
+// covers: registry.moderation registry.prefix-reservations registry.reserved-names registry.reserved-names.normalized
+// covers: registry.yank
+include std.dom;
+import site.{Page, Code, Note, Warning, Planned, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frogpkg/publishing"]}>
+        <p>
+            A registry is only useful if what it served yesterday is what it serves today, and if a name says who
+            stands behind it. frogpkg keeps both with a few rules: published versions never change, a bad version
+            is <Term id="yank">yanked</Term> instead of deleted, some names are reserved, and a new name too close to
+            someone else's is refused.
+        </p>
+
+        <h2>Published versions never change</h2>
+        <p>
+            A name and a version are published once. Publishing them again is refused with 409, whoever wins a race,
+            and nothing deletes or replaces a version: a fix is a new version. The archive is stored under its
+            SHA-256, so two publishes never overwrite each other's bytes, and <code>frog.lock</code> pins that
+            SHA-256 (<Xref page="tools/packages/lock">the lock</Xref>).
+        </p>
+
+        <h2>Yanking</h2>
+        <p>
+            Yanking follows Cargo: a yanked version stays in the index, marked <code>"yanked": true</code>, and
+            stays downloadable, so projects whose lock holds it still install it; but version ranges, <code>frog
+            add</code> without a version, and the index's latest version skip it. Restoring it undoes that.
+        </p>
+        <ul>
+            <li>An owner yanks with <code>frog yank name@version</code> and restores with <code>--undo</code>, using
+                a token with the <code>yank</code> scope (<Xref page="tools/frog/publish">frog yank</Xref>); or with
+                the Yank and Restore buttons of the package's settings page; or through the API
+                (<Xref page="tools/frogpkg/api">the API</Xref>). Yanking goes through frogpkg only: a folder registry
+                and <code>frog registry serve</code> have no yank.</li>
+            <li>The site marks the version yanked in its header, its list of versions and a banner: "… is yanked:
+                frog add and version ranges no longer pick it; projects whose lock holds it still install it." The
+                documentation's version selector leaves it out.</li>
+            <li>Resolution prefers the version a lock pins, yanked or not. An exact version may still be asked
+                for. When only yanked versions would fit, the conflict says so.</li>
+        </ul>
+        <p>
+            Here <code>words 1.5.0</code> is yanked after a first project locked it. That project still installs
+            it; a new project's range takes 1.4.2; the exact version is still taken when named:
+        </p>
+        <Code text={"# the first project, whose lock pins 1.5.0\nfrog install --frozen\nAlready up to date\n  1 package, all up to date\n\n# a new project\nfrog add words@^1.2\nAdded words ^1.2\n  + words 1.4.2\n  1 package in 116 ms\n\nfrog add words@1.5.0\nAdded words 1.5.0\n  ~ words 1.4.2 → 1.5.0\n  1 package in 167 ms"}/>
+
+        <h2>The cooldown</h2>
+        <p>
+            A version published less than 24 hours ago is not taken through a range unless asked for: frogpkg shows
+            it with a "new: 24 h cooldown" badge, and frog takes it when its exact version is named or
+            with <code>--allow-new</code>. <Xref page="security/supply-chain">The supply chain</Xref> explains why,
+            and how a lock holds versions back.
+        </p>
+        <Code text={"error: Cannot resolve the dependencies\n  Every version of 'words' was published less than 24 hours ago (the newest, 0.1.0, 16 seconds ago)…\n  → Name it to take it now: frog add words@0.1.0 (or pass --allow-new)."}/>
+
+        <h2>Names</h2>
+        <p>
+            A new name, and only a new one, is checked in this order:
+        </p>
+        <ol>
+            <li>a reservation made by an administrator: the exact name first, then the longest reserved prefix; a
+                reserved name is given only to its owner, and refused to everyone
+                else, administrators included: <code>'x' is reserved (reason).</code></li>
+            <li>the names reserved for the project's own packages, refused to anyone but an
+                administrator: <code>'x' is reserved for the project's own packages.</code></li>
+            <li>the look-alike test against every package that exists, refused when the other package belongs to
+                someone else.</li>
+        </ol>
+        <table>
+            <thead><tr><th>Reserved</th><th>Names</th></tr></thead>
+            <tbody>
+                <tr><td>names</td><td><code>std</code>, <code>http</code>, <code>dom</code>, <code>froglet</code>, <code>frog</code>, <code>frogpkg</code>, <code>frogengine</code>, <code>lilyframe</code>, <code>lily</code>, <code>admin</code>, <code>api</code>, <code>docs</code>, <code>static</code></td></tr>
+                <tr><td>prefixes</td><td><code>lilyframe_</code>, <code>frog_</code>, <code>froglet_</code>, <code>frogengine_</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            These are in frogpkg's code, not in its settings, and the reserved names cannot be account names either.
+            An administrator reserves more with <code>frogpkg admin reserve</code>, a name or a prefix ending
+            in <code>*</code>: <code>frogpkg admin reserve 'frog_*' --owner frogengine</code> gives every
+            new <code>frog_</code> name to that publisher (<Xref page="tools/frogpkg/operating">operating
+            frogpkg</Xref>).
+        </p>
+
+        <h3>Look-alikes</h3>
+        <p>
+            Two different names are taken for one another when:
+        </p>
+        <ul>
+            <li>they are equal once the <code>_</code> are dropped and <code>0</code> and <code>1</code> are read
+                as <code>o</code> and <code>l</code>: <code>my_json</code>, <code>myjson</code>, <code>js0n</code>;</li>
+            <li>or one is a typo of the other, when the longer has at least 4 characters: two neighbouring letters
+                swapped (<code>jsno</code>), or one letter added, dropped or doubled (<code>jsonn</code>, <code>htp</code>);</li>
+            <li>or one letter differs and both have at least 5 characters (<code>colors</code>, <code>colprs</code>).
+                Shorter names that differ by one letter, such as <code>path</code> and <code>math</code>, are
+                distinct words and allowed.</li>
+        </ul>
+        <Code text={"error: Publishing refused\n  http://localhost:48791: 'wrods' is too close to the existing package 'words', which belongs to someone else: a reader could take one for the other. Choose a name that differs by more than one letter."}/>
+        <Warning>
+            Reservations are compared letter for letter, and the look-alike test only compares a new name with
+            packages that already exist. So <code>fr0g_gpu</code> is refused once <code>frog_gpu</code> is published,
+            but not before: until then, anyone may take a name that imitates a reserved one. That is enough for a
+            registry whose accounts are by invitation, not for a public one.
+        </Warning>
+        <Planned>
+            <p>
+                Before any public registry, reservations will be compared on normalised names, keeping <code>_</code> as
+                the edge of a prefix: case ignored, <code>0</code> read as <code>o</code>, <code>1</code> as <code>l</code>, <code>-</code> as <code>_</code>.
+                Then <code>frog_*</code> refuses <code>fr0g_gpu</code> to others from
+                the start, while <code>froggy</code> stays free. With owner names, the reserved prefixes become
+                unnecessary (<Xref page="tools/packages/names">package names</Xref>).
+            </p>
+        </Planned>
+        <Planned>
+            <p>
+                Moderation: there is no tool yet to disable an account, remove a package or hand a package to someone
+                else, and no administration page; administration is the <code>frogpkg admin</code> command on the
+                server. A disabled account is already honoured (it cannot sign in, its tokens fail, its publisher
+                page is not found), but nothing sets it. Registration stays by invitation until moderation exists.
+            </p>
+        </Planned>
+        <Note>
+            A folder registry and <code>frog registry serve</code> apply the immutability, owner and look-alike rules
+            too, without reservations (<Xref page="tools/frogpkg/server">the small server</Xref>).
+        </Note>
+    </Page>;
+}

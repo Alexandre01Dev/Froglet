@@ -1,0 +1,7 @@
+error FLET1298: Ref parameter 'value' cannot declare a default value.
+  --> main.flet:1:29
+  |
+1 | fun addTen(ref value: Int = 0) { value += 10 }
+  |                             ^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

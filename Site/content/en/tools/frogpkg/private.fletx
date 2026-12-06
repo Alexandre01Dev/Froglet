@@ -1,0 +1,128 @@
+// covers: packages.private-deps
+include std.dom;
+import site.{Page, Code, Note, Warning, Upcoming, Planned, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/manifest/dependencies", "tools/frogpkg/server"]}>
+        <p>
+            A library that is not for everyone, a company's or a team's, can be kept private. On the main line today
+            there are two ways, and both rest on who can reach the source:
+        </p>
+        <ul>
+            <li>a Git repository that only the team can read, at a tag or a commit
+                (<Xref page="tools/packages/git">Git sources</Xref>);</li>
+            <li>a registry only the team can reach: a folder registry on a shared drive, or <code>frog registry
+                serve</code> behind the team's own network or a reverse proxy, with publish tokens
+                in <code>tokens.json</code> (<Xref page="tools/frogpkg/server">the small server</Xref>).</li>
+        </ul>
+        <p>
+            A project still takes all its registry packages from one registry: the one given
+            by <code>--registry</code>, <code>FROG_REGISTRY</code> or the manifest's <code>registry</code> line. Reading
+            a registry needs no token, so a private one must be kept out of reach by the network.
+        </p>
+        <Planned>
+            <p>
+                Private dependencies are decided: named registries in the manifest, folder dependencies, and registries
+                that need a token to read. They are built on a branch, below.
+            </p>
+        </Planned>
+
+        <Upcoming branch="feat/private-deps">
+            <h2>Four places, kept apart</h2>
+            <table>
+                <thead><tr><th>Where</th><th>Written</th><th>Reached with</th><th>Locked as</th></tr></thead>
+                <tbody>
+                    <tr><td>a Git repository</td><td><code>colors = "git+ssh://git@forge.example.com/team/colors.git@v1.2.0"</code></td><td>the keys or credentials git uses</td><td>its commit and hash</td></tr>
+                    <tr><td>a registry that needs a token to read</td><td><code>{"registries { work = \"https://pkg.example.com\" }"}</code>, then <code>{"secret { version = \"^1.0\", registry = work }"}</code></td><td>the token <code>frog login</code> stored</td><td><code>"registry": "work"</code> and its hash</td></tr>
+                    <tr><td>a folder registry</td><td><code>{"registries { team = \"/mnt/team/frog-registry\" }"}</code></td><td>the folder's permissions</td><td><code>"registry": "team"</code> and its hash</td></tr>
+                    <tr><td>a folder of sources</td><td><code>{"mylib { path = \"../mylib\" }"}</code></td><td>nothing: it is on this machine</td><td><code>"path": "../mylib"</code>, no hash</td></tr>
+                </tbody>
+            </table>
+            <Code text={"project game {\n    registry   = \"https://frogpkg.example.org\"        // every other package\n    registries {\n        work = \"https://pkg.example.com\"               // the company's registry, private\n        team = \"../shared/frog-registry\"               // a folder registry, relative to this file\n    }\n    dependencies {\n        json   = \"^1.2.0\"                              // from the project's registry\n        secret { version = \"^1.0.0\", registry = work } // from work, and from work only\n        mylib  { path = \"../mylib\" }                   // read in place\n    }\n}"}/>
+
+            <h2>One source per name</h2>
+            <p>
+                A package comes from the place its requirement names, and from nowhere else: a name is never looked
+                up in a second registry when the first lacks it. A public package called <code>secret</code> cannot
+                replace the company's: if <code>work</code> has none, the install fails. Two requirements that name
+                different places for one package are a conflict, never a choice:
+            </p>
+            <Code text={"'secret' is asked for from more than one source, and frog takes a name from one source only, so that a package\nelsewhere with the same name never stands in for it:\n  • secret ^1.0.0 from the registry 'work' (https://pkg.example.com)   ← required by game\n  • secret ^1.0.0 from the default registry   ← required by pub 1.0.0\n→ Make every requirement on 'secret' name the same source, in project.pad and in the packages that require it."}/>
+            <ul>
+                <li>A registry package's dependencies come from its own registry, unless its index names another one
+                    by address; that one must be declared by the project, under any name, or be the project's own
+                    registry. A registry the project does not declare is refused, never searched.</li>
+                <li>A registry package may depend neither on a Git package nor on a folder: <code>frog publish</code> refuses
+                    both, and an index that carries one is refused when read.</li>            </ul>
+
+            <h2>Folder dependencies</h2>
+            <p>
+                <code>frog add ../mylib</code> reads the folder's <code>project.pad</code>, which must declare a
+                package with the same name and a version; a folder without a manifest, another package's, or the
+                project itself is refused. The package is compiled from the folder as it stands at each build:
+                nothing is copied, and the lock holds no hash, since it is work in progress. It is for developing a
+                library and its user together: <code>frog publish</code> refuses a package with a folder dependency,
+                and a folder package may not ship native code.
+            </p>
+
+            <h2>Tokens</h2>
+            <Code text={"error: https://pkg.example.com needs a token to read its packages: This registry is private: reading it needs a token.\n→ Store your token for it once: frog login https://pkg.example.com"}/>
+            <p>
+                <code>frog login address</code> reads the token from standard input, typed without echo or piped,
+                never as an argument, and stores it in <code>~/.frog/credentials.json</code> for that exact address;
+                <code>frog logout</code> removes it.
+            </p>
+            <ul>
+                <li><code>--token</code> and <code>FROG_TOKEN</code> go only to the registry named for this run
+                    by <code>--registry</code> or <code>FROG_REGISTRY</code>, never to an address read
+                    from <code>project.pad</code>: a cloned project could name any address. In CI, set both.</li>
+                <li>Every other registry gets only the token stored for its exact address: another scheme, host or
+                    port gets nothing. <code>frog publish --token</code> refuses to run when its registry came from
+                    the project.</li>
+                <li>A token never follows a redirect that leaves the registry's address, and an https request
+                    redirected to plain http is not followed.</li>
+                <li>Over plain http, the decision is made on the addresses the host resolves to: loopback only, sent;
+                    loopback or the local network, sent with a warning once per run; anything else refused,
+                    unless <code>FROG_ALLOW_HTTP_TOKEN</code> lists the registry.</li>
+                <li>The credentials file is created readable by its owner only, and refused on Unix when others may
+                    read it. No token is ever written to <code>project.pad</code>, <code>frog.lock</code>, a log or a
+                    message.</li>
+            </ul>
+
+            <h2>Serving one</h2>
+            <p>
+                <code>frog registry serve --private</code>, or a token added with <code>--scope read</code>,
+                or <code>--read-token</code>, makes every read need a token. <code>frog registry token add ci --scope
+                read --packages acme.*</code> reads acme's packages and nothing else; other names answer 404, as if
+                they did not exist. A publish token also reads what it may publish.
+            </p>
+            <Code text={"frogpkg serve --private --allow-remote --public-url https://pkg.example.com\nfrogpkg admin token add ci --scopes read --packages acme.*\nfrogpkg admin token add alice --scopes publish,yank,keys"}/>
+            <ul>
+                <li>On frogpkg, every protocol route needs a token with the <code>read</code> or <code>publish</code> scope;
+                    without one, 401 with "reading it needs a token. Run: frog login registry-url". A token's package
+                    list limits what it reads: other packages answer 404, and search and dependents list only what
+                    it covers.</li>
+                <li>The site, the documentation and <code>llms.txt</code> need a signed-in account. The health
+                    routes, the discovery document (which says <code>"private": true</code>), the sign-in pages and
+                    the static files stay open.</li>
+                <li><code>--private</code> turns the static mirror off and refuses <code>--archive-base</code>, <code>--playground</code> and <code>--open-registration</code>.
+                    Answers are marked private for
+                    caches and carry no CORS header.</li>
+            </ul>
+            <p>
+                The lock moves to format 2 only when it needs the new fields (<code>registries</code>, <code>registry</code>, <code>path</code>);
+                manifest errors reuse <code>FLET1516</code>, <code>FLET1518</code> and <code>FLET1524</code>, and an
+                out-of-date install <code>FLET1732</code> and <code>FLET1733</code>.
+            </p>
+        </Upcoming>
+        <Warning>
+            Until then, anyone who can reach a registry can read every package on it. Keep a private one on a
+            network only the team reaches, and give each publisher a token
+            of <code>tokens.json</code>. <Xref page="cookbook/private-package">The cookbook</Xref> sets one up.
+        </Warning>
+        <Note>
+            The manifest keys of private dependencies are listed with the others
+            in <Xref page="tools/manifest/dependencies">dependencies</Xref>.
+        </Note>
+    </Page>;
+}

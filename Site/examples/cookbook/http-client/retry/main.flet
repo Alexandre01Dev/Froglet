@@ -1,0 +1,27 @@
+include std.process as process;
+
+// Try again after a pause that doubles, and give up after a few attempts.
+fun fetchWithRetry(url: String, attempts: Int): String? {
+    var pause = 100ms
+    for (attempt in 1..attempts + 1) {
+        try {
+            return process.output("curl", ["-s", "-f", "--max-time", "5", url])
+        } catch (e: Error) {
+            print("attempt", attempt, "failed:", e.message)
+            if (attempt < attempts) {
+                await sleep(pause)
+                pause = pause * 2
+            }
+        }
+    }
+    return null
+}
+
+fun main() {
+    // Nothing listens on port 9; curl's exit code 7 means it could not connect.
+    var body = await fetchWithRetry("http://127.0.0.1:9/", 3)
+    print(body ?? "gave up")
+    print(await fetchWithRetry("http://127.0.0.1:8090/notes", 3) ?? "gave up")
+}
+
+main().detach()

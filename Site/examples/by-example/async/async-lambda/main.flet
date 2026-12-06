@@ -1,0 +1,12 @@
+// A lambda that awaits is async too, and returns a Future.
+fun main() {
+    var double = fun(n: Int): Int {
+        await sleep(100ms)
+        return n * 2
+    }
+    var future = double(21)
+    print("the lambda returned", typeOf(future))
+    print("then", await future)
+}
+
+main().detach()

@@ -1,0 +1,7 @@
+record Loop { links: List<Any>, tag: Int }
+List<Any> links = []
+var a = Loop(links: links, tag: 1)
+links.add(a)                         // the record is reachable from its own list
+var b = Loop(links: links, tag: 1)
+print(a == b)                        // the list is compared by identity, never entered
+print(links.length)

@@ -1,0 +1,13 @@
+fun risky(n: Int): Int {
+    if (n > 2) { throw Error("TOO_BIG", "n is " + str(n)) }
+    return n
+}
+fun main() {
+    var worker = Worker.spawn(risky, 5)
+    try {
+        print(await worker.join())
+    } catch (e) {
+        print("the worker failed:", e.code, e.message)
+    }
+}
+main().detach()

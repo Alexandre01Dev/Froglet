@@ -1,0 +1,11 @@
+// record Point(int X, int Y): fields are named, construction uses the names.
+record Point { x: Int, y: Int }
+
+var p = Point(x: 1, y: 2)
+var q = p with { y: 7 }
+print(p, q, p == Point(x: 1, y: 2))
+
+// A record may take type parameters, which classes cannot yet.
+record Pair<A, B> { first: A, second: B }
+var pair = Pair(first: "frogs", second: 3)
+print(pair.first, pair.second)

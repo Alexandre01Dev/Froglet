@@ -1,0 +1,14 @@
+List<Int> prices = [4, 12, 7]
+// push is add; there is no map, filter, reduce or forEach: a for loop does them.
+prices.add(20)
+List<Int> cheap = []
+var total = 0
+for (price in prices) {
+    total += price
+    if (price < 10) {
+        cheap.add(price)
+    }
+}
+print(prices, cheap, total)
+// pop, indexOf, includes (contains), slice ([a:b]), at(-1) ([-1])
+print(prices.pop(), prices.indexOf(12), prices.contains(7), prices[0:2], prices[-1])

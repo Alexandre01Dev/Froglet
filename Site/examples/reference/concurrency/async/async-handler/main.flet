@@ -1,0 +1,10 @@
+event loaded(name: String)
+async fun fetch(name: String): Int {
+    return name.length
+}
+on loaded(name) async {
+    var size = await fetch(name)
+    print(name, "has", size, "letters")
+}
+emit loaded("pond")
+print("emit returned before the handler finished")

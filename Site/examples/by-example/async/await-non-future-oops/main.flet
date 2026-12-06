@@ -1,0 +1,10 @@
+fun count(): Int {
+    return 3
+}
+
+fun main() {
+    var n = await count()
+    print(n)
+}
+
+main().detach()

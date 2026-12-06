@@ -1,0 +1,2 @@
+// Sends JSON over the host channel; replies arrive via onMessage.
+import app.{App};

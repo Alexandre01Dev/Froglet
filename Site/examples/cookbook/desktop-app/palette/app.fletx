@@ -1,0 +1,50 @@
+include std.dom;
+include palette as palette;
+
+record Action { id: String, label: String }
+
+const ACTIONS: List<Action> = [
+    Action(id: "new", label: "New document"),
+    Action(id: "open", label: "Open folder"),
+    Action(id: "theme", label: "Toggle theme")
+];
+
+fun matching(q: String): List<Action> {
+    const needle = q.trim().toLower();
+    var out: List<Action> = [];
+    for (a in ACTIONS) {
+        if (needle.isEmpty || a.label.toLower().contains(needle)) {
+            out.add(a);
+        }
+    }
+    return out;
+}
+
+export fun App(): Node {
+    state lastRun = "None";
+
+    window.addEventListener("keydown", fun(e: Event) {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLower() == "k") {
+            e.preventDefault();
+            palette.setOpen(!palette.open());
+        } else if (e.key == "Escape" && palette.open()) {
+            palette.setOpen(false);
+        }
+    });
+
+    return <main>
+        <p>Press Ctrl+K (or Cmd+K). Last action: {lastRun}</p>
+        {if (palette.open()) <div class="palette">
+            <input placeholder="Type a command..." value={palette.query()} onChange={fun(e: Event) {
+                const text: String = e.target.value;
+                palette.setQuery(text);
+            }}/>
+            <ul>{for (a in matching(palette.query())) key(a.id) <li>
+                <button onClick={fun(e: Event) {
+                    lastRun = a.label;
+                    palette.setOpen(false);
+                }}>{a.label}</button>
+            </li>}</ul>
+        </div>}
+    </main>;
+}

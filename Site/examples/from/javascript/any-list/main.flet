@@ -1,0 +1,9 @@
+// A list that holds anything says so.
+List<Any> mixed = [1, "two", 3.0, true]
+for (item in mixed) {
+    if (item is String) {
+        print("text:", item)
+    } else {
+        print(typeOf(item), item)
+    }
+}

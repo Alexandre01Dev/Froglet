@@ -1,0 +1,7 @@
+error FLET1504: Auto-included native module 'core' is not registered by the host.
+  --> project.pad:2:18
+  |
+2 |     include std, core
+  |                  ^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

@@ -1,0 +1,5 @@
+// A reusable function: main.flet calls it, and frog new also writes its test, greeting_test.flet.
+// Whatever is exported can be imported by another file of the project.
+export fun greet(name: String): String {
+    return "Hello, ${name}!";
+}

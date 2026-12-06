@@ -1,0 +1,5 @@
+19 characters
+lily 3
+max 5
+ana 2
+true

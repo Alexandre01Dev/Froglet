@@ -1,0 +1,7 @@
+start a
+end a
+start b
+end b
+start c
+end c
+stopped

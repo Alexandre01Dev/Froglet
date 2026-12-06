@@ -1,0 +1,18 @@
+fun bumpFirst(items: List<Int>) {
+    ref var first = items[0]
+    first += 1
+    first *= 10
+}
+List<Int> xs = [1, 2]
+bumpFirst(xs)
+print(xs)
+fun demo() {
+    var total = 1
+    ref var alias = total
+    ref var again = alias            // an alias of an alias
+    again += 4
+    var copy = alias                 // reading an alias copies the value
+    copy = 100
+    print(total, copy)
+}
+demo()

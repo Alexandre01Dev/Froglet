@@ -1,0 +1,2 @@
+error FLET1931: @gpu(mode: "fast"): the mode must be "auto", "gpu", "cpu" or "required".
+  --> main.flet:3

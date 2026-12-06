@@ -1,0 +1,8 @@
+include std.process as process;
+
+// No shell: each String is one argument, spaces, $ and * included.
+List<String> words = ["two words", "\$HOME", "*.flet"]
+for (word in words) {
+    var echoed = process.output("git", ["config", "--default", word, "--get", "no.such.key"])
+    print("[" + echoed.trim() + "]")
+}

@@ -1,0 +1,4 @@
+start: x=400, y=546
+right 0.5s: x=560
+clamped right: x=744
+clamped left: x=56

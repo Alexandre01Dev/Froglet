@@ -1,0 +1,22 @@
+var win = Window(800, 600, "Froglet");
+win.setBackground(0.08, 0.08, 0.12);
+
+var player = win.createSprite(400, 300);
+player.setSize(60, 60);
+player.setColor(0.3, 0.6, 1.0);
+
+const speed = 300;
+
+on win.update(dt) {
+    if (keyDown(Key.LEFT)) {
+        player.x -= speed * dt;
+    }
+
+    if (keyDown(Key.RIGHT)) {
+        player.x += speed * dt;
+    }
+
+    player.x = clamp(player.x, 30, 770);
+}
+
+win.run();

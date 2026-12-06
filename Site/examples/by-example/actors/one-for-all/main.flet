@@ -1,0 +1,25 @@
+import std.actors.{ Supervisor, Strategy, spawn, send, restartCount }
+
+enum Tick { Step, Crash }
+
+async fun ticker(steps: Int, message: Tick): Int {
+    match (message) {
+        Tick.Step => { return steps + 1 }
+        Tick.Crash => { throw Error("Crash", "asked to crash") }
+    }
+}
+
+// OneForAll: when one actor fails, the supervisor restarts all of its actors.
+fun main() {
+    var team = Supervisor("team", Strategy.OneForAll)
+    team.onEvent(fun(happened) { print("team:", happened) })
+    var left = spawn(name: "left", initial: 0, handle: ticker, supervisor: team)
+    var right = spawn(name: "right", initial: 0, handle: ticker, supervisor: team)
+    await send(right, Tick.Step)
+    await send(left, Tick.Crash)
+    await sleep(100ms)
+    print("restarts:", restartCount(left), restartCount(right))
+    await team.stop()
+}
+
+main().detach()

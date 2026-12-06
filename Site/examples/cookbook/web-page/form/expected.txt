@@ -1,0 +1,4 @@
+(submit with "ab")
+Handle must be at least 3 characters with no spaces.
+(submit with "pond" and checkbox checked)
+Ready to register @pond.

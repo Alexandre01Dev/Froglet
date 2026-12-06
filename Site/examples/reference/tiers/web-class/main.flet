@@ -1,0 +1,7 @@
+class Box {
+    var v = 0
+    fun get(): Int { return this.v }
+}
+var b = Box()
+b.v = 4
+print(b.get())

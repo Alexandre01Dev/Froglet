@@ -1,0 +1,136 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Upcoming, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/notation"]}>
+        <p>
+            This page gathers the grammar of every Reference page into one, in the notation of <Xref page="reference/notation">Notation</Xref>, checked against the parser of the compiler. Each section names the page that gives the rules of its forms. Where the indicative grammar of the specification (§16) says otherwise, the rule here is the parser's.
+        </p>
+        <p>
+            The grammar describes what the parser reads. A program it describes can still be refused by the checker: a constructor outside a class (<Diag code="FLET1407"/>), a function without a body (<Diag code="FLET1417"/>), a default value that is not a constant (<Diag code="FLET1295"/>). Those rules are on the pages linked.
+        </p>
+        <Example id="reference/grammar/tour"/>
+
+        <h2>Tokens</h2>
+        <p>
+            Identifiers, numbers, units, strings and comments are cut by the lexer before any rule applies. The keywords, the contextual words in single quotes and the punctuation are listed in <Xref page="reference/lexical/tokens">Tokens</Xref>; numbers in <Xref page="reference/lexical/literals">Literals</Xref>; strings, escapes and interpolation in <Xref page="reference/lexical/strings">Strings</Xref>; comments in <Xref page="reference/lexical/comments">Comments</Xref>.
+        </p>
+        <Code text={"IDENT         = ( letter | \"_\" ) { letter | digit | \"_\" } ;          (* not a keyword *)\nINT           = digit { digit } ;\nFLOAT         = digit { digit } \".\" digit { digit } ;\nUNIT          = ( INT | FLOAT ) unitSuffix ;\nunitSuffix    = \"ms\" | \"s\" | \"min\" | \"deg\" | \"rad\" | \"turn\"\n              | \"px\" | \"em\" | \"rem\" | \"vw\" | \"vh\" | \"%\" | \"fr\" ;\nSTRING        = '\"' { character | escape | interpolation } '\"' ;     (* on one line *)\nescape        = \"\\n\" | \"\\r\" | \"\\t\" | '\\\"' | \"\\\\\" | \"\\$\" ;\ninterpolation = \"\${\" expression \"}\" ;\nliteral       = INT | FLOAT | UNIT | STRING | \"true\" | \"false\" | \"null\" ;\nlineComment   = \"//\" { any character but a line break } ;\nblockComment  = \"/*\" { any character } \"*/\" ;                         (* not nested *)"}/>
+        <p>
+            A keyword is never a name; using one as a name is a parse error.
+        </p>
+        <Example id="reference/grammar/keyword-name"/>
+
+        <h2>Programs, blocks and separators</h2>
+        <p>
+            A file is a sequence of declarations and statements, at module scope or in a block alike. The rules are in <Xref page="reference/statements/overview">Statements</Xref> and <Xref page="reference/lexical/source-files">Source files</Xref>.
+        </p>
+        <Code text={"program     = [ 'strict' \";\" ] separators { declaration separators } ;\nseparators  = { NL | \";\" } ;\nSEP         = ( NL | \";\" ) separators ;\nFIELDSEP    = ( \",\" | NL | \";\" ) separators ;\nblock       = \"{\" separators { declaration separators } \"}\" ;\ndeclaration = importDecl | includeDecl | useDecl | excludeDecl | exportDecl\n            | annotation | classDecl | structDecl | interfaceDecl | recordDecl | enumDecl\n            | newtypeDecl | eventDecl | handler | externDecl | functionDecl | variableDecl\n            | extensionForm | statement ;\nstatement   = block | ifStatement | whileStatement | forStatement | matchStatement\n            | whenPlatform | tryStatement | throwStatement | usingStatement | deferStatement\n            | returnStatement | \"break\" | \"continue\" | emitStatement | expression ;"}/>
+        <p>
+            A statement ends at the end of its line. The line goes on only where the grammar still needs a token: after a binary operator, after the opening parenthesis of a call and around the commas between its arguments, inside brackets and braces. A line that starts with an operator is a statement of its own.
+        </p>
+        <Example id="reference/grammar/line-start-operator"/>
+
+        <h2>Modules and visibility</h2>
+        <p>
+            The rules are in <Xref page="reference/names/modules">Modules</Xref> and <Xref page="reference/items/visibility">Visibility</Xref>. An import list stays on one line.
+        </p>
+        <Code text={"importDecl  = \"import\" modulePath \".\" ( IDENT | \"*\" | \"{\" IDENT { \",\" IDENT } \"}\" ) ;\nincludeDecl = \"include\" ( modulePath | STRING ) [ \"as\" IDENT ] ;\nuseDecl     = \"use\" modulePath ;               (* activates a package's feature *)\nexcludeDecl = \"exclude\" modulePath ;\nexportDecl  = \"export\" declaration ;           (* the checker takes only the forms of Visibility *)\nmodulePath  = IDENT { \".\" IDENT } ;"}/>
+
+        <h2>Annotations</h2>
+        <p>
+            An annotation stands on a line of its own before a declaration; two on one line are a parse error. The rules are in <Xref page="reference/items/attributes">Attributes</Xref>, those of the platform names in <Xref page="reference/platforms">Platforms</Xref> and those of the GPU options in <Xref page="reference/gpu">@gpu functions</Xref>.
+        </p>
+        <Code text={"annotation     = \"@\" IDENT { \".\" IDENT } [ \"(\" [ annotationArgs ] \")\" ] NL ;\nannotationArgs = namedArg { \",\" namedArg }\n               | expression { \",\" namedArg }               (* @allow and @symbol: the first by position *)\n               | platformName { \",\" platformName } ;       (* @platform *)\nnamedArg       = IDENT ( \":\" | \"=\" ) expression ;\nplatformName   = 'windows' | 'macos' | 'linux' | 'android' | 'ios' | 'web'\n               | 'desktop' | 'mobile' | 'apple' | 'unix' | 'native' ;"}/>
+
+        <h2>Variables</h2>
+        <p>
+            The three forms, the type written first or after a colon, and the reference alias are in <Xref page="reference/items/variables">Variables</Xref> and <Xref page="reference/memory/safety">Memory safety</Xref>.
+        </p>
+        <Code text={"variableDecl  = nameFirstDecl | typeFirstDecl | refDecl ;\nnameFirstDecl = ( \"var\" | \"const\" ) IDENT [ \":\" typeRef ] [ \"=\" expression ] ;\ntypeFirstDecl = [ \"var\" | \"const\" ] typeRef IDENT [ \"=\" expression ] ;\nrefDecl       = \"ref\" [ \"var\" ] ( IDENT [ \":\" typeRef ] | typeRef IDENT ) \"=\" expression ;"}/>
+
+        <h2>Functions</h2>
+        <p>
+            Declarations, type parameters, <code>ref</code> parameters and default values are in <Xref page="reference/items/functions">Functions</Xref>; <code>async</code> in <Xref page="reference/concurrency/async">async</Xref>; the module-scope <code>abstract fun</code> in <Xref page="reference/platforms">Platforms</Xref>. The modifiers come in any order.
+        </p>
+        <Code text={"functionDecl     = { functionModifier } \"fun\" IDENT [ typeParameters ]\n                   \"(\" [ parameters ] \")\" [ \":\" typeRef ] [ separators block ] ;\nfunctionModifier = 'async' | \"static\" | \"override\" | \"abstract\" ;\ntypeParameters   = \"<\" IDENT { \",\" IDENT } \">\" ;\nparameters       = parameter { \",\" parameter } ;\nparameter        = [ \"ref\" ] IDENT [ \":\" typeRef ] [ \"=\" expression ] ;   (* a constant: FLET1295 *)"}/>
+
+        <h2>Classes, structs and interfaces</h2>
+        <p>
+            One rule reads classes and structs; a struct that extends or is abstract is refused by the checker. The rules are in <Xref page="reference/items/classes">Classes</Xref>, <Xref page="reference/items/structs">Structs</Xref> and <Xref page="reference/items/interfaces">Interfaces</Xref>.
+        </p>
+        <Code text={"classDecl       = [ \"abstract\" ] \"class\" IDENT [ \"extends\" typeRef ] [ \":\" typeRef { \",\" typeRef } ]\n                  \"{\" separators { classMember SEP } \"}\" ;\nstructDecl      = \"struct\" IDENT [ \":\" typeRef { \",\" typeRef } ] \"{\" separators { classMember SEP } \"}\" ;\nclassMember     = functionDecl | annotation | fieldDecl | constructorDecl | extensionForm ;\nfieldDecl       = { \"private\" | \"readonly\" | \"static\" } variableDecl ;\nconstructorDecl = \"init\" [ IDENT ] \"(\" [ parameters ] \")\" separators block ;\ninterfaceDecl   = \"interface\" IDENT [ \":\" typeRef { \",\" typeRef } ]\n                  \"{\" separators { functionDecl SEP } \"}\" ;        (* no body: FLET1416 *)"}/>
+
+        <h2>Records, enums and newtypes</h2>
+        <p>
+            Records and their construction with named fields are in <Xref page="reference/items/records">Records</Xref>, the copy with <code>with</code> in <Xref page="reference/expressions/with">with</Xref>, enums in <Xref page="reference/items/enums">Enums</Xref>, newtypes in <Xref page="reference/items/type-aliases">Newtypes</Xref>.
+        </p>
+        <Code text={"recordDecl  = 'record' IDENT [ typeParameters ] \"{\" separators [ recordField { FIELDSEP recordField } ] \"}\" ;\nrecordField = IDENT \":\" typeRef ;\nenumDecl    = \"enum\" IDENT [ typeParameters ] \"{\" separators [ enumVariant { FIELDSEP enumVariant } ] \"}\" ;\nenumVariant = IDENT [ \"(\" [ typeRef { \",\" typeRef } ] \")\" ] ;\nnewtypeDecl = 'type' IDENT \"=\" typeRef ;"}/>
+
+        <h2>Events</h2>
+        <p>
+            The rules are in <Xref page="reference/items/events">Events</Xref>. A handler always has parentheses, and takes no <code>when</code> guard.
+        </p>
+        <Code text={"eventDecl     = \"event\" IDENT \"(\" [ parameters ] \")\" ;\nhandler       = \"on\" eventPath \"(\" [ parameters ] \")\" [ 'async' ] separators block ;\nemitStatement = \"emit\" eventPath \"(\" [ arguments ] \")\" ;\neventPath     = IDENT { \".\" IDENT } ;"}/>
+        <Example id="reference/grammar/handler-guard"/>
+
+        <h2>extern</h2>
+        <p>
+            The rules are in <Xref page="reference/items/extern">extern</Xref>. A declaration starts only when a string follows the word.
+        </p>
+        <Code text={"externDecl      = 'extern' STRING ( externFun | \"{\" separators { externMember SEP } \"}\" ) ;\nexternFun       = \"fun\" IDENT \"(\" [ parameters ] \")\" [ \":\" typeRef ] [ \"as\" STRING ] [ 'free' STRING ] ;\nexternMember    = [ \"export\" ] ( externFun\n                             | 'handle' IDENT 'close' IDENT\n                             | \"const\" IDENT \":\" typeRef \"=\" constantLiteral ) ;\nconstantLiteral = [ \"-\" ] ( INT | FLOAT ) | STRING | \"true\" | \"false\" ;"}/>
+
+        <h2>Types</h2>
+        <p>
+            The rules are in <Xref page="reference/types/overview">Types</Xref>, <Xref page="reference/types/generics">Generics</Xref> and <Xref page="reference/types/nullable">Nullable types</Xref>.
+        </p>
+        <Code text={"typeRef       = qualifiedName [ typeArguments ] [ \"?\" ]\n              | functionType ;\nqualifiedName = IDENT { \".\" IDENT } ;\ntypeArguments = \"<\" typeRef { \",\" typeRef } \">\" ;\nfunctionType  = \"fun\" \"(\" [ typeRef { \",\" typeRef } ] \")\" \":\" typeRef ;"}/>
+
+        <h2>Control statements</h2>
+        <p>
+            The rules are in <Xref page="reference/statements/if">if</Xref>, <Xref page="reference/statements/loops">Loops</Xref>, <Xref page="reference/statements/return">return</Xref>, <Xref page="reference/statements/try">try</Xref> and <Xref page="reference/statements/using">using and defer</Xref>. A range <code>a..b</code> exists only in the header of a <code>for</code>.
+        </p>
+        <Code text={"ifStatement     = \"if\" \"(\" expression \")\" separators block [ separators \"else\" separators ( ifStatement | block ) ] ;\nwhileStatement  = \"while\" \"(\" expression \")\" separators block ;\nforStatement    = \"for\" [ 'await' ] \"(\" IDENT \"in\" forValue \")\" separators block ;\nforValue        = expression [ \"..\" expression [ 'step' expression ] ] ;\nreturnStatement = \"return\" [ expression ] ;             (* the expression starts on the line of return *)\ntryStatement    = \"try\" separators block { separators catchClause } [ separators \"finally\" separators block ] ;\ncatchClause     = \"catch\" \"(\" parameter \")\" separators block ;   (* one catch or the finally, at least: FLET1108 *)\nthrowStatement  = \"throw\" [ expression ] ;              (* without a value: rethrow, in a catch *)\nusingStatement  = \"using\" [ \"var\" | \"const\" ] ( typeRef IDENT | IDENT [ \":\" typeRef ] ) \"=\" expression separators block ;   (* FLET1107 without a value *)\ndeferStatement  = \"defer\" expression ;                  (* no block *)"}/>
+        <Example id="reference/grammar/range-not-value"/>
+        <Example id="reference/grammar/defer-block"/>
+
+        <h2>match and patterns</h2>
+        <p>
+            The rules are in <Xref page="reference/statements/match">match</Xref> and <Xref page="reference/patterns">Patterns</Xref>. A <code>match</code> starts only when the parenthesised subject is followed by a brace whose first arm is a pattern and <code>=&gt;</code>.
+        </p>
+        <Code text={"matchStatement  = 'match' \"(\" expression \")\" \"{\" separators statementArm { armSep statementArm } [ armSep ] \"}\" ;\nmatchExpression = 'match' \"(\" expression \")\" \"{\" separators valueArm { armSep valueArm } [ armSep ] \"}\" ;\nstatementArm    = pattern \"=>\" ( block | expression ) ;\nvalueArm        = pattern \"=>\" expression ;\narmSep          = ( \",\" | NL | \";\" ) separators ;\npattern         = [ \"+\" | \"-\" ] ( INT | FLOAT ) | STRING | \"true\" | \"false\" | \"null\" | \"_\"\n                | variantPattern | recordPattern | typePattern ;\nvariantPattern  = ( IDENT \".\" IDENT | \".\" IDENT | IDENT ) [ \"(\" [ payload { \",\" payload } ] \")\" ] ;\npayload         = pattern | IDENT ;\nrecordPattern   = IDENT [ \".\" IDENT ] \"{\" separators [ fieldPattern { \",\" separators fieldPattern } ] separators \"}\" ;\nfieldPattern    = IDENT [ \":\" ( pattern | IDENT ) ] ;\ntypePattern     = typeRef ( IDENT | \"_\" ) ;             (* typeRef without ? *)"}/>
+
+        <h2>when platform</h2>
+        <p>
+            The rules are in <Xref page="reference/platforms">Platforms</Xref>. It is a statement, or an expression when its arms are values.
+        </p>
+        <Code text={"whenPlatform = 'when' 'platform' \"{\" separators whenArm { FIELDSEP whenArm } separators \"}\" ;\nwhenArm      = ( platformName { \",\" platformName } | \"_\" ) \"=>\" ( block | expression ) ;"}/>
+
+        <h2>Expressions and operators</h2>
+        <p>
+            The levels, from the loosest, are in <Xref page="reference/expressions/operators">Operators</Xref> and <Xref page="reference/expressions/overview">Expressions</Xref>: assignment (right to left); <code>||</code> and <code>??</code> on one level; <code>&amp;&amp;</code>; <code>==</code> <code>!=</code>; <code>&lt;</code> <code>&lt;=</code> <code>&gt;</code> <code>&gt;=</code> and <code>is</code>; <code>+</code> <code>-</code>; <code>*</code> <code>/</code> <code>%</code>; <code>as</code> and the prefix operators. A binary level groups from the left.
+        </p>
+        <Code text={"expression = binary [ assignOp expression ] ;   (* the target: a name, a member or an index (FLET1107) *)\nassignOp   = \"=\" | \"+=\" | \"-=\" | \"*=\" | \"/=\" | \"%=\" | \"??=\" ;\nbinary     = prefix { binaryOp { NL } prefix | \"is\" typeRef [ IDENT ] | \"as\" [ \"?\" ] { NL } typeRef } ;\nbinaryOp   = \"*\" | \"/\" | \"%\" | \"+\" | \"-\" | \"<\" | \"<=\" | \">\" | \">=\" | \"==\" | \"!=\" | \"&&\" | \"||\" | \"??\" ;\nprefix     = ( \"!\" | \"-\" | \"+\" ) prefix\n           | \"throw\" binary\n           | \"ref\" prefix\n           | 'await' ( 'await' prefix | postfixNoTry ) { postfixOp }\n           | 'move' IDENT\n           | postfix ;"}/>
+        <Example id="reference/grammar/coalesce-level"/>
+        <Example id="reference/grammar/c-cast"/>
+
+        <h2>Postfix forms and primaries</h2>
+        <p>
+            Calls, named and <code>ref</code> arguments and child blocks are in <Xref page="reference/expressions/calls">Calls</Xref>; indexes, slices and literals of lists and maps in <Xref page="reference/expressions/collections">Collections</Xref>; <code>?.</code> in <Xref page="reference/expressions/null-operators">Null operators</Xref>; <code>await</code> and the postfix <code>?</code> in <Xref page="reference/expressions/await">await</Xref>; anonymous functions in <Xref page="reference/expressions/lambdas">Anonymous functions</Xref>; the <code>if</code> expression in <Xref page="reference/statements/if">if</Xref>; <code>move</code> in <Xref page="reference/concurrency/workers">Workers</Xref>.
+        </p>
+        <Code text={"postfix      = primary { postfixOp } ;\npostfixNoTry = primary { postfixOp } ;          (* stops before a ? *)\npostfixOp    = \".\" IDENT | \"?.\" IDENT | call | \"[\" expression \"]\" | slice | \"?\"\n             | 'with' \"{\" separators [ update { ( \",\" | SEP ) update } ] separators \"}\" ;\ncall         = \"(\" { NL } [ arguments ] { NL } \")\" [ childBlock ] ;\narguments    = argument { { NL } \",\" { NL } argument } ;\nargument     = [ IDENT \":\" ] [ \"ref\" ] expression ;\nchildBlock   = \"{\" separators { childItem SEP } \"}\" ;   (* \"{\" on the line of \")\" *)\nchildItem    = expression\n             | ( \"var\" | \"const\" ) IDENT [ \":\" typeRef ] \"=\" expression\n             | \"if\" \"(\" expression \")\" childBlock [ \"else\" ( childItem | childBlock ) ]\n             | \"for\" \"(\" IDENT \"in\" forValue \")\" childBlock ;\nslice        = \"[\" [ expression ] \":\" [ expression ] [ \":\" [ expression ] ] \"]\" ;\nupdate       = IDENT \":\" expression ;\nprimary      = literal | IDENT | \"this\" | \"super\"\n             | \"(\" expression \")\"\n             | \"[\" { NL } [ expression { { NL } \",\" { NL } expression } [ \",\" ] ] { NL } \"]\"\n             | \"{\" { NL } [ mapEntry { { NL } \",\" { NL } mapEntry } [ \",\" ] ] { NL } \"}\"\n             | anonymousFunction\n             | ifExpression | matchExpression | whenPlatform\n             | \".\" IDENT                                  (* a variant named by the expected type *)\n             | qualifiedName typeArguments \"(\" [ arguments ] \")\"\n             | extensionForm\n             | markup ;                                   (* .fletx files *)\nmapEntry     = ( IDENT | expression ) \":\" expression ;\nanonymousFunction = [ 'async' ] \"fun\" \"(\" [ parameters ] \")\" [ \":\" typeRef ] ( block | \"=>\" expression ) ;\nifExpression = \"if\" { NL } \"(\" { NL } expression { NL } \")\" { NL } expression\n               { NL } \"else\" { NL } expression ;"}/>
+
+        <h2>Language extensions</h2>
+        <p>
+            A package can declare statements, members and expressions of its own; <code>use</code> activates them in a file, and the parser reads them from the package's manifest, with no keyword of its own. A construct whose package is installed but not activated is one diagnostic that asks for the <code>use</code>. How a package declares them is in <Xref page="workbench/extension-packages">Language-extension packages</Xref>.
+        </p>
+        <Code text={"extensionForm = (* a statement, member or expression declared by an activated package *) ;"}/>
+
+        <h2>Markup</h2>
+        <Upcoming branch="feat/fletx-moss">
+            Markup and the four declarations of a component are read in <code>.fletx</code> files only, on the branch <code>feat/fletx-moss</code>. The rules are in <Xref page="reference/expressions/markup">Markup</Xref>.
+        </Upcoming>
+        <Code text={"markup    = element ;                                   (* one root *)\nelement   = \"<\" TAG { attribute } ( \"/>\" | \">\" { child } \"</\" TAG \">\" )\n          | \"<\" COMPONENT { componentArg } ( \"/>\" | \">\" { child } \"</\" COMPONENT \">\" ) ;\nattribute = ATTRNAME [ \"=\" ( STRING | \"{\" expression \"}\" ) ]\n          | 'onEvent' \"(\" STRING \",\" expression \")\" ;\ncomponentArg = IDENT [ \"=\" ( STRING | \"{\" expression \"}\" ) ] ;\nchild     = TEXT | element\n          | \"{\" expression \"}\"\n          | \"{\" \"if\" \"(\" expression \")\" child [ \"else\" child ] \"}\"\n          | \"{\" \"for\" \"(\" IDENT \"in\" expression \")\" [ 'key' \"(\" expression \")\" ] child \"}\"\n          | \"{\" COMMENT \"}\" ;\nuiDecl    = 'state' IDENT [ \":\" typeRef ] \"=\" expression\n          | 'derived' IDENT [ \":\" typeRef ] \"=\" expression\n          | 'effect' block\n          | 'store' block ;                             (* at the start of a statement *)"}/>
+    </Page>;
+}

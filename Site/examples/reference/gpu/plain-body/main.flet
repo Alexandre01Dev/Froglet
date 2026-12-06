@@ -1,0 +1,10 @@
+// The same body without the annotation is an ordinary sequential function.
+fun double(xs: List<Float32>) {
+    for (i in 0..xs.length) {
+        xs[i] = xs[i] * 2.0;
+    }
+}
+
+List<Float32> xs = [0.5, 1.0, 1.5];
+double(xs);
+print(xs);

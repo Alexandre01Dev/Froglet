@@ -1,0 +1,12 @@
+var items = [1, 2]
+Map<String, Int> ages = {"ana": 3}
+Any text = "frog"
+var big = 9223372036854775807
+var zero = 0
+try { print(items[5]) } catch (e) { print(e.code, e.message) }
+try { print(ages["bo"]) } catch (e) { print(e.code, e.message) }
+try { print(1 / zero) } catch (e) { print(e.code, e.message) }
+try { print(big + 1) } catch (e) { print(e.code, e.message) }
+try { print(text as Int) } catch (e) { print(e.code, e.message) }
+try { assert(items.length == 3, "three items expected") } catch (e) { print(e.code, e.message) }
+try { panic("unreachable state") } catch (e) { print(e.code, e.message) }

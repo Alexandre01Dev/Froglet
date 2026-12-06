@@ -1,0 +1,2 @@
+error FLET1925: A kernel calls only the built-in math functions (sqrt, sin, cos, tan, exp, log, pow, abs, floor, ceil, min, max, clamp) and the conversions; `smooth` is neither.
+  --> main.flet:10:17

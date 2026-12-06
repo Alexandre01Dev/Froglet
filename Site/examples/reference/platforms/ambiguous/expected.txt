@@ -1,0 +1,19 @@
+error FLET4124: 'corner' has two variants for ios at the same level: the one at line 3 and this one. Name the platform in one of them only (on ios).
+  --> main.flet:4:1
+  |
+4 | @platform(ios, android)
+  | ^
+
+error FLET4128: 'font' has two variants for macos and neither is more precise: @platform(apple) at line 11 and @platform(desktop, android) here. Add a variant for macos itself, or name it in only one of them (on macos).
+   --> main.flet:14:1
+   |
+14 | @platform(desktop, android)
+   | ^
+
+error FLET4128: 'font' has two variants for ios and neither is more precise: @platform(apple) at line 11 and @platform(mobile) here. Add a variant for ios itself, or name it in only one of them (on ios).
+   --> main.flet:12:1
+   |
+12 | @platform(mobile)
+   | ^
+error: Compilation failed: 3 errors
+  → frog check lists every problem of the project without running it.

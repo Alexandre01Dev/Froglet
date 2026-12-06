@@ -1,0 +1,135 @@
+// covers: manifest.dependencies manifest.dependency packages.resolver packages.version-ranges
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Upcoming, Term, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["tools/manifest/project-pad"]}>
+        <p>
+            A project lists the packages it uses in the <code>dependencies</code> block of its manifest, each with
+            the versions it accepts. frog picks one version of each package so that every requirement of the whole
+            graph holds, and writes the result into <code>frog.lock</code>. This page gives the block's rules, the
+            syntax of version <Term id="range">ranges</Term>, and how the choice is made.
+        </p>
+
+        <h2>The block</h2>
+        <Code text={"project weather {\n    include std\n    dependencies {\n        json   = \"^1.2.0\"                                   // a version range\n        text   = \">=0.3.0 <0.5.0\"\n        colors = \"git+https://example.org/frogs/colors@v1.2.0\"   // a Git source\n    }\n}"}/>
+        <ul>
+            <li>One entry per package: the package's name, then a string, which is either a version range or a Git
+                source at a tag or a full commit.</li>
+            <li>The name follows the rules of package names: lowercase letters, digits and <code>_</code>, starting
+                with a letter.</li>
+            <li>The value is always a string: <code>json = ^1.2.0</code>, without quotes, is refused.</li>
+            <li><code>frog add</code> and <code>frog remove</code> edit this block in place and keep its comments
+                and layout (<Xref page="tools/frog/packages">frog add and remove</Xref>). An empty
+                block, <code>{"dependencies { }"}</code>, is what <code>frog new</code> writes.</li>
+            <li>A Git source takes a tag or a commit, never a branch or a range: <Xref page="tools/packages/git">Git
+                sources</Xref>.</li>
+        </ul>
+        <p>
+            Every mistake in the block is <Diag code="FLET1516"/>: an invalid name, a name declared twice, an invalid
+            range or Git source, or a package that depends on itself:
+        </p>
+        <Example id="tools/manifest/dependencies/self"/>
+        <Code text={"project.pad:3 Invalid version range for 'json': '^^1' is not a version.\nproject.pad:3 Invalid dependency name 'frogengine.gpu'."}/>
+        <p>
+            A package published to a registry may depend only on registry packages, so that everything it needs
+            comes from the registry and is checked by it. <code>frog publish</code> refuses a Git dependency:
+        </p>
+        <Code text={"frog publish --dry-run\nerror: Failed\n  'words' depends on 'colors' from a Git repository (git+https://example.org/frogs/colors@v1.0.0); a registry package depends only on registry packages, so everything it needs comes from the registry and is checked by it.\n  → Publish 'colors' to the registry and depend on a version range, or let users take 'words' from Git too."}/>
+
+        <h2>Version ranges</h2>
+        <p>
+            Ranges follow npm's syntax and meaning. A version is <Term id="semver">SemVer</Term>: three numbers, an
+            optional pre-release after <code>-</code> and build metadata after <code>+</code>, which does not count
+            when versions are compared.
+        </p>
+        <table>
+            <thead><tr><th>Range</th><th>Means</th></tr></thead>
+            <tbody>
+                <tr><td><code>1.2.3</code>, <code>=1.2.3</code></td><td>exactly 1.2.3</td></tr>
+                <tr><td><code>^1.2.3</code></td><td><code>{">=1.2.3 <2.0.0"}</code>; below 1.0, the first non-zero number is fixed: <code>^0.2.3</code> is <code>{">=0.2.3 <0.3.0"}</code>, <code>^0.0.3</code> is <code>{">=0.0.3 <0.0.4"}</code></td></tr>
+                <tr><td><code>~1.2.3</code>, <code>~1.2</code></td><td><code>{">=1.2.3 <1.3.0"}</code>, <code>{">=1.2.0 <1.3.0"}</code></td></tr>
+                <tr><td><code>1.2</code>, <code>1.2.x</code>, <code>1.2.*</code></td><td><code>{">=1.2.0 <1.3.0"}</code></td></tr>
+                <tr><td><code>1</code>, <code>1.x</code></td><td><code>{">=1.0.0 <2.0.0"}</code></td></tr>
+                <tr><td><code>*</code></td><td>any release</td></tr>
+                <tr><td><code>{">=1.2 <1.5"}</code>, <code>{">1.2"}</code>, <code>{"<=1.4"}</code></td><td>comparators; a space means and; an operator may stand apart from its version</td></tr>
+                <tr><td><code>1.2.0 - 1.4</code></td><td>a hyphen range, both ends included; a partial upper end covers its whole line: <code>{"<1.5.0"}</code></td></tr>
+                <tr><td><code>{"^1.0 || ^3.0"}</code></td><td>either alternative</td></tr>
+            </tbody>
+        </table>
+        <p>
+            What each range picks, from a registry holding the versions 0.1.0, 0.1.5, 0.2.0, 1.0.0, 1.2.0, 1.4.2,
+            1.5.0, 2.0.0, 2.1.0-beta.1 and 3.0.0 (each line is <code>frog install</code> with that range):
+        </p>
+        <table>
+            <thead><tr><th>Range</th><th>Installed</th></tr></thead>
+            <tbody>
+                <tr><td><code>1.2.0</code>, <code>=1.2.0</code>, <code>~1.2.0</code></td><td>1.2.0</td></tr>
+                <tr><td><code>^1.2.0</code>, <code>1.x</code>, <code>1</code></td><td>1.5.0</td></tr>
+                <tr><td><code>1.4</code>, <code>{">=1.2 <1.5"}</code>, <code>1.2.0 - 1.4</code></td><td>1.4.2</td></tr>
+                <tr><td><code>^0.1.0</code></td><td>0.1.5</td></tr>
+                <tr><td><code>^2.0.0</code></td><td>2.0.0, not the pre-release 2.1.0-beta.1</td></tr>
+                <tr><td><code>^2.1.0-beta.1</code></td><td>2.1.0-beta.1</td></tr>
+                <tr><td><code>*</code>, <code>{">2.0.0"}</code>, <code>{"^1.0 || ^3.0"}</code></td><td>3.0.0</td></tr>
+                <tr><td><code>^0.0.1</code></td><td>nothing: no 0.0.x is published</td></tr>
+            </tbody>
+        </table>
+        <Code text={"frog install\nerror: Cannot resolve the dependencies\n  No version of 'words' satisfies this requirement:\n    • words ^0.0.1   ← required by your project\n    Published versions: 0.1.0, 0.1.5, 0.2.0, 1.0.0, 1.2.0, 1.4.2, 1.5.0, 2.0.0, 2.1.0-beta.1, 3.0.0\n  → Relax one of the ranges in project.pad, or update the package that imposes it."}/>
+        <p>
+            A pre-release is never picked by accident: it satisfies only an alternative that names a pre-release
+            of the same <code>major.minor.patch</code>. <code>^1.2.0</code> never selects <code>1.3.0-beta</code>,
+            and <code>{">=1.3.0-beta.1"}</code> does.
+        </p>
+        <p>
+            An HTTP registry's versions younger than 24 hours are held back from ranges (the <Term id="cooldown">cooldown</Term>).
+            An exact range, <code>json = "1.4.0"</code>, names a version on
+            purpose and is not held back (<Xref page="tools/frogpkg/rules">the registry's rules</Xref>).
+        </p>
+
+        <h2>How a version is chosen</h2>
+        <p>
+            The resolver searches depth first and backtracks when a choice leads nowhere:
+        </p>
+        <ul>
+            <li>Packages are decided in the order of their names, and each one's candidates are tried newest
+                first.</li>
+            <li>A version <code>frog.lock</code> already pins is tried before every other, unless the command
+                updates that package: an install keeps what the lock says while it still fits.</li>
+            <li>A <Term id="yank">yanked</Term> version is a candidate only when it is the locked one.</li>
+            <li>A version that needs a newer Froglet than the one installing it (its <code>froglet</code> entry) is
+                skipped.</li>
+            <li>A package that several others need gets one version, which satisfies every one of them.</li>
+            <li>The search stops after 100,000 steps.</li>
+        </ul>
+        <p>
+            The result depends only on what the registry holds and on the inputs, so two machines resolving the
+            same manifest against the same registry write the same lock. When nothing fits, frog explains the
+            deepest dead end it reached, with every requirement that clashes and who made it:
+        </p>
+        <Code text={"No version of 'c' satisfies all of these at once:\n  • c ^1.0.0   ← required by a 1.0.0\n  • c ^2.0.0   ← required by b 1.0.0\n  Published versions: 1.5.0, 2.1.0\n→ Relax one of the ranges in project.pad, or update the package that imposes it."}/>
+        <p>
+            The other failures say what they are: a package the registry does not have, versions that need a newer
+            Froglet, versions all inside the cooldown, versions all yanked. A name the manifest declares twice
+            is <code>Dependency 'x' is declared twice.</code>, and a registry that answers with another package's
+            index is refused.
+        </p>
+
+        <Upcoming branch="feat/owner-names">
+            <p>
+                A dependency's name is <code>owner.name</code> and is written as such in the
+                block: <code>{"dependencies { frogengine.gpu = \"^0.3\" }"}</code>. Today's frog refuses the dot
+                with <code>Invalid dependency name</code> (<Xref page="tools/packages/names">package names</Xref>).
+            </p>
+        </Upcoming>
+        <Upcoming branch="feat/private-deps">
+            <p>
+                An entry may be a block that names its registry or a folder:
+            </p>
+            <Code text={"registries { work = \"https://your-registry/\" }\ndependencies {\n    acme.tools { version = \"^1.2\", registry = work }\n    mylib { path = \"../mylib\" }\n}"}/>
+            <p>
+                One name has one source, never a fallback. A folder dependency is read in place, without a hash, and <code>frog add ../mylib</code> writes
+                one (<Xref page="tools/frogpkg/private">private registries</Xref>).
+            </p>
+        </Upcoming>
+    </Page>;
+}

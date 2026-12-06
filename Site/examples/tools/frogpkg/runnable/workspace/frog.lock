@@ -1,0 +1,14 @@
+{
+  "formatVersion": 1,
+  "requires": {
+    "words": "0.1.0"
+  },
+  "packages": {
+    "words": {
+      "version": "0.1.0",
+      "integrity": "sha256:f7746a659443e695946a252fa01efd14cc51e905c5f3646c4dd6c11d5440b494",
+      "froglet": "0.1",
+      "dependencies": {}
+    }
+  }
+}

@@ -1,0 +1,19 @@
+error FLET1233: Parameter 'value' requires a ref argument.
+  --> main.flet:4:8
+  |
+4 | addTen(score)                        // ref is missing
+  |        ^^^^^
+
+error FLET1233: A ref argument can only be passed to a ref parameter.
+  --> main.flet:5:6
+  |
+5 | show(ref score)                      // show takes a value
+  |      ^^^
+
+error FLET1233: The 'ref' modifier is only valid for a ref function argument.
+  --> main.flet:6:11
+  |
+6 | print(1 + ref score)
+  |           ^^^
+error: Compilation failed: 3 errors
+  → frog check lists every problem of the project without running it.

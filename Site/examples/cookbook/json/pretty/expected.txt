@@ -1,0 +1,14 @@
+{
+  "name": "lily",
+  "age": 3,
+  "friends": [
+    "max",
+    "ana"
+  ],
+  "home": {
+    "pond": "north",
+    "depth": 1.5
+  },
+  "tags": [],
+  "owner": null
+}

@@ -1,0 +1,20 @@
+import std.sync.{ Semaphore, Permit }
+
+var gate = Semaphore(1)
+var balance = 0
+fun deposit(amount: Int): Int {
+    using Permit permit = await gate.acquire() {
+        var read = balance
+        await sleep(1ms)             // others wait at acquire, first in, first out
+        balance = read + amount
+    }
+    return balance
+}
+fun main() {
+    var a = deposit(10)
+    var b = deposit(20)
+    await a
+    await b
+    print("balance:", balance, "free permits:", gate.permits())
+}
+main().detach()

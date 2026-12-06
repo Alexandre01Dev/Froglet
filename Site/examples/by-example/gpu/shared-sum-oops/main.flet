@@ -1,0 +1,15 @@
+use frog.gpu;
+
+@gpu(minItems: 0)
+fun total(xs: List<Float32>, result: List<Float32>) {
+    Float32 sum = 0.0;
+    for (i in 0..xs.length) {
+        sum += xs[i];
+    }
+    result[0] = sum;
+}
+
+List<Float32> xs = [1.0, 2.0, 3.0];
+List<Float32> result = [0.0];
+total(xs, result);
+print(result);

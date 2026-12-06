@@ -1,0 +1,8 @@
+line 1 accepted: true
+line 2 accepted: true
+line 3 accepted: true
+line 4 accepted: false
+line 5 accepted: false
+wrote line 1
+wrote line 2
+wrote line 3

@@ -1,0 +1,16 @@
+include std.process as process;
+include std.json as json;
+
+// GET a JSON answer with curl, and decode it into records.
+record Note { id: Int, text: String, done: Bool }
+
+fun getJson(url: String): String {
+    // -s: no progress meter; -f: an HTTP error status makes curl fail; --max-time: give up after 10 s.
+    return process.output("curl", ["-s", "-f", "--max-time", "10", url])
+}
+
+var notes = json.decode<List<Note>>(getJson("http://127.0.0.1:8090/notes"))
+print(notes.length, "notes")
+for (note in notes) {
+    print(if (note.done) "[x]" else "[ ]", note.text)
+}

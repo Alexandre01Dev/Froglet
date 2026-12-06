@@ -1,0 +1,4 @@
+project pond {
+    include std
+    startup { file = "../shared/main.flet", function = main }
+}

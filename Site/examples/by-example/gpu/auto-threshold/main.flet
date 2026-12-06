@@ -1,0 +1,20 @@
+// Without options, @gpu is mode "auto": below minItems elements (65,536 by default) the GPU is not worth the copy.
+use frog.gpu;
+
+@gpu
+fun scale(xs: List<Float32>, k: Float32) {
+    for (i in 0..xs.length) {
+        xs[i] = xs[i] * k;
+    }
+}
+
+List<Float32> few = [1.0, 2.0, 3.0];
+scale(few, 2.0);
+print(few, gpuLastTier());
+
+List<Float32> many = [];
+for (i in 0..100000) {
+    many.add(1.0);
+}
+scale(many, 2.0);
+print(many[99999], gpuLastTier());

@@ -1,0 +1,10 @@
+fun total(values: List<Int>): Int { return values.length }
+fun rows(values: List<List<Int>>): Int { return values.length }
+List<Int> shared = [1, 2]
+fun main() {
+    var w1 = Worker.spawn(total, move shared)        // a top-level variable
+    List<List<Int>> grid = [[1], [2]]
+    var w2 = Worker.spawn(rows, move grid)           // its rows could be shared
+    print(await w1.join(), await w2.join())
+}
+main().detach()

@@ -1,0 +1,106 @@
+// covers: examples.moss.examples
+include std.dom;
+import site.{Page, Example, Diag, Code, Note, Upcoming, Xref};
+
+export fun App(): Node {
+    return <Page needs={["by-example/fletx"]}>
+        <Upcoming branch="feat/fletx-moss">
+            Including a <code>.moss</code> file from Froglet is on that branch, with <code>.fletx</code>; the
+            release styles its pages with plain CSS files.
+        </Upcoming>
+        <p>
+            A <code>.moss</code> file holds styles. A style is a named, typed value, not a selector: a program
+            includes the file under an alias, and each style becomes a member that takes its variants as named
+            arguments. The build compiles every rule into an atomic CSS class, and an element carries the classes
+            of its style. The function <code>className</code> of <code>std.ui</code> gives them as text, which is
+            what each program below prints.
+        </p>
+        <Note>
+            Each sheet below is one of LilyFrame's MOSS examples, whose compiled CSS its tests compare on every
+            change. The CSS under each example is what <code>frog build --target web</code> wrote
+            in <code>app.css</code> for an app that includes the sheet, one rule per line; the reset of the page's
+            elements that comes first is left out. A class name is a hash of its rule, so the same rule has the
+            same name in every sheet.
+        </Note>
+
+        <h2>Variants</h2>
+        <Example id="by-example/moss/variants"/>
+        <Code text={"@layer lf-base{\n  .lf-d42140caa375{padding:8px 12px;}\n  .lf-6f8a9ba345b4:hover{background:#eeeeee;}\n}\n@layer lf-variants.v0{\n  .lf-042fe94ad8f1{background:#ddddee;}\n  .lf-cbc1d2ac8a4b:hover{background:#ccccdd;}\n}\n@layer lf-variants.v1{\n  .lf-0b9734bdca12{padding:12px 16px;}\n  .lf-ea0a29283187{padding:4px 8px;}\n}\n@layer lf-combos.c0{\n  .lf-305e64462575{font-weight:600;}\n}"}/>
+        <p>
+            A variant with no options is a Bool, off unless the element turns it on. A variant with options is
+            an enum named after the style and the variant, <code>ItemSize</code>, whose default adds no class:
+            the size <code>medium</code> gives the same classes as no size. The CSS puts each variant and each
+            combination in a layer after the base, so a variant wins over the base and a <code>when</code> wins
+            over both, whatever the order of the classes on the element.
+        </p>
+        <Example id="by-example/moss/wrong-variant-oops"/>
+        <p>
+            Variants are parameters, checked when the program compiles: one the style does not declare
+            is <Diag code="FLET1290"/>.
+        </p>
+
+        <h2>Extending a style</h2>
+        <Example id="by-example/moss/extends-variants"/>
+        <p>
+            A style that <code>extends</code> another takes its rules, its variants and its <code>when</code> blocks, then
+            its own: <code>iconButton</code> accepts <code>primary</code>, which only <code>button</code> declares.
+            Where both set a property, the child's value replaces the parent's: the padding of the icon
+            button is its own <code>6px</code>, and its radius is still the parent's class.
+        </p>
+
+        <h2>Themes</h2>
+        <Example id="by-example/moss/themes"/>
+        <Code text={".lf-8c52d6d1ba1a{background:#ffffff;}\n.lf-9ec9d9f08674{color:#111111;}\n:where(:root)[data-theme=dark] .lf-12ce58de1032{background:#000000;}\n@media (prefers-color-scheme:dark){:where(:root):not([data-theme]) .lf-12ce58de1032{background:#000000;}}\n:where(:root)[data-theme=dark] .lf-b6d26b7001d7{color:#eeeeee;}\n@media (prefers-color-scheme:dark){:where(:root):not([data-theme]) .lf-b6d26b7001d7{color:#eeeeee;}}\n:where(:root)[data-theme=dark] .lf-d3badbb5e14a:hover{color:#ffffff;}\n@media (prefers-color-scheme:dark){:where(:root):not([data-theme]) .lf-d3badbb5e14a:hover{color:#ffffff;}}"}/>
+        <p>
+            A theme is not an argument: the element carries the classes of both themes, and the root of the
+            page decides. A dark rule applies when the root says <code>data-theme="dark"</code>, or says no
+            theme and the system prefers dark.
+        </p>
+
+        <h2>Platforms and devices</h2>
+        <Example id="by-example/moss/platforms"/>
+        <Code text={".lf-92c87def2fee{height:40px;}\n[data-platform=macos] .lf-fc57dc3768c0{height:52px;}\n[data-platform=android] .lf-505e43ead0b3{height:56px;}\n[data-form-factor=mobile] .lf-da235b308b37{height:48px;}\n:where(:root):not([data-platform=web]) .lf-124e19ca9a55{display:none;}\n[data-form-factor=mobile] .lf-3a34ff932c1d:hover{background:#f3f3f3;}"}/>
+        <p>
+            One build serves every host, and each host writes <code>data-platform</code> and <code>data-form-factor</code> on the root. A platform block becomes a rule under that attribute, and <code>@native</code> means
+            any platform but the browser: the install button exists only on the web.
+        </p>
+
+        <h2>Tokens</h2>
+        <Example id="by-example/moss/tokens"/>
+        <Code text={":root{--lf-color-accent:#3d63dd;--lf-color-text:#1b2130;--lf-space-small:4px;}\n.lf-e789b7c140d5{padding:4px;}\n.lf-38f0f38496a7{color:#3d63dd;}\n.lf-eb0e0a99498c:hover{color:#1b2130;}"}/>
+        <p>
+            A token names a value once, and a style uses it by its dotted name. The compiled rule holds the value
+            itself, and the tokens are also written as CSS variables on the root.
+        </p>
+
+        <h2>Depending on an ancestor</h2>
+        <Example id="by-example/moss/when-in"/>
+        <Code text={"@layer lf-base{\n  .lf-b599a4b44494{height:26px;}\n  .lf-a3ff20668bba{opacity:0.72;}\n  .lf-6d5fa74beeac{color:#6a7386;}\n}\n@layer lf-variants.v0{\n  .lf-6ae6de1fc9df{background:#f9fafb;}\n  .lf-dbdada5c6749{opacity:1;}\n}\n@layer lf-combos.c0{\n  .lfm-pane-0262a7.lfm-pane-focused-315c85 .lf-8b264b400959{background:#dfe7fb;}\n  .lfm-pane-0262a7.lfm-pane-focused-315c85 .lf-8d346dbe4b89{color:#1b2130;}\n}\n@layer lf-combos.c1{\n  .lfm-pane-0262a7.lfm-pane-size-narrow-5157c5:not(.lfm-pane-focused-315c85) .lf-3d1a90b3f027{display:none;}\n}\n@layer lf-combos.c2{\n  .lfm-row-267e13:hover .lf-ca17a65c1c02{color:#3d63dd;}\n}\n@layer lf-combos.c3{\n  .lfm-row-267e13[aria-current=\"true\"] .lf-0eb72aa73142{font-weight:600;}\n}\n@layer lf-combos.c4{\n  .lfm-pane-0262a7.lfm-pane-focused-315c85 .lfm-row-267e13.lfm-row-sel-b345df .lf-cff1b8752d40{color:#000000;}\n}"}/>
+        <p>
+            A term <code>in pane(focused)</code> holds while some element up the tree has the
+            style <code>pane</code> with <code>focused</code> on. A style named in such a term carries marker
+            classes, <code>{"lfm-…"}</code>, for itself and for each of its variants, and the rule becomes a
+            descendant selector on them. The label carries every class, and the ancestors decide which apply.
+        </p>
+
+        <h2>Properties come from one registry</h2>
+        <Example id="by-example/moss/unknown-property-oops"/>
+        <p>
+            MOSS takes its properties from one registry, LilyFrame's, which its native host shares, and refuses
+            any other: <code>text-shadow</code> is not among them. The error, <code>LF1101</code>, comes from
+            the MOSS compiler, with the line of the sheet.
+        </p>
+
+        <p>
+            The repository's fletx example <code>styles</code> puts such styles on the elements of an app,
+            as <code>{"<span class={s.item(selected: true)}>"}</code>. The registry of packages has its whole site
+            written in <code>.fletx</code> and one MOSS sheet, on a branch of its own; it is described
+            in <Xref page="ui/site-mode">One source, an app and a site</Xref>. Why styles are values and not selectors
+            is in <Xref page="ui/moss">MOSS: typed styles</Xref>, and every form and property
+            in <Xref page="ui/moss-reference">MOSS reference</Xref>.
+        </p>
+        <p>
+            More: <Xref page="book/ch16-ui">Building a user interface with fletx and MOSS</Xref> in the Book; <Xref page="ui/moss">MOSS: typed styles</Xref> and <Xref page="ui/moss-reference">MOSS reference</Xref>; <Xref page="std/ui">std.ui</Xref>; <Xref page="by-example/fletx">fletx</Xref>.
+        </p>
+    </Page>;
+}

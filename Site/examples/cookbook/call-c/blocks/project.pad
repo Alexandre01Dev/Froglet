@@ -1,0 +1,4 @@
+project blocks {
+    include std
+    native c
+}

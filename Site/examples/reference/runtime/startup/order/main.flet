@@ -1,0 +1,7 @@
+print("first line")
+print(twice(4))                      // a function declared further down
+fun twice(n: Int): Int { return n * 2 }
+fun main() {
+    print("never printed: frog run does not call main")
+}
+print("last line")

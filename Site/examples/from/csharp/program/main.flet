@@ -1,0 +1,13 @@
+// No namespace, no class Program, no Main: the top level of the entry file runs.
+Int count = 3
+const greeting = "Hello"
+String name = "Ribbit"
+
+// $"{greeting}, {name}" is "${…}" in any string literal.
+print("${greeting}, ${name}! ${count} frogs")
+
+// foreach (var i in Enumerable.Range(0, 3))
+for (i in 0..3) {
+    count += i
+}
+print(count)

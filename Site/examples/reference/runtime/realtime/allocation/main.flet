@@ -1,0 +1,7 @@
+var speed = 2.0
+var x = 0.0
+
+on game.update(dt) {
+    x += speed * dt                  // numbers, locals, fields: allowed
+    var names = ["a", "b"]           // a list literal allocates
+}

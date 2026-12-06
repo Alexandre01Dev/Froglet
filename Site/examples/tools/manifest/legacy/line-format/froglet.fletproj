@@ -1,0 +1,5 @@
+# The old manifest: one setting per line.
+name weather
+version 1.2.0
+license MIT
+include std

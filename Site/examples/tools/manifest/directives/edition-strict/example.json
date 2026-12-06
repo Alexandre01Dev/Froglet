@@ -1,0 +1,1 @@
+{ "id": "tools/manifest/directives/edition-strict", "expectExit": 1, "expectCodes": ["FLET1801"] }

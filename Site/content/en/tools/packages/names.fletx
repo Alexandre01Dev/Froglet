@@ -1,0 +1,83 @@
+// covers: packages.owner-names registry.frogpkg.owner-names registry.verified-domain
+include std.dom;
+import site.{Page, Example, Code, Note, Upcoming, Planned, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["tools/packages/overview"]}>
+        <p>
+            A package's name is written once, after <code>project</code> in its manifest, and used everywhere else:
+            in the dependencies of the projects that use it, in their imports, on the registry. This page gives the
+            rules of a name today, who may publish under it, and the <code>owner.name</code> form that is coming.
+        </p>
+
+        <h2>The rules of a name</h2>
+        <ul>
+            <li>lowercase letters, digits and <code>_</code>;</li>
+            <li>starting with a letter;</li>
+            <li>at most 64 characters;</li>
+            <li>not a Froglet keyword.</li>
+        </ul>
+        <p>
+            There is no hyphen and no dot, because the name is also the root of the package's imports: the
+            package <code>paged_map</code> is imported as <code>import paged_map.{"{…}"}</code>, and its
+            file <code>paged_map/format.flet</code> as <code>import paged_map.format.{"{…}"}</code>. Any other name
+            is <Diag code="FLET1513"/> in the manifest and <Diag code="FLET1516"/> in another project's dependencies:
+        </p>
+        <Example id="tools/packages/names/invalid"/>
+        <p>
+            <code>frog add</code> refuses such a name before it reaches the
+            registry: <code>'Bad-Name' is not a valid package name (lowercase letters, digits and _, starting with a
+            letter).</code>
+        </p>
+
+        <h2>Who may publish under a name</h2>
+        <p>
+            On a registry that knows its publishers (frogpkg, or <code>frog registry serve</code> with a token per
+            owner), the first publisher of a name owns it, and only its owners publish later versions:
+        </p>
+        <Code text={"frog publish --registry http://localhost:48791 --token <bob's token>\nerror: Publishing refused\n  http://localhost:48791: 'words' belongs to alice: only its owners publish new versions. Publish under another name, or ask an owner of the package."}/>
+        <p>
+            A new name too close to a package someone else owns is refused as well, and some names and prefixes are
+            reserved for the project's own packages. <Xref page="tools/frogpkg/rules">The registry's rules</Xref> give
+            the look-alike test and the reservations. On a folder registry, or one with a single shared token, every
+            publisher is the same owner.
+        </p>
+        <Code text={"error: Publishing refused\n  http://localhost:48791: 'wrods' is too close to the existing package 'words', which belongs to someone else: a reader could take one for the other. Choose a name that differs by more than one letter."}/>
+
+        <Upcoming branch="feat/owner-names">
+            <p>
+                Package names become <code>owner.name</code>: exactly two segments, such
+                as <code>frogengine.gpu</code>. The owner is an account or an organisation of the registry, and only
+                it publishes under its name. The name is also the import path, <code>import frogengine.gpu</code>,
+                while the files keep the short name: <code>frogengine.paged_map</code> lives
+                in <code>paged_map.flet</code>.
+            </p>
+            <ul>
+                <li><code>std</code> and <code>froglet</code> are reserved owners.</li>
+                <li>Owners are compared for look-alikes, as names are today.</li>
+                <li>A renamed package keeps an alias: the index carries <code>movedTo</code>, the resolver follows
+                    it, <code>frog.lock</code> pins the new name with its <code>aliases</code>, and <code>frog add</code> of
+                    the old name writes the new one. The registry makes an alias in one step (<code>frogpkg admin
+                    alias</code>, <code>frog registry move</code>) and answers <code>GET /api/v2/owners/name</code>.</li>
+                <li><code>frog migrate --owner name [--check] [--offline] [--no-install] [--recursive]</code> rewrites the
+                    manifest and the sources of a project in one write.</li>
+                <li>Old flat names are still read. In a manifest, a wrong name is underlined
+                    with <Diag code="FLET1516"/>.</li>
+                <li>A verified domain is shown as a badge next to its owner: the domain's
+                    TXT record <code>_frogpkg.domain</code> holds <code>frogpkg-owner=owner challenge</code>.</li>
+            </ul>
+        </Upcoming>
+        <Planned>
+            <p>
+                Publishers verified through a file on their own
+                domain, <code>/.well-known/frogpkg-keys.json</code>. The registry makes no outgoing request today:
+                its verified badge is set only by an administrator, with <code>frogpkg admin verify</code> (<Xref page="tools/frogpkg/operating">operating frogpkg</Xref>).
+            </p>
+        </Planned>
+        <Note>
+            Until owners exist, the project's own packages are protected by reserved prefixes
+            (<code>frog_</code>, <code>froglet_</code>, <code>frogengine_</code>, <code>lilyframe_</code>), which
+            owner names make unnecessary.
+        </Note>
+    </Page>;
+}

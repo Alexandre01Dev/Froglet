@@ -1,0 +1,4 @@
+store {
+    open: Bool = false
+    query: String = ""
+}

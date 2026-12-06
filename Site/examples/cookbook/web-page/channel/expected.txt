@@ -1,0 +1,3 @@
+POST /api/status  {"channel":"status:get","payload":"{}"}
+<- {"channel":"status","payload":"{\"state\":\"ok\",\"uptime\":420}"}
+ok (420s)

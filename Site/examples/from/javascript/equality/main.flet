@@ -1,0 +1,10 @@
+// == never converts: it is JavaScript's ===. There is no === operator.
+print("1" == 1, 1 == 1.0, 0 == false)
+
+// Records compare by value, objects and lists by identity.
+record Point { x: Int, y: Int }
+print(Point(x: 1, y: 2) == Point(x: 1, y: 2))
+List<Int> a = [1]
+List<Int> b = [1]
+var c = a
+print(a == b, a == c)

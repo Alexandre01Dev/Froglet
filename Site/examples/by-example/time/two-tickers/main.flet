@@ -1,0 +1,17 @@
+// Two loops that sleep share the thread; their lines interleave by time.
+async fun ticker(name: String, every: Duration, times: Int) {
+    for (i in 1..times + 1) {
+        await sleep(every)
+        print(name, i)
+    }
+}
+
+fun main() {
+    var fast = ticker("fast", 200ms, 4)
+    var slow = ticker("slow", 500ms, 2)
+    await fast
+    await slow
+    print("both done")
+}
+
+main().detach()

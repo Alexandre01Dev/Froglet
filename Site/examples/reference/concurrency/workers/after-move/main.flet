@@ -1,0 +1,12 @@
+fun total(values: List<Int>): Int { return values.length }
+fun main() {
+    List<Int> numbers = [1, 2, 3]
+    var worker = Worker.spawn(total, move numbers)
+    print(numbers.length)                            // moved away
+    List<Int> batch = [4]
+    for (i in 0..2) {
+        var w = Worker.spawn(total, move batch)      // moved again on the next turn
+    }
+    print(await worker.join())
+}
+main().detach()

@@ -1,0 +1,1 @@
+{ "id": "build/game/engine-shell", "run": false, "reason": "uses FrogEngine's core host bindings (game.start, game.fixedUpdate, game.update, createSprite, keyDown) and needs a display" }

@@ -1,0 +1,131 @@
+// covers: packages.ai-skills packages.archive-format packages.manager packages.platforms-line registry.kinds
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Planned, Term, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["tools/manifest/project-pad"]}>
+        <p>
+            A <Term id="package">package</Term> is a Froglet project that others can use: a folder with
+            a <code>project.pad</code> that gives it a name and a version, and the modules it exports. It is published
+            to a <Term id="registry">registry</Term> as an archive, and installed into each project that uses it. This
+            page describes the whole cycle; the pages after it take each part in turn.
+        </p>
+
+        <h2>The cycle</h2>
+        <Code text={"project.pad  ──frog install──▶  frog.lock         committed: exact versions and SHA-256\n  dependencies { json = \"^1.2.0\" }  .frog/packages/   not committed: the unpacked packages\n                                         │\n                    import json.{…}       ▼  the compiler resolves imports through them"}/>
+        <ol>
+            <li>An author writes a library (<code>frog new name --template lib</code>) and publishes it
+                with <code>frog publish</code>: frog checks it, packs it into an archive and sends it to a
+                registry.</li>
+            <li>A project declares it in its manifest, usually with <code>frog add name</code>, which writes a
+                version range into <code>dependencies</code>.</li>
+            <li>frog resolves the ranges to exact versions, downloads each archive, checks its SHA-256, unpacks it
+                into <code>.frog/packages/name/</code>, and writes <code>frog.lock</code> (<Xref page="tools/packages/lock">the lock and the cache</Xref>).</li>
+            <li>The compiler resolves <code>import name.…</code> through the unpacked package.</li>
+        </ol>
+        <p>
+            Here is a project after <code>frog add words</code>: its manifest, the lock, and the package as it was
+            unpacked. The program imports the package like one of its own modules:
+        </p>
+        <Example id="tools/packages/lock/installed"/>
+
+        <h2>Imports through packages</h2>
+        <p>
+            An installed package's folder is a source root that owns the namespace of its name. For a dotted module
+            path, the compiler looks:
+        </p>
+        <ol>
+            <li>first in the importing module's own root: the project's folder for the project's modules, the
+                package's folder for a package's modules;</li>
+            <li>then, if the first segment names an installed package, inside that package: <code>words</code> is
+                the file <code>words.flet</code>, <code>words.format</code> is <code>words/format.flet</code>.</li>
+        </ol>
+        <p>
+            A module may import only the packages its own manifest declares: the project its dependencies, a package
+            its own. Importing a package that is only there because another package needs it
+            is <Diag code="FLET1734"/>, whose message suggests <code>frog add</code>. A package's modules compile with
+            the package's own <code>include</code> list, and are held to the capabilities the package declares
+            (<Xref page="security/supply-chain">the supply chain</Xref>).
+        </p>
+
+        <h2>Where packages come from</h2>
+        <table>
+            <thead><tr><th>Source</th><th>Written in dependencies</th><th>Page</th></tr></thead>
+            <tbody>
+                <tr><td>a registry over HTTP: frogpkg, or <code>frog registry serve</code></td><td><code>json = "^1.2.0"</code></td><td><Xref page="tools/frogpkg/overview">frogpkg</Xref></td></tr>
+                <tr><td>a registry in a folder, such as the default <code>~/.frog/registry</code></td><td><code>json = "^1.2.0"</code></td><td><Xref page="tools/frog/registry">frog registry</Xref></td></tr>
+                <tr><td>a Git repository, at a tag or a commit</td><td><code>colors = "git+https://…@v1.2.0"</code></td><td><Xref page="tools/packages/git">Git sources</Xref></td></tr>
+                <tr><td>the toolchain itself: the standard library</td><td>nothing</td><td><Xref page="tools/packages/bundled">bundled packages</Xref></td></tr>
+            </tbody>
+        </table>
+        <p>
+            A folder registry and an HTTP one accept exactly the same archives. Which registry a command uses is
+            set by <code>--registry</code>, <code>FROG_REGISTRY</code> or the manifest's <code>registry</code> line.
+        </p>
+
+        <h2>The archive</h2>
+        <p>
+            <code>frog publish</code> packs the project folder into a zip archive with <code>project.pad</code> at
+            its root (or the old <code>froglet.fletproj</code>; both at once are refused). The archive is
+            deterministic: entries sorted in ordinal order, a fixed date (2000-01-01), no folder entries, so the same
+            files always give the same bytes and the same <Term id="integrity">integrity</Term>. Left out:
+        </p>
+        <ul>
+            <li><code>.frog</code>, <code>.git</code>, <code>.hg</code>, <code>.svn</code>, <code>.idea</code>, <code>.vs</code>, <code>.vscode</code>, <code>bin</code>, <code>obj</code>, <code>node_modules</code>;</li>
+            <li><code>frog.lock</code>, <code>.DS_Store</code>, <code>Thumbs.db</code>, and every other file whose
+                name starts with a dot, except <code>.frogignore</code>;</li>
+            <li>symbolic links, nested <code>.zip</code> files, and the <code>target/</code> folder next to a Rust
+                crate's <code>Cargo.toml</code>.</li>
+        </ul>
+        <p>
+            The documentation package frog generates is added under <code>docs/</code> (<Xref page="tools/packages/docs">documenting a package</Xref>).
+            The package must expose its namespace:
+            a <code>name.flet</code> file or a <code>name/</code> folder. Limits: 10,000 entries, 50 MiB packed,
+            200 MiB unpacked, a manifest of 1 MiB.
+        </p>
+        <Code text={"frog publish --dry-run\nReady to publish words 0.1.0 (dry run)\n  8 files · 2 KiB · sha256:d028b8b96d6d…\n  2 runnable examples checked\n    README.md\n    docs/api.json\n    docs/frogdoc.json\n    docs/index.md\n    main.flet\n    project.pad\n    words.flet\n    words_test.flet\n  warning: No LICENSE file: license = \"MIT\" is required, the full text is recommended."}/>
+        <p>
+            Unpacking is as strict as packing: absolute or escaping paths, duplicates, names a system cannot hold
+            (control characters, <code>{"<>:\"|?*"}</code>, trailing dots or blanks, <code>CON</code> or <code>NUL</code>),
+            a corrupt directory, entries that lie about their size, and archives over the limits
+            are refused, and files are written without the permission to execute. <code>.frogignore</code> is kept in
+            the archive, but no ignore rule is read from it yet.
+        </p>
+
+        <h2>Kinds of package</h2>
+        <p>
+            Every package published today is a Froglet library. frogpkg's discovery document already announces the
+            kinds <code>froglet-library</code>, <code>lilyframe-plugin</code>, <code>native-c</code>, <code>native-rust</code> and <code>native-csharp</code>,
+            but it records every publish as a Froglet library
+            and refuses to publish over a package of another kind: <code>'x' is a kind, not a Froglet
+            library.</code> A validator per kind is planned (<Xref page="tools/frogpkg/api">the registry
+            API</Xref>).
+        </p>
+
+        <h2>Platforms</h2>
+        <p>
+            A library declares the platforms it supports with a <code>platforms</code> line, with the same names and
+            families as an application's. A project that targets a platform the package does not cover
+            gets <Diag code="FLET4123"/> where it uses the package (<Xref page="platforms/manifest">the platform
+            manifest</Xref>). The registry's side is not done: a <code>platforms</code> field in the index, badges on
+            the site, and <code>frog publish</code> compiling each declared platform.
+        </p>
+
+        <h2>Packages in the repository</h2>
+        <p>
+            Froglet's repository holds its own packages, written in Froglet with their documentation and tests:
+            the paged collections and their storage. They are described
+            in <Xref page="perf/paged-collections">paged collections</Xref>.
+        </p>
+
+        <Planned>
+            <p>
+                A package may carry an optional AI section, skills for coding assistants: text only, checked at
+                publish time for hidden characters, encoded blocks and injection patterns, shown in full on the
+                registry, off by default and turned on per project after reading, with its hash in the lock, and
+                loaded as untrusted third-party content. <code>frog ai skills</code> already writes Froglet's own skill
+                into a project (<Xref page="tools/frog/mcp">frog mcp and the AI mode</Xref>).
+            </p>
+        </Planned>
+    </Page>;
+}

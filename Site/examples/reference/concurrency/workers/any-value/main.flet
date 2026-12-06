@@ -1,0 +1,9 @@
+fun describe(value: Any): String {
+    return typeOf(value)
+}
+fun main() {
+    Any payload = [1, 2]             // a mutable List, typed Any
+    var worker = Worker.spawn(describe, payload)
+    print(await worker.join())
+}
+main().detach()

@@ -1,0 +1,6 @@
+error FLET3002: A route path starts with '/'.
+  --> main.flet:4:1
+  |
+4 | server.get("frogs", fun(request: HttpRequest, response: HttpResponse) {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Runtime error

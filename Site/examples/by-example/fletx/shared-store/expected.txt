@@ -1,0 +1,6 @@
+host: rows "a,b,c"
+rows:  A:off B:off C:off
+host: rows "c,a,d", then select "a"
+rows:  C:off A:on D:off
+page:  Selected: a
+the element of row a is the same one as before

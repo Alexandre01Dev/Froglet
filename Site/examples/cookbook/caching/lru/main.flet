@@ -1,0 +1,39 @@
+// A cache that keeps the most recently used entries. A Map keeps insertion order,
+// so removing a key and setting it again moves it to the end: the first key is the least recently used.
+class LruCache {
+    var capacity: Int
+    var entries: Map<String, String> = {}
+
+    init(capacity: Int) {
+        this.capacity = capacity
+    }
+
+    fun get(key: String): String? {
+        var value = this.entries.get(key)
+        if (value != null) {
+            this.entries.remove(key)
+            this.entries[key] = value
+        }
+        return value
+    }
+
+    fun put(key: String, value: String) {
+        this.entries.remove(key)
+        this.entries[key] = value
+        if (this.entries.length > this.capacity) {
+            for (oldest in this.entries) {
+                this.entries.remove(oldest)
+                break
+            }
+        }
+    }
+}
+
+var cache = LruCache(3)
+cache.put("a", "apple")
+cache.put("b", "banana")
+cache.put("c", "cherry")
+print(cache.get("a") ?? "miss")
+cache.put("d", "date")
+print(cache.get("b") ?? "miss", cache.get("c") ?? "miss")
+print(cache.entries)

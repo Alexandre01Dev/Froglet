@@ -1,0 +1,11 @@
+include http;
+
+// header() finds a request header whatever the case of its name; response calls chain.
+var server = HttpServer()
+server.get("/whoami", fun(request: HttpRequest, response: HttpResponse) {
+    var agent = request.header("user-agent") ?? "unknown"
+    var lang = request.header("ACCEPT-LANGUAGE") ?? "none"
+    response.status(200).header("X-Pond", "north").text("agent ${agent}, language ${lang}")
+})
+server.listen(8086)
+print("listening on", server.url)

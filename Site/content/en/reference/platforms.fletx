@@ -1,0 +1,142 @@
+// covers: lang.when-platform-annotations language.module-abstract-fun language.platform-annotation
+// covers: language.when-platform
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/items/functions", "reference/names/modules"]}>
+        <p>
+            One project can target several platforms. Code that differs per platform is chosen when the program
+            compiles, in three ways: a per-platform file replaces a whole module, an <code>@platform</code> variant
+            replaces one declaration, and <code>when platform</code> chooses among arms inside a body. An <code>abstract fun</code> states
+            the contract the variants implement: Kotlin's <code>expect</code> and <code>actual</code>. Nothing of it
+            remains at run time. How to organise a project this way is in <Xref page="platforms/expect-actual">expect and actual</Xref> and <Xref page="platforms/when-platform">when platform</Xref>.
+        </p>
+        <Code text={"platformAnnotation = \"@\" 'platform' \"(\" platformName { \",\" platformName } \")\" ;\nmoduleAbstractFun  = \"abstract\" \"fun\" IDENT [ typeParameters ] \"(\" [ parameters ] \")\" [ \":\" typeRef ] ;\nwhenPlatform       = 'when' 'platform' \"{\" whenArm { FIELDSEP whenArm } \"}\" ;\nwhenArm            = ( platformName { \",\" platformName } | \"_\" ) \"=>\" ( block | expression ) ;\nplatformName       = 'windows' | 'macos' | 'linux' | 'android' | 'ios' | 'web'\n                   | 'desktop' | 'mobile' | 'apple' | 'unix' | 'native' ;"}/>
+
+        <h2>Platform names</h2>
+        <table>
+            <thead><tr><th>Name</th><th>Stands for</th></tr></thead>
+            <tbody>
+                <tr><td><code>windows</code>, <code>macos</code>, <code>linux</code>, <code>android</code>, <code>ios</code>, <code>web</code></td><td>itself</td></tr>
+                <tr><td><code>desktop</code></td><td>windows, macos, linux</td></tr>
+                <tr><td><code>mobile</code></td><td>android, ios, their tablets included</td></tr>
+                <tr><td><code>apple</code></td><td>macos, ios</td></tr>
+                <tr><td><code>unix</code></td><td>linux, macos, android, ios</td></tr>
+                <tr><td><code>native</code></td><td>every platform but web</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>The names are not keywords: they are read as names of platforms only in these places.</li>
+            <li>A name is more precise than another when it stands for a strict part of it: <code>ios</code> than <code>apple</code>, <code>apple</code> than <code>unix</code>, <code>unix</code> than <code>native</code>.
+                Names neither of which contains the other, <code>apple</code> and <code>mobile</code>, are not comparable.</li>
+            <li><code>tablet</code> is a form of device, read at run time with <code>platform.form()</code>, not a
+                platform (<Diag code="FLET4101"/>).</li>
+        </ul>
+
+        <h2>Targeted platforms</h2>
+        <ul>
+            <li>The <code>platforms</code> line of <code>project.pad</code> lists names of any level, <code>platforms desktop mobile web</code>; the targeted platforms are those
+                they stand for. A name another name of the line already covers is the warning <Diag code="FLET4111"/>.
+                An unknown name or a second line makes the manifest invalid.</li>
+            <li>Without the line, the only targeted platform is the one the program is compiled for.</li>
+            <li>Every compilation is for one platform: the machine's own for <code>frog run</code>, or the one a build names
+                (<code>frog build --target web</code>). Compiling for a platform the line does not list is <Diag code="FLET4103"/>.</li>
+            <li><strong>A program is valid when it is valid for every targeted platform.</strong> Each compilation
+                checks the program of every targeted platform, and generates code for its own. A missing Linux
+                implementation is found on a Windows machine. A diagnostic that holds on some platforms only ends
+                with them, <code>(on linux)</code>.</li>
+            <li>Code for a platform the project does not target is neither checked nor compiled, and reported once by
+                the warning <Diag code="FLET4110"/>.</li>
+        </ul>
+
+        <h2>when platform</h2>
+        <ul>
+            <li><code>when</code> starts this construct only when <code>platform {"{"}</code> follows, at the start of a
+                statement or an expression. Arms are separated as in <code>match</code>.</li>
+            <li>Every targeted platform is covered by exactly one arm or by <code>_</code>: one missing
+                is <Diag code="FLET4140"/>, one covered twice <Diag code="FLET4141"/>. Since arms never overlap, their
+                order does not matter. A <code>_</code> that covers nothing is the warning <Diag code="FLET4142"/>; an
+                arm that covers no targeted platform is <Diag code="FLET4110"/>.</li>
+            <li>In a statement an arm is a block or an expression; in a value, an expression, and the arms have one
+                type (<Diag code="FLET1299"/>).</li>
+            <li>The compiler replaces the construct by the arm of the platform it compiles for. It costs nothing at run
+                time, and is not a test of <code>platform.name()</code>, which answers at run time.</li>
+        </ul>
+        <Example id="reference/platforms/when-value"/>
+        <Example id="reference/platforms/when-missing"/>
+        <Example id="reference/platforms/when-twice"/>
+        <Example id="reference/platforms/when-type"/>
+
+        <h2>@platform declarations</h2>
+        <ul>
+            <li><code>@platform(names)</code> goes before a declaration at module scope: a function, an <code>extern</code>,
+                a <code>var</code> or <code>const</code>, a class, struct, record, enum, interface or newtype. It may follow other
+                annotations, on a line of its own. Anywhere else, or twice on one declaration,
+                it is <Diag code="FLET4126"/>. It is a core annotation: no extension package may declare one
+                named <code>platform</code> (<Diag code="FLET1744"/>).</li>
+            <li>In a module, the declarations of one name and kind are a group. The one without <code>@platform</code> is
+                the base; the others are its variants. In an overload set, a variant belongs to the base with the same
+                parameter types.</li>
+            <li>For each platform, the compiler keeps the most precise variant that covers it; else the base, if it
+                has a body; else nothing. Two variants equally precise for a platform are <Diag code="FLET4124"/>,
+                two not comparable <Diag code="FLET4128"/>: a variant naming that platform settles it.</li>
+            <li>A variant has its base's signature exactly: parameter names, types, <code>ref</code>, default values
+                (compared token by token), result, <code>async</code>, type parameters and <code>export</code> (<Diag code="FLET4125"/>).
+                Without a base the variants agree among themselves. Variables' variants share a type and may differ
+                in their initial value.</li>
+            <li>Types are restricted, never varied: <code>@platform</code> on a type makes it absent elsewhere, but a
+                second declaration of the type is a duplicate. A type that differs per platform goes in a per-platform
+                file, or behind an interface an abstract function returns.</li>
+            <li>Using a declaration on a platform where it is absent is <Diag code="FLET4123"/>, at the use. An import
+                of it is not an error by itself.</li>
+        </ul>
+        <Example id="reference/platforms/default-base"/>
+        <Example id="reference/platforms/untargeted"/>
+        <Example id="reference/platforms/ambiguous"/>
+        <Example id="reference/platforms/signature"/>
+        <Example id="reference/platforms/unavailable"/>
+
+        <h2>abstract fun: the contract</h2>
+        <p>
+            <code>abstract fun</code> at module scope declares a function without a body, the base its variants
+            implement. Every targeted platform needs a variant, or the group is <Diag code="FLET4122"/>; with a body,
+            or on a variant, it is <Diag code="FLET4127"/>. Common code calls the abstract function and gets each
+            platform's version.
+        </p>
+        <Example id="reference/platforms/variants"/>
+        <Example id="reference/platforms/no-implementation"/>
+        <Example id="reference/platforms/misplaced"/>
+        <p>
+            Externs take <code>@platform</code> like functions, so the C symbols of a platform are declared beside the code
+            that calls them:
+        </p>
+        <Code text={"export abstract fun processId(): Int\n\n@platform(windows)\nextern \"kernel32\" fun GetCurrentProcessId(): UInt32\n@platform(unix)\nextern \"c\" fun getpid(): Int32\n\n@platform(windows)\nexport fun processId(): Int { return Int(GetCurrentProcessId()) }\n@platform(native)\nexport fun processId(): Int { return Int(getpid()) }\n@platform(web)\nexport fun processId(): Int { return 0 }"}/>
+
+        <h2>Per-platform files</h2>
+        <ul>
+            <li>Beside <code>dir/name.flet</code>, a file <code>dir/name.n.flet</code> for any platform name <code>n</code> replaces
+                the whole module on the platforms it covers. The most precise file wins: <code>name.ios.flet</code>,
+                else <code>name.apple.flet</code> or <code>name.mobile.flet</code>, else <code>name.unix.flet</code>,
+                else <code>name.native.flet</code>, else <code>name.flet</code>. Two files not comparable
+                are <Diag code="FLET4128"/>.</li>
+            <li><code>name.flet</code>, when it exists, is the module's contract: every other file exports the same names
+                with the same kinds and signatures (<Diag code="FLET4120"/>), and may export more.</li>
+            <li>A module the program imports and that has no file for a targeted platform is <Diag code="FLET4121"/>.</li>
+            <li>The choice applies to modules found by name (<code>import</code>, <code>include</code>) and to the entry file.</li>
+        </ul>
+        <Example id="reference/platforms/files"/>
+        <Example id="reference/platforms/file-contract"/>
+        <Example id="reference/platforms/file-missing"/>
+
+        <h2>Order and tiers</h2>
+        <p>
+            The choice runs after parsing and after extension lowering, before names are resolved: modules to files,
+            then each group to one declaration, then each <code>when platform</code> to one arm. What remains is an
+            ordinary program, so every tier, the VM, typed IL, native C and the web build, sees no platform code.
+            A lowered declaration keeps its <code>@platform</code>, which is how <code>@gpu</code> and <code>@platform</code> stack
+            in either order (<Xref page="reference/gpu">@gpu functions</Xref>). The diagnostics are listed
+            in <Xref page="reference/diagnostics/platforms">FLET40xx-42xx</Xref>.
+        </p>
+    </Page>;
+}

@@ -1,0 +1,66 @@
+// covers: ffi.handles
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["ffi/ownership", "reference/items/extern"]}>
+        <p>
+            Raw <code>Pointer</code> values are easy to leak, double-free or pass to the wrong C function. Inside an <code>extern</code> block, a <code>handle</code> declaration replaces an owned C pointer with a typed <code>Disposable</code> class that knows its release function and guards against use-after-close on every
+            tier.
+        </p>
+
+        <h2>Declaring and using a handle</h2>
+        <p>
+            Write <code>handle Name close releaseFn</code> inside an <code>extern "lib" {"{ … }"}</code> block. It
+            declares a <code>Disposable</code> class named <code>Name</code> (exported if the member or block is
+            exported) holding one pointer from that library:
+        </p>
+        <Example id="ffi/handles/managed-block"/>
+        <ul>
+            <li><strong>Empty handle:</strong> <code>Name()</code> creates a handle holding no pointer (useful before an
+                out-parameter call such as <code>sqlite3_open_v2</code>).</li>
+            <li><strong>Handle parameters:</strong> passing a handle lends its pointer to C; <code>Name?</code> accepts <code>null</code> and passes <code>NULL</code>. Passing an empty or already-disposed handle to a non-ref
+                parameter throws <Diag code="FLET3107"/> before the C function runs, on every backend.</li>
+            <li><strong>Handle results:</strong> a function returning <code>Name</code> creates a new owner
+                (<Diag code="FLET3105"/> if C returns <code>NULL</code>); returning <code>Name?</code> yields <code>null</code> for <code>NULL</code>.</li>
+            <li><strong>Disposal:</strong> <code>dispose()</code> calls the release function once (dropping any return
+                value) and forgets the pointer. A second <code>dispose()</code> is a no-op, so <code>using</code> works
+                cleanly even after an explicit <code>dispose()</code>. If the release function is also declared as a <code>fun</code> in the block taking the handle, calling it releases the handle just like <code>dispose()</code>.</li>
+            <li><strong>Zero native overhead:</strong> handles add no extra wrapper code to the native call itself.</li>
+        </ul>
+
+        <h2>Out-parameters for handles</h2>
+        <p>
+            Many C libraries return a handle through a double pointer (<code>sqlite3 **ppDb</code>). Declare the
+            parameter as <code>ref database: Connection</code> inside the extern block:
+        </p>
+        <Code text={"extern \"sqlite3\" {\n    handle Connection close sqlite3_close_v2\n    fun sqlite3_open_v2(path: String, ref database: Connection, flags: Int32, vfs: String?): Int32\n}\n\nConnection db = Connection();\nInt32 rc = sqlite3_open_v2(\":memory:\", db, 6, null);\n// db now owns whatever pointer sqlite3_open_v2 wrote, even on failure\ndb.dispose();"}/>
+        <p>
+            Notice that at the call site you pass the handle variable directly (<code>db</code>, without the <code>ref</code> keyword): Froglet passes the address of the handle's internal pointer slot as <code>T **</code>, and the handle owns whatever C writes there. Whatever pointer the handle held previously
+            is overwritten, so always pass an empty handle (<code>Connection()</code>).
+        </p>
+
+        <h2>Type safety and compile-time checks</h2>
+        <p>
+            Handles with different names or from different libraries are distinct types and cannot be mixed. The compiler
+            refuses the following with <Diag code="FLET1860"/>:
+        </p>
+        <ul>
+            <li>using a handle declared in another library's extern block;</li>
+            <li>declaring <code>ref h: H?</code> (use <code>ref h: H</code> with an empty <code>H()</code>);</li>
+            <li>using <code>{"List<H>"}</code> or placing a handle in a generic type argument;</li>
+            <li>attaching a <code>free</code> clause to a handle result (the handle's <code>close</code> function
+                already releases it);</li>
+            <li>declaring two handles with the same name, or naming a handle after a built-in type.</li>
+        </ul>
+        <p>
+            Putting a handle inside a record that crosses <code>extern</code> is refused with <Diag code="FLET1852"/>.
+        </p>
+
+        <Warning>
+            Every handle return creates a new owner that will call <code>close</code> when disposed. Never declare a
+            function that returns a borrowed pointer (such as <code>memset</code> returning its first argument or <code>sqlite3_db_handle</code> returning a statement's parent connection) as returning a handle: two handles
+            holding the same pointer would release it twice. Declare borrowed returns as <code>Pointer</code> instead.
+        </Warning>
+    </Page>;
+}

@@ -1,0 +1,2 @@
+export fun currentLimit(): Int { return 10 }
+print("an imported module cannot run statements")

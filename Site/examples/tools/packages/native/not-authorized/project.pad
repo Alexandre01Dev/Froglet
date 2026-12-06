@@ -1,0 +1,3 @@
+project maths {
+    include std
+}

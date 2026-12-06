@@ -1,0 +1,11 @@
+fun find(names: List<String>, start: String): String? {
+    for (name in names) {
+        if (name.startsWith(start)) {
+            return name
+        }
+    }
+    return null
+}
+
+String? found = find(["Kat", "Mo"], "Z")
+print(found)

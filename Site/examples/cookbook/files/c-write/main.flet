@@ -1,0 +1,35 @@
+// Write a file with the C library's stdio, read it back, then remove it.
+extern "c" {
+    handle File close fclose
+    fun fopen(path: String, mode: String): File?
+    fun fputs(text: String, file: File): Int32
+    fun fgetc(file: File): Int32
+    fun remove(path: String): Int32
+}
+
+fun writeText(path: String, text: String): Bool {
+    File? opened = fopen(path, "wb")
+    if (opened == null) {
+        return false
+    }
+    using var file = opened {
+        return fputs(text, file) >= 0
+    }
+}
+
+fun byteCount(path: String): Int {
+    File? opened = fopen(path, "rb")
+    var count = 0
+    if (opened != null) {
+        using var file = opened {
+            while (fgetc(file) >= 0) {
+                count += 1
+            }
+        }
+    }
+    return count
+}
+
+print(writeText("note.tmp", "été au bord de l'étang\n"))
+print(byteCount("note.tmp"), "bytes")
+print(remove("note.tmp") == 0, byteCount("note.tmp"))

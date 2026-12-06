@@ -1,0 +1,7 @@
+fun main() {
+    var greeting = "hello"
+    var worker = Worker.spawn(fun(): String { return greeting.toUpper() })
+    print(await worker.join())
+}
+
+main().detach()

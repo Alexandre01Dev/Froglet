@@ -1,0 +1,23 @@
+// Every position of a word in a text, whatever its case.
+fun positions(text: String, word: String): List<Int> {
+    List<Int> found = []
+    var haystack = text.toLower()
+    var needle = word.toLower()
+    var offset = 0
+    var at = haystack.indexOf(needle)
+    while (at >= 0) {
+        found.add(offset + at)
+        offset += at + needle.length
+        haystack = haystack.substring(at + needle.length)
+        at = haystack.indexOf(needle)
+    }
+    return found
+}
+
+var text = "Frog meets frog. FROG!"
+var where = positions(text, "frog")
+print(where)
+for (at in where) {
+    print(at, text.substring(at, 4))
+}
+print(positions(text, "toad").length)

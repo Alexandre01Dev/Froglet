@@ -1,0 +1,5 @@
+ok:  summary level='' service='' minMs=0 format=text
+ok:  filter level='ERROR' service='auth' minMs=0 format=csv
+ok:  slow level='' service='' minMs=100 format=json
+err: invalid number 'fast'
+err: unknown command 'export': use summary, filter, or slow

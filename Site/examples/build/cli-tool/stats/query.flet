@@ -1,0 +1,99 @@
+import parser.{parsePositiveInt};
+
+export enum Command {
+    Summary,
+    Filter,
+    Slow
+}
+
+export enum Format {
+    Text,
+    Json,
+    Csv
+}
+
+export record Query {
+    command: Command,
+    level: String,
+    service: String,
+    minMs: Int,
+    format: Format
+}
+
+fun splitWords(text: String): List<String> {
+    var words: List<String> = [];
+    var current = "";
+    var i = 0;
+    while (i < text.length) {
+        const ch = text.substring(i, 1);
+        if (ch == " " || ch == "\t") {
+            if (current.length > 0) {
+                words.add(current);
+                current = "";
+            }
+        } else {
+            current = current + ch;
+        }
+        i += 1;
+    }
+    if (current.length > 0) {
+        words.add(current);
+    }
+    return words;
+}
+
+export fun parseQuery(cmdText: String, rawFlags: String): Result<Query, Error> {
+    var cmd = Command.Summary;
+    if (cmdText == "summary") {
+        cmd = Command.Summary;
+    } else if (cmdText == "filter") {
+        cmd = Command.Filter;
+    } else if (cmdText == "slow") {
+        cmd = Command.Slow;
+    } else {
+        return Err(Error("unknown command '${cmdText}': use summary, filter, or slow"));
+    }
+
+    var level = "";
+    var service = "";
+    var minMs = 0;
+    var format = Format.Text;
+
+    const tokens = splitWords(rawFlags);
+    var i = 0;
+    while (i < tokens.length) {
+        const tok = tokens[i];
+        if (i + 1 >= tokens.length) {
+            return Err(Error("option '${tok}' requires a value"));
+        }
+        const val = tokens[i + 1];
+        if (tok == "--level") {
+            level = val.toUpper();
+        } else if (tok == "--service") {
+            service = val;
+        } else if (tok == "--min-ms") {
+            minMs = parsePositiveInt(val)?;
+        } else if (tok == "--format") {
+            if (val == "text") {
+                format = Format.Text;
+            } else if (val == "json") {
+                format = Format.Json;
+            } else if (val == "csv") {
+                format = Format.Csv;
+            } else {
+                return Err(Error("unknown format '${val}': use text, json, or csv"));
+            }
+        } else {
+            return Err(Error("unknown option '${tok}'"));
+        }
+        i += 2;
+    }
+
+    return Ok(Query(
+        command: cmd,
+        level: level,
+        service: service,
+        minMs: minMs,
+        format: format
+    ));
+}

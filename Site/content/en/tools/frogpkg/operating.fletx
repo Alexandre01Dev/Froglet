@@ -1,0 +1,343 @@
+// covers: registry.archive-base registry.audit-log registry.backups registry.cli.admin-jobs-audit
+// covers: registry.cli.admin-reserve registry.cli.admin-token registry.cli.admin-user registry.cli.admin-verify
+// covers: registry.cli.serve registry.config.env registry.deploy.compose registry.deploy.lan registry.deploy.profiles
+// covers: registry.deploy.public registry.docs.build-job registry.frogpkg.lan registry.health registry.http-limits
+// covers: registry.lan-deployment registry.listen-loopback registry.rate-limits registry.security-headers
+// covers: registry.sessions-csrf registry.site.theme registry.static-mirror registry.storage.blobs
+// covers: registry.storage.metadata registry.trusted-proxy registry.worker-jobs security.hardening
+// covers: security.threat-model
+include std.dom;
+import site.{Page, Code, Note, Warning, Planned, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frogpkg/overview"]}>
+        <p>
+            This page is for whoever runs a frogpkg registry: the <code>serve</code> command and its options, the
+            administration commands, where the data lives, the background jobs, the limits and the security
+            headers, and the two ways to deploy it, from one small machine to several nodes.
+        </p>
+
+        <h2>frogpkg serve</h2>
+        <Code text={"frogpkg serve [--db D] [--db-read R] [--blobs B] [--host 127.0.0.1] [--port 8790] [--allow-remote]\n              [--public-url URL] [--archive-base URL] [--trusted-proxy IP] [--open-registration]\n              [--theme DIR] [--playground DIR] [--run-origin URL] [--backup-every MINUTES]\n              [--no-worker] [--no-mirror]"}/>
+        <table>
+            <thead><tr><th>Option</th><th>Default</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>--db</code></td><td><code>sqlite:frogpkg-data/registry.db</code></td><td>the metadata store: a SQLite file, relative to the current folder, or a Postgres address</td></tr>
+                <tr><td><code>--db-read</code></td><td>none</td><td>a Postgres read replica for public listings</td></tr>
+                <tr><td><code>--blobs</code></td><td><code>file:frogpkg-data/blobs</code></td><td>the archives, documentation and backups: a folder or an S3 bucket</td></tr>
+                <tr><td><code>--host</code>, <code>--port</code></td><td><code>127.0.0.1</code>, 8790</td><td>where it listens; <code>localhost</code> means loopback, anything else must be an IP address</td></tr>
+                <tr><td><code>--allow-remote</code></td><td>off</td><td>allows a non-loopback address</td></tr>
+                <tr><td><code>--public-url</code></td><td>none</td><td>the address readers use: absolute links in <code>llms.txt</code>, the origin forms are checked against, Secure cookies behind a TLS proxy</td></tr>
+                <tr><td><code>--archive-base</code></td><td>none</td><td>the bucket's public address: archive downloads redirect there</td></tr>
+                <tr><td><code>--trusted-proxy</code></td><td>none</td><td>the proxy whose <code>X-Forwarded-For</code> is believed</td></tr>
+                <tr><td><code>--open-registration</code></td><td>off</td><td>anyone may create an account on <code>/register</code></td></tr>
+                <tr><td><code>--theme</code></td><td>none</td><td>frog-docs' theme folder, served under <code>/static/theme/</code></td></tr>
+                <tr><td><code>--playground</code>, <code>--run-origin</code></td><td>none</td><td>Run buttons on examples (<Xref page="tools/frogpkg/runnable">runnable examples</Xref>)</td></tr>
+                <tr><td><code>--backup-every</code></td><td>none</td><td>minutes between SQLite backups to the blob store; fractions allowed</td></tr>
+                <tr><td><code>--no-worker</code></td><td>off</td><td>this node claims no job</td></tr>
+                <tr><td><code>--no-mirror</code></td><td>off</td><td>no static copy of v1 in the bucket</td></tr>
+            </tbody>
+        </table>
+        <Code text={"frogpkg serve --port 8790 --playground ./wwwroot\nfrogpkg on http://127.0.0.1:8790/ · store sqlite:/…/frogpkg-data/registry.db · blobs file:frogpkg-data/blobs\nCtrl+C to stop."}/>
+        <ul>
+            <li>A value option without a value is <code>--x needs a value.</code> The flags
+                are <code>--admin</code>, <code>--allow-remote</code>, <code>--open-registration</code>, <code>--no-worker</code> and <code>--no-mirror</code>.</li>
+            <li>A few values are fixed, not options: tokens live 90 days by default, sessions 14 days, and the
+                rate limits below.</li>
+            <li>A node's name in job leases is the machine's name and its process id.</li>
+        </ul>
+
+        <h3>Environment</h3>
+        <p>
+            Every option falls back to <code>FROGPKG_OPTION</code>, upper case, dashes as
+            underscores: <code>FROGPKG_DB</code>, <code>FROGPKG_DB_READ</code>, <code>FROGPKG_BLOBS</code>, <code>FROGPKG_HOST</code>, <code>FROGPKG_PORT</code>, <code>FROGPKG_ALLOW_REMOTE</code>, <code>FROGPKG_PUBLIC_URL</code>, <code>FROGPKG_ARCHIVE_BASE</code>, <code>FROGPKG_TRUSTED_PROXY</code>, <code>FROGPKG_OPEN_REGISTRATION</code>, <code>FROGPKG_THEME</code>, <code>FROGPKG_PLAYGROUND</code>, <code>FROGPKG_RUN_ORIGIN</code>, <code>FROGPKG_BACKUP_EVERY</code>, <code>FROGPKG_NO_WORKER</code>, <code>FROGPKG_NO_MIRROR</code>;
+            the admin commands' options too. A flag is on when its value is <code>true</code> or <code>1</code>.
+            The S3 keys come only from <code>FROGPKG_S3_ACCESS_KEY_ID</code> and <code>FROGPKG_S3_SECRET_ACCESS_KEY</code>,
+            never from the command line. There is no configuration file: a deployment uses a systemd
+            environment file or Compose's environment.
+        </p>
+        <Code text={"FROGPKG_DB=sqlite:/var/lib/frogpkg/registry.db FROGPKG_BACKUP_EVERY=15 frogpkg serve"}/>
+
+        <h2>Administration</h2>
+        <p>
+            Admin commands open the store named by <code>--db</code> or <code>FROGPKG_DB</code>, migrate it, and
+            work on the database directly, not through a running server. There is no administration page.
+        </p>
+        <table>
+            <thead><tr><th>Command</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>frogpkg admin user add name [--admin]</code></td><td>creates an account and prints a one-time password, to change at <code>/account</code>; <code>--admin</code> makes an administrator, who may publish the reserved names</td></tr>
+                <tr><td><code>frogpkg admin token add user [--scopes publish,yank,keys] [--days 90] [--packages a,b] [--label text]</code></td><td>prints a new API token once; by default the scope <code>publish</code>, 90 days, every package of the user, the label <code>admin</code></td></tr>
+                <tr><td><code>frogpkg admin verify user</code>, <code>unverify user</code></td><td>sets or clears the verified badge, "Identity checked by the registry"</td></tr>
+                <tr><td><code>frogpkg admin reserve name|prefix* [--owner user] [--reason text]</code></td><td>reserves a name or a prefix (<Xref page="tools/frogpkg/rules">the rules</Xref>)</td></tr>
+                <tr><td><code>frogpkg admin jobs</code></td><td>runs every due job now and prints how many</td></tr>
+                <tr><td><code>frogpkg admin audit [--target t]</code></td><td>the last 50 lines of the audit log, for one account, package or <code>name@version</code></td></tr>
+                <tr><td><code>frogpkg backup</code></td><td>copies a SQLite store to the blob store now</td></tr>
+            </tbody>
+        </table>
+        <Code text={"frogpkg admin user add alice\nCreated 'alice'. One-time password (change it at /account): …\n\nfrogpkg admin reserve 'frog_*' --owner frogengine\n'frog_*' reserved.\n\nfrogpkg admin verify frogengine\nfrogengine: verified.\n\nfrogpkg backup\nBacked up to backups/registry-20261206-071500.db"}/>
+        <ul>
+            <li>An account name takes lowercase letters, digits, <code>_</code>, <code>-</code> and <code>.</code>,
+                starting with a letter. An unknown account: <code>No account 'x'.</code> An unknown
+                scope: <code>unknown scope 'x' (publish, yank, keys)</code>.</li>
+            <li>A reservation is a name or a prefix ending in <code>*</code> (not <code>*</code> alone) whose stem
+                has 1 to 64 lowercase letters, digits and <code>_</code>, starting with a letter. Without <code>--owner</code>,
+                nobody may publish it, administrators included. The reason defaults to "reserved by the
+                registry".</li>
+            <li>On Postgres, <code>frogpkg backup</code> refuses: "Postgres is backed up by its host (point-in-time
+                recovery), not by frogpkg."</li>
+        </ul>
+
+        <h3>The audit log</h3>
+        <p>
+            Every action that matters is written with its time, actor, target, detail and client
+            address: <code>publish</code> (with the integrity), <code>publish-unauthenticated</code>, <code>yank</code>, <code>unyank</code>, <code>owner-add</code>, <code>owner-remove</code>, <code>token-create</code>, <code>token-revoke</code>, <code>key-add</code>, <code>key-revoke</code>, <code>login</code>, <code>login-failed</code>, <code>login-throttled</code>, <code>register</code>, <code>password</code>, <code>user-add</code>, <code>verify</code>, <code>unverify</code>, <code>reserve</code>.
+            It is read with <code>frogpkg admin audit</code>;
+            there is no web view and no retention policy.
+        </p>
+
+        <h2>Where the data lives</h2>
+        <h3>Metadata</h3>
+        <ul>
+            <li><code>sqlite:path</code>, or a plain path: the folder is created; WAL, foreign keys, a busy timeout of
+                10 seconds.</li>
+            <li><code>postgres://user:pass@host:port/db?sslmode=require</code>, <code>postgresql://</code>, or an
+                Npgsql connection string; only <code>sslmode</code> is read from the query.</li>
+            <li>Tables: users, sessions, API tokens, signing keys, packages, owners, versions, dependencies, reserved
+                names, the audit log, jobs, rate counters, daily downloads and the applied migrations. Migrations run
+                at every node's start, each once, in a transaction; on Postgres under an advisory lock. Times are
+                Unix milliseconds.</li>
+        </ul>
+        <h3>Blobs</h3>
+        <ul>
+            <li><code>file:folder</code>, or <code>s3://bucket?endpoint=https://…&amp;region=…</code> for Cloudflare
+                R2 (region <code>auto</code> by default), AWS S3, Backblaze B2 or MinIO, with path-style addresses
+                and SigV4 signing. The endpoint must be https, except an IP address, <code>localhost</code>,
+                or <code>&amp;allowHttp=true</code> on a private network.</li>
+            <li>Without the keys: "Set FROGPKG_S3_ACCESS_KEY_ID and FROGPKG_S3_SECRET_ACCESS_KEY for an s3://
+                store."</li>
+            <li>The folder store never turns a key into a path: each blob is stored under the SHA-256 of its
+                key.</li>
+        </ul>
+        <table>
+            <thead><tr><th>Key</th><th>Holds</th></tr></thead>
+            <tbody>
+                <tr><td><code>archives/sha256/ab/…64 hex….zip</code></td><td>every archive, by content, never changed</td></tr>
+                <tr><td><code>v1/packages/name</code>, <code>v1/packages/name/version.zip</code></td><td>the static mirror of protocol v1</td></tr>
+                <tr><td><code>docs/name/version/path</code></td><td>the rendered documentation, with its <code>_files.json</code> listing</td></tr>
+                <tr><td><code>backups/registry-yyyyMMdd-HHmmss.db</code></td><td>SQLite backups</td></tr>
+            </tbody>
+        </table>
+
+        <h3>Archives through a CDN</h3>
+        <p>
+            Without <code>--archive-base</code>, a node serves each archive itself, cached for good, with
+            its SHA-256 as <code>ETag</code>. With it, the node counts the download and redirects (302)
+            to <code>base</code><code>v1/packages/name/version.zip</code>. A missing archive blob answers 503,
+            "The archive is temporarily unavailable."
+        </p>
+        <h3>The static mirror</h3>
+        <p>
+            After every publish and yank, a <code>mirror</code> job writes the read side of protocol v1 into the
+            bucket: the index, with a short cache, and each archive, copied once. A CDN in front of the bucket keeps <code>frog install</code> working
+            with every node down, and frog still checks each archive against the
+            index's SHA-256 and each signature against the key the lock pins. It costs a second copy of every
+            archive; <code>--no-mirror</code> turns it off. Make only <code>v1/</code> and <code>docs/</code> publicly
+            readable, never <code>backups/</code> or <code>archives/</code>.
+        </p>
+        <h3>Backups</h3>
+        <p>
+            <code>--backup-every 15</code> copies the SQLite store every 15 minutes with SQLite's online backup,
+            consistent while serving, to <code>backups/</code> in the blob store. Postgres is skipped: its host backs it
+            up. There is no restore command: restoring is copying the file back.
+        </p>
+
+        <h2>Jobs</h2>
+        <p>
+            Each node runs a background worker. Jobs live in a table shared by every node: <code>docs</code> for
+            a version and <code>mirror</code> for a package. A node claims one with a lease of 5 minutes, after
+            which another node takes it over. A failed job is retried after 30 seconds times 2 to the power of its
+            attempts, and left failed after 5. <code>--no-worker</code> keeps a node from claiming jobs; keep at
+            least one worker. Every node still writes download counts every 30 seconds, purges expired sessions and
+            counters every hour, and makes its backups.
+        </p>
+        <p>
+            The documentation job reads the archive's documentation package, or, for a package published by a frog
+            that predates them, builds the same from its sources, with the README as its first page. It renders the
+            pages, the API by module, the examples, the navigation and the search index once into the blob store,
+            with the raw <code>api.md</code>, <code>llms.txt</code>, pages and images; the version's documentation
+            goes from pending to ready, or to failed after 5 attempts, which the site shows as "failed to build"
+            (<Xref page="tools/frogpkg/using">using frogpkg</Xref>).
+        </p>
+
+        <h2>Health</h2>
+        <Code text={"curl http://127.0.0.1:8790/healthz\nok\ncurl http://127.0.0.1:8790/readyz\nok schema 1"}/>
+        <p>
+            <code>/readyz</code> gives the number of applied migrations when the blob store answers, else 503 "blob
+            store unreachable"; a load balancer polls it.
+        </p>
+
+        <h2>Limits</h2>
+        <table>
+            <thead><tr><th>What</th><th>Limit</th></tr></thead>
+            <tbody>
+                <tr><td>request body</td><td>64 KiB; 50 MiB for a publish</td></tr>
+                <tr><td>headers</td><td>32 KiB in all; request line 8 KiB; 20 s to arrive</td></tr>
+                <tr><td>connections</td><td>10,000 at once; keep-alive 60 s; no <code>Server</code> header</td></tr>
+                <tr><td>forms</td><td>64 values, keys of 64 characters, values and multipart bodies of 64 KiB</td></tr>
+                <tr><td>queries</td><td>search cut to 200 characters, documentation search to 100</td></tr>
+            </tbody>
+        </table>
+        <table>
+            <thead><tr><th>Rate</th><th>Limit</th><th>Counted</th></tr></thead>
+            <tbody>
+                <tr><td>publishes</td><td>10 a minute per address, before the token is read</td><td>per node</td></tr>
+                <tr><td>sign-ins</td><td>10 a minute per address</td><td>per node</td></tr>
+                <tr><td>account and registration writes</td><td>30 a minute per address</td><td>per node</td></tr>
+                <tr><td>API writes (yank, keys)</td><td>60 a minute per address</td><td>per node</td></tr>
+                <tr><td>sign-ins per account</td><td>20 an hour</td><td>across nodes, in the database</td></tr>
+                <tr><td>publishes per account</td><td>120 an hour</td><td>across nodes, in the database</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Over a limit the answer is 429, with <code>Retry-After</code> on a publish. Reads are not limited by
+            frogpkg: limit them at the edge, in the CDN or the proxy. A node tracks at most 10,000 client
+            addresses.
+        </p>
+        <p>
+            Limits and audit lines use the connection's address. Behind a proxy every client would share the
+            proxy's: <code>--trusted-proxy</code> makes the node read the last address of <code>X-Forwarded-For</code>,
+            and only on connections from exactly that proxy; anything else a client writes there is ignored.
+        </p>
+
+        <h2>Security</h2>
+        <p>
+            frogpkg listens on loopback unless <code>--allow-remote</code> is given: "frogpkg listens on loopback
+            only unless --allow-remote is given (asked for …). Put it behind a reverse proxy." TLS ends at that
+            proxy; over HTTPS the node adds HSTS for two years, with sub-domains.
+        </p>
+        <h3>Headers</h3>
+        <ul>
+            <li>Site pages: <code>Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self';
+                img-src 'self'; font-src 'self'; form-action 'self'; frame-src 'none'; frame-ancestors 'none';
+                base-uri 'none'; object-src 'none'</code>, with the run origin as the only allowed frame.</li>
+            <li>Every answer: <code>X-Content-Type-Options: nosniff</code>, <code>X-Frame-Options: DENY</code> (<code>SAMEORIGIN</code> under <code>/run/</code>), <code>Referrer-Policy:
+                strict-origin-when-cross-origin</code>, <code>Cross-Origin-Opener-Policy: same-origin</code>,
+                a <code>Permissions-Policy</code> that refuses the camera, microphone, location, payment and USB.</li>
+            <li>Pages outside <code>/v1</code>, <code>/static</code>, <code>/docs</code> and <code>/api</code> are
+                never cached.</li>
+        </ul>
+        <h3>Sessions and forms</h3>
+        <ul>
+            <li>A sign-in sets a session cookie of 256 random bits, of which only the SHA-256 is stored, for 14
+                days: HttpOnly, SameSite=Strict, for the whole site, never for a domain, so a run origin on a
+                sub-domain gets nothing. Over HTTPS it is <code>__Host-frogpkg_session</code> and Secure.</li>
+            <li>Every form that changes something carries a token: the session's, or before sign-in a
+                double-submit cookie of 2 hours.</li>
+            <li>Before a form is read, a request from another site (by <code>Sec-Fetch-Site</code>, or
+                an <code>Origin</code> that is <code>null</code> or differs from the public address) is refused:
+                403, "This form expired or came from another site. Reload the page and try again."</li>
+        </ul>
+        <h3>The look</h3>
+        <p>
+            The stylesheet, scripts and fonts are built into the program: <code>/static/registry.css</code>, <code>/static/app.js</code>, <code>/static/theme-init.js</code>,
+            cached for a year under versioned
+            addresses. The reader's light or dark choice is kept in the browser and applied before the page is
+            drawn. <code>--theme folder</code> serves frog-docs' theme files (<code>.css</code>, <code>.woff2</code>, <code>.png</code>)
+            under <code>/static/theme/</code>, following no link.
+        </p>
+        <h3>The threat model</h3>
+        <p>
+            The registry takes archives from publishers it does not trust and serves pages to readers who trust it.
+            Each surface has its guard and its tests:
+        </p>
+        <table>
+            <thead><tr><th>Surface</th><th>Guard</th></tr></thead>
+            <tbody>
+                <tr><td>archives</td><td>the same extraction as frog: no absolute, escaping, duplicate or unportable name, bounded entries and sizes (<Xref page="tools/packages/overview">the archive</Xref>)</td></tr>
+                <tr><td>pages</td><td>every value encoded by construction, Markdown without raw HTML and with filtered links, no outside image, a policy without inline script</td></tr>
+                <tr><td>documentation</td><td>a bounded package, links resolved inside it, no script on its pages</td></tr>
+                <tr><td>accounts</td><td>PBKDF2, hashed sessions, cookie flags, throttled sign-ins</td></tr>
+                <tr><td>forms</td><td>origin checks and form tokens</td></tr>
+                <tr><td>tokens</td><td>hashed, scoped, expiring</td></tr>
+                <tr><td>paths</td><td>blob keys never become paths</td></tr>
+                <tr><td>names</td><td>reservations, owners, look-alikes</td></tr>
+            </tbody>
+        </table>
+        <p>
+            The tests cover archives, fuzzing (archives, package JSON, locks, token files, signature headers,
+            Markdown and the publish route, with <code>FROGPKG_FUZZ_ITERATIONS</code> to run longer), 30
+            cross-site-scripting payloads through every field a publisher controls, the documentation package,
+            signatures and names; mutants are run on the security files, and an independent review follows each
+            merge. <code>frog registry serve</code> has its own bounds: bodies only on publish, up to 50 MB,
+            bounded addresses and times, and paths kept inside its folder (<Xref page="tools/frogpkg/server">the
+            small server</Xref>). <Xref page="security/index">Security</Xref> puts them with the rest of
+            Froglet's.
+        </p>
+
+        <h2>Deploying</h2>
+        <table>
+            <thead><tr><th></th><th>Simple, free to start</th><th>Large</th></tr></thead>
+            <tbody>
+                <tr><td>nodes</td><td>one <code>frogpkg serve</code> on a small machine, or at home behind a tunnel</td><td>several identical nodes behind a load balancer</td></tr>
+                <tr><td>metadata</td><td>SQLite, copied to the bucket every 15 minutes</td><td>managed Postgres, then a primary and replicas (<code>--db-read</code>)</td></tr>
+                <tr><td>archives, index, documentation</td><td>an R2 bucket or the disk</td><td>R2 or S3</td></tr>
+                <tr><td>frog's reads</td><td>the node, or a CDN in front of the bucket</td><td>the CDN; nodes serve writes, the site and search</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Nothing a node keeps in memory matters to another: sessions, the counters that guard sign-ins and
+            publishes, jobs and download counts are in the database. Froglet's repository has a commented
+            configuration of each profile in <code>deploy/frogpkg/</code>:
+        </p>
+        <Code text={"# simple.env\nFROGPKG_DB=sqlite:/var/lib/frogpkg/registry.db\nFROGPKG_BACKUP_EVERY=15\nFROGPKG_BLOBS=s3://frogpkg?endpoint=https://<account-id>.r2.cloudflarestorage.com&region=auto\nFROGPKG_ARCHIVE_BASE=https://cdn.<domain>/\nFROGPKG_PUBLIC_URL=https://<domain>/\nFROGPKG_HOST=127.0.0.1\nFROGPKG_PORT=8790\nFROGPKG_TRUSTED_PROXY=127.0.0.1"}/>
+        <p>
+            In the large profile, nodes listen on <code>0.0.0.0</code> with <code>FROGPKG_ALLOW_REMOTE=1</code>,
+            trust the load balancer, and all but one run with <code>FROGPKG_NO_WORKER=1</code>. Secrets go in a
+            secret store, never in Git.
+        </p>
+        <h3>Trying the large profile</h3>
+        <p>
+            <code>deploy/frogpkg/compose.yaml</code> runs it on one machine, with placeholder passwords: Postgres,
+            MinIO standing for the bucket, two frogpkg nodes (the second without a worker), and Caddy on port 8080
+            balancing between them on <code>/readyz</code>. It is not a production file.
+        </p>
+        <Code text={"dotnet publish Froglet.Registry -c Release -o deploy/frogpkg/out\ndocker compose run --rm --entrypoint sh minio -c 'mkdir -p /data/frogpkg'\ndocker compose up"}/>
+
+        <h3>A registry on a local network</h3>
+        <p>
+            The project runs its own registry as one node on a machine of its local network, without a domain.
+            The pattern fits any small team:
+        </p>
+        <ul>
+            <li>an environment file readable by its owner only, with the store, blobs, host, port, <code>FROGPKG_ALLOW_REMOTE</code> and
+                the public address;</li>
+            <li>a systemd user service with a private umask, restarted on failure, a memory cap, its logs in a
+                folder, started at boot;</li>
+            <li>each build in its own folder behind a symbolic link, to roll back;</li>
+            <li>a nightly backup of the SQLite store, the blobs and the environment, keeping 14; on the same disk it
+                covers mistakes, not the loss of the disk;</li>
+            <li>a publishing script that sets <code>FROG_SIGNING_KEY</code>, <code>FROG_TOKEN</code> and <code>FROG_REGISTRY</code> before <code>frog
+                publish</code>, and an admin script that loads the environment and refuses a relative store.</li>
+        </ul>
+        <p>
+            Its address is your registry's address: set it with <code>--registry</code>, <code>FROG_REGISTRY</code> or
+            the manifest's <code>registry</code> line (<Xref page="tools/frog/registry">frog registry</Xref>).
+            Publishing to it is limited to 10 attempts a minute, and a package that depends on one just published
+            needs <code>frog install --allow-new</code> first.
+        </p>
+        <Planned>
+            <p>
+                A public registry: a domain, TLS, a CDN, and exposure to the Internet are not decided, nor the
+                choice of bucket and database. Before anything is exposed: <code>--public-url</code>, <code>--trusted-proxy</code>,
+                the bucket's public reads limited to <code>v1/</code> and <code>docs/</code>, the bucket's keys in a
+                secret store, <code>--run-origin</code> on another host, and reservations compared on normalised
+                names (<Xref page="tools/frogpkg/rules">the rules</Xref>).
+            </p>
+        </Planned>
+        <Note>
+            Accounts and sign-in are on <Xref page="tools/frogpkg/publishing">publishing</Xref>; whether the
+            Postgres path has been run against a live server is still an open question of the project.
+        </Note>
+    </Page>;
+}

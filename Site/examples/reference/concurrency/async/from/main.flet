@@ -1,0 +1,10 @@
+List<fun(Result<String, Error>): Void> pending = []
+fun later(): Future<String> {
+    return Future.from(fun(complete: fun(Result<String, Error>): Void) {
+        print("the executor runs at once")
+        pending.add(complete)        // kept, called later
+    })
+}
+later().then(fun(result) { print("completed with", result) })
+print("pending:", pending.length)
+pending[0](Ok("done"))

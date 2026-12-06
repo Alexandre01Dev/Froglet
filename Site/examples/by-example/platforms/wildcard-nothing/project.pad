@@ -1,0 +1,4 @@
+project tour {
+    include std
+    platforms desktop
+}

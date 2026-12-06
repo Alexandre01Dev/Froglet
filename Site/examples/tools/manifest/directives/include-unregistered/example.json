@@ -1,0 +1,1 @@
+{ "id": "tools/manifest/directives/include-unregistered", "expectExit": 1, "expectCodes": ["FLET1504"] }

@@ -1,0 +1,22 @@
+// Each key press restarts the timer: the search runs once, 300 ms after the last press.
+var pending: Future<Void>? = null
+
+fun keyPressed(text: String) {
+    print("typed", text)
+    pending?.cancel()
+    var timer = sleep(300ms)
+    timer.then(fun(r) { print("search for", text) })
+    pending = timer
+}
+
+fun typing() {
+    keyPressed("f")
+    await sleep(100ms)
+    keyPressed("fr")
+    await sleep(100ms)
+    keyPressed("fro")
+    await sleep(500ms)
+    keyPressed("frog")
+}
+
+typing().detach()

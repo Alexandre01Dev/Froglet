@@ -1,0 +1,6 @@
+error FLET3002: substring length must remain within the String bounds.
+  --> main.flet:3:7
+  |
+3 | print(word.substring(2, 5))
+  |       ^^^^^^^^^^^^^^^^^^^^
+error: Runtime error

@@ -1,0 +1,2 @@
+with an await in the middle: 20
+without: 30

@@ -1,0 +1,22 @@
+export enum Tier { Standard, Member, Wholesale }
+
+export record LineItem {
+    unitCents: Int,
+    qty: Int,
+    taxable: Bool
+}
+
+export fun totalCents(item: LineItem, tier: Tier): Int {
+    const subtotal = item.unitCents * item.qty;
+    const discount = match (tier) {
+        Tier.Standard => 0,
+        Tier.Member => subtotal / 10,
+        Tier.Wholesale => subtotal / 4
+    };
+    const net = subtotal - discount;
+    var tax = 0;
+    if (item.taxable) {
+        tax = net * 20 / 100;
+    }
+    return net + tax;
+}

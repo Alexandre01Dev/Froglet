@@ -1,0 +1,44 @@
+include std.process as process;
+
+// The first word that starts with a digit, read as numbers separated by dots: "2.45.1.windows.1" gives [2, 45, 1].
+fun versionNumbers(text: String): List<Int> {
+    List<Int> numbers = []
+    var digits = "0123456789"
+    var words = text.trim() + " "
+    var space = words.indexOf(" ")
+    while (space >= 0 && numbers.length == 0) {
+        var word = words.substring(0, space)
+        words = words.substring(space + 1)
+        space = words.indexOf(" ")
+        var current = -1
+        for (i in 0..word.length) {
+            var digit = digits.indexOf(word.substring(i, 1))
+            if (digit >= 0) {
+                current = (if (current < 0) 0 else current * 10) + digit
+            } else if (current >= 0 && word.substring(i, 1) == ".") {
+                numbers.add(current)
+                current = -1
+            } else {
+                break
+            }
+        }
+        if (current >= 0) {
+            numbers.add(current)
+        }
+    }
+    return numbers
+}
+
+fun atLeast(version: List<Int>, minimum: List<Int>): Bool {
+    for (i in 0..minimum.length) {
+        var part = if (i < version.length) version[i] else 0
+        if (part != minimum[i]) {
+            return part > minimum[i]
+        }
+    }
+    return true
+}
+
+var git = versionNumbers(process.output("git", ["--version"]))
+print("git", git, "is at least 2.30:", atLeast(git, [2, 30]))
+print(versionNumbers("curl 8.9.1 (Windows) libcurl/8.9.1"), versionNumbers("tool v3"), versionNumbers("tool 3"))

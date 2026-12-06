@@ -1,0 +1,5 @@
+include std.json as json;
+import shop.{Item};
+
+var item = json.decode<Item>("{\"name\": \"fly\", \"price\": 2}")
+print(item.name)

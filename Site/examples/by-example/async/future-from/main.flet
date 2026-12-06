@@ -1,0 +1,15 @@
+// Future.from hands its function a completer, which may be kept and called later.
+fun delayed(text: String): Future<String> {
+    return Future.from(fun(complete: fun(Result<String, Error>): Void) {
+        print("asked for", text)
+        sleep(100ms).then(fun(done) { complete(Ok(text.toUpper())) })
+    })
+}
+
+fun main() {
+    var future = delayed("ribbit")
+    print("not complete yet")
+    print("got", await future)
+}
+
+main().detach()

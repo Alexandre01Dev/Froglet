@@ -1,0 +1,7 @@
+error FLET1991: A worker's result crosses back to the runtime that joins it, and 'fun(Int): Int' is a function: return the data it is built from instead.
+  --> main.flet:5:31
+  |
+5 |     var worker = Worker.spawn(makeAdder)
+  |                               ^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

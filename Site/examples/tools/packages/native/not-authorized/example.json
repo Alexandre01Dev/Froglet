@@ -1,0 +1,1 @@
+{ "id": "tools/packages/native/not-authorized", "expectExit": 1, "expectCodes": ["FLET1851"] }

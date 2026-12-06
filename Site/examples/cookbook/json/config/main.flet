@@ -1,0 +1,19 @@
+include std.json as json;
+
+// Members the file may leave out are nullable; ?? gives each its default.
+record Window { width: Int?, height: Int?, fullscreen: Bool? }
+record Settings { title: String, window: Window?, volume: Float?, mods: List<String>? }
+
+fun show(text: String) {
+    var s = json.decode<Settings>(text)
+    var window = s.window ?? Window(width: null, height: null, fullscreen: null)
+    var width = window.width ?? 1280
+    var height = window.height ?? 720
+    List<String> noMods = []
+    var mods = s.mods ?? noMods
+    print(s.title, "${width}x${height}", "fullscreen", window.fullscreen ?? false, "volume", s.volume ?? 0.8, "mods", mods.length)
+}
+
+show("{\"title\": \"Pond\", \"window\": {\"width\": 1920, \"height\": 1080, \"fullscreen\": true}, \"volume\": 0.5, \"mods\": [\"lilies\"]}")
+show("{\"title\": \"Pond\", \"window\": {\"width\": 800}}")
+show("{\"title\": \"Pond\"}")

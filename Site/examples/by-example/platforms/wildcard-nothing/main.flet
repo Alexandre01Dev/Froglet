@@ -1,0 +1,6 @@
+var separator = when platform {
+    windows => "\\"
+    macos, linux => "/"
+    _ => "?"
+}
+print(separator.length)

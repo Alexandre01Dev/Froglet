@@ -1,0 +1,137 @@
+// covers: lang.async.await lang.async.for-await lang.async.future lang.async.scheduling-semantics
+// covers: lang.scheduling-syntax language.async-await language.async-future
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Planned, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/items/functions", "reference/types/optional-result"]}>
+        <p>
+            Asynchronous code in Froglet runs on one thread. A <code>Future</code> is a value that is not ready yet;
+            an async function returns one; <code>await</code> suspends a function until a Future completes. The
+            scheduler runs what is ready, one piece at a time, so there is no data race and no lock. Threads are
+            workers (<Xref page="reference/concurrency/workers">Workers</Xref>); the <code>await</code> expression
+            itself is in <Xref page="reference/expressions/await">await</Xref>.
+        </p>
+        <Code text={"functionDecl      = [ 'async' ] \"fun\" IDENT [ typeParameters ] \"(\" [ parameters ] \")\" [ \":\" typeRef ] block ;\nanonymousFunction = [ 'async' ] \"fun\" \"(\" [ parameters ] \")\" [ \":\" typeRef ] ( block | \"=>\" expression ) ;\neventHandler      = \"on\" IDENT { \".\" IDENT } \"(\" [ parameters ] \")\" [ 'async' ] block ;\nawaitExpr         = 'await' ( awaitExpr | postfixNoTry ) { \"?\" | call | \".\" IDENT | \"[\" expression \"]\" } ;\nforAwait          = \"for\" 'await' \"(\" IDENT \"in\" expression \")\" block ;"}/>
+        <p>
+            <code>async</code> and <code>await</code> are contextual: they are words only in these places, and names
+            elsewhere.
+        </p>
+
+        <h2>Future</h2>
+        <p>
+            A <code>{"Future<T>"}</code> completes exactly once, with a <code>{"Result<T, Error>"}</code>: <code>Ok(value)</code> or <code>Err(error)</code>.
+        </p>
+        <table>
+            <thead><tr><th>Form</th><th>Gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>Future.resolved(value)</code></td><td>a Future already completed with <code>Ok(value)</code></td></tr>
+                <tr><td><code>Future.failed(error)</code></td><td>a Future already failed with an <code>Error</code> (<Diag code="FLET1970"/> for any other value)</td></tr>
+                <tr><td><code>Future.from(executor)</code></td><td>a pending Future. The executor is called at once with a completer, <code>{"fun(Result<T, Error>): Void"}</code>, which may be kept and called later</td></tr>
+                <tr><td><code>future.then(callback)</code></td><td>calls the callback with the Result once the Future completes</td></tr>
+                <tr><td><code>future.detach()</code></td><td>lets the Future run with nobody awaiting it</td></tr>
+                <tr><td><code>future.cancel()</code></td><td>stops a pending <code>sleep</code>, which then never completes; true if it stopped one. Any other Future answers false and is left as it is</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li><code>Future.from</code> takes <code>T</code> from the completer's annotation, else from the expected
+                type, else <code>Any</code>. An executor that cannot take the completer is <Diag code="FLET1971"/>.
+                An error the executor throws goes to the caller of <code>Future.from</code>.</li>
+            <li>Completing a Future a second time is <Diag code="FLET2031"/>, which can be caught; the first value
+                stays.</li>
+            <li>A <code>then</code> callback whose one parameter has no type gets the Result's type; one that cannot
+                take the Result is <Diag code="FLET1972"/>.</li>
+            <li><code>{"Future<T>"}</code> is covariant: a <code>{"Future<Int>"}</code> is a <code>{"Future<Any>"}</code>.
+                Futures are compared by identity, and <code>typeOf</code> says <code>Future</code>.</li>
+            <li><code>Future</code>, <code>Ok</code>, <code>Err</code> and <code>Error</code> are names the compiler
+                knows; <code>then</code> and <code>detach</code> are also reached on a value of type <code>Any</code>, at
+                run time.</li>
+        </ul>
+        <Example id="reference/concurrency/async/futures"/>
+        <Example id="reference/concurrency/async/from"/>
+        <Example id="reference/concurrency/async/complete-twice"/>
+        <Example id="reference/concurrency/async/failed-not-error"/>
+        <Example id="reference/concurrency/async/executor"/>
+        <Example id="reference/concurrency/async/then-callback"/>
+
+        <h2>Async functions</h2>
+        <ul>
+            <li>A function, method, local function or lambda is async when its body awaits, or when it is
+                declared <code>async</code>. One declared to return <code>T</code> returns <code>{"Future<T>"}</code> to every
+                caller, function value, override and interface check; one that declares no type
+                returns <code>{"Future<Any>"}</code>.</li>
+            <li>The code before the first <code>await</code> runs at once, in the caller. The rest runs later, on the
+                scheduler; a <code>return</code> completes the Future, an error that leaves the function fails it.</li>
+            <li>An event handler that awaits is declared <code>on name(…) async</code> (<Diag code="FLET1965"/> otherwise);
+                <code>emit</code> starts it and goes on. A handler of a real-time event cannot be async
+                (<Diag code="FLET1967"/>, <Xref page="reference/runtime/realtime">Real-time rules</Xref>).</li>
+            <li>Top-level code, field initializers, constructors and trailing child blocks cannot await (<Diag code="FLET1962"/>, <Diag code="FLET1966"/>, <Diag code="FLET1963"/>).
+                The table and examples are in <Xref page="reference/expressions/await">await</Xref>.</li>
+            <li>An expression statement or a <code>defer</code> whose value is a Future, left alone,
+                is <Diag code="FLET1961"/>: a warning in gradual code, an error in strict code.
+                Awaiting it, calling <code>then</code> or <code>detach</code> on it, or keeping it in a variable all
+                use it.</li>
+        </ul>
+        <Example id="reference/concurrency/async/async-functions"/>
+        <Example id="reference/concurrency/async/async-handler"/>
+
+        <h2>The scheduler</h2>
+        <ul>
+            <li>Continuations never run synchronously: a <code>then</code> callback and the code after
+                an <code>await</code> are always posted to the scheduler, even when the Future is already complete. A
+                program sees one order whether a value happened to be ready or not.</li>
+            <li>Under <code>frog run</code>, and in any host that has not given its own scheduler, the VM keeps a
+                queue. Each entry point (the top-level code, an entry function, an event dispatch, a host's call) runs
+                it to the end before returning, under what is left of its instruction budget, and waits for its
+                timers: a program whose only pending work is <code>sleep(10min)</code> takes ten minutes.</li>
+            <li>A host that drains its own loop installs it with <code>FletHostBuilder.UseScheduler</code>; continuations
+                then run where it drains them, whichever thread completed the Future, and the host collects their
+                failures with <code>FletVirtualMachine.TakeAsyncFailures()</code>. Under a test clock, sleeps take no
+                time and fire in order (<Xref page="std/clock">std.clock</Xref>).</li>
+            <li>A failing callback fails the run with its error. A Future that failed while nothing observed it fails
+                the run with <Diag code="FLET2032"/> (<Xref page="reference/runtime/errors">Runtime errors</Xref>).</li>
+            <li>Timers belong to the VM that made them and fire by deadline, then by creation: two sleeps due at the
+                same instant complete in the order they were started.</li>
+        </ul>
+        <Example id="reference/concurrency/async/always-posted"/>
+        <Example id="reference/concurrency/async/sleep-cancel"/>
+
+        <h2>Across an await</h2>
+        <p>
+            The compiler rewrites each async body into continuation-passing style before it makes bytecode, so every
+            construct keeps its meaning across an <code>await</code>: operands are evaluated in order, <code>&amp;&amp;</code>, <code>||</code>, <code>??</code>, <code>if</code> and <code>match</code> await
+            only in the branch they take, <code>while</code> and <code>for</code> become loops that do not grow the stack, a <code>for … in</code> still
+            refuses a collection changed while it is walked, <code>try</code>, <code>catch</code> and <code>finally</code> catch an
+            error raised after an await, and <code>defer</code> and <code>using</code> run after the awaits of their
+            scope. A redeclaration that a split would make legal is still <Diag code="FLET1201"/>, and a variable
+            declared in a <code>try</code> that awaits is not visible after it.
+        </p>
+        <p>
+            <code>for await (item in source)</code> awaits each item of a source whose <code>next()</code> returns a
+            Future of a value with <code>done</code> and <code>value</code> fields: a <Xref page="std/sync">std.sync</Xref> Channel,
+            a <Xref page="std/streams">std.streams</Xref> Stream, a WorkerChannel. Its function is async.
+        </p>
+        <p>
+            The libraries built on this are <Xref page="std/sync">std.sync</Xref> (semaphores and channels, below
+            in <Xref page="reference/concurrency/sync">Synchronisation</Xref>), <Xref page="std/streams">std.streams</Xref> and <Xref page="std/actors">std.actors</Xref>.
+        </p>
+
+        <Planned>
+            Scheduling syntax that never blocks a thread: <code>task loadLevel() {"{"} … {"}"}</code>, compiled to a state
+            machine, <code>after 3s {"{"} … {"}"}</code> and <code>every 500ms {"{"} … {"}"}</code>, with frame time, fixed
+            simulation time, scaled game time and unscaled time told apart. The words are not keywords yet
+            (<Xref page="reference/runtime/realtime">Real-time rules</Xref>); only <code>async</code> and <code>await</code> exist.
+        </Planned>
+
+        <h2>Tiers</h2>
+        <ul>
+            <li>VM: everything on this page.</li>
+            <li>typed IL: refuses the Future operations (<Diag code="FLETIL1407"/>); <code>frog run --il</code> stops
+                and offers the VM, and a host keeps such a module on the VM. <code>sleep</code> called from typed IL
+                is <code>FLET2028</code>.</li>
+            <li>native C: refused (<Diag code="FLETC1502"/>, <Diag code="FLETC1503"/>).</li>
+            <li>web: refused, through the same typed lowering (<Diag code="FLETJS010"/>).</li>
+        </ul>
+        <Example id="reference/concurrency/async/il-refused"/>
+    </Page>;
+}

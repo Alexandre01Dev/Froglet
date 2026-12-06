@@ -1,0 +1,6 @@
+fun corner(): Int { return 4 }
+
+@platform(ios)
+fun corner(): Int { return 12 }
+
+print(corner())

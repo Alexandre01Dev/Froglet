@@ -1,0 +1,1 @@
+{"id":"by-example/memory/runaway-recursion","budget":1000000,"expectExit":2,"expectCodes":["FLET5001"]}

@@ -1,0 +1,4 @@
+project weather {
+    include std
+    platforms desktop, mobile
+}

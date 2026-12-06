@@ -1,0 +1,7 @@
+project rolling {
+    include std
+    dependencies {
+        block_storage = "^0.1.0"
+        paged_list = "^0.1.0"
+    }
+}

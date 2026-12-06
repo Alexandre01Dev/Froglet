@@ -1,0 +1,4 @@
+project poem {
+    include std
+    capability fs-read "texts"
+}

@@ -1,0 +1,20 @@
+/// Write simple JSON objects from Froglet: quote strings, make fields, assemble them.
+
+import text.{bracket};
+
+/// Puts `value` between double quotes.
+///
+/// The text is not escaped: a value holding `"` gives invalid JSON. See [`json.field`] to make a whole field.
+export fun quote(value: String): String {
+    return "\"" + value + "\"";
+}
+
+/// A `"name": "value"` field, both sides quoted with [`json.quote`].
+export fun field(name: String, value: String): String {
+    return quote(name) + ": " + quote(value);
+}
+
+/// Like [`json.field`], with the value put between brackets by the `text` package first.
+export fun decoratedField(name: String, value: String): String {
+    return quote(name) + ": " + quote(bracket(value));
+}

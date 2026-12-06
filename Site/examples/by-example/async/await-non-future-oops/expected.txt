@@ -1,0 +1,7 @@
+error FLET1960: await needs a Future<T>, but found 'Int'.
+  --> main.flet:6:19
+  |
+6 |     var n = await count()
+  |                   ^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.
