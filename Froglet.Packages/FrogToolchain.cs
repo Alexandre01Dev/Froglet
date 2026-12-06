@@ -73,6 +73,18 @@ public static class FrogToolchain
 
     public static string ExecutableName(string name) => OperatingSystem.IsWindows() ? name + ".exe" : name;
 
+    /// <summary>
+    /// Whether a file of a program's archive is a library the program loads from beside itself (FrogLight's
+    /// <c>Engine.dll</c> and <c>libwinpthread-1.dll</c>, <c>Engine.dylib</c>, <c>libEngine.so</c>), installed with it.
+    /// Nothing else is: an archive cannot put another program, frog included, in <c>~/.frog/bin</c>.
+    /// </summary>
+    public static bool IsCompanionLibrary(string name) =>
+        FrogRelease.IsPlainName(name) &&
+        (name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) ||
+         name.EndsWith(".dylib", StringComparison.Ordinal) ||
+         name.EndsWith(".so", StringComparison.Ordinal) ||
+         name.Contains(".so.", StringComparison.Ordinal));
+
     /// <summary>Where frog and the programs <c>frog setup</c> installs live: <c>~/.frog/bin</c>.</summary>
     public static string Bin => Path.Combine(FrogPaths.Home, "bin");
 
