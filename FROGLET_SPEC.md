@@ -3095,8 +3095,8 @@ manifest lines (for example `web`, `server`, `db`). All claimed lines of a manif
 provider, which returns diagnostics (mapped to the manifest) and a typed configuration object retrievable from the
 compilation result; a throwing provider reports `FLET1511`. Built-in words (`include`, `feature`, `package`,
 `startup`, `edition`, `blackbox`, and the library-package words of §15.1.2: `name`, `version`, `froglet`, `description`,
-`license`, `author`, `repository`, `keywords`, `dependency`, `native`, `registry`, `capabilities`, `upstream`, and
-those of §15.4: `platforms`, `capability`, `app`, `windows`, `macos`, `linux`, `android`, `ios`) cannot be claimed, and a first
+`license`, `author`, `repository`, `keywords`, `dependency`, `native`, `registry`, `capabilities`, `upstream`, the
+folders of §15.1.3: `sources`, `site`, `public`, and those of §15.4: `platforms`, `capability`, `app`, `windows`, `macos`, `linux`, `android`, `ios`) cannot be claimed, and a first
 word no provider claims is still rejected with `FLET1501`, so existing manifests parse exactly as before.
 
 ### 15.1.2 Library Packages
@@ -3167,6 +3167,35 @@ declares but the lock does not grant is `FLET1737`; a path include leaving the p
 project's own code is unrestricted unless its manifest has a `capabilities` line; `FletCompilation.CompileAsPackage`
 holds a library to its declaration as its users will. Granting, the new-version cooldown and the registry's
 rules belong to `frog` (`Docs/PACKAGES.md`, "Supply-chain defences").
+
+### 15.1.3 Project Folders and the Site
+
+Three settings name the project's folders, each a relative folder inside the project (no `.` or `..` segment, no
+drive or root; `/` or `\` separate segments), named once; anything else is `FLET1526`:
+
+| Line format | Block format | Meaning |
+|---|---|---|
+| `sources src` | `sources = "src"` | dotted module paths (`include app.shared`, `import model.tiles.{…}`) resolve from this folder, for every file of the project: an entry in `src/`, a test in `tests/` and a tool beside them import the same modules by the same names. Without it they resolve from the entry's folder |
+| `site dist` | `site = "dist"` | `frog build --lib` writes the runnable site there: the library at `<site>/.lily/froglet/` (where LilyFrame's host loads it), the application's page `<site>/<app>.html`, its style sheets beside it |
+| `public public` | `public = "public"` | its files are copied into the site as they are, sub-folders kept (a web app manifest, icons), before the page is written, so the page links `manifest.json` when it is there |
+
+String includes (`include "../styles/app.moss"`) stay relative to the including file. The page a build writes
+carries the project's data: its title is `app title` (else the application's file name), and `app theme-color` and
+`app theme-color-dark` (§15.4.2) become `<meta name="theme-color">` lines, one per colour scheme
+(`media="(prefers-color-scheme: light)"`, `…dark`) when both are given:
+
+```
+project scalpel {
+    sources = "src"
+    site    = "dist"
+    public  = "public"
+    app { theme-color = "#ffffff", theme-color-dark = "#1c1f26" }
+}
+```
+
+Here `frog build --lib src/scalpel.fletx --shared` writes `dist/scalpel.html`, `dist/scalpel.css`,
+`dist/.lily/froglet/libscalpel.so` (named after the application's file, as the host looks it up), and `dist/manifest.json` with
+`dist/icons/` from `public/`. The site is an output: keep it out of version control.
 
 ### 15.2 C# Binding Exports
 
@@ -3822,6 +3851,8 @@ give the same bytes. `frog build --target <platform> --print-native-files` print
 | `app orientation <portrait \| landscape>…` | the orientations a phone may take | both |
 | `app scheme <scheme>` | a URL scheme that opens the app (`notes://`); repeatable | none |
 | `app link <https-url>` | a web address the app opens (universal links, Android app links); repeatable | none |
+| `app theme-color <#hex>` | the colour the system paints around the app (a title bar, a phone's status bar); the light scheme's when `theme-color-dark` is given (§15.1.3) | none |
+| `app theme-color-dark <#hex>` | that colour in the dark scheme | none |
 
 **(c) One platform.** A line `<platform> <key> <value>…` sets one key for one platform. `web` lines remain those of
 the web build's host (`web route …`, `Examples/FrogWeb`), which already follow this form.

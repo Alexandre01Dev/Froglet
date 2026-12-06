@@ -123,6 +123,7 @@ project weather {                          // package name, required to publish
 | `description`, `license`, `repository` | string | free text. |
 | `authors`, `keywords` | list of strings | keywords: duplicates ignored. |
 | `registry` | URL or folder | relative folders resolve against the manifest. `FLET1518` |
+| `sources`, `site`, `public` | folder inside the project | where dotted module paths resolve from; where `frog build --lib` writes the runnable site (library in `<site>/.lily/froglet`, page, CSS); what is copied into the site as is. See FROGLET_SPEC.md §15.1.3. `FLET1526` |
 | `dependencies { <name> = "<range>" }` | range or `git+<url>@<tag-or-commit>` | one entry per package; a package cannot depend on itself; a Git source takes a tag or a commit, never a range ([Froglet packages from Git](#froglet-packages-from-git)). `frog add` and `frog remove` edit this block in place. `FLET1516` |
 | `native` | `native m, kernel32`, or `native <library> { … }` | see [Native libraries](#native-libraries). `FLET1512` |
 | `capabilities` | `net` `fs` `process` `env` `ffi` | what the package's own code may reach; none without the entry. See [Supply-chain defences](#supply-chain-defences). `FLET1519` |

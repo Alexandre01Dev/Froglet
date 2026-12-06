@@ -183,7 +183,11 @@ internal sealed class SourceModuleGraphBuilder
         _extensions = extensions;
         _platforms = platforms;
         string entryPath = entryTree.Text.FilePath;
-        if (!IsMemoryPath(entryPath))
+        // Dotted paths resolve from the manifest's sources folder when it names one (FROGLET_SPEC.md §15.1.3), so a
+        // test beside the sources imports them as the entry does; else from the entry's folder.
+        if (projectSettings.Manifest?.FullPathOf(projectSettings.Manifest.SourcesFolder) is { } sources)
+            _sourceRoot = sources;
+        else if (!IsMemoryPath(entryPath))
             _sourceRoot = Path.GetDirectoryName(Path.GetFullPath(entryPath));
 
         _sources.Add(entryTree.Text);

@@ -91,7 +91,10 @@ internal static class FletProjectManifestLoader
             state.Blackbox,
             platformSettings)
         {
-            Format = format
+            Format = format,
+            SourcesFolder = state.Folders.GetValueOrDefault("sources"),
+            SiteFolder = state.Folders.GetValueOrDefault("site"),
+            PublicFolder = state.Folders.GetValueOrDefault("public")
         };
         return new FletProjectManifestResult(
             manifest,
@@ -141,6 +144,7 @@ internal static class FletProjectManifestLoader
         public FletEdition? Edition;
         public FletBlackboxSetting? Blackbox;
         public FletProjectStartup? Startup;
+        public Dictionary<string, string> Folders { get; } = new(StringComparer.Ordinal);
     }
 
     private static Dictionary<string, IFletManifestDirectiveProvider> IndexProviders(
@@ -173,7 +177,9 @@ internal static class FletProjectManifestLoader
         "name", "version", "froglet", "description", "license", "author", "repository", "keywords",
         "dependency", "native", "registry", "capabilities", "upstream",
         // FROGLET_SPEC.md §15.4: the platforms, the application's capabilities and its settings.
-        "platforms", "capability", "app", "windows", "macos", "linux", "android", "ios"
+        "platforms", "capability", "app", "windows", "macos", "linux", "android", "ios",
+        // FROGLET_SPEC.md §15.1.3: the project's folders.
+        "sources", "site", "public"
     };
 
     private static Dictionary<string, object?> RunDirectiveProviders(
@@ -355,6 +361,12 @@ internal static class FletProjectManifestLoader
             {
                 Severity = FletDiagnosticSeverity.Warning
             });
+            return;
+        }
+
+        if (FolderKeywords.Contains(keyword))
+        {
+            ParseFolder(state, entry);
             return;
         }
 
@@ -710,6 +722,58 @@ internal static class FletProjectManifestLoader
             "or 'startup <file.flet> event <qualified-name>'.",
             source,
             span);
+
+    /// <summary>The settings that name one of the project's folders (FROGLET_SPEC.md §15.1.3).</summary>
+    private static readonly HashSet<string> FolderKeywords = new(StringComparer.Ordinal) { "sources", "site", "public" };
+
+    /// <summary>Records <c>sources</c>, <c>site</c> or <c>public</c>: one folder inside the project, named once.</summary>
+    private static void ParseFolder(ManifestState state, FletManifestEntry entry)
+    {
+        string keyword = entry.Parts[0];
+        TextSpan span = entry.Words.Count > 1 ? entry.Words[1].Span : entry.Span;
+        if (entry.Parts.Length != 2)
+        {
+            state.Diagnostics.Report(
+                "FLET1526",
+                entry.FromBlock
+                    ? $"Expected '{keyword} = \"<folder>\"' in the project block."
+                    : $"Expected '{keyword} <folder>' in the Froglet project manifest.",
+                state.Source,
+                entry.Span);
+            return;
+        }
+
+        string folder = entry.Parts[1].Replace('\\', '/').TrimEnd('/');
+        if (!IsSafeRelativeFolder(folder))
+        {
+            state.Diagnostics.Report(
+                "FLET1526",
+                $"The {keyword} folder '{entry.Parts[1]}' must be a relative folder inside the project, " +
+                "without '.' or '..'.",
+                state.Source,
+                span);
+            return;
+        }
+
+        if (!state.Folders.TryAdd(keyword, folder))
+        {
+            state.Diagnostics.Report(
+                "FLET1526",
+                $"The {keyword} folder is already set.",
+                state.Source,
+                span);
+        }
+    }
+
+    private static bool IsSafeRelativeFolder(string value)
+    {
+        if (value.Length == 0 || value.Contains(':') || Path.IsPathRooted(value) || value.StartsWith('/'))
+            return false;
+
+        string[] segments = value.Split('/');
+        return segments.All(segment => segment.Length > 0 && segment is not "." and not ".." &&
+            segment.IndexOfAny(Path.GetInvalidFileNameChars()) < 0);
+    }
 
     private static bool IsSafeRelativeFletPath(string value)
     {

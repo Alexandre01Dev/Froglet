@@ -137,7 +137,7 @@ public interface IFletGeneratedModuleProvider
 
 /// <summary>The project a generated module is requested for.</summary>
 /// <param name="ProjectDirectory">The manifest directory, when a manifest was found.</param>
-/// <param name="SourceRoot">The entry file directory used to resolve source modules.</param>
+/// <param name="SourceRoot">The folder source modules resolve from: the manifest's <c>sources</c> folder, else the entry file's directory.</param>
 /// <param name="Manifest">The project manifest, when one was found.</param>
 public sealed record FletGeneratedModuleContext(
     string? ProjectDirectory,

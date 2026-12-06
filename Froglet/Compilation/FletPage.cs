@@ -112,14 +112,18 @@ public static class FletPage
     /// <param name="manifest">The web app manifest's address beside the page (<see cref="ManifestBeside"/>), linked so
     /// that a host shows the application as an installed app (its name, icons, display mode, Window Controls
     /// Overlay); null for none.</param>
+    /// <param name="theme">The colours the host paints around the page (its title bar, a phone's status bar), from
+    /// the manifest's <c>app theme-color</c> and <c>app theme-color-dark</c>; null for none.</param>
     public static string Generate(string title, string script, IEnumerable<string> styleSheets,
-        IReadOnlyDictionary<string, string> templates, string? manifest = null)
+        IReadOnlyDictionary<string, string> templates, string? manifest = null, FletPageTheme? theme = null)
     {
         StringBuilder page = new();
         page.Append(GeneratedMark).Append('\n');
         page.Append("<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n");
         page.Append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n");
         page.Append("<title>").Append(FletMarkupFacts.EscapeText(title)).Append("</title>\n");
+        if (theme is not null)
+            AppendThemeColors(page, theme);
         if (manifest is not null)
             page.Append("<link rel=\"manifest\" href=\"").Append(FletMarkupFacts.EscapeAttribute(manifest)).Append("\">\n");
         foreach (string sheet in styleSheets)
@@ -145,6 +149,26 @@ public static class FletPage
                 return name;
         }
         return null;
+    }
+
+    /// <summary>
+    /// One <c>theme-color</c> meta per colour: for one scheme only (<c>media="(prefers-color-scheme: …)"</c>) when
+    /// both are given, for every scheme when only the light one is.
+    /// </summary>
+    private static void AppendThemeColors(StringBuilder page, FletPageTheme theme)
+    {
+        void Meta(string color, string? scheme)
+        {
+            page.Append("<meta name=\"theme-color\" content=\"").Append(FletMarkupFacts.EscapeAttribute(color)).Append('"');
+            if (scheme is not null)
+                page.Append(" media=\"(prefers-color-scheme: ").Append(scheme).Append(")\"");
+            page.Append(">\n");
+        }
+
+        if (theme.Light is { } light)
+            Meta(light, theme.Dark is null ? null : "light");
+        if (theme.Dark is { } dark)
+            Meta(dark, "dark");
     }
 
     /// <summary>True when <paramref name="html"/> is a page a build wrote (<see cref="GeneratedMark"/>).</summary>
@@ -206,4 +230,18 @@ public static class FletPage
             .Select(statement => statement is ExportDeclarationSyntax export ? export.Declaration : statement)
             .OfType<FunctionDeclarationSyntax>()
             .FirstOrDefault(function => function.Identifier.Text == name);
+}
+
+/// <summary>The colours a host paints around a page: one for the light scheme, one for the dark; either may be null.</summary>
+/// <param name="Light">The light scheme's colour (<c>app theme-color</c>), or the only one.</param>
+/// <param name="Dark">The dark scheme's colour (<c>app theme-color-dark</c>).</param>
+public sealed record FletPageTheme(string? Light, string? Dark)
+{
+    /// <summary>The theme a manifest's <c>app</c> settings give, or null when they name no colour.</summary>
+    public static FletPageTheme? Of(ProjectSystem.FletProjectManifest? manifest)
+    {
+        string? light = manifest?.Platforms.Setting("app", "theme-color")?.FirstOrDefault();
+        string? dark = manifest?.Platforms.Setting("app", "theme-color-dark")?.FirstOrDefault();
+        return light is null && dark is null ? null : new FletPageTheme(light, dark);
+    }
 }

@@ -351,7 +351,8 @@ public static class FletManifestMigration
         string? comment = line.Comment;
         switch (keyword)
         {
-            case "version" or "froglet" or "description" or "license" or "repository" or "registry":
+            case "version" or "froglet" or "description" or "license" or "repository" or "registry" or "sources" or "site"
+                or "public":
                 yield return new OutLine(1, keyword, Quote(line.Rest), comment);
                 yield break;
             case "edition":
@@ -652,6 +653,7 @@ public static class FletManifestMigration
         Line("repository", package.Repository);
         Line("keywords", Join(package.Keywords, keyword => keyword));
         Line("registry", package.Registry);
+        Line("folders", $"{manifest.SourcesFolder} {manifest.SiteFolder} {manifest.PublicFolder}");
         Line("capabilities", $"{package.DeclaresCapabilities} " + Join(package.Capabilities, capability => capability));
         Line("dependencies", Join(package.Dependencies, dependency =>
             $"{dependency.Name} {dependency.Range.Text} {dependency.Git?.Url} {dependency.Git?.Ref}"));
