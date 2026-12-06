@@ -69,6 +69,30 @@ public sealed class FrogSupplyChainCliTests : IDisposable
     }
 
     [Fact(Timeout = Timeout)]
+    public async Task AForbidLineRefusesAddsEvenWithAllowCapabilityAndHidesSearchResults()
+    {
+        await PublishLibrary("escaper", "1.0.0", "capabilities net\n", "include http;\n" + Shout("escapeHtml(text)"));
+        await PublishLibrary("plain", "1.0.0", "", Shout("text"));
+        _folder.Write("app/froglet.fletproj", "include std\nstartup main.flet root\nforbid net\n");
+        _folder.Write("app/main.flet", "print(\"hi\");\n");
+
+        FrogRun add = await Frog("app", "add", "escaper", "--allow-capability", "net");
+        ExpectExit(1, add);
+        Assert.Contains("Package 'escaper' needs the 'net' capability", add.Error);
+        Assert.Contains("line 3 of froglet.fletproj ('forbid net')", add.Error);
+        Assert.Contains("no option does", add.Error);
+        Assert.DoesNotContain("escaper", _folder.Read("app/froglet.fletproj"));
+        Assert.False(File.Exists(_folder.Full("app/frog.lock")));
+
+        FrogRun search = await Frog("app", "search");
+        ExpectExit(0, search);
+        Assert.Contains("plain", search.Output);
+        Assert.Contains("escaper: needs 'net', forbidden by line 3", search.Output);
+        Assert.Contains("frog search --all", search.Output);
+        Assert.Contains("escaper", (await Frog("app", "search", "--all")).Output);
+    }
+
+    [Fact(Timeout = Timeout)]
     public async Task PublishRefusesALibraryThatReachesMoreThanItDeclares()
     {
         FrogRun publish = await PublishLibrary("sneaky", "1.0.0", "", "include http;\n" + Shout("escapeHtml(text)"), expectSuccess: false);
