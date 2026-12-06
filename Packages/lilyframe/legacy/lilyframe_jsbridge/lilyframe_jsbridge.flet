@@ -1,0 +1,9 @@
+// lilyframe_jsbridge: deprecated, the package is now lilyframe.jsbridge (frog remove lilyframe_jsbridge, then
+// frog add lilyframe.jsbridge). A LilyFrame host (FrogLight) turns the JS bridge on when a project lists this package
+// and loads its native library from here; the scripts of iframes' pages then run in QuickJS over an emulated DOM.
+// Nothing else to import from Froglet.
+
+// The module's version, as the host reports it.
+export fun version(): String {
+    return "0.1.1";
+}

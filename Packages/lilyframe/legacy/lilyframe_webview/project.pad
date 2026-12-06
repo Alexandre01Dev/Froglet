@@ -1,0 +1,28 @@
+// project.pad — lilyframe_webview 0.1.1, deprecated: the package is now lilyframe.webview.
+//
+// This version only says so. It is 0.1.0 otherwise (the same module, the same native libraries), so that a project on
+// ^0.1.0 that frog updates to it keeps its web view. It has no dependency on lilyframe.webview: a frog from before
+// owners refuses a dotted name, and frogs with owners never install it once the registry's alias
+// (lilyframe_webview -> lilyframe.webview) is set. Publish it before the alias, which closes the old name.
+project lilyframe_webview {
+    version     = "0.1.1"
+    froglet     = "0.1"
+    description = "Deprecated: use lilyframe.webview (frog remove lilyframe_webview, then frog add lilyframe.webview). LilyFrame's web view: the platform's web view off screen, drawn as a texture (the WebView component, iframe data-lily-webview, web addresses), lazy"
+    license     = "MIT"
+    keywords    = ["deprecated", "webview", "lilyframe"]
+
+    // Where its native code comes from (both licences are in LICENSE): LilyFrame's native/lilyframe-webview, and
+    // Microsoft's WebView2Loader.dll from the WebView2 SDK (its redistributable).
+    upstream { url = "ssh://git@192.168.0.78/alexandre/lilyframe.git", version = "0.1.0" }
+    upstream { url = "https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4314.35", version = "1.0.4314.35" }
+
+    capabilities ffi
+
+    // The native libraries a LilyFrame host loads from this package: 0.1.0's own files, byte for byte (see README.md).
+    native lilyframe_webview {
+        win-x64 = "native/win-x64/lilyframe_webview.dll"
+    }
+    native WebView2Loader {
+        win-x64 = "native/win-x64/WebView2Loader.dll"
+    }
+}
