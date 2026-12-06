@@ -33,6 +33,13 @@ public static partial class Program
     public static string Run(string source, string? stdin, double maxInstructions, int maxOutputChars, bool traceValues) =>
         PlaygroundRunner.Run(source, stdin, (long)maxInstructions, maxOutputChars, traceValues);
 
+    /// <summary>
+    /// Runs a <c>froglet-embed/2</c> request (several files, standard input, declared capabilities, budget); JSON in
+    /// and out, see <see cref="PlaygroundRunner.RunRequest"/>.
+    /// </summary>
+    [JSExport]
+    public static string RunRequest(string json) => PlaygroundRunner.RunRequest(json);
+
     /// <summary>Loads a runnable example's packages, checked against their integrity; see <see cref="PlaygroundRunner.LoadPackages"/>.</summary>
     [JSExport]
     public static string LoadPackages(string json) => PlaygroundRunner.LoadPackages(json);

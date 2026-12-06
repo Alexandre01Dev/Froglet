@@ -37,6 +37,8 @@
     <ProjectReference Include="../../Froglet.Fory/Froglet.Fory.csproj" />
     <ProjectReference Include="../../Froglet.Packages/Froglet.Packages.csproj" />
     <ProjectReference Include="../../Froglet.Packages.Native/Froglet.Packages.Native.csproj" />
+    <!-- frog examples check and frog publish's example checks (Cli.Examples.cs): the runner pages use. -->
+    <ProjectReference Include="../../Froglet.CodeRun/Froglet.CodeRun.csproj" />
     <!-- frog mcp / frog ai skills (Cli.Ai.cs): the MCP server on the language server's engine. -->
     <ProjectReference Include="../FrogletMcp/FrogletMcp.csproj" />
     <!-- frog debug (Cli.Debug.cs): the Debug Adapter Protocol server on the VM. -->

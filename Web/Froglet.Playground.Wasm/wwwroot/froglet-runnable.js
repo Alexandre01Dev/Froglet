@@ -1,4 +1,4 @@
-// Runnable examples, the host side of froglet-embed/1 (Docs/froglet/embed-protocol.md). frogpkg's pages load this
+// Runnable examples, the host side of froglet-embed/2 (Docs/froglet/embed-protocol.md). frogpkg's pages load this
 // module on the reader's first click on Run or Edit, never before (app.js); another site can import it and call
 // enhance(). Nothing here runs Froglet: the code runs in the page's runtime frame, served from the run origin
 // (another host than the page's: its cookies, storage and DOM are out of reach), and comes back as run events that an
@@ -103,7 +103,10 @@ function consoleSurface(block) {
                 write(event.text, "stderr");
             } else if (event.kind === "exit") {
                 if (!wrote) write(event.reason === "cancelled" ? "(replaced by a newer run)" : "(no output)", "note");
-                const how = { timeout: "time limit reached", stopped: "stopped", cancelled: "replaced", failed: "could not run" }[event.reason];
+                const how = {
+                    timeout: "time limit reached", stopped: "stopped", cancelled: "replaced", failed: "could not run",
+                    invalid: "not a valid example", "not-runnable": "not run in a page",
+                }[event.reason];
                 state.textContent = `Exit ${event.code}${how ? ` · ${how}` : ""}${event.wallMs != null ? ` · ${Math.round(event.wallMs)} ms` : ""}`;
             }
         },
@@ -188,10 +191,15 @@ class RuntimeFrame {
         this.frame.contentWindow?.postMessage(message(type, fields), this.origin);
     }
 
-    async run(runId, source, onEvent, { trace = false } = {}) {
+    /**
+     * Runs source as main.flet. files adds the example's other modules (util.flet…), stdin is what readLine() reads,
+     * caps the capabilities it declares (a run the runtime cannot give exits 69, "not-runnable"), budget its
+     * instructions.
+     */
+    async run(runId, source, onEvent, { trace = false, files = {}, stdin = null, caps = [], budget = undefined } = {}) {
         await this.ready;
         this.listeners.set(runId, onEvent);
-        this.post("run", { runId, files: { "main.flet": source }, trace });
+        this.post("run", { runId, files: { ...files, "main.flet": source }, stdin, caps, budget, trace });
     }
 
     async stop(runId) {
@@ -393,7 +401,8 @@ function run(state) {
         if (state.runId !== runId && event.kind !== "exit") return;
         surface.event(event);
         if (event.kind === "values") surface.values?.(event.values, state.code?.showValues(event.values) ?? 0);
-        if (event.kind === "diagnostics") state.code?.showDiagnostics(event.diagnostics);
+        // The block is main.flet: another file's diagnostics are in the output, not on its lines.
+        if (event.kind === "diagnostics") state.code?.showDiagnostics(event.diagnostics.filter(item => item.file === "main.flet"));
         if (event.kind === "exit" && state.runId === runId) {
             state.runId = null;
             state.stopButton.hidden = true;

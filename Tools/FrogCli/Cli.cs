@@ -53,6 +53,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             "check" => await Check(),
             "facts" => Facts(),
             "test" => await Test(),
+            "examples" => Examples(),
             "explain" => Explain(),
             "fmt" or "format" => Format(),
             "add" => await Add(),
@@ -99,7 +100,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
 
     private static readonly string[] Commands =
     [
-        "new", "init", "config", "migrate", "run", "build", "check", "facts", "test", "explain", "bind", "add", "remove", "install", "update", "publish",
+        "new", "init", "config", "migrate", "run", "build", "check", "facts", "test", "examples", "explain", "bind", "add", "remove", "install", "update", "publish",
         "search", "list", "registry", "login", "logout", "mcp", "ai", "debug", "trace", "diagnose", "doc", "bundled", "key", "yank", "setup", "doctor",
         "help", "lower", "tool", "x"
     ];
@@ -859,9 +860,11 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     /// </summary>
     private static FletHost CreateHost(TextWriter output, IReadOnlyList<FletNativeLibrary>? packageLibraries,
         HttpFletModule http, string? platform = null, string? projectRoot = null, FletRuntimeGrants? grants = null,
-        Froglet.StandardLibrary.Cli.StandardCliModule? cli = null)
+        Froglet.StandardLibrary.Cli.StandardCliModule? cli = null, Action<FletHostBuilder>? configure = null)
     {
         FletHostBuilder builder = new();
+        // What a caller adds: frog examples check, the runner's readLine().
+        configure?.Invoke(builder);
         // include "tavern.dlg" as tavern;  — a file of a language declared as data (Docs/DESIGN-LANG-WORKBENCH.md).
         AddWorkbenchLanguages(builder, projectRoot);
         // The platform code is generated for (FROGLET_SPEC.md §15.4.2): --target, else the machine's. Every

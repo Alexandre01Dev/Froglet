@@ -2,7 +2,7 @@ using System.Text;
 using Froglet.Hosting;
 using Froglet.Runtime;
 
-namespace Froglet.Playground.Wasm;
+namespace Froglet.CodeRun;
 
 /// <summary>
 /// The program's standard output: captured in memory, capped, and retargeted for each run.
@@ -14,10 +14,21 @@ namespace Froglet.Playground.Wasm;
 /// prints until its instruction budget runs out would otherwise build a string of hundreds of
 /// megabytes before the budget stops it.
 /// </remarks>
-internal sealed class CapturedOutput : TextWriter
+public sealed class CapturedOutput : TextWriter
 {
     private readonly StringBuilder _buffer = new();
     private int _limit = int.MaxValue;
+
+    /// <summary>
+    /// print() ends every line with WriteLine, which writes the writer's new line: Environment.NewLine unless set, so
+    /// "\r\n" on Windows. Set to '\n' whatever the platform, so an example prints the same bytes in a page, in CI on
+    /// Linux and in CI on Windows. Through <see cref="TextWriter.NewLine"/>, which sets both the characters
+    /// WriteLine() writes and the string WriteLine(string) writes; setting <c>CoreNewLine</c> alone leaves the second.
+    /// </summary>
+    public CapturedOutput() => NewLine = "\n";
+
+    /// <summary>The capacity the buffer keeps between runs, in UTF-16 code units; what a longer output grew is let go.</summary>
+    internal const int KeptCapacity = 16 * 1024;
 
     public override Encoding Encoding => Encoding.Unicode;
 
@@ -28,6 +39,9 @@ internal sealed class CapturedOutput : TextWriter
     public void Reset(int limit)
     {
         _buffer.Clear();
+        // Clear keeps the capacity the buffer grew to: a megabyte of output would stay allocated until the next run.
+        if (_buffer.Capacity > KeptCapacity)
+            _buffer.Capacity = KeptCapacity;
         _limit = Math.Max(0, limit);
         Truncated = false;
     }
@@ -61,10 +75,6 @@ internal sealed class CapturedOutput : TextWriter
     }
 
     public override void Write(char[] buffer, int index, int count) => Write(new string(buffer, index, count));
-
-    // print() ends every line with WriteLine; '\n' whatever the platform, so the page can split
-    // and compare lines without caring where it runs.
-    public override string NewLine => "\n";
 }
 
 /// <summary>
@@ -77,7 +87,7 @@ internal sealed class CapturedOutput : TextWriter
 /// because it is a host decision — a game has no standard input — and moving it into the
 /// standard library later only means registering the same function there.
 /// </remarks>
-internal sealed class StandardInputModule : IFletModule
+public sealed class StandardInputModule : IFletModule
 {
     private TextReader _input = TextReader.Null;
 
