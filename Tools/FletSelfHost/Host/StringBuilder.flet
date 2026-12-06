@@ -2,7 +2,11 @@
 // part into it a single time. Not a port of a C# file.
 
 export class StringBuilder {
+    // The latest parts, joined into one chunk every PartsPerChunk: the list stays small enough to stay in the
+    // cache, and the small Strings are freed as they go instead of all living until toString. A 5 MB dump is
+    // about 800 000 parts.
     var parts: List<String> = [];
+    var chunks: List<String> = [];
     var length: Int = 0;
 
     init() {
@@ -12,21 +16,33 @@ export class StringBuilder {
         if (text.length > 0) {
             this.parts.add(text);
             this.length += text.length;
+            if (this.parts.length >= 1024) {
+                this.flush();
+            }
         }
         return this;
     }
 
+    fun flush() {
+        this.chunks.add(this.parts.join());
+        this.parts.clear();
+    }
+
     fun clear() {
         this.parts.clear();
+        this.chunks.clear();
         this.length = 0;
     }
 
     fun toString(): String {
-        if (this.parts.length == 0) {
+        if (this.parts.length > 0) {
+            this.flush();
+        }
+        if (this.chunks.length == 0) {
             return "";
         }
-        String joined = this.parts.join();
-        this.parts = [joined];
+        String joined = this.chunks.join();
+        this.chunks = [joined];
         return joined;
     }
 }

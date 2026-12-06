@@ -2571,11 +2571,13 @@ static inline bool froglet_is_variant(FrogletValue value, const FrogletRecordDef
 static inline int32_t froglet_variant_index(FrogletValue value, const FrogletRecordDef *variants, int32_t count) {
     if (value.kind != FROGLET_ENUM)
         return -1;
-    const FrogletRecordDef *variant = froglet_as_record(value)->header.definition;
-    for (int32_t index = 0; index < count; index++)
-        if (variant == &variants[index])
-            return index;
-    return -1;
+    /* The variants are one array, so a variant's index is its offset in it: no search. SyntaxKind has hundreds of
+     * variants, and the loop this replaces made every test of a token's kind walk them. Compared as integers,
+     * since a definition of another enum lies outside the array. */
+    uintptr_t offset = (uintptr_t)froglet_as_record(value)->header.definition - (uintptr_t)variants;
+    if (offset >= (uintptr_t)count * sizeof(FrogletRecordDef) || offset % sizeof(FrogletRecordDef) != 0)
+        return -1;
+    return (int32_t)(offset / sizeof(FrogletRecordDef));
 }
 
 /* A payload of a boxed enum, borrowed: valid while the cell is. Only after a payload count check. */
