@@ -127,6 +127,15 @@ public sealed class FrogToolPlan
 
     /// <summary>The names that would hide or be hidden by something; the plan cannot be committed while there are any.</summary>
     public IReadOnlyList<FrogCommandConflict> Conflicts { get; internal init; } = [];
+
+    /// <summary>Whether the tool runs native code (<c>ffi</c>): it runs only once its <see cref="Fingerprint"/> is accepted.</summary>
+    public bool IsNative => FrogToolPolicy.IsNative(Receipt.Capabilities);
+
+    /// <summary>What the staged tool can run, as <see cref="FrogToolPolicy.Fingerprint"/> computes it once in place.</summary>
+    public string Fingerprint { get; internal init; } = "";
+
+    /// <summary>The staging folder, where the native files can be listed before anything is in place.</summary>
+    public string StagingFolder => Staging;
 }
 
 /// <summary>
@@ -219,6 +228,7 @@ public static class FrogToolInstaller
                 commands.Add(new FrogToolCommand(name, command.Name, command.Function, command.Description));
             }
 
+            FrogToolPolicy.RefuseProcess(package, tool.Version, report.Lock);
             IReadOnlyList<string> capabilities = FletCapabilities.Normalize(
                 report.Lock.Packages.SelectMany(locked => locked.GrantedCapabilities));
             FrogToolReceipt receipt = new(package, range, tool.Version, request.RegistryLocation, commands,
@@ -235,7 +245,11 @@ public static class FrogToolInstaller
                     continue;
                 conflicts.AddRange(FrogCommandShadowing.Find(command.Name, context));
             }
-            return new FrogToolPlan(request, staging, receipt, previous, report.Lock, report) { Conflicts = conflicts };
+            return new FrogToolPlan(request, staging, receipt, previous, report.Lock, report)
+            {
+                Conflicts = conflicts,
+                Fingerprint = FrogToolPolicy.Fingerprint(staging)
+            };
         }
         catch
         {

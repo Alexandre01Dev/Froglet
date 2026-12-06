@@ -456,6 +456,7 @@ public sealed class FrogToolTests : IDisposable
                 var after = cli.readLine()
                 print("after=" + (after ?? "null"))
                 print(cli.isTerminal())
+                print(cli.frogPath() ?? "no frog")
                 return 0
             }
             """);
@@ -463,7 +464,8 @@ public sealed class FrogToolTests : IDisposable
         StringWriter error = new();
         FletHost host = new FletHostBuilder()
             .AddModule(new StandardFletModule(output), exposeGlobally: true)
-            .AddModule(new StandardCliModule(["a b", "", "--x"], error, new StringReader("one\r\ntwo\nthree"), () => false))
+            .AddModule(new StandardCliModule(["a b", "", "--x"], error, new StringReader("one\r\ntwo\nthree"), () => false,
+                frogPath: "/opt/frog/bin/frog"))
             .Build();
         FletCompilationResult compiled = FletCompilation.Create(File.ReadAllText(file), file).Compile(host);
         Assert.True(compiled.IsSuccess, string.Join("\n", compiled.Diagnostics));
@@ -472,9 +474,117 @@ public sealed class FrogToolTests : IDisposable
         Assert.True(result.IsSuccess, result.Error?.ToString());
         result = machine.InvokeFunction("main", ReadOnlySpan<FletValue>.Empty);
         Assert.True(result.IsSuccess, result.Error?.ToString());
-        Assert.Equal("[a b]\n[]\n[--x]\nfirst=one\nrest=two\nthree\nafter=null\nfalse\n", output.ToString().ReplaceLineEndings("\n"));
+        Assert.Equal("[a b]\n[]\n[--x]\nfirst=one\nrest=two\nthree\nafter=null\nfalse\n/opt/frog/bin/frog\n", output.ToString().ReplaceLineEndings("\n"));
         Assert.Equal("to stderr\n", error.ToString().ReplaceLineEndings("\n"));
         Assert.Null(new StandardCliModule().Info.Capability);
+    });
+
+    // ───────────────────────────── process and native tools ─────────────────────────────
+
+    [Fact(Timeout = Timeout)]
+    public async Task NoToolMayStartPrograms()
+    {
+        FrogFolderRegistry registry = Registry();
+        await Publish(registry, Tool("alice.spawn", "1.0.0", Echo, capabilities: "process"));
+        FrogToolPaths paths = Paths();
+        FrogPackageException refused = await Assert.ThrowsAsync<FrogPackageException>(() =>
+            FrogToolInstaller.PrepareAsync(Request(paths, registry, "alice.spawn", "^1.0.0")));
+        Assert.Contains("'process'", refused.Message);
+        Assert.Contains("alice.spawn 1.0.0", refused.Message);
+        Assert.Contains("deliberate limit", refused.Hint);
+        Assert.Empty(Directory.GetDirectories(paths.Tools, ".staging-*"));
+        Assert.False(Directory.Exists(paths.Tool("alice.spawn")));
+
+        // Nor as a project's tool.
+        string project = Path.Combine(_root, "spawn-app");
+        Directory.CreateDirectory(project);
+        FrogPackageException inProject = await Assert.ThrowsAsync<FrogPackageException>(() => FrogProjectTools.InstallAsync(new FrogProjectToolRequest
+        {
+            ProjectDirectory = project,
+            Tool = Package("project bob.app {\n    tools { alice.spawn = \"^1.0.0\" }\n}\n").Tools[0],
+            Locked = null,
+            Registry = registry,
+            Cache = new FrogCache(Path.Combine(_root, "cache")),
+            AllowedCapabilities = FletCapabilities.All,
+        }));
+        Assert.Contains("'process'", inProject.Message);
+        Assert.False(Directory.Exists(FrogProjectTools.Folder(project, "alice.spawn")));
+    }
+
+    [Fact(Timeout = Timeout)]
+    public async Task ANativeToolIsKnownByTheFingerprintOfWhatItCanRun()
+    {
+        FrogFolderRegistry registry = Registry();
+        await Publish(registry, Tool("alice.native", "1.0.0", Echo, capabilities: "ffi"));
+        FrogToolPaths paths = Paths();
+        FrogToolPlan plan = await FrogToolInstaller.PrepareAsync(Request(paths, registry, "alice.native", "^1.0.0"));
+        Assert.True(plan.IsNative);
+        Assert.Matches("^sha256:[0-9a-f]{64}$", plan.Fingerprint);
+        FrogToolInstaller.Commit(plan, new RecordingLaunchers());
+        string folder = paths.Tool("alice.native");
+        // In place, the same files: the same fingerprint (the receipt and the data folder are left out).
+        Assert.Equal(plan.Fingerprint, FrogToolPolicy.Fingerprint(folder));
+        Directory.CreateDirectory(paths.Data("alice.native"));
+        File.WriteAllText(Path.Combine(paths.Data("alice.native"), "state.txt"), "kept");
+        Assert.Equal(plan.Fingerprint, FrogToolPolicy.Fingerprint(folder));
+
+        // A native file added or changed, a package source edited, an entry module rewritten: another fingerprint.
+        string native = Path.Combine(folder, ".frog", "native");
+        Directory.CreateDirectory(native);
+        File.WriteAllBytes(Path.Combine(native, "libalice.so"), [1, 2, 3]);
+        string withNative = FrogToolPolicy.Fingerprint(folder);
+        Assert.NotEqual(plan.Fingerprint, withNative);
+        Assert.Equal([(".frog/native/libalice.so", 3L)], FrogToolPolicy.NativeFiles(folder).Select(file => (file.Path, file.Size)));
+        File.WriteAllBytes(Path.Combine(native, "libalice.so"), [1, 2, 4]);
+        Assert.NotEqual(withNative, FrogToolPolicy.Fingerprint(folder));
+        string beforeSource = FrogToolPolicy.Fingerprint(folder);
+        string source = Path.Combine(FletPackageLayout.PackageDirectory(folder, "alice.native"), "native.flet");
+        File.AppendAllText(source, "\n");
+        Assert.NotEqual(beforeSource, FrogToolPolicy.Fingerprint(folder));
+        string beforeEntry = FrogToolPolicy.Fingerprint(folder);
+        File.AppendAllText(FrogToolEntry.EntryFile(folder, "say"), "\n");
+        Assert.NotEqual(beforeEntry, FrogToolPolicy.Fingerprint(folder));
+
+        // A tool without ffi is not native.
+        Assert.False(FrogToolPolicy.IsNative(["fs", "env"]));
+    }
+
+    [Fact(Timeout = Timeout)]
+    public Task NativeConsentHoldsOnlyTheToolAndFingerprintAccepted() => Run(() =>
+    {
+        FrogToolPaths paths = Paths();
+        string first = "sha256:" + new string('a', 64);
+        string second = "sha256:" + new string('b', 64);
+        FrogNativeConsent consent = FrogNativeConsent.Load(paths);
+        Assert.False(consent.Holds("frogengine.pond", first));
+        consent.Add("frogengine.pond", first);
+        consent.Save(paths);
+
+        FrogNativeConsent read = FrogNativeConsent.Load(paths);
+        Assert.True(read.Holds("frogengine.pond", first));
+        Assert.False(read.Holds("frogengine.pond", second));
+        Assert.False(read.Holds("alice.other", first));
+        read.Add("frogengine.pond", second);
+        read.Save(paths);
+        Assert.True(FrogNativeConsent.Load(paths).Holds("frogengine.pond", first));
+        Assert.True(FrogNativeConsent.Load(paths).Holds("frogengine.pond", second));
+
+        Assert.Throws<ArgumentException>(() => read.Add("frogengine.pond", "sha256:" + new string('A', 64)));
+        Assert.Throws<ArgumentException>(() => read.Add("frogengine.pond", "md5:00"));
+        Assert.Throws<ArgumentException>(() => read.Add("Not A Name", first));
+
+        // A file that cannot be read is an error, never an empty "accepted".
+        foreach (string broken in new[]
+                 {
+                     "not json", "[]", "{\"formatVersion\": 2, \"tools\": {}}", "{\"formatVersion\": 1}",
+                     "{\"formatVersion\": 1, \"tools\": {\"frogengine.pond\": \"" + first + "\"}}",
+                     "{\"formatVersion\": 1, \"tools\": {\"frogengine.pond\": [1]}}",
+                     "{\"formatVersion\": 1, \"tools\": {\"frogengine.pond\": [\"sha256:short\"]}}",
+                 })
+        {
+            File.WriteAllText(FrogNativeConsent.PathIn(paths), broken);
+            Assert.Throws<FrogPackageException>(() => FrogNativeConsent.Load(paths));
+        }
     });
 
     // ───────────────────────────── project tools ─────────────────────────────

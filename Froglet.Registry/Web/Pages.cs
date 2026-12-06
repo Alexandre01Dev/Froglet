@@ -253,7 +253,7 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
 
     /// <summary>
     /// The commands a version adds to a shell (frog tool install, frog x) and how far its sandbox lets them reach;
-    /// process and ffi, which no sandbox narrows, are said to be outside it.
+    /// ffi makes a native tool, which asks before it runs; process keeps the commands from being installed at all.
     /// </summary>
     private static Html Commands(FrogPublishedVersion entry)
     {
@@ -265,7 +265,12 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
         foreach ((string key, IReadOnlyList<string> values) in entry.Sandbox ?? new Dictionary<string, IReadOnlyList<string>>())
             reach.Add(Html.Of($"<span class=\"pill\">{key}</span> {string.Join(", ", values)}<br>"));
         foreach (string outside in entry.DeclaredCapabilities.Where(capability => capability is FletCapabilities.Process or FletCapabilities.Ffi))
-            reach.Add(Html.Of($"<span class=\"pill pill-bad\" title=\"{FletCapabilities.Describe(outside)}\">{outside}</span> outside the sandbox<br>"));
+        {
+            if (outside == FletCapabilities.Ffi)
+                reach.Add(Html.Of($"<span class=\"pill pill-bad\" title=\"{FletCapabilities.Describe(outside)}\">native code</span> runs with your rights; frog asks before it runs<br>"));
+            else
+                reach.Add(Html.Of($"<span class=\"pill pill-bad\" title=\"{FletCapabilities.Describe(outside)}\">{outside}</span> no tool may start programs: frog tool install refuses it<br>"));
+        }
         return Html.Of($"""
             <section><h3>Commands</h3><div class="value">{Html.Join(rows)}</div></section>
             <section><h3>Sandbox</h3><div class="value">{(reach.Count == 0 ? Html.Raw("nothing: the commands reach no network, file or variable") : Html.Join(reach))}</div></section>

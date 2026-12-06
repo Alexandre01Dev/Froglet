@@ -126,6 +126,7 @@ public static class FrogProjectTools
             }, cancellationToken).ConfigureAwait(false);
 
             FletLockedLibrary tool = report.Lock.Find(name) ?? throw new FrogPackageException($"The install of {name} does not hold {name}.");
+            FrogToolPolicy.RefuseProcess(name, tool.Version, report.Lock);
             string packageFolder = FletPackageLayout.PackageDirectory(staging, tool.Name);
             FletPackageMetadata metadata = FrogToolInstaller.ReadPackage(packageFolder);
             if (metadata.Commands.Count == 0)

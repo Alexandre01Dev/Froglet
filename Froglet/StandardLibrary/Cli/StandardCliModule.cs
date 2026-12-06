@@ -37,15 +37,17 @@ public sealed class StandardCliModule : IFletModule
     private readonly TextWriter _error;
     private readonly TextReader _input;
     private readonly Func<bool> _isTerminal;
+    private readonly string? _frogPath;
 
     /// <summary>A module for a program started with <paramref name="arguments"/>.</summary>
     public StandardCliModule(IReadOnlyList<string>? arguments = null, TextWriter? error = null, TextReader? input = null,
-        Func<bool>? isTerminal = null)
+        Func<bool>? isTerminal = null, string? frogPath = null)
     {
         _arguments = arguments ?? [];
         _error = error ?? Console.Error;
         _input = input ?? Console.In;
         _isTerminal = isTerminal ?? (() => !Console.IsInputRedirected && !Console.IsOutputRedirected);
+        _frogPath = frogPath;
     }
 
     /// <summary>The words the program was started with, without the program's own name.</summary>
@@ -72,7 +74,14 @@ public sealed class StandardCliModule : IFletModule
             new FletNativeFunctionInterface("The rest of the standard input.", FletTypeFacts.String, []));
         module.NativeFunction("isTerminal", 0, 0, IsTerminal, realTimeSafe: false, mayAllocate: false,
             new FletNativeFunctionInterface("Whether a person is at a terminal: neither input nor output redirected.", FletTypeFacts.Bool, []));
+        module.NativeFunction("frogPath", 0, 0, FrogPath, realTimeSafe: false, mayAllocate: true,
+            new FletNativeFunctionInterface(
+                "The frog executable to start for a frog command of its own (a native tool's library calling frog), or null when frog has none to name.",
+                "String?", []));
     }
+
+    private FletCallResult FrogPath(ref FletCallContext context, ReadOnlySpan<FletValue> values) =>
+        FletCallResult.Success(_frogPath is null ? FletValue.Null : FletValue.FromString(_frogPath));
 
     private FletCallResult Args(ref FletCallContext context, ReadOnlySpan<FletValue> values) =>
         FletCallResult.Success(FletValue.FromList(new FletList(Interlocked.Increment(ref s_identity),

@@ -13,7 +13,7 @@ the product: accounts, signed packages, a site, docs, and a storage that grows f
 
 | For | What |
 |---|---|
-| Readers | Home (search, recently updated, most downloaded), package pages (README rendered safely, versions, dependencies, dependents, capabilities and what changed since the previous version, the terminal commands it provides with the `frog tool install` line and their sandbox (`process` and `ffi` marked « outside the sandbox »), licence, upstream, size, SHA-256, signature, yanked and cooldown state), publisher pages (verified badge, signing keys, packages) |
+| Readers | Home (search, recently updated, most downloaded), package pages (README rendered safely, versions, dependencies, dependents, capabilities and what changed since the previous version, the terminal commands it provides with the `frog tool install` line and their sandbox (`ffi` marked « native code », which asks before it runs), licence, upstream, size, SHA-256, signature, yanked and cooldown state), publisher pages (verified badge, signing keys, packages) |
 | Docs | each version's **documentation package** (`docs/` in the archive: `frogdoc.json`, Markdown pages, `api.json`, examples), validated at publish time and shown by the registry: guide pages, the API by module with links between symbols, a search, the examples |
 | AI agents | `/llms.txt` for the registry, `/docs/<p>/llms.txt` per package, and per version `llms.txt`, each page's `.md`, `api.json` as shipped and `api.md` |
 | Publishers | Accounts, API tokens with scopes (`publish`, `yank`, `keys`), an optional list of packages and an expiry; Ed25519 signing keys; owners; yank and restore |

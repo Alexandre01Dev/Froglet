@@ -17,7 +17,7 @@ internal sealed class CliArguments
     };
 
     /// <summary>Options that may appear several times, kept in command-line order: <c>--invoke e --arg v</c>.</summary>
-    private static readonly HashSet<string> RepeatableOptions = new(StringComparer.Ordinal) { "invoke", "arg", "allow-capability", "as" };
+    private static readonly HashSet<string> RepeatableOptions = new(StringComparer.Ordinal) { "invoke", "arg", "allow-capability", "as", "allow-native-tool" };
 
     private static readonly HashSet<string> FlagOptions = new(StringComparer.Ordinal)
     {

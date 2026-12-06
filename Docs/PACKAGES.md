@@ -613,7 +613,7 @@ natives".
 | `frog registry serve [--root D] [--port 4873] [--host H] [--token T]` | Serves a folder registry over HTTP. |
 | `frog registry token add <owner> \| list \| remove <owner> [--root D]` | Publish tokens of a served registry: shown once, stored as SHA-256 in `<root>/tokens.json`. With tokens, an `owner.name` package is published by the token whose owner is `owner`. |
 | `frog registry move <old> <owner.name> [--root D]` | Marks an old name of a folder registry as moved to an existing `owner.name` package ([Moving to owner.name](#moving-to-ownername)). |
-| `frog tool install <package>[@range] [--as <command>=<name>]… [--allow-capability C]… [--allow-new]` | Installs a package's commands for your account, each a launcher in `~/.frog/bin`; shows the commands and what they may reach first. See [Command-line tools](#command-line-tools). |
+| `frog tool install <package>[@range] [--as <command>=<name>]… [--allow-capability C]… [--allow-native-tool <package>] [--allow-new]` | Installs a package's commands for your account, each a launcher in `~/.frog/bin`; shows the commands and what they may reach first. See [Command-line tools](#command-line-tools). |
 | `frog tool update [package…] [--frozen] [--allow-capability C]…`, `uninstall <package>…`, `list [--json]`, `relink` | Moves tools to their newest allowed versions (asking again for anything new; `--frozen` refuses it), removes them, lists them, writes every launcher again. |
 | `frog x [owner.name:]<command> [args…]`, `frog x --list` | Runs a command of a tool the project declares (`tools { … }`) or of a direct dependency, at the version `frog.lock` pins; every word after the command is the command's. |
 | `frog help [command]`, `frog --version` | Help. |
@@ -686,7 +686,8 @@ project alice.fmt {
 `fmt` runs `main` of the package's root module (`fmt.flet`), `fmt-check` runs `run` of `alice.fmt.check`. A
 command's function is exported, takes nothing or the arguments (`args: List<String>`, without the program's own
 name), and returns `Int`, the process exit code, or nothing (exit code 0). `std.cli` gives the rest of a terminal
-program: `args()`, `eprint(text)` to standard error, `readLine()` (null at the end), `readAll()`, `isTerminal()`; it
+program: `args()`, `eprint(text)` to standard error, `readLine()` (null at the end), `readAll()`, `isTerminal()`, `frogPath()` (the frog to start for a frog command of
+its own, or null); it
 needs no capability (FLET3007: the input cannot be read). Command names are lowercase letters, digits and `-`, start with a
 letter, at most 32 characters; not `frog`, `frog-…`, `froglet…` or a Windows device name; a description is one line
 of at most 200 characters (FLET1527). `frog publish` and every registry check each command with the parser: its
@@ -698,7 +699,18 @@ list places — `cwd` (the folder the command runs in), `project` (the project a
 (`~/.frog/tools/<package>/data`, kept across updates), `temp` (a folder made for the run and removed after it) — and
 `env` lists variables (`NAME`, or a prefix `PREFIX_*`). A path is refused: it would name a folder of the publisher's
 machine. A capability the sandbox gives nothing reaches nothing; a refusal at run time is FLET3006, naming the tool.
-`process` and `ffi` cannot be narrowed: frog says so, "outside the sandbox", before you accept them.
+
+**`process` and `ffi`.** Neither can be narrowed by a sandbox. `process` is refused to every tool — installed, declared
+in `tools { }`, or a dependency's command under `frog x` — whichever package of its graph holds it: a tool that starts
+programs could do anything you can, and its sandbox would promise nothing. This is a deliberate limit of this version;
+widening it is a decision for later. `ffi` makes a **native tool** (a library of native code, as `frogengine.pond`
+ships): frog lists its native files with their size and SHA-256 and asks « runs native code with your rights » once,
+at install or at the first run, separately from the capabilities — `--allow-capability ffi` does not answer it, only a
+yes on a terminal or `--allow-native-tool <owner.name>` does. The yes is recorded for you alone, in
+`~/.frog/tools/native-consent.json`, with the fingerprint of what the tool can run (the SHA-256 of its manifest, lock,
+entry modules, packages and native files, by path); never in the project, so a cloned repository brings none. Before
+each run frog computes the fingerprint again: other files ask again, and off a terminal the run fails, as it does under
+`--frozen`. A dependency's command under `frog x` may hold neither: declare that package as a tool instead.
 
 **Installing.** `frog tool install alice.fmt` (or `alice.fmt@^1.4`) installs the tool into a project of its own,
 `~/.frog/tools/alice.fmt/` with its own `frog.lock`, by the same installer as a dependency: the cooldown, the SHA-256
@@ -754,6 +766,7 @@ is never also a dependency (FLET1529).
 ```
 ~/.frog/bin/fmt[.exe]                    the launchers
 ~/.frog/tools/commands.json              launcher name -> tool and command
+~/.frog/tools/native-consent.json        the native tools you accepted, by fingerprint
 ~/.frog/tools/alice.fmt/project.pad      the tool's own project (written by frog)
 ~/.frog/tools/alice.fmt/frog.lock        its versions, checksums, signers, granted capabilities
 ~/.frog/tools/alice.fmt/tool.json        what you accepted: commands, capabilities, sandbox

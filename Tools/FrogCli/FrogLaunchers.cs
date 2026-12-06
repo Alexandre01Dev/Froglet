@@ -131,6 +131,30 @@ internal sealed class FrogLaunchers : IFrogLauncherWriter
         throw new FrogPackageException("frog cannot tell where it is installed, so it cannot write the tools' commands.");
     }
 
+    /// <summary>
+    /// The executable a program should start to run a frog command (<c>std.cli.frogPath()</c>), or null: this process
+    /// when it is frog; <c>frog(.exe)</c> beside a launcher (a launcher itself would run its tool again); the apphost
+    /// beside <c>frog.dll</c> when frog runs as <c>dotnet frog.dll</c>.
+    /// </summary>
+    internal static string? FrogExecutable()
+    {
+        string executable = OperatingSystem.IsWindows() ? "frog.exe" : "frog";
+        string? self = Environment.ProcessPath;
+        if (self is not null)
+        {
+            string name = Path.GetFileNameWithoutExtension(self);
+            if (name.Equals("frog", StringComparison.OrdinalIgnoreCase))
+                return Path.GetFullPath(self);
+            if (!name.Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+            {
+                string beside = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(self))!, executable);
+                return File.Exists(beside) ? beside : null;
+            }
+        }
+        string apphost = Path.Combine(AppContext.BaseDirectory, executable);
+        return File.Exists(apphost) ? apphost : null;
+    }
+
     /// <summary>One shell word holding <paramref name="text"/> exactly: single quotes, a quote written <c>'\''</c>.</summary>
     internal static string ShellQuote(string text) => "'" + text.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
 

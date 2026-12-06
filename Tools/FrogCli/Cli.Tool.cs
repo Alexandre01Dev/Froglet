@@ -168,6 +168,13 @@ internal sealed partial class Cli
                 FrogToolInstaller.Discard(plan);
                 return FailureExitCode;
             }
+            if (plan.IsNative && !ConsentToNative(plan.Receipt.Package, plan.Receipt.Version, plan.StagingFolder, plan.Fingerprint,
+                    $"Accept it: frog tool {(request.Update ? "update" : "install")} {plan.Receipt.Package} --allow-native-tool {plan.Receipt.Package}"))
+            {
+                _out.Error(_out.Dim(plan.Previous is null ? "  Nothing was installed." : "  Nothing changed."));
+                FrogToolInstaller.Discard(plan);
+                return FailureExitCode;
+            }
             FrogToolInstaller.Commit(plan, launchers);
         }
         catch
@@ -312,6 +319,92 @@ internal sealed partial class Cli
         bool yes = answer is { Length: > 0 } && answer[0] is 'y' or 'Y';
         _out.Error(_out.Dim(yes ? "  ↳ accepted" : "  ↳ nothing changed"));
         return yes;
+    }
+
+    /// <summary>
+    /// The yes to a native tool (<c>ffi</c>): its native files are listed and, unless the person already accepted
+    /// these exact files (<see cref="FrogNativeConsent"/>), asked about on a terminal; elsewhere only
+    /// <c>--allow-native-tool &lt;owner.name&gt;</c> accepts it (<c>--allow-capability ffi</c> does not). Recorded per
+    /// person, never in the project. <paramref name="soft"/>: a refusal is a warning (frog install of a project whose
+    /// tool will ask before it runs).
+    /// </summary>
+    private bool ConsentToNative(string tool, string version, string folder, string fingerprint, string retry, bool soft = false)
+    {
+        FrogNativeConsent consent = FrogNativeConsent.Load(ToolPaths);
+        if (consent.Holds(tool, fingerprint))
+            return true;
+        IReadOnlyList<(string Path, long Size, string Sha256)> files = FrogToolPolicy.NativeFiles(folder);
+        _out.Error("  " + _out.Yellow($"{tool} {version} runs native code with your rights") +
+            ": it can read, write and start anything you can, and frog cannot sandbox it.");
+        foreach ((string path, long size, string sha256) in files)
+            _out.Error(_out.Dim($"    {path}  {FrogFormat.Bytes(size)}  sha256 {sha256[..8]}"));
+        if (files.Count == 0)
+            _out.Error(_out.Dim("    (no native file of its own: it calls the system's libraries)"));
+        bool accepted;
+        if (_args.Repeated.Any(option => option.Name == "allow-native-tool" &&
+                                         option.Value.Split(',', StringSplitOptions.TrimEntries).Contains(tool, StringComparer.Ordinal)))
+        {
+            accepted = true;
+        }
+        else if (!_args.Flag("frozen") && CanAsk)
+        {
+            Console.Error.Write("  Run its native code? " + _out.Dim("[y/N] "));
+            string? answer = Console.ReadLine()?.Trim();
+            accepted = answer is { Length: > 0 } && answer[0] is 'y' or 'Y';
+            _out.Error(_out.Dim(accepted ? "  ↳ accepted" : "  ↳ refused"));
+        }
+        else
+        {
+            string title = _args.Flag("frozen")
+                ? $"{tool} {version}'s native code was not accepted before (--frozen accepts nothing new)"
+                : $"{tool} {version} runs native code and needs your approval";
+            if (soft)
+                Warn(title + $"; it will ask before it runs. {retry}");
+            else
+                Fail(title, null, retry);
+            return false;
+        }
+        if (!accepted)
+            return false;
+        consent.Add(tool, fingerprint);
+        consent.Save(ToolPaths);
+        return true;
+    }
+
+    /// <summary>
+    /// Before a tool runs: <c>process</c> refused (a receipt from before the rule), a native tool held to the files
+    /// the person accepted.
+    /// </summary>
+    private bool MayRun(FrogToolReceipt receipt, string folder, string retry)
+    {
+        if (receipt.Capabilities.Contains(FletCapabilities.Process, StringComparer.Ordinal))
+        {
+            throw new FrogPackageException($"{receipt.Package} {receipt.Version} holds 'process', which no tool may have in this version of frog.",
+                $"Remove it: frog tool uninstall {receipt.Package}, or take it out of tools {{ }}.");
+        }
+        return !FrogToolPolicy.IsNative(receipt.Capabilities) ||
+               ConsentToNative(receipt.Package, receipt.Version, folder, FrogToolPolicy.Fingerprint(folder), retry);
+    }
+
+    /// <summary>The package <paramref name="name"/> pins and every package it depends on, transitively.</summary>
+    private static IEnumerable<FletLockedLibrary> Closure(FletDependencyLock lockFile, string name)
+    {
+        HashSet<string> seen = new(StringComparer.Ordinal);
+        Stack<FletLockedLibrary> pending = new();
+        if (lockFile.Find(name) is { } root)
+            pending.Push(root);
+        while (pending.Count > 0)
+        {
+            FletLockedLibrary package = pending.Pop();
+            if (!seen.Add(package.Name))
+                continue;
+            yield return package;
+            foreach ((string dependency, string version) in package.Dependencies)
+            {
+                if (lockFile.Find(dependency) is { } next && next.Version == version)
+                    pending.Push(next);
+            }
+        }
     }
 
     /// <summary><c>--as fmt=afmt</c>: a package command installed under another name.</summary>
@@ -477,6 +570,8 @@ internal sealed partial class Cli
         FrogToolCommand command = receipt.Commands.FirstOrDefault(candidate => candidate.Command == words[1]) ??
             throw new FrogPackageException($"{name} {receipt.Version} has no command '{words[1]}'.", "frog tool relink rewrites the commands.");
         string folder = ToolPaths.Tool(name);
+        if (!MayRun(receipt, folder, $"Accept it in a terminal (run {command.Name} there); if you did not change it, install it again: frog tool uninstall {name}, then frog tool install {name} --allow-native-tool {name}"))
+            return FailureExitCode;
         return await RunToolCommand(folder, FrogToolEntry.EntryFile(folder, command.Command), receipt.Sandbox,
             ToolPaths.Data(name), $"{name}:{command.Command}");
     }
@@ -568,6 +663,8 @@ internal sealed partial class Cli
             FrogToolCommand command = receipt.Commands.FirstOrDefault(candidate => candidate.Command == commandName) ??
                 throw new FrogPackageException($"{chosen} {receipt.Version} has no command '{commandName}'.",
                     "Its commands: " + string.Join(", ", receipt.Commands.Select(candidate => candidate.Command)));
+            if (!MayRun(receipt, folder, $"Accept it once in a terminal (frog x {commandName}), or: frog x --allow-native-tool {chosen} {commandName}"))
+                return FailureExitCode;
             return await RunToolCommand(folder, FrogToolEntry.EntryFile(folder, command.Command), receipt.Sandbox,
                 Path.Combine(folder, "data"), $"{chosen}:{command.Command}");
         }
@@ -575,6 +672,17 @@ internal sealed partial class Cli
         // A dependency's command: compiled in the project, the package's code held to what frog.lock grants it.
         if (lockFile?.Find(chosen) is null)
             throw new FrogPackageException($"{chosen} is not in frog.lock.", "Run frog install.");
+        // A dependency's command runs with the project's grants, with no consent of its own: nothing that starts
+        // programs or runs native code. Such a command runs as a tool, where those rules apply.
+        string[] beyond = Closure(lockFile, chosen)
+            .SelectMany(package => package.GrantedCapabilities.Where(capability => capability is FletCapabilities.Process or FletCapabilities.Ffi)
+                .Select(capability => $"{package.Name} {package.Version}: {capability}"))
+            .ToArray();
+        if (beyond.Length > 0)
+        {
+            throw new FrogPackageException($"The command {chosenCommand.Name} of {chosen} would run with {string.Join(", ", beyond)}.",
+                $"A dependency's command cannot start programs or run native code. Declare it as a tool: tools {{ {chosen} = \"…\" }}, then frog install.");
+        }
         string packageFolder = FletPackageLayout.PackageDirectory(project.Directory, chosen);
         string entries = Path.Combine(project.Directory, FletPackageLayout.StateDirectory, "x", chosen);
         FrogToolEntry.WriteEntries(entries, packageFolder, chosen, [chosenCommand]);
@@ -624,7 +732,7 @@ internal sealed partial class Cli
             FrogProject? project = FrogProject.FindRoot(Path.GetDirectoryName(entry)!) is { } root ? FrogProject.LoadExact(root) : null;
             FletEventLoop loop = new();
             using HttpFletModule http = new(loop, Console.Out);
-            StandardCliModule cli = new(_args.Passthrough.ToArray(), Console.Error, Console.In);
+            StandardCliModule cli = new(_args.Passthrough.ToArray(), Console.Error, Console.In, frogPath: FrogLaunchers.FrogExecutable());
             FletHost host = CreateHost(Console.Out, InstalledNativeLibraries(project), http,
                 projectRoot: project?.Directory ?? projectFolder, grants: grants, cli: cli);
             FletCompilationResult compilation = FletCompilation.Create(File.ReadAllText(entry, Encoding.UTF8), entry).Compile(host);
@@ -723,6 +831,11 @@ internal sealed partial class Cli
                 loader.Complete(success: true);
             }
             locks[tool.Name] = done.Lock;
+            if (FrogToolPolicy.IsNative(done.Receipt.Capabilities))
+            {
+                ConsentToNative(tool.Name, done.Receipt.Version, done.Folder, FrogToolPolicy.Fingerprint(done.Folder),
+                    $"Accept it: frog install --allow-native-tool {tool.Name}, or run it once in a terminal.", soft: true);
+            }
             if (done.Report is not null)
             {
                 lines.Add(_out.Green("+ ") + $"tool {tool.Name} " + _out.Dim(done.Receipt.Version) + "  " +
