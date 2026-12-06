@@ -1946,6 +1946,113 @@ public sealed partial class CLibraryTests(ITestOutputHelper output)
         """;
 
     /// <summary>
+    /// json.tryParse, natively and on the virtual machine: null where parse fails with FLET3303 (not JSON, an empty
+    /// text, text after the value, nested past 256 levels), the document otherwise. A refusal leaves nothing behind:
+    /// the call reads on, and parse given the same text still fails.
+    /// </summary>
+    [Fact]
+    public void JsonTryParseAnswersNullWhereParseFails()
+    {
+        StringWriter output = new();
+        FletHost jsonHost = new FletHostBuilder()
+            .AddStandardLoweringHandlers()
+            .AddModule(new Froglet.StandardLibrary.StandardFletModule(output), exposeGlobally: true)
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardJsonModule())
+            .Build();
+        FletCompilationResult onVm = FletCompilation.Create(JsonTryParseSource + JsonTryParseVmMain).Compile(jsonHost);
+        Assert.True(onVm.IsSuccess, string.Join("\n", onVm.Diagnostics));
+        FletExecutionResult run = new FletVirtualMachine(onVm.Module!, jsonHost).Execute();
+        Assert.False(run.IsSuccess);
+        Assert.Equal("FLET3303", run.Error!.Code);
+        Assert.Equal("3\n-1\n-1\n-1\n-1\n-1\n1\n0\n2\n", output.ToString().ReplaceLineEndings("\n"));
+
+        FletCLibraryResult library = FletCLibrary.CompileSource(JsonTryParseSource, "<memory>", "tries", jsonHost,
+            out FletCompilationResult compilation, "tries.flet");
+        Assert.True(compilation.IsSuccess, string.Join("\n", compilation.Diagnostics));
+        Assert.True(library.IsSuccess, string.Join("\n", library.Diagnostics));
+        Assert.Contains("froglet_json_try_parse(", library.Source);
+        if (Need(CCompiler(), "C compiler") is not { } compiler)
+            return;
+        Assert.Equal("""
+            ok 3
+            ok -1
+            ok -1
+            ok -1
+            ok -1
+            ok -1
+            ok 1
+            ok 0
+            ok 2
+            status 2 FLET3303
+            """.ReplaceLineEndings("\n"),
+            BuildAndRun(compiler, library, CPrelude("tries") + JsonTryParseCMain).ReplaceLineEndings("\n"));
+    }
+
+    internal const string JsonTryParseSource = """
+        include std.json as json;
+
+        export fun tries(text: String): Int {
+            const value = json.tryParse(text);
+            if (value == null) { return -1; }
+            const read: Json = value;
+            return read.length;
+        }
+
+        export fun after(text: String): Int {
+            if (json.tryParse("[1,") != null) { return -2; }
+            return json.parse(text).length;
+        }
+
+        export fun deep(levels: Int): Int {
+            var text = "0";
+            var index = 0;
+            while (index < levels) {
+                text = "[" + text + "]";
+                index += 1;
+            }
+            return tries(text);
+        }
+
+        """;
+
+    private const string JsonTryParseVmMain = """
+        for (text in ["[1,2,3]", "", "not json", "[1 2]", "{\"a\": 1} x"]) { print(tries(text)); }
+        print(deep(257));
+        print(deep(1));
+        print(tries("null"));
+        print(after("[1,2]"));
+        print(after("[1,"));
+        """;
+
+    private const string JsonTryParseCMain = """
+        static void tries(const char *text) {
+            int64_t value = 0;
+            if (report(tries_tries(rt, text, strlen(text), &value), 0)) print_i64(value);
+        }
+        static void after(const char *text) {
+            int64_t value = 0;
+            if (report(tries_after(rt, text, strlen(text), &value), 0)) print_i64(value);
+        }
+        int main(void) {
+            if (tries_runtime_create(&rt) != TRIES_OK)
+                return 1;
+            tries("[1,2,3]");
+            tries("");
+            tries("not json");
+            tries("[1 2]");
+            tries("{\"a\": 1} x");
+            int64_t value = 0;
+            if (report(tries_deep(rt, 257, &value), 0)) print_i64(value);
+            if (report(tries_deep(rt, 1, &value), 0)) print_i64(value);
+            tries("null");
+            after("[1,2]");
+            after("[1,");
+            tries_runtime_destroy(rt);
+            return 0;
+        }
+        """;
+
+    /// <summary>
     /// What a page script's library takes from its host stays within bounds: a refusal's reason longer than the
     /// library's buffer is cut to 255 bytes, and a listener index it never handed (0, negative, past its table, the
     /// extremes) is refused as misuse, for a dispatch, a message or a forget, before any table is read.

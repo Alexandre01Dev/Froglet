@@ -1217,6 +1217,17 @@ internal static class FletCDom
             return froglet_json_handle(root);
         }
 
+        /* parse, its FLET3303 answered as null (parse has already given back what it held); any other failure stays one. */
+        FROGLET_MAYBE_UNUSED static FrogletValue froglet_json_try_parse(FrogletValue text, FrogletStatus *status) {
+            FrogletValue value = froglet_json_parse(text, status);
+            if (status->code != NULL && strcmp(status->code, "FLET3303") == 0) {
+                status->code = NULL;
+                status->message = NULL;
+                return froglet_null();
+            }
+            return value;
+        }
+
         /* The last member with this name: a repeated name keeps its last value. */
         static int64_t froglet_json_find(const FrogletJsonNode *node, FrogletValue key, FrogletStatus *status) {
             if (node->kind != 5)

@@ -19,6 +19,7 @@ onMessage(fun(channel: String, payload: String) {
 | Member | Answers |
 |---|---|
 | `parse(text: String): Json` | the document; FLET3303 when the text is not JSON or passes a bound |
+| `tryParse(text: String): Json?` | the document, or null where `parse` fails with FLET3303 (a message that may not be JSON: an empty answer, an error page) |
 | `quote(text: String): String` | the text as a JSON string literal, as `JSON.stringify` writes it |
 | `get(name): Json?` | an object's member (the last of that name), else null |
 | `has(name): Bool` | whether an object has the member |
@@ -32,7 +33,7 @@ onMessage(fun(channel: String, payload: String) {
 | `bool: Bool` | true only for `true` |
 | `isNull`, `isString`, `isNumber`, `isArray`, `isObject` | the value's kind |
 
-Bounds: 32 MiB of text, 256 levels, a million values; past one `parse` fails whole and never answers part of a
+Bounds: 32 MiB of text, 256 levels, a million values; past one `parse` fails whole (and `tryParse` answers null) and never answers part of a
 document. Natively, where every value read lives until the call returns, the parses of one call hold at most 256 MiB of
 strings and numbers and four million values together: past that, `parse` fails (FLET3303). A lone `\u` surrogate in a
 string is read as U+FFFD.

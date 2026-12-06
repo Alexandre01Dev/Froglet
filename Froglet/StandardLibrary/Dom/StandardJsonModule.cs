@@ -55,6 +55,8 @@ public sealed class StandardJsonModule : IFletModule
     [
         new("", "parse", DomMemberKind.Function, "Json", [P("text", "String")], "froglet_json_parse",
             "$fj.parse($1)", "Reads JSON text (FLET3303 when it is not JSON or is past the bounds)."),
+        new("", "tryParse", DomMemberKind.Function, "Json?", [P("text", "String")], "froglet_json_try_parse",
+            "$fj.tryParse($1)", "Reads JSON text, or null when it is not JSON or is past the bounds (where parse fails with FLET3303)."),
         new("", "quote", DomMemberKind.Function, "String", [P("text", "String")], "froglet_json_quote",
             "JSON.stringify($1)", "The text as a JSON string, quotes included."),
         new("Json", "get", DomMemberKind.Method, "Json?", [P("key", "String")], "froglet_json_get",
@@ -152,6 +154,7 @@ public sealed class StandardJsonModule : IFletModule
     private static FletNativeFunction Implementation(JsonMember member) => member.Name switch
     {
         "parse" => Parse,
+        "tryParse" => TryParse,
         "quote" => (ref FletCallContext _, ReadOnlySpan<FletValue> a) =>
             FletCallResult.Success(FletValue.FromString(Quote(a[0].AsString()))),
         _ => (ref FletCallContext context, ReadOnlySpan<FletValue> a) => Member(ref context, member.Name, a)
@@ -174,6 +177,13 @@ public sealed class StandardJsonModule : IFletModule
         {
             return FletCallResult.Failure(ParseErrorCode, "Not JSON: " + exception.Message);
         }
+    }
+
+    // parse, its FLET3303 answered as null; any other failure stays one.
+    private static FletCallResult TryParse(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        FletCallResult result = Parse(ref context, arguments);
+        return result.Error?.Code == ParseErrorCode ? FletCallResult.Success(FletValue.Null) : result;
     }
 
     private static bool CountValues(JsonElement element, ref int count)

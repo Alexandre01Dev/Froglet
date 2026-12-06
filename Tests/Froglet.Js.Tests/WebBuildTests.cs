@@ -869,6 +869,44 @@ public sealed class WebBuildTests
 
         """);
 
+    // json.tryParse on the web answers as the virtual machine and the C backend do (CLibraryTests): null where parse
+    // fails with FLET3303, the document otherwise; parse given the same text still fails.
+    [Fact]
+    public async Task Json_TryParseAnswersNullWhereParseFails() => await AssertSamePrintsJs(
+        """
+        include std.json as json;
+        fun tries(text: String): Int {
+            const value = json.tryParse(text);
+            if (value == null) { return -1; }
+            const read: Json = value;
+            return read.length;
+        }
+        export fun main() {
+            for (text in ["[1,2,3]", "", "not json", "[1 2]", "{\"a\": 1} x", "null"]) { print(tries(text)); }
+            var deep = "0";
+            var index = 0;
+            while (index < 257) {
+                deep = "[" + deep + "]";
+                index += 1;
+            }
+            print(tries(deep));
+            print(json.tryParse("[1,") == null);
+            print(json.parse("[1,2]").length);
+        }
+        """,
+        """
+        3
+        -1
+        -1
+        -1
+        -1
+        0
+        -1
+        true
+        2
+
+        """);
+
     private static async Task AssertSamePrintsJs(string source, string expected)
     {
         NodeRun js = await RunJsMain(Compile(source));
