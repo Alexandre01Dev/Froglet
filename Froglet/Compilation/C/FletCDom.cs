@@ -199,6 +199,7 @@ internal static class FletCDom
         c.AppendLine("    call.number = -1;");
         c.AppendLine("    char *owned[2] = { NULL, NULL };\n    int texts = 0, numbers = 0;\n    (void)texts;\n    (void)numbers;");
         c.AppendLine("    bool ok = true;");
+        List<string> fresh = [];
         foreach ((string name, string type) in parameters)
         {
             if (name == "receiver")
@@ -239,9 +240,16 @@ internal static class FletCDom
                     break;
                 case "Any":
                     // A listener or a callback: its index in the library's table (0 for one never added, on removal).
+                    // One this call added and the host then refused is let go again: the host never holds it, so no
+                    // _dom_forget would ever free its slot.
                     bool add = member.Name != "removeEventListener";
+                    if (add)
+                    {
+                        fresh.Add("fresh_" + name);
+                        c.Append("    int64_t fresh_").Append(name).AppendLine(" = 0;");
+                    }
                     c.Append("    if (ok) {\n        int64_t listener = froglet_dom_listener(").Append(name).Append(", ")
-                        .Append(add ? "true" : "false").AppendLine(", status);");
+                        .Append(add ? "true, &fresh_" + name : "false, NULL").AppendLine(", status);");
                     c.AppendLine("        ok = listener >= 0;\n        froglet_dom_number_argument(&call, listener, &numbers);\n    }");
                     if (!add)
                         c.AppendLine("    if (ok && call.other == 0) {\n        froglet_dom_free(owned);\n        return;\n    }");
@@ -263,6 +271,8 @@ internal static class FletCDom
         c.AppendLine("    FrogletDomResult result;");
         c.AppendLine("    ok = ok && froglet_dom_invoke(&call, &result, status);");
         c.AppendLine("    froglet_dom_free(owned);");
+        foreach (string added in fresh)
+            c.Append("    if (!ok && ").Append(added).Append(" > 0)\n        froglet_dom_forget_listener(").Append(added).AppendLine(");");
         c.AppendLine("    if (!ok)").AppendLine(fail);
         switch (returns)
         {
@@ -427,8 +437,10 @@ internal static class FletCDom
         }
 
         /* The index of a function in the table of listeners, added when asked (in a slot let go, else at the end); 0
-         * for one never added. */
-        FROGLET_MAYBE_UNUSED static int64_t froglet_dom_listener(FrogletValue function, bool add, FrogletStatus *status) {
+         * for one never added. *fresh gets the index when this call added it (the caller lets it go if the host
+         * refuses it). */
+        FROGLET_MAYBE_UNUSED static int64_t froglet_dom_listener(FrogletValue function, bool add, int64_t *fresh,
+                FrogletStatus *status) {
             if (function.kind != FROGLET_FUNCTION || (function.auxiliary & FROGLET_AUX_FRAME)) {
                 froglet_fail(status, "FLET2028", "A listener must be a function.");
                 return -1;
@@ -448,6 +460,8 @@ internal static class FletCDom
                     if (froglet_dom_listeners[index].kind == FROGLET_NULL) {
                         froglet_dom_listeners[index] = froglet_retain(function);
                         froglet_dom_listener_live++;
+                        if (fresh != NULL)
+                            *fresh = index + 1;
                         return index + 1;
                     }
             }
@@ -463,6 +477,8 @@ internal static class FletCDom
             }
             froglet_dom_listeners[froglet_dom_listener_count++] = froglet_retain(function);
             froglet_dom_listener_live++;
+            if (fresh != NULL)
+                *fresh = froglet_dom_listener_count;
             return froglet_dom_listener_count;
         }
 
