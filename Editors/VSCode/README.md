@@ -157,6 +157,32 @@ The adapter is `frog debug` (the Froglet CLI). The extension finds it through `f
 debugging session always runs on the VM, never the IL or native C tier. `test/e2e/run-debug-e2e.sh` checks the whole
 path in a real VS Code and takes the screenshots used by `Docs/guide/debugging.html`.
 
+## The graph beside the code (pond)
+
+**Pond: Open Graph to the Side** (the graph button in a Froglet file's title bar, or the Command Palette) opens
+Tadpole, the graph of [pond](../../Docs/froglet/pond-graph.md), in a panel beside the editor. It follows the active
+editor and the cursor: by default it shows the wires of the current file; its own picker switches to the module, the
+project map or the symbol under the cursor, and the choice is kept for the workspace. Clicking a node opens its file
+at its line. The panel takes the editor's colours and font.
+
+The extension starts one `pond view --serve --json --project <root>` per project, from your home folder, when the
+panel first needs it, and stops it with VS Code, or five minutes after the panel closes. pond is found through
+`froglet.pond.path` (a folder's own value only in a trusted folder, asked about once like the language server's),
+`pond` on the PATH (or your login shell's), then `frog x pond` when the project declares the tool. When none is
+there, the message offers **Install pond** (`frog tool install frogengine.pond` in a terminal) or says how to add it
+to the project. pond is built on native code: the first time, frog asks you in a terminal the extension opens
+(**Answer in a Terminal**); the extension never answers for you and never passes `--allow-native`.
+
+- **Restricted Mode.** pond compiles the project, so it never starts in a folder you have not trusted, whichever pond
+  was found; the panel says so and asks to trust the folder.
+- **What the panel loads.** The webview loads only pond's page on `127.0.0.1` (reached through VS Code's port
+  forwarding, so Remote-SSH and WSL work), under a Content-Security-Policy that allows nothing else. Every message
+  from the page is checked (Editors/PondEmbed/protocol-v1): it can only ask to open a file, and the file must be
+  inside the project and the workspace once links are resolved. Nothing from the page runs a command or opens a URL.
+- The **Pond** output channel shows pond's log.
+
+`test/e2e/run-pond-e2e.sh` runs the panel end to end in a real VS Code against a stand-in for pond.
+
 ## Folders you did not write (workspace trust)
 
 Opening a folder never runs a program it chose (the audit is `Docs/froglet/security.md` in the Froglet repository). The
