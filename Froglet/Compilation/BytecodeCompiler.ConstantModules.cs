@@ -31,12 +31,28 @@ internal sealed partial class BytecodeCompiler
             case NameExpressionSyntax name:
             {
                 string alias = name.IdentifierToken.Text;
+                // A source module's alias is no value by itself: its constants are reached as its members.
                 if (!_currentModule.Source.ConstantModules.TryGetValue(alias, out ConstantModuleBinding? binding) ||
-                    TryLookupVariable(alias, out _))
+                    binding.IsSourceModuleAlias || TryLookupVariable(alias, out _))
                 {
                     return new ConstantPath(ConstantPathKind.NotConstant, null, alias, null, []);
                 }
                 return new ConstantPath(ConstantPathKind.Resolved, binding.Root, alias, null, []);
+            }
+            // `alias.NAME` of a source module's exported constant; any other member is the module's own (a function).
+            case MemberAccessExpressionSyntax
+            {
+                IsSafe: false, Receiver: NameExpressionSyntax { IdentifierToken.Text: var sourceAlias }
+            } sourceMember
+                when _currentModule.Source.ConstantModules.TryGetValue(sourceAlias, out ConstantModuleBinding? source) &&
+                     source.IsSourceModuleAlias && !TryLookupVariable(sourceAlias, out _):
+            {
+                string memberName = sourceMember.NameToken.Text;
+                FletConstantExport? constant = source.Module.Exports.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Name, memberName, StringComparison.Ordinal));
+                return constant is null
+                    ? new ConstantPath(ConstantPathKind.NotConstant, null, sourceAlias + "." + memberName, null, [])
+                    : new ConstantPath(ConstantPathKind.Resolved, constant, sourceAlias + "." + memberName, null, []);
             }
             case MemberAccessExpressionSyntax { IsSafe: false } memberAccess:
             {

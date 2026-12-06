@@ -1242,6 +1242,25 @@ internal sealed class JsFunctionEmitter
             case "webplatform.form":
                 Push(Call(_context.Use("pf") + "()"));
                 return;
+            // std.math (StandardMathModule.cs): the browser's Math, but for round (half away from zero, $rn) and pow
+            // (C's pow(1, NaN) and pow(-1, Infinity), $pw).
+            case "nativemath.isNaN" or "nativemath.isFinite":
+            {
+                string test = "Number." + native.QualifiedName["nativemath.".Length..] + "(" +
+                    FloatOperand(arguments[0], kinds[0]) + ")";
+                Push(Bool(test, "!" + test));
+                return;
+            }
+            case "nativemath.round" or "nativemath.pow":
+                Push(Call(_context.Use(native.QualifiedName == "nativemath.round" ? "rn" : "pw") + "(" +
+                    string.Join(',', arguments.Select((argument, index) => FloatOperand(argument, kinds[index]))) + ")")
+                    with { F = true });
+                return;
+            case var math when math.StartsWith("nativemath.", StringComparison.Ordinal):
+                Push(Call("Math." + math["nativemath.".Length..] + "(" +
+                    string.Join(',', arguments.Select((argument, index) => FloatOperand(argument, kinds[index]))) + ")")
+                    with { F = true });
+                return;
             // std.trace: the browser's performance timeline, every call guarded (froglet-lib.js, chunk tr).
             case "std.trace.mark" or "std.trace.measure" or "std.trace.plot" or "std.trace.frame":
                 Push(Call(_context.Use("tr") + "." + native.QualifiedName["std.trace.".Length..] + "(" + args + ")"));

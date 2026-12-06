@@ -2178,7 +2178,7 @@ Like every Froglet runtime error they run `defer` actions and `finally` blocks o
 can intercept them — `error.code` is `FLET2010` or `FLET2011` — which is meant for test harnesses and top-level
 reporting, not for control flow. An uncaught one ends the program with that code on both backends.
 
-Initial namespaces are `Math`, `File`, `Json`, and `Memory`. Initial native utility types are `Buffer` and `Pool`.
+Initial namespaces are `Math` (`std.math`, §13.8), `File`, `Json`, and `Memory`. Initial native utility types are `Buffer` and `Pool`.
 Fallible file and JSON operations always return `Result`.
 
 ### 13.6 Tracing: `std.trace`
@@ -2233,6 +2233,52 @@ is three U+FFFD, `[240, 159, 144]` (a truncated four-byte sequence) one. An elem
 unchecked `add` can leave in a `List<UInt8>`, is `FLET2005`. `text.utf8Length == toUtf8(text).length` for every
 String. All three run on the VM, in typed IL and natively with the same results; both functions allocate and are not
 real-time safe.
+
+### 13.8 Mathematics: `std.math`
+
+`include std.math as math;` gives the elementary functions on Floats and two constants, on every backend (the virtual
+machine, typed IL, the native C backend and the web build):
+
+```flet
+include std.math as math;
+
+Float distance = math.sqrt(dx * dx + dy * dy);   // or math.hypot(dx, dy)
+Float angle = math.atan2(dy, dx);                // radians, from -PI to PI
+Float x = radius * math.cos(angle) + 2.0 * math.PI;
+Int ticks = Int(math.ceil(math.log10(range)));   // Float results: Int(...) converts
+```
+
+| Function | Result |
+| --- | --- |
+| `sqrt(x)` | the square root, correctly rounded; NaN below zero, `sqrt(-0.0)` is `-0.0` |
+| `sin(x)`, `cos(x)`, `tan(x)` | in radians |
+| `atan2(y, x)` | the angle of the point (x, y), from `-PI` to `PI`; `atan2(-0.0, -1.0)` is `-PI` |
+| `exp(x)` | e raised to the power x |
+| `log(x)`, `log10(x)` | natural and base-10 logarithms; `-Infinity` at zero, NaN below |
+| `pow(x, y)` | x to the power y, as C's `pow`: `pow(x, 0.0)` and `pow(1.0, y)` are `1.0` even with a NaN, `pow(-1.0, ±Infinity)` is `1.0`, a negative base with a non-integer exponent is NaN |
+| `hypot(x, y)` | `sqrt(x * x + y * y)` without overflow or underflow on the way; `Infinity` if either is infinite, even with a NaN |
+| `abs(x)` | x without its sign; `abs(-0.0)` is `0.0` |
+| `floor(x)`, `ceil(x)` | the nearest integer below, above, as a Float; `ceil(-0.5)` is `-0.0` |
+| `round(x)` | the nearest integer as a Float, **a half rounded away from zero** (C's `round`): `round(2.5)` is `3.0`, `round(-2.5)` is `-3.0`, `round(-0.4)` is `-0.0` |
+| `isNaN(x)`, `isFinite(x)` | Bools: whether x is NaN; whether it is neither NaN nor infinite |
+| `PI`, `E` | the Floats nearest π and e: `3.141592653589793`, `2.718281828459045` |
+
+Every parameter is a `Float`, and an Int argument widens as for any Float parameter: `math.sqrt(16)` is `4.0`,
+`math.abs(-3)` is the Float `3.0` (there is no Int `abs`; numeric overloads cannot coexist, §10). A non-number is a
+compile-time error. Nothing fails at run time: results follow IEEE 754 as C's `math.h` and JavaScript's `Math` do —
+NaN in, NaN out; `sqrt(-1.0)`, `log(-1.0)` and `sin(Infinity)` are NaN; `log(0.0)` is `-Infinity`; `exp(1000.0)` is
+`Infinity`. Since Froglet's `==` finds NaN equal to itself (as .NET's `double.Equals` does), `isNaN` is how a program asks. `round` was chosen
+against two other conventions: .NET's default `Math.Round` rounds a half to even (`2.5` to `2.0`), JavaScript's
+`Math.round` a half up (`-2.5` to `-2.0`); `round` here gives what C's and Rust's give, and the same on every
+backend (the web build has its own helper for it, and C's `pow` special cases too).
+
+`sqrt`, `abs`, `floor`, `ceil`, `round`, `isNaN`, `isFinite` and the constants are exact: every backend gives the
+same bits. The other functions are the platform's math library — .NET's `Math` on the VM and typed IL, the C
+library natively, the browser's `Math` on the web — within an ulp or so of the true value, so two backends may
+differ in the last bit, as two C libraries do.
+
+`std.math` is Froglet source (`StandardMathModule`) wrapping the natives of `nativemath`, which every host offering
+`std` registers whatever its target. All are real-time safe and allocate nothing.
 
 ## 14. C# Bindings and Extension API
 
@@ -2913,6 +2959,28 @@ through the same linked type. Distinct imported types with the same declared nam
 `FLET1310`, even when aliases differ, to prevent name-based runtime ambiguity. Executable top-level statements and
 event handlers belong to the entry file. Re-exports, exported variables from dependencies, online package
 dependencies, and native module type imports remain future work.
+
+**Exported constants.** An imported module may export a constant: `export const NAME: Type = literal;`, where the
+type is `Int`, `Float`, `String` or `Bool` (written, or the literal's own) and the value a literal of that type, a
+number possibly negated (`-0.0` included); an Int literal is exact for a Float constant (`export const W: Float = 2;`
+is `2.0`). It is not a variable: each use is the literal itself, compiled as if written there, so it costs nothing,
+folds like a literal on every backend, and cannot be assigned (`FLET1285`) or called (`FLET1285`). It is read as
+`alias.NAME` after `include module as alias` (`math.PI`, §13.8), as `NAME` after `include module` or
+`import module.NAME` (a wildcard import brings constants too), and as `NAME` inside its own module; a local,
+parameter or global of the same name hides it. A constant and another export of the same name are `FLET1304`, two
+imported names alike `FLET1308`. Any other exported variable of an imported module, an expression, or a literal of
+another type, is `FLET1305`:
+
+```flet
+// game/tuning.flet
+export const SPEED: Float = 1.25;
+export const LIMIT = 7;
+export fun boosted(): Float { return SPEED * LIMIT; }
+
+// main.flet
+include game.tuning as tuning;
+print(tuning.SPEED * 2.0, tuning.boosted());   // 2.5 8.75
+```
 
 ### 15.1 Project Manifest, Auto-Includes, and Startup
 

@@ -182,6 +182,7 @@ public sealed class FrogletAnalyzer
         Froglet.StandardLibrary.Platform.StandardPlatformModule.WebHostModule,
         Froglet.StandardLibrary.Platform.StandardPlatformModule.NativeHostModule,
         Froglet.StandardLibrary.SystemInfo.SystemApi.NativeHostModule,
+        Froglet.StandardLibrary.Mathematics.StandardMathModule.NativeHostModule,
     ];
 
     /// <summary>

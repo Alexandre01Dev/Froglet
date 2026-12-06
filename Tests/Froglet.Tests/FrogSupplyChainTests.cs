@@ -334,6 +334,8 @@ public sealed class FrogSupplyChainTests : IDisposable
             [nameof(Froglet.StandardLibrary.Trace.StandardTraceModule)] = null,
             // std.memory's natives: the runtime's own collector and heap size, nothing outside the process.
             [nameof(Froglet.StandardLibrary.Memory.NativeMemoryModule)] = null,
+            // std.math's natives: arithmetic on Floats, nothing outside the process.
+            [nameof(Froglet.StandardLibrary.Mathematics.NativeMathModule)] = null,
             // std.process starts the system's programs (FROGLET_SPEC.md §15.4.8).
             [nameof(Froglet.StandardLibrary.Process.StandardProcessModule)] = FletCapabilities.Process,
             // std.fs and std.env: files and variables, within the project's 'capability' lines (FletRuntimeGrants).

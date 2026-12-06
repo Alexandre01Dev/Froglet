@@ -298,6 +298,12 @@ public sealed class FletHostBuilder
             !registrations.Any(registration =>
                 registration.Module.Info.Name == StandardLibrary.SystemInfo.SystemApi.NativeHostModule))
             registrations.Add(new ModuleRegistration(new StandardLibrary.SystemInfo.NativeSystemModule(), false));
+        // std.math's natives (StandardMathModule.cs), on every target: the web build and the C backend give them
+        // their own implementation.
+        if (registrations.Any(registration => registration.Module.Info.Name == "std") &&
+            !registrations.Any(registration =>
+                registration.Module.Info.Name == StandardLibrary.Mathematics.StandardMathModule.NativeHostModule))
+            registrations.Add(new ModuleRegistration(new StandardLibrary.Mathematics.NativeMathModule(), false));
 
         foreach (ModuleRegistration registration in registrations)
         {
@@ -470,6 +476,9 @@ public sealed class FletHostBuilder
                 generatedModules.TryAdd(
                     StandardLibrary.SystemInfo.StandardSystemModule.Name,
                     new StandardLibrary.SystemInfo.StandardSystemModule(_buildTarget));
+            generatedModules.TryAdd(
+                StandardLibrary.Mathematics.StandardMathModule.Name,
+                new StandardLibrary.Mathematics.StandardMathModule());
             generatedModules.TryAdd(
                 StandardLibrary.Permissions.StandardPermissionsModule.Name,
                 new StandardLibrary.Permissions.StandardPermissionsModule());
