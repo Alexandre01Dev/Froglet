@@ -11,6 +11,11 @@ import StandardLibrary.StandardFletModule.{StandardFletModule};
 /// with the line `#fletvm-error CODE: message`; a refusal's code starts with FLETVM. Returns 0 when the program ran to
 /// its end, 1 when it failed or was refused, 2 when the file could not be read.
 export fun runFile(path: String): Int {
+    return runFileWithBudget(path, -1);
+}
+
+/// Like runFile, but stops with FLET5001 if execution exceeds `budget` instructions (-1 for unlimited).
+export fun runFileWithBudget(path: String, budget: Int): Int {
     List<UInt8>? bytes = readAllBytes(path);
     if (bytes == null) {
         print("Cannot read ${path}.");
@@ -27,7 +32,7 @@ export fun runFile(path: String): Int {
         return 1;
     }
     FletVirtualMachine vm = FletVirtualMachine(module, StandardFletModule());
-    FletExecutionResult result = vm.execute();
+    FletExecutionResult result = vm.executeWithBudget(budget);
     FletRuntimeError? failure = result.error;
     if (!result.isSuccess && failure != null) {
         print("#fletvm-error ${failure.code}: ${failure.message}");

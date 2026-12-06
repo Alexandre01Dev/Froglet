@@ -6,7 +6,7 @@
 
 /// How many opcodes the file format defines (FletBytecodeFile.OpCodeByTag.Length).
 export fun opCodeCount(): Int {
-    return 81;
+    return 82;
 }
 
 /// The C# name of an opcode, for messages ("Unknown opcode 'X'") and for the refusal of the ones this machine does
@@ -94,6 +94,7 @@ export fun opCodeName(op: Int): String {
         78 => "CompletedFuture",
         79 => "FutureThen",
         80 => "CastType",
+        81 => "GetIterationValue",
         _ => "${op}"
     };
 }

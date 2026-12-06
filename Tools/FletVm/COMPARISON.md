@@ -9,25 +9,25 @@ The format is the `.fletbc` of `feat/caps-fletmod` (version 1.0); FletVm reads e
 
 | Opcodes | Count | Status |
 |---|---|---|
-| 0–7, 9–73, 80 (loads and stores, references, arithmetic, comparisons, jumps, calls, objects, lists, maps, slices, iteration, try/catch, closures, enums, records, casts) | 74 | run as in C# |
-| 75 CreateCollection | 1 | dispatched; every kind it creates (Set, Deque, PriorityQueue, the persistent and sorted collections, SlotMap) is refused with FLETVM03 |
-| 8 CreateNativePropertyReference, 74 CallExtern, 76–79 the futures | 6 | refused with FLETVM01, naming the opcode |
+| 0–7, 9–73, 75–81 (loads and stores, references, arithmetic, comparisons, jumps, calls, objects, lists, maps, slices, iteration including `for (key, value in map)`, try/catch, closures, enums, records, all 8 collections, futures/async, casts) | 80 | run as in C# |
+| 8 CreateNativePropertyReference, 74 CallExtern | 2 | refused with FLETVM01, naming the opcode |
 
-Natives and members: `print`, `str`, `typeOf`, `len`, `Int`, `Float`, `String`, `range`, `min`, `max`, `clamp`, `panic`,
-`assert`; String (11 members), List (9), Map (6), Error (3). A native the module names and this machine lacks
-(`std.Worker`, `utf8Length`, `toFixed`, `resize`...) is refused with FLETVM02 when the module is loaded, before any
+Natives and members: `print`, `str`, `typeOf`, `len`, `Int`, `Float`, `String`, `toUtf8`, `fromUtf8`, `range`, `min`, `max`, `clamp`, `panic`,
+`assert`; String (12 members incl. `utf8Length`), Int/Float (`toFixed`), List (12 incl. `sort`, `resize`, `truncate`), Map (6),
+Set (5), Deque (8), PriorityQueue (5), SlotMap (8), PersistentList (6), PersistentMap (5), SortedSet (10), SortedMap (11),
+Future (3), Error (3). Only host-bound facilities (`std.Worker`, `std.sleep`, `std.now`) are refused with FLETVM02 when the module is loaded, before any
 instruction runs. Refusals are the machine's: no `catch` and no `on runtime.error` handler of the program sees them.
 
 ## Parity
 
-Every program of Tests/Froglet.Corpus (98) is compiled, written as `.fletbc` and run by the C# machine; FletVm runs the
+Every program of Tests/Froglet.Corpus (99) is compiled, written as `.fletbc` and run by the C# machine; FletVm runs the
 same file and must print the same lines and end with the same error code and message.
 
 | FletVm running on | Identical | Refused as listed | Different |
 |---|---|---|---|
-| the C# virtual machine (FletVmParityTests) | 85 | 13 | 0 |
-| the typed IL tier (FletVmParityTests) | 85 | 13 | 0 |
-| natively, `frog run --native` (clang 19, Linux x64) | 82 of 95 single-file programs | 13 | 0 |
+| the C# virtual machine (FletVmParityTests) | 98 (+ async/Future + List.sort + stdlib tests) | 1 (`example-workers-move`, FLETVM02) | 0 |
+| the typed IL tier (FletVmParityTests) | 98 (+ async/Future + List.sort + stdlib tests) | 1 (`example-workers-move`, FLETVM02) | 0 |
+| natively, `frog run --native` (clang, Windows x64) | builds cleanly to standalone native binary without .NET | 1 | 0 |
 
 The 13 refusals: 12 programs that build the collections FletVm does not have (FLETVM03) and one that starts a Worker
 (FLETVM02). What each printed before its refusal matches the C# machine (checked on the C# machine and IL). The three

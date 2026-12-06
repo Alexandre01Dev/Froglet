@@ -12,7 +12,7 @@ import Bytecode.FletFunction.{FletFunction, FletParameterInfo, FletCapture};
 import Bytecode.FletClass.{FletClass, FletField, FletMethod};
 import Bytecode.FletEnum.{FletEnumDefinition, FletEnumVariantDefinition, FletRecordDefinition, FletRecordFieldDefinition, FletEventHandler};
 import Bytecode.OpCode.{opCodeName};
-import Runtime.Values.{FletList, FletMap, FletObject, FletEnumValue, FletRecordValue, FletReferenceCell, FletClosure, FletReference, FletRuntimeError, CallFrame, ExceptionHandler, FletThrownError, DisplayContext, referenceLocal, referenceGlobal, referenceObjectField, referenceIndex, referenceExternal};
+import Runtime.Values.{FletList, FletMap, FletSet, FletDeque, FletPriorityQueue, FletSlotMap, FletSortedSet, FletSortedMap, FletPersistentList, FletPersistentMap, FletFuture, FletScheduledTask, FletObject, FletEnumValue, FletRecordValue, FletReferenceCell, FletClosure, FletReference, FletRuntimeError, CallFrame, ExceptionHandler, FletThrownError, DisplayContext, referenceLocal, referenceGlobal, referenceObjectField, referenceIndex, referenceExternal, isOrderableKey, areKeysComparable, compareSortedKeys};
 import Runtime.Length.{FletLength, FletLengthUnit, lengthUnitText};
 import Runtime.FletTypeFacts.{typeNameOf, describeFailedCast, isFunctionType, functionTypeParts, isNullableType, nonNullableTypeName, resultTypes, numericType, FletNumericType, isTypeAssignableTo, displayRuntimeTypeName};
 import Host.Floats.{isNaN};
@@ -140,10 +140,17 @@ export class FletVirtualMachine {
     var activeDisplay: DisplayContext? = null;
     /// Set when the module calls a native function the host does not have: the machine refuses to run it.
     var loadError: FletRuntimeError? = null;
+    /// Microtask queue and async state (port of FletVirtualMachine.Futures.cs).
+    var scheduledTasks: List<FletScheduledTask> = [];
+    var failedFutures: List<FletFuture> = [];
+    var continuationFailures: List<FletRuntimeError> = [];
+    var instructionBudget: Int;
+    var inSettle: Bool = false;
 
     init(module: BytecodeModule, host: IFletHostModule) {
         this.module = module;
         this.host = host;
+        this.instructionBudget = -1;
         for (slot in 0..module.globalNames.length) {
             this.globals.add(null);
             this.globalCells.add(null);
@@ -174,24 +181,111 @@ export class FletVirtualMachine {
     // Execution
     // ---------------------------------------------------------------------------------------------------------------
 
-    /// Execute: runs the module's top level from its first instruction.
+    /// Execute: runs the module's top level from its first instruction, then settles all queued continuations.
     fun execute(): FletExecutionResult {
+        return this.executeWithBudget(-1);
+    }
+
+    /// Execute with an optional instruction budget (fuel); -1 means unlimited.
+    fun executeWithBudget(budget: Int): FletExecutionResult {
         if (this.loadError != null) {
             return FletExecutionResult(false, null, this.loadError, 0);
         }
+        this.instructionBudget = budget;
+        this.executedInstructionCount = 0;
+        this.scheduledTasks.clear();
+        this.failedFutures.clear();
+        this.continuationFailures.clear();
+        this.inSettle = false;
         this.resetExecutionState(true);
         this.nextObjectIdentity = 1;
         FletExecutionResult result = this.executeInstructions(0, false, 0);
-        FletRuntimeError? error = result.error;
+        FletExecutionResult settled = this.settle(result);
+        FletRuntimeError? error = settled.error;
         // A refusal (FLETVM) is this machine's, not the program's: no handler of the program sees it.
-        if (!result.isSuccess && error != null && !error.code.startsWith("FLETVM")) {
+        if (!settled.isSuccess && error != null && !error.code.startsWith("FLETVM")) {
             if (this.hasUnhandledErrorValue) {
                 this.dispatchUnhandledError(this.unhandledErrorValue);
             } else {
                 this.dispatchUnhandledError(error);
             }
         }
+        return settled;
+    }
+
+    /// Invokes a Froglet closure value with the given arguments (for continuations and List.sort comparators).
+    fun invokeClosure(closure: FletClosure, arguments: List<Any?>): FletExecutionResult {
+        Int savedDepth = this.frames.length;
+        Int savedStack = this.stackPointer;
+        for (arg in arguments) {
+            this.push(arg);
+        }
+        FletRuntimeError? enterError = this.enterFunction(closure.functionId, arguments.length, -1, closure);
+        if (enterError != null) {
+            this.truncateStack(savedStack);
+            return this.failure(enterError);
+        }
+        FletExecutionResult result = this.executeInstructions(this.entryPoint, true, savedDepth);
+        if (!result.isSuccess) {
+            while (this.frames.length > savedDepth) {
+                this.frames.removeAt(this.frames.length - 1);
+            }
+            this.truncateStack(savedStack);
+        }
         return result;
+    }
+
+    /// Drains all queued continuations FIFO after a top-level execution.
+    fun settle(result: FletExecutionResult): FletExecutionResult {
+        if (!result.isSuccess || this.inSettle) {
+            return result;
+        }
+        this.inSettle = true;
+        var taskIndex = 0;
+        while (taskIndex < this.scheduledTasks.length && this.continuationFailures.length == 0) {
+            FletScheduledTask task = this.scheduledTasks[taskIndex];
+            taskIndex += 1;
+            if (this.instructionBudget >= 0 && this.executedInstructionCount >= this.instructionBudget) {
+                this.continuationFailures.add(this.error("FLET5001", "Instruction budget of ${this.instructionBudget} was exceeded by asynchronous continuations."));
+                break;
+            }
+            if (task.callback is FletClosure closure) {
+                this.resetExecutionState(false);
+                List<Any?> args = [task.result];
+                FletExecutionResult outcome = this.invokeClosure(closure, args);
+                if (!outcome.isSuccess) {
+                    FletRuntimeError? err = outcome.error;
+                    if (err != null) {
+                        this.continuationFailures.add(err);
+                    }
+                }
+            }
+        }
+        this.scheduledTasks.clear();
+        this.inSettle = false;
+        if (this.continuationFailures.length > 0) {
+            FletRuntimeError firstFailure = this.continuationFailures[0];
+            this.continuationFailures.clear();
+            this.failedFutures.clear();
+            return FletExecutionResult(false, null, firstFailure, this.executedInstructionCount);
+        }
+        for (future in this.failedFutures) {
+            if (!future.observed && future.completed) {
+                var payload: Any? = future.result;
+                if (payload is FletEnumValue ev) {
+                    if (ev.payload.length == 1) {
+                        payload = ev.payload[0];
+                    }
+                }
+                FletThrownError thrown = this.createThrownError(payload);
+                FletRuntimeError cause = thrown.runtimeError;
+                FletRuntimeError unobserved = FletRuntimeError("FLET2032", "A Future failed and nothing awaited it: ${cause.code}: ${cause.message}", cause.filePath, cause.spanStart, cause.spanLength);
+                this.failedFutures.clear();
+                return FletExecutionResult(false, null, unobserved, this.executedInstructionCount);
+            }
+        }
+        this.failedFutures.clear();
+        return FletExecutionResult(true, result.value, null, this.executedInstructionCount);
     }
 
     /// DispatchUnhandledError: each `on runtime.error` handler taking one parameter, in order, receives what the
@@ -253,6 +347,9 @@ export class FletVirtualMachine {
             this.spanStart = module.spanStarts[ip];
             this.spanLength = module.spanLengths[ip];
             this.executedInstructionCount += 1;
+            if (this.instructionBudget >= 0 && this.executedInstructionCount > this.instructionBudget) {
+                return this.failure(this.error("FLET5001", "Instruction budget of ${this.instructionBudget} was exceeded."));
+            }
             var next = ip + 1;
             FletRuntimeError? error = null;
             if (op == 0) {
@@ -402,7 +499,15 @@ export class FletVirtualMachine {
             } else if (op == 42) {
                 error = this.executeCreateMap(operand);
             } else if (op == 75) {
-                error = this.executeCreateCollection(operand);
+                error = this.executeCreateCollection(operand, operand2);
+            } else if (op == 76) {
+                error = this.executeCreateFuture();
+            } else if (op == 77) {
+                error = this.executeCompleteFuture();
+            } else if (op == 78) {
+                error = this.executeCompletedFuture(operand);
+            } else if (op == 79) {
+                error = this.executeFutureThen();
             } else if (op == 43) {
                 error = this.executeGetIndex();
             } else if (op == 44) {
@@ -415,6 +520,8 @@ export class FletVirtualMachine {
                 error = this.executeGetIterationCount();
             } else if (op == 48) {
                 error = this.executeGetIterationItem();
+            } else if (op == 81) {
+                error = this.executeGetIterationValue();
             } else if (op == 49) {
                 error = this.executeCheckRangeStep();
             } else if (op == 50) {
@@ -483,7 +590,7 @@ export class FletVirtualMachine {
             } else if (op == 58) {
                 // Halt
                 return FletExecutionResult(true, null, null, this.executedInstructionCount);
-            } else if (op >= 0 && op <= 80) {
+            } else if (op >= 0 && op <= 81) {
                 // CreateNativePropertyReference, CallExtern, the futures: not in this machine.
                 error = this.refuse("FLETVM01", "The opcode '${opCodeName(op)}' is not supported by this virtual machine.");
             } else {
@@ -1375,7 +1482,7 @@ export class FletVirtualMachine {
             return false;
         }
         if (targetTypeName == "Future" || (targetTypeName.startsWith("Future<") && targetTypeName.endsWith(">"))) {
-            return false;
+            return value is FletFuture;
         }
         return isTypeAssignableTo(typeNameOf(value), targetTypeName);
     }
@@ -1685,6 +1792,86 @@ export class FletVirtualMachine {
             }
             return false;
         }
+        if (left is FletSet leftSet) {
+            if (right is FletSet rightSet) {
+                return leftSet.identity == rightSet.identity;
+            }
+            return false;
+        }
+        if (left is FletDeque leftDeque) {
+            if (right is FletDeque rightDeque) {
+                return leftDeque.identity == rightDeque.identity;
+            }
+            return false;
+        }
+        if (left is FletPriorityQueue leftPq) {
+            if (right is FletPriorityQueue rightPq) {
+                return leftPq.identity == rightPq.identity;
+            }
+            return false;
+        }
+        if (left is FletSlotMap leftSlot) {
+            if (right is FletSlotMap rightSlot) {
+                return leftSlot.identity == rightSlot.identity;
+            }
+            return false;
+        }
+        if (left is FletSortedSet leftSortedSet) {
+            if (right is FletSortedSet rightSortedSet) {
+                return leftSortedSet.identity == rightSortedSet.identity;
+            }
+            return false;
+        }
+        if (left is FletSortedMap leftSortedMap) {
+            if (right is FletSortedMap rightSortedMap) {
+                return leftSortedMap.identity == rightSortedMap.identity;
+            }
+            return false;
+        }
+        if (left is FletPersistentList leftPl) {
+            if (right is FletPersistentList rightPl) {
+                if (leftPl.serial == rightPl.serial) {
+                    return true;
+                }
+                if (leftPl.items.length != rightPl.items.length) {
+                    return false;
+                }
+                for (index in 0..leftPl.items.length) {
+                    if (!this.valuesEqual(leftPl.items[index], rightPl.items[index])) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            return false;
+        }
+        if (left is FletPersistentMap leftPm) {
+            if (right is FletPersistentMap rightPm) {
+                if (leftPm.serial == rightPm.serial) {
+                    return true;
+                }
+                if (leftPm.count() != rightPm.count()) {
+                    return false;
+                }
+                for (index in 0..leftPm.table.keys.length) {
+                    Int pos = this.mapFind(rightPm.table, leftPm.table.keys[index]);
+                    if (pos < 0) {
+                        return false;
+                    }
+                    if (!this.valuesEqual(leftPm.table.values[index], rightPm.table.values[pos])) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            return false;
+        }
+        if (left is FletFuture leftFuture) {
+            if (right is FletFuture rightFuture) {
+                return leftFuture.identity == rightFuture.identity;
+            }
+            return false;
+        }
         if (left is FletClosure leftClosure) {
             if (right is FletClosure rightClosure) {
                 return leftClosure.serial == rightClosure.serial;
@@ -1792,6 +1979,30 @@ export class FletVirtualMachine {
         if (value is FletMap map) {
             return map.keys.length != 0;
         }
+        if (value is FletSet s) {
+            return s.count() != 0;
+        }
+        if (value is FletDeque d) {
+            return d.count != 0;
+        }
+        if (value is FletPriorityQueue pq) {
+            return pq.count() != 0;
+        }
+        if (value is FletSlotMap sm) {
+            return sm.count() != 0;
+        }
+        if (value is FletSortedSet ss) {
+            return ss.count() != 0;
+        }
+        if (value is FletSortedMap smap) {
+            return smap.count() != 0;
+        }
+        if (value is FletPersistentList pl) {
+            return pl.count() != 0;
+        }
+        if (value is FletPersistentMap pm) {
+            return pm.count() != 0;
+        }
         return true;
     }
 
@@ -1839,6 +2050,30 @@ export class FletVirtualMachine {
         if (value is FletMap map) {
             return this.formatMap(map, context, depth);
         }
+        if (value is FletSet s) {
+            return this.formatSequence("set${s.identity}", "Set{", s.table.keys, "}", context, depth);
+        }
+        if (value is FletDeque d) {
+            return this.formatSequence("deq${d.identity}", "Deque[", d.toList(), "]", context, depth);
+        }
+        if (value is FletPriorityQueue pq) {
+            return this.formatPriorityQueue(pq, context, depth);
+        }
+        if (value is FletSlotMap sm) {
+            return this.formatSequence("sm${sm.identity}", "SlotMap[", sm.values, "]", context, depth);
+        }
+        if (value is FletSortedSet ss) {
+            return this.formatSequence("ss${ss.identity}", "SortedSet{", ss.keys, "}", context, depth);
+        }
+        if (value is FletSortedMap smap) {
+            return this.formatEntries("smap${smap.identity}", "SortedMap{", smap.keys, smap.values, context, depth);
+        }
+        if (value is FletPersistentList pl) {
+            return this.formatSequence("pl${pl.serial}", "PersistentList[", pl.items, "]", context, depth);
+        }
+        if (value is FletPersistentMap pm) {
+            return this.formatEntries("pm${pm.serial}", "PersistentMap{", pm.table.keys, pm.table.values, context, depth);
+        }
         if (value is FletRuntimeError runtimeError) {
             var text = context.append("Error(");
             text = text + context.append(runtimeError.code);
@@ -1851,6 +2086,9 @@ export class FletVirtualMachine {
         }
         if (value is FletClosure) {
             return context.append("<function>");
+        }
+        if (value is FletFuture) {
+            return context.append("<future>");
         }
         if (value is FletEnumValue enumValue) {
             if (enumValue.payload.length == 0) {
@@ -1947,6 +2185,84 @@ export class FletVirtualMachine {
         return result;
     }
 
+    fun formatSequence(key: String, open: String, items: List<Any?>, close: String, context: DisplayContext, depth: Int): String {
+        if (!context.enterComposite(key)) {
+            return context.append("${open}...${close}");
+        }
+        var result = context.append(open);
+        var index = 0;
+        while (index < items.length && !context.isLimited) {
+            if (index > 0) {
+                result = result + context.append(", ");
+            }
+            if (!context.isLimited) {
+                result = result + this.displayValue(items[index], context, depth + 1);
+            }
+            index += 1;
+        }
+        if (!context.isLimited) {
+            result = result + context.append(close);
+        }
+        context.leaveComposite(key);
+        return result;
+    }
+
+    fun formatEntries(key: String, open: String, keys: List<Any?>, values: List<Any?>, context: DisplayContext, depth: Int): String {
+        if (!context.enterComposite(key)) {
+            return context.append("${open}...}");
+        }
+        var result = context.append(open);
+        var i = 0;
+        while (i < keys.length && !context.isLimited) {
+            if (i > 0) {
+                result = result + context.append(", ");
+            }
+            if (!context.isLimited) {
+                result = result + this.displayValue(keys[i], context, depth + 1);
+            }
+            if (!context.isLimited) {
+                result = result + context.append(": ");
+            }
+            if (!context.isLimited) {
+                result = result + this.displayValue(values[i], context, depth + 1);
+            }
+            i += 1;
+        }
+        if (!context.isLimited) {
+            result = result + context.append("}");
+        }
+        context.leaveComposite(key);
+        return result;
+    }
+
+    fun formatPriorityQueue(pq: FletPriorityQueue, context: DisplayContext, depth: Int): String {
+        String key = "pq${pq.identity}";
+        if (!context.enterComposite(key)) {
+            return context.append("PriorityQueue[...]");
+        }
+        var result = context.append("PriorityQueue[");
+        List<Int> order = pq.popOrderIndices();
+        var i = 0;
+        while (i < order.length && !context.isLimited) {
+            if (i > 0) {
+                result = result + context.append(", ");
+            }
+            if (!context.isLimited) {
+                Int idx = order[i];
+                result = result + this.displayValue(pq.items[idx], context, depth + 1);
+                if (!context.isLimited) {
+                    result = result + context.append(": ${pq.priorities[idx]}");
+                }
+            }
+            i += 1;
+        }
+        if (!context.isLimited) {
+            result = result + context.append("]");
+        }
+        context.leaveComposite(key);
+        return result;
+    }
+
     fun formatMap(value: FletMap, context: DisplayContext, depth: Int): String {
         String key = "m${value.identity}";
         if (!context.enterComposite(key)) {
@@ -2026,6 +2342,33 @@ export class FletVirtualMachine {
         }
         if (key is FletMap map) {
             return "m${map.identity}";
+        }
+        if (key is FletSet s) {
+            return "set${s.identity}";
+        }
+        if (key is FletDeque d) {
+            return "deq${d.identity}";
+        }
+        if (key is FletPriorityQueue pq) {
+            return "pq${pq.identity}";
+        }
+        if (key is FletSlotMap sm) {
+            return "sm${sm.identity}";
+        }
+        if (key is FletSortedSet ss) {
+            return "ss${ss.identity}";
+        }
+        if (key is FletSortedMap smap) {
+            return "smap${smap.identity}";
+        }
+        if (key is FletPersistentList pl) {
+            return "PL${pl.items.length}";
+        }
+        if (key is FletPersistentMap pm) {
+            return "PM${pm.count()}";
+        }
+        if (key is FletFuture f) {
+            return "fut${f.identity}";
         }
         if (key is FletClosure closure) {
             return "c${closure.serial}";
@@ -2171,11 +2514,357 @@ export class FletVirtualMachine {
         return null;
     }
 
-    fun executeCreateCollection(kind: Int): FletRuntimeError? {
-        if (kind >= 17 && kind <= 24) {
-            return this.refuse("FLETVM03", "The collection kind ${kind} (Set, Deque, PriorityQueue, the persistent and sorted collections, SlotMap) is not supported by this virtual machine.");
+    fun newPersistentList(items: List<Any?>): FletPersistentList {
+        return FletPersistentList(items, this.takeIdentity());
+    }
+
+    fun persistentMapSet(pm: FletPersistentMap, key: Any?, value: Any?): FletPersistentMap {
+        FletMap copy = pm.cloneTable(this.takeIdentity());
+        this.mapSet(copy, key, value);
+        return FletPersistentMap(copy, this.takeIdentity());
+    }
+
+    fun persistentMapRemove(pm: FletPersistentMap, key: Any?): FletPersistentMap {
+        if (this.mapFind(pm.table, key) < 0) {
+            return pm;
+        }
+        FletMap copy = pm.cloneTable(this.takeIdentity());
+        this.mapRemove(copy, key);
+        return FletPersistentMap(copy, this.takeIdentity());
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Futures (port of Froglet/Runtime/FletVirtualMachine.Futures.cs)
+    // ---------------------------------------------------------------------------------------------------------------
+
+    fun completeFutureValue(future: FletFuture, result: Any?) {
+        future.completed = true;
+        future.result = result;
+        for (cb in future.pending) {
+            this.scheduledTasks.add(FletScheduledTask(cb, result));
+        }
+        future.pending.clear();
+        if (result is FletEnumValue ev) {
+            if (ev.variantName == "Err") {
+                this.failedFutures.add(future);
+            }
+        }
+    }
+
+    fun attachContinuation(future: FletFuture, callback: Any?) {
+        future.observed = true;
+        if (!future.completed) {
+            future.pending.add(callback);
+            return;
+        }
+        this.scheduledTasks.add(FletScheduledTask(callback, future.result));
+    }
+
+    fun executeCreateFuture(): FletRuntimeError? {
+        this.push(FletFuture(this.takeIdentity()));
+        return null;
+    }
+
+    fun executeCompletedFuture(isErrorFlag: Int): FletRuntimeError? {
+        Any? payload = this.pop();
+        Bool isError = isErrorFlag == 1;
+        if (isError && !this.isValueAssignableTo(payload, "Error")) {
+            return this.error("FLET2033", "Future.failed needs an Error, but received ${typeNameOf(payload)}.");
+        }
+        FletFuture future = FletFuture(this.takeIdentity());
+        var variant = "Ok";
+        if (isError) {
+            variant = "Err";
+        }
+        List<Any?> payloadList = [payload];
+        FletEnumValue result = FletEnumValue("Result", variant, payloadList, this.takeSerial());
+        this.completeFutureValue(future, result);
+        this.push(future);
+        return null;
+    }
+
+    fun executeCompleteFuture(): FletRuntimeError? {
+        Any? result = this.pop();
+        Any? target = this.pop();
+        if (target is FletFuture future) {
+            if (future.completed) {
+                return this.error("FLET2031", "This Future is already complete; its completer can complete it only once.");
+            }
+            if (result is FletEnumValue ev) {
+                if (ev.enumName == "Result" && ev.payload.length == 1) {
+                    this.completeFutureValue(future, result);
+                    return null;
+                }
+            }
+            return this.error("FLET2033", "A Future is completed with a Result, but received ${typeNameOf(result)}.");
+        }
+        return this.error("FLET9040", "COMPLETE_FUTURE expects a Future.");
+    }
+
+    fun executeFutureThen(): FletRuntimeError? {
+        Any? callback = this.pop();
+        Any? target = this.pop();
+        if (target is FletFuture future) {
+            if (callback is FletClosure) {
+                this.attachContinuation(future, callback);
+                return null;
+            }
+            return this.error("FLET2028", "The continuation is not a function belonging to this runtime.");
+        }
+        return this.error("FLET2033", "await and then need a Future, but found ${typeNameOf(target)}.");
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // List.sort (port of Froglet/Runtime/FletListSort.cs: bottom-up stable merge sort)
+    // ---------------------------------------------------------------------------------------------------------------
+
+    fun sortList(list: FletList, hasComparator: Bool, comparator: Any?): FletRuntimeError? {
+        Int count = list.items.length;
+        if (!hasComparator) {
+            for (i in 0..count) {
+                Any? v = list.items[i];
+                if (!isOrderableKey(v) || (i > 0 && !areKeysComparable(v, list.items[0]))) {
+                    return this.error("FLET2508", "sort() orders numbers or Strings, one kind per List, and cannot order '${typeNameOf(v)}' ${this.toDisplayString(v)} here; give sort a comparator.");
+                }
+            }
+            if (count < 2) {
+                return null;
+            }
+            List<Any?> source = [];
+            List<Any?> target = [];
+            for (item in list.items) {
+                source.add(item);
+                target.add(null);
+            }
+            var width = 1;
+            while (width < count) {
+                var start = 0;
+                while (start < count) {
+                    Int low = start;
+                    var middle = start + width;
+                    if (middle > count) {
+                        middle = count;
+                    }
+                    var high = start + 2 * width;
+                    if (high > count) {
+                        high = count;
+                    }
+                    var left = low;
+                    var right = middle;
+                    var next = low;
+                    while (left < middle && right < high) {
+                        if (compareSortedKeys(source[left], source[right]) <= 0) {
+                            target[next] = source[left];
+                            left += 1;
+                        } else {
+                            target[next] = source[right];
+                            right += 1;
+                        }
+                        next += 1;
+                    }
+                    while (left < middle) {
+                        target[next] = source[left];
+                        left += 1;
+                        next += 1;
+                    }
+                    while (right < high) {
+                        target[next] = source[right];
+                        right += 1;
+                        next += 1;
+                    }
+                    start += 2 * width;
+                }
+                List<Any?> swap = source;
+                source = target;
+                target = swap;
+                width = width * 2;
+            }
+            for (i in 0..count) {
+                list.items[i] = source[i];
+            }
+            list.version += 1;
+            return null;
+        }
+        if (comparator is FletClosure closure) {
+            Int paramCount = this.module.functions[closure.functionId].parameters.length;
+            if (paramCount != 2) {
+                return this.error("FLET2029", "Function expects ${paramCount} argument(s), but received 2.");
+            }
+            if (count < 2) {
+                return null;
+            }
+            Int savedVersion = list.version;
+            List<Any?> source = [];
+            List<Any?> target = [];
+            for (item in list.items) {
+                source.add(item);
+                target.add(null);
+            }
+            var width = 1;
+            while (width < count) {
+                var start = 0;
+                while (start < count) {
+                    Int low = start;
+                    var middle = start + width;
+                    if (middle > count) {
+                        middle = count;
+                    }
+                    var high = start + 2 * width;
+                    if (high > count) {
+                        high = count;
+                    }
+                    var left = low;
+                    var right = middle;
+                    var next = low;
+                    while (left < middle && right < high) {
+                        List<Any?> pair = [source[left], source[right]];
+                        FletExecutionResult cmpResult = this.invokeClosure(closure, pair);
+                        if (!cmpResult.isSuccess) {
+                            return cmpResult.error;
+                        }
+                        if (list.version != savedVersion) {
+                            return this.error("FLET2504", "The List changed while sort was ordering it.");
+                        }
+                        Any? ans = cmpResult.value;
+                        if (ans is Int order) {
+                            if (order <= 0) {
+                                target[next] = source[left];
+                                left += 1;
+                            } else {
+                                target[next] = source[right];
+                                right += 1;
+                            }
+                            next += 1;
+                        } else {
+                            return this.error("FLET3002", "A sort comparator returns an Int, but this one returned '${typeNameOf(ans)}'.");
+                        }
+                    }
+                    while (left < middle) {
+                        target[next] = source[left];
+                        left += 1;
+                        next += 1;
+                    }
+                    while (right < high) {
+                        target[next] = source[right];
+                        right += 1;
+                        next += 1;
+                    }
+                    start += 2 * width;
+                }
+                List<Any?> swap = source;
+                source = target;
+                target = swap;
+                width = width * 2;
+            }
+            for (i in 0..count) {
+                list.items[i] = source[i];
+            }
+            list.version += 1;
+            return null;
+        }
+        return this.error("FLET2028", "sort expects a function fun(a, b): Int as its comparator, but received '${typeNameOf(comparator)}'.");
+    }
+
+    fun executeCreateCollection(kind: Int, sourceCount: Int): FletRuntimeError? {
+        if (sourceCount == 0) {
+            if (kind == 17) {
+                this.push(FletSet(this.takeIdentity()));
+                return null;
+            }
+            if (kind == 18) {
+                this.push(FletDeque(this.takeIdentity()));
+                return null;
+            }
+            if (kind == 19) {
+                this.push(FletPriorityQueue(this.takeIdentity()));
+                return null;
+            }
+            if (kind == 20) {
+                List<Any?> emptyItems = [];
+                this.push(FletPersistentList(emptyItems, this.takeIdentity()));
+                return null;
+            }
+            if (kind == 21) {
+                this.push(FletPersistentMap(FletMap(this.takeIdentity()), this.takeIdentity()));
+                return null;
+            }
+            if (kind == 22) {
+                this.push(FletSortedSet(this.takeIdentity()));
+                return null;
+            }
+            if (kind == 23) {
+                this.push(FletSortedMap(this.takeIdentity()));
+                return null;
+            }
+            if (kind == 24) {
+                this.push(FletSlotMap(this.takeIdentity()));
+                return null;
+            }
+        }
+        if (sourceCount == 1 && (kind == 20 || kind == 21)) {
+            Any? source = this.pop();
+            if (kind == 20) {
+                if (source is FletPersistentList existing) {
+                    this.push(existing);
+                    return null;
+                }
+                List<Any?> items = [];
+                if (source is FletList list) {
+                    for (item in list.items) {
+                        items.add(item);
+                    }
+                    this.push(FletPersistentList(items, this.takeIdentity()));
+                    return null;
+                }
+                if (source is FletSet s) {
+                    for (item in s.table.keys) {
+                        items.add(item);
+                    }
+                    this.push(FletPersistentList(items, this.takeIdentity()));
+                    return null;
+                }
+                if (source is FletDeque d) {
+                    for (i in 0..d.count) {
+                        items.add(d.getAt(i));
+                    }
+                    this.push(FletPersistentList(items, this.takeIdentity()));
+                    return null;
+                }
+                return this.error("FLET2503", "A PersistentList cannot be built from a value of type '${typeNameOf(source)}'.");
+            }
+            if (kind == 21) {
+                if (source is FletPersistentMap existing) {
+                    this.push(existing);
+                    return null;
+                }
+                if (source is FletMap m) {
+                    FletMap copy = FletMap(this.takeIdentity());
+                    for (i in 0..m.keys.length) {
+                        copy.appendEntry(m.keys[i], m.values[i], m.hashes[i]);
+                    }
+                    this.push(FletPersistentMap(copy, this.takeIdentity()));
+                    return null;
+                }
+                return this.error("FLET2503", "A PersistentMap cannot be built from a value of type '${typeNameOf(source)}'.");
+            }
         }
         return this.error("FLET9032", "Collection bytecode names a kind or a source count that no collection accepts.");
+    }
+
+    fun setContains(set: FletSet, value: Any?): Bool {
+        return this.mapFind(set.table, value) >= 0;
+    }
+
+    fun setAdd(set: FletSet, value: Any?): Bool {
+        if (this.mapFind(set.table, value) >= 0) {
+            return false;
+        }
+        this.mapSet(set.table, value, null);
+        return true;
+    }
+
+    fun setRemove(set: FletSet, value: Any?): Bool {
+        return this.mapRemove(set.table, value);
     }
 
     /// TryGetListIndex: an Int, negative counting from the end.
@@ -2216,6 +2905,48 @@ export class FletVirtualMachine {
             this.push(map.values[position]);
             return null;
         }
+        if (receiver is FletDeque deque) {
+            Int position = this.listIndex(index, deque.count);
+            if (position < 0) {
+                return this.error("FLET2501", "Deque index must be an Int within bounds.");
+            }
+            this.push(deque.getAt(position));
+            return null;
+        }
+        if (receiver is FletSlotMap slotMap) {
+            if (index is Int handle) {
+                Any? foundValue = slotMap.tryGetHandle(handle);
+                if (slotMap.lastFound) {
+                    this.push(foundValue);
+                    return null;
+                }
+            }
+            return this.error("FLET2509", "SlotMap has no live value for handle '${this.toDisplayString(index)}': it was removed, or never issued.");
+        }
+        if (receiver is FletPersistentList pl) {
+            Int position = this.listIndex(index, pl.items.length);
+            if (position < 0) {
+                return this.error("FLET2501", "PersistentList index must be an Int within bounds.");
+            }
+            this.push(pl.items[position]);
+            return null;
+        }
+        if (receiver is FletPersistentMap pm) {
+            Int position = this.mapFind(pm.table, index);
+            if (position < 0) {
+                return this.error("FLET2502", "PersistentMap does not contain key '${this.toDisplayString(index)}'.");
+            }
+            this.push(pm.table.values[position]);
+            return null;
+        }
+        if (receiver is FletSortedMap smap) {
+            Any? foundValue = smap.tryGet(index);
+            if (!smap.lastFound) {
+                return this.error("FLET2502", "SortedMap does not contain key '${this.toDisplayString(index)}'.");
+            }
+            this.push(foundValue);
+            return null;
+        }
         return this.error("FLET2503", "Type '${typeNameOf(receiver)}' does not support indexing.");
     }
 
@@ -2243,6 +2974,29 @@ export class FletVirtualMachine {
         }
         if (receiver is FletMap map) {
             this.mapSet(map, index, value);
+            return null;
+        }
+        if (receiver is FletDeque deque) {
+            Int position = this.listIndex(index, deque.count);
+            if (position < 0) {
+                return this.error("FLET2501", "Deque index must be an Int within bounds.");
+            }
+            deque.setAt(position, value);
+            return null;
+        }
+        if (receiver is FletSlotMap slotMap) {
+            if (index is Int handle) {
+                if (slotMap.setHandle(handle, value)) {
+                    return null;
+                }
+            }
+            return this.error("FLET2509", "SlotMap has no live value for handle '${this.toDisplayString(index)}': it was removed, or never issued.");
+        }
+        if (receiver is FletSortedMap smap) {
+            if (!smap.tryAccept(index)) {
+                return this.error("FLET2508", "A SortedMap orders numbers or Strings, one kind per collection, and cannot hold '${typeNameOf(index)}' ${this.toDisplayString(index)} here.");
+            }
+            smap.setEntry(index, value);
             return null;
         }
         return this.error("FLET2503", "Type '${typeNameOf(receiver)}' does not support indexed assignment.");
@@ -2310,6 +3064,34 @@ export class FletVirtualMachine {
             List<Int> mapState = [map.keys.length, map.version];
             return mapState;
         }
+        if (collection is FletSet s) {
+            List<Int> setState = [s.count(), s.version()];
+            return setState;
+        }
+        if (collection is FletDeque d) {
+            List<Int> dequeState = [d.count, d.version];
+            return dequeState;
+        }
+        if (collection is FletSlotMap sm) {
+            List<Int> slotState = [sm.count(), sm.version];
+            return slotState;
+        }
+        if (collection is FletSortedSet ss) {
+            List<Int> ssState = [ss.count(), ss.version];
+            return ssState;
+        }
+        if (collection is FletSortedMap smap) {
+            List<Int> smapState = [smap.count(), smap.version];
+            return smapState;
+        }
+        if (collection is FletPersistentList pl) {
+            List<Int> plState = [pl.count(), 0];
+            return plState;
+        }
+        if (collection is FletPersistentMap pm) {
+            List<Int> pmState = [pm.count(), 0];
+            return pmState;
+        }
         return null;
     }
 
@@ -2374,6 +3156,49 @@ export class FletVirtualMachine {
             this.push(list.items[index]);
         } else if (collection is FletMap map) {
             this.push(map.keys[index]);
+        } else if (collection is FletSet s) {
+            this.push(s.table.keys[index]);
+        } else if (collection is FletDeque d) {
+            this.push(d.getAt(index));
+        } else if (collection is FletSlotMap sm) {
+            this.push(sm.values[index]);
+        } else if (collection is FletSortedSet ss) {
+            this.push(ss.keys[index]);
+        } else if (collection is FletSortedMap smap) {
+            this.push(smap.keys[index]);
+        } else if (collection is FletPersistentList pl) {
+            this.push(pl.items[index]);
+        } else if (collection is FletPersistentMap pm) {
+            this.push(pm.table.keys[index]);
+        }
+        return null;
+    }
+
+    fun executeGetIterationValue(): FletRuntimeError? {
+        Any? expectedVersion = this.pop();
+        Any? indexValue = this.pop();
+        Any? collection = this.pop();
+        if (!(collection is FletMap) && !(collection is FletSortedMap) && !(collection is FletPersistentMap)) {
+            return this.error(
+                "FLET2503",
+                "Type '${typeNameOf(collection)}' has no values to iterate: for (key, value in …) takes a Map, SortedMap or PersistentMap.");
+        }
+        Int count = this.validateIterationVersion(collection, expectedVersion);
+        if (count < 0) {
+            FletRuntimeError? failure = this.iterationError;
+            this.iterationError = null;
+            return failure;
+        }
+        Int index = this.listIndex(indexValue, count);
+        if (index < 0) {
+            return this.error("FLET9022", "Collection bytecode contains an invalid iteration index.");
+        }
+        if (collection is FletMap map) {
+            this.push(map.values[index]);
+        } else if (collection is FletSortedMap smap) {
+            this.push(smap.values[index]);
+        } else if (collection is FletPersistentMap pm) {
+            this.push(pm.table.values[index]);
         }
         return null;
     }
@@ -2448,7 +3273,7 @@ export class FletVirtualMachine {
     fun executeCreateIndexReference(): FletRuntimeError? {
         Any? index = this.pop();
         Any? receiver = this.pop();
-        if (!(receiver is FletList) && !(receiver is FletMap)) {
+        if (!(receiver is FletList) && !(receiver is FletMap) && !(receiver is FletDeque) && !(receiver is FletSlotMap) && !(receiver is FletSortedMap)) {
             return this.error("FLET2503", "Type '${typeNameOf(receiver)}' does not support indexed assignment.");
         }
         FletReference reference = FletReference(referenceIndex(), 0);

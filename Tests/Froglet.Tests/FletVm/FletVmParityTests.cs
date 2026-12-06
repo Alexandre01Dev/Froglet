@@ -27,18 +27,6 @@ public sealed class FletVmParityTests
     /// <summary>The corpus programs the port refuses, with the refusal code each ends with.</summary>
     private static readonly IReadOnlyDictionary<string, string> Refused = new Dictionary<string, string>
     {
-        ["collections-persistent"] = "FLETVM03",
-        ["collections-priority-queue"] = "FLETVM03",
-        ["collections-slot-map"] = "FLETVM03",
-        ["collections-sorted"] = "FLETVM03",
-        ["collections-stack-set-deque"] = "FLETVM03",
-        ["example-ds-deque-maze-bfs"] = "FLETVM03",
-        ["example-ds-map-set-words"] = "FLETVM03",
-        ["example-ds-persistent-history"] = "FLETVM03",
-        ["example-ds-priority-queue-routes"] = "FLETVM03",
-        ["example-ds-slot-map-entities"] = "FLETVM03",
-        ["example-ds-sorted-map-race"] = "FLETVM03",
-        ["stdlib-collections"] = "FLETVM03",
         // Workers are a host facility a sandboxed mod does not get.
         ["example-workers-move"] = "FLETVM02",
     };
@@ -90,16 +78,60 @@ public sealed class FletVmParityTests
     /// that names the opcode, never a crash or a wrong result.
     /// </summary>
     [Fact]
-    public void AnUnsupportedOpcodeIsRefusedByName()
+    public void AsyncAndFuturesRunAsOnTheCSharpMachine()
     {
-        string source = "Future<Int> f = Future.resolved(3);\nprint(\"before\");\n";
-        (string expected, string bytecodePath) = PrepareSource("future-refused", source);
+        string source = """
+            async fun addOne(x: Int): Int {
+                Int v = await Future.resolved(x);
+                return v + 1;
+            }
+            async fun run(): Void {
+                Int a = await addOne(41);
+                print("got", a);
+                Future<Int> f = Future.resolved(10);
+                f.then(fun(r: Result<Int, Error>): Void {
+                    match (r) {
+                        Ok(n) => { print("then", n); }
+                        Err(e) => { print("err", e.code); }
+                    }
+                });
+            }
+            run().detach();
+            """;
+        (string expected, string bytecodePath) = PrepareSource("async-futures", source);
         try
         {
-            string actual = VmPort.Value.Run(bytecodePath);
-            Assert.StartsWith("#fletvm-error FLETVM01: The opcode '", actual);
-            Assert.Contains("is not supported by this virtual machine.", actual);
-            Assert.NotEqual(expected, actual);
+            AssertSameRun("async-futures", expected, VmPort.Value.Run(bytecodePath));
+            AssertSameRun("async-futures", expected, IlPort.Value.Run(bytecodePath));
+        }
+        finally
+        {
+            File.Delete(bytecodePath);
+        }
+    }
+
+    [Fact]
+    public void ListSortAndCoreStdlibRunAsOnTheCSharpMachine()
+    {
+        string source = """
+            var nums = [5, 1, 4, 2, 3];
+            nums.sort();
+            print(nums);
+            nums.sort(fun(a: Int, b: Int): Int { return b - a; });
+            print(nums);
+            nums.resize(7, 0);
+            print(nums);
+            nums.truncate(3);
+            print(nums);
+            print(3.14159.toFixed(2), (7).toFixed(1));
+            var bytes = toUtf8("héllo");
+            print(bytes.length, "héllo".utf8Length, fromUtf8(bytes));
+            """;
+        (string expected, string bytecodePath) = PrepareSource("sort-and-stdlib", source);
+        try
+        {
+            AssertSameRun("sort-and-stdlib", expected, VmPort.Value.Run(bytecodePath));
+            AssertSameRun("sort-and-stdlib", expected, IlPort.Value.Run(bytecodePath));
         }
         finally
         {

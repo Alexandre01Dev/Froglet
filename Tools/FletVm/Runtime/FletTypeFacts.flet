@@ -2,7 +2,7 @@
 // FletNumericType.cs) that a running program asks: what a type name says, and whether one type is assignable to
 // another. Whether a value is assignable needs the module (a closure's function, a record's definition) and lives in
 // FletVirtualMachine.flet, as C#'s IsUnresolvedRuntimeValueAssignableTo does in FletVirtualMachine.Records.cs.
-import Runtime.Values.{FletList, FletMap, FletObject, FletEnumValue, FletRecordValue, FletClosure, FletReference, FletRuntimeError};
+import Runtime.Values.{FletList, FletMap, FletSet, FletDeque, FletPriorityQueue, FletSlotMap, FletSortedSet, FletSortedMap, FletPersistentList, FletPersistentMap, FletFuture, FletObject, FletEnumValue, FletRecordValue, FletClosure, FletReference, FletRuntimeError};
 import Runtime.Length.{FletLength, FletLengthUnit};
 import Bytecode.FletClass.{FletClass};
 import Bytecode.FletEnum.{FletRecordDefinition};
@@ -32,6 +32,33 @@ export fun typeNameOf(value: Any?): String {
     }
     if (value is FletMap) {
         return "Map";
+    }
+    if (value is FletSet) {
+        return "Set";
+    }
+    if (value is FletDeque) {
+        return "Deque";
+    }
+    if (value is FletPriorityQueue) {
+        return "PriorityQueue";
+    }
+    if (value is FletSlotMap) {
+        return "SlotMap";
+    }
+    if (value is FletSortedSet) {
+        return "SortedSet";
+    }
+    if (value is FletSortedMap) {
+        return "SortedMap";
+    }
+    if (value is FletPersistentList) {
+        return "PersistentList";
+    }
+    if (value is FletPersistentMap) {
+        return "PersistentMap";
+    }
+    if (value is FletFuture) {
+        return "Future";
     }
     if (value is FletRuntimeError) {
         return "Error";
@@ -397,6 +424,14 @@ export fun isTypeAssignableTo(sourceTypeName: String, targetTypeName: String): B
     if (sourceEntry != null && targetEntry != null) {
         return sourceEntry[0] == targetEntry[0] && sourceEntry[1] == targetEntry[1];
     }
+    Bool? collectionAssignable = collectionAssignability(sourceTypeName, targetTypeName);
+    if (collectionAssignable != null) {
+        return collectionAssignable;
+    }
+    Bool? futureAssignable = futureAssignability(sourceTypeName, targetTypeName);
+    if (futureAssignable != null) {
+        return futureAssignable;
+    }
     if (targetTypeName == "Number") {
         return isNumericType(sourceTypeName);
     }
@@ -407,6 +442,68 @@ export fun isTypeAssignableTo(sourceTypeName: String, targetTypeName: String): B
     }
     if (targetTypeName == "Void") {
         return sourceTypeName == "Null";
+    }
+    return false;
+}
+
+fun collectionAssignability(sourceTypeName: String, targetTypeName: String): Bool? {
+    List<String> elementNames = ["Set", "Deque", "PriorityQueue", "PersistentList", "SortedSet", "SlotMap"];
+    for (name in elementNames) {
+        Bool sourceMatches = sourceTypeName == name || genericArguments(sourceTypeName, name, 1) != null;
+        Bool targetMatches = targetTypeName == name || genericArguments(targetTypeName, name, 1) != null;
+        if (sourceMatches && targetMatches) {
+            if (sourceTypeName == name || targetTypeName == name) {
+                return true;
+            }
+            List<String>? sArgs = genericArguments(sourceTypeName, name, 1);
+            List<String>? tArgs = genericArguments(targetTypeName, name, 1);
+            if (sArgs != null && tArgs != null) {
+                if (name == "PersistentList") {
+                    return isTypeAssignableTo(sArgs[0], tArgs[0]);
+                }
+                return sArgs[0] == tArgs[0];
+            }
+            return false;
+        }
+    }
+    List<String> keyedNames = ["PersistentMap", "SortedMap"];
+    for (name in keyedNames) {
+        Bool sourceMatches = sourceTypeName == name || genericArguments(sourceTypeName, name, 2) != null;
+        Bool targetMatches = targetTypeName == name || genericArguments(targetTypeName, name, 2) != null;
+        if (sourceMatches && targetMatches) {
+            if (sourceTypeName == name || targetTypeName == name) {
+                return true;
+            }
+            List<String>? sArgs = genericArguments(sourceTypeName, name, 2);
+            List<String>? tArgs = genericArguments(targetTypeName, name, 2);
+            if (sArgs != null && tArgs != null) {
+                if (name == "PersistentMap") {
+                    return sArgs[0] == tArgs[0] && isTypeAssignableTo(sArgs[1], tArgs[1]);
+                }
+                return sArgs[0] == tArgs[0] && sArgs[1] == tArgs[1];
+            }
+            return false;
+        }
+    }
+    return null;
+}
+
+fun futureAssignability(sourceTypeName: String, targetTypeName: String): Bool? {
+    Bool sourceIsFuture = sourceTypeName == "Future" || genericArguments(sourceTypeName, "Future", 1) != null;
+    Bool targetIsFuture = targetTypeName == "Future" || genericArguments(targetTypeName, "Future", 1) != null;
+    if (!sourceIsFuture && !targetIsFuture) {
+        return null;
+    }
+    if (!sourceIsFuture || !targetIsFuture) {
+        return false;
+    }
+    if (sourceTypeName == "Future" || targetTypeName == "Future") {
+        return true;
+    }
+    List<String>? sArgs = genericArguments(sourceTypeName, "Future", 1);
+    List<String>? tArgs = genericArguments(targetTypeName, "Future", 1);
+    if (sArgs != null && tArgs != null) {
+        return isTypeAssignableTo(sArgs[0], tArgs[0]);
     }
     return false;
 }
