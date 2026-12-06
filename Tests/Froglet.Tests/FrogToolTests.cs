@@ -802,6 +802,185 @@ public sealed class FrogToolTests : IDisposable
         Assert.Equal(["say"], hit.Commands);
     }
 
+    [Fact(Timeout = Timeout)]
+    public async Task EachWayAnUpdateReachesFurtherAsksAgainOnItsOwn()
+    {
+        FrogFolderRegistry registry = Registry();
+        // A capability without a sandbox entry is asked about at install.
+        await Publish(registry, Tool("alice.bare", "1.0.0", Echo, capabilities: "env"));
+        FrogToolPaths paths = Paths();
+        FrogToolPlan bare = await FrogToolInstaller.PrepareAsync(Request(paths, registry, "alice.bare", "^1.0.0"));
+        Assert.True(bare.NeedsConsent);
+        FrogToolInstaller.Discard(bare);
+
+        await Publish(registry, Tool("alice.env", "1.0.0", Echo, capabilities: "env", sandbox: "env = [\"HOME\"]"));
+        RecordingLaunchers launchers = new();
+        FrogToolInstaller.Commit(await FrogToolInstaller.PrepareAsync(Request(paths, registry, "alice.env", "^1.0.0")), launchers);
+
+        async Task<FrogToolPlan> Update(string version, string capabilities, string sandbox, string commands)
+        {
+            await Publish(registry, Tool("alice.env", version, Echo, capabilities: capabilities, sandbox: sandbox, commands: commands));
+            return await FrogToolInstaller.PrepareAsync(Request(paths, registry, "alice.env", null, update: true));
+        }
+
+        // Only a command.
+        FrogToolPlan command = await Update("1.1.0", "env", "env = [\"HOME\"]", "say = main\n    say2 = main");
+        Assert.True(command.NeedsConsent);
+        Assert.Empty(command.AddedCapabilities);
+        Assert.Empty(command.AddedSandbox);
+        Assert.Equal(["say2"], command.AddedCommands.Select(added => added.Name));
+        Assert.Empty(command.RemovedCommands);
+        FrogToolInstaller.Discard(command);
+        // Only a sandbox entry.
+        FrogToolPlan sandbox = await Update("1.2.0", "env", "env = [\"HOME\", \"PATH\"]", "say = main");
+        Assert.True(sandbox.NeedsConsent);
+        Assert.Empty(sandbox.AddedCapabilities);
+        Assert.Empty(sandbox.AddedCommands);
+        FrogToolInstaller.Discard(sandbox);
+        // Only a capability.
+        FrogToolPlan capability = await Update("1.3.0", "env, net", "env = [\"HOME\"]", "say = main");
+        Assert.True(capability.NeedsConsent);
+        Assert.Equal(["net"], capability.AddedCapabilities);
+        Assert.Empty(capability.AddedSandbox);
+        Assert.Empty(capability.AddedCommands);
+        FrogToolInstaller.Discard(capability);
+        // A command renamed: one added, one removed.
+        FrogToolPlan renamed = await Update("1.4.0", "env", "env = [\"HOME\"]", "talk = main");
+        Assert.True(renamed.NeedsConsent);
+        Assert.Equal(["talk"], renamed.AddedCommands.Select(added => added.Name));
+        Assert.Equal(["say"], renamed.RemovedCommands.Select(removed => removed.Name));
+        FrogToolInstaller.Discard(renamed);
+    }
+
+    [Fact(Timeout = Timeout)]
+    public Task TheTrustAndConsentFilesTakeOnlyWellFormedHashesNamesAndProjects() => Run(() =>
+    {
+        string good = "sha256:" + new string('a', 64);
+        string[] bad =
+        [
+            "sha256:" + new string('g', 64), "sha256:g" + new string('a', 63), "sha256:" + new string('A', 64),
+            "sha512:" + new string('a', 64), "sha256:" + new string('a', 63), good + "a",
+        ];
+        FrogNativeConsent consent = new();
+        FrogProjectToolTrust trust = new();
+        string project = Path.Combine(_root, "p");
+        foreach (string hash in bad)
+        {
+            Assert.Throws<ArgumentException>(() => consent.Add("alice.native", hash));
+            Assert.Throws<ArgumentException>(() => trust.Record(project, "alice.fmt", new FrogProjectToolRecord(hash, good, ["fmt"])));
+            Assert.Throws<ArgumentException>(() => trust.Record(project, "alice.fmt", new FrogProjectToolRecord(good, hash, ["fmt"])));
+        }
+        Assert.Throws<ArgumentException>(() => consent.Add("Not A Name", good));
+        Assert.Throws<ArgumentException>(() => trust.Record(project, "Not A Name", new FrogProjectToolRecord(good, good, ["fmt"])));
+        // One bad command among good ones is enough.
+        Assert.Throws<ArgumentException>(() => trust.Record(project, "alice.fmt", new FrogProjectToolRecord(good, good, ["fmt", "Bad Name"])));
+        Assert.Empty(trust.Projects);
+
+        // A project folder is one key, the case of its letters ignored where the file system ignores it.
+        trust.Record(project, "alice.fmt", new FrogProjectToolRecord(good, good, ["fmt"]));
+        trust.Record(project, "alice.lint", new FrogProjectToolRecord(good, good, ["lint"]));
+        Assert.Equal(OperatingSystem.IsWindows(), trust.Find(project.ToUpperInvariant(), "alice.fmt") is not null);
+        // Forgetting a tool keeps the others; forgetting them all forgets the project.
+        trust.Keep(project, ["alice.lint"]);
+        Assert.Null(trust.Find(project, "alice.fmt"));
+        Assert.NotNull(trust.Find(project, "alice.lint"));
+        trust.Keep(Path.Combine(_root, "never-recorded"), []);
+        trust.Keep(project, []);
+        Assert.Empty(trust.Projects);
+
+        // A name answers when any project that still exists declares it, not only when all do.
+        string first = Path.Combine(_root, "first");
+        string second = Path.Combine(_root, "second");
+        string gone = Path.Combine(_root, "gone");
+        foreach (string folder in new[] { first, second })
+        {
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, FletProjectManifest.DefaultFileName), "project bob.app {\n}\n");
+        }
+        trust.Record(first, "alice.fmt", new FrogProjectToolRecord(good, good, ["fmt"]));
+        trust.Record(first, "alice.lint", new FrogProjectToolRecord(good, good, ["lint"]));
+        trust.Record(second, "alice.other", new FrogProjectToolRecord(good, good, ["other"]));
+        trust.Record(gone, "alice.ghost", new FrogProjectToolRecord(good, good, ["ghost"]));
+        Assert.True(trust.AnyProjectAnswers("fmt"));
+        Assert.True(trust.AnyProjectAnswers("lint"));
+        Assert.True(trust.AnyProjectAnswers("other"));
+        Assert.False(trust.AnyProjectAnswers("ghost"));
+
+        // A command list holding anything but strings is malformed.
+        FrogToolPaths paths = Paths();
+        Directory.CreateDirectory(paths.Tools);
+        File.WriteAllText(FrogProjectToolTrust.PathIn(paths),
+            "{\"formatVersion\": 1, \"projects\": {\"" + System.Text.Json.JsonEncodedText.Encode(first) + "\": {\"alice.fmt\": " +
+            "{\"lock\": \"" + good + "\", \"fingerprint\": \"" + good + "\", \"commands\": [\"fmt\", 1]}}}}");
+        Assert.Throws<FrogPackageException>(() => FrogProjectToolTrust.Load(paths));
+        File.WriteAllText(paths.CommandsIndex, "{\"commands\": {}, \"shims\": [\"pond\", 1]}");
+        Assert.Throws<FrogPackageException>(() => FrogToolIndex.Load(paths));
+    });
+
+    [Fact(Timeout = Timeout)]
+    public Task TheFingerprintCoversTheManifestTheLockAndEveryFilesName() => Run(() =>
+    {
+        string folder = Path.Combine(_root, "tool");
+        Directory.CreateDirectory(Path.Combine(folder, "commands"));
+        File.WriteAllText(Path.Combine(folder, FletProjectManifest.DefaultFileName), "project a {\n}\n");
+        File.WriteAllText(Path.Combine(folder, FletPackageLayout.LockFileName), "{}");
+        File.WriteAllText(Path.Combine(folder, "commands", "a.flet"), "x");
+        File.WriteAllText(Path.Combine(folder, "commands", "b.flet"), "y");
+        string start = FrogToolPolicy.Fingerprint(folder);
+        Assert.Equal(start, FrogToolPolicy.Fingerprint(folder));
+
+        File.WriteAllText(Path.Combine(folder, FletProjectManifest.DefaultFileName), "project b {\n}\n");
+        string manifest = FrogToolPolicy.Fingerprint(folder);
+        Assert.NotEqual(start, manifest);
+        File.WriteAllText(Path.Combine(folder, FletPackageLayout.LockFileName), "{ }");
+        string lockChanged = FrogToolPolicy.Fingerprint(folder);
+        Assert.NotEqual(manifest, lockChanged);
+        // The same contents under other names: another fingerprint.
+        File.Move(Path.Combine(folder, "commands", "b.flet"), Path.Combine(folder, "commands", "c.flet"));
+        string renamed = FrogToolPolicy.Fingerprint(folder);
+        Assert.NotEqual(lockChanged, renamed);
+        // Contents moved from one name to the next (the names and the bytes alone are the same): another fingerprint.
+        File.WriteAllText(Path.Combine(folder, "commands", "a.flet"), "xy");
+        File.WriteAllText(Path.Combine(folder, "commands", "c.flet"), "");
+        string shifted = FrogToolPolicy.Fingerprint(folder);
+        File.WriteAllText(Path.Combine(folder, "commands", "a.flet"), "x");
+        File.WriteAllText(Path.Combine(folder, "commands", "c.flet"), "y");
+        Assert.Equal(renamed, FrogToolPolicy.Fingerprint(folder));
+        Assert.NotEqual(renamed, shifted);
+    });
+
+    [Fact(Timeout = Timeout)]
+    public async Task AProjectToolWithoutItsReceiptIsNotReadyAndAReinstallKeepsItsDataOnly()
+    {
+        FrogFolderRegistry registry = Registry();
+        await Publish(registry, Tool("alice.fmt", "1.0.0", Echo, commands: "fmt = main"));
+        string project = Path.Combine(_root, "app");
+        Directory.CreateDirectory(project);
+        FletProjectDependency declared = Package("project bob.app {\n    tools { alice.fmt = \"^1.0.0\" }\n}\n").Tools[0];
+        FrogProjectToolRequest Request(FletDependencyLock? locked, bool reinstall) => new()
+        {
+            ProjectDirectory = project, Tool = declared, Locked = locked, Registry = registry,
+            Cache = new FrogCache(Path.Combine(_root, "cache")), Reinstall = reinstall,
+        };
+        FrogProjectTool done = await FrogProjectTools.InstallAsync(Request(null, false));
+        Assert.Throws<FrogPackageException>(() => FrogProjectTools.Folder(project, "Not A Name"));
+
+        string data = Path.Combine(done.Folder, "data");
+        Directory.CreateDirectory(data);
+        File.WriteAllText(Path.Combine(data, "kept.txt"), "kept");
+        File.WriteAllText(Path.Combine(done.Folder, "planted.txt"), "planted");
+        FrogProjectTool again = await FrogProjectTools.InstallAsync(Request(done.Lock, true));
+        Assert.NotNull(again.Report);
+        Assert.Equal("kept", File.ReadAllText(Path.Combine(data, "kept.txt")));
+        Assert.False(File.Exists(Path.Combine(done.Folder, "planted.txt")));
+        string tools = Path.GetDirectoryName(done.Folder)!;
+        Assert.Equal([done.Folder], Directory.GetDirectories(tools));
+
+        File.Delete(Path.Combine(done.Folder, FrogToolReceipt.FileName));
+        Assert.False(FrogProjectTools.IsReady(project, "alice.fmt", done.Lock));
+        Assert.Null(FrogProjectTools.ReadReceipt(project, "alice.fmt"));
+    }
+
     // ───────────────────────────── helpers ─────────────────────────────
 
     private const string Echo = "export fun main(args: List<String>): Int {\n    return args.length\n}\n";
