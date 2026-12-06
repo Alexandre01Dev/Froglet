@@ -139,6 +139,70 @@ public sealed class IlFallbackClassificationTests
     }
 
     [Fact]
+    public void CompileModule_RefusalOfEveryMode_IsLoweredOnce()
+    {
+        // An async function is refused with or without the generated types, so the unrefined lowering is not
+        // run a second time only to refuse it again.
+        FletCompilationResult compilation = Compile(
+            """
+            async fun ready(): Int { return 1; }
+            var result = ready();
+            """);
+
+        FletIlModuleCompilationResult ilCompilation = new FletIlCompiler(compilation.Module!).CompileModule();
+
+        Assert.False(ilCompilation.IsSuccess);
+        Assert.Equal(FletIlFallbackCode.AsyncUnsupported, ilCompilation.Reason!.Code);
+        Assert.Equal(1, FletIlCompiler.LastCompilationPasses);
+        Assert.Null(FletIlCompiler.LastRefinementFailure);
+    }
+
+    [Fact]
+    public void CompileModule_RefusalThatMayDependOnTypes_IsLoweredAgainUnrefined()
+    {
+        FletCompilationResult compilation = Compile(
+            """
+            fun boom(code: Int): Int {
+                throw Error(code, "boom");
+            }
+
+            var result = boom(1);
+            """);
+
+        FletIlModuleCompilationResult ilCompilation = new FletIlCompiler(compilation.Module!).CompileModule();
+
+        Assert.False(ilCompilation.IsSuccess);
+        Assert.Equal(FletIlFallbackCode.RuntimeTypeCheckUnprovable, ilCompilation.Reason!.Code);
+        Assert.Equal(2, FletIlCompiler.LastCompilationPasses);
+        Assert.NotNull(FletIlCompiler.LastRefinementFailure);
+    }
+
+    [Fact]
+    public void OnlyRefusalsBlindToNominalTypesSkipTheUnrefinedLowering()
+    {
+        // A conversion between nominal types, a type the inference could not settle or a merge it could not
+        // join may succeed without the generated types, so each of those still goes through the unrefined
+        // lowering; only these are refused the same way in both.
+        FletIlFallbackCode[] skipped = Enum.GetValues<FletIlFallbackCode>()
+            .Where(FletIlCompiler.IsRefusedInEveryMode)
+            .ToArray();
+
+        Assert.Equal(
+            [
+                FletIlFallbackCode.RootFunctionNotFound, FletIlFallbackCode.RootFunctionAmbiguous,
+                FletIlFallbackCode.UnsupportedOpcode, FletIlFallbackCode.UnsupportedConstantKind,
+                FletIlFallbackCode.AsyncUnsupported,
+                FletIlFallbackCode.FunctionTooLarge, FletIlFallbackCode.InvalidJumpTarget
+            ],
+            skipped);
+        Assert.False(FletIlCompiler.IsRefusedInEveryMode(FletIlFallbackCode.CallArgumentTypeMismatch));
+        Assert.False(FletIlCompiler.IsRefusedInEveryMode(FletIlFallbackCode.ReturnTypeMismatch));
+        Assert.False(FletIlCompiler.IsRefusedInEveryMode(FletIlFallbackCode.FieldStoreTypeMismatch));
+        Assert.False(FletIlCompiler.IsRefusedInEveryMode(FletIlFallbackCode.ControlFlowStackMismatch));
+        Assert.False(FletIlCompiler.IsRefusedInEveryMode(FletIlFallbackCode.ClosureUnsupported));
+    }
+
+    [Fact]
     public void CompileModule_RejectedCallee_PreservesRootCauseCode()
     {
         FletCompilationResult compilation = Compile(

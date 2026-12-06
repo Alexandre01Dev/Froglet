@@ -111,25 +111,34 @@ public sealed class FletIlCompiler
     [ThreadStatic]
     internal static string? LastRefinementFailure;
 
+    /// <summary>How many lowerings the last compilation on this thread ran: one, or two when it fell back to the unrefined one.</summary>
+    [ThreadStatic]
+    internal static int LastCompilationPasses;
+
     /// <summary>
     /// Compiles with the generated types first — records as structs, values typed by their contracts — and,
     /// should any function not lower that way or the emission fail, compiles again exactly as the IL tier
-    /// always has. A refinement can therefore make a module faster but never make it fall back to the VM.
+    /// always has. A refinement can therefore make a module faster but never make it fall back to the VM. A
+    /// refusal the unrefined lowering would repeat (<see cref="IsRefusedInEveryMode"/>) is returned at once.
     /// </summary>
     private TResult CompileRefinedFirst<TResult>(Func<IlGeneratedTypes?, TResult> compile, Func<TResult, bool> succeeded)
     {
         LastRefinementFailure = null;
+        LastCompilationPasses = 1;
         try
         {
             TResult refined = compile(IlGeneratedTypes.Create(_module));
             if (succeeded(refined))
                 return refined;
-            LastRefinementFailure = refined switch
+            FletIlFallbackReason? reason = refined switch
             {
-                FletIlModuleCompilationResult module => module.FailureReason,
-                FletIlCompilationResult function => function.FailureReason,
+                FletIlModuleCompilationResult module => module.Reason,
+                FletIlCompilationResult function => function.Reason,
                 _ => null
-            } ?? "refined lowering failed";
+            };
+            if (reason is not null && IsRefusedInEveryMode(reason.Code))
+                return refined;
+            LastRefinementFailure = reason?.ToString() ?? "refined lowering failed";
         }
         catch (Exception exception) when (exception is InvalidOperationException or NotSupportedException or
                                               TypeLoadException or ArgumentException or BadImageFormatException)
@@ -137,8 +146,23 @@ public sealed class FletIlCompiler
             LastRefinementFailure = exception.ToString();
         }
         ReportAbandonedRefinement(LastRefinementFailure);
+        LastCompilationPasses = 2;
         return compile(null);
     }
+
+    /// <summary>
+    /// Whether the unrefined lowering refuses <paramref name="code"/> exactly as the refined one does, so that
+    /// compiling again without the generated types would only repeat the refusal: an opcode or constant the IL
+    /// tier never lowers, an async function, a function too large to infer, a jump out of its body, a root that is
+    /// missing or ambiguous. None depends on the nominal types; a refusal that may (a conversion, a type the
+    /// inference could not settle, a closure found through the receiver's class) still goes through the unrefined
+    /// lowering.
+    /// </summary>
+    internal static bool IsRefusedInEveryMode(FletIlFallbackCode code) => code is
+        FletIlFallbackCode.RootFunctionNotFound or FletIlFallbackCode.RootFunctionAmbiguous or
+        FletIlFallbackCode.UnsupportedOpcode or FletIlFallbackCode.UnsupportedConstantKind or
+        FletIlFallbackCode.AsyncUnsupported or
+        FletIlFallbackCode.FunctionTooLarge or FletIlFallbackCode.InvalidJumpTarget;
 
     /// <summary>
     /// With <c>FROGLET_IL_TRACE</c> set, says on stderr why the refined compilation was abandoned. Abandoning it keeps
