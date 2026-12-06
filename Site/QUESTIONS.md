@@ -19,12 +19,12 @@ chosen; examples run on a separate origin (`runOrigin`); links stay relative.
 The user had no preference ("le mieux je ne sais pas"). **Decision**: in the froglet repository, folder `Site/`,
 so each tagged Froglet version carries the documentation of that version; frog-site links to it.
 
-## S4. Versions — answered, tag not yet created
+## S4. Versions — answered, tag created
 
 **Answer (2026-12-06)**: put a version tag on the language. Proposed: tag `frog-v0.1.0` (the installers' naming,
 `frog-v<version>`, and the version `frog` reports) on froglet `main` as it stands when the user confirms. The site
-then documents 0.1.0 and marks later work "unreleased" or "upcoming". Creating the tag waits for the user's
-confirmation of the number and the commit. Note: the NuGet packages say 0.2.0-preview.1 and the editor extensions
+then documents 0.1.0 and marks later work "unreleased" or "upcoming". The user confirmed: tag `frog-v0.1.0` on
+07906f3e, created 2026-12-06. Note: the NuGet packages say 0.2.0-preview.1 and the editor extensions
 0.9.0; they keep their own numbers.
 
 ## S5. Features that are only on a branch — answered
