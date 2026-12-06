@@ -68,13 +68,16 @@ public sealed class FrogCredentials
                 !document.RootElement.TryGetProperty("registries", out JsonElement registries) ||
                 registries.ValueKind != JsonValueKind.Object)
                 throw new FormatException("expected { \"registries\": { \"<address>\": { \"token\": \"…\" } } }");
+            int entry = 0;
             foreach (JsonProperty registry in registries.EnumerateObject())
             {
+                entry++;
                 if (tokens.Count >= MaxEntries)
                     throw new FormatException("too many registries");
-                string? address = FrogRegistryAddress.Normalize(registry.Name, out string? error);
+                // Not quoted: a damaged file may hold a token where an address should be.
+                string? address = FrogRegistryAddress.Normalize(registry.Name, out _);
                 if (address is null || address != registry.Name)
-                    throw new FormatException($"'{FrogRegistryAddress.Redact(registry.Name)}' is not a normalised registry address ({error ?? "write it as frog login does"})");
+                    throw new FormatException($"registry number {entry} is not a normalised registry address (write it as frog login does)");
                 if (registry.Value.ValueKind != JsonValueKind.Object ||
                     !registry.Value.TryGetProperty("token", out JsonElement token) || token.ValueKind != JsonValueKind.String)
                     throw new FormatException($"the entry of {address} needs a \"token\" string");
@@ -88,8 +91,15 @@ public sealed class FrogCredentials
         }
         catch (Exception exception) when (exception is JsonException or FormatException or InvalidOperationException)
         {
-            // The message never quotes the file's content: it may hold tokens.
-            throw new FrogPackageException($"The credentials file {FrogPaths.Display(path)} is invalid: {exception.Message}.",
+            // The message never quotes the file's content: it may hold tokens. System.Text.Json's own messages do quote
+            // what they read (an unquoted token is "an invalid JSON literal"), so only its position is kept.
+            string reason = exception switch
+            {
+                JsonException json => $"it is not valid JSON (line {json.LineNumber + 1}, byte {json.BytePositionInLine + 1})",
+                FormatException format => format.Message,
+                _ => "it is not the shape frog writes"
+            };
+            throw new FrogPackageException($"The credentials file {FrogPaths.Display(path)} is invalid: {reason}.",
                 "Fix it, or delete it and run frog login again.");
         }
     }

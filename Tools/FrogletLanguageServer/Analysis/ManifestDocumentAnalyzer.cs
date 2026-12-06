@@ -256,10 +256,36 @@ public sealed class ManifestDocumentAnalyzer : IDocumentLanguageAnalyzer
                 .ToArray();
         }
         if (chain.Count == 2 && owner == "dependencies")
+        {
+            // After 'registry =': the names this manifest declares under registries.
+            if (AfterRegistryKey(document.Content, offset))
+            {
+                return block.Entries.Where(entry => entry.Key.Text == "registries").SelectMany(entry => entry.Entries)
+                    .Select(entry => new LanguageCompletion(entry.Key.Text, CompletionEntryKind.Module, "a registry this project declares"))
+                    .DistinctBy(completion => completion.Label).ToArray();
+            }
             return NestedKeys[Dependency].Select(key => new LanguageCompletion(key.Key, CompletionEntryKind.Property, Documentation: key.Meaning)).ToArray();
+        }
         if (NestedKeys.TryGetValue(owner, out (string Key, string Meaning)[]? keys))
             return keys.Select(key => new LanguageCompletion(key.Key, CompletionEntryKind.Property, Documentation: key.Meaning)).ToArray();
         return [];
+    }
+
+    /// <summary>Whether the text just before <paramref name="offset"/> is <c>registry =</c> and perhaps the start of a name.</summary>
+    private static bool AfterRegistryKey(string text, int offset)
+    {
+        int position = Math.Min(offset, text.Length);
+        while (position > 0 && (char.IsAsciiLetterOrDigit(text[position - 1]) || text[position - 1] is '_' or '-'))
+            position--;
+        while (position > 0 && text[position - 1] is ' ' or '\t')
+            position--;
+        if (position == 0 || text[position - 1] != '=')
+            return false;
+        position--;
+        while (position > 0 && text[position - 1] is ' ' or '\t')
+            position--;
+        return position >= "registry".Length && text.AsSpan(position - "registry".Length, "registry".Length).SequenceEqual("registry") &&
+               (position == "registry".Length || !char.IsAsciiLetterOrDigit(text[position - "registry".Length - 1]));
     }
 
     private static bool LooksEmpty(string text) =>

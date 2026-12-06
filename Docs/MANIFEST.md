@@ -183,7 +183,7 @@ guess which one the project means.
 ## 8. Editor support
 
 The language server analyses `project.pad` (and `froglet.fletproj`) itself: diagnostics with exact spans, completion of keys (by
-position: top level, `dependencies`, a dependency's block (`version`, `registry`, `path`), `native <lib>`, `app`, a platform), of values with a fixed set (`edition`,
+position: top level, `dependencies`, a dependency's block (`version`, `registry`, `path`), `native <lib>`, `app`, a platform), of the registry names `registries` declares after `registry =`, of values with a fixed set (`edition`,
 `capabilities`, `forbid`, platforms, capability names, settings choices), hover on keys (their meaning and the line
 they replace), and the quick fix of §5. The VS Code grammar `froglet-project.tmLanguage.json` highlights both formats.
 The editors register the language `froglet-project` for `project.pad`, any `*.pad` and `froglet.fletproj`, with the frog

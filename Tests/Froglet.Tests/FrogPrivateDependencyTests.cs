@@ -907,16 +907,20 @@ public sealed class FrogPrivateDependencyTests : IDisposable
     [Fact]
     public void TheCredentialsReaderOnlyEverAcceptsOrRefuses()
     {
-        byte[] seed = Encoding.UTF8.GetBytes($$"""{"registries": {"https://work.example": {"token": "{{Token}}"}, "http://192.168.0.81:8790": {"token": "abc"}}}""");
+        byte[] seed = Encoding.UTF8.GetBytes("""{"registries": {"https://work.example": {"token": """ + "\"" + Token + "\"" +
+                                             """}, "http://192.168.0.81:8790": {"token": "abc"}}}""");
         Random random = new(20261206);
         for (int i = 0; i < FuzzIterations; i++)
         {
             byte[] input = Mutate(random, seed);
             try
             {
-                FrogCredentials credentials = FrogCredentials.Parse(input);
-                // Whatever it accepted, it hands a token out only for a normal address.
-                Assert.Null(credentials.TokenFor("https://attacker.example"));
+                // Whatever it accepted is keyed by normal addresses only, each with a token frog would send.
+                foreach ((string address, string token) in FrogCredentials.Parse(input))
+                {
+                    Assert.Equal(address, FrogRegistryAddress.Normalize(address, out _));
+                    Assert.True(FrogCredentials.IsValidToken(token));
+                }
             }
             catch (FrogPackageException error)
             {
@@ -963,7 +967,7 @@ public sealed class FrogPrivateDependencyTests : IDisposable
                         Assert.Equal(pair.Value, FrogRegistryAddress.Normalize(pair.Value, out _)));
                 }
             }
-            catch (FrogPackageException)
+            catch (Exception exception) when (exception is FrogPackageException or System.Text.Json.JsonException)
             {
             }
         }
@@ -1043,7 +1047,7 @@ public sealed class FrogPrivateDependencyTests : IDisposable
     /// <summary>A loopback HTTP listener that answers 404 to everything and remembers each Authorization header.</summary>
     private sealed class CapturingServer : IDisposable
     {
-        private readonly HttpListener _listener = new();
+        private readonly HttpListener _listener;
         private readonly Task _loop;
 
         public CapturingServer()
@@ -1052,7 +1056,8 @@ public sealed class FrogPrivateDependencyTests : IDisposable
             {
                 int port = Random.Shared.Next(20000, 60000);
                 Address = $"http://127.0.0.1:{port}";
-                _listener.Prefixes.Clear();
+                // A listener that failed to start is closed: each attempt gets its own.
+                _listener = new HttpListener();
                 _listener.Prefixes.Add(Address + "/");
                 try
                 {

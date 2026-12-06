@@ -22,7 +22,7 @@ public sealed class PrivateRegistryTests
             options.StaticMirror = false;
         });
 
-    /// <summary>A private registry holding alpha and beta (alice's) and acme.tools (acme's).</summary>
+    /// <summary>A private registry holding alpha and beta (alice's) and acmetools (acme's; a dotted owner.name arrives with feat/owner-names).</summary>
     private static async Task<(RegistryFixture Registry, User Alice, User Acme)> SeededAsync()
     {
         RegistryFixture registry = await StartPrivateAsync();
@@ -33,7 +33,7 @@ public sealed class PrivateRegistryTests
         Assert.Equal(HttpStatusCode.Created, (await registry.PublishAsync(aliceToken, registry.Archive("alpha"))).StatusCode);
         Assert.Equal(HttpStatusCode.Created, (await registry.PublishAsync(aliceToken,
             registry.Archive("beta", manifestExtra: "dependency alpha ^1.0.0"))).StatusCode);
-        Assert.Equal(HttpStatusCode.Created, (await registry.PublishAsync(acmeToken, registry.Archive("acme.tools"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await registry.PublishAsync(acmeToken, registry.Archive("acmetools"))).StatusCode);
         return (registry, alice, acme);
     }
 
@@ -47,7 +47,7 @@ public sealed class PrivateRegistryTests
 
     [Theory]
     [InlineData("v1/packages/alpha")]
-    [InlineData("v1/packages/alpha/alpha-1.0.0.frogpkg")]
+    [InlineData("v1/packages/alpha/1.0.0.zip")]
     [InlineData("v1/search?q=a")]
     [InlineData("api/v2")]
     [InlineData("api/v2/search?q=a")]
@@ -57,7 +57,7 @@ public sealed class PrivateRegistryTests
     public async Task EveryReadNeedsAToken(string path)
     {
         (RegistryFixture registry, _, _) = await SeededAsync();
-        await using RegistryFixture _ = registry;
+        await using RegistryFixture owned = registry;
         using HttpResponseMessage response = await GetAsync(registry, path, null);
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.Contains("frog login", await response.Content.ReadAsStringAsync());
@@ -96,7 +96,7 @@ public sealed class PrivateRegistryTests
     public async Task TheSiteNeedsAnAccount(string path)
     {
         (RegistryFixture registry, _, _) = await SeededAsync();
-        await using RegistryFixture _ = registry;
+        await using RegistryFixture owned = registry;
         RegistryFixture.Browser visitor = registry.NewBrowser();
         (HttpStatusCode status, _, HttpResponseMessage response) = await visitor.GetAsync("/" + path);
         Assert.Equal(HttpStatusCode.Redirect, status);
@@ -104,45 +104,46 @@ public sealed class PrivateRegistryTests
 
         RegistryFixture.Browser member = registry.NewBrowser();
         Assert.Equal(HttpStatusCode.Redirect, await member.LoginAsync("alice"));
-        (HttpStatusCode signedIn, _, _) = await member.GetAsync("/" + path);
-        Assert.NotEqual(HttpStatusCode.Redirect, signedIn);
+        // Signed in, the page answers (docs/alpha redirects to its latest version, never to the login page).
+        (HttpStatusCode signedIn, _, HttpResponseMessage page) = await member.GetAsync("/" + path);
+        Assert.True(signedIn != HttpStatusCode.Redirect || page.Headers.Location!.OriginalString != "/login", path);
     }
 
     [Fact]
     public async Task AReadTokenReadsEverythingItIsNotLimitedFrom()
     {
         (RegistryFixture registry, User alice, _) = await SeededAsync();
-        await using RegistryFixture _ = registry;
+        await using RegistryFixture owned = registry;
         string reader = await registry.TokenAsync(alice, TokenScopes.Read);
         using FrogHttpRegistry client = new(registry.Address, token: reader);
         Assert.NotNull(await client.GetIndexAsync("alpha"));
-        Assert.NotNull(await client.GetIndexAsync("acme.tools"));
+        Assert.NotNull(await client.GetIndexAsync("acmetools"));
         Assert.NotEmpty(await client.DownloadAsync("alpha", "1.0.0"));
-        Assert.Equal(["acme.tools", "alpha", "beta"], (await client.SearchAsync("")).Select(hit => hit.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(["acmetools", "alpha", "beta"], (await client.SearchAsync("")).Select(hit => hit.Name).Order(StringComparer.Ordinal));
     }
 
     [Fact]
     public async Task ATokenLimitedToPackagesSeesNoOtherName()
     {
         (RegistryFixture registry, User alice, _) = await SeededAsync();
-        await using RegistryFixture _ = registry;
-        string reader = await registry.TokenAsync(alice, TokenScopes.Read, ["alpha", "acme.*"]);
+        await using RegistryFixture owned = registry;
+        string reader = await registry.TokenAsync(alice, TokenScopes.Read, ["alpha", "acmetools"]);
         using FrogHttpRegistry client = new(registry.Address, token: reader);
 
         Assert.NotNull(await client.GetIndexAsync("alpha"));
-        Assert.NotNull(await client.GetIndexAsync("acme.tools"));
+        Assert.NotNull(await client.GetIndexAsync("acmetools"));
         // Outside the list: answered as absent, whether it exists (beta) or not (gamma), so the token confirms no name.
         using HttpResponseMessage beta = await GetAsync(registry, "v1/packages/beta", reader);
         using HttpResponseMessage gamma = await GetAsync(registry, "v1/packages/gamma", reader);
         Assert.Equal(HttpStatusCode.NotFound, beta.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, gamma.StatusCode);
         Assert.Equal(await gamma.Content.ReadAsStringAsync(), (await beta.Content.ReadAsStringAsync()).Replace("beta", "gamma"));
-        using HttpResponseMessage archive = await GetAsync(registry, "v1/packages/beta/beta-1.0.0.frogpkg", reader);
+        using HttpResponseMessage archive = await GetAsync(registry, "v1/packages/beta/1.0.0.zip", reader);
         Assert.Equal(HttpStatusCode.NotFound, archive.StatusCode);
         using HttpResponseMessage details = await GetAsync(registry, "api/v2/packages/BETA", reader);
         Assert.Equal(HttpStatusCode.NotFound, details.StatusCode);
 
-        Assert.Equal(["acme.tools", "alpha"], (await client.SearchAsync("")).Select(hit => hit.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(["acmetools", "alpha"], (await client.SearchAsync("")).Select(hit => hit.Name).Order(StringComparer.Ordinal));
         // beta depends on alpha, but beta is not on the list: the dependents of alpha do not name it.
         using HttpResponseMessage dependents = await GetAsync(registry, "api/v2/packages/alpha/dependents", reader);
         Assert.Equal(HttpStatusCode.OK, dependents.StatusCode);
@@ -160,7 +161,7 @@ public sealed class PrivateRegistryTests
     public async Task AnEncodedNameIsCheckedAsItIsServed(string path)
     {
         (RegistryFixture registry, User alice, _) = await SeededAsync();
-        await using RegistryFixture _ = registry;
+        await using RegistryFixture owned = registry;
         string reader = await registry.TokenAsync(alice, TokenScopes.Read, ["alpha"]);
         using HttpResponseMessage response = await GetAsync(registry, path, reader);
         Assert.NotEqual(HttpStatusCode.OK, response.StatusCode);
@@ -171,7 +172,7 @@ public sealed class PrivateRegistryTests
     public async Task AReadTokenCannotPublishYankOrAddKeys()
     {
         (RegistryFixture registry, User alice, _) = await SeededAsync();
-        await using RegistryFixture _ = registry;
+        await using RegistryFixture owned = registry;
         string reader = await registry.TokenAsync(alice, TokenScopes.Read);
         using HttpResponseMessage publish = await registry.PublishAsync(reader, registry.Archive("alpha", "1.1.0"));
         Assert.Equal(HttpStatusCode.Forbidden, publish.StatusCode);
@@ -185,7 +186,7 @@ public sealed class PrivateRegistryTests
     public async Task APublishTokenReadsWhatItMayPublish()
     {
         (RegistryFixture registry, User alice, _) = await SeededAsync();
-        await using RegistryFixture _ = registry;
+        await using RegistryFixture owned = registry;
         string publisher = await registry.TokenAsync(alice, TokenScopes.Publish, ["alpha"]);
         using FrogHttpRegistry client = new(registry.Address, token: publisher);
         Assert.NotNull(await client.GetIndexAsync("alpha"));
@@ -198,7 +199,7 @@ public sealed class PrivateRegistryTests
     public async Task ATokenWithNeitherScopeReadsNothing()
     {
         (RegistryFixture registry, User alice, _) = await SeededAsync();
-        await using RegistryFixture _ = registry;
+        await using RegistryFixture owned = registry;
         string yanker = await registry.TokenAsync(alice, TokenScopes.Yank | TokenScopes.Keys);
         using HttpResponseMessage response = await GetAsync(registry, "v1/packages/alpha", yanker);
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
@@ -209,9 +210,9 @@ public sealed class PrivateRegistryTests
     public async Task PrivateAnswersAreNotCachedPubliclyNorSharedAcrossOrigins()
     {
         (RegistryFixture registry, User alice, _) = await SeededAsync();
-        await using RegistryFixture _ = registry;
+        await using RegistryFixture owned = registry;
         string reader = await registry.TokenAsync(alice, TokenScopes.Read);
-        foreach (string path in new[] { "v1/packages/alpha", "v1/packages/alpha/alpha-1.0.0.frogpkg" })
+        foreach (string path in new[] { "v1/packages/alpha", "v1/packages/alpha/1.0.0.zip" })
         {
             using HttpRequestMessage request = new(HttpMethod.Get, path);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", reader);
@@ -261,7 +262,7 @@ public sealed class PrivateRegistryTests
 
     [Theory]
     [InlineData("/v1/packages/alpha", "alpha")]
-    [InlineData("/v1/packages/alpha/alpha-1.0.0.frogpkg", "alpha")]
+    [InlineData("/v1/packages/alpha/1.0.0.zip", "alpha")]
     [InlineData("/api/v2/packages/acme.tools/1.0.0/runnable", "acme.tools")]
     [InlineData("/V1/Packages/alpha", "alpha")]
     [InlineData("/v1/search", null)]

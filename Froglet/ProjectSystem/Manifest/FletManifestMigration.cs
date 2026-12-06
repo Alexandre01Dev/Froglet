@@ -672,10 +672,12 @@ public static class FletManifestMigration
         Line("repository", package.Repository);
         Line("keywords", Join(package.Keywords, keyword => keyword));
         Line("registry", package.Registry);
-        Line("registries", Join(package.Registries.OrderBy(pair => pair.Key, StringComparer.Ordinal), pair => $"{pair.Key}={pair.Value}"));
+        if (package.Registries.Count > 0) // only when there are: the fingerprints of manifests without any stay as they were
+            Line("registries", Join(package.Registries.OrderBy(pair => pair.Key, StringComparer.Ordinal), pair => $"{pair.Key}={pair.Value}"));
         Line("capabilities", $"{package.DeclaresCapabilities} " + Join(package.Capabilities, capability => capability));
         Line("dependencies", Join(package.Dependencies, dependency =>
-            $"{dependency.Name} {dependency.Range.Text} {dependency.Git?.Url} {dependency.Git?.Ref} registry={dependency.Registry} path={dependency.Path}"));
+            $"{dependency.Name} {dependency.Range.Text} {dependency.Git?.Url} {dependency.Git?.Ref}" +
+            (dependency.Registry is null ? "" : " registry=" + dependency.Registry) + (dependency.Path is null ? "" : " path=" + dependency.Path)));
         Line("natives", Join(package.NativeLibraryNames, name => name));
         Line("files", Join(package.NativeLibraries, library => $"{library.Name} {library.Platform} {library.Path}"));
         Line("downloads", Join(package.NativeDownloads, download =>

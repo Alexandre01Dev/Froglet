@@ -291,6 +291,8 @@ public sealed class ManifestLanguageTests : IDisposable
         Assert.Contains("registries", top);
         string[] inBlock = Labels(await client.RequestAsync("textDocument/completion", At(uri, 5, 16)));
         Assert.Equal(["path", "registry", "version"], inBlock.Order(StringComparer.Ordinal));
+        // After 'registry = ' (line 3, at 'work'): the registries this manifest declares.
+        Assert.Equal(["work"], Labels(await client.RequestAsync("textDocument/completion", At(uri, 3, 48))));
 
         string Hover(JsonElement element) => element.GetProperty("contents").GetProperty("value").GetString()!;
         Assert.Contains("named registry", Hover(await client.RequestAsync("textDocument/hover", At(uri, 3, 39))));
