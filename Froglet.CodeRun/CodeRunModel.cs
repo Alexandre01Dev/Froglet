@@ -3,7 +3,16 @@ using Froglet.Debugging;
 namespace Froglet.CodeRun;
 
 /// <summary>One file of an example: its name (<c>main.flet</c> is the entry) and its text.</summary>
-public sealed record CodeRunFile(string Name, string Text);
+/// <remarks>
+/// A class, not a record, like <see cref="CodeRunDiagnostic"/>: the page's wasm keeps every member a record generates
+/// (equality, printing, cloning), and nothing compares or prints these.
+/// </remarks>
+public sealed class CodeRunFile(string name, string text)
+{
+    public string Name { get; } = name;
+
+    public string Text { get; } = text;
+}
 
 /// <summary>
 /// What a run is asked to do: the example's files, its standard input, the capabilities it declares, and its budgets.
@@ -38,21 +47,35 @@ public sealed class CodeRunRequest
 /// A diagnostic as pages show it: 1-based lines and columns in UTF-16 units, the end known in the example's own files,
 /// <see cref="Phase"/> saying who reported it (<c>compile</c>, <c>runtime</c>, <c>host</c>).
 /// </summary>
-public sealed record CodeRunDiagnostic(
-    string Code,
-    string Message,
-    string Severity,
-    string Phase,
-    string File,
-    int Line,
-    int Column,
-    int EndLine,
-    int EndColumn,
-    int Start,
-    int Length,
-    string? Help = null,
-    IReadOnlyList<string>? Notes = null)
+public sealed class CodeRunDiagnostic(
+    string code,
+    string message,
+    string severity,
+    string phase,
+    string file,
+    int line,
+    int column,
+    int endLine,
+    int endColumn,
+    int start,
+    int length,
+    string? help = null,
+    IReadOnlyList<string>? notes = null)
 {
+    public string Code { get; } = code;
+    public string Message { get; } = message;
+    public string Severity { get; } = severity;
+    public string Phase { get; } = phase;
+    public string File { get; } = file;
+    public int Line { get; } = line;
+    public int Column { get; } = column;
+    public int EndLine { get; } = endLine;
+    public int EndColumn { get; } = endColumn;
+    public int Start { get; } = start;
+    public int Length { get; } = length;
+    public string? Help { get; } = help;
+    public IReadOnlyList<string>? Notes { get; } = notes;
+
     public bool IsError => Severity == "error";
 }
 
