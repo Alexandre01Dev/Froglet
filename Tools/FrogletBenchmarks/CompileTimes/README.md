@@ -14,6 +14,8 @@ is as written and still unrun.
 | `measure.py variants` | Several frog builds (or one under other `DOTNET_*` settings: `name=path\|VAR=value`) on the same inputs, interleaved round by round so a passing load falls on all of them. |
 | `summarize.py` | Turns `results.jsonl` into Markdown tables: medians with their ranges, the load, and the in-process phases. |
 | `go-kernels/` | Go ports of `calls`, `sort` and `map-int`. They print the same checksums as the Froglet kernels at 1000 iterations. |
+| `SelfHostPhasesCommand.cs` | `FrogletBenchmarks selfhost-phases --list files.txt --phase lex\|parse\|compile [--warmups 2] [--runs 5]`: the C# compiler's side of the self-hosted compiler's timing, in this process, on the work the parity tests compare (Tools/FletSelfHost/COMPARISON.md). One JSON line per round. Also `--write-surface`, `--write-literals`, `--describe` and `--summarize`, which selfhost-times.sh calls. |
+| `selfhost-times.sh` | The C# compiler against the self-hosted one (Tools/FletSelfHost, which times itself in Bench.flet under `frog run --vm`, `--il` and `--native`), phase by phase, on the repository's .flet files and the C# tests' string literals; medians of the timed rounds, warm-up apart, machine, load and commit recorded. One command, on Linux or Git Bash: `Tools/FrogletBenchmarks/CompileTimes/selfhost-times.sh` (results in `$OUT`, default `~/build/selfhost-times`; `PHASES`, `TIERS`, `CORPORA`, `WARMUPS`, `RUNS` narrow it). |
 
 ## Running (Linux, as written)
 

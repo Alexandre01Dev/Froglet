@@ -161,6 +161,7 @@ internal static class SelfHostPhasesCommand
     /// </summary>
     private static int Summarize(string path)
     {
+        Console.OutputEncoding = new UTF8Encoding(false);
         List<System.Text.Json.JsonElement> rows = [];
         foreach (string line in File.ReadLines(path))
         {
@@ -172,11 +173,14 @@ internal static class SelfHostPhasesCommand
         {
             output.AppendLine(string.Join(", ", describe.EnumerateObject()
                 .Where(property => property.Name != "describe")
-                .Select(property => $"{property.Name} {property.Value}")));
+                .Select(property => $"{property.Name}: {property.Value}")));
             output.AppendLine();
         }
 
         string[] columns = ["csharp/in-process", "froglet/vm", "froglet/il", "froglet/native"];
+        Dictionary<string, string> refused = rows
+            .Where(row => row.TryGetProperty("refused", out _))
+            .ToDictionary(row => $"froglet/{row.GetProperty("tier").GetString()}", row => row.GetProperty("refused").GetString() ?? "");
         output.AppendLine("| Corpus | Phase | Files | C# in process | Froglet, VM | Froglet, IL | Froglet, native |");
         output.AppendLine("|---|---|---:|---:|---:|---:|---:|");
         IEnumerable<IGrouping<(string Corpus, string Phase), System.Text.Json.JsonElement>> groups = rows
@@ -201,20 +205,42 @@ internal static class SelfHostPhasesCommand
                     .ToList();
                 if (timed.Count == 0)
                 {
-                    cells.Add(cell.Count > 0 ? "failed" : "—");
+                    cells.Add(refused.ContainsKey(column) ? "refused" : cell.Count > 0 ? "failed" : "—");
                     continue;
                 }
                 double median = timed.Count % 2 == 1 ? timed[timed.Count / 2] : (timed[timed.Count / 2 - 1] + timed[timed.Count / 2]) / 2;
                 reference ??= column == columns[0] ? median : null;
-                string ratio = reference is { } r && column != columns[0] ? $", ×{median / r:0.#}" : "";
+                string ratio = reference is { } r && column != columns[0]
+                    ? ", ×" + (median / r).ToString("0.#", CultureInfo.InvariantCulture)
+                    : "";
                 cells.Add($"{Seconds(median)} ({Seconds(timed[0])}–{Seconds(timed[^1])}{ratio})");
             }
             output.AppendLine($"| {group.Key.Corpus} | {group.Key.Phase} | {files} | {string.Join(" | ", cells)} |");
         }
+        // What a process spent outside its timed rounds: for `frog run`, compiling the port itself and reading the inputs.
+        foreach (IGrouping<string, System.Text.Json.JsonElement> process in rows
+                     .Where(row => row.TryGetProperty("processSeconds", out _) && row.TryGetProperty("seconds", out _))
+                     .GroupBy(row => $"{row.GetProperty("compiler").GetString()}/{row.GetProperty("tier").GetString()}"))
+        {
+            List<double> outside = process
+                .GroupBy(row => (row.GetProperty("corpus").GetString(), row.GetProperty("phase").GetString()))
+                .Select(run => run.First().GetProperty("processSeconds").GetDouble() - run.Sum(row => row.GetProperty("seconds").GetDouble()))
+                .Order()
+                .ToList();
+            output.AppendLine().Append($"Outside the timed rounds, {process.Key}: {Seconds(outside[outside.Count / 2])} a process " +
+                                       $"(median of {outside.Count}; start-up, compiling the program, reading the inputs).");
+        }
+        output.AppendLine();
+        foreach ((string column, string reason) in refused)
+            output.AppendLine().Append($"Refused: the {column["froglet/".Length..]} tier does not compile the port ({reason}).");
+        if (refused.Count > 0)
+            output.AppendLine();
         Console.Write(output.ToString());
         return 0;
     }
 
     private static string Seconds(double seconds) =>
-        seconds < 1 ? $"{seconds * 1000:0} ms" : $"{seconds.ToString("0.00", CultureInfo.InvariantCulture)} s";
+        seconds < 1
+            ? (seconds * 1000).ToString("0", CultureInfo.InvariantCulture) + " ms"
+            : seconds.ToString("0.00", CultureInfo.InvariantCulture) + " s";
 }

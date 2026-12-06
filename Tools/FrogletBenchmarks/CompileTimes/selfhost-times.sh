@@ -42,11 +42,21 @@ if [ -z "${FROG:-}" ]; then
 fi
 dotnet build-server shutdown > /dev/null 2>&1 || true
 
+# The machine's load: the 1, 5 and 15-minute load averages on Linux, the CPU busy percentage on Windows.
+load() {
+    # Git Bash has a /proc/loadavg too, always zero: ask Windows there.
+    if [ -z "$exe" ] && [ -r /proc/loadavg ]; then
+        echo "load average $(cut -d' ' -f1-3 /proc/loadavg) on $(nproc) cores"
+    else
+        echo "CPU $(powershell.exe -NoProfile -Command '(Get-CimInstance Win32_Processor | Measure-Object LoadPercentage -Average).Average' | tr -d '\r')% busy"
+    fi
+}
+
 results="$OUT/results.jsonl"
 : > "$results"
 # Where and what: the machine, the commit, the tools.
 "$BENCH" selfhost-phases --describe --commit "$(git rev-parse --short=8 HEAD)" --frog "$("$FROG" --version 2>&1 | head -1)" \
-    --warmups "$WARMUPS" --runs "$RUNS" >> "$results"
+    --warmups "$WARMUPS" --runs "$RUNS" --load-at-start "$(load)" >> "$results"
 
 surface="$OUT/host-surface.txt"
 "$BENCH" selfhost-phases --write-surface "$surface"
@@ -77,6 +87,26 @@ case " $PHASES " in *" compile "*)
     done
 ;; esac
 
+# A tier that refuses the port (GAPS.md, Bugs found) refuses it whatever the input: try each once, on no input, and
+# record the refusal instead of compiling the port again for every phase.
+: > "$lists/empty.txt"
+tiers=""
+for tier in $TIERS; do
+    probe="$OUT/probe-$tier.log"
+    FLETSH_MODE=bench FLETSH_PHASE=lex FLETSH_LIST="$lists/empty.txt" FLETSH_WARMUPS=0 FLETSH_RUNS=1 \
+        "$FROG" run "--$tier" Tools/FletSelfHost/main.flet > "$probe" 2>&1 || true
+    if grep -q '^{"phase"' "$probe"; then
+        tiers="$tiers $tier"
+    else
+        # The tier's own refusal ([FLETIL1305] ..., FLETC1503: ...), its wrapped lines joined, up to the first quoted
+        # name (the function it refused); not a warning's code.
+        reason=$(tr '\n' ' ' < "$probe" | tr -s ' ' | grep -oE "(\[FLET(IL|C)[0-9]{4}\]|FLET(IL|C)[0-9]{4}:)[^']*'[^']*'" \
+            | head -1 | tr -d '\\"' | cut -c1-200)
+        echo "the $tier tier refuses the port: ${reason:-see $probe}"
+        printf '{"compiler":"froglet","tier":"%s","refused":"%s"}\n' "$tier" "${reason:-see $probe}" >> "$results"
+    fi
+done
+
 tag() { sed -n "s/^{\"phase\"/{\"compiler\":\"$1\",\"tier\":\"$2\",\"corpus\":\"$3\",\"processSeconds\":PROCESS,\"phase\"/p"; }
 
 for corpus in $CORPORA; do
@@ -88,7 +118,7 @@ for corpus in $CORPORA; do
         rows=$("$BENCH" selfhost-phases --list "$list" --phase "$phase" --warmups "$WARMUPS" --runs "$RUNS" | tag csharp in-process "$corpus")
         elapsed=$(awk -v a="$started" -v b="$(date +%s.%N)" 'BEGIN { printf "%.3f", b - a }')
         printf '%s\n' "$rows" | sed "s/PROCESS/$elapsed/" >> "$results"
-        for tier in $TIERS; do
+        for tier in $tiers; do
             echo "$(date +%H:%M:%S) $corpus $phase: Froglet, $tier"
             started=$(date +%s.%N)
             rows=$(FLETSH_MODE=bench FLETSH_PHASE="$phase" FLETSH_LIST="$list" FLETSH_SURFACE="$surface" \
@@ -106,4 +136,5 @@ for corpus in $CORPORA; do
     done
 done
 
+"$BENCH" selfhost-phases --describe --load-at-end "$(load)" >> "$results"
 "$BENCH" selfhost-phases --summarize "$results" | tee "$OUT/summary.md"
