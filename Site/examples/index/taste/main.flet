@@ -1,0 +1,23 @@
+// A pond of frogs: a record, a function, a list, a loop and string interpolation.
+record Frog { name: String, jump: Float }
+
+fun best(frogs: List<Frog>): Frog {
+    var winner = frogs[0]
+    for (frog in frogs) {
+        if (frog.jump > winner.jump) {
+            winner = frog
+        }
+    }
+    return winner
+}
+
+var pond: List<Frog> = [
+    Frog(name: "Lily", jump: 1.8),
+    Frog(name: "Max", jump: 2.4),
+    Frog(name: "Pip", jump: 0.9)
+]
+
+for (frog in pond) {
+    print("${frog.name} jumps ${frog.jump} m")
+}
+print("Best jumper: ${best(pond).name}")

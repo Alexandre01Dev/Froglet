@@ -116,7 +116,8 @@ const inline = "code|strong|em|b|i|a|kbd|Term|Xref";
 function lostSpaces(source) {
     const lines = source.split(/\r?\n/).map((line) => line.trim());
     const startsInline = new RegExp(`^<(${inline})[\\s>/]`);
-    const endsInline = new RegExp(`(</(${inline})>|<(${inline})\\b[^<>]*/>)[.,;:!?)]*$`);
+    // Text after the element on the same line ("</code>, the") begins a text node, whose lines are joined by a space.
+    const endsInline = new RegExp(`(</(${inline})>|<(${inline})\\b[^<>]*/>)$`);
     const isText = (line) => line.length > 0 && !line.startsWith("<") && !line.startsWith("{") && !line.startsWith("//") && !/[;{}]$/.test(line);
     const endsText = (line) => line.length > 0 && !/>$/.test(line) && !/[;{}]$/.test(line) && !line.startsWith("//");
     const found = [];

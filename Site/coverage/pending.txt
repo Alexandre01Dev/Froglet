@@ -1,5 +1,4 @@
 # Pages not written yet. The site is complete when this list is empty (Site/coverage/README.md).
-index
 from/index
 from/python
 from/javascript

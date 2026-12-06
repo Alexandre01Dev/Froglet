@@ -77,12 +77,13 @@ A feature whose status is `partial:<what>` is documented as available, with its 
 - **Lost spaces.** Markup trims text as JSX does: a line break and the blanks around it vanish, and two lines of
   text are joined by one space. `named\n<code>main.flet</code>` reads "namedmain.flet". Never start or end a line of
   running text with an inline element (`code`, `strong`, `em`, `a`, `Term`, `Xref`…): break the line between two
-  words. The build refuses a page that does. Punctuation after the element does not help:
+  words, or after text that follows the element on its line (`</code>, the` then a break is fine: the text after
+  the element starts a text node, whose lines are joined by a space). The build refuses a page that loses a space:
 
   ```fletx
   run it with                         run it with <code>frog run</code>, the
   <code>frog run</code>, the          command you installed
-  command you installed               (good: the break is between "the" and "command")
+  command you installed               (good: "frog run, the command")
   (bad: "withfrog run")
   ```
 - **Braces and angle brackets in text** are written `{"{"}`, `{"}"}`, `{"<"}`; or put the code in `<code>{"…"}</code>`.
