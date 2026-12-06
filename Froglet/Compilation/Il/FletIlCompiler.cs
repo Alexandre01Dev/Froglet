@@ -124,14 +124,31 @@ public sealed class FletIlCompiler
             TResult refined = compile(IlGeneratedTypes.Create(_module));
             if (succeeded(refined))
                 return refined;
-            LastRefinementFailure = refined?.ToString() ?? "refined lowering failed";
+            LastRefinementFailure = refined switch
+            {
+                FletIlModuleCompilationResult module => module.FailureReason,
+                FletIlCompilationResult function => function.FailureReason,
+                _ => null
+            } ?? "refined lowering failed";
         }
         catch (Exception exception) when (exception is InvalidOperationException or NotSupportedException or
                                               TypeLoadException or ArgumentException or BadImageFormatException)
         {
             LastRefinementFailure = exception.ToString();
         }
+        ReportAbandonedRefinement(LastRefinementFailure);
         return compile(null);
+    }
+
+    /// <summary>
+    /// With <c>FROGLET_IL_TRACE</c> set, says on stderr why the refined compilation was abandoned. Abandoning it keeps
+    /// the program correct but puts every typed field and method access back on the dynamic path, which can cost
+    /// the IL tier most of its speed over the virtual machine, so it must not pass unnoticed.
+    /// </summary>
+    private static void ReportAbandonedRefinement(string? reason)
+    {
+        if (reason is not null && Environment.GetEnvironmentVariable("FROGLET_IL_TRACE") is { Length: > 0 })
+            Console.Error.WriteLine($"froglet il: refined compilation abandoned, every function compiled uniform: {reason}");
     }
 
     public FletIlCompilationResult CompileModuleInitializer()
