@@ -1,3 +1,5 @@
+using System.Reflection;
+using System.Text;
 using Froglet.CodeRun;
 using Xunit;
 
@@ -131,6 +133,31 @@ public sealed class CodeRunnerTests : IDisposable
     }
 
     [Fact]
+    public void ARunKeepsNeitherItsInputNorItsOutputOnceItIsOver()
+    {
+        // The next run sets both again, so no run sees the previous one's: what is checked is that the runner, which a
+        // page keeps as long as it is open, holds neither a long input nor a long output alive between runs. That is
+        // only seen inside the runner.
+        CodeRunResult result = Runner.Run(new CodeRunRequest
+        {
+            Files = [new CodeRunFile("main.flet", "var line = readLine();\nfor (i in 0..1000) { print(line); }\n")],
+            Stdin = new string('x', 1000) + "\nnever read\n",
+            OutputLimit = CodeRunLimits.MaxOutputLimit,
+        });
+        Assert.True(result.IsSuccess, result.Stderr);
+        Assert.True(result.Stdout.Length > 1000 * 1000, "the output is long");
+
+        CapturedOutput output = Field<CapturedOutput>(Runner, "_output");
+        Assert.Equal("", output.Text);
+        Assert.False(output.Truncated);
+        Assert.InRange(Field<StringBuilder>(output, "_buffer").Capacity, 0, CapturedOutput.KeptCapacity);
+        Assert.Same(TextReader.Null, Field<TextReader>(Field<StandardInputModule>(Runner, "_input"), "_input"));
+    }
+
+    private static T Field<T>(object owner, string name) =>
+        Assert.IsType<T>(owner.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(owner), exactMatch: false);
+
+    [Fact]
     public void FilesImportEachOther()
     {
         CodeRunResult result = Runner.Run(Files(
@@ -247,6 +274,20 @@ public sealed class CodeRunnerTests : IDisposable
     public void ModuleNamesNearDeviceNamesAreFine(string name) => Assert.True(CodeRunValidation.IsValidFileName(name));
 
     [Fact]
+    public void AFileNameHasAtMostSixtyFourCharactersBeforeItsExtension()
+    {
+        string longest = new string('a', 64) + ".flet";
+        string tooLong = new string('a', 65) + ".flet";
+        Assert.True(CodeRunValidation.IsValidFileName(longest));
+        Assert.False(CodeRunValidation.IsValidFileName(tooLong));
+
+        Assert.True(Runner.Run(Files(("main.flet", "print(1);\n"), (longest, ""))).IsSuccess);
+        CodeRunResult refused = Runner.Run(Files(("main.flet", "print(1);\n"), (tooLong, "")));
+        Assert.Equal(CodeRunExitCodes.InvalidExample, refused.ExitCode);
+        Assert.False(File.Exists(Path.Combine(_workspace.Root, tooLong)));
+    }
+
+    [Fact]
     public void MalformedRequestsAreRefused()
     {
         string big = new('a', CodeRunLimits.MaxFileChars + 1);
@@ -339,5 +380,40 @@ public sealed class CodeRunnerTests : IDisposable
     {
         CodeRunResult result = Runner.Run(CodeRunRequest.Of("fun down(n: Int): Int { return down(n + 1); }\nprint(down(0));\n"));
         Assert.Equal(CodeRunExitCodes.RuntimeError, result.ExitCode);
+    }
+}
+
+public sealed class CapturedOutputTests
+{
+    [Fact]
+    public void SingleCharactersPastTheCapAreDroppedAndSaySo()
+    {
+        // print() writes the space between its arguments one character at a time (Write(char)).
+        CapturedOutput output = new();
+        output.Reset(3);
+        foreach (char character in "abcdef")
+            output.Write(character);
+        Assert.Equal("abc", output.Text);
+        Assert.True(output.Truncated);
+
+        output.Reset(3);
+        foreach (char character in "abc")
+            output.Write(character);
+        Assert.Equal("abc", output.Text);
+        Assert.False(output.Truncated);
+    }
+
+    [Fact]
+    public void ALineEndsWithALineFeedWhateverThePlatform()
+    {
+        // TextWriter ends a line with Environment.NewLine unless told otherwise: "\r\n" on Windows.
+        CapturedOutput output = new();
+        output.Reset(100);
+        output.WriteLine("a");
+        output.WriteLine();
+        output.Write('b');
+        output.WriteLine(1);
+        Assert.Equal("a\n\nb1\n", output.Text);
+        Assert.Equal("\n", output.NewLine);
     }
 }

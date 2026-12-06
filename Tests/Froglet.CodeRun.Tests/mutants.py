@@ -61,7 +61,8 @@ MUTANTS = [
     ("C24", R, "string path = file.Name == CodeRunLimits.EntryFileName ? EntryPath : Path.Combine(Root, file.Name);", "string path = file.Name == CodeRunLimits.EntryFileName ? EntryPath : Path.Combine(Root, \"..\", file.Name);", "files written outside the workspace"),
     ("C25", IO, "        if (_buffer.Length < _limit)\n            _buffer.Append(value);\n        else\n            Truncated = true;", "        _buffer.Append(value);", "single characters past the cap"),
     ("C26", IO, "        if (room > 0)\n            _buffer.Append(value, 0, room);\n        Truncated = true;", "        _buffer.Append(value);\n        Truncated = true;", "strings past the cap"),
-    ("C27", IO, "public CapturedOutput() => CoreNewLine = ['\\n'];", "public CapturedOutput() { }", "\\r\\n line ends on Windows"),
+    # On Linux the default new line is already "\n": C27 is equivalent there, and killed on Windows.
+    ("C27", IO, "public CapturedOutput() => NewLine = \"\\n\";", "public CapturedOutput() { }", "\\r\\n line ends on Windows"),
     ("C28", R, "            if (_output.Truncated)\n", "            if (false)\n", "a truncated output not reported"),
     # Requests from another origin.
     ("C29", J, "new JsonDocumentOptions { MaxDepth = 4 }", "new JsonDocumentOptions { MaxDepth = 64 }", "requests nested deeply"),
@@ -80,13 +81,15 @@ MUTANTS = [
     ("C40", RD, "if (problem is null && example.Packages.Any(package => !IsPackageReference(package)))", "if (false)", "package references not checked"),
     ("C41", RD, "error ??= $\"Unknown word", "_ = $\"Unknown word", "unknown fence words ignored"),
     # frog examples check, frog publish.
-    ("C42", E, "            if (!example.Runs)\n            {\n                yield return CompileOnly(example, runner);\n                yield break;\n            }", "", "examples declaring a capability run by frog"),
+    ("C42", E, "        if (!example.Runs)\n        {\n            yield return CompileOnly(example, runner);\n            yield break;\n        }", "", "examples declaring a capability run by frog"),
     ("C43", E, "                : \"it does not compile: \" + result.Stderr.TrimEnd();", "                : null;", "an example declaring a capability may not compile"),
     ("C44", E, "foreach (string tier in example.Tiers.Where(tier => onlyTiers is null || onlyTiers.Contains(tier)))", "foreach (string tier in example.Tiers)", "--tiers ignored"),
     ("C45", E, "if (!byName.TryGetValue(name, out FletLockedLibrary? library) || library.Version != version)", "if (!byName.TryGetValue(name, out FletLockedLibrary? library))", "a package at another version than the lock's"),
     ("C46", E, "        if (failed > 0)\n", "        if (false)\n", "frog examples check exits 0 on a failure"),
     ("C47", "Tools/FrogCli/Cli.Registry.cs", ".Where(outcome => outcome.Failed))", ".Where(outcome => false))", "frog publish ignores failing examples"),
     ("C48", W, "            if (!IsModuleName(module))\n", "            if (false)\n", "host module names written into the manifest unchecked"),
+    # The output's buffer between runs.
+    ("C49", IO, "        if (_buffer.Capacity > KeptCapacity)\n            _buffer.Capacity = KeptCapacity;\n", "", "a long output's memory kept between runs"),
 ]
 
 

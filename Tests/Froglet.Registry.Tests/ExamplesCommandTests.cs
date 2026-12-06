@@ -125,6 +125,48 @@ public sealed class ExamplesCommandTests : IDisposable
         Assert.Contains("needs json@1.0.0, and no frog.lock is around it", output);
     }
 
+    [Fact]
+    public async Task AnExampleAskingForAnotherVersionThanTheLockPinsIsInvalid()
+    {
+        // The project around the examples pins json 1.0.0: an example written for json 2.0.0 is not run against 1.0.0.
+        Directory.CreateDirectory(_root);
+        File.WriteAllText(Path.Combine(_root, "project.pad"),
+            "project site {\n    version = \"0.1.0\"\n    include std\n    dependencies { json = \"^1.0.0\" }\n}\n");
+        File.WriteAllText(Path.Combine(_root, "frog.lock"),
+            "{ \"formatVersion\": 1, \"requires\": { \"json\": \"^1.0.0\" }, \"packages\": { \"json\": { \"version\": \"1.0.0\", " +
+            $"\"integrity\": \"sha256:{new string('a', 64)}\", \"dependencies\": {{}} }} }} }}\n");
+        Folder("needs", ("main.flet", "import json.{quote};\nprint(quote(\"x\"));\n"), ("example.json", "{\"packages\": [\"json@2.0.0\"]}"));
+        (int exit, string output) = await Frog("examples", "check", "examples", "--plain");
+        Assert.True(exit == 1, output);
+        Assert.Contains("needs json@2.0.0, which frog.lock does not pin (it pins 1.0.0).", output);
+    }
+
+    [Fact]
+    public async Task FrogPublishRefusesAPackageWhoseRunnableExampleFails()
+    {
+        string package = Path.Combine(_root, "greet");
+        Directory.CreateDirectory(package);
+        File.WriteAllText(Path.Combine(package, "project.pad"),
+            "project greet {\n    version = \"0.1.0\"\n    froglet = \"0.1\"\n    description = \"Greetings\"\n    license = \"MIT\"\n    include std\n}\n");
+        File.WriteAllText(Path.Combine(package, "greet.flet"), "export fun hello(name: String): String {\n    return \"hi \" + name;\n}\n");
+        string readme = Path.Combine(package, "README.md");
+        Dictionary<string, string> environment = new() { ["FROG_HOME"] = Path.Combine(_root, "home"), ["NO_COLOR"] = "1" };
+
+        // The example gives what its output block says: the package is ready.
+        File.WriteAllText(readme, "# greet\n\n```froglet run\nimport greet.{hello};\nprint(hello(\"you\"));\n```\n\n```output\nhi you\n```\n");
+        (int exit, string output) = await PackageWalkthroughTests.Frog(["publish", "--dry-run", "--plain"], package, environment);
+        Assert.True(exit == 0, output);
+        Assert.Matches(@"\d+ runnable examples? checked", output);
+
+        // It gives something else: nothing is published, and the message says which example and why.
+        File.WriteAllText(readme, "# greet\n\n```froglet run\nimport greet.{hello};\nprint(hello(\"you\"));\n```\n\n```output\nhello you\n```\n");
+        (exit, output) = await PackageWalkthroughTests.Frog(["publish", "--dry-run", "--plain"], package, environment);
+        Assert.True(exit == 1, output);
+        Assert.Contains("The runnable example at README.md:3 fails: it prints something else.", output);
+        Assert.Contains("Nothing was published.", output);
+        Assert.DoesNotContain("Ready to publish", output);
+    }
+
     [Theory]
     [InlineData("examples")]
     [InlineData("examples", "run")]

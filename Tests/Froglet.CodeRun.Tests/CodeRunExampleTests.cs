@@ -324,6 +324,18 @@ public sealed class CodeRunJsonTests
     }
 
     [Fact]
+    public void ReadsOneCapabilityMoreThanAllowedAndNoFurther()
+    {
+        // A message of another origin may list any number of capabilities: one past the bound is enough to refuse it.
+        string caps = string.Join(",", Enumerable.Repeat("\"fs\"", 1000));
+        CodeRunRequest request = CodeRunJson.ReadRequest($"{{ \"source\": \"print(1);\", \"caps\": [{caps}] }}", out string? error)!;
+        Assert.Null(error);
+        Assert.Equal(CodeRunLimits.MaxCapabilities + 1, request.Capabilities.Count);
+        Assert.Equal($"The example declares {CodeRunLimits.MaxCapabilities + 1} capabilities; at most {CodeRunLimits.MaxCapabilities}.",
+            CodeRunValidation.Problem(request));
+    }
+
+    [Fact]
     public void WritesTheResultPagesRead()
     {
         using Workspace workspace = new();

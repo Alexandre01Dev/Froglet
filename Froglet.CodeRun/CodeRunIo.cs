@@ -20,11 +20,15 @@ public sealed class CapturedOutput : TextWriter
     private int _limit = int.MaxValue;
 
     /// <summary>
-    /// print() ends every line with WriteLine, which writes <c>CoreNewLine</c>: Environment.NewLine unless set, so
+    /// print() ends every line with WriteLine, which writes the writer's new line: Environment.NewLine unless set, so
     /// "\r\n" on Windows. Set to '\n' whatever the platform, so an example prints the same bytes in a page, in CI on
-    /// Linux and in CI on Windows.
+    /// Linux and in CI on Windows. Through <see cref="TextWriter.NewLine"/>, which sets both the characters
+    /// WriteLine() writes and the string WriteLine(string) writes; setting <c>CoreNewLine</c> alone leaves the second.
     /// </summary>
-    public CapturedOutput() => CoreNewLine = ['\n'];
+    public CapturedOutput() => NewLine = "\n";
+
+    /// <summary>The capacity the buffer keeps between runs, in UTF-16 code units; what a longer output grew is let go.</summary>
+    internal const int KeptCapacity = 16 * 1024;
 
     public override Encoding Encoding => Encoding.Unicode;
 
@@ -35,6 +39,9 @@ public sealed class CapturedOutput : TextWriter
     public void Reset(int limit)
     {
         _buffer.Clear();
+        // Clear keeps the capacity the buffer grew to: a megabyte of output would stay allocated until the next run.
+        if (_buffer.Capacity > KeptCapacity)
+            _buffer.Capacity = KeptCapacity;
         _limit = Math.Max(0, limit);
         Truncated = false;
     }
