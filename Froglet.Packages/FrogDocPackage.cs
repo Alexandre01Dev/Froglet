@@ -195,7 +195,28 @@ public sealed partial record FrogDocPackage(
     }
 
     /// <summary>Validates a package from its files, keyed by their path under <c>docs/</c>.</summary>
-    public static FrogDocPackage Parse(IReadOnlyDictionary<string, byte[]> files)
+    public static FrogDocPackage Parse(IReadOnlyDictionary<string, byte[]> files) => Parse(files, null);
+
+    /// <summary>
+    /// Validates the docs of a package that ships with Froglet (Docs/DESIGN-BUNDLED-PACKAGES.md §8): its name is under
+    /// a toolchain owner (<c>std</c>, <c>froglet</c>), which no published package may take, and its API's modules are
+    /// the ones its manifest claims (<c>std.core</c>'s is <c>std</c>), not names under the package's own.
+    /// </summary>
+    public static FrogDocPackage ParseBundled(IReadOnlyDictionary<string, byte[]> files, IReadOnlyCollection<string> modules)
+    {
+        ArgumentNullException.ThrowIfNull(modules);
+        return Parse(files, modules);
+    }
+
+    /// <summary>Whether a name is a toolchain package's: <c>std.x</c> or <c>froglet.x</c>, segments as any name's.</summary>
+    public static bool IsToolchainName(string? name)
+    {
+        int dot = name?.IndexOf('.') ?? -1;
+        return dot > 0 && FletPackageNaming.IsLanguageOwner(name![..dot]) &&
+               name[(dot + 1)..].Split('.').All(segment => FletPackageNaming.IsSegment(segment));
+    }
+
+    private static FrogDocPackage Parse(IReadOnlyDictionary<string, byte[]> files, IReadOnlyCollection<string>? bundledModules)
     {
         if (!files.TryGetValue(ManifestName, out byte[]? manifestBytes))
             throw new FrogDocPackageException("FD001", $"there is no docs/{ManifestName}.");
@@ -223,7 +244,8 @@ public sealed partial record FrogDocPackage(
             JsonElement package = Property(root, "package", JsonValueKind.Object, required: true);
             string name = String(package, "name", required: true)!;
             string version = String(package, "version", required: true)!;
-            if (!FletPackageMetadata.IsValidName(name) || !FletPackageMetadata.TryParseVersion(version, out _))
+            bool validName = bundledModules is null ? FletPackageMetadata.IsValidName(name) : IsToolchainName(name);
+            if (!validName || !FletPackageMetadata.TryParseVersion(version, out _))
                 throw new FrogDocPackageException("FD002", "package.name or package.version is not a valid package name and version.");
 
             List<FrogDocPage> pages = [];
@@ -282,7 +304,7 @@ public sealed partial record FrogDocPackage(
                     throw new FrogDocPackageException("FD006", $"the API file 'docs/{api}' is listed but missing.");
                 if (apiJson.Length > MaxApiBytes)
                     throw new FrogDocPackageException("FD005", $"docs/{api} is over {MaxApiBytes / (1024 * 1024)} MiB.");
-                ReadApi(apiJson, name, modules, symbols);
+                ReadApi(apiJson, name, modules, symbols, bundledModules);
             }
 
             Dictionary<string, byte[]> images = new(StringComparer.Ordinal);
@@ -301,7 +323,8 @@ public sealed partial record FrogDocPackage(
     }
 
     /// <summary>Reads frog-docs' common model (format 1) into modules and symbols, bounded, references checked.</summary>
-    private static void ReadApi(byte[] json, string package, List<FrogDocApiModule> modules, Dictionary<string, FrogDocSymbol> symbols)
+    private static void ReadApi(byte[] json, string package, List<FrogDocApiModule> modules, Dictionary<string, FrogDocSymbol> symbols,
+        IReadOnlyCollection<string>? bundledModules)
     {
         JsonDocument document;
         try
@@ -340,8 +363,11 @@ public sealed partial record FrogDocPackage(
                         throw new FrogDocPackageException("FD008", "each module of api.json is an object.");
                     string id = String(module, "id", required: true)!;
                     string moduleName = String(module, "name", required: true)!;
-                    if (!moduleName.Split('.').All(FletPackageMetadata.IsValidName) ||
-                        (moduleName != package && !moduleName.StartsWith(package + ".", StringComparison.Ordinal)))
+                    bool ownModule = bundledModules is not null
+                        ? bundledModules.Contains(moduleName)
+                        : moduleName.Split('.').All(FletPackageMetadata.IsValidName) &&
+                          (moduleName == package || moduleName.StartsWith(package + ".", StringComparison.Ordinal));
+                    if (!ownModule)
                         throw new FrogDocPackageException("FD008", $"the module '{Short(moduleName)}' is not one of '{package}'.");
                     List<string> ids = Strings(module, "items");
                     foreach (string itemId in ids)
