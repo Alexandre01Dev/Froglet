@@ -70,6 +70,10 @@ export class FletList {
     }
 }
 
+fun setStringSlotOn(slots: Map<String, Int>, key: String, position: Int) {
+    slots.set(key, position);
+}
+
 /// FletMap: an insertion-ordered table. C# keeps a SwissTable over entries with their hashes; this one keeps the
 /// entries in order (keys, values, and the hash text each key was filed under) and, for each hash text, the
 /// positions holding it. The machine computes the hash text (FletVirtualMachine.hashText) and compares the keys of one
@@ -80,10 +84,23 @@ export class FletMap {
     var values: List<Any?> = [];
     var hashes: List<String> = [];
     var buckets: Map<String, List<Int>> = {};
+    var stringSlots: Map<String, Int> = {};
     var version: Int = 0;
 
     init(identity: Int) {
         this.identity = identity;
+    }
+
+    fun getStringSlot(key: String): Int {
+        Int? pos = this.stringSlots.get(key);
+        if (pos == null) {
+            return -1;
+        }
+        return pos;
+    }
+
+    fun setStringSlot(key: String, position: Int) {
+        this.stringSlots.set(key, position);
     }
 
     fun count(): Int {
@@ -106,6 +123,9 @@ export class FletMap {
         this.keys.add(key);
         this.values.add(value);
         this.hashes.add(hash);
+        if (key is String s) {
+            this.setStringSlot(s, position);
+        }
         List<Int>? found = this.buckets.get(hash);
         if (found == null) {
             List<Int> positions = [position];
@@ -113,6 +133,40 @@ export class FletMap {
         } else {
             found.add(position);
         }
+    }
+
+    /// Fast append for a String key (avoids hashText allocation when only stringSlots is used).
+    fun appendStringEntry(key: String, value: Any?) {
+        Int position = this.keys.length;
+        this.keys.add(key);
+        this.values.add(value);
+        this.hashes.add("");
+        this.stringSlots.set(key, position);
+    }
+
+    fun incrementSlotInt(pos: Int, cur: Int, delta: Int): Bool {
+        if (cur > -4000000000000000000 && cur < 4000000000000000000 && delta > -4000000000000000000 && delta < 4000000000000000000) {
+            this.values[pos] = cur + delta;
+            this.version += 1;
+            return true;
+        }
+        return false;
+    }
+
+    fun incrementStringInt(key: String, defaultVal: Int, delta: Int): Bool {
+        Int pos = this.getStringSlot(key);
+        if (pos >= 0) {
+            if (this.values[pos] is Int cur) {
+                return this.incrementSlotInt(pos, cur, delta);
+            }
+            return false;
+        }
+        if (defaultVal > -4000000000000000000 && defaultVal < 4000000000000000000 && delta > -4000000000000000000 && delta < 4000000000000000000) {
+            this.appendStringEntry(key, defaultVal + delta);
+            this.version += 1;
+            return true;
+        }
+        return false;
     }
 
     /// RemoveKey's removal of the entry at `position`: the later entries move up, keeping their order, and the
@@ -139,7 +193,13 @@ export class FletMap {
 
     fun refile() {
         Map<String, List<Int>> buckets = {};
+        Map<String, Int> sSlots = {};
         for (position in 0..this.hashes.length) {
+            Any? k = this.keys[position];
+            if (k is String s) {
+                setStringSlotOn(sSlots, s, position);
+                continue;
+            }
             String hash = this.hashes[position];
             List<Int>? found = buckets.get(hash);
             if (found == null) {
@@ -150,6 +210,7 @@ export class FletMap {
             }
         }
         this.buckets = buckets;
+        this.stringSlots = sSlots;
     }
 }
 
@@ -1033,11 +1094,106 @@ export class FletScheduledTask {
 export class FletObject {
     var classDefinition: FletClass;
     var identity: Int;
-    var fields: List<Any?> = [];
+    var fieldKinds: List<Int> = [];
+    var fieldInts: List<Int> = [];
+    var fieldFloats: List<Float> = [];
+    var fieldRefs: List<Any?> = [];
 
     init(classDefinition: FletClass, identity: Int) {
         this.classDefinition = classDefinition;
         this.identity = identity;
+    }
+
+    fun addBoolField(value: Bool) {
+        this.fieldKinds.add(1);
+        if (value) { this.fieldInts.add(1); } else { this.fieldInts.add(0); }
+        this.fieldFloats.add(0.0);
+        this.fieldRefs.add(null);
+    }
+
+    fun addIntField(value: Int) {
+        this.fieldKinds.add(2);
+        this.fieldInts.add(value);
+        this.fieldFloats.add(0.0);
+        this.fieldRefs.add(null);
+    }
+
+    fun addFloatField(value: Float) {
+        this.fieldKinds.add(3);
+        this.fieldInts.add(0);
+        this.fieldFloats.add(value);
+        this.fieldRefs.add(null);
+    }
+
+    fun addRefField(value: Any?) {
+        this.fieldKinds.add(4);
+        this.fieldInts.add(0);
+        this.fieldFloats.add(0.0);
+        this.fieldRefs.add(value);
+    }
+
+    fun appendField(value: Any?) {
+        if (value == null) {
+            this.fieldKinds.add(0);
+            this.fieldInts.add(0);
+            this.fieldFloats.add(0.0);
+            this.fieldRefs.add(null);
+        } else if (value is Int i) {
+            this.addIntField(i);
+        } else if (value is Float f) {
+            this.addFloatField(f);
+        } else if (value is Bool b) {
+            this.addBoolField(b);
+        } else {
+            this.addRefField(value);
+        }
+    }
+
+    fun getField(slot: Int): Any? {
+        Int k = this.fieldKinds[slot];
+        if (k == 0) { return null; }
+        if (k == 2) { return this.fieldInts[slot]; }
+        if (k == 3) { return this.fieldFloats[slot]; }
+        if (k == 1) { return this.fieldInts[slot] != 0; }
+        return this.fieldRefs[slot];
+    }
+
+    fun setIntField(slot: Int, value: Int) {
+        if (this.fieldKinds[slot] == 4) { this.fieldRefs[slot] = null; }
+        this.fieldKinds[slot] = 2;
+        this.fieldInts[slot] = value;
+    }
+
+    fun setFloatField(slot: Int, value: Float) {
+        if (this.fieldKinds[slot] == 4) { this.fieldRefs[slot] = null; }
+        this.fieldKinds[slot] = 3;
+        this.fieldFloats[slot] = value;
+    }
+
+    fun setField(slot: Int, value: Any?) {
+        if (value == null) {
+            if (this.fieldKinds[slot] == 4) { this.fieldRefs[slot] = null; }
+            this.fieldKinds[slot] = 0;
+        } else if (value is Int i) {
+            this.setIntField(slot, i);
+        } else if (value is Float f) {
+            this.setFloatField(slot, f);
+        } else if (value is Bool b) {
+            if (this.fieldKinds[slot] == 4) { this.fieldRefs[slot] = null; }
+            this.fieldKinds[slot] = 1;
+            if (b) { this.fieldInts[slot] = 1; } else { this.fieldInts[slot] = 0; }
+        } else {
+            this.fieldKinds[slot] = 4;
+            this.fieldRefs[slot] = value;
+        }
+    }
+
+    fun fieldsSnapshot(): List<Any?> {
+        List<Any?> out = [];
+        for (i in 0..this.fieldKinds.length) {
+            out.add(this.getField(i));
+        }
+        return out;
     }
 
     /// TryGetField by name: the slot, or -1.

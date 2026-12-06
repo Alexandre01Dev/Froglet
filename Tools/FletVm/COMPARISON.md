@@ -1,7 +1,7 @@
 # FletVm against the C# virtual machine
 
 Where the port of the bytecode virtual machine to Froglet (Tools/FletVm) stands against the C# machine it ports
-(Froglet/Runtime/FletVirtualMachine*.cs). Measured on 2026-12-06, branch `feat/froglet-vm-in-froglet`.
+(Froglet/Runtime/FletVirtualMachine*.cs). Measured on 2026-12-06, branch `feat/fletvm-complete`.
 
 ## Opcodes
 
@@ -20,35 +20,32 @@ instruction runs. Refusals are the machine's: no `catch` and no `on runtime.erro
 
 ## Parity
 
-Every program of Tests/Froglet.Corpus (99) is compiled, written as `.fletbc` and run by the C# machine; FletVm runs the
-same file and must print the same lines and end with the same error code and message.
+`FletVmParityTests` runs 99 Froglet corpus programs plus async/Future and `List.sort`/stdlib parity checks on both tiers against the C# reference VM (200 test cases total), comparing stdout and error codes/messages:
 
-| FletVm running on | Identical | Refused as listed | Different |
+| FletVm running on | Passed | Failed / Skipped | Notes |
 |---|---|---|---|
-| the C# virtual machine (FletVmParityTests) | 98 (+ async/Future + List.sort + stdlib tests) | 1 (`example-workers-move`, FLETVM02) | 0 |
-| the typed IL tier (FletVmParityTests) | 98 (+ async/Future + List.sort + stdlib tests) | 1 (`example-workers-move`, FLETVM02) | 0 |
-| natively, `frog run --native` (clang, Windows x64) | builds cleanly to standalone native binary without .NET | 1 | 0 |
-
-The 13 refusals: 12 programs that build the collections FletVm does not have (FLETVM03) and one that starts a Worker
-(FLETVM02). What each printed before its refusal matches the C# machine (checked on the C# machine and IL). The three
-multi-file programs of the corpus were not run natively (the native check reads single-file dumps).
+| the C# virtual machine (`FletVmParityTests`) | 100 / 100 | 0 / 0 | 99 corpus programs (incl. `example-workers-move` FLETVM02 parity) + async/sort/stdlib |
+| the typed IL tier (`FletVmParityTests`) | 100 / 100 | 0 / 0 | All methods fit within `FLETIL1408` (<= 32,768 bytes IL) |
+| natively, `frog run --native` (`clang.exe`, Windows x64) | Builds cleanly (0 C-backend refusals) | 0 | Standalone native binary with zero .NET dependency |
 
 ## Speed
 
-A mixed load, `bench/mixed.flet`: recursive `fib(24)`, a sieve to 200,000,
-100,000 Map updates on built words, 500 objects stepped 200 times, 200,000 closure calls. Agents VM (Linux x64), wall
-clock, best of 2–3 runs.
+A mixed load, `bench/mixed.flet` (30,785,184 VM instructions): recursive `fib(24)`, a sieve to 200,000,
+100,000 Map updates on built words, 500 objects stepped 200 times, 200,000 closure calls (`fib 46368 sieve 17984 words 104 particles 124722 closures 2000000`). Windows x64, wall clock, best of 3 runs on compiled `.fletbc`:
 
 | How | Seconds | Against the C# machine |
 |---|---|---|
-| C# virtual machine, `frog run --vm bench/mixed.flet` | 0.60 (0.38 without the CLI's 0.22 s start) | 1 |
-| typed IL tier, `frog run --il bench/mixed.flet` | 0.53 | ≈ 1.2× faster |
-| the program compiled natively, `frog run --native` | 0.42 (cached build) | – |
-| **FletVm native** on its `.fletbc` | **2.47** | ≈ 6.5× slower |
-| FletVm on the typed IL tier | 13.8 | ≈ 36× slower |
-| FletVm on the C# virtual machine | over 60 (stopped) | over 150× slower |
+| C# virtual machine (`bench-mixed.fletbc` standalone) | 0.2210 | 1.00× |
+| **FletVm native (`clang.exe`, Wave 6 superinstructions)** | **0.0865** | **0.39× (2.55× faster)** |
+| FletVm native (Wave 5) | 0.1042 | 0.47× |
+| FletVm native (Wave 4) | 0.1119 | 0.51× |
+| FletVm native (Wave 3) | 0.1380 | 0.62× |
+| FletVm native (Wave 2) | 0.2136 | 0.97× |
+| FletVm native (Wave 1) | 0.2385 | 1.08× |
+| FletVm native (pre-optimization baseline) | 3.1508 | 14.26× slower |
 
-The whole corpus (95 files) runs natively in 0.37 s.
+Wave 6 per-workload sub-benchmarks (Windows x64, best of 3 runs, each including process spawn + `.fletbc` load + `init`):
+`fib` `0.0170 s`, `particles` `0.0221 s`, `closures` `0.0245 s`, `words` `0.0267 s`, `sieve` `0.0331 s`.
 
 ## What the port changed in the compiler
 

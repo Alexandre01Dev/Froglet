@@ -102,6 +102,8 @@ export class FletClass {
     var isExported: Bool;
     /// Every constructor, unnamed and named.
     var constructors: List<FletConstructor>;
+    /// Pre-computed expected field kind tags (-2=const, 1=Bool, 2=Int, 3=Float, 4=String, 97=Any?/untyped, 98=Any, -1=other).
+    var fieldExpectedKinds: List<Int> = [];
 
     init(id: Int, name: String, isAbstract: Bool, isInterface: Bool, isStruct: Bool, baseClassId: Int?, interfaceNames: List<String>, compatibleClassIds: List<Int>, assignableTypeNames: List<String>, fields: List<FletField>, staticFields: List<FletStaticField>, unnamedConstructor: FletConstructor?, methods: List<FletMethod>, staticMethods: List<FletMethod>, isExported: Bool, constructors: List<FletConstructor>) {
         this.id = id;

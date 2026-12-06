@@ -15,6 +15,7 @@ import Bytecode.OpCode.{opCodeName};
 import Runtime.Values.{FletList, FletMap, FletSet, FletDeque, FletPriorityQueue, FletSlotMap, FletSortedSet, FletSortedMap, FletPersistentList, FletPersistentMap, FletFuture, FletScheduledTask, FletObject, FletEnumValue, FletRecordValue, FletReferenceCell, FletClosure, FletReference, FletRuntimeError, CallFrame, ExceptionHandler, FletThrownError, DisplayContext, referenceLocal, referenceGlobal, referenceObjectField, referenceIndex, referenceExternal, isOrderableKey, areKeysComparable, compareSortedKeys};
 import Runtime.Length.{FletLength, FletLengthUnit, lengthUnitText};
 import Runtime.FletTypeFacts.{typeNameOf, describeFailedCast, isFunctionType, functionTypeParts, isNullableType, nonNullableTypeName, resultTypes, numericType, FletNumericType, isTypeAssignableTo, displayRuntimeTypeName};
+import Runtime.FastProgram.{FastProgram, compileFastProgram};
 import Host.Floats.{isNaN};
 import Host.Text.{recordKeyMarker, recordDisplaySeparator};
 
@@ -112,12 +113,58 @@ fun kindName(value: Any?): String {
     return "Shared";
 }
 
+/// Maps a simple Froglet type name to a fast-call kind tag:
+/// 0=Void, 1=Bool, 2=Int, 3=Float, 98=Any/untyped, -1=complex (slow path).
+fun simpleTypeKind(typeName: String?): Int {
+    if (typeName == null) { return 98; }
+    if (typeName == "Void") { return 0; }
+    if (typeName == "Bool") { return 1; }
+    if (typeName == "Int") { return 2; }
+    if (typeName == "Float") { return 3; }
+    if (typeName == "Any" || typeName == "Any?") { return 98; }
+    return -1;
+}
+
 export class FletVirtualMachine {
     var module: BytecodeModule;
     var host: IFletHostModule;
-    var stack: List<Any?> = [];
+    // Unboxed 4-array value stack (0=Null, 1=Bool, 2=Int, 3=Float, 4=Ref).
+    var stackKinds: List<Int> = [];
+    var stackInts: List<Int> = [];
+    var stackFloats: List<Float> = [];
+    var stackRefs: List<Any?> = [];
     var stackPointer: Int = 0;
-    var frames: List<CallFrame> = [];
+    // Pre-unpacked constants for zero-RC LoadConstant.
+    var constKinds: List<Int> = [];
+    var constInts: List<Int> = [];
+    var constFloats: List<Float> = [];
+    var constRefs: List<Any?> = [];
+    // Flat pre-allocated call frames (zero CallFrame heap allocations).
+    var frameReturnIps: List<Int> = [];
+    var frameBases: List<Int> = [];
+    var frameLocalCounts: List<Int> = [];
+    var frameFuncIds: List<Int> = [];
+    var frameHasCells: List<Int> = [];
+    var frameLocalCells: List<List<FletReferenceCell?>?> = [];
+    var frameUpvalues: List<List<FletReferenceCell>?> = [];
+    var frameCount: Int = 0;
+    // Pre-computed per-function fast-call metadata.
+    var funcEntries: List<Int> = [];
+    var funcParamCounts: List<Int> = [];
+    var funcLocalCounts: List<Int> = [];
+    var funcFastFlags: List<Int> = [];
+    var funcCaptureCounts: List<Int> = [];
+    var funcParamKind0: List<Int> = [];
+    var funcParamKind1: List<Int> = [];
+    var funcReturnKind: List<Int> = [];
+    // Monomorphic inline cache for CallObjectMethod (per IP).
+    var methodCacheClassId: List<Int> = [];
+    var methodCacheFuncId: List<Int> = [];
+    // Pre-computed constant member tags (1="length", 2="add", 3="get", 4="set"), simple type tags, field kind cache, and std.str index.
+    var constMemberKind: List<Int> = [];
+    var constSimpleType: List<Int> = [];
+    var opFieldKind: List<Int> = [];
+    var strNativeIndex: Int;
     var globals: List<Any?> = [];
     var globalCells: List<FletReferenceCell?> = [];
     var exceptionHandlers: List<ExceptionHandler> = [];
@@ -146,11 +193,149 @@ export class FletVirtualMachine {
     var continuationFailures: List<FletRuntimeError> = [];
     var instructionBudget: Int;
     var inSettle: Bool = false;
+    var fastOp: List<Int> = [];
+    var fastA: List<Int> = [];
+    var fastB: List<Int> = [];
+    var fastC: List<Int> = [];
+    var fastD: List<Int> = [];
+    var fastE: List<Int> = [];
+    var fastNext: List<Int> = [];
+    var leafKind: List<Int> = [];
+    var leafSlotA: List<Int> = [];
+    var leafSlotB: List<Int> = [];
+    var leafConstHi: List<Int> = [];
+    var leafConstLo: List<Int> = [];
+    var leafClassId: List<Int> = [];
+    var smallIntStrings: List<String> = [];
 
     init(module: BytecodeModule, host: IFletHostModule) {
         this.module = module;
         this.host = host;
         this.instructionBudget = -1;
+        this.strNativeIndex = -1;
+        this.ensureStackLength(4096);
+        this.ensureFrameCapacity(512);
+        // Pre-unpack constants.
+        for (c in module.constants) {
+            if (c == null) {
+                this.constKinds.add(0);
+                this.constInts.add(0);
+                this.constFloats.add(0.0);
+                this.constRefs.add(null);
+                this.constMemberKind.add(0);
+                this.constSimpleType.add(-1);
+            } else if (c is Bool b) {
+                this.addBoolConst(b);
+            } else if (c is Int i) {
+                this.addIntConst(i);
+            } else if (c is Float f) {
+                this.addFloatConst(f);
+            } else {
+                this.addRefConst(c);
+            }
+        }
+        // Pre-compute fast-call metadata per function.
+        for (function in module.functions) {
+            this.funcEntries.add(function.entryPoint);
+            this.funcParamCounts.add(function.parameters.length);
+            this.funcLocalCounts.add(function.localCount);
+            this.funcCaptureCounts.add(function.captures.length);
+            var fast = 1;
+            if (function.entryPoint < 0 || function.entryPoint >= module.ops.length || function.capturedLocals.length > 0 || function.parameters.length > 2) {
+                fast = 0;
+            } else if (function.captures.length > 0) {
+                fast = 2;
+            }
+            var p0 = 98;
+            var p1 = 98;
+            if (fast >= 1) {
+                for (pi in 0..function.parameters.length) {
+                    FletParameterInfo param = function.parameters[pi];
+                    if (param.isReference) {
+                        fast = 0;
+                        break;
+                    }
+                    var rt = param.runtimeTypeName;
+                    if (rt == null) { rt = param.typeName; }
+                    Int pk = simpleTypeKind(rt);
+                    if (pk < 0) {
+                        if (pi == 0 && param.name == "this") {
+                            pk = -2;
+                        } else {
+                            fast = 0;
+                            break;
+                        }
+                    }
+                    if (pi == 0) { p0 = pk; } else { p1 = pk; }
+                }
+            }
+            var retRt = function.runtimeReturnTypeName;
+            if (retRt == null) { retRt = function.returnTypeName; }
+            Int rk = simpleTypeKind(retRt);
+            if (rk < 0) {
+                fast = 0;
+            }
+            this.funcFastFlags.add(fast);
+            this.funcParamKind0.add(p0);
+            this.funcParamKind1.add(p1);
+            this.funcReturnKind.add(rk);
+        }
+        // Initialize monomorphic method inline cache and SetObjectField kind cache.
+        var maxClassId = -1;
+        for (cls in module.classes) {
+            if (cls.id > maxClassId) { maxClassId = cls.id; }
+        }
+        List<FletClass?> classesById = [];
+        for (ci in 0..(maxClassId + 1)) {
+            classesById.add(null);
+        }
+        for (cls in module.classes) {
+            classesById[cls.id] = cls;
+            if (cls.fieldExpectedKinds.length == 0) {
+                for (fld in cls.fields) {
+                    var fk = -2;
+                    if (!fld.isConst) {
+                        var rt = fld.runtimeTypeName;
+                        if (rt == null) { rt = fld.typeName; }
+                        if (rt == null) {
+                            fk = 97;
+                        } else if (rt == "String") {
+                            fk = 4;
+                        } else {
+                            fk = simpleTypeKind(rt);
+                            if (rt == "Any?") { fk = 97; }
+                        }
+                    }
+                    cls.fieldExpectedKinds.add(fk);
+                }
+            }
+        }
+        for (i in 0..module.ops.length) {
+            this.methodCacheClassId.add(-1);
+            this.methodCacheFuncId.add(-1);
+            var fk = -1;
+            if (module.ops[i] == 39) {
+                Int cid = module.operands2[i];
+                Int fslot = module.operands[i];
+                if (cid >= 0 && cid < classesById.length) {
+                    FletClass? cls = classesById[cid];
+                    if (cls != null && fslot >= 0 && fslot < cls.fields.length) {
+                        FletField fld = cls.fields[fslot];
+                        if (!fld.isConst) {
+                            var rt = fld.runtimeTypeName;
+                            if (rt == null) { rt = fld.typeName; }
+                            if (rt == null) {
+                                fk = 97;
+                            } else {
+                                fk = simpleTypeKind(rt);
+                                if (rt == "Any?") { fk = 97; }
+                            }
+                        }
+                    }
+                }
+            }
+            this.opFieldKind.add(fk);
+        }
         for (slot in 0..module.globalNames.length) {
             this.globals.add(null);
             this.globalCells.add(null);
@@ -167,6 +352,9 @@ export class FletVirtualMachine {
             String name = module.nativeNames[index];
             Int id = host.resolveFunction(name);
             this.nativeFunctionIds.add(id);
+            if (name == "std.str" && id >= 0) {
+                this.strNativeIndex = index;
+            }
             if (id < 0 && this.loadError == null) {
                 var code = "FLETVM04";
                 if (id == -2) {
@@ -175,6 +363,23 @@ export class FletVirtualMachine {
                 this.loadError = FletRuntimeError(code, "Native function '${name}' is not available in this virtual machine.", module.source().filePath, 0, 0);
             }
         }
+        for (i in 0..256) {
+            this.smallIntStrings.add("${i}");
+        }
+        FastProgram fastProg = compileFastProgram(module, this.constKinds, this.constInts, this.constMemberKind, this.constSimpleType, this.strNativeIndex);
+        this.fastOp = fastProg.ops;
+        this.fastA = fastProg.a;
+        this.fastB = fastProg.b;
+        this.fastC = fastProg.c;
+        this.fastD = fastProg.d;
+        this.fastE = fastProg.e;
+        this.fastNext = fastProg.next;
+        this.leafKind = fastProg.leafKind;
+        this.leafSlotA = fastProg.leafSlotA;
+        this.leafSlotB = fastProg.leafSlotB;
+        this.leafConstHi = fastProg.leafConstHi;
+        this.leafConstLo = fastProg.leafConstLo;
+        this.leafClassId = fastProg.leafClassId;
     }
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -215,7 +420,7 @@ export class FletVirtualMachine {
 
     /// Invokes a Froglet closure value with the given arguments (for continuations and List.sort comparators).
     fun invokeClosure(closure: FletClosure, arguments: List<Any?>): FletExecutionResult {
-        Int savedDepth = this.frames.length;
+        Int savedDepth = this.frameCount;
         Int savedStack = this.stackPointer;
         for (arg in arguments) {
             this.push(arg);
@@ -227,9 +432,7 @@ export class FletVirtualMachine {
         }
         FletExecutionResult result = this.executeInstructions(this.entryPoint, true, savedDepth);
         if (!result.isSuccess) {
-            while (this.frames.length > savedDepth) {
-                this.frames.removeAt(this.frames.length - 1);
-            }
+            this.popFramesTo(savedDepth);
             this.truncateStack(savedStack);
         }
         return result;
@@ -312,9 +515,8 @@ export class FletVirtualMachine {
     }
 
     fun resetExecutionState(clearGlobals: Bool) {
-        this.stack.clear();
-        this.stackPointer = 0;
-        this.frames.clear();
+        this.truncateStack(0);
+        this.popFramesTo(0);
         this.exceptionHandlers.clear();
         this.caughtErrors.clear();
         this.unhandledErrorValue = null;
@@ -330,287 +532,2437 @@ export class FletVirtualMachine {
         }
     }
 
+    fun addBoolConst(value: Bool) {
+        this.constKinds.add(1);
+        if (value) { this.constInts.add(1); } else { this.constInts.add(0); }
+        this.constFloats.add(0.0);
+        this.constRefs.add(null);
+        this.constMemberKind.add(0);
+        this.constSimpleType.add(-1);
+    }
+
+    fun addIntConst(value: Int) {
+        this.constKinds.add(2);
+        this.constInts.add(value);
+        this.constFloats.add(0.0);
+        this.constRefs.add(null);
+        this.constMemberKind.add(0);
+        this.constSimpleType.add(-1);
+    }
+
+    fun addFloatConst(value: Float) {
+        this.constKinds.add(3);
+        this.constInts.add(0);
+        this.constFloats.add(value);
+        this.constRefs.add(null);
+        this.constMemberKind.add(0);
+        this.constSimpleType.add(-1);
+    }
+
+    fun addRefConst(value: Any?) {
+        this.constKinds.add(4);
+        this.constInts.add(0);
+        this.constFloats.add(0.0);
+        this.constRefs.add(value);
+        var mk = 0;
+        var st = -1;
+        if (value is String s) {
+            if (s == "length") { mk = 1; }
+            else if (s == "add") { mk = 2; }
+            else if (s == "get") { mk = 3; }
+            else if (s == "set") { mk = 4; }
+            st = simpleTypeKind(s);
+            if (s == "Any?") { st = 97; }
+            else if (s == "String") { st = 4; }
+        }
+        this.constMemberKind.add(mk);
+        this.constSimpleType.add(st);
+    }
+
+    fun copyStackSlot(dst: Int, src: Int) {
+        Int sk = this.stackKinds[src];
+        if (this.stackKinds[dst] >= 4 && sk < 4) { this.stackRefs[dst] = null; }
+        this.stackKinds[dst] = sk;
+        if (sk == 2 || sk == 1) {
+            this.stackInts[dst] = this.stackInts[src];
+        } else if (sk == 3) {
+            this.stackFloats[dst] = this.stackFloats[src];
+        } else if (sk >= 4) {
+            this.stackRefs[dst] = this.stackRefs[src];
+            if (sk > 4) {
+                this.stackInts[dst] = this.stackInts[src];
+            }
+        }
+    }
+
+    fun fastListAppend(list: FletList, value: Any?) {
+        list.items.add(value);
+        list.version += 1;
+    }
+
+    fun tryFastNativeMethod(km: Int, bp: Int, argCount: Int): Int {
+        if (km == 2) {
+            if (argCount == 1 && this.stackKinds[bp] == 4) {
+                if (this.stackRefs[bp] is FletList list) {
+                    this.fastListAppend(list, this.readSlot(bp + 1));
+                    this.stackRefs[bp] = null;
+                    this.stackKinds[bp] = 0;
+                    if (this.stackKinds[bp + 1] >= 4) { this.stackRefs[bp + 1] = null; }
+                    this.stackKinds[bp + 1] = 0;
+                    return bp + 1;
+                }
+            }
+            return -1;
+        }
+        if (km == 3) {
+            if ((argCount == 1 || argCount == 2) && this.stackKinds[bp] == 4 && this.stackKinds[bp + 1] == 4) {
+                if (this.stackRefs[bp] is FletMap map) {
+                    Any? r1 = this.stackRefs[bp + 1];
+                    if (r1 is String keyText) {
+                        Int pos = map.getStringSlot(keyText);
+                        if (pos >= 0) {
+                            this.writeSlot(bp, map.values[pos]);
+                        } else if (argCount == 2) {
+                            this.copyStackSlot(bp, bp + 2);
+                        } else {
+                            this.stackRefs[bp] = null;
+                            this.stackKinds[bp] = 0;
+                        }
+                        this.stackRefs[bp + 1] = null;
+                        this.stackKinds[bp + 1] = 0;
+                        if (argCount == 2) {
+                            if (this.stackKinds[bp + 2] >= 4) { this.stackRefs[bp + 2] = null; }
+                            this.stackKinds[bp + 2] = 0;
+                        }
+                        return bp + 1;
+                    }
+                }
+            }
+            return -1;
+        }
+        if (km == 4) {
+            if (argCount == 2 && this.stackKinds[bp] == 4 && this.stackKinds[bp + 1] == 4) {
+                if (this.stackRefs[bp] is FletMap map) {
+                    Any? r1 = this.stackRefs[bp + 1];
+                    if (r1 is String keyText) {
+                        Any? val = this.readSlot(bp + 2);
+                        Int pos = map.getStringSlot(keyText);
+                        if (pos >= 0) {
+                            map.values[pos] = val;
+                        } else {
+                            map.appendStringEntry(keyText, val);
+                        }
+                        map.version += 1;
+                        this.copyStackSlot(bp, bp + 2);
+                        this.stackRefs[bp + 1] = null;
+                        this.stackKinds[bp + 1] = 0;
+                        if (this.stackKinds[bp + 2] >= 4) { this.stackRefs[bp + 2] = null; }
+                        this.stackKinds[bp + 2] = 0;
+                        return bp + 1;
+                    }
+                }
+            }
+        }
+        return -1;
+    }
+
+    fun fastSetListItem(list: FletList, index: Int, value: Any?) {
+        list.items[index] = value;
+        list.version += 1;
+    }
+
+    fun tryFastGetObjectField(operand: Int, operand2: Int, sp: Int): Bool {
+        if (sp >= 1 && this.stackKinds[sp - 1] == 4) {
+            if (this.stackRefs[sp - 1] is FletObject obj) {
+                if (obj.classDefinition.id == operand2 && operand >= 0 && operand < obj.fieldKinds.length) {
+                    Int lk = obj.fieldKinds[operand];
+                    this.stackKinds[sp - 1] = lk;
+                    if (lk == 2 || lk == 1) {
+                        this.stackInts[sp - 1] = obj.fieldInts[operand];
+                        this.stackRefs[sp - 1] = null;
+                    } else if (lk == 3) {
+                        this.stackFloats[sp - 1] = obj.fieldFloats[operand];
+                        this.stackRefs[sp - 1] = null;
+                    } else if (lk == 4) {
+                        this.stackRefs[sp - 1] = obj.fieldRefs[operand];
+                    } else {
+                        this.stackRefs[sp - 1] = null;
+                    }
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    fun tryFastSetObjectField(ip: Int, operand: Int, operand2: Int, sp: Int): Int {
+        if (sp >= 2 && this.stackKinds[sp - 2] == 4) {
+            if (this.stackRefs[sp - 2] is FletObject obj) {
+                Int rk = this.opFieldKind[ip];
+                Int lk = this.stackKinds[sp - 1];
+                if (obj.classDefinition.id == operand2 && operand >= 0 && operand < obj.fieldKinds.length && rk >= 1) {
+                    var kindOk = false;
+                    if (rk <= 3) {
+                        kindOk = lk == rk;
+                    } else if (rk == 98) {
+                        kindOk = lk >= 1 && lk <= 3;
+                    } else if (rk == 97) {
+                        kindOk = lk <= 3;
+                    }
+                    if (kindOk) {
+                        if (obj.fieldKinds[operand] == 4) { obj.fieldRefs[operand] = null; }
+                        obj.fieldKinds[operand] = lk;
+                        if (lk == 2 || lk == 1) {
+                            Int ib = this.stackInts[sp - 1];
+                            obj.fieldInts[operand] = ib;
+                            this.stackInts[sp - 2] = ib;
+                        } else if (lk == 3) {
+                            Float fa = this.stackFloats[sp - 1];
+                            obj.fieldFloats[operand] = fa;
+                            this.stackFloats[sp - 2] = fa;
+                        }
+                        this.stackKinds[sp - 2] = lk;
+                        this.stackRefs[sp - 2] = null;
+                        this.stackKinds[sp - 1] = 0;
+                        return sp - 1;
+                    }
+                }
+            }
+        }
+        return -1;
+    }
+
+    fun tryFastListOp(op: Int, sp: Int): Int {
+        if (op == 43) {
+            if (sp >= 2 && this.stackKinds[sp - 2] == 4 && this.stackKinds[sp - 1] == 2) {
+                if (this.stackRefs[sp - 2] is FletList list) {
+                    Int ia = this.stackInts[sp - 1];
+                    if (ia >= 0 && ia < list.items.length) {
+                        this.writeSlot(sp - 2, list.items[ia]);
+                        this.stackKinds[sp - 1] = 0;
+                        return sp - 1;
+                    }
+                }
+            }
+            return -1;
+        }
+        if (op == 44) {
+            if (sp >= 3 && this.stackKinds[sp - 3] == 4 && this.stackKinds[sp - 2] == 2) {
+                if (this.stackRefs[sp - 3] is FletList list) {
+                    Int ia = this.stackInts[sp - 2];
+                    if (ia >= 0 && ia < list.items.length) {
+                        this.fastSetListItem(list, ia, this.readSlot(sp - 1));
+                        this.copyStackSlot(sp - 3, sp - 1);
+                        if (this.stackKinds[sp - 1] >= 4) { this.stackRefs[sp - 1] = null; }
+                        this.stackKinds[sp - 1] = 0;
+                        this.stackKinds[sp - 2] = 0;
+                        return sp - 2;
+                    }
+                }
+            }
+            return -1;
+        }
+        if (op == 46) {
+            if (sp >= 1 && this.stackKinds[sp - 1] == 4) {
+                if (this.stackRefs[sp - 1] is FletList list) {
+                    this.stackKinds[sp - 1] = 2;
+                    this.stackInts[sp - 1] = list.version;
+                    this.stackRefs[sp - 1] = null;
+                    return sp;
+                }
+            }
+            return -1;
+        }
+        if (op == 47) {
+            if (sp >= 2 && this.stackKinds[sp - 2] == 4 && this.stackKinds[sp - 1] == 2) {
+                if (this.stackRefs[sp - 2] is FletList list) {
+                    if (this.stackInts[sp - 1] == list.version) {
+                        this.stackKinds[sp - 2] = 2;
+                        this.stackInts[sp - 2] = list.items.length;
+                        this.stackRefs[sp - 2] = null;
+                        this.stackKinds[sp - 1] = 0;
+                        return sp - 1;
+                    }
+                }
+            }
+            return -1;
+        }
+        if (op == 48) {
+            if (sp >= 3 && this.stackKinds[sp - 3] == 4 && this.stackKinds[sp - 2] == 2 && this.stackKinds[sp - 1] == 2) {
+                if (this.stackRefs[sp - 3] is FletList list) {
+                    Int idx = this.stackInts[sp - 2];
+                    if (this.stackInts[sp - 1] == list.version && idx >= 0 && idx < list.items.length) {
+                        this.writeSlot(sp - 3, list.items[idx]);
+                        this.stackKinds[sp - 2] = 0;
+                        this.stackKinds[sp - 1] = 0;
+                        return sp - 2;
+                    }
+                }
+            }
+        }
+        return -1;
+    }
+
+    fun tryFastCallValue(argCount: Int, ip: Int, sp: Int): Int {
+        Int bp = sp - argCount - 1;
+        if (argCount >= 0 && bp >= 0 && this.stackKinds[bp] == 4) {
+            if (this.stackRefs[bp] is FletClosure closure) {
+                Int fid = closure.functionId;
+                if (fid >= 0 && fid < this.funcFastFlags.length && this.funcFastFlags[fid] >= 1 && argCount == this.funcParamCounts[fid] && closure.cells.length == this.funcCaptureCounts[fid]) {
+                    var ok = true;
+                    if (argCount >= 1) {
+                        Int p0 = this.funcParamKind0[fid];
+                        Int k0 = this.stackKinds[bp + 1];
+                        if (p0 == 98) {
+                            if (k0 == 0 || k0 == 4) { ok = false; }
+                        } else if (p0 == -2) {
+                            if (k0 != 4 || !(this.stackRefs[bp + 1] is FletObject)) { ok = false; }
+                        } else if (k0 != p0) {
+                            ok = false;
+                        }
+                        if (ok && argCount == 2) {
+                            Int p1 = this.funcParamKind1[fid];
+                            Int k1 = this.stackKinds[bp + 2];
+                            if (p1 == 98) {
+                                if (k1 == 0 || k1 == 4) { ok = false; }
+                            } else if (k1 != p1) {
+                                ok = false;
+                            }
+                        }
+                    }
+                    if (ok) {
+                        for (k in 0..argCount) {
+                            this.copyStackSlot(bp + k, bp + k + 1);
+                        }
+                        if (this.stackKinds[bp + argCount] >= 4) { this.stackRefs[bp + argCount] = null; }
+                        this.stackKinds[bp + argCount] = 0;
+                        Int lcount = this.funcLocalCounts[fid];
+                        if (bp + lcount > this.stackKinds.length) {
+                            this.stackPointer = bp + argCount;
+                            this.ensureStackLength(bp + lcount + 256);
+                        }
+                        var sIdx = bp + argCount;
+                        Int sEnd = bp + lcount;
+                        while (sIdx < sEnd) {
+                            if (this.stackKinds[sIdx] >= 4) { this.stackRefs[sIdx] = null; }
+                            this.stackKinds[sIdx] = 0;
+                            sIdx += 1;
+                        }
+                        Int fc = this.frameCount;
+                        if (fc >= this.frameReturnIps.length) {
+                            this.ensureFrameCapacity(fc + 256);
+                        }
+                        this.frameReturnIps[fc] = ip;
+                        this.frameBases[fc] = bp;
+                        this.frameLocalCounts[fc] = lcount;
+                        this.frameFuncIds[fc] = fid;
+                        this.frameHasCells[fc] = 0;
+                        this.frameUpvalues[fc] = closure.cells;
+                        this.frameCount = fc + 1;
+                        this.entryPoint = this.funcEntries[fid];
+                        return sEnd;
+                    }
+                }
+            }
+        }
+        return -1;
+    }
+
+    fun tryFastLoadUpvalue(slot: Int, sp: Int): Int {
+        if (this.frameCount > 0) {
+            List<FletReferenceCell>? cells = this.frameUpvalues[this.frameCount - 1];
+            if (cells != null && slot >= 0 && slot < cells.length) {
+                if (sp >= this.stackKinds.length) {
+                    this.stackPointer = sp;
+                    this.ensureStackLength(sp + 256);
+                }
+                this.writeSlot(sp, cells[slot].value);
+                return sp + 1;
+            }
+        }
+        return -1;
+    }
+
+    fun makeObjectFieldRef(target: Any?, slot: Int): FletReference {
+        FletReference reference = FletReference(referenceObjectField(), slot);
+        if (target is FletObject obj) {
+            reference.target = obj;
+        }
+        return reference;
+    }
+
+    fun makeIndexRef(receiver: Any?, index: Int): FletReference {
+        FletReference reference = FletReference(referenceIndex(), 0);
+        reference.receiver = receiver;
+        reference.index = index;
+        return reference;
+    }
+
+    fun tryFastCreateObjectFieldRef(fieldSlot: Int, classId: Int, sp: Int): Bool {
+        if (sp >= 1 && this.stackKinds[sp - 1] == 4) {
+            if (this.stackRefs[sp - 1] is FletObject obj) {
+                if (obj.classDefinition.id == classId && fieldSlot >= 0 && fieldSlot < obj.fieldKinds.length && fieldSlot < obj.classDefinition.fieldExpectedKinds.length && obj.classDefinition.fieldExpectedKinds[fieldSlot] != -2) {
+                    this.stackKinds[sp - 1] = 5;
+                    this.stackInts[sp - 1] = fieldSlot;
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    fun tryFastCreateIndexRef(sp: Int): Int {
+        if (sp >= 2 && this.stackKinds[sp - 2] == 4 && this.stackKinds[sp - 1] == 2) {
+            if (this.stackRefs[sp - 2] is FletList) {
+                this.stackKinds[sp - 2] = 6;
+                this.stackInts[sp - 2] = this.stackInts[sp - 1];
+                this.stackKinds[sp - 1] = 0;
+                return sp - 1;
+            }
+        }
+        return -1;
+    }
+
+    fun tryFastStoreRef(preserve: Bool, sp: Int): Int {
+        if (sp < 2) {
+            return -1;
+        }
+        Int rk = this.stackKinds[sp - 2];
+        if (rk == 5) {
+            if (this.stackRefs[sp - 2] is FletObject obj) {
+                Int slot = this.stackInts[sp - 2];
+                if (slot >= 0 && slot < obj.classDefinition.fieldExpectedKinds.length && slot < obj.fieldKinds.length) {
+                    Int ek = obj.classDefinition.fieldExpectedKinds[slot];
+                    Int vk = this.stackKinds[sp - 1];
+                    var kindOk = false;
+                    if (ek >= 1 && ek <= 3) {
+                        kindOk = vk == ek;
+                    } else if (ek == 4) {
+                        kindOk = vk == 4 && this.stackRefs[sp - 1] is String;
+                    } else if (ek == 98) {
+                        kindOk = vk >= 1 && vk <= 3;
+                    } else if (ek == 97) {
+                        kindOk = vk <= 3;
+                    }
+                    if (kindOk) {
+                        if (obj.fieldKinds[slot] == 4) { obj.fieldRefs[slot] = null; }
+                        obj.fieldKinds[slot] = vk;
+                        if (vk == 2 || vk == 1) {
+                            obj.fieldInts[slot] = this.stackInts[sp - 1];
+                        } else if (vk == 3) {
+                            obj.fieldFloats[slot] = this.stackFloats[sp - 1];
+                        } else if (vk == 4) {
+                            obj.fieldRefs[slot] = this.stackRefs[sp - 1];
+                        }
+                        if (preserve) {
+                            this.copyStackSlot(sp - 2, sp - 1);
+                            if (this.stackKinds[sp - 1] >= 4) { this.stackRefs[sp - 1] = null; }
+                            this.stackKinds[sp - 1] = 0;
+                            return sp - 1;
+                        }
+                        this.stackRefs[sp - 2] = null;
+                        this.stackKinds[sp - 2] = 0;
+                        if (this.stackKinds[sp - 1] >= 4) { this.stackRefs[sp - 1] = null; }
+                        this.stackKinds[sp - 1] = 0;
+                        return sp - 2;
+                    }
+                }
+            }
+            return -1;
+        }
+        if (rk == 6) {
+            if (this.stackRefs[sp - 2] is FletList list) {
+                Int idx = this.stackInts[sp - 2];
+                if (idx >= 0 && idx < list.items.length) {
+                    this.fastSetListItem(list, idx, this.readSlot(sp - 1));
+                    if (preserve) {
+                        this.copyStackSlot(sp - 2, sp - 1);
+                        if (this.stackKinds[sp - 1] >= 4) { this.stackRefs[sp - 1] = null; }
+                        this.stackKinds[sp - 1] = 0;
+                        return sp - 1;
+                    }
+                    this.stackRefs[sp - 2] = null;
+                    this.stackKinds[sp - 2] = 0;
+                    if (this.stackKinds[sp - 1] >= 4) { this.stackRefs[sp - 1] = null; }
+                    this.stackKinds[sp - 1] = 0;
+                    return sp - 2;
+                }
+            }
+        }
+        return -1;
+    }
+
+    fun handleThrowOp(operand: Int): FletExecutionResult? {
+        if (operand == 1 && this.caughtErrors.length == 0) {
+            return this.failure(this.error("FLET9026", "A bare throw was executed without an active caught error."));
+        }
+        var thrown: FletThrownError? = null;
+        if (operand == 1) {
+            thrown = this.caughtErrors[this.caughtErrors.length - 1];
+            this.caughtErrors.removeAt(this.caughtErrors.length - 1);
+        } else {
+            thrown = this.createThrownError(this.pop());
+        }
+        if (this.abortError != null) {
+            return this.takeAbort();
+        }
+        if (thrown != null) {
+            if (!this.tryHandleThrownError(thrown)) {
+                this.unhandledErrorValue = thrown.value;
+                this.hasUnhandledErrorValue = true;
+                return this.failure(thrown.runtimeError);
+            }
+        }
+        return null;
+    }
+
+    fun syncSpan(ip: Int) {
+        if (ip >= 0 && ip < this.module.sourceIndexes.length) {
+            this.currentSourceIndex = this.module.sourceIndexes[ip];
+            this.spanStart = this.module.spanStarts[ip];
+            this.spanLength = this.module.spanLengths[ip];
+        }
+    }
+
     fun failure(error: FletRuntimeError): FletExecutionResult {
         return FletExecutionResult(false, null, error, this.executedInstructionCount);
+    }
+
+    fun executeSlowOp(op: Int, operand: Int, operand2: Int): FletRuntimeError? {
+        match (op) {
+            5 => { return this.executeCreateLocalReference(operand); }
+            6 => { return this.executeCreateGlobalReference(operand); }
+            7 => { return this.executeCreateObjectFieldReference(operand, operand2); }
+            9 => { return this.executeCreateIndexReference(); }
+            10 => { return this.executeLoadReference(); }
+            11 => { return this.executeStoreReference(true); }
+            12 => { return this.executeStoreReference(false); }
+            13 => { return this.executeTypeCheck(operand); }
+            14 => { return this.executeTypeIs(operand); }
+            80 => { return this.executeCastType(operand); }
+            15 => { this.push(this.copyValue(this.pop())); return null; }
+            35 => { return this.executeNativeCall(operand, operand2); }
+            36 => { return this.executeCreateObject(operand); }
+            37 => { return this.executeCreateError(operand); }
+            38 => { return this.executeGetObjectField(operand, operand2); }
+            39 => { return this.executeSetObjectField(operand, operand2, false); }
+            40 => { return this.executeSetObjectField(operand, operand2, true); }
+            41 => { return this.executeCreateList(operand); }
+            42 => { return this.executeCreateMap(operand); }
+            43 => { return this.executeGetIndex(); }
+            44 => { return this.executeSetIndex(); }
+            45 => { return this.executeSliceList(); }
+            46 => { return this.executeGetIterationVersion(); }
+            47 => { return this.executeGetIterationCount(); }
+            48 => { return this.executeGetIterationItem(); }
+            49 => { return this.executeCheckRangeStep(); }
+            50 => {
+                if (operand2 < 0 || operand2 >= this.module.constants.length || !(this.module.constants[operand2] is String)) {
+                    return this.error("FLET9024", "ENTER_TRY contains an invalid catch type.");
+                }
+                this.exceptionHandlers.add(ExceptionHandler(operand, this.constantText(operand2), this.frameCount, this.stackPointer));
+                return null;
+            }
+            54 => { return this.executeNativeMember(operand, true, 0); }
+            55 => { return this.executeNativeMember(operand, false, operand2); }
+            59 => { return this.executeAppendChildren(); }
+            60 => { return this.executeMakeClosure(operand); }
+            61 => {
+                FletReferenceCell? cell = this.getUpvalue(operand);
+                if (cell != null) { this.push(cell.value); }
+                return null;
+            }
+            62 => {
+                FletReferenceCell? cell = this.getUpvalue(operand);
+                Any? value = this.pop();
+                if (cell != null) { cell.value = value; }
+                return null;
+            }
+            63 => {
+                FletReferenceCell? cell = this.getUpvalue(operand);
+                if (cell != null) { this.push(this.externalReference(cell)); }
+                return null;
+            }
+            65 => { this.freshLocalCell(operand); return null; }
+            66 => { this.freshGlobalCell(operand); return null; }
+            67 => { return this.executeMakeEnum(operand, operand2); }
+            68 => { return this.executeIsEnumVariant(operand, operand2); }
+            69 => { return this.executeGetEnumPayload(operand); }
+            70 => { return this.executeMakeRecord(operand, operand2); }
+            71 => { return this.executeCopyRecord(operand); }
+            72 => { return this.executeGetRecordField(operand, operand2); }
+            73 => { return this.executeUpdateRecordField(operand, operand2); }
+            75 => { return this.executeCreateCollection(operand, operand2); }
+            76 => { return this.executeCreateFuture(); }
+            77 => { return this.executeCompleteFuture(); }
+            78 => { return this.executeCompletedFuture(operand); }
+            79 => { return this.executeFutureThen(); }
+            81 => { return this.executeGetIterationValue(); }
+            _ => {
+                if (op >= 0 && op <= 81) {
+                    return this.refuse("FLETVM01", "The opcode '${opCodeName(op)}' is not supported by this virtual machine.");
+                }
+                this.abortError = this.error("FLET9004", "Unknown opcode '${op}'.");
+                return null;
+            }
+        }
+    }
+
+    /// Compact superinstruction hot loop (mirrors FletVirtualMachine.Fast.cs).
+    /// Bails cleanly back to executeInstructions on any unhandled op, precondition miss, or root return.
+    fun executeFast(startIp: Int): Int {
+        List<Any?> moduleConstants = this.module.constants;
+        List<Int> fastOp = this.fastOp;
+        List<Int> fastA = this.fastA;
+        List<Int> fastB = this.fastB;
+        List<Int> fastC = this.fastC;
+        List<Int> fastD = this.fastD;
+        List<Int> fastE = this.fastE;
+        List<Int> fastNext = this.fastNext;
+        Int count = fastOp.length;
+        List<Int> constKinds = this.constKinds;
+        List<Int> constInts = this.constInts;
+        List<Float> constFloats = this.constFloats;
+        List<Any?> constRefs = this.constRefs;
+        List<String> smallIntStrings = this.smallIntStrings;
+        List<Int> stackKinds = this.stackKinds;
+        List<Int> stackInts = this.stackInts;
+        List<Float> stackFloats = this.stackFloats;
+        List<Any?> stackRefs = this.stackRefs;
+        List<Int> frameReturnIps = this.frameReturnIps;
+        List<Int> frameBases = this.frameBases;
+        List<Int> frameLocalCounts = this.frameLocalCounts;
+        List<Int> frameFuncIds = this.frameFuncIds;
+        List<Int> frameHasCells = this.frameHasCells;
+        List<Int> funcEntries = this.funcEntries;
+        List<Int> funcParamCounts = this.funcParamCounts;
+        List<Int> funcLocalCounts = this.funcLocalCounts;
+        List<Int> funcFastFlags = this.funcFastFlags;
+        List<Int> funcParamKind0 = this.funcParamKind0;
+        List<Int> funcParamKind1 = this.funcParamKind1;
+        List<Int> funcReturnKind = this.funcReturnKind;
+        List<Int> methodCacheClassId = this.methodCacheClassId;
+        List<Int> methodCacheFuncId = this.methodCacheFuncId;
+        List<Int> leafKind = this.leafKind;
+        List<Int> leafSlotA = this.leafSlotA;
+        List<Int> leafSlotB = this.leafSlotB;
+        List<Int> leafConstHi = this.leafConstHi;
+        List<Int> leafConstLo = this.leafConstLo;
+        List<Int> leafClassId = this.leafClassId;
+
+        var sp = this.stackPointer;
+        var fc = this.frameCount - 1;
+        var base = frameBases[fc];
+        var curLocalCount = frameLocalCounts[fc];
+        var ip = startIp;
+        var fop = 0;
+        var faOp = 0;
+        var fbOp = 0;
+        var fcOp = 0;
+        var fdOp = 0;
+        var fnext = 0;
+        var lk = 0;
+        var rk = 0;
+        var ia = 0;
+        var ib = 0;
+        var fa = 0.0;
+        var fb = 0.0;
+        var sIdx = 0;
+        var sEnd = 0;
+        var bp = 0;
+        var fid = 0;
+        var lcount = 0;
+        var ok = false;
+
+        while (ip >= 0 && ip < count) {
+            fop = fastOp[ip];
+            if (fop == 0) {
+                this.stackPointer = sp;
+                return ip;
+            }
+            faOp = fastA[ip];
+            fbOp = fastB[ip];
+            fnext = fastNext[ip];
+            if (fop <= 17) {
+                if (fop <= 10) {
+                    if (fop == 1) {
+                        // FOP_RANGE_CHECK_JUMP
+                        fcOp = fastC[ip];
+                        fdOp = fastD[ip];
+                        if (faOp >= 0 && faOp < curLocalCount && fbOp >= 0 && fbOp < curLocalCount && fcOp >= 0 && fcOp < curLocalCount) {
+                            sIdx = base + faOp;
+                            sEnd = base + fbOp;
+                            bp = base + fcOp;
+                            if (stackKinds[sIdx] == 2 && stackKinds[sEnd] == 2 && stackKinds[bp] == 2) {
+                                ia = stackInts[sEnd];
+                                ib = stackInts[bp];
+                                if (ia > -9007199254740992 && ia < 9007199254740992 && ib > -9007199254740992 && ib < 9007199254740992) {
+                                    if (stackInts[sIdx] > 0) { ok = ia < ib; } else { ok = ia > ib; }
+                                    if (ok) {
+                                        lcount = fastE[ip];
+                                        if (lcount >= 0) {
+                                            if (lcount < curLocalCount) {
+                                                bp = base + lcount;
+                                                if (stackKinds[bp] >= 4) { stackRefs[bp] = null; }
+                                                stackKinds[bp] = 2;
+                                                stackInts[bp] = ia;
+                                                ip = fnext;
+                                                continue;
+                                            }
+                                            this.stackPointer = sp;
+                                            return ip;
+                                        }
+                                        ip = fnext;
+                                    } else {
+                                        ip = fdOp;
+                                    }
+                                    continue;
+                                }
+                            }
+                        }
+                        this.stackPointer = sp;
+                        return ip;
+                    } else if (fop == 2) {
+                        // FOP_CMP_LOCAL_LOCAL_JUMP
+                        fcOp = fastC[ip];
+                        fdOp = fastD[ip];
+                        ok = false;
+                        if (faOp >= 0 && faOp < curLocalCount && fbOp >= 0 && fbOp < curLocalCount) {
+                            sIdx = base + faOp;
+                            sEnd = base + fbOp;
+                            lk = stackKinds[sIdx];
+                            rk = stackKinds[sEnd];
+                            if (lk == 2 && rk == 2) {
+                                ia = stackInts[sIdx];
+                                ib = stackInts[sEnd];
+                                if (ia > -9007199254740992 && ia < 9007199254740992 && ib > -9007199254740992 && ib < 9007199254740992) {
+                                    if (ia < ib) { ip = fnext; } else { ip = fdOp; }
+                                    continue;
+                                }
+                            }
+                        }
+                        this.stackPointer = sp;
+                        return ip;
+                    } else if (fop == 3) {
+                        // FOP_CMP_LOCAL_CONST_JUMP
+                        fcOp = fastC[ip];
+                        fdOp = fastD[ip];
+                        if (faOp >= 0 && faOp < curLocalCount) {
+                            sIdx = base + faOp;
+                            lk = stackKinds[sIdx];
+                            rk = constKinds[fbOp];
+                            if (lk == 2 && rk == 2) {
+                                ia = stackInts[sIdx];
+                                ib = constInts[fbOp];
+                                if (ia > -9007199254740992 && ia < 9007199254740992 && ib > -9007199254740992 && ib < 9007199254740992) {
+                                    if (ia < ib) { ip = fnext; } else { ip = fdOp; }
+                                    continue;
+                                }
+                            }
+                        }
+                        this.stackPointer = sp;
+                        return ip;
+                    } else if (fop == 4) {
+                        // FOP_ARITH_LOCAL_LOCAL_STORE
+                        fcOp = fastC[ip];
+                        fdOp = fastD[ip];
+                        if (faOp >= 0 && faOp < curLocalCount && fbOp >= 0 && fbOp < curLocalCount && fcOp >= 0 && fcOp < curLocalCount) {
+                            sIdx = base + faOp;
+                            sEnd = base + fbOp;
+                            bp = base + fcOp;
+                            lk = stackKinds[sIdx];
+                            rk = stackKinds[sEnd];
+                            if (lk == 2 && rk == 2) {
+                                ia = stackInts[sIdx];
+                                ib = stackInts[sEnd];
+                                if (ia > -4000000000000000000 && ia < 4000000000000000000 && ib > -4000000000000000000 && ib < 4000000000000000000) {
+                                    if (stackKinds[bp] >= 4) { stackRefs[bp] = null; }
+                                    stackKinds[bp] = 2;
+                                    stackInts[bp] = ia + ib;
+                                    ip = fnext;
+                                    continue;
+                                }
+                            }
+                        }
+                        this.stackPointer = sp;
+                        return ip;
+                    } else if (fop == 5) {
+                        // FOP_ARITH_LOCAL_CONST_STORE (Add Int)
+                        fcOp = fastC[ip];
+                        if (faOp >= 0 && faOp < curLocalCount && fcOp >= 0 && fcOp < curLocalCount) {
+                            sIdx = base + faOp;
+                            bp = base + fcOp;
+                            if (stackKinds[sIdx] == 2 && constKinds[fbOp] == 2) {
+                                ia = stackInts[sIdx];
+                                ib = constInts[fbOp];
+                                if (ia > -4000000000000000000 && ia < 4000000000000000000 && ib > -4000000000000000000 && ib < 4000000000000000000) {
+                                    if (stackKinds[bp] >= 4) { stackRefs[bp] = null; }
+                                    stackKinds[bp] = 2;
+                                    stackInts[bp] = ia + ib;
+                                    ip = fnext;
+                                    continue;
+                                }
+                            }
+                        }
+                        this.stackPointer = sp;
+                        return ip;
+                    } else if (fop == 6) {
+                        // FOP_GET_LIST_INDEX_NOT_JUMP
+                        fdOp = fastD[ip];
+                        if (faOp >= 0 && faOp < curLocalCount && fbOp >= 0 && fbOp < curLocalCount) {
+                            sIdx = base + faOp;
+                            sEnd = base + fbOp;
+                            if (stackKinds[sIdx] == 4 && stackKinds[sEnd] == 2) {
+                                if (stackRefs[sIdx] is FletList list) {
+                                    ia = stackInts[sEnd];
+                                    if (ia >= 0 && ia < list.items.length) {
+                                        if (list.items[ia] is Bool bv) {
+                                            if (bv) { ip = fdOp; } else { ip = fnext; }
+                                            continue;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        this.stackPointer = sp;
+                        return ip;
+                    } else if (fop == 9) {
+                        // FOP_LIST_ITER_NEXT_JUMP
+                        fcOp = fastC[ip];
+                        fdOp = fastD[ip];
+                        lcount = fastE[ip];
+                        if (faOp >= 0 && faOp < curLocalCount && fbOp >= 0 && fbOp < curLocalCount && fcOp >= 0 && fcOp < curLocalCount && lcount >= 0 && lcount < curLocalCount) {
+                            sIdx = base + faOp;
+                            sEnd = base + fbOp;
+                            bp = base + fcOp;
+                            if (stackKinds[sIdx] == 2 && stackKinds[sEnd] == 4 && stackKinds[bp] == 2) {
+                                if (stackRefs[sEnd] is FletList list) {
+                                    if (stackInts[bp] == list.version) {
+                                        ia = stackInts[sIdx];
+                                        if (ia < list.items.length) {
+                                            if (ia >= 0) {
+                                                bp = base + lcount;
+                                                Any? item = list.items[ia];
+                                                if (item is FletObject) {
+                                                    stackKinds[bp] = 4;
+                                                    stackRefs[bp] = item;
+                                                } else if (item is String) {
+                                                    stackKinds[bp] = 4;
+                                                    stackRefs[bp] = item;
+                                                } else {
+                                                    this.writeSlot(bp, item);
+                                                }
+                                                ip = fnext;
+                                                continue;
+                                            }
+                                        } else {
+                                            ip = fdOp;
+                                            continue;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        this.stackPointer = sp;
+                        return ip;
+                    } else {
+                        // fop == 10: FOP_RANGE_SKIP_TRUE
+                        fcOp = fastC[ip];
+                        fdOp = fastD[ip];
+                        if (faOp >= 0 && faOp < curLocalCount && fbOp >= 0 && fbOp < curLocalCount && fcOp >= 0 && fcOp < curLocalCount) {
+                            sIdx = fastE[ip];
+                            lcount = sIdx % 65536;
+                            sEnd = sIdx / 65536;
+                            if (sEnd >= 0 && sEnd < curLocalCount && lcount >= 0 && lcount < curLocalCount) {
+                                sIdx = base + faOp;
+                                bp = base + fbOp;
+                                if (stackKinds[sIdx] == 2 && stackKinds[bp] == 2 && stackKinds[base + fcOp] == 2 && stackKinds[base + sEnd] == 4) {
+                                    ia = stackInts[sIdx];
+                                    ib = stackInts[bp];
+                                    lk = stackInts[base + fcOp];
+                                    if (ia > 0 && ia < 1000000000 && ib > -9007199254740992 && ib < 9007199254740992 && lk > -9007199254740992 && lk < 9007199254740992) {
+                                        if (stackRefs[base + sEnd] is FletList list) {
+                                            rk = list.items.length;
+                                            while (ib < lk) {
+                                                if (ib < 0 || ib >= rk) {
+                                                    stackInts[bp] = ib;
+                                                    this.stackPointer = sp;
+                                                    return ip;
+                                                }
+                                                if (list.items[ib] is Bool bv) {
+                                                    if (!bv) {
+                                                        stackInts[bp] = ib;
+                                                        sEnd = base + lcount;
+                                                        if (stackKinds[sEnd] >= 4) { stackRefs[sEnd] = null; }
+                                                        stackKinds[sEnd] = 2;
+                                                        stackInts[sEnd] = ib;
+                                                        ip = fnext;
+                                                        break;
+                                                    }
+                                                    ib += ia;
+                                                } else {
+                                                    stackInts[bp] = ib;
+                                                    this.stackPointer = sp;
+                                                    return ip;
+                                                }
+                                            }
+                                            if (ib < lk) {
+                                                continue;
+                                            }
+                                            stackInts[bp] = ib;
+                                            ip = fdOp;
+                                            continue;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        this.stackPointer = sp;
+                        return ip;
+                    }
+                } else {
+                    if (fop == 12) {
+                        // FOP_ARITH_LOCAL_CONST
+                        fcOp = fastC[ip];
+                        if (faOp >= 0 && faOp < curLocalCount) {
+                            if (sp >= stackKinds.length) {
+                                this.stackPointer = sp;
+                                this.ensureStackLength(sp + 256);
+                            }
+                            sIdx = base + faOp;
+                            lk = stackKinds[sIdx];
+                            rk = constKinds[fbOp];
+                            if (lk == 2 && rk == 2) {
+                                ia = stackInts[sIdx];
+                                ib = constInts[fbOp];
+                                if (fcOp == 18 && ia > -4000000000000000000 && ia < 4000000000000000000 && ib > -4000000000000000000 && ib < 4000000000000000000) {
+                                    stackKinds[sp] = 2; stackInts[sp] = ia - ib; sp += 1; ip = fnext; continue;
+                                } else if (fcOp == 19 && ia > -3000000000 && ia < 3000000000 && ib > -3000000000 && ib < 3000000000) {
+                                    stackKinds[sp] = 2; stackInts[sp] = ia * ib; sp += 1; ip = fnext; continue;
+                                } else if (fcOp == 21 && ib != 0 && !(ia == (-9223372036854775807 - 1) && ib == -1)) {
+                                    stackKinds[sp] = 2; stackInts[sp] = ia % ib; sp += 1; ip = fnext; continue;
+                                }
+                            }
+                        }
+                        this.stackPointer = sp;
+                        return ip;
+                    } else if (fop == 14) {
+                        // FOP_ADD_POP_STORE_LOCAL
+                        if (faOp >= 0 && faOp < curLocalCount && sp >= 2) {
+                            bp = base + faOp;
+                            lk = stackKinds[sp - 2];
+                            rk = stackKinds[sp - 1];
+                            if (lk == 2 && rk == 2) {
+                                ia = stackInts[sp - 2];
+                                ib = stackInts[sp - 1];
+                                if (ia > -4000000000000000000 && ia < 4000000000000000000 && ib > -4000000000000000000 && ib < 4000000000000000000) {
+                                    if (stackKinds[bp] >= 4) { stackRefs[bp] = null; }
+                                    stackKinds[bp] = 2;
+                                    stackInts[bp] = ia + ib;
+                                    sp -= 2;
+                                    stackKinds[sp] = 0;
+                                    stackKinds[sp + 1] = 0;
+                                    ip = fnext;
+                                    continue;
+                                }
+                            }
+                        }
+                        this.stackPointer = sp;
+                        return ip;
+                    } else if (fop == 15) {
+                        // FOP_COPY_LOCAL
+                        if (faOp >= 0 && faOp < curLocalCount && fbOp >= 0 && fbOp < curLocalCount) {
+                            sIdx = base + faOp;
+                            bp = base + fbOp;
+                            lk = stackKinds[sIdx];
+                            if (lk == 2 || lk == 1) {
+                                if (stackKinds[bp] >= 4) { stackRefs[bp] = null; }
+                                stackKinds[bp] = lk;
+                                stackInts[bp] = stackInts[sIdx];
+                            } else {
+                                this.copyStackSlot(bp, sIdx);
+                            }
+                            ip = fnext;
+                            continue;
+                        }
+                        this.stackPointer = sp;
+                        return ip;
+                    }
+                    this.stackPointer = sp;
+                    return ip;
+                }
+            } else {
+                if (fop == 18 || fop == 19 || fop == 32) {
+                    // Unified Return: FOP_RETURN_LOCAL / FOP_RETURN_CONST / FOP_RETURN
+                    fc = this.frameCount;
+                    ok = false;
+                    if (fc > 1 && this.exceptionHandlers.length == 0 && (fop != 32 || sp > 0)) {
+                        sEnd = fc - 1;
+                        ia = frameReturnIps[sEnd];
+                        if (ia >= 0 && frameHasCells[sEnd - 1] == 0) {
+                            fid = frameFuncIds[sEnd];
+                            rk = funcReturnKind[fid];
+                            if (fop == 32) {
+                                lk = stackKinds[sp - 1];
+                                ib = stackInts[sp - 1];
+                                fa = stackFloats[sp - 1];
+                            } else if (fop == 18) {
+                                if (faOp >= 0 && faOp < curLocalCount) {
+                                    sIdx = base + faOp;
+                                    lk = stackKinds[sIdx];
+                                    ib = stackInts[sIdx];
+                                    fa = stackFloats[sIdx];
+                                } else {
+                                    lk = -9;
+                                }
+                            } else {
+                                lk = constKinds[faOp];
+                                ib = constInts[faOp];
+                                fa = constFloats[faOp];
+                            }
+                            if (rk == 1 || rk == 2 || rk == 3) { ok = lk == rk; }
+                            else if (rk == 0) { ok = lk == 0; }
+                            else if (rk == 98) { ok = lk == 1 || lk == 2 || lk == 3; }
+                            if (ok) {
+                                bp = frameBases[sEnd];
+                                if (this.frameUpvalues[sEnd] != null) { this.frameUpvalues[sEnd] = null; }
+                                this.frameCount = sEnd;
+                                sIdx = bp + 1;
+                                while (sIdx < sp) {
+                                    if (stackKinds[sIdx] >= 4) { stackRefs[sIdx] = null; }
+                                    stackKinds[sIdx] = 0;
+                                    sIdx += 1;
+                                }
+                                if (stackKinds[bp] >= 4) { stackRefs[bp] = null; }
+                                stackKinds[bp] = lk;
+                                if (lk == 2 || lk == 1) { stackInts[bp] = ib; }
+                                else if (lk == 3) { stackFloats[bp] = fa; }
+                                sp = bp + 1;
+                                fc = sEnd - 1;
+                                base = frameBases[fc];
+                                curLocalCount = frameLocalCounts[fc];
+                                ip = ia + 1;
+                                continue;
+                            }
+                        }
+                    }
+                    this.stackPointer = sp;
+                    return ip;
+                } else if (fop <= 27) {
+                    if (fop == 21) {
+                        // FOP_LOAD_LOCAL
+                        if (faOp >= 0 && faOp < curLocalCount) {
+                            if (sp >= stackKinds.length) {
+                                this.stackPointer = sp;
+                                this.ensureStackLength(sp + 256);
+                            }
+                            sIdx = base + faOp;
+                            lk = stackKinds[sIdx];
+                            stackKinds[sp] = lk;
+                            if (lk == 2 || lk == 1) { stackInts[sp] = stackInts[sIdx]; }
+                            else if (lk == 3) { stackFloats[sp] = stackFloats[sIdx]; }
+                            else if (lk >= 4) {
+                                stackRefs[sp] = stackRefs[sIdx];
+                                if (lk > 4) { stackInts[sp] = stackInts[sIdx]; }
+                            }
+                            sp += 1;
+                            ip = fnext;
+                            continue;
+                        }
+                        this.stackPointer = sp;
+                        return ip;
+                    } else if (fop == 22) {
+                        // FOP_STORE_LOCAL
+                        if (faOp >= 0 && faOp < curLocalCount && sp > 0) {
+                            lk = stackKinds[sp - 1];
+                            if (fbOp == 0 || lk <= 3) {
+                                sp -= 1;
+                                bp = base + faOp;
+                                if (stackKinds[bp] >= 4 && lk < 4) { stackRefs[bp] = null; }
+                                stackKinds[bp] = lk;
+                                if (lk == 2 || lk == 1) { stackInts[bp] = stackInts[sp]; }
+                                else if (lk == 3) { stackFloats[bp] = stackFloats[sp]; }
+                                else if (lk >= 4) {
+                                    stackRefs[bp] = stackRefs[sp];
+                                    stackRefs[sp] = null;
+                                    if (lk > 4) { stackInts[bp] = stackInts[sp]; }
+                                }
+                                stackKinds[sp] = 0;
+                                ip = fnext;
+                                continue;
+                            }
+                        }
+                        this.stackPointer = sp;
+                        return ip;
+                    } else if (fop == 23) {
+                        // FOP_LOAD_CONST
+                        if (sp >= stackKinds.length) {
+                            this.stackPointer = sp;
+                            this.ensureStackLength(sp + 256);
+                        }
+                        lk = constKinds[faOp];
+                        stackKinds[sp] = lk;
+                        if (lk == 2 || lk == 1) { stackInts[sp] = constInts[faOp]; }
+                        else if (lk == 3) { stackFloats[sp] = constFloats[faOp]; }
+                        else if (lk == 4) { stackRefs[sp] = constRefs[faOp]; }
+                        sp += 1;
+                        ip = fnext;
+                        continue;
+                    } else if (fop == 24) {
+                        // FOP_POP
+                        if (sp > 0) {
+                            sp -= 1;
+                            if (stackKinds[sp] >= 4) { stackRefs[sp] = null; }
+                            stackKinds[sp] = 0;
+                            ip = fnext;
+                            continue;
+                        }
+                        this.stackPointer = sp;
+                        return ip;
+                    } else if (fop == 25) {
+                        // FOP_JUMP
+                        ip = fnext;
+                        continue;
+                    } else if (fop == 26) {
+                        // FOP_JUMP_IF_FALSE
+                        if (sp >= 1 && (stackKinds[sp - 1] == 1 || stackKinds[sp - 1] == 2)) {
+                            sp -= 1;
+                            stackKinds[sp] = 0;
+                            if (stackInts[sp] == 0) { ip = fastD[ip]; } else { ip = fnext; }
+                            continue;
+                        }
+                        this.stackPointer = sp;
+                        return ip;
+                    } else if (fop == 27) {
+                        // FOP_BINARY_UNARY (Int +/*/% and String + String)
+                        ok = false;
+                        if (sp >= 2) {
+                            lk = stackKinds[sp - 2];
+                            rk = stackKinds[sp - 1];
+                            if (lk == 2 && rk == 2) {
+                                ia = stackInts[sp - 2];
+                                ib = stackInts[sp - 1];
+                                if (faOp == 17 && ia > -4000000000000000000 && ia < 4000000000000000000 && ib > -4000000000000000000 && ib < 4000000000000000000) {
+                                    stackInts[sp - 2] = ia + ib; ok = true;
+                                } else if (faOp == 21 && ib != 0 && !(ia == (-9223372036854775807 - 1) && ib == -1)) {
+                                    stackInts[sp - 2] = ia % ib; ok = true;
+                                }
+                                if (ok) { sp -= 1; stackKinds[sp] = 0; }
+                            } else if (faOp == 17 && lk == 4 && rk == 4) {
+                                if (stackRefs[sp - 2] is String ls) {
+                                    if (stackRefs[sp - 1] is String rs) {
+                                        stackRefs[sp - 2] = ls + rs;
+                                        sp -= 1;
+                                        stackRefs[sp] = null;
+                                        stackKinds[sp] = 0;
+                                        ok = true;
+                                    }
+                                }
+                            }
+                        }
+                        if (ok) { ip = fnext; continue; }
+                        this.stackPointer = sp;
+                        return ip;
+                    } else {
+                        // fop == 20: FOP_LOAD_LOCAL_LOCAL
+                        if (faOp >= 0 && faOp < curLocalCount && fbOp >= 0 && fbOp < curLocalCount) {
+                            if (sp + 2 > stackKinds.length) {
+                                this.stackPointer = sp;
+                                this.ensureStackLength(sp + 256);
+                            }
+                            sIdx = base + faOp;
+                            lk = stackKinds[sIdx];
+                            stackKinds[sp] = lk;
+                            if (lk == 2 || lk == 1) { stackInts[sp] = stackInts[sIdx]; }
+                            else if (lk == 3) { stackFloats[sp] = stackFloats[sIdx]; }
+                            else if (lk >= 4) {
+                                stackRefs[sp] = stackRefs[sIdx];
+                                if (lk > 4) { stackInts[sp] = stackInts[sIdx]; }
+                            }
+                            sIdx = base + fbOp;
+                            lk = stackKinds[sIdx];
+                            stackKinds[sp + 1] = lk;
+                            if (lk == 2 || lk == 1) { stackInts[sp + 1] = stackInts[sIdx]; }
+                            else if (lk == 3) { stackFloats[sp + 1] = stackFloats[sIdx]; }
+                            else if (lk >= 4) {
+                                stackRefs[sp + 1] = stackRefs[sIdx];
+                                if (lk > 4) { stackInts[sp + 1] = stackInts[sIdx]; }
+                            }
+                            sp += 2;
+                            ip = fnext;
+                            continue;
+                        }
+                        this.stackPointer = sp;
+                        return ip;
+                    }
+                } else {
+                    if (fop == 29 || fop == 31 || fop == 34) {
+                        // FOP_CALL_FLET / FOP_CALL_VALUE / FOP_LOAD_LOCAL_CONST_CALL_OBJ
+                        ok = false;
+                        fid = 0;
+                        ia = 0;
+                        bp = 0;
+                        fcOp = ip;
+                        if (fop == 29) {
+                            fid = faOp;
+                            ia = fbOp;
+                            if (fid >= 0 && fid < funcFastFlags.length && funcFastFlags[fid] == 1 && ia == funcParamCounts[fid] && sp >= ia) {
+                                bp = sp - ia;
+                                ok = true;
+                                if (ia >= 1) {
+                                    lk = funcParamKind0[fid];
+                                    rk = stackKinds[bp];
+                                    if (lk == 98) { if (rk == 0 || rk == 4) { ok = false; } }
+                                    else if (lk == -2) { if (rk != 4 || !(stackRefs[bp] is FletObject)) { ok = false; } }
+                                    else if (rk != lk) { ok = false; }
+                                    if (ok && ia == 2) {
+                                        lk = funcParamKind1[fid];
+                                        rk = stackKinds[bp + 1];
+                                        if (lk == 98) { if (rk == 0 || rk == 4) { ok = false; } }
+                                        else if (lk != rk) { ok = false; }
+                                    }
+                                }
+                            }
+                        } else if (fop == 31) {
+                            if (faOp == 1 && sp >= 2) {
+                                ia = 1;
+                                bp = sp - 2;
+                                if (stackKinds[bp] == 4) {
+                                    if (stackRefs[bp] is FletClosure closure) {
+                                        fid = closure.functionId;
+                                        if (closure.cells.length == 0 && fid >= 0 && fid < funcFastFlags.length && funcFastFlags[fid] == 1 && funcParamCounts[fid] == 1) {
+                                            ok = true;
+                                            lk = funcParamKind0[fid];
+                                            rk = stackKinds[bp + 1];
+                                            if (lk == 98) { if (rk == 0 || rk == 4) { ok = false; } }
+                                            else if (lk == -2) { if (rk != 4 || !(stackRefs[bp + 1] is FletObject)) { ok = false; } }
+                                            else if (rk != lk) { ok = false; }
+                                            if (ok) {
+                                                sIdx = funcEntries[fid];
+                                                if (rk == 2 && fastOp[sIdx] == 13 && fastA[sIdx] == 0 && (funcReturnKind[fid] == 2 || funcReturnKind[fid] == 98)) {
+                                                    ib = stackInts[bp + 1];
+                                                    sEnd = constInts[fastB[sIdx]];
+                                                    lcount = constInts[fastC[sIdx]];
+                                                    if (ib > -2000000000 && ib < 2000000000 && sEnd > -2000000000 && sEnd < 2000000000 && lcount > -4000000000000000000 && lcount < 4000000000000000000) {
+                                                        stackRefs[bp] = null;
+                                                        stackKinds[bp] = 2;
+                                                        stackInts[bp] = ib * sEnd + lcount;
+                                                        stackKinds[bp + 1] = 0;
+                                                        sp = bp + 1;
+                                                        ip = fnext;
+                                                        continue;
+                                                    }
+                                                }
+                                                stackRefs[bp] = null;
+                                                stackKinds[bp] = rk;
+                                                if (rk == 2 || rk == 1) { stackInts[bp] = stackInts[bp + 1]; }
+                                                else if (rk == 3) { stackFloats[bp] = stackFloats[bp + 1]; }
+                                                else if (rk == 4) { stackRefs[bp] = stackRefs[bp + 1]; stackRefs[bp + 1] = null; }
+                                                stackKinds[bp + 1] = 0;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } else if (faOp >= 0 && faOp < curLocalCount && stackKinds[base + faOp] == 4) {
+                            fcOp = fastC[ip];
+                            if (stackRefs[base + faOp] is FletObject recv) {
+                                if (recv.classDefinition.id == methodCacheClassId[fcOp]) {
+                                    fid = methodCacheFuncId[fcOp];
+                                    if (fid >= 0 && fid < funcFastFlags.length && funcFastFlags[fid] == 1 && funcParamCounts[fid] == 2) {
+                                        lk = funcParamKind1[fid];
+                                        rk = constKinds[fbOp];
+                                        if (fastD[ip] == 1 && leafKind[fid] == 2 && recv.classDefinition.id == leafClassId[fid] && (rk == 2 || rk == 3) && (lk == 98 || rk == lk)) {
+                                            sIdx = leafSlotA[fid];
+                                            sEnd = leafSlotB[fid];
+                                            lcount = recv.fieldKinds.length;
+                                            if (sIdx >= 0 && sIdx < lcount && sEnd >= 0 && sEnd < lcount && lcount <= recv.classDefinition.fieldExpectedKinds.length) {
+                                                if (recv.fieldKinds[sIdx] == 3 && recv.fieldKinds[sEnd] == 3 && recv.classDefinition.fieldExpectedKinds[sIdx] == 3 && recv.classDefinition.fieldExpectedKinds[sEnd] == 3) {
+                                                    if (rk == 3) { fa = constFloats[fbOp]; } else { fa = Float(constInts[fbOp]); }
+                                                    fb = recv.fieldFloats[sIdx] + recv.fieldFloats[sEnd] * fa;
+                                                    recv.fieldFloats[sIdx] = fb;
+                                                    bp = leafConstHi[fid];
+                                                    if (constKinds[bp] == 3) { fa = constFloats[bp]; } else { fa = Float(constInts[bp]); }
+                                                    if (fb > fa) {
+                                                        recv.fieldFloats[sEnd] = -recv.fieldFloats[sEnd];
+                                                        ip = fnext;
+                                                        continue;
+                                                    }
+                                                    bp = leafConstLo[fid];
+                                                    if (constKinds[bp] == 3) { fa = constFloats[bp]; } else { fa = Float(constInts[bp]); }
+                                                    if (fb < fa) {
+                                                        recv.fieldFloats[sEnd] = -recv.fieldFloats[sEnd];
+                                                    }
+                                                    ip = fnext;
+                                                    continue;
+                                                }
+                                            }
+                                        }
+                                        if (rk >= 1 && rk <= 3 && (lk == 98 || rk == lk)) {
+                                            if (sp + 2 > stackKinds.length) {
+                                                this.stackPointer = sp;
+                                                this.ensureStackLength(sp + 256);
+                                            }
+                                            bp = sp;
+                                            stackKinds[bp] = 4;
+                                            stackRefs[bp] = recv;
+                                            stackKinds[bp + 1] = rk;
+                                            if (rk == 3) { stackFloats[bp + 1] = constFloats[fbOp]; }
+                                            else { stackInts[bp + 1] = constInts[fbOp]; }
+                                            ia = 2;
+                                            ok = true;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (ok) {
+                            lcount = funcLocalCounts[fid];
+                            if (bp + lcount > stackKinds.length) {
+                                this.stackPointer = sp;
+                                this.ensureStackLength(bp + lcount + 256);
+                            }
+                            sIdx = bp + ia;
+                            sEnd = bp + lcount;
+                            while (sIdx < sEnd) {
+                                if (stackKinds[sIdx] >= 4) { stackRefs[sIdx] = null; }
+                                stackKinds[sIdx] = 0;
+                                sIdx += 1;
+                            }
+                            fc = this.frameCount;
+                            if (fc >= frameReturnIps.length) {
+                                this.ensureFrameCapacity(fc + 256);
+                            }
+                            frameReturnIps[fc] = fcOp;
+                            frameBases[fc] = bp;
+                            frameLocalCounts[fc] = lcount;
+                            frameFuncIds[fc] = fid;
+                            frameHasCells[fc] = 0;
+                            this.frameCount = fc + 1;
+                            base = bp;
+                            curLocalCount = lcount;
+                            sp = sEnd;
+                            ip = funcEntries[fid];
+                            continue;
+                        }
+                        this.stackPointer = sp;
+                        return ip;
+                    } else if (fop == 36) {
+                        // FOP_RANGE_LIST_ADD_CONST
+                        fcOp = fastC[ip];
+                        fdOp = fastD[ip];
+                        if (faOp >= 0 && faOp < curLocalCount && fbOp >= 0 && fbOp < curLocalCount && fcOp >= 0 && fcOp < curLocalCount && fdOp >= 0 && fdOp < curLocalCount) {
+                            if (stackKinds[base + faOp] == 4 && stackKinds[base + fbOp] == 2 && stackKinds[base + fcOp] == 2 && stackKinds[base + fdOp] == 2) {
+                                if (stackRefs[base + faOp] is FletList list) {
+                                    ia = stackInts[base + fbOp];
+                                    ib = stackInts[base + fcOp];
+                                    lcount = stackInts[base + fdOp];
+                                    if (lcount > 0 && ia > -4000000000000000000 && ib < 4000000000000000000 && lcount < 4000000000000000000) {
+                                        Any? fillVal = moduleConstants[fastE[ip]];
+                                        sIdx = 0;
+                                        while (ia < ib) {
+                                            list.items.add(fillVal);
+                                            ia += lcount;
+                                            sIdx += 1;
+                                        }
+                                        list.version += sIdx;
+                                        stackInts[base + fbOp] = ia;
+                                        ip = fnext;
+                                        continue;
+                                    }
+                                }
+                            }
+                        }
+                        this.stackPointer = sp;
+                        return ip;
+                    } else if (fop == 35) {
+                        // FOP_STR_CONCAT_STORE
+                        if (sp >= 2 && faOp >= 0 && faOp < curLocalCount && stackKinds[sp - 2] == 4 && stackKinds[sp - 1] == 2) {
+                            if (stackRefs[sp - 2] is String ls) {
+                                ia = stackInts[sp - 1];
+                                var rs = "";
+                                if (ia >= 0 && ia < 256) { rs = smallIntStrings[ia]; } else { rs = "${ia}"; }
+                                bp = base + faOp;
+                                stackKinds[bp] = 4;
+                                stackRefs[bp] = ls + rs;
+                                sp -= 2;
+                                stackRefs[sp] = null;
+                                stackKinds[sp] = 0;
+                                stackKinds[sp + 1] = 0;
+                                ip = fnext;
+                                continue;
+                            }
+                        }
+                        this.stackPointer = sp;
+                        return ip;
+                    } else if (fop == 37) {
+                        // FOP_WHILE_LIST_SET_STEP
+                        fcOp = fastC[ip];
+                        fdOp = fastD[ip];
+                        if (faOp >= 0 && faOp < curLocalCount && fbOp >= 0 && fbOp < curLocalCount && fcOp >= 0 && fcOp < curLocalCount && fdOp >= 0 && fdOp < curLocalCount) {
+                            if (stackKinds[base + faOp] == 4 && stackKinds[base + fbOp] == 2 && stackKinds[base + fcOp] == 2 && stackKinds[base + fdOp] == 2) {
+                                if (stackRefs[base + faOp] is FletList list) {
+                                    ia = stackInts[base + fbOp];
+                                    ib = stackInts[base + fcOp];
+                                    lcount = stackInts[base + fdOp];
+                                    if (lcount > 0 && ia >= 0 && ib <= list.items.length && ib < 4000000000000000000 && lcount < 4000000000000000000) {
+                                        Any? fillVal = moduleConstants[fastE[ip]];
+                                        sIdx = 0;
+                                        while (ia < ib) {
+                                            list.items[ia] = fillVal;
+                                            ia += lcount;
+                                            sIdx += 1;
+                                        }
+                                        list.version += sIdx;
+                                        stackInts[base + fbOp] = ia;
+                                        ip = fnext;
+                                        continue;
+                                    }
+                                }
+                            }
+                        }
+                        this.stackPointer = sp;
+                        return ip;
+                    } else if (fop == 38) {
+                        // FOP_MAP_GET_ADD_SET_POP
+                        if (faOp >= 0 && faOp < curLocalCount && fbOp >= 0 && fbOp < curLocalCount) {
+                            if (stackKinds[base + faOp] == 4 && stackKinds[base + fbOp] == 4) {
+                                if (stackRefs[base + faOp] is FletMap map) {
+                                    if (stackRefs[base + fbOp] is String keyText) {
+                                        if (map.incrementStringInt(keyText, constInts[fastC[ip]], constInts[fastD[ip]])) {
+                                            ip = fnext;
+                                            continue;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        this.stackPointer = sp;
+                        return ip;
+                    } else if (fop == 39) {
+                        // FOP_LIST_MOD_GET
+                        if (faOp >= 0 && faOp < curLocalCount && fbOp >= 0 && fbOp < curLocalCount) {
+                            if (stackKinds[base + faOp] == 4 && stackKinds[base + fbOp] == 2) {
+                                if (stackRefs[base + faOp] is FletList list) {
+                                    ib = list.items.length;
+                                    ia = stackInts[base + fbOp];
+                                    if (ib > 0 && ia >= 0) {
+                                        if (sp >= stackKinds.length) {
+                                            this.stackPointer = sp;
+                                            this.ensureStackLength(sp + 256);
+                                        }
+                                        Any? elem = list.items[ia % ib];
+                                        if (elem is String) {
+                                            stackKinds[sp] = 4;
+                                            stackRefs[sp] = elem;
+                                        } else {
+                                            this.writeSlot(sp, elem);
+                                        }
+                                        sp += 1;
+                                        ip = fnext;
+                                        continue;
+                                    }
+                                }
+                            }
+                        }
+                        this.stackPointer = sp;
+                        return ip;
+                    }
+                    this.stackPointer = sp;
+                    return ip;
+                }
+            }
+        }
+        this.stackPointer = sp;
+        return ip;
     }
 
     /// The loop: what ExecuteInstructions does, instruction by instruction.
     fun executeInstructions(start: Int, stopOnRootReturn: Bool, rootCallFrameDepth: Int): FletExecutionResult {
         BytecodeModule module = this.module;
-        Int count = module.ops.length;
+        List<Int> ops = module.ops;
+        List<Int> operands = module.operands;
+        List<Int> operands2 = module.operands2;
+        Int count = ops.length;
+        List<Int> constKinds = this.constKinds;
+        List<Int> constInts = this.constInts;
+        List<Float> constFloats = this.constFloats;
+        List<Any?> constRefs = this.constRefs;
+        List<Int> constMemberKind = this.constMemberKind;
+        List<Int> constSimpleType = this.constSimpleType;
+        List<Int> stackKinds = this.stackKinds;
+        List<Int> stackInts = this.stackInts;
+        List<Float> stackFloats = this.stackFloats;
+        List<Any?> stackRefs = this.stackRefs;
+        List<Int> frameReturnIps = this.frameReturnIps;
+        List<Int> frameBases = this.frameBases;
+        List<Int> frameLocalCounts = this.frameLocalCounts;
+        List<Int> frameFuncIds = this.frameFuncIds;
+        List<Int> frameHasCells = this.frameHasCells;
+        List<Int> funcEntries = this.funcEntries;
+        List<Int> funcParamCounts = this.funcParamCounts;
+        List<Int> funcLocalCounts = this.funcLocalCounts;
+        List<Int> funcFastFlags = this.funcFastFlags;
+        List<Int> funcParamKind0 = this.funcParamKind0;
+        List<Int> funcParamKind1 = this.funcParamKind1;
+        List<Int> funcReturnKind = this.funcReturnKind;
+        List<Int> methodCacheClassId = this.methodCacheClassId;
+        List<Int> methodCacheFuncId = this.methodCacheFuncId;
+        List<Int> opFieldKind = this.opFieldKind;
+
+        Int budget = this.instructionBudget;
+        Int strNativeIdx = this.strNativeIndex;
+        var executed = this.executedInstructionCount;
+        var sp = this.stackPointer;
+        var base = 0;
+        var curLocalCount = 0;
+        var hasCells = 0;
+        if (this.frameCount > 0) {
+            Int topFrame = this.frameCount - 1;
+            base = frameBases[topFrame];
+            curLocalCount = frameLocalCounts[topFrame];
+            hasCells = frameHasCells[topFrame];
+        }
+        var operand = 0;
+        var operand2 = 0;
+        var lk = 0;
+        var rk = 0;
+        var ia = 0;
+        var ib = 0;
+        var fa = 0.0;
+        var fb = 0.0;
+        var bp = 0;
+        var fid = 0;
+        var fc = 0;
+        var lcount = 0;
+        var sIdx = 0;
+        var sEnd = 0;
+        var ok = false;
+        var errReset = false;
+        FletRuntimeError? error = null;
         var ip = start;
         while (ip < count) {
-            Int op = module.ops[ip];
-            Int operand = module.operands[ip];
-            Int operand2 = module.operands2[ip];
-            this.currentSourceIndex = module.sourceIndexes[ip];
-            this.spanStart = module.spanStarts[ip];
-            this.spanLength = module.spanLengths[ip];
-            this.executedInstructionCount += 1;
-            if (this.instructionBudget >= 0 && this.executedInstructionCount > this.instructionBudget) {
-                return this.failure(this.error("FLET5001", "Instruction budget of ${this.instructionBudget} was exceeded."));
+            if (budget < 0 && hasCells == 0 && this.frameCount > 0 && this.fastOp[ip] != 0) {
+                this.stackPointer = sp;
+                ip = this.executeFast(ip);
+                sp = this.stackPointer;
+                if (this.frameCount > 0) {
+                    Int topF = this.frameCount - 1;
+                    base = frameBases[topF];
+                    curLocalCount = frameLocalCounts[topF];
+                    hasCells = frameHasCells[topF];
+                } else {
+                    base = 0;
+                    curLocalCount = 0;
+                    hasCells = 0;
+                }
+                if (ip >= count) {
+                    break;
+                }
+            }
+            Int op = ops[ip];
+            executed += 1;
+            if (budget >= 0 && executed > budget) {
+                this.executedInstructionCount = executed;
+                this.stackPointer = sp;
+                this.syncSpan(ip);
+                return this.failure(this.error("FLET5001", "Instruction budget of ${budget} was exceeded."));
             }
             var next = ip + 1;
-            FletRuntimeError? error = null;
-            if (op == 0) {
-                // LoadConstant
-                this.push(module.constants[operand]);
-            } else if (op == 1) {
-                // LoadGlobal
-                this.push(this.loadGlobal(operand));
-            } else if (op == 2) {
-                // StoreGlobal
-                this.storeGlobal(operand, this.pop());
-            } else if (op == 3) {
-                // LoadLocal
-                this.push(this.loadLocal(operand));
-            } else if (op == 4) {
-                // StoreLocal
-                this.storeLocal(operand, this.pop());
-            } else if (op == 5) {
-                error = this.executeCreateLocalReference(operand);
-            } else if (op == 6) {
-                error = this.executeCreateGlobalReference(operand);
-            } else if (op == 7) {
-                error = this.executeCreateObjectFieldReference(operand, operand2);
-            } else if (op == 9) {
-                error = this.executeCreateIndexReference();
-            } else if (op == 10) {
-                error = this.executeLoadReference();
-            } else if (op == 11) {
-                error = this.executeStoreReference(true);
-            } else if (op == 12) {
-                error = this.executeStoreReference(false);
-            } else if (op == 13) {
-                error = this.executeTypeCheck(operand);
-            } else if (op == 14) {
-                error = this.executeTypeIs(operand);
-            } else if (op == 80) {
-                error = this.executeCastType(operand);
-            } else if (op == 15) {
-                // CopyValue
-                this.push(this.copyValue(this.pop()));
-            } else if (op == 16) {
-                // Duplicate
-                this.push(this.peekValue());
-            } else if (op >= 17 && op <= 21) {
-                error = this.executeBinary(op);
-            } else if (op == 22) {
-                error = this.executeNegate();
-            } else if (op == 23) {
-                // Not
-                this.push(!this.isTruthy(this.pop()));
-            } else if (op == 24 || op == 25) {
-                // Equal, NotEqual
-                Any? right = this.pop();
-                Any? left = this.pop();
-                Bool areEqual = this.valuesEqual(left, right);
-                if (op == 24) {
-                    this.push(areEqual);
+            if (op <= 4) {
+                operand = operands[ip];
+                if (op == 3) {
+                    // LoadLocal
+                    if (hasCells == 0 && operand >= 0 && operand < curLocalCount) {
+                        if (sp >= stackKinds.length) {
+                            this.stackPointer = sp;
+                            this.ensureStackLength(sp + 256);
+                        }
+                        sIdx = base + operand;
+                        lk = stackKinds[sIdx];
+                        stackKinds[sp] = lk;
+                        if (lk == 2 || lk == 1) {
+                            stackInts[sp] = stackInts[sIdx];
+                        } else if (lk == 3) {
+                            stackFloats[sp] = stackFloats[sIdx];
+                        } else if (lk >= 4) {
+                            stackRefs[sp] = stackRefs[sIdx];
+                            if (lk > 4) { stackInts[sp] = stackInts[sIdx]; }
+                        }
+                        sp += 1;
+                    } else {
+                        this.stackPointer = sp;
+                        this.syncSpan(ip);
+                        this.push(this.loadLocal(operand));
+                        sp = this.stackPointer;
+                    }
+                } else if (op == 0) {
+                    // LoadConstant
+                    if (sp >= stackKinds.length) {
+                        this.stackPointer = sp;
+                        this.ensureStackLength(sp + 256);
+                    }
+                    lk = constKinds[operand];
+                    stackKinds[sp] = lk;
+                    if (lk == 2 || lk == 1) {
+                        stackInts[sp] = constInts[operand];
+                    } else if (lk == 3) {
+                        stackFloats[sp] = constFloats[operand];
+                    } else if (lk == 4) {
+                        stackRefs[sp] = constRefs[operand];
+                    }
+                    sp += 1;
+                } else if (op == 4) {
+                    // StoreLocal
+                    if (hasCells == 0 && operand >= 0 && operand < curLocalCount && sp > 0) {
+                        sp -= 1;
+                        bp = base + operand;
+                        lk = stackKinds[sp];
+                        if (stackKinds[bp] >= 4 && lk < 4) { stackRefs[bp] = null; }
+                        stackKinds[bp] = lk;
+                        if (lk == 2 || lk == 1) {
+                            stackInts[bp] = stackInts[sp];
+                        } else if (lk == 3) {
+                            stackFloats[bp] = stackFloats[sp];
+                        } else if (lk >= 4) {
+                            stackRefs[bp] = stackRefs[sp];
+                            stackRefs[sp] = null;
+                            if (lk > 4) { stackInts[bp] = stackInts[sp]; }
+                        }
+                        stackKinds[sp] = 0;
+                    } else {
+                        this.stackPointer = sp;
+                        this.syncSpan(ip);
+                        this.storeLocal(operand, this.pop());
+                        sp = this.stackPointer;
+                    }
+                } else if (op == 1) {
+                    // LoadGlobal
+                    this.stackPointer = sp;
+                    this.push(this.loadGlobal(operand));
+                    sp = this.stackPointer;
                 } else {
-                    this.push(!areEqual);
+                    // StoreGlobal (op == 2)
+                    this.stackPointer = sp;
+                    this.syncSpan(ip);
+                    this.storeGlobal(operand, this.pop());
+                    sp = this.stackPointer;
                 }
-            } else if (op >= 26 && op <= 29) {
-                error = this.executeComparison(op);
-            } else if (op == 30) {
-                // ToBoolean
-                this.push(this.isTruthy(this.pop()));
-            } else if (op == 31) {
-                // Jump
-                next = operand;
-            } else if (op == 32) {
-                // JumpIfFalse
-                if (!this.isTruthy(this.pop())) {
-                    next = operand;
+            } else if (op <= 34) {
+                if (op >= 26) {
+                    if (op <= 29) {
+                        // Less, LessEqual, Greater, GreaterEqual
+                        ok = false;
+                        if (sp >= 2) {
+                            lk = stackKinds[sp - 2];
+                            rk = stackKinds[sp - 1];
+                            if (lk == 2 && rk == 2) {
+                                ia = stackInts[sp - 2];
+                                ib = stackInts[sp - 1];
+                                fc = 0;
+                                if (ia > -9007199254740992 && ia < 9007199254740992 && ib > -9007199254740992 && ib < 9007199254740992) {
+                                    if (op == 26) { if (ia < ib) { fc = 1; } }
+                                    else if (op == 27) { if (ia <= ib) { fc = 1; } }
+                                    else if (op == 28) { if (ia > ib) { fc = 1; } }
+                                    else { if (ia >= ib) { fc = 1; } }
+                                } else {
+                                    if (compareFloats(op, Float(ia), Float(ib))) { fc = 1; }
+                                }
+                                stackKinds[sp - 2] = 1;
+                                stackInts[sp - 2] = fc;
+                                sp -= 1;
+                                stackKinds[sp] = 0;
+                                ok = true;
+                            } else if ((lk == 2 || lk == 3) && (rk == 2 || rk == 3)) {
+                                if (lk == 2) { fa = Float(stackInts[sp - 2]); } else { fa = stackFloats[sp - 2]; }
+                                if (rk == 2) { fb = Float(stackInts[sp - 1]); } else { fb = stackFloats[sp - 1]; }
+                                stackKinds[sp - 2] = 1;
+                                if (compareFloats(op, fa, fb)) { stackInts[sp - 2] = 1; } else { stackInts[sp - 2] = 0; }
+                                sp -= 1;
+                                stackKinds[sp] = 0;
+                                ok = true;
+                            }
+                        }
+                        if (!ok) {
+                            this.stackPointer = sp;
+                            this.syncSpan(ip);
+                            error = this.executeComparison(op);
+                            sp = this.stackPointer;
+                        }
+                    } else if (op == 32) {
+                        // JumpIfFalse
+                        operand = operands[ip];
+                        if (sp >= 1 && (stackKinds[sp - 1] == 1 || stackKinds[sp - 1] == 2)) {
+                            sp -= 1;
+                            stackKinds[sp] = 0;
+                            if (stackInts[sp] == 0) {
+                                next = operand;
+                            }
+                        } else {
+                            this.executedInstructionCount = executed;
+                            this.stackPointer = sp;
+                            this.syncSpan(ip);
+                            if (!this.isTruthy(this.pop())) {
+                                next = operand;
+                            }
+                            sp = this.stackPointer;
+                            executed = this.executedInstructionCount;
+                        }
+                    } else if (op == 31) {
+                        // Jump
+                        next = operands[ip];
+                    } else if (op == 33) {
+                        // CallFlet
+                        operand = operands[ip];
+                        operand2 = operands2[ip];
+                        ok = false;
+                        if (operand >= 0 && operand < funcFastFlags.length && funcFastFlags[operand] == 1 && operand2 == funcParamCounts[operand] && sp >= operand2) {
+                            bp = sp - operand2;
+                            ok = true;
+                            if (operand2 >= 1) {
+                                lk = funcParamKind0[operand];
+                                rk = stackKinds[bp];
+                                if (lk == 98) {
+                                    if (rk == 0 || rk == 4) { ok = false; }
+                                } else if (lk == -2) {
+                                    if (rk != 4 || !(stackRefs[bp] is FletObject)) { ok = false; }
+                                } else if (rk != lk) {
+                                    ok = false;
+                                }
+                                if (ok && operand2 == 2) {
+                                    lk = funcParamKind1[operand];
+                                    rk = stackKinds[bp + 1];
+                                    if (lk == 98) {
+                                        if (rk == 0 || rk == 4) { ok = false; }
+                                    } else if (lk != rk) {
+                                        ok = false;
+                                    }
+                                }
+                            }
+                            if (ok) {
+                                lcount = funcLocalCounts[operand];
+                                if (bp + lcount > stackKinds.length) {
+                                    this.stackPointer = sp;
+                                    this.ensureStackLength(bp + lcount + 256);
+                                }
+                                sIdx = bp + operand2;
+                                sEnd = bp + lcount;
+                                while (sIdx < sEnd) {
+                                    if (stackKinds[sIdx] >= 4) { stackRefs[sIdx] = null; }
+                                    stackKinds[sIdx] = 0;
+                                    sIdx += 1;
+                                }
+                                fc = this.frameCount;
+                                if (fc >= frameReturnIps.length) {
+                                    this.ensureFrameCapacity(fc + 256);
+                                }
+                                frameReturnIps[fc] = ip;
+                                frameBases[fc] = bp;
+                                frameLocalCounts[fc] = lcount;
+                                frameFuncIds[fc] = operand;
+                                frameHasCells[fc] = 0;
+                                this.frameCount = fc + 1;
+                                base = bp;
+                                curLocalCount = lcount;
+                                hasCells = 0;
+                                sp = sEnd;
+                                next = funcEntries[operand];
+                            }
+                        }
+                        if (!ok) {
+                            this.executedInstructionCount = executed;
+                            this.stackPointer = sp;
+                            this.syncSpan(ip);
+                            error = this.enterFunction(operand, operand2, ip, null);
+                            sp = this.stackPointer;
+                            executed = this.executedInstructionCount;
+                            if (error == null) {
+                                fc = this.frameCount - 1;
+                                base = frameBases[fc];
+                                curLocalCount = frameLocalCounts[fc];
+                                hasCells = frameHasCells[fc];
+                                next = this.entryPoint;
+                            }
+                        }
+                    } else if (op == 34) {
+                        // CallObjectMethod (monomorphic inline cache)
+                        operand = operands[ip];
+                        operand2 = operands2[ip];
+                        ok = false;
+                        if (operand2 >= 0 && sp >= operand2 + 1) {
+                            bp = sp - operand2 - 1;
+                            if (stackKinds[bp] == 4) {
+                                if (stackRefs[bp] is FletObject recv) {
+                                    if (recv.classDefinition.id == methodCacheClassId[ip]) {
+                                        fid = methodCacheFuncId[ip];
+                                        if (fid >= 0 && fid < funcFastFlags.length && funcFastFlags[fid] == 1 && operand2 + 1 == funcParamCounts[fid]) {
+                                            ok = true;
+                                            if (operand2 == 1) {
+                                                lk = funcParamKind1[fid];
+                                                rk = stackKinds[bp + 1];
+                                                if (lk == 98) {
+                                                    if (rk == 0 || rk == 4) { ok = false; }
+                                                } else if (lk != rk) {
+                                                    ok = false;
+                                                }
+                                            }
+                                            if (ok) {
+                                                lcount = funcLocalCounts[fid];
+                                                if (bp + lcount > stackKinds.length) {
+                                                    this.stackPointer = sp;
+                                                    this.ensureStackLength(bp + lcount + 256);
+                                                }
+                                                sIdx = bp + operand2 + 1;
+                                                sEnd = bp + lcount;
+                                                while (sIdx < sEnd) {
+                                                    if (stackKinds[sIdx] >= 4) { stackRefs[sIdx] = null; }
+                                                    stackKinds[sIdx] = 0;
+                                                    sIdx += 1;
+                                                }
+                                                fc = this.frameCount;
+                                                if (fc >= frameReturnIps.length) {
+                                                    this.ensureFrameCapacity(fc + 256);
+                                                }
+                                                frameReturnIps[fc] = ip;
+                                                frameBases[fc] = bp;
+                                                frameLocalCounts[fc] = lcount;
+                                                frameFuncIds[fc] = fid;
+                                                frameHasCells[fc] = 0;
+                                                this.frameCount = fc + 1;
+                                                base = bp;
+                                                curLocalCount = lcount;
+                                                hasCells = 0;
+                                                sp = sEnd;
+                                                next = funcEntries[fid];
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (!ok) {
+                            this.executedInstructionCount = executed;
+                            this.stackPointer = sp;
+                            this.syncSpan(ip);
+                            error = this.executeObjectMethodCall(operand, operand2, ip);
+                            sp = this.stackPointer;
+                            executed = this.executedInstructionCount;
+                            if (error == null) {
+                                fc = this.frameCount - 1;
+                                base = frameBases[fc];
+                                curLocalCount = frameLocalCounts[fc];
+                                hasCells = frameHasCells[fc];
+                                next = this.entryPoint;
+                            }
+                        }
+                    } else {
+                        // ToBoolean (op == 30)
+                        if (sp >= 1 && stackKinds[sp - 1] <= 2) {
+                            if (stackKinds[sp - 1] == 0 || stackInts[sp - 1] == 0) {
+                                stackInts[sp - 1] = 0;
+                            } else {
+                                stackInts[sp - 1] = 1;
+                            }
+                            stackKinds[sp - 1] = 1;
+                        } else {
+                            this.executedInstructionCount = executed;
+                            this.stackPointer = sp;
+                            this.syncSpan(ip);
+                            this.push(this.isTruthy(this.pop()));
+                            sp = this.stackPointer;
+                            executed = this.executedInstructionCount;
+                        }
+                    }
+                } else if (op >= 17) {
+                    if (op <= 21) {
+                        // Add, Subtract, Multiply, Divide, Modulo
+                        ok = false;
+                        if (sp >= 2) {
+                            lk = stackKinds[sp - 2];
+                            rk = stackKinds[sp - 1];
+                            if (lk == 2 && rk == 2) {
+                                ia = stackInts[sp - 2];
+                                ib = stackInts[sp - 1];
+                                if (op == 17) {
+                                    if (ia > -4000000000000000000 && ia < 4000000000000000000 && ib > -4000000000000000000 && ib < 4000000000000000000) {
+                                        stackInts[sp - 2] = ia + ib;
+                                        ok = true;
+                                    }
+                                } else if (op == 18) {
+                                    if (ia > -4000000000000000000 && ia < 4000000000000000000 && ib > -4000000000000000000 && ib < 4000000000000000000) {
+                                        stackInts[sp - 2] = ia - ib;
+                                        ok = true;
+                                    }
+                                } else if (op == 19) {
+                                    if (ia > -3000000000 && ia < 3000000000 && ib > -3000000000 && ib < 3000000000) {
+                                        stackInts[sp - 2] = ia * ib;
+                                        ok = true;
+                                    }
+                                } else if (ib != 0 && !(ia == (-9223372036854775807 - 1) && ib == -1)) {
+                                    if (op == 20) { stackInts[sp - 2] = ia / ib; } else { stackInts[sp - 2] = ia % ib; }
+                                    ok = true;
+                                }
+                                if (ok) {
+                                    sp -= 1;
+                                    stackKinds[sp] = 0;
+                                }
+                            } else if ((lk == 2 || lk == 3) && (rk == 2 || rk == 3)) {
+                                if (lk == 2) { fa = Float(stackInts[sp - 2]); } else { fa = stackFloats[sp - 2]; }
+                                if (rk == 2) { fb = Float(stackInts[sp - 1]); } else { fb = stackFloats[sp - 1]; }
+                                if ((op != 20 && op != 21) || fb != 0.0) {
+                                    stackKinds[sp - 2] = 3;
+                                    if (op == 17) { stackFloats[sp - 2] = fa + fb; }
+                                    else if (op == 18) { stackFloats[sp - 2] = fa - fb; }
+                                    else if (op == 19) { stackFloats[sp - 2] = fa * fb; }
+                                    else if (op == 20) { stackFloats[sp - 2] = fa / fb; }
+                                    else { stackFloats[sp - 2] = fa % fb; }
+                                    sp -= 1;
+                                    stackKinds[sp] = 0;
+                                    ok = true;
+                                }
+                            } else if (op == 17 && lk == 4 && rk == 4) {
+                                if (stackRefs[sp - 2] is String ls) {
+                                    if (stackRefs[sp - 1] is String rs) {
+                                        stackRefs[sp - 2] = ls + rs;
+                                        sp -= 1;
+                                        stackRefs[sp] = null;
+                                        stackKinds[sp] = 0;
+                                        ok = true;
+                                    }
+                                }
+                            }
+                        }
+                        if (!ok) {
+                            this.executedInstructionCount = executed;
+                            this.stackPointer = sp;
+                            this.syncSpan(ip);
+                            error = this.executeBinary(op);
+                            sp = this.stackPointer;
+                            executed = this.executedInstructionCount;
+                        }
+                    } else if (op == 24) {
+                        // Equal
+                        if (sp >= 2 && stackKinds[sp - 2] <= 2 && stackKinds[sp - 1] <= 2) {
+                            lk = stackKinds[sp - 2];
+                            rk = stackKinds[sp - 1];
+                            ia = 0;
+                            if (lk == rk && (lk == 0 || stackInts[sp - 2] == stackInts[sp - 1])) { ia = 1; }
+                            stackKinds[sp - 2] = 1;
+                            stackInts[sp - 2] = ia;
+                            sp -= 1;
+                            stackKinds[sp] = 0;
+                        } else {
+                            this.executedInstructionCount = executed;
+                            this.stackPointer = sp;
+                            this.syncSpan(ip);
+                            Any? right = this.pop();
+                            Any? left = this.pop();
+                            this.push(this.valuesEqual(left, right));
+                            sp = this.stackPointer;
+                            executed = this.executedInstructionCount;
+                        }
+                    } else if (op == 25) {
+                        // NotEqual
+                        if (sp >= 2 && stackKinds[sp - 2] <= 2 && stackKinds[sp - 1] <= 2) {
+                            lk = stackKinds[sp - 2];
+                            rk = stackKinds[sp - 1];
+                            ia = 1;
+                            if (lk == rk && (lk == 0 || stackInts[sp - 2] == stackInts[sp - 1])) { ia = 0; }
+                            stackKinds[sp - 2] = 1;
+                            stackInts[sp - 2] = ia;
+                            sp -= 1;
+                            stackKinds[sp] = 0;
+                        } else {
+                            this.executedInstructionCount = executed;
+                            this.stackPointer = sp;
+                            this.syncSpan(ip);
+                            Any? right = this.pop();
+                            Any? left = this.pop();
+                            this.push(!this.valuesEqual(left, right));
+                            sp = this.stackPointer;
+                            executed = this.executedInstructionCount;
+                        }
+                    } else if (op == 23) {
+                        // Not
+                        if (sp >= 1 && stackKinds[sp - 1] <= 2) {
+                            if (stackKinds[sp - 1] == 0 || stackInts[sp - 1] == 0) {
+                                stackKinds[sp - 1] = 1;
+                                stackInts[sp - 1] = 1;
+                            } else {
+                                stackKinds[sp - 1] = 1;
+                                stackInts[sp - 1] = 0;
+                            }
+                        } else {
+                            this.executedInstructionCount = executed;
+                            this.stackPointer = sp;
+                            this.syncSpan(ip);
+                            this.push(!this.isTruthy(this.pop()));
+                            sp = this.stackPointer;
+                            executed = this.executedInstructionCount;
+                        }
+                    } else {
+                        // Negate (op == 22)
+                        if (sp >= 1 && stackKinds[sp - 1] == 2 && stackInts[sp - 1] != (-9223372036854775807 - 1)) {
+                            stackInts[sp - 1] = -stackInts[sp - 1];
+                        } else if (sp >= 1 && stackKinds[sp - 1] == 3) {
+                            stackFloats[sp - 1] = -stackFloats[sp - 1];
+                        } else {
+                            this.stackPointer = sp;
+                            this.syncSpan(ip);
+                            error = this.executeNegate();
+                            sp = this.stackPointer;
+                        }
+                    }
+                } else if (op == 16) {
+                    // Duplicate
+                    if (sp > 0) {
+                        if (sp >= stackKinds.length) {
+                            this.stackPointer = sp;
+                            this.ensureStackLength(sp + 256);
+                        }
+                        sIdx = sp - 1;
+                        lk = stackKinds[sIdx];
+                        stackKinds[sp] = lk;
+                        if (lk == 2 || lk == 1) {
+                            stackInts[sp] = stackInts[sIdx];
+                        } else if (lk == 3) {
+                            stackFloats[sp] = stackFloats[sIdx];
+                        } else if (lk >= 4) {
+                            stackRefs[sp] = stackRefs[sIdx];
+                            if (lk > 4) { stackInts[sp] = stackInts[sIdx]; }
+                        }
+                        sp += 1;
+                    } else {
+                        this.stackPointer = sp;
+                        this.syncSpan(ip);
+                        this.push(this.peekValue());
+                        sp = this.stackPointer;
+                    }
+                } else if (op == 13) {
+                    // CheckType
+                    operand = operands[ip];
+                    ok = false;
+                    if (sp >= 1 && operand >= 0 && operand < constSimpleType.length) {
+                        rk = constSimpleType[operand];
+                        lk = stackKinds[sp - 1];
+                        if (rk >= 1 && rk <= 3) {
+                            ok = lk == rk;
+                        } else if (rk == 4) {
+                            ok = lk == 4 && stackRefs[sp - 1] is String;
+                        } else if (rk == 98) {
+                            ok = lk >= 1 && lk <= 3;
+                        } else if (rk == 97) {
+                            ok = lk <= 3;
+                        }
+                    }
+                    if (!ok) {
+                        this.executedInstructionCount = executed;
+                        this.stackPointer = sp;
+                        this.syncSpan(ip);
+                        error = this.executeTypeCheck(operand);
+                        sp = this.stackPointer;
+                        executed = this.executedInstructionCount;
+                    }
+                } else if (op == 15) {
+                    // CopyValue
+                    if (sp >= 1 && stackKinds[sp - 1] <= 3) {
+                        // Primitive/Null copy is identity.
+                    } else {
+                        this.executedInstructionCount = executed;
+                        this.stackPointer = sp;
+                        this.syncSpan(ip);
+                        this.push(this.copyValue(this.pop()));
+                        sp = this.stackPointer;
+                        executed = this.executedInstructionCount;
+                    }
+                } else if (op == 7) {
+                    // CreateObjectFieldReference
+                    operand = operands[ip];
+                    operand2 = operands2[ip];
+                    this.stackPointer = sp;
+                    if (!this.tryFastCreateObjectFieldRef(operand, operand2, sp)) {
+                        this.executedInstructionCount = executed;
+                        this.syncSpan(ip);
+                        error = this.executeCreateObjectFieldReference(operand, operand2);
+                        sp = this.stackPointer;
+                        executed = this.executedInstructionCount;
+                    }
+                } else if (op == 9) {
+                    // CreateIndexReference
+                    this.stackPointer = sp;
+                    sIdx = this.tryFastCreateIndexRef(sp);
+                    if (sIdx >= 0) {
+                        sp = sIdx;
+                    } else {
+                        this.executedInstructionCount = executed;
+                        this.syncSpan(ip);
+                        error = this.executeCreateIndexReference();
+                        sp = this.stackPointer;
+                        executed = this.executedInstructionCount;
+                    }
+                } else if (op == 11 || op == 12) {
+                    // StoreReference / StoreReferenceDiscard
+                    this.stackPointer = sp;
+                    sIdx = this.tryFastStoreRef(op == 11, sp);
+                    if (sIdx >= 0) {
+                        sp = sIdx;
+                    } else {
+                        this.executedInstructionCount = executed;
+                        this.syncSpan(ip);
+                        error = this.executeStoreReference(op == 11);
+                        sp = this.stackPointer;
+                        executed = this.executedInstructionCount;
+                    }
+                } else {
+                    operand = operands[ip];
+                    operand2 = operands2[ip];
+                    this.executedInstructionCount = executed;
+                    this.stackPointer = sp;
+                    this.syncSpan(ip);
+                    error = this.executeSlowOp(op, operand, operand2);
+                    sp = this.stackPointer;
+                    executed = this.executedInstructionCount;
                 }
-            } else if (op == 60) {
-                error = this.executeMakeClosure(operand);
-            } else if (op == 61) {
-                // LoadUpvalue
-                FletReferenceCell? cell = this.getUpvalue(operand);
-                if (cell != null) {
-                    this.push(cell.value);
+            } else if (op == 56) {
+                // Return
+                fc = this.frameCount;
+                ok = false;
+                if (fc > 0 && this.exceptionHandlers.length == 0 && sp > 0) {
+                    sEnd = fc - 1;
+                    ia = frameReturnIps[sEnd];
+                    if (!(stopOnRootReturn && ia == -1 && sEnd == rootCallFrameDepth)) {
+                        fid = frameFuncIds[sEnd];
+                        rk = funcReturnKind[fid];
+                        lk = stackKinds[sp - 1];
+                        if (rk == 1 || rk == 2 || rk == 3) {
+                            ok = lk == rk;
+                        } else if (rk == 0) {
+                            ok = lk == 0;
+                        } else if (rk == 98) {
+                            ok = lk == 1 || lk == 2 || lk == 3;
+                        }
+                        if (ok) {
+                            ib = stackInts[sp - 1];
+                            fa = stackFloats[sp - 1];
+                            bp = frameBases[sEnd];
+                            if (hasCells != 0) { this.frameLocalCells[sEnd] = null; }
+                            if (this.frameUpvalues[sEnd] != null) { this.frameUpvalues[sEnd] = null; }
+                            this.frameCount = sEnd;
+                            sIdx = bp;
+                            while (sIdx < sp) {
+                                if (stackKinds[sIdx] >= 4) { stackRefs[sIdx] = null; }
+                                stackKinds[sIdx] = 0;
+                                sIdx += 1;
+                            }
+                            stackKinds[bp] = lk;
+                            if (lk == 2 || lk == 1) {
+                                stackInts[bp] = ib;
+                            } else if (lk == 3) {
+                                stackFloats[bp] = fa;
+                            }
+                            sp = bp + 1;
+                            if (sEnd > 0) {
+                                fc = sEnd - 1;
+                                base = frameBases[fc];
+                                curLocalCount = frameLocalCounts[fc];
+                                hasCells = frameHasCells[fc];
+                            } else {
+                                base = 0;
+                                curLocalCount = 0;
+                                hasCells = 0;
+                            }
+                            next = ia + 1;
+                        }
+                    }
                 }
-            } else if (op == 62) {
-                // StoreUpvalue
-                FletReferenceCell? cell = this.getUpvalue(operand);
-                Any? value = this.pop();
-                if (cell != null) {
-                    cell.value = value;
+                if (!ok) {
+                    this.executedInstructionCount = executed;
+                    this.stackPointer = sp;
+                    this.syncSpan(ip);
+                    if (this.exceptionHandlers.length > 0) {
+                        this.removeHandlersForCurrentFrame();
+                    }
+                    error = this.returnFromFunction();
+                    sp = this.stackPointer;
+                    executed = this.executedInstructionCount;
+                    if (error == null) {
+                        ia = this.entryPoint;
+                        if (stopOnRootReturn && ia == -1 && this.frameCount == rootCallFrameDepth) {
+                            Any? returned = this.pop();
+                            this.executedInstructionCount = executed;
+                            return FletExecutionResult(true, returned, null, executed);
+                        }
+                        if (this.frameCount > 0) {
+                            fc = this.frameCount - 1;
+                            base = frameBases[fc];
+                            curLocalCount = frameLocalCounts[fc];
+                            hasCells = frameHasCells[fc];
+                        } else {
+                            base = 0;
+                            curLocalCount = 0;
+                            hasCells = 0;
+                        }
+                        next = ia + 1;
+                    }
                 }
-            } else if (op == 63) {
-                // CreateUpvalueReference
-                FletReferenceCell? cell = this.getUpvalue(operand);
-                if (cell != null) {
-                    this.push(this.externalReference(cell));
+            } else if (op == 57) {
+                // Pop
+                if (sp > 0) {
+                    sp -= 1;
+                    if (stackKinds[sp] >= 4) { stackRefs[sp] = null; }
+                    stackKinds[sp] = 0;
+                } else {
+                    this.stackPointer = sp;
+                    this.syncSpan(ip);
+                    this.pop();
+                    sp = this.stackPointer;
                 }
-            } else if (op == 65) {
-                this.freshLocalCell(operand);
-            } else if (op == 66) {
-                this.freshGlobalCell(operand);
-            } else if (op == 64) {
-                // CallValue
-                error = this.executeCallValue(operand2, ip);
-                if (error == null) {
-                    next = this.entryPoint;
+            } else if (op == 55) {
+                // CallNativeMethod
+                operand = operands[ip];
+                operand2 = operands2[ip];
+                sIdx = -1;
+                if (operand >= 0 && operand < constMemberKind.length && operand2 >= 0 && sp >= operand2 + 1) {
+                    lk = constMemberKind[operand];
+                    if (lk >= 2) {
+                        sIdx = this.tryFastNativeMethod(lk, sp - operand2 - 1, operand2);
+                    }
                 }
-            } else if (op == 33) {
-                // CallFlet
-                error = this.enterFunction(operand, operand2, ip, null);
-                if (error == null) {
-                    next = this.entryPoint;
+                if (sIdx >= 0) {
+                    sp = sIdx;
+                } else {
+                    this.executedInstructionCount = executed;
+                    this.stackPointer = sp;
+                    this.syncSpan(ip);
+                    error = this.executeNativeMember(operand, false, operand2);
+                    sp = this.stackPointer;
+                    executed = this.executedInstructionCount;
                 }
-            } else if (op == 34) {
-                // CallObjectMethod
-                error = this.executeObjectMethodCall(operand, operand2, ip);
-                if (error == null) {
-                    next = this.entryPoint;
+            } else if (op == 54) {
+                // GetNativeProperty
+                operand = operands[ip];
+                ok = false;
+                if (sp >= 1 && operand >= 0 && operand < constMemberKind.length && constMemberKind[operand] == 1) {
+                    sIdx = sp - 1;
+                    if (stackKinds[sIdx] == 4) {
+                        if (stackRefs[sIdx] is FletList list) {
+                            stackKinds[sIdx] = 2;
+                            stackInts[sIdx] = list.items.length;
+                            stackRefs[sIdx] = null;
+                            ok = true;
+                        } else if (stackRefs[sIdx] is String text) {
+                            stackKinds[sIdx] = 2;
+                            stackInts[sIdx] = text.length;
+                            stackRefs[sIdx] = null;
+                            ok = true;
+                        }
+                    }
+                }
+                if (!ok) {
+                    this.executedInstructionCount = executed;
+                    this.stackPointer = sp;
+                    this.syncSpan(ip);
+                    error = this.executeNativeMember(operand, true, 0);
+                    sp = this.stackPointer;
+                    executed = this.executedInstructionCount;
+                }
+            } else if (op == 38) {
+                // GetObjectField
+                operand = operands[ip];
+                operand2 = operands2[ip];
+                this.stackPointer = sp;
+                if (!this.tryFastGetObjectField(operand, operand2, sp)) {
+                    this.executedInstructionCount = executed;
+                    this.syncSpan(ip);
+                    error = this.executeGetObjectField(operand, operand2);
+                    sp = this.stackPointer;
+                    executed = this.executedInstructionCount;
+                }
+            } else if (op == 39) {
+                // SetObjectField
+                operand = operands[ip];
+                operand2 = operands2[ip];
+                this.stackPointer = sp;
+                sIdx = this.tryFastSetObjectField(ip, operand, operand2, sp);
+                if (sIdx >= 0) {
+                    sp = sIdx;
+                } else {
+                    this.executedInstructionCount = executed;
+                    this.syncSpan(ip);
+                    error = this.executeSetObjectField(operand, operand2, false);
+                    sp = this.stackPointer;
+                    executed = this.executedInstructionCount;
+                }
+            } else if (op == 43 || op == 44 || (op >= 46 && op <= 48)) {
+                // GetIndex, SetIndex, GetIterationVersion, GetIterationCount, GetIterationItem
+                this.stackPointer = sp;
+                sIdx = this.tryFastListOp(op, sp);
+                if (sIdx >= 0) {
+                    sp = sIdx;
+                } else {
+                    operand = operands[ip];
+                    operand2 = operands2[ip];
+                    this.executedInstructionCount = executed;
+                    this.syncSpan(ip);
+                    error = this.executeSlowOp(op, operand, operand2);
+                    sp = this.stackPointer;
+                    executed = this.executedInstructionCount;
                 }
             } else if (op == 35) {
-                error = this.executeNativeCall(operand, operand2);
-            } else if (op == 36) {
-                error = this.executeCreateObject(operand);
-            } else if (op == 67) {
-                error = this.executeMakeEnum(operand, operand2);
-            } else if (op == 68) {
-                error = this.executeIsEnumVariant(operand, operand2);
-            } else if (op == 69) {
-                error = this.executeGetEnumPayload(operand);
-            } else if (op == 70) {
-                error = this.executeMakeRecord(operand, operand2);
-            } else if (op == 71) {
-                error = this.executeCopyRecord(operand);
-            } else if (op == 72) {
-                error = this.executeGetRecordField(operand, operand2);
-            } else if (op == 73) {
-                error = this.executeUpdateRecordField(operand, operand2);
-            } else if (op == 37) {
-                error = this.executeCreateError(operand);
-            } else if (op == 38) {
-                error = this.executeGetObjectField(operand, operand2);
-            } else if (op == 39) {
-                error = this.executeSetObjectField(operand, operand2, false);
-            } else if (op == 40) {
-                error = this.executeSetObjectField(operand, operand2, true);
-            } else if (op == 41) {
-                error = this.executeCreateList(operand);
-            } else if (op == 59) {
-                error = this.executeAppendChildren();
-            } else if (op == 42) {
-                error = this.executeCreateMap(operand);
-            } else if (op == 75) {
-                error = this.executeCreateCollection(operand, operand2);
-            } else if (op == 76) {
-                error = this.executeCreateFuture();
-            } else if (op == 77) {
-                error = this.executeCompleteFuture();
-            } else if (op == 78) {
-                error = this.executeCompletedFuture(operand);
-            } else if (op == 79) {
-                error = this.executeFutureThen();
-            } else if (op == 43) {
-                error = this.executeGetIndex();
-            } else if (op == 44) {
-                error = this.executeSetIndex();
-            } else if (op == 45) {
-                error = this.executeSliceList();
-            } else if (op == 46) {
-                error = this.executeGetIterationVersion();
-            } else if (op == 47) {
-                error = this.executeGetIterationCount();
-            } else if (op == 48) {
-                error = this.executeGetIterationItem();
-            } else if (op == 81) {
-                error = this.executeGetIterationValue();
-            } else if (op == 49) {
-                error = this.executeCheckRangeStep();
-            } else if (op == 50) {
-                // EnterTry
-                if (operand2 < 0 || operand2 >= module.constants.length || !(module.constants[operand2] is String)) {
-                    error = this.error("FLET9024", "ENTER_TRY contains an invalid catch type.");
-                } else {
-                    this.exceptionHandlers.add(ExceptionHandler(operand, this.constantText(operand2), this.frames.length, this.stackPointer));
+                // CallNative
+                operand = operands[ip];
+                operand2 = operands2[ip];
+                ok = false;
+                if (operand == strNativeIdx && operand2 == 1 && sp >= 1) {
+                    sIdx = sp - 1;
+                    if (stackKinds[sIdx] == 2) {
+                        stackKinds[sIdx] = 4;
+                        stackRefs[sIdx] = "${stackInts[sIdx]}";
+                        ok = true;
+                    }
                 }
+                if (!ok) {
+                    this.executedInstructionCount = executed;
+                    this.stackPointer = sp;
+                    this.syncSpan(ip);
+                    error = this.executeNativeCall(operand, operand2);
+                    sp = this.stackPointer;
+                    executed = this.executedInstructionCount;
+                }
+            } else if (op == 64) {
+                // CallValue
+                operand2 = operands2[ip];
+                sIdx = this.tryFastCallValue(operand2, ip, sp);
+                if (sIdx >= 0) {
+                    sp = sIdx;
+                    fc = this.frameCount - 1;
+                    base = frameBases[fc];
+                    curLocalCount = frameLocalCounts[fc];
+                    hasCells = 0;
+                    next = this.entryPoint;
+                } else {
+                    this.executedInstructionCount = executed;
+                    this.stackPointer = sp;
+                    this.syncSpan(ip);
+                    error = this.executeCallValue(operand2, ip);
+                    sp = this.stackPointer;
+                    executed = this.executedInstructionCount;
+                    if (error == null) {
+                        fc = this.frameCount - 1;
+                        base = frameBases[fc];
+                        curLocalCount = frameLocalCounts[fc];
+                        hasCells = frameHasCells[fc];
+                        next = this.entryPoint;
+                    }
+                }
+            } else if (op == 61) {
+                // LoadUpvalue
+                operand = operands[ip];
+                sIdx = this.tryFastLoadUpvalue(operand, sp);
+                if (sIdx >= 0) {
+                    sp = sIdx;
+                } else {
+                    this.executedInstructionCount = executed;
+                    this.stackPointer = sp;
+                    this.syncSpan(ip);
+                    error = this.executeSlowOp(op, operand, 0);
+                    sp = this.stackPointer;
+                    executed = this.executedInstructionCount;
+                }
+            } else if (op == 58) {
+                // Halt
+                this.executedInstructionCount = executed;
+                this.stackPointer = sp;
+                return FletExecutionResult(true, null, null, executed);
             } else if (op == 51) {
-                // LeaveTry
                 if (this.exceptionHandlers.length == 0) {
+                    this.executedInstructionCount = executed;
+                    this.stackPointer = sp;
+                    this.syncSpan(ip);
                     return this.failure(this.error("FLET9024", "LEAVE_TRY was executed without an active handler."));
                 }
                 this.exceptionHandlers.removeAt(this.exceptionHandlers.length - 1);
             } else if (op == 52) {
-                // LeaveCatch
                 if (this.caughtErrors.length == 0) {
+                    this.executedInstructionCount = executed;
+                    this.stackPointer = sp;
+                    this.syncSpan(ip);
                     return this.failure(this.error("FLET9025", "LEAVE_CATCH was executed without an active caught error."));
                 }
                 this.caughtErrors.removeAt(this.caughtErrors.length - 1);
             } else if (op == 53) {
-                // Throw
-                if (operand == 1 && this.caughtErrors.length == 0) {
-                    return this.failure(this.error("FLET9026", "A bare throw was executed without an active caught error."));
+                operand = operands[ip];
+                this.executedInstructionCount = executed;
+                this.stackPointer = sp;
+                this.syncSpan(ip);
+                FletExecutionResult? throwStop = this.handleThrowOp(operand);
+                if (throwStop != null) {
+                    return throwStop;
                 }
-                var thrown: FletThrownError? = null;
-                if (operand == 1) {
-                    thrown = this.caughtErrors[this.caughtErrors.length - 1];
-                    this.caughtErrors.removeAt(this.caughtErrors.length - 1);
+                sp = this.stackPointer;
+                executed = this.executedInstructionCount;
+                if (this.frameCount > 0) {
+                    fc = this.frameCount - 1;
+                    base = frameBases[fc];
+                    curLocalCount = frameLocalCounts[fc];
+                    hasCells = frameHasCells[fc];
                 } else {
-                    thrown = this.createThrownError(this.pop());
+                    base = 0;
+                    curLocalCount = 0;
+                    hasCells = 0;
                 }
-                if (this.abortError != null) {
-                    return this.takeAbort();
-                }
-                if (thrown != null) {
-                    if (!this.tryHandleThrownError(thrown)) {
-                        this.unhandledErrorValue = thrown.value;
-                        this.hasUnhandledErrorValue = true;
-                        return this.failure(thrown.runtimeError);
-                    }
-                    next = this.entryPoint;
-                }
-            } else if (op == 54) {
-                // GetNativeProperty
-                error = this.executeNativeMember(operand, true, 0);
-            } else if (op == 55) {
-                // CallNativeMethod
-                error = this.executeNativeMember(operand, false, operand2);
-            } else if (op == 56) {
-                // Return
-                this.removeHandlersForCurrentFrame();
-                error = this.returnFromFunction();
-                if (error == null) {
-                    Int returnInstructionPointer = this.entryPoint;
-                    if (stopOnRootReturn && returnInstructionPointer == -1 && this.frames.length == rootCallFrameDepth) {
-                        Any? returned = this.pop();
-                        return FletExecutionResult(true, returned, null, this.executedInstructionCount);
-                    }
-                    next = returnInstructionPointer + 1;
-                }
-            } else if (op == 57) {
-                // Pop
-                this.pop();
-            } else if (op == 58) {
-                // Halt
-                return FletExecutionResult(true, null, null, this.executedInstructionCount);
-            } else if (op >= 0 && op <= 81) {
-                // CreateNativePropertyReference, CallExtern, the futures: not in this machine.
-                error = this.refuse("FLETVM01", "The opcode '${opCodeName(op)}' is not supported by this virtual machine.");
+                next = this.entryPoint;
             } else {
-                return this.failure(this.error("FLET9004", "Unknown opcode '${op}'."));
+                operand = operands[ip];
+                operand2 = operands2[ip];
+                this.executedInstructionCount = executed;
+                this.stackPointer = sp;
+                this.syncSpan(ip);
+                error = this.executeSlowOp(op, operand, operand2);
+                sp = this.stackPointer;
+                executed = this.executedInstructionCount;
+                if (op == 65 && this.frameCount > 0) {
+                    hasCells = frameHasCells[this.frameCount - 1];
+                }
             }
             if (this.abortError != null) {
+                this.executedInstructionCount = executed;
+                this.stackPointer = sp;
                 return this.takeAbort();
             }
             if (error != null) {
+                this.executedInstructionCount = executed;
+                this.stackPointer = sp;
                 if (error.code.startsWith("FLETVM")) {
                     return this.failure(error);
                 }
                 if (this.tryHandleThrownError(FletThrownError(error, error))) {
+                    sp = this.stackPointer;
+                    executed = this.executedInstructionCount;
+                    if (this.frameCount > 0) {
+                        fc = this.frameCount - 1;
+                        base = frameBases[fc];
+                        curLocalCount = frameLocalCounts[fc];
+                        hasCells = frameHasCells[fc];
+                    } else {
+                        base = 0;
+                        curLocalCount = 0;
+                        hasCells = 0;
+                    }
                     next = this.entryPoint;
+                    errReset = true;
                 } else {
                     return this.failure(error);
                 }
             }
+            if (errReset) {
+                error = null;
+                errReset = false;
+            }
             ip = next;
         }
+        this.executedInstructionCount = executed;
+        this.stackPointer = sp;
         FletSourceText source = this.module.source();
         return this.failure(FletRuntimeError("FLET9006", "Bytecode ended without HALT.", source.filePath, source.text.length, 0));
     }
@@ -662,15 +3014,81 @@ export class FletVirtualMachine {
     }
 
     // ---------------------------------------------------------------------------------------------------------------
-    // Stack, locals, globals
+    // Stack, locals, globals (unboxed 4-array value stack + flat call frames)
     // ---------------------------------------------------------------------------------------------------------------
 
-    fun push(value: Any?) {
-        if (this.stackPointer == this.stack.length) {
-            this.stack.add(value);
-        } else {
-            this.stack[this.stackPointer] = value;
+    fun readSlot(slot: Int): Any? {
+        Int k = this.stackKinds[slot];
+        if (k == 0) {
+            return null;
         }
+        if (k == 2) {
+            return this.stackInts[slot];
+        }
+        if (k == 3) {
+            return this.stackFloats[slot];
+        }
+        if (k == 1) {
+            return this.stackInts[slot] != 0;
+        }
+        if (k == 5) {
+            return this.makeObjectFieldRef(this.stackRefs[slot], this.stackInts[slot]);
+        }
+        if (k == 6) {
+            return this.makeIndexRef(this.stackRefs[slot], this.stackInts[slot]);
+        }
+        return this.stackRefs[slot];
+    }
+
+    fun writeIntSlot(slot: Int, value: Int) {
+        if (this.stackKinds[slot] >= 4) {
+            this.stackRefs[slot] = null;
+        }
+        this.stackKinds[slot] = 2;
+        this.stackInts[slot] = value;
+    }
+
+    fun writeFloatSlot(slot: Int, value: Float) {
+        if (this.stackKinds[slot] >= 4) {
+            this.stackRefs[slot] = null;
+        }
+        this.stackKinds[slot] = 3;
+        this.stackFloats[slot] = value;
+    }
+
+    fun writeSlot(slot: Int, value: Any?) {
+        if (value == null) {
+            if (this.stackKinds[slot] >= 4) {
+                this.stackRefs[slot] = null;
+            }
+            this.stackKinds[slot] = 0;
+            return;
+        }
+        if (value is Int i) {
+            this.writeIntSlot(slot, i);
+            return;
+        }
+        if (value is Float f) {
+            this.writeFloatSlot(slot, f);
+            return;
+        }
+        if (value is Bool b) {
+            if (this.stackKinds[slot] >= 4) {
+                this.stackRefs[slot] = null;
+            }
+            this.stackKinds[slot] = 1;
+            if (b) { this.stackInts[slot] = 1; } else { this.stackInts[slot] = 0; }
+            return;
+        }
+        this.stackKinds[slot] = 4;
+        this.stackRefs[slot] = value;
+    }
+
+    fun push(value: Any?) {
+        if (this.stackPointer >= this.stackKinds.length) {
+            this.ensureStackLength(this.stackPointer + 256);
+        }
+        this.writeSlot(this.stackPointer, value);
         this.stackPointer += 1;
     }
 
@@ -680,8 +3098,12 @@ export class FletVirtualMachine {
             return null;
         }
         this.stackPointer -= 1;
-        Any? value = this.stack[this.stackPointer];
-        this.stack[this.stackPointer] = null;
+        Int slot = this.stackPointer;
+        Any? value = this.readSlot(slot);
+        if (this.stackKinds[slot] >= 4) {
+            this.stackRefs[slot] = null;
+        }
+        this.stackKinds[slot] = 0;
         return value;
     }
 
@@ -690,13 +3112,16 @@ export class FletVirtualMachine {
             this.invalidState("The value stack is empty.");
             return null;
         }
-        return this.stack[this.stackPointer - 1];
+        return this.readSlot(this.stackPointer - 1);
     }
 
     /// Makes the stack at least `required` long, so slots up to it can be written.
     fun ensureStackLength(required: Int) {
-        while (this.stack.length < required) {
-            this.stack.add(null);
+        while (this.stackKinds.length < required) {
+            this.stackKinds.add(0);
+            this.stackInts.add(0);
+            this.stackFloats.add(0.0);
+            this.stackRefs.add(null);
         }
     }
 
@@ -704,54 +3129,81 @@ export class FletVirtualMachine {
     fun truncateStack(start: Int) {
         var index = start;
         while (index < this.stackPointer) {
-            this.stack[index] = null;
+            if (this.stackKinds[index] >= 4) {
+                this.stackRefs[index] = null;
+            }
+            this.stackKinds[index] = 0;
             index += 1;
         }
         this.stackPointer = start;
     }
 
-    fun currentFrame(slot: Int): CallFrame? {
-        if (this.frames.length == 0) {
+    fun ensureFrameCapacity(required: Int) {
+        while (this.frameReturnIps.length < required) {
+            this.frameReturnIps.add(0);
+            this.frameBases.add(0);
+            this.frameLocalCounts.add(0);
+            this.frameFuncIds.add(0);
+            this.frameHasCells.add(0);
+            this.frameLocalCells.add(null);
+            this.frameUpvalues.add(null);
+        }
+    }
+
+    fun popFramesTo(depth: Int) {
+        while (this.frameCount > depth) {
+            this.frameCount -= 1;
+            this.frameLocalCells[this.frameCount] = null;
+            this.frameUpvalues[this.frameCount] = null;
+        }
+    }
+
+    fun currentFrameIndex(slot: Int): Int {
+        if (this.frameCount == 0) {
             this.invalidState("Local access requires an active call frame.");
-            return null;
+            return -1;
         }
-        CallFrame frame = this.frames[this.frames.length - 1];
-        if (slot < 0 || slot >= frame.localCount) {
+        Int idx = this.frameCount - 1;
+        if (slot < 0 || slot >= this.frameLocalCounts[idx]) {
             this.invalidState("Local slot '${slot}' is outside the current call frame.");
-            return null;
+            return -1;
         }
-        return frame;
+        return idx;
     }
 
     fun loadLocal(slot: Int): Any? {
-        CallFrame? frame = this.currentFrame(slot);
-        if (frame == null) {
+        Int idx = this.currentFrameIndex(slot);
+        if (idx < 0) {
             return null;
         }
-        List<FletReferenceCell?>? cells = frame.localCells;
-        if (cells != null) {
-            FletReferenceCell? cell = cells[slot];
-            if (cell != null) {
-                return cell.value;
+        if (this.frameHasCells[idx] != 0) {
+            List<FletReferenceCell?>? cells = this.frameLocalCells[idx];
+            if (cells != null) {
+                FletReferenceCell? cell = cells[slot];
+                if (cell != null) {
+                    return cell.value;
+                }
             }
         }
-        return this.stack[frame.basePointer + slot];
+        return this.readSlot(this.frameBases[idx] + slot);
     }
 
     fun storeLocal(slot: Int, value: Any?) {
-        CallFrame? frame = this.currentFrame(slot);
-        if (frame == null) {
+        Int idx = this.currentFrameIndex(slot);
+        if (idx < 0) {
             return;
         }
-        List<FletReferenceCell?>? cells = frame.localCells;
-        if (cells != null) {
-            FletReferenceCell? cell = cells[slot];
-            if (cell != null) {
-                cell.value = value;
-                return;
+        if (this.frameHasCells[idx] != 0) {
+            List<FletReferenceCell?>? cells = this.frameLocalCells[idx];
+            if (cells != null) {
+                FletReferenceCell? cell = cells[slot];
+                if (cell != null) {
+                    cell.value = value;
+                    return;
+                }
             }
         }
-        this.stack[frame.basePointer + slot] = value;
+        this.writeSlot(this.frameBases[idx] + slot, value);
     }
 
     fun loadGlobal(slot: Int): Any? {
@@ -781,11 +3233,11 @@ export class FletVirtualMachine {
     }
 
     fun freshLocalCell(slot: Int) {
-        CallFrame? frame = this.currentFrame(slot);
-        if (frame == null) {
+        Int idx = this.currentFrameIndex(slot);
+        if (idx < 0) {
             return;
         }
-        List<FletReferenceCell?>? cells = frame.localCells;
+        List<FletReferenceCell?>? cells = this.frameLocalCells[idx];
         if (cells != null) {
             FletReferenceCell? cell = cells[slot];
             if (cell != null) {
@@ -797,8 +3249,8 @@ export class FletVirtualMachine {
     }
 
     fun getUpvalue(slot: Int): FletReferenceCell? {
-        if (this.frames.length > 0) {
-            List<FletReferenceCell>? cells = this.frames[this.frames.length - 1].upvalues;
+        if (this.frameCount > 0) {
+            List<FletReferenceCell>? cells = this.frameUpvalues[this.frameCount - 1];
             if (cells != null && slot >= 0 && slot < cells.length) {
                 return cells[slot];
             }
@@ -833,7 +3285,7 @@ export class FletVirtualMachine {
         Int basePointer = this.stackPointer - argumentCount;
         for (index in 0..parameterCount) {
             FletParameterInfo parameter = function.parameters[index];
-            var argument = this.stack[basePointer + index];
+            var argument = this.readSlot(basePointer + index);
             if (parameter.isReference) {
                 if (!(argument is FletReference)) {
                     return this.error("FLET2007", "Parameter '${parameter.name}' requires a ref argument.");
@@ -862,7 +3314,11 @@ export class FletVirtualMachine {
         this.ensureStackLength(basePointer + function.localCount);
         var slot = argumentCount;
         while (slot < function.localCount) {
-            this.stack[basePointer + slot] = null;
+            Int sIdx = basePointer + slot;
+            if (this.stackKinds[sIdx] >= 4) {
+                this.stackRefs[sIdx] = null;
+            }
+            this.stackKinds[sIdx] = 0;
             slot += 1;
         }
         var closureCellCount = 0;
@@ -875,7 +3331,9 @@ export class FletVirtualMachine {
             return this.error("FLET9012", "A closure requires its captured environment.");
         }
         var localCells: List<FletReferenceCell?>? = null;
+        var hasCells = 0;
         if (function.capturedLocals.length > 0) {
+            hasCells = 1;
             List<FletReferenceCell?> cells = [];
             for (k in 0..function.localCount) {
                 cells.add(null);
@@ -884,12 +3342,23 @@ export class FletVirtualMachine {
                 if (captured < 0 || captured >= function.localCount) {
                     return this.error("FLET9012", "A captured local slot is invalid.");
                 }
-                cells[captured] = FletReferenceCell(this.stack[basePointer + captured]);
+                cells[captured] = FletReferenceCell(this.readSlot(basePointer + captured));
             }
             localCells = cells;
         }
         this.stackPointer = basePointer + function.localCount;
-        this.frames.add(CallFrame(returnInstructionPointer, basePointer, function.localCount, functionId, localCells, upvalues));
+        if (this.frameCount >= this.frameReturnIps.length) {
+            this.ensureFrameCapacity(this.frameCount + 256);
+        }
+        Int fi = this.frameCount;
+        this.frameReturnIps[fi] = returnInstructionPointer;
+        this.frameBases[fi] = basePointer;
+        this.frameLocalCounts[fi] = function.localCount;
+        this.frameFuncIds[fi] = functionId;
+        this.frameHasCells[fi] = hasCells;
+        this.frameLocalCells[fi] = localCells;
+        this.frameUpvalues[fi] = upvalues;
+        this.frameCount = fi + 1;
         this.entryPoint = function.entryPoint;
         return null;
     }
@@ -903,13 +3372,18 @@ export class FletVirtualMachine {
 
     /// ReturnFromFunction: `entryPoint` becomes the instruction the call was made from.
     fun returnFromFunction(): FletRuntimeError? {
-        if (this.frames.length == 0) {
+        if (this.frameCount == 0) {
             return this.error("FLET9011", "RETURN was executed without an active call frame.");
         }
         Any? returnValue = this.pop();
-        CallFrame frame = this.frames[this.frames.length - 1];
-        this.frames.removeAt(this.frames.length - 1);
-        FletFunction function = this.module.functions[frame.functionId];
+        this.frameCount -= 1;
+        Int fi = this.frameCount;
+        Int funcId = this.frameFuncIds[fi];
+        Int basePointer = this.frameBases[fi];
+        Int retIp = this.frameReturnIps[fi];
+        this.frameLocalCells[fi] = null;
+        this.frameUpvalues[fi] = null;
+        FletFunction function = this.module.functions[funcId];
         var runtimeReturnType = function.runtimeReturnTypeName;
         if (runtimeReturnType == null) {
             runtimeReturnType = function.returnTypeName;
@@ -917,9 +3391,9 @@ export class FletVirtualMachine {
         if (runtimeReturnType != null && !this.isRuntimeValueAssignableTo(returnValue, runtimeReturnType)) {
             return this.error("FLET2006", "Function '${function.name}' expects return type '${this.optionalText(function.returnTypeName)}', but returned '${typeNameOf(returnValue)}'.");
         }
-        this.truncateStack(frame.basePointer);
+        this.truncateStack(basePointer);
         this.push(returnValue);
-        this.entryPoint = frame.returnInstructionPointer;
+        this.entryPoint = retIp;
         return null;
     }
 
@@ -930,7 +3404,7 @@ export class FletVirtualMachine {
         if (argumentCount < 0 || argumentCount + 1 > this.stackPointer) {
             return this.error("FLET9010", "Method call requires more values than the stack contains.");
         }
-        Any? receiverValue = this.stack[this.stackPointer - argumentCount - 1];
+        Any? receiverValue = this.readSlot(this.stackPointer - argumentCount - 1);
         if (receiverValue is FletObject receiver) {
             String methodName = this.constantText(nameConstant);
             FletMethod? method = receiver.classDefinition.findMethod(methodName);
@@ -939,6 +3413,10 @@ export class FletVirtualMachine {
             }
             if (method.isAbstract || method.functionId < 0) {
                 return this.error("FLET2405", "Abstract method '${receiver.classDefinition.name}.${methodName}' has no implementation.");
+            }
+            if (instructionPointer >= 0 && instructionPointer < this.methodCacheClassId.length) {
+                this.methodCacheClassId[instructionPointer] = receiver.classDefinition.id;
+                this.methodCacheFuncId[instructionPointer] = method.functionId;
             }
             return this.enterFunction(method.functionId, argumentCount + 1, instructionPointer, null);
         }
@@ -957,15 +3435,15 @@ export class FletVirtualMachine {
                 if (capture.slot >= 0 && capture.slot < this.globalCells.length) {
                     cell = this.globalCells[capture.slot];
                 }
-            } else if (this.frames.length > 0) {
-                CallFrame frame = this.frames[this.frames.length - 1];
+            } else if (this.frameCount > 0) {
+                Int fi = this.frameCount - 1;
                 if (capture.source == 0) {
-                    List<FletReferenceCell?>? localCells = frame.localCells;
-                    if (localCells != null && capture.slot >= 0 && capture.slot < frame.localCount) {
+                    List<FletReferenceCell?>? localCells = this.frameLocalCells[fi];
+                    if (localCells != null && capture.slot >= 0 && capture.slot < this.frameLocalCounts[fi]) {
                         cell = localCells[capture.slot];
                     }
                 } else if (capture.source == 1) {
-                    List<FletReferenceCell>? upvalues = frame.upvalues;
+                    List<FletReferenceCell>? upvalues = this.frameUpvalues[fi];
                     if (upvalues != null && capture.slot >= 0 && capture.slot < upvalues.length) {
                         cell = upvalues[capture.slot];
                     }
@@ -997,17 +3475,28 @@ export class FletVirtualMachine {
         if (targetIndex < 0) {
             return this.error("FLET9010", "Function call is missing a target or arguments.");
         }
-        Any? target = this.stack[targetIndex];
+        Any? target = this.readSlot(targetIndex);
         if (target is FletClosure closure) {
             FletFunction function = this.module.functions[closure.functionId];
             if (argumentCount != function.parameters.length) {
                 return this.error("FLET2029", "Function expects ${function.parameters.length} argument(s), but received ${argumentCount}.");
             }
             for (k in 0..argumentCount) {
-                this.stack[targetIndex + k] = this.stack[targetIndex + k + 1];
+                Int dst = targetIndex + k;
+                Int src = dst + 1;
+                Int sk = this.stackKinds[src];
+                if (this.stackKinds[dst] >= 4 && sk < 4) { this.stackRefs[dst] = null; }
+                this.stackKinds[dst] = sk;
+                if (sk == 2 || sk == 1) { this.stackInts[dst] = this.stackInts[src]; }
+                else if (sk == 3) { this.stackFloats[dst] = this.stackFloats[src]; }
+                else if (sk >= 4) {
+                    this.stackRefs[dst] = this.stackRefs[src];
+                    if (sk > 4) { this.stackInts[dst] = this.stackInts[src]; }
+                }
             }
             this.stackPointer -= 1;
-            this.stack[this.stackPointer] = null;
+            if (this.stackKinds[this.stackPointer] >= 4) { this.stackRefs[this.stackPointer] = null; }
+            this.stackKinds[this.stackPointer] = 0;
             return this.enterFunction(closure.functionId, argumentCount, returnInstructionPointer, closure);
         }
         return this.error("FLET2028", "The called value is not a function belonging to this runtime.");
@@ -1021,7 +3510,7 @@ export class FletVirtualMachine {
         Int start = this.stackPointer - argumentCount;
         List<Any?> arguments = [];
         for (k in 0..argumentCount) {
-            arguments.add(this.stack[start + k]);
+            arguments.add(this.readSlot(start + k));
         }
         Any? result = this.host.callFunction(this, id, arguments);
         this.truncateStack(start);
@@ -1045,7 +3534,7 @@ export class FletVirtualMachine {
             return this.error("FLET9014", "Native member bytecode contains an invalid member name.");
         }
         Int receiverIndex = this.stackPointer - valueCount;
-        Any? receiver = this.stack[receiverIndex];
+        Any? receiver = this.readSlot(receiverIndex);
         String receiverType = typeNameOf(receiver);
         String memberName = this.constantText(nameConstant);
         if (isProperty && argumentCount == 0) {
@@ -1066,7 +3555,7 @@ export class FletVirtualMachine {
                     Int slot = errorObject.fieldSlot(memberName);
                     if (slot >= 0) {
                         this.truncateStack(receiverIndex);
-                        this.push(errorObject.fields[slot]);
+                        this.push(errorObject.getField(slot));
                         return null;
                     }
                 }
@@ -1088,7 +3577,7 @@ export class FletVirtualMachine {
         }
         List<Any?> arguments = [];
         for (k in 0..valueCount) {
-            arguments.add(this.stack[receiverIndex + k]);
+            arguments.add(this.readSlot(receiverIndex + k));
         }
         Any? result = this.host.callMember(this, id, arguments);
         this.truncateStack(receiverIndex);
@@ -1131,7 +3620,7 @@ export class FletVirtualMachine {
     fun readErrorString(errorObject: FletObject, fieldName: String, fallback: String): String {
         Int slot = errorObject.fieldSlot(fieldName);
         if (slot >= 0) {
-            Any? value = errorObject.fields[slot];
+            Any? value = errorObject.getField(slot);
             if (value is String text) {
                 if (text.length > 0) {
                     return text;
@@ -1174,10 +3663,13 @@ export class FletVirtualMachine {
         if (found == null) {
             return false;
         }
-        while (this.frames.length > found.callFrameDepth) {
-            CallFrame frame = this.frames[this.frames.length - 1];
-            this.frames.removeAt(this.frames.length - 1);
-            this.truncateStack(frame.basePointer);
+        while (this.frameCount > found.callFrameDepth) {
+            this.frameCount -= 1;
+            Int fi = this.frameCount;
+            Int bp = this.frameBases[fi];
+            this.frameLocalCells[fi] = null;
+            this.frameUpvalues[fi] = null;
+            this.truncateStack(bp);
         }
         this.truncateStack(found.stackPointer);
         this.push(thrown.value);
@@ -1189,7 +3681,7 @@ export class FletVirtualMachine {
     fun removeHandlersForCurrentFrame() {
         var index = this.exceptionHandlers.length - 1;
         while (index >= 0) {
-            if (this.exceptionHandlers[index].callFrameDepth == this.frames.length) {
+            if (this.exceptionHandlers[index].callFrameDepth == this.frameCount) {
                 this.exceptionHandlers.removeAt(index);
             }
             index -= 1;
@@ -1555,16 +4047,16 @@ export class FletVirtualMachine {
         FletObject created = FletObject(classDefinition, identity);
         for (field in classDefinition.fields) {
             if (field.defaultKind == 1) {
-                created.fields.add(FletList(this.takeIdentity()));
+                created.appendField(FletList(this.takeIdentity()));
             } else if (field.defaultKind == 2) {
-                created.fields.add(FletMap(this.takeIdentity()));
+                created.appendField(FletMap(this.takeIdentity()));
             } else if (field.defaultKind >= 3) {
                 if (this.abortError == null) {
                     this.abortError = this.refuse("FLETVM03", "The field '${classDefinition.name}.${field.name}' defaults to a collection this virtual machine does not support.");
                 }
-                created.fields.add(null);
+                created.appendField(null);
             } else {
-                created.fields.add(field.defaultValue);
+                created.appendField(field.defaultValue);
             }
         }
         return created;
@@ -1584,8 +4076,8 @@ export class FletVirtualMachine {
     /// FletArrayObject.Copy: a new object (its defaults built, as the constructor does) given copies of the fields.
     fun copyObject(source: FletObject, identity: Int): FletObject {
         FletObject copy = this.createObject(source.classDefinition, identity);
-        for (index in 0..source.fields.length) {
-            copy.fields[index] = this.copyValue(source.fields[index]);
+        for (index in 0..source.fieldKinds.length) {
+            copy.setField(index, this.copyValue(source.getField(index)));
         }
         return copy;
     }
@@ -1613,7 +4105,7 @@ export class FletVirtualMachine {
         if (objectValue == null) {
             return this.fieldAccessError(receiver);
         }
-        this.push(objectValue.fields[fieldSlot]);
+        this.push(objectValue.getField(fieldSlot));
         return null;
     }
 
@@ -1645,7 +4137,7 @@ export class FletVirtualMachine {
         if (assignmentError != null) {
             return assignmentError;
         }
-        objectValue.fields[fieldSlot] = fieldValue;
+        objectValue.setField(fieldSlot, fieldValue);
         this.push(fieldValue);
         return null;
     }
@@ -1664,7 +4156,7 @@ export class FletVirtualMachine {
         }
         this.activeObjectHooks.add(hookKey);
         Int stackBase = this.stackPointer;
-        Int callFrameBase = this.frames.length;
+        Int callFrameBase = this.frameCount;
         Int sourceIndex = this.currentSourceIndex;
         Int savedSpanStart = this.spanStart;
         Int savedSpanLength = this.spanLength;
@@ -1689,9 +4181,7 @@ export class FletVirtualMachine {
             }
         }
         this.truncateStack(stackBase);
-        while (this.frames.length > callFrameBase) {
-            this.frames.removeAt(this.frames.length - 1);
-        }
+        this.popFramesTo(callFrameBase);
         this.currentSourceIndex = sourceIndex;
         this.spanStart = savedSpanStart;
         this.spanLength = savedSpanLength;
@@ -1717,8 +4207,8 @@ export class FletVirtualMachine {
             if (!left.classDefinition.isStruct) {
                 return false;
             }
-            for (index in 0..left.fields.length) {
-                if (!this.valuesEqual(left.fields[index], right.fields[index])) {
+            for (index in 0..left.fieldKinds.length) {
+                if (!this.valuesEqual(left.getField(index), right.getField(index))) {
                     return false;
                 }
             }
@@ -2149,7 +4639,7 @@ export class FletVirtualMachine {
         FletMethod? method = value.classDefinition.findMethod("toString");
         if (method == null) {
             if (value.classDefinition.isStruct) {
-                shown = this.formatNamedValues(value.classDefinition.name, value.fields, context, depth + 1);
+                shown = this.formatNamedValues(value.classDefinition.name, value.fieldsSnapshot(), context, depth + 1);
             } else {
                 shown = context.append("<${value.classDefinition.name} #${value.identity}>");
             }
@@ -2393,6 +4883,9 @@ export class FletVirtualMachine {
 
     /// The position of `key` in `map`, or -1.
     fun mapFind(map: FletMap, key: Any?): Int {
+        if (key is String s) {
+            return map.getStringSlot(s);
+        }
         List<Int> candidates = map.bucket(this.hashText(key));
         for (position in candidates) {
             if (this.valuesEqual(map.keys[position], key)) {
@@ -2404,6 +4897,17 @@ export class FletVirtualMachine {
 
     /// FletMap.Set: stores and moves the version, a replaced value included.
     fun mapSet(map: FletMap, key: Any?, value: Any?) {
+        if (key is String s) {
+            Int pos = map.getStringSlot(s);
+            if (pos >= 0) {
+                map.values[pos] = value;
+                map.version += 1;
+                return;
+            }
+            map.appendStringEntry(s, value);
+            map.version += 1;
+            return;
+        }
         String hash = this.hashText(key);
         List<Int> candidates = map.bucket(hash);
         for (position in candidates) {
@@ -2445,7 +4949,7 @@ export class FletVirtualMachine {
         Int start = this.stackPointer - count;
         List<Any?> items = [];
         for (k in 0..count) {
-            items.add(this.stack[start + k]);
+            items.add(this.readSlot(start + k));
         }
         this.truncateStack(start);
         this.push(this.newList(items));
@@ -2506,7 +5010,7 @@ export class FletVirtualMachine {
         Int start = this.stackPointer - entryCount * 2;
         FletMap map = FletMap(this.takeIdentity());
         for (k in 0..entryCount) {
-            this.mapSet(map, this.stack[start + k * 2], this.stack[start + k * 2 + 1]);
+            this.mapSet(map, this.readSlot(start + k * 2), this.readSlot(start + k * 2 + 1));
         }
         // C# builds the map in its constructor, so a fresh map starts at the version its entries moved it to.
         this.truncateStack(start);
@@ -3225,19 +5729,21 @@ export class FletVirtualMachine {
     }
 
     fun executeCreateLocalReference(slot: Int): FletRuntimeError? {
-        CallFrame? frame = this.currentFrame(slot);
-        if (frame == null) {
+        Int idx = this.currentFrameIndex(slot);
+        if (idx < 0) {
             return null;
         }
-        List<FletReferenceCell?>? cells = frame.localCells;
-        if (cells != null) {
-            FletReferenceCell? cell = cells[slot];
-            if (cell != null) {
-                this.push(this.externalReference(cell));
-                return null;
+        if (this.frameHasCells[idx] != 0) {
+            List<FletReferenceCell?>? cells = this.frameLocalCells[idx];
+            if (cells != null) {
+                FletReferenceCell? cell = cells[slot];
+                if (cell != null) {
+                    this.push(this.externalReference(cell));
+                    return null;
+                }
             }
         }
-        this.push(FletReference(referenceLocal(), frame.basePointer + slot));
+        this.push(FletReference(referenceLocal(), this.frameBases[idx] + slot));
         return null;
     }
 
@@ -3291,7 +5797,7 @@ export class FletVirtualMachine {
                 if (reference.slot < 0 || reference.slot >= this.stackPointer) {
                     return this.error("FLET2008", "A local ref is no longer valid.");
                 }
-                this.push(this.stack[reference.slot]);
+                this.push(this.readSlot(reference.slot));
                 return null;
             }
             if (kind == referenceGlobal()) {
@@ -3306,7 +5812,7 @@ export class FletVirtualMachine {
                 if (target == null || reference.slot >= target.classDefinition.fields.length) {
                     return this.error("FLET2008", "An object field ref is no longer valid.");
                 }
-                this.push(target.fields[reference.slot]);
+                this.push(target.getField(reference.slot));
                 return null;
             }
             if (kind == referenceIndex()) {
@@ -3331,7 +5837,7 @@ export class FletVirtualMachine {
                 if (reference.slot < 0 || reference.slot >= this.stackPointer) {
                     return this.error("FLET2008", "A local ref is no longer valid.");
                 }
-                this.stack[reference.slot] = value;
+                this.writeSlot(reference.slot, value);
             } else if (kind == referenceGlobal()) {
                 if (reference.slot < 0 || reference.slot >= this.globals.length) {
                     return this.error("FLET2008", "A global ref is no longer valid.");
@@ -3346,7 +5852,7 @@ export class FletVirtualMachine {
                 if (assignmentError != null) {
                     return assignmentError;
                 }
-                target.fields[reference.slot] = value;
+                target.setField(reference.slot, value);
             } else if (kind == referenceIndex()) {
                 FletRuntimeError? writeError = this.writeIndex(reference.receiver, reference.index, value);
                 if (writeError != null) {
@@ -3387,7 +5893,7 @@ export class FletVirtualMachine {
         Int start = this.stackPointer - payloadCount;
         List<Any?> payload = [];
         for (k in 0..payloadCount) {
-            payload.add(this.stack[start + k]);
+            payload.add(this.readSlot(start + k));
         }
         this.truncateStack(start);
         for (index in 0..payloadCount) {
@@ -3449,7 +5955,7 @@ export class FletVirtualMachine {
         Int start = this.stackPointer - count;
         List<Any?> fields = [];
         for (k in 0..count) {
-            fields.add(this.stack[start + k]);
+            fields.add(this.readSlot(start + k));
         }
         for (index in 0..count) {
             FletRecordFieldDefinition field = definition.fields[index];
