@@ -252,11 +252,35 @@ steadier than the times. The whole run took 118 seconds.
   port spends 34 s (median of its 2 processes) outside the timed rounds. That is the C# compiler compiling the port's
   28,600 lines to bytecode, the VM's start, reading the inputs, and the compile phase's choice of files. The C# side
   spends 0.3 s a process. Each `frog run` of the port paid it again: both processes compiled the port anew.
-- **IL and native refuse the port** (GAPS.md, Bugs found): `T? t = if (c) next() else null;` stops the IL tier with
-  FLETIL1305 and so the native tier with FLETC1503. They are recorded as refused and not run. fix/il-nullable-if-join
-  (07906f3) gets past that function; the tiers then stop at FunctionBuilder.toFunction, an `if` of two Strings
-  assigned to a String? (GAPS.md, Bugs found). The two tiers are to be timed once they compile the port
-  (`TIERS="vm il native"`).
+- **IL and native refused the port** in that run (GAPS.md, Bugs found): `T? t = if (c) next() else null;` stopped the
+  IL tier with FLETIL1305 and so the native tier with FLETC1503. fix/il-nullable-if-join fixes it (below).
+
+### The IL tier, with fix/il-nullable-if-join
+
+Run on 6 December 2026, 02:58, on the same PC, sample and rounds, with a frog published from fix/il-nullable-if-join
+at 0e3d15f3 (not on main yet; it ends an `if` expression's else branch with a jump to the join, which the IL tier
+needs) and the port at 9aede572 with this section's harness change (one process a tier for both corpora). CPU 100 %
+busy at the start, 87 % at the end; 287 seconds in all. The VM column is measured again in the same run.
+
+| Corpus | Phase | Files | C# in process | Froglet, VM | Froglet, IL | Froglet, native |
+|---|---|---:|---:|---:|---:|---:|
+| repository sample | lex | 40 | 22 ms (16–25 ms) | 551 ms (549–598 ms), ×25 | 817 ms (815–880 ms), ×37 | refused |
+| repository sample | lex + parse | 40 | 32 ms (31–33 ms) | 1.77 s (1.27–2.74 s), ×55 | 1.61 s (1.50–1.70 s), ×50 | refused |
+| repository sample | compile | 25 | 24 ms (22–27 ms) | 498 ms (498–571 ms), ×21 | 588 ms (527–610 ms), ×24 | refused |
+| literal sample | lex | 300 | 4 ms (4–4 ms) | 118 ms (110–125 ms), ×30 | 189 ms (188–191 ms), ×48 | refused |
+| literal sample | lex + parse | 300 | 8 ms (8–9 ms) | 452 ms (403–481 ms), ×56 | 544 ms (433–837 ms), ×68 | refused |
+| literal sample | compile | 294 | 75 ms (64–80 ms) | 1.41 s (1.41–1.59 s), ×19 | 1.73 s (1.58–1.96 s), ×23 | refused |
+
+- **The IL tier compiles and runs the whole port.** It is not faster than the VM here: slower on five rows of six, by
+  15 to 60 %. Why has not been profiled; the IL tier keeps a value dynamic where two paths join with different types,
+  and the port has many such joins, but that is a lead, not a measurement.
+- **Compiling the port** takes 158 s on the IL tier before the first round (40 s on the VM, 0.4 s for the C# side's
+  start-up), on a machine at 87 to 100 % busy.
+- **Native refuses the port** (FLETC1510): the C backend does not index a `List<UInt8>?` narrowed by a null test, in
+  the port's own file reading (Host/Files.flet, readAllText). GAPS.md, Bugs found.
+- The C# medians are about 1.5 to 2 times those of the first run: the machine was busier. Compare the ratios within
+  one run.
+
 - **Read with care:** these are the VM's interpreter against a JIT-compiled C# compiler. Why lexing is the furthest
   behind (×38 to ×91) and compiling the closest (×18 to ×24) has not been profiled.
 - Not run: `--full`, and CT 211 (the agents VM was loaded when this was measured; the script is written for Linux too,

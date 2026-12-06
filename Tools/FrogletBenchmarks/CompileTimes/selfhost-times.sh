@@ -38,8 +38,8 @@ else
     SAMPLE_REPO=${SAMPLE_REPO:-40}; SAMPLE_LITERALS=${SAMPLE_LITERALS:-300}
 fi
 # Known refusals, recorded for a tier that is not run (GAPS.md, Bugs found).
-declare -A REFUSED=([il]="FLETIL1305: incompatible IL stacks at an if expression joining T and null (not run)"
-                    [native]="FLETC1503, from the same FLETIL1305 (not run)")
+declare -A REFUSED=([il]="FLETIL1305: incompatible IL stacks at an if expression joining T and null, before fix/il-nullable-if-join 0e3d15f (not run)"
+                    [native]="FLETC1510: indexing into a List<UInt8>? narrowed by a null test, in Host/Files.flet's readAllText (not run)")
 mkdir -p "$OUT"
 exe=""
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) exe=".exe" ;; esac
@@ -98,7 +98,7 @@ commit=$(git rev-parse --short=8 HEAD)
 # Uncommitted changes to tracked files are part of what is measured: say so.
 [ -z "$(git status --porcelain --untracked-files=no)" ] || commit="$commit with uncommitted changes"
 "$BENCH" selfhost-phases --describe --commit "$commit" --frog "$("$FROG" --version 2>&1 | head -1)" \
-    --warmups "$WARMUPS" --runs "$RUNS" --corpus "$mode" --load-at-start "$(load)" >> "$results"
+    --warmups "$WARMUPS" --runs "$RUNS" --corpus "$mode" ${FROG_COMMIT:+--frog-commit "$FROG_COMMIT"} --load-at-start "$(load)" >> "$results"
 
 surface="$OUT/host-surface.txt"
 "$BENCH" selfhost-phases --write-surface "$surface"
@@ -122,16 +122,19 @@ done
 
 # A tier that refuses the port refuses it whatever the input: in --full, try each once on no input and record the
 # refusal; by default, record the known refusal of a tier that is not run.
-: > "$lists/empty.txt"
+echo "#corpus probe" > "$lists/empty.txt"
 tiers=""
-for tier in vm il native; do
+refused_tiers=""
+# In TIERS's order: the tiers that run, then the others' known refusals.
+for tier in $TIERS vm il native; do
+    case " $tiers $refused_tiers " in *" $tier "*) continue ;; esac
     case " $TIERS " in
         *" $tier "*)
             if [ "$full" = 0 ] || [ "$tier" = vm ]; then tiers="$tiers $tier"; continue; fi
             probe="$OUT/probe-$tier.log"
             FLETSH_MODE=bench FLETSH_PHASES=lex FLETSH_LIST="$lists/empty.txt" FLETSH_WARMUPS=0 FLETSH_RUNS=1 \
                 "$FROG" run "--$tier" Tools/FletSelfHost/main.flet > "$probe" 2>&1 || true
-            if grep -q '^{"phase"' "$probe"; then
+            if grep -q '^{"corpus"' "$probe"; then
                 tiers="$tiers $tier"
                 continue
             fi
@@ -146,50 +149,65 @@ for tier in vm il native; do
             reason=${REFUSED[$tier]}
             ;;
     esac
+    refused_tiers="$refused_tiers $tier"
     echo "the $tier tier refuses the port: $reason"
     printf '{"compiler":"froglet","tier":"%s","refused":"%s"}\n' "$tier" "$reason" >> "$results"
 done
 
 process=0
-# Each process's rows: its compiler, tier and corpus, its number and its wall time (PROCESS, filled in afterwards).
+# Each process's rows: compiler, tier (and corpus, for C#: the port's rows carry their own), its number and its wall
+# time (PROCESS, filled in afterwards).
 tag() {
-    sed -n "s/^{\"phase\"/{\"compiler\":\"$1\",\"tier\":\"$2\",\"corpus\":\"$3\",\"process\":$4,\"processSeconds\":PROCESS,\"phase\"/p"
+    if [ -n "${4:-}" ]; then
+        sed -n "s/^{\"phase\"/{\"compiler\":\"$1\",\"tier\":\"$2\",\"process\":$3,\"processSeconds\":PROCESS,\"corpus\":\"$4\",\"phase\"/p"
+    else
+        sed -n "s/^{\"corpus\"/{\"compiler\":\"$1\",\"tier\":\"$2\",\"process\":$3,\"processSeconds\":PROCESS,\"corpus\"/p"
+    fi
 }
 now() { date +%s.%N; }
 since() { awk -v a="$1" -v b="$(now)" 'BEGIN { printf "%.3f", b - a }'; }
 
+# The port first: one process a tier for every corpus and phase (compiling the port takes minutes on the IL tier),
+# which also chooses the compile phase's files.
+all="$lists/all.txt"
+: > "$all"
 for corpus in $CORPORA; do
-    list="$lists/$corpus.txt"
+    printf '#corpus %s
+' "$corpus" >> "$all"
+    cat "$lists/$corpus.txt" >> "$all"
     : > "$lists/$corpus-compile.txt"
-    # The port first: one process for all the phases, which also chooses the compile phase's files.
-    for tier in $tiers; do
-        [ -n "$partial" ] && break
-        process=$((process + 1))
-        log="$OUT/$corpus-$tier.log"
-        echo "$(date +%H:%M:%S) $corpus: Froglet, $tier"
-        started=$(now)
-        status=0
-        FLETSH_MODE=bench FLETSH_PHASES="$PHASES" FLETSH_LIST="$list" FLETSH_SURFACE="$surface" \
-            FLETSH_WARMUPS="$WARMUPS" FLETSH_RUNS="$RUNS" limited "$FROG" run "--$tier" Tools/FletSelfHost/main.flet > "$log" 2>&1 \
-            || status=$?
-        elapsed=$(since "$started")
-        tag froglet "$tier" "$corpus" "$process" < "$log" | sed "s/PROCESS/$elapsed/" >> "$results"
-        [ "$tier" = vm ] && sed -n 's/^compile-file //p' "$log" > "$lists/$corpus-compile.txt"
-        if [ "$status" = 124 ] || [ "$status" = 137 ]; then
-            out_of_time "$corpus, Froglet on the $tier tier"
-        elif ! grep -q '^{"phase"' "$log"; then
-            echo "  no timing from the $tier tier: see $log"
-            printf '{"compiler":"froglet","tier":"%s","corpus":"%s","failed":true}\n' "$tier" "$corpus" >> "$results"
-        fi
+done
+for tier in $tiers; do
+    [ -n "$partial" ] && break
+    process=$((process + 1))
+    log="$OUT/froglet-$tier.log"
+    echo "$(date +%H:%M:%S) Froglet, $tier"
+    started=$(now)
+    status=0
+    FLETSH_MODE=bench FLETSH_PHASES="$PHASES" FLETSH_LIST="$all" FLETSH_SURFACE="$surface"         FLETSH_WARMUPS="$WARMUPS" FLETSH_RUNS="$RUNS" limited "$FROG" run "--$tier" Tools/FletSelfHost/main.flet > "$log" 2>&1         || status=$?
+    elapsed=$(since "$started")
+    tag froglet "$tier" "$process" < "$log" | sed "s/PROCESS/$elapsed/" >> "$results"
+    for corpus in $CORPORA; do
+        [ -s "$lists/$corpus-compile.txt" ] || sed -n "s/^compile-file $corpus //p" "$log" > "$lists/$corpus-compile.txt"
     done
-    # Then C#, phase by phase, on the same files.
+    if [ "$status" = 124 ] || [ "$status" = 137 ]; then
+        out_of_time "Froglet on the $tier tier"
+    elif ! grep -q '^{"corpus"' "$log"; then
+        echo "  no timing from the $tier tier: see $log"
+        printf '{"compiler":"froglet","tier":"%s","failed":true}
+' "$tier" >> "$results"
+    fi
+done
+
+# Then C#, corpus by corpus and phase by phase, on the same files.
+for corpus in $CORPORA; do
     for phase in $PHASES; do
         [ -n "$partial" ] && break
-        phase_list=$list
+        phase_list="$lists/$corpus.txt"
         if [ "$phase" = compile ]; then
             phase_list="$lists/$corpus-compile.txt"
-            # Without the port's choice (no VM run, or it ran out of time), C# compiles every file of the sample.
-            [ -s "$phase_list" ] || phase_list=$list
+            # Without the port's choice (no Froglet run, or it ran out of time), C# compiles every file of the sample.
+            [ -s "$phase_list" ] || phase_list="$lists/$corpus.txt"
         fi
         process=$((process + 1))
         echo "$(date +%H:%M:%S) $corpus $phase: C#"
@@ -197,7 +215,8 @@ for corpus in $CORPORA; do
         status=0
         rows=$(limited "$BENCH" selfhost-phases --list "$phase_list" --phase "$phase" --warmups "$WARMUPS" --runs "$RUNS") || status=$?
         elapsed=$(since "$started")
-        printf '%s\n' "$rows" | tag csharp in-process "$corpus" "$process" | sed "s/PROCESS/$elapsed/" >> "$results"
+        printf '%s
+' "$rows" | tag csharp in-process "$process" "$corpus" | sed "s/PROCESS/$elapsed/" >> "$results"
         if [ "$status" = 124 ] || [ "$status" = 137 ]; then
             out_of_time "$corpus $phase, C#"
         fi

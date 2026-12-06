@@ -633,3 +633,29 @@ is fixed.
   }
   print(pick(null, "Void") ?? "none");
   ```
+
+  0e3d15f (the else branch always jumps to the join) fixes that one too: the IL tier compiles and runs the whole port
+  (COMPARISON.md, §Speed).
+- **The native backend does not index a nullable list narrowed by a null test.** After `if (bytes == null) { return
+  ...; }`, `bytes[0]` on a `List<UInt8>?` is FLETC1510 "The C backend does not emit indexing into 'List<UInt8>?' yet",
+  where the VM and the IL tier take it. It is the first refusal of `frog run --native` on the port, with frog at
+  0e3d15f: Host/Files.flet's readAllText, the port's own file reading (not a port of C#). The repro:
+
+  ```
+  fun bytesOf(empty: Bool): List<UInt8>? {
+      if (empty) {
+          return null;
+      }
+      List<UInt8> all = [];
+      all.add(7);
+      return all;
+  }
+  fun first(empty: Bool): Int {
+      List<UInt8>? bytes = bytesOf(empty);
+      if (bytes == null) {
+          return -1;
+      }
+      return bytes[0];
+  }
+  print(first(false));
+  ```
