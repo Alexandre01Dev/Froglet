@@ -258,7 +258,7 @@ internal static class ThreeTiers
             string binary = Path.Combine(work, "kernel");
             List<string> arguments =
             [
-                "-std=c11", "-Wall", "-Wextra", "-O1", "-g", "-fsanitize=address,undefined", "-DFROGLET_TRACK_ALLOCATIONS",
+                "-std=c11", "-Wall", "-Wextra", "-O1", "-g", .. CSanitizers.For(compiler, CSanitizers.AddressAndUndefined), "-DFROGLET_TRACK_ALLOCATIONS",
                 "-I", work, Path.Combine(work, "kernel.c"), Path.Combine(work, "froglet-rt.c"), Path.Combine(work, "main.c"),
                 "-o", binary
             ];

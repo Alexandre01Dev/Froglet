@@ -1174,7 +1174,7 @@ public sealed partial class CBackendTests
             (int exitCode, string output, string error) build = Execute(
                 compiler,
                 ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g",
-                    "-fsanitize=address,undefined", "-DFROGLET_TRACK_ALLOCATIONS", "-I", work,
+                    .. CSanitizers.For(compiler, CSanitizers.AddressAndUndefined), "-DFROGLET_TRACK_ALLOCATIONS", "-I", work,
                     Path.Combine(work, "program.c"), Path.Combine(work, "froglet-rt.c"),
                     Path.Combine(work, "main.c"), "-o", binary, "-lm"],
                 work);
@@ -1369,7 +1369,7 @@ public sealed partial class CBackendTests
             (int exitCode, string output, string error) build = Execute(
                 compiler,
                 ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g",
-                    "-fsanitize=address,undefined", "-DFROGLET_TRACK_ALLOCATIONS", "-I", work,
+                    .. CSanitizers.For(compiler, CSanitizers.AddressAndUndefined), "-DFROGLET_TRACK_ALLOCATIONS", "-I", work,
                     Path.Combine(work, "pool.c"), Path.Combine(work, "froglet-rt.c"),
                     "-o", binary, "-lm"],
                 work);
@@ -1552,7 +1552,7 @@ public sealed partial class CBackendTests
             (int exitCode, string output, string error) build = Execute(
                 compiler,
                 ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g",
-                    "-fsanitize=address,undefined", "-DFROGLET_TRACK_ALLOCATIONS", "-I", work,
+                    .. CSanitizers.For(compiler, CSanitizers.AddressAndUndefined), "-DFROGLET_TRACK_ALLOCATIONS", "-I", work,
                     Path.Combine(work, "kernel.c"), Path.Combine(work, "froglet-rt.c"),
                     Path.Combine(work, "main.c"), "-o", binary, "-lm"],
                 work);

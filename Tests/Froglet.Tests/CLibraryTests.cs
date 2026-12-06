@@ -2805,8 +2805,8 @@ public sealed partial class CLibraryTests(ITestOutputHelper output)
             WriteLibrary(work, library);
             foreach ((string name, string text) in files ?? [])
                 File.WriteAllText(Path.Combine(work, name), text);
-            string[] checks = ["-Wall", "-Wextra", "-Werror", "-O1", "-g", "-fsanitize=address,undefined",
-                "-fno-sanitize-recover=undefined", "-DFROGLET_TRACK_ALLOCATIONS"];
+            string[] checks = ["-Wall", "-Wextra", "-Werror", "-O1", "-g", .. CSanitizers.For(compiler, "-fsanitize=address,undefined",
+                "-fno-sanitize-recover=undefined"), "-DFROGLET_TRACK_ALLOCATIONS"];
             if (cpp is null)
             {
                 File.WriteAllText(Path.Combine(work, "main.c"), main);

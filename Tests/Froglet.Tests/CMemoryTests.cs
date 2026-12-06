@@ -1318,7 +1318,7 @@ public sealed class CMemoryTests
         }
         else if (allocator == Allocator.SystemWithSanitizers)
         {
-            allocatorArguments.Add("-fsanitize=address,undefined");
+            allocatorArguments.AddRange(CSanitizers.For(compiler, CSanitizers.AddressAndUndefined));
         }
         string work = Directory.CreateTempSubdirectory("froglet-c-memory").FullName;
         File.WriteAllText(Path.Combine(work, "froglet-rt.h"), FletCCompiler.RuntimeHeaderSource);

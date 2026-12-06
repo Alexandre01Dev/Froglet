@@ -833,7 +833,7 @@ public sealed class CBackendSumTypeTests
             // Bounded: a miscompiled endless loop fails the test instead of holding the test host.
             (int buildExit, _, string error) = BoundedProcess.Run(compiler,
                 ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g",
-                    "-fsanitize=address,undefined", "-DFROGLET_TRACK_ALLOCATIONS", "-I", work,
+                    .. CSanitizers.For(compiler, CSanitizers.AddressAndUndefined), "-DFROGLET_TRACK_ALLOCATIONS", "-I", work,
                     Path.Combine(work, "program.c"), Path.Combine(work, "froglet-rt.c"),
                     Path.Combine(work, "main.c"), "-o", binary, "-lm"], work);
             Assert.True(buildExit == 0, $"The emitted C did not compile:{Environment.NewLine}{error}");

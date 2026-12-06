@@ -561,8 +561,8 @@ public sealed partial class CBackendTests
                 """);
             string binary = Path.Combine(work, "program");
             (int exitCode, string _, string error) build = Execute(compiler,
-                ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g", "-fsanitize=address,undefined",
-                    "-fno-sanitize-recover=undefined", "-DFROGLET_TRACK_ALLOCATIONS", "-I", work,
+                ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g", .. CSanitizers.For(compiler, "-fsanitize=address,undefined",
+                    "-fno-sanitize-recover=undefined"), "-DFROGLET_TRACK_ALLOCATIONS", "-I", work,
                     Path.Combine(work, "program.c"), Path.Combine(work, "froglet-rt.c"), Path.Combine(work, "main.c"),
                     "-o", binary, "-lm"], work);
             Assert.True(build.exitCode == 0, $"The emitted C did not compile:{Environment.NewLine}{build.error}");
