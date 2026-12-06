@@ -1,0 +1,157 @@
+// covers: packages.http-client registry.api.errors registry.api.publish registry.api.v1 registry.api.v2
+// covers: registry.api.v2.users-keys registry.api.v2.yank registry.discovery registry.index-format
+include std.dom;
+import site.{Page, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frogpkg/overview"]}>
+        <p>
+            frog talks to an HTTP registry through protocol v1: four routes that every frog speaks and that both
+            frogpkg and <code>frog registry serve</code> answer. frogpkg adds v2 under <code>/api/v2</code>, for
+            package details, yanking and keys, and a discovery document. This page gives every route, the index
+            format, and the errors. The examples were taken from <code>frog registry serve</code> on this
+            machine; the v2 routes are frogpkg's alone.
+        </p>
+
+        <h2>Protocol v1</h2>
+        <table>
+            <thead><tr><th>Route</th><th>Answers</th></tr></thead>
+            <tbody>
+                <tr><td><code>GET /v1/packages/name</code></td><td>the package's index</td></tr>
+                <tr><td><code>GET /v1/packages/name/version.zip</code></td><td>the archive, or a redirect to it</td></tr>
+                <tr><td><code>GET /v1/search?q=text</code></td><td>the matching packages</td></tr>
+                <tr><td><code>PUT /v1/packages</code></td><td>publishes the archive sent as the body</td></tr>
+            </tbody>
+        </table>
+
+        <h3>The index</h3>
+        <Code text={"GET /v1/packages/pond\n{\n  \"name\": \"pond\",\n  \"versions\": [\n    {\n      \"version\": \"0.1.0\",\n      \"integrity\": \"sha256:db93db42991eb5a93408241c3ae2e1ad5909689cb52dd51cadae56d4fddc0e9e\",\n      \"dependencies\": {},\n      \"froglet\": \"0.1\",\n      \"description\": \"Counting frogs in ponds\",\n      \"license\": \"MIT\",\n      \"size\": 2629,\n      \"publishedAt\": \"2026-12-06T07:07:33.3651614+00:00\",\n      \"yanked\": false,\n      \"publisher\": \"bob\",\n      \"signature\": {\n        \"algorithm\": \"ed25519\",\n        \"keyId\": \"ed25519:cb3774797fb68962ac24fdf4862b0356507183c3\",\n        \"publicKey\": \"…\",\n        \"value\": \"…\"\n      }\n    }\n  ],\n  \"owners\": [\n    \"bob\"\n  ],\n  \"latest\": { … }\n}"}/>
+        <table>
+            <thead><tr><th>Field of a version</th><th>What it holds</th></tr></thead>
+            <tbody>
+                <tr><td><code>version</code></td><td>a semantic version; the list is sorted from the oldest</td></tr>
+                <tr><td><code>integrity</code></td><td><code>sha256:</code> and 64 lowercase hexadecimal digits of the exact archive</td></tr>
+                <tr><td><code>dependencies</code></td><td>each dependency's name and range</td></tr>
+                <tr><td><code>froglet</code></td><td>the language version the package needs</td></tr>
+                <tr><td><code>description</code>, <code>license</code>, <code>keywords</code></td><td>from the manifest</td></tr>
+                <tr><td><code>nativePlatforms</code></td><td>the platforms its native libraries cover</td></tr>
+                <tr><td><code>size</code></td><td>the archive's bytes</td></tr>
+                <tr><td><code>publishedAt</code></td><td>stamped by the registry, never read from the archive: the <Xref page="security/supply-chain">cooldown</Xref> trusts the registry's clock</td></tr>
+                <tr><td><code>yanked</code></td><td>whether ranges skip it (<Xref page="tools/frogpkg/rules">yanking</Xref>)</td></tr>
+                <tr><td><code>capabilities</code></td><td>what its code reaches</td></tr>
+                <tr><td><code>publisher</code></td><td>the account that published it</td></tr>
+                <tr><td><code>upstream</code></td><td><code>[{"{url, version}"}]</code>, where repackaged code comes from</td></tr>
+                <tr><td><code>signature</code></td><td><code>{"{algorithm, keyId, publicKey, value}"}</code> (<Xref page="tools/frogpkg/signing">signatures</Xref>)</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>The fields after <code>yanked</code> came later and are optional: older clients ignore them.</li>
+            <li><code>owners</code> is optional. <code>latest</code> is a copy of the highest version that is not
+                yanked and not a pre-release, else of the highest version.</li>
+            <li>frog reads an index as untrusted: a malformed list, a version that is not semantic, a bad integrity,
+                an invalid name or an unknown capability is an error, never a crash.</li>
+            <li>frogpkg answers with an <code>ETag</code>, 304 on <code>If-None-Match</code>, a cache of 60 seconds
+                (and 300 more while it revalidates), and <code>Access-Control-Allow-Origin: *</code>. A node keeps an
+                index 5 seconds, so a yank reaches every node within 5 seconds.</li>
+        </ul>
+        <Code text={"GET /v1/packages/nosuch\n404 {\"error\": \"Package 'nosuch' does not exist in this registry.\"}"}/>
+
+        <h3>Archives and search</h3>
+        <Code text={"GET /v1/packages/words/9.9.9.zip\n404 {\"error\": \"words 9.9.9 does not exist in this registry.\"}"}/>
+        <Code text={"GET /v1/search?q=wor\n[\n  {\n    \"name\": \"words\",\n    \"version\": \"0.2.1\",\n    \"description\": \"A Froglet library\",\n    \"versionCount\": 3\n  }\n]"}/>
+        <p>
+            frogpkg's search answers <code>name</code>, <code>version</code> (the latest), <code>description</code>, <code>keywords</code> and <code>downloads</code>,
+            at most 50 hits for a query cut to 200 characters, matched literally and ranked:
+            exact name, prefix, part of the name, keyword, description, then downloads. The small server's
+            adds <code>versionCount</code>. An archive may be redirected to a CDN
+            (<Xref page="tools/frogpkg/operating">operating frogpkg</Xref>).
+        </p>
+
+        <h3>Publishing</h3>
+        <p>
+            The body is the archive's bytes, with <code>Authorization: Bearer token</code> and, when signed, <code>Frog-Signature: keyid=…, pub=…, sig=…</code>.
+            frogpkg also takes it on <code>PUT
+            /api/v2/packages</code>. It checks, in this order, and answers the first refusal:
+        </p>
+        <ol>
+            <li>10 attempts a minute per address and node, counted before the token is read: 429
+                with <code>Retry-After</code>;</li>
+            <li>the token: 401, "Missing or invalid publish token.";</li>
+            <li>120 publishes an hour per account, across nodes: 429;</li>
+            <li>the size: 413, "Archive too large.", over 50 MiB, announced or streamed;</li>
+            <li>the <code>publish</code> scope: 403;</li>
+            <li>the archive and its manifest, with the same rules as frog: 400 with the message and its hint
+                (<Xref page="tools/frogpkg/publishing">publishing</Xref>);</li>
+            <li>the token's package list: 403;</li>
+            <li>the documentation package: 400 with its <code>FD</code> code;</li>
+            <li>for a new name, the reservations and look-alikes; for an existing one, its owners: 403;</li>
+            <li>the package's kind, which must be a Froglet library;</li>
+            <li>the signature (<Xref page="tools/frogpkg/signing">signatures</Xref>);</li>
+            <li>then the archive is stored under its SHA-256 and the version recorded in one transaction: 201 with
+                the published version, or 409 when the version exists, whoever won a race.</li>
+        </ol>
+        <p>
+            The registry stamps the publisher and the date itself, keeps the README (a root <code>README*</code> of
+            at most 512 KiB) for the page, and queues the documentation and mirror jobs.
+        </p>
+
+        <h2>Protocol v2</h2>
+        <table>
+            <thead><tr><th>Route</th><th>Answers</th></tr></thead>
+            <tbody>
+                <tr><td><code>GET /api/v2</code></td><td>a JSON description of the routes</td></tr>
+                <tr><td><code>GET /api/v2/packages/name</code></td><td><code>{"{name, kind, latest, description, owners, downloads, docs, versions}"}</code>; each version with <code>version</code>, <code>publishedAt</code>, <code>publisher</code>, <code>yanked</code>, <code>integrity</code>, <code>signer</code>, <code>capabilities</code>, <code>docs</code> (<code>pending</code>, <code>ready</code> or <code>failed</code>) and <code>downloads</code></td></tr>
+                <tr><td><code>GET /api/v2/packages/name/dependents</code></td><td>up to 200 <code>{"{package, version, range}"}</code></td></tr>
+                <tr><td><code>GET /api/v2/packages/name/version/runnable</code></td><td>the closure a runnable example loads (<Xref page="tools/frogpkg/runnable">runnable examples</Xref>)</td></tr>
+                <tr><td><code>GET /api/v2/search?q=</code></td><td>as v1</td></tr>
+                <tr><td><code>POST /api/v2/packages/name/version/yank</code>, <code>…/unyank</code></td><td><code>{"{name, version, yanked}"}</code></td></tr>
+                <tr><td><code>GET /api/v2/users/name</code></td><td><code>{"{name, verified, keys, packages}"}</code>, each key with <code>keyId</code>, <code>publicKey</code>, <code>label</code>, <code>revoked</code></td></tr>
+                <tr><td><code>POST /api/v2/me/keys</code></td><td>registers <code>{"{\"publicKey\": …, \"label\": …}"}</code>: 201 <code>{"{keyId}"}</code></td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>Yanking needs a token with the <code>yank</code> scope, an owner, and the package in the token's
+                list: otherwise 403, "This token may not yank (its scopes do not include 'yank')." or "Only the
+                owners of 'x' may do this.". API writes are limited to 60 a minute per address and node. A yank is
+                audited, clears the node's index cache and refreshes the mirror. <code>frog yank</code> calls
+                it.</li>
+            <li>Registering a key needs the <code>keys</code> scope: 400 "That is not an Ed25519 public key (32
+                bytes of base64; `frog key show` prints it).", 409 "This key is already registered.", across the
+                whole registry. <code>frog key register</code> calls it. Revoking a key is done on the site only.</li>
+            <li>An unknown <code>/api</code> or <code>/v1</code> route answers 404 <code>{"{\"error\": \"Unknown route.\"}"}</code>;
+                that is what the small server answers to every v2 route.</li>
+        </ul>
+
+        <h2>Discovery</h2>
+        <Code text={"GET /.well-known/frogpkg.json\n{\n  \"name\": \"frogpkg\",\n  \"protocols\": [\"v1\", \"v2\"],\n  \"v1\": \"/v1/\",\n  \"v2\": \"/api/v2/\",\n  \"features\": [\"signatures-ed25519\", \"yank\", \"scoped-tokens\", \"docs\", \"llms.txt\", \"static-mirror\"],\n  \"signatureHeader\": \"Frog-Signature\",\n  \"cooldownHours\": 24,\n  \"archiveBase\": null,\n  \"kinds\": [\"froglet-library\", \"lilyframe-plugin\", \"native-c\", \"native-rust\", \"native-csharp\"]\n}"}/>
+        <p>
+            frog does not read it today. The kinds are announced, but every publish is recorded as a Froglet library
+            (<Xref page="tools/packages/overview">kinds of package</Xref>).
+        </p>
+
+        <h2>Errors</h2>
+        <ul>
+            <li>The protocol routes answer an error as JSON, <code>{"{\"error\": \"message\"}"}</code>, written for a
+                person. A 401 adds <code>WWW-Authenticate: Bearer realm="frogpkg"</code>.</li>
+            <li>A request too large answers "Request too large.", a malformed one "Bad request.", a malformed form
+                400 "Malformed form.". The site's pages answer an HTML page instead.</li>
+            <li>frog prints the message after the registry's address, and adds a hint on 401: <code>Pass the
+                registry token with --token or the FROG_TOKEN variable.</code></li>
+        </ul>
+        <Code text={"PUT /v1/packages (a damaged archive)\n400 {\"error\": \"The package archive is corrupt.\"}"}/>
+
+        <h2>The client</h2>
+        <p>
+            frog sends <code>User-Agent: frog/0.1.0</code>, waits at most 100 seconds, and adds the token as a
+            Bearer header when one is given. A registry that cannot be reached is said as such, with a hint: for an
+            address on a local network (a private or link-local address, a name without a dot, or ending
+            in <code>.local</code>, <code>.lan</code>, <code>.home</code> or <code>.internal</code>), connect to
+            that network or pass another <code>--registry</code> for this command, and <code>frog doctor</code> shows
+            which registry is configured; otherwise, check the address or run one locally with <code>frog registry
+            serve</code>. Which registry a command uses is in <Xref page="tools/frog/registry">frog registry</Xref>.
+        </p>
+        <Note>
+            The tokens and their scopes are in <Xref page="tools/frogpkg/publishing">publishing</Xref>.
+        </Note>
+    </Page>;
+}

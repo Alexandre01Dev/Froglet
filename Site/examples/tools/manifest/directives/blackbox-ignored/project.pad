@@ -1,0 +1,4 @@
+project game {
+    include std
+    blackbox { enabled = maybe }
+}

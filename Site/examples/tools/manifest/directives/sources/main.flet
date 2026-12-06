@@ -1,0 +1,2 @@
+import text.greet.{hello};
+print(hello("frog"));

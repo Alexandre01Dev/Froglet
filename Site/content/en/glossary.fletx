@@ -393,7 +393,7 @@ export fun App(): Node {
         <section id="registry">
             <h3>{"registry"}</h3>
             <p>{"A place packages are published to and downloaded from: a frogpkg server reached over HTTP, or a folder. frog picks one with --registry, FROG_REGISTRY, the manifest, ~/.frog/config, or the local folder ~/.frog/registry."}</p>
-            <p>Explained in <Xref page="tools/packages/overview">{"Packages"}</Xref>.</p>
+            <p>Explained in <Xref page="tools/packages/overview">{"Packages"}</Xref>; also used in <Xref page="tools/frogpkg/overview">{"frogpkg"}</Xref>.</p>
         </section>
         <section id="runtime-error">
             <h3>{"runtime error"}</h3>
@@ -414,6 +414,7 @@ export fun App(): Node {
         <section id="signing-key">
             <h3>{"signing key"}</h3>
             <p>{"An Ed25519 key pair a publisher makes with frog key generate: the private half signs each published version, the public half lets the registry and frog check the signature."}</p>
+            <p>Explained in <Xref page="tools/frogpkg/signing">{"Signatures and keys"}</Xref>.</p>
         </section>
         <section id="source-code">
             <h3>{"source code"}</h3>
@@ -492,7 +493,7 @@ export fun App(): Node {
         <section id="yank">
             <h3>{"yank"}</h3>
             <p>{"To withdraw a published version of a package: version ranges and frog add no longer pick it, but a project whose lock file holds it still installs it. Nothing is deleted."}</p>
-            <p>Explained in <Xref page="tools/manifest/dependencies">{"Dependencies and version ranges"}</Xref>.</p>
+            <p>Explained in <Xref page="tools/manifest/dependencies">{"Dependencies and version ranges"}</Xref>; also used in <Xref page="tools/frogpkg/rules">{"Names, reservations, look-alikes, yanks and cooldown"}</Xref>.</p>
         </section>
     </Page>;
 }

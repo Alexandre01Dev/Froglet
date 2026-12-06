@@ -1,0 +1,3 @@
+Int count = 3;
+String label = if (count) "some" else "none";
+print(label);

@@ -1,0 +1,235 @@
+// covers: manifest.file manifest.grammar manifest.limits manifest.project-block manifest.project-header
+// covers: manifest.project-pad manifest.project-pad~f toolchain-cli.project-discovery
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Upcoming, Term, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/overview"]}>
+        <p>
+            A folder that holds a file named <code>project.pad</code> is a Froglet project. The file is the
+            project's <Term id="manifest">manifest</Term>: its name and version, the modules every file sees, its
+            dependencies, what it may reach. It is one block written with Froglet's own tokens, and it holds data
+            only: reading a manifest never runs code. This page gives the file's syntax, every key it may hold, its
+            limits and its diagnostics; <Xref page="tools/manifest/directives">every directive</Xref> describes each
+            setting in detail.
+        </p>
+        <Example id="tools/manifest/project-pad/minimal"/>
+
+        <h2>Finding the project</h2>
+        <p>
+            For a command given a file (<code>frog run main.flet</code>), frog looks for the manifest in the file's
+            folder, then in each folder above it, and stops at the first one it finds. The current folder does not
+            matter. A file with no manifest above it compiles alone, with the standard library and no dependencies.
+            Without a file (<code>frog run</code>, <code>frog test</code>), the search starts from the current
+            folder, so <code>frog run</code> works from any subfolder of a project and starts the
+            project's <code>startup</code> file:
+        </p>
+        <Code text={"cd sub/deeper\nfrog run\ntop-level code\nmain returned this"}/>
+        <p>
+            Here the manifest says <code>{"startup { file = \"main.flet\", function = main }"}</code>: the
+            file's top-level code runs, then <code>main</code>, whose result is printed. A command that needs a
+            project and finds none says so:
+        </p>
+        <Code text={"frog run\nerror: Failed\n  Nothing to run here: no file given and no Froglet project in this folder.\n  → Run a file directly (frog run hello.flet), or create a project: frog init"}/>
+        <p>
+            In each folder frog looks for <code>project.pad</code> first, then for <code>froglet.fletproj</code>, the
+            manifest's former name, which is still read with the warning <Diag code="FLET1523"/> until 2027-03-31
+            (<Xref page="tools/manifest/legacy">the old format</Xref>). When a folder holds both, <code>project.pad</code> is
+            read; <code>frog migrate</code> refuses to choose, and <code>frog publish</code> refuses to pack both. A
+            package archive holds one of the two at its root. Inside a project, <code>run</code>, <code>check</code>, <code>test</code> and <code>build</code> install
+            the dependencies first when they need it: no lock, a lock
+            out of date, a package not unpacked, a native library to build or download.
+        </p>
+
+        <h2>The standard library is an include</h2>
+        <p>
+            A file that no manifest governs sees the standard library. A project sees what
+            its <code>include</code> lines list, and nothing else: a manifest without <code>include std</code> leaves
+            the project without <code>print</code>.
+        </p>
+        <Example id="tools/manifest/project-pad/no-include"/>
+        <p>
+            <code>frog new</code> and <code>frog init</code> write <code>include std</code> in every manifest they
+            create.
+        </p>
+
+        <h2>The block</h2>
+        <p>
+            The file is one <code>project</code> block. The word <code>project</code> is followed by the package
+            name, then braces around the entries. An application that is not a package writes no
+            name: <code>{"project {"}</code>. Comments (<code>//</code> and <code>{"/* */"}</code>) and blank lines
+            may stand anywhere; after the closing brace, only comments may follow.
+        </p>
+        <Code text={"// project.pad\nproject weather {                              // the package name\n    version     = \"1.2.0\"                      // a property: key = value\n    froglet     = \"0.1\"\n    description = \"Weather forecasts for games\"\n    authors     = [\"A. Writer\"]                // a list\n    keywords    = [\"weather\", \"game\"]\n\n    include std                                // a statement: key, then words\n    capabilities net\n\n    dependencies {                             // a block of properties\n        json = \"^1.2.0\"\n    }\n    native sqlite3 {                           // a block with one word before the brace\n        linux-x64 = \"native/linux-x64/libsqlite3.so\"\n    }\n}"}/>
+        <p>
+            An entry takes one of three shapes:
+        </p>
+        <table>
+            <thead><tr><th>Shape</th><th>Written</th><th>Example</th></tr></thead>
+            <tbody>
+                <tr><td>property</td><td><code>key = value</code></td><td><code>version = "1.2.0"</code></td></tr>
+                <tr><td>statement</td><td><code>key word, word…</code>, or a key alone</td><td><code>include std, http</code></td></tr>
+                <tr><td>block</td><td><code>{"key [word] { entries }"}</code></td><td><code>{"dependencies { json = \"^1.2.0\" }"}</code></td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>Entries are separated by a new line, a <code>;</code> or a <code>,</code>: so <code>{"upstream { url = \"https://example.org/x\", version = \"1.0.0\" }"}</code> is one line.</li>
+            <li>A statement's words run to the end of the line, a <code>;</code> or a <code>{"}"}</code>. A comma between
+                two words is allowed and reads as a list: <code>include std, http</code>.</li>
+            <li>A value is a string, a number, <code>true</code>, <code>false</code>, a name, or a list in brackets,
+                which may span lines and end with a comma.</li>
+            <li>A name is words joined by <code>-</code> or <code>.</code> without
+                spaces: <code>osx-arm64</code>, <code>core.ecs</code>, <code>local-network</code>. <code>osx - arm64</code> is not a name.</li>
+            <li>Names are bare, text is quoted: enumerations and identifiers are names
+                (<code>edition = strict</code>, <code>capabilities net</code>); free text, versions, ranges, paths and
+                URLs are strings (<code>"0.1.0"</code>, <code>"^1.2.0"</code>, <code>"native/libx.so"</code>).</li>
+            <li>Strings are Froglet strings, with the same escapes
+                (<code>{"\\\" \\\\ \\n \\$"}</code>), but without interpolation.</li>
+        </ul>
+        <p>
+            The grammar, in EBNF:
+        </p>
+        <Code text={"manifest   = { trivia }, project, { trivia } ;\nproject    = \"project\", [ name ], \"{\", entries, \"}\" ;\nentries    = { separator }, [ entry, { separator, { separator }, entry } ], { separator } ;\nseparator  = NEWLINE | \";\" | \",\" ;\nentry      = key, ( \"=\", value                         (* property  *)\n                  | { argument }, \"{\", entries, \"}\"     (* block     *)\n                  | argument, { [\",\"], argument }       (* statement *)\n                  | (* nothing *) ) ;                   (* statement without arguments *)\nvalue      = STRING | NUMBER | \"true\" | \"false\" | name | list ;\nlist       = \"[\", { NEWLINE }, [ value, { (\",\"|NEWLINE), { NEWLINE }, value }, [\",\"] ], { NEWLINE }, \"]\" ;\nargument   = STRING | NUMBER | name ;\nkey        = name | STRING ;\nname       = WORD, { (\"-\" | \".\"), WORD } ;"}/>
+        <p>
+            <code>STRING</code> and <code>NUMBER</code> are Froglet's string (without interpolation) and number
+            tokens; a <code>WORD</code> is an identifier, a keyword, or a number inside a name.
+        </p>
+
+        <h3>Data only</h3>
+        <p>
+            A manifest is read by the registry, by <code>frog install</code> and by the editor, often for a package
+            nobody has looked at yet. So it holds no expression, operator, call, reference or interpolation, and
+            whatever is not data is a syntax error (<Diag code="FLET1522"/>), never an extension point:
+        </p>
+        <Example id="tools/manifest/project-pad/data-only"/>
+        <p>
+            A known key written in the wrong shape is <Diag code="FLET1524"/>. A version is text, never a number,
+            because <code>1.10</code> and <code>1.1</code> are the same number:
+        </p>
+        <Example id="tools/manifest/project-pad/strings"/>
+        <p>
+            A key nobody knows is <Diag code="FLET1501"/>:
+        </p>
+        <Example id="tools/manifest/project-pad/unknown-key"/>
+        <Note>
+            <code>frog run</code>, <code>check</code> and <code>publish</code> print most manifest errors
+            as <code>The project.pad manifest is invalid</code> with the line and the message, without the code. The
+            language server shows each one with its code, underlined on the faulty value.
+        </Note>
+
+        <h2>The package name</h2>
+        <p>
+            The name after <code>project</code> is the package's name and the root of its
+            imports: in a package named <code>weather</code>, the file <code>weather/today.flet</code> is imported
+            as <code>import weather.today.{"{…}"}</code>. It is lowercase letters, digits and <code>_</code>, starts
+            with a letter, has at most 64 characters and is not a Froglet keyword; it has no hyphen, since an import
+            path cannot hold one. A wrong name is <Diag code="FLET1513"/>. A name and a <code>version</code> are what a
+            project needs to be published; an application may have dependencies without either. The
+            page <Xref page="tools/packages/names">package names</Xref> gives the rules of the registries.
+        </p>
+
+        <h2>Every key</h2>
+        <p>
+            P is a property, S a statement, B a block. A single-value key may appear once
+            (<Diag code="FLET1517"/>); the statements marked repeatable may appear several times.
+        </p>
+        <table>
+            <thead><tr><th>Key</th><th>Shape and type</th><th>Without it</th><th>Effect</th></tr></thead>
+            <tbody>
+                <tr><td><code>project name</code></td><td>header; a name</td><td>an application: <code>{"project {"}</code></td><td>the package name and import root; <Diag code="FLET1513"/></td></tr>
+                <tr><td><code>version</code></td><td>P; a <Term id="semver">SemVer</Term> string</td><td>not publishable</td><td>the package version; <Diag code="FLET1514"/></td></tr>
+                <tr><td><code>froglet</code></td><td>P; <code>"major.minor"</code></td><td>no minimum</td><td>the language version the package needs; <Diag code="FLET1515"/></td></tr>
+                <tr><td><code>description</code>, <code>license</code>, <code>repository</code></td><td>P; strings</td><td>none</td><td>shown by registries; a registry requires <code>license</code></td></tr>
+                <tr><td><code>authors</code>, <code>keywords</code></td><td>P; lists of strings</td><td>none</td><td>keywords feed <code>frog search</code></td></tr>
+                <tr><td><code>registry</code></td><td>P; a URL or a folder</td><td>the user's registry</td><td>the registry this project uses; <Diag code="FLET1518"/></td></tr>
+                <tr><td><code>edition</code></td><td>P; <code>gradual</code> or <code>strict</code></td><td><code>gradual</code></td><td>the language edition; <Diag code="FLET1509"/>, <Diag code="FLET1510"/></td></tr>
+                <tr><td><code>include</code></td><td>S, repeatable; module names</td><td>nothing (no <code>std</code>)</td><td>modules included in every file; <Diag code="FLET1502"/>, <Diag code="FLET1504"/></td></tr>
+                <tr><td><code>startup</code></td><td>P (a file) or B (<code>file</code> and <code>function</code> or <code>event</code>)</td><td><code>main.flet</code></td><td>what <code>frog run</code> starts; <Diag code="FLET1505"/>, <Diag code="FLET1506"/></td></tr>
+                <tr><td><code>dependencies</code></td><td>B; name = range or Git source</td><td>no dependency</td><td>the packages the project uses; <Diag code="FLET1516"/></td></tr>
+                <tr><td><code>capabilities</code></td><td>S; <code>net</code>, <code>fs</code>, <code>process</code>, <code>env</code>, <code>ffi</code>…</td><td>none for a package; no limit for the project's code</td><td>what the code may reach; <Diag code="FLET1519"/></td></tr>
+                <tr><td><code>forbid</code></td><td>S, repeatable; capabilities, <code>module m</code>, <code>package p</code></td><td>nothing forbidden</td><td>what nobody in the project may use (main only); <Diag code="FLET1526"/></td></tr>
+                <tr><td><code>native</code></td><td>S (library names) or B (one library's files or sources)</td><td>no <code>extern</code> library</td><td>native libraries; <Diag code="FLET1512"/></td></tr>
+                <tr><td><code>upstream</code></td><td>B, repeatable; <code>url</code>, <code>version</code></td><td>none</td><td>where repackaged code comes from; <Diag code="FLET1520"/></td></tr>
+                <tr><td><code>features</code></td><td>B; name = list of permissions</td><td>none</td><td>authorizes language features; <Diag code="FLET1507"/>, <Diag code="FLET1508"/></td></tr>
+                <tr><td><code>extensions</code></td><td>P; list of paths</td><td>none</td><td>JSON language-extension packages; <Diag code="FLET1706"/></td></tr>
+                <tr><td><code>blackbox</code></td><td>B; <code>enabled</code>, <code>hitch</code></td><td>on, the engine's threshold</td><td>the engine's black box; <Diag code="FLET1521"/> (a warning)</td></tr>
+                <tr><td><code>platforms</code></td><td>S; platform names and families</td><td>every platform</td><td>where the program runs</td></tr>
+                <tr><td><code>capability</code></td><td>S, repeatable; a name, a reason, options</td><td>none</td><td>a device capability an application asks for</td></tr>
+                <tr><td><code>app</code>, <code>windows</code>, <code>macos</code>, <code>linux</code>, <code>android</code>, <code>ios</code></td><td>B; settings</td><td>defaults of each platform</td><td>the application's identity and platform settings</td></tr>
+                <tr><td>a host's word (<code>web</code>…)</td><td>S or B</td><td></td><td>read by the host that claims it; <Diag code="FLET1511"/></td></tr>
+            </tbody>
+        </table>
+        <p>
+            <Xref page="tools/manifest/directives">Every directive</Xref> gives each one's forms, checks and effect.
+        </p>
+        <Upcoming branch="feat/fletx-moss">
+            <p>
+                Three string properties name the project's folders: <code>sources</code>, the folder dotted module
+                paths resolve from; <code>site</code>, where a web build writes the runnable site; <code>public</code>,
+                whose files are copied as they are into the site (FROGLET_SPEC.md §15.1.3). This documentation site's
+                own manifest says <code>sources = "shell"</code>.
+            </p>
+        </Upcoming>
+
+        <h2>Limits</h2>
+        <p>
+            A manifest is untrusted input: a registry reads the manifest of every archive it receives. Past one of
+            these limits the file is refused (<Diag code="FLET1525"/>), whatever else it says:
+        </p>
+        <table>
+            <thead><tr><th>What</th><th>At most</th></tr></thead>
+            <tbody>
+                <tr><td>the file</td><td>1 MiB of text</td></tr>
+                <tr><td>blocks and lists nested</td><td>8 deep</td></tr>
+                <tr><td>entries</td><td>10,000</td></tr>
+                <tr><td>elements of a list</td><td>4,096</td></tr>
+                <tr><td>a string</td><td>64 KiB</td></tr>
+            </tbody>
+        </table>
+        <Code text={"project.pad:3 Blocks and lists nest at most 8 deep."}/>
+        <p>
+            The lexer's own errors, an unterminated string for example, are reported as they are
+            (<Diag code="FLET1001"/> to <Diag code="FLET1006"/>).
+        </p>
+
+        <h2>Diagnostics</h2>
+        <table>
+            <thead><tr><th>Code</th><th>When</th></tr></thead>
+            <tbody>
+                <tr><td><Diag code="FLET1501"/></td><td>an unknown key, or an invalid module name after <code>include</code></td></tr>
+                <tr><td><Diag code="FLET1503"/></td><td>the manifest cannot be read</td></tr>
+                <tr><td><Diag code="FLET1522"/></td><td>a malformed block: an unexpected token, a missing <code>{"}"}</code> or <code>=</code>, an interpolation, a value that is not data, text after the closing brace</td></tr>
+                <tr><td><Diag code="FLET1523"/></td><td>a warning: the line format, or the name <code>froglet.fletproj</code>, read until 2027-03-31</td></tr>
+                <tr><td><Diag code="FLET1524"/></td><td>a known key in the wrong shape (<code>dependencies = …</code>, <code>version = 1.2</code>), an unknown key inside a nested block</td></tr>
+                <tr><td><Diag code="FLET1525"/></td><td>a limit exceeded</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Each setting keeps its own codes, listed with it in the table above and
+            in <Xref page="reference/diagnostics/project">the diagnostics of projects</Xref>.
+        </p>
+
+        <h2>What a manifest can do</h2>
+        <p>
+            Nothing in a manifest runs: no line starts a program, downloads a file at read time or reaches the
+            network. Lines a package's manifest holds for a host that is not there are skipped when the package is
+            installed, and unknown lines such as <code>postinstall</code> are never run. The
+            page <Xref page="security/capabilities">capabilities</Xref> says what each line can and can never grant.
+        </p>
+        <Warning>
+            A <code>.pad</code> file is never a source module: the compiler and the language server do not read it as
+            Froglet code, even though it uses Froglet's tokens.
+        </Warning>
+
+        <h2>In the editor</h2>
+        <p>
+            The editors register the language <code>froglet-project</code> for <code>project.pad</code>,
+            any <code>*.pad</code> and <code>froglet.fletproj</code>. The language server checks the file with the exact
+            position of each fault, completes keys and fixed values (<code>edition</code>, capabilities, platforms),
+            explains a key on hover, and offers to convert an old manifest
+            (<Xref page="tools/editors/overview">editors</Xref>). How the file is parsed, lowered to entries and
+            migrated is in <Xref page="internals/12-packages">the internals</Xref>, and the
+            editors' grammar in <Xref page="internals/13-tooling">the tooling internals</Xref>.
+        </p>
+    </Page>;
+}

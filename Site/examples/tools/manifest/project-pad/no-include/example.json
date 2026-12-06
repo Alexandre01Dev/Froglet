@@ -1,0 +1,1 @@
+{ "id": "tools/manifest/project-pad/no-include", "expectExit": 1, "expectCodes": ["FLET1204"] }

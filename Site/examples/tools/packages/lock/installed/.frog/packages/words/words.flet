@@ -1,0 +1,6 @@
+// The public module of words: import words.{shout};
+
+/// Upper-cases a word and adds an exclamation mark.
+export fun shout(word: String): String {
+    return word.toUpper() + "!";
+}
