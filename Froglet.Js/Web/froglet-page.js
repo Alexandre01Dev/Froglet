@@ -95,7 +95,7 @@ for(const e of o){const k=e[0];if(k=="log"){C.log(e[1]);continue}
 if(k=="timer"){G(e[1],e[2],e[3]);continue}if(k=="cancel"){const v=M.get(e[1]);v&&clearTimeout(v[0]);M.delete(e[1]);continue}
 //#end
 //#if send
-if(k=="send"){(W.channel||O)(e[1],e[2]);continue}
+if(k=="send"){W.send(e[1],e[2]);continue}
 //#end
 if(X[k]&&k!="text"&&k!="attr"&&k!="rmattr"){X[k].apply(e[1]);continue}const l=D.getElementById(e[1]);if(!l){C.warn(`froglet: no element with the id '${e[1]}'`);continue}if(k=="text")l.textContent=e[2];else if(e[3]==null)l.removeAttribute(e[2]);else{l.setAttribute(e[2],e[3]);/^data-on-/.test(e[2])&&Z(e[2].slice(8))}}},
 // The element nearest n (itself first) naming a handler for type k, and the call.
@@ -110,9 +110,12 @@ for(const e of D.querySelectorAll("*"))for(const a of e.getAttributeNames())a.st
 W.parse=t=>P(""+t);
 //#end
 //#if send
-// Where send effects and a std.dom logic's send go: a function the page set (froglet.channel), else the script's
-// data-channel.
-const O=(()=>{const c=A("channel")||"console",g=(a,b)=>W.message(a,b);
+// Where send effects and a std.dom logic's send go: a function the page set (froglet.channel), else the route the
+// script names for that channel (data-route-<channel>="<transport>", the channel's name in lower case: an embedded
+// page may talk to its host by post on one channel and to a server by fetch on another), else its data-channel.
+// Each transport is made once, however many channels share it; what any of them receives goes to the logic. Routes
+// are the part "route", kept when a page names one.
+const Rf=c=>{const g=(a,b)=>W.message(a,b);
 //#if fetch ws
 const j=x=>{try{x=JSON.parse(x)}catch{return}for(const[a,b]of Array.isArray(x)?x:[[x.channel,x.payload]])g(a,b)};
 //#end
@@ -126,8 +129,12 @@ if(c.startsWith("fetch:")){const u=c.slice(6);return(a,b)=>fetch(u,{method:"POST
 //#if ws
 if(/^wss?:/.test(c)){const s=new WebSocket(c),q=[];s.onopen=()=>{for(const m of q.splice(0))s.send(m)};s.onmessage=e=>j(e.data);return(a,b)=>{const m=JSON.stringify({channel:a,payload:b});s.readyState==1?s.send(m):q.push(m)}}
 //#end
-return(a,b)=>C.log(`froglet: message ${a} ${b.replace(/\n/g,"\\n")}`)})();
+return(a,b)=>C.log(`froglet: message ${a} ${b.replace(/\n/g,"\\n")}`)},
+O=Rf(A("channel")||"console");
 W.send=(a,b)=>(W.channel||O)(""+a,""+b);
+//#if route
+{const k={__proto__:null},r={__proto__:null};k[A("channel")||"console"]=O;for(const a of S?S.getAttributeNames():[]){const m=/^data-route-(.+)/.exec(a),c=m&&S.getAttribute(a);if(c)r[m[1]]=k[c]||=Rf(c)}W.send=(a,b)=>(W.channel||r[(""+a).toLowerCase()]||O)(""+a,""+b)}
+//#end
 //#end
 try{L=await import(new URL(A("froglet")||"logic.js",D.baseURI||(S?S.src:location.href)))}catch(e){C.error("froglet: the logic's top-level code failed: "+(e&&e.message||e))}
 L&&(L.start?V(L.start):C.error("froglet: the logic exports no start"));

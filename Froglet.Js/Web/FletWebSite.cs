@@ -31,7 +31,7 @@ public static partial class FletWebSite
 
     /// <summary>The page runtime as shipped, every part in, comments and indentation removed.</summary>
     public static string PageRuntime =>
-        Shake(JsRuntimeLibrary.Resource("Froglet.Js.Web.froglet-page.js"), ["effects", "timer", "send", .. CHANNELS]);
+        Shake(JsRuntimeLibrary.Resource("Froglet.Js.Web.froglet-page.js"), ["effects", "timer", "send", "route", .. CHANNELS]);
 
     /// <summary>The channels other than the console a page may name (data-channel), each a part of the runtime.</summary>
     private static readonly string[] CHANNELS = ["post", "fetch", "ws"];
@@ -189,12 +189,21 @@ public static partial class FletWebSite
                 }
                 if (ChannelPart(attributes.GetValueOrDefault("data-channel")) is { } channel)
                     parts.Add(channel);
+                // A route per channel (data-route-<channel>="post"…): each transport named is kept as data-channel's is.
+                string[] routes = attributes.Keys.Where(IsRoute).Order(StringComparer.Ordinal).ToArray();
+                foreach (string route in routes)
+                {
+                    if (ChannelPart(attributes[route]) is { } routed)
+                        parts.Add(routed);
+                }
+                if (routes.Length > 0)
+                    parts.Add("route");
                 string logicPath = Path.ChangeExtension(source, ".js");
                 StringBuilder tag = new();
                 // The logic is fetched with the runtime, not after it (the runtime imports it once it has run).
                 tag.Append("<link rel=\"modulepreload\" href=\"").Append(logicPath).Append("\">");
                 tag.Append("<script type=\"module\" src=\"").Append(runtimePath).Append("\" data-froglet=\"").Append(logicPath).Append('"');
-                foreach (string keep in new[] { "data-channel", "data-origin" })
+                foreach (string keep in new[] { "data-channel", "data-origin" }.Concat(routes))
                 {
                     if (attributes.TryGetValue(keep, out string? value))
                         tag.Append(' ').Append(keep).Append("=\"").Append(value.Replace("\"", "&quot;")).Append('"');
@@ -224,6 +233,14 @@ public static partial class FletWebSite
             logic.Values.Where(result => result.IsSuccess).Select(result => result.JavaScript!).ToArray());
     }
 
+    /// <summary>
+    /// Whether a script attribute routes one channel (<c>data-route-&lt;channel&gt;</c>, the channel's name of letters,
+    /// digits, <c>-</c>, <c>_</c> or <c>.</c>): the page runtime sends that channel's messages there.
+    /// </summary>
+    public static bool IsRoute(string attribute) =>
+        attribute.StartsWith("data-route-", StringComparison.OrdinalIgnoreCase) && attribute.Length > 11 &&
+        attribute.Skip(11).All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.');
+
     private static bool IsInside(string path, string directory) =>
         path.StartsWith(directory.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
@@ -235,7 +252,7 @@ public static partial class FletWebSite
 /// <param name="Success">Whether every page's logic compiled.</param>
 /// <param name="Diagnostics">The compiler's and the build's diagnostics.</param>
 /// <param name="Files">The files written, relative to the output folder.</param>
-/// <param name="RuntimeParts">The optional parts of the page runtime kept ("send", "timer", and a channel's: "post", "fetch", "ws").</param>
+/// <param name="RuntimeParts">The optional parts of the page runtime kept ("send", "timer", "route" when a page routes a channel, and a channel's: "post", "fetch", "ws").</param>
 /// <param name="PageRuntime">The page runtime written, or "" when no page has logic.</param>
 /// <param name="Modules">The compiled logic modules.</param>
 public sealed record FletWebSiteResult(
