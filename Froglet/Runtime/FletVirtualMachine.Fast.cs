@@ -473,7 +473,9 @@ public sealed partial class FletVirtualMachine
             bool simple = function.LocalCount >= function.ParameterCount &&
                 (uint)function.EntryPoint < (uint)instructionCount &&
                 function.CapturedLocals.Count == 0 &&
-                function.Captures.Count == 0;
+                function.Captures.Count == 0 &&
+                // A function tiered loading watches is entered through EnterFunction, where its call is counted.
+                _callRedirect?.Watches(id) != true;
             for (int index = 0; index < function.ParameterCount; index++)
             {
                 FletParameterInfo parameter = function.Parameters[index];

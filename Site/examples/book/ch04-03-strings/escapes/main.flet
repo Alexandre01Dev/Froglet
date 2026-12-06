@@ -1,0 +1,9 @@
+print("a tab[\t] a quote[\"] a backslash[\\]")
+print("two\nlines")
+print("a dollar sign: \$5, and a $ alone needs no escape")
+
+var who = "frog"
+var count = 3
+print("${who} has ${count * 2} legs")             // any expression, evaluated once, left to right
+print("nested: ${"<" + who + ">"} and ${"${who}s"}")
+print("a literal \${who}")                        // \$ keeps the text as written

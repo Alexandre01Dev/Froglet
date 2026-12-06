@@ -1,0 +1,7 @@
+{
+  "id": "std/collections/persistent-write",
+  "expectExit": 1,
+  "expectCodes": [
+    "FLET1259"
+  ]
+}

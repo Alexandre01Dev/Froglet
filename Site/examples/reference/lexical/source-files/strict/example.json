@@ -1,0 +1,1 @@
+{ "id": "reference/lexical/source-files/strict", "expectCodes": ["FLET1801"], "expectExit": 1 }

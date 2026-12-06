@@ -1,0 +1,130 @@
+// covers: std.fory std.fory-codec std.fory-codec~b
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Upcoming, Xref};
+
+export fun App(): Node {
+    return <Page needs={["std/index"]}>
+        <p>
+            Two host modules, <code>fory</code> and <code>codec</code>, turn a program's values into bytes and back. <code>fory</code> writes the Apache Fory XLang format (specification 1.7), the binary format Froglet
+            chose for messages between programs, so that the same bytes are read by another Froglet program or by a
+            program using one of the official Fory libraries (Java, Python, Go, Rust, C++, JavaScript). <code>codec</code> offers the same two operations behind a name: <code>"Json"</code>, <code>"Binary"</code> (this
+            format) or <code>"Raw"</code>. The module was written from the published specification; no code of the
+            Fory projects is in it.
+        </p>
+        <Code text={"include fory;\ninclude codec;"}/>
+        <Upcoming branch="feat/std-packages">
+            The two modules become the bundled packages <code>std.fory</code> and <code>std.codec</code>; <code>include fory</code> and <code>include codec</code> keep working as aliases, with no warning.
+        </Upcoming>
+
+        <h2>Where it runs</h2>
+        <p>
+            The modules live in their own .NET assembly, <code>Froglet.Fory</code>, which a host installs
+            with <code>builder.AddForyModules()</code>; <code>frog run</code> does, so every example below runs. They work
+            on the virtual machine and typed IL. The native C backend has no C version of them yet: a function that
+            calls one is refused as a whole (<code>FLETC1502</code>), and runs on the virtual machine instead. The web
+            build has neither. They need no capability. They are not a <code>frog add</code> package, because the
+            decoder needs the static type <code>T</code> of <code>{"fory.decode<T>"}</code>, which only the compiler has: a
+            native function may take type parameters, which the compiler passes as hidden leading arguments.
+        </p>
+
+        <h2>fory</h2>
+        <table>
+            <thead><tr><th>Signature</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"encode<T>(value: T): List<UInt8>"}</code></td><td>the value as one XLang message, following its static type; a value with no XLang form fails with <code>FLET3301</code></td></tr>
+                <tr><td><code>{"decode<T>(bytes: List<UInt8>): Result<T, Error>"}</code></td><td>one whole message as a T; bad bytes are an <code>Err</code> of code <code>FLET3302</code>, naming the byte</td></tr>
+                <tr><td><code>{"schemaHash<T>(): Int"}</code></td><td>a 64-bit hash of everything T's wire form depends on: field order and types, nullability, nested types, wire names</td></tr>
+                <tr><td><code>{"register<T>(namespace: String, name: String)"}</code></td><td>names the record or enum T on the wire as the peer registers it</td></tr>
+                <tr><td><code>{"registerId<T>(id: Int)"}</code></td><td>identifies T by a numeric id instead, 0 to 4294967294; the peer registers the same one</td></tr>
+                <tr><td><code>headerStyle(style: String)</code></td><td>the header byte written: <code>"spec"</code> (0x01, the default) or <code>"guide"</code> (0x02); both are always read</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Bytes are a <code>{"List<UInt8>"}</code>. <code>T</code> comes from the type argument or from the expected
+            type, and <code>{"decode<Any>"}</code> reads whatever the message names.
+        </p>
+        <Example id="std/fory/round-trip"/>
+        <p>
+            By default a record or enum is named on the wire by its Froglet name, in the empty namespace. A peer that
+            registered it otherwise needs the same registration, and an id makes every message smaller. The header
+            style changes only the first byte:
+        </p>
+        <Example id="std/fory/registration"/>
+        <p>
+            <code>schemaHash</code> is meant for a connection's handshake: each side sends its hash, and equal hashes
+            mean that every message will decode. A game's messages, registered under a namespace, with a handshake and
+            noise that does not decode:
+        </p>
+        <Example id="std/fory/messages"/>
+
+        <h2>codec</h2>
+        <table>
+            <thead><tr><th>Signature</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"toBytes<T>(codec: String, value: T): List<UInt8>"}</code></td><td>the value in the named codec</td></tr>
+                <tr><td><code>{"fromBytes<T>(codec: String, bytes: List<UInt8>): Result<T, Error>"}</code></td><td>one whole message as a T; an <code>Err</code> (<code>FLET3302</code>) says what is wrong</td></tr>
+                <tr><td><code>contentType(codec: String): String</code></td><td>the media type a transport announces for it</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li><strong>Json</strong> writes what the <Xref page="std/http">http</Xref> module's <code>response.json</code> sends (sets as arrays, an enum with payloads as <code>{"{\"Circle\": 2.5}"}</code>), and reads into the type asked, naming the property that does not fit; depth is capped at 64.</li>
+            <li><strong>Binary</strong> is the XLang format, with the names <code>fory.register</code> set: the two modules share them.</li>
+            <li><strong>Raw</strong> takes a <code>{"List<UInt8>"}</code> as it is and a <code>String</code> as UTF-8; invalid UTF-8 is an <code>Err</code>.</li>
+        </ul>
+        <Example id="std/fory/codecs"/>
+
+        <h2>Types on the wire</h2>
+        <table>
+            <thead><tr><th>Froglet</th><th>XLang</th></tr></thead>
+            <tbody>
+                <tr><td><code>Bool</code>, <code>Int8</code>, <code>Int16</code></td><td>BOOL, INT8, INT16</td></tr>
+                <tr><td><code>Int32</code>, <code>Int</code></td><td>VARINT32, VARINT64</td></tr>
+                <tr><td><code>UInt8</code> to <code>UInt64</code></td><td>UINT8, UINT16, VAR_UINT32, VAR_UINT64</td></tr>
+                <tr><td><code>Float32</code>, <code>Float</code></td><td>FLOAT32, FLOAT64</td></tr>
+                <tr><td><code>String</code></td><td>STRING, written UTF-8 (Latin-1 and UTF-16 read)</td></tr>
+                <tr><td><code>Duration</code></td><td>DURATION</td></tr>
+                <tr><td><code>{"List<UInt8>"}</code>; a list of another number type or of Bool</td><td>BINARY; the matching primitive array</td></tr>
+                <tr><td><code>{"List<T>"}</code>, <code>{"Set<T>"}</code>, <code>{"Map<K, V>"}</code></td><td>LIST, SET, MAP</td></tr>
+                <tr><td><code>T?</code></td><td>a nullable field: one flag byte</td></tr>
+                <tr><td>a record</td><td>NAMED_STRUCT, or STRUCT with an id</td></tr>
+                <tr><td>an enum without payloads</td><td>NAMED_ENUM, or ENUM with an id; the value is the variant's position</td></tr>
+                <tr><td>an enum with payloads</td><td>NAMED_UNION, or TYPED_UNION with an id</td></tr>
+                <tr><td><code>Any</code></td><td>each value with its full type</td></tr>
+            </tbody>
+        </table>
+        <p>
+            XLang has no enum with payloads, but it has unions: the case is the variant's position, a variant without
+            payload has a null value, one with a payload has that value, one with several has a list of them. The
+            position is the wire's tag, so reordering variants changes the wire, which the schema hash catches.
+            Records are written in the specification's field order, in its schema-consistent mode.
+        </p>
+        <Example id="std/fory/enum-union"/>
+        <p>
+            The last line is the specification's layout: header, not null, TYPED_UNION 3, case 1, not null, FLOAT64,
+            then 1.5 in eight bytes. A type with no XLang form fails when encoded:
+        </p>
+        <Example id="std/fory/no-form"/>
+
+        <h2>What is refused</h2>
+        <p>
+            The decoder is an entry point for bytes from a network, so every way bad input could go wrong ends in an <code>Err</code>: each count is compared with the bytes left before anything is allocated, a budget of 1,024
+            plus 16 elements per input byte bounds the work, nesting stops at 100 levels, and reserved bits, unknown
+            ids and flags, dangling references, trailing bytes, a null where T is not nullable and an integer too wide
+            for its target are refused. References a peer wrote are read; Froglet writes none, and a value that refers
+            to itself is refused.
+        </p>
+        <Warning>
+            Not supported: the compatible mode and its shared type definitions (a peer must use the schema-consistent
+            mode: Java's <code>CompatibleMode.SCHEMA_CONSISTENT</code>, pyfory's <code>compatible=False</code>; the
+            error says so), the per-struct version hash (the schema hash serves instead, once per connection), custom
+            serializers (EXT), TIMESTAMP, DATE, DECIMAL, float8, and out-of-band buffers. Where the specification is
+            ambiguous (the header bit, a meta string's header, a primitive array's length), the choice made
+            is written in <code>Froglet.Fory/README.md</code>.
+        </Warning>
+        <p>
+            Whether Froglet and the official Python library read each other's bytes is checked by an internal tool,
+            described in <Xref page="internals/18-testing">testing Froglet</Xref>; the Python side has not been run
+            yet. The sizes and times of the codecs, measured, are in <Xref page="perf/benchmarks">benchmarks</Xref>.
+        </p>
+    </Page>;
+}

@@ -1,0 +1,11 @@
+fun lengthLater(start: String?): Int {
+    var name = start
+    if (name == null) {
+        return 0
+    }
+    var measure = fun(): Int => name.length
+    name = null
+    return measure()
+}
+
+print(lengthLater("pond"))

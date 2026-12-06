@@ -1,0 +1,19 @@
+error FLET1225: Type 'UserId' does not accept 1 type argument(s).
+  --> main.flet:2:1
+  |
+2 | UserId<Int> id = UserId(1)
+  | ^^^^^^^^^^^
+
+error FLET1215: Cannot assign a value of type 'UserId' to variable 'id' of type 'UserId<Int>'.
+  --> main.flet:2:18
+  |
+2 | UserId<Int> id = UserId(1)
+  |                  ^^^^^^^^^
+
+error FLET1218: Type 'UserId<Int>' has no property 'value'.
+  --> main.flet:3:10
+  |
+3 | print(id.value)
+  |          ^^^^^
+error: Compilation failed: 3 errors
+  → frog explain FLET1215 shows why, with an example and its fix.

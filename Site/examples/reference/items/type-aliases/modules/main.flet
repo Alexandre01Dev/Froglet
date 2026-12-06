@@ -1,0 +1,4 @@
+import ids.{UserId, admin};
+
+UserId me = UserId(7)
+print(me.value + admin().value)

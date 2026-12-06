@@ -55,6 +55,13 @@ public sealed class ExternBlockTests
     // The code the compiler writes for a handle is not the program's to call.
     [InlineData("extern \"a\" {\n    handle H close h_close\n}\nfun f(h: H): Pointer {\n    return __ffi_live_H(h);\n}", "FLET1860", "__ffi_live_H")]
     [InlineData("extern \"a\" {\n    const A: Int32 = 1\n}\nfun f() {\n    A = 2;\n}", "FLET1206", "A")]
+    // A list's count is an integer type, and only a list passed with its count has one.
+    [InlineData("extern \"a\" {\n    fun f(x: Int32 count UInt8)\n}", "FLET1852", "count UInt8")]
+    [InlineData("extern \"a\" {\n    fun f(ref bytes: List<UInt8> count UInt8)\n}", "FLET1852", "count UInt8")]
+    [InlineData("extern \"a\" {\n    fun f(bytes: List<UInt8> count Float)\n}", "FLET1852", "Float")]
+    [InlineData("extern \"a\" {\n    fun f(bytes: List<UInt8> count Bool)\n}", "FLET1852", "Bool")]
+    [InlineData("extern \"a\" fun f(bytes: List<UInt8> count List<Int>)", "FLET1852", "List<Int>")]
+    [InlineData("record P { x: Int32 }\nextern \"a\" fun f(p: P count UInt8)", "FLET1852", "count UInt8")]
     // The block's own grammar.
     [InlineData("fun f() {\n    extern \"a\" {\n        fun g()\n    }\n}", "FLET1854", null)]
     [InlineData("extern \"a\" {\n    handle H h_close\n}", "FLET1103", null)]
@@ -548,6 +555,48 @@ public sealed class ExternBlockTests
         Assert.True(emitted.IsSuccess == native, emitted.FailureReason?.ToString());
         if (!native)
             Assert.Equal("FLETC1511", emitted.FailureReason?.Code);
+    }
+
+    [Fact]
+    public void CountIsAWordOfExternParametersOnly()
+    {
+        // Outside an extern, `count` after a type is not part of the parameter; a parameter named count still is.
+        Assert.False(Compile("fun f(bytes: List<UInt8> count UInt32) {}").IsSuccess);
+        FletCompilationResult named = Compile(
+            "extern \"a\" fun g(count: Int32, bytes: List<UInt8> count UInt32)\nfun f(count: Int): Int { return count; }");
+        Assert.True(named.IsSuccess, string.Join(Environment.NewLine, named.Diagnostics));
+    }
+
+    [Theory]
+    // The prototype spells the count as the header does, and only a count narrower than a list can be long is
+    // checked before the call.
+    [InlineData("", "uint8_t *, size_t)", null)]
+    [InlineData(" count UInt32", "uint8_t *, uint32_t)", null)]
+    [InlineData(" count CULong", "uint8_t *, unsigned long)", null)]
+    [InlineData(" count CLong", "uint8_t *, long)", null)]
+    [InlineData(" count Int64", "uint8_t *, int64_t)", null)]
+    [InlineData(" count UInt8", "uint8_t *, uint8_t)", "> 255)")]
+    [InlineData(" count Int16", "uint8_t *, int16_t)", "> 32767)")]
+    public void TheCBackendPassesTheCountAsItsDeclaredCType(string count, string prototype, string? check)
+    {
+        FletHost host = CreateHost();
+        FletCompilationResult compilation = FletCompilation.Create($$"""
+            extern "a" fun crc(bytes: List<UInt8>{{count}}): Int32
+            fun kernel(extra: Int): Int {
+                List<UInt8> bytes = [1, 2, 3];
+                return crc(bytes) + extra;
+            }
+            """, "count.flet").Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+
+        FletCCompilationResult emitted = new FletCCompiler(compilation.Module!, host).CompileFunction("kernel");
+        Assert.True(emitted.IsSuccess, emitted.FailureReason?.ToString());
+        Assert.Contains("flet_extern_crc(" + prototype, emitted.Source!.Replace("const uint8_t", "uint8_t"));
+        string[] checks = [.. emitted.Source!.Split('\n').Where(line => line.Contains("is longer than its count"))];
+        if (check is null)
+            Assert.Empty(checks);
+        else
+            Assert.Contains(check, Assert.Single(checks));
     }
 
     [Fact]

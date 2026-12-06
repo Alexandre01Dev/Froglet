@@ -1,0 +1,4 @@
+var lives = 3
+if lives > 0 {
+    print("still playing")
+}

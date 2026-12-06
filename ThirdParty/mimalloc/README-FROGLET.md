@@ -10,9 +10,10 @@
 
 ## How it is built
 
-Never as a separate library, and only when asked for (`frog build --lib --malloc mimalloc`, `FROGLET_MIMALLOC=1 frog
-run`, `FROGLET_BENCH_MALLOC=mimalloc` for the benchmarks): the default is the C library's `malloc`, which measured smaller
-at rest on Linux and on Windows; mimalloc is faster on Windows, which the 1 MB rule of QUESTIONS-froglet-memory.md Q2 does not weigh (Docs/froglet/memory.md). A build that uses it compiles `src/static.c` — mimalloc's own single-file build — next to the runtime, with
+Never as a separate library. A native program built for Windows uses it by default (`allocator = auto` in
+`project.pad`: faster there); a `frog build --lib` library, and a program on Linux or macOS, only when asked for
+(`allocator = mimalloc`, `--malloc mimalloc`, `FROGLET_MIMALLOC=1`, `FROGLET_BENCH_MALLOC=mimalloc` for the
+benchmarks), since the C library's `malloc` measured smaller at rest (Docs/froglet/memory.md). A build that uses it compiles `src/static.c` — mimalloc's own single-file build — next to the runtime, with
 
 ```
 -DFROGLET_MIMALLOC -DMI_BUILD_RELEASE -Dmi_decl_export= -I ThirdParty/mimalloc/include ThirdParty/mimalloc/src/static.c

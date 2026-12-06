@@ -1,0 +1,7 @@
+var issued = 0
+print("counter ready")
+
+export fun nextTicket(): Int {
+    issued += 1
+    return issued
+}

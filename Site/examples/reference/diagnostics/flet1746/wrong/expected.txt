@@ -1,0 +1,7 @@
+error FLET1746: Extension lowering exceeded its expansion budget of 101136 units for this module: an extension copies what it captures too many times.
+  --> main.flet:2:42
+  |
+2 | print(four four four four four four four four four 1);
+  |                                          ^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1746 shows why, with an example and its fix.

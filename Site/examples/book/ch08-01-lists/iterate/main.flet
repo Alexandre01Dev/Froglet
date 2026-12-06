@@ -1,0 +1,13 @@
+var temperatures = [18, 21, 25, 19]
+
+var sum = 0
+for (t in temperatures) {
+    sum += t
+}
+print("average", sum / temperatures.length)
+
+for (i in 0..temperatures.length) {
+    if (i > 0 && temperatures[i] < temperatures[i - 1]) {
+        print("cooler on day", i)
+    }
+}

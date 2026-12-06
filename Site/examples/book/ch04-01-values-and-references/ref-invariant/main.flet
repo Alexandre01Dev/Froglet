@@ -1,0 +1,5 @@
+fun halve(ref value: Float): Void {
+    value /= 2.0
+}
+Int whole = 5
+halve(ref whole)                    // it could write a Float into an Int

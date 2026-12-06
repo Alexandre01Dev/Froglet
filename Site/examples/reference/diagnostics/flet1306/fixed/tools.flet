@@ -1,0 +1,3 @@
+export fun helper(): Int {
+    return 2;
+}

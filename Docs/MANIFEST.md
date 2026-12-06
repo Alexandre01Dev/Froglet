@@ -39,7 +39,7 @@ project ecs {
 
 ```ebnf
 manifest   = { trivia }, project, { trivia } ;
-project    = "project", [ name ], "{", entries, "}" ;
+project    = ( "project", [ name ] | "pack", name ), "{", entries, "}" ;   (* "pack": Docs/PACKAGES.md, "Packs" *)
 entries    = { separator }, [ entry, { separator, { separator }, entry } ], { separator } ;
 separator  = NEWLINE | ";" | "," ;
 entry      = key, ( "=", value                         (* property  *)
@@ -79,6 +79,7 @@ B block, S statement.
 | Line format | Block format | Shape | Notes |
 |---|---|---|---|
 | `name ecs` | `project ecs {` | header | optional: `project {` for an application without a package name |
+| (none) | `pack frogengine.gamekit {` | header | a pack: no code, its packages in `packages { owner.name = "^1.0.0" }`; block format only ([PACKAGES.md](PACKAGES.md#packs)) |
 | `version 1.2.0` | `version = "1.2.0"` | P | |
 | `froglet 0.1` | `froglet = "0.1"` | P | a number (`0.1`) is refused: `0.10` ≠ `0.1` |
 | `description …`, `license …`, `repository …` | `description = "…"` … | P | |
@@ -88,6 +89,7 @@ B block, S statement.
 | `registry work <url>` (repeated) | `registries { work = "<url or folder>" }` | B | named registries (PACKAGES.md, Private libraries); a name is lowercase, not `default` or `path`; one name and one address each; no login, password, query or fragment in an address |
 | `sources src`, `site dist`, `public public` | `sources = "src"` … | P | the project's folders (FROGLET_SPEC.md §15.1.3) |
 | `edition strict` | `edition = strict` | P | |
+| `allocator mimalloc` | `allocator = mimalloc` | P | the allocator of native builds ([froglet/memory.md](froglet/memory.md)): `auto` without a line (mimalloc for a program built for Windows; the C library's `malloc` for a `frog build --lib` library and on other systems), `malloc` or `mimalloc`; `--malloc malloc|mimalloc` and `FROGLET_MIMALLOC=1|0` win over it; any other value, or a second line, `FLET1530`. A setting of the whole project, so a property, not a word under `native`, which authorizes C libraries |
 | `capabilities net fs` | `capabilities net, fs` | S | |
 | `forbid net fs`, `forbid module m`, `forbid package p` | `forbid net, process`, `forbid module std.process`, `forbid package left_pad` | S | repeatable; enforced at `frog add`/`update`/`install` and by the compiler (Docs/PACKAGES.md, « Forbidding what nobody in the project may use »); `FLET1526`; no host may claim the word, a tolerant reader never skips it |
 | `include std` | `include std, core` | S | repeatable |
@@ -140,11 +142,12 @@ form (quoted in `project.pad`, bare in `froglet.fletproj`).
 | `FLET1522` | error | malformed block: unexpected token, missing `}` or `=`, interpolation, a value that is not data |
 | `FLET1523` | warning | an old manifest, read until its end of support: the line format, or the name `froglet.fletproj`, or both; the quick fix and `frog migrate` convert and rename it |
 | `FLET1524` | error | a known key in the wrong shape (`dependencies = …`, `version = 1.2`), an unknown key in a nested block |
-| `FLET1525` | error | a limit of §2 exceeded |
+| `FLET1525` | error | a limit of §2 exceeded (also a pack's 64 packages) |
 | `FLET1526` | error | a project folder (`sources`, `site`, `public`) that is not a relative folder inside the project, or one named twice |
+| `FLET1749` | error | a pack holds what a pack cannot (code, native libraries, `forbid`, `dependencies`); a project has `packages { }` |
 
-Every check of a setting keeps its code (`FLET1513` name, `FLET1516` dependency, `FLET4206` capability…), anchored at
-the value's span.
+Every check of a setting keeps its code (`FLET1513` name, `FLET1516` dependency, `FLET4206` capability, `FLET1530`
+allocator…), anchored at the value's span.
 
 ## 5. The transition
 

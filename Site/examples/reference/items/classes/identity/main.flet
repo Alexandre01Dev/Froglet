@@ -1,0 +1,8 @@
+class Point {
+    var x: Int = 0
+}
+var a = Point()
+var b = Point()
+var c = a                           // the same object, not a copy
+c.x = 5
+print(a.x, a == b, a == c)

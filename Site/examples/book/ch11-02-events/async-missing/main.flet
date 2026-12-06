@@ -1,0 +1,10 @@
+event requested(path: String)
+
+async fun load(path: String): Int {
+    return path.length * 100
+}
+
+on requested(path) {
+    var size = await load(path)
+    print(size)
+}

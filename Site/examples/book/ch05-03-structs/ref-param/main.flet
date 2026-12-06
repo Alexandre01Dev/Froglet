@@ -1,0 +1,13 @@
+struct Vec2 {
+    var x: Float = 0.0
+    var y: Float = 0.0
+}
+
+fun nudge(ref p: Vec2, dx: Float) {
+    p.x += dx                // writes the caller's variable
+}
+
+var pos = Vec2()
+nudge(ref pos, 2.5)
+nudge(ref pos, 2.5)
+print(pos)

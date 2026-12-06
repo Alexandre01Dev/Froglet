@@ -1,0 +1,35 @@
+class Point {
+    readonly x: Float
+    readonly y: Float
+
+    init(x: Float, y: Float) {
+        this.x = x
+        this.y = y
+    }
+
+    init(other: Point) {
+        this.x = other.x
+        this.y = other.y
+    }
+
+    init onAxis(distance: Float, vertical: Bool = false) {
+        this.x = if (vertical) 0.0 else distance
+        this.y = if (vertical) distance else 0.0
+    }
+
+    init origin() {
+        this.x = 0.0
+        this.y = 0.0
+    }
+
+    fun toString(): String {
+        return "(${this.x}, ${this.y})"
+    }
+}
+
+print(Point(1.0, 2.0), Point(Point.origin()))
+print(Point.onAxis(2.0), Point.onAxis(distance: 5.0, vertical: true), Point.origin())
+
+var build = Point.onAxis
+List<Point> points = [build(1.0, false), build(3.0, true)]
+print(points)

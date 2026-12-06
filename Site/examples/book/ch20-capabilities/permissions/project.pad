@@ -1,0 +1,5 @@
+project scanner {
+    include std
+    platforms desktop
+    capability camera "Photograph the documents you scan."
+}

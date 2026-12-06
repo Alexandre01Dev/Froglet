@@ -180,6 +180,7 @@ public static class FrogProjectSchema
         new("lib", "Library", FrogTemplates.Summary(FrogTemplateKind.Lib)),
         new("game", "Game", FrogTemplates.Summary(FrogTemplateKind.Game)),
         new("site", "Web site", FrogTemplates.Summary(FrogTemplateKind.Web)),
+        new("pack", "Pack", FrogTemplates.Summary(FrogTemplateKind.Pack)),
         new("language", "Language package", "a language for editors (.froglet/languages/<id>), served by froglet-lsp")
     ];
 
@@ -277,9 +278,9 @@ public static class FrogProjectSchema
         List<FrogProjectSetting> all =
         [
             new("name", FrogProjectSection.General, "Name",
-                "The package name: lower-case letters, digits and _, starting with a letter.",
-                FrogProjectValueKind.Text, FrogProjectStorage.Header,
-                Pattern: new Regex("^[a-z][a-z0-9_]{0,63}$", Options)),
+                "The package name, owner.name (ada.weather): each part lower-case letters, digits and _, starting with a letter. " +
+                "A single part (weather) is a name from before owners: still read, but a registry gives no new package one.",
+                FrogProjectValueKind.Text, FrogProjectStorage.Header),
             new("version", FrogProjectSection.General, "Version", "The project's version, SemVer (1.2.0).",
                 FrogProjectValueKind.Text, FrogProjectStorage.Property, Pattern: Version, Default: "0.1.0"),
             new("description", FrogProjectSection.General, "Description", "One sentence on what it is.",
@@ -328,8 +329,7 @@ public static class FrogProjectSchema
             new("grant", FrogProjectSection.Safety, "Fine grants (experimental)",
                 "What net, fs, fs-read or env is limited to, one capability statement each (FROGLET_SPEC.md §15.4.8), checked when the program runs: " +
                 "net \"api.example.org:443\", fs \"saves\", env HOME, \"FROG_*\"; a name alone grants all (every endpoint, the manifest's folder, every variable).",
-                FrogProjectValueKind.List, FrogProjectStorage.Statement, Pattern: OneLine, Advanced: true,
-                Pending: "it comes with feat/caps-grants"),
+                FrogProjectValueKind.List, FrogProjectStorage.Statement, Pattern: OneLine, Advanced: true),
 
             new("dependencies", FrogProjectSection.Dependencies, "Dependencies",
                 "Packages from frogpkg and their version ranges (^1.2.0), or a Git source (git+https://…@v1.0.0).",

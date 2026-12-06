@@ -1,0 +1,7 @@
+error FLET1206: Cannot assign to constant 'lives'.
+  --> main.flet:2:1
+  |
+2 | lives = 2;
+  | ^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1206 shows why, with an example and its fix.

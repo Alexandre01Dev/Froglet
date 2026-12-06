@@ -1,0 +1,1 @@
+{ "id": "book/ch04-03-strings/bounds", "expectCodes": ["FLET3002"], "expectExit": 2 }

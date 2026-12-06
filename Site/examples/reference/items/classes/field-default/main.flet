@@ -1,0 +1,4 @@
+fun start(): Int { return 3 }
+class Game {
+    var lives: Int = start()        // a field default must be a literal
+}

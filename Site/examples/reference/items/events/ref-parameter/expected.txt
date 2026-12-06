@@ -1,0 +1,7 @@
+error FLET1229: Event parameters cannot use ref.
+  --> main.flet:1:14
+  |
+1 | event scored(ref points: Int)
+  |              ^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

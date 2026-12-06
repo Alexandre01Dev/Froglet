@@ -1,0 +1,3 @@
+var lives: Int = 1
+var word: String = if (lives == 1) "life" else "lives"
+print("You have ${lives} ${word} left.")

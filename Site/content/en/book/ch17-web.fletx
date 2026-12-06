@@ -1,0 +1,131 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["book/ch14-frog-and-frogpkg"]}>
+        <p>
+            Froglet reaches the browser in two ways. <code>frog build --target web</code> compiles Froglet to plain
+            JavaScript: an ES module of your exported functions, or a whole site whose pages have a Froglet script.
+            No plug-in and no WebAssembly are needed, and the code is the same code the VM runs, checked by the same
+            compiler. Separately, the Froglet playground runs the compiler and the virtual machine themselves in a
+            page, compiled to WebAssembly, so that code typed in the browser runs there.
+        </p>
+
+        <h2>A module for JavaScript</h2>
+        <p>Start with a module of pure functions, tried on the VM like any other:</p>
+        <Example id="book/ch17-web/scoring"/>
+        <p>Then build the module alone:</p>
+        <Code text={"frog build --target web scoring.flet\nBuilt the module for the web\n  build/web/scoring.js  1.4 KiB (713 B gzipped)\n  2 functions exported: score, grade\n  from scoring.flet"}/>
+        <p>
+            <code>scoring.js</code> is an ES module whose exports are the module's <code>export fun</code>s. JavaScript
+            imports it as any module, and gets the same answers as the VM:
+        </p>
+        <Code text={"import { score, grade } from \"./build/web/scoring.js\";\nconsole.log(score(12, 4), grade(score(12, 4)));   // 108 gold"}/>
+        <p>
+            Each function is compiled to structured JavaScript (blocks, loops, <code>if</code>), not interpreted. A
+            typed parameter is still checked when JavaScript calls it: <code>score("12", 4)</code> fails
+            with <code>FLET2005</code>, as on the VM.
+        </p>
+
+        <h2>A page with a Froglet script</h2>
+        <p>
+            A site is a folder of ordinary HTML and CSS. A page names its logic with a script tag of
+            type <code>application/froglet</code>, as LilyFrame's native host reads it:
+        </p>
+        <Code text={"<!doctype html>\n<html lang=\"en\">\n<head><meta charset=\"utf-8\"><title>Counter</title></head>\n<body>\n  <p id=\"count\">0 clicks</p>\n  <button id=\"add\" type=\"button\">Add one</button>\n  <script type=\"application/froglet\" src=\"logic.flet\"></script>\n</body>\n</html>"}/>
+        <p>
+            The script includes <code>std.dom</code> and exports <code>start()</code>, which the page calls once it has
+            loaded. From there it works as a page script does, with the web's own names: find elements, change their
+            text, listen to events with function values.
+        </p>
+        <Code text={"include std.dom;\nimport counter.{next, label};\n\nvar clicks = 0\n\nexport fun start() {\n    document.getElementById(\"add\").addEventListener(\"click\", fun(e: Event) {\n        clicks = next(clicks)\n        document.getElementById(\"count\").textContent = label(clicks)\n    })\n}"}/>
+        <p>
+            The rules of the counter are in <code>counter.flet</code>, which knows nothing of the page, so they run and
+            are tested without a browser:
+        </p>
+        <Example id="book/ch17-web/counter"/>
+        <Code text={"frog build --target web site\nBuilt the site for the web\n  site-web/logic.js  8.5 KiB (3.5 KiB gzipped)\n  site-web/froglet-page.js  879 B (534 B gzipped)\n  3 files written to site-web\n  page runtime parts: none (text, attributes and logs only)"}/>
+        <p>
+            The build writes <code>logic.js</code> beside the page, one <code>froglet-page.js</code> at the root, and
+            the page with its tag replaced by a module script; every other file is copied as it is. Serve the folder
+            over HTTP (browsers do not load modules from <code>file://</code>) and each click rewrites the count. The
+            page never holds markup in strings: its structure is its HTML, its look its CSS, and the script only
+            moves, fills and clones what the page holds. Writing the page itself in Froglet is
+            what <Xref page="book/ch16-ui">.fletx</Xref> does.
+        </p>
+
+        <h2>One code base, several targets</h2>
+        <p>
+            The same <code>logic.flet</code> also builds natively (<code>frog build --lib</code>) for LilyFrame's host.
+            Code that must differ asks, or is replaced, where it differs and nowhere else. <code>std.platform</code> answers
+            what the program runs on:
+        </p>
+        <Example id="book/ch17-web/platform"/>
+        <p>
+            In a web build, <code>target()</code> is <code>"web"</code>, <code>name()</code> is <code>"web"</code>,
+            and <code>form()</code> is read from the device's pointer and screen (<code>mobile</code>, <code>tablet</code> or <code>desktop</code>).
+            A module may also have a file per target beside
+            it: <code>keys.web.flet</code> replaces <code>keys.flet</code> in a web build, and <code>keys.native.flet</code> natively. The
+            next chapter, <Xref page="book/ch18-platforms">Writing for several platforms</Xref>, extends this to
+            operating systems.
+        </p>
+
+        <h2>What the web build takes</h2>
+        <p>
+            The web build takes <code>Int</code>, <code>Float</code>, <code>String</code>, <code>Bool</code> and <code>null</code>;
+            lists and maps; records and enums; functions, lambdas and closures; loops
+            and <code>if</code>; the common string, list and map members; <code>std.json</code>, <code>std.dom</code> and <code>std.platform</code>;
+            and an uncaught <code>throw</code>, <code>panic</code> or <code>assert</code>,
+            which stops the call and is logged by the page. What it does not take is refused at its source line, and
+            nothing is emitted half-way:
+        </p>
+        <Code text={"frog build --target web bad.flet\nerror FLETJS002: Function 'make': classes and structs are not in the web build yet: use records.\n  --> bad.flet:2:34\n  |\n2 | export fun make(): Int { var c = Counter(); return c.n }\n  |                                  ^^^^^^^^^\nerror: The web build failed: 1 error"}/>
+        <ul>
+            <li><code>FLETJS002</code>: <code>try</code>/<code>catch</code>, classes and structs, async code, list slices,
+                collections other than List and Map, <code>extern</code>.</li>
+            <li><code>FLETJS003</code>: the sized numbers (<code>Int32</code>, <code>Float32</code>…).</li>
+            <li><code>FLETJS007</code>: a member the build does not have yet, or a member of a value whose type is not
+                known when compiled; give the value a type.</li>
+            <li><code>FLETJS008</code>: an export a page cannot call (generic, async, overloaded, with
+                a <code>ref</code> parameter).</li>
+        </ul>
+        <p>
+            Numbers keep their Froglet meaning. An <code>Int</code> is a JavaScript number while it is a safe integer
+            and a BigInt beyond, so 64-bit arithmetic stays exact and overflow is still <code>FLET2003</code>.
+            A <code>Float</code> stays distinct from an <code>Int</code>: <code>7 / 2</code> is 3 and <code>7.0 / 2</code> is
+            3.5, and a division by zero fails as on the VM.
+        </p>
+        <Warning>
+            Three differences from the VM remain, all listed by the reference: the web build has no instruction
+            budget (a loop that never ends holds the page, as JavaScript's would), it compares Ints beyond 2^53
+            exactly where the VM compares them as doubles, and printing has no size limit. Error codes are the same;
+            their wording may differ.
+        </Warning>
+
+        <h2>The playground</h2>
+        <p>
+            The playground is the other road to the browser: Froglet's compiler, virtual machine, standard library
+            and language server, compiled to WebAssembly and run in a Web Worker. A page loads it, compiles and runs
+            what the reader types under an instruction budget and a time limit, and shows the diagnostics, so an
+            endless loop never freezes the page. It is what a <strong>Run</strong> button on this site uses when the
+            site is served with its code runner, and where a program can read lines given as its input
+            (<code>readLine()</code>, a function of the playground's host, not
+            of <code>std</code>). <Xref page="web/playground">The playground</Xref> and <Xref page="web/embed">embedding it</Xref> are in the
+            web part.
+        </p>
+
+        <h2>What you learned</h2>
+        <ul>
+            <li><code>frog build --target web</code> compiles a module to an ES module, or a site's Froglet scripts to JavaScript.</li>
+            <li>A page script includes <code>std.dom</code>, exports <code>start()</code>, and works on the page's own elements.</li>
+            <li><code>std.platform</code> and per-target files keep one code base for the web and native.</li>
+            <li>The web build takes a subset; what it refuses has a <code>FLETJS</code> code at the source line.</li>
+        </ul>
+        <p>
+            Reference: <Xref page="web/build">the web build</Xref>, <Xref page="web/dom">std.dom</Xref>,
+            and <Xref page="backends/js">the JavaScript backend</Xref>.
+            Next: <Xref page="book/ch18-platforms">Writing for several platforms</Xref>.
+        </p>
+    </Page>;
+}

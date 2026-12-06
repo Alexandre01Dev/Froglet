@@ -1,0 +1,16 @@
+import std.streams.{ Sink, generate, push, take, collect }
+
+fun main() {
+    var naturals = generate(fun(sink: Sink<Int>) {
+        var n = 0
+        while (true) {
+            await push(sink, n)
+            n += 1
+        }
+    }, capacity: 2)
+    print(await collect(take(naturals, 4)))
+    await sleep(10ms)
+    print("the endless producer was stopped")
+}
+
+main().detach()

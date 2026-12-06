@@ -1,0 +1,2 @@
+Int frogs = 3
+assert(frogs, "there must be frogs")

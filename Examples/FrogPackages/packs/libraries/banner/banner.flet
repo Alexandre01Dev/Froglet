@@ -1,0 +1,7 @@
+// Public module of demo.banner: `import demo.banner.{banner};`
+import demo.letters.{line};
+
+/// `title` between two lines as wide as it.
+export fun banner(title: String): String {
+    return line(len(title)) + "\n" + title + "\n" + line(len(title));
+}

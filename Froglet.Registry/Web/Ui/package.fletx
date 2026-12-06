@@ -1,12 +1,14 @@
 /// A package's page: its name, its version menu and status, the install command, the tabs (Readme, Code, Versions,
-/// Dependencies, Dependents, Docs) and the side card (install, signature, publisher, downloads, licence,
+/// Dependencies, Dependents, AI skills, Docs) and the side card (install, signature, publisher, downloads, licence,
 /// capabilities, size, hash, docs, owners, keywords).
 include std.dom;
 include std.ui;
 include "site.moss" as s;
 include model as m;
 import parts.{Icon, Install, Hash, Empty, PillOf};
-import markdown.{Prose, Tokens};
+import markdown.{Prose};
+import ai.{AiTab};
+import code.{Shown};
 
 fun VersionMenu(model: m.PackageModel): Node {
     return <details class={s.menu}><summary class={s.btn(sm: true, summary: true)}><Icon name="tag" cls={s.icon}/>{model.shown}<Icon name="chevron" cls={s.icon}/></summary>
@@ -90,29 +92,6 @@ fun FileList(model: m.PackageModel): Node {
 }
 
 /// What the Code tab says of the file shown: its language when the site knows it, its lines and size.
-fun CodeFacts(code: m.CodeView): String {
-    if (code.language == "") { return code.lines + " lines · " + code.size; }
-    return code.language + " · " + code.lines + " lines · " + code.size;
-}
-
-fun Shown(code: m.CodeView): List<Node> {
-    var out: List<Node> = [];
-    if (code.state == "binary") {
-        out.add(Empty("Not shown", "This file is not text; it is in the archive."));
-        return out;
-    }
-    out.add(<div class={s.codeHead}><span class={s.mono}>{code.path}</span><span class={s.muted}>{CodeFacts(code)}</span></div>);
-    if (code.coloured) {
-        out.add(<div class={s.codeFile}><pre class={s.codeFilePre(gutter: true)} aria-hidden="true">{code.numbers}</pre><pre class={s.codeFilePre(text: true)}><code class={s.preCode}>{Tokens(code.tokens)}</code></pre></div>);
-    } else {
-        out.add(<div class={s.codeFile}><pre class={s.codeFilePre(gutter: true)} aria-hidden="true">{code.numbers}</pre><pre class={s.codeFilePre(text: true)}><code class={s.preCode}>{code.text}</code></pre></div>);
-    }
-    if (code.cut != "") {
-        out.add(<p class={s.muted}>Cut after {code.cut}: the whole file is in the archive.</p>);
-    }
-    return out;
-}
-
 fun CodeTab(model: m.PackageModel): Node {
     const code = model.code;
     if (code == null) {
@@ -157,6 +136,7 @@ fun Content(model: m.PackageModel): List<Node> {
     if (model.tab == "versions") { const out: List<Node> = [VersionsTab(model)]; return out; }
     if (model.tab == "dependencies") { const out: List<Node> = [DependenciesTab(model)]; return out; }
     if (model.tab == "dependents") { const out: List<Node> = [DependentsTab(model)]; return out; }
+    if (model.tab == "ai") { const out: List<Node> = [AiTab(model)]; return out; }
     return Readme(model);
 }
 

@@ -1,0 +1,29 @@
+interface Named {
+    fun name(): String
+}
+
+class Frog : Named {
+    fun name(): String { return "frog" }
+}
+
+class Rock {
+}
+
+List<Any> things = [Frog(), Rock(), 3]
+for (thing in things) {
+    if (thing is Named named) {
+        print("named:", named.name())
+    }
+}
+
+Named? maybe = things[1] as? Named
+print(maybe == null)
+
+fun describe(value: Any): String {
+    return match (value) {
+        Frog f => "a frog",
+        Named n => "something named ${n.name()}",
+        _ => "something else"
+    }
+}
+print(describe(Frog()), describe(Rock()))

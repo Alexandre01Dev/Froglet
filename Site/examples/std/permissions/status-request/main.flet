@@ -1,0 +1,10 @@
+include std.permissions as permissions;
+
+print("location:", permissions.status("location"))
+permissions.request("location", fun(status: String) {
+    if (status == "granted" || status == "limited") {
+        print("reading the position")
+    } else {
+        print("asking for a city instead:", status)
+    }
+})

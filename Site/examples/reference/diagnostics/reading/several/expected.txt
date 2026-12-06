@@ -1,0 +1,13 @@
+error FLET1215: Cannot assign a value of type 'String' to variable 'count' of type 'Int'.
+  --> main.flet:1:18
+  |
+1 | var count: Int = "three"
+  |                  ^^^^^^^
+
+error FLET1202: Undefined name 'cout'.
+  --> main.flet:2:7
+  |
+2 | print(cout)
+  |       ^^^^
+error: Compilation failed: 2 errors
+  → frog explain FLET1215 shows why, with an example and its fix.

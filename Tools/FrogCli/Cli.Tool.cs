@@ -1091,6 +1091,7 @@ internal sealed partial class Cli
         Dictionary<string, FletDependencyLock> locks = new(current.Tools, StringComparer.Ordinal);
         List<string> lines = [];
         List<FrogToolReceipt> receipts = [];
+        List<string> skillWarnings = [];
         FrogProjectToolTrust trust = FrogProjectToolTrust.Load(ToolPaths);
         foreach (FletProjectDependency tool in declared)
         {
@@ -1129,7 +1130,12 @@ internal sealed partial class Cli
                 });
                 loader.Complete(success: true);
             }
-            locks[tool.Name] = done.Lock;
+            // Installed anew, the folder's lock holds no accepted AI skill: the ones the project accepted come back
+            // when the installed bytes are the same (frog ai enable reads a changed one).
+            locks[tool.Name] = done.Report is null
+                ? done.Lock
+                : FrogAiProject.CarryToolSkills(existing, done.Lock, tool.Name, project.Directory,
+                    await PublishedSkills(registry, tool.Name, done.Receipt.Version, existing), [registry.Location], skillWarnings);
             receipts.Add(done.Receipt);
             if (done.Report is not null || trust.Find(project.Directory, tool.Name) is null)
                 RecordTrust(project.Directory, tool.Name, done);
@@ -1156,9 +1162,31 @@ internal sealed partial class Cli
             string temporary = project.LockPath + ".tmp";
             File.WriteAllBytes(temporary, bytes);
             File.Move(temporary, project.LockPath, overwrite: true);
+            FrogAiProject.RefreshAfterInstall(project, updated, registry.Location, skillWarnings);
         }
+        foreach (string warning in skillWarnings)
+            Warn(warning);
         lines.AddRange(AddProjectShims(receipts));
         return lines;
+    }
+
+    /// <summary>
+    /// The registry's list of a tool version's AI skills (which are held back), read only when the project accepted some
+    /// of the tool's skills before; null when the registry cannot say (the accepted bytes are then kept as they are).
+    /// </summary>
+    private async Task<IReadOnlyList<FrogPublishedSkill>?> PublishedSkills(IFrogRegistry registry, string tool, string version, FletDependencyLock? before)
+    {
+        if (before?.Find(tool) is not { AiSkills.Count: > 0 } || _args.Flag("offline"))
+            return null;
+        try
+        {
+            return (await registry.GetIndexAsync(tool))?.Find(version)?.Ai;
+        }
+        catch (Exception exception) when (exception is FrogPackageException or HttpRequestException or IOException or TaskCanceledException)
+        {
+            Warn($"The registry could not be read ({exception.Message.Split('\n')[0]}): the quarantine of {tool}'s AI skills is not checked.");
+            return null;
+        }
     }
 
     /// <summary>Records that this frog installed <paramref name="done"/> for the project, as it is now.</summary>

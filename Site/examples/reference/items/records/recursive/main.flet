@@ -1,0 +1,9 @@
+record Node { value: Int, next: Node? }
+var list = Node(value: 1, next: Node(value: 2, next: null))
+fun total(n: Node?): Int {
+    if (n == null) {
+        return 0
+    }
+    return n.value + total(n.next)
+}
+print(list, total(list))

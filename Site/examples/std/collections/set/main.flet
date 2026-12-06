@@ -1,0 +1,7 @@
+Set<String> seen = Set<String>()
+print(seen.add("frog"), seen.add("toad"), seen.add("frog"))
+print(seen, seen.length, seen.contains("toad"))
+print(seen.remove("toad"), seen.remove("toad"), seen)
+for (name in seen) {
+    print(name)
+}

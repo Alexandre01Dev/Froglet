@@ -1,0 +1,20 @@
+enum Download {
+    Waiting,
+    Running(Int, Int),
+    Done(String),
+    Failed(String)
+}
+
+fun describe(d: Download): String {
+    return match (d) {
+        Download.Waiting => "waiting",
+        Download.Running(done, total) => "${done * 100 / total}%",
+        Download.Done(file) => "saved as ${file}",
+        Download.Failed(_) => "failed"
+    }
+}
+
+print(describe(Download.Running(30, 120)))
+print(describe(Download.Done("frog.zip")))
+print(describe(Download.Failed("disk full")))
+print(describe(.Waiting))

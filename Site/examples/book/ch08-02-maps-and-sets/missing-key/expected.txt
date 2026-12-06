@@ -1,0 +1,7 @@
+4
+error FLET2502: Map does not contain key 'kiwis'.
+  --> main.flet:3:7
+  |
+3 | print(stock["kiwis"])
+  |       ^^^^^^^^^^^^^^
+error: Runtime error

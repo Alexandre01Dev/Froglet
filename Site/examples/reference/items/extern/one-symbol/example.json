@@ -1,0 +1,1 @@
+{ "id": "reference/items/extern/one-symbol", "expectCodes": ["FLET1856"], "expectExit": 1 }

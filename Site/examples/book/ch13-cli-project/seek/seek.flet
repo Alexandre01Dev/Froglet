@@ -1,0 +1,72 @@
+// seek: prints the lines of a text that contain a word.
+
+/// What the user asked for: the word, and the options given as flags.
+export record Config { query: String, ignoreCase: Bool, numbers: Bool }
+
+/// One line that matched: its number (from 1) and its text.
+export record Hit { number: Int, text: String }
+
+/// Reads the flags ("-i" ignores case, "-n" shows line numbers, "-in" both) and the word to find.
+export fun parseConfig(query: String, flags: String): Result<Config, Error> {
+    if (query.trim() == "") {
+        return Err(Error("Usage", "nothing to search for: give a word"))
+    }
+    var ignoreCase = false
+    var numbers = false
+    if (flags != "") {
+        if (!flags.startsWith("-")) {
+            return Err(Error("Usage", "flags start with '-', found '${flags}'"))
+        }
+        for (i in 1..flags.length) {
+            var flag = flags.substring(i, 1)
+            if (flag == "i") {
+                ignoreCase = true
+            } else if (flag == "n") {
+                numbers = true
+            } else {
+                return Err(Error("Usage", "unknown flag '-${flag}': use -i, -n or both"))
+            }
+        }
+    }
+    return Ok(Config(query: query, ignoreCase: ignoreCase, numbers: numbers))
+}
+
+/// The lines of `text`, without their line breaks.
+export fun lines(text: String): List<String> {
+    List<String> result = []
+    var rest = text
+    while (true) {
+        var end = rest.indexOf("\n")
+        if (end < 0) {
+            result.add(rest)
+            return result
+        }
+        result.add(rest.substring(0, end))
+        rest = rest.substring(end + 1)
+    }
+    return result
+}
+
+/// Every line of `text` that contains the query, in order.
+export fun search(config: Config, text: String): List<Hit> {
+    var query = if (config.ignoreCase) config.query.toLower() else config.query
+    List<Hit> hits = []
+    var number = 0
+    for (line in lines(text)) {
+        number += 1
+        var seen = if (config.ignoreCase) line.toLower() else line
+        if (seen.contains(query)) {
+            hits.add(Hit(number: number, text: line))
+        }
+    }
+    return hits
+}
+
+/// What the tool prints: one line per hit, with its number when asked.
+export fun report(config: Config, hits: List<Hit>): List<String> {
+    List<String> out = []
+    for (hit in hits) {
+        out.add(if (config.numbers) "${hit.number}: ${hit.text}" else hit.text)
+    }
+    return out
+}

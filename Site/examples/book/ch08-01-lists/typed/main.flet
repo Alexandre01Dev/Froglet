@@ -1,0 +1,2 @@
+List<String> names = ["Kat", "Mo"]
+names.add(42)

@@ -1,0 +1,162 @@
+// covers: std.collections-delivered std.list.sort std.list.sort~e
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Upcoming, Xref};
+
+export fun App(): Node {
+    return <Page needs={["std/prelude"]}>
+        <p>
+            Ten collection types are built into <code>std</code>: no include is needed to name them. This page lists
+            the members of each, what they return and how they fail. Their typing (<code>{"List<T>"}</code>, element
+            checks, variance) is in <Xref page="reference/types/collections">the reference</Xref>, and the cost of each
+            operation and the memory per element in <Xref page="perf/memory">memory in practice</Xref>.
+        </p>
+        <table>
+            <thead><tr><th>Type</th><th>What it is</th><th>Iterable</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"List<T>"}</code></td><td>a growable array, also a stack</td><td>yes</td></tr>
+                <tr><td><code>{"Map<K, V>"}</code></td><td>a hash table in insertion order</td><td>its keys</td></tr>
+                <tr><td><code>{"Set<T>"}</code></td><td>a hash set in insertion order</td><td>yes</td></tr>
+                <tr><td><code>{"Deque<T>"}</code></td><td>a ring buffer open at both ends, also the queue</td><td>front to back</td></tr>
+                <tr><td><code>{"PriorityQueue<T>"}</code></td><td>a binary min-heap</td><td>no (<code>FLET1219</code>)</td></tr>
+                <tr><td><code>{"PersistentList<T>"}</code></td><td>an immutable list sharing its structure</td><td>yes</td></tr>
+                <tr><td><code>{"PersistentMap<K, V>"}</code></td><td>an immutable map sharing its structure</td><td>its keys</td></tr>
+                <tr><td><code>{"SortedSet<T>"}</code></td><td>an ordered set on a B+tree</td><td>in order</td></tr>
+                <tr><td><code>{"SortedMap<K, V>"}</code></td><td>an ordered map on a B+tree</td><td>its keys, in order</td></tr>
+                <tr><td><code>{"SlotMap<T>"}</code></td><td>values behind generational Int handles</td><td>yes, densely</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Every one runs on the virtual machine, typed IL, native C and the web build, with the same order of
+            iteration. A collection may not change while a <code>for</code> walks it (<code>FLET2504</code>). Hashing
+            is deterministic: a value hashes the same in every process, so even a hash-ordered PersistentMap iterates
+            the same way on every run. Members that can grow a collection allocate, and a real-time callback cannot
+            call them (<code>FLET5004</code>); reads, <code>pop</code> and <code>last</code> are real-time safe.
+        </p>
+
+        <h2>List</h2>
+        <table>
+            <thead><tr><th>Member</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>add(value): Void</code></td><td>appends</td></tr>
+                <tr><td><code>pop(): T</code></td><td>removes and returns the last value; <code>FLET2507</code> when empty</td></tr>
+                <tr><td><code>last: T</code></td><td>the last value; <code>FLET2507</code> when empty</td></tr>
+                <tr><td><code>removeAt(index: Int): T</code></td><td>removes and returns the value at an index</td></tr>
+                <tr><td><code>contains(value): Bool</code>, <code>indexOf(value): Int</code></td><td>a search from the start; -1 when absent</td></tr>
+                <tr><td><code>length: Int</code>, <code>clear(): Void</code></td><td>the count; empties the list</td></tr>
+                <tr><td><code>resize(length, fill)</code>, <code>truncate(length)</code></td><td>sizes the list (<Xref page="std/utf8">byte buffers</Xref>)</td></tr>
+                <tr><td><code>sort(compare?)</code></td><td>sorts in place (below; on a branch)</td></tr>
+            </tbody>
+        </table>
+        <Example id="std/collections/list"/>
+        <Example id="std/collections/list-empty"/>
+        <p>
+            A negative index counts from the end (<code>xs[-1]</code> is the last value); an index outside the list
+            is <code>FLET2501</code>.
+        </p>
+
+        <h3>Sorting</h3>
+        <Upcoming branch="feat/fletx-moss">
+            <code>list.sort()</code> sorts in place, ascending, with a stable bottom-up merge sort that makes the same
+            comparisons on the virtual machine, typed IL, native C and the web build. Without a comparator it orders
+            numbers exactly and Strings by UTF-16 code unit (so upper case before lower case); a NaN, or numbers mixed
+            with Strings, is <code>FLET2508</code>. With a comparator, a <code>{"fun(a, b): Int"}</code> negative
+            when <em>a</em> goes first, positive when <em>b</em> does, zero for a tie: a comparator that changes the
+            list is <code>FLET2504</code>, an argument that is not a function <code>FLET2028</code>, a comparator that
+            returns something else than an Int <code>FLET3002</code>.
+        </Upcoming>
+        <Example id="std/collections/sort"/>
+        <Example id="std/collections/sort-comparator"/>
+        <p>
+            Equal elements keep their order: <code>lily</code> stays before <code>tom</code>.
+        </p>
+
+        <h2>Map</h2>
+        <table>
+            <thead><tr><th>Member</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>m[key]</code></td><td>the value; <code>FLET2502</code> when the key is missing</td></tr>
+                <tr><td><code>get(key, fallback?): V?</code></td><td>the value, the fallback, or null</td></tr>
+                <tr><td><code>set(key, value): V</code>, <code>m[key] = value</code></td><td>stores, and returns the value</td></tr>
+                <tr><td><code>containsKey(key): Bool</code></td><td>whether the key is there</td></tr>
+                <tr><td><code>remove(key): Bool</code></td><td>removes in constant time; whether the key was there</td></tr>
+                <tr><td><code>length: Int</code>, <code>clear(): Void</code></td><td>the count; empties the map</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Entries keep the order they were first inserted in, even after removals. Keys compare by content for
+            Strings, numbers and records, by identity for objects and mutable collections.
+        </p>
+        <Example id="std/collections/map"/>
+        <Example id="std/collections/missing-key"/>
+        <Example id="std/collections/map-changed"/>
+
+        <h2>Set</h2>
+        <p>
+            <code>Set()</code> or <code>{"Set<T>()"}</code> builds one; an element of the wrong type
+            is <code>FLET1226</code>. Members compare as Map keys
+            do. <code>add(value): Bool</code> answers whether the value was absent (a present one stays in its
+            place), <code>remove(value): Bool</code> whether it was there; <code>contains</code>, <code>length</code> and <code>clear</code> as for a Map.
+        </p>
+        <Example id="std/collections/set"/>
+
+        <h2>Deque</h2>
+        <p>
+            <code>pushBack(value)</code> and <code>pushFront(value)</code> add at either end; <code>popFront()</code> and <code>popBack()</code> remove and return, <code>front</code> and <code>back</code> read; each read or
+            removal fails on an empty Deque (<code>FLET2507</code>). Indexing counts from the front, a negative index
+            from the back. With <code>pushBack</code> and <code>popFront</code> a Deque is a queue.
+        </p>
+        <Example id="std/collections/deque"/>
+
+        <h2>PriorityQueue</h2>
+        <p>
+            <code>push(item, priority: Number)</code> adds an item; the lowest priority pops first, and equal
+            priorities pop in the order they were pushed. A NaN priority is refused. <code>pop()</code> and <code>peek()</code> fail when empty (<code>FLET2507</code>); <code>length</code> and <code>clear()</code> as usual. A PriorityQueue cannot be walked with <code>for</code>.
+        </p>
+        <Example id="std/collections/priority-queue"/>
+        <Example id="std/collections/priority-not-iterable"/>
+
+        <h2>PersistentList and PersistentMap</h2>
+        <p>
+            Immutable values: every change returns a new collection that shares most of its structure with the old
+            one, which stays as it was. They compare and hash by content, so they can be record fields and Map
+            keys. <code>PersistentList</code> has <code>add(value)</code>, <code>set(index, value)</code> (a negative index
+            counts from the end), <code>removeLast()</code>, <code>last</code>, <code>contains</code> and <code>length</code>. <code>PersistentMap</code> has <code>set(key, value)</code>, <code>remove(key)</code>, <code>get(key, fallback?)</code>, <code>containsKey</code> and <code>length</code>. An indexed write, or a
+            call whose new collection is dropped, is <code>FLET1259</code>.
+        </p>
+        <Example id="std/collections/persistent-list"/>
+        <Example id="std/collections/persistent-map"/>
+        <Example id="std/collections/persistent-write"/>
+
+        <h2>SortedSet and SortedMap</h2>
+        <p>
+            Kept in order on a B+tree. Keys are all numbers or all Strings, compared exactly: a key type that cannot
+            be ordered is <code>FLET1249</code>, a key of the other kind met at run time <code>FLET2508</code>. Both
+            have <code>first</code> and <code>last</code> (failing when empty), <code>floor(key)</code> (the largest
+            key not above, or null), <code>ceiling(key)</code> (the smallest not below, or null)
+            and <code>range(from, to)</code>, a PersistentList of the keys from <em>from</em> included
+            to <em>to</em> excluded. The set has <code>add</code>, <code>remove</code>, <code>contains</code>; the map
+            has <code>set</code>, <code>get</code>, <code>remove</code>, <code>containsKey</code>.
+        </p>
+        <Example id="std/collections/sorted-set"/>
+        <Example id="std/collections/sorted-map"/>
+        <Example id="std/collections/sorted-mixed"/>
+
+        <h2>SlotMap</h2>
+        <p>
+            <code>insert(value)</code> stores a value and returns its handle, an Int that is never 0. A handle names its
+            value until <code>remove(handle)</code>; after that it is stale, even when the slot is used again, because
+            the handle carries a generation. <code>get(handle)</code> answers null for a stale
+            handle, <code>set(handle, value)</code> false, <code>contains(handle)</code> whether it is live; indexing with a
+            stale handle is <code>FLET2509</code>. Insert, get, set and remove take constant time. Iteration is dense,
+            and <code>handleAt(index)</code> gives the handle at a position of it. <code>clear()</code> makes every
+            handle stale.
+        </p>
+        <Example id="std/collections/slot-map"/>
+
+        <h2>Optional</h2>
+        <p>
+            <code>{"Optional<T>"}</code> is a view over a nullable value that allocates nothing; it is described
+            with <Xref page="reference/types/optional-result">Optional and Result</Xref>.
+        </p>
+    </Page>;
+}

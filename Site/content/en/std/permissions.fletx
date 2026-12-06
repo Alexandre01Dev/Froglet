@@ -1,0 +1,75 @@
+// covers: platforms.permissions platforms.platform platforms.std-platform-module std.permissions std.permissions~b std.platform
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["std/index"]}>
+        <p>
+            Two small modules tell a program where it runs and what the device lets it use. <code>std.platform</code> says which target, which system and which form of device; <code>std.permissions</code> asks the system
+            for a device capability the manifest requests. Both are generated Froglet source, offered by every host
+            that offers <code>std</code>, and need no capability of their own. Choosing code per platform at compile
+            time is <Xref page="platforms/when-platform">when platform</Xref>.
+        </p>
+
+        <h2>std.platform</h2>
+        <Code text={"include std.platform as platform;"}/>
+        <table>
+            <thead><tr><th>Function</th><th>Returns</th></tr></thead>
+            <tbody>
+                <tr><td><code>target(): String</code></td><td><code>"native"</code> or <code>"web"</code>: the target the program was built for, a constant</td></tr>
+                <tr><td><code>isNative(): Bool</code>, <code>isWeb(): Bool</code></td><td>the same as a test</td></tr>
+                <tr><td><code>name(): String</code></td><td><code>"web"</code> in a browser; natively <code>"windows"</code>, <code>"macos"</code>, <code>"linux"</code>, <code>"android"</code> or <code>"ios"</code></td></tr>
+                <tr><td><code>form(): String</code></td><td><code>"mobile"</code>, <code>"tablet"</code> or <code>"desktop"</code></td></tr>
+                <tr><td><code>isMobile()</code>, <code>isTablet()</code>, <code>isDesktop()</code></td><td>the form as a test</td></tr>
+            </tbody>
+        </table>
+        <p>
+            The module is generated for the host's build target (<code>FletHostBuilder.ForTarget</code>).
+            Natively, <code>name</code> and <code>form</code> ask the page host when a page is attached (its
+            root's <code>data-platform</code> and <code>data-form-factor</code>,
+            see <Xref page="web/page-logic">page logic</Xref>), else the operating system, and <code>form</code> is <code>"desktop"</code> without a page. On the web, <code>form</code> asks the browser once at start: a
+            coarse pointer that cannot hover is a phone, a tablet when its shorter side is at least 600 CSS pixels.
+            The natives behind it are <code>nativeplatform</code> on the virtual machine and in C
+            (<code>froglet_platform_*</code>), <code>webplatform</code> on the web.
+        </p>
+        <Example id="std/permissions/platform"/>
+        <Example id="std/permissions/platform-branch"/>
+        <Note>
+            <code>mobile</code> as a platform name in a manifest is the family Android and iOS, tablets included;
+            <code>form()</code> is the shape of the device the program runs on now. The difference is explained
+            in <Xref page="platforms/support">platform support</Xref>.
+        </Note>
+
+        <h2>std.permissions</h2>
+        <Code text={"include std.permissions as permissions;"}/>
+        <table>
+            <thead><tr><th>Signature</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"status(name: String): String"}</code></td><td>what the system says of the capability now</td></tr>
+                <tr><td><code>{"request(name: String, done: fun(String): Void): Void"}</code></td><td>asks the system when it must, then calls <em>done</em> once with the new status</td></tr>
+            </tbody>
+        </table>
+        <p>
+            A status is one of <code>"granted"</code>, <code>"limited"</code> (a part only: some photos, an
+            approximate position), <code>"denied"</code>, <code>"prompt"</code> (the system has not asked yet)
+            and <code>"unavailable"</code> (the device or the system has none). <code>request</code> takes a function
+            rather than returning a Future because the native C backend has no async code.
+        </p>
+        <p>
+            The name is a string literal naming a device capability the manifest requests, so that what a program may
+            ask is written in its manifest; any other name is <code>FLET4205</code> at compile time, with the line to
+            add. The capability line gives the reason the system shows the user, at most 1,000 characters
+            (<code>FLET4206</code> past it); <Xref page="platforms/manifest">the platforms manifest</Xref> lists the
+            device capabilities (camera, microphone, location, photos, notifications, bluetooth, contacts…) and their
+            options.
+        </p>
+        <Code text={"project weather {\n    include std\n    capability location \"Shows the weather where you are.\"\n}"}/>
+        <Example id="std/permissions/status-request"/>
+        <Example id="std/permissions/not-requested"/>
+        <Warning>
+            Only the desktop answer exists today: where no permission is asked (the virtual machine, a Windows
+            executable, a Linux package outside Flatpak), the status is <code>"granted"</code> and <code>request</code> answers at once. The mobile hosts and the web build, which will show the system's own
+            prompt, are not done.
+        </Warning>
+    </Page>;
+}

@@ -1,0 +1,12 @@
+record Meters { value: Float }
+record Feet { value: Float }
+enum Axis { X, Y }
+
+fun show(m: Meters): String { return "${m.value} m" }
+fun show(f: Feet): String { return "${f.value} ft" }
+fun show(axis: Axis): String { return "axis ${axis}" }
+fun show(items: List<Int>): String { return "${items.length} numbers" }
+fun show(counts: Map<String, Int>): String { return "${counts.length} counts" }
+
+print(show(Meters(value: 2.0)), show(Feet(value: 6.5)))
+print(show(Axis.Y), show([1, 2, 3]), show({frogs: 3}))

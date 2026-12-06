@@ -1,0 +1,24 @@
+fun addTen(ref value: Int): Void {
+    value += 10
+}
+fun swap(ref a: Int, ref b: Int): Void {
+    Int saved = a
+    a = b
+    b = saved
+}
+
+Int score = 5
+addTen(ref score)                  // 'ref' at the call too: the mutation is visible
+print(score)
+
+var values = [1, 2, 3]
+swap(ref values[0], ref values[2]) // elements, fields and map entries can be lent
+print(values)
+
+fun bumpFirst(items: List<Int>): Void {
+    ref var first = items[0]       // a local alias
+    first += 10
+    items.add(4)                   // fine: the alias is not used after this
+}
+bumpFirst(values)
+print(values)

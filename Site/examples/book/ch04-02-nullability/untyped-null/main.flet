@@ -1,0 +1,5 @@
+fun find(): String? {
+    return null
+}
+var result = find()               // no type: the checker does not track the ?
+print(result.length)

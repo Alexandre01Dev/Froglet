@@ -1,0 +1,5 @@
+var lives: Int = 3
+var playerName: String = "Kat"
+var ready: Bool = true
+lives -= 1
+print(playerName, "has", lives, "lives left. Ready:", ready)

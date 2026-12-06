@@ -1,0 +1,3 @@
+log: first
+ActorStopped Actor 'log' has stopped.
+ended normally

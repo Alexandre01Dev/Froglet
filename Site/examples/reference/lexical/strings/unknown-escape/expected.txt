@@ -1,0 +1,13 @@
+error FLET1003: Unknown escape sequence '\U'.
+  --> main.flet:1:10
+  |
+1 | print("C:\Users\frog")      // \U is not an escape: write \\U
+  |          ^^
+
+error FLET1003: Unknown escape sequence '\f'.
+  --> main.flet:1:16
+  |
+1 | print("C:\Users\frog")      // \U is not an escape: write \\U
+  |                ^^
+error: Compilation failed: 2 errors
+  → frog check lists every problem of the project without running it.

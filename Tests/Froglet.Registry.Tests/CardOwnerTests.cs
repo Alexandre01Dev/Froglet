@@ -54,7 +54,7 @@ public sealed class CardOwnerTests
     {
         List<SiteModels.Card> cards = PackageOwner.Tones.Select((tone, i) =>
             new SiteModels.Card("p" + i, "/packages/p" + i, "1.0.0", "", "0", "", "o" + i, "Z" + i, tone)).ToList();
-        string page = SiteUi.Default.Body("HomePage", new SiteModels.HomeModel(new SiteModels.Chrome("", null), cards, [], "0", "0", "0"));
+        string page = SiteUi.Default.Body("HomePage", new SiteModels.HomeModel(new SiteModels.Chrome("", null), cards, [], "0", "0", "0", [], "0", "0.1.0"));
         Dictionary<string, string> classes = new(StringComparer.Ordinal);
         foreach (System.Text.RegularExpressions.Match span in System.Text.RegularExpressions.Regex.Matches(page,
                      "<span aria-hidden=\"true\" class=\"([^\"]+)\">Z([0-9])</span>"))

@@ -1,0 +1,7 @@
+Optional<Int> some = Optional<Int>(42)
+Optional<Int> none = Optional<Int>()
+print(some.hasValue, some.value, some.orElse(0))
+print(none.hasValue, none.orElse(0))
+
+Int? plain = some                 // the same representation as Int?: no wrapper
+print(plain ?? -1)

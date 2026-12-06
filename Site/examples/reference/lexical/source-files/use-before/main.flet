@@ -1,0 +1,2 @@
+print(limit)            // a top-level statement cannot read a variable declared below it
+var limit = 10

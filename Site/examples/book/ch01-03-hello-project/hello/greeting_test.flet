@@ -1,0 +1,15 @@
+// The tests of greeting.flet. Run them with: frog test
+// frog test runs every *_test.flet file of the project and, in each one, every function whose
+// name starts with "test". A test passes when it returns without an error.
+import greeting.{greet};
+
+fun testGreet() {
+    expect(greet("frog"), "Hello, frog!");
+}
+
+// Fails when the two values differ: a test fails as soon as it throws.
+fun expect(actual: Any, expected: Any) {
+    if (actual != expected) {
+        throw "expected '${expected}', got '${actual}'";
+    }
+}

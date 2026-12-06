@@ -1,0 +1,10 @@
+var mine = [1, 2, 3]
+var alias = mine
+alias.add(4)
+print(mine)
+
+var copy = mine[:]
+copy.add(5)
+print(mine, copy)
+
+print(mine == alias, mine == copy[:4], mine == [1, 2, 3, 4])

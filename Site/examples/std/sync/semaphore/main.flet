@@ -1,0 +1,16 @@
+import std.sync.{ Semaphore, Permit }
+
+var gate = Semaphore(2)
+
+fun download(name: String, ms: Int) {
+    using var permit = await gate.acquire() {
+        print("start", name, "free permits:", gate.permits())
+        await sleep(ms * 1ms)
+        print("end", name)
+    }
+}
+
+download("a", 300).detach()
+download("b", 10).detach()
+download("c", 10).detach()
+print("waiting for a permit:", gate.waiting())

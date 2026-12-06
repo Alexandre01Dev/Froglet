@@ -1,0 +1,7 @@
+error FLET1962: await is only valid inside a function, which then becomes async; top-level code and field initializers cannot await. Wrap the code in a function and call it.
+  --> main.flet:3:9
+  |
+3 | Int n = await ready()
+  |         ^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

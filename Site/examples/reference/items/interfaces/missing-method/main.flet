@@ -1,0 +1,7 @@
+interface Named {
+    fun label(): String
+}
+class Rock : Named {
+    var weight: Int = 3
+}
+print(Rock().weight)

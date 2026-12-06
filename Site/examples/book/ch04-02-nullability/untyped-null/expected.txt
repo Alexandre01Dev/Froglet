@@ -1,0 +1,6 @@
+error FLET3004: Type 'Null' has no property 'length'.
+  --> main.flet:5:7
+  |
+5 | print(result.length)
+  |       ^^^^^^^^^^^^^
+error: Runtime error

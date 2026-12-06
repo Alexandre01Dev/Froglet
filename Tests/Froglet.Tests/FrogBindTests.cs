@@ -325,6 +325,10 @@ public sealed class FrogBindTests : IDisposable
         int counts_rank(int *slots, int order);
         int counts_pair(int *a, int a_len, uint16_t *b, uint8_t b_len);
         int counts_unnamed(int *, int count);
+        /* A count in bytes joins a list of bytes only. */
+        int counts_floats(const float *v, size_t nbytes);
+        int counts_doubles(double *v, int size_in_bytes);
+        int counts_octets(const uint8_t *data, size_t nbytes);
 
         #ifdef COUNTS_IMPLEMENTATION
         #include <stdlib.h>
@@ -346,6 +350,9 @@ public sealed class FrogBindTests : IDisposable
         int counts_rank(int *slots, int order) { slots[0] = order; return order; }
         int counts_pair(int *a, int a_len, uint16_t *b, uint8_t b_len) { (void)a; (void)b; return a_len + b_len; }
         int counts_unnamed(int *values, int count) { (void)values; return count; }
+        int counts_floats(const float *v, size_t nbytes) { (void)v; return (int)nbytes; }
+        int counts_doubles(double *v, int size_in_bytes) { (void)v; return size_in_bytes; }
+        int counts_octets(const uint8_t *data, size_t nbytes) { int sum = 0; for (size_t i = 0; i < nbytes; i++) sum += data[i]; return sum; }
         #endif
         """;
 
@@ -384,6 +391,17 @@ public sealed class FrogBindTests : IDisposable
     [InlineData("", false)]
     public void ACountIsNamedLikeOne(string name, bool count) => Assert.Equal(count, CBindPlanner.IsCountName(name));
 
+    [Theory]
+    [InlineData("nbytes", true)]
+    [InlineData("nByte", true)]
+    [InlineData("size_in_bytes", true)]
+    [InlineData("byte_count", true)]
+    [InlineData("NBYTES", true)]
+    [InlineData("count", false)]
+    [InlineData("size", false)]
+    [InlineData("bytecode", false)]
+    public void ACountIsNamedInBytes(string name, bool bytes) => Assert.Equal(bytes, CBindPlanner.IsByteCountName(name));
+
     private string CountsPackage()
     {
         string package = Path.Combine(_root, "counts");
@@ -411,6 +429,12 @@ public sealed class FrogBindTests : IDisposable
         Assert.Contains("    fun counts_bytes(data: List<UInt8>): Int32 as \"counts_shim_counts_bytes\"\n", raw);
         // An int not named like a count stays apart.
         Assert.Contains("    fun counts_rank(ref slots: Int32, order: Int32): Int32 as \"counts_shim_counts_rank\"\n", raw);
+        // A count in bytes joins a list of bytes; beside wider elements it would be the wrong length, so it is skipped.
+        Assert.Contains("    fun counts_octets(data: List<UInt8>): Int32 as \"counts_shim_counts_octets\"\n", raw);
+        Assert.Contains("    // skipped: int counts_floats(const float *, size_t): its count 'nbytes' is in bytes, and a List<Float32> crosses " +
+            "with its number of elements: the library would be told the wrong length ('param counts_floats v ref List<Float32>' " +
+            "binds it as it is, at your word)\n", raw);
+        Assert.Contains("    // skipped: int counts_doubles(double *, int): its count 'size_in_bytes' is in bytes, and a List<Float> crosses", raw);
 
         string shim = Read(package, "shim/shim.c");
         Assert.Contains("#include <limits.h>\n#include <stddef.h>\n#include <stdint.h>\n", shim);
@@ -527,6 +551,9 @@ public sealed class FrogBindTests : IDisposable
         Assert.Contains("    fun counts_peek(c: Counts, out: Pointer?, size: Int32): Int32\n", raw);
         Assert.Contains("    fun counts_limit(user: Pointer?, memory_limit: UInt64): Int32\n", raw);
         Assert.Contains("    fun counts_bytes(data: List<UInt8>): Int32\n", raw);
+        Assert.Contains("    fun counts_octets(data: List<UInt8>): Int32\n", raw);
+        Assert.Contains("    // skipped: int counts_floats(const float *, size_t): its count 'nbytes' is in bytes", raw);
+        Assert.Contains("    // skipped: int counts_doubles(double *, int): its count 'size_in_bytes' is in bytes", raw);
         Assert.DoesNotContain("counts_shim", raw);
         Assert.False(File.Exists(Path.Combine(package, "shim", "shim.c")));
 
@@ -538,7 +565,8 @@ public sealed class FrogBindTests : IDisposable
 
         // A param rule binds it as it is, at the author's word.
         await Bind(package, "lang c\nlib counts\nheader vendor/counts.h\nhandle counts Counts close counts_close\n" +
-            "param counts_fill buffer ref List<UInt8>\n");
+            "param counts_fill buffer ref List<UInt8>\nparam counts_floats v ref List<Float32>\n");
+        Assert.Contains("    fun counts_floats(ref v: List<Float32>, nbytes: UInt64): Int32\n", Read(package, "counts_raw.flet"));
         string ruled = Read(package, "counts_raw.flet");
         Assert.Contains("    fun counts_fill(ref buffer: List<UInt8>, capacity: UInt32): UInt32\n", ruled);
         // The rule names counts_fill's buffer, not every parameter called buffer.

@@ -1,0 +1,7 @@
+include combat as combat;
+
+on combat.damaged(target, amount) {
+    print(target, "loses", amount)
+}
+
+combat.hit("slime", 3)

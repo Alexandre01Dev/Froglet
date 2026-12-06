@@ -7,7 +7,16 @@ internal enum BackendKind
     FrogletVm,
     FrogletIl,
     FrogletNativeC,
-    HandWrittenC
+    HandWrittenC,
+
+    /// <summary>The Rust counterpart built with <c>-C overflow-checks=on</c>: checked arithmetic, as Froglet's.</summary>
+    RustChecked,
+
+    /// <summary>The same Rust built with <c>-C overflow-checks=off</c>: wrapping arithmetic.</summary>
+    RustUnchecked,
+
+    /// <summary>The C++ counterpart on the standard library's containers.</summary>
+    CppStl
 }
 
 /// <summary>What became of one backend on one kernel.</summary>
@@ -28,7 +37,7 @@ internal enum MeasurementState
     /// </summary>
     Failed,
 
-    /// <summary>The machine cannot run it at all — no C compiler.</summary>
+    /// <summary>The machine cannot run it at all — no C compiler, no rustc, no C++ compiler.</summary>
     Unavailable
 }
 
@@ -111,6 +120,9 @@ internal sealed record KernelResult(
     public BackendMeasurement CSharp => Backends.Single(backend => backend.Kind == BackendKind.CSharp);
 
     public BackendMeasurement Backend(BackendKind kind) => Backends.First(backend => backend.Kind == kind);
+
+    /// <summary>The column of this kind, or null for a kind this kernel has no counterpart in.</summary>
+    public BackendMeasurement? BackendOrNull(BackendKind kind) => Backends.FirstOrDefault(backend => backend.Kind == kind);
 
     /// <summary>The measured hand-written C row that "vs C" is computed against, if any.</summary>
     public BackendMeasurement? ReferenceC => Kernel.ReferenceC is { } reference

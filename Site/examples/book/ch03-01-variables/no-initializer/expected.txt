@@ -1,0 +1,19 @@
+error FLET1234: variable 'title' of type 'String' requires an initializer or an optional type.
+  --> main.flet:1:8
+  |
+1 | String title             // a String has no default: give it a value, or write String?
+  |        ^^^^^
+
+error FLET1234: Variable 'anything' requires a type when it has no initializer.
+  --> main.flet:2:5
+  |
+2 | var anything             // no type and no value: nothing to go on
+  |     ^^^^^^^^
+
+error FLET1234: Constant 'limit' requires an initializer.
+  --> main.flet:3:1
+  |
+3 | const limit: Int         // a constant needs its value at once
+  | ^^^^^^^^^^^^^^^^
+error: Compilation failed: 3 errors
+  → frog check lists every problem of the project without running it.

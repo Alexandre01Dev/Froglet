@@ -37,6 +37,70 @@ public sealed class FrogProjectCreatorCliTests : IDisposable
     }
 
     [Fact(Timeout = Timeout)]
+    public async Task APackIsMadeByItsKindItsTemplateOrTheWizardAlike()
+    {
+        FrogRun created = await Frog(null, null, "new", "kit", "--kind", "pack", "--description", "Games, together", "--json");
+        ExpectExit(0, created);
+        using (JsonDocument made = JsonDocument.Parse(created.Output))
+        {
+            Assert.Equal("pack", made.RootElement.GetProperty("kind").GetString());
+            Assert.Equal([Manifest, "README.md", ".gitignore"],
+                made.RootElement.GetProperty("files").EnumerateArray().Select(file => file.GetString()));
+            Assert.Equal("frog new kit --kind pack --description \"Games, together\"", made.RootElement.GetProperty("command").GetString());
+        }
+        string manifest = _folder.Read($"kit/{Manifest}");
+        Assert.Contains("\npack kit {\n", manifest);
+        Assert.Contains("description = \"Games, together\"", manifest);
+        Assert.Contains("packages { }", manifest);
+        Assert.DoesNotContain("startup", manifest);
+        Assert.False(File.Exists(_folder.Full("kit/main.flet")));
+
+        FrogRun template = await Frog("again", null, "new", "kit", "--template", "pack", "--description", "Games, together");
+        ExpectExit(0, template);
+        Assert.Contains("Pack 'kit' created", template.Output);
+        Assert.Contains("frog add <owner.name>", template.Output);
+        Assert.DoesNotContain("frog run", template.Output);
+        Assert.Equal(manifest, _folder.Read($"again/kit/{Manifest}"));
+
+        // name, kind, license, no package yet, yes.
+        FrogRun wizard = await Frog("asked", "kit\npack\nMIT\n-\ny\n", "new", "--wizard");
+        ExpectExit(0, wizard);
+        Assert.Contains("frog new kit --kind pack", wizard.Output);
+        Assert.DoesNotContain("Where does it run?", wizard.Output);
+        Assert.Equal(manifest.Replace("Games, together", "A Froglet pack", StringComparison.Ordinal), _folder.Read($"asked/kit/{Manifest}"));
+
+        // A pack named in full, as it is published: the folder takes the last part, the manifest the whole name.
+        ExpectExit(0, await Frog("owned", null, "new", "ada.gamekit", "--kind", "pack"));
+        Assert.Contains("\npack ada.gamekit {\n", _folder.Read($"owned/gamekit/{Manifest}"));
+    }
+
+    [Fact(Timeout = Timeout)]
+    public async Task APackRefusesWhatOnlyCodeHasAndNamesItsPackagesInFull()
+    {
+        FrogRun window = await Frog(null, null, "new", "kit", "--kind", "pack", "--ui");
+        Assert.NotEqual(0, window.ExitCode);
+        Assert.Contains("a pack has no code, so no window", window.Error);
+        FrogRun forbid = await Frog(null, null, "new", "kit", "--kind", "pack", "--forbid", "net");
+        Assert.NotEqual(0, forbid.ExitCode);
+        Assert.Contains("a pack cannot make it for its users", forbid.Error);
+        FrogRun targets = await Frog(null, null, "new", "kit", "--kind", "pack", "--targets", "native");
+        Assert.NotEqual(0, targets.ExitCode);
+        Assert.Contains("no targets or platforms", targets.Error);
+        FrogRun bare = await Frog(null, null, "new", "kit", "--kind", "pack", "--dep", "json");
+        Assert.NotEqual(0, bare.ExitCode);
+        Assert.Contains("owner first", bare.Error);
+        Assert.False(Directory.Exists(_folder.Full("kit")));
+
+        // frog init has no code to turn into a pack.
+        Directory.CreateDirectory(_folder.Full("code"));
+        File.WriteAllText(_folder.Full("code/main.flet"), "print(1);\n");
+        FrogRun init = await Frog("code", null, "init", "--template", "pack");
+        Assert.NotEqual(0, init.ExitCode);
+        Assert.Contains("a pack has none", init.Error);
+        Assert.False(File.Exists(_folder.Full($"code/{Manifest}")));
+    }
+
+    [Fact(Timeout = Timeout)]
     public async Task WhatTheFlagsSayIsWhatFrogConfigReadsBack()
     {
         FrogRun created = await Frog(null, null, "new", "pond", "--kind", "lib", "--targets", "il,native", "--forbid", "process",
@@ -202,6 +266,24 @@ public sealed class FrogProjectCreatorCliTests : IDisposable
         ExpectExit(0, await Frog(null, null, "new", "toy", "--kind", "language", "--extension", ".ty"));
         Assert.Contains("\".ty\"", _folder.Read("toy/.froglet/languages/toy/language.json"));
         Assert.Contains("project toy {", _folder.Read($"toy/{Manifest}"));
+    }
+
+    [Fact(Timeout = Timeout)]
+    public async Task OwnerDotNameMakesTheFolderOfItsLastPartAndGrantsAreWrittenOneByOne()
+    {
+        // frog new ada.weather: the package is ada.weather, its folder and its files are under the short name.
+        ExpectExit(0, await Frog(null, null, "new", "ada.weather", "--kind", "lib"));
+        Assert.Contains("project ada.weather {", _folder.Read($"weather/{Manifest}"));
+        Assert.Contains("import ada.weather.{greet};", _folder.Read("weather/weather_test.flet"));
+        ExpectExit(0, await Frog("weather", null, "test"));
+
+        // Two grants typed as words: each capability's name starts one; the compiler reads them back.
+        ExpectExit(0, await Frog("weather", null, "config", "set", "grant", "net", "api.example.org:443", "env", "HOME,", "FROG_*"));
+        Assert.Contains("    capability net \"api.example.org:443\"\n    capability env HOME, \"FROG_*\"\n",
+            _folder.Read($"weather/{Manifest}").ReplaceLineEndings("\n"));
+        ExpectExit(0, await Frog("weather", null, "check"));
+        ExpectExit(0, await Frog("weather", null, "config", "remove", "grant", "env HOME, \"FROG_*\""));
+        Assert.DoesNotContain("capability env", _folder.Read($"weather/{Manifest}"));
     }
 
     [Fact(Timeout = Timeout)]

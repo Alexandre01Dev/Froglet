@@ -1,0 +1,5 @@
+extern "m" {
+    const TWO: Int32 = 2
+}
+TWO = 3
+print(TWO)

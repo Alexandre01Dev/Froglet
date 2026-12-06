@@ -1,0 +1,7 @@
+error FLET1252: Enum 'Light' declares variant 'Red' more than once.
+  --> main.flet:1:26
+  |
+1 | enum Light { Red, Green, Red }
+  |                          ^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

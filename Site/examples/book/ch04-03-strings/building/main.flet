@@ -1,0 +1,29 @@
+// Strings are immutable: each + builds a new one. Collect pieces, then join once.
+fun join(parts: List<String>, separator: String): String {
+    var result = ""
+    for (part in parts) {
+        if (result != "") {
+            result += separator
+        }
+        result += part
+    }
+    return result
+}
+
+// No split in the standard library yet: indexOf and substring do it.
+fun split(text: String, separator: String): List<String> {
+    List<String> parts               // an empty list of Strings
+    var rest = text
+    var at = rest.indexOf(separator)
+    while (at >= 0) {
+        parts.add(rest.substring(0, at))
+        rest = rest.substring(at + separator.length)
+        at = rest.indexOf(separator)
+    }
+    parts.add(rest)
+    return parts
+}
+
+var words = split("frog,toad,newt", ",")
+print(words, words.length)
+print(join(words, " and "))

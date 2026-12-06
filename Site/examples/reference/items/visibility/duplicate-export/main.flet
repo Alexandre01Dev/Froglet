@@ -1,0 +1,3 @@
+export fun thing(): Int { return 1 }
+export record thing { a: Int }
+print(thing())

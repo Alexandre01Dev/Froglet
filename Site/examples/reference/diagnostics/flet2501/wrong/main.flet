@@ -1,0 +1,2 @@
+List<Int> scores = [10, 20];
+print(scores[5]);

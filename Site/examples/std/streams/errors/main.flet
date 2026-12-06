@@ -1,0 +1,16 @@
+import std.streams.{ Sink, generate, push, map, collect, forEach }
+
+fun main() {
+    var numbers = generate(fun(sink: Sink<Int>) {
+        await push(sink, 1)
+        await push(sink, 2)
+        throw Error("SensorLost", "the sensor stopped answering")
+    })
+    try {
+        await forEach(map(numbers, fun(n: Int) => n * 100), fun(n: Int) { print("got", n); })
+    } catch (e: Error) {
+        print("failed:", e.code, e.message)
+    }
+}
+
+main().detach()

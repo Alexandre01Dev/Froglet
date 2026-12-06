@@ -620,6 +620,49 @@ public sealed class CMemoryTests
     [Theory]
     [InlineData(Allocator.SystemWithSanitizers)]
     [InlineData(Allocator.Mimalloc)]
+    public void CollectionsThatFindNoGarbageRaiseTheThresholdUnlessOneIsGiven(Allocator allocator)
+    {
+        // 50 000 live nodes of a cyclic type, each read again and again: every read drops a count that does not
+        // reach zero, so each is a candidate, and no collection finds garbage. With the threshold the world was
+        // given (the environment's), the buffer fills every 4096 candidates; left to itself, the world doubles its
+        // threshold after each fruitless collection (froglet_gc_adapt).
+        const string source = """
+            class Node { var value: Int = 1; var next: Node? = null; }
+            fun kernel(iterations: Int): Int {
+                List<Node> kept = [];
+                for (i in 0..50000) {
+                    Node node = Node();
+                    node.next = node;
+                    kept.add(node);
+                }
+                Int total = 0;
+                Int index = 0;
+                while (index < iterations) {
+                    Node node = kept[index % 50000];
+                    total += node.value;
+                    index += 1;
+                }
+                for (node in kept) { node.next = null; }
+                return total;
+            }
+            """;
+        if (Build(source, allocator, MainReporting) is not { } program)
+            return;
+        using (program)
+        {
+            Report adaptive = program.Run(400000);
+            Report given = program.Run(400000, new() { ["FROGLET_GC_THRESHOLD"] = "4096" });
+            Assert.Equal(0, adaptive.Leaked);
+            Assert.Equal(0, given.Leaked);
+            Assert.True(given.Value("collections") >= 50, given.Output);
+            Assert.True(adaptive.Value("collections") * 4 < given.Value("collections"),
+                $"{adaptive.Output}\n{given.Output}");
+        }
+    }
+
+    [Theory]
+    [InlineData(Allocator.SystemWithSanitizers)]
+    [InlineData(Allocator.Mimalloc)]
     public void ACollectionBoundedInTimeLeavesTheRestForTheNextCall(Allocator allocator)
     {
         // Cycles are made in a world that collects only when idle (gc_idle_only, and a threshold too high to reach),

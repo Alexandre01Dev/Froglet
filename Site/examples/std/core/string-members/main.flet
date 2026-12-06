@@ -1,0 +1,4 @@
+var s = "  Lily Pad "
+print("[" + s.trim() + "]", s.length, s.trim().length)
+print(s.trim().toUpper(), s.trim().toLower(), "".isEmpty, s.isEmpty)
+print("frog".startsWith("fr"), "frog".endsWith("og"), "frog".contains("ro"))

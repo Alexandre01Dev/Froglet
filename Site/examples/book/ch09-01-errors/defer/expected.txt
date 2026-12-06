@@ -1,0 +1,11 @@
+lock the workshop
+light the lamp
+build the chair
+turn the lamp off
+unlock the workshop
+---
+lock the workshop
+light the lamp
+turn the lamp off
+unlock the workshop
+caught BUILD

@@ -1,0 +1,5 @@
+import wallet.Wallet
+
+var purse = Wallet("Kat")
+purse.owner = "Mo"
+print(purse.owner)

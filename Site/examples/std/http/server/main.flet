@@ -1,0 +1,29 @@
+include http;
+
+record Frog { name: String, color: String }
+
+List<Frog> frogs = [Frog(name: "treefrog", color: "green"), Frog(name: "dartfrog", color: "blue")]
+
+var server = HttpServer()
+server.get("/", fun(request: HttpRequest, response: HttpResponse) {
+    response.html("<h1>Frogs</h1>")
+})
+server.get("/api/frogs", fun(request: HttpRequest, response: HttpResponse) {
+    var color = str(request.query.get("color", ""))
+    List<Frog> chosen = []
+    for (frog in frogs) {
+        if (color == "" || frog.color == color) { chosen.add(frog) }
+    }
+    response.json({ count: chosen.length, frogs: chosen })
+})
+server.get("/frogs/{name}", fun(request: HttpRequest, response: HttpResponse) {
+    response.header("Cache-Control", "no-store").text("Hello, " + escapeHtml(str(request.params.get("name", ""))))
+})
+server.post("/echo", fun(request: HttpRequest, response: HttpResponse) {
+    response.status(201).text("got ${request.form.get("name", "nobody")} (${request.header("content-type")})")
+})
+server.notFound(fun(request: HttpRequest, response: HttpResponse) {
+    response.text("No page at " + request.path)
+})
+server.listen(8080)
+print("listening on", server.url)

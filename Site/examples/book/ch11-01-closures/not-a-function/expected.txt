@@ -1,0 +1,7 @@
+hello
+error FLET2028: The called value is not a function belonging to this runtime.
+  --> main.flet:5:7
+  |
+5 | print(count())
+  |       ^^^^^^^
+error: Runtime error

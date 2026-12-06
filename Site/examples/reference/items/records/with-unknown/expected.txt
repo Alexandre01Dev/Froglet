@@ -1,0 +1,7 @@
+error FLET1271: Record 'Person' has no field 'email'.
+  --> main.flet:3:18
+  |
+3 | print(ada with { email: "ada@example.org" })
+  |                  ^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

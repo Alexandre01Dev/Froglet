@@ -1,0 +1,6 @@
+// An annotation gives a literal its type, checked when the program compiles.
+UInt8 alpha = 255
+Int16 depth = 30000
+Float32 half = 0.5
+Float ratio = 2.0
+print(alpha, depth, half, ratio, typeOf(alpha))

@@ -1,0 +1,13 @@
+import words.{countWords};
+
+fun testEmpty() {
+    assert(countWords("") == 0)
+}
+
+fun testTwoWords() {
+    assert(countWords("hello world") == 2)
+}
+
+fun testExtraSpaces() {
+    assert(countWords("  a  b ") == 2, "got ${countWords("  a  b ")}")
+}

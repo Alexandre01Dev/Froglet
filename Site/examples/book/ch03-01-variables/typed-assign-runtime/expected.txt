@@ -1,0 +1,6 @@
+error FLET2005: Expected a value of type 'Int', found 'String'.
+  --> main.flet:3:5
+  |
+3 | Int answer = anything    // checked here, when the value arrives
+  |     ^^^^^^
+error: Runtime error

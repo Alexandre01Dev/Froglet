@@ -2552,6 +2552,7 @@ constantLiteral = ["-"], (INTEGER | FLOAT) | STRING | "true" | "false" ;
 | `Float` / `Float64` | `double` | |
 | `Void` (result only) | `void` | the call's value is `null` |
 | `List<T>` of any type above but `Void` (parameter only) | `T *` at its C width, followed by `size_t` | one Froglet parameter is two C parameters: the elements and their count — `List<Float32>` is `float *, size_t`, `List<UInt8>` is `uint8_t *, size_t` |
+| `xs: List<T> count N`, `N` an integer type (parameter only) | `T *`, followed by `N`'s C type | the count as the header declares it: `bytes: List<UInt8> count UInt32` is `uint8_t *, uint32_t`, `count CULong` is `unsigned long`; a list longer than `N` holds is `FLET2005` before the call, never a count cut short |
 | a `record` whose fields are all of the scalar types above | a `struct` of those fields, in declaration order | passed and returned by value |
 | `String` | `const char *` | NUL-terminated UTF-8; going in a copy valid for the call, coming back decoded at once |
 | `String?` | `const char *` | `null` is `NULL`, both ways |
@@ -2562,6 +2563,17 @@ constantLiteral = ["-"], (INTEGER | FLOAT) | STRING | "true" | "false" ;
 | `ref h: H` (parameter only) | `T **` | the handle's pointer, `NULL` while it holds none; what the library writes there is the handle's afterwards |
 | `ref x: T`, `T` a number type, `Bool` or `Pointer[?]` (parameter only) | `T *` | an out or in-out parameter: `ref n: Int` is `int64_t *`, `ref p: Pointer?` is `void **` |
 | `ref xs: List<T>` (parameter only) | `T *` | the elements **without** their count, for a function that takes the count elsewhere |
+
+**Counts.** A C function whose count is not a `size_t` — zlib's `crc32(uLong crc, const Bytef *buf, uInt len)`,
+`uint32_t f(char *buffer, uint32_t capacity)` — names its count's type after the list: `buf: List<UInt8> count
+UInt32` passes the elements, then their number as a `uint32_t`, so the library is never told of more elements than the
+list holds. `count` is contextual, read only after an extern parameter's type; the count is any integer type, `CLong`
+and `CULong` included, and is written in C as the header writes it (`long`, `unsigned long`). A list longer than the
+count's type holds — 256 elements for `count UInt8` — is `FLET2005` at the call, on every backend; since a list holds
+at most 2147483591 elements, only a count narrower than 32 bits can be too small. `count` on anything but a list passed
+with its count (a scalar, a record, a `ref` list, which crosses without one) and a count that is not an integer type
+are `FLET1852`. The count follows the pointer; a function taking its count first is wrapped or declared with the
+count as its own parameter and the list as `ref`.
 
 **Strings.** A `String` argument is a fresh UTF-8 copy ending in a zero byte, freed when the call returns; a lone
 surrogate is encoded as U+FFFD. A String holding U+0000 is `FLET2005` — a C string would end there — so bytes that
@@ -2830,7 +2842,8 @@ never run it.
 The decisions are deterministic heuristics, each written down: an opaque struct used by pointer with exactly one
 single-parameter function named like a release (`close`, `free`, `destroy`, `finalize`, `release`, `delete`, `unref`)
 is a `handle` closed by it; a `T *` followed by a `size_t` named like a count (`n`, `len`, `size`, `count`,
-`capacity`, `nbytes`…, or unnamed) is one `List<T>`; a `T *` or `void *` followed by a narrower integer named like a
+`capacity`, `nbytes`…, or unnamed) is one `List<T>` — a count named in bytes only for a list of bytes, and beside wider
+elements (`const float *v, size_t nbytes`) the function is skipped with that reason; a `T *` or `void *` followed by a narrower integer named like a
 count (`char *buffer, uint32_t capacity`, `const float *v, int n`) is one `List<T>` too when the shim is the library
 (`implementation`), through a wrapper that passes it `min(length, the count type's maximum)`, so a caller can never name
 more elements than the list holds; a separate shim library cannot call the library, so there such a typed buffer is
@@ -2948,7 +2961,20 @@ Imports and exports are allowed only at module scope. The compiler resolves the 
 missing or private symbols, and emits one linked bytecode module. Calls use function or native descriptor IDs, so
 imports add no dynamic lookup to the frame loop. Every instruction retains its source-file index for diagnostics.
 
-Grouped imports name several symbols between braces. Wildcard imports expose every exported source function, event
+Grouped imports name several symbols between braces, separated by commas. As in a list literal, a line break may
+follow the `{`, each name and each comma, and a trailing comma is accepted, so a long list can take one name per
+line:
+
+```flet
+import std.actors.{
+    ActorRef,
+    Supervisor,
+    spawn,
+};
+```
+
+An empty group is `FLET1105`; two names without a comma between them, on one line or two, are a syntax error
+(`FLET1103`). Wildcard imports expose every exported source function, event
 contract, class, struct, or interface, or every registered native function in a module. Expansion happens during
 compilation, and conflicting local names produce `FLET1308` instead of silently shadowing one another.
 
@@ -3192,6 +3218,11 @@ such as the language server can cache the result until an input changes.
 reports `FLET1509`, a second declaration `FLET1510`), and a source file may start with a `strict;` header. Both are
 recorded on the compilation result and the syntax tree. Either form requires `Bool` conditions in `if` expressions
 (§9); the broader strict rule set is a separate phase.
+
+**Native allocator.** `allocator auto|malloc|mimalloc` (block: `allocator = mimalloc`) chooses the allocator of the
+project's native builds (Docs/froglet/memory.md). `auto`, the default, is mimalloc for a program built for Windows and
+the C library's `malloc` for a `frog build --lib` library and on every other system; `--malloc malloc|mimalloc` and
+`FROGLET_MIMALLOC=1|0` win over the line. Any other value, or a second line, reports `FLET1530`.
 
 **Black box.** `blackbox on|off [hitch <ms>]` turns the engine's black box on or off for the project's program: the
 last 30 s of every thread's spans, markers, counters and logs, written as a report folder (`resume.md`, `logs.txt`,

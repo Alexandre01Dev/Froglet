@@ -1,0 +1,14 @@
+fun half(n: Int): Int {
+    assert(n % 2 == 0, "half needs an even number, got ${n}")
+    return n / 2
+}
+
+fun sign(n: Int): String {
+    var word = if (n > 0) "positive" else if (n < 0) "negative" else panic("zero has no sign")
+    return word
+}
+
+print(half(10), sign(-3))
+try { half(7); } catch (e: Error) { print(e.code, e.message); }
+try { sign(0); } catch (e: Error) { print(e.code, e.message); }
+try { assert(1 > 2); } catch (e: Error) { print(e.code, e.message); }

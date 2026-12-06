@@ -1,0 +1,11 @@
+record Box<T> { item: T }
+
+fun describe(box: Box<Number>): String {
+    return "a box of ${box.item}"
+}
+
+Box<Int> small = Box(item: 3)
+print(describe(small))
+
+List<Int> ints = [1, 2]
+List<Number> numbers = ints

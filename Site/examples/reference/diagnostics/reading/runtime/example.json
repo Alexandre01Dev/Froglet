@@ -1,0 +1,1 @@
+{ "id": "reference/diagnostics/reading/runtime", "expectCodes": ["FLET2501"], "expectExit": 2 }

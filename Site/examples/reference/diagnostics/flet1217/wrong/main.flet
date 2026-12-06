@@ -1,0 +1,4 @@
+fun half(n: Int): Int {
+    return "half";
+}
+print(half(8));

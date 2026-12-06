@@ -1,0 +1,24 @@
+import seek.{parseConfig, search, report};
+import pond.{pondText};
+
+// The tool's work for one command line: parse it, search, print. A mistake is printed, not thrown.
+fun seekIn(text: String, query: String, flags: String) {
+    print("seek \"${query}\" ${flags}".trim())
+    match (parseConfig(query, flags)) {
+        Ok(config) => {
+            for (line in report(config, search(config, text))) {
+                print(line)
+            }
+        }
+        Err(error) => {
+            print("seek: ${error.message}")
+        }
+    }
+}
+
+// Five command lines, written as values until the program can read its own.
+seekIn(pondText(), "frog", "")
+seekIn(pondText(), "frog", "-in")
+seekIn(pondText(), "the", "-n")
+seekIn(pondText(), "frog", "-x")
+seekIn(pondText(), "", "")

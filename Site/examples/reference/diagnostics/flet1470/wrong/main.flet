@@ -1,0 +1,4 @@
+class Player { }
+class Enemy { }
+Player p = Player();
+var e = p as Enemy;

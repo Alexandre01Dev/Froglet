@@ -1,0 +1,19 @@
+fun produce(out: WorkerChannel<Int>) {
+    for (i in 1..6) {
+        await out.send(i * i)
+    }
+    out.close()
+}
+
+fun main() {
+    var squares = WorkerChannel<Int>(capacity: 2)
+    var producer = Worker.spawn(produce, squares)
+    var sum = 0
+    for await (value in squares) {
+        sum += value
+    }
+    await producer.join()
+    print("sum of squares from another thread:", sum, squares.isClosed())
+}
+
+main().detach()

@@ -1,0 +1,20 @@
+struct Vec2 {
+    var x: Float = 0.0
+    var y: Float = 0.0
+}
+
+var a = Vec2()
+var b = a                    // a copy
+b.x = 5.0
+print(a, b)
+
+fun moveRight(p: Vec2): Vec2 {
+    p.x += 1.0               // changes the function's own copy
+    return p
+}
+const moved = moveRight(a)
+print(a, moved)
+
+var list = [a, a]
+list[0].x = 9.0              // changes the element stored in the list
+print(list, a)

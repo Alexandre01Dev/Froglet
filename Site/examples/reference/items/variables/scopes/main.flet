@@ -1,0 +1,11 @@
+var x = 1
+if (x > 0) {
+    var x = 2                   // a new variable in the inner block
+    print("inner", x)
+}
+print("outer", x)
+fun show(n: Int) {
+    var n = n * 10              // a local may hide a parameter
+    print("local", n)
+}
+show(4)

@@ -1,0 +1,7 @@
+event saved(name: String)
+
+fun watch() {
+    on saved(name) {
+        print(name)
+    }
+}

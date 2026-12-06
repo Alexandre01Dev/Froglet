@@ -1,0 +1,7 @@
+{
+  "id": "std/dom/no-page",
+  "expectExit": 2,
+  "expectCodes": [
+    "FLET3301"
+  ]
+}

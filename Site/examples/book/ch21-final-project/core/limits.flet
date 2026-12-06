@@ -1,0 +1,23 @@
+const largest = 5000000
+
+/// Reads the limit a request gives as text: digits only, from 2 to largest.
+export fun parseLimit(text: String): Result<Int, Error> {
+    if (text == "") {
+        return Err(Error("Usage", "give a limit: /primes?limit=100000"))
+    }
+    if (text.length > 7) {
+        return Err(Error("Usage", "the limit is at most ${largest}"))
+    }
+    var value = 0
+    for (i in 0..text.length) {
+        const digit = "0123456789".indexOf(text.substring(i, 1))
+        if (digit < 0) {
+            return Err(Error("Usage", "'${text}' is not a number"))
+        }
+        value = value * 10 + digit
+    }
+    if (value < 2 || value > largest) {
+        return Err(Error("Usage", "the limit goes from 2 to ${largest}"))
+    }
+    return Ok(value)
+}

@@ -1,0 +1,4 @@
+type UserId = Int
+type Count = Int
+UserId a = UserId(2)
+print(a + UserId(3))

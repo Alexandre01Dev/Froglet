@@ -1,0 +1,7 @@
+// The pack itself has no code: its packages are imported by their own names.
+import demo.words.{bracket};
+import demo.banner.{banner};
+import demo.count.{count};
+
+print(banner("demo.toolkit"));
+print(bracket(count(1, "pack", "packs")) + " " + bracket(count(3, "package", "packages")));

@@ -73,7 +73,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             "registry" => await RegistryCommand(),
             "showcase" => Showcase(),
             "mcp" => await Mcp(),
-            "ai" => Ai(),
+            "ai" => await Ai(),
             "debug" => Debug(),
             "trace" => Trace(),
             "diagnose" => await Diagnose(),
@@ -293,6 +293,13 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                         loader.Complete(success: false);
                         return AskCapabilities(requests);
                     }
+                    : null,
+                ConfirmAiSkills = CanAsk
+                    ? changes =>
+                    {
+                        loader.Complete(success: false);
+                        return AskAiSkillChanges(changes);
+                    }
                     : null
             });
             loader.Complete(success: true);
@@ -327,6 +334,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         }
         lines.AddRange(NativeLines(report));
         lines.AddRange(toolLines);
+        lines.AddRange(PackLines(report));
         // Where repackaged code comes from, for every package this install added or changed.
         foreach (FrogInstallChange change in report.Changes.Where(change => change.To is not null))
         {
@@ -559,6 +567,34 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         return (name, relative);
     }
 
+    /// <summary>
+    /// What each pack this install added or changed brings (Docs/DESIGN-PACKS.md §7): its packages with their
+    /// version, owner, signer and capabilities, then what they may use together, so a pack is never a blind trust.
+    /// </summary>
+    private List<string> PackLines(FrogInstallReport report)
+    {
+        List<string> lines = [];
+        HashSet<string> changed = [.. report.Changes.Where(change => change.To is not null).Select(change => change.Name)];
+        foreach (FletLockedLibrary pack in report.Lock.Packages.Where(package => package.IsPack && changed.Contains(package.Name)))
+        {
+            lines.Add($"{_out.Bold(pack.Name)} brings {FrogFormat.Count(pack.Dependencies.Count, "package", "packages")}:");
+            foreach ((string name, string version) in pack.Dependencies.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+            {
+                FletLockedLibrary? member = report.Lock.Find(name);
+                string owner = name.Contains('.') ? name[..name.IndexOf('.')] : name;
+                string capabilities = member is null || member.IsPack ? "" :
+                    member.GrantedCapabilities.Count == 0 ? " · no capability" : " · " + string.Join(", ", member.GrantedCapabilities);
+                string signer = member?.Signer is { } key ? " · signed " + key : " · unsigned";
+                lines.Add("  " + name + " " + _out.Dim(version + " · " + owner + (member?.IsPack == true ? " · a pack" : "") +
+                    capabilities + signer));
+            }
+            IReadOnlyList<string> union = FletCapabilities.Normalize(FrogPackRules.Closure(report.Lock, pack)
+                .SelectMany(brought => brought.Package.GrantedCapabilities));
+            lines.Add(_out.Dim("  together they may use " + (union.Count == 0 ? "no capability" : string.Join(", ", union))));
+        }
+        return lines;
+    }
+
     /// <summary>Asks whether to take a version younger than the cooldown; no is the default.</summary>
     private bool AskYoung(string why, string name, string version)
     {
@@ -638,7 +674,21 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                 throw new FrogPackageException($"'{name}' is not among the dependencies.", "See: frog list");
             names.Add(name);
         }
-        return await Install(update: names, verb: "update", project, exact: exact);
+        int code = await Install(update: names, verb: "update", project, exact: exact);
+        if (code == 0 && project.Package.IsPack)
+        {
+            // In a pack's own folder: which members have moved past the ranges the pack gives them.
+            using RegistryScope scope = new(OpenRegistry(project));
+            Dictionary<string, string> members = project.Manifest.Dependencies
+                .ToDictionary(dependency => dependency.Name, dependency => dependency.Requirement, StringComparer.Ordinal);
+            foreach (FrogPackRules.Outdated outdated in await FrogPackRules.OutsideRangesAsync(members, scope.Registry))
+            {
+                Warn($"{outdated.Name} {outdated.Newest} is out, outside {outdated.Range}: write " +
+                     $"{outdated.Name} = \"^{outdated.Newest}\" in packages {{ }} (a {outdated.Bump.ToString().ToLowerInvariant()} " +
+                     "change for the pack's users).");
+            }
+        }
+        return code;
     }
 
     // ───────────────────────────── list / search ─────────────────────────────
@@ -683,6 +733,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             bool installed = File.Exists(Path.Combine(FletPackageLayout.PackageDirectory(project.Directory, package.Name),
                 FletProjectManifest.DefaultFileName));
             string label = package.Name + " " + _out.Dim(package.Version) +
+                (package.IsPack ? " " + _out.Dim("(pack)") : "") +
                 (package.GrantedCapabilities.Count == 0 ? "" : " " + _out.Cyan("[" + string.Join(" ", package.GrantedCapabilities) + "]")) +
                 (installed ? "" : " " + _out.Yellow("(not installed)"));
             if (!shown.Add(package.Name))
@@ -785,18 +836,29 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             loader.Report(0.5, "Running the examples", project.Package.Name ?? "");
             int examples = CheckRunnableExamples(project, preview);
             _checkedExamples = examples;
+            // A pack: what it brings is checked against the registry it goes to, exactly as the registry will.
+            List<string> packLines = [];
+            string? bumpWarning = null;
+            if (project.Package.IsPack)
+            {
+                loader.Report(0.55, "Resolving the pack's packages", project.Package.Name ?? "");
+                using RegistryScope packScope = new(OpenRegistry(project));
+                (packLines, bumpWarning) = await CheckPack(preview, packScope.Registry);
+            }
             if (_args.Flag("dry-run"))
             {
                 loader.Complete(success: true);
                 List<string> lines =
                 [
+                    .. packLines,
                     _out.Dim($"{FrogFormat.Count(preview.Files.Count, "file", "files")} · " +
                              $"{FrogFormat.Bytes(preview.Archive.LongLength)} · {preview.Integrity[..19]}…"),
                     _out.Dim(examples > 0 ? $"{FrogFormat.Count(examples, "runnable example", "runnable examples")} checked" : "no runnable example"),
+                    .. AiSkillLines(preview.AiSkills),
                     .. preview.Files.Select(file => "  " + file)
                 ];
                 Succeed($"Ready to publish {preview.Name} {preview.Version} (dry run)", lines);
-                foreach (string warning in preview.Warnings)
+                foreach (string warning in preview.Warnings.Append(bumpWarning).OfType<string>())
                     Warn(warning);
                 return 0;
             }
@@ -814,13 +876,54 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                 _out.Dim($"{FrogFormat.Count(preview.Files.Count, "file", "files")} · " +
                          $"{FrogFormat.Bytes(preview.Archive.LongLength)} · {published.Integrity[..19]}…"),
                 published.Signature is { } signature ? _out.Dim("signed by " + signature.KeyId) : _out.Dim("unsigned (frog key generate)"),
+                .. packLines,
                 _checkedExamples > 0 ? _out.Dim($"{FrogFormat.Count(_checkedExamples, "runnable example", "runnable examples")} checked") : _out.Dim("no runnable example"),
+                .. AiSkillLines(preview.AiSkills),
                 _out.Dim("To use it: ") + Code($"frog add {preview.Name}"),
             ]);
+            if (bumpWarning is not null)
+                Warn(bumpWarning);
         }
         foreach (string warning in preview.Warnings)
             Warn(warning);
         return 0;
+    }
+
+    /// <summary>One line per AI skill an archive carries, with what its review flagged.</summary>
+    private IEnumerable<string> AiSkillLines(IReadOnlyList<FrogAiReviewedSkill> skills)
+    {
+        foreach (FrogAiReviewedSkill skill in skills)
+        {
+            yield return _out.Dim($"AI skill {skill.Skill.Name} ({skill.Skill.Origin})") +
+                         (skill.Review.FlaggedCount > 0 ? _out.Yellow($" · {skill.Review.FlaggedCount} flagged, shown with it on the registry") : "");
+            foreach (FrogAiFinding finding in skill.Review.Findings)
+                yield return "  " + _out.Yellow(finding.Code) + _out.Dim($" line {finding.Line}: {finding.Why}");
+        }
+    }
+
+    /// <summary>
+    /// Checks a pack before it is sent (Docs/DESIGN-PACKS.md §5): its packages resolve on <paramref name="registry"/>,
+    /// its capabilities line covers what they bring; and warns when its version bumps less than its changes need.
+    /// Returns what it brings today, one line per package, and the warning about its version if there is one.
+    /// </summary>
+    private async Task<(List<string> Lines, string? BumpWarning)> CheckPack(FrogPublisher.FrogPackPreview preview, IFrogRegistry registry)
+    {
+        FrogPublishedVersion described = FrogFolderRegistry.Describe(preview.Archive, out string name);
+        FrogResolution resolution = await FrogPackRules.CheckMembersAsync(name, described, registry);
+        List<string> lines = [_out.Dim($"brings {FrogFormat.Count(described.Dependencies.Count, "package", "packages")} today:")];
+        // Its packages first, then what they bring in turn (installed with them, imported only by them).
+        foreach (FrogResolvedPackage package in resolution.Packages.OrderBy(package => !described.Dependencies.ContainsKey(package.Name)))
+        {
+            string capabilities = package.Published.DeclaredCapabilities.Count == 0
+                ? ""
+                : " [" + string.Join(", ", package.Published.DeclaredCapabilities) + "]";
+            string through = described.Dependencies.ContainsKey(package.Name) ? "" : "through them: ";
+            lines.Add(_out.Dim($"  {through}{package.Name} {package.Version}{capabilities}"));
+        }
+        FrogPublishedVersion? previous = (await registry.GetIndexAsync(name))?.Versions
+            .Where(version => version.SemanticVersion.CompareTo(described.SemanticVersion) < 0)
+            .MaxBy(version => version.SemanticVersion);
+        return (lines, previous is null ? null : FrogPackRules.BumpWarning(previous, described));
     }
 
     /// <summary>Compiles the package's root module so a broken library is never published.</summary>

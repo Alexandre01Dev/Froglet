@@ -46,19 +46,16 @@ internal sealed partial class Cli
         }
         bool wantStatic = _args.Flag("static") || !_args.Flag("shared");
         bool wantShared = _args.Flag("shared") || !_args.Flag("static");
-        // The runtime's allocator (Docs/froglet/memory.md): the C library's malloc by default — measured smaller at
-        // rest than mimalloc on Linux and Windows, though slower on Windows — or mimalloc, one heap per world, when asked for.
-        bool mimalloc = _args.Value("malloc") switch
-        {
-            null => false,
-            "mimalloc" => FletCMimalloc.IsAvailable ? true : throw new CliUsageException(
-                "--malloc mimalloc: mimalloc's sources were not found (beside frog in mimalloc/, in FROGLET_MIMALLOC_DIR, " +
-                "or in the repository's ThirdParty/mimalloc)."),
-            "system" => false,
-            string other => throw new CliUsageException($"--malloc '{other}' is not an allocator: mimalloc or system.")
-        };
-
         (string entry, FrogProject? project) = ResolveLibraryEntry();
+        // The runtime's allocator (Docs/froglet/memory.md, FletCMimalloc.Choose): --malloc, then FROGLET_MIMALLOC, then
+        // the manifest's allocator line, then auto — the C library's malloc for a library, which a host loads and
+        // budgets: smaller at rest than mimalloc on Linux and Windows. mimalloc, one heap per world, when asked for.
+        FletAllocatorChoice allocator = FletCMimalloc.Choose(_args.Value("malloc"),
+            Environment.GetEnvironmentVariable("FROGLET_MIMALLOC"), project?.Manifest.Allocator ?? FletNativeAllocator.Auto,
+            FletNativeArtifact.Library, windowsTarget: false, FletCMimalloc.IsAvailable);
+        if (allocator.Error is { } allocatorError)
+            throw new CliUsageException(allocatorError);
+        bool mimalloc = allocator.UsesMimalloc;
         // One code base for every platform (FROGLET_SPEC.md §15.4.4): logic.android.flet, logic.mobile.flet or
         // logic.native.flet, when there is one, is the build's.
         entry = FletPlatforms.ResolveSourceFile(entry, platform ?? FletPlatforms.DefaultFor(FletBuildTarget.Native));

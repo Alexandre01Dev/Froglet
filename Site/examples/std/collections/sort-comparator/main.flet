@@ -1,0 +1,7 @@
+record Frog { name: String, age: Int }
+
+var frogs = [Frog(name: "lily", age: 3), Frog(name: "max", age: 1), Frog(name: "tom", age: 3)]
+frogs.sort(fun(a: Frog, b: Frog): Int => a.age - b.age)
+for (frog in frogs) {
+    print(frog.name, frog.age)
+}

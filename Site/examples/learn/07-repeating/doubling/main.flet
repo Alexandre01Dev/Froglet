@@ -1,0 +1,7 @@
+var lilies: Int = 1
+var days: Int = 0
+while (lilies < 1000) {
+    lilies *= 2
+    days += 1
+}
+print("After ${days} days the pond has ${lilies} lilies.")

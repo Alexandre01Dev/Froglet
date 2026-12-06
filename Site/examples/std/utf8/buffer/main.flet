@@ -1,0 +1,10 @@
+// A buffer sized before a call that fills it, then cut to what was written.
+List<UInt8> buffer = []
+buffer.resize(8, 0)
+print(buffer)
+buffer[0] = 104
+buffer[1] = 105
+buffer.truncate(2)
+print(buffer, fromUtf8(buffer))
+buffer.truncate(10)
+print(buffer.length)

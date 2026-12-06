@@ -1,0 +1,5 @@
+project trig {
+    include std
+    native c
+    native m
+}

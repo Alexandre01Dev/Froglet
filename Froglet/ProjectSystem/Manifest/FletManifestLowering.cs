@@ -64,13 +64,20 @@ internal sealed class FletManifestLowering
 
     public static IReadOnlyList<FletManifestEntry> Lower(FletManifestDocument document, DiagnosticBag diagnostics)
     {
-        FletManifestLowering lowering = new(document.Source, diagnostics);
+        FletManifestLowering lowering = new(document.Source, diagnostics) { _isPack = document.IsPack };
+        // A pack's header comes first, so every entry after it is checked as a pack's (Docs/DESIGN-PACKS.md §1).
+        if (document.IsPack)
+            lowering.Add([new FletManifestWord(FletManifestSyntax.PackHeader, document.ProjectKeyword, false)], document.ProjectKeyword);
         if (document.Name is { } name)
             lowering.Add([new FletManifestWord("name", document.ProjectKeyword, false), name.ToWord()], name.Span);
         foreach (FletManifestEntrySyntax entry in document.Entries)
             lowering.LowerTop(entry);
         return lowering._entries;
     }
+
+    private bool _isPack;
+
+    private const string PackagesKey = FletPackManifest.PackagesKey;
 
     private void Report(TextSpan span, string message) =>
         _diagnostics.Report(FletManifestSyntax.ShapeCode, message, _source, span);
@@ -112,6 +119,11 @@ internal sealed class FletManifestLowering
                 if (RequireProperty(entry, "edition = strict") is { } edition && RequireWord(edition, "edition") is { } word)
                     Add([KeyWord(entry), word], edition.Span);
                 return;
+            case FletProjectManifestLoader.AllocatorKeyword:
+                if (RequireProperty(entry, "allocator = mimalloc") is { } allocator &&
+                    RequireWord(allocator, "allocator") is { } name)
+                    Add([KeyWord(entry), name], allocator.Span);
+                return;
             case "authors":
                 foreach (FletManifestValue author in RequireStringList(entry, "authors = [\"Ada Lovelace\"]"))
                     Add([KeyWord(entry, "author"), author.ToWord()], author.Span, author.Text);
@@ -144,10 +156,28 @@ internal sealed class FletManifestLowering
                 LowerFeatures(entry);
                 return;
             case "dependencies":
+                if (_isPack)
+                {
+                    _diagnostics.Report(FletPackManifest.Code,
+                        "A pack lists what it brings in 'packages { owner.name = \"^1.0.0\" }', not in 'dependencies'.",
+                        _source, entry.Key.Span);
+                    return;
+                }
                 LowerDependencies(entry);
                 return;
             case "registries":
                 LowerRegistries(entry);
+                return;
+            case PackagesKey:
+                if (!_isPack)
+                {
+                    _diagnostics.Report(FletPackManifest.Code,
+                        "Only a pack has 'packages { }' (its manifest starts with 'pack owner.name {'); a project lists " +
+                        "what it uses in 'dependencies { }'.",
+                        _source, entry.Key.Span);
+                    return;
+                }
+                LowerDependencies(entry, PackagesKey + " { frogengine.gpu = \"^0.3.0\" }");
                 return;
             case "upstream":
                 LowerUpstream(entry);
@@ -463,9 +493,9 @@ internal sealed class FletManifestLowering
     /// <c>acme.tools { version = "^1.2", registry = work }</c> lowers to <c>dependency acme.tools ^1.2 registry work</c>,
     /// <c>mylib { path = "../mylib" }</c> to <c>dependency mylib path ../mylib</c>.
     /// </summary>
-    private void LowerDependencies(FletManifestEntrySyntax entry)
+    private void LowerDependencies(FletManifestEntrySyntax entry, string form = "dependencies { json = \"^1.2.0\" }")
     {
-        if (!RequireBlock(entry, "dependencies { json = \"^1.2.0\" }"))
+        if (!RequireBlock(entry, form))
             return;
         foreach (FletManifestEntrySyntax child in entry.Entries)
         {

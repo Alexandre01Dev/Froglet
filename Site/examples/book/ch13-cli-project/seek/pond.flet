@@ -1,0 +1,4 @@
+// Where the text comes from. The only function that knows it: when files can be read, it reads one.
+export fun pondText(): String {
+    return "Who rides the lily pad?\nA frog with nothing to do.\nThe pond is wide and green,\nand Frogs are never blue."
+}

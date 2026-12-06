@@ -1,0 +1,6 @@
+SortedSet{815, 930, 1200, 1745} 815 1745
+next after 10:00: 1200
+PersistentList[930, 1200]
+apple 0.3
+fig 0.9
+pear 0.5

@@ -271,6 +271,17 @@ public sealed class CBindPlanner(FrogBindSettings settings, FrogBindRules rules,
                 narrowCounts.Clear();
             }
         }
+        // A count in bytes after a buffer of wider elements (const float *v, size_t nbytes): a list crosses with its number of
+        // elements, so joining them would tell the library the wrong length, and keeping them apart would let a caller
+        // name more bytes than the list holds. The function is skipped after the other checks, with this reason first.
+        if (ByteCountMismatch(function) is { } mismatch)
+        {
+            (string countName, _) = function.Parameters[mismatch + 1];
+            CType buffer = model.Types.Resolve(function.Parameters[mismatch].TypeSpelling).Pointee!;
+            narrowSkip = $"its count '{countName}' is in bytes, and a List<{ElementOf(buffer)}> crosses with its number of elements: " +
+                $"the library would be told the wrong length ('param {function.Name} {ParameterRuleName(function.Parameters[mismatch].Name, mismatch)} " +
+                $"ref List<{ElementOf(buffer)}>' binds it as it is, at your word)";
+        }
         // A narrow count is left only when the shim is the library (an implementation rule), which wraps every function.
         bool wrapped = function.NeedsWrapper || _implementation is not null;
         string library = wrapped ? ShimLibrary : settings.Library;
@@ -442,6 +453,33 @@ public sealed class CBindPlanner(FrogBindSettings settings, FrogBindRules rules,
     {
         List<string> words = BindNames.Words(name).Select(word => word.ToLowerInvariant()).ToList();
         return words.Count > 0 && (CountWords.Contains(words[^1]) || words.Count > 1 && words[0] is "n" or "num" or "nb");
+    }
+
+    private static readonly HashSet<string> ByteWords = new(StringComparer.Ordinal) { "byte", "bytes", "nbyte", "nbytes" };
+
+    /// <summary>Whether a count is named as a number of bytes: <c>nbytes</c>, <c>size_in_bytes</c>, <c>nByte</c>.</summary>
+    public static bool IsByteCountName(string name) =>
+        BindNames.Words(name).Any(word => ByteWords.Contains(word.ToLowerInvariant()));
+
+    /// <summary>
+    /// The position of a buffer of elements wider than a byte followed by an integer count named in bytes, with no param
+    /// rule on the buffer, or null.
+    /// </summary>
+    private int? ByteCountMismatch(CFunction function)
+    {
+        for (int index = 0; index + 1 < function.Parameters.Count; index++)
+        {
+            CType buffer = model.Types.Resolve(function.Parameters[index].TypeSpelling);
+            (string countName, string countSpelling) = function.Parameters[index + 1];
+            CType count = model.Types.Resolve(countSpelling);
+            if (buffer is { Kind: CTypeKind.Pointer, Depth: 1, Pointee: { Kind: CTypeKind.Scalar } pointee } &&
+                pointee.Scalar is not ("Int8" or "UInt8") &&
+                count is { Kind: CTypeKind.Scalar, IsEnum: false } && count.Scalar is not ("Bool" or "Float" or "Float32") &&
+                IsByteCountName(countName) &&
+                !rules.OfKind("param").Any(rule => rule[0] == function.Name && rule[1] == ParameterRuleName(function.Parameters[index].Name, index)))
+                return index;
+        }
+        return null;
     }
 
     /// <summary>

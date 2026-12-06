@@ -1,0 +1,2 @@
+Float price = 2.9
+Int euros = price

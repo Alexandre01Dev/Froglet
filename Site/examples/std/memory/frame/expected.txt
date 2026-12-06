@@ -1,0 +1,2 @@
+candidates still waiting: 0
+holds bytes: true

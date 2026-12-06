@@ -1,0 +1,3 @@
+// Replaces storage.flet on windows, macos and linux: the same exports, with the same signatures.
+export fun saveFolder(): String { return "a folder the user picks" }
+export fun describe(): String { return "storage.desktop.flet" }

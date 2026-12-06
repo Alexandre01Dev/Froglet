@@ -1,0 +1,23 @@
+enum Tree<T> { Leaf(T), Node(Tree<T>, Tree<T>) }
+
+fun count<T>(tree: Tree<T>): Int {
+    return match (tree) {
+        Tree.Leaf(_) => 1,
+        Tree.Node(left, right) => count(left) + count(right)
+    }
+}
+
+fun leaves<T>(tree: Tree<T>, into: List<T>) {
+    match (tree) {
+        Tree.Leaf(value) => into.add(value)
+        Tree.Node(left, right) => {
+            leaves(left, into)
+            leaves(right, into)
+        }
+    }
+}
+
+var words = Tree.Node(Tree.Leaf("pond"), Tree.Node(Tree.Leaf("lily"), Tree.Leaf("frog")))
+List<String> found = []
+leaves(words, found)
+print(count(words), found)

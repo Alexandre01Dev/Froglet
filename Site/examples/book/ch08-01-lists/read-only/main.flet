@@ -1,0 +1,18 @@
+fun total(values: ReadList<Int>): Int {
+    var sum = 0
+    for (v in values) {
+        sum += v
+    }
+    return sum
+}
+
+fun average(values: ReadList<Number>): Float {
+    var sum = 0.0
+    for (v in values) {
+        sum += Float(v)
+    }
+    return sum / Float(values.length)
+}
+
+List<Int> scores = [12, 7, 30]
+print(total(scores), average(scores))

@@ -1,0 +1,6 @@
+// Public module of demo.words: `import demo.words.{bracket};`
+
+/// Puts `word` between square brackets.
+export fun bracket(word: String): String {
+    return "[" + word + "]";
+}

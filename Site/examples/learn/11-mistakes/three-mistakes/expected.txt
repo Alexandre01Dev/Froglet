@@ -1,0 +1,18 @@
+error FLET1202: Undefined name 'prce'.
+  --> main.flet:4:14
+  |
+4 |     total += prce
+  |              ^^^^
+
+error FLET1224: Operator '+' requires two numbers or two Strings, but found 'String' and 'Int'.
+  --> main.flet:6:7
+  |
+6 | print("Total: " + total)
+  |       ^^^^^^^^^^^^^^^^^
+
+error FLET1204: Undefined function 'prnt'.
+  --> main.flet:7:1
+  |
+7 | prnt(total)
+  | ^^^^
+error: Compilation failed: 3 errors

@@ -1,0 +1,7 @@
+error FLET1274: Record field 'age' is immutable; use 'with' to copy-update it.
+  --> main.flet:3:5
+  |
+3 | ada.age = 38
+  |     ^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

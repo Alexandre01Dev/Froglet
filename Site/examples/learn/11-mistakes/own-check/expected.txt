@@ -1,0 +1,7 @@
+15
+error FLET2011: a price cannot be negative
+  --> main.flet:2:5
+  |
+2 |     assert(price >= 0, "a price cannot be negative")
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Runtime error

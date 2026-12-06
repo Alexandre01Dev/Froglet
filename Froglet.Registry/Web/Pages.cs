@@ -1,7 +1,9 @@
 using Froglet.Packages;
 using Froglet.ProjectSystem;
+using Froglet.ProjectSystem.Bundled;
 using Froglet.Registry.Security;
 using Froglet.Registry.Store;
+using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using static Froglet.Registry.Web.SiteModels;
 
@@ -49,7 +51,8 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
         long versions = await Store.VersionCountAsync(c);
         long downloads = await Store.DownloadTotalAsync(c);
         HomeModel model = new(await ChromeAsync(context), await CardsAsync(recent, c), await CardsAsync(popular, c), Format.Count(packages), Format.Count(versions),
-            Format.Count(downloads));
+            Format.Count(downloads), BundledCards(Bundled.All.OrderBy(package => package.Kind != FletBundledPackageKind.Library).ThenBy(package => package.Owner != "std").Take(HomeBundledCount)),
+            Bundled.All.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), Bundled.FrogletVersion);
         return Show("Froglet packages", "HomePage", model);
     }
 
@@ -71,9 +74,10 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
         string query = context.Request.Query["q"].ToString();
         if (query.Length > 200)
             query = query[..200];
-        List<PackageSummary> hits = await Store.SearchAsync(query, 50, context.RequestAborted);
-        SearchModel model = new(await ChromeAsync(context, query), query, FrogFormat.Count(hits.Count, "package", "packages"),
-            await CardsAsync(hits, context.RequestAborted));
+        // The packages that ship with Froglet first, as /api/v2/search lists them, then the registry's.
+        List<Card> cards = BundledCards(Bundled.Search(query));
+        cards.AddRange(await CardsAsync(await Store.SearchAsync(query, 50, context.RequestAborted), context.RequestAborted));
+        SearchModel model = new(await ChromeAsync(context, query), query, FrogFormat.Count(cards.Count, "package", "packages"), cards);
         return Show("Search " + query, "SearchPage", model);
     }
 
@@ -93,8 +97,10 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
         List<Suggestion> hits = [];
         if (query.Trim().Length > 0)
         {
+            foreach (FletBundledPackage package in Bundled.Search(query).Take(SuggestLimit))
+                hits.Add(new Suggestion(package.Name, Bundled.FrogletVersion, package.Description));
             foreach (PackageSummary hit in await Store.SearchAsync(query, SuggestLimit, context.RequestAborted))
-                if (hit.Latest is not null)
+                if (hit.Latest is not null && hits.Count < SuggestLimit)
                     hits.Add(new Suggestion(hit.Name, hit.Latest, hit.Description ?? ""));
         }
         return Results.Text(SiteUi.ToJson(new Suggestions(query, hits)), "application/json; charset=utf-8");
@@ -102,11 +108,15 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
 
     // ───────────────────────────── package page ─────────────────────────────
 
-    private static readonly string[] TabKeys = ["readme", "code", "versions", "dependencies", "dependents"];
+    private static readonly string[] TabKeys = ["readme", "code", "versions", "dependencies", "dependents", "ai"];
 
     public async Task<IResult> Package(HttpContext context, string name, string? version)
     {
         CancellationToken c = context.RequestAborted;
+        if (Bundled.Find(name) is { } bundled)
+            return await BundledPackage(context, bundled, version);
+        if (BundledPackages.IsToolchainName(name))
+            return await NotFound(context, $"No package '{name}' ships with Froglet {Bundled.FrogletVersion}, and no one else may publish under that name.");
         if (!FletPackageMetadata.IsValidName(name) || (version is not null && !FletPackageMetadata.TryParseVersion(version, out _)))
             return await NotFound(context, "No such package.");
         PackageSummary? package = await Store.PackageAsync(name, c);
@@ -152,6 +162,10 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
             TabOf(self, "dependencies", tab, "package", "Dependencies", entry.Dependencies.Count),
             TabOf(self, "dependents", tab, "link", "Dependents", dependents.Count),
         ];
+        // The AI tab only for a version that carries skills (or when asked by its address).
+        int skills = entry.Ai?.Count ?? 0;
+        if (skills > 0 || tab == "ai")
+            tabs.Add(TabOf(self, "ai", tab, "shield", "AI skills", skills));
         PackageModel model = new(
             chrome, name, shown,
             versions.AsEnumerable().Reverse().Take(50).Select(v => new VersionLink(v.Version, SafeUrl.Path("packages", name, v.Version), v.Yanked)).ToList(),
@@ -166,7 +180,8 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
             tab == "dependents"
                 ? dependents.Select(d => new Dependency(d.Package, SafeUrl.Path("packages", d.Package, d.Version), d.Range, d.Version)).ToList()
                 : [],
-            meta);
+            meta,
+            tab == "ai" ? await AiTabAsync(name, shown, c) : null);
         RunPage? run = readme is not null && HasRunnable(readme) && registry.Run is { } host && RunOrigins.For(context, registry.Options) is { } frames
             ? new RunPage(host, frames + host.Base)
             : null;
@@ -180,6 +195,47 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
     private static Tab TabOf(string self, string key, string current, string icon, string label, int? count) =>
         new(key, label, icon, count is { } n ? n.ToString(System.Globalization.CultureInfo.InvariantCulture) : "",
             self + (key == "readme" ? "" : "?tab=" + key), key == current);
+
+    // ───────────────────────────── AI tab ─────────────────────────────
+
+    /// <summary>
+    /// The AI tab: each skill of the version as the registry reviewed it at publication (Docs/FROGPKG.md, AI skills).
+    /// Everything the publisher wrote stays text; the difference with the previous version comes as typed lines.
+    /// </summary>
+    private async Task<AiTab> AiTabAsync(string name, string version, CancellationToken c)
+    {
+        IReadOnlyList<AiSkillView> views = await registry.AiSkillsAsync(name, version, c);
+        string api = SafeUrl.Path("api", "v2", "packages", name, version, "ai");
+        return new AiTab(views.Select(view =>
+        {
+            List<AiFindingRow> findings = [];
+            if (view.Review.ValueKind == JsonValueKind.Object && view.Review.TryGetProperty("findings", out JsonElement found) &&
+                found.ValueKind == JsonValueKind.Array)
+            {
+                foreach (JsonElement finding in found.EnumerateArray())
+                {
+                    findings.Add(new AiFindingRow(Text(finding, "code"), Text(finding, "severity"),
+                        finding.TryGetProperty("line", out JsonElement line) && line.TryGetInt32(out int number)
+                            ? number.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                            : "?",
+                        Text(finding, "why"), Text(finding, "excerpt")));
+                }
+            }
+            string reviewer = view.Review.ValueKind == JsonValueKind.Object
+                ? $"{Text(view.Review, "reviewer")}/{Text(view.Review, "version")}"
+                : "";
+            return new AiSkillCard(view.Name, view.Origin, view.Sha256, Truncate.Middle(view.Sha256), view.Description,
+                string.Join(", ", view.AppliesTo), reviewer,
+                findings.Count(finding => finding.Severity == "flagged").ToString(System.Globalization.CultureInfo.InvariantCulture), findings,
+                view.Quarantined, view.QuarantineReason ?? "", view.Reports.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                view.PreviousVersion ?? "", (view.Diff ?? []).Select(line => new AiDiffRow(line.Kind, line.Text)).ToList(),
+                SafeUrl.Path("api", "v2", "packages", name, version, "ai", view.Name),
+                $"frog ai enable {name}/{view.Name}");
+        }).ToList(), api + "/<skill>/report", "{\"reason\": \"…\"}");
+    }
+
+    private static string Text(JsonElement element, string property) =>
+        element.TryGetProperty(property, out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
 
     // ───────────────────────────── code tab ─────────────────────────────
 
@@ -336,6 +392,8 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
     public async Task<IResult> Publisher(HttpContext context, string name)
     {
         CancellationToken c = context.RequestAborted;
+        if (FletPackageNaming.IsLanguageOwner(name))
+            return await ToolchainOwner(context, name);
         if (!FrogRegistryTokens.IsValidOwner(name) || await Store.UserAsync(name, c) is not { Disabled: false } user)
             return await NotFound(context, $"There is no publisher '{name}'.");
         List<PackageSummary> packages = await Store.PackagesOfAsync(user.Id, c);

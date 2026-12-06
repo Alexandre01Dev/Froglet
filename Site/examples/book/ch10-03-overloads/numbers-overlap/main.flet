@@ -1,0 +1,7 @@
+fun half(value: Int): Int {
+    return value / 2
+}
+
+fun half(value: Float): Float {
+    return value / 2.0
+}

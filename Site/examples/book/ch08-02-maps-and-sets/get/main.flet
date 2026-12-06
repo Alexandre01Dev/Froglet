@@ -1,0 +1,12 @@
+Map<String, Int> stock = {apples: 12, pears: 4}
+
+print(stock.get("kiwis", 0), stock.get("pears", 0))
+
+Int? found = stock.get("kiwis")
+print("found: ${found}")
+if (found == null) {
+    print("no kiwis")
+}
+
+Int count = stock.get("apples") ?? 0
+print(count + 1)

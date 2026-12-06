@@ -1,0 +1,9 @@
+async fun save(): Int {
+    return 1
+}
+
+fun quit() {
+    save()        // a Future nobody awaits: a warning in gradual code, an error in strict code
+}
+
+quit()

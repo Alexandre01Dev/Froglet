@@ -1,0 +1,7 @@
+{
+  "id": "std/core/int-fails",
+  "expectExit": 2,
+  "expectCodes": [
+    "FLET2009"
+  ]
+}

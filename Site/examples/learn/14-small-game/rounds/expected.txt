@@ -1,0 +1,15 @@
+Round 1
+  50 is too high.
+  25 is too low.
+  37 is right!
+Round 2
+  50 is too low.
+  75 is too low.
+  88 is too high.
+  82 is right!
+Round 3
+  50 is too high.
+  20 is too high.
+  10 is too high.
+  Not found: the number was 5
+Tries in the rounds won: 7

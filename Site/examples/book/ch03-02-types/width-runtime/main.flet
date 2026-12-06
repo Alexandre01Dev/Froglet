@@ -1,0 +1,2 @@
+UInt8 alpha = 200
+UInt8 sum = alpha + alpha               // 400 does not fit: refused when it is stored

@@ -1,0 +1,9 @@
+tortoise step 1
+hare step 1
+tortoise step 2
+tortoise arrived
+hare step 2
+race: the tortoise is in
+hare step 3
+hare arrived
+race: both are in

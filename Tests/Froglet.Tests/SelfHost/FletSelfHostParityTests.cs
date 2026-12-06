@@ -36,6 +36,7 @@ public sealed class FletSelfHostParityTests
         { "unterminated-comment", "var x = 1;\n/* unterminated comment" },
         { "missing-separator", "var a = 1 var b = 2" },
         { "empty-grouped-import", "import a.b.{};\nimport c.{d, e};\nimport f.*;" },
+        { "multiline-grouped-import", "import a.b.{\n    c,\n    d,\n};\nimport e.{f\n  , g};\nimport h.{\r\n\r\n};\nimport i.{\n  j\n  k\n};\nimport l.{\n  m," },
         { "class-member-errors", "class A { 1 + 2; fun f() {} var x = 3 }" },
         { "record-keyword-field", "record R { on: Int, x: Int y: String }" },
         { "enum-errors", "enum E { A(Int, String), B C, fun }" },
@@ -45,6 +46,7 @@ public sealed class FletSelfHostParityTests
         { "using-without-initializer", "using (var r) { }" },
         { "missing-block", "if (x) y = 1;\nwhile (true) break;\nfor (i in 0..10 step 2) continue;" },
         { "assignment-target", "f() = 3; a.b = 4; a[1] = 5; (x) = 6;" },
+        { "extern-list-count", "extern \"z\" {\n    fun crc(seed: UInt32, bytes: List<UInt8> count UInt32): UInt32\n    fun adler(bytes: List<UInt8> count CULong = [], n: Int): CULong\n    fun bad(bytes: List<UInt8> count)\n}\nextern \"z\" fun one(xs: List<Int32> count Int16, ref out: List<UInt8> count UInt8): Int\nfun notExtern(xs: List<UInt8> count UInt32) {}" },
         { "annotated-extern-block", "@platform(linux)\n@deprecated\nextern \"m\" {\n    fun cos(x: Float): Float\n}\n@platform(windows)\nexport extern \"m\" { fun sin(x: Float): Float }\n@platform(linux)\nextern \"m\" fun tan(x: Float): Float" },
         { "c-style-casts", "var a = (Int) x; var b = (Enemy) thing; var c = (List<Int>) items; var d = (a) - b;" },
         { "nullable-twice", "var x: Int?? = null;" },
@@ -154,7 +156,7 @@ public sealed class FletSelfHostParityTests
     }
 
     /// <summary>How many shards <see cref="EveryTestLiteralLexesAndParsesAsInCSharp"/> splits the literal corpus into.</summary>
-    private const int LiteralShards = 4;
+    internal const int LiteralShards = 4;
 
     public static TheoryData<int> LiteralShardIndexes => [.. Enumerable.Range(0, LiteralShards)];
 
@@ -263,7 +265,7 @@ public sealed class FletSelfHostParityTests
     /// only through UTF-8 (Host/Chars.flet, GAPS.md §1), where a lone surrogate is U+FFFD, so the port cannot print it
     /// either. The token's kind, position and length are still compared as they are.
     /// </summary>
-    private static string ThroughUtf8(string dump) => Encoding.UTF8.GetString(Encoding.UTF8.GetBytes(dump));
+    internal static string ThroughUtf8(string dump) => Encoding.UTF8.GetString(Encoding.UTF8.GetBytes(dump));
 
     /// <summary>Dumps every file with both compilers, in both modes, and fails on the first files that differ.</summary>
     private static void AssertParity(IReadOnlyList<string> files, string directory) =>
@@ -396,100 +398,10 @@ public sealed class FletSelfHostParityTests
         return (start > 0 ? "..." : "") + line[start..end] + (end < line.Length ? "..." : "");
     }
 
-    /// <summary>
-    /// A call of Driver.flet's runList, compiled next to it, and the host it was compiled on. Compiling the port takes
-    /// seconds, far longer than a small test's run, and gives the same module every time: it is compiled once per test
-    /// run, the first time a test needs it, and every run gets a virtual machine of its own on this module and host.
-    /// </summary>
-    private static readonly Lazy<(FletHost Host, BytecodeModule Module)> SelfHostProgram =
-        new(CompileSelfHost, LazyThreadSafetyMode.ExecutionAndPublication);
+    private static long RunSelfHost(string listPath, string mode, out string output) =>
+        FletSelfHostPaths.RunDriver("runList", [FletValue.FromString(listPath), FletValue.FromString(mode)], out output);
 
-    private static (FletHost Host, BytecodeModule Module) CompileSelfHost()
-    {
-        string selfHost = Path.Combine(RepositoryRoot(), "Tools", "FletSelfHost");
-        string driverPath = Path.Combine(selfHost, "parity_driver.flet");
-        string source = "import Driver.{runList};\n\nfun parity(listPath: String, mode: String): Int {\n" +
-            "    return runList(listPath, mode);\n}\n";
-        FletHost host = new FletHostBuilder()
-            .AddModule(new StandardFletModule(RunOutput.Instance), exposeGlobally: true)
-            .AllowNativeLibraries()
-            .Build();
-        FletCompilationResult compilation = FletCompilation.Create(source, driverPath).Compile(host);
-        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
-        return (host, compilation.Module!);
-    }
+    private static void DeleteDirectory(string directory) => FletSelfHostPaths.DeleteDirectory(directory);
 
-    /// <summary>Runs Driver.flet's runList on a new virtual machine of <see cref="SelfHostProgram"/>.</summary>
-    private static long RunSelfHost(string listPath, string mode, out string output)
-    {
-        (FletHost host, BytecodeModule module) = SelfHostProgram.Value;
-        StringWriter writer = new();
-        using RunOutput.Scope capture = RunOutput.CaptureInto(writer);
-        using FletVirtualMachine machine = new(module, host);
-        // No instruction budget, as `frog run` gives none: the corpus runs to hundreds of millions of instructions.
-        FletExecutionOptions unlimited = new() { InstructionBudget = long.MaxValue };
-        FletExecutionResult initialization = machine.Execute(unlimited);
-        Assert.True(initialization.IsSuccess, initialization.Error?.ToString());
-        FletExecutionResult call = machine.InvokeFunction(
-            "parity", [FletValue.FromString(listPath), FletValue.FromString(mode)], unlimited);
-        output = writer.ToString();
-        Assert.True(call.IsSuccess, call.Error?.ToString() + output);
-        return call.Value.AsInteger();
-    }
-
-    /// <summary>
-    /// What the shared host's <c>print</c> writes to: the writer of the run going on in the current thread or async flow
-    /// (<see cref="CaptureInto"/>), so that runs going on at once each keep their own output, as when each had a host of
-    /// its own. Output outside a run is dropped.
-    /// </summary>
-    private sealed class RunOutput : TextWriter
-    {
-        public static readonly RunOutput Instance = new();
-        private static readonly AsyncLocal<TextWriter?> Current = new();
-
-        public override Encoding Encoding => Encoding.UTF8;
-
-        public override void Write(char value) => Current.Value?.Write(value);
-
-        public override void Write(string? value) => Current.Value?.Write(value);
-
-        public override void Write(char[] buffer, int index, int count) => Current.Value?.Write(buffer, index, count);
-
-        public static Scope CaptureInto(TextWriter writer)
-        {
-            TextWriter? previous = Current.Value;
-            Current.Value = writer;
-            return new Scope(previous);
-        }
-
-        public readonly struct Scope(TextWriter? previous) : IDisposable
-        {
-            public void Dispose() => Current.Value = previous;
-        }
-    }
-
-    /// <summary>
-    /// Removes a temporary directory without letting a failure hide the test's own: a run that stopped between an
-    /// fopen and its fclose leaves a file open in this process.
-    /// </summary>
-    private static void DeleteDirectory(string directory)
-    {
-        try
-        {
-            Directory.Delete(directory, recursive: true);
-        }
-        catch (IOException)
-        {
-        }
-    }
-
-    private static string RepositoryRoot()
-    {
-        for (DirectoryInfo? directory = new(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
-        {
-            if (File.Exists(Path.Combine(directory.FullName, "Froglet.sln")))
-                return directory.FullName;
-        }
-        throw new InvalidOperationException("The repository root was not found above the test assembly.");
-    }
+    private static string RepositoryRoot() => FletSelfHostPaths.RepositoryRoot();
 }

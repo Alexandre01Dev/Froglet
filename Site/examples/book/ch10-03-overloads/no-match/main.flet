@@ -1,0 +1,9 @@
+fun describe(value: Int): String {
+    return "the number ${value}"
+}
+
+fun describe(value: String): String {
+    return "the word ${value}"
+}
+
+print(describe(2.5))

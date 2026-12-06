@@ -15,7 +15,7 @@ the product: accounts, signed packages, a site, docs, and a storage that grows f
 |---|---|
 | Readers | Home (search, recently updated, most downloaded), package pages (README rendered safely, versions, dependencies, dependents, capabilities and what changed since the previous version, the terminal commands it provides with the `frog tool install` line and their sandbox (`ffi` marked « native code », which asks before it runs), licence, upstream, size, SHA-256, signature, yanked and cooldown state), publisher pages (verified badge, signing keys, packages) |
 | Docs | each version's **documentation package** (`docs/` in the archive: `frogdoc.json`, Markdown pages, `api.json`, examples), validated at publish time and shown by the registry: guide pages, the API by module with links between symbols, a search, the examples |
-| AI agents | `/llms.txt` for the registry, `/docs/<p>/llms.txt` per package, and per version `llms.txt`, each page's `.md`, `api.json` as shipped and `api.md` |
+| AI agents | `/llms.txt` for the registry, `/docs/<p>/llms.txt` per package, and per version `llms.txt`, each page's `.md`, `api.json` as shipped and `api.md`; the packages' [AI skills](#ai-skills), reviewed, served as plain text, reportable |
 | Publishers | Accounts, API tokens with scopes (`publish`, `yank`, `keys`, `read`), an optional list of packages (`acme.*` for an owner's) and an expiry; Ed25519 signing keys; owners; yank and restore |
 | `frog` | Protocol v1 unchanged (any frog speaks to frogpkg), plus `frog key`, `frog yank`, signed `frog publish`, signatures checked and pinned in `frog.lock`, `frog doc --json` |
 | Operators | One binary, SQLite or Postgres, disk or any S3 bucket, a static mirror of v1 for a CDN, backups, jobs shared by every node, health and readiness routes; a private mode where reading needs a token (`--private`) |
@@ -201,6 +201,26 @@ commands' names. The page's « what changed » lists commands added or removed a
 capabilities and docs status; dependents; `POST …/{version}/yank` and `…/unyank` (scope `yank`, owner); publisher
 details with their keys; `POST /api/v2/me/keys` (scope `keys`). Discovery: `GET /.well-known/frogpkg.json`.
 
+## Packs
+
+A pack (Docs/PACKAGES.md, "Packs") is stored as kind `froglet-pack`; a package keeps the kind its first version had.
+Its index entry carries `"kind": "pack"`, and its members are its `dependencies`, so an older frog installs them.
+Before storing one the registry runs the same checks as `frog publish` (`Froglet.Packages/FrogPackRules.cs`): no
+`.flet` or native file in the archive; each member published under the name written (an alias is refused), with a
+version its range takes that is not yanked; the members resolvable together; the pack's `capabilities` line covering
+everything they bring. A refusal is a 400 that says which member and why.
+
+What the page needs, in `GET /api/v2/packages/{name}`:
+
+* `pack` (null for a library): what the latest version brings today, `{version, capabilities, members, brings,
+  error}`. Each member is `{name, range, resolved}`, `resolved` being `{name, version, kind, capabilities, signer,
+  owner, publisher, yanked, young}` for the newest version its range takes (`young`: published within the cooldown,
+  so `frog add` asks before taking it); `brings` lists, in the same form, what the members depend on in turn; `error`
+  says why the members no longer resolve together, and nothing is resolved then.
+* each version's `members` (null for a library): `{name, range}` as that version's manifest asks.
+* `GET /api/v2/packages/{name}/dependents` gives each dependent's `kind`, so a member's page can list the packs that
+  bring it apart from the libraries that use it; search hits carry `kind: "pack"` for a pack.
+
 ## Documentation packages
 
 A library's docs travel in its archive under `docs/` (`Froglet.Packages/FrogDocPackage.cs`):
@@ -325,6 +345,53 @@ On the reader's side, `frog login https://pkg.example.com` stores the token for 
 the registry under `registries` (PACKAGES.md, [Private libraries](PACKAGES.md#private-libraries)). `frog registry
 serve --private` gives the same to a folder registry served by frog itself, with tokens of `--scope read`.
 
+## AI skills
+
+A package may carry AI skills (`ai-skills/*.md`): text an AI coding agent reads to use it. They are untrusted
+third-party text, so frogpkg checks them, shows them and lets readers report them; frog keeps them off in a project
+until the user reads and enables one ([PACKAGES.md, AI skills](PACKAGES.md#ai-skills)).
+
+**At publish.** The registry runs the same checks as `frog publish` (`FrogAiSkills.Review`, rules version 1),
+with the package's upstreams, repository and the registry's own address as the hosts a skill may link to, and makes
+the generated skill again from the archive's `docs/api.json` (FAI030 when the copy differs). A refused skill refuses
+the publish: 400 with each code and line, and an `ai-refused` entry in the audit log
+(`<name>@<version>`, `<path>:<code>@<line> …`). A published version's review — origin (`generated` or
+`hand-written`), SHA-256, description, globs, every finding with its severity — is stored with it
+(`skill_reviews`), and the v1 index gains an optional `ai` list per version:
+`[{"name", "origin", "sha256", "findings", "quarantined"}]`. Older clients ignore it.
+
+**Visible.** `GET /api/v2/packages/{name}/{version}/ai` lists the skills with their review, whether they are held
+back and why, the number of reports, and — when the previous version had a skill of that name with other bytes —
+that version and the difference as typed lines (`[{"kind": "added"|"removed"|"context", "text"}]`). `GET /api/v2/packages/{name}/{version}/ai/{skill}` serves a skill's text as
+`text/plain; charset=utf-8` with `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none';
+sandbox`: read as its bytes, never rendered. The package page has an "AI skills" tab for a version with skills (`?tab=ai`, Web/Ui/ai.fletx): each skill's origin, hash, findings, quarantine and reports, the difference with the previous version as coloured lines, a link to its text and the `frog ai enable` command; the publisher's words are text, never markup.
+
+**Reports.** `POST /api/v2/packages/{name}/{version}/ai/{skill}/report` with `{"reason": "…"}` (1 to 500
+characters) and any account's token. Refused to the package's owners (403), once per account and skill (409), 10 a
+day per account (429), and counted against the address's API write limit. Answers 201
+`{"reported": true, "quarantined": …}`.
+
+**Quarantine.** Three reports since the skill was last released hold it back automatically when they come from three
+distinct accounts, each at least 7 days old when it reported, none an owner of the package, from three distinct
+addresses. A held skill is marked `quarantined` in the index; frog disables it in every project and refuses to enable
+it, until an administrator reviews it and releases it or leaves it held. The owners (the owner account, or the
+organisation's members) are notified when a skill is held back or released: `GET /api/v2/me/notifications`
+(frogpkg sends no mail).
+
+**Administrators.**
+
+```
+frogpkg admin ai quarantine <name>@<version>/<skill> --reason <text>   # hold a skill back directly
+frogpkg admin ai release <name>@<version>/<skill>                       # release it
+frogpkg admin ai reports [--package <name>]                             # the reports, newest first
+frogpkg admin ai held                                                   # every skill held back
+frogpkg admin ai refusals                                               # publishes refused by the checks
+```
+
+Each action is in the audit log (`ai-report`, `ai-quarantine`, `ai-release`). A publisher who contests a refusal
+writes to the administrators with the package, version, code and line; frog applies the same rules locally, so
+there is no per-package exemption: a false positive is fixed in the rules, for every package, in a new release.
+
 ## Security
 
 The registry takes archives from publishers it does not trust and serves pages to readers who trust it: class A in
@@ -343,6 +410,7 @@ the project's rules. What guards each surface, and the tests that hold it (`Test
 | Names | reserved names and prefixes, owners only, confusable names refused to others | `SignatureAndNameTests` |
 | Owners | owner.name published by its owner or members; language, reserved and look-alike owners refused; aliases one step, never published under nor depended on; an organisation keeps an admin; domain badge only once verified | `OwnerTests`, `FrogOwnerNameTests`, mutants M89 to M113 |
 | Limits | publishes counted per address before the token is read, and per account; Kestrel limits on bodies, forms, headers | `WebSecurityTests`, `ArchiveSecurityTests` |
+| AI skills | text only, checked by frog's rules on raw, folded and decoded text (two families refused, the rest flagged), the generated skill made again, served as sandboxed plain text, reports limited and counted only from distinct, aged, non-owner accounts and addresses | `AiSkillCheckTests`, `AiSkillFuzzTests` (bypasses: look-alike letters, split words, Markdown tricks, nested encodings), `AiSkillGuardTests`, `AiSkillProjectTests`, `AiSkillRegistryTests` |
 
 Fuzzing: `FuzzTests` mutate archives, package JSON, the lock, the token file, the signature header, Markdown and the
 publish route from fixed seeds (`FROGPKG_FUZZ_ITERATIONS` raises the count). It found two defects of the archive
@@ -354,7 +422,7 @@ reader that the existing tests had not, now fixed with regression tests.
 |---|---|
 | Options, command line | `Froglet.Registry/RegistryOptions.cs`, `Program.cs` |
 | Routes (v1, v2, site, docs), Kestrel limits | `RegistryApp.cs` |
-| Publish, tokens, keys, names, yank, the v1 index | `RegistryService.cs` |
+| Publish, tokens, keys, names, yank, the v1 index, what a pack brings (`PackContentsAsync`) | `RegistryService.cs`; the pack rules `Froglet.Packages/FrogPackRules.cs` |
 | Store (SQLite and Postgres, one SQL), every query | `Store/RegistryDb.cs`, `Store/Repository.cs` |
 | Blobs (disk, S3 with SigV4) | `Store/Blobs.cs` |
 | Docs jobs: documentation packages rendered, search, llms.txt | `Docs/DocBuilder.cs`; the package format `Froglet.Packages/FrogDocPackage.cs` |
@@ -363,3 +431,4 @@ reader that the existing tests had not, now fixed with regression tests.
 | HTML and Markdown safety, passwords, secrets | `Security/` |
 | Signatures, the doc model (shared with frog) | `Froglet.Packages/FrogSignatures.cs`, `FrogDocModel.cs` |
 | `frog doc`, `frog key`, `frog yank` | `Tools/FrogCli/Cli.Registry.cs` |
+| AI skills: reviews, reports, quarantine, notifications | `RegistryService.AiSkills.cs`, `RegistryApp.AiSkills.cs`, `Store/Repository.AiSkills.cs`; the checks `Froglet.Packages/FrogAiSkills.cs`, `FrogAiRules.cs` |

@@ -1,0 +1,4 @@
+fun one(): Int {
+    return 1;
+}
+print(one());

@@ -1,0 +1,7 @@
+error FLET1205: Function 'area' expects 2 argument(s), but received 1.
+  --> main.flet:4:7
+  |
+4 | print(area(2.0))
+  |       ^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1205 shows why, with an example and its fix.

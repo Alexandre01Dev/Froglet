@@ -1,0 +1,6 @@
+schema hash true
+Join(Player(7, Kat, Vec2(1.5, -3), 100, Blue)) - 42 bytes in Binary, 85 in Json
+Move(7, Vec2(2, -2.5)) - 38 bytes in Binary, 29 in Json
+Chat(Kat, ribbit) - 33 bytes in Binary, 25 in Json
+Leave(7) - 19 bytes in Binary, 11 in Json
+FLET3302

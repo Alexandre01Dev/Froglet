@@ -1,0 +1,14 @@
+Bool ready = true
+print(ready && false, ready || false, !ready)
+print(1 == 1.0, "1" == 1, 2 < 3.5)      // numbers compare by value; other kinds are never equal
+
+// In a condition, these values count as false; every other value counts as true.
+var values = [false, null, 0, 0.0, "", [], {}, "0", [0]]
+for (value in values) {
+    if (value) {
+        print(value, "is truthy")
+    } else {
+        print(value, "is falsy")
+    }
+}
+print(0 || "default", 2 && 3)           // && and || always give a Bool

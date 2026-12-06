@@ -1,0 +1,1 @@
+{ "id": "reference/items/interfaces/missing-method", "expectCodes": ["FLET1426"], "expectExit": 1 }

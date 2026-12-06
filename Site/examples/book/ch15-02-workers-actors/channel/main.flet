@@ -1,0 +1,20 @@
+// A worker sends values as it makes them; the parent reads them as they come.
+fun produce(out: WorkerChannel<Int>, count: Int) {
+    for (i in 1..count + 1) {
+        out.sendBlocking(i * i)
+    }
+    out.close()
+}
+
+fun main() {
+    var squares = WorkerChannel<Int>(capacity: 4)
+    var worker = Worker.spawn(produce, squares, 5)
+    var total = 0
+    for await (n in squares) {
+        total += n
+    }
+    await worker.join()
+    print("sum of the first five squares:", total)
+}
+
+main().detach()

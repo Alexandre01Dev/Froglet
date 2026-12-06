@@ -1,0 +1,16 @@
+// project.pad — a pack: no code, only the packages it brings (Docs/PACKAGES.md, "Packs").
+pack demo.toolkit {
+    version     = "1.0.0"
+    froglet     = "0.1"
+    description = "Words, banners and counting, in one line of a project"
+    license     = "MIT"
+
+    // What everything it brings may use, members' own dependencies included: nothing here.
+    // A member that later wants more is refused at install until a new version of the pack declares it.
+
+    packages {
+        demo.words  = "^1.0.0"
+        demo.banner = "^1.0.0"
+        demo.count  = "^1.0.0"
+    }
+}

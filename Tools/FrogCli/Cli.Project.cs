@@ -128,17 +128,20 @@ internal sealed partial class Cli
 
     private static readonly Dictionary<string, (string Usage, string[] Text)> CommandHelp = new(StringComparer.Ordinal)
     {
-        ["new"] = ("new [<name>] [--kind app|lib|game|site|language] [options…]",
+        ["new"] = ("new [<name>] [--kind app|lib|game|site|pack|language] [options…]",
         [
             "Creates a project in a new folder: a manifest, main.flet, a module with its test,",
             "a README and a .gitignore. It runs with frog run and passes frog test as created.",
             "Without a name, in a terminal, it asks its questions one by one (each with a",
             "default: Enter takes it) and prints the command line that makes the same project.",
+            "The name is owner.name (frog new ada.weather makes the folder weather); a single",
+            "word is a name from before owners, still read, and also the folder's name.",
             "",
             $"app       {FrogTemplates.Summary(FrogTemplateKind.App)} (default)",
             $"lib       {FrogTemplates.Summary(FrogTemplateKind.Lib)} (or --lib)",
             $"game      {FrogTemplates.Summary(FrogTemplateKind.Game)}",
             $"site      {FrogTemplates.Summary(FrogTemplateKind.Web)} (--template web)",
+            $"pack      {FrogTemplates.Summary(FrogTemplateKind.Pack)}",
             "language  a language package for editors (.froglet/languages/<name>)",
             "",
             "Every question is also an option, for scripts and CI:",
@@ -148,7 +151,7 @@ internal sealed partial class Cli
             "  --forbid net,process         what neither it nor its dependencies may use",
             "  --license <spdx> | none      MIT by default",
             "  --description \"…\"            one sentence",
-            "  --dep <package>[@range]      a package to add with frog add (repeatable)",
+            "  --dep owner.name[@range]     a package to add with frog add (repeatable)",
             "  --extension .ext             a language package's file extension",
             "  --wizard                     ask the questions even with a name or no terminal",
             "  --json                       print what was made as JSON",
@@ -171,7 +174,7 @@ internal sealed partial class Cli
             "  frog config set license Apache-2.0",
             "  frog config set targets vm,native",
             "  frog config add forbid net        frog config remove forbid net",
-            "  frog config add dependencies json@^1.2.0   (runs frog add: its checks apply)",
+            "  frog config add dependencies frogengine.gpu@^1.2.0   (runs frog add: its checks apply)",
             "  frog config add languages toy     (runs frog new language's template)",
             "  frog config unset platforms",
             "  frog config apply < changes.json  (the window's changes, applied together)",
@@ -550,10 +553,11 @@ internal sealed partial class Cli
             $"--json prints api.json alone (frog-docs' model, {FrogDocModel.Schema}).",
             "frog doc std.dom prints a package that ships with Froglet, offline.",
         ]),
-        ["bundled"] = ("bundled list [--json]",
+        ["bundled"] = ("bundled list [--json] | bundled export --output DIR",
         [
             "The packages that ship with Froglet (std.*, froglet.*): nothing to install, nothing to",
             "pin but the toolchain. frog add std.x explains one, frog doc std.x prints it.",
+            "export writes bundled.json (frog-bundled/1) and every package's files into an empty folder.",
         ]),
         ["key"] = ("key generate | show | register [--label text] [--key file]",
         [

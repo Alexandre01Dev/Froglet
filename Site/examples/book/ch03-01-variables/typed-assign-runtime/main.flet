@@ -1,0 +1,4 @@
+var anything = 41        // no type
+anything = "forty-two"
+Int answer = anything    // checked here, when the value arrives
+print(answer)

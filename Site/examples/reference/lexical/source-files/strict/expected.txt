@@ -1,0 +1,7 @@
+error FLET1801: An if expression condition must be Bool in strict code, but found 'Any'.
+  --> main.flet:5:11
+  |
+5 | print(if (lives) "alive" else "game over")
+  |           ^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

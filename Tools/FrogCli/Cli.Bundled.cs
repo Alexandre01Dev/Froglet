@@ -109,32 +109,23 @@ internal sealed partial class Cli
         return 0;
     }
 
-    /// <summary><c>frog bundled list [--json]</c>: every package that ships with this toolchain.</summary>
+    /// <summary>
+    /// <c>frog bundled list [--json]</c>: every package that ships with this toolchain.
+    /// <c>frog bundled export --output DIR</c>: <c>DIR/bundled.json</c> (format <c>frog-bundled/1</c>) and every
+    /// package's files under <c>DIR/&lt;package&gt;/</c> (manifest, README, contracts, sources), for tools that read
+    /// the catalog without running frog (Docs/DESIGN-BUNDLED-PACKAGES.md §7.1).
+    /// </summary>
     private int BundledCommand()
     {
         string verb = _args.Positionals.FirstOrDefault() ?? "list";
+        if (verb == "export")
+            return BundledExport();
         if (verb != "list")
-            throw new CliUsageException($"frog bundled has one command: list (not '{verb}').");
+            throw new CliUsageException($"frog bundled has two commands: list and export (not '{verb}').");
 
         if (_args.Flag("json"))
         {
-            JsonArray packages = [];
-            foreach (FletBundledPackage package in BundledCatalog.Packages)
-            {
-                packages.Add(new JsonObject
-                {
-                    ["name"] = package.Name,
-                    ["kind"] = package.Kind.ToString().ToLowerInvariant(),
-                    ["description"] = package.Description,
-                    ["modules"] = new JsonArray([.. package.Modules.Select(module => (JsonNode)module)]),
-                    ["aliases"] = new JsonArray([.. package.Aliases.Select(alias => (JsonNode)alias)]),
-                    ["capabilities"] = new JsonArray([.. package.Capabilities.Select(capability => (JsonNode)capability)]),
-                    ["platforms"] = new JsonArray([.. package.Platforms.Select(platform => (JsonNode)platform)]),
-                });
-            }
-
-            JsonObject document = new() { ["froglet"] = FrogVersion.Text, ["packages"] = packages };
-            _out.Line(document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            _out.Line(BundledDocument(withFiles: false).ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
             return 0;
         }
 
@@ -146,6 +137,63 @@ internal sealed partial class Cli
                       Terminal.Truncate(package.Description, Math.Max(16, _out.Width - nameWidth - 4)));
         }
 
+        return 0;
+    }
+
+    /// <summary>The catalog as JSON: the Froglet release and each package (with its files' paths when asked).</summary>
+    private static JsonObject BundledDocument(bool withFiles)
+    {
+        JsonArray packages = [];
+        foreach (FletBundledPackage package in BundledCatalog.Packages)
+        {
+            JsonObject entry = new()
+            {
+                ["name"] = package.Name,
+                ["kind"] = package.Kind.ToString().ToLowerInvariant(),
+                ["description"] = package.Description,
+                ["license"] = package.License,
+                ["keywords"] = new JsonArray([.. package.Keywords.Select(keyword => (JsonNode)keyword)]),
+                ["modules"] = new JsonArray([.. package.Modules.Select(module => (JsonNode)module)]),
+                ["aliases"] = new JsonArray([.. package.Aliases.Select(alias => (JsonNode)alias)]),
+                ["capabilities"] = new JsonArray([.. package.Capabilities.Select(capability => (JsonNode)capability)]),
+                ["platforms"] = new JsonArray([.. package.Platforms.Select(platform => (JsonNode)platform)]),
+            };
+            if (withFiles)
+                entry["files"] = new JsonArray([.. package.Files.Order(StringComparer.Ordinal).Select(path => (JsonNode)path)]);
+            packages.Add(entry);
+        }
+
+        JsonObject document = [];
+        if (withFiles)
+            document["format"] = "frog-bundled/1";
+        document["froglet"] = FrogVersion.Text;
+        document["packages"] = packages;
+        return document;
+    }
+
+    /// <summary><c>frog bundled export --output DIR</c>: refuses a folder that holds anything already.</summary>
+    private int BundledExport()
+    {
+        string folder = Path.GetFullPath(_args.Value("output") ?? throw new CliUsageException("frog bundled export needs --output DIR."));
+        if (Directory.Exists(folder) && Directory.EnumerateFileSystemEntries(folder).Any())
+            throw new CliUsageException($"{folder} is not empty: frog bundled export writes into an empty or new folder.");
+        Directory.CreateDirectory(folder);
+        int files = 0;
+        foreach (FletBundledPackage package in BundledCatalog.Packages)
+        {
+            foreach (string path in package.Files)
+            {
+                // Paths come from the catalog's own resources, checked when it was read (no '..', no empty segment).
+                string target = Path.Combine(folder, package.Name, path.Replace('/', Path.DirectorySeparatorChar));
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.WriteAllText(target, BundledCatalog.ReadFile(package.Name, path) ?? "");
+                files++;
+            }
+        }
+
+        File.WriteAllText(Path.Combine(folder, "bundled.json"),
+            BundledDocument(withFiles: true).ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
+        _out.Line($"Exported {BundledCatalog.Packages.Count} packages ({files} files) of Froglet {FrogVersion.Text} to {folder}.");
         return 0;
     }
 

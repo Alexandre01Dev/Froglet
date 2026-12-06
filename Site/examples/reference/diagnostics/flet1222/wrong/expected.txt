@@ -1,0 +1,7 @@
+error FLET1222: A break statement can only be used inside a loop.
+  --> main.flet:1:1
+  |
+1 | break;
+  | ^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1222 shows why, with an example and its fix.

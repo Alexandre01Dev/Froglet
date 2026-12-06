@@ -1,0 +1,3 @@
+handler starts: map.json
+emit returned
+loaded map.json 800

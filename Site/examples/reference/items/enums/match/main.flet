@@ -1,0 +1,11 @@
+enum Load { Idle, Ready(Int), Failed(String) }
+
+fun describe(l: Load): String {
+    return match (l) {
+        Load.Idle => "idle",
+        Load.Ready(n) => "ready, ${n}",
+        Load.Failed(why) => "failed: " + why
+    }
+}
+
+print(describe(Load.Idle), describe(Load.Ready(3)), describe(Load.Failed("disk")))

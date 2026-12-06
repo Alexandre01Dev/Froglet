@@ -161,6 +161,12 @@ internal sealed class NativeBinary : IDisposable
         SegmentHeap
     }
 
+    /// <summary>
+    /// A binary built elsewhere — a Rust or C++ counterpart — that speaks the same protocol but has no counted
+    /// build: its allocation is not measured.
+    /// </summary>
+    internal static NativeBinary TimedOnly(string work, string timed) => new(work, timed, timed);
+
     /// <summary>The C the backend emits for a module's <c>kernel</c>, or why it refused.</summary>
     internal static FletCCompilationResult Emit(BytecodeModule module, FletHost host) =>
         // The host goes in because the typed lowering resolves native members through it: without one, a

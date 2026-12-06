@@ -1,0 +1,3 @@
+error: Failed
+  The project.pad manifest is invalid:
+    project.pad:2 This project requires Froglet 0.2, but this compiler implements Froglet 0.1.

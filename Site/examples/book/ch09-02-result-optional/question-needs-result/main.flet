@@ -1,0 +1,12 @@
+fun half(n: Int): Result<Int, String> {
+    if (n % 2 != 0) {
+        return Err("${n} is odd")
+    }
+    return Ok(n / 2)
+}
+
+fun quarter(n: Int): Int {
+    return half(half(n)?)?
+}
+
+print(quarter(8))

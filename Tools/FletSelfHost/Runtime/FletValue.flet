@@ -1,0 +1,157 @@
+// Port of the part of Froglet/Runtime/FletValueKind.cs, Length.cs and FletValue.cs that the compiler uses: the
+// constants it puts in a module (null, Bool, Int, Float, String, Length, the empty persistent List and Map) and the
+// equality AddConstant shares them by. A runtime value's other kinds (objects, closures, collections) exist only on
+// the virtual machine, which the port does not include (COMPARISON.md).
+
+export enum FletValueKind {
+    Null,
+    Bool,
+    Integer,
+    Float,
+    String,
+    NativeObject,
+    Object,
+    List,
+    Map,
+    Error,
+    Reference,
+    Length,
+    LengthUnit,
+    Function,
+    Enum,
+    Record,
+    Future,
+    Set,
+    Deque,
+    PriorityQueue,
+    PersistentList,
+    PersistentMap,
+    SortedSet,
+    SortedMap,
+    SlotMap,
+    Shared
+}
+
+// LengthUnit and Length are built-in type names of Froglet: a source that declares its own runs into FLET2403
+// ("expects 'LengthUnit', but received 'LengthUnit'"), so the port names them FletLengthUnit and FletLength
+// (GAPS.md, Bugs found).
+export enum FletLengthUnit { Px, Em, Rem, Vw, Vh, Percent, Fr }
+
+/// Length.cs: a CSS length.
+export class FletLength {
+    var value: Float = 0.0;
+    var unit: FletLengthUnit;
+
+    init(value: Float, unit: FletLengthUnit) {
+        this.value = value;
+        this.unit = unit;
+    }
+
+    fun unitText(): String {
+        return match (this.unit) {
+            FletLengthUnit.Px => "px",
+            FletLengthUnit.Em => "em",
+            FletLengthUnit.Rem => "rem",
+            FletLengthUnit.Vw => "vw",
+            FletLengthUnit.Vh => "vh",
+            FletLengthUnit.Percent => "%",
+            FletLengthUnit.Fr => "fr"
+        };
+    }
+}
+
+/// A constant of a bytecode module.
+export class FletValue {
+    var kind: FletValueKind;
+    var boolValue: Bool = false;
+    var integerValue: Int = 0;
+    var floatValue: Float = 0.0;
+    var stringValue: String = "";
+    var lengthUnit: FletLengthUnit;
+
+    init(kind: FletValueKind) {
+        this.kind = kind;
+        this.lengthUnit = FletLengthUnit.Px;
+    }
+
+    static fun nullValue(): FletValue {
+        return FletValue(FletValueKind.Null);
+    }
+
+    static fun fromBoolean(value: Bool): FletValue {
+        FletValue result = FletValue(FletValueKind.Bool);
+        result.boolValue = value;
+        return result;
+    }
+
+    static fun trueValue(): FletValue {
+        return FletValue.fromBoolean(true);
+    }
+
+    static fun falseValue(): FletValue {
+        return FletValue.fromBoolean(false);
+    }
+
+    static fun fromInteger(value: Int): FletValue {
+        FletValue result = FletValue(FletValueKind.Integer);
+        result.integerValue = value;
+        return result;
+    }
+
+    static fun fromFloat(value: Float): FletValue {
+        FletValue result = FletValue(FletValueKind.Float);
+        result.floatValue = value;
+        return result;
+    }
+
+    static fun fromString(value: String): FletValue {
+        FletValue result = FletValue(FletValueKind.String);
+        result.stringValue = value;
+        return result;
+    }
+
+    static fun fromLength(value: FletLength): FletValue {
+        FletValue result = FletValue(FletValueKind.Length);
+        result.floatValue = value.value;
+        result.lengthUnit = value.unit;
+        return result;
+    }
+
+    /// FletValue.FromPersistentList(FletPersistentList.Empty).
+    static fun emptyPersistentList(): FletValue {
+        return FletValue(FletValueKind.PersistentList);
+    }
+
+    /// FletValue.FromPersistentMap(FletPersistentMap.Empty).
+    static fun emptyPersistentMap(): FletValue {
+        return FletValue(FletValueKind.PersistentMap);
+    }
+
+    fun asLength(): FletLength {
+        return FletLength(this.floatValue, this.lengthUnit);
+    }
+
+    /// FletValue.Equals (named sameConstant: a method named equals is the equality hook, FLET1410) between two values of the same kind, for the kinds a constant has. double.Equals, which C#
+    /// compares Floats with, holds NaN equal to itself.
+    fun sameConstant(other: FletValue): Bool {
+        if (this.kind != other.kind) {
+            return false;
+        }
+        return match (this.kind) {
+            FletValueKind.Null => true,
+            FletValueKind.Bool => this.boolValue == other.boolValue,
+            FletValueKind.Integer => this.integerValue == other.integerValue,
+            FletValueKind.Float => FletValue.floatEquals(this.floatValue, other.floatValue),
+            FletValueKind.Length => this.lengthUnit == other.lengthUnit && FletValue.floatEquals(this.floatValue, other.floatValue),
+            FletValueKind.String => this.stringValue == other.stringValue,
+            // The empty persistent collections, equal by structure.
+            FletValueKind.PersistentList => true,
+            FletValueKind.PersistentMap => true,
+            _ => false
+        };
+    }
+
+    static fun floatEquals(left: Float, right: Float): Bool {
+        return left == right || (left != left && right != right);
+    }
+}

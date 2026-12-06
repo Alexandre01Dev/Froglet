@@ -1,0 +1,118 @@
+/// The page of a package that ships with Froglet (Docs/DESIGN-BUNDLED-PACKAGES.md §7.3): no install command, since
+/// nothing is installed, but how a program gets it; its README; its files (manifest, contracts, Froglet sources); a
+/// side card with its capabilities, platforms, modules, aliases, licence and owner. No size, hash, signature, yank,
+/// downloads or dependents: those belong to archives, and a bundled package has none.
+include std.dom;
+include std.ui;
+include "site.moss" as s;
+include model as m;
+import parts.{Icon, CopyButton, Empty};
+import markdown.{Prose};
+import code.{Shown};
+
+fun TabLink(t: m.Tab): Node {
+    if (t.count == "") {
+        return <a class={s.tab(current: t.current)} href={t.href} aria-current={if (t.current) "page" else null}><Icon name={t.icon} cls={s.icon(tab: true)}/>{t.label}</a>;
+    }
+    return <a class={s.tab(current: t.current)} href={t.href} aria-current={if (t.current) "page" else null}><Icon name={t.icon} cls={s.icon(tab: true)}/>{t.label} <span class={s.tabCount}>{t.count}</span></a>;
+}
+
+fun Readme(model: m.BundledModel): Node {
+    const readme = model.readme;
+    if (readme == null) {
+        return <article class={s.prose}><Empty title="No README" text="This package's guide is not written yet."/></article>;
+    }
+    return <article class={s.prose}>{Prose(readme ?? m.Md(k: "doc", text: null, level: null, id: null, href: null, title: null, rel: null, broken: null, ordered: null, start: null, tight: null, task: null, checked: null, header: null, align: null, lang: null, tokens: null, runnable: null, children: null))}</article>;
+}
+
+fun FileList(model: m.BundledModel): Node {
+    var items: List<Node> = [];
+    var i = 0;
+    while (i < model.files.length) {
+        const f = model.files[i];
+        items.add(<li><a class={s.codeFileLink(rest: i > 0, current: f.current)} href={f.href} aria-current={if (f.current) "page" else null}><span class={s.codeFileName}>{f.path}</span><span class={s.muted}>{f.size}</span></a></li>);
+        i += 1;
+    }
+    return <ul class={s.codeFiles}>{items}</ul>;
+}
+
+fun CodeTab(model: m.BundledModel): Node {
+    const code = model.code;
+    if (code == null) {
+        return Empty("No file to show", "This package has no file to show.");
+    }
+    return <div class={s.codeTab}><nav aria-label="Files">{FileList(model)}</nav><div>{Shown(code)}</div></div>;
+}
+
+fun Words(words: List<String>, none: String): Node {
+    if (words.length == 0) { return <div class={s.metaValue}>{none}</div>; }
+    var out: List<Node> = [];
+    for (w in words) {
+        out.add(<code>{w}</code>);
+        out.add(document.createTextNode(" "));
+    }
+    return <div class={s.metaValue}>{out}</div>;
+}
+
+fun Capabilities(meta: m.BundledMeta): Node {
+    if (meta.capabilities.length == 0) {
+        return <div class={s.metaValue}>none: computation only</div>;
+    }
+    var out: List<Node> = [];
+    for (c in meta.capabilities) {
+        out.add(<span class={s.pill(tone: PillTone.warn)} title={c.description}>{c.name}</span>);
+        out.add(document.createTextNode(" "));
+    }
+    return <div class={s.metaValue}>{out}</div>;
+}
+
+fun Section(title: String, value: Node): Node {
+    return <section class={s.metaSection}><h3 class={s.metaTitle}>{title}</h3>{value}</section>;
+}
+
+fun MetaCard(model: m.BundledModel): Node {
+    const meta = model.meta;
+    var sections: List<Node> = [
+        Section("Ships with", <div class={s.metaValue}>{meta.ships}</div>),
+        Section("Capabilities", Capabilities(meta)),
+        Section("Runs on", <div class={s.metaValue}>{meta.platforms}</div>),
+        Section("Modules", Words(meta.modules, "none: nothing to import"))
+    ];
+    if (meta.aliases.length > 0) {
+        sections.add(Section("Also imported as", Words(meta.aliases, "")));
+    }
+    sections.add(Section("Licence", <div class={s.metaValue}>{meta.license}</div>));
+    sections.add(Section("Owner", <div class={s.metaValue}><a href={meta.owner.href}>{meta.owner.text}</a></div>));
+    if (meta.keywords.length > 0) {
+        var links: List<Node> = [];
+        for (k in meta.keywords) {
+            links.add(<a class={s.pill} href={k.href}>{k.text}</a>);
+            links.add(document.createTextNode(" "));
+        }
+        sections.add(Section("Keywords", <div class={s.metaValue}>{links}</div>));
+    }
+    return <div class={s.card(meta: true)}>{sections}</div>;
+}
+
+/// How a program gets the package: the line to write, when there is one, under "nothing to install".
+fun Ships(model: m.BundledModel): List<Node> {
+    var out: List<Node> = [<p class={s.notice} role="note"><Icon name="package" cls={s.icon}/><span>Ships with Froglet {model.froglet}: nothing to install. {model.howToUse}</span></p>];
+    if (model.includeLine != "") {
+        out.add(<div class={s.install}><code class={s.installCode}>{model.includeLine}</code><CopyButton text={model.includeLine} label="Copy the line" tiny={false} signed={false}/></div>);
+    }
+    return out;
+}
+
+export fun BundledBody(model: m.BundledModel): List<Node> {
+    var out: List<Node> = [
+        <div class={s.pkgHeader}><h1 class={s.pkgTitle}>{model.name}</h1><span class={s.pill}>{model.froglet}</span><span class={s.pill(tone: PillTone.pre)} title="Ships with Froglet: nothing to install">bundled</span><span class={s.pill}>{model.kind}</span></div>,
+        <p class={s.pkgLead}>{model.description}</p>
+    ];
+    for (n in Ships(model)) { out.add(n); }
+    var tabs: List<Node> = [];
+    for (t in model.tabs) { tabs.add(TabLink(t)); }
+    out.add(<nav class={s.tabs} aria-label="Package">{tabs}</nav>);
+    const content = if (model.tab == "code") CodeTab(model) else Readme(model);
+    out.add(<div class={s.pkgLayout}><div>{content}</div><aside>{MetaCard(model)}</aside></div>);
+    return out;
+}

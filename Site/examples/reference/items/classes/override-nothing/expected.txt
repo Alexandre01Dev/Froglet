@@ -1,0 +1,7 @@
+error FLET1430: Method 'Derived.length' is marked override but no inherited method was found.
+  --> main.flet:5:5
+  |
+5 |     override fun length(): Int { return 2 }
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

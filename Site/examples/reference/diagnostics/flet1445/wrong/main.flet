@@ -1,0 +1,7 @@
+fun first<T>(items: List<T>): T {
+    return items[0];
+}
+fun first(text: String): String {
+    return text;
+}
+print(first([1, 2]));

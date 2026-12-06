@@ -1,0 +1,3 @@
+// The space after x is a no-break space (U+00A0), pasted from a web page.
+var x = 1
+print(x)

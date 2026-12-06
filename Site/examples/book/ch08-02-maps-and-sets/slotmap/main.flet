@@ -1,0 +1,12 @@
+var enemies = SlotMap<String>()
+Int slime = enemies.insert("slime")
+Int bat = enemies.insert("bat")
+print(enemies[slime], enemies.length)
+
+enemies.remove(slime)
+Int ghost = enemies.insert("ghost")
+print(enemies.contains(slime), "${enemies.get(slime)}", enemies[ghost])
+for (e in enemies) {
+    print(e)
+}
+print(enemies[slime])

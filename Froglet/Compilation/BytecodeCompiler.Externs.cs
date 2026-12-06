@@ -168,6 +168,12 @@ internal sealed partial class BytecodeCompiler
                     valid = false;
                     continue;
                 }
+                if (parameter.CountType is not null)
+                {
+                    ReportMisplacedCount(parameter);
+                    valid = false;
+                    continue;
+                }
                 parameters.Add(record);
                 continue;
             }
@@ -211,6 +217,26 @@ internal sealed partial class BytecodeCompiler
                     continue;
                 }
                 type = type.AsReference();
+            }
+            if (parameter.CountType is { } countType)
+            {
+                if (!type.IsList || type.IsReference)
+                {
+                    ReportMisplacedCount(parameter);
+                    valid = false;
+                    continue;
+                }
+                if (!TryResolveExternCount(countType, out FletExternScalar countScalar, out string countCName))
+                {
+                    Report("FLET1852",
+                        $"The count of extern parameter '{parameter.Identifier.Text}' has type '{countType.Name}'; " +
+                        "a count is an integer type, such as UInt32, Int32, CULong or CLong, as the C header " +
+                        "declares it.",
+                        countType.Span);
+                    valid = false;
+                    continue;
+                }
+                type = type.WithCount(countScalar, countCName);
             }
             parameters.Add(type);
         }
@@ -451,4 +477,39 @@ internal sealed partial class BytecodeCompiler
         value.Length > 0 &&
         (char.IsAsciiLetter(value[0]) || value[0] == '_') &&
         value.All(character => char.IsAsciiLetterOrDigit(character) || character == '_');
+
+    /// <summary>
+    /// <c>count</c> belongs to a list passed with its element count; anything else — a scalar, a record, a
+    /// <c>ref</c> list, which crosses as its elements alone — has no count to type.
+    /// </summary>
+    private void ReportMisplacedCount(ParameterSyntax parameter) =>
+        Report("FLET1852",
+            $"Extern parameter '{parameter.Identifier.Text}' cannot take 'count': only a list passed with its " +
+            "element count has one, and a ref list crosses as its elements alone.",
+            TextSpan.FromBounds(parameter.CountKeyword!.Span.Start, parameter.CountType!.Span.End));
+
+    /// <summary>
+    /// The C integer a list's count crosses as, and its spelling: the header's own type, so that <c>CLong</c>
+    /// and <c>CULong</c> are <c>long</c> and <c>unsigned long</c> rather than the fixed-width type of their size.
+    /// </summary>
+    private static bool TryResolveExternCount(TypeReferenceSyntax countType, out FletExternScalar scalar,
+        out string cName)
+    {
+        scalar = FletExternScalar.Void;
+        cName = "size_t";
+        if (!FletExternType.TryFromFletTypeName(countType.Name, allowVoid: false, out FletExternType type) ||
+            type.IsList || type.IsNullable ||
+            type.Scalar is not (FletExternScalar.Int8 or FletExternScalar.Int16 or FletExternScalar.Int32 or
+                FletExternScalar.Int64 or FletExternScalar.UInt8 or FletExternScalar.UInt16 or
+                FletExternScalar.UInt32 or FletExternScalar.UInt64))
+            return false;
+        scalar = type.Scalar;
+        cName = countType.Name switch
+        {
+            FletTypeFacts.CLong => "long",
+            FletTypeFacts.CULong => "unsigned long",
+            _ => type.CScalarName
+        };
+        return true;
+    }
 }

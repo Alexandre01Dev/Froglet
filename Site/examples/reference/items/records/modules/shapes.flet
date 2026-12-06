@@ -1,0 +1,2 @@
+export record Size { width: Float, height: Float }
+export fun area(s: Size): Float { return s.width * s.height }

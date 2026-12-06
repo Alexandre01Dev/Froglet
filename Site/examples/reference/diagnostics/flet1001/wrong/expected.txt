@@ -1,0 +1,13 @@
+error FLET1001: Unexpected character '`'.
+  --> main.flet:1:12
+  |
+1 | var name = `frog`;
+  |            ^
+
+error FLET1001: Unexpected character '`'.
+  --> main.flet:1:17
+  |
+1 | var name = `frog`;
+  |                 ^
+error: Compilation failed: 2 errors
+  → frog explain FLET1001 shows why, with an example and its fix.

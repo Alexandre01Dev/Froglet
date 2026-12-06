@@ -1,0 +1,7 @@
+error FLET1961: This Future is ignored: nothing awaits it, so its result and any error are lost. Await it, call then or detach on it, or keep it in a variable.
+  --> main.flet:6:5
+  |
+6 |     save()        // a Future nobody awaits: a warning in gradual code, an error in strict code
+  |     ^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

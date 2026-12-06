@@ -40,8 +40,20 @@ const pages = fs.readFileSync(path.join(site, "coverage", "pages.tsv"), "utf8").
         return { id, level, title };
     });
 const byId = new Map(pages.map((page) => [page.id, page]));
+const glossaryFile = path.join(site, "coverage", "glossary.tsv");
+const glossary = new Set(fs.existsSync(glossaryFile)
+    ? fs.readFileSync(glossaryFile, "utf8").split(/\r?\n/).slice(1).map((line) => line.split("\t")[0]).filter(Boolean)
+    : []);
 const part = (id) => id.split("/")[0];
 const content = path.join(site, "content", lang);
+// Where each diagnostic code is explained, read from the generated diagnostics index: <Diag code="…"/> links there.
+const diagIndex = path.join(content, "reference", "diagnostics", "index.fletx");
+const diagPages = new Map();
+if (fs.existsSync(diagIndex)) {
+    for (const match of fs.readFileSync(diagIndex, "utf8").matchAll(/href\("(reference\/diagnostics\/[a-z-]+)"\) \+ "#([A-Za-z0-9]+)"/g)) {
+        if (!diagPages.has(match[2])) diagPages.set(match[2], match[1]);
+    }
+}
 
 const wanted = args.length > 0 ? args : pages.map((page) => page.id)
     .filter((id) => fs.existsSync(path.join(content, id + ".fletx")));
@@ -58,7 +70,10 @@ function readExample(id, page) {
     }
     const meta = JSON.parse(fs.readFileSync(jsonFile, "utf8"));
     if (meta.id !== id) problems.push(`examples/${id}/example.json: its id is ${meta.id}`);
-    const names = fs.readdirSync(folder).filter((name) => name !== "example.json" && name !== "expected.txt")
+    // Files of subfolders too (nested modules), named by their path from the example's folder.
+    const walk = (dir, prefix) => fs.readdirSync(dir).flatMap((name) => fs.statSync(path.join(dir, name)).isDirectory()
+        ? walk(path.join(dir, name), prefix + name + "/") : [prefix + name]);
+    const names = walk(folder, "").filter((name) => name !== "example.json" && name !== "expected.txt")
         .sort((a, b) => (a === "main.flet" ? -1 : b === "main.flet" ? 1 : a.localeCompare(b)));
     if (!names.includes("main.flet")) problems.push(`examples/${id}: no main.flet`);
     const expectedFile = path.join(folder, "expected.txt");
@@ -67,7 +82,7 @@ function readExample(id, page) {
     return { id, folder, meta, files, expected: expected.replace(/\r\n?/g, "\n") };
 }
 
-function moduleFor(page, examples, linked) {
+function moduleFor(page, examples, linked, diags) {
     const lines = [
         "// Written by Site/tools/build.mjs for the page being built: its data from coverage/pages.tsv and its examples.",
         "// Do not edit, do not commit.",
@@ -81,6 +96,10 @@ function moduleFor(page, examples, linked) {
         "export fun partPages(): List<String> {",
         `    var pages: List<String> = [${pages.filter((other) => part(other.id) === part(page.id)).map((other) => literal(other.id)).join(", ")}];`,
         "    return pages;",
+        "}",
+        "export fun diagPage(code: String): String {",
+        ...[...diags].map((code) => `    if (code == ${literal(code)}) { return ${literal(diagPages.get(code))}; }`),
+        '    return "reference/diagnostics/index";',
         "}",
         "export fun exampleFiles(id: String): List<String> {",
         ...examples.map((example) => `    if (id == ${literal(example.id)}) { var files: List<String> = [${example.files.map((file) => literal(file.name)).join(", ")}]; return files; }`),
@@ -112,11 +131,12 @@ function moduleFor(page, examples, linked) {
 // Markup trims text as JSX does: a line break and the blanks around it vanish, and two lines of text are joined by one
 // space. So "named\n<code>x</code>" reads "namedx". Returns the lines (1-based) where running text meets an inline
 // element across a line break.
-const inline = "code|strong|em|b|i|a|kbd|Term|Xref";
+const inline = "code|strong|em|b|i|a|kbd|Term|Xref|Diag";
 function lostSpaces(source) {
     const lines = source.split(/\r?\n/).map((line) => line.trim());
     const startsInline = new RegExp(`^<(${inline})[\\s>/]`);
-    const endsInline = new RegExp(`(</(${inline})>|<(${inline})\\b[^<>]*/>)[.,;:!?)]*$`);
+    // Text after the element on the same line ("</code>, the") begins a text node, whose lines are joined by a space.
+    const endsInline = new RegExp(`(</(${inline})>|<(${inline})\\b[^<>]*/>)$`);
     const isText = (line) => line.length > 0 && !line.startsWith("<") && !line.startsWith("{") && !line.startsWith("//") && !/[;{}]$/.test(line);
     const endsText = (line) => line.length > 0 && !/>$/.test(line) && !/[;{}]$/.test(line) && !line.startsWith("//");
     const found = [];
@@ -129,8 +149,15 @@ function lostSpaces(source) {
     return found;
 }
 
+// The code runner's limits: 10 million VM instructions unless the example sets its budget, and a wall-clock bound.
 function runExample(example) {
-    const run = spawnSync(frog, ["run", "main.flet"], { cwd: example.folder, encoding: "utf8", input: example.meta.stdin ?? "" });
+    if (example.meta.run === false) return;
+    const tier = (example.meta.tiers ?? ["vm"])[0];
+    const flags = tier === "il" ? ["--il"] : tier === "native" ? ["--native"]
+        : ["--max-instructions", String(example.meta.budget ?? 10_000_000)];
+    const run = spawnSync(frog, ["run", ...flags, "main.flet"],
+        { cwd: example.folder, encoding: "utf8", input: example.meta.stdin ?? "", timeout: 60_000 });
+    if (run.error) problems.push(`example ${example.id}: ${run.error.message}`);
     const exit = run.status;
     const wantExit = example.meta.expectExit ?? 0;
     if (exit !== wantExit) problems.push(`example ${example.id}: exit ${exit}, expected ${wantExit}\n${run.stdout}${run.stderr}`);
@@ -176,8 +203,15 @@ for (const id of wanted) {
         if (!byId.has(target)) problems.push(`${id}: links to ${target}, which is not a page of the site`);
         linked.add(target);
     }
+    for (const term of new Set([...source.matchAll(/<Term\s+id="([^"]+)"/g)].map((match) => match[1]))) {
+        if (!glossary.has(term)) problems.push(`${id}: <Term id="${term}"> has no entry in coverage/glossary.tsv (add it: node Site/tools/glossary.mjs --add <file>)`);
+    }
+    const diags = new Set([...source.matchAll(/<Diag\s+code="([^"]+)"/g)].map((match) => match[1]));
+    for (const code of diags) {
+        if (!diagPages.has(code)) problems.push(`${id}: <Diag code="${code}"> is not in the diagnostics index`);
+    }
     problems.push(...lostSpaces(source).map((line) => `${id}.fletx:${line}: an inline element starts or ends a line of running text; markup drops the line break there, and the space with it: move the break between two words`));
-    fs.writeFileSync(path.join(stage, "shell", "gen", "current.flet"), moduleFor(page, examples, linked));
+    fs.writeFileSync(path.join(stage, "shell", "gen", "current.flet"), moduleFor(page, examples, linked, [...diags].filter((code) => diagPages.has(code))));
     const pagesDir = path.join(stage, "pages");
     fs.rmSync(pagesDir, { recursive: true, force: true });
     fs.mkdirSync(path.join(pagesDir, path.dirname(id)), { recursive: true });

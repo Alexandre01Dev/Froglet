@@ -1,0 +1,6 @@
+struct Vec2 {
+    var x: Float = 0.0
+    var y: Float = 0.0
+}
+
+var v = Vec2(x: 1.0, y: 2.0)   // without an init, the only constructor is Vec2()

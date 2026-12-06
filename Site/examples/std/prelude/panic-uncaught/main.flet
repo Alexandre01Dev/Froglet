@@ -1,0 +1,3 @@
+print("before")
+panic("the pond is empty")
+print("never printed")

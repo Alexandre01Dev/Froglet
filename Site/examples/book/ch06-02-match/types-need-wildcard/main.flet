@@ -1,0 +1,19 @@
+class Entity { }
+class Enemy extends Entity { }
+
+fun kind(thing: Entity): String {
+    return match (thing) {
+        Enemy e => "enemy",
+        Entity e => "entity",
+        _ => "?"
+    }
+}
+
+fun size(value: Any): Int {
+    return match (value) {
+        String text => text.length,
+        Int _ => 1
+    }
+}
+
+print(kind(Enemy()), size("x"))

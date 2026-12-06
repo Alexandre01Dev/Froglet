@@ -1,0 +1,21 @@
+fun first<T>(items: List<T>): T? {
+    if (items.length == 0) {
+        return null
+    }
+    return items[0]
+}
+
+fun last<T>(items: List<T>, fallback: T): T {
+    if (items.length == 0) {
+        return fallback
+    }
+    return items[-1]
+}
+
+Int? n = first([3, 4, 5])
+String? s = first(["kat", "mo"])
+print("${n} ${s}")
+print(last([1.5, 2.5], 0.0), last(["a"], "none"))
+
+String word = last(["pond", "lily"], "")
+print(word.toUpper())

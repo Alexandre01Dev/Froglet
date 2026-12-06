@@ -1,4 +1,5 @@
 using System.Text;
+using Froglet.Compilation.C;
 using Froglet.Diagnostics;
 using Froglet.Hosting;
 using Froglet.Text;
@@ -82,6 +83,8 @@ internal static class FletProjectManifestLoader
 
         state.Package.FinishCommands(source, state.Diagnostics);
         FletPackageMetadata packageMetadata = state.Package.Build();
+        // A pack that brings nothing yet loads: frog new makes one and frog add fills it. Publishing refuses it
+        // (FrogPublishRules.Validate), so no registry ever holds an empty pack.
         FletProjectForbidsReader.CheckContradictions(state.Forbids, packageMetadata, state.Includes, source, state.Diagnostics,
             platformSettings.Capabilities);
         if (state.Diagnostics.Count > 0)
@@ -100,6 +103,7 @@ internal static class FletProjectManifestLoader
             platformSettings)
         {
             Format = format,
+            Allocator = state.Allocator ?? FletNativeAllocator.Auto,
             Forbids = state.Forbids.Count == 0 ? FletProjectForbids.None : new FletProjectForbids(state.Forbids),
             Targets = state.Targets ?? (IReadOnlyList<string>)["vm"],
             SourcesFolder = state.Folders.GetValueOrDefault("sources"),
@@ -154,7 +158,10 @@ internal static class FletProjectManifestLoader
         public FletProjectPlatformsReader Platforms { get; } = new(source);
         public List<FletForbid> Forbids { get; } = [];
         public List<string>? Targets;
+        public bool IsPack;
+        public int PackMembers;
         public FletEdition? Edition;
+        public FletNativeAllocator? Allocator;
         public FletBlackboxSetting? Blackbox;
         public FletProjectStartup? Startup;
         public Dictionary<string, string> Folders { get; } = new(StringComparer.Ordinal);
@@ -189,7 +196,9 @@ internal static class FletProjectManifestLoader
     {
         // "project" opens the project block (Docs/MANIFEST.md); the rest are the line format's words.
         "project", "dependencies", "registries", "features", "extensions", "authors",
-        "include", "feature", "package", "startup", "edition", "blackbox",
+        // A pack's block (Docs/DESIGN-PACKS.md): its header and the list of what it brings.
+        FletManifestSyntax.PackHeader, FletPackManifest.PackagesKey,
+        "include", "feature", "package", "startup", "edition", "allocator", "blackbox",
         "name", "version", "froglet", "description", "license", "author", "repository", "keywords",
         "dependency", "native", "registry", "capabilities", "upstream", ForbidKeyword, "targets",
         // Docs/PACKAGES.md, "Command-line tools": the block's words and the lines they lower to.
@@ -333,6 +342,22 @@ internal static class FletProjectManifestLoader
         TextSpan span = entry.Span;
         string keyword = parts[0];
 
+        if (keyword == FletManifestSyntax.PackHeader && parts.Length == 1)
+        {
+            // Only the block's header gives this entry; a line-format file never declares a pack.
+            if (!entry.FromBlock)
+            {
+                diagnostics.Report(FletPackManifest.Code,
+                    "A pack is written in the project block: pack owner.name { packages { … } }.", source, span);
+                return;
+            }
+            state.IsPack = true;
+            state.Package.MarkPack();
+            return;
+        }
+        if (state.IsPack && !CheckPackEntry(state, entry))
+            return;
+
         if (entry.FromBlock && FletProjectPlatformsReader.Keywords.Contains(keyword))
         {
             state.Platforms.AddWords(entry.Words);
@@ -355,6 +380,12 @@ internal static class FletProjectManifestLoader
         if (string.Equals(keyword, "edition", StringComparison.Ordinal))
         {
             ParseEdition(parts, source, span, ref state.Edition, diagnostics);
+            return;
+        }
+
+        if (string.Equals(keyword, AllocatorKeyword, StringComparison.Ordinal))
+        {
+            ParseAllocator(parts, source, span, ref state.Allocator, diagnostics);
             return;
         }
 
@@ -481,6 +512,37 @@ internal static class FletProjectManifestLoader
         }
 
         state.Includes.Add(new FletAutoInclude(moduleName, source, entry.Words[1].Span));
+    }
+
+    /// <summary>
+    /// Whether a pack may hold <paramref name="entry"/> (Docs/DESIGN-PACKS.md §1): no code, no native library, members
+    /// named in full and published, 64 at most. Reports FLET1749 (FLET1525 past the limit) and returns false otherwise.
+    /// Read the same way when the pack is a dependency: a pack that carries more than a pack may is refused, never
+    /// skipped.
+    /// </summary>
+    private static bool CheckPackEntry(ManifestState state, FletManifestEntry entry)
+    {
+        string keyword = entry.Keyword;
+        if (FletPackManifest.Refusal(keyword) is { } refusal)
+        {
+            state.Diagnostics.Report(FletPackManifest.Code, refusal, state.Source, entry.Words[0].Span);
+            return false;
+        }
+        if (keyword != "dependency" || entry.Words.Count < 3)
+            return true;
+        if (FletPackManifest.MemberRefusal(entry.Words[1].Text, entry.Words[2].Text) is { } memberRefusal)
+        {
+            state.Diagnostics.Report(FletPackManifest.Code, memberRefusal, state.Source, entry.Words[1].Span);
+            return false;
+        }
+        if (++state.PackMembers > FletPackManifest.MaxMembers)
+        {
+            state.Diagnostics.Report(FletManifestSyntax.LimitCode,
+                $"A pack brings at most {FletPackManifest.MaxMembers} packages; split it into packs that bring packs.",
+                state.Source, entry.Words[1].Span);
+            return false;
+        }
+        return true;
     }
 
     private static string FirstWord(string line)
@@ -655,6 +717,38 @@ internal static class FletProjectManifestLoader
             return;
         }
         edition = parsed;
+    }
+
+    /// <summary>The keyword of the native allocator line, <c>allocator auto|malloc|mimalloc</c>.</summary>
+    internal const string AllocatorKeyword = "allocator";
+
+    /// <summary>
+    /// Reads <c>allocator auto|malloc|mimalloc</c> (block: <c>allocator = mimalloc</c>), the allocator of the project's
+    /// native builds. Any other value, a missing or extra word, or a second line reports FLET1530.
+    /// </summary>
+    private static void ParseAllocator(
+        IReadOnlyList<string> parts,
+        SourceText source,
+        TextSpan span,
+        ref FletNativeAllocator? allocator,
+        DiagnosticBag diagnostics)
+    {
+        if (allocator is not null)
+        {
+            diagnostics.Report("FLET1530", "The project already declares an allocator.", source, span);
+            return;
+        }
+
+        FletNativeAllocator? parsed = parts.Count == 2 ? FletCMimalloc.ParseManifestValue(parts[1]) : null;
+        if (parsed is null)
+        {
+            string written = parts.Count > 1 ? $"'{string.Join(' ', parts.Skip(1))}' is not an allocator" : "No allocator is named";
+            diagnostics.Report("FLET1530",
+                $"{written}: the allocator of native builds is {FletCMimalloc.ManifestValues} (allocator = mimalloc).",
+                source, span);
+            return;
+        }
+        allocator = parsed;
     }
 
     private static void ParseFeature(

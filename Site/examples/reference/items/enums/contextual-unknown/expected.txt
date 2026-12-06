@@ -1,0 +1,7 @@
+error FLET1253: Contextual enum member '.Blue' requires a known expected enum type.
+  --> main.flet:2:11
+  |
+2 | Light l = .Blue
+  |           ^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

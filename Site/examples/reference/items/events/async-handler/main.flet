@@ -1,0 +1,14 @@
+event loaded(name: String)
+
+async fun fetch(name: String): String {
+    return name + " data"
+}
+
+on loaded(name) async {
+    print("handler starts", name)
+    var data = await fetch(name)
+    print("handler resumes with", data)
+}
+
+emit loaded("level1")
+print("after emit")

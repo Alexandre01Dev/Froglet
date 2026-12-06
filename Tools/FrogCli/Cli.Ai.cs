@@ -16,6 +16,7 @@ internal sealed partial class Cli
     [
         ("mcp [folder]", "serve the Froglet tools to an AI agent (MCP, stdio)"),
         ("ai skills [folder]", "write the agent skill and register the MCP server"),
+        .. AiSkillHelpRows,
     ];
 
     static Cli()
@@ -42,8 +43,20 @@ internal sealed partial class Cli
             "--allow-native   let frog_test call native (extern) libraries. Off by default: an agent",
             "                 testing a cloned repository would otherwise load the libraries it names.",
         ]);
-        CommandHelp["ai"] = ("ai skills [folder] [--force] [--server-command <command>]",
+        CommandHelp["ai"] = ("ai skills|list|show|enable|disable|export …",
         [
+            "frog ai list | show <package>[/<skill>] | enable <package>[/<skill>] | disable <package>[/<skill>]",
+            "frog ai export [--to agents,claude,agents-md,cursor,copilot] [--check]",
+            "",
+            "Packages may carry AI skills: text an AI coding agent reads to use the package well. They",
+            "are off until you read one (show) and accept its exact bytes (enable): frog.lock records its",
+            "hash, a version that changes it asks again, and --frozen refuses it. export writes the",
+            "enabled skills for your agents, each package's wrapped as untrusted third-party content.",
+            "enable without a terminal needs --accept sha256:<hash shown by show>, and --accept-findings",
+            "when its review flagged something; --allow-new before the 24-hour cooldown; --offline skips",
+            "the registry (quarantine and yank are then not checked).",
+            "",
+            "frog ai skills [folder] [--force] [--server-command <command>]",
             "Writes .agents/skills/froglet/SKILL.md — how to write Froglet in this project: the",
             "language essentials, its edition and rules, its installed packages and .fleti modules,",
             "and the commands that check and test — and a .mcp.json that registers 'frog mcp'.",
@@ -81,13 +94,13 @@ internal sealed partial class Cli
 
     // ───────────────────────────── frog ai skills ─────────────────────────────
 
-    private int Ai()
+    private async Task<int> Ai()
     {
         string? action = _args.Positionals.FirstOrDefault();
         if (action is null)
-            throw new CliUsageException("frog ai needs an action: frog ai skills");
+            throw new CliUsageException("frog ai needs an action: skills, list, show, enable, disable or export");
         if (action != "skills")
-            throw new CliUsageException($"unknown action 'frog ai {action}'. Did you mean 'frog ai skills'?");
+            return await AiSkills(action);
         if (_args.Positionals.Count > 2)
             throw new CliUsageException("frog ai skills takes at most one folder.");
 

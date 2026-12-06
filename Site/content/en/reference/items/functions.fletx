@@ -1,0 +1,199 @@
+// covers: lang.functions.declarations lang.functions.disjoint-overloads lang.functions.local-functions
+// covers: language.disjoint-overloads language.grammar.function-decl
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Term, Xref, href};
+
+// A diagnostic code, linked to its entry in the generated diagnostics pages.
+fun diag(code: String): Node {
+    return <a href={href("reference/diagnostics/" + family(code)) + "#" + code}><code>{code}</code></a>;
+}
+
+fun family(code: String): String {
+    if (code.startsWith("FLETC")) { return "native" }
+    if (code.startsWith("FLETIL")) { return "il" }
+    if (code.startsWith("FLETJS")) { return "web" }
+    var two = code.substring(4, 2);
+    if (two == "10" || two == "11") { return "lexical" }
+    if (two == "12") { return "names-types" }
+    if (two == "13") { return "modules" }
+    if (two == "14") { return "declarations" }
+    if (two == "15") { return "project" }
+    if (two == "16") { return "control" }
+    if (two == "17") { return "classes" }
+    if (two == "18") { return "generics" }
+    if (two == "19") { return "markup" }
+    if (two == "40" || two == "41" || two == "42") { return "platforms" }
+    if (two == "50" || two == "90") { return "packages" }
+    if (two == "60") { return "mods" }
+    return "runtime";
+}
+
+export fun App(): Node {
+    return <Page needs={["reference/notation"]}>
+        <p>
+            A function declaration names a block of code with parameters and an optional result type. Functions
+            declared at the top of a file are known in the whole file; functions declared inside another function are
+            local closures. Methods follow the same rules inside a class or a struct
+            (<Xref page="reference/items/classes">Classes</Xref>). An introduction is
+            in <Xref page="book/ch03-03-functions">Functions</Xref>.
+        </p>
+        <Code text={"functionDecl   = [ 'async' ] \"fun\" IDENT [ typeParameters ] \"(\" [ parameters ] \")\" [ \":\" typeRef ] block ;\ntypeParameters = \"<\" IDENT { \",\" IDENT } \">\" ;\nparameters     = parameter { \",\" parameter } ;\nparameter      = [ \"ref\" ] IDENT [ \":\" typeRef ] [ \"=\" constant ] ;\nconstant       = literal | \"null\" | \"[\" constants \"]\" | \"{\" entries \"}\" ;   (* of literals only *)"}/>
+
+        <h2>Declaration and scope</h2>
+        <ul>
+            <li>A function declared at the top level of a file may be called anywhere in that file, before or after
+                its declaration. It may call itself, and two functions may call each other.</li>
+            <li>The body is a block. A named function has no <code>=&gt;</code> body; that form belongs to lambdas
+                (<Xref page="reference/expressions/lambdas">Lambdas and closures</Xref>).</li>
+            <li>A function is private to its file unless it is declared <code>export fun</code> (see <Xref page="reference/items/visibility">Visibility and export</Xref>).</li>
+            <li>Two declarations with one name and the same parameter types are {diag("FLET1207")}; with different
+                types they are overloads (below).</li>
+        </ul>
+        <Example id="reference/items/functions/declare"/>
+        <Example id="reference/items/functions/no-expression-body"/>
+
+        <h2>Parameters</h2>
+        <ul>
+            <li>A parameter with a type is checked at each call when the program compiles, and again when a dynamic
+                value reaches it. A parameter without a type accepts any value; what the body does with it is checked
+                when the line runs.</li>
+            <li>Two parameters with one name are {diag("FLET1209")}.</li>
+            <li>A default value makes a parameter optional. It must be a constant: a literal, <code>null</code>, or a
+                list or map of literals ({diag("FLET1295")}). Every parameter after one with a default must have one
+                too ({diag("FLET1296")}).</li>
+            <li>A <code>ref</code> parameter receives a variable, not a value: the call writes <code>ref</code> before
+                the argument, and the function's assignments change the caller's variable. It cannot have a default
+                ({diag("FLET1298")}), and a call that omits <code>ref</code> is {diag("FLET1233")}. What a ref may
+                target and where it may not escape is in <Xref page="reference/memory/safety">Reference safety</Xref>.</li>
+        </ul>
+        <Example id="reference/items/functions/parameters"/>
+        <Example id="reference/items/functions/untyped-runtime"/>
+        <Example id="reference/items/functions/default-constant"/>
+        <Example id="reference/items/functions/default-order"/>
+        <Example id="reference/items/functions/ref-parameter"/>
+        <Example id="reference/items/functions/ref-missing"/>
+
+        <h2>Arguments</h2>
+        <ul>
+            <li>Arguments are matched to parameters by position, then by name: <code>name: value</code>. Named
+                arguments may come in any order, but a positional argument cannot follow a named
+                one ({diag("FLET1292")}).</li>
+            <li>An unknown name is {diag("FLET1290")}, a parameter given twice {diag("FLET1291")}, a required
+                parameter left out {diag("FLET1293")}, and too many arguments {diag("FLET1205")}.</li>
+            <li>Names and defaults belong to the declaration: a call through a function value takes positional
+                arguments only, all of them ({diag("FLET1294")}).</li>
+        </ul>
+        <p>
+            Every rule of calls, including the order of evaluation, is
+            in <Xref page="reference/expressions/calls">Calls, named and default arguments</Xref>.
+        </p>
+        <Example id="reference/items/functions/named-errors"/>
+        <Example id="reference/items/functions/positional-after-named"/>
+
+        <h2>Result</h2>
+        <ul>
+            <li><code>return value</code> ends the function with that value; <code>return</code> alone, or reaching
+                the end of the body, ends it with <code>null</code>.</li>
+            <li>Without a result type, the function returns whatever it returns, unchecked. With one, each returned
+                expression is checked against it ({diag("FLET1217")}); <code>Void</code> accepts no value.</li>
+        </ul>
+        <Example id="reference/items/functions/return-void"/>
+        <Warning>
+            The compiler does not check that every path of a function with a result type returns. A path that
+            reaches the end returns <code>null</code>, and the program stops there with {diag("FLET2006")} when the
+            type is not nullable.
+        </Warning>
+        <Example id="reference/items/functions/missing-return"/>
+
+        <h2>Generic functions</h2>
+        <p>
+            Type parameters after the name make a generic function. The type arguments are inferred from the
+            arguments and the expected type, or written explicitly: <code>{"first<Float>([1.5])"}</code>. Type
+            parameters have no constraints and are erased when the program runs. A generic function cannot be
+            overloaded ({diag("FLET1445")}). The rules are in <Xref page="reference/types/generics">Generics and constraints</Xref>.
+        </p>
+        <Example id="reference/items/functions/generic"/>
+
+        <h2>async functions</h2>
+        <p>
+            <code>async fun</code> declares a function that runs until its first <code>await</code> and returns
+            a <code>Future</code> at once. A function that awaits is async even without the word. A Future that nothing
+            awaits, detaches or keeps is the warning {diag("FLET1961")}. See <Xref page="reference/concurrency/async">async functions and futures</Xref>.
+        </p>
+        <Example id="reference/items/functions/async"/>
+
+        <h2>Overloads</h2>
+        <p>
+            Several functions may share a name, as <Term id="overload">overloads</Term>, when no call can fit two of
+            them: their parameter lists are disjoint. The same holds for methods, static methods, unnamed constructors
+            and named constructors of one class. Defaults and named arguments count: two declarations overlap when
+            one call, with any choice of optional arguments, could bind to both ({diag("FLET1442")}, naming both).
+        </p>
+        <table>
+            <thead><tr><th>Overlap (cannot be overloaded on)</th><th>Disjoint (can)</th></tr></thead>
+            <tbody>
+                <tr><td><code>Any</code> or an untyped parameter, with every type</td><td><code>String</code>, <code>Bool</code> and the numbers, with each other</td></tr>
+                <tr><td>all numeric types with each other, <code>Duration</code> and <code>Angle</code> included</td><td>two different records, two different enums</td></tr>
+                <tr><td><code>T</code> with <code>T?</code>, and two nullable types</td><td>two collection kinds (a List and a Map)</td></tr>
+                <tr><td>a class with its bases, its subclasses and every interface</td><td>two classes unrelated by inheritance</td></tr>
+                <tr><td>a struct with its interfaces; two interfaces</td><td>a struct with another struct or a class</td></tr>
+                <tr><td>two instantiations of one generic type; two function types; two Futures</td><td></td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>A call drops the overloads it cannot bind to. None left is {diag("FLET1441")}, listing the
+                signatures. When several are left only because an argument is dynamic, the choice is made when the
+                line runs, by the value's type, the same way on every tier.</li>
+            <li>A generic function cannot be overloaded ({diag("FLET1445")}), nor can the value hooks <code>toString</code>, <code>equals</code>, <code>hashCode</code> and <code>dispose</code> ({diag("FLET1444")}).</li>
+            <li>A reference to an overloaded name without a call needs an expected function type to pick one, such as a
+                typed variable or parameter ({diag("FLET1443")}).</li>
+            <li>A method with the parameter types of an inherited one overrides it instead of overloading it
+                (<Xref page="reference/items/classes">Classes</Xref>).</li>
+            <li>Extern declarations may overload one Froglet name over different C symbols
+                (<Xref page="reference/items/extern">extern blocks</Xref>).</li>
+        </ul>
+        <Example id="reference/items/functions/overloads"/>
+        <Example id="reference/items/functions/overload-overlap"/>
+        <Example id="reference/items/functions/overload-value"/>
+        <p>
+            Overloads are named by their parameter types in stack traces and the bytecode (<code>describe(String)</code>).
+            The C backend names each <code>flet_describe_&lt;id&gt;</code>; the web build and <code>frog build --lib</code> give
+            readable names built from the types (<code>geo_area_circle</code>). An overload has no way yet to choose
+            its exported name, and a native C# module cannot declare overload sets.
+            See <Xref page="book/ch10-03-overloads">Overloads and named constructors</Xref> for a tour.
+        </p>
+
+        <h2>Local functions</h2>
+        <ul>
+            <li>A function declared inside a function body is a closure: it sees and changes the variables around
+                it, by reference.</li>
+            <li>It is visible after its declaration and in its own body, so it may call itself.</li>
+            <li>It cannot be called before its declaration, so two local functions cannot call each other
+                ({diag("FLET1204")}).</li>
+            <li>Its name is a local variable holding a function value: unless it is given a function type, its
+                arity and parameter types are checked when it is called.</li>
+        </ul>
+        <Example id="reference/items/functions/local"/>
+        <Example id="reference/items/functions/local-forward"/>
+
+        <h2>Functions as values</h2>
+        <p>
+            The name of a function without a call is a value of a function type,
+            such as <code>fun(Int): Int</code>, which can be stored, passed and returned
+            (<Xref page="reference/types/functions">Function types</Xref>). A call through it takes positional
+            arguments only.
+        </p>
+        <Example id="reference/items/functions/values"/>
+        <Example id="reference/items/functions/named-on-value"/>
+
+        <h2>Tiers</h2>
+        <ul>
+            <li>VM and IL run every form on this page. Typed IL runs an async function through the VM
+                ({diag("FLETIL1407")}), and a function whose parameter or result type has no IL mapping as well.</li>
+            <li>native C: generic functions and async functions are refused with a <code>FLETC15xx</code> reason
+                (<Xref page="reference/diagnostics/native">FLETC</Xref>); every function is a C function named <code>flet_&lt;name&gt;_&lt;id&gt;</code>.</li>
+            <li>web: top-level functions, overloads and function values compile; <code>async</code> is refused
+                (<Xref page="reference/diagnostics/web">FLETJS002</Xref>).</li>
+        </ul>
+    </Page>;
+}

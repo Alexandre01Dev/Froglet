@@ -1,0 +1,3 @@
+interface Same {
+    fun equals(other: Same): Bool
+}

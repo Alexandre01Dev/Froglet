@@ -1,0 +1,43 @@
+error FLET1004: Unterminated string literal.
+  --> main.flet:1:12
+  |
+1 | var poem = "Old pond,
+  |            ^^^^^^^^^^
+
+error FLET1004: Unterminated string literal.
+  --> main.flet:2:16
+  |
+2 | a frog jumps in"
+  |                ^
+
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:2:3
+  |
+2 | a frog jumps in"
+  |   ^^^^
+
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:2:8
+  |
+2 | a frog jumps in"
+  |        ^^^^^
+
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:2:14
+  |
+2 | a frog jumps in"
+  |              ^^
+
+error FLET1102: Expected an expression, found 'in'.
+  --> main.flet:2:14
+  |
+2 | a frog jumps in"
+  |              ^^
+
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:2:16
+  |
+2 | a frog jumps in"
+  |                ^
+error: Compilation failed: 7 errors
+  → frog explain FLET1004 shows why, with an example and its fix.

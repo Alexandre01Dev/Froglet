@@ -1,0 +1,6 @@
+error FLET1202: Undefined name 'scroe'.
+  --> main.flet:2:7
+  |
+2 | print(scroe)
+  |       ^^^^^
+error: Compilation failed: 1 error

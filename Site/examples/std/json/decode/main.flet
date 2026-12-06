@@ -1,0 +1,15 @@
+include std.json as json;
+
+record Item { name: String, price: Float }
+record Order { id: Int, items: List<Item>, paid: Bool, note: String?, tags: Map<String, Int> }
+
+var order = json.decode<Order>("{\"id\": 7, \"items\": [{\"name\": \"fly\", \"price\": 2}], \"paid\": true, \"tags\": {\"rush\": 1}, \"extra\": 0}")
+print(order.id, order.items[0].name, order.items[0].price, order.paid, "note: ${order.note}", order.tags)
+
+var doc = json.parse("{\"order\": {\"id\": 8, \"items\": [], \"paid\": false, \"tags\": {}}}")
+var part = doc.get("order")
+if (part != null) {
+    var inner = json.decode<Order>(part)
+    print(inner.id, inner.items.length)
+}
+print(json.decode<List<Int>>("[1, 2, 3]"))

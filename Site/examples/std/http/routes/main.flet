@@ -1,0 +1,8 @@
+include http;
+
+var server = HttpServer()
+server.get("/frogs/{name}", fun(request: HttpRequest, response: HttpResponse) {
+    response.text("Hello, " + str(request.params.get("name", "")))
+})
+// Routes are set up; nothing is served until listen.
+print(server.listening, server.port, "[${server.url}]")

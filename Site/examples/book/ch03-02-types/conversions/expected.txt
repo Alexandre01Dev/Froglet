@@ -1,0 +1,4 @@
+Lives: 3
+Lives: 3
+2.5! [1, 2]
+43 false

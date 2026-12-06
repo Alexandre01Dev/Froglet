@@ -62,8 +62,17 @@ public sealed record FrogPublishedVersion(
     IReadOnlyDictionary<string, string>? Registries = null,
     IReadOnlyList<string>? OptionalCapabilities = null,
     IReadOnlyList<FrogPublishedCommand>? Commands = null,
-    IReadOnlyDictionary<string, IReadOnlyList<string>>? Sandbox = null)
+    IReadOnlyDictionary<string, IReadOnlyList<string>>? Sandbox = null,
+    IReadOnlyList<FrogPublishedSkill>? Ai = null,
+    string? Kind = null)
 {
+    /// <summary>The <see cref="Kind"/> of a pack: a package with no code whose dependencies are its members.</summary>
+    public const string PackKind = FletLockedLibrary.PackKind;
+
+    /// <summary>Whether this version is a pack's (Docs/DESIGN-PACKS.md).</summary>
+    [JsonIgnore]
+    public bool IsPack => Kind == PackKind;
+
     /// <summary>The declared capabilities, never null, in documented order.</summary>
     [JsonIgnore]
     public IReadOnlyList<string> DeclaredCapabilities => FletCapabilities.Normalize(Capabilities);
@@ -85,6 +94,14 @@ public sealed record FrogPublishedVersion(
             : throw new FormatException($"Invalid version '{Version}'.");
 }
 
+/// <summary>
+/// One AI skill of a published version, as the registry reviewed it (Docs/PACKAGES.md, AI skills): its name, whether it
+/// was generated from the API docs or written by hand, the SHA-256 of its file in the archive, how many findings its
+/// review flagged, and whether the registry holds it in quarantine. Absent from older indexes, which frog reads as
+/// "nothing known": the skills are still checked from the archive itself.
+/// </summary>
+public sealed record FrogPublishedSkill(string Name, string Origin, string Sha256, int Findings = 0, bool Quarantined = false);
+
 /// <summary>Where a repackaged package's code comes from: the upstream source and its version.</summary>
 public sealed record FrogUpstream(string Url, string Version);
 
@@ -99,7 +116,8 @@ public sealed record FrogSearchHit(
     IReadOnlyList<string>? Keywords,
     int VersionCount,
     IReadOnlyList<string>? Capabilities = null,
-    IReadOnlyList<string>? Commands = null);
+    IReadOnlyList<string>? Commands = null,
+    string? Kind = null);
 
 /// <summary>The registry wire format: the same JSON is served over HTTP and stored on disk.</summary>
 [JsonSourceGenerationOptions(
@@ -180,6 +198,8 @@ internal static class FrogJson
             if (version.Signature is { } signature &&
                 (signature.Algorithm is null || signature.KeyId is null || signature.PublicKey is null || signature.Value is null))
                 throw new FrogPackageException($"{what}: {version.Version} has an incomplete signature.");
+            if (version.Kind is not null && version.Kind != FrogPublishedVersion.PackKind)
+                throw new FrogPackageException($"{what}: {version.Version} is of an unknown kind.");
         }
     }
 

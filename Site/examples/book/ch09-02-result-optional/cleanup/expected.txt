@@ -1,0 +1,6 @@
+start
+cleanup
+Ok(download + unpack)
+start
+cleanup
+Err(unpack failed)

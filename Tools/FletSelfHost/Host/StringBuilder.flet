@@ -1,6 +1,5 @@
-// System.Text.StringBuilder: Froglet has no String builder or join (GAPS.md §3), and `text = text + part` in a loop
-// copies the whole text each time. The parts are kept and joined pairwise, so building costs O(n log n).
-// Not a port of a C# file.
+// System.Text.StringBuilder: the parts are kept and joined once by List.join, which sizes the result and copies each
+// part into it a single time. Not a port of a C# file.
 
 export class StringBuilder {
     var parts: List<String> = [];
@@ -26,20 +25,7 @@ export class StringBuilder {
         if (this.parts.length == 0) {
             return "";
         }
-        List<String> level = this.parts;
-        while (level.length > 1) {
-            List<String> next = [];
-            var i = 0;
-            while (i + 1 < level.length) {
-                next.add(level[i] + level[i + 1]);
-                i += 2;
-            }
-            if (i < level.length) {
-                next.add(level[i]);
-            }
-            level = next;
-        }
-        String joined = level[0];
+        String joined = this.parts.join();
         this.parts = [joined];
         return joined;
     }
@@ -47,12 +33,5 @@ export class StringBuilder {
 
 /// string.Join(separator, values).
 export fun join(separator: String, values: List<String>): String {
-    StringBuilder builder = StringBuilder();
-    for (i in 0..values.length) {
-        if (i > 0) {
-            builder.append(separator);
-        }
-        builder.append(values[i]);
-    }
-    return builder.toString();
+    return values.join(separator);
 }

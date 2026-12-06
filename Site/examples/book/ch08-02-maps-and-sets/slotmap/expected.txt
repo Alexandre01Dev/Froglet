@@ -1,0 +1,10 @@
+slime 2
+false null ghost
+bat
+ghost
+error FLET2509: SlotMap has no live value for handle '4294967296': it was removed, or never issued.
+   --> main.flet:12:7
+   |
+12 | print(enemies[slime])
+   |       ^^^^^^^^^^^^^^
+error: Runtime error

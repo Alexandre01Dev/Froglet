@@ -1,0 +1,6 @@
+@inline
+fun twice(x: Int): Int {
+    return x * 2
+}
+
+print(twice(4))

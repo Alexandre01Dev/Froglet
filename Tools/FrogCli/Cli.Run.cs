@@ -118,7 +118,8 @@ internal sealed partial class Cli
         if (compilation.Diagnostics.Count > 0)
             PrintDiagnostics(compilation.Diagnostics);
 
-        RunContext run = new(entry, compilation.Module!, host, budget, entryFunction, startupEvent, http, loop, invocations);
+        RunContext run = new(entry, compilation.Module!, host, budget, entryFunction, startupEvent, http, loop, invocations,
+            project?.Manifest.Allocator ?? FletNativeAllocator.Auto);
         if (_diagnosing)
             return await DiagnoseNative(run);
         return tier switch
@@ -157,7 +158,8 @@ internal sealed partial class Cli
         string? StartupEvent,
         HttpFletModule Http,
         FletEventLoop Loop,
-        IReadOnlyList<EventInvocation> Invocations);
+        IReadOnlyList<EventInvocation> Invocations,
+        FletNativeAllocator Allocator = FletNativeAllocator.Auto);
 
     /// <summary>An event to dispatch after initialization: <c>--invoke name --arg value…</c>.</summary>
     internal sealed record EventInvocation(string EventName, IReadOnlyList<FletValue> Arguments);
@@ -484,18 +486,24 @@ internal sealed partial class Cli
             emitted.NativeLibraries, Path.GetDirectoryName(run.Entry)) ?? [];
         linkerArguments = [.. linkerArguments, .. RunPathArguments(linkerArguments)];
         // A MinGW toolchain's runtime is linked in: the program runs without MinGW on PATH (FrogNativeTools.LinkArguments).
-        linkerArguments = FrogNativeTools.LinkArguments(await FrogNativeTools.TargetAsync(compiler), linkerArguments);
+        string? target = await FrogNativeTools.TargetAsync(compiler);
+        linkerArguments = FrogNativeTools.LinkArguments(target, linkerArguments);
+        // The allocator (Docs/froglet/memory.md, FletCMimalloc.Choose): --malloc, then FROGLET_MIMALLOC, then the
+        // manifest's allocator line, then auto — mimalloc for a program built for Windows, where it is faster, the C
+        // library's malloc elsewhere. Its arguments are part of the cache key, so the two builds are told apart. A
+        // Tracy build is not given mimalloc by auto: Tracy sees the blocks of malloc only (Docs/froglet/tracy.md).
+        FletAllocatorChoice allocator = FletCMimalloc.Choose(_args.Value("malloc"),
+            Environment.GetEnvironmentVariable("FROGLET_MIMALLOC"), run.Allocator, FletNativeArtifact.Executable,
+            windowsTarget: tracy is null && FletCMimalloc.IsWindowsTarget(target), FletCMimalloc.IsAvailable);
+        if (allocator.Error is { } allocatorError)
+            throw new CliUsageException(allocatorError);
         // FROGLET_STANDALONE: a program on its own has no page host, so its std.trace has none of the page runtime.
-        // The C library's malloc by default (Docs/froglet/memory.md); FROGLET_MIMALLOC=1 builds on mimalloc when its
-        // sources are found (FletCMimalloc). Its arguments are part of the cache key, so the two builds are told apart.
         // The last of mimalloc's arguments is its single-file build, a unit of its own; the rest are flags.
-        IReadOnlyList<string> allocator = Environment.GetEnvironmentVariable("FROGLET_MIMALLOC") == "1"
-            ? FletCMimalloc.CompilerArguments()
-            : [];
+        IReadOnlyList<string> mimalloc = allocator.UsesMimalloc ? FletCMimalloc.CompilerArguments() : [];
         // release (-O2) unless --dev (-O1): NativeProfile says what each costs.
         NativeProfile profile = _args.Flag("dev") ? NativeProfile.Dev : NativeProfile.Release;
-        string[] flags = [.. profile.Flags, "-DFROGLET_STANDALONE=1", .. allocator.Take(Math.Max(0, allocator.Count - 1))];
-        string[] extraSources = allocator.Count > 0 ? [allocator[^1]] : [];
+        string[] flags = [.. profile.Flags, "-DFROGLET_STANDALONE=1", .. mimalloc.Take(Math.Max(0, mimalloc.Count - 1))];
+        string[] extraSources = mimalloc.Count > 0 ? [mimalloc[^1]] : [];
         Dictionary<string, string> extraFiles = [];
         if (tracy is not null)
         {

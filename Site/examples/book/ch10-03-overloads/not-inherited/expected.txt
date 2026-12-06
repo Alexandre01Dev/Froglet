@@ -1,0 +1,7 @@
+error FLET1438: Type 'Circle' has no static method or named constructor 'named'.
+   --> main.flet:12:16
+   |
+12 | var c = Circle.named("wheel")
+   |                ^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

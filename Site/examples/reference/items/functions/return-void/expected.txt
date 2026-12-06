@@ -1,0 +1,7 @@
+error FLET1217: Function 'log' returns 'Void', but this expression is 'Int'.
+  --> main.flet:3:12
+  |
+3 |     return 1
+  |            ^
+error: Compilation failed: 1 error
+  → frog explain FLET1217 shows why, with an example and its fix.

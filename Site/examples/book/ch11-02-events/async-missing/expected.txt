@@ -1,0 +1,7 @@
+error FLET1965: Event handler 'requested' awaits, so it must be declared async: on requested(...) async { ... }.
+  --> main.flet:8:16
+  |
+8 |     var size = await load(path)
+  |                ^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

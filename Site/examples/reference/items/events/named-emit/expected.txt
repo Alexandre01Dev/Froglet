@@ -1,0 +1,7 @@
+error FLET1297: Named argument 'points' cannot be used here: only calls to Froglet functions, methods and constructors accept named arguments.
+  --> main.flet:3:13
+  |
+3 | emit scored(points: 3)
+  |             ^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

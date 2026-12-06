@@ -1,0 +1,9 @@
+async fun double(n: Int): Int {
+    return n * 2
+}
+async fun show() {
+    Int d = await double(4)
+    print("doubled", d)
+}
+show().detach()                 // an async function returns a Future at once
+print("show() has returned")

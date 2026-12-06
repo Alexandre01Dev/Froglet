@@ -1,0 +1,1 @@
+{ "id": "reference/items/variables/redeclare", "expectCodes": ["FLET1201"], "expectExit": 1 }
