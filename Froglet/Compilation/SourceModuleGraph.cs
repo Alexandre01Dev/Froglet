@@ -1170,7 +1170,9 @@ internal sealed class SourceModuleGraphBuilder
 
             _diagnostics.Report(
                 "FLET1504",
-                $"Auto-included native module '{include.ModuleName}' is not registered by the host.",
+                NotProvidedHere(include.ModuleName) is { } bundled
+                    ? $"Auto-included native module '{include.ModuleName}' is not registered by the host. {bundled}"
+                    : $"Auto-included native module '{include.ModuleName}' is not registered by the host.",
                 include.Source,
                 include.Span);
         }
@@ -1415,6 +1417,12 @@ internal sealed class SourceModuleGraphBuilder
                 segments, pathSpan.Length > 0 ? pathSpan : span, out path))
             return false;
         FletInstalledPackageSet installed = _projectSettings.InstalledPackages;
+        if (!File.Exists(path) && !installed.TryGet(segments[0], out _) &&
+            NotProvidedHere(string.Join('.', segments)) is { } notProvided)
+        {
+            Report("FLET1725", notProvided, module, pathSpan.Length > 0 ? pathSpan : span);
+            return false;
+        }
         if (File.Exists(path) || !installed.TryGet(segments[0], out FletInstalledPackage? target) || target is null ||
             ReferenceEquals(target, owner))
             return true;
@@ -1452,6 +1460,22 @@ internal sealed class SourceModuleGraphBuilder
         return TryResolvePlatformFile(
             Path.GetFullPath(Path.Combine(target.RootDirectory, Path.Combine(segments)) + ".flet"), module, segments,
             pathSpan.Length > 0 ? pathSpan : span, out path);
+    }
+
+    /// <summary>
+    /// Why a module path that is neither registered nor a file names a bundled package's module
+    /// (Docs/DESIGN-BUNDLED-PACKAGES.md §4.1): it ships with Froglet, but the host compiling this program does not
+    /// provide it. Null when no bundled package claims the path.
+    /// </summary>
+    private string? NotProvidedHere(string moduleName)
+    {
+        if (Froglet.ProjectSystem.Bundled.FletBundledCatalog.Shipped.PackageOfModule(moduleName) is not { } package)
+            return null;
+        string build = _host.BuildTarget == FletBuildTarget.Web ? "web" : "native";
+        string platform = _platforms?.Platform ?? _host.Platform;
+        string runsOn = package.Platforms.Count > 0 ? $" It runs on {string.Join(", ", package.Platforms)}." : "";
+        return $"Module '{moduleName}' ships with Froglet in package '{package.Name}', but the host compiling this " +
+               $"program does not provide it (a {build} build for {platform}).{runsOn}";
     }
 
     /// <summary>

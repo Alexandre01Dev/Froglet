@@ -3272,6 +3272,7 @@ FLET1717 internal: extension node survived the lowering boundary
 FLET1718 extension construct does not match its declared pattern
 FLET1719 invalid or unsupported froglet.lock
 FLET1720 froglet.lock does not match current roots, package content, or dependency graph
+FLET1725 module of a package that ships with Froglet (Docs/DESIGN-BUNDLED-PACKAGES.md) which this host does not provide
 FLET1730 project declares library dependencies but has no frog.lock
 FLET1731 invalid or unreadable frog.lock
 FLET1732 frog.lock does not match the manifest dependencies
