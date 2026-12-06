@@ -152,7 +152,6 @@ const manifest = [];
 // links are right). The web build writes an application's page only when it builds a folder, hence pages/.
 const stage = path.join(site, ".stage", String(process.pid));
 fs.rmSync(stage, { recursive: true, force: true });
-try { fs.rmdirSync(path.join(site, ".stage")); } catch { /* another build is still using it */ }
 fs.mkdirSync(path.join(stage, "shell", "gen"), { recursive: true });
 fs.copyFileSync(path.join(site, "project.pad"), path.join(stage, "project.pad"));
 for (const name of fs.readdirSync(path.join(site, "shell"))) {
