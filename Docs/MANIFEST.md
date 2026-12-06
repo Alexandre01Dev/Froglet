@@ -95,6 +95,9 @@ B block, S statement.
 | `startup s.flet function main` | `startup { file = "s.flet", function = main }` | B | `event = app.ready` for an event |
 | `dependency json ^1.2.0` | `dependencies { json = "^1.2.0" }` | B | Git: `lib = "git+https://…@v1.0.0"`; a key may be dotted (`frogengine.gpu = "^0.3"`, owner.name), read as one name |
 | `upstream <url> <version>` | `upstream { url = "<url>", version = "3.46.0" }` | B | repeatable |
+| `command fmt main "Formats"` | `commands { fmt = main }`, `commands { fmt { function = check.main, description = "Formats" } }` | B | terminal commands: name → exported entry function; `FLET1527`; Docs/PACKAGES.md, « Command-line tools » |
+| `sandbox fs cwd data`, `sandbox env NO_COLOR` | `sandbox { fs = [cwd, data], fs-read = [project], net = ["api.example.org:443"], env = ["NO_COLOR"] }` | B | narrows the commands' capabilities at run time; each key needs its capability; places `cwd`, `project`, `data`, `temp`, bare or quoted; `FLET1528` |
+| `tool alice.fmt ^1.4` | `tools { alice.fmt = "^1.4" }` | B | tools the project runs with `frog x`, locked under `"tools"` in `frog.lock`; never also a dependency; `FLET1529` |
 | `native m` | `native m, kernel32` | S | the C FFI authorization; a quoted path is allowed |
 | `native lib <platform> <path>` | `native lib { osx-arm64 = "native/libx.dylib" }` | B | |
 | `native lib <platform> <url> sha256:<hex>` | `native lib { win-x64 { url = "https://…", sha256 = "<hex>" } }` | B | |

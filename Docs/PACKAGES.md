@@ -613,6 +613,9 @@ natives".
 | `frog registry serve [--root D] [--port 4873] [--host H] [--token T]` | Serves a folder registry over HTTP. |
 | `frog registry token add <owner> \| list \| remove <owner> [--root D]` | Publish tokens of a served registry: shown once, stored as SHA-256 in `<root>/tokens.json`. With tokens, an `owner.name` package is published by the token whose owner is `owner`. |
 | `frog registry move <old> <owner.name> [--root D]` | Marks an old name of a folder registry as moved to an existing `owner.name` package ([Moving to owner.name](#moving-to-ownername)). |
+| `frog tool install <package>[@range] [--as <command>=<name>]… [--allow-capability C]… [--allow-new]` | Installs a package's commands for your account, each a launcher in `~/.frog/bin`; shows the commands and what they may reach first. See [Command-line tools](#command-line-tools). |
+| `frog tool update [package…] [--frozen] [--allow-capability C]…`, `uninstall <package>…`, `list [--json]`, `relink` | Moves tools to their newest allowed versions (asking again for anything new; `--frozen` refuses it), removes them, lists them, writes every launcher again. |
+| `frog x [owner.name:]<command> [args…]`, `frog x --list` | Runs a command of a tool the project declares (`tools { … }`) or of a direct dependency, at the version `frog.lock` pins; every word after the command is the command's. |
 | `frog help [command]`, `frog --version` | Help. |
 
 Global options: `--registry <url|folder>`, `--token <token>` (or `FROG_TOKEN`), `--plain` / `--no-color`,
@@ -655,6 +658,110 @@ SHA-256 → unpack each archive into `.frog/packages/<name>` through a temporary
 declares the expected name and version → copy or build the native libraries into `.frog/native` → remove packages no
 longer in the graph → write `state.json`, then `frog.lock` last. No step runs package code, except the `build.rs` of
 a Rust crate you added by name.
+
+## Command-line tools
+
+A package may provide programs for the terminal, as npm packages provide `bin` entries. Libraries stay per project;
+a tool is installed for the whole account (`frog tool install`, like `npm i -g`) or declared by a project and run at
+its locked version (`frog x`, like an `npx` that never fetches anything unlocked).
+
+**Declaring commands.** In the package's manifest:
+
+```
+project alice.fmt {
+    version = "1.4.2"
+    capabilities fs, env
+    commands {
+        fmt = main
+        fmt-check { function = check.run, description = "Checks the layout without writing" }
+    }
+    sandbox {
+        fs = [cwd, data]
+        fs-read = [project]
+        env = ["NO_COLOR", "FMT_*"]
+    }
+}
+```
+
+`fmt` runs `main` of the package's root module (`fmt.flet`), `fmt-check` runs `run` of `alice.fmt.check`. A
+command's function is exported, takes nothing or the arguments (`args: List<String>`, without the program's own
+name), and returns `Int`, the process exit code, or nothing (exit code 0). `std.cli` gives the rest of a terminal
+program: `args()`, `eprint(text)` to standard error, `readLine()` (null at the end), `readAll()`, `isTerminal()`; it
+needs no capability (FLET3007: the input cannot be read). Command names are lowercase letters, digits and `-`, start with a
+letter, at most 32 characters; not `frog`, `frog-…`, `froglet…` or a Windows device name; a description is one line
+of at most 200 characters (FLET1527). `frog publish` and every registry check each command with the parser: its
+module is in the archive, the function is exported and has that shape.
+
+**The sandbox** narrows the package's capabilities at run time; it never widens them. Each key needs its capability
+(`sandbox net` needs `capabilities net`, FLET1528): `net` lists endpoints as `capability net` does, `fs` and `fs-read`
+list places — `cwd` (the folder the command runs in), `project` (the project around it, if any), `data`
+(`~/.frog/tools/<package>/data`, kept across updates), `temp` (a folder made for the run and removed after it) — and
+`env` lists variables (`NAME`, or a prefix `PREFIX_*`). A path is refused: it would name a folder of the publisher's
+machine. A capability the sandbox gives nothing reaches nothing; a refusal at run time is FLET3006, naming the tool.
+`process` and `ffi` cannot be narrowed: frog says so, "outside the sandbox", before you accept them.
+
+**Installing.** `frog tool install alice.fmt` (or `alice.fmt@^1.4`) installs the tool into a project of its own,
+`~/.frog/tools/alice.fmt/` with its own `frog.lock`, by the same installer as a dependency: the cooldown, the SHA-256
+of every archive, the signatures and the capability checks all apply, and no package code runs. It happens in a
+staging folder; frog then prints the commands the tool adds and what each capability reaches under its sandbox, with
+the packages holding them and the signer. On a terminal it asks (`[y/N]`); elsewhere every capability must be named
+with `--allow-capability`. A tool that reaches nothing is only shown. Only a yes moves it into place, records what you
+accepted in `tool.json` (the run-time sandbox is read from there, never from the package again) and writes the
+launchers.
+
+**Names that would hide something are refused**, all listed at once: a program on `PATH` (`PATHEXT` on Windows, an
+executable file on Unix; frog's own `bin` is left out), a word shells answer themselves (builtins and keywords of sh,
+bash, zsh, fish, cmd and PowerShell, PowerShell's aliases) or a program on most machines (`git`, `node`, `python`…),
+and another tool's command — compared without case. `--as fmt=afmt` installs a command under another name; an
+update keeps the names chosen.
+
+**Launchers** hold no secret and no path but frog's, and pass every argument untouched:
+
+| Platform | Launcher | How arguments travel |
+|----------|----------|----------------------|
+| Linux, macOS | `~/.frog/bin/fmt`, an `sh` script: `exec "$(dirname -- "$0")/frog" tool exec alice.fmt fmt -- "$@"` | `"$@"`: each argument one word, whatever it holds |
+| Windows | `~/.frog/bin/fmt.exe`, a hard link to `~/.frog/bin/frog.exe` (a copy across volumes) | frog sees it was started as `fmt` and runs the command with its own argument array; no `.cmd` (cmd.exe parses a batch file's arguments again, CVE-2024-24576) and no `.ps1` |
+
+On Windows a launcher needs frog installed in `~/.frog/bin` (`frog setup`). After `frog update --self` replaces
+`frog.exe`, a launcher still links to the previous file: it notices and hands over to the new frog, and
+`frog update --self` relinks them all (`frog tool relink` does it by hand). Windows PowerShell 5.1 itself drops empty
+arguments and embedded quotes before any program sees them (PowerShell 7.3 fixed it); from cmd.exe and PowerShell 7
+they arrive whole. `scripts/tool-launchers-check.sh` and `.ps1` check the launchers under each shell.
+
+**Updating.** `frog tool update [alice.fmt]` (all tools without a name) re-resolves within the tool's range from its
+previous lock (pinned signers stay pinned). A version that wants a capability, a sandbox entry or a command it did not
+have is shown with what is new and asked about again; `--frozen` refuses it instead and changes nothing.
+`frog tool uninstall alice.fmt` removes its launchers (only those the index says are its own), its folder and its data.
+
+**Project tools.** A project lists the tools its scripts and contributors run:
+
+```
+project bob.app {
+    tools { alice.fmt = "^1.4" }
+}
+```
+
+`frog install` resolves each into `.frog/tools/alice.fmt/`, asks about its capabilities as for a dependency, and
+records its lock under `"tools"` in `frog.lock` (written only when there are tools: older frogs ignore it).
+`frog x fmt src` runs it at that version; `frog x` also runs the commands of direct dependencies, compiled in the
+project and held to what `frog.lock` grants them. A tool `frog.lock` does not pin is an error telling you to run
+`frog install`: `frog x` never picks a version itself. A pinned tool missing from `.frog/tools` is put back from the
+lock — the same versions, checksums and signers. Two packages with the same command: `frog x alice.fmt:fmt`. A tool
+is never also a dependency (FLET1529).
+
+**Layout.**
+
+```
+~/.frog/bin/fmt[.exe]                    the launchers
+~/.frog/tools/commands.json              launcher name -> tool and command
+~/.frog/tools/alice.fmt/project.pad      the tool's own project (written by frog)
+~/.frog/tools/alice.fmt/frog.lock        its versions, checksums, signers, granted capabilities
+~/.frog/tools/alice.fmt/tool.json        what you accepted: commands, capabilities, sandbox
+~/.frog/tools/alice.fmt/commands/*.flet  the entry module of each command (an import and a call)
+~/.frog/tools/alice.fmt/data/            the tool's data folder
+```
+
+Each run compiles the tool from its sources (no cache yet).
 
 ## Resolution
 
@@ -1064,6 +1171,7 @@ prefixed with `error:` on standard error; progress lines go to standard error to
 | `forbid` lines: manifest, resolution, archive check, compiler, search, editor | `Froglet/ProjectSystem/FletProjectForbids.cs`, `FletProjectForbidsReader.cs`, `FletInstalledPackages.cs` (FLET1747); `Froglet/Compilation/SourceModuleGraph.cs` (`CheckForbidden`, FLET1739); `Froglet.Packages/FrogResolver.cs` (`FrogResolveOptions.Forbids`), `FrogInstaller.cs` (`CheckForbids`), `FrogForbidMessages.cs`, `FrogSearchFilter.cs`; `Tools/FrogletLanguageServer/Analysis/ManifestDocumentAnalyzer.cs`; tests `Tests/Froglet.Tests/FrogForbidTests.cs` |
 | Run-time grants and optional capabilities | `Froglet/Hosting/FletRuntimeGrants.cs` (FLET3006), `FletHost.Grants`, `FletHostBuilder.UseGrants`; `Froglet/StandardLibrary/Files/StandardFsModule.cs`, `StandardEnvModule.cs`; `HttpFletModule.Listen`; `FletPackageMetadata.OptionalCapabilities`, `FrogPublishedVersion.RequiredCapabilities`, `FrogInstaller.GrantCapabilities`; `Tools/FrogCli/Cli.Run.cs` (`GrantsOf`); tests `Tests/Froglet.Tests/FrogGrantsTests.cs` |
 | Cooldown, escalation, publish rules, tokens, rate limit, extern scan | `FrogResolver.cs` (`FrogCooldown`), `FrogInstaller.cs` (`GrantCapabilities`), `FrogPublishRules.cs` (`FrogNames`), `FrogRegistryTokens.cs` (`FrogRateLimiter`), `FrogSourceScan.cs` |
+| Command-line tools: manifest, store, consent, shadowing, launchers, `frog x` | `Froglet/ProjectSystem/FletPackageCommands.cs`, `FletPackageMetadataBuilder.Commands.cs` (FLET1527-1529); `Froglet/StandardLibrary/Cli/StandardCliModule.cs` (FLET3007); `Froglet.Packages/FrogToolInstaller.cs`, `FrogToolStore.cs`, `FrogCommandShadowing.cs`, `FrogProjectTools.cs`, `FrogPublishRules.ValidateCommands`; `Tools/FrogCli/Cli.Tool.cs`, `FrogLaunchers.cs` (and `FrogMulticall`); tests `Tests/Froglet.Tests/FrogToolTests.cs`, `scripts/tool-launchers-check.sh`, `.ps1` |
 | Templates, test runner, diagnostic explanations | `Froglet.Packages/FrogTemplates.cs`, `FrogTestRunner.cs`, `FrogDiagnosticCatalog.cs` |
 | The CLI | `Tools/FrogCli/` (assembly `frog`); standalone builds `Tools/FrogCli/publish.sh`, install `installer/frog/install.sh` and `install.ps1`; `Tools/FrogletCli` forwards to it |
 | Tests | `Tests/Froglet.Tests/FrogPackageResolverTests.cs`, `FrogPackageEndToEndTests.cs`, `FrogSupplyChainTests.cs` (capabilities, cooldown, escalation, publishing rules, tokens, no code at install, seeded random input), `FrogTemplateTests.cs`, `FrogTestRunnerTests.cs`, `FrogDiagnosticCatalogTests.cs`; the real `frog` end to end: `Tests/Froglet.Mcp.Tests/FrogSupplyChainCliTests.cs` |

@@ -13,7 +13,7 @@ the product: accounts, signed packages, a site, docs, and a storage that grows f
 
 | For | What |
 |---|---|
-| Readers | Home (search, recently updated, most downloaded), package pages (README rendered safely, versions, dependencies, dependents, capabilities and what changed since the previous version, licence, upstream, size, SHA-256, signature, yanked and cooldown state), publisher pages (verified badge, signing keys, packages) |
+| Readers | Home (search, recently updated, most downloaded), package pages (README rendered safely, versions, dependencies, dependents, capabilities and what changed since the previous version, the terminal commands it provides with the `frog tool install` line and their sandbox (`process` and `ffi` marked « outside the sandbox »), licence, upstream, size, SHA-256, signature, yanked and cooldown state), publisher pages (verified badge, signing keys, packages) |
 | Docs | each version's **documentation package** (`docs/` in the archive: `frogdoc.json`, Markdown pages, `api.json`, examples), validated at publish time and shown by the registry: guide pages, the API by module with links between symbols, a search, the examples |
 | AI agents | `/llms.txt` for the registry, `/docs/<p>/llms.txt` per package, and per version `llms.txt`, each page's `.md`, `api.json` as shipped and `api.md` |
 | Publishers | Accounts, API tokens with scopes (`publish`, `yank`, `keys`), an optional list of packages and an expiry; Ed25519 signing keys; owners; yank and restore |
@@ -163,7 +163,11 @@ configuration of each profile. The project's own registry runs on the local netw
 **v1** is unchanged: `GET /v1/packages/{name}`, `GET /v1/packages/{name}/{version}.zip`, `GET /v1/search?q=`,
 `PUT /v1/packages` (Docs/PACKAGES.md). The index has one more optional field per version, `signature`
 (`{algorithm, keyId, publicKey, value}`), and one at its top, `movedTo` (the `owner.name` an old name now stands
-for, [Owners](#owners)); older clients ignore both. A publish may carry the header
+for, [Owners](#owners)); older clients ignore both. A version also lists, when it has them, `commands`
+(`[{name, description}]`) and `sandbox` (key → values), read from its archive's manifest by the registry, which
+refuses a command whose entry function is missing, not exported or of the wrong shape; search hits carry the
+commands' names. The page's « what changed » lists commands added or removed and sandbox entries widened, as
+`frog tool update` asks about them. A publish may carry the header
 `Frog-Signature: keyid=…, pub=…, sig=…`.
 
 **v2** lives under `/api/v2` (`GET /api/v2` describes it): package details with each version's yank state, signer,
