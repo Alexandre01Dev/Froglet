@@ -481,6 +481,29 @@ public sealed partial class CBackendTests
         print(s.boxes.length, s.order.length);
         """);
 
+    // ───────────── an enum parameter a closure captures: boxed into its cell ─────────────
+
+    [Fact]
+    public void AnEnumParameterCapturedByAClosureIsBoxedIntoItsCell() => AssertTiersAgree("""
+        enum Tint { s1, s2, abi }
+        fun maker(tint: Tint, text: String): fun(): String {
+            return fun(): String {
+                if (tint == Tint.abi) { return text + "!"; }
+                return text;
+            };
+        }
+        fun applied(tint: Tint, n: Int): Int {
+            var f = fun(k: Int): Int {
+                if (tint == Tint.s2) { return k * 2; }
+                return k;
+            };
+            return f(n) + f(1);
+        }
+        var a = maker(Tint.s1, "calls");
+        var b = maker(Tint.abi, "C ABI");
+        print(a(), b(), applied(Tint.s2, 5), applied(Tint.s1, 5));
+        """);
+
     // ───────────── the harness ─────────────
 
     private static BytecodeModule CompileProgram(string source)
