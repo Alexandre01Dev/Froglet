@@ -239,9 +239,9 @@ public sealed class FrogForbidTests : IDisposable
     // ───────────────────────────── the compiler ─────────────────────────────
 
     [Theory(Timeout = Timeout)]
-    [InlineData("forbid net\n", "include http;\nprint(escapeHtml(\"<a>\"));\n", "reaches module 'http', which needs the 'net' capability")]
-    [InlineData("forbid module http\n", "import http.{escapeHtml};\nprint(escapeHtml(\"<a>\"));\n", "reaches module 'http'")]
-    [InlineData("forbid module http\n", "import http.escapeHtml;\nprint(escapeHtml(\"<a>\"));\n", "reaches module 'http'")]
+    [InlineData("forbid net\n", "include http;\nprint(escapeHtml(\"<a>\"));\n", "reaches module 'std.http', which needs the 'net' capability")]
+    [InlineData("forbid module http\n", "import http.{escapeHtml};\nprint(escapeHtml(\"<a>\"));\n", "reaches module 'std.http'")]
+    [InlineData("forbid module http\n", "import http.escapeHtml;\nprint(escapeHtml(\"<a>\"));\n", "reaches module 'std.http'")]
     [InlineData("forbid ffi\nnative c\n", "extern \"c\" fun abs(x: Int32): Int32\nprint(1);\n", "declares native code (extern \"c\" fun abs)")]
     public Task TheProjectsOwnCodeIsHeldToItsForbidLines(string forbid, string program, string expected) => Run(() =>
     {
@@ -267,7 +267,7 @@ public sealed class FrogForbidTests : IDisposable
         File.AppendAllText(Path.Combine(app, "froglet.fletproj"), "forbid module http\n");
         Diagnostic diagnostic = Assert.Single(Compile(Path.Combine(app, "main.flet")).Diagnostics);
         Assert.Equal("FLET1739", diagnostic.Code);
-        Assert.Contains("Package 'escaper' 1.0.0 reaches module 'http'", diagnostic.Message);
+        Assert.Contains("Package 'escaper' 1.0.0 reaches module 'std.http'", diagnostic.Message);
         Assert.EndsWith("escaper.flet", diagnostic.FilePath);
     }
 
@@ -279,13 +279,13 @@ public sealed class FrogForbidTests : IDisposable
         FletHost host = Host(new StringWriter(), builder => builder.AddGeneratedModuleProvider(new NetWrapper()));
         FletCompilationResult result = FletCompilation.Create(File.ReadAllText(entry), entry).Compile(host);
         Diagnostic diagnostic = Assert.Single(result.Diagnostics, d => d.Code == "FLET1739");
-        Assert.Contains("reaches module 'http' through module 'netwrap', which needs the 'net' capability", diagnostic.Message);
+        Assert.Contains("reaches module 'std.http' through module 'netwrap', which needs the 'net' capability", diagnostic.Message);
 
         string byModule = Project("gen2", "include std\nforbid module http\n", ("main.flet", "import netwrap.{escape};\nprint(escape(\"<a>\"));\n"));
         string entry2 = Path.Combine(byModule, "main.flet");
         FletCompilationResult result2 = FletCompilation.Create(File.ReadAllText(entry2), entry2).Compile(host);
         Diagnostic diagnostic2 = Assert.Single(result2.Diagnostics, d => d.Code == "FLET1739");
-        Assert.Contains("reaches module 'http' through module 'netwrap'", diagnostic2.Message);
+        Assert.Contains("reaches module 'std.http' through module 'netwrap'", diagnostic2.Message);
     });
 
     [Fact(Timeout = Timeout)]
@@ -509,7 +509,7 @@ public sealed class FrogForbidTests : IDisposable
         await Install(app, registry, adding: ["escaper"], allowed: ["net"]);
         File.AppendAllText(Path.Combine(app, "froglet.fletproj"), "forbid module http\n");
         Diagnostic diagnostic = Assert.Single(Compile(Path.Combine(app, "main.flet")).Diagnostics, d => d.Code == "FLET1739");
-        Assert.Contains("Package 'escaper' 1.0.0 reaches module 'http' (an 'include' line of its manifest)", diagnostic.Message);
+        Assert.Contains("Package 'escaper' 1.0.0 reaches module 'std.http' (an 'include' line of its manifest)", diagnostic.Message);
         Assert.Contains("remove the dependency that brings 'escaper' in", diagnostic.Message);
     }
 
@@ -523,7 +523,7 @@ public sealed class FrogForbidTests : IDisposable
 
         string nested = Project("nested", "include std\nforbid net\n", ("main.flet", "import outer.{twice};\nprint(twice(\"<a>\"));\n"));
         FletCompilationResult result = CompileWith(Path.Combine(nested, "main.flet"), host);
-        Assert.Contains("reaches module 'http' through module 'outer'", Assert.Single(result.Diagnostics, d => d.Code == "FLET1739").Message);
+        Assert.Contains("reaches module 'std.http' through module 'outer'", Assert.Single(result.Diagnostics, d => d.Code == "FLET1739").Message);
 
         string ffi = Project("ffi", "include std\nnative c\nforbid ffi\n", ("main.flet", "import nativewrap.{one};\nprint(one());\n"));
         FletCompilationResult ffiResult = CompileWith(Path.Combine(ffi, "main.flet"), host);

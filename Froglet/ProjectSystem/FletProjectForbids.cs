@@ -65,12 +65,18 @@ public sealed class FletProjectForbids
 
     /// <summary>
     /// The line forbidding host module <paramref name="moduleName"/>: one naming it, or a module it is under
-    /// (<c>forbid module std.io</c> forbids <c>std.io.files</c>), or null.
+    /// (<c>forbid module std.io</c> forbids <c>std.io.files</c>), or null. A line naming an older import path of a bundled
+    /// module forbids that module (<c>forbid module http</c> forbids <c>std.http</c>).
     /// </summary>
     public FletForbid? Module(string moduleName) =>
         Entries.FirstOrDefault(entry => entry.Kind == FletForbidKind.Module &&
-                                        (string.Equals(entry.Name, moduleName, StringComparison.Ordinal) ||
-                                         moduleName.StartsWith(entry.Name + ".", StringComparison.Ordinal)));
+                                        (Covers(entry.Name, moduleName) ||
+                                         Bundled.FletBundledCatalog.Shipped.ModuleOfAlias(entry.Name) is { } aliased &&
+                                         Covers(aliased, moduleName)));
+
+    private static bool Covers(string forbidden, string moduleName) =>
+        string.Equals(forbidden, moduleName, StringComparison.Ordinal) ||
+        moduleName.StartsWith(forbidden + ".", StringComparison.Ordinal);
 
     /// <summary>The line forbidding package <paramref name="name"/>, or null.</summary>
     public FletForbid? Package(string name) =>
