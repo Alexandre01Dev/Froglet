@@ -48,18 +48,23 @@ public static partial class FletManifestMigration
     /// <summary>
     /// The warning tools show for a manifest of the old kind — written in the line format, or named
     /// <see cref="FletProjectManifest.LegacyFileName"/>, or both — at its first directive (its <c>project</c> keyword for
-    /// a block); null for a <see cref="FletProjectManifest.DefaultFileName"/> holding a project block.
+    /// a block); null for a <see cref="FletProjectManifest.DefaultFileName"/> holding a project block or nothing yet
+    /// (<see cref="FletManifestSyntax.IsEmpty"/>). A legacy file whose folder also holds a
+    /// <see cref="FletProjectManifest.DefaultFileName"/> is not read at all, and the warning says so (only for a rooted
+    /// <paramref name="filePath"/>: a relative one names no folder to look in).
     /// </summary>
     public static Diagnostic? LegacyWarning(string text, string filePath)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(filePath);
-        bool lines = !FletManifestSyntax.IsBlock(text);
+        bool empty = FletManifestSyntax.IsEmpty(text);
+        bool lines = !empty && !FletManifestSyntax.IsBlock(text);
         bool legacyName = FletProjectManifest.IsLegacyFileName(filePath);
         if (!lines && !legacyName)
             return null;
 
         SourceText source = SourceText.From(text, filePath);
+        // An empty file has nothing to underline: the warning goes at its start.
         TextSpan span = new(0, 0);
         if (lines)
         {
@@ -72,7 +77,7 @@ public static partial class FletManifestMigration
                 }
             }
         }
-        else
+        else if (!empty)
         {
             // The keyword IsBlock found, after the blanks and comments: not a "project" written in a comment.
             span = new TextSpan(FletManifestSyntax.SkipBlanksAndComments(text, 0), "project".Length);
@@ -82,6 +87,9 @@ public static partial class FletManifestMigration
         string until = EndOfSupport.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         string message = (lines, legacyName) switch
         {
+            (_, true) when IsShadowed(filePath) =>
+                $"{name} is not read: the {FletProjectManifest.DefaultFileName} beside it is the project's manifest. " +
+                $"Delete {name} once {FletProjectManifest.DefaultFileName} says all it says.",
             (true, true) =>
                 $"{name} is the old manifest: its name and its line format are read until {until}. 'frog migrate' " +
                 $"converts it to the project block in {FletProjectManifest.DefaultFileName} (Docs/MANIFEST.md).",
@@ -98,11 +106,28 @@ public static partial class FletManifestMigration
         };
     }
 
-    /// <summary>Converts <paramref name="text"/>; a project block is returned unchanged.</summary>
+    /// <summary>
+    /// Whether the legacy manifest at <paramref name="filePath"/> has a <see cref="FletProjectManifest.DefaultFileName"/>
+    /// beside it, which discovery takes instead (<see cref="FletProjectManifest.FindIn"/>).
+    /// </summary>
+    public static bool IsShadowed(string filePath)
+    {
+        ArgumentNullException.ThrowIfNull(filePath);
+        return FletProjectManifest.IsLegacyFileName(filePath) &&
+               Path.IsPathRooted(filePath) &&
+               Path.GetDirectoryName(filePath) is { Length: > 0 } folder &&
+               File.Exists(Path.Combine(folder, FletProjectManifest.DefaultFileName));
+    }
+
+    /// <summary>
+    /// Converts <paramref name="text"/>. A project block is returned unchanged, and so is a text of blanks and comments
+    /// only, which the loader reads as an empty block (<see cref="FletManifestSyntax.IsEmpty"/>): there is nothing in it
+    /// to convert, and its comments may be of either format.
+    /// </summary>
     public static FletManifestMigrationResult Migrate(string text, string filePath = FletProjectManifest.DefaultFileName)
     {
         ArgumentNullException.ThrowIfNull(text);
-        if (FletManifestSyntax.IsBlock(text))
+        if (FletManifestSyntax.IsBlock(text) || FletManifestSyntax.IsEmpty(text))
             return new FletManifestMigrationResult(text, false, [], null);
 
         List<OldLine> lines = SplitLines(text);
@@ -153,10 +178,11 @@ public static partial class FletManifestMigration
     private static List<OldLine> SplitLines(string text)
     {
         List<OldLine> lines = [];
-        // An empty text has no line, not one blank line that would open the converted block.
-        if (text.Length == 0)
+        // A byte order mark is not part of the first word, as for the loader. An empty text has no line, not one blank
+        // line that would open the converted block.
+        int lineStart = text.StartsWith('﻿') ? 1 : 0;
+        if (lineStart == text.Length)
             return lines;
-        int lineStart = 0;
         while (lineStart <= text.Length)
         {
             int lineEnd = text.IndexOfAny(['\r', '\n'], lineStart);

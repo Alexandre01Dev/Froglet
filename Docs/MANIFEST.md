@@ -137,10 +137,12 @@ the value's span.
 ## 5. The transition
 
 - **Telling the formats apart.** After comments (`#`, `//`, `/* */`) and blank lines, a file whose first word is
-  `project` followed by a name or `{` is a block; anything else is the line format. `project` was never a valid
-  first word of a line.
+  `project` followed by a name or `{` is a block; a file of nothing but those (a byte order mark allowed) is an empty
+  block, not converted (under the old name it is only renamed); anything else is the line format, whose first line may start with a byte
+  order mark. `project` was never a valid first word of a line.
 - **Finding the manifest.** In each folder, `project.pad` first, then `froglet.fletproj`; when both are there,
-  `project.pad` is read, `frog migrate` refuses to choose and `frog publish` refuses to pack both. A package archive holds
+  `project.pad` is read, `froglet.fletproj`'s warning says it is not read (no quick fix), `frog migrate` refuses to
+  choose and `frog publish` refuses to pack both. A package archive holds
   one of the two at its root (an archive packed before the rename keeps its old name and is read as it is).
 - **Reading the line format, or the old name.** Unchanged, plus the warning `FLET1523` once per file (at its
   first directive, or at `project`). The language server offers the quick fix « Convert to the project block »,
