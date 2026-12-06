@@ -2764,7 +2764,8 @@ never run it.
 The decisions are deterministic heuristics, each written down: an opaque struct used by pointer with exactly one
 single-parameter function named like a release (`close`, `free`, `destroy`, `finalize`, `release`, `delete`, `unref`)
 is a `handle` closed by it; a `T *` followed by a `size_t` named like a count (`n`, `len`, `size`, `count`,
-`capacity`, `nbytes`…, or unnamed) is one `List<T>`; a `T *` or `void *` followed by a narrower integer named like a
+`capacity`, `nbytes`…, or unnamed) is one `List<T>` — a count named in bytes only for a list of bytes, and beside wider
+elements (`const float *v, size_t nbytes`) the function is skipped with that reason; a `T *` or `void *` followed by a narrower integer named like a
 count (`char *buffer, uint32_t capacity`, `const float *v, int n`) is one `List<T>` too when the shim is the library
 (`implementation`), through a wrapper that passes it `min(length, the count type's maximum)`, so a caller can never name
 more elements than the list holds; a separate shim library cannot call the library, so there such a typed buffer is
