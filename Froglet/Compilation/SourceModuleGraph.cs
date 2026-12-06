@@ -1211,12 +1211,12 @@ internal sealed class SourceModuleGraphBuilder
     {
         HashSet<string> availableModules = module.SyntaxTree.Root.Statements
             .OfType<IncludeDeclarationSyntax>()
-            .Select(include => include.ModuleQualifiedName)
+            .Select(include => _host.CanonicalModuleName(include.ModuleQualifiedName))
             .ToHashSet(StringComparer.Ordinal);
         foreach (string includeName in AutoIncludesOf(module))
         {
             if (!module.ExcludedAutoIncludes.Contains(_host.CanonicalModuleName(includeName)))
-                availableModules.Add(includeName);
+                availableModules.Add(_host.CanonicalModuleName(includeName));
         }
 
         foreach (UseDeclarationSyntax use in module.SyntaxTree.Root.Statements.OfType<UseDeclarationSyntax>())
@@ -1266,7 +1266,7 @@ internal sealed class SourceModuleGraphBuilder
             }
 
             string? missingModule = manifest.RequiredModules.FirstOrDefault(
-                required => !availableModules.Contains(required));
+                required => !availableModules.Contains(_host.CanonicalModuleName(required)));
             if (missingModule is not null)
             {
                 Report(

@@ -74,15 +74,54 @@ public sealed class BundledAliasTests
     [Fact]
     public void A_module_a_host_registers_under_an_alias_s_name_keeps_it()
     {
+        ForyFletModule fory = new();
         FletHost host = new FletHostBuilder()
-            .AddModule(new ForyFletModule())
+            .AddModule(fory)
+            .AddModule(new CodecFletModule(fory))
             .AddModule(new NamedModule("codec"))
             .Build();
 
         Assert.Equal("codec", host.CanonicalModuleName("codec"));
+        Assert.True(host.TryGetModuleInfo("codec", out FletModuleInfo? info));
+        Assert.Equal("codec", info!.Name);
         Assert.Equal("fory", Assert.Single(host.ModuleAliases).Key);
         Assert.True(host.TryResolveFunction("codec.ping", out NativeFunctionDescriptor? ping));
         Assert.Equal("codec", ping!.ModuleName);
+    }
+
+    [Fact]
+    public void A_generated_module_under_an_alias_s_name_keeps_it()
+    {
+        FletHost host = new FletHostBuilder()
+            .AddModule(new ForyFletModule())
+            .AddGeneratedModuleProvider(new GeneratedNamed("fory"))
+            .Build();
+
+        Assert.Empty(host.ModuleAliases);
+        Assert.Equal("fory", host.CanonicalModuleName("fory"));
+        Assert.False(host.TryResolveFunction("fory.encode", out _));
+    }
+
+    [Fact]
+    public void A_host_without_the_module_has_no_alias_for_it()
+    {
+        FletHost host = new FletHostBuilder().AddModule(new HttpFletModule(new FletEventLoop())).Build();
+
+        Assert.Equal(["http"], host.ModuleAliases.Keys);
+        Assert.Equal("fory", host.CanonicalModuleName("fory"));
+        Assert.False(host.TryGetModuleInfo("fory", out _));
+    }
+
+    [Fact]
+    public void An_alias_reads_the_types_and_members_of_its_module()
+    {
+        FletHost host = new FletHostBuilder().AddModule(new HttpFletModule(new FletEventLoop())).Build();
+
+        Assert.NotEmpty(host.GetTypesForModule("http"));
+        Assert.Equal(host.GetTypesForModule("std.http"), host.GetTypesForModule("http"));
+        Assert.NotEmpty(host.GetMembersForModule("http"));
+        Assert.Equal(host.GetMembersForModule("std.http"), host.GetMembersForModule("http"));
+        Assert.Equal(host.GetFunctionsForModule("std.http"), host.GetFunctionsForModule("http"));
     }
 
     [Fact]
@@ -134,6 +173,55 @@ public sealed class BundledAliasTests
         {
             Directory.Delete(root, recursive: true);
         }
+    }
+
+    [Theory]
+    [InlineData("fory", "fory", null, false, true)]
+    [InlineData("fory", "std.fory", null, false, true)]
+    [InlineData("std.fory", "fory", null, false, true)]
+    [InlineData("std.fory", "fory", null, true, true)]
+    [InlineData("fory", "std.fory", null, true, true)]
+    [InlineData("std.fory", "fory", "std.fory", false, false)]
+    [InlineData("fory", "std.fory", "fory", false, false)]
+    public void A_feature_requires_a_module_by_either_path(string required, string included, string? excluded,
+        bool inFile, bool satisfied)
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"froglet-alias-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        try
+        {
+            File.WriteAllText(Path.Combine(root, Froglet.ProjectSystem.FletProjectManifest.DefaultFileName),
+                inFile ? "feature test.ecs\n" : $"include {included}\nfeature test.ecs\n");
+            string entry = Path.Combine(root, "main.flet");
+            File.WriteAllText(entry, (inFile ? $"include {included}\n" : "") +
+                (excluded is null ? "" : $"exclude {excluded};\n") + "use test.ecs;\n");
+            ForyFletModule fory = new();
+            FletHost host = new FletHostBuilder()
+                .AddModule(fory)
+                .AddFeature(new FletFeatureManifest("test.ecs", new Version(1, 0, 0), FletApiVersion.V1,
+                    requiredModules: [required]))
+                .Build();
+
+            Froglet.Compilation.FletCompilationResult result =
+                Froglet.Compilation.FletCompilation.Create(File.ReadAllText(entry), entry).Compile(host);
+
+            Assert.Equal(satisfied, !result.Diagnostics.Any(diagnostic => diagnostic.Code == "FLET1604"));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private sealed class GeneratedNamed(string name) : IFletGeneratedModuleProvider
+    {
+        public string ModuleName => name;
+
+        public FletGeneratedModuleInputs GetInputs(FletGeneratedModuleContext context) =>
+            new([], "1");
+
+        public FletGeneratedModuleResult Generate(FletGeneratedModuleContext context) =>
+            FletGeneratedModuleResult.Success("export fun ping(): Int { return 1; }\n");
     }
 
     private sealed class NamedModule(string name) : IFletModule

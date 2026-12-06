@@ -184,7 +184,8 @@ its page says so (`std` is the module every file includes, `std.core` the packag
 owner-names migration keeps old package names the same way). `frog migrate` rewrites `include http` to
 `include std.http` when asked. A forbid, a capability error or a docs link names the package (`std.http`).
 Done in phase 2: the host keeps an alias when it registers the module and nothing of the alias's own name
-(`FletHost.CanonicalModuleName`); `alias.f` is the module's own function; a file's `exclude` matches either path;
+(`FletHost.CanonicalModuleName`); `alias.f` is the module's own function; a file's `exclude` and a feature's required
+modules match either path;
 FLET1736 names `std.http` and quotes the manifest's `include http` line as written.
 
 ### 4.4 `frog add`, `remove`, `search`, `doc`
