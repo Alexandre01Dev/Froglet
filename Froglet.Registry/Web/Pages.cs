@@ -251,32 +251,6 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
         return Html.Join(badges);
     }
 
-    /// <summary>
-    /// The commands a version adds to a shell (frog tool install, frog x) and how far its sandbox lets them reach;
-    /// ffi makes a native tool, which asks before it runs; process keeps the commands from being installed at all.
-    /// </summary>
-    private static Html Commands(FrogPublishedVersion entry)
-    {
-        if (entry.Commands is not { Count: > 0 } commands)
-            return Html.Empty;
-        IEnumerable<Html> rows = commands.Select(command =>
-            Html.Of($"<code>{command.Name}</code>{(command.Description is { } description ? Html.Of($" — {description}") : Html.Empty)}<br>"));
-        List<Html> reach = [];
-        foreach ((string key, IReadOnlyList<string> values) in entry.Sandbox ?? new Dictionary<string, IReadOnlyList<string>>())
-            reach.Add(Html.Of($"<span class=\"pill\">{key}</span> {string.Join(", ", values)}<br>"));
-        foreach (string outside in entry.DeclaredCapabilities.Where(capability => capability is FletCapabilities.Process or FletCapabilities.Ffi))
-        {
-            if (outside == FletCapabilities.Ffi)
-                reach.Add(Html.Of($"<span class=\"pill pill-bad\" title=\"{FletCapabilities.Describe(outside)}\">native code</span> runs with your rights; frog asks before it runs<br>"));
-            else
-                reach.Add(Html.Of($"<span class=\"pill pill-bad\" title=\"{FletCapabilities.Describe(outside)}\">{outside}</span> no tool may start programs: frog tool install refuses it<br>"));
-        }
-        return Html.Of($"""
-            <section><h3>Commands</h3><div class="value">{Html.Join(rows)}</div></section>
-            <section><h3>Sandbox</h3><div class="value">{(reach.Count == 0 ? Html.Raw("nothing: the commands reach no network, file or variable") : Html.Join(reach))}</div></section>
-            """);
-    }
-
     /// <summary>What a reader must see before trusting a new version: capabilities gained, dependencies changed.</summary>
     private static Html Changes(VersionRecord record, VersionRecord? previous)
     {
@@ -287,18 +261,6 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
             lines.Add(Html.Of($"<li><span class=\"pill pill-warn\">capability</span> asks for <code>{gained}</code>: {FletCapabilities.Describe(gained)}</li>"));
         foreach (string dropped in before.Except(now))
             lines.Add(Html.Of($"<li><span class=\"pill\">capability</span> no longer asks for <code>{dropped}</code></li>"));
-        IEnumerable<string> commandsNow = (record.Entry.Commands ?? []).Select(command => command.Name);
-        IEnumerable<string> commandsBefore = (previous?.Entry.Commands ?? []).Select(command => command.Name);
-        foreach (string added in commandsNow.Except(commandsBefore, StringComparer.Ordinal))
-            lines.Add(Html.Of($"<li><span class=\"pill pill-warn\">command</span> adds the command <code>{added}</code></li>"));
-        foreach (string removed in commandsBefore.Except(commandsNow, StringComparer.Ordinal))
-            lines.Add(Html.Of($"<li><span class=\"pill\">command</span> no longer has the command <code>{removed}</code></li>"));
-        foreach ((string key, IReadOnlyList<string> values) in record.Entry.Sandbox ?? new Dictionary<string, IReadOnlyList<string>>())
-        {
-            IReadOnlyList<string> old = previous?.Entry.Sandbox?.GetValueOrDefault(key) ?? [];
-            foreach (string value in values.Except(old, StringComparer.Ordinal))
-                lines.Add(Html.Of($"<li><span class=\"pill pill-warn\">sandbox</span> its commands may reach <code>{key} {value}</code></li>"));
-        }
         IReadOnlyDictionary<string, string> deps = record.Entry.Dependencies;
         IReadOnlyDictionary<string, string> oldDeps = previous?.Entry.Dependencies ?? new Dictionary<string, string>();
         foreach ((string dependency, string range) in deps.OrderBy(pair => pair.Key, StringComparer.Ordinal))
@@ -345,13 +307,12 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
             : Html.Of($"{upstream.Url} {upstream.Version}<br>"));
         return Html.Of($"""
             <div class="card meta-card">
-              <section><h3>Install</h3>{Layout.Install("frog add " + record.Package)}{(entry.Commands is { Count: > 0 } ? Layout.Install("frog tool install " + record.Package) : Html.Empty)}</section>
+              <section><h3>Install</h3>{Layout.Install("frog add " + record.Package)}</section>
               <section><h3>Signature</h3>{signature}</section>
               <section><h3>Published</h3><div class="value">{Layout.Day(record.PublishedAt)} by {(publisher is null ? Html.Encode(record.Publisher ?? "—") : Html.Of($"<a href=\"{SafeUrl.Path("users", publisher.Name)}\">{publisher.Name}</a>{(publisher.IsVerified ? Html.Of($" <span class=\"pill pill-verified\" title=\"Identity checked by the registry\">{Icons.Shield}verified</span>") : Html.Empty)}"))}</div></section>
               <section><h3>Downloads</h3><div class="value">{Layout.Count(package.Downloads)} in all · {Layout.Count(record.Downloads)} for {record.Version}</div></section>
               <section><h3>Licence</h3><div class="value">{entry.License ?? "—"}</div></section>
               <section><h3>Capabilities</h3><div class="value">{(entry.DeclaredCapabilities.Count == 0 ? Html.Raw("none: computation only") : Html.Join(entry.DeclaredCapabilities.Select(cap => Html.Of($"<span class=\"pill pill-warn\" title=\"{FletCapabilities.Describe(cap)}\">{cap}</span> "))))}</div></section>
-              {Commands(entry)}
               {(entry.Upstream is { Count: > 0 } ? Html.Of($"<section><h3>Upstream</h3><div class=\"value\">{Html.Join(upstreams)}</div></section>") : Html.Empty)}
               <section><h3>Size</h3><div class="value">{FrogFormat.Bytes(entry.Size)} · Froglet {entry.Froglet ?? "any"}</div></section>
               <section><h3>SHA-256</h3>{Truncate.Hash(entry.Integrity, "Copy the SHA-256")}</section>

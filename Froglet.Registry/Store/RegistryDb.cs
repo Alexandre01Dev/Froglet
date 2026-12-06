@@ -381,6 +381,12 @@ public sealed class RegistryDb : IAsyncDisposable
           created_by TEXT);
         CREATE INDEX package_aliases_target ON package_aliases(target);
         """,
+        // 3: the terminal commands of a package's latest release (Docs/PACKAGES.md, "Command-line tools"), their names
+        // separated by spaces, for search and the cards; written with latest, empty until the package's next publish
+        // or yank.
+        """
+        ALTER TABLE packages ADD COLUMN commands TEXT;
+        """,
     ];
 
     /// <summary>Brings the schema to the current version; safe to call from every node at start.</summary>
