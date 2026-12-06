@@ -73,9 +73,11 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             "ai" => Ai(),
             "debug" => Debug(),
             "trace" => Trace(),
+            "diagnose" => await Diagnose(),
             "doc" => Doc(),
             "key" => await Key(),
             "yank" => await Yank(),
+            "lower" => Lower(),
             _ => throw new CliUsageException(SuggestCommand(command))
         };
     }
@@ -90,7 +92,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     private static readonly string[] Commands =
     [
         "new", "init", "migrate", "run", "build", "check", "test", "explain", "add", "remove", "install", "update", "publish", "search", "list",
-        "registry", "mcp", "ai", "debug", "trace", "doc", "key", "yank", "setup", "doctor", "help"
+        "registry", "mcp", "ai", "debug", "trace", "diagnose", "doc", "key", "yank", "setup", "doctor", "help", "lower"
     ];
 
     public static bool IsCommand(string name) => Commands.Contains(name) || name is "fmt" or "format";
@@ -297,6 +299,8 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                 $"(published {FrogFormat.Age(held.Age)} ago); take it now with ") +
                 Code($"frog update {held.Name}@{held.Version}"));
         }
+        foreach (FrogForbiddenVersion kept in report.KeptBack)
+            _out.Line("  " + _out.Dim(kept.Describe()));
         foreach (string warning in report.Warnings)
             Warn(warning);
         return 0;
@@ -379,6 +383,9 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                 (string name, string? range) = ParseSpec(spec);
                 if (name == project.Package.Name)
                     throw new FrogPackageException($"Project '{name}' cannot depend on itself.");
+                FletProjectForbids forbids = project.Manifest.Forbids;
+                if (forbids.Package(name) is { } nameForbid)
+                    throw new FrogForbiddenException(name, nameForbid, ["your project", name]);
                 if (range is null)
                 {
                     FrogPackageIndex? index = await scope.Registry.GetIndexAsync(name) ?? throw new FrogResolutionException(
@@ -386,6 +393,23 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                         "Search for it: frog search " + name);
                     if (index.Latest is null)
                         throw new FrogPackageException($"'{name}' has no published version.");
+                    // Start from the newest version the project's forbid lines allow; refuse when none is.
+                    FrogPackageIndex allowed = index with
+                    {
+                        Versions = index.Versions.Where(version => forbids.FirstCapability(version.DeclaredCapabilities) is null).ToArray()
+                    };
+                    if (allowed.Latest is null)
+                    {
+                        throw new FrogForbiddenException(name, forbids.FirstCapability(index.Latest.DeclaredCapabilities)!,
+                            ["your project", name]);
+                    }
+                    if (allowed.Latest.Version != index.Latest.Version)
+                    {
+                        headline.Add(_out.Dim($"{name} {index.Latest.Version} needs " +
+                            $"'{forbids.FirstCapability(index.Latest.DeclaredCapabilities)?.Name}', which this project " +
+                            $"forbids: started from {allowed.Latest.Version}."));
+                    }
+                    index = allowed;
                     (FrogPublishedVersion? usable, IReadOnlyList<FrogHeldBackVersion> held) =
                         FrogCooldown.Latest(index, cooldown, DateTimeOffset.UtcNow);
                     if (usable is null && held.Count > 0)
@@ -579,6 +603,20 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         FrogProject? project = projectRoot is null ? null : TryLoad(projectRoot);
         using RegistryScope scope = new(OpenRegistry(project));
         IReadOnlyList<FrogSearchHit> hits = await scope.Registry.SearchAsync(query);
+        // A project's forbid lines hide what it could not add, unless --all asks to see everything.
+        FrogSearchFilter.Result? filtered = null;
+        if (project is not null && !project.Manifest.Forbids.IsEmpty && !_args.Flag("all"))
+        {
+            filtered = await FrogSearchFilter.ApplyAsync(hits, project.Manifest.Forbids, scope.Registry);
+            hits = filtered.Shown;
+        }
+        if (filtered is { Hidden.Count: > 0 })
+        {
+            _out.Line(_out.Dim($"  {FrogFormat.Count(filtered.Hidden.Count, "package is", "packages are")} hidden by this " +
+                "project's forbid lines (frog search --all shows them):"));
+            foreach (FrogSearchFilter.HiddenHit hidden in filtered.Hidden)
+                _out.Line(_out.Dim($"    {hidden.Name}: {hidden.Reason}"));
+        }
         if (hits.Count == 0)
         {
             _out.Line(query.Length == 0
@@ -706,9 +744,11 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     /// mapped to their logical names.
     /// </summary>
     private static FletHost CreateHost(TextWriter output, IReadOnlyList<FletNativeLibrary>? packageLibraries,
-        HttpFletModule http, string? platform = null)
+        HttpFletModule http, string? platform = null, string? projectRoot = null)
     {
         FletHostBuilder builder = new();
+        // include "tavern.dlg" as tavern;  — a file of a language declared as data (Docs/DESIGN-LANG-WORKBENCH.md).
+        AddWorkbenchLanguages(builder, projectRoot);
         // The platform code is generated for (FROGLET_SPEC.md §15.4.2): --target, else the machine's. Every
         // compilation still checks each platform the project's 'platforms' line targets.
         if (platform is not null)

@@ -1772,8 +1772,34 @@
     'name'@0+7 'ecs'@8+3 rest 'ecs' span@8+3 line 1 block
     'version'@18+7 q'0.1.0'@28+7 rest '0.1.0' span@28+7 line 2 block
     'forbid'@40+6 'net'@47+3 'process'@52+7 rest 'net process' span@47+12 line 3 block
-  read: refused as Block
-    Error FLET1501 3:5 @40+6 «forbid» 'forbid' is not enforced by this version of Froglet, so the manifest is refused rather than letting in what it forbids. Update Froglet, or remove the line.
+  read: ok as Block
+    includes: []
+    features: []
+    startup: -
+    packages: []
+    edition: Gradual
+    blackbox: True 
+    name: ecs
+    version: 0.1.0
+    froglet: 
+    description: 
+    license: 
+    authors: []
+    repository: 
+    keywords: []
+    registry: 
+    capabilities: False []
+    dependencies: []
+    natives: []
+    files: []
+    downloads: []
+    sources: []
+    upstreams: []
+    platforms: -
+    capability: []
+    settings: []
+    warnings: []
+    forbids: Capability net line 3, Capability process line 3
   legacy project.pad: none
   legacy froglet.fletproj: 
     Warning FLET1523 1:1 @0+7 «project» froglet.fletproj is the manifest's old name, read until 2027-03-31. Rename it project.pad ('frog migrate' does it).
