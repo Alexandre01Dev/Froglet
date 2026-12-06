@@ -2367,6 +2367,20 @@ internal sealed partial class CFunctionEmitter(
             owned: false, out reason);
     }
 
+    /// <summary>
+    /// The check of a nullable collection narrowed to its own type (`List&lt;T&gt;?` to `List&lt;T&gt;`, the same for a
+    /// map): both are held as the same FrogletValue, so only null can fail, with the virtual machine's FLET2005.
+    /// </summary>
+    private void EmitNullContractFailure(string value, string expectedName)
+    {
+        _body.Append("    if (").Append(value).AppendLine(".kind == FROGLET_NULL) {");
+        _body.Append("        froglet_fail(status, FROGLET_FIELD_CONTRACT, \"Expected a value of type '")
+            .Append(module.GetDisplayTypeName(expectedName).Replace("\"", "\\\"", StringComparison.Ordinal))
+            .AppendLine("'.\");");
+        _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
+        _body.AppendLine("    }");
+    }
+
     private bool TryEmitTypeCheck(int index, Instruction instruction, FlowState state, int depth,
         out FletCFallbackReason? reason)
     {
@@ -2378,6 +2392,22 @@ internal sealed partial class CFunctionEmitter(
         {
             reason = FletCFallbackReason.UnsupportedType(expectedName, "type check target");
             return false;
+        }
+
+        // The null constant against a nullable contract passes whatever the contract's type: no table is needed,
+        // even for a type the native runtime cannot test (`Map<String, Item>?`, a record field given null). So does a
+        // typed list or map against its own nullable type (`Map<String, Item>` into a `Map<String, Item>?` field): same
+        // layout, and not null.
+        if (expectedName.EndsWith('?') &&
+            (state.Stack[depth - 1].IsNull ||
+             sourceType.DynamicTypeName is { } staticName && !staticName.EndsWith('?') &&
+             (CValueModel.TryGetListElement(module, staticName) is not null ||
+              CValueModel.TryGetMapLayout(module, staticName) is not null) &&
+             module.GetDisplayTypeName(staticName) == module.GetDisplayTypeName(expectedName[..^1])))
+        {
+            if (!TryPeek(state, depth - 1, out string? nullValue, out reason))
+                return false;
+            return TryStore(index, depth - 1, nullValue!, sourceType, owned: false, out reason);
         }
 
         // A list checked against the list type it already is: the elements are stored by that type, so the
@@ -2398,18 +2428,16 @@ internal sealed partial class CFunctionEmitter(
                 sourceList.CType == expectedList.CType &&
                 // native-strings-maps: the gradual List and a typed list of references are both lists of
                 // FrogletValue, but one list must not be read as both (CValueModel.BareListElement).
-                CValueModel.IsBareList(sourceList) == CValueModel.IsBareList(expectedList))
+                CValueModel.IsBareList(sourceList) == CValueModel.IsBareList(expectedList) &&
+                // The same list type, whichever spelling of its element each side carries (`Diag`, the runtime key
+                // `record:2:2Diag`): a list of references is one C type for every element type.
+                (!nullableSource || module.GetDisplayTypeName(sourceName![..^1]) == module.GetDisplayTypeName(expectedName)))
             {
                 if (nullableSource)
                 {
                     if (!TryPeek(state, depth - 1, out string? list, out reason))
                         return false;
-                    _body.Append("    if (").Append(list).AppendLine(".kind == FROGLET_NULL) {");
-                    _body.Append("        froglet_fail(status, FROGLET_FIELD_CONTRACT, \"Expected a value of type '")
-                        .Append(module.GetDisplayTypeName(expectedName).Replace("\"", "\\\"", StringComparison.Ordinal))
-                        .AppendLine("'.\");");
-                    _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
-                    _body.AppendLine("    }");
+                    EmitNullContractFailure(list!, expectedName);
                 }
                 return true;
             }
