@@ -19,16 +19,24 @@ public enum FrogAiSkillState
 }
 
 /// <summary>One skill of an installed package, with its state for this project.</summary>
+/// <param name="Tool">Whether the package is one of the project's tools (<c>tools { … }</c>), not a dependency.</param>
 public sealed record FrogAiSkillEntry(
     string Package,
     string Version,
     string Integrity,
     FrogAiReviewedSkill Skill,
     FrogAiSkillState State,
-    string? AcceptedSha);
+    string? AcceptedSha,
+    bool Tool = false);
 
 /// <summary>The AI section of one installed package: its skills, or why they could not be read.</summary>
-public sealed record FrogAiPackageSkills(string Package, string Version, string Integrity, IReadOnlyList<FrogAiSkillEntry> Skills, string? Problem);
+/// <param name="Tool">
+/// Whether the package is one of the project's tools: its skills are read from <c>.frog/tools/&lt;name&gt;</c> and
+/// accepted in its entry under <c>"tools"</c> in frog.lock. A tool installed only for the user (<c>frog tool
+/// install</c>) is in no project's lock, so its skills are never listed nor exported.
+/// </param>
+public sealed record FrogAiPackageSkills(string Package, string Version, string Integrity, IReadOnlyList<FrogAiSkillEntry> Skills, string? Problem,
+    bool Tool = false);
 
 /// <summary>An accepted skill whose bytes change with a new version: shown and asked about again.</summary>
 public sealed record FrogAiSkillChange(string Package, string FromVersion, string ToVersion, FrogAiReviewedSkill Skill, string? PreviousText)
@@ -106,57 +114,105 @@ public static class FrogAiProject
         return files;
     }
 
-    /// <summary>Every installed package's skills, with their state against the lock.</summary>
+    /// <summary>
+    /// Every installed package's skills, with their state against the lock: the dependencies', then the project tools'
+    /// (each tool's own package only, not the libraries it uses).
+    /// </summary>
     public static IReadOnlyList<FrogAiPackageSkills> List(FrogProject project, FletDependencyLock lockFile, IEnumerable<string?> extraUrls)
     {
         List<FrogAiPackageSkills> packages = [];
         string?[] extras = extraUrls.ToArray();
         foreach (FletLockedLibrary locked in lockFile.Packages)
         {
-            string folder = FletPackageLayout.PackageDirectory(project.Directory, locked.Name);
-            if (!Directory.Exists(folder))
+            if (ListOne(locked, FletPackageLayout.PackageDirectory(project.Directory, locked.Name), extras, tool: false) is { } package)
+                packages.Add(package);
+        }
+        foreach ((string name, FletDependencyLock toolLock) in lockFile.Tools.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            if (toolLock.Find(name) is not { } locked)
+                continue;
+            // Only a folder that holds what frog.lock says: a tool folder copied in or changed by hand is not read.
+            string toolFolder = FrogProjectTools.Folder(project.Directory, name);
+            if (!FrogProjectTools.IsReady(project.Directory, name, toolLock))
             {
-                if (locked.AiSkills.Count > 0)
-                    packages.Add(new FrogAiPackageSkills(locked.Name, locked.Version, locked.Integrity, [], "not installed: run frog install"));
+                if (Directory.Exists(toolFolder) || locked.AiSkills.Count > 0)
+                    packages.Add(new FrogAiPackageSkills(name, locked.Version, locked.Integrity, [],
+                        "the tool is not installed as frog.lock says: run frog install", Tool: true));
                 continue;
             }
-            IReadOnlyDictionary<string, byte[]> files = ReadInstalled(folder);
-            if (files.Count == 0)
-            {
-                if (locked.AiSkills.Count > 0)
-                    packages.Add(new FrogAiPackageSkills(locked.Name, locked.Version, locked.Integrity, [], "this version has no AI skills any more"));
-                continue;
-            }
-            try
-            {
-                string manifestPath = FletProjectManifest.PathIn(folder);
-                FrogAiContext context = Context(locked.Name, locked.Version, File.ReadAllText(manifestPath), manifestPath, extras);
-                IReadOnlyList<FrogAiReviewedSkill> skills = FrogAiSkills.Check(files, context);
-                packages.Add(new FrogAiPackageSkills(locked.Name, locked.Version, locked.Integrity, skills.Select(skill =>
-                {
-                    string? accepted = locked.AiSkills.GetValueOrDefault(skill.Skill.Name);
-                    FrogAiSkillState state = accepted is null ? FrogAiSkillState.Off
-                        : accepted == skill.Skill.Sha256 ? FrogAiSkillState.Enabled : FrogAiSkillState.Changed;
-                    return new FrogAiSkillEntry(locked.Name, locked.Version, locked.Integrity, skill, state, accepted);
-                }).ToArray(), null));
-            }
-            catch (FrogPackageException exception)
-            {
-                packages.Add(new FrogAiPackageSkills(locked.Name, locked.Version, locked.Integrity, [], exception.Message));
-            }
+            if (ListOne(locked, FletPackageLayout.PackageDirectory(toolFolder, name), extras, tool: true) is { } package)
+                packages.Add(package);
         }
         return packages;
     }
 
+    private static FrogAiPackageSkills? ListOne(FletLockedLibrary locked, string folder, string?[] extras, bool tool)
+    {
+        if (!Directory.Exists(folder))
+        {
+            return locked.AiSkills.Count > 0
+                ? new FrogAiPackageSkills(locked.Name, locked.Version, locked.Integrity, [], "not installed: run frog install", tool)
+                : null;
+        }
+        IReadOnlyDictionary<string, byte[]> files = ReadInstalled(folder);
+        if (files.Count == 0)
+        {
+            return locked.AiSkills.Count > 0
+                ? new FrogAiPackageSkills(locked.Name, locked.Version, locked.Integrity, [], "this version has no AI skills any more", tool)
+                : null;
+        }
+        try
+        {
+            string manifestPath = FletProjectManifest.PathIn(folder);
+            FrogAiContext context = Context(locked.Name, locked.Version, File.ReadAllText(manifestPath), manifestPath, extras);
+            IReadOnlyList<FrogAiReviewedSkill> skills = FrogAiSkills.Check(files, context);
+            return new FrogAiPackageSkills(locked.Name, locked.Version, locked.Integrity, skills.Select(skill =>
+            {
+                string? accepted = locked.AiSkills.GetValueOrDefault(skill.Skill.Name);
+                FrogAiSkillState state = accepted is null ? FrogAiSkillState.Off
+                    : accepted == skill.Skill.Sha256 ? FrogAiSkillState.Enabled : FrogAiSkillState.Changed;
+                return new FrogAiSkillEntry(locked.Name, locked.Version, locked.Integrity, skill, state, accepted, tool);
+            }).ToArray(), null, tool);
+        }
+        catch (FrogPackageException exception)
+        {
+            return new FrogAiPackageSkills(locked.Name, locked.Version, locked.Integrity, [], exception.Message, tool);
+        }
+    }
+
+    /// <summary>
+    /// The lock entry a package's skills are accepted in: the dependency's, or with <paramref name="tool"/> the tool's
+    /// own entry in its lock under <c>"tools"</c>. Null when the lock does not hold it.
+    /// </summary>
+    public static FletLockedLibrary? Locked(FletDependencyLock lockFile, string package, bool tool) =>
+        tool
+            ? lockFile.Tools.TryGetValue(package, out FletDependencyLock? toolLock) ? toolLock.Find(package) : null
+            : lockFile.Find(package);
+
     // ───────────────────────────── the lock ─────────────────────────────
 
-    /// <summary>The lock with <paramref name="package"/>'s accepted skills replaced.</summary>
-    public static FletDependencyLock WithAccepted(FletDependencyLock lockFile, string package, IReadOnlyDictionary<string, string> accepted)
+    /// <summary>
+    /// The lock with <paramref name="package"/>'s accepted skills replaced; with <paramref name="tool"/>, those of the
+    /// project tool of that name, in its own entry under <c>"tools"</c>.
+    /// </summary>
+    public static FletDependencyLock WithAccepted(FletDependencyLock lockFile, string package, IReadOnlyDictionary<string, string> accepted,
+        bool tool = false)
     {
         SortedDictionary<string, string> sorted = new(accepted.ToDictionary(), StringComparer.Ordinal);
+        if (tool)
+        {
+            if (!lockFile.Tools.TryGetValue(package, out FletDependencyLock? toolLock) || toolLock.Find(package) is null)
+                throw new FrogPackageException($"The tool {package} is not in {FletPackageLayout.LockFileName}.", "Declare it under tools, then run: frog install");
+            Dictionary<string, FletDependencyLock> tools = new(lockFile.Tools, StringComparer.Ordinal)
+            {
+                [package] = toolLock.WithPackages(toolLock.Packages.Select(locked => locked.Name == package ? locked with { AiSkills = sorted } : locked))
+            };
+            return lockFile.WithTools(tools);
+        }
         if (lockFile.Find(package) is null)
             throw new FrogPackageException($"{package} is not in {FletPackageLayout.LockFileName}.", "Add it first: frog add " + package);
-        return lockFile.WithPackages(lockFile.Packages.Select(locked => locked.Name == lockFile.Canonical(package) ? locked with { AiSkills = sorted } : locked));
+        return lockFile.WithPackages(
+            lockFile.Packages.Select(locked => locked.Name == lockFile.Canonical(package) ? locked with { AiSkills = sorted } : locked));
     }
 
     public static void WriteLock(FrogProject project, FletDependencyLock lockFile) =>
@@ -270,12 +326,53 @@ public static class FrogAiProject
         return target.WithPackages(packages);
     }
 
+    /// <summary>
+    /// After a project tool was put in place anew (another version, or its folder installed again): the skills the
+    /// project accepted for it in <paramref name="before"/> carried to <paramref name="after"/> when the installed bytes
+    /// are the ones accepted; a changed skill is dropped until the user reads it again, a held one (quarantine on the
+    /// registry, <paramref name="published"/>) is dropped. Never asks: <c>frog ai enable</c> is where a skill is read.
+    /// </summary>
+    public static FletDependencyLock CarryToolSkills(FletDependencyLock? before, FletDependencyLock after, string tool, string projectDirectory,
+        IReadOnlyList<FrogPublishedSkill>? published, IEnumerable<string?> extraUrls, List<string> warnings)
+    {
+        ArgumentNullException.ThrowIfNull(after);
+        ArgumentNullException.ThrowIfNull(warnings);
+        if (before?.Find(tool) is not { AiSkills.Count: > 0 } was || after.Find(tool) is not { } now)
+            return after;
+        string folder = FletPackageLayout.PackageDirectory(FrogProjectTools.Folder(projectDirectory, tool), tool);
+        FrogAiPackageSkills? installed = ListOne(now, folder, extraUrls.ToArray(), tool: true);
+        SortedDictionary<string, string> accepted = new(StringComparer.Ordinal);
+        foreach ((string name, string sha) in was.AiSkills)
+        {
+            FrogAiSkillEntry? entry = installed?.Skills.FirstOrDefault(skill => skill.Skill.Skill.Name == name);
+            if (entry is null)
+            {
+                if (installed?.Problem is { } problem)
+                    warnings.Add($"The AI skill '{name}' of the tool {tool} {now.Version} cannot be read, so it is disabled: {problem.Split('\n')[0]}");
+                continue; // gone from this version: nothing to accept
+            }
+            if (published?.Any(skill => skill.Name == name && skill.Quarantined) == true)
+                warnings.Add($"The AI skill '{name}' of the tool {tool} {now.Version} is in quarantine on the registry: disabled.");
+            else if (entry.Skill.Skill.Sha256 == sha)
+                accepted[name] = sha;
+            else
+                warnings.Add($"The AI skill '{name}' of the tool {tool} changed in {now.Version}: it is disabled until you read it again " +
+                             $"(frog ai show tool:{tool}/{name}, then frog ai enable).");
+        }
+        return accepted.Count == 0
+            ? after
+            : after.WithPackages(after.Packages.Select(package => package.Name == tool ? package with { AiSkills = accepted } : package));
+    }
+
     // ───────────────────────────── export ─────────────────────────────
 
-    /// <summary>The folder or file stem of a package's export: <c>frogpkg-owner-name</c>.</summary>
-    public static string ExportId(string package)
+    /// <summary>
+    /// The folder or file stem of a package's export: <c>frogpkg-owner-name</c>, or <c>frogpkg-tool-owner-name</c> for a
+    /// project tool (a package may be both a dependency and a tool).
+    /// </summary>
+    public static string ExportId(string package, bool tool = false)
     {
-        string id = "frogpkg-" + package.Replace('.', '-').Replace('_', '-');
+        string id = (tool ? "frogpkg-tool-" : "frogpkg-") + package.Replace('.', '-').Replace('_', '-');
         return id.Length > 64 ? id[..64].TrimEnd('-') : id;
     }
 
@@ -309,8 +406,8 @@ public static class FrogAiProject
         IReadOnlyList<FrogAiPackageSkills> listed = List(project, lockFile, extraUrls);
         foreach (FrogAiPackageSkills package in listed)
         {
-            FletLockedLibrary locked = lockFile.Find(package.Package)!;
-            if (locked.AiSkills.Count == 0)
+            FletLockedLibrary? locked = Locked(lockFile, package.Package, package.Tool);
+            if (locked is null || locked.AiSkills.Count == 0)
                 continue;
             if (package.Problem is not null)
             {
@@ -331,7 +428,7 @@ public static class FrogAiProject
             if (skills.Count == 0)
                 continue;
             Dictionary<string, string> hashes = skills.ToDictionary(skill => skill.Name, skill => skill.Sha256, StringComparer.Ordinal);
-            string id = ExportId(package.Package);
+            string id = ExportId(package.Package, package.Tool);
             foreach (string format in chosen)
             {
                 string? path = format switch
@@ -427,7 +524,7 @@ public static class FrogAiProject
     }
 
     /// <summary>Refreshes the exports after an install changed the lock, when the project exported before.</summary>
-    internal static void RefreshAfterInstall(FrogProject project, FletDependencyLock lockFile, string registryLocation, List<string> warnings)
+    public static void RefreshAfterInstall(FrogProject project, FletDependencyLock lockFile, string registryLocation, List<string> warnings)
     {
         if (!File.Exists(Path.Combine(project.Directory, ExportManifestPath.Replace('/', Path.DirectorySeparatorChar))))
             return;

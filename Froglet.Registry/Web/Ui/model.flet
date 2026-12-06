@@ -117,8 +117,20 @@ export record PackageModel {
     install: String, yanked: Bool, tabs: List<Tab>, docsHref: String, settingsHref: String, tab: String,
     changesTitle: String, changes: List<Change>, showChanges: Bool, readme: Md?,
     files: List<FileLink>, code: CodeView?, versionRows: List<VersionRow>, dependencies: List<Dependency>,
-    dependents: List<Dependency>, meta: Meta
+    dependents: List<Dependency>, meta: Meta, ai: AiTab?
 }
+
+export record AiFindingRow { code: String, severity: String, line: String, why: String, excerpt: String }
+
+export record AiDiffRow { kind: String, text: String }
+
+export record AiSkillCard {
+    name: String, origin: String, sha256: String, shaShort: String, description: String, appliesTo: String,
+    reviewer: String, flagged: String, findings: List<AiFindingRow>, quarantined: Bool, quarantineReason: String,
+    reports: String, previousVersion: String, diff: List<AiDiffRow>, textHref: String, enable: String
+}
+
+export record AiTab { skills: List<AiSkillCard>, reportHref: String, reportBody: String }
 
 // ───────── a package that ships with Froglet ─────────
 

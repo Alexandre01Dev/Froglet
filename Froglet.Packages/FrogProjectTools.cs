@@ -72,21 +72,28 @@ public static class FrogProjectTools
         return Path.Combine(projectDirectory, FletPackageLayout.StateDirectory, "tools", tool);
     }
 
-    /// <summary>Whether the tool's folder holds exactly what <paramref name="locked"/> says, and its commands are written.</summary>
+    /// <summary>
+    /// Whether the tool's folder holds exactly what <paramref name="locked"/> says, and its commands are written. The
+    /// AI skills the project accepted (<c>frog ai enable</c>) are its choice, not part of the install: the folder's
+    /// lock never holds them, and they are left out of the comparison.
+    /// </summary>
     public static bool IsReady(string projectDirectory, string tool, FletDependencyLock locked)
     {
         string folder = Folder(projectDirectory, tool);
         string lockPath = Path.Combine(folder, FletPackageLayout.LockFileName);
         if (!File.Exists(lockPath) || !File.Exists(Path.Combine(folder, FrogToolReceipt.FileName)))
             return false;
-        return File.ReadAllBytes(lockPath).AsSpan().SequenceEqual(locked.ToBytes());
+        return File.ReadAllBytes(lockPath).AsSpan().SequenceEqual(locked.WithoutAiSkills().ToBytes());
     }
 
-    /// <summary>The SHA-256 of a tool's lock as <c>frog.lock</c> holds it (<c>sha256:</c> + 64 hex digits).</summary>
+    /// <summary>
+    /// The SHA-256 of a tool's lock as <c>frog.lock</c> holds it, its accepted AI skills left out (<c>sha256:</c> + 64
+    /// hex digits): enabling or disabling one of its skills does not make the tool a stranger.
+    /// </summary>
     public static string LockHash(FletDependencyLock locked)
     {
         ArgumentNullException.ThrowIfNull(locked);
-        return "sha256:" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(locked.ToBytes()));
+        return "sha256:" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(locked.WithoutAiSkills().ToBytes()));
     }
 
     /// <summary>
@@ -133,8 +140,9 @@ public static class FrogProjectTools
         {
             File.WriteAllText(Path.Combine(staging, FletProjectManifest.DefaultFileName),
                 FrogToolInstaller.ManifestText(name, request.Tool.Requirement), new UTF8Encoding(false));
+            // The accepted AI skills stay in the project's frog.lock (FrogAiProject.CarryToolSkills puts them back).
             if (request.Locked is not null)
-                File.WriteAllBytes(Path.Combine(staging, FletPackageLayout.LockFileName), request.Locked.ToBytes());
+                File.WriteAllBytes(Path.Combine(staging, FletPackageLayout.LockFileName), request.Locked.WithoutAiSkills().ToBytes());
             FrogProject project = FrogProject.LoadExact(staging);
             FrogInstallReport report = await FrogInstaller.InstallAsync(new FrogInstallRequest
             {

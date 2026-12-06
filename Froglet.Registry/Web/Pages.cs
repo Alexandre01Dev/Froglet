@@ -3,6 +3,7 @@ using Froglet.ProjectSystem;
 using Froglet.ProjectSystem.Bundled;
 using Froglet.Registry.Security;
 using Froglet.Registry.Store;
+using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using static Froglet.Registry.Web.SiteModels;
 
@@ -107,7 +108,7 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
 
     // ───────────────────────────── package page ─────────────────────────────
 
-    private static readonly string[] TabKeys = ["readme", "code", "versions", "dependencies", "dependents"];
+    private static readonly string[] TabKeys = ["readme", "code", "versions", "dependencies", "dependents", "ai"];
 
     public async Task<IResult> Package(HttpContext context, string name, string? version)
     {
@@ -161,6 +162,10 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
             TabOf(self, "dependencies", tab, "package", "Dependencies", entry.Dependencies.Count),
             TabOf(self, "dependents", tab, "link", "Dependents", dependents.Count),
         ];
+        // The AI tab only for a version that carries skills (or when asked by its address).
+        int skills = entry.Ai?.Count ?? 0;
+        if (skills > 0 || tab == "ai")
+            tabs.Add(TabOf(self, "ai", tab, "shield", "AI skills", skills));
         PackageModel model = new(
             chrome, name, shown,
             versions.AsEnumerable().Reverse().Take(50).Select(v => new VersionLink(v.Version, SafeUrl.Path("packages", name, v.Version), v.Yanked)).ToList(),
@@ -175,7 +180,8 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
             tab == "dependents"
                 ? dependents.Select(d => new Dependency(d.Package, SafeUrl.Path("packages", d.Package, d.Version), d.Range, d.Version)).ToList()
                 : [],
-            meta);
+            meta,
+            tab == "ai" ? await AiTabAsync(name, shown, c) : null);
         RunPage? run = readme is not null && HasRunnable(readme) && registry.Run is { } host && RunOrigins.For(context, registry.Options) is { } frames
             ? new RunPage(host, frames + host.Base)
             : null;
@@ -189,6 +195,47 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
     private static Tab TabOf(string self, string key, string current, string icon, string label, int? count) =>
         new(key, label, icon, count is { } n ? n.ToString(System.Globalization.CultureInfo.InvariantCulture) : "",
             self + (key == "readme" ? "" : "?tab=" + key), key == current);
+
+    // ───────────────────────────── AI tab ─────────────────────────────
+
+    /// <summary>
+    /// The AI tab: each skill of the version as the registry reviewed it at publication (Docs/FROGPKG.md, AI skills).
+    /// Everything the publisher wrote stays text; the difference with the previous version comes as typed lines.
+    /// </summary>
+    private async Task<AiTab> AiTabAsync(string name, string version, CancellationToken c)
+    {
+        IReadOnlyList<AiSkillView> views = await registry.AiSkillsAsync(name, version, c);
+        string api = SafeUrl.Path("api", "v2", "packages", name, version, "ai");
+        return new AiTab(views.Select(view =>
+        {
+            List<AiFindingRow> findings = [];
+            if (view.Review.ValueKind == JsonValueKind.Object && view.Review.TryGetProperty("findings", out JsonElement found) &&
+                found.ValueKind == JsonValueKind.Array)
+            {
+                foreach (JsonElement finding in found.EnumerateArray())
+                {
+                    findings.Add(new AiFindingRow(Text(finding, "code"), Text(finding, "severity"),
+                        finding.TryGetProperty("line", out JsonElement line) && line.TryGetInt32(out int number)
+                            ? number.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                            : "?",
+                        Text(finding, "why"), Text(finding, "excerpt")));
+                }
+            }
+            string reviewer = view.Review.ValueKind == JsonValueKind.Object
+                ? $"{Text(view.Review, "reviewer")}/{Text(view.Review, "version")}"
+                : "";
+            return new AiSkillCard(view.Name, view.Origin, view.Sha256, Truncate.Middle(view.Sha256), view.Description,
+                string.Join(", ", view.AppliesTo), reviewer,
+                findings.Count(finding => finding.Severity == "flagged").ToString(System.Globalization.CultureInfo.InvariantCulture), findings,
+                view.Quarantined, view.QuarantineReason ?? "", view.Reports.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                view.PreviousVersion ?? "", (view.Diff ?? []).Select(line => new AiDiffRow(line.Kind, line.Text)).ToList(),
+                SafeUrl.Path("api", "v2", "packages", name, version, "ai", view.Name),
+                $"frog ai enable {name}/{view.Name}");
+        }).ToList(), api + "/<skill>/report", "{\"reason\": \"…\"}");
+    }
+
+    private static string Text(JsonElement element, string property) =>
+        element.TryGetProperty(property, out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
 
     // ───────────────────────────── code tab ─────────────────────────────
 

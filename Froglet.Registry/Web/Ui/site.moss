@@ -1587,3 +1587,82 @@ style snippet {
     font-size: 13px
     margin-top: 4px
 }
+
+// ───────── the AI tab: a version's skills, as reviewed (ai.fletx) ─────────
+
+style aiLead {
+    color: fgMuted
+    font-size: 14px
+    margin: 0 0 16px
+}
+
+style aiSkillHead {
+    display: flex
+    wrap: wrap
+    gap: 8px
+    align: center
+    margin-bottom: 8px
+}
+
+style aiSkillName {
+    font-family: mono
+    font-size: 16px
+    margin: 0
+}
+
+style aiFindings {
+    list-style: none
+    padding: 0
+    margin: 8px 0 0
+    display: grid
+    gap: 6px
+    font-size: 13px
+}
+
+style aiFinding {
+    display: flex
+    gap: 8px
+    align: baseline
+}
+
+style aiExcerpt {
+    background: bgMuted
+    radius: 4px
+    padding: 0 4px
+}
+
+style aiDiff {
+    margin: 12px 0
+    font-size: 13px
+}
+
+style aiDiffPre {
+    margin: 8px 0 0
+    padding: 8px 0
+    border: 1px solid line
+    radius: 8px
+    background: codeBg
+    overflow-x: auto
+}
+
+// One line of the difference: a block, so each line keeps its own background across the width.
+style aiDiffLine {
+    display: block
+    padding: 0 12px
+    white-space: pre
+    variant kind: context | added | removed {
+        added {
+            background: accentSoft
+            color: accentSoftFg
+        }
+        removed {
+            background: dangerSoft
+            color: dangerFg
+        }
+    }
+}
+
+style aiActions {
+    margin: 12px 0 8px
+    font-size: 13px
+}

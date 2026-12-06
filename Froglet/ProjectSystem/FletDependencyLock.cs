@@ -234,14 +234,30 @@ public sealed class FletDependencyLock
     /// <summary>The named registries the packages come from: name → address (normalised URL, or folder as written).</summary>
     public IReadOnlyDictionary<string, string> Registries { get; }
 
-    /// <summary>The format this lock is written in: 2 when it names a registry or a folder, or holds tools or accepted AI skills; else 1.</summary>
+    /// <summary>
+    /// The format this lock is written in: 2 when it names a registry or a folder, holds tools, or holds accepted AI
+    /// skills; else 1.
+    /// </summary>
     public int Format =>
-        Registries.Count > 0 || Tools.Count > 0 || Packages.Any(package => package.Registry is not null || package.Path is not null || package.AiSkills.Count > 0)
+        Registries.Count > 0 || Tools.Count > 0 ||
+        Packages.Any(package => package.Registry is not null || package.Path is not null || package.AiSkills.Count > 0)
             ? FormatVersionWithSources
             : FormatVersion;
 
     /// <summary>The same lock (requirements, registries, aliases and tools) over other packages.</summary>
     public FletDependencyLock WithPackages(IEnumerable<FletLockedLibrary> packages) => new(Requires, packages, Registries, Aliases) { Tools = Tools };
+
+    /// <summary>
+    /// The same lock without any accepted AI skill, its tools' included: what was installed, apart from what the
+    /// project chose to show its agents. A tool's folder and its trust are checked against this.
+    /// </summary>
+    public FletDependencyLock WithoutAiSkills() =>
+        new(Requires, Packages.Select(package => package.AiSkills.Count == 0 ? package : package with { AiSkills = Empty }), Registries, Aliases)
+        {
+            Tools = new SortedDictionary<string, FletDependencyLock>(Tools.ToDictionary(pair => pair.Key, pair => pair.Value.WithoutAiSkills()), StringComparer.Ordinal)
+        };
+
+    private static readonly IReadOnlyDictionary<string, string> Empty = new SortedDictionary<string, string>(StringComparer.Ordinal);
 
     /// <summary>The package pinned under <paramref name="name"/>, or under the name an alias gives it.</summary>
     public FletLockedLibrary? Find(string name) =>
@@ -594,25 +610,6 @@ public sealed class FletDependencyLock
         return text;
     }
 
-    private static IReadOnlyDictionary<string, string> ReadAiSkills(JsonElement entry, string name, int formatVersion)
-    {
-        if (!entry.TryGetProperty("aiSkills", out JsonElement skills))
-            return new SortedDictionary<string, string>(StringComparer.Ordinal);
-        Expect(formatVersion >= FormatVersionWithSources, $"aiSkills of '{name}' needs lock format {FormatVersionWithSources}");
-        Expect(skills.ValueKind == JsonValueKind.Object, $"aiSkills of '{name}' must be an object");
-        SortedDictionary<string, string> accepted = new(StringComparer.Ordinal);
-        foreach (JsonProperty skill in skills.EnumerateObject())
-        {
-            string? sha = skill.Value.ValueKind == JsonValueKind.String ? skill.Value.GetString() : null;
-            Expect(skill.Name.Length is > 0 and <= 48 && skill.Name[0] is >= 'a' and <= 'z' &&
-                   skill.Name.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-'), $"invalid AI skill name '{skill.Name}' for '{name}'");
-            Expect(sha is not null && IsIntegrity(sha), $"invalid hash of the AI skill '{skill.Name}' of '{name}'");
-            Expect(accepted.TryAdd(skill.Name, sha!), $"the AI skill '{skill.Name}' of '{name}' is given twice");
-        }
-        Expect(accepted.Count > 0, $"aiSkills of '{name}' is empty");
-        return accepted;
-    }
-
     private static string? ReadKind(JsonElement entry, string name)
     {
         if (!entry.TryGetProperty("kind", out JsonElement kind))
@@ -631,6 +628,25 @@ public sealed class FletDependencyLock
                text[8..].All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f'),
             $"invalid signer for '{name}'");
         return text;
+    }
+
+    private static IReadOnlyDictionary<string, string> ReadAiSkills(JsonElement entry, string name, int formatVersion)
+    {
+        if (!entry.TryGetProperty("aiSkills", out JsonElement skills))
+            return new SortedDictionary<string, string>(StringComparer.Ordinal);
+        Expect(formatVersion >= FormatVersionWithSources, $"aiSkills of '{name}' needs lock format {FormatVersionWithSources}");
+        Expect(skills.ValueKind == JsonValueKind.Object, $"aiSkills of '{name}' must be an object");
+        SortedDictionary<string, string> accepted = new(StringComparer.Ordinal);
+        foreach (JsonProperty skill in skills.EnumerateObject())
+        {
+            string? sha = skill.Value.ValueKind == JsonValueKind.String ? skill.Value.GetString() : null;
+            Expect(skill.Name.Length is > 0 and <= 48 && skill.Name[0] is >= 'a' and <= 'z' &&
+                   skill.Name.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-'), $"invalid AI skill name '{skill.Name}' for '{name}'");
+            Expect(sha is not null && IsIntegrity(sha), $"invalid hash of the AI skill '{skill.Name}' of '{name}'");
+            Expect(accepted.TryAdd(skill.Name, sha!), $"the AI skill '{skill.Name}' of '{name}' is given twice");
+        }
+        Expect(accepted.Count > 0, $"aiSkills of '{name}' is empty");
+        return accepted;
     }
 
     private static string? ReadGitSource(JsonElement entry, string name, out string? commit)

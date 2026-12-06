@@ -1,0 +1,89 @@
+/// The AI tab of a package's page: each skill the version carries, as the registry reviewed it at publication (its
+/// origin, hash, description, findings), whether it is held back and why, how many readers reported it, what changed
+/// since the previous version that had it, its text as plain bytes, and the command that enables it in a project.
+/// Everything a publisher wrote is text here; the difference comes as typed lines (Web/SiteModels.cs, AiDiffRow).
+include std.dom;
+include std.ui;
+include "site.moss" as s;
+include model as m;
+import parts.{Icon, Install, Hash, Empty};
+
+fun Finding(f: m.AiFindingRow): Node {
+    return <li class={s.aiFinding}><span class={s.pill(tone: if (f.severity == "refused") PillTone.bad else PillTone.warn)}>{f.code}</span>
+        <span>line {f.line}: {f.why}{if (f.excerpt != "") " "}{if (f.excerpt != "") <code class={s.aiExcerpt}>{f.excerpt}</code>}</span></li>;
+}
+
+fun Findings(skill: m.AiSkillCard): Node {
+    if (skill.findings.length == 0) {
+        return <p class={s.muted}>The checks found nothing ({skill.reviewer}).</p>;
+    }
+    return <div><p class={s.muted}>{skill.flagged} flagged by the checks ({skill.reviewer}): read them before enabling it.</p>
+        <ul class={s.aiFindings}>{for (f in skill.findings) Finding(f)}</ul></div>;
+}
+
+fun DiffLine(line: m.AiDiffRow): Node {
+    if (line.kind == "added") { return <span class={s.aiDiffLine(kind: AiDiffLineKind.added)}>{"+ " + line.text}</span>; }
+    if (line.kind == "removed") { return <span class={s.aiDiffLine(kind: AiDiffLineKind.removed)}>{"- " + line.text}</span>; }
+    return <span class={s.aiDiffLine}>{"  " + line.text}</span>;
+}
+
+fun Diff(skill: m.AiSkillCard): Node? {
+    if (skill.previousVersion == "") { return null; }
+    if (skill.diff.length == 0) {
+        return <p class={s.muted}>Unchanged since {skill.previousVersion}.</p>;
+    }
+    return <details class={s.aiDiff}><summary>What changed since {skill.previousVersion}</summary>
+        <pre class={s.aiDiffPre}><code class={s.preCode}>{for (line in skill.diff) DiffLine(line)}</code></pre></details>;
+}
+
+fun Held(skill: m.AiSkillCard): Node? {
+    if (!skill.quarantined) { return null; }
+    return <p class={s.notice(error: true)}><Icon name="alert" cls={s.icon}/><span>Held back by the registry: {skill.quarantineReason}. frog disables it in every project and refuses to enable it until an administrator reviews it.</span></p>;
+}
+
+fun Skill(skill: m.AiSkillCard): Node {
+    var head: List<Node> = [
+        <h2 class={s.aiSkillName}>{skill.name}</h2>,
+        <span class={s.pill(tone: if (skill.origin == "generated") PillTone.ok else PillTone.plain)}>{skill.origin}</span>
+    ];
+    if (skill.quarantined) { head.add(<span class={s.pill(tone: PillTone.bad)}>held back</span>); }
+    if (skill.reports != "0") { head.add(<span class={s.pill(tone: PillTone.warn)}>{skill.reports} reported</span>); }
+    var body: List<Node> = [
+        <div class={s.aiSkillHead}>{head}</div>,
+        <p>{skill.description}</p>
+    ];
+    const held = Held(skill);
+    if (held != null) { body.add(held); }
+    if (skill.appliesTo != "") {
+        body.add(<p class={s.muted}>Applies to <code>{skill.appliesTo}</code></p>);
+    }
+    body.add(<Hash value={skill.sha256} short={skill.shaShort} label="Copy the SHA-256" signed={false}/>);
+    body.add(Findings(skill));
+    const diff = Diff(skill);
+    if (diff != null) { body.add(diff); }
+    body.add(<p class={s.aiActions}><a href={skill.textHref} rel="nofollow">Read the text</a> <span class={s.muted}>(plain text, exactly the bytes an agent would read)</span></p>);
+    if (!skill.quarantined) {
+        body.add(Install(skill.enable, false));
+    }
+    return <section class={s.panel}>{body}</section>;
+}
+
+export fun AiTab(model: m.PackageModel): Node {
+    const ai = model.ai;
+    if (ai == null) {
+        return Empty("No AI skill", "This version carries no text for AI coding agents.");
+    }
+    return Skills(ai);
+}
+
+fun Skills(ai: m.AiTab): Node {
+    if (ai.skills.length == 0) {
+        return Empty("No AI skill", "This version carries no text for AI coding agents.");
+    }
+    var out: List<Node> = [
+        <p class={s.aiLead}>Text this package gives AI coding agents. It is written by the publisher, not by you or the registry: frog keeps every skill off in a project until you read it and enable it, pins its hash in <code>frog.lock</code> and exports it under its own guard.</p>
+    ];
+    for (skill in ai.skills) { out.add(Skill(skill)); }
+    out.add(<p class={s.muted}>Something wrong in a skill? Report it with your account's token: <code>POST {ai.reportHref}</code>, <code>{ai.reportBody}</code>. Three reports from distinct accounts hold it back until an administrator looks.</p>);
+    return <div>{out}</div>;
+}
