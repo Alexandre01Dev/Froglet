@@ -2407,17 +2407,14 @@ internal sealed partial class CFunctionEmitter(
             {
                 bool plainOperator = CValueModel.IsFloatingPoint(operandCType) && instruction.OpCode is
                     OpCode.Add or OpCode.Subtract or OpCode.Multiply;
-                string typed = plainOperator
-                    ? $"{dynamicLeft} {(instruction.OpCode == OpCode.Add ? "+" :
-                        instruction.OpCode == OpCode.Subtract ? "-" : "*")} {dynamicRight}"
-                    : $"froglet_{helper}_{typedSuffix}({dynamicLeft}, {dynamicRight}, status)";
-                if (!TryStore(index, depth - 2, typed, Effective(state, depth - 2), owned: false, out reason))
-                    return false;
+                if (!plainOperator)
+                    return TryEmitCheckedInteger(index, depth, helper, typedSuffix, operandCType, dynamicLeft!,
+                        dynamicRight!, Effective(state, depth - 2), out reason);
                 // A floating +, - or * cannot fail, and the status load after it is not free: it is memory the
                 // element stores may alias, so clang keeps it in every iteration of the loop.
-                if (!plainOperator)
-                    EmitStatusCheck();
-                return true;
+                string typed = $"{dynamicLeft} {(instruction.OpCode == OpCode.Add ? "+" :
+                    instruction.OpCode == OpCode.Subtract ? "-" : "*")} {dynamicRight}";
+                return TryStore(index, depth - 2, typed, Effective(state, depth - 2), owned: false, out reason);
             }
             if (!TryConvert(dynamicLeft!, Effective(state, depth - 2), dynamic, out string? boxedLeft, out reason) ||
                 !TryConvert(dynamicRight!, Effective(state, depth - 1), dynamic, out string? boxedRight, out reason))
@@ -2467,12 +2464,49 @@ internal sealed partial class CFunctionEmitter(
         // native-objects: a loop counter's `i += 1` under its own `i < bound` test cannot overflow.
         if (instruction.OpCode == OpCode.Add && suffix == "i64" && IsSafeIncrement(index))
             return TryStore(index, depth - 2, $"({leftValue} + {rightValue})", pushed, owned: false, out reason);
-        if (!TryStore(index, depth - 2, $"froglet_{helper}_{suffix}({leftValue}, {rightValue}, status)",
-                pushed, owned: false, out reason))
+        return TryEmitCheckedInteger(index, depth, helper, suffix, pushedCType!, leftValue!, rightValue!, pushed,
+            out reason);
+    }
+
+    /// <summary>
+    /// Checked integer arithmetic into the slot at <c>depth - 2</c>. +, - and * branch on the overflow flag the
+    /// runtime's <c>froglet_try_*</c> answers, rather than storing and then reloading <c>status-&gt;code</c>:
+    /// that load is memory any store may alias, so clang keeps it after every operation of a loop. Division and
+    /// remainder by an Int literal other than 0 and -1 cannot fail at all, so they are the C operator; every
+    /// other division keeps the runtime's helper, which owns the zero and <c>MIN / -1</c> rules.
+    /// </summary>
+    private bool TryEmitCheckedInteger(int index, int depth, string helper, string suffix, string cType,
+        string left, string right, IlValueType type, out FletCFallbackReason? reason)
+    {
+        if (helper is "add" or "sub" or "mul")
+        {
+            string result = $"flet_o{depth - 2}_{suffix}";
+            Declare(result, cType, owned: false);
+            _body.Append("    if (!froglet_try_").Append(helper).Append('_').Append(suffix).Append('(').Append(left)
+                .Append(", ").Append(right).Append(", &").Append(result).Append(", status)) goto ")
+                .Append(EpilogueLabel).AppendLine(";");
+            return TryStore(index, depth - 2, result, type, owned: false, out reason);
+        }
+        if (suffix == "i64" && IsHarmlessIntegerDivisor(index))
+            return TryStore(index, depth - 2, $"({left} {(helper == "div" ? "/" : "%")} {right})", type,
+                owned: false, out reason);
+        if (!TryStore(index, depth - 2, $"froglet_{helper}_{suffix}({left}, {right}, status)", type, owned: false,
+                out reason))
             return false;
         EmitStatusCheck();
         return true;
     }
+
+    /// <summary>
+    /// Whether the divisor of the Divide or Remainder at <paramref name="index"/> is the Int literal pushed just
+    /// before it, and is neither 0 (an error) nor -1 (<c>MIN / -1</c> overflows, and <c>MIN % -1</c> is undefined
+    /// in C). No jump may land on the operation, or the divisor could come from another path.
+    /// </summary>
+    private bool IsHarmlessIntegerDivisor(int index) =>
+        index - 1 >= _function.EntryPoint && !_labels.Contains(index) &&
+        module.Instructions[index - 1] is { OpCode: OpCode.LoadConstant } constant &&
+        module.Constants[constant.Operand] is { Kind: Runtime.FletValueKind.Integer } divisor &&
+        divisor.AsInteger() is not (0 or -1);
 
     private static readonly IlValueType FloatType = IlValueType.FromDynamic(FletTypeFacts.Float);
 

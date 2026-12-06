@@ -125,7 +125,7 @@ internal sealed class NativeBinary : IDisposable
     internal const string HandWrittenEntryPoint = "hand_written_kernel";
 
     /// <summary>The allocation counters of one counted run.</summary>
-    internal sealed record Counters(long AllocatedBytes, long LiveCells, long ReusedCells);
+    internal sealed record Counters(long AllocatedBytes, long LiveCells, long ReusedCells, long Blocks = 0);
 
     /// <summary>The samples of one timed run, and the checksum it ended with.</summary>
     internal sealed record Timings(IReadOnlyList<double> Elapsed, long Checksum);
@@ -296,7 +296,7 @@ internal sealed class NativeBinary : IDisposable
         foreach (string line in RunBinary(_counted, iterations, warmups, repeats: 0))
         {
             string[] parts = line.Split(' ');
-            if (parts.Length == 2 && parts[0] is "bytes" or "live" or "reused" &&
+            if (parts.Length == 2 && parts[0] is "bytes" or "live" or "reused" or "blocks" &&
                 long.TryParse(parts[1], CultureInfo.InvariantCulture, out long value))
             {
                 counters[parts[0]] = value;
@@ -306,7 +306,8 @@ internal sealed class NativeBinary : IDisposable
         return new Counters(
             counters.GetValueOrDefault("bytes"),
             counters.GetValueOrDefault("live"),
-            counters.GetValueOrDefault("reused"));
+            counters.GetValueOrDefault("reused"),
+            counters.GetValueOrDefault("blocks"));
     }
 
     /// <summary>Runs the timed build once: its own warm-ups, then one sample per repeat.</summary>
@@ -386,8 +387,15 @@ internal sealed class NativeBinary : IDisposable
                    filling the cell pool cost once. */
                 froglet_allocated_bytes = 0;
                 froglet_reused_cells = 0;
+                /* Blocks: what the pass took from the allocator (the world's count), pool reuse apart. */
+                FrogletMemoryStats before_stats, after_stats;
+                before_stats.size = sizeof before_stats;
+                after_stats.size = sizeof after_stats;
+                froglet_world_stats(froglet_world_current(), &before_stats);
                 sink = {{entryPoint}}(iterations, &status);
+                froglet_world_stats(froglet_world_current(), &after_stats);
                 printf("bytes %llu\n", (unsigned long long)froglet_allocated_bytes);
+                printf("blocks %llu\n", (unsigned long long)(after_stats.allocations - before_stats.allocations));
                 printf("live %llu\n", (unsigned long long)froglet_live_cells);
                 printf("reused %llu\n", (unsigned long long)froglet_reused_cells);
             #endif

@@ -84,6 +84,64 @@ public sealed partial class CBackendTests
             return -value;
         }
         """, 1)]
+    // Subtraction and multiplication overflow too, mid-loop with a list held, so the failing branch the
+    // checked operation jumps from releases what the function owns on the way out.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<Int> seen = [];
+            Int value = 3037000000;
+            Int index = 0;
+            while (index < iterations) {
+                seen.add(value);
+                value = value + 100;
+                Int square = value * value;
+                index += 1;
+            }
+            return seen.length;
+        }
+        """, 10)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Int value = -9223372036854775800;
+            Int index = 0;
+            while (index < iterations) { value = value - 3; index += 1; }
+            return value;
+        }
+        """, 4)]
+    // Division and remainder by literals. A positive or negative literal other than 0 and -1 cannot fail and
+    // compiles to the C operator, truncating toward zero like .NET; -1 keeps the runtime helper, where
+    // MIN / -1 and MIN % -1 both overflow (FLET2003, as .NET's checked long arithmetic throws); a literal 0
+    // still fails.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Int low = -9223372036854775807 - 1;
+            Int total = 0;
+            Int index = -iterations;
+            while (index < iterations) {
+                total += index / 8 + index % 8 + index / -3 + index % -3 + (index * 7) % 1000;
+                index += 1;
+            }
+            total += 5 % -1 + low / 2 + low % 7;
+            return total;
+        }
+        """, 50)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Int low = -9223372036854775807 - iterations;
+            return low / -1;
+        }
+        """, 1)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Int low = -9223372036854775807 - iterations;
+            return low % -1;
+        }
+        """, 1)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            return iterations % 0;
+        }
+        """, 1)]
     // Branching both ways, so a label that is jumped over is emitted as well as one jumped to.
     [InlineData("""
         fun kernel(iterations: Int): Int {

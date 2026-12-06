@@ -128,6 +128,173 @@ public sealed class CMemoryTests
             """, 3000, "ok 4513500" },
     };
 
+    // Shapes with no cycle, whose counts alone must leave the world empty: the collector need not run.
+    public static TheoryData<string, string, long, string, Allocator> AcyclicPrograms()
+    {
+        TheoryData<string, string, long, string, Allocator> programs = new();
+        foreach (Allocator allocator in new[] { Allocator.SystemWithSanitizers, Allocator.Mimalloc })
+        foreach ((string shape, string source, long argument, string expected) in s_acyclic)
+            programs.Add(shape, source, argument, expected, allocator);
+        return programs;
+    }
+
+    private static readonly (string Shape, string Source, long Argument, string Expected)[] s_acyclic =
+    [
+        // Persistent versions written in place when the local held the only count (`x = x.set(...)`), shared
+        // with versions saved along the way, with counted String elements replaced in place: not a cycle, but the
+        // count of every node and element must stay exact for the world to end empty.
+        ( "persistent versions reused in place", """
+            // Reading by position flattens the map while its only count is the caller's; a later set in place must drop that order.
+            fun keySum(map: PersistentMap<Int, String>): Int {
+                Int sum = 0;
+                for (k in map) { sum += k % 7; }
+                return sum;
+            }
+            fun kernel(iterations: Int): Int {
+                PersistentList<String> names = PersistentList<String>();
+                PersistentMap<Int, String> byKey = PersistentMap<Int, String>();
+                PersistentList<Int> numbers = PersistentList<Int>();
+                PersistentList<String> savedNames = names;
+                PersistentMap<Int, String> savedMap = byKey;
+                PersistentList<Int> savedNumbers = numbers;
+                // Three keys whose .NET hash is the same, in a map nothing else holds: absent keys looked for in its
+                // collision node, set and removed in place, before and after that node shrinks.
+                PersistentMap<Int, String> clash = PersistentMap<Int, String>();
+                clash = clash.set(8 * 4294967297, "a");
+                clash = clash.set(9 * 4294967297, "b");
+                clash = clash.set(10 * 4294967297, "c");
+                clash = clash.remove(13 * 4294967297);
+                clash = clash.set(14 * 4294967297, "d");
+                clash = clash.remove(9 * 4294967297);
+                clash = clash.remove(15 * 4294967297);
+                clash = clash.set(10 * 4294967297, "e");
+                Int total = keySum(clash) + clash.length;
+                Int index = 0;
+                while (index < iterations) {
+                    String name = "n" + str(index % 97);
+                    if (names.length < 300) {
+                        names = names.add(name);
+                        numbers = numbers.add(index);
+                    } else {
+                        names = names.set((index * 31) % 300, name);
+                        numbers = numbers.set((index * 17) % 300, index);
+                    }
+                    byKey = byKey.set(index % 211, name);
+                    if (index % 3 == 0) { byKey = byKey.remove((index * 7) % 211); }
+                    // Six keys with one hash (an Int key hashes as .NET hashes its double, and 8 to 15 times 4294967297 meet): a
+                    // collision node, its entries replaced in place.
+                    byKey = byKey.set((index % 6 + 8) * 4294967297, name);
+                    if (index % 7 == 0) { byKey = byKey.remove((index % 6 + 8) * 4294967297); }
+                    // Another of the six, present at any position or absent.
+                    if (index % 7 == 3) { byKey = byKey.remove(((index + 2) % 6 + 8) * 4294967297); }
+                    if (index % 100 == 37) {
+                        total += keySum(byKey);
+                        // A remove in place after a read by position must drop that order too.
+                        byKey = byKey.remove(index % 211);
+                        total += keySum(byKey);
+                    }
+                    if (index % 50 == 0) {
+                        savedNames = names;
+                        savedMap = byKey;
+                        savedNumbers = numbers;
+                    }
+                    // Just saved: the map is shared, so remove must leave the saved version whole.
+                    if (index % 100 == 50) {
+                        byKey = byKey.remove(index % 211);
+                        total += keySum(savedMap);
+                    }
+                    total += names[index % names.length].length + numbers[index % numbers.length] % 13 +
+                        (byKey.get(index % 211) ?? "").length + savedNames.length + savedNumbers.length + savedMap.length;
+                    index += 1;
+                }
+                return total;
+            }
+            """, 5000, "ok 3897072"),
+        // Checked +, -, *, / and % failing inside a try: overflow, MIN % -1 and division by a zero variable, beside
+        // divisions by a variable that succeed. The catch reads the variable the failing operation was to write,
+        // so a failure noticed late (after the store) changes the answer, and the error leaves nothing behind.
+        ("arithmetic overflow caught", """
+            fun kernel(iterations: Int): Int {
+                Int caught = 0;
+                Int total = 0;
+                Int index = 0;
+                while (index < iterations) {
+                    Int op = index % 6;
+                    Int a = index;
+                    Int b = 7 + index % 5;
+                    if ((index / 6) % 3 == 0) {
+                        a = 9223372036854775807 - (index / 6) % 2;
+                        if (op == 1 || op == 3 || op == 5) { a = -9223372036854775807 - 1; }
+                        b = 2;
+                        if (op == 3) { b = 3; }
+                        if (op == 3 && (index / 6) % 4 == 0) { b = -1; }
+                        if (op >= 4) { b = 0; }
+                        if (op == 4 && (index / 6) % 4 == 1) { a = -9223372036854775807 - 1; b = -1; }
+                    }
+                    Int r = index;
+                    try {
+                        if (op == 0) { r = a + b; }
+                        else if (op == 1) { r = a - b; }
+                        else if (op == 2) { r = a * b; }
+                        else if (op == 3) { r = a % b; }
+                        else if (op == 4) { r = a / b; }
+                        else { r = a % b; }
+                        total = (total + r % 1000) % 1000000;
+                    } catch (e) {
+                        caught += 1;
+                        total = (total + r % 1000) % 1000000;
+                    }
+                    // Floating division and remainder by a zero held in a variable.
+                    if (index % 20 == 1) {
+                        Int k = (index / 20) % 2;
+                        Float f = index * 1.5;
+                        Float fz = k * 1.0;
+                        try { Float fq = f / fz; if (fq > 0.0) { total = (total + 3) % 1000000; } } catch (e) { caught += 1; }
+                        try { Float fr = f % fz; if (fr >= 0.0) { total = (total + 4) % 1000000; } } catch (e) { caught += 1; }
+                    }
+                    index += 1;
+                }
+                return caught * 1000000 + total;
+            }
+            """, 600, "ok 209126172"),
+    ];
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void AnAcyclicShapeLeaksNothingWhenAnAllocationFails(int shape)
+    {
+        // Each shape run with allocations failing one at a time at a sample of points and at random from five seeds,
+        // under ASan and UBSan: whatever the run's answer, nothing it built is left alive — an element handed to a
+        // persistent collection whose copy failed included.
+        (string name, string source, long argument, _) = s_acyclic[shape];
+        if (Build(source, Allocator.SystemWithSanitizers, MainReporting) is not { } program)
+            return;
+        using (program)
+        {
+            long allocations = program.Run(argument).Value("allocations");
+            List<Dictionary<string, string>> runs = [];
+            for (long at = 1; at <= allocations; at += Math.Max(1, allocations / 40))
+                runs.Add(new() { ["FROGLET_FAIL_ALLOC_AT"] = at.ToString(System.Globalization.CultureInfo.InvariantCulture) });
+            for (int seed = 1; seed <= 5; seed++)
+                runs.Add(new() { ["FROGLET_FAIL_ALLOC_ONE_IN"] = "50", ["FROGLET_FAIL_ALLOC_SEED"] = seed.ToString(System.Globalization.CultureInfo.InvariantCulture) });
+            foreach (Dictionary<string, string> environment in runs)
+            {
+                string setting = string.Join(" ", environment.Select(pair => pair.Key + "=" + pair.Value));
+                Report report = program.Run(argument, environment);
+                Assert.DoesNotContain("AddressSanitizer", report.Output);
+                Assert.DoesNotContain("runtime error:", report.Output);
+                Assert.True(report.Leaked == 0, $"{name} with {setting} leaked:\n{report.Output}");
+                Assert.True(report.Value("drained_live_blocks") == 0, $"{name} with {setting}:\n{report.Output}");
+            }
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(AcyclicPrograms))]
+    public void NoAcyclicShapeLeaks(string shape, string source, long argument, string expected, Allocator allocator) =>
+        AssertNoLeak(shape, source, argument, expected, allocator, cycles: false);
+
     [Theory]
     [MemberData(nameof(LeakPrograms))]
     public void NoCycleShapeLeaksOnTheCLibrarysMalloc(string shape, string source, long argument, string expected) =>
@@ -138,7 +305,8 @@ public sealed class CMemoryTests
     public void NoCycleShapeLeaksOnMimalloc(string shape, string source, long argument, string expected) =>
         AssertNoLeak(shape, source, argument, expected, Allocator.Mimalloc);
 
-    private static void AssertNoLeak(string shape, string source, long argument, string expected, Allocator allocator)
+    private static void AssertNoLeak(string shape, string source, long argument, string expected, Allocator allocator,
+        bool cycles = true)
     {
         if (Build(source, allocator, MainReporting) is not { } program)
             return;
@@ -147,7 +315,8 @@ public sealed class CMemoryTests
             Report report = program.Run(argument);
             Assert.True(expected == report.Answer, $"{shape}: {report.Answer}\n{report.Output}");
             Assert.True(report.Leaked == 0, $"{shape} leaked:\n{report.Output}");
-            Assert.True(report.Value("collections") > 0, $"{shape}: the collector never ran\n{report.Output}");
+            if (cycles)
+                Assert.True(report.Value("collections") > 0, $"{shape}: the collector never ran\n{report.Output}");
             // Every block of the world was given back: what is left once the pool is drained is nothing at all.
             Assert.True(report.Value("drained_live_blocks") == 0, $"{shape}:\n{report.Output}");
             Assert.Equal(0, report.Value("drained_bytes"));

@@ -56,6 +56,8 @@ internal static class SuiteCommand
             .Render();
         Directory.CreateDirectory(Path.GetDirectoryName(reportPath)!);
         File.WriteAllText(reportPath, markdown);
+        // Beside the report, the same figures as tab-separated values, for comparing two runs with a script.
+        File.WriteAllText(Path.ChangeExtension(reportPath, ".tsv"), RenderTsv(results));
 
         Console.WriteLine();
         Console.WriteLine($"Report written to {reportPath} ({duration.TotalMinutes:F1} min).");
@@ -82,5 +84,22 @@ internal static class SuiteCommand
         }
 
         return null;
+    }
+
+    private static string RenderTsv(IEnumerable<KernelResult> results)
+    {
+        System.Text.StringBuilder tsv = new("kernel\titerations\tcolumn\tstate\tcode\tmedian_ms\tlow_ms\thigh_ms\tbytes\tblocks\treused\n");
+        foreach (KernelResult result in results)
+        foreach (BackendMeasurement backend in result.Backends)
+        {
+            string F(double value) => value.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+            tsv.Append(result.Kernel.Name).Append('\t').Append(result.Iterations).Append('\t').Append(backend.Runtime).Append('\t')
+                .Append(backend.State).Append('\t').Append(backend.Code).Append('\t')
+                .Append(backend.IsMeasured ? F(backend.Median) : "").Append('\t')
+                .Append(backend.IsMeasured ? F(backend.LowestRunMedian) : "").Append('\t')
+                .Append(backend.IsMeasured ? F(backend.HighestRunMedian) : "").Append('\t')
+                .Append(backend.AllocatedBytes).Append('\t').Append(backend.Blocks).Append('\t').Append(backend.ReusedCells).Append('\n');
+        }
+        return tsv.ToString();
     }
 }

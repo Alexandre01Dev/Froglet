@@ -392,6 +392,114 @@ public sealed partial class CBackendTests
         seen.add(PersistentList<Int>([2, 1]));
         print(seen.length, seen);
         """)]
+    // `x = x.set(...)` and `x = x.add(...)` in a function, where the runtime writes into the old version when the
+    // local held its only count: versions saved along the way, a for loop over the list being replaced, a counted
+    // parameter written back, String elements whose old values are released in place, and a map set in place.
+    [InlineData("""
+        fun grow(n: Int): PersistentList<Int> {
+            PersistentList<Int> list = PersistentList<Int>();
+            List<PersistentList<Int>> versions = [];
+            PersistentList<Int> keep = list;
+            Int i = 0;
+            while (i < n) {
+                list = list.add(i);
+                if (i % 37 == 0) { keep = list; versions.add(list); }
+                i += 1;
+            }
+            i = 0;
+            while (i < n) {
+                list = list.set((i * 7) % n, i * 2);
+                if (i % 50 == 0) { versions.add(list); }
+                i += 1;
+            }
+            for (v in versions) { print(v.length, v[0], v[v.length - 1], v[(v.length * 3) / 4]); }
+            print(keep.length, keep[keep.length - 1]);
+            return list;
+        }
+        fun words(): PersistentList<String> {
+            PersistentList<String> w = PersistentList<String>(["a", "b", "c"]);
+            PersistentList<String> old = w;
+            w = w.set(1, "z");
+            w = w.add("d");
+            w = w.set(0, w[2]);
+            w = w.set(3, w[3] + "!");
+            print(old, w);
+            return w;
+        }
+        fun iterate(): Int {
+            PersistentList<Int> list = PersistentList<Int>([1, 2, 3, 4]);
+            Int sum = 0;
+            for (v in list) {
+                list = list.set(0, v * 10);
+                list = list.add(v);
+                sum = sum * 10 + v;
+            }
+            print(list);
+            return sum;
+        }
+        fun bump(l: PersistentList<Int>): PersistentList<Int> {
+            l = l.set(0, 99);
+            l = l.add(100);
+            return l;
+        }
+        fun scores(n: Int): PersistentMap<Int, String> {
+            PersistentMap<Int, String> m = PersistentMap<Int, String>();
+            PersistentMap<Int, String> saved = m;
+            Int i = 0;
+            while (i < n) {
+                m = m.set((i * 7919) % 101, str(i));
+                if (i % 64 == 0) { saved = m; }
+                if (i % 5 == 0) { m = m.remove((i * 13) % 101); }
+                i += 1;
+            }
+            Int count = 0;
+            for (k in m) { count = count + k; }
+            print(saved.length, saved.get(5) ?? "-", m.get(5) ?? "-", count);
+            return m;
+        }
+        fun drain(n: Int): PersistentMap<Int, String> {
+            PersistentMap<Int, String> m = PersistentMap<Int, String>();
+            Int i = 0;
+            while (i < n) {
+                m = m.set(i * 33, "v" + str(i));
+                m = m.set((i % 4 + 8) * 4294967297, str(i));
+                i += 1;
+            }
+            PersistentMap<Int, String> half = m;
+            i = 0;
+            while (i < n) {
+                m = m.remove(i * 33);
+                m = m.remove(i * 33 + 1);
+                if (i % 3 == 0 && i < 6) { m = m.remove((i % 4 + 8) * 4294967297); }
+                if (i == n / 2) { half = m; }
+                i += 1;
+            }
+            print(m.length, m, half.length);
+            m = m.remove(8 * 4294967297);
+            m = m.remove(9 * 4294967297);
+            m = m.remove(10 * 4294967297);
+            m = m.remove(11 * 4294967297);
+            print(m.length, m);
+            m = m.set(7, "back");
+            PersistentMap<String, Int> s = PersistentMap<String, Int>();
+            i = 0;
+            while (i < 40) { s = s.set("k" + str(i), i); i += 1; }
+            i = 0;
+            while (i < 40) { s = s.remove("k" + str(i * 2)); i += 1; }
+            print(s.length, s.get("k1") ?? -1, s.get("k2") ?? -1);
+            return m;
+        }
+        var big = grow(1500);
+        print(big.length, big[0], big[1499], big[700]);
+        print(words());
+        print(iterate());
+        var a = PersistentList<Int>([1, 2]);
+        var b = bump(a);
+        print(a, b);
+        var m = scores(3000);
+        print(m.length, m);
+        print(drain(200));
+        """)]
     // FLET2501 out of bounds, FLET2507 on removeLast of an empty list, FLET2502 on a missing key.
     [InlineData("""
         var l = PersistentList<Int>([1, 2]);

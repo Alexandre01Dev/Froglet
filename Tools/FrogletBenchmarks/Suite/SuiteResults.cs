@@ -65,6 +65,9 @@ internal sealed class BackendMeasurement(string runtime, BackendKind kind, CStyl
     /// <summary>Cells the native pool handed back instead of allocating, for the emitted C.</summary>
     public long? ReusedCells { get; set; }
 
+    /// <summary>Native C: blocks the counted pass took from the allocator, pool reuse apart.</summary>
+    public long? Blocks { get; set; }
+
     public bool IsMeasured => State == MeasurementState.Measured && Runs.Count > 0;
 
     /// <summary>The median of each run's samples.</summary>
