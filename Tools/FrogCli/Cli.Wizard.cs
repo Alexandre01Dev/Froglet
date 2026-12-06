@@ -277,6 +277,25 @@ internal sealed partial class Cli
                 languageFiles.Select(file => $".froglet/languages/{spec.ShortName}/{file.Path}")), dependencyError));
             return exit;
         }
+        ReportCreation(spec, directory, created, requested, dependencyError);
+        return exit;
+    }
+
+    /// <summary>The lines <c>frog new</c> prints for the files of <paramref name="spec"/>, as it writes them.</summary>
+    private List<string> CreatedLines(FrogProjectSpec spec)
+    {
+        List<string> lines = FrogProjectCreator.Files(spec).Select(CreatedLine).ToList();
+        if (spec.Kind == "language")
+        {
+            lines.AddRange(LanguagePackageTemplate.Files(spec.ShortName, spec.LanguageExtension ?? "." + spec.ShortName)
+                .Select(file => CreatedLine(new FrogTemplateFile($".froglet/languages/{spec.ShortName}/{file.Path}", file.Content, file.Description))));
+        }
+        return lines;
+    }
+
+    /// <summary>What <c>frog new</c> prints once the project is written: the banner, its files, what to type next.</summary>
+    private void ReportCreation(FrogProjectSpec spec, string directory, List<string> created, string? requested, string? dependencyError)
+    {
         Announce(spec.Template, spec.Name, directory, created, requested);
         if (spec.Kind == "language")
             _out.Line($"froglet-lsp serves *{spec.LanguageExtension ?? "." + spec.ShortName} the next time this folder is opened in an editor.");
@@ -290,7 +309,6 @@ internal sealed partial class Cli
             Fail("The project was created, its packages were not added", dependencyError,
                 $"cd {requested ?? "."} && frog add {string.Join(' ', spec.Dependencies)}");
         }
-        return exit;
     }
 
     /// <summary><c>frog add</c> run inside the new project, the same command a person would type next.</summary>

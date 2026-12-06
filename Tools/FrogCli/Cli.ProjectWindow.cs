@@ -1,0 +1,324 @@
+using System.Diagnostics;
+using System.Text.Json;
+using Froglet.Packages;
+using Froglet.Packages.Native;
+using Froglet.Packages.Projects;
+using Froglet.ProjectSystem;
+
+namespace Froglet.Cli;
+
+/// <summary>
+/// Where the project window (Tools/ProjectWindow, built by its build.ps1) is found, and how FrogLight is asked to run
+/// it. The window is a folder: <c>project.native.html</c> and its page library <c>.lily/froglet/project.dll</c> (.so,
+/// .dylib), shipped as <c>project-window/</c> beside FrogLight in its release archive.
+/// </summary>
+internal static class FrogProjectWindow
+{
+    public const string FolderName = "project-window";
+    public const string Page = "project.native.html";
+    public const string AppName = "Froglet project";
+
+    public static string LibraryName =>
+        OperatingSystem.IsWindows() ? "project.dll" : OperatingSystem.IsMacOS() ? "project.dylib" : "project.so";
+
+    /// <summary>Whether <paramref name="folder"/> holds a built project window.</summary>
+    public static bool IsSite(string folder) =>
+        File.Exists(Path.Combine(folder, Page)) && File.Exists(Path.Combine(folder, ".lily", "froglet", LibraryName));
+
+    /// <summary>
+    /// The folders looked at, in order: <c>FROG_PROJECT_WINDOW</c>, then <c>project-window/</c> beside frog, beside
+    /// FrogLight, in <c>~/.frog/bin</c> and in <c>~/.frog/share</c>.
+    /// </summary>
+    public static IEnumerable<string> Candidates(string? fromEnvironment, string? frog, string? froglight)
+    {
+        if (!string.IsNullOrWhiteSpace(fromEnvironment))
+            yield return Path.GetFullPath(fromEnvironment);
+        if (frog is not null && Path.GetDirectoryName(frog) is { } frogFolder)
+            yield return Path.Combine(frogFolder, FolderName);
+        if (froglight is not null && Path.GetDirectoryName(froglight) is { } froglightFolder)
+            yield return Path.Combine(froglightFolder, FolderName);
+        yield return Path.Combine(FrogToolchain.Bin, FolderName);
+        yield return Path.Combine(FrogToolchain.Share, FolderName);
+    }
+
+    public static string? FindSite(string? frog, string? froglight) =>
+        Candidates(Environment.GetEnvironmentVariable("FROG_PROJECT_WINDOW"), frog, froglight).FirstOrDefault(IsSite);
+
+    /// <summary>FrogLight: <c>FROG_FROGLIGHT</c>, then <c>froglight</c> on the PATH, then the one frog setup installed.</summary>
+    public static string? FindFrogLight()
+    {
+        if (Environment.GetEnvironmentVariable("FROG_FROGLIGHT") is { Length: > 0 } chosen)
+            return File.Exists(chosen) ? Path.GetFullPath(chosen) : null;
+        if (FrogNativeTools.ResolveExecutable("froglight") is { } onPath)
+            return onPath;
+        string installed = Path.Combine(FrogToolchain.Bin, FrogToolchain.ExecutableName("froglight"));
+        return File.Exists(installed) ? installed : null;
+    }
+
+    /// <summary>
+    /// This frog's executable, which the window's bridge runs: the running one, or the apphost beside frog.dll when
+    /// frog runs through <c>dotnet frog.dll</c> (the bridge runs nothing but a file named frog).
+    /// </summary>
+    public static string? FrogExecutable()
+    {
+        string executable = FrogToolchain.ExecutableName("frog");
+        if (Environment.ProcessPath is { } path &&
+            Path.GetFileName(path).Equals(executable, StringComparison.OrdinalIgnoreCase))
+            return path;
+        string beside = Path.Combine(AppContext.BaseDirectory, executable);
+        return File.Exists(beside) ? beside : null;
+    }
+
+    /// <summary>FrogLight's arguments: the window as a trusted app granted std.project for this one frog and folder.</summary>
+    public static List<string> Arguments(string site, string frog, string directory, bool creating, string folder, string name,
+        string result, string? extra)
+    {
+        List<string> arguments =
+        [
+            "--site", site, "--page", Page, "--app", "--app-name", AppName,
+            "--grant", "froglet-native,project",
+            "--project-frog", frog, "--project-dir", directory, "--project-mode", creating ? "new" : "config",
+            "--project-result", result, "--size", "1120x760",
+        ];
+        if (folder.Length > 0)
+            arguments.AddRange(["--project-folder", folder]);
+        if (name.Length > 0)
+            arguments.AddRange(["--project-name", name]);
+        arguments.AddRange(SplitArguments(extra));
+        return arguments;
+    }
+
+    /// <summary><c>FROG_PROJECT_WINDOW_ARGS</c>: words separated by spaces, double quotes keeping spaces in one.</summary>
+    public static IEnumerable<string> SplitArguments(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            yield break;
+        System.Text.StringBuilder word = new();
+        bool quoted = false, any = false;
+        foreach (char character in text)
+        {
+            if (character == '"')
+            {
+                quoted = !quoted;
+                any = true;
+            }
+            else if (char.IsWhiteSpace(character) && !quoted)
+            {
+                if (any || word.Length > 0)
+                    yield return word.ToString();
+                word.Clear();
+                any = false;
+            }
+            else
+            {
+                word.Append(character);
+            }
+        }
+        if (any || word.Length > 0)
+            yield return word.ToString();
+    }
+
+    /// <summary>One line of the result file FrogLight writes for each run that succeeded: its verb, input and output.</summary>
+    public sealed record Run(string Verb, string Input, string Output);
+
+    public static List<Run> ReadResults(string path)
+    {
+        List<Run> runs = [];
+        if (!File.Exists(path))
+            return runs;
+        foreach (string line in File.ReadAllLines(path))
+        {
+            if (line.Trim().Length == 0)
+                continue;
+            try
+            {
+                using JsonDocument document = JsonDocument.Parse(line);
+                JsonElement root = document.RootElement;
+                runs.Add(new Run(root.GetProperty("verb").GetString() ?? "", root.GetProperty("input").GetString() ?? "",
+                    root.GetProperty("output").GetString() ?? ""));
+            }
+            catch (Exception exception) when (exception is JsonException or KeyNotFoundException or InvalidOperationException)
+            {
+                // A line cut short (FrogLight stopped while writing): not a run.
+            }
+        }
+        return runs;
+    }
+}
+
+internal sealed partial class Cli
+{
+    /// <summary>
+    /// The project window (Tools/ProjectWindow, .fletx and MOSS) in FrogLight: <c>frog new --gui</c> opens it on a new
+    /// project's form, <c>frog config --gui</c> on the current project's settings. It changes nothing itself: it asks
+    /// this frog (<c>frog new --from-json</c>, <c>frog config list|apply --json</c>) through std.project, so it agrees
+    /// with the terminal; when it closes, frog prints what the terminal would have.
+    /// </summary>
+    private async Task<int> ProjectWindow(bool creating)
+    {
+        string command = creating ? "frog new --gui" : "frog config --gui";
+        string terminal = creating ? "frog new asks the same questions in the terminal" : "frog config edits the same settings in the terminal";
+        string? froglight = FrogProjectWindow.FindFrogLight();
+        if (froglight is null)
+        {
+            Fail("FrogLight is not installed", $"{command} opens the project window in FrogLight, which was not found " +
+                $"(FROG_FROGLIGHT, froglight on the PATH, {DisplayPath(FrogToolchain.Bin)}).",
+                $"Install it with frog setup --only froglight; meanwhile, {terminal}.");
+            return FailureExitCode;
+        }
+        string? frog = FrogProjectWindow.FrogExecutable();
+        if (frog is null)
+        {
+            Fail("The project window needs frog's executable", $"This frog runs as {Environment.ProcessPath}, with no frog executable beside it.",
+                $"Run an installed frog, or {terminal}.");
+            return FailureExitCode;
+        }
+        string? site = FrogProjectWindow.FindSite(frog, froglight);
+        if (site is null)
+        {
+            Fail("The project window is not installed", $"{command} opens it in FrogLight; it is the {FrogProjectWindow.FolderName} folder " +
+                $"FrogLight's release archive carries, looked for beside frog, beside FrogLight and in {DisplayPath(FrogToolchain.Bin)}.",
+                $"Reinstall FrogLight from a release that carries it: frog setup --only froglight --force (or build it from the " +
+                $"froglet repository: Tools/ProjectWindow/build.ps1, then FROG_PROJECT_WINDOW=<its site folder>); meanwhile, {terminal}.");
+            return FailureExitCode;
+        }
+
+        string directory, folder = "", name = "";
+        string? manifestPath = null;
+        IReadOnlyDictionary<string, FrogProjectValue>? before = null;
+        if (creating)
+        {
+            directory = Environment.CurrentDirectory;
+            if (_args.Positionals.FirstOrDefault() is { } given)
+            {
+                folder = FolderOf(given);
+                name = NameOfFolder(given);
+                CheckNewFolder(Path.GetFullPath(folder), folder);
+            }
+        }
+        else
+        {
+            directory = ProjectRoot();
+            manifestPath = FletProjectManifest.PathIn(directory);
+            before = FrogProjectSettings.Read(ReadManifest(manifestPath), directory);
+        }
+
+        string resultFolder = Path.Combine(FrogPaths.Home, "project-window");
+        Directory.CreateDirectory(resultFolder);
+        string result = Path.Combine(resultFolder, $"result-{Environment.ProcessId}-{Guid.NewGuid():N}.jsonl");
+        ProcessStartInfo start = new(froglight)
+        {
+            UseShellExecute = false, WorkingDirectory = directory, RedirectStandardOutput = true, RedirectStandardError = true
+        };
+        foreach (string argument in FrogProjectWindow.Arguments(site, frog, directory, creating, folder, name, result,
+                     Environment.GetEnvironmentVariable("FROG_PROJECT_WINDOW_ARGS")))
+            start.ArgumentList.Add(argument);
+        start.Environment.Remove("FROG_PROJECT_WINDOW_ARGS");
+
+        int exit;
+        List<FrogProjectWindow.Run> runs;
+        try
+        {
+            if (_out.Interactive)
+                _out.Line(_out.Dim($"The project window is open ({DisplayPath(directory)}); close it to come back here."));
+            using Process window = Process.Start(start) ?? throw new InvalidOperationException("FrogLight did not start.");
+            // FrogLight's own log: kept (its end) for when it fails, not shown over the terminal's prompt otherwise.
+            Queue<string> log = new();
+            void Keep(string? line)
+            {
+                if (line is null)
+                    return;
+                lock (log)
+                {
+                    log.Enqueue(line);
+                    if (log.Count > 20)
+                        log.Dequeue();
+                }
+            }
+            window.OutputDataReceived += (_, e) => Keep(e.Data);
+            window.ErrorDataReceived += (_, e) => Keep(e.Data);
+            window.BeginOutputReadLine();
+            window.BeginErrorReadLine();
+            await window.WaitForExitAsync();
+            exit = window.ExitCode;
+            runs = FrogProjectWindow.ReadResults(result);
+            if (exit != 0 && runs.Count == 0)
+            {
+                lock (log)
+                    Fail("The project window stopped", $"FrogLight exited with {exit}:\n" + string.Join('\n', log),
+                        $"frog doctor checks FrogLight; meanwhile, {terminal}.");
+                return FailureExitCode;
+            }
+        }
+        catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            Fail("FrogLight did not start", $"{DisplayPath(froglight)}: {exception.Message}", $"frog doctor checks it; meanwhile, {terminal}.");
+            return FailureExitCode;
+        }
+        finally
+        {
+            try
+            {
+                File.Delete(result);
+            }
+            catch (IOException)
+            {
+                // Left for the next run to ignore.
+            }
+        }
+
+        if (creating)
+            return ReportWindowCreation(runs, directory, folder, exit);
+        return ReportWindowSettings(runs, manifestPath!, directory, before!, exit);
+    }
+
+    private int ReportWindowCreation(List<FrogProjectWindow.Run> runs, string directory, string folder, int exit)
+    {
+        FrogProjectWindow.Run? created = runs.LastOrDefault(run => run.Verb == "create");
+        if (created is null)
+        {
+            if (exit != 0)
+            {
+                Fail("The project window stopped", $"FrogLight exited with {exit}.", "frog new asks the same questions in the terminal.");
+                return FailureExitCode;
+            }
+            _out.Line("Nothing created.");
+            return 0;
+        }
+        FrogProjectSpec spec = FrogProjectJson.ReadSpec(created.Input);
+        string requested = folder.Length > 0 ? folder : spec.ShortName;
+        string target = Path.GetFullPath(Path.Combine(directory, requested));
+        string? dependencyError = null;
+        try
+        {
+            using JsonDocument output = JsonDocument.Parse(created.Output);
+            if (output.RootElement.TryGetProperty("directory", out JsonElement made) && made.GetString() is { } madeDirectory)
+                target = madeDirectory;
+            if (output.RootElement.TryGetProperty("dependencyError", out JsonElement problem))
+                dependencyError = problem.GetString();
+        }
+        catch (JsonException)
+        {
+            // frog's own output: always JSON; the folder computed above is the same one.
+        }
+        ReportCreation(spec, target, CreatedLines(spec), requested, dependencyError);
+        return 0;
+    }
+
+    private int ReportWindowSettings(List<FrogProjectWindow.Run> runs, string manifestPath, string root,
+        IReadOnlyDictionary<string, FrogProjectValue> before, int exit)
+    {
+        if (runs.All(run => run.Verb != "apply"))
+        {
+            if (exit != 0)
+            {
+                Fail("The project window stopped", $"FrogLight exited with {exit}.", "frog config edits the same settings in the terminal.");
+                return FailureExitCode;
+            }
+            _out.Line("Nothing changed.");
+            return 0;
+        }
+        ReportChanges(manifestPath, before, FrogProjectSettings.Read(ReadManifest(manifestPath), root), []);
+        return 0;
+    }
+}

@@ -67,8 +67,24 @@ internal sealed partial class Cli
             await CheckLanguageServer(code, extensionVersion),
             CheckExtension(code, extensionVersion),
             CheckFrogLight(),
+            CheckProjectWindow(),
             CheckCompiler(),
         ];
+    }
+
+    /// <summary>The project window (<c>frog new --gui</c>, <c>frog config --gui</c>): its folder, and FrogLight to run it.</summary>
+    private static HealthCheck CheckProjectWindow()
+    {
+        string? froglight = FrogProjectWindow.FindFrogLight();
+        string? site = FrogProjectWindow.FindSite(FrogProjectWindow.FrogExecutable(), froglight);
+        if (site is null)
+            return new HealthCheck("project-window", "project window", Health.Optional,
+                "not installed (frog new --gui, frog config --gui; frog new asks in the terminal)",
+                "it comes with FrogLight's release archive: frog setup --only froglight --force");
+        if (froglight is null)
+            return new HealthCheck("project-window", "project window", Health.Optional, $"{DisplayPath(site)}, but FrogLight is missing to show it",
+                "frog setup --only froglight");
+        return new HealthCheck("project-window", "project window", Health.Ok, DisplayPath(site));
     }
 
     private static HealthCheck CheckFrog()
@@ -421,6 +437,10 @@ internal sealed partial class Cli
             MakeExecutable(library);
             FrogToolchain.Replace(library, Path.Combine(FrogToolchain.Bin, Path.GetFileName(library)));
         }
+        // FrogLight's archive carries the project window (frog new --gui): replaced whole, so no file of an older one stays.
+        string window = Path.Combine(unpacked, FrogProjectWindow.FolderName);
+        if (program == "froglight" && FrogProjectWindow.IsSite(window))
+            ReplaceFolder(window, Path.Combine(FrogToolchain.Bin, FrogProjectWindow.FolderName));
         MakeExecutable(candidate);
         string target = Path.Combine(FrogToolchain.Bin, executable);
         FrogToolchain.Replace(candidate, target);
@@ -433,6 +453,35 @@ internal sealed partial class Cli
 
     /// <summary>What <c>frog setup</c> installed, and from which release: <c>~/.frog/bin/.installed</c>.</summary>
     private static string InstalledVersionsPath => Path.Combine(FrogToolchain.Bin, ".installed");
+
+    /// <summary>Puts <paramref name="source"/> at <paramref name="target"/>, the old folder moved aside first and removed after.</summary>
+    private static void ReplaceFolder(string source, string target)
+    {
+        string old = target + ".old";
+        if (Directory.Exists(old))
+            Directory.Delete(old, recursive: true);
+        if (Directory.Exists(target))
+            Directory.Move(target, old);
+        CopyFolder(source, target);
+        try
+        {
+            if (Directory.Exists(old))
+                Directory.Delete(old, recursive: true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // A window still open holds its library: removed by the next setup.
+        }
+    }
+
+    private static void CopyFolder(string source, string target)
+    {
+        Directory.CreateDirectory(target);
+        foreach (string file in Directory.GetFiles(source))
+            File.Copy(file, Path.Combine(target, Path.GetFileName(file)), overwrite: true);
+        foreach (string folder in Directory.GetDirectories(source))
+            CopyFolder(folder, Path.Combine(target, Path.GetFileName(folder)));
+    }
 
     private bool Confirm(string question)
     {

@@ -164,8 +164,10 @@ internal sealed partial class Cli
         }
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, file.Content, new UTF8Encoding(false));
-        created.Add(Terminal.PadVisible(_out.Green(file.Path), 20) + "  " + file.Description);
+        created.Add(CreatedLine(file));
     }
+
+    private string CreatedLine(FrogTemplateFile file) => Terminal.PadVisible(_out.Green(file.Path), 20) + "  " + file.Description;
 
     /// <summary>The banner, the files written, and the commands to type next.</summary>
     private void Announce(FrogTemplateKind kind, string name, string directory, List<string> created, string? requested)
