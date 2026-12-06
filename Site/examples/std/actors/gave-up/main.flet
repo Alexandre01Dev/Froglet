@@ -1,0 +1,22 @@
+import std.actors.{ Supervisor, Strategy, SupervisorEvent, spawn, send }
+
+async fun crash(n: Int, message: Int): Int {
+    throw Error("Broken", "message ${message} broke it")
+}
+
+fun main() {
+    var pond = Supervisor("pond", Strategy.OneForAll, maxRestarts: 1, period: 5s)
+    pond.onEvent(fun(happened) { print("supervisor:", happened); })
+    var a = spawn(name: "a", initial: 0, handle: crash, supervisor: pond)
+    var b = spawn(name: "b", initial: 0, handle: crash, supervisor: pond)
+    await send(a, 1)
+    await sleep(10ms)
+    await send(a, 2)
+    try {
+        await pond.exited()
+    } catch (e: Error) {
+        print(e.code, e.message)
+    }
+}
+
+main().detach()

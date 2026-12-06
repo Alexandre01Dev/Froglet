@@ -1,0 +1,6 @@
+struct Size {
+    var width: Int
+    var height: Int
+}
+Size s                              // every field at its default
+print(s, Size())

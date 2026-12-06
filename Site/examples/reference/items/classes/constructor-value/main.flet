@@ -1,0 +1,5 @@
+class Account {
+    init() {
+        return 1                    // a constructor returns the new object
+    }
+}

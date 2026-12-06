@@ -1,0 +1,4 @@
+apple 5
+fig 1
+kiwi 2
+pear 4

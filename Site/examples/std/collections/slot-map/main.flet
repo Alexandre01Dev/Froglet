@@ -1,0 +1,8 @@
+var frogs = SlotMap()
+var lily = frogs.insert("lily")
+var max = frogs.insert("max")
+print(frogs.length, frogs.get(lily), frogs.contains(max))
+print(frogs.remove(lily), frogs.contains(lily), frogs.get(lily) == null)
+print(frogs.set(lily, "ghost"), frogs.set(max, "maxi"), frogs.get(max))
+var again = frogs.insert("tom")
+print(again != lily, frogs.handleAt(0) == max, frogs.length)

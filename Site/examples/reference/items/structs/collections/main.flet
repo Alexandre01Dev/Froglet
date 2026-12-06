@@ -1,0 +1,8 @@
+struct Cell {
+    var value: Int = 0
+}
+var c = Cell()
+List<Cell> row = [c, c]             // each element is its own copy
+row[0].value = 5                    // changes the element in the list
+c.value = 9
+print(row, c)

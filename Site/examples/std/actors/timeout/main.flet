@@ -1,0 +1,25 @@
+import std.actors.{ Reply, spawn, call, answer, stop }
+
+enum Ask { Slow(Reply<String>) }
+
+fun slow(state: Int, message: Ask): Int {
+    match (message) {
+        Ask.Slow(reply) => {
+            await sleep(200ms)
+            print("answered late:", answer(reply, "done"))
+            return state
+        }
+    }
+}
+
+fun main() {
+    var worker = spawn(name: "slow", initial: 0, handle: slow)
+    try {
+        String text = await call<Ask, String>(worker, fun(reply) => Ask.Slow(reply), timeout: 50ms)
+    } catch (e: Error) {
+        print(e.code, e.message)
+    }
+    await stop(worker)
+}
+
+main().detach()

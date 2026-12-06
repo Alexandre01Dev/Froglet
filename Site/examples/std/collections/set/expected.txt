@@ -1,0 +1,4 @@
+true true false
+Set{frog, toad} 2 true
+true false Set{frog}
+frog

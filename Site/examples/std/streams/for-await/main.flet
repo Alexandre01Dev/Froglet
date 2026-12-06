@@ -1,0 +1,10 @@
+import std.sync.{ Received }
+import std.streams.{ streamOf, map }
+
+fun main() {
+    for await (word in map(streamOf(["lily", "pad"]), fun(s: String) => s.toUpper())) {
+        print(word)
+    }
+}
+
+main().detach()

@@ -1,0 +1,7 @@
+error FLET1446: 'super(...)' can only be the first statement of a constructor.
+  --> main.flet:9:9
+  |
+9 |         super(a)
+  |         ^^^^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1446 shows why, with an example and its fix.

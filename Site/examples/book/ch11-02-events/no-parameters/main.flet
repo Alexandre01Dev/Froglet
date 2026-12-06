@@ -1,0 +1,8 @@
+event ready()
+
+on ready() {
+    print("ready")
+}
+
+print("top level")
+emit ready()

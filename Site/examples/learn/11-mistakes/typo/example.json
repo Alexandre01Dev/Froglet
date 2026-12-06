@@ -1,0 +1,1 @@
+{ "id": "learn/11-mistakes/typo", "expectCodes": ["FLET1202"], "expectExit": 1 }

@@ -1,0 +1,16 @@
+const secret: Int = 37
+// The player's guesses, written in advance.
+var guesses: List<Int> = [50, 25, 40, 33, 37, 12]
+var tries: Int = 0
+
+for (guess in guesses) {
+    tries += 1
+    if (guess < secret) {
+        print(guess, "is too low.")
+    } else if (guess > secret) {
+        print(guess, "is too high.")
+    } else {
+        print(guess, "is right! Found in", tries, "tries.")
+        break
+    }
+}

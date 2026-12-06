@@ -1,0 +1,7 @@
+1
+error FLET2507: pop() requires a non-empty List.
+  --> main.flet:4:7
+  |
+4 | print(stack.pop())
+  |       ^^^^^^^^^^^
+error: Runtime error

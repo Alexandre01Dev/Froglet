@@ -1,0 +1,1 @@
+this program never touches the microphone

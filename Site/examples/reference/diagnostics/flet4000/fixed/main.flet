@@ -1,0 +1,5 @@
+try {
+    throw "out of lives";
+} catch (error) {
+    print("caught:", error.message);
+}

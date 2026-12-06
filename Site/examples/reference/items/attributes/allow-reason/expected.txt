@@ -1,0 +1,7 @@
+error FLET2721: @allow requires a diagnostic code and a nonempty string literal reason (for example, @allow(CODE, reason: "…")).
+  --> main.flet:1:1
+  |
+1 | @allow(FLET2801)
+  | ^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

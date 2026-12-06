@@ -1,0 +1,5 @@
+var timer = sleep(5ms)
+timer.then(fun(result) {
+    print("the sleep completed:", result)
+})
+print("then never runs its callback inline")

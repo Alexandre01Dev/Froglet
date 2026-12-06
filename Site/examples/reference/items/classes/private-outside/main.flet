@@ -1,0 +1,4 @@
+class Account {
+    private var pin: Int = 1234
+}
+print(Account().pin)

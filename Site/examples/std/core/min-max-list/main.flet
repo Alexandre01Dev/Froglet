@@ -1,0 +1,5 @@
+print(max([3, 9, 4]), min([3, 9, 4]))
+Set<Float> heights = Set<Float>()
+heights.add(1.5)
+heights.add(0.5)
+print(min(heights), max(heights))

@@ -1,0 +1,9 @@
+record Person { name: String, age: Int }
+record Point {
+    x: Float
+    y: Float
+}
+record Empty { }
+var ada = Person(name: "Ada", age: 37)
+var p = Point(y: 2.0, x: 1.5)       // fields by name, in any order
+print(ada, ada.name, p, Empty(), typeOf(ada))

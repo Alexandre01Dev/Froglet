@@ -1,0 +1,13 @@
+struct Cell {
+    var row: Int = 0
+    var col: Int = 0
+    init(row: Int, col: Int) {
+        this.row = row
+        this.col = col
+    }
+}
+
+print(Cell(1, 2) == Cell(1, 2), Cell(1, 2) == Cell(2, 1))
+var walls = Map<Cell, Bool>()
+walls[Cell(0, 3)] = true
+print(walls.get(Cell(0, 3), false), walls.get(Cell(1, 1), false))

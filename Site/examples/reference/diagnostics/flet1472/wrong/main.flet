@@ -1,0 +1,2 @@
+Float price = 3.7;
+var whole = price as Int;

@@ -1,0 +1,7 @@
+error FLET1288: Newtype 'MaybeId' needs a non-nullable underlying type, but 'Int?' is not; declare it over the value type and write 'MaybeId?' where absence is allowed.
+  --> main.flet:1:16
+  |
+1 | type MaybeId = Int?
+  |                ^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

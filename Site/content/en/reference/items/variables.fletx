@@ -1,0 +1,156 @@
+// covers: lang.variables.declarations language.default-initialization-rules language.grammar.variable-decls
+// covers: types.default-initialization
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Upcoming, Xref, href};
+
+// A diagnostic code, linked to its entry in the generated diagnostics pages.
+fun diag(code: String): Node {
+    return <a href={href("reference/diagnostics/" + family(code)) + "#" + code}><code>{code}</code></a>;
+}
+
+fun family(code: String): String {
+    if (code.startsWith("FLETC")) { return "native" }
+    if (code.startsWith("FLETIL")) { return "il" }
+    if (code.startsWith("FLETJS")) { return "web" }
+    var two = code.substring(4, 2);
+    if (two == "10" || two == "11") { return "lexical" }
+    if (two == "12") { return "names-types" }
+    if (two == "13") { return "modules" }
+    if (two == "14") { return "declarations" }
+    if (two == "15") { return "project" }
+    if (two == "16") { return "control" }
+    if (two == "17") { return "classes" }
+    if (two == "18") { return "generics" }
+    if (two == "19") { return "markup" }
+    if (two == "40" || two == "41" || two == "42") { return "platforms" }
+    if (two == "50" || two == "90") { return "packages" }
+    if (two == "60") { return "mods" }
+    return "runtime";
+}
+
+export fun App(): Node {
+    return <Page needs={["reference/notation"]}>
+        <p>
+            A variable declaration introduces a name for a value: <code>var</code> for a variable that can be assigned
+            again, <code>const</code> for one that cannot. The type may be written after the name, before it, or left
+            out. The same forms declare the fields of classes and structs
+            (<Xref page="reference/items/classes">Classes</Xref>). An introduction is
+            in <Xref page="book/ch03-01-variables">Variables, constants and scope</Xref>.
+        </p>
+        <Code text={"variableDecl  = nameFirstDecl | typeFirstDecl | refDecl ;\nnameFirstDecl = ( \"var\" | \"const\" ) IDENT [ \":\" typeRef ] [ \"=\" expression ] ;\ntypeFirstDecl = [ \"var\" | \"const\" ] typeRef IDENT [ \"=\" expression ] ;\nrefDecl       = \"ref\" [ \"var\" ] ( IDENT [ \":\" typeRef ] | typeRef IDENT ) \"=\" expression ;"}/>
+
+        <h2>The forms</h2>
+        <ul>
+            <li><code>var name = value</code>, <code>var name: Type = value</code>, <code>var Type name = value</code> and <code>Type name = value</code> declare
+                a variable. With a type, the four check the same way.</li>
+            <li><code>const</code> in place of <code>var</code> declares a constant: it must have an initializer
+                ({diag("FLET1234")}) and cannot be assigned again ({diag("FLET1206")}). A type-first constant
+                keeps <code>const</code>: <code>const Int top = 99</code>.</li>
+            <li>A type may be qualified by a module (<code>models.Player p = …</code>) and generic
+                (<code>{"List<List<Int>>"}</code>).</li>
+            <li>A declaration has one name: <code>Int width, height</code> is a syntax error.</li>
+            <li>A type-first declaration cannot start with a type named <code>type</code>, a contextual word there.</li>
+        </ul>
+        <Example id="reference/items/variables/forms"/>
+        <Example id="reference/items/variables/const-assign"/>
+        <Example id="reference/items/variables/const-uninitialized"/>
+        <Example id="reference/items/variables/one-name"/>
+
+        <h2>Typed and untyped variables</h2>
+        <ul>
+            <li>With a type, every assignment is checked against it when the program compiles
+                ({diag("FLET1215")}), and a dynamic value is checked when it arrives.</li>
+            <li>Without a type, the variable may hold a value of any type, and assigning one of another type is
+                allowed. <code>var empty = null</code> is allowed too.</li>
+        </ul>
+        <Example id="reference/items/variables/typed-assign"/>
+        <Example id="reference/items/variables/untyped"/>
+        <Warning>
+            An untyped variable is not fully dynamic for the checker: operators and members are checked against the
+            type of its initializer, even after a value of another type was assigned. Annotate the variable
+            with <code>Any</code> when it is meant to change type.
+        </Warning>
+        <Example id="reference/items/variables/untyped-operators"/>
+
+        <h2>Default values</h2>
+        <p>
+            A declaration may leave out its initializer when it has a type that has a safe default:
+        </p>
+        <table>
+            <thead><tr><th>Type</th><th>Default</th></tr></thead>
+            <tbody>
+                <tr><td><code>Int</code> and the sized integers, <code>Float</code>, <code>Float32</code>, <code>Duration</code>, <code>Angle</code></td><td><code>0</code>, <code>0.0</code></td></tr>
+                <tr><td><code>Bool</code></td><td><code>false</code></td></tr>
+                <tr><td>any nullable <code>T?</code></td><td><code>null</code></td></tr>
+                <tr><td><code>List</code>, <code>Map</code>, <code>Set</code>, <code>Deque</code>, <code>PriorityQueue</code>, the sorted collections, <code>SlotMap</code></td><td>a new empty collection, one per variable or object</td></tr>
+                <tr><td>a persistent collection</td><td>the shared empty value</td></tr>
+                <tr><td>a struct</td><td>its default value, every field at its own default</td></tr>
+                <tr><td>a class with an <code>init()</code> without parameters, or no constructor at all</td><td>a new object built by it</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Every other declaration needs an initializer ({diag("FLET1234")}): a <code>const</code>, a <code>ref</code>, an
+            untyped variable, a <code>String</code>, a record, an enum, a function type, and a class whose only
+            constructors take arguments (declaring <code>init(id: Int)</code> removes the implicit <code>init()</code>).
+        </p>
+        <Example id="reference/items/variables/defaults"/>
+        <Example id="reference/items/variables/no-default"/>
+        <Example id="reference/items/variables/no-default-class"/>
+
+        <h2>Scope</h2>
+        <ul>
+            <li>Scope is lexical. A variable declared in a block is known from its declaration to the end of the block.</li>
+            <li>A name declared twice in one block is {diag("FLET1201")}. An inner block may declare a variable that hides
+                an outer one, and a function body may hide a parameter.</li>
+            <li>A variable declared at the top level of a file is a global: functions of the file read and assign it.
+                Top-level statements cannot use it before its declaration
+                (<Xref page="reference/lexical/source-files">Source files</Xref>).</li>
+            <li>Closures capture variables by reference: a lambda or a local function sees later assignments and makes
+                its own visible (<Xref page="reference/expressions/lambdas">Lambdas and closures</Xref>).</li>
+        </ul>
+        <Example id="reference/items/variables/scopes"/>
+        <Example id="reference/items/variables/redeclare"/>
+        <Example id="reference/items/variables/globals"/>
+        <p>
+            Name lookup across modules and blocks is in <Xref page="reference/names/scopes">Names and scopes</Xref>.
+        </p>
+
+        <h2>What const protects</h2>
+        <p>
+            <code>const</code> protects the binding, not the value. A constant list can still be changed through its
+            methods. A record's fields are immutable whether the record is held by <code>var</code> or <code>const</code>;
+            to change one, build a copy with <code>with</code> (<Xref page="reference/items/records">Records</Xref>).
+        </p>
+        <Example id="reference/items/variables/const-shallow"/>
+
+        <h2>ref aliases</h2>
+        <p>
+            <code>ref name = target</code> and <code>ref var name = target</code> make a local alias of a variable, a
+            field or an element: reading the alias reads the target, assigning it assigns the target. An alias is
+            allowed only inside a function or an event handler, and never as a constant ({diag("FLET1228")}); it
+            cannot escape through a return, a field, a collection or a global. The full rules
+            are in <Xref page="reference/memory/safety">Reference safety</Xref>.
+        </p>
+        <Example id="reference/items/variables/ref-alias"/>
+        <Example id="reference/items/variables/ref-top-level"/>
+
+        <h2>Exported variables and modules</h2>
+        <p>
+            Variables are not exported between source modules ({diag("FLET1305")}): only the entry file may write <code>export Player player = Player();</code>,
+            a contract for a C# host (<Xref page="reference/items/visibility">Visibility and export</Xref>).
+        </p>
+        <Upcoming branch="feat/fletx-moss">
+            An imported module may declare variables of its own. They are set before the entry runs, each module after
+            those it imports, and they are never exported. See <Xref page="reference/names/modules">Modules, import and include</Xref>.
+        </Upcoming>
+
+        <h2>Tiers</h2>
+        <ul>
+            <li>VM: an untyped variable holds any value; a typed one is checked at each assignment.</li>
+            <li>IL: each variable gets one IL type, inferred from its declaration and assignments; a variable that
+                holds several types uses the dynamic representation.</li>
+            <li>native C and web: a variable whose type is known is stored as that type; the web build boxes a Float
+                whose type is only known when the program runs, so <code>2</code> and <code>2.0</code> stay apart.</li>
+        </ul>
+    </Page>;
+}

@@ -1,0 +1,19 @@
+class Money {
+    readonly cents: Int
+    readonly currency: String
+    init(cents: Int, currency: String) {
+        this.cents = cents
+        this.currency = currency
+    }
+    fun equals(other: Money): Bool {
+        return other.cents == this.cents && other.currency == this.currency
+    }
+    fun hashCode(): Int {
+        return this.cents * 31 + this.currency.length
+    }
+}
+
+print(Money(500, "EUR") == Money(500, "EUR"), Money(500, "EUR") == Money(500, "USD"))
+var prices = Map<Money, String>()
+prices[Money(500, "EUR")] = "five euros"
+print(prices[Money(500, "EUR")])

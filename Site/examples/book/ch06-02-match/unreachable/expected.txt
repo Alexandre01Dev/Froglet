@@ -1,0 +1,7 @@
+error FLET1255: Enum variant 'Download.Running' is matched more than once or is unreachable after a covering arm.
+  --> main.flet:6:10
+  |
+6 |         .Running(0, _) => "starting",
+  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

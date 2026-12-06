@@ -1,0 +1,5 @@
+include std.process as process;
+
+var code = process.run("git", ["--version"])
+print("git exited with", code)
+print("a failing command:", process.run("git", ["no-such-command"]))

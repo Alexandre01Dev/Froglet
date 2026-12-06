@@ -1,0 +1,7 @@
+error FLET1426: Class 'Rock' must implement abstract method 'name'.
+  --> main.flet:5:7
+  |
+5 | class Rock : Named {
+  |       ^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

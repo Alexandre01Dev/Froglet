@@ -1,0 +1,3 @@
+type UserId = Int
+UserId<Int> id = UserId(1)
+print(id.value)

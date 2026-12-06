@@ -1,0 +1,12 @@
+interface Shown {
+    fun toString(): String
+}
+
+class Frog : Shown {
+    var name: String = "Mo"
+    fun toString(): String { return "frog ${this.name}" }
+}
+
+Shown s = Frog()
+print(s)
+print("seen: ${s}")

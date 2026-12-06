@@ -1,0 +1,13 @@
+fun share(total: Int, people: Int): Result<Int, String> {
+    if (people <= 0) {
+        return Err("cannot share between ${people} people")
+    }
+    return Ok(total / people)
+}
+
+for (people in [4, 0]) {
+    match (share(100, people)) {
+        Ok(each) => print("each gets", each),
+        Err(message) => print("error:", message)
+    }
+}

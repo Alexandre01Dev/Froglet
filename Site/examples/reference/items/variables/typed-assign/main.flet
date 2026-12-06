@@ -1,0 +1,2 @@
+var lives: Int = 3
+lives = 2.5

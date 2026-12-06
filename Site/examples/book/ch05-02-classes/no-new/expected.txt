@@ -1,0 +1,7 @@
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:3:13
+  |
+3 | var f = new Frog()           // a class is called like a function
+  |             ^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1101 shows why, with an example and its fix.

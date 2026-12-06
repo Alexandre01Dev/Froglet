@@ -1,0 +1,7 @@
+error FLET1274: Record field 'x' is immutable; use 'with' to copy-update it.
+  --> main.flet:4:3
+  |
+4 | p.x = 5                 // fields cannot be assigned: use p = p with { x: 5 }
+  |   ^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

@@ -1,0 +1,7 @@
+error FLET1002: Invalid numeric literal '9223372036854775808'.
+  --> main.flet:1:7
+  |
+1 | print(9223372036854775808)      // above Int's largest value
+  |       ^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

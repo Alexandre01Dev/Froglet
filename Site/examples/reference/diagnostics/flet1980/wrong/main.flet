@@ -1,0 +1,10 @@
+fun total(values: List<Float>): Float {
+    var sum = 0.0;
+    for (v in values) { sum = sum + v; }
+    return sum;
+}
+fun main() {
+    List<Float> values = [1.0, 2.0];
+    print(await Worker.spawn(total, values).join());
+}
+main().detach();

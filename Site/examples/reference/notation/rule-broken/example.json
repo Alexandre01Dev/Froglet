@@ -1,0 +1,1 @@
+{ "id": "reference/notation/rule-broken", "expectCodes": ["FLET1101","FLET1103"], "expectExit": 1 }

@@ -1,0 +1,13 @@
+var temperatures: List<Int> = [18, 22, 25, 19, 27, 21, 16]
+var highest: Int = temperatures[0]
+var warmDays: Int = 0
+for (t in temperatures) {
+    if (t > highest) {
+        highest = t
+    }
+    if (t > 20) {
+        warmDays += 1
+    }
+}
+print("Highest:", highest)
+print("Days above 20:", warmDays)

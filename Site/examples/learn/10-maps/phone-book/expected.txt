@@ -1,0 +1,3 @@
+{Kat: 555-0101, Mo: 555-0199, Lin: 555-0142}
+Mo's number is 555-0199
+Entries: 3

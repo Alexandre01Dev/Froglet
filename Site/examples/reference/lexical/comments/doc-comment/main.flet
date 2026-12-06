@@ -1,0 +1,11 @@
+/// Returns the area of a rectangle.
+///
+/// Both sides are in the same unit; the result is in that unit, squared.
+/// @param width The horizontal side.
+/// @param height The vertical side.
+fun area(width: Float, height: Float): Float {
+    return width * height
+}
+
+/** Not documentation: an ordinary block comment. */
+print(area(2.0, 3.5))

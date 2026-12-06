@@ -1,0 +1,19 @@
+error FLET1215: Cannot assign a value of type 'String' to event parameter 'argument 2' of type 'Int'.
+  --> main.flet:3:20
+  |
+3 | emit scored("Kat", "three")
+  |                    ^^^^^^^
+
+error FLET1297: Named argument 'player' cannot be used here: only calls to Froglet functions, methods and constructors accept named arguments.
+  --> main.flet:4:13
+  |
+4 | emit scored(player: "Mo", points: 3)
+  |             ^^^^^^^^^^^^
+
+error FLET1297: Named argument 'points' cannot be used here: only calls to Froglet functions, methods and constructors accept named arguments.
+  --> main.flet:4:27
+  |
+4 | emit scored(player: "Mo", points: 3)
+  |                           ^^^^^^^^^
+error: Compilation failed: 3 errors
+  → frog explain FLET1215 shows why, with an example and its fix.

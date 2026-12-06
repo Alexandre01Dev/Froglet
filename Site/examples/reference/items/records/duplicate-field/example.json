@@ -1,0 +1,1 @@
+{ "id": "reference/items/records/duplicate-field", "expectCodes": ["FLET1270"], "expectExit": 1 }

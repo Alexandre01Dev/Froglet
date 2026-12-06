@@ -1,0 +1,7 @@
+producing 0
+producing 1
+consuming 0
+producing 2
+consuming 1
+consuming 2
+done

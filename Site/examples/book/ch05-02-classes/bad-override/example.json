@@ -1,0 +1,1 @@
+{ "id": "book/ch05-02-classes/bad-override", "expectCodes": ["FLET1425"], "expectExit": 1 }

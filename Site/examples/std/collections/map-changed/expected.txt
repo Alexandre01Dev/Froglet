@@ -1,0 +1,6 @@
+error FLET2504: A collection cannot be modified while it is being iterated.
+  --> main.flet:2:14
+  |
+2 | for (name in ages) {
+  |              ^^^^
+error: Runtime error

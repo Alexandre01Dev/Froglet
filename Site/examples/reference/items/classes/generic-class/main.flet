@@ -1,0 +1,3 @@
+class Box<T> {                      // classes take no type parameters yet
+    var value: T
+}

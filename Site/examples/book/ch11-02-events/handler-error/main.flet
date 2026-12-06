@@ -1,0 +1,19 @@
+event saved(name: String)
+
+on saved(name) {
+    print("first handler:", name)
+    if (name.length < 3) {
+        throw Error("SHORT", "file name too short")
+    }
+}
+
+on saved(name) {
+    print("second handler:", name)
+}
+
+emit saved("notes.txt")
+try {
+    emit saved("x")
+} catch (error) {
+    print("emit failed:", error.code)
+}

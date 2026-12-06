@@ -1,0 +1,14 @@
+fun countdown(from: Int): String {
+    var text = ""
+    fun step(n: Int) {          // a local function: a closure over 'text'
+        if (n == 0) {
+            text += "go"
+            return
+        }
+        text += "${n} "
+        step(n - 1)             // it may call itself
+    }
+    step(from)
+    return text
+}
+print(countdown(3))

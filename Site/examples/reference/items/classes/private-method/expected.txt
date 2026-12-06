@@ -1,0 +1,13 @@
+error FLET1103: Expected IdentifierToken, found FunKeyword.
+  --> main.flet:2:13
+  |
+2 |     private fun audit() { }         // only fields can be private
+  |             ^^^
+
+error FLET1101: Expected ';' or a line break between class members.
+  --> main.flet:2:13
+  |
+2 |     private fun audit() { }         // only fields can be private
+  |             ^^^
+error: Compilation failed: 2 errors
+  → frog explain FLET1103 shows why, with an example and its fix.

@@ -1,0 +1,7 @@
+on runtime.error(error: Error) {
+    print("report sent for", error.code)
+}
+
+print("starting")
+List<Int> items = []
+print(items.pop())

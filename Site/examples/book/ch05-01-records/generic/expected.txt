@@ -1,0 +1,2 @@
+Pair(frog, 3) Pair(3, frog)
+7

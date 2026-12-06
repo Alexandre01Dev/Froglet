@@ -1,0 +1,5 @@
+{apples: 12, pears: 4} 2 Map
+12
+{apples: 10, pears: 5, figs: 9}
+true false
+true false {apples: 10, pears: 5}

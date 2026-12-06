@@ -1,0 +1,7 @@
+error FLET1411: Field 'pin' is private to class 'Account'.
+  --> main.flet:4:7
+  |
+4 | print(Account().pin)
+  |       ^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

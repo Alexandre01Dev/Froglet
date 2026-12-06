@@ -1,0 +1,15 @@
+fun attempt(index: Int): Result<Int, Error> {
+    var values = [10, 20, 30]
+    try {
+        return Ok(values[index])
+    } catch (error: Error) {
+        return Err(error)
+    }
+}
+
+for (i in [1, 5]) {
+    match (attempt(i)) {
+        Ok(v) => print("value", v),
+        Err(e) => print("error", e.code)
+    }
+}

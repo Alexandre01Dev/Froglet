@@ -1,0 +1,7 @@
+error FLET1216: Argument for parameter 'style' expects 'Style', but received 'String'.
+  --> main.flet:3:17
+  |
+3 | print(className("card"))
+  |                 ^^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1216 shows why, with an example and its fix.

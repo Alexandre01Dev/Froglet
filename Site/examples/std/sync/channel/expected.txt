@@ -1,0 +1,11 @@
+sent 1 buffered: 0
+got 1
+sent 2 buffered: 1
+sent 3 buffered: 2
+sent 4 buffered: 2
+got 2
+sent 5 buffered: 2
+got 3
+got 4
+got 5
+closed: true

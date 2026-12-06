@@ -1,0 +1,5 @@
+// A string is one line: build longer text with \n and +.
+var poem = "Old pond,\n" +
+    "a frog jumps in,\n" +
+    "the sound of water."
+print(poem)

@@ -1,0 +1,7 @@
+error FLET1262: Event 'saved' is not declared by Froglet source or an enabled native module.
+  --> main.flet:1:1
+  |
+1 | on saved(name) {
+  | ^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

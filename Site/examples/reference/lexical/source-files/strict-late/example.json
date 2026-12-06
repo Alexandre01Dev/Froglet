@@ -1,0 +1,1 @@
+{ "id": "reference/lexical/source-files/strict-late", "expectCodes": ["FLET1202"], "expectExit": 1 }

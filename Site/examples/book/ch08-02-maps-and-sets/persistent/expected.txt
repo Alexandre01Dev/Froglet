@@ -1,0 +1,5 @@
+PersistentList[draw a frog]
+PersistentList[draw a frog, colour it green]
+PersistentList[draw a frog, colour it blue]
+true
+PersistentMap{} PersistentMap{kat: 3, mo: 2} 3

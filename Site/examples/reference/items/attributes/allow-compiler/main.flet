@@ -1,0 +1,6 @@
+@allow(FLET1202, reason: "Trying to hide a compiler error.")
+fun broken(): Int {
+    return missing
+}
+
+print(broken())

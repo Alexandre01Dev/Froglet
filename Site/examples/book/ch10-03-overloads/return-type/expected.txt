@@ -1,0 +1,7 @@
+error FLET1207: Function 'parse(text: String)' is already declared with these parameter types (line 1).
+  --> main.flet:5:5
+  |
+5 | fun parse(text: String): Bool {
+  |     ^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

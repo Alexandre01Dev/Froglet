@@ -1,0 +1,5 @@
+Map<String, Any> actions = {greet: fun(): String => "hello", count: 3}
+var greet = actions["greet"]
+print(greet())
+var count = actions["count"]
+print(count())

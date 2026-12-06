@@ -1,0 +1,8 @@
+fun greet(name: String, times: Int) {
+    for (i in 0..times) {
+        print("Hello, ${name}!")
+    }
+}
+
+greet("Kat", 2)
+greet("Mo", 1)

@@ -1,0 +1,13 @@
+// A call can receive its 'children' argument as a block after the closing parenthesis.
+fun column(children: List): List {
+    return children
+}
+
+var result = column() {
+    const heading = "Inventory"     // a declaration contributes nothing itself
+    heading                         // an expression contributes its value
+    if (true) { "Potion" }
+    if (false) { "Hidden" }         // a false if without else contributes nothing
+    for (i in 0..2) { [i, null] }   // lists are flattened, null is skipped
+}
+print(result)

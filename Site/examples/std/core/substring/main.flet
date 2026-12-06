@@ -1,0 +1,4 @@
+var word = "tadpole"
+print(word.substring(3))        // from index 3 to the end
+print(word.substring(0, 3))     // 3 characters from index 0
+print(word.substring(3, 2))     // 2 characters from index 3

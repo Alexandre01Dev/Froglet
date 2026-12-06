@@ -1,0 +1,2 @@
+Highest: 27
+Days above 20: 4

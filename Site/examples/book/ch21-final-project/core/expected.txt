@@ -1,0 +1,4 @@
+limit=30000 -> 3245 primes below 30000, counted by 4 workers
+limit=12x -> 400: '12x' is not a number
+limit= -> 400: give a limit: /primes?limit=100000
+limit=99999999 -> 400: the limit is at most 5000000

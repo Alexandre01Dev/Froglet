@@ -1,0 +1,101 @@
+// covers: language.modules.export
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Upcoming, Xref, href};
+
+// A diagnostic code, linked to its entry in the generated diagnostics pages.
+fun diag(code: String): Node {
+    return <a href={href("reference/diagnostics/" + family(code)) + "#" + code}><code>{code}</code></a>;
+}
+
+fun family(code: String): String {
+    if (code.startsWith("FLETC")) { return "native" }
+    if (code.startsWith("FLETIL")) { return "il" }
+    if (code.startsWith("FLETJS")) { return "web" }
+    var two = code.substring(4, 2);
+    if (two == "10" || two == "11") { return "lexical" }
+    if (two == "12") { return "names-types" }
+    if (two == "13") { return "modules" }
+    if (two == "14") { return "declarations" }
+    if (two == "15") { return "project" }
+    if (two == "16") { return "control" }
+    if (two == "17") { return "classes" }
+    if (two == "18") { return "generics" }
+    if (two == "19") { return "markup" }
+    if (two == "40" || two == "41" || two == "42") { return "platforms" }
+    if (two == "50" || two == "90") { return "packages" }
+    if (two == "60") { return "mods" }
+    return "runtime";
+}
+
+export fun App(): Node {
+    return <Page needs={["reference/notation"]}>
+        <p>
+            Visibility works at two levels. Between files, a declaration is private to its module unless it is
+            exported. Inside a class or a struct, members are public unless a field is <code>private</code>. How
+            modules are found, imported and included is in <Xref page="reference/names/modules">Modules, import and include</Xref>.
+        </p>
+        <Code text={"exportedDecl = \"export\" ( functionDecl | recordDecl | enumDecl | classDecl | structDecl\n                      | interfaceDecl | newtypeDecl | eventDecl | externDecl ) ;\nentryExport  = \"export\" typeFirstDecl ;   (* entry module only *)"}/>
+
+        <h2>Module exports</h2>
+        <ul>
+            <li>Functions, records, enums, classes, structs, interfaces, newtypes, event contracts and externs may be
+                exported. Each is visible to another module only when it is exported; importing one that is not
+                is {diag("FLET1306")}.</li>
+            <li>An exported name is declared once per module, across kinds: a function and a record of one exported
+                name are {diag("FLET1304")}.</li>
+            <li>An exported type keeps its identity: values built in one module and passed to another are of the
+                same type. Another module names it as imported, or qualified by an
+                alias: <code>models.Player</code> after <code>include player as models</code>.</li>
+            <li>An extern block exports all its members with <code>export extern</code>, or one member
+                with <code>export</code> before it; its constants stay private
+                (<Xref page="reference/items/extern">extern blocks</Xref>).</li>
+        </ul>
+        <Example id="reference/items/visibility/kinds"/>
+        <Example id="reference/items/visibility/qualified"/>
+        <Example id="reference/items/visibility/private-import"/>
+        <Example id="reference/items/visibility/duplicate-export"/>
+
+        <h2>What an imported module may hold</h2>
+        <p>
+            A module that is imported or included holds declarations: imports, includes, functions, event contracts,
+            types and externs. Top-level statements and event handlers belong to the entry file
+            ({diag("FLET1307")}), and a variable is not exported between modules ({diag("FLET1305")}).
+        </p>
+        <Example id="reference/items/visibility/module-statement"/>
+        <Example id="reference/items/visibility/module-variable"/>
+        <Upcoming branch="feat/fletx-moss">
+            An imported module may declare variables of its own, set before the entry runs. They are still never
+            exported.
+        </Upcoming>
+
+        <h2>Exported variables of the entry module</h2>
+        <p>
+            The entry module may export typed variables, <code>export Player player = Player()</code>. Froglet code
+            uses them as ordinary globals; the export is the contract a C# host reads and writes through the compiled
+            module (<Xref page="ffi/dotnet">Froglet and .NET</Xref>).
+        </p>
+        <Example id="reference/items/visibility/entry-export"/>
+
+        <h2>Members</h2>
+        <ul>
+            <li>Fields, methods, constructors and static members are public: anything that can reach the object or
+                the type reaches them.</li>
+            <li><code>private</code> applies to fields, instance or static; it limits them to the class's own code
+                ({diag("FLET1411")} elsewhere). <code>private fun</code> is a syntax error.</li>
+            <li><code>readonly</code> lets everyone read a field and only the class's code write it
+                ({diag("FLET1412")}); a <code>const</code> field is written by nobody ({diag("FLET1404")}).</li>
+            <li>There is no <code>protected</code> and no <code>public</code> keyword.</li>
+        </ul>
+        <p>
+            Examples of each are in <Xref page="reference/items/classes">Classes</Xref>.
+        </p>
+
+        <h2>Tiers</h2>
+        <ul>
+            <li>VM, IL and native C link modules the same way; private names never leave their module.</li>
+            <li><code>frog build --lib</code> turns a module's exported functions and types into the C library's symbols
+                (<Xref page="ffi/c-library">Building a C library from Froglet</Xref>); <code>frog build --target web</code> makes
+                the entry's exported functions callable from the page.</li>
+        </ul>
+    </Page>;
+}

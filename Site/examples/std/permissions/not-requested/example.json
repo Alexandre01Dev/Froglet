@@ -1,0 +1,7 @@
+{
+  "id": "std/permissions/not-requested",
+  "expectExit": 1,
+  "expectCodes": [
+    "FLET4205"
+  ]
+}

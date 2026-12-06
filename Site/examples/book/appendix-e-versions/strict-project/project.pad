@@ -1,0 +1,4 @@
+project notes {
+    edition = strict
+    include std
+}

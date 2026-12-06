@@ -1,0 +1,5 @@
+var tasks = PriorityQueue()
+tasks.push("feed the frogs", 1)
+for (task in tasks) {
+    print(task)
+}

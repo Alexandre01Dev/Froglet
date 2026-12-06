@@ -1,0 +1,13 @@
+import shapes.*;
+include shapes as shapes;
+
+on shapes.resized(area) {
+    print("resized to", area)
+}
+
+var p = Panel(Size(w: 2.0, h: 1.0))
+Measured m = p
+Cell c = Cell()
+Meters height = Meters(3.0)
+print(kind(p.size), m.area(), c, height.value)
+resize(p, Size(w: 3.0, h: 3.0))

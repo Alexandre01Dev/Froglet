@@ -1,0 +1,6 @@
+import compass.{Direction, Reading, opposite};
+include compass as c;
+
+Direction d = .North
+Reading<Int> r = Reading.Exact(270)
+print(opposite(d), r, c.Direction.West == Direction.West)

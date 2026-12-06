@@ -1,0 +1,5 @@
+class Base { }
+class Enemy extends Base { }
+Enemy e = Enemy();
+Base b = e;
+print(b is Enemy);

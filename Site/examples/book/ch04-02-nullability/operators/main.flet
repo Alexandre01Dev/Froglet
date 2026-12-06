@@ -1,0 +1,20 @@
+class Node {
+    var name: String = "leaf"
+    var next: Node? = null
+}
+
+String? text = null
+print(text?.length ?? 0)          // ?. gives null when the receiver is null
+text = "frog"
+print(text?.length ?? 0)
+
+var first = Node()
+print(first.next?.next?.name ?? "no second node")   // a chain stops at the first null
+
+Int? limit = null
+limit ??= 10                      // assigns only when null
+limit ??= 20
+print(limit ?? 0)
+
+Int? zero = 0
+print(zero ?? 99)                 // ?? replaces only null: 0, false and "" are kept

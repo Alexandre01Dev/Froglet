@@ -1,0 +1,31 @@
+error FLET1001: Unexpected character '&'.
+  --> main.flet:2:9
+  |
+2 | print(6 & 3)
+  |         ^
+
+error FLET1103: Expected CloseParenthesisToken, found NumberToken.
+  --> main.flet:2:11
+  |
+2 | print(6 & 3)
+  |           ^
+
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:2:11
+  |
+2 | print(6 & 3)
+  |           ^
+
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:2:12
+  |
+2 | print(6 & 3)
+  |            ^
+
+error FLET1102: Expected an expression, found ')'.
+  --> main.flet:2:12
+  |
+2 | print(6 & 3)
+  |            ^
+error: Compilation failed: 5 errors
+  → frog explain FLET1001 shows why, with an example and its fix.

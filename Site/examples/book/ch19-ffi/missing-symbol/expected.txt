@@ -1,0 +1,7 @@
+before the call
+error FLET3103: Extern function 'sqaure': Native library 'c' does not export a symbol named 'sqaure'.
+  --> main.flet:1:1
+  |
+1 | extern "c" fun sqaure(x: Float): Float
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Runtime error

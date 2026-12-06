@@ -208,18 +208,18 @@ reference/tiers	reference	Behaviour per tier
 reference/spec-differences	reference	Differences between the specification and the compiler
 reference/diagnostics/index	reference	Diagnostics index
 reference/diagnostics/reading	reference	Reading a diagnostic
-reference/diagnostics/lexical	reference	FLET10xx-11xx: lexical and syntax
+reference/diagnostics/lexical	reference	FLET10xx-11xx: characters, strings and syntax
 reference/diagnostics/names-types	reference	FLET12xx: names and types
-reference/diagnostics/modules	reference	FLET13xx: modules
-reference/diagnostics/declarations	reference	FLET14xx: declarations
-reference/diagnostics/project	reference	FLET15xx: projects and manifests
-reference/diagnostics/control	reference	FLET16xx: control flow
-reference/diagnostics/classes	reference	FLET17xx: classes and capabilities
-reference/diagnostics/generics	reference	FLET18xx: generics
-reference/diagnostics/markup	reference	FLET19xx: markup and styles
-reference/diagnostics/runtime	reference	FLET20xx-33xx: runtime
-reference/diagnostics/platforms	reference	FLET40xx-42xx: platforms
-reference/diagnostics/packages	reference	FLET50xx and FLET90xx: packages and tools
+reference/diagnostics/modules	reference	FLET13xx: modules, imports and exports
+reference/diagnostics/declarations	reference	FLET14xx: functions, classes and members
+reference/diagnostics/project	reference	FLET15xx: the project manifest
+reference/diagnostics/control	reference	FLET16xx: language features
+reference/diagnostics/classes	reference	FLET17xx: packages and language extensions
+reference/diagnostics/generics	reference	FLET18xx: extern functions and strict mode
+reference/diagnostics/markup	reference	FLET19xx: project analysis, GPU kernels, workers and markup
+reference/diagnostics/runtime	reference	FLET20xx-33xx: calls, objects, collections, analyzers and the standard library
+reference/diagnostics/platforms	reference	FLET40xx-42xx: program errors, platforms and capabilities
+reference/diagnostics/packages	reference	FLET50xx and FLET90xx: budgets, real time and VM consistency
 reference/diagnostics/mods	reference	FLET60xx: mods
 reference/diagnostics/native	reference	FLETC: native C
 reference/diagnostics/il	reference	FLETIL: IL tier

@@ -1,0 +1,7 @@
+fun label(score: Int): String {
+    if (score > 10) {
+        return "high"
+    }
+}
+print(label(20))
+print(label(5))

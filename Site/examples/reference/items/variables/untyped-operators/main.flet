@@ -1,0 +1,3 @@
+var value = "text"
+value = 5                       // accepted
+print(value < 10)               // checked as the String the declaration gave

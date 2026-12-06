@@ -1,0 +1,21 @@
+// Cuts a text into its lines. Strings have no split, so the loop finds each line break with indexOf.
+fun lines(text: String): List<String> {
+    List<String> result = []
+    var rest = text
+    while (true) {
+        var end = rest.indexOf("\n")
+        if (end < 0) {
+            result.add(rest)
+            return result
+        }
+        result.add(rest.substring(0, end))
+        rest = rest.substring(end + 1)
+    }
+    return result
+}
+
+const poem = "Who rides the lily pad?\nA frog with nothing to do.\nThe pond is wide and green,\nand Frogs are never blue."
+for (line in lines(poem)) {
+    print("[${line}]")
+}
+print(lines("one line").length, lines("").length, lines("a\n").length)

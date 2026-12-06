@@ -1,0 +1,7 @@
+6
+error FLET2002: Division by zero.
+  --> main.flet:6:12
+  |
+6 |     return total / scores.length
+  |            ^^^^^^^^^^^^^^^^^^^^^
+error: Runtime error

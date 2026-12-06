@@ -1,0 +1,8 @@
+error FLET1102: Expected an expression, found '
+'.
+  --> main.flet:2:60
+  |
+2 | count++                 // there is no ++; write count += 1
+  |                                                            ^
+error: Compilation failed: 1 error
+  → frog explain FLET1102 shows why, with an example and its fix.

@@ -1,0 +1,7 @@
+{
+  "id": "std/json/parse-error",
+  "expectExit": 2,
+  "expectCodes": [
+    "FLET3303"
+  ]
+}

@@ -1,0 +1,11 @@
+include std.dom;
+
+export fun start() {
+    var title = document.getElementById("title")
+    if (title != null) {
+        title.textContent = "Hello"
+    }
+}
+
+print("the module compiles anywhere")
+start()

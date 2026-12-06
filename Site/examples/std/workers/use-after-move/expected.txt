@@ -1,0 +1,7 @@
+error FLET1988: 'numbers' was moved to another worker on line 7 and is used here. After 'move' the variable holds nothing until it is assigned again; read what you need before moving it, or assign it a new value.
+  --> main.flet:8:11
+  |
+8 |     print(numbers.length)
+  |           ^^^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1988 shows why, with an example and its fix.

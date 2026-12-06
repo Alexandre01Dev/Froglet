@@ -1,0 +1,6 @@
+struct Vec2 {
+    var x: Float = 0.0
+}
+class Body {
+    var position: Vec2              // a field of struct type has no default
+}

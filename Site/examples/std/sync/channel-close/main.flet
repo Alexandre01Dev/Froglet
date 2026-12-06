@@ -1,0 +1,22 @@
+import std.sync.{ Channel, Received }
+
+fun main() {
+    var pipe = Channel()
+    await pipe.send("last word")
+    pipe.close()
+    print(await pipe.receive())
+    var step = await pipe.next()
+    print(step.done, "value: ${step.value}")
+    try {
+        await pipe.receive()
+    } catch (e: Error) {
+        print(e.code, e.message)
+    }
+    try {
+        await pipe.send("too late")
+    } catch (e: Error) {
+        print(e.code, e.message)
+    }
+}
+
+main().detach()

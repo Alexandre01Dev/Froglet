@@ -1,0 +1,13 @@
+error FLET1418: Method 'Shape.area' can be abstract only in an abstract class.
+  --> main.flet:2:5
+  |
+2 |     abstract fun area(): Float      // only an abstract class has abstract methods
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error FLET1426: Class 'Shape' must implement abstract method 'area'. 'Shape.area()' is a new overload, not an implementation, because its parameters differ from 'area()'.
+  --> main.flet:1:7
+  |
+1 | class Shape {
+  |       ^^^^^
+error: Compilation failed: 2 errors
+  → frog check lists every problem of the project without running it.

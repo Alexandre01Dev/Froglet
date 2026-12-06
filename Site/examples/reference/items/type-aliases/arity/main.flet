@@ -1,0 +1,2 @@
+type UserId = Int
+print(UserId(1, 2).value)

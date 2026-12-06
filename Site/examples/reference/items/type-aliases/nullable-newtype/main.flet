@@ -1,0 +1,8 @@
+type UserId = Int
+
+fun label(id: UserId?): String {
+    if (id == null) { return "nobody" }
+    return "user " + str(id.value)
+}
+
+print(label(null), label(UserId(3)))

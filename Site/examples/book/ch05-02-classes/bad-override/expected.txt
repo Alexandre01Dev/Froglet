@@ -1,0 +1,7 @@
+error FLET1425: Method 'Frog.sound' must match the inherited signature.
+  --> main.flet:6:5
+  |
+6 |     override fun sound(): Int { return 1 }
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

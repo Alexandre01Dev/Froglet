@@ -1,0 +1,6 @@
+project pid {
+    include std
+    platforms desktop
+    native c
+    native kernel32
+}

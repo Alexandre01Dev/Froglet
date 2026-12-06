@@ -1,0 +1,2 @@
+var score: Int = 3
+print(scroe)

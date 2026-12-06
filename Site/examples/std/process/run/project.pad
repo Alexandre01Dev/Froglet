@@ -1,0 +1,4 @@
+project tools {
+    include std
+    capability process "Runs git to read the repository's state."
+}

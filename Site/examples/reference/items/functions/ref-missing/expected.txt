@@ -1,0 +1,7 @@
+error FLET1233: Parameter 'value' requires a ref argument.
+  --> main.flet:5:8
+  |
+5 | addTen(score)
+  |        ^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

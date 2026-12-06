@@ -1,0 +1,4 @@
+contents of notes.txt
+then: Ok(contents of todo.txt)
+then: Err(Error(Load): no file name)
+caught Load - no file name

@@ -1,0 +1,6 @@
+var anything = 1                // no annotation: the variable may hold any value
+anything = "now text"
+print(anything, typeOf(anything))
+var empty = null
+empty = [1, 2]
+print(empty)

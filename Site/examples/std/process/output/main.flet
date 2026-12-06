@@ -1,0 +1,6 @@
+include std.process as process;
+
+var version = process.output("git", ["--version"]).trim()
+print(version.startsWith("git version"))
+// No shell: "a b" stays one argument, and * is not expanded.
+print(process.output("git", ["config", "--default", "a b *", "--get", "no.such.key"]).trim())

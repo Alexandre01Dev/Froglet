@@ -1,0 +1,4 @@
+record Point { x: Int, y: Int }
+
+const p = Point(x: 1, y: 2)
+const q = p with { z: 3 }

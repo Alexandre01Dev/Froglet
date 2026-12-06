@@ -1,0 +1,7 @@
+error FLET1403: Class 'Named' has no method 'size'.
+   --> main.flet:11:17
+   |
+11 |         print(n.size())
+   |                 ^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

@@ -1,0 +1,12 @@
+var queue = ["Kat", "Mo", "Lily"]
+print(queue.contains("Mo"), queue.indexOf("Lily"), queue.indexOf("Max"))
+
+print(queue.removeAt(0), queue)
+
+queue.resize(4, "(empty)")
+print(queue)
+queue.truncate(1)
+print(queue)
+
+queue.clear()
+print(queue, queue.length)

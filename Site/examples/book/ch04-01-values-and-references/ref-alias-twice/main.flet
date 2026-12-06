@@ -1,0 +1,4 @@
+fun swap(ref a: Int, ref b: Int): Void { }
+fun shuffle(items: List<Int>, i: Int, j: Int): Void {
+    swap(ref items[i], ref items[j])  // i and j may be equal
+}

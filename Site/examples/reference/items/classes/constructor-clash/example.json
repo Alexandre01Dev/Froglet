@@ -1,0 +1,1 @@
+{ "id": "reference/items/classes/constructor-clash", "expectCodes": ["FLET1402"], "expectExit": 1 }

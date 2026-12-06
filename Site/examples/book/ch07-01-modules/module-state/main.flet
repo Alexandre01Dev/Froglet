@@ -1,0 +1,4 @@
+import counter.{nextTicket, ticketsIssued}
+
+print(nextTicket(), nextTicket(), nextTicket())
+print("issued", ticketsIssued())

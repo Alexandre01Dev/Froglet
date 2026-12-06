@@ -1,0 +1,4 @@
+FLET2501 List index must be an Int within bounds.
+FLET2502 Map does not contain key 'mo'.
+FLET2002 Division by zero.
+FLET2012 Cannot cast a 'String' to 'Int'.

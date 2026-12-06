@@ -1,0 +1,84 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Note, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["learn/11-mistakes"]}>
+        <p>
+            A pet has a name, a kind and an age. You could keep three variables for one pet, but with ten pets you
+            would have thirty variables, and nothing would say which name goes with which age.
+            A <Term id="record">record</Term> groups the facts about one thing into a single value.
+        </p>
+
+        <h2>Declaring a record</h2>
+        <p>
+            The word <code>record</code>, a name and, between braces, the
+            record's <Term id="field">fields</Term>: each one a name and a type, separated by commas. This declares a new type, here <code>Pet</code>. By
+            habit, the name of a type starts with a capital letter, like <code>Int</code> and <code>String</code>.
+        </p>
+        <Example id="learn/12-records/first-record"/>
+        <p>
+            To make a Pet, write the type's name and give every field a value, by
+            name: <code>name: "Rex"</code>. The names make the call easy to read, and their order does not matter. A dot then reads a
+            field: <code>rex.name</code>. Printing a record shows its type and the values of its fields, in the
+            order they were declared.
+        </p>
+
+        <h2>Records do not change</h2>
+        <p>
+            Once a record is made, its fields cannot be changed:
+        </p>
+        <Example id="learn/12-records/change-oops"/>
+        <p>
+            Instead, <code>with</code> makes a new record, a copy of the old one with some fields changed. The old
+            record stays as it was. Two records of the same type are equal when all their fields are equal.
+        </p>
+        <Example id="learn/12-records/with"/>
+        <p>
+            A value that never changes is easier to trust: a function that receives a Pet cannot change it behind
+            your back. The variable that holds a record can still receive another record, as any variable can.
+        </p>
+        <p>
+            Leaving out a field is a mistake too: every Pet has all its fields.
+        </p>
+        <Example id="learn/12-records/missing-oops"/>
+
+        <h2>Lists of records</h2>
+        <p>
+            A record type can be the type of a list's elements. The loop then gets one whole pet at a time, and
+            reads the fields it needs:
+        </p>
+        <Example id="learn/12-records/list-of-records"/>
+        <p>
+            A long list can be written over several lines, one element per line, as here: Froglet knows that the
+            list goes on until its closing bracket.
+        </p>
+
+        <h2>Records and functions</h2>
+        <p>
+            Functions take records as parameters and return them. Here a <code>Point</code> holds a position, a
+            function makes the point moved to the right, and another describes it:
+        </p>
+        <Example id="learn/12-records/in-functions"/>
+
+        <Note>
+            <strong>Exercise.</strong> Declare a record <code>Book</code> with a title and a number of pages. Make a
+            list of three books, then print the number of pages of all the books together, and the title of the
+            longest one.
+            <details>
+                <summary>Solution</summary>
+                <Example id="learn/12-records/books"/>
+            </details>
+        </Note>
+
+        <h2>What you learned</h2>
+        <ul>
+            <li><code>{"record Pet { name: String, age: Int }"}</code> declares a new type with named fields.</li>
+            <li><code>Pet(name: "Rex", age: 3)</code> makes one, with every field given by name; a dot reads a
+                field.</li>
+            <li>A record's fields cannot change; <code>{"rex with { age: 4 }"}</code> makes an updated copy.</li>
+            <li>Records go in lists, in maps and in and out of functions like any other value.</li>
+        </ul>
+        <p>Next: <Xref page="learn/13-files-and-input">Reading input and files</Xref>.</p>
+    </Page>;
+}

@@ -1,0 +1,7 @@
+{
+  "id": "std/ui/string-not-style",
+  "expectExit": 1,
+  "expectCodes": [
+    "FLET1216"
+  ]
+}

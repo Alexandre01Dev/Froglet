@@ -1,0 +1,10 @@
+class Session : Disposable {
+    var name: String
+    init(name: String) { this.name = name }
+    fun dispose() { print("closed " + this.name) }
+}
+
+using var s = Session("a") {
+    print("working in " + s.name)
+}
+print(Session("b") is Disposable)

@@ -1,0 +1,7 @@
+error FLET1234: variable 'current' of type 'Account' requires an initializer or an optional type.
+  --> main.flet:5:9
+  |
+5 | Account current                 // no init() without arguments
+  |         ^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

@@ -1,0 +1,6 @@
+class Base {
+    var n: Int = 0
+    init(n: Int) { this.n = n }
+}
+class Derived extends Base { }
+var d = Derived(5)                  // constructors are not inherited

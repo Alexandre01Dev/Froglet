@@ -1,0 +1,7 @@
+error FLET1109: A string interpolation requires an expression between '${' and '}'.
+  --> main.flet:1:15
+  |
+1 | print("value: ${}")
+  |               ^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

@@ -1,0 +1,1 @@
+{ "id": "reference/items/interfaces/generic", "expectCodes": ["FLET1101","FLET1102","FLET1103","FLET1106"], "expectExit": 1 }

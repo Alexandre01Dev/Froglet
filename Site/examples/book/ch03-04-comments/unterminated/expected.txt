@@ -1,0 +1,7 @@
+error FLET1005: Unterminated multi-line comment.
+  --> main.flet:2:1
+  |
+2 | /* a block comment that is never closed
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1005 shows why, with an example and its fix.

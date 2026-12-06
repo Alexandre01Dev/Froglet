@@ -1,0 +1,7 @@
+fun show(value: Int): String {
+    return "int";
+}
+fun show(value: String): String {
+    return "string";
+}
+print(show(true));

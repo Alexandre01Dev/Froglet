@@ -1,0 +1,11 @@
+seek "frog"
+A frog with nothing to do.
+seek "frog" -in
+2: A frog with nothing to do.
+4: and Frogs are never blue.
+seek "the" -n
+1: Who rides the lily pad?
+seek "frog" -x
+seek: unknown flag '-x': use -i, -n or both
+seek ""
+seek: nothing to search for: give a word

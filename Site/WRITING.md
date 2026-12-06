@@ -16,7 +16,20 @@ The build writes `<folder>/en/<page>.html` (with its script and `docs.css`) and 
 fails on a page that does not compile, a link to a page that is not in `coverage/pages.tsv`, an example folder that is
 missing or wrong, and the lost spaces described below. `--check` also runs every example and compares what it prints,
 its exit code and its diagnostic codes with what its folder expects. Serve the folder over HTTP to look at it (the
-pages are ES modules, which browsers do not load from `file://`).
+pages are ES modules, which browsers do not load from `file://`). Examples run under the code runner's default budget
+(10 million VM instructions, `budget` in `example.json` to change it) and a one-minute bound.
+
+**Generated pages.** The diagnostics reference (`reference/diagnostics/*`, except `reading`, `web`, `workbench`, `docs`
+and `mods`) is generated from the compiler's catalogue, never written by hand:
+
+```bash
+node Site/tools/diagnostics.mjs --frog <frog of main> --branch-frog <frog of a branch> --branch feat/fletx-moss
+```
+
+It writes one page per family of codes, with each code's reason and fix, and the catalogue's wrong and fixed programs
+as examples (`examples/reference/diagnostics/<code>/`). Codes reported outside `frog explain` are in
+`coverage/diagnostics-extra.jsonl`; codes that only the branch knows are marked upcoming, and a code the branch gives a
+second meaning is shown twice.
 
 ## A page
 
@@ -40,21 +53,22 @@ export fun App(): Node {
   fine). `SiteCoverageTests` fails if one is missing or unknown. A feature's `doc` field says what the page must
   say about it; its `example` field is an idea for its example; `also` lists the pages that should link to it.
 - **Title and level** come from `pages.tsv`: never write the `<h1>`. `needs` lists the pages a reader must have read
-  first (`{[]}` when none); the shell links them.
+  first (leave it out when none: `needs={[]}` does not compile, `[]` being a `List<Any>`); the shell links them.
 - Import only the components the page uses (an unused import is fine but noisy).
 
 ### Components (`shell/site.fletx`)
 
 | Component | Use |
 |---|---|
-| `<Page needs={[…]}>…</Page>` | the whole page |
+| `<Page needs={[…]}>…</Page>` | the whole page (`<Page>` without prerequisites) |
 | `<Example id="part/page/name"/>` | a runnable example, from `examples/part/page/name/` (below) |
 | `<Code text={"frog run main.flet"}/>` | code that is shown and not run: a command, a manifest, a fragment |
 | `<Note>…</Note>`, `<Warning>…</Warning>` | an aside; a trap |
 | `<Upcoming branch="feat/x">…</Upcoming>` | a feature whose status is `branch:feat/x` |
 | `<Planned>…</Planned>` | a feature whose status is `planned` |
-| `<Term id="string">string</Term>` | a word defined in the glossary (`glossary#string`) |
+| `<Term id="string">string</Term>` | a word defined in the glossary (`glossary#string`): its id must be in `coverage/glossary.tsv`, which `node Site/tools/glossary.mjs --add <file of "id — definition" lines>` extends; that command also writes the glossary page |
 | `<Xref page="learn/11-mistakes">text</Xref>` | a link to another page, checked by the build |
+| `<Diag code="FLET1216"/>` | a diagnostic code, linked to its entry in the diagnostics reference; the build fails on a code the index does not have |
 
 A feature whose status is `partial:<what>` is documented as available, with its limit written in the text.
 `superseded` and `removed` features say what replaced them, and when.
@@ -64,7 +78,15 @@ A feature whose status is `partial:<what>` is documented as available, with its 
 - **Lost spaces.** Markup trims text as JSX does: a line break and the blanks around it vanish, and two lines of
   text are joined by one space. `named\n<code>main.flet</code>` reads "namedmain.flet". Never start or end a line of
   running text with an inline element (`code`, `strong`, `em`, `a`, `Term`, `Xref`…): break the line between two
-  words. The build refuses a page that does.
+  words, or after text that follows the element on its line (`</code>, the` then a break is fine: the text after
+  the element starts a text node, whose lines are joined by a space). The build refuses a page that loses a space:
+
+  ```fletx
+  run it with                         run it with <code>frog run</code>, the
+  <code>frog run</code>, the          command you installed
+  command you installed               (good: "frog run, the command")
+  (bad: "withfrog run")
+  ```
 - **Braces and angle brackets in text** are written `{"{"}`, `{"}"}`, `{"<"}`; or put the code in `<code>{"…"}</code>`.
 - **Strings** (in `Code text={"…"}` and `{"…"}`) take `\n`, `\t`, `\"`, `\\`, and `\$` for a dollar sign (`${…}`
   interpolates).
@@ -75,7 +97,8 @@ A feature whose status is `partial:<what>` is documented as available, with its 
 
 An example is a folder `examples/<page id>/<name>/`:
 
-- `main.flet`, the program; other `.flet` files beside it if it has several modules;
+- `main.flet`, the program; other `.flet` files beside it or in subfolders if it has several modules (a file
+  `util/greet.flet` is the module `util.greet`, and the page shows it under that path);
 - `expected.txt`, what it prints (or `"expected"` in `example.json`);
 - `example.json`: `{ "id": "<page id>/<name>" }`, plus as needed `expectExit` (default 0), `expectCodes` (the
   diagnostic codes a wrong program must report, for example `["FLET1004"]`), `stdin`, `caps` (`["fs"]`…), `tiers`

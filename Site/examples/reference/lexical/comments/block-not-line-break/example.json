@@ -1,0 +1,1 @@
+{ "id": "reference/lexical/comments/block-not-line-break", "expectCodes": ["FLET1101"], "expectExit": 1 }

@@ -1,0 +1,8 @@
+export fun score(hits: Int, misses: Int): Int {
+    return hits * 10 - misses * 3
+}
+export fun grade(points: Int): String {
+    if (points >= 100) { return "gold" }
+    if (points >= 50) { return "silver" }
+    return "bronze"
+}

@@ -1,0 +1,5 @@
+// A comment may come before the header.
+strict;
+
+var lives = 3
+print(if (lives) "alive" else "game over")

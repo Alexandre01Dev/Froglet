@@ -1,0 +1,13 @@
+import std.workers.{ Affinity }
+
+fun work(): Int {
+    return 42
+}
+
+fun main() {
+    var worker = Worker.spawn(work, affinity: Affinity.Efficiency)
+    print(await worker.join())
+    print(worker.placement())
+}
+
+main().detach()

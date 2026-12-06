@@ -1,0 +1,24 @@
+Game 1: a number from 1 to 100
+  guess 50: too big
+  guess 25: too small
+  guess 37: too small
+  guess 43: too small
+  guess 46: too small
+  guess 48: correct
+  found 48 in 6 guesses
+Game 2: a number from 1 to 100
+  guess 50: too big
+  guess 25: too big
+  guess 12: too big
+  guess 6: too small
+  guess 9: correct
+  found 9 in 5 guesses
+Game 3: a number from 1 to 100
+  guess 50: too big
+  guess 25: too small
+  guess 37: too big
+  guess 31: too big
+  guess 28: too big
+  guess 26: correct
+  found 26 in 6 guesses
+Average: 5.666666666666667 guesses

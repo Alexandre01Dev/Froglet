@@ -1,0 +1,1 @@
+{ "id": "reference/items/variables/no-default", "expectCodes": ["FLET1234"], "expectExit": 1 }

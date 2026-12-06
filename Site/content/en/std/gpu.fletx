@@ -1,0 +1,127 @@
+// covers: gpu.frog-gpu gpu.gpuarray
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["std/index"]}>
+        <p>
+            <code>frog.gpu</code> is a package, not a module of <code>std</code>: with <code>use frog.gpu</code>, the
+            annotation <code>@gpu</code> above a function runs its loop on the GPU when there is one, otherwise in
+            parallel on every CPU core, with the same results up to floating-point rounding. It also gives the
+            type <code>GpuArray</code>, data that stays on the GPU between calls. How to write a kernel that is fast,
+            and what it costs, is <Xref page="perf/gpu">GPU computing with @gpu</Xref>; the native library underneath
+            is <Xref page="perf/frog-gpu">frog-gpu</Xref>.
+        </p>
+        <Code text={"use frog.gpu;\n\n@gpu\nfun saxpy(a: Float32, xs: List<Float32>, ys: List<Float32>) {\n    for (i in 0..xs.length) {\n        ys[i] = a * xs[i] + ys[i];\n    }\n}\n\nsaxpy(2.0, xs, ys)      // an ordinary call"}/>
+
+        <h2>Who offers it</h2>
+        <p>
+            The package is a .NET extension a host installs (<code>FrogGpu.Register(builder, options)</code>): it adds
+            the annotation's handler, the package's manifest and a native module named <code>gpu</code>. It runs on the
+            virtual machine and typed IL of such a host. <code>frog</code> itself installs it nowhere: under <code>frog run</code>, <code>frog check</code> or <code>frog build</code> an <code>@gpu</code> is <code>FLET1712</code>, with
+            or without <code>use frog.gpu</code>. The native C and web backends have no GPU tier.
+        </p>
+        <Example id="std/gpu/needs-host"/>
+
+        <h2>The shape of a kernel</h2>
+        <p>
+            The body of an <code>@gpu</code> function is made of local declarations, then exactly one <code>for (i in a..b)</code> loop, and nothing after it. That loop is the parallel loop: each index is one
+            iteration, and the iterations run at the same time. Each iteration writes its own elements: a variable
+            declared outside the loop cannot be written inside it (<code>FLET1929</code>), and two iterations writing
+            one element of a list are not detected (one of them wins). The function keeps the meaning of a sequential
+            program, and its body as written is the reference the CPU and GPU tiers are tested against:
+        </p>
+        <Example id="std/gpu/reference"/>
+        <p>
+            This program is the annotated functions' bodies without <code>@gpu</code>, run by <code>frog run</code>.
+            Two differences with a kernel: outside one, <code>clamp</code> answers a <code>Number</code>, which a list
+            index does not take (<code>FLET1227</code>), hence <code>Int(…)</code>; and <code>sqrt</code>, <code>sin</code> and the other math functions of kernels are not globals of the release
+            (<code>FLET1204</code>; see <Xref page="std/planned">planned modules</Xref>).
+        </p>
+
+        <h2>The annotation</h2>
+        <Code text={"@gpu(mode: \"auto\", minItems: 65536, workgroup: 64)"}/>
+        <table>
+            <thead><tr><th>Option</th><th>Meaning</th></tr></thead>
+            <tbody>
+                <tr><td><code>mode: "auto"</code></td><td>the GPU above <em>minItems</em> elements; after that, the times measured per element on both tiers, transfers included, decide</td></tr>
+                <tr><td><code>mode: "gpu"</code></td><td>the GPU if there is one, else the CPU</td></tr>
+                <tr><td><code>mode: "cpu"</code></td><td>always the CPU</td></tr>
+                <tr><td><code>mode: "required"</code></td><td>the GPU, else the call fails with <code>FLET2030</code></td></tr>
+                <tr><td><code>minItems: Int</code></td><td>the threshold of <code>auto</code></td></tr>
+                <tr><td><code>workgroup: Int</code></td><td>invocations per GPU workgroup, a power of two from 1 to 1,024</td></tr>
+            </tbody>
+        </table>
+        <p>
+            An invalid argument is <code>FLET1931</code>. The variable <code>FROG_GPU_MODE</code> (<code>auto</code>, <code>gpu</code>, <code>cpu</code>, <code>required</code>, or <code>vm</code> to run the body as written) takes
+            precedence over every annotation; the full list of options and variables, with the host's, is
+            in <Xref page="reference/gpu">the @gpu reference</Xref>.
+        </p>
+
+        <h2>What a kernel may use</h2>
+        <p>
+            The subset is checked at compile time, each refusal at its line.
+        </p>
+        <ul>
+            <li>Parameters: <code>Int</code>, <code>Int32</code>, <code>UInt32</code>, <code>Float32</code>, <code>Float</code>, <code>Bool</code>, <code>{"List<Int | Int32 | UInt32 | Float32>"}</code> and <code>GpuArray</code>.</li>
+            <li>Numeric or boolean locals; <code>if</code>, <code>while</code>, <code>for</code> over a range with a constant step; <code>break</code> and <code>continue</code> in an inner loop, <code>continue</code> at the parallel level (it ends the iteration).</li>
+            <li>Arithmetic, comparisons, <code>{"&&"}</code>, <code>||</code>, <code>!</code>; <code>sqrt sin cos tan exp log pow abs floor ceil min max clamp</code>; <code>Int(…)</code> and <code>Float(…)</code>.</li>
+        </ul>
+        <table>
+            <thead><tr><th>Code</th><th>Refused</th></tr></thead>
+            <tbody>
+                <tr><td><code>FLET1920</code></td><td>another shape; <code>break</code> or <code>return</code> at the parallel level</td></tr>
+                <tr><td><code>FLET1921</code></td><td>a parameter's type, <code>{"List<Float>"}</code> included: write <code>{"List<Float32>"}</code></td></tr>
+                <tr><td><code>FLET1922</code></td><td>a returned value</td></tr>
+                <tr><td><code>FLET1923</code></td><td>a string</td></tr>
+                <tr><td><code>FLET1924</code></td><td>an allocation: a list, a map, an object</td></tr>
+                <tr><td><code>FLET1925</code></td><td>a call to another function, recursion</td></tr>
+                <tr><td><code>FLET1926</code></td><td>a closure</td></tr>
+                <tr><td><code>FLET1927</code></td><td><code>try</code>, <code>throw</code>, <code>defer</code>, actors, workers</td></tr>
+                <tr><td><code>FLET1928</code></td><td>input and output, <code>print</code> among them</td></tr>
+                <tr><td><code>FLET1929</code></td><td>a write to a variable shared between iterations</td></tr>
+                <tr><td><code>FLET1930</code></td><td>an unknown name, type or operator (<code>??</code>, <code>is</code>, <code>as</code>, unit literals); a read of a global</td></tr>
+                <tr><td><code>FLET1931</code></td><td>an invalid argument of <code>@gpu</code></td></tr>
+            </tbody>
+        </table>
+
+        <h2>Numbers and failures</h2>
+        <p>
+            On the CPU an <code>Int</code> keeps 64 bits and its overflow check, as on the virtual machine, and floats
+            are computed in 32 bits, as on the GPU. On the GPU integers have 32 bits: an input beyond them (a list, a
+            parameter, the range) moves the call to the CPU. The failures are those of the virtual machine on both
+            tiers: <code>FLET2031</code> for an index outside a list (the generated shader checks every
+            access), <code>FLET2002</code> for an integer division by zero, <code>FLET2003</code> for an overflow (on the CPU
+            only: the GPU wraps modulo 2^32), and <code>FLET2030</code> for <code>"required"</code> without a GPU.
+            A software GPU (lavapipe, WARP) is refused unless the host allows it, since it is slower than the CPU
+            fallback; frog-gpu splits work into submissions of about 100 ms, below the 2 s after which Windows
+            resets a stuck GPU.
+        </p>
+
+        <h2>GpuArray</h2>
+        <table>
+            <thead><tr><th>Member</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"GpuArray(values: List<Float32>)"}</code></td><td>a new array from a list</td></tr>
+                <tr><td><code>length: Int</code></td><td>its number of elements</td></tr>
+                <tr><td><code>get(index: Int): Float32</code></td><td>one element, read back from the GPU when needed</td></tr>
+                <tr><td><code>set(index: Int, value: Float32)</code></td><td>writes one element</td></tr>
+                <tr><td><code>{"toList(): List<Float32>"}</code></td><td>a copy of every element</td></tr>
+                <tr><td><code>release()</code></td><td>frees its GPU memory</td></tr>
+            </tbody>
+        </table>
+        <p>
+            A GpuArray has two copies, one per tier, and only the one written last is current; the other is brought
+            up to date only when needed (a call on the other tier, <code>get</code>, <code>toList</code>, <code>set</code>). Passed from one <code>@gpu</code> call to the next, it is not copied at all. A function that takes a
+            GpuArray has no body for the virtual machine: the array is indexed only inside a kernel.
+        </p>
+        <Code text={"use frog.gpu;\n\n@gpu\nfun step(pos: GpuArray, vel: GpuArray, dt: Float32) {\n    for (i in 0..pos.length) {\n        pos[i] = pos[i] + vel[i] * dt;\n    }\n}\n\nvar pos = GpuArray(positions)\nvar vel = GpuArray(velocities)\nfor (t in 0..1000) {\n    step(pos, vel, 0.01)\n}\nprint(pos.get(0))\nvar back = pos.toList()\npos.release()"}/>
+
+        <h2>For a host</h2>
+        <Code text={"GpuRuntime gpu = FrogGpu.Register(builder, new FrogGpuOptions\n{\n    OnGpuMemory = delta => FrogMemory.AccountAdd(gpuAccount, delta),\n    OnRun = (name, tier, items, time) => blackBox.Record(name, tier, time),\n});"}/>
+        <p>
+            <code>FrogGpuOptions</code> has <code>AllowSoftwareGpu</code>, <code>ForcedMode</code> (above <code>FROG_GPU_MODE</code>), <code>OnGpuMemory</code> (GPU memory allocated and freed, for a memory account), <code>OnRun</code> (each call's name, tier, element count and time, for the black box) and <code>CpuWorkers</code> (0 for every core). <code>FROG_GPU_LIBRARY</code> gives the path of the native library,
+            loaded at run time; without it or without a GPU, every kernel runs on the CPU.
+        </p>
+    </Page>;
+}

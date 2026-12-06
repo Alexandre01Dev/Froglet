@@ -1,0 +1,7 @@
+error FLET1308: Import name 'area' conflicts with another symbol.
+  --> main.flet:1:1
+  |
+1 | import geometry.area
+  | ^^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

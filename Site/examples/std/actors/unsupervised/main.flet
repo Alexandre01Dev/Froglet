@@ -1,0 +1,16 @@
+import std.actors.{ spawn, send }
+
+async fun fragile(n: Int, message: Int): Int {
+    if (message == 0) {
+        throw Error("DivideByZero", "cannot share among nobody")
+    }
+    return n / message
+}
+
+fun main() {
+    var share = spawn(name: "share", initial: 100, handle: fragile)
+    await send(share, 0)
+    print("sent")
+}
+
+main().detach()

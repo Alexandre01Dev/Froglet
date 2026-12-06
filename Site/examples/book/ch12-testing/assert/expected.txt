@@ -1,0 +1,7 @@
+7
+error FLET2011: average of an empty list
+  --> main.flet:2:5
+  |
+2 |     assert(values.length > 0, "average of an empty list")
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Runtime error

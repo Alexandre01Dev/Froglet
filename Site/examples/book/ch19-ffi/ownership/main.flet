@@ -1,0 +1,32 @@
+extern "m" fun frexp(x: Float, ref exponent: Int32): Float
+
+extern "c" {
+    handle Block close free
+    fun calloc(count: Int, size: Int): Block
+    fun memset(block: Block, value: Int32, count: Int): Pointer
+    fun strdup(text: String): String free "free"
+}
+
+// A ref parameter: C writes through the pointer, the variable holds the result.
+var exponent: Int32 = 0
+const mantissa = frexp(48.0, ref exponent)
+print("48 = ${mantissa} * 2^${exponent}")
+
+// A string C allocated: copied at once, then released with free().
+print(strdup("copied by C"))
+
+// A handle: dispose() calls free() once, and a released handle is never passed again.
+fun fill(): Block {
+    using block = calloc(16, 1) {
+        memset(block, 65, 15)
+        print("filled 15 bytes")
+        return block
+    }
+}
+
+const kept = fill()
+try {
+    memset(kept, 0, 1)
+} catch (err) {
+    print("${err.code}: ${err.message}")
+}

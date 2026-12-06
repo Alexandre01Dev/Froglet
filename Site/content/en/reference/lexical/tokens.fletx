@@ -1,0 +1,158 @@
+// covers: lang.lexical.contextual-words lang.lexical.identifiers lang.lexical.keywords lang.lexical.reserved-words
+include std.dom;
+import site.{Page, Example, Code, Note, Term, Xref, href};
+
+// A diagnostic code, linked to its entry in the generated diagnostics pages.
+fun diag(code: String): Node {
+    return <a href={href("reference/diagnostics/" + family(code)) + "#" + code}><code>{code}</code></a>;
+}
+
+fun family(code: String): String {
+    if (code.startsWith("FLETC")) { return "native" }
+    if (code.startsWith("FLETIL")) { return "il" }
+    if (code.startsWith("FLETJS")) { return "web" }
+    var two = code.substring(4, 2);
+    if (two == "10" || two == "11") { return "lexical" }
+    if (two == "12") { return "names-types" }
+    if (two == "13") { return "modules" }
+    if (two == "14") { return "declarations" }
+    if (two == "15") { return "project" }
+    if (two == "16") { return "control" }
+    if (two == "17") { return "classes" }
+    if (two == "18") { return "generics" }
+    if (two == "19") { return "markup" }
+    if (two == "40" || two == "41" || two == "42") { return "platforms" }
+    if (two == "50" || two == "90") { return "packages" }
+    if (two == "60") { return "mods" }
+    return "runtime";
+}
+
+export fun App(): Node {
+    return <Page needs={["reference/lexical/source-files"]}>
+        <p>
+            The compiler first cuts the text of a file into <Term id="token">tokens</Term>: identifiers, keywords,
+            literals, punctuation and line breaks. White space and comments separate tokens and are dropped. At each
+            point the longest token that fits is taken, so <code>??=</code> is one token and <code>a-=1</code> reads
+            as <code>a</code>, <code>-=</code>, <code>1</code>.
+        </p>
+
+        <h2>Identifiers</h2>
+        <Code text={"IDENT = ( letter | \"_\" ) { letter | digit | \"_\" } ;   (* not a keyword *)"}/>
+        <ul>
+            <li>A letter is any Unicode letter (the categories Lu, Ll, Lt, Lm and Lo); a digit is any Unicode decimal
+                digit. Both are read one UTF-16 code unit at a time, so a character outside the Basic Multilingual
+                Plane, an emoji or a mathematical letter, is never part of an identifier: it
+                is {diag("FLET1001")}.</li>
+            <li>Identifiers are case-sensitive: <code>score</code> and <code>Score</code> are two names.</li>
+            <li>A lone <code>_</code> is an identifier, except where a pattern reads it as the wildcard
+                (<Xref page="reference/patterns">Patterns</Xref>).</li>
+            <li>Names that start with two underscores are used by the code the compiler generates (<code>__jd_…</code> for
+                JSON decoders, <code>__measureBegin</code>, <code>__nodeKey</code>). They compile, but a program
+                should not declare them.</li>
+            <li>By convention, values and functions are written in <code>camelCase</code>, types
+                in <code>PascalCase</code>, and global constants in <code>UPPER_SNAKE_CASE</code> when that helps. The
+                compiler does not check it.</li>
+        </ul>
+        <Example id="reference/lexical/tokens/identifiers"/>
+        <Example id="reference/lexical/tokens/emoji-name"/>
+
+        <h2>Keywords</h2>
+        <p>
+            These 44 words are <Term id="keyword">keywords</Term>. A keyword is never a name: it cannot name a
+            variable, a function, a parameter, a field or a type.
+        </p>
+        <Code text={"var const ref if else while for in is break continue defer using\ntry catch finally throw fun return on event emit\nimport include use as exclude export\nabstract static override class struct interface enum extends init private readonly\nthis super true false null"}/>
+        <Example id="reference/lexical/tokens/keyword-name"/>
+        <p>
+            <code>enum</code> is a keyword since enums exist; the specification still lists it among the reserved words.
+            The keywords are listed by use in <Xref page="book/appendix-a-keywords">Appendix A</Xref>.
+        </p>
+
+        <h2>Contextual words</h2>
+        <p>
+            A <Term id="contextual-word">contextual word</Term> is an identifier that a rule reads as a word in one
+            position only. Everywhere else it is an ordinary name, so programs that use these words as names keep
+            compiling. The rules write them in single quotes (<Xref page="reference/notation">Notation</Xref>).
+        </p>
+        <table>
+            <thead><tr><th>Word</th><th>A word only</th><th>Page</th></tr></thead>
+            <tbody>
+                <tr><td><code>async</code></td><td>directly before <code>fun</code>, or after the parameters of an event handler</td><td><Xref page="reference/concurrency/async">async</Xref></td></tr>
+                <tr><td><code>await</code></td><td>before an operand on the same line, and in <code>for await</code></td><td><Xref page="reference/expressions/await">await</Xref></td></tr>
+                <tr><td><code>match</code></td><td>in <code>match (subject) {"{"}</code> whose first arm starts with a pattern and <code>=&gt;</code>; a syntax extension that owns <code>match</code> comes first</td><td><Xref page="reference/statements/match">match</Xref></td></tr>
+                <tr><td><code>record</code></td><td>followed by a type name and <code>{"{"}</code></td><td><Xref page="reference/items/records">Records</Xref></td></tr>
+                <tr><td><code>with</code></td><td>after an expression, before <code>{"{"}</code></td><td><Xref page="reference/expressions/with">with</Xref></td></tr>
+                <tr><td><code>type</code></td><td>at the start of a statement, followed by a name and <code>=</code></td><td><Xref page="reference/items/type-aliases">Newtypes</Xref></td></tr>
+                <tr><td><code>step</code></td><td>after the range of a <code>for</code></td><td><Xref page="reference/statements/loops">Loops</Xref></td></tr>
+                <tr><td><code>move</code></td><td>followed by a name, to hand a value to a worker</td><td><Xref page="reference/concurrency/workers">Workers</Xref></td></tr>
+                <tr><td><code>extern</code></td><td>followed by a string literal</td><td><Xref page="reference/items/extern">extern</Xref></td></tr>
+                <tr><td><code>handle</code>, <code>close</code></td><td>in an <code>extern</code> block</td><td><Xref page="reference/items/extern">extern</Xref></td></tr>
+                <tr><td><code>free</code></td><td>after the signature of an extern function</td><td><Xref page="reference/items/extern">extern</Xref></td></tr>
+                <tr><td><code>when</code></td><td>in <code>when platform</code></td><td><Xref page="reference/platforms">Platform conditions</Xref></td></tr>
+                <tr><td><code>strict</code></td><td>as the header <code>strict;</code> of a file</td><td><Xref page="reference/lexical/source-files">Source files</Xref></td></tr>
+            </tbody>
+        </table>
+        <Example id="reference/lexical/tokens/contextual-names"/>
+        <p>
+            Some identifiers are not words but names the compiler knows: the
+            types <code>Future</code> and <code>Error</code> and the <code>Result</code> constructors <code>Ok</code> and <code>Err</code>.
+            After <code>@</code>, an identifier names an annotation (<Xref page="reference/items/attributes">Attributes</Xref>).
+        </p>
+
+        <h2>Reserved words</h2>
+        <p>
+            The specification reserves <code>yield task wait after every at budget persist state goto public</code> for
+            later versions. The compiler does not reserve them yet: each is an ordinary identifier today. Avoid them
+            as names all the same, since a later version will take them.
+        </p>
+        <Example id="reference/lexical/tokens/reserved-names"/>
+
+        <h2>Literals</h2>
+        <p>
+            A digit starts a number, a unit literal such as <code>2s</code> or <code>50%</code>, and a <code>"</code> starts
+            a string; <code>true</code>, <code>false</code> and <code>null</code> are keywords.
+            See <Xref page="reference/lexical/literals">Literals</Xref> and <Xref page="reference/lexical/strings">String literals</Xref>.
+        </p>
+
+        <h2>Punctuation and operators</h2>
+        <table>
+            <thead><tr><th>Tokens</th><th>Used for</th></tr></thead>
+            <tbody>
+                <tr><td><code>+ - * / %</code></td><td>arithmetic; <code>-</code> and <code>+</code> also prefix</td></tr>
+                <tr><td><code>= += -= *= /= %= ??=</code></td><td>assignment</td></tr>
+                <tr><td><code>== != &lt; &lt;= &gt; &gt;=</code></td><td>comparison; <code>&lt;</code> and <code>&gt;</code> also enclose type arguments</td></tr>
+                <tr><td><code>&amp;&amp; || !</code></td><td>logic</td></tr>
+                <tr><td><code>?? ?.</code></td><td>null operators (<Xref page="reference/expressions/null-operators">?. ?? and ??=</Xref>)</td></tr>
+                <tr><td><code>?</code></td><td>a nullable type <code>T?</code>, the cast <code>as?</code>, the postfix propagation of a Result</td></tr>
+                <tr><td><code>( ) [ ] {"{ }"}</code></td><td>grouping, calls, parameters; lists and indexing; blocks, bodies and map literals</td></tr>
+                <tr><td><code>. :</code></td><td>member access and <code>.Variant</code>; type annotations, named arguments, map entries, interface lists</td></tr>
+                <tr><td><code>, ;</code></td><td>separators; <code>;</code> also ends a statement</td></tr>
+                <tr><td><code>=&gt;</code></td><td>match arms and lambda bodies</td></tr>
+                <tr><td><code>..</code></td><td>ranges in <code>for</code></td></tr>
+                <tr><td><code>@</code></td><td>annotations</td></tr>
+            </tbody>
+        </table>
+        <Example id="reference/lexical/tokens/operators"/>
+        <p>
+            Any other character outside a string or a comment is {diag("FLET1001")}: there is no <code>&amp;</code>, <code>|</code>, <code>^</code> or <code>~</code> (no
+            bitwise operators), no <code>#</code>, no <code>$</code>, no backquote and no single quote. Nor is there
+            an increment operator: <code>++</code> reads as two <code>+</code>, and <code>count++</code> is an
+            unfinished expression.
+        </p>
+        <Example id="reference/lexical/tokens/not-a-token"/>
+        <Example id="reference/lexical/tokens/no-increment"/>
+        <p>
+            In a <code>.fletx</code> file, <code>&lt;</code> followed by a tag name starts markup, which has tokens of its
+            own (<Xref page="reference/expressions/markup">Markup expressions</Xref>).
+        </p>
+
+        <h2>Line breaks</h2>
+        <p>
+            A line break is a token. A statement ends at the end of its line unless the expression is unfinished:
+            after a binary operator, inside parentheses of a call, brackets or braces, and in a few other places. A
+            semicolon ends a statement too, and is never required at the end of a line. The
+            page <Xref page="reference/statements/overview">Statements and blocks</Xref> gives the exact rule. A block
+            comment that spans lines is not a line break (<Xref page="reference/lexical/comments">Comments</Xref>).
+        </p>
+    </Page>;
+}

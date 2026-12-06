@@ -1,0 +1,3 @@
+type UserId = Int
+Any id = UserId(3)
+print(id is UserId)

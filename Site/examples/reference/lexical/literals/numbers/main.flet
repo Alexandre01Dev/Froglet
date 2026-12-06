@@ -1,0 +1,4 @@
+print(42, 007, 3.25, 2.50, 10.0)                // an Int, a Float
+print(typeOf(42), typeOf(10.0))
+print(0.1 + 0.2, 100000000000000000000.5)       // Floats are 64-bit doubles
+print(9223372036854775807, -9223372036854775807 - 1)

@@ -1,0 +1,4 @@
+project probe {
+    include std
+    capability system "Shows the processes of this machine and what they hold."
+}

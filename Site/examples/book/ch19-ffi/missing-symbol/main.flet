@@ -1,0 +1,4 @@
+extern "c" fun sqaure(x: Float): Float
+
+print("before the call")
+print(sqaure(3.0))

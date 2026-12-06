@@ -1,0 +1,3 @@
+record Point { x: Int, y: Int }
+
+const p = Point(1, 2)   // fields are always named

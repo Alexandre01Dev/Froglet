@@ -1,0 +1,11 @@
+class Point {
+    var x: Float = 0.0
+
+    init origin() {
+        this.x = 0.0
+    }
+
+    static fun origin(): Point {
+        return Point()
+    }
+}

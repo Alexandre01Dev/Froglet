@@ -1,0 +1,7 @@
+error FLET1851: Native library 'c' is not authorized by project.pad; add the line 'native c' to allow it.
+  --> main.flet:2:8
+  |
+2 | extern "c" fun strlen(text: String): Int
+  |        ^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

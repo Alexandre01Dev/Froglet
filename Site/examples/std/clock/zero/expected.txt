@@ -1,0 +1,3 @@
+top level ends first
+zero
+negative waits as zero does

@@ -1,0 +1,18 @@
+event spawned(id: Int)
+
+var nextId = 0
+fun newId(): Int {
+    nextId += 1
+    return nextId
+}
+
+on spawned(id) {
+    print("A sees", id)
+}
+
+on spawned(id) {
+    print("B sees", id)
+}
+
+emit spawned(newId())
+print("ids used:", nextId)

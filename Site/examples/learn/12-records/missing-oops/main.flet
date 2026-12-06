@@ -1,0 +1,6 @@
+record Pet {
+    name: String,
+    age: Int
+}
+
+var rex: Pet = Pet(name: "Rex")

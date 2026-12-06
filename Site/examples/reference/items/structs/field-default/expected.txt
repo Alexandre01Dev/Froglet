@@ -1,0 +1,7 @@
+error FLET1433: Field 'Body.position' requires an initializer or an init() assignment.
+  --> main.flet:4:7
+  |
+4 | class Body {
+  |       ^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

@@ -1,0 +1,5 @@
+// The runnable examples: each folder is a program on its own. This file keeps them out of the site's project
+// (../project.pad), whose module root is the shell.
+project {
+    include std
+}

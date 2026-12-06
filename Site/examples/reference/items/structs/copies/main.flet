@@ -1,0 +1,19 @@
+struct Vec2 {
+    var x: Float = 0.0
+    var y: Float = 0.0
+}
+class Body {
+    var position: Vec2
+    init(start: Vec2) { this.position = start }     // a copy of the argument
+}
+fun nudge(v: Vec2): Vec2 {
+    v.x += 1.0                      // changes the parameter's own copy
+    return v
+}
+var a = Vec2()
+var b = a                           // a copy
+b.x = 10.0
+var c = nudge(a)
+var body = Body(a)
+body.position.y = 7.0
+print(a, b, c, body.position)

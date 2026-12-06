@@ -1,0 +1,6 @@
+import std.workers.{ Band, bands }
+
+for (band in bands(10, 3)) {
+    print(band.start, band.end)
+}
+print(bands(2, 8).length, cpuCount() > 0)

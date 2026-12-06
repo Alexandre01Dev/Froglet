@@ -1,0 +1,5 @@
+[cat, dog, frog]
+How many: 3
+First: cat
+Second: dog
+Last: frog

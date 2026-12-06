@@ -1,0 +1,6 @@
+class Price {
+    var cents: Int = 0
+    fun toString(): String { return "price"; }
+    fun format(currency: String): String { return currency; }
+}
+print(Price());

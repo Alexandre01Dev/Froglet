@@ -1,0 +1,6 @@
+for (n in 1..11) {
+    if (n % 2 == 1) {
+        continue
+    }
+    print(n, "is even")
+}

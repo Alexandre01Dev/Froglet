@@ -1,0 +1,123 @@
+// covers: language.grammar.record-decl language.records-with types.records
+include std.dom;
+import site.{Page, Example, Code, Note, Term, Xref, href};
+
+// A diagnostic code, linked to its entry in the generated diagnostics pages.
+fun diag(code: String): Node {
+    return <a href={href("reference/diagnostics/" + family(code)) + "#" + code}><code>{code}</code></a>;
+}
+
+fun family(code: String): String {
+    if (code.startsWith("FLETC")) { return "native" }
+    if (code.startsWith("FLETIL")) { return "il" }
+    if (code.startsWith("FLETJS")) { return "web" }
+    var two = code.substring(4, 2);
+    if (two == "10" || two == "11") { return "lexical" }
+    if (two == "12") { return "names-types" }
+    if (two == "13") { return "modules" }
+    if (two == "14") { return "declarations" }
+    if (two == "15") { return "project" }
+    if (two == "16") { return "control" }
+    if (two == "17") { return "classes" }
+    if (two == "18") { return "generics" }
+    if (two == "19") { return "markup" }
+    if (two == "40" || two == "41" || two == "42") { return "platforms" }
+    if (two == "50" || two == "90") { return "packages" }
+    if (two == "60") { return "mods" }
+    return "runtime";
+}
+
+export fun App(): Node {
+    return <Page needs={["reference/notation"]}>
+        <p>
+            A <Term id="record">record</Term> is an immutable value made of named fields. Records compare by their
+            fields, can be map keys, and are copied with changes by <code>with</code>. They have no methods and no
+            inheritance: for state that changes, use a class or a struct. An introduction is
+            in <Xref page="book/ch05-01-records">Records</Xref>.
+        </p>
+        <Code text={"recordDecl  = 'record' IDENT [ typeParameters ] \"{\" [ recordField { FIELDSEP recordField } ] \"}\" ;\nrecordField = IDENT \":\" typeRef ;\nconstruction = IDENT [ typeArguments ] \"(\" [ IDENT \":\" expression { \",\" IDENT \":\" expression } ] \")\" ;"}/>
+
+        <h2>Declaration</h2>
+        <ul>
+            <li><code>record</code> is a contextual word: it starts a declaration only when a type name and <code>{"{"}</code> follow.</li>
+            <li>Fields are separated by commas, semicolons or line breaks. Each has a name and a type; a record may
+                have no field.</li>
+            <li>A record is declared at the top level of a module ({diag("FLET1270")} elsewhere). A field name may
+                appear once ({diag("FLET1270")}).</li>
+            <li>The body holds fields only: no default values, no methods, no constructor, no <code>extends</code>, no
+                interfaces. Anything else is a syntax error.</li>
+            <li>A field may have the record's own type when it is nullable (<code>next: Node?</code>). Since a record
+                cannot be changed after it is built, records never form cycles, and reference counting frees them
+                (<Xref page="reference/memory/reference-counting">Reference counting and cycles</Xref>).</li>
+        </ul>
+        <Example id="reference/items/records/declare"/>
+        <Example id="reference/items/records/recursive"/>
+        <Example id="reference/items/records/local"/>
+        <Example id="reference/items/records/defaults"/>
+        <Example id="reference/items/records/duplicate-field"/>
+
+        <h2>Construction</h2>
+        <p>
+            A record is built by calling its name with every field given once, by name, in any order. A positional
+            value or a missing field is {diag("FLET1276")}. There is no <code>new</code>.
+        </p>
+        <Example id="reference/items/records/positional"/>
+        <Example id="reference/items/records/missing-field"/>
+
+        <h2>Fields are immutable</h2>
+        <p>
+            A field cannot be assigned or passed by <code>ref</code> ({diag("FLET1274")}), whether the record is held
+            by <code>var</code> or <code>const</code>. <code>record with {"{ field: value, … }"}</code> returns a new record with
+            those fields replaced and the others copied; naming a field the record does not have
+            is {diag("FLET1271")} (<Xref page="reference/expressions/with">with expressions</Xref>).
+            Immutability is shallow: a field that holds a list, a map or an object holds the same one in every copy,
+            and that one can change.
+        </p>
+        <Example id="reference/items/records/assign-field"/>
+        <Example id="reference/items/records/with"/>
+        <Example id="reference/items/records/with-unknown"/>
+        <Example id="reference/items/records/shallow"/>
+
+        <h2>Generic records</h2>
+        <p>
+            Type parameters after the name make a generic record. The type arguments are inferred from the field
+            values and the expected type, or written after the name: <code>{"Pair<Float, Bool>(…)"}</code>. A generic
+            record keeps its nominal identity; its type arguments are erased when the program runs
+            (<Xref page="reference/types/generics">Generics</Xref>).
+        </p>
+        <Example id="reference/items/records/generic"/>
+
+        <h2>Equality, hashing and display</h2>
+        <ul>
+            <li><code>==</code> compares two records of the same type field by field; hashing follows, so
+                equal records are the same key in a <code>Map</code> or a <code>Set</code>. Fields that hold a list, a
+                map or an object compare by identity.</li>
+            <li>A record displays as its name and its field values in declaration order: <code>Person(Ada, 37)</code>.
+                The display stops at 16,384 characters, 4,096 values or 256 levels of nesting, and
+                writes <code>&lt;output-limit&gt;</code> there.</li>
+            <li>Records are nominal: two record types with the same fields are different types
+                ({diag("FLET1215")}). Two records with one name declared in two modules are different too; a diagnostic
+                that must tell them apart names one by its module, such as <code>Plain.in.lib3</code>.</li>
+        </ul>
+        <Example id="reference/items/records/equality"/>
+        <Example id="reference/items/records/nominal"/>
+
+        <h2>Records across modules</h2>
+        <p>
+            <code>export record</code> makes a record importable; its identity stays with the module that declares
+            it, even in modules that never import it by name. Records can be matched by their fields in
+            a <code>match</code> (<Xref page="reference/patterns">Patterns</Xref>).
+        </p>
+        <Example id="reference/items/records/modules"/>
+
+        <h2>Tiers</h2>
+        <ul>
+            <li>VM: every form on this page.</li>
+            <li>IL: construction, field reads, <code>with</code> and record types in signatures, fields and type tests
+                are lowered; a value of the wrong record type is {diag("FLET2005")}, a wrong return {diag("FLET2006")}.</li>
+            <li>native C: a record is a value struct; a record of scalar fields crosses the C ABI by value, as an
+                extern argument or result and in <code>frog build --lib</code> (<Xref page="ffi/types">Type mapping</Xref>).</li>
+            <li>web: records compile to JavaScript and keep their equality and display.</li>
+        </ul>
+    </Page>;
+}

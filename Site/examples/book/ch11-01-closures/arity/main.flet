@@ -1,0 +1,4 @@
+List<Any> handlers = [fun(x: Int): Int => x + 1, fun(x: Int, y: Int): Int => x + y]
+for (handler in handlers) {
+    print(handler(1))
+}

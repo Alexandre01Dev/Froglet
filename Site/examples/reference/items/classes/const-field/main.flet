@@ -1,0 +1,6 @@
+class Grid {
+    const size: Int
+    init(size: Int) {
+        this.size = size            // a const field takes its value from its declaration only
+    }
+}

@@ -1,0 +1,65 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["book/ch03-03-functions"]}>
+        <p>
+            Froglet has three kinds of comments: line comments, block comments, and documentation comments that tools
+            read. All are written in English, like the rest of a Froglet code base.
+        </p>
+
+        <h2>Line and block comments</h2>
+        <p>
+            <code>//</code> starts a comment that runs to the end of the line. <code>/*</code> starts a block comment
+            that runs to the next <code>*/</code>, across lines if needed, and may sit in the middle of an expression.
+            Inside a string literal, both are ordinary text.
+        </p>
+        <Example id="book/ch03-04-comments/comments"/>
+        <p>
+            Block comments do not nest. The first <code>*/</code> closes the comment, whatever opened inside it, and
+            the text after it is code again:
+        </p>
+        <Example id="book/ch03-04-comments/nested-block"/>
+        <p>A block comment that is never closed swallows the rest of the file, and is reported where it starts:</p>
+        <Example id="book/ch03-04-comments/unterminated"/>
+        <Note>
+            To comment out a region that already holds block comments, put <code>//</code> in front of each of its
+            lines; editors do it with one key.
+        </Note>
+
+        <h2>Documentation comments</h2>
+        <p>
+            Lines starting with <code>///</code> directly before a declaration document it. The first line is the
+            summary; after an empty <code>///</code> line comes the longer description. By
+            convention, <code>@param name</code> describes a parameter and <code>@returns</code> the result.
+        </p>
+        <Example id="book/ch03-04-comments/doc-comments"/>
+        <p>
+            For the compiler, a documentation comment is a comment and changes nothing in the program. Tools read
+            it: the language server shows it on hover and in completion, and <code>frog doc</code> puts it in a
+            library's documentation package, with the summary and the description apart:
+        </p>
+        <Code text={"\"signature\": \"fun area(width: Float, height: Float): Float\",\n\"summary\": \"Returns the area of a rectangle.\",\n\"doc\": \"Both sides are in the same unit; the result is in that unit, squared.\\n@param width The horizontal side.\\n…\""}/>
+        <p>
+            <code>frog doc</code> keeps the <code>@param</code> and <code>@returns</code> lines in the description as
+            written; it does not attach them to the parameters yet. A block comment written <code>/** … */</code> is an
+            ordinary block comment, not documentation.
+        </p>
+        <p>
+            Interface files (<code>.fleti</code>), which describe native modules, use the same comments, with lines
+            such as <code>Real-time:</code> and <code>Allocation:</code> to say what a function may do in a game's
+            frame. <Xref page="tools/packages/docs">Package documentation</Xref> shows how documentation comments and pages
+            become a library's documentation.
+        </p>
+
+        <h2>What you learned</h2>
+        <ul>
+            <li><code>//</code> to the end of the line; <code>/* … */</code> across lines, never nested.</li>
+            <li><code>///</code> before a declaration documents it for the language server and <code>frog doc</code>.</li>
+        </ul>
+        <p>
+            Lexical details: <Xref page="reference/lexical/comments">Comments</Xref>. Next: <Xref page="book/ch03-05-control-flow">Control flow</Xref>.
+        </p>
+    </Page>;
+}

@@ -1,0 +1,4 @@
+project notes {
+    froglet = "0.2"
+    include std
+}

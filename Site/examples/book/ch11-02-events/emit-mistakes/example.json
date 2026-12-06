@@ -1,0 +1,1 @@
+{ "id": "book/ch11-02-events/emit-mistakes", "expectCodes": ["FLET1215", "FLET1297"], "expectExit": 1 }

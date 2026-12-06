@@ -1,0 +1,21 @@
+include fory;
+
+record Point { x: Float, y: Float, label: String }
+
+List<UInt8> bytes = fory.encode(Point(x: 1.5, y: -2.0, label: "frog"))
+print("${bytes.length} bytes")
+
+// T is given explicitly, or taken from the expected type.
+match (fory.decode<Point>(bytes)) {
+    Ok(point) => print(point),
+    Err(error) => print("${error.code} ${error.message}")
+}
+Result<Point, Error> again = fory.decode(bytes)
+print(again)
+
+// Bad bytes are an Err, never a crash.
+List<UInt8> broken = [1, 2, 3]
+match (fory.decode<Point>(broken)) {
+    Ok(point) => print(point),
+    Err(error) => print("${error.code} ${error.message}")
+}

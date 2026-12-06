@@ -1,0 +1,3 @@
+String title             // a String has no default: give it a value, or write String?
+var anything             // no type and no value: nothing to go on
+const limit: Int         // a constant needs its value at once

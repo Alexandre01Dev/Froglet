@@ -1,0 +1,7 @@
+error FLET1216: Argument for parameter 'height' expects 'Float', but received 'String'.
+  --> main.flet:4:17
+  |
+4 | print(area(2.0, "three"))
+  |                 ^^^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1216 shows why, with an example and its fix.

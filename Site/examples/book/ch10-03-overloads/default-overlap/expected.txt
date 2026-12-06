@@ -1,0 +1,7 @@
+error FLET1442: Function 'area(width: Int, height: Int = 1)' overlaps 'area(width: Int)' (line 1): a call with 1 argument(s) can fit both. Overloads must differ in a parameter whose types cannot hold the same value (Any overlaps every type, and all numeric types overlap each other).
+  --> main.flet:5:5
+  |
+5 | fun area(width: Int, height: Int = 1): Int {
+  |     ^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1442 shows why, with an example and its fix.

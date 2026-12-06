@@ -1,0 +1,7 @@
+var count = 0                   // a global
+fun increment() {
+    count += 1                  // functions read and assign globals
+}
+increment()
+increment()
+print(count)

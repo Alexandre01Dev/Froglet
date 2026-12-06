@@ -1,0 +1,11 @@
+interface Shown {
+    fun toString(): String
+}
+
+class Coin : Shown {
+    var value: Int = 2
+    fun toString(): String { return "coin of " + str(this.value) }
+}
+
+Shown s = Coin()
+print(s, s.toString())

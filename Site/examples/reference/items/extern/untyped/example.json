@@ -1,0 +1,1 @@
+{ "id": "reference/items/extern/untyped", "expectCodes": ["FLET1852"], "expectExit": 1 }

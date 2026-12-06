@@ -1,0 +1,8 @@
+[Froglet language]
+FROGLET LANGUAGE froglet language
+true true true
+2 -1
+language Frog
+Froglet l4ngu4ge
+false true
+  Froglet language  

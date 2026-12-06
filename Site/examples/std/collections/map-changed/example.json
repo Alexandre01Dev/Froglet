@@ -1,0 +1,7 @@
+{
+  "id": "std/collections/map-changed",
+  "expectExit": 2,
+  "expectCodes": [
+    "FLET2504"
+  ]
+}

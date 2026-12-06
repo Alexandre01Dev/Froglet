@@ -1,0 +1,13 @@
+error FLET1264: Event parameter 'points' expects 'Int', but the handler declares 'String'.
+  --> main.flet:3:35
+  |
+3 | on scored(player: String, points: String) {
+  |                                   ^^^^^^
+
+error FLET1263: Event 'scored' expects 2 parameter(s), but the handler declares 1.
+  --> main.flet:7:1
+  |
+7 | on scored(player) {
+  | ^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 2 errors
+  → frog check lists every problem of the project without running it.

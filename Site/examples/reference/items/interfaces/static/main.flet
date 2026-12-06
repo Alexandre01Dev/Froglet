@@ -1,0 +1,4 @@
+interface Factory {
+    static fun make(): Int
+}
+print("never")

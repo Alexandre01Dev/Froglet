@@ -1,0 +1,4 @@
+const FACTOR = 2;
+fun work(n: Int): Int { return n * FACTOR; }
+fun main() { print(await Worker.spawn(work, 21).join()); }
+main().detach();

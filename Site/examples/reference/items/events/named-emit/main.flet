@@ -1,0 +1,3 @@
+event scored(points: Int)
+on scored(points) { print(points) }
+emit scored(points: 3)

@@ -1,0 +1,10 @@
+fun average(values: List<Int>): Int {
+    assert(values.length > 0, "average of an empty list")
+    var total = 0
+    for (v in values) { total += v }
+    return total / values.length
+}
+
+print(average([4, 8, 9]))
+List<Int> none = []
+print(average(none))
