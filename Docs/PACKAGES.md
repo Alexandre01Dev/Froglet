@@ -614,7 +614,7 @@ natives".
 | `frog registry token add <owner> \| list \| remove <owner> [--root D]` | Publish tokens of a served registry: shown once, stored as SHA-256 in `<root>/tokens.json`. With tokens, an `owner.name` package is published by the token whose owner is `owner`. |
 | `frog registry move <old> <owner.name> [--root D]` | Marks an old name of a folder registry as moved to an existing `owner.name` package ([Moving to owner.name](#moving-to-ownername)). |
 | `frog tool install <package>[@range] [--as <command>=<name>]… [--allow-capability C]… [--allow-native-tool <package>] [--allow-new]` | Installs a package's commands for your account, each a launcher in `~/.frog/bin`; shows the commands and what they may reach first. See [Command-line tools](#command-line-tools). |
-| `frog tool update [package…] [--frozen] [--allow-capability C]…`, `uninstall <package>…`, `list [--json]`, `relink` | Moves tools to their newest allowed versions (asking again for anything new; `--frozen` refuses it), removes them, lists them, writes every launcher again. |
+| `frog tool update [package…] [--frozen] [--allow-capability C]…`, `uninstall <package>… | --shim <name>`, `list [--json]`, `relink [--prune]`, `which <name> [--json]` | Moves tools to their newest allowed versions (asking again for anything new; `--frozen` refuses it), removes them (or one bare-name command), lists them with the bare names projects use, writes every launcher again (`--prune` drops the names no project answers to any more), says what typing a name here runs and why. |
 | `frog x [owner.name:]<command> [args…]`, `frog x --list` | Runs a command of a tool the project declares (`tools { … }`) or of a direct dependency, at the version `frog.lock` pins; every word after the command is the command's. |
 | `frog help [command]`, `frog --version` | Help. |
 
@@ -731,8 +731,8 @@ update keeps the names chosen.
 
 | Platform | Launcher | How arguments travel |
 |----------|----------|----------------------|
-| Linux, macOS | `~/.frog/bin/fmt`, an `sh` script: `exec "$(dirname -- "$0")/frog" tool exec alice.fmt fmt -- "$@"` | `"$@"`: each argument one word, whatever it holds |
-| Windows | `~/.frog/bin/fmt.exe`, a hard link to `~/.frog/bin/frog.exe` (a copy across volumes) | frog sees it was started as `fmt` and runs the command with its own argument array; no `.cmd` (cmd.exe parses a batch file's arguments again, CVE-2024-24576) and no `.ps1` |
+| Linux, macOS | `~/.frog/bin/fmt`, an `sh` script: `exec "$(dirname -- "$0")/frog" tool shim fmt -- "$@"` | `"$@"`: each argument one word, whatever it holds |
+| Windows | `~/.frog/bin/fmt.exe`, a hard link to `~/.frog/bin/frog.exe` (a copy across volumes) | frog sees it was started as `fmt` and runs `frog tool shim fmt` with its own argument array; no `.cmd` (cmd.exe parses a batch file's arguments again, CVE-2024-24576) and no `.ps1` |
 
 On Windows a launcher needs frog installed in `~/.frog/bin` (`frog setup`). After `frog update --self` replaces
 `frog.exe`, a launcher still links to the previous file: it notices and hands over to the new frog, and
@@ -761,11 +761,36 @@ project and held to what `frog.lock` grants them. A tool `frog.lock` does not pi
 lock — the same versions, checksums and signers. Two packages with the same command: `frog x alice.fmt:fmt`. A tool
 is never also a dependency (FLET1529).
 
+**Bare names.** `frog install` also puts each project tool's commands in your shell: `fmt src` in the project runs
+what `frog x fmt src` runs, as Volta and corepack do for Node. Every launcher of `~/.frog/bin` runs
+`frog tool shim <name>`, which decides at each run:
+
+1. The project around the current folder (its `project.pad`), if it declares a tool with that command: the
+   version its `frog.lock` pins — only if this frog installed that folder for this project from this lock and its files
+   are unchanged since. Otherwise nothing runs, and the message says to run `frog install`; a shim never downloads,
+   resolves or repairs anything.
+2. Else the tool installed for your account with that command.
+3. Else nothing: a message, exit code 1.
+
+A `.frog/tools` folder that came with a clone, a copy or a commit, or whose files changed, is never trusted: it is not
+what frog installed for you. `frog install` (and `frog x`) install such a folder again from `frog.lock`, checked
+against its checksums and signers, then record it in `~/.frog/tools/projects.json` — per project folder and tool:
+the SHA-256 of its lock, the fingerprint of its files (as for native tools) and its command names. That file is yours
+alone, never the project's. Native tools ask as described above, once per fingerprint.
+
+Bare names follow the rules of `frog tool install`: one that would hide a program or a word shells answer themselves
+is not written (`frog x` still runs it), and `frog install` says so; a name an installed tool already has
+just becomes a bare name too (the project's tool answers inside the project, yours elsewhere). `frog tool which fmt`
+prints each step of that decision; `frog tool uninstall alice.fmt` keeps a launcher a project still uses;
+`frog tool uninstall --shim fmt` removes one; `frog tool relink --prune` drops the names no recorded project declares
+any more.
+
 **Layout.**
 
 ```
 ~/.frog/bin/fmt[.exe]                    the launchers
-~/.frog/tools/commands.json              launcher name -> tool and command
+~/.frog/tools/commands.json              launcher name -> tool and command; the bare names projects use
+~/.frog/tools/projects.json              the project tools this frog installed: lock hash, fingerprint, commands
 ~/.frog/tools/native-consent.json        the native tools you accepted, by fingerprint
 ~/.frog/tools/alice.fmt/project.pad      the tool's own project (written by frog)
 ~/.frog/tools/alice.fmt/frog.lock        its versions, checksums, signers, granted capabilities
@@ -1184,7 +1209,7 @@ prefixed with `error:` on standard error; progress lines go to standard error to
 | `forbid` lines: manifest, resolution, archive check, compiler, search, editor | `Froglet/ProjectSystem/FletProjectForbids.cs`, `FletProjectForbidsReader.cs`, `FletInstalledPackages.cs` (FLET1747); `Froglet/Compilation/SourceModuleGraph.cs` (`CheckForbidden`, FLET1739); `Froglet.Packages/FrogResolver.cs` (`FrogResolveOptions.Forbids`), `FrogInstaller.cs` (`CheckForbids`), `FrogForbidMessages.cs`, `FrogSearchFilter.cs`; `Tools/FrogletLanguageServer/Analysis/ManifestDocumentAnalyzer.cs`; tests `Tests/Froglet.Tests/FrogForbidTests.cs` |
 | Run-time grants and optional capabilities | `Froglet/Hosting/FletRuntimeGrants.cs` (FLET3006), `FletHost.Grants`, `FletHostBuilder.UseGrants`; `Froglet/StandardLibrary/Files/StandardFsModule.cs`, `StandardEnvModule.cs`; `HttpFletModule.Listen`; `FletPackageMetadata.OptionalCapabilities`, `FrogPublishedVersion.RequiredCapabilities`, `FrogInstaller.GrantCapabilities`; `Tools/FrogCli/Cli.Run.cs` (`GrantsOf`); tests `Tests/Froglet.Tests/FrogGrantsTests.cs` |
 | Cooldown, escalation, publish rules, tokens, rate limit, extern scan | `FrogResolver.cs` (`FrogCooldown`), `FrogInstaller.cs` (`GrantCapabilities`), `FrogPublishRules.cs` (`FrogNames`), `FrogRegistryTokens.cs` (`FrogRateLimiter`), `FrogSourceScan.cs` |
-| Command-line tools: manifest, store, consent, shadowing, launchers, `frog x` | `Froglet/ProjectSystem/FletPackageCommands.cs`, `FletPackageMetadataBuilder.Commands.cs` (FLET1527-1529); `Froglet/StandardLibrary/Cli/StandardCliModule.cs` (FLET3007); `Froglet.Packages/FrogToolInstaller.cs`, `FrogToolStore.cs`, `FrogCommandShadowing.cs`, `FrogProjectTools.cs`, `FrogPublishRules.ValidateCommands`; `Tools/FrogCli/Cli.Tool.cs`, `FrogLaunchers.cs` (and `FrogMulticall`); tests `Tests/Froglet.Tests/FrogToolTests.cs`, `scripts/tool-launchers-check.sh`, `.ps1` |
+| Command-line tools: manifest, store, consent, shadowing, launchers, `frog x` | `Froglet/ProjectSystem/FletPackageCommands.cs`, `FletPackageMetadataBuilder.Commands.cs` (FLET1527-1529); `Froglet/StandardLibrary/Cli/StandardCliModule.cs` (FLET3007); `Froglet.Packages/FrogToolInstaller.cs`, `FrogToolStore.cs`, `FrogCommandShadowing.cs`, `FrogProjectTools.cs`, `FrogNativeTools.cs` (the `process` switch `FrogToolPolicy.ToolsMayStartPrograms`, native consent, project-tool trust), `FrogPublishRules.ValidateCommands`; `Tools/FrogCli/Cli.Tool.cs`, `FrogLaunchers.cs` (and `FrogMulticall`); tests `Tests/Froglet.Tests/FrogToolTests.cs`, `scripts/tool-launchers-check.sh`, `.ps1` |
 | Templates, test runner, diagnostic explanations | `Froglet.Packages/FrogTemplates.cs`, `FrogTestRunner.cs`, `FrogDiagnosticCatalog.cs` |
 | The CLI | `Tools/FrogCli/` (assembly `frog`); standalone builds `Tools/FrogCli/publish.sh`, install `installer/frog/install.sh` and `install.ps1`; `Tools/FrogletCli` forwards to it |
 | Tests | `Tests/Froglet.Tests/FrogPackageResolverTests.cs`, `FrogPackageEndToEndTests.cs`, `FrogSupplyChainTests.cs` (capabilities, cooldown, escalation, publishing rules, tokens, no code at install, seeded random input), `FrogTemplateTests.cs`, `FrogTestRunnerTests.cs`, `FrogDiagnosticCatalogTests.cs`; the real `frog` end to end: `Tests/Froglet.Mcp.Tests/FrogSupplyChainCliTests.cs` |

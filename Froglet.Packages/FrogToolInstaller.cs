@@ -326,7 +326,11 @@ public static class FrogToolInstaller
             throw new FrogPackageException($"{package} is not installed.", "See what is: frog tool list");
         FrogToolIndex index = FrogToolIndex.Load(paths);
         foreach (string name in index.NamesOf(package).ToArray())
-            launchers.Remove(paths, name);
+        {
+            // A name a project's tool also answers to keeps its launcher: it now serves only that project.
+            if (!index.Shims.Contains(name))
+                launchers.Remove(paths, name);
+        }
         index.RemoveTool(package);
         index.Save(paths);
         DeleteFolder(folder);
@@ -337,11 +341,33 @@ public static class FrogToolInstaller
     /// Writes <c>commands.json</c> and every launcher again from the receipts: after frog itself was replaced (a
     /// Windows launcher is a link to the frog it was made from), or when the index was lost.
     /// </summary>
-    public static IReadOnlyList<FrogToolReceipt> Relink(FrogToolPaths paths, IFrogLauncherWriter launchers)
+    public static IReadOnlyList<FrogToolReceipt> Relink(FrogToolPaths paths, IFrogLauncherWriter launchers,
+        Func<string, bool>? keepShim = null)
     {
         using IDisposable guard = paths.Lock();
         FrogToolIndex index = new();
+        // The projects' shims are kept (those keepShim still wants), their launchers written again; the others go.
+        FrogToolIndex old;
+        try
+        {
+            old = FrogToolIndex.Load(paths);
+        }
+        catch (FrogPackageException)
+        {
+            old = new FrogToolIndex();
+        }
         List<FrogToolReceipt> receipts = [.. Installed(paths)];
+        foreach (string shim in old.Shims)
+        {
+            if (keepShim?.Invoke(shim) == false)
+            {
+                if (receipts.All(receipt => receipt.Commands.All(command => command.Name != shim)))
+                    launchers.Remove(paths, shim);
+                continue;
+            }
+            index.AddShim(shim);
+            launchers.Write(paths, shim, "", shim);
+        }
         foreach (FrogToolReceipt receipt in receipts)
         {
             foreach (FrogToolCommand command in receipt.Commands)

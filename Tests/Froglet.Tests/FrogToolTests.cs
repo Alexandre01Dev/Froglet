@@ -484,6 +484,8 @@ public sealed class FrogToolTests : IDisposable
     [Fact(Timeout = Timeout)]
     public async Task NoToolMayStartPrograms()
     {
+        // The policy's one switch (FrogToolPolicy.ToolsMayStartPrograms); turning it on changes this test.
+        Assert.False(FrogToolPolicy.ToolsMayStartPrograms);
         FrogFolderRegistry registry = Registry();
         await Publish(registry, Tool("alice.spawn", "1.0.0", Echo, capabilities: "process"));
         FrogToolPaths paths = Paths();
@@ -654,6 +656,125 @@ public sealed class FrogToolTests : IDisposable
         Assert.Null(ready.Report);
         FrogProjectTools.RemoveUndeclared(project, []);
         Assert.False(Directory.Exists(first.Folder));
+    }
+
+    [Fact(Timeout = Timeout)]
+    public async Task AProjectToolIsTrustedOnlyAsThisFrogInstalledItAndReinstallReplacesIt()
+    {
+        FrogFolderRegistry registry = Registry();
+        await Publish(registry, Tool("frogengine.pond", "0.1.0", Echo, commands: "pond = main"));
+        string project = Path.Combine(_root, "pond-app");
+        Directory.CreateDirectory(project);
+        const string manifest = "project bob.app {\n    tools { frogengine.pond = \"^0.1.0\" }\n}\n";
+        File.WriteAllText(Path.Combine(project, FletProjectManifest.DefaultFileName), manifest);
+        FletProjectDependency declared = Package(manifest).Tools[0];
+        FrogProjectTool done = await FrogProjectTools.InstallAsync(new FrogProjectToolRequest
+        {
+            ProjectDirectory = project, Tool = declared, Registry = registry, Cache = new FrogCache(Path.Combine(_root, "cache")),
+        });
+        FrogToolPaths paths = Paths();
+        FrogProjectToolTrust trust = FrogProjectToolTrust.Load(paths);
+        // In place but not recorded (a folder committed to a repository looks the same): not trusted.
+        Assert.True(FrogProjectTools.IsReady(project, "frogengine.pond", done.Lock));
+        Assert.False(FrogProjectTools.IsTrusted(trust, project, "frogengine.pond", done.Lock));
+
+        trust.Record(project, "frogengine.pond", new FrogProjectToolRecord(FrogProjectTools.LockHash(done.Lock),
+            FrogToolPolicy.Fingerprint(done.Folder), ["pond"]));
+        trust.Save(paths);
+        trust = FrogProjectToolTrust.Load(paths);
+        Assert.True(FrogProjectTools.IsTrusted(trust, project, "frogengine.pond", done.Lock));
+        Assert.True(FrogProjectTools.IsTrusted(trust, project + Path.DirectorySeparatorChar, "frogengine.pond", done.Lock));
+        Assert.True(trust.AnyProjectAnswers("pond"));
+        Assert.False(trust.AnyProjectAnswers("fmt"));
+
+        // A changed file, another project, another lock: not trusted.
+        string entry = FrogToolEntry.EntryFile(done.Folder, "pond");
+        string original = File.ReadAllText(entry);
+        File.AppendAllText(entry, "\nfun planted(): Int { return 1 }\n");
+        Assert.False(FrogProjectTools.IsTrusted(trust, project, "frogengine.pond", done.Lock));
+        Assert.False(FrogProjectTools.IsTrusted(trust, Path.Combine(_root, "elsewhere"), "frogengine.pond", done.Lock));
+
+        // Reinstall puts back exactly what the lock says, even though the folder looked in place.
+        FrogProjectTool again = await FrogProjectTools.InstallAsync(new FrogProjectToolRequest
+        {
+            ProjectDirectory = project, Tool = declared, Locked = done.Lock, Registry = registry,
+            Cache = new FrogCache(Path.Combine(_root, "cache")), Reinstall = true,
+        });
+        Assert.NotNull(again.Report);
+        Assert.Equal(original, File.ReadAllText(entry));
+        Assert.True(FrogProjectTools.IsTrusted(trust, project, "frogengine.pond", done.Lock));
+
+        // A project that drops the tool drops its record.
+        trust.Keep(project, []);
+        Assert.Null(trust.Find(project, "frogengine.pond"));
+    }
+
+    [Fact(Timeout = Timeout)]
+    public Task TheTrustFileAndTheIndexShimsRoundTripAndRefuseWhatIsMalformed() => Run(() =>
+    {
+        FrogToolPaths paths = Paths();
+        string hash = "sha256:" + new string('c', 64);
+        FrogProjectToolTrust trust = new();
+        string project = Path.Combine(_root, "p");
+        trust.Record(project, "frogengine.pond", new FrogProjectToolRecord(hash, hash, ["pond", "pond-mcp"]));
+        trust.Save(paths);
+        Assert.Equal(["pond", "pond-mcp"], FrogProjectToolTrust.Load(paths).Find(project, "frogengine.pond")!.Commands);
+        Assert.Throws<ArgumentException>(() => trust.Record(project, "frogengine.pond", new FrogProjectToolRecord("x", hash, [])));
+        Assert.Throws<ArgumentException>(() => trust.Record(project, "frogengine.pond", new FrogProjectToolRecord(hash, hash, ["Bad Name"])));
+        foreach (string broken in new[]
+                 {
+                     "{}", "{\"formatVersion\": 1, \"projects\": []}",
+                     "{\"formatVersion\": 1, \"projects\": {\"relative/path\": {}}}",
+                     "{\"formatVersion\": 1, \"projects\": {\"" + System.Text.Json.JsonEncodedText.Encode(project) + "\": {\"frogengine.pond\": {\"lock\": \"" + hash + "\"}}}}",
+                 })
+        {
+            File.WriteAllText(FrogProjectToolTrust.PathIn(paths), broken);
+            Assert.Throws<FrogPackageException>(() => FrogProjectToolTrust.Load(paths));
+        }
+
+        // The index: shims written only when there are some, read back, refused when malformed.
+        FrogToolIndex index = new();
+        index.Set("fmt", "alice.fmt", "fmt");
+        index.Save(paths);
+        Assert.DoesNotContain("shims", File.ReadAllText(paths.CommandsIndex));
+        index.AddShim("pond");
+        index.Save(paths);
+        FrogToolIndex read = FrogToolIndex.Load(paths);
+        Assert.True(read.Has("pond") && read.Has("fmt") && !read.Has("other"));
+        Assert.Equal(["pond"], read.Shims);
+        Assert.Throws<ArgumentException>(() => read.AddShim("frog"));
+        File.WriteAllText(paths.CommandsIndex, "{\"commands\": {}, \"shims\": [\"Bad\"]}");
+        Assert.Throws<FrogPackageException>(() => FrogToolIndex.Load(paths));
+        File.WriteAllText(paths.CommandsIndex, "{\"commands\": {}, \"shims\": \"pond\"}");
+        Assert.Throws<FrogPackageException>(() => FrogToolIndex.Load(paths));
+    });
+
+    [Fact(Timeout = Timeout)]
+    public async Task UninstallAndRelinkKeepTheLaunchersProjectsStillUse()
+    {
+        FrogFolderRegistry registry = Registry();
+        await Publish(registry, Tool("frogengine.pond", "0.1.0", Echo, commands: "pond = main"));
+        FrogToolPaths paths = Paths();
+        RecordingLaunchers launchers = new();
+        FrogToolInstaller.Commit(await FrogToolInstaller.PrepareAsync(Request(paths, registry, "frogengine.pond", "^0.1.0")), launchers);
+        FrogToolIndex index = FrogToolIndex.Load(paths);
+        index.AddShim("pond");
+        index.AddShim("gone");
+        index.Save(paths);
+
+        launchers.Calls.Clear();
+        FrogToolInstaller.Relink(paths, launchers, keepShim: name => name == "pond");
+        Assert.Contains("remove gone", launchers.Calls);
+        Assert.Contains("write pond  pond", launchers.Calls);
+        Assert.Equal(["pond"], FrogToolIndex.Load(paths).Shims);
+
+        // The installed pond goes; its launcher stays for the projects that declare pond.
+        launchers.Calls.Clear();
+        FrogToolInstaller.Uninstall(paths, "frogengine.pond", launchers);
+        Assert.DoesNotContain("remove pond", launchers.Calls);
+        FrogToolIndex after = FrogToolIndex.Load(paths);
+        Assert.True(after.Has("pond"));
+        Assert.False(after.Entries.ContainsKey("pond"));
     }
 
     [Fact(Timeout = Timeout)]

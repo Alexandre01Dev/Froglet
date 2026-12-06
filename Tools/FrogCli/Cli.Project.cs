@@ -71,9 +71,10 @@ internal sealed partial class Cli
         [
             ("tool install <package>", "add a package's commands to your shell, sandboxed"),
             ("tool update [package…]", "move tools to their newest versions (--frozen: nothing new)"),
-            ("tool uninstall <package>", "remove a tool and its commands"),
+            ("tool uninstall <package>", "remove a tool and its commands (--shim <name>: one bare name)"),
             ("tool list", "the tools installed, their commands and what they may use"),
-            ("tool relink", "write every tool's command again"),
+            ("tool relink [--prune]", "write every tool's command again (--prune: drop unused bare names)"),
+            ("tool which <name>", "what typing a command here runs, and why"),
         ]);
         Section("Registry",
         [

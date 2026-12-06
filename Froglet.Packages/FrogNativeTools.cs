@@ -19,10 +19,19 @@ public static class FrogToolPolicy
         [FletProjectManifest.DefaultFileName, FletPackageLayout.LockFileName, "commands", FletPackageLayout.PackagesDirectory,
          FletPackageLayout.StateDirectory + "/" + FrogNativeInstaller.NativeDirectoryName];
 
-    /// <summary>Throws when a package of the tool's graph holds <c>process</c>.</summary>
+    /// <summary>
+    /// The one switch of the tools' policy on <c>process</c> (a decision of the person's, pending on 06/12): false,
+    /// <c>process</c> is refused to every tool; true, it is allowed and shown « outside the sandbox » before the yes,
+    /// like any capability. <c>ffi</c> goes through the native-tool consent either way.
+    /// </summary>
+    public static bool ToolsMayStartPrograms { get; } = false;
+
+    /// <summary>Throws when a package of the tool's graph holds <c>process</c> and <see cref="ToolsMayStartPrograms"/> is off.</summary>
     public static void RefuseProcess(string tool, string version, FletDependencyLock lockFile)
     {
         ArgumentNullException.ThrowIfNull(lockFile);
+        if (ToolsMayStartPrograms)
+            return;
         string[] holders = lockFile.Packages
             .Where(package => package.GrantedCapabilities.Contains(FletCapabilities.Process, StringComparer.Ordinal))
             .Select(package => $"{package.Name} {package.Version}").ToArray();
@@ -183,6 +192,152 @@ public sealed class FrogNativeConsent
     }
 
     private static bool IsFingerprint(string? value) =>
+        value is { Length: 71 } && value.StartsWith("sha256:", StringComparison.Ordinal) &&
+        value.AsSpan(7).IndexOfAnyExcept("0123456789abcdef") < 0;
+}
+
+/// <summary>What this frog installed for a project's tool: the lock it installed from and the fingerprint of the files.</summary>
+/// <param name="Lock">The SHA-256 of the tool's lock (<see cref="FrogProjectTools.LockHash"/>).</param>
+/// <param name="Fingerprint">What the installed folder can run (<see cref="FrogToolPolicy.Fingerprint"/>).</param>
+/// <param name="Commands">The tool's command names, so that a shim can tell a declared tool it does not see in place.</param>
+public sealed record FrogProjectToolRecord(string Lock, string Fingerprint, IReadOnlyList<string> Commands);
+
+/// <summary>
+/// <c>~/.frog/tools/projects.json</c>: the projects' tools this frog installed for the person, by project folder and
+/// tool (Docs/PACKAGES.md, "Command-line tools"). A shim runs a project's tool only when the folder is the one recorded
+/// here, from the lock recorded here: a <c>.frog/tools</c> copied or committed to a repository is not, and needs
+/// <c>frog install</c>, which installs it again from the archives. Kept outside every project.
+/// </summary>
+public sealed class FrogProjectToolTrust
+{
+    public const string FileName = "projects.json";
+    private const int FormatVersion = 1;
+    private static readonly StringComparer FolderComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+    private readonly SortedDictionary<string, SortedDictionary<string, FrogProjectToolRecord>> _projects = new(FolderComparer);
+
+    /// <summary>Every project folder recorded, with its tools.</summary>
+    public IReadOnlyDictionary<string, SortedDictionary<string, FrogProjectToolRecord>> Projects => _projects;
+
+    /// <summary>The record of <paramref name="tool"/> in <paramref name="projectDirectory"/>, or null.</summary>
+    public FrogProjectToolRecord? Find(string projectDirectory, string tool) =>
+        _projects.TryGetValue(Key(projectDirectory), out SortedDictionary<string, FrogProjectToolRecord>? tools) &&
+        tools.TryGetValue(tool, out FrogProjectToolRecord? record)
+            ? record
+            : null;
+
+    /// <summary>Records what was just installed for <paramref name="tool"/> in <paramref name="projectDirectory"/>.</summary>
+    public void Record(string projectDirectory, string tool, FrogProjectToolRecord record)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        if (!FletPackageNaming.IsValid(tool))
+            throw new ArgumentException($"'{tool}' is not a package name.", nameof(tool));
+        if (!IsHash(record.Lock) || !IsHash(record.Fingerprint) || record.Commands.Any(command => !FletCommandNames.IsValid(command)))
+            throw new ArgumentException("A record holds two SHA-256 and command names.", nameof(record));
+        string key = Key(projectDirectory);
+        if (!_projects.TryGetValue(key, out SortedDictionary<string, FrogProjectToolRecord>? tools))
+            _projects[key] = tools = new SortedDictionary<string, FrogProjectToolRecord>(StringComparer.Ordinal);
+        tools[tool] = record;
+    }
+
+    /// <summary>Forgets the tools of <paramref name="projectDirectory"/> not in <paramref name="declared"/>.</summary>
+    public void Keep(string projectDirectory, IEnumerable<string> declared)
+    {
+        if (!_projects.TryGetValue(Key(projectDirectory), out SortedDictionary<string, FrogProjectToolRecord>? tools))
+            return;
+        HashSet<string> keep = new(declared, StringComparer.Ordinal);
+        foreach (string tool in tools.Keys.Where(tool => !keep.Contains(tool)).ToArray())
+            tools.Remove(tool);
+        if (tools.Count == 0)
+            _projects.Remove(Key(projectDirectory));
+    }
+
+    /// <summary>Whether a recorded project, still on disk, has a tool with the command <paramref name="name"/>.</summary>
+    public bool AnyProjectAnswers(string name) =>
+        _projects.Any(project => File.Exists(Path.Combine(project.Key, FletProjectManifest.DefaultFileName)) &&
+                                 project.Value.Values.Any(record => record.Commands.Contains(name, StringComparer.Ordinal)));
+
+    public static string PathIn(FrogToolPaths paths) => Path.Combine(paths.Tools, FileName);
+
+    /// <summary>Reads the file; missing is empty, malformed is an error (a shim then runs nothing of any project).</summary>
+    public static FrogProjectToolTrust Load(FrogToolPaths paths)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        FrogProjectToolTrust trust = new();
+        string path = PathIn(paths);
+        if (!File.Exists(path))
+            return trust;
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(path));
+            JsonElement root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("formatVersion", out JsonElement format) ||
+                format.ValueKind != JsonValueKind.Number || format.GetInt32() != FormatVersion ||
+                !root.TryGetProperty("projects", out JsonElement projects) || projects.ValueKind != JsonValueKind.Object)
+                throw new FormatException("expected {\"formatVersion\": 1, \"projects\": {…}}");
+            foreach (JsonProperty project in projects.EnumerateObject())
+            {
+                if (!Path.IsPathFullyQualified(project.Name) || project.Value.ValueKind != JsonValueKind.Object)
+                    throw new FormatException($"'{project.Name}' is not a project folder with its tools");
+                foreach (JsonProperty tool in project.Value.EnumerateObject())
+                {
+                    JsonElement entry = tool.Value;
+                    if (entry.ValueKind != JsonValueKind.Object ||
+                        !entry.TryGetProperty("lock", out JsonElement lockHash) || lockHash.ValueKind != JsonValueKind.String ||
+                        !entry.TryGetProperty("fingerprint", out JsonElement fingerprint) || fingerprint.ValueKind != JsonValueKind.String ||
+                        !entry.TryGetProperty("commands", out JsonElement commands) || commands.ValueKind != JsonValueKind.Array ||
+                        commands.EnumerateArray().Any(command => command.ValueKind != JsonValueKind.String))
+                        throw new FormatException($"the tool '{tool.Name}' of '{project.Name}' is malformed");
+                    trust.Record(project.Name, tool.Name, new FrogProjectToolRecord(lockHash.GetString()!, fingerprint.GetString()!,
+                        commands.EnumerateArray().Select(command => command.GetString()!).ToArray()));
+                }
+            }
+            return trust;
+        }
+        catch (Exception exception) when (exception is JsonException or FormatException or ArgumentException or InvalidOperationException)
+        {
+            throw new FrogPackageException($"{path} is not readable ({exception.Message}).",
+                "Delete it, then run frog install in each project whose tools you type by name.");
+        }
+    }
+
+    public void Save(FrogToolPaths paths)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        Directory.CreateDirectory(paths.Tools);
+        using MemoryStream stream = new();
+        using (Utf8JsonWriter writer = new(stream, new JsonWriterOptions { Indented = true }))
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("formatVersion", FormatVersion);
+            writer.WriteStartObject("projects");
+            foreach ((string project, SortedDictionary<string, FrogProjectToolRecord> tools) in _projects)
+            {
+                writer.WriteStartObject(project);
+                foreach ((string tool, FrogProjectToolRecord record) in tools)
+                {
+                    writer.WriteStartObject(tool);
+                    writer.WriteString("lock", record.Lock);
+                    writer.WriteString("fingerprint", record.Fingerprint);
+                    writer.WriteStartArray("commands");
+                    foreach (string command in record.Commands)
+                        writer.WriteStringValue(command);
+                    writer.WriteEndArray();
+                    writer.WriteEndObject();
+                }
+                writer.WriteEndObject();
+            }
+            writer.WriteEndObject();
+            writer.WriteEndObject();
+        }
+        string path = PathIn(paths);
+        string temporary = path + ".tmp";
+        File.WriteAllBytes(temporary, stream.ToArray());
+        File.Move(temporary, path, overwrite: true);
+    }
+
+    private static string Key(string projectDirectory) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(projectDirectory));
+
+    private static bool IsHash(string? value) =>
         value is { Length: 71 } && value.StartsWith("sha256:", StringComparison.Ordinal) &&
         value.AsSpan(7).IndexOfAnyExcept("0123456789abcdef") < 0;
 }

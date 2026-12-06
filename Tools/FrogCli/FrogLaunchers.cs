@@ -10,7 +10,7 @@ namespace Froglet.Cli;
 /// The launchers of <c>~/.frog/bin</c> (Docs/PACKAGES.md, "Command-line tools"). They hold no secret and no path but
 /// frog's, and pass the arguments on untouched:
 /// <list type="bullet">
-/// <item>Unix: a two-line <c>sh</c> script, <c>exec "&lt;frog&gt;" tool exec &lt;tool&gt; &lt;command&gt; -- "$@"</c>; <c>"$@"</c> is
+/// <item>Unix: a two-line <c>sh</c> script, <c>exec "&lt;frog&gt;" tool shim &lt;name&gt; -- "$@"</c>; <c>"$@"</c> is
 /// each argument as one word, whatever it holds.</item>
 /// <item>Windows: <c>&lt;name&gt;.exe</c>, a hard link to <c>bin\frog.exe</c>; frog sees it was started under another
 /// name (<see cref="FrogMulticall"/>) and runs the command. No <c>.cmd</c> (cmd.exe re-parses a batch file's
@@ -57,7 +57,7 @@ internal sealed class FrogLaunchers : IFrogLauncherWriter
         if (_windows)
             WriteLink(paths, file);
         else
-            WriteScript(paths, file, tool, command);
+            WriteScript(paths, file, name);
     }
 
     public void Remove(FrogToolPaths paths, string name)
@@ -103,10 +103,10 @@ internal sealed class FrogLaunchers : IFrogLauncherWriter
     // ───────────────────────────── Unix ─────────────────────────────
 
     /// <summary>The text of a Unix launcher.</summary>
-    internal static string ScriptText(string frog, string tool, string command) =>
+    internal static string ScriptText(string frog, string name) =>
         "#!/bin/sh\n" +
         UnixMarker + "\n" +
-        $"exec {frog} tool exec {tool} {command} -- \"$@\"\n";
+        $"exec {frog} tool shim {name} -- \"$@\"\n";
 
     /// <summary>
     /// How a launcher starts frog, as shell words: beside it in bin when this frog is the installed one, else its
@@ -158,12 +158,12 @@ internal sealed class FrogLaunchers : IFrogLauncherWriter
     /// <summary>One shell word holding <paramref name="text"/> exactly: single quotes, a quote written <c>'\''</c>.</summary>
     internal static string ShellQuote(string text) => "'" + text.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
 
-    private void WriteScript(FrogToolPaths paths, string file, string tool, string command)
+    private void WriteScript(FrogToolPaths paths, string file, string name)
     {
         if (File.Exists(file) && !IsOwnScript(file))
             throw new FrogPackageException($"{FrogPaths.Display(file)} is not a launcher of frog's; it was left alone.");
         string temporary = file + ".tmp-" + Guid.NewGuid().ToString("N")[..8];
-        File.WriteAllText(temporary, ScriptText(_frog ?? UnixFrog(paths), tool, command), new UTF8Encoding(false));
+        File.WriteAllText(temporary, ScriptText(_frog ?? UnixFrog(paths), name), new UTF8Encoding(false));
         if (!OperatingSystem.IsWindows())
         {
             File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
@@ -242,12 +242,13 @@ internal static class FrogMulticall
 
         string lower = name.ToLowerInvariant();
         FrogToolIndex index = FrogToolIndex.Load(paths);
-        if (!index.Entries.TryGetValue(lower, out (string Tool, string Command) entry))
+        if (!index.Has(lower))
         {
             Console.Error.WriteLine($"{name}: no installed tool has this command any more. See frog tool list; frog tool relink rewrites the commands.");
             return Cli.FailureExitCode;
         }
-        string[] forwarded = ["tool", "exec", entry.Tool, entry.Command, "--", .. args];
+        // The project around the folder it runs in decides first (frog tool shim), then the installed tool.
+        string[] forwarded = ["tool", "shim", lower, "--", .. args];
 
         string frog = Path.Combine(bin, "frog.exe");
         if (File.Exists(frog) && IsStale(processPath, frog))

@@ -41,6 +41,12 @@ public sealed class FrogProjectToolRequest
 
     /// <summary>The clock (tests).</summary>
     public DateTimeOffset? Now { get; init; }
+
+    /// <summary>
+    /// Installs again from the lock even when the folder looks in place: a folder this frog did not install (copied,
+    /// committed to the repository) or whose files changed is never trusted, only replaced.
+    /// </summary>
+    public bool Reinstall { get; init; }
 }
 
 /// <summary>A project tool in place.</summary>
@@ -76,6 +82,27 @@ public static class FrogProjectTools
         return File.ReadAllBytes(lockPath).AsSpan().SequenceEqual(locked.ToBytes());
     }
 
+    /// <summary>The SHA-256 of a tool's lock as <c>frog.lock</c> holds it (<c>sha256:</c> + 64 hex digits).</summary>
+    public static string LockHash(FletDependencyLock locked)
+    {
+        ArgumentNullException.ThrowIfNull(locked);
+        return "sha256:" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(locked.ToBytes()));
+    }
+
+    /// <summary>
+    /// Whether this frog installed the tool's folder for this project, from this lock, and its files are still those
+    /// it installed (<see cref="FrogProjectToolTrust"/>): only then does a shim run it.
+    /// </summary>
+    public static bool IsTrusted(FrogProjectToolTrust trust, string projectDirectory, string tool, FletDependencyLock locked)
+    {
+        ArgumentNullException.ThrowIfNull(trust);
+        string folder = Folder(projectDirectory, tool);
+        return IsReady(projectDirectory, tool, locked) &&
+               trust.Find(projectDirectory, tool) is { } record &&
+               record.Lock == LockHash(locked) &&
+               record.Fingerprint == FrogToolPolicy.Fingerprint(folder);
+    }
+
     /// <summary>The receipt of a project tool in place, or null.</summary>
     public static FrogToolReceipt? ReadReceipt(string projectDirectory, string tool)
     {
@@ -94,7 +121,7 @@ public static class FrogProjectTools
         if (request.Tool.Git is not null)
             throw new FrogPackageException($"The tool {name} comes from Git; tools come from a registry.");
         string folder = Folder(request.ProjectDirectory, name);
-        if (request.Locked is { } locked && IsReady(request.ProjectDirectory, name, locked) &&
+        if (!request.Reinstall && request.Locked is { } locked && IsReady(request.ProjectDirectory, name, locked) &&
             ReadReceipt(request.ProjectDirectory, name) is { } ready)
             return new FrogProjectTool(folder, locked, ready, null);
 

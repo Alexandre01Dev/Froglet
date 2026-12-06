@@ -258,9 +258,31 @@ public sealed record FrogToolReceipt(
 public sealed class FrogToolIndex
 {
     private readonly SortedDictionary<string, (string Tool, string Command)> _entries = new(StringComparer.Ordinal);
+    private readonly SortedSet<string> _shims = new(StringComparer.Ordinal);
 
-    /// <summary>Every launcher: its name, the tool it belongs to and the package's command it runs.</summary>
+    /// <summary>Every launcher of an installed tool: its name, the tool it belongs to and the package's command it runs.</summary>
     public IReadOnlyDictionary<string, (string Tool, string Command)> Entries => _entries;
+
+    /// <summary>
+    /// The names <c>frog install</c> put in the shell for projects' tools (Docs/PACKAGES.md, "Command-line tools"):
+    /// typed inside a project that declares the tool, they run the project's version; elsewhere the installed tool
+    /// of that name, if any. A name may be both.
+    /// </summary>
+    public IReadOnlySet<string> Shims => _shims;
+
+    /// <summary>Whether a launcher of <c>bin</c> is frog's under <paramref name="name"/>: an installed tool's, or a project shim.</summary>
+    public bool Has(string name) => _entries.ContainsKey(name) || _shims.Contains(name);
+
+    /// <summary>Records a project shim.</summary>
+    public void AddShim(string name)
+    {
+        if (!FletCommandNames.IsValid(name))
+            throw new ArgumentException($"'{name}' is not a command name.", nameof(name));
+        _shims.Add(name);
+    }
+
+    /// <summary>Forgets a project shim; true when there was one.</summary>
+    public bool RemoveShim(string name) => _shims.Remove(name);
 
     /// <summary>The launchers of <paramref name="tool"/>.</summary>
     public IEnumerable<string> NamesOf(string tool) =>
@@ -298,6 +320,18 @@ public sealed class FrogToolIndex
                     throw new FormatException($"invalid entry '{property.Name}'");
                 index._entries[property.Name] = (tool!, command!);
             }
+            if (root.TryGetProperty("shims", out JsonElement shims))
+            {
+                if (shims.ValueKind != JsonValueKind.Array)
+                    throw new FormatException("'shims' must be a list of command names");
+                foreach (JsonElement shim in shims.EnumerateArray())
+                {
+                    string? name = shim.ValueKind == JsonValueKind.String ? shim.GetString() : null;
+                    if (!FletCommandNames.IsValid(name))
+                        throw new FormatException($"invalid shim '{name}'");
+                    index._shims.Add(name!);
+                }
+            }
             return index;
         }
         catch (Exception exception) when (exception is JsonException or FormatException or InvalidOperationException)
@@ -325,6 +359,14 @@ public sealed class FrogToolIndex
                 writer.WriteEndObject();
             }
             writer.WriteEndObject();
+            // Written only when there are some, so an index without them keeps its bytes.
+            if (_shims.Count > 0)
+            {
+                writer.WriteStartArray("shims");
+                foreach (string shim in _shims)
+                    writer.WriteStringValue(shim);
+                writer.WriteEndArray();
+            }
             writer.WriteEndObject();
         }
         string text = Encoding.UTF8.GetString(stream.ToArray()).Replace("\r\n", "\n", StringComparison.Ordinal) + "\n";

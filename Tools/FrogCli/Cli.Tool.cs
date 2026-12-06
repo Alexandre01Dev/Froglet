@@ -31,7 +31,9 @@ internal sealed partial class Cli
             "list" or "ls" => ToolList(),
             "relink" => ToolRelink(),
             "exec" => await ToolExec(rest),
-            _ => throw new CliUsageException($"unknown 'frog tool {verb}': install, update, uninstall, list or relink.")
+            "shim" => await ToolShim(rest),
+            "which" => ToolWhich(rest),
+            _ => throw new CliUsageException($"unknown 'frog tool {verb}': install, update, uninstall, list, relink or which.")
         };
     }
 
@@ -377,7 +379,7 @@ internal sealed partial class Cli
     /// </summary>
     private bool MayRun(FrogToolReceipt receipt, string folder, string retry)
     {
-        if (receipt.Capabilities.Contains(FletCapabilities.Process, StringComparer.Ordinal))
+        if (!FrogToolPolicy.ToolsMayStartPrograms && receipt.Capabilities.Contains(FletCapabilities.Process, StringComparer.Ordinal))
         {
             throw new FrogPackageException($"{receipt.Package} {receipt.Version} holds 'process', which no tool may have in this version of frog.",
                 $"Remove it: frog tool uninstall {receipt.Package}, or take it out of tools {{ }}.");
@@ -488,8 +490,26 @@ internal sealed partial class Cli
     private int ToolUninstall(string[] names)
     {
         if (names.Length == 0)
-            throw new CliUsageException("name the tool to remove: frog tool uninstall alice.fmt");
+            throw new CliUsageException("name the tool to remove: frog tool uninstall alice.fmt  (a project's command: frog tool uninstall --shim pond)");
         FrogLaunchers launchers = new();
+        if (_args.Flag("shim"))
+        {
+            using IDisposable guard = ToolPaths.Lock();
+            FrogToolIndex index = FrogToolIndex.Load(ToolPaths);
+            List<string> removed = [];
+            foreach (string name in names)
+            {
+                if (!index.RemoveShim(name))
+                    throw new FrogPackageException($"'{name}' is not a project's command in your shell.", "See them: frog tool list");
+                // The launcher stays while an installed tool still has the name.
+                if (!index.Entries.ContainsKey(name))
+                    launchers.Remove(ToolPaths, name);
+                removed.Add(_out.Red("- ") + name);
+            }
+            index.Save(ToolPaths);
+            Succeed("Removed from your shell", removed);
+            return 0;
+        }
         foreach (string spec in names)
         {
             (string name, _) = ParseSpec(spec);
@@ -503,22 +523,32 @@ internal sealed partial class Cli
     private int ToolList()
     {
         FrogToolReceipt[] tools = FrogToolInstaller.Installed(ToolPaths).ToArray();
+        IReadOnlySet<string> shims = File.Exists(ToolPaths.CommandsIndex) ? FrogToolIndex.Load(ToolPaths).Shims : new HashSet<string>();
         if (_args.Flag("json"))
         {
-            _out.Line(System.Text.Json.JsonSerializer.Serialize(tools.Select(tool => new
+            _out.Line(System.Text.Json.JsonSerializer.Serialize(new
             {
-                package = tool.Package,
-                version = tool.Version,
-                range = tool.Range,
-                commands = tool.Commands.Select(command => command.Name),
-                capabilities = tool.Capabilities,
-            })));
+                tools = tools.Select(tool => new
+                {
+                    package = tool.Package,
+                    version = tool.Version,
+                    range = tool.Range,
+                    commands = tool.Commands.Select(command => command.Name),
+                    capabilities = tool.Capabilities,
+                }),
+                projectCommands = shims,
+            }));
             return 0;
         }
-        if (tools.Length == 0)
+        if (tools.Length == 0 && shims.Count == 0)
         {
             _out.Line("No tools installed. Install one: " + Code("frog tool install <package>"));
             return 0;
+        }
+        if (shims.Count > 0)
+        {
+            _out.Line(_out.Bold("Projects' commands in your shell") + "  " + _out.Dim("(the project you are in decides; frog tool which <name>)"));
+            _out.Line("  " + string.Join("  ", shims.Select(Code)));
         }
         foreach (FrogToolReceipt tool in tools)
         {
@@ -534,7 +564,10 @@ internal sealed partial class Cli
     {
         FrogLaunchers launchers = new();
         launchers.Check(ToolPaths);
-        IReadOnlyList<FrogToolReceipt> receipts = FrogToolInstaller.Relink(ToolPaths, launchers);
+        // --prune: a project's command no recorded project (still on disk) answers to any more leaves the shell.
+        FrogProjectToolTrust? trust = _args.Flag("prune") ? FrogProjectToolTrust.Load(ToolPaths) : null;
+        IReadOnlyList<FrogToolReceipt> receipts = FrogToolInstaller.Relink(ToolPaths, launchers,
+            trust is null ? null : trust.AnyProjectAnswers);
         Succeed("Commands written again", receipts.SelectMany(receipt => receipt.Commands.Select(command =>
             Code(command.Name) + " " + _out.Dim(receipt.Package + " " + receipt.Version))).ToArray());
         return 0;
@@ -555,6 +588,178 @@ internal sealed partial class Cli
         {
             Warn("the tools' commands still run the previous frog: " + exception.Message + " (frog tool relink)");
         }
+    }
+
+    // ───────────────────────────── bare names: shim and which ─────────────────────────────
+
+    private enum ShimKind { Project, Global, Blocked, None }
+
+    /// <summary>What typing <c>name</c> here runs, and why, step by step.</summary>
+    private sealed record ShimResolution(ShimKind Kind, IReadOnlyList<string> Steps, string? Message = null, string? Hint = null,
+        string? Project = null, string? Tool = null, string? Command = null, string? Version = null);
+
+    /// <summary>
+    /// The project around the current folder decides first: if it declares a tool with the command, that tool runs at
+    /// the version <c>frog.lock</c> pins — only when this frog installed its folder here and nothing changed since
+    /// (<see cref="FrogProjectTools.IsTrusted"/>); else nothing runs and <c>frog install</c> is the way. Never a
+    /// download. Then the installed tool with that name, then nothing.
+    /// </summary>
+    private ShimResolution ResolveShim(string name)
+    {
+        List<string> steps = [];
+        string cwd = Environment.CurrentDirectory;
+        string? root = FrogProject.FindRoot(cwd);
+        if (root is not null)
+        {
+            steps.Add($"project: {root}");
+            FrogProject project;
+            try
+            {
+                project = LoadProject(root);
+            }
+            catch (FrogPackageException exception)
+            {
+                return new ShimResolution(ShimKind.Blocked, steps, $"{FletProjectManifest.DefaultFileName} of {root} does not read: {exception.Message}",
+                    "Fix it, or run the command from another folder.");
+            }
+            FrogProjectToolTrust trust = FrogProjectToolTrust.Load(ToolPaths);
+            FletDependencyLock? lockFile = project.ReadLock();
+            foreach (FletProjectDependency tool in project.Package.Tools)
+            {
+                FrogToolReceipt? receipt = FrogProjectTools.ReadReceipt(root, tool.Name);
+                bool answers = receipt?.Commands.Any(command => command.Name == name) ??
+                               (trust.Find(root, tool.Name)?.Commands.Contains(name, StringComparer.Ordinal) == true ||
+                                FletPackageNaming.ShortName(tool.Name) == name);
+                if (!answers)
+                    continue;
+                steps.Add($"declares {tool.Name} {tool.Requirement}, which has the command {name}");
+                if (lockFile is null || !lockFile.Tools.TryGetValue(tool.Name, out FletDependencyLock? locked) ||
+                    !locked.Requires.TryGetValue(tool.Name, out string? range) || range != tool.Requirement)
+                {
+                    return new ShimResolution(ShimKind.Blocked, steps, $"{tool.Name} is declared by this project but not in its frog.lock.",
+                        "Run frog install: it resolves it and asks about what it may reach.", root, tool.Name);
+                }
+                string version = locked.Find(tool.Name)?.Version ?? "?";
+                steps.Add($"frog.lock pins {tool.Name} {version}");
+                if (receipt is null || !FrogProjectTools.IsReady(root, tool.Name, locked))
+                {
+                    return new ShimResolution(ShimKind.Blocked, steps, $"{tool.Name} {version} is declared by this project but not installed.",
+                        "Run frog install (the command never downloads anything itself).", root, tool.Name, Version: version);
+                }
+                if (!FrogProjectTools.IsTrusted(trust, root, tool.Name, locked))
+                {
+                    return new ShimResolution(ShimKind.Blocked, steps,
+                        $"{tool.Name} {version} in .frog/tools is not what frog installed for you here, or its files changed since.",
+                        "Run frog install: it installs it again from frog.lock, checked against its checksums.", root, tool.Name, Version: version);
+                }
+                steps.Add("installed here by this frog, files unchanged");
+                string command = receipt.Commands.First(candidate => candidate.Name == name).Command;
+                return new ShimResolution(ShimKind.Project, steps, Project: root, Tool: tool.Name, Command: command, Version: version);
+            }
+            steps.Add($"declares no tool with the command {name}");
+        }
+        else
+        {
+            steps.Add("no project around this folder");
+        }
+        FrogToolIndex index = File.Exists(ToolPaths.CommandsIndex) ? FrogToolIndex.Load(ToolPaths) : new FrogToolIndex();
+        if (index.Entries.TryGetValue(name, out (string Tool, string Command) entry))
+        {
+            string? version = FrogToolInstaller.ReadReceipt(ToolPaths, entry.Tool)?.Version;
+            steps.Add($"installed for your account: {entry.Tool} {version}");
+            return new ShimResolution(ShimKind.Global, steps, Tool: entry.Tool, Command: entry.Command, Version: version);
+        }
+        steps.Add($"no tool installed for your account has the command {name}");
+        return new ShimResolution(ShimKind.None, steps, $"Nothing here answers to '{name}'.",
+            $"In a project: tools {{ owner.{name} = \"^1.0\" }} in {FletProjectManifest.DefaultFileName}, then frog install. " +
+            $"For your account: frog tool install <owner>.{name}");
+    }
+
+    /// <summary><c>frog tool shim &lt;name&gt; -- args…</c>: what every launcher of <c>~/.frog/bin</c> runs.</summary>
+    private async Task<int> ToolShim(string[] words)
+    {
+        if (words.Length != 1 || !FletCommandNames.IsValid(words[0]))
+            throw new CliUsageException("frog tool shim <name> -- <arguments>: what a command of ~/.frog/bin runs.");
+        string name = words[0];
+        ShimResolution resolution = ResolveShim(name);
+        switch (resolution.Kind)
+        {
+            case ShimKind.Project:
+            {
+                string folder = FrogProjectTools.Folder(resolution.Project!, resolution.Tool!);
+                FrogToolReceipt receipt = FrogProjectTools.ReadReceipt(resolution.Project!, resolution.Tool!)!;
+                if (!MayRun(receipt, folder, $"Accept it once in a terminal ({name}), or: frog install --allow-native-tool {resolution.Tool}"))
+                    return FailureExitCode;
+                return await RunToolCommand(folder, FrogToolEntry.EntryFile(folder, resolution.Command!), receipt.Sandbox,
+                    Path.Combine(folder, "data"), $"{resolution.Tool}:{resolution.Command}");
+            }
+            case ShimKind.Global:
+                return await ToolExec([resolution.Tool!, resolution.Command!]);
+            default:
+                Fail($"{name}: " + resolution.Message, string.Join("\n", resolution.Steps), resolution.Hint);
+                return FailureExitCode;
+        }
+    }
+
+    /// <summary><c>frog tool which &lt;name&gt; [--json]</c>: what typing the name here would run, and why.</summary>
+    private int ToolWhich(string[] words)
+    {
+        if (words.Length != 1 || !FletCommandNames.IsValid(words[0]))
+            throw new CliUsageException("frog tool which <name> [--json]: what typing the name here would run, and why.");
+        string name = words[0];
+        ShimResolution resolution = ResolveShim(name);
+        FrogShadowContext context = new()
+        {
+            Bin = ToolPaths.Bin,
+            Index = File.Exists(ToolPaths.CommandsIndex) ? FrogToolIndex.Load(ToolPaths) : new FrogToolIndex()
+        };
+        string[] elsewhere = FrogCommandShadowing.OnPath(name, context).ToArray();
+        bool inShell = context.Index.Has(name);
+        if (_args.Flag("json"))
+        {
+            _out.Line(System.Text.Json.JsonSerializer.Serialize(new
+            {
+                name,
+                runs = resolution.Kind switch
+                {
+                    ShimKind.Project => "project",
+                    ShimKind.Global => "installed",
+                    ShimKind.Blocked => "refused",
+                    _ => "nothing"
+                },
+                project = resolution.Project,
+                tool = resolution.Tool,
+                version = resolution.Version,
+                command = resolution.Command,
+                inShell,
+                otherPrograms = elsewhere,
+                steps = resolution.Steps,
+                message = resolution.Message,
+                hint = resolution.Hint,
+            }));
+            return resolution.Kind is ShimKind.Project or ShimKind.Global ? 0 : FailureExitCode;
+        }
+        foreach (string step in resolution.Steps)
+            _out.Line("  " + _out.Dim("· ") + step);
+        switch (resolution.Kind)
+        {
+            case ShimKind.Project:
+                _out.Line(_out.Green("→ ") + $"{name} runs {resolution.Tool} {resolution.Version} of this project");
+                break;
+            case ShimKind.Global:
+                _out.Line(_out.Green("→ ") + $"{name} runs {resolution.Tool} {resolution.Version}, installed for your account");
+                break;
+            default:
+                _out.Line(_out.Yellow("→ ") + resolution.Message);
+                if (resolution.Hint is not null)
+                    _out.Line("  " + _out.Dim(resolution.Hint));
+                break;
+        }
+        if (!inShell && resolution.Kind is ShimKind.Project or ShimKind.Global)
+            _out.Line("  " + _out.Dim($"{name} is not in your shell ({DisplayPath(ToolPaths.Bin)}): frog x {name} runs it."));
+        foreach (string program in elsewhere)
+            _out.Line("  " + _out.Dim($"also on your PATH: {program} (the first folder of PATH wins)"));
+        return resolution.Kind is ShimKind.Project or ShimKind.Global ? 0 : FailureExitCode;
     }
 
     // ───────────────────────────── running a command ─────────────────────────────
@@ -598,19 +803,25 @@ internal sealed partial class Cli
         foreach (FletProjectDependency tool in declared)
         {
             FletDependencyLock locked = lockFile!.Tools[tool.Name];
-            if (!FrogProjectTools.IsReady(project.Directory, tool.Name, locked))
+            FrogProjectToolTrust trust = FrogProjectToolTrust.Load(ToolPaths);
+            if (!FrogProjectTools.IsTrusted(trust, project.Directory, tool.Name, locked))
             {
-                // Locked: fetched as the lock says (versions, checksums, signers), nothing resolved; said, since it may download.
-                _out.Error(_out.Dim($"  Putting {tool.Name} {locked.Find(tool.Name)?.Version} in place, as frog.lock pins it…"));
+                // Locked: fetched as the lock says (versions, checksums, signers), nothing resolved; said, since it may
+                // download. A folder in place that this frog did not install, or whose files changed, is replaced.
+                _out.Error(_out.Dim(FrogProjectTools.IsReady(project.Directory, tool.Name, locked)
+                    ? $"  {tool.Name} in .frog/tools is not what frog installed here; installing it again from frog.lock…"
+                    : $"  Putting {tool.Name} {locked.Find(tool.Name)?.Version} in place, as frog.lock pins it…"));
                 using RegistryScope scope = new(OpenRegistry(project));
-                await FrogProjectTools.InstallAsync(new FrogProjectToolRequest
+                FrogProjectTool done = await FrogProjectTools.InstallAsync(new FrogProjectToolRequest
                 {
                     ProjectDirectory = project.Directory,
                     Tool = tool,
                     Locked = locked,
                     Registry = scope.Registry,
                     Cache = new FrogCache(FrogPaths.Cache),
+                    Reinstall = true,
                 });
+                RecordTrust(project.Directory, tool.Name, done);
             }
             string toolPackage = FletPackageLayout.PackageDirectory(FrogProjectTools.Folder(project.Directory, tool.Name), tool.Name);
             candidates.AddRange(FrogToolInstaller.ReadPackage(toolPackage).Commands.Select(command => (tool.Name, command, true)));
@@ -675,7 +886,7 @@ internal sealed partial class Cli
         // A dependency's command runs with the project's grants, with no consent of its own: nothing that starts
         // programs or runs native code. Such a command runs as a tool, where those rules apply.
         string[] beyond = Closure(lockFile, chosen)
-            .SelectMany(package => package.GrantedCapabilities.Where(capability => capability is FletCapabilities.Process or FletCapabilities.Ffi)
+            .SelectMany(package => package.GrantedCapabilities.Where(capability => capability == FletCapabilities.Ffi || (capability == FletCapabilities.Process && !FrogToolPolicy.ToolsMayStartPrograms))
                 .Select(capability => $"{package.Name} {package.Version}: {capability}"))
             .ToArray();
         if (beyond.Length > 0)
@@ -792,11 +1003,14 @@ internal sealed partial class Cli
     {
         IReadOnlyList<FletProjectDependency> declared = project.Package.Tools;
         FrogProjectTools.RemoveUndeclared(project.Directory, declared.Select(tool => tool.Name));
+        ForgetUndeclared(project.Directory, declared);
         if (declared.Count == 0)
             return [];
         FletDependencyLock current = project.ReadLock() ?? throw new FrogPackageException("frog.lock is missing after the install.");
         Dictionary<string, FletDependencyLock> locks = new(current.Tools, StringComparer.Ordinal);
         List<string> lines = [];
+        List<FrogToolReceipt> receipts = [];
+        FrogProjectToolTrust trust = FrogProjectToolTrust.Load(ToolPaths);
         foreach (FletProjectDependency tool in declared)
         {
             FletDependencyLock? locked = locks.TryGetValue(tool.Name, out FletDependencyLock? existing) &&
@@ -805,6 +1019,9 @@ internal sealed partial class Cli
                 : null;
             if (locked is null && _args.Flag("frozen"))
                 throw new FrogPackageException($"The tool {tool.Name} is not in frog.lock (--frozen changes nothing).", "Run frog install without --frozen.");
+            // A folder in place that this frog did not install (copied, committed) or whose files changed: installed again.
+            bool reinstall = locked is not null && FrogProjectTools.IsReady(project.Directory, tool.Name, locked) &&
+                             !FrogProjectTools.IsTrusted(trust, project.Directory, tool.Name, locked);
             FrogProjectTool done;
             using (RiverLoader loader = new(_out, $"Tool {tool.Name}"))
             {
@@ -826,11 +1043,15 @@ internal sealed partial class Cli
                             loader.Complete(success: false);
                             return AskCapabilities(requests);
                         }
-                        : null
+                        : null,
+                    Reinstall = reinstall,
                 });
                 loader.Complete(success: true);
             }
             locks[tool.Name] = done.Lock;
+            receipts.Add(done.Receipt);
+            if (done.Report is not null || trust.Find(project.Directory, tool.Name) is null)
+                RecordTrust(project.Directory, tool.Name, done);
             if (FrogToolPolicy.IsNative(done.Receipt.Capabilities))
             {
                 ConsentToNative(tool.Name, done.Receipt.Version, done.Folder, FrogToolPolicy.Fingerprint(done.Folder),
@@ -854,6 +1075,84 @@ internal sealed partial class Cli
             string temporary = project.LockPath + ".tmp";
             File.WriteAllBytes(temporary, bytes);
             File.Move(temporary, project.LockPath, overwrite: true);
+        }
+        lines.AddRange(AddProjectShims(receipts));
+        return lines;
+    }
+
+    /// <summary>Records that this frog installed <paramref name="done"/> for the project, as it is now.</summary>
+    private static void RecordTrust(string projectDirectory, string tool, FrogProjectTool done)
+    {
+        using IDisposable guard = ToolPaths.Lock();
+        FrogProjectToolTrust trust = FrogProjectToolTrust.Load(ToolPaths);
+        trust.Record(projectDirectory, tool, new FrogProjectToolRecord(FrogProjectTools.LockHash(done.Lock),
+            FrogToolPolicy.Fingerprint(done.Folder), done.Receipt.Commands.Select(command => command.Name).ToArray()));
+        trust.Save(ToolPaths);
+    }
+
+    private static void ForgetUndeclared(string projectDirectory, IReadOnlyList<FletProjectDependency> declared)
+    {
+        if (!File.Exists(FrogProjectToolTrust.PathIn(ToolPaths)))
+            return;
+        using IDisposable guard = ToolPaths.Lock();
+        FrogProjectToolTrust trust = FrogProjectToolTrust.Load(ToolPaths);
+        trust.Keep(projectDirectory, declared.Select(tool => tool.Name));
+        trust.Save(ToolPaths);
+    }
+
+    /// <summary>
+    /// Puts the commands of a project's tools in the shell (Docs/PACKAGES.md, "Command-line tools"): a launcher in
+    /// <c>~/.frog/bin</c> per name, which runs the version of the project the person is in. A name that would hide a
+    /// program on the PATH, a shell word or frog itself is left to <c>frog x</c>; one an installed tool already has
+    /// shares its launcher. Returns the lines to show.
+    /// </summary>
+    private IReadOnlyList<string> AddProjectShims(IReadOnlyList<FrogToolReceipt> receipts)
+    {
+        string[] names = receipts.SelectMany(receipt => receipt.Commands.Select(command => command.Name)).Distinct(StringComparer.Ordinal).ToArray();
+        if (names.Length == 0)
+            return [];
+        FrogLaunchers launchers = new();
+        try
+        {
+            launchers.Check(ToolPaths);
+        }
+        catch (FrogPackageException)
+        {
+            return ["  " + _out.Dim($"Not added to your shell (frog is not installed in {DisplayPath(ToolPaths.Bin)}): frog x {names[0]} runs it.")];
+        }
+        List<string> lines = [];
+        using IDisposable guard = ToolPaths.Lock();
+        FrogToolIndex index = FrogToolIndex.Load(ToolPaths);
+        bool changed = false;
+        foreach (string name in names)
+        {
+            if (index.Shims.Contains(name))
+                continue;
+            if (index.Entries.ContainsKey(name))
+            {
+                // The installed tool's launcher answers to this name already; in the project, the project's version runs.
+                index.AddShim(name);
+                changed = true;
+                lines.Add(_out.Green("+ ") + Code(name) + "  " + _out.Dim("in your shell: this project's version here, the installed one elsewhere"));
+                continue;
+            }
+            FrogShadowContext context = new() { Bin = ToolPaths.Bin, Index = index };
+            IReadOnlyList<FrogCommandConflict> conflicts = FrogCommandShadowing.Find(name, context);
+            if (conflicts.Count > 0)
+            {
+                lines.Add("  " + _out.Dim($"{name} is not added to your shell: it would hide {string.Join(", ", conflicts.Select(conflict => conflict.What))}. frog x {name} runs it."));
+                continue;
+            }
+            launchers.Write(ToolPaths, name, "", name);
+            index.AddShim(name);
+            changed = true;
+            lines.Add(_out.Green("+ ") + Code(name) + "  " + _out.Dim("in your shell, in this project"));
+        }
+        if (changed)
+        {
+            index.Save(ToolPaths);
+            if (!OnPath(ToolPaths.Bin))
+                lines.Add("  " + _out.Dim($"{DisplayPath(ToolPaths.Bin)} is not on your PATH: frog setup adds it."));
         }
         return lines;
     }

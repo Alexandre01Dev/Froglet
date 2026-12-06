@@ -2,7 +2,8 @@
 # with a command is published to a folder registry and installed into a throwaway FROG_HOME whose bin holds a
 # published frog.exe; its launcher (a hard link to frog.exe) is run from PowerShell and from cmd.exe with arguments
 # those shells would mangle if a batch file re-read them. Each must reach the command exactly and the command's Int
-# must be the exit code. Also: a stale launcher (frog.exe replaced since) still runs, and frog tool relink renews it.
+# must be the exit code. Also: a stale launcher (frog.exe replaced since) still runs, and frog tool relink renews it;
+# a project's tools { } answer to their bare names inside it, only once frog install put them in place unchanged.
 #
 #   powershell -File scripts\tool-launchers-check.ps1                 # publishes Tools\FrogCli for win-x64 first
 #   powershell -File scripts\tool-launchers-check.ps1 -Frog C:\path\frog.exe
@@ -109,9 +110,103 @@ export fun main(args: List<String>): Int {
     if ((Get-Item $launcher).LastWriteTimeUtc -ne (Get-Item $frog).LastWriteTimeUtc) { Fail 'relink did not renew the launcher' }
     Write-Host 'ok: stale launcher and relink'
 
+    # Bare names (shims): a project's tools { } answer to their command names inside the project, at the version its
+    # frog.lock pins, once frog install put them in place; elsewhere the installed tool answers, or nothing does.
+    $registry = Join-Path $work 'registry'
+    Push-Location (Join-Path $work 'pkg')
+    [IO.File]::WriteAllText((Join-Path $work 'pkg\project.pad'), ([IO.File]::ReadAllText((Join-Path $work 'pkg\project.pad')) -replace '1\.0\.0', '2.0.0'), $utf8)
+    [IO.File]::WriteAllText((Join-Path $work 'pkg\argv.flet'), @'
+export fun main(args: List<String>): Int {
+    for (word in args) { print("<" + word + ">") }
+    return args.length
+}
+'@, $utf8)
+    & $frog publish --registry $registry --plain | Out-Null
+    Pop-Location
+    New-Item -ItemType Directory -Force (Join-Path $work 'pond'), (Join-Path $work 'app\src\deep') | Out-Null
+    [IO.File]::WriteAllText((Join-Path $work 'pond\project.pad'), @'
+project alice.pond {
+    version = "0.1.0"
+    froglet = "0.1"
+    description = "Says where it runs"
+    license = "MIT"
+    include std
+    commands { pond = main }
+}
+'@, $utf8)
+    [IO.File]::WriteAllText((Join-Path $work 'pond\pond.flet'), @'
+export fun main(args: List<String>): Int {
+    print("pond")
+    return 0
+}
+'@, $utf8)
+    Push-Location (Join-Path $work 'pond')
+    & $frog publish --registry $registry --plain | Out-Null
+    Pop-Location
+    $app = Join-Path $work 'app'
+    [IO.File]::WriteAllText((Join-Path $app 'project.pad'), @'
+project bob.app {
+    version = "0.1.0"
+    froglet = "0.1"
+    tools {
+        alice.argv = "^2.0.0"
+        alice.pond = "^0.1.0"
+    }
+}
+'@, $utf8)
+    $pond = Join-Path $bin 'pond.exe'
+    Push-Location $app
+    & $frog install --registry $registry --allow-new --plain | Out-Null
+    if ($LASTEXITCODE -ne 0) { Fail "frog install of the project's tools: exit code $LASTEXITCODE" }
+    Pop-Location
+    if (-not (Test-Path $pond)) { Fail 'frog install wrote no command for the project tool pond' }
+
+    Push-Location (Join-Path $app 'src\deep')
+    $output = (& $launcher 'in') -join "`n"
+    if ($output -ne '<in>') { Fail "in the project, argv does not run the project's 2.0.0: $output" }
+    $output = (& $pond) -join "`n"
+    if ($output -ne 'pond') { Fail "in the project, pond does not run: $output" }
+    $which = (& $frog tool which argv --json) -join "`n" | ConvertFrom-Json
+    if ($which.runs -ne 'project' -or $which.version -ne '2.0.0') { Fail "frog tool which argv in the project: $($which.runs) $($which.version)" }
+    Pop-Location
+    Write-Host 'ok: in the project, the bare names run its tools'
+
+    Push-Location $work
+    $output = (& $launcher 'out') -join "`n"
+    if ($output -ne '[out]') { Fail "outside the project, argv does not run the installed 1.0.0: $output" }
+    $proc = Start-Process -FilePath $pond -NoNewWindow -Wait -PassThru -WorkingDirectory $work `
+        -RedirectStandardOutput (Join-Path $work 'pond.out') -RedirectStandardError (Join-Path $work 'pond.err')
+    if ($proc.ExitCode -ne 1) { Fail "outside the project, pond: exit code $($proc.ExitCode), expected 1" }
+    if ([IO.File]::ReadAllText((Join-Path $work 'pond.err')) -notmatch "Nothing here answers to 'pond'") { Fail 'outside the project, pond: unexpected error' }
+    Pop-Location
+    Write-Host 'ok: outside it, the installed tool or a message'
+
+    # A changed file in .frog/tools (or a folder committed to the repository) is never run; frog install replaces it.
+    $planted = Get-ChildItem (Join-Path $app '.frog\tools\alice.argv\commands') -Recurse -File | Select-Object -First 1
+    Add-Content -LiteralPath $planted.FullName -Value '// planted'
+    $proc = Start-Process -FilePath $launcher -ArgumentList 'x' -NoNewWindow -Wait -PassThru -WorkingDirectory $app `
+        -RedirectStandardOutput (Join-Path $work 'planted.out') -RedirectStandardError (Join-Path $work 'planted.err')
+    if ($proc.ExitCode -ne 1) { Fail "a changed project tool ran: exit code $($proc.ExitCode)" }
+    if ([IO.File]::ReadAllText((Join-Path $work 'planted.out')).Length -ne 0) { Fail 'a changed project tool wrote to stdout' }
+    if ([IO.File]::ReadAllText((Join-Path $work 'planted.err')) -notmatch 'frog install') { Fail 'a changed project tool: no hint to frog install' }
+    Push-Location $app
+    & $frog install --registry $registry --plain | Out-Null
+    $output = (& $launcher 'again') -join "`n"
+    if ($output -ne '<again>') { Fail "frog install did not put the project tool back: $output" }
+    Pop-Location
+    Write-Host 'ok: a changed project tool is refused until frog install'
+
+    # The installed tool goes, the name stays for the project; --shim removes it.
     & $frog tool uninstall alice.argv --plain | Out-Null
-    if (Test-Path $launcher) { Fail 'uninstall left the launcher' }
-    Write-Host 'ok: uninstall'
+    if (-not (Test-Path $launcher)) { Fail 'uninstall removed a command the project still uses' }
+    Push-Location $app
+    $output = (& $launcher 'kept') -join "`n"
+    if ($output -ne '<kept>') { Fail "after uninstall, argv in the project: $output" }
+    Pop-Location
+    & $frog tool uninstall --shim argv --plain | Out-Null
+    & $frog tool uninstall --shim pond --plain | Out-Null
+    if ((Test-Path $launcher) -or (Test-Path $pond)) { Fail 'uninstall --shim left a command' }
+    Write-Host 'ok: uninstall and uninstall --shim'
 }
 finally {
     Pop-Location -ErrorAction SilentlyContinue
