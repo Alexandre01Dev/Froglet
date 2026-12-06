@@ -1,0 +1,4 @@
+fun double(n: Int): Int {
+    return n * 2;
+}
+print(double(1));

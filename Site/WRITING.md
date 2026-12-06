@@ -16,7 +16,20 @@ The build writes `<folder>/en/<page>.html` (with its script and `docs.css`) and 
 fails on a page that does not compile, a link to a page that is not in `coverage/pages.tsv`, an example folder that is
 missing or wrong, and the lost spaces described below. `--check` also runs every example and compares what it prints,
 its exit code and its diagnostic codes with what its folder expects. Serve the folder over HTTP to look at it (the
-pages are ES modules, which browsers do not load from `file://`).
+pages are ES modules, which browsers do not load from `file://`). Examples run under the code runner's default budget
+(10 million VM instructions, `budget` in `example.json` to change it) and a one-minute bound.
+
+**Generated pages.** The diagnostics reference (`reference/diagnostics/*`, except `reading`, `web`, `workbench`, `docs`
+and `mods`) is generated from the compiler's catalogue, never written by hand:
+
+```bash
+node Site/tools/diagnostics.mjs --frog <frog of main> --branch-frog <frog of a branch> --branch feat/fletx-moss
+```
+
+It writes one page per family of codes, with each code's reason and fix, and the catalogue's wrong and fixed programs
+as examples (`examples/reference/diagnostics/<code>/`). Codes reported outside `frog explain` are in
+`coverage/diagnostics-extra.jsonl`; codes that only the branch knows are marked upcoming, and a code the branch gives a
+second meaning is shown twice.
 
 ## A page
 
@@ -40,14 +53,14 @@ export fun App(): Node {
   fine). `SiteCoverageTests` fails if one is missing or unknown. A feature's `doc` field says what the page must
   say about it; its `example` field is an idea for its example; `also` lists the pages that should link to it.
 - **Title and level** come from `pages.tsv`: never write the `<h1>`. `needs` lists the pages a reader must have read
-  first (`{[]}` when none); the shell links them.
+  first (leave it out when none: `needs={[]}` does not compile, `[]` being a `List<Any>`); the shell links them.
 - Import only the components the page uses (an unused import is fine but noisy).
 
 ### Components (`shell/site.fletx`)
 
 | Component | Use |
 |---|---|
-| `<Page needs={[…]}>…</Page>` | the whole page |
+| `<Page needs={[…]}>…</Page>` | the whole page (`<Page>` without prerequisites) |
 | `<Example id="part/page/name"/>` | a runnable example, from `examples/part/page/name/` (below) |
 | `<Code text={"frog run main.flet"}/>` | code that is shown and not run: a command, a manifest, a fragment |
 | `<Note>…</Note>`, `<Warning>…</Warning>` | an aside; a trap |

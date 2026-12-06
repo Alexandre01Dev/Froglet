@@ -1,0 +1,3 @@
+import tools.{shown};
+print("loading tools");
+print(shown());

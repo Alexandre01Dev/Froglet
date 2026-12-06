@@ -1,0 +1,7 @@
+error FLET1744: Package file 'froglet-package.json' is invalid: features['acme.twice'].syntaxes['while'] starts with 'while', a core Froglet keyword; a package may not redefine or shadow it
+  --> main.flet:1:1
+  |
+1 | use acme.twice;
+  | ^
+error: Compilation failed: 1 error
+  → frog explain FLET1744 shows why, with an example and its fix.

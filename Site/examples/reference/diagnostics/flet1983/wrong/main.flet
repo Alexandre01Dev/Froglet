@@ -1,0 +1,7 @@
+var calls = 0;
+fun work(n: Int): Int {
+    calls = calls + 1;
+    return n * 2;
+}
+fun main() { print(await Worker.spawn(work, 21).join()); }
+main().detach();

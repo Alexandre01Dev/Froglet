@@ -1,0 +1,4 @@
+class Enemy { var damage: Int = 7; }
+class Player { }
+Any thing = Player();
+var enemy = thing as Enemy;

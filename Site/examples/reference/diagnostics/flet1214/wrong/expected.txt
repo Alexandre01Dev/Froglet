@@ -1,0 +1,13 @@
+error FLET1214: Unknown type 'Strin'.
+  --> main.flet:1:1
+  |
+1 | Strin name = "frog";
+  | ^^^^^
+
+error FLET1215: Cannot assign a value of type 'String' to variable 'name' of type 'Strin'.
+  --> main.flet:1:14
+  |
+1 | Strin name = "frog";
+  |              ^^^^^^
+error: Compilation failed: 2 errors
+  → frog explain FLET1214 shows why, with an example and its fix.

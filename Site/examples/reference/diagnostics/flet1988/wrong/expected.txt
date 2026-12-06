@@ -1,0 +1,7 @@
+error FLET1988: 'values' was moved to another worker on line 8 and is used here. After 'move' the variable holds nothing until it is assigned again; read what you need before moving it, or assign it a new value.
+  --> main.flet:9:11
+  |
+9 |     print(values.length, await worker.join());
+  |           ^^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1988 shows why, with an example and its fix.

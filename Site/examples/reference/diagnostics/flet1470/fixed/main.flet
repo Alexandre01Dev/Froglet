@@ -1,0 +1,5 @@
+class Player { }
+class Enemy extends Player { var damage: Int = 7; }
+Player p = Enemy();
+var e = p as Enemy;
+print(e.damage);

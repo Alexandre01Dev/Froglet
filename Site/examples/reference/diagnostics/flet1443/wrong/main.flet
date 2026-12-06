@@ -1,0 +1,8 @@
+fun show(value: Int): String {
+    return "int";
+}
+fun show(value: String): String {
+    return "string";
+}
+var f = show
+print(f(1));
