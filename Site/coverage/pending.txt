@@ -3,7 +3,6 @@ index
 learn/index
 learn/01-what-is-a-program
 learn/02-install
-learn/03-first-program
 learn/04-values
 learn/05-variables
 learn/06-decisions

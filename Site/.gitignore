@@ -1,0 +1,3 @@
+# Written by tools/build.mjs while it builds a page
+shell/gen/
+.stage/

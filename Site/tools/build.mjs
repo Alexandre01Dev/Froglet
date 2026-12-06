@@ -1,0 +1,195 @@
+// Builds the documentation site: node Site/tools/build.mjs [--frog <frog>] [--out <folder>] [--lang en] [page ...]
+//
+// For each written page (content/<lang>/<page>.fletx, or the pages named), it writes shell/gen/current.flet, the
+// module the shell reads the page's title, level, neighbours and examples from, then runs
+// `frog build --target web` on the page into <out>/<lang>/. Links are checked against coverage/pages.tsv, examples
+// against examples/<id>/. It writes <out>/coderun-examples.json, the manifest of every example the site shows, which
+// the code runner's `frog examples check` runs in CI.
+//
+// Until `frog examples check` is on main, --check runs each example with `frog run` and compares its output and exit
+// code to example.json; it is a stopgap, not a second runner, and goes away with it.
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const site = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const args = process.argv.slice(2);
+const option = (name, fallback) => {
+    const at = args.indexOf(name);
+    if (at < 0) return fallback;
+    const value = args[at + 1];
+    args.splice(at, 2);
+    return value;
+};
+const flag = (name) => {
+    const at = args.indexOf(name);
+    if (at < 0) return false;
+    args.splice(at, 1);
+    return true;
+};
+const frog = option("--frog", process.env.FROG ?? "frog");
+const out = path.resolve(option("--out", path.join(site, "..", "site-out")));
+const lang = option("--lang", "en");
+const check = flag("--check");
+
+const problems = [];
+const pages = fs.readFileSync(path.join(site, "coverage", "pages.tsv"), "utf8").split(/\r?\n/).slice(1)
+    .filter((line) => line.trim()).map((line) => {
+        const [id, level, title] = line.split("\t");
+        return { id, level, title };
+    });
+const byId = new Map(pages.map((page) => [page.id, page]));
+const part = (id) => id.split("/")[0];
+const content = path.join(site, "content", lang);
+
+const wanted = args.length > 0 ? args : pages.map((page) => page.id)
+    .filter((id) => fs.existsSync(path.join(content, id + ".fletx")));
+
+const literal = (text) => '"' + text.replace(/\r\n?/g, "\n").replace(/\\/g, "\\\\").replace(/"/g, '\\"')
+    .replace(/\$/g, "\\$").replace(/\n/g, "\\n").replace(/\t/g, "\\t") + '"';
+
+function readExample(id, page) {
+    const folder = path.join(site, "examples", ...id.split("/"));
+    const jsonFile = path.join(folder, "example.json");
+    if (!fs.existsSync(jsonFile)) {
+        problems.push(`${page}: example ${id} has no examples/${id}/example.json`);
+        return null;
+    }
+    const meta = JSON.parse(fs.readFileSync(jsonFile, "utf8"));
+    if (meta.id !== id) problems.push(`examples/${id}/example.json: its id is ${meta.id}`);
+    const names = fs.readdirSync(folder).filter((name) => name !== "example.json" && name !== "expected.txt")
+        .sort((a, b) => (a === "main.flet" ? -1 : b === "main.flet" ? 1 : a.localeCompare(b)));
+    if (!names.includes("main.flet")) problems.push(`examples/${id}: no main.flet`);
+    const expectedFile = path.join(folder, "expected.txt");
+    const expected = meta.expected ?? (fs.existsSync(expectedFile) ? fs.readFileSync(expectedFile, "utf8") : "");
+    const files = names.map((name) => ({ name, text: fs.readFileSync(path.join(folder, name), "utf8") }));
+    return { id, folder, meta, files, expected: expected.replace(/\r\n?/g, "\n") };
+}
+
+function moduleFor(page, examples, linked) {
+    const lines = [
+        "// Written by Site/tools/build.mjs for the page being built: its data from coverage/pages.tsv and its examples.",
+        "// Do not edit, do not commit.",
+        `export fun pageId(): String { return ${literal(page.id)}; }`,
+        `export fun pageTitle(): String { return ${literal(page.title)}; }`,
+        `export fun pageLevel(): String { return ${literal(page.level[0].toUpperCase() + page.level.slice(1))}; }`,
+        "export fun titleOf(id: String): String {",
+        ...[...linked].map((id) => `    if (id == ${literal(id)}) { return ${literal(byId.get(id)?.title ?? id)}; }`),
+        "    return id;",
+        "}",
+        "export fun partPages(): List<String> {",
+        `    var pages: List<String> = [${pages.filter((other) => part(other.id) === part(page.id)).map((other) => literal(other.id)).join(", ")}];`,
+        "    return pages;",
+        "}",
+        "export fun exampleFiles(id: String): List<String> {",
+        ...examples.map((example) => `    if (id == ${literal(example.id)}) { var files: List<String> = [${example.files.map((file) => literal(file.name)).join(", ")}]; return files; }`),
+        "    var none: List<String> = [];",
+        "    return none;",
+        "}",
+        "export fun exampleText(id: String, file: String): String {",
+        ...examples.flatMap((example) => example.files.map((file) =>
+            `    if (id == ${literal(example.id)} && file == ${literal(file.name)}) { return ${literal(file.text)}; }`)),
+        '    return "";',
+        "}",
+        "export fun exampleExpected(id: String): String {",
+        ...examples.map((example) => `    if (id == ${literal(example.id)}) { return ${literal(example.expected)}; }`),
+        '    return "";',
+        "}",
+        "export fun exampleRunsOff(id: String): String? {",
+        ...examples.filter((example) => example.meta.run === false).map((example) => `    if (id == ${literal(example.id)}) { return "off"; }`),
+        "    return null;",
+        "}",
+        "export fun exampleReason(id: String): String? {",
+        ...examples.filter((example) => example.meta.reason).map((example) => `    if (id == ${literal(example.id)}) { return ${literal(example.meta.reason)}; }`),
+        "    return null;",
+        "}",
+        "",
+    ];
+    return lines.join("\n");
+}
+
+// Markup trims text as JSX does: a line break and the blanks around it vanish, and two lines of text are joined by one
+// space. So "named\n<code>x</code>" reads "namedx". Returns the lines (1-based) where running text meets an inline
+// element across a line break.
+const inline = "code|strong|em|b|i|a|kbd|Term|Xref";
+function lostSpaces(source) {
+    const lines = source.split(/\r?\n/).map((line) => line.trim());
+    const startsInline = new RegExp(`^<(${inline})[\\s>/]`);
+    const endsInline = new RegExp(`(</(${inline})>|<(${inline})\\b[^<>]*/>)[.,;:!?)]*$`);
+    const isText = (line) => line.length > 0 && !line.startsWith("<") && !line.startsWith("{") && !line.startsWith("//") && !/[;{}]$/.test(line);
+    const endsText = (line) => line.length > 0 && !/>$/.test(line) && !/[;{}]$/.test(line) && !line.startsWith("//");
+    const found = [];
+    for (let at = 1; at < lines.length; at++) {
+        const before = lines[at - 1];
+        const line = lines[at];
+        if (startsInline.test(line) && endsText(before)) found.push(at + 1);
+        else if (endsInline.test(before) && isText(line)) found.push(at);
+    }
+    return found;
+}
+
+function runExample(example) {
+    const run = spawnSync(frog, ["run", "main.flet"], { cwd: example.folder, encoding: "utf8", input: example.meta.stdin ?? "" });
+    const exit = run.status;
+    const wantExit = example.meta.expectExit ?? 0;
+    if (exit !== wantExit) problems.push(`example ${example.id}: exit ${exit}, expected ${wantExit}\n${run.stdout}${run.stderr}`);
+    const said = (run.stdout ?? "") + (run.stderr ?? "");
+    for (const code of example.meta.expectCodes ?? []) {
+        if (!said.includes(code)) problems.push(`example ${example.id}: ${code} was not reported`);
+    }
+    if (wantExit === 0) {
+        const norm = (text) => text.replace(/\r\n?/g, "\n").split("\n").map((line) => line.trimEnd()).join("\n").trimEnd();
+        if (norm(run.stdout) !== norm(example.expected)) {
+            problems.push(`example ${example.id}: printed\n${run.stdout}\nexpected\n${example.expected}`);
+        }
+    }
+}
+
+const manifest = [];
+const gen = path.join(site, "shell", "gen");
+fs.mkdirSync(gen, { recursive: true });
+for (const id of wanted) {
+    const page = byId.get(id);
+    if (!page) {
+        problems.push(`${id}: not in coverage/pages.tsv`);
+        continue;
+    }
+    const source = fs.readFileSync(path.join(content, id + ".fletx"), "utf8");
+    const exampleIds = [...source.matchAll(/<Example\s+id="([^"]+)"/g)].map((match) => match[1]);
+    const examples = exampleIds.map((exampleId) => readExample(exampleId, id)).filter(Boolean);
+    const linked = new Set(pages.filter((other) => part(other.id) === part(id)).map((other) => other.id));
+    const targets = [
+        ...[...source.matchAll(/<Xref\s+page="([^"]+)"/g)].map((match) => match[1]),
+        ...[...source.matchAll(/href\("([^"]+)"\)/g)].map((match) => match[1]),
+        ...[...source.matchAll(/needs=\{\[([^\]]*)\]\}/g)].flatMap((match) => [...match[1].matchAll(/"([^"]+)"/g)].map((m) => m[1])),
+    ];
+    for (const target of targets) {
+        if (!byId.has(target)) problems.push(`${id}: links to ${target}, which is not a page of the site`);
+        linked.add(target);
+    }
+    problems.push(...lostSpaces(source).map((line) => `${id}.fletx:${line}: an inline element starts or ends a line of running text; markup drops the line break there, and the space with it: move the break between two words`));
+    fs.writeFileSync(path.join(gen, "current.flet"), moduleFor(page, examples, linked));
+    // The web build writes an application's page only when it builds a folder: the page is built alone in a
+    // staging folder inside Site/ (so project.pad's sources apply), at its own path (so its links are right).
+    const stage = path.join(site, ".stage");
+    fs.rmSync(stage, { recursive: true, force: true });
+    fs.mkdirSync(path.join(stage, path.dirname(id)), { recursive: true });
+    fs.copyFileSync(path.join(content, id + ".fletx"), path.join(stage, id + ".fletx"));
+    const build = spawnSync(frog, ["build", "--target", "web", stage, "-o", path.join(out, lang)],
+        { cwd: site, encoding: "utf8" });
+    fs.rmSync(stage, { recursive: true, force: true });
+    if (build.status !== 0) problems.push(`${id}: frog build failed\n${build.stdout}${build.stderr}`);
+    else console.log(`built ${lang}/${id}`);
+    for (const example of examples) {
+        manifest.push({ page: id, ...example.meta, files: example.files, expected: example.expected });
+        if (check) runExample(example);
+    }
+}
+fs.mkdirSync(out, { recursive: true });
+fs.writeFileSync(path.join(out, "coderun-examples.json"), JSON.stringify({ version: 1, examples: manifest }, null, 2));
+if (problems.length > 0) {
+    console.error(problems.join("\n\n"));
+    process.exit(1);
+}
+console.log(`${wanted.length} pages, ${manifest.length} examples${check ? " run" : ""}`);

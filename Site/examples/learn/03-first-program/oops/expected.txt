@@ -1,0 +1,12 @@
+error FLET1004: Unterminated string literal.
+  --> main.flet:1:7
+  |
+1 | print("Hello, frog!)
+  |       ^^^^^^^^^^^^^^
+
+error FLET1103: Expected CloseParenthesisToken, found NewLineToken.
+  --> main.flet:1:21
+  |
+1 | print("Hello, frog!)
+  |                     ^
+error: Compilation failed: 2 errors
