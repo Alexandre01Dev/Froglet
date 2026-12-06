@@ -415,6 +415,10 @@ message of the runtime's when the host gave none; without a host the call fails 
 asks the verb `available` and is false on any refusal. LilyFrame's host answers only a page its user granted
 `system`.
 
+std.project, the line of frog's project window to frog, is `op` 191 the same way (`text` the verb, `text2` its
+argument, the answer JSON; [project.md](project.md)). LilyFrame's host answers only an app granted `project` with the
+frog executable to run, and runs only that executable with a fixed list of invocations.
+
 LilyFrame's host (`native/lilyframe-host/src/froglet/dom.rs`) implements the function on its copy of the page,
 checks every call as the web build does, and turns the changes into the page's mutation records.
 
