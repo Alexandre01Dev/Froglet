@@ -1,0 +1,61 @@
+/// frog's project window: `frog new --gui` opens it on a new project's form, `frog config --gui` on the project's
+/// settings. It changes nothing itself: it asks the frog that opened it (std.project), so it agrees with the terminal.
+///
+/// The window has no system frame: TopBar is its title bar (a drag region; FrogLight draws minimise, maximise and
+/// close at its right, project.webmanifest's Window Controls Overlay), so the system still drags, snaps, maximises on
+/// a double click and resizes from the edges.
+///
+/// State and calls: app/store.fletx; what is computed: model.flet; components: views/*.fletx; the look:
+/// styles/project.moss.
+include std.dom;
+include std.ui;
+include "../styles/project.moss" as s;
+include app.store as st;
+import views.create.{CreateView, CreateFooter};
+import views.settings.{SettingsView, SettingsFooter};
+
+fun titleText(): String {
+    if (st.mode() == "config") { return "Project settings"; }
+    return "New project";
+}
+
+fun whereText(): String {
+    if (st.mode() == "config" && st.manifest() != "") { return st.manifest(); }
+    return st.directory();
+}
+
+fun TopBar(): Node {
+    return <div class={s.topbar}>
+        <span class={s.brandMark} aria-hidden="true">fl</span>
+        <span class={s.brandName}>Froglet</span>
+        <span class={s.topbarSep} aria-hidden="true">/</span>
+        <span class={s.topbarTitle}>{titleText()}</span>
+    </div>;
+}
+
+fun Header(): Node {
+    return <header class={s.header}>
+        <h1 class={s.title}>{titleText()}</h1>
+        <span class={s.where}>{whereText()}</span>
+    </header>;
+}
+
+fun ErrorBar(): Node {
+    return <div class={s.errorBar}><p class={s.error} role="alert">{st.error()}</p></div>;
+}
+
+/// Asks frog what the window is for, then lays it out.
+export fun start() {
+    st.begin();
+    document.title = "Froglet · " + titleText();
+    document.body.append(<TopBar/>);
+    document.body.append(<Header/>);
+    document.body.append(<div>{if (st.error() != "") <ErrorBar/>}</div>);
+    if (st.mode() == "config") {
+        document.body.append(<SettingsView/>);
+        document.body.append(<SettingsFooter/>);
+    } else if (st.mode() == "new") {
+        document.body.append(<CreateView/>);
+        document.body.append(<CreateFooter/>);
+    }
+}

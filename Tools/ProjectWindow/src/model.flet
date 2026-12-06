@@ -1,0 +1,375 @@
+/// What the project window shows and sends, pure: frog's JSON read into records (`frog config schema`,
+/// `frog config list --json`), the form of a new project written as `frog new --from-json` reads it, and the changes
+/// of the settings written as `frog config apply --json` reads them. No page, no host: tests/model_test.flet runs it.
+include std.json as json;
+
+/// One choice of a setting, or a kind of project.
+export record Choice { value: String, label: String, help: String? }
+
+/// A setting's value as frog writes it: one of text, items, entries (none when it is not set).
+export record Value { text: String?, items: List<String>?, entries: Json? }
+
+/// One setting: where it goes, how it is edited (`text`, `choice`, `choices`, `list`, `map`), its value.
+export record Setting {
+    id: String,
+    section: String,
+    label: String,
+    help: String,
+    kind: String,
+    storage: String,
+    advanced: Bool,
+    available: Bool,
+    openChoices: Bool,
+    choices: List<Choice>?,
+    value: Value?
+}
+
+/// `frog config schema`: the kinds of project and every setting (without values).
+export record Schema { kinds: List<Choice>, settings: List<Setting> }
+
+/// `frog config list --json` (and `apply`'s answer): the project's file, its sections and settings with their values.
+export record State { manifest: String, directory: String, sections: List<String>, settings: List<Setting> }
+
+/// What `frog new --from-json --json` says it made.
+export record Created { name: String, kind: String, directory: String, files: List<String> }
+
+export fun readSchema(text: String): Schema { return json.decode<Schema>(text); }
+
+export fun readState(text: String): State { return json.decode<State>(text); }
+
+export fun readCreated(text: String): Created { return json.decode<Created>(text); }
+
+// ---- Text helpers. ----
+
+/// The parts of `text` between commas (and new lines), trimmed, the empty ones left out.
+export fun parts(text: String): List<String> {
+    var out: List<String> = [];
+    var current = "";
+    var i = 0;
+    while (i < text.length) {
+        const c = text.substring(i, 1);
+        if (c == "," || c == "\n") {
+            const t = current.trim();
+            if (t != "") { out.add(t); }
+            current = "";
+        } else {
+            current = current + c;
+        }
+        i = i + 1;
+    }
+    const last = current.trim();
+    if (last != "") { out.add(last); }
+    return out;
+}
+
+/// The items joined by `separator`.
+export fun joinedBy(items: List<String>, separator: String): String {
+    var out = "";
+    var first = true;
+    for (item in items) {
+        if (!first) { out = out + separator; }
+        out = out + item;
+        first = false;
+    }
+    return out;
+}
+
+/// The items joined by ", ".
+export fun joined(items: List<String>): String { return joinedBy(items, ", "); }
+
+fun quoteList(items: List<String>): String {
+    var out = "[";
+    var first = true;
+    for (item in items) {
+        if (!first) { out = out + ","; }
+        out = out + json.quote(item);
+        first = false;
+    }
+    return out + "]";
+}
+
+/// Whether `items` holds `item`.
+export fun has(items: List<String>, item: String): Bool {
+    for (i in items) {
+        if (i == item) { return true; }
+    }
+    return false;
+}
+
+/// `items` with `item` added, or taken out when it was there, in the order of `order` (others after).
+export fun toggled(items: List<String>, item: String, order: List<Choice>): List<String> {
+    const adding = !has(items, item);
+    var out: List<String> = [];
+    for (c in order) {
+        if (c.value == item) {
+            if (adding) { out.add(item); }
+        } else if (has(items, c.value)) {
+            out.add(c.value);
+        }
+    }
+    for (i in items) {
+        if (i != item && !has(out, i)) { out.add(i); }
+    }
+    return out;
+}
+
+// ---- A setting's value as the form edits it: one line of text. ----
+
+/// A setting's value as its field shows it: the text, the items joined by ", ", the entries as name@range.
+export fun draftOf(s: Setting): String {
+    const v = s.value;
+    if (v == null) { return ""; }
+    const value: Value = v;
+    const text = value.text;
+    if (text != null) { return text; }
+    const items = value.items;
+    if (items != null) { return joined(items); }
+    const entries = value.entries;
+    if (entries != null) {
+        var out: List<String> = [];
+        const object: Json = entries;
+        for (name in object.keys()) {
+            const range = object.get(name);
+            if (range != null) {
+                const r: Json = range;
+                out.add(name + "@" + r.text);
+            }
+        }
+        return joined(out);
+    }
+    return "";
+}
+
+/// Why `draft` cannot be the value of a map setting (each part name@range), or "".
+export fun mapProblem(draft: String): String {
+    for (p in parts(draft)) {
+        const at = p.indexOf("@");
+        if (at < 1 || at == p.length - 1) { return "'" + p + "': write each as name@range (json@^1.2.0)."; }
+    }
+    return "";
+}
+
+fun unset(id: String): String { return "{\"id\":" + json.quote(id) + ",\"op\":\"unset\"}"; }
+
+fun set(id: String, value: String): String {
+    return "{\"id\":" + json.quote(id) + ",\"op\":\"set\",\"value\":" + value + "}";
+}
+
+/// The change that makes `s` hold `draft` (frog config apply's JSON), or "" when it already does.
+export fun changeOf(s: Setting, draft: String): String {
+    const now = draft.trim();
+    if (s.kind == "text" || s.kind == "choice") {
+        if (now == draftOf(s).trim()) { return ""; }
+        if (now == "") { return unset(s.id); }
+        return set(s.id, "{\"text\":" + json.quote(now) + "}");
+    }
+    const items = parts(now);
+    if (joined(items) == joined(parts(draftOf(s)))) { return ""; }
+    if (items.length == 0) { return unset(s.id); }
+    if (s.kind == "map") {
+        var entries = "{";
+        var first = true;
+        for (p in items) {
+            const at = p.indexOf("@");
+            if (!first) { entries = entries + ","; }
+            entries = entries + json.quote(p.substring(0, at).trim()) + ":" +
+                json.quote(p.substring(at + 1, p.length - at - 1).trim());
+            first = false;
+        }
+        return set(s.id, "{\"entries\":" + entries + "}}");
+    }
+    return set(s.id, "{\"items\":" + quoteList(items) + "}");
+}
+
+/// Whether the window edits the setting: language packages are files frog adds (frog config add languages), not a value.
+export fun editable(s: Setting): Bool { return s.storage != "files"; }
+
+/// The changes of every setting whose draft differs from its value, as frog config apply --json reads them.
+export fun changesOf(settings: List<Setting>, drafts: Map<String, String>): String {
+    var out = "[";
+    var first = true;
+    for (s in settings) {
+        if (drafts.containsKey(s.id)) {
+            const change = changeOf(s, drafts[s.id]);
+            if (change != "") {
+                if (!first) { out = out + ","; }
+                out = out + change;
+                first = false;
+            }
+        }
+    }
+    return out + "]";
+}
+
+/// How many settings the drafts change.
+export fun changeCount(settings: List<Setting>, drafts: Map<String, String>): Int {
+    var n = 0;
+    for (s in settings) {
+        if (drafts.containsKey(s.id) && changeOf(s, drafts[s.id]) != "") { n = n + 1; }
+    }
+    return n;
+}
+
+// ---- A new project: the terminal wizard's questions, as one form. ----
+
+/// The answers of `frog new`'s questions.
+export record Form {
+    name: String,
+    kind: String,
+    description: String,
+    extension: String,
+    targets: List<String>,
+    ui: Bool,
+    platforms: List<String>,
+    forbid: List<String>,
+    license: String,
+    packages: String
+}
+
+/// The form as the wizard starts it: an application, on the VM, MIT.
+export fun defaultForm(name: String): Form {
+    const none: List<String> = [];
+    return Form(name: name, kind: "app", description: "", extension: "", targets: ["vm"], ui: false, platforms: none,
+        forbid: none, license: "MIT", packages: "");
+}
+
+/// The last part of a name (ada.weather: weather), the folder frog new makes.
+export fun shortName(name: String): String {
+    var at = name.length - 1;
+    while (at >= 0) {
+        if (name.substring(at, 1) == ".") { return name.substring(at + 1, name.length - at - 1); }
+        at = at - 1;
+    }
+    return name;
+}
+
+fun isLower(c: String): Bool { return c.length == 1 && "abcdefghijklmnopqrstuvwxyz".contains(c); }
+
+fun isDigit(c: String): Bool { return c.length == 1 && "0123456789".contains(c); }
+
+fun isNamePart(part: String): Bool {
+    if (part.length == 0 || !isLower(part.substring(0, 1))) { return false; }
+    var i = 0;
+    while (i < part.length) {
+        const c = part.substring(i, 1);
+        if (!isLower(c) && !isDigit(c) && c != "_") { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+/// Why the name is not one (owner.name or one word: lower-case letters, digits and _, starting with a letter), or "".
+export fun nameProblem(name: String): String {
+    const n = name.trim();
+    if (n == "") { return "Give the project a name."; }
+    var part = "";
+    var count = 0;
+    var i = 0;
+    while (i <= n.length) {
+        var c = ".";
+        if (i < n.length) { c = n.substring(i, 1); }
+        if (c == ".") {
+            if (!isNamePart(part)) {
+                return "Lower-case letters, digits and _, each part starting with a letter: owner.name (ada.weather) or one word.";
+            }
+            count = count + 1;
+            part = "";
+        } else {
+            part = part + c;
+        }
+        i = i + 1;
+    }
+    if (count > 2) { return "At most two parts: owner.name (ada.weather)."; }
+    return "";
+}
+
+/// Why the extension is not one (a dot, then letters and digits), or "" (none: the name's).
+export fun extensionProblem(extension: String): String {
+    if (extension == "") { return ""; }
+    if (extension.length < 2 || extension.substring(0, 1) != ".") { return "A dot, then letters and digits: .toy"; }
+    var i = 1;
+    while (i < extension.length) {
+        const c = extension.substring(i, 1).toLower();
+        if (!isLower(c) && !isDigit(c)) { return "A dot, then letters and digits: .toy"; }
+        i = i + 1;
+    }
+    return "";
+}
+
+/// Why the form cannot be created, or "" (frog checks it again).
+export fun formProblem(f: Form): String {
+    const name = nameProblem(f.name);
+    if (name != "") { return name; }
+    if (f.kind == "language") { return extensionProblem(f.extension); }
+    if (hasCode(f.kind) && f.targets.length == 0) { return "Pick at least one place where it runs."; }
+    return "";
+}
+
+/// Whether the kind asks where it runs, its platforms and what it may never use (not a pack, not a language).
+export fun hasCode(kind: String): Bool { return kind != "pack" && kind != "language"; }
+
+/// Whether the kind asks for a window.
+export fun asksWindow(kind: String): Bool { return kind == "app" || kind == "game"; }
+
+/// The form as `frog new --from-json` reads it: only what this kind asks, as the wizard does.
+export fun specOf(f: Form): String {
+    var out = "{\"name\":" + json.quote(f.name.trim()) + ",\"kind\":" + json.quote(f.kind);
+    if (f.kind == "language") {
+        out = out + ",\"targets\":[\"vm\"]";
+        if (f.extension != "") { out = out + ",\"extension\":" + json.quote(f.extension); }
+    } else if (f.kind == "pack") {
+        out = out + ",\"targets\":[\"vm\"],\"ui\":false,\"platforms\":[],\"forbid\":[]";
+        out = out + ",\"dependencies\":" + quoteList(parts(f.packages));
+    } else {
+        out = out + ",\"targets\":" + quoteList(f.targets);
+        var ui = "false";
+        if (asksWindow(f.kind) && f.ui) { ui = "true"; }
+        out = out + ",\"ui\":" + ui;
+        out = out + ",\"platforms\":" + quoteList(f.platforms) + ",\"forbid\":" + quoteList(f.forbid);
+        out = out + ",\"dependencies\":" + quoteList(parts(f.packages));
+    }
+    if (f.license == "none") {
+        out = out + ",\"license\":null";
+    } else {
+        out = out + ",\"license\":" + json.quote(f.license);
+    }
+    if (f.description.trim() != "") { out = out + ",\"description\":" + json.quote(f.description.trim()); }
+    return out + "}";
+}
+
+fun shellWord(text: String): String {
+    var plain = text != "";
+    var quoted = "";
+    var i = 0;
+    while (i < text.length) {
+        const c = text.substring(i, 1);
+        if (!isLower(c.toLower()) && !isDigit(c) && !"_-.@^~,".contains(c)) { plain = false; }
+        if (c == "\"") { quoted = quoted + "\\\""; } else { quoted = quoted + c; }
+        i = i + 1;
+    }
+    if (plain) { return text; }
+    return "\"" + quoted + "\"";
+}
+
+/// The `frog new` command line that makes the same project without questions (the wizard's summary line).
+export fun commandLineOf(f: Form): String {
+    const name = f.name.trim();
+    var line = "frog new " + name;
+    if (f.kind != "app") { line = line + " --kind " + f.kind; }
+    if (f.kind == "language") {
+        if (f.extension != "" && f.extension != "." + shortName(name)) { line = line + " --extension " + f.extension; }
+    } else if (f.kind == "pack") {
+        for (d in parts(f.packages)) { line = line + " --dep " + shellWord(d); }
+    } else {
+        var defaultTarget = "vm";
+        if (f.kind == "site") { defaultTarget = "web"; }
+        if (joinedBy(f.targets, ",") != defaultTarget) { line = line + " --targets " + joinedBy(f.targets, ","); }
+        if (asksWindow(f.kind) && f.ui) { line = line + " --ui"; }
+        if (f.platforms.length > 0) { line = line + " --platforms " + joinedBy(f.platforms, ","); }
+        if (f.forbid.length > 0) { line = line + " --forbid " + joinedBy(f.forbid, ","); }
+        for (d in parts(f.packages)) { line = line + " --dep " + shellWord(d); }
+    }
+    if (f.license != "MIT") { line = line + " --license " + f.license; }
+    if (f.description.trim() != "") { line = line + " --description " + shellWord(f.description.trim()); }
+    return line;
+}

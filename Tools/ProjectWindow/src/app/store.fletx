@@ -1,0 +1,228 @@
+/// The project window's state and the calls that ask frog (std.project). The views draw what the store holds and call
+/// its actions; frog decides: every check that matters is frog's, the window only shows what it says.
+include std.dom;
+include std.project as project;
+include model as m;
+import model.{Choice, Form, Setting};
+
+store {
+    mode: String = ""
+    directory: String = ""
+    folder: String = ""
+    kinds: List<Choice> = []
+    targetChoices: List<Choice> = []
+    platformChoices: List<Choice> = []
+    forbidChoices: List<Choice> = []
+    licenseChoices: List<Choice> = []
+    name: String = "my_project"
+    kind: String = "app"
+    description: String = ""
+    extension: String = ""
+    targets: List<String> = ["vm"]
+    ui: Bool = false
+    platforms: List<String> = []
+    forbid: List<String> = []
+    license: String = "MIT"
+    packages: String = ""
+    manifest: String = ""
+    sections: List<String> = []
+    settings: List<Setting> = []
+    section: String = "general"
+    advanced: Bool = false
+    drafts: Map<String, String> = {}
+    generation: Int = 0
+    busy: Bool = false
+    error: String = ""
+    notice: String = ""
+}
+
+// ---- The start. ----
+
+/// Asks frog where the window is and what it is for, then the schema (and the project's settings to edit them).
+export fun begin() {
+    if (!project.available()) {
+        setError("This window is opened by frog: run frog new --gui or frog config --gui.");
+        return;
+    }
+    const here = project.context();
+    setDirectory(here.directory);
+    setFolder(here.folder);
+    const schema = project.schema();
+    if (schema.exit != 0) {
+        setError(failureOf(schema.error, schema.output));
+        return;
+    }
+    const read = m.readSchema(schema.output);
+    setKinds(read.kinds);
+    for (s in read.settings) {
+        const choices = s.choices;
+        if (choices != null) {
+            if (s.id == "targets") { setTargetChoices(choices); }
+            if (s.id == "platforms") { setPlatformChoices(choices); }
+            if (s.id == "forbid") {
+                // The wizard offers the first five (net, fs, process, env, ffi); frog config edits them all.
+                var first: List<Choice> = [];
+                for (c in choices) {
+                    if (first.length < 5) { first.add(c); }
+                }
+                setForbidChoices(first);
+            }
+            if (s.id == "license") {
+                var all: List<Choice> = [];
+                for (c in choices) { all.add(c); }
+                all.add(Choice(value: "none", label: "None", help: "no license line: not publishable"));
+                setLicenseChoices(all);
+            }
+        }
+    }
+    if (here.name != "") { setName(here.name); }
+    setMode(here.mode);
+    if (here.mode == "config") { reload(); }
+}
+
+fun failureOf(error: String, output: String): String {
+    const e = error.trim();
+    if (e != "") { return e; }
+    const o = output.trim();
+    if (o != "") { return o; }
+    return "frog failed without saying why.";
+}
+
+// ---- A new project. ----
+
+/// The form's answers.
+export fun form(): Form {
+    return Form(name: name(), kind: kind(), description: description(), extension: extension(), targets: targets(),
+        ui: ui(), platforms: platforms(), forbid: forbid(), license: license(), packages: packages());
+}
+
+/// Picks a kind; a web site runs on the web by default, as in the wizard.
+export fun pickKind(k: String) {
+    const before = kind();
+    setKind(k);
+    if (k == "site" && m.joined(targets()) == "vm") { setTargets(["web"]); }
+    if (before == "site" && k != "site" && m.joined(targets()) == "web") { setTargets(["vm"]); }
+    setError("");
+}
+
+export fun toggleTarget(v: String) { setTargets(m.toggled(targets(), v, targetChoices())); }
+
+export fun togglePlatform(v: String) { setPlatforms(m.toggled(platforms(), v, platformChoices())); }
+
+export fun toggleForbid(v: String) { setForbid(m.toggled(forbid(), v, forbidChoices())); }
+
+/// Has frog create the project (frog new --from-json); the window closes when it did.
+export fun create() {
+    const problem = m.formProblem(form());
+    if (problem != "") {
+        setError(problem);
+        return;
+    }
+    setError("");
+    setBusy(true);
+    const done = project.create(m.specOf(form()));
+    setBusy(false);
+    if (done.exit == 0) {
+        project.close();
+        return;
+    }
+    setError(failureOf(done.error, done.output));
+}
+
+// ---- The settings of a project. ----
+
+/// Reads the project's settings again (frog config list --json); the drafts start from them.
+export fun reload() {
+    const listed = project.settings();
+    if (listed.exit != 0) {
+        setError(failureOf(listed.error, listed.output));
+        return;
+    }
+    show(listed.output);
+}
+
+fun show(stateJson: String) {
+    const state = m.readState(stateJson);
+    setManifest(state.manifest);
+    setSections(state.sections);
+    setSettings(state.settings);
+    var fresh: Map<String, String> = {};
+    for (s in state.settings) { fresh.set(s.id, m.draftOf(s)); }
+    setDrafts(fresh);
+    setGeneration(generation() + 1);
+}
+
+/// A setting's draft (its value until edited).
+export fun draft(id: String): String {
+    if (drafts().containsKey(id)) { return drafts()[id]; }
+    return "";
+}
+
+/// Edits a setting's draft.
+export fun edit(id: String, text: String) {
+    var next: Map<String, String> = {};
+    for (s in settings()) { next.set(s.id, draft(s.id)); }
+    next.set(id, text);
+    setDrafts(next);
+    setNotice("");
+}
+
+/// Toggles an item of a setting with choices.
+export fun toggleItem(s: Setting, value: String) {
+    var order: List<Choice> = [];
+    const choices = s.choices;
+    if (choices != null) { order = choices; }
+    edit(s.id, m.joined(m.toggled(m.parts(draft(s.id)), value, order)));
+}
+
+/// The settings the side bar's section shows (the advanced ones when asked, never those this project cannot have).
+export fun shown(): List<Setting> {
+    var out: List<Setting> = [];
+    for (s in settings()) {
+        if (s.section == section() && s.available && (advanced() || !s.advanced)) { out.add(s); }
+    }
+    return out;
+}
+
+/// How many settings the drafts change.
+export fun changes(): Int { return m.changeCount(settings(), drafts()); }
+
+/// Puts back the values read.
+export fun revert() {
+    var fresh: Map<String, String> = {};
+    for (s in settings()) { fresh.set(s.id, m.draftOf(s)); }
+    setDrafts(fresh);
+    setGeneration(generation() + 1);
+    setError("");
+    setNotice("");
+}
+
+fun changesSetting(s: Setting): Bool { return drafts().containsKey(s.id) && m.changeOf(s, draft(s.id)) != ""; }
+
+/// Has frog apply the changes (frog config apply --json), then shows the project as frog wrote it.
+export fun save() {
+    for (s in settings()) {
+        if (s.kind == "map" && changesSetting(s)) {
+            const problem = m.mapProblem(draft(s.id));
+            if (problem != "") {
+                setError(s.label + ": " + problem);
+                return;
+            }
+        }
+    }
+    const n = changes();
+    if (n == 0) { return; }
+    setError("");
+    setBusy(true);
+    const done = project.apply(m.changesOf(settings(), drafts()));
+    setBusy(false);
+    if (done.exit != 0) {
+        setError(failureOf(done.error, done.output));
+        return;
+    }
+    show(done.output);
+    if (n == 1) { setNotice("1 setting saved."); } else { setNotice(str(n) + " settings saved."); }
+}
+
+/// Closes the window: frog then says what was done.
+export fun close() { project.close(); }

@@ -1,0 +1,148 @@
+/// A project's settings (frog config): its sections at the left, their settings at the right, each edited as its kind
+/// asks (a line of text, one choice, several, a list or a map written name@range). Saved together by frog.
+include std.dom;
+include std.ui;
+include "../../styles/project.moss" as s;
+include app.store as st;
+include model as m;
+import model.{Choice, Setting};
+
+fun valueOf(e: Event): String {
+    const target = e.target;
+    if (target == null) { return ""; }
+    const el: Element = target;
+    return el.value;
+}
+
+fun sectionLabel(section: String): String {
+    if (section == "") { return ""; }
+    return section.substring(0, 1).toUpper() + section.substring(1, section.length - 1);
+}
+
+fun SectionButton(section: String): Node {
+    return <button type="button" class={s.sectionButton(lit: st.section() == section)} aria-current={st.section() == section} onClick={fun(e: Event) { st.setSection(section); }}>{sectionLabel(section)}</button>;
+}
+
+fun choicesOf(x: Setting): List<Choice> {
+    const choices = x.choices;
+    if (choices == null) {
+        const none: List<Choice> = [];
+        return none;
+    }
+    return choices;
+}
+
+fun OneChip(x: Setting, c: Choice): Node {
+    return <button type="button" class={s.chip(lit: st.draft(x.id) == c.value)} aria-pressed={st.draft(x.id) == c.value} onClick={fun(e: Event) {
+        if (st.draft(x.id) == c.value) { st.edit(x.id, ""); } else { st.edit(x.id, c.value); }
+    }}>{c.label}</button>;
+}
+
+fun ManyChip(x: Setting, c: Choice): Node {
+    return <button type="button" class={s.chip(lit: m.has(m.parts(st.draft(x.id)), c.value))} aria-pressed={m.has(m.parts(st.draft(x.id)), c.value)} onClick={fun(e: Event) { st.toggleItem(x, c.value); }}>{c.label}</button>;
+}
+
+fun placeholderOf(x: Setting): String {
+    if (x.kind == "map") { return "name@range, separated by commas"; }
+    if (x.kind == "list" || x.kind == "choices") { return "separated by commas"; }
+    return "not set";
+}
+
+fun TextEditor(x: Setting): Node {
+    const initial = st.draft(x.id);
+    return <input id={"setting-" + x.id} class={s.input(bad: x.kind == "map" && m.mapProblem(st.draft(x.id)) != "")} type="text" autocomplete="off" placeholder={placeholderOf(x)} value={initial} disabled={!m.editable(x)} onInput={fun(e: Event) { st.edit(x.id, valueOf(e)); }}/>;
+}
+
+fun Chips(x: Setting): Node {
+    return <div class={s.chips} role="group" aria-label={x.label}>
+        {for (c in choicesOf(x)) key(c.value) <OneChip x={x} c={c}/>}
+    </div>;
+}
+
+fun ManyChips(x: Setting): Node {
+    return <div class={s.chips} role="group" aria-label={x.label}>
+        {for (c in choicesOf(x)) key(c.value) <ManyChip x={x} c={c}/>}
+    </div>;
+}
+
+fun usesChips(x: Setting): Bool {
+    return (x.kind == "choice" || x.kind == "choices") && choicesOf(x).length > 0 && choicesOf(x).length <= 12;
+}
+
+fun changedOf(x: Setting): Bool { return m.changeOf(x, st.draft(x.id)) != ""; }
+
+fun helpOf(x: Setting): String {
+    if (!m.editable(x)) { return x.help + " Added with frog config add " + x.id + " in the terminal."; }
+    return x.help;
+}
+
+fun SettingRow(x: Setting, first: Bool): Node {
+    return <div class={s.settingRow(first: first)}>
+        <div class={s.settingHead}>
+            <label class={s.rowLabel} for={"setting-" + x.id}>{x.label}</label>
+            <span class={s.settingId}>{x.id}</span>
+            {if (changedOf(x)) <span class={s.changed}>Changed</span>}
+        </div>
+        <div class={s.rowControl}>
+            {if (x.kind == "choice" && usesChips(x)) <Chips x={x}/>}
+            {if (x.kind == "choices" && usesChips(x)) <ManyChips x={x}/>}
+            {if (!usesChips(x) || (x.kind == "choice" && x.openChoices)) <TextEditor x={x}/>}
+            <span class={s.hint(bad: x.kind == "map" && m.mapProblem(st.draft(x.id)) != "")}>{helpOf(x)}</span>
+        </div>
+    </div>;
+}
+
+fun rowKey(x: Setting): String { return x.id + "#" + str(st.generation()); }
+
+fun isFirst(x: Setting): Bool {
+    const shown = st.shown();
+    return shown.length > 0 && shown[0].id == x.id;
+}
+
+/// The sections and the settings of the one picked.
+export fun SettingsView(): Node {
+    return <div class={s.split}>
+        <nav class={s.sidebar} aria-label="Sections">
+            <span class={s.sidebarTitle}>Sections</span>
+            {for (section in st.sections()) key(section) <SectionButton section={section}/>}
+            <div class={s.sidebarFoot}>
+                <span>Advanced</span>
+                <button type="button" role="switch" aria-checked={st.advanced()} aria-label="Show the advanced settings" class={s.switch(lit: st.advanced())} onClick={fun(e: Event) { st.setAdvanced(!st.advanced()); }}><span class={s.knob}></span></button>
+            </div>
+        </nav>
+        <div class={s.scroll}>
+            <div class={s.column}>
+                <section class={s.card}>
+                    <div class={s.cardHead}>
+                        <h2 class={s.cardTitle}>{sectionLabel(st.section())}</h2>
+                        <p class={s.cardLead}>Saved to the project by frog config, as in the terminal.</p>
+                    </div>
+                    <div class={s.cardBody}>
+                        <div>
+                            {for (x in st.shown()) key(rowKey(x)) <SettingRow x={x} first={isFirst(x)}/>}
+                            {if (st.shown().length == 0) <p class={s.empty}>Nothing here: the advanced settings are behind the switch at the bottom left.</p>}
+                        </div>
+                    </div>
+                </section>
+            </div>
+        </div>
+    </div>;
+}
+fun statusText(): String {
+    if (st.busy()) { return "frog is saving…"; }
+    if (st.notice() != "") { return st.notice(); }
+    const n = st.changes();
+    if (n == 0) { return "No change."; }
+    if (n == 1) { return "1 change, not saved yet."; }
+    return str(n) + " changes, not saved yet.";
+}
+
+/// The bar at the bottom: the changes, Revert, Save and Close.
+export fun SettingsFooter(): Node {
+    return <footer class={s.footer}>
+        <span class={s.status(good: st.notice() != "")} role="status">{statusText()}</span>
+        <button type="button" class={s.button} disabled={st.changes() == 0} onClick={fun(e: Event) { st.revert(); }}>Revert</button>
+        <button type="button" class={s.button} onClick={fun(e: Event) { st.close(); }}>Close</button>
+        <button id="save" type="button" class={s.button(primary: true)} disabled={st.changes() == 0 || st.busy()} onClick={fun(e: Event) { st.save(); }}>Save</button>
+    </footer>;
+}
