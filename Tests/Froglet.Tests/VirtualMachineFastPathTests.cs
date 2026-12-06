@@ -351,6 +351,38 @@ public sealed class VirtualMachineFastPathTests
             """
         },
         {
+            "add and length on lists, strings and maps, one site meeting several kinds",
+            """
+            fun sizeOf(value: Any): Int {
+                return value.length;
+            }
+
+            fun kernel(iterations: Int): Int {
+                List<Int> numbers = [];
+                List<String> words = [];
+                List<Any> mixed = [];
+                Map<String, Int> seen = Map<String, Int>();
+                Int checksum = 0;
+                Int index = 0;
+                while (index < iterations) {
+                    numbers.add(index * 3);
+                    words.add("w" + str(index));
+                    mixed.add(index);
+                    mixed.add("m");
+                    seen["k" + str(index % 4)] = index;
+                    checksum += numbers.length + words.length * 2 + mixed.length * 3 + seen.length * 5;
+                    checksum += words[index].length + "abc".length;
+                    checksum += sizeOf(numbers) + sizeOf(words[0]) + sizeOf(seen);
+                    index += 1;
+                }
+                Any notSized = checksum;
+                return checksum + sizeOf(mixed) + sizeOf(notSized);
+            }
+
+            Int checksum = kernel(7);
+            """
+        },
+        {
             "lists, maps and iteration",
             """
             fun kernel(iterations: Int): Int {
