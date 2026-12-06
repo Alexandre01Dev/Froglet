@@ -66,17 +66,35 @@ public static class FrogToolPolicy
         return "sha256:" + Convert.ToHexStringLower(total.GetHashAndReset());
     }
 
-    /// <summary>The native files of an installed tool: path relative to the tool, size, SHA-256 (hex).</summary>
+    /// <summary>
+    /// The native libraries of an installed tool, as the consent shows them: path relative to the tool, size, SHA-256
+    /// (hex). Those the install mapped for this platform (shipped in a package, downloaded or built), then any other
+    /// file of <c>.frog/native</c> but its index.
+    /// </summary>
     public static IReadOnlyList<(string Path, long Size, string Sha256)> NativeFiles(string toolFolder)
     {
-        string native = Path.Combine(toolFolder, FletPackageLayout.StateDirectory, FrogNativeInstaller.NativeDirectoryName);
-        if (!Directory.Exists(native))
-            return [];
-        List<(string, long, string)> files = [];
-        foreach (string path in Directory.EnumerateFiles(native, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+        ArgumentNullException.ThrowIfNull(toolFolder);
+        SortedSet<string> relatives = new(StringComparer.Ordinal);
+        foreach (string relative in FrogNativeInstaller.IndexedFiles(toolFolder))
         {
-            using FileStream stream = File.OpenRead(path);
-            files.Add((Relative(toolFolder, path), stream.Length, Convert.ToHexStringLower(SHA256.HashData(stream))));
+            if (File.Exists(Path.Combine(toolFolder, relative)))
+                relatives.Add(relative);
+        }
+        string native = Path.Combine(toolFolder, FletPackageLayout.StateDirectory, FrogNativeInstaller.NativeDirectoryName);
+        string index = Path.Combine(native, FrogNativeInstaller.IndexFileName);
+        if (Directory.Exists(native))
+        {
+            foreach (string path in Directory.EnumerateFiles(native, "*", SearchOption.AllDirectories))
+            {
+                if (!string.Equals(path, index, StringComparison.Ordinal))
+                    relatives.Add(Relative(toolFolder, path));
+            }
+        }
+        List<(string, long, string)> files = [];
+        foreach (string relative in relatives)
+        {
+            using FileStream stream = File.OpenRead(Path.Combine(toolFolder, relative));
+            files.Add((relative, stream.Length, Convert.ToHexStringLower(SHA256.HashData(stream))));
         }
         return files;
     }

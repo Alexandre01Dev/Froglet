@@ -649,6 +649,18 @@ public sealed class FrogNativeInstaller
     }
 
     /// <summary>
+    /// The library files the last install mapped for this platform (<c>.frog/native/index.json</c>), relative to the
+    /// project with <c>/</c>: shipped in a package, downloaded or built. Only paths inside the project's <c>.frog</c>.
+    /// </summary>
+    public static IReadOnlyList<string> IndexedFiles(string projectDirectory)
+    {
+        NativeIndex? index = NativeIndex.Read(projectDirectory);
+        if (index is null || index.Platform != FletNativeLibrary.CurrentPlatform)
+            return [];
+        return index.Libraries.Select(entry => entry.Path).Distinct(StringComparer.Ordinal).ToArray();
+    }
+
+    /// <summary>
     /// Whether the project (or one of its unpacked packages) declares native libraries to download or build that the
     /// last install did not put in place for this platform — the cheap check <c>frog run</c> makes before running.
     /// </summary>

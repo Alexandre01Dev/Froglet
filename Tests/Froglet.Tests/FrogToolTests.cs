@@ -537,6 +537,19 @@ public sealed class FrogToolTests : IDisposable
         string withNative = FrogToolPolicy.Fingerprint(folder);
         Assert.NotEqual(plan.Fingerprint, withNative);
         Assert.Equal([(".frog/native/libalice.so", 3L)], FrogToolPolicy.NativeFiles(folder).Select(file => (file.Path, file.Size)));
+        // A library shipped in a package is shown by the index that maps it; the index itself is not a library.
+        string shipped = Path.Combine(FletPackageLayout.PackageDirectory(folder, "alice.native"), "native", "alice.dll");
+        Directory.CreateDirectory(Path.GetDirectoryName(shipped)!);
+        File.WriteAllBytes(shipped, [9, 9, 9, 9]);
+        string shippedPath = Path.GetRelativePath(folder, shipped).Replace('\\', '/');
+        File.WriteAllText(Path.Combine(native, FrogNativeInstaller.IndexFileName),
+            "{\"formatVersion\": 1, \"platform\": \"" + FletNativeLibrary.CurrentPlatform + "\", \"fromSource\": false, \"libraries\": [" +
+            "{\"owner\": \"alice.native\", \"library\": \"alice\", \"origin\": \"shipped\", \"path\": \"" + shippedPath +
+            "\", \"stamp\": \"shipped:x\", \"inputs\": \"x\"}]}");
+        Assert.Equal([(".frog/native/libalice.so", 3L), (shippedPath, 4L)],
+            FrogToolPolicy.NativeFiles(folder).Select(file => (file.Path, file.Size)));
+        File.Delete(Path.Combine(native, FrogNativeInstaller.IndexFileName));
+        File.Delete(shipped);
         File.WriteAllBytes(Path.Combine(native, "libalice.so"), [1, 2, 4]);
         Assert.NotEqual(withNative, FrogToolPolicy.Fingerprint(folder));
         string beforeSource = FrogToolPolicy.Fingerprint(folder);
