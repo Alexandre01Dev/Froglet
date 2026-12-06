@@ -268,4 +268,173 @@ public sealed class FrogFactsTests : IDisposable
         Assert.Equal(module, FrogFacts.ModuleName(relative));
         Assert.Equal(package, FrogFacts.PackageOf(relative));
     }
+
+    [Theory]
+    [InlineData("tools/build", "tools.build")]
+    [InlineData(".frog/packages/alice.text", ".frog.packages.alice.text")]
+    public void A_path_without_the_flet_suffix_or_a_package_folder_keeps_its_whole_name(string relative, string module)
+    {
+        Assert.Equal(module, FrogFacts.ModuleName(relative));
+        Assert.Null(FrogFacts.PackageOf(relative));
+    }
+
+    [Fact]
+    public void Every_kind_of_declaration_has_its_one_line_signature()
+    {
+        Write("kinds.flet", """
+            /// Something with a name.
+            export interface Named {
+                fun name(): String
+            }
+
+            ///tight
+            ///  indented
+            record Point { x: Int, y: Int }
+
+            enum Color { Red, Green }
+
+            type UserId = Int
+
+            extern "z" {
+                fun crc32(crc: Int, length: Int): Int
+                fun adler(a: Int): Int as "adler32"
+            }
+
+            extern "m" fun cosine(x: Float): Float as "cos"
+
+            fun  spread(first:   Int,  second: Int):   Int   {
+                return first + second
+            }
+            """);
+        FrogFactFile kinds = FrogFacts.Collect(_root, [Path.Combine(_root, "kinds.flet")], Host, compile: false).Single();
+        FrogFactDeclaration Get(string id) => kinds.Declarations.Single(declaration => declaration.Id == "kinds.flet#" + id);
+
+        // The opening `///` lines run into a declaration: they are its doc, not the file's.
+        Assert.Null(kinds.Doc);
+        Assert.Equal(("interface", "export interface Named", "Something with a name.", true, 2, 4),
+            (Get("Named").Kind, Get("Named").Signature, Get("Named").Doc, Get("Named").Exported, Get("Named").Line, Get("Named").EndLine));
+        // A member follows its type's export without writing it.
+        Assert.Equal(("method", "Named", "fun name(): String", true),
+            (Get("Named.name").Kind, Get("Named.name").Container, Get("Named.name").Signature, Get("Named.name").Exported));
+        Assert.Equal(("record", "record Point", "tight\n indented", false),
+            (Get("Point").Kind, Get("Point").Signature, Get("Point").Doc, Get("Point").Exported));
+        Assert.Equal(("enum", "enum Color", (string?)null), (Get("Color").Kind, Get("Color").Signature, Get("Color").Doc));
+        Assert.Equal(("type", "type UserId = Int"), (Get("UserId").Kind, Get("UserId").Signature));
+        Assert.Equal(("extern", "z", "crc32", "fun crc32(crc: Int, length: Int): Int"),
+            (Get("crc32").Kind, Get("crc32").ExternLibrary, Get("crc32").ExternSymbol, Get("crc32").Signature));
+        Assert.Equal(("z", "adler32"), (Get("adler").ExternLibrary, Get("adler").ExternSymbol));
+        Assert.Equal(("extern", "m", "cos"), (Get("cosine").Kind, Get("cosine").ExternLibrary, Get("cosine").ExternSymbol));
+        Assert.Null(Get("cosine").CPrototype);
+        Assert.Equal(("fun spread(first: Int, second: Int): Int", 21, 23),
+            (Get("spread").Signature, Get("spread").Line, Get("spread").EndLine));
+    }
+
+    [Fact]
+    public void A_file_doc_ends_at_a_blank_line_or_the_end_and_a_long_signature_is_cut()
+    {
+        string parameters = string.Join(", ", Enumerable.Range(0, 60).Select(index => $"p{index:00}: Int"));
+        Write("long.flet", $"///Tight file doc.\n/// Second line.\n\nfun big({parameters}): Int {{\n    return 0\n}}\n");
+        Write("only.flet", "/// Only a comment.\n");
+        Write("bare.flet", "/// No newline at the end.");
+        IReadOnlyList<FrogFactFile> facts = FrogFacts.Collect(_root,
+            [Path.Combine(_root, "long.flet"), Path.Combine(_root, "only.flet"), Path.Combine(_root, "bare.flet")], Host, compile: false);
+
+        Assert.Equal("Tight file doc.\nSecond line.", facts[0].Doc);
+        FrogFactDeclaration big = Assert.Single(facts[0].Declarations);
+        Assert.Null(big.Doc);
+        Assert.Equal(501, big.Signature.Length);
+        Assert.EndsWith("…", big.Signature, StringComparison.Ordinal);
+        Assert.StartsWith("fun big(p00: Int, p01: Int", big.Signature, StringComparison.Ordinal);
+        // The end of the file closes a doc as a blank line does.
+        Assert.Equal("Only a comment.", facts[1].Doc);
+        Assert.Equal("No newline at the end.", facts[2].Doc);
+    }
+
+    [Fact]
+    public void A_use_on_a_line_a_type_and_its_member_share_belongs_to_the_member()
+    {
+        Write("project.pad", "project {\n    include std\n}\n");
+        Write("one.flet", "fun g(): Int {\n    return 1\n}\nclass A { fun f(): Int { return g() } }\nprint(A().f())\n");
+        FrogFactFile one = Collect("one.flet").Single();
+        Assert.True(one.Compiled, one.Diagnostic);
+        Assert.Contains(one.Uses, use => use is { From: "one.flet#A.f", To: "one.flet#g", Kind: "call", Line: 4 });
+    }
+
+    [Fact]
+    public void Includes_by_path_by_package_and_to_nothing()
+    {
+        Write("project.pad", "project {\n    include std\n}\n");
+        Write("lib/util.flet", "export fun one(): Int {\n    return 1\n}\n");
+        Write("lib/near.flet", "export fun two(): Int {\n    return 2\n}\n");
+        Write(".frog/packages/alice.text/alice.text.flet", "export fun shout(s: String): String {\n    return s\n}\n");
+        Write(".frog/packages/alice.text.extra/extra.flet", "export fun more(s: String): String {\n    return s\n}\n");
+        Write("lib/app.flet", """
+            include "util.flet" as u;
+            include "../lib/near.flet";
+            include "missing/file.flet" as m;
+            include alice.text as text;
+            include alice.text.extra as extra;
+            include near as sibling;
+            include bob.nothing as nothing;
+            """);
+        FrogFactFile app = FrogFacts.Collect(_root, [Path.Combine(_root, "lib/app.flet")], Host, compile: false).Single();
+        Assert.Equal(
+        [
+            new FrogFactImport("util.flet", "u", 1, "lib/util.flet", false),
+            new FrogFactImport("../lib/near.flet", null, 2, "lib/near.flet", false),
+            new FrogFactImport("missing/file.flet", "m", 3, null, false),
+            new FrogFactImport("alice.text", "text", 4, ".frog/packages/alice.text/alice.text.flet", false),
+            new FrogFactImport("alice.text.extra", "extra", 5, ".frog/packages/alice.text.extra/extra.flet", false),
+            new FrogFactImport("near", "sibling", 6, "lib/near.flet", false),
+            new FrogFactImport("bob.nothing", "nothing", 7, null, false),
+        ], app.Imports);
+    }
+
+    [Fact]
+    public void Paths_relative_to_the_root()
+    {
+        string parent = Path.GetDirectoryName(_root)!;
+        Assert.Null(FrogFacts.Relative(_root, _root));
+        Assert.Null(FrogFacts.Relative(_root, parent));
+        Assert.Null(FrogFacts.Relative(_root, Path.Combine(parent, "x.flet")));
+        Assert.Equal("..notes.flet", FrogFacts.Relative(_root, Path.Combine(_root, "..notes.flet")));
+        Assert.Equal("a/b.flet", FrogFacts.Relative(_root, Path.Combine(_root, "a", "b.flet")));
+    }
+
+    [Fact]
+    public void Json_writes_the_optional_fields_when_they_are_known()
+    {
+        Write("project.pad", "project {\n    include std\n}\n");
+        Write(".frog/packages/alice.text/text.flet", "/// Text helpers.\n\nexport class Box {\n    fun open(): Int {\n        return 1\n    }\n}\n");
+        Write("broken.flet", "include alice.text as text;\nfun bad(): Int {\n    return missing()\n}\n");
+        Write("native.flet", "extern \"m\" fun cosine(x: Float): Float as \"cos\"\n");
+        IReadOnlyList<FrogFactFile> facts = FrogFacts.Collect(_root,
+            [Path.Combine(_root, ".frog/packages/alice.text/text.flet"), Path.Combine(_root, "broken.flet"), Path.Combine(_root, "native.flet")],
+            Host, compile: false);
+        facts[1].Diagnostic = "it does not compile";
+        using MemoryStream stream = new();
+        FrogFacts.Write(stream, _root, "9.9.9", facts);
+        using JsonDocument json = JsonDocument.Parse(stream.ToArray());
+        JsonElement[] files = json.RootElement.GetProperty("files").EnumerateArray().ToArray();
+
+        JsonElement package = files[0];
+        Assert.Equal(["path", "sha256", "module", "package", "compiled", "doc", "declarations", "imports", "uses"],
+            package.EnumerateObject().Select(property => property.Name));
+        Assert.Equal(("alice.text", "alice.text", "Text helpers."),
+            (package.GetProperty("module").GetString(), package.GetProperty("package").GetString(), package.GetProperty("doc").GetString()));
+        JsonElement open = package.GetProperty("declarations")[1];
+        Assert.Equal(("Box", "fun open(): Int"), (open.GetProperty("container").GetString(), open.GetProperty("signature").GetString()));
+        Assert.Equal((4, 6, true), (open.GetProperty("line").GetInt32(), open.GetProperty("endLine").GetInt32(), open.GetProperty("exported").GetBoolean()));
+
+        JsonElement broken = files[1];
+        Assert.Equal("it does not compile", broken.GetProperty("diagnostic").GetString());
+        Assert.False(broken.GetProperty("compiled").GetBoolean());
+        JsonElement import = broken.GetProperty("imports")[0];
+        Assert.Equal(["module", "alias", "line", "file", "host"], import.EnumerateObject().Select(property => property.Name));
+        Assert.Equal(("alice.text", "text", 1), (import.GetProperty("module").GetString(), import.GetProperty("alias").GetString(), import.GetProperty("line").GetInt32()));
+
+        JsonElement external = files[2].GetProperty("declarations")[0].GetProperty("extern");
+        Assert.Equal(["library", "symbol"], external.EnumerateObject().Select(property => property.Name));
+        Assert.Equal("cos", external.GetProperty("symbol").GetString());
+    }
 }

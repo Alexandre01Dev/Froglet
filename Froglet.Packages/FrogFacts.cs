@@ -439,7 +439,9 @@ public static class FrogFacts
     public static string? Relative(string root, string full)
     {
         string relative = Path.GetRelativePath(root, full);
-        if (relative == "." || relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative))
+        // ".." alone or as the first segment is outside; "..notes.flet" is a file of the root.
+        if (relative is "." or ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
+            relative.StartsWith(".." + Path.AltDirectorySeparatorChar, StringComparison.Ordinal) || Path.IsPathRooted(relative))
             return null;
         return relative.Replace('\\', '/');
     }
@@ -513,7 +515,8 @@ public static class FrogFacts
             {
                 if (line < declaration.Line || line > declaration.EndLine)
                     continue;
-                if (best is null || declaration.EndLine - declaration.Line < best.EndLine - best.Line)
+                // On a tie (a type and its member on one line) the later, nested one wins.
+                if (best is null || declaration.EndLine - declaration.Line <= best.EndLine - best.Line)
                     best = declaration;
             }
             return best?.Id ?? _relative + "#";
@@ -622,7 +625,8 @@ public static class FrogFacts
                     break;
                 lines.Add(StripOne(content[3..]));
             }
-            if (lines.Count == 0 || index >= text.LineCount || LineText(text, index).Trim().Length != 0)
+            // A blank line or the end of the file closes it; a declaration right below takes it as its own doc.
+            if (lines.Count == 0 || index < text.LineCount && LineText(text, index).Trim().Length != 0)
                 return null;
             return string.Join('\n', lines);
         }
