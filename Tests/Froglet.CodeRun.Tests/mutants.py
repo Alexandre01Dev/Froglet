@@ -10,6 +10,7 @@ must fail for every one ("killed"). A mutant that survives is a guard no test ho
 Each file is restored after its mutant, whatever happens. The report goes to stdout and mutants-report.txt.
 """
 import pathlib
+import signal
 import subprocess
 import sys
 import time
@@ -89,11 +90,19 @@ MUTANTS = [
 ]
 
 
-def run(command):
-    return subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
+def run(command, timeout=None):
+    return subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=timeout)
+
+
+# A mutant that removes a budget turns a test's endless loop into a hang: the test host is stopped after this long
+# (the run then fails, and the mutant is killed), and the whole run after twice as long.
+HANG_SECONDS = 120
 
 
 def main():
+    # Stopped (tmux closed, Ctrl+C), the file under mutation is still restored by the finally below.
+    for stop in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(stop, lambda *_: sys.exit(130))
     wanted = set(sys.argv[1:])
     report = []
     built = set()
@@ -115,10 +124,14 @@ def main():
             if build.returncode != 0:
                 verdict = "killed (does not compile)"
             else:
-                arguments = ["dotnet", "test", tests, "--no-build", "-nologo"] + (["--filter", test_filter] if test_filter else [])
-                test = run(arguments)
-                verdict = "killed" if test.returncode != 0 else "SURVIVED"
-                if test.returncode != 0:
+                arguments = ["dotnet", "test", tests, "--no-build", "-nologo", "--blame-hang-timeout", f"{HANG_SECONDS}s"] + \
+                    (["--filter", test_filter] if test_filter else [])
+                try:
+                    test = run(arguments, timeout=4 * HANG_SECONDS)
+                except subprocess.TimeoutExpired:
+                    test = None
+                verdict = "killed (hangs)" if test is None else "killed" if test.returncode != 0 else "SURVIVED"
+                if test is not None and test.returncode != 0:
                     failed = [line.strip() for line in test.stdout.splitlines() if line.strip().startswith(("Failed ", "Échoué "))]
                     verdict += f" by {len(failed)} test(s): " + "; ".join(
                         line.split(" [")[0].split(" ", 1)[1].split(".")[-1] for line in failed[:3])
