@@ -643,6 +643,16 @@ internal sealed partial class CFunctionEmitter
             if (CValueModel.TryGetMapLayout(module, source.DynamicTypeName) is { } sourceMap &&
                 sourceMap.DefinitionName == expectedMap.DefinitionName)
                 return true;
+            // `Map<K, V>?` narrowed to `Map<K, V>`: held the same way, null or the map, so only null can fail.
+            if (source.DynamicTypeName is { Length: > 1 } nullableName && nullableName.EndsWith('?') &&
+                CValueModel.TryGetMapLayout(module, nullableName[..^1]) is { } nullableMap &&
+                nullableMap.DefinitionName == expectedMap.DefinitionName)
+            {
+                if (!TryPeek(state, depth - 1, out string? map, out reason))
+                    return false;
+                EmitNullContractFailure(map!, expectedName);
+                return true;
+            }
             reason = UnsupportedMap($"a runtime check against '{expectedName}'");
             return false;
         }

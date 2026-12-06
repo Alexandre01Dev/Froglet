@@ -393,7 +393,14 @@ internal sealed partial class CFunctionEmitter
             CValueModel.TryResolveRecordId(module, targetName, out int targetRecord) &&
             sourceRecord == targetRecord && (!sourceName.EndsWith('?') || targetName.EndsWith('?')))
             return false;
-        return !FletTypeFacts.IsTypeAssignableTo(sourceName, targetName);
+        if (FletTypeFacts.IsTypeAssignableTo(sourceName, targetName))
+            return false;
+        // The same two spellings inside a collection: a `Map<String, Diag>?` field read into a parameter whose contract
+        // names `Map<String, (Diag's runtime key)>?`. Compared as written, without the keys.
+        string sourceDisplay = module.GetDisplayTypeName(sourceName);
+        string targetDisplay = module.GetDisplayTypeName(targetName);
+        return (sourceDisplay == sourceName && targetDisplay == targetName) ||
+            !FletTypeFacts.IsTypeAssignableTo(sourceDisplay, targetDisplay);
     }
 
     private bool TryEmitContract(string value, string contract, string code, string message,
