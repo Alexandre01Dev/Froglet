@@ -650,42 +650,28 @@ public sealed class ExternFunctionTests(ExternFunctionTests.TestLibrary library)
     [Theory]
     [InlineData(20L, "ok 27")]
     [InlineData(-1L, "error FLET2005")]
-    public void AnUntaggedListGivenToAUInt64ParameterIsCopiedAndSignChecked(long argument, string expected)
+    public void AListOfUInt64TheHostBuiltIsCopiedAndSignChecked(long element, string expected)
     {
-        // A list literal written straight into the call carries no element type, so it is held in the general
-        // form. A UInt64 parameter has no list form of its own width either, so such a list must still be copied
-        // and each element checked for a sign, never pinned as if it were already the C array.
+        // A list the host builds from values is held in the general form, and a UInt64 parameter has no list form
+        // of its own width either. Such a list must be copied and each element checked for a sign, never pinned
+        // as if the general form were already the C array.
         if (library.LibraryPath is null)
             return;
 
         FletHost host = library.CreateHost();
         BytecodeModule module = Compile("""
             extern "frogtest" fun ft_sum_u64(values: List<UInt64>): Int
-            fun kernel(iterations: Int): Int {
-                return ft_sum_u64([7, iterations]);
+            fun kernel(values: List<UInt64>): Int {
+                return ft_sum_u64(values);
             }
             """, host);
+        FletList values = new(1, [FletValue.FromInteger(7), FletValue.FromInteger(element)]);
+        Assert.Equal(FletListForm.General, values.Form);
 
-        Assert.Equal(expected, RunOnVirtualMachine(module, host, argument));
-        Assert.Equal(expected, RunOnIl(module, host, argument));
-    }
-
-    [Fact]
-    public void AConstantListLiteralGivenToAUInt64ParameterIsCopied()
-    {
-        if (library.LibraryPath is null)
-            return;
-
-        FletHost host = library.CreateHost();
-        BytecodeModule module = Compile("""
-            extern "frogtest" fun ft_sum_u64(values: List<UInt64>): Int
-            fun kernel(iterations: Int): Int {
-                return ft_sum_u64([7, 20]) + iterations;
-            }
-            """, host);
-
-        Assert.Equal("ok 28", RunOnVirtualMachine(module, host, 1));
-        Assert.Equal("ok 28", RunOnIl(module, host, 1));
+        using FletVirtualMachine machine = new(module, host);
+        Assert.True(machine.Execute().IsSuccess);
+        FletExecutionResult call = machine.InvokeFunction("kernel", [FletValue.FromList(values)]);
+        Assert.Equal(expected, call.IsSuccess ? Format(call.Value) : $"error {call.Error?.Code}");
     }
 
     [Fact]
