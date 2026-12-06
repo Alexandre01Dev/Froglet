@@ -856,6 +856,55 @@ public sealed class IlTypedRepresentationTests
         """)]
     public void LocalRecords_AllocateNothingPerIteration(string source) => AssertNoAllocationPerIteration(source);
 
+    [Fact]
+    public void AClassReadAsItsBaseClassKeepsTheModuleRefined() => AssertSameAsVm("""
+        // A subclass returned, passed, stored and cast up to a base class: the generated .NET classes derive as the
+        // Froglet ones do, so each is the same reference, and none may make the module fall back to uniform values.
+        class Node {
+            init() { }
+            fun kind(): Int { return 0; }
+        }
+        class Leaf extends Node {
+            Int value;
+            init(value: Int) { this.value = value; }
+            override fun kind(): Int { return this.value; }
+        }
+        class Branch extends Node {
+            Leaf? left;
+            Node? parent;
+            init(left: Leaf?) { this.left = left; }
+            override fun kind(): Int { return 100; }
+            fun first(): Node {
+                if (this.left == null) { return this; }
+                return this.left as Leaf;
+            }
+        }
+        class Holder {
+            Leaf leaf;
+            init(leaf: Leaf) { this.leaf = leaf; }
+        }
+        fun widen(leaf: Leaf): Node { return leaf; }
+        fun leafValue(leaf: Leaf): Int { return leaf.value; }
+        // Down again where the virtual machine checks a contract: an `is` binding passed on, built into an object
+        // and returned, each as the derived class the binding proved.
+        fun narrowed(node: Node): Int {
+            if (node is Leaf leaf) { return leafValue(leaf) + Holder(leaf).leaf.value; }
+            return -1;
+        }
+        fun asLeaf(node: Node): Leaf {
+            if (node is Leaf leaf) { return leaf; }
+            return Leaf(0);
+        }
+        fun total(node: Node): Int { return node.kind(); }
+        Node stored = Leaf(3);
+        var branch = Branch(Leaf(5));
+        branch.parent = Leaf(11);
+        Node local = branch;
+        print(branch.first().kind(), Branch(null).first().kind(), total(Leaf(7)), widen(Leaf(9)).kind(), stored.kind());
+        print(local.kind(), (branch.parent ?? stored).kind());
+        print(narrowed(Leaf(4)), narrowed(branch), asLeaf(stored).value, asLeaf(branch).value);
+        """);
+
     internal static void AssertSameAsVm(string source)
     {
         (string vmOutput, string? vmCode) = RunVm(source);

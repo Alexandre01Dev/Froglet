@@ -181,6 +181,8 @@ public sealed class FrogletAnalyzer
         Froglet.StandardLibrary.Trace.TraceApi.ModuleName,
         Froglet.StandardLibrary.Platform.StandardPlatformModule.WebHostModule,
         Froglet.StandardLibrary.Platform.StandardPlatformModule.NativeHostModule,
+        Froglet.StandardLibrary.SystemInfo.SystemApi.NativeHostModule,
+        Froglet.StandardLibrary.Mathematics.StandardMathModule.NativeHostModule,
     ];
 
     /// <summary>
@@ -410,7 +412,7 @@ public sealed class FrogletAnalyzer
             document, GroupByFile(document, combined), parse.SyntaxTree, duration, appliedSuppressions);
     }
 
-    private static IReadOnlyDictionary<string, IReadOnlyList<Diagnostic>> GroupByFile(
+    private static Dictionary<string, IReadOnlyList<Diagnostic>> GroupByFile(
         TextDocumentState document,
         IReadOnlyList<Diagnostic> diagnostics)
     {

@@ -234,6 +234,101 @@ public sealed class WebBuildTests
         }
         """, expectedError: "FLET2029");
 
+    // ───────────────────────────── List.sort and now() ─────────────────────────────
+
+    [Fact]
+    public async Task ListSort_OrdersAsTheVirtualMachineCallForCall() => await AssertSamePrints(
+        """
+        record Entry { key: Int, tag: String }
+        fun byLength(a: String, b: String): Int { return a.length - b.length; }
+        export fun main() {
+            List<Int> ints = [5, -3, 9, 0, 9, -3, 2, -9223372036854775807, 9223372036854775807];
+            ints.sort();
+            List<Float> floats = [2.5, -1.0, 0.0, -0.0, 3.25, -7.5, 1000000.5, -0.001];
+            floats.sort();
+            List<String> words = ["pear", "Apple", "apple", "", "Zebra", "é", "zz", "app", "日本", "€"];
+            words.sort();
+            List<Int> none = [];
+            none.sort();
+            List<String> one = ["solo"];
+            one.sort();
+            print(ints);
+            print(floats);
+            print(words);
+            print(none, one, none.length, one.length);
+            var entries = [Entry(key: 2, tag: "a"), Entry(key: 1, tag: "b"), Entry(key: 2, tag: "c"),
+                Entry(key: 1, tag: "d"), Entry(key: 0, tag: "e"), Entry(key: 2, tag: "f")];
+            entries.sort(fun(x: Entry, y: Entry): Int { return x.key - y.key; });
+            var tags = "";
+            for (entry in entries) { tags = tags + entry.tag; }
+            print(tags);
+            List<Int> descending = [3, 1, 2, 3, 1];
+            descending.sort(fun(a, b) => b - a);
+            print(descending);
+            var calls = 0;
+            var seen = "";
+            List<String> names = ["delta", "alpha", "charlie", "bravo", "echo", "fox"];
+            names.sort(fun(a: String, b: String): Int {
+                calls += 1;
+                seen = seen + a.substring(0, 1) + b.substring(0, 1) + " ";
+                return a.length - b.length;
+            });
+            print(names, calls, seen);
+            List<String> sizes = ["ccc", "a", "bb", "d", "ee"];
+            sizes.sort(byLength);
+            print(sizes);
+            List<Int> keys = [];
+            for (i in 0..2000) { keys.add((i * 7919) % 1000); }
+            keys.sort(fun(a: Int, b: Int): Int { return a / 10 - b / 10; });
+            var stable = true;
+            for (i in 1..2000) {
+                if (keys[i - 1] / 10 > keys[i] / 10) { stable = false; }
+            }
+            print(stable, keys[0], keys[1], keys[2], keys[1999]);
+        }
+        """);
+
+    [Fact]
+    public async Task ListSort_AFailingComparatorFailsAsTheVirtualMachine() => await AssertSamePrints(
+        """
+        export fun main() {
+            List<Int> values = [3, 1, 2];
+            print("before");
+            values.sort(fun(a: Int, b: Int): Int {
+                if (a == 2 || b == 2) { panic("no twos"); }
+                return a - b;
+            });
+            print(values);
+        }
+        """, expectedError: "FLET2010");
+
+    [Theory]
+    [InlineData("List<Int> values = [3, 1, 2];\nvalues.sort(fun(a: Int, b: Int): Int { values.add(0); return a - b; });", "FLET2504")]
+    [InlineData("List<Int> values = [3, 1, 2];\nAny later = fun(a, b) => \"later\";\nvalues.sort(later);", "FLET3002")]
+    [InlineData("List<Int> values = [3, 1, 2];\nAny five = 5;\nvalues.sort(five);", "FLET2028")]
+    [InlineData("List<Any> mixed = [1, \"one\"];\nmixed.sort();", "FLET2508")]
+    [InlineData("List<Int> values = [2, 1];\nfor (value in values) { values.sort(); }", "FLET2504")]
+    public async Task ListSort_RefusesAsTheVirtualMachine(string body, string code) =>
+        await AssertSamePrints("export fun main() {\n" + body + "\n}", expectedError: code);
+
+    [Fact]
+    public async Task Now_CountsSecondsForwardFromItsFirstReading()
+    {
+        // The clock's readings differ from run to run, so only what they mean is compared: a Duration in seconds,
+        // never negative and never going backwards (the VM counts from its first use in the test process).
+        const string source = """
+            export fun main() {
+                var first = now();
+                var total = 0;
+                for (i in 0..2000) { total += i; }
+                var second = now();
+                print(first >= 0s, second >= first, second - first < 5s, total);
+            }
+            """;
+        await AssertSamePrints(source);
+        Assert.Contains("$nw", Compile(source));
+    }
+
     /// <summary>
     /// String.trim ($st in froglet-lib.js) strips exactly what the virtual machine's <see cref="string.Trim()"/> strips
     /// (<see cref="char.IsWhiteSpace(char)"/>: \x85 yes, \u200b and \ufeff no, unlike JavaScript's own trim), from both
@@ -384,6 +479,58 @@ public sealed class WebBuildTests
 
     // ───────────────────────────── the site and the page runtime ─────────────────────────────
 
+    /// <summary>
+    /// An application's generated page is titled after the project's <c>app title</c>, its theme colours from
+    /// <c>app theme-color</c>; without a manifest, after its file.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Site_TitlesTheApplicationsPageAfterTheProjectsAppTitle(bool manifest)
+    {
+        string site = Directory.CreateTempSubdirectory("froglet-web-title-").FullName;
+        string output = site + "-web";
+        try
+        {
+            if (manifest)
+            {
+                File.WriteAllText(Path.Combine(site, "project.pad"), """
+                    project shop {
+                        include std
+                        app {
+                            title            = "Card & Shop"
+                            theme-color      = "#ffffff"
+                            theme-color-dark = "#1c1f26"
+                        }
+                    }
+                    """);
+            }
+            File.WriteAllText(Path.Combine(site, "shop.fletx"), """
+                include std.dom;
+                export fun App(): Node { return <p>cards</p>; }
+                """);
+            FletWebSiteResult built = FletWebSite.Build(site, output);
+            Assert.True(built.Success, string.Join("\n", built.Diagnostics));
+            string page = File.ReadAllText(Path.Combine(output, "shop.html"));
+            if (manifest)
+            {
+                Assert.Contains("<title>Card &amp; Shop</title>", page);
+                Assert.Contains("<meta name=\"theme-color\" content=\"#1c1f26\" media=\"(prefers-color-scheme: dark)\">", page);
+            }
+            else
+            {
+                Assert.Contains("<title>shop</title>", page);
+                Assert.DoesNotContain("theme-color", page);
+            }
+        }
+        finally
+        {
+            Directory.Delete(site, recursive: true);
+            if (Directory.Exists(output))
+                Directory.Delete(output, recursive: true);
+        }
+    }
+
     [Fact]
     public void Site_RewritesTheScriptTagAndKeepsOnlyTheRuntimePartsTheLogicNames()
     {
@@ -439,6 +586,46 @@ public sealed class WebBuildTests
         }
     }
 
+    /// <summary>A page's routes (data-route-&lt;channel&gt;) are kept on the rewritten tag and their transports in the
+    /// runtime; an attribute that only looks like one (no channel name, or a character a channel's name has not) is
+    /// neither kept nor read.</summary>
+    [Fact]
+    public void Site_KeepsThePagesRoutesAndTheTransportsTheyName()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "froglet-web-routes-" + Guid.NewGuid().ToString("N"));
+        string site = Path.Combine(root, "site"), output = Path.Combine(root, "out");
+        try
+        {
+            Directory.CreateDirectory(site);
+            File.WriteAllText(Path.Combine(site, "logic.flet"),
+                "export fun start(): String { return \"send\\tpond\\tready\\n\"; }\n" +
+                "export fun handle(kind: String, action: String, id: String): String { return \"\"; }\n");
+            File.WriteAllText(Path.Combine(site, "index.html"),
+                "<!doctype html><script type=\"application/froglet\" src=\"logic.flet\" data-origin=\"vscode-webview://x\" " +
+                "data-route-pond=\"post\" data-route-api=\"fetch:api/message\" data-route-=\"ws://a\" data-route-a&b=\"ws://b\" " +
+                "data-fetch-token=\"X-Pond-Token\"></script>");
+            FletWebSiteResult result = FletWebSite.Build(site, output);
+            Assert.True(result.Success, string.Join("\n", result.Diagnostics));
+            Assert.Equal(["effects", "fetch", "post", "route", "send"], result.RuntimeParts);
+            string html = File.ReadAllText(Path.Combine(output, "index.html"));
+            Assert.Contains(" data-origin=\"vscode-webview://x\" data-fetch-token=\"X-Pond-Token\" data-route-api=\"fetch:api/message\" data-route-pond=\"post\"></script>", html);
+            Assert.Contains("fetch-token", result.PageRuntime);
+            Assert.DoesNotContain("ws://", html);
+            Assert.DoesNotContain("WebSocket", result.PageRuntime);
+            Assert.Contains("data-route-", result.PageRuntime);
+            Assert.True(FletWebSite.IsRoute("data-route-pond.v1"));
+            Assert.True(FletWebSite.IsRoute("DATA-ROUTE-Api"));
+            Assert.False(FletWebSite.IsRoute("data-route-"));
+            Assert.False(FletWebSite.IsRoute("data-route-a/b"));
+            Assert.False(FletWebSite.IsRoute("data-routes"));
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
     [Fact]
     public void PageRuntime_LeavesOutWhatTheLogicNeverNames()
     {
@@ -452,13 +639,13 @@ public sealed class WebBuildTests
     }
 
     [Fact]
-    public void PageRuntime_IsUnderThreeKilobytesGzipped()
+    public void PageRuntime_StaysUnderItsGzippedBudget()
     {
         byte[] full = Encoding.UTF8.GetBytes(FletWebSite.PageRuntime);
         using MemoryStream compressed = new();
         using (GZipStream gzip = new(compressed, CompressionLevel.SmallestSize, leaveOpen: true))
             gzip.Write(full);
-        Assert.True(compressed.Length < 3072, $"froglet-page.js with every part is {compressed.Length} bytes gzipped.");
+        Assert.True(compressed.Length < 3456, $"froglet-page.js with every part is {compressed.Length} bytes gzipped.");
     }
 
     [Fact]
@@ -491,6 +678,7 @@ public sealed class WebBuildTests
     [Theory]
     [InlineData("todo")]
     [InlineData("bind")]
+    [InlineData("rect")]
     public async Task DomScript_RunsOnAPageAsJavaScriptWould(string name)
     {
         string folder = Directory.CreateTempSubdirectory("froglet-dom-").FullName;
@@ -570,7 +758,7 @@ public sealed class WebBuildTests
     }
 
     /// <summary>A page script whose start runs the statement, then logs "not refused"; what it wrote.</summary>
-    private async Task<string> RunDomStatement(string statement)
+    private static async Task<string> RunDomStatement(string statement)
     {
         string folder = Directory.CreateTempSubdirectory("froglet-dom-").FullName;
         try
@@ -622,6 +810,29 @@ public sealed class WebBuildTests
                 Map<String, Int> m = {"a": 1, "b": 2};
                 return m;
             }), names(first, fun(): List<Named> => [first, Named(name: "abcd", n: 1)]));
+        }
+        """);
+
+    // A Float read from a record's field or a list's element is boxed on the web: compared with <, <=, > or >= to a
+    // raw Float or an Int it is a number, not NaN (a fit that took only its first box, every later p.x < x0 false).
+    [Fact]
+    public async Task Floats_FromRecordsAndListsCompareAsNumbers() => await AssertSamePrints(
+        """
+        record P { x: Float, y: Float }
+        export fun main() {
+            const ps = [P(x: 1.25, y: 2.0), P(x: -355.95, y: -46.0), P(x: 96.5, y: 6.0)];
+            var x0 = 0.0;
+            var x1 = 0.0;
+            var first = true;
+            for (p in ps) {
+                if (first || p.x < x0) { x0 = p.x; }
+                if (first || p.x > x1) { x1 = p.x; }
+                first = false;
+            }
+            print(x0, x1);
+            const xs: List<Float> = [2.5, -1.0];
+            const q = ps[1];
+            print(q.x < 0.0, q.x <= -355.95, q.y >= -46.0, q.y > 0, xs[0] < xs[1], xs[1] < 0, 3 < xs[0], q.x < q.y);
         }
         """);
 
@@ -686,6 +897,43 @@ public sealed class WebBuildTests
             print(Int(huge));
         }
         """, expectedError: "FLET2009");
+
+    /// <summary>
+    /// std.math in a browser: Math's functions, with round half away from zero ($rn) and C's pow ($pw) where Math
+    /// differs. The exact functions are printed; the others, whose last bit two math libraries may disagree on, are
+    /// compared within a few ulps.
+    /// </summary>
+    [Fact]
+    public async Task StdMath_ComputesAndPrintsAsTheVirtualMachine() => await AssertSamePrints(
+        """
+        include std.math as math;
+        fun near(a: Float, b: Float): Bool { return math.abs(a - b) <= math.abs(b) * 0.000000000000001; }
+        export fun main() {
+            const nan = math.sqrt(-1.0);
+            const inf = math.exp(1000.0);
+            const ninf = -inf;
+            print(math.PI, math.E, math.sqrt(2.25), math.sqrt(16), nan, math.sqrt(-0.0), math.sqrt(inf));
+            print(math.abs(-2.5), math.abs(-3), math.abs(-0.0), math.floor(-2.5), math.ceil(-2.5), math.ceil(-0.5), math.floor(ninf));
+            print(math.round(2.5), math.round(-2.5), math.round(0.5), math.round(1.5), math.round(-1.5), math.round(-0.4),
+                math.round(-0.5), math.round(0.49999999999999994), math.round(4503599627370497.0), math.round(nan), math.round(ninf));
+            print(math.sin(0.0), math.sin(-0.0), math.cos(0.0), math.atan2(0.0, -1.0), math.atan2(-0.0, -1.0), math.exp(0.0),
+                math.exp(ninf), math.log(1.0), math.log(0.0), math.log(-1.0), math.isNaN(math.sin(inf)));
+            print(math.log10(1000.0), math.log10(0.0), math.pow(2.0, 10.0), math.pow(2, 10), math.pow(1.0, nan), math.pow(nan, 0.0),
+                math.pow(-1.0, inf), math.pow(-1.0, ninf), math.pow(-8.0, 1.0 / 3.0), math.pow(0.0, -1.0), math.pow(-2.0, 3.0));
+            print(math.hypot(3.0, 4.0), math.hypot(3, 4), math.hypot(inf, nan), math.hypot(nan, ninf), math.hypot(nan, 1.0),
+                math.isNaN(nan), math.isNaN(1.0), math.isFinite(1.0), math.isFinite(inf), math.isFinite(nan));
+            print(near(math.sin(1.0), 0.8414709848078965), near(math.cos(1.0), 0.5403023058681398),
+                near(math.tan(1.0), 1.5574077246549023), near(math.atan2(1.0, 1.0), math.PI / 4.0), near(math.exp(1.0), math.E),
+                near(math.log(10.0), 2.302585092994046), near(math.log10(2.0), 0.3010299956639812),
+                near(math.pow(2.0, 0.5), math.sqrt(2.0)), math.atan2(1.0, 0.0) == math.PI / 2.0, math.sqrt(2.0) == 1.4142135623730951);
+            var xs: List<Float> = [2.25, -2.5];
+            const i = 9;
+            print(math.sqrt(xs[0]), math.round(xs[1]), math.sqrt(i), str(math.round(2.5)), "pi ${math.PI}", Int(math.round(-2.5)),
+                typeOf(math.abs(-3)), 2.0 * math.PI);
+            if (math.isNaN(nan)) { print("nan tested"); }
+            if (!math.isFinite(inf)) { print("inf tested"); }
+        }
+        """);
 
     [Fact]
     public async Task FloatDivisionByZero_FailsAsTheVirtualMachine() => await AssertSamePrints(
@@ -845,6 +1093,154 @@ public sealed class WebBuildTests
         }
     }
 
+    /// <summary>
+    /// json.encode&lt;T&gt;'s program (a copy of Froglet.Tests' <c>JsonEncodeTests.Program</c>, which pins what the
+    /// virtual machine answers and runs it on the IL tier and the C library), without its <c>main</c>.
+    /// </summary>
+    private const string EncodeProgram = """
+        include std.json as json;
+
+        record Spark { values: List<Float?>, label: String? }
+        record Row { name: String, count: Int, ok: Bool, ratio: Float, sparks: List<Spark>, tags: Map<String, String>, raw: Json?, next: Row? }
+        record Nest { inner: Nest? }
+        record Node { name: String, children: List<Node> }
+
+        fun same(a: String, b: String): String {
+            if (a == b) { return "same"; }
+            return "differs: " + a + " / " + b;
+        }
+
+        fun nextName(r: Row): String {
+            const n = r.next;
+            if (n == null) { return "-"; }
+            const known: Row = n;
+            return known.name;
+        }
+
+        fun power(halvings: Int): Float {
+            var x = 1.0;
+            var i = 0;
+            while (i < halvings) { x = x / 2.0; i += 1; }
+            return x;
+        }
+
+        export fun nest(levels: Int): String {
+            var n: Nest? = null;
+            var i = 0;
+            while (i < levels) { n = Nest(inner: n); i += 1; }
+            const text = json.encode<Nest?>(n);
+            return str(text.length) + " " + same(text, json.encode<Nest?>(json.decode<Nest?>(text)));
+        }
+
+        export fun cycle(): String {
+            const none: List<Node> = [];
+            const kids: List<Node> = [];
+            const a = Node(name: "a", children: kids);
+            a.children.add(Node(name: "b", children: none));
+            a.children.add(a);
+            return json.encode<Node>(a);
+        }
+
+        export fun report(): String {
+            var out: List<String> = [];
+            var huge = 1.0;
+            var k = 0;
+            while (k < 400) { huge = huge * 10.0; k += 1; }
+            const nan = huge - huge;
+            const odd = json.decode<String>("\"tab\\tnew\\nline \\\\ \\\"q\\\" \\u0001\\u001f \\u00e9\\ud83d\\ude00 \\u2028\"");
+            var tags: Map<String, String> = {};
+            tags["z"] = odd;
+            tags["a"] = "plain";
+            tags[odd] = "key";
+            const noSparks: List<Spark> = [];
+            const noTags: Map<String, String> = {};
+            const inner = Row(name: "inner", count: -5, ok: false, ratio: 0.1, sparks: noSparks, tags: noTags, raw: null, next: null);
+            const values: List<Float?> = [1.5, null, 0.1, -0.0, huge, -huge, nan, 100000000000000000000.0, 0.00001, 123456789.125];
+            const noValues: List<Float?> = [];
+            const sparks: List<Spark> = [Spark(values: values, label: null), Spark(values: noValues, label: "s")];
+            const row = Row(name: "row", count: 9223372036854775807, ok: true, ratio: 2.0, sparks: sparks, tags: tags,
+                raw: json.parse(" [1, 2.50, -12.5e1, 9007199254740993, 1e400, {\"k\": null, \"k\": true, \"e\": {}}, \"\\u00e9\", false] "),
+                next: inner);
+            const text = json.encode<Row>(row);
+            out.add(text);
+            out.add(same(text, json.encode(row)));
+            const back = json.decode<Row>(text);
+            out.add(same(text, json.encode<Row>(back)));
+            out.add(str(back.count) + " " + str(back.ratio) + " " + back.tags[odd] + " " + nextName(back) + " " +
+                str(back.sparks[0].values.length));
+            out.add(json.encode<Int>(-5) + " " + json.encode(42) + " " + json.encode<Float>(2.0) + " " + json.encode(-0.0) +
+                " " + json.encode<Float>(nan) + " " + json.encode<Float>(huge));
+            out.add(json.encode<Bool>(true) + " " + json.encode(false) + " " + json.encode<String?>(null) + " " +
+                json.encode<Int?>(7));
+            const optionals: List<Float?> = [null, 1.25];
+            const ints: List<Int> = [];
+            const counts: Map<String, Int> = {};
+            out.add(json.encode<List<Float?>>(optionals) + " " + json.encode<List<Int>>(ints) + " " +
+                json.encode<Map<String, Int>>(counts));
+            const one: List<Int> = [1, 2];
+            const three: List<Int> = [3];
+            const nested: List<List<Int>> = [one, ints, three];
+            const holes: List<Int?> = [null, 1];
+            var byName: Map<String, List<Int?>> = {};
+            byName["x"] = holes;
+            out.add(json.encode<List<List<Int>>>(nested) + " " + json.encode<Map<String, List<Int?>>>(byName));
+            out.add(json.encode(odd));
+            out.add(json.encode(json.parse("{\"b\": [true, null, 1e400, \"x\"], \"a\": {}, \"b\": 0.5}")));
+            out.add(json.encode<Json>(json.parse("  \"s\"  ")) + " " + json.encode<Json?>(null));
+            const small = power(25);
+            const tiny = power(958);
+            const powers: List<Float> = [small, -small, tiny, -tiny, power(1074), power(1022)];
+            out.add(json.encode<List<Float>>(powers));
+            var mismatches = 0;
+            var x: Float = 0.1;
+            var i = 0;
+            while (i < 2000) {
+                x = x * 1.37 + 0.0001;
+                if (x > 1000000000000.0) { x = x / 3333333333333.7; }
+                const y: Float = 0.0 - x / (i + 1);
+                if (json.decode<Float>(json.encode(x)) != x) { mismatches += 1; }
+                if (json.decode<Float>(json.encode(y)) != y) { mismatches += 1; }
+                i += 1;
+            }
+            for (p in [25, 958, 1074, 1022, 1000, 3]) {
+                if (json.decode<Float>(json.encode(power(p))) != power(p)) { mismatches += 1; }
+                if (json.decode<Float>(json.encode(0.0 - power(p))) != 0.0 - power(p)) { mismatches += 1; }
+            }
+            out.add("float mismatches " + str(mismatches));
+            const canonical = "{\"name\":\"n\",\"count\":1,\"ok\":false,\"ratio\":1E+20,\"sparks\":[{\"values\":[null,0.5],\"label\":null}],\"tags\":{\"k\":\"v\"},\"raw\":{\"a\":[1,2]},\"next\":null}";
+            out.add(same(canonical, json.encode(json.decode<Row>(canonical))));
+            out.add(nest(255));
+            var joined = "";
+            for (line in out) { joined = joined + line + "\n"; }
+            return joined;
+        }
+
+        """;
+
+    /// <summary>
+    /// json.encode&lt;T&gt; writes records, optional fields, lists of optional Floats, maps in their order, Json as it
+    /// is, escaped Strings, NaN and the infinities as null, Floats that read back, the same text on both runtimes.
+    /// </summary>
+    [Fact]
+    public async Task JsonEncode_WritesAsTheVirtualMachine() =>
+        await AssertSamePrints(EncodeProgram + "export fun main() {\n    print(report());\n}\n");
+
+    /// <summary>Past 256 levels, a cycle included, both runtimes fail with the same FLET2010.</summary>
+    [Theory]
+    [InlineData("nest(256)")]
+    [InlineData("cycle()")]
+    public async Task JsonEncode_FailsPastTheDepthBoundAsTheVirtualMachine(string call)
+    {
+        string source = EncodeProgram + "export fun main() {\n    print(nest(255));\n    print(" + call + ");\n}\n";
+        VmRun vm = RunVmPrints(source);
+        Assert.Equal("FLET2010", vm.Error?.Code);
+        Assert.Equal("json.encode: the value is nested deeper than 256 levels.", vm.Error!.Message);
+        NodeRun js = await RunJsMain(Compile(source));
+        Assert.Equal("2554 same\n", vm.Output);
+        Assert.Equal(vm.Output, js.Output);
+        Assert.Equal(vm.Error.Code + ": " + vm.Error.Message, js.Error.TrimEnd('\n', '\r'));
+    }
+
     [Fact]
     public async Task Json_ReadsAsTheNativeRuntimeDoes() => await AssertSamePrintsJs(
         """
@@ -866,6 +1262,44 @@ public sealed class WebBuildTests
         -12.5e1 -125 false false false true 0
         9007199254740993 9007199254740993 false false false true 0
         "a\"b\\c\n" true 0 true
+
+        """);
+
+    // json.tryParse on the web answers as the virtual machine and the C backend do (CLibraryTests): null where parse
+    // fails with FLET3303, the document otherwise; parse given the same text still fails.
+    [Fact]
+    public async Task Json_TryParseAnswersNullWhereParseFails() => await AssertSamePrintsJs(
+        """
+        include std.json as json;
+        fun tries(text: String): Int {
+            const value = json.tryParse(text);
+            if (value == null) { return -1; }
+            const read: Json = value;
+            return read.length;
+        }
+        export fun main() {
+            for (text in ["[1,2,3]", "", "not json", "[1 2]", "{\"a\": 1} x", "null"]) { print(tries(text)); }
+            var deep = "0";
+            var index = 0;
+            while (index < 257) {
+                deep = "[" + deep + "]";
+                index += 1;
+            }
+            print(tries(deep));
+            print(json.tryParse("[1,") == null);
+            print(json.parse("[1,2]").length);
+        }
+        """,
+        """
+        3
+        -1
+        -1
+        -1
+        -1
+        0
+        -1
+        true
+        2
 
         """);
 

@@ -563,7 +563,7 @@ internal abstract class FletSortedTable<TPayload>
             Merge(parent, child);
     }
 
-    private void BorrowFromLeft(Branch parent, int child, Node left, Node node)
+    private static void BorrowFromLeft(Branch parent, int child, Node left, Node node)
     {
         if (node is Leaf leaf)
         {
@@ -604,7 +604,7 @@ internal abstract class FletSortedTable<TPayload>
         parent.Sizes[child] += moved;
     }
 
-    private void BorrowFromRight(Branch parent, int child, Node node, Node right)
+    private static void BorrowFromRight(Branch parent, int child, Node node, Node right)
     {
         if (node is Leaf leaf)
         {

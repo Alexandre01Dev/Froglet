@@ -87,6 +87,21 @@ public sealed class FletProjectManifest
     /// </summary>
     public FletProjectForbids Forbids { get; internal init; } = FletProjectForbids.None;
 
+    /// <summary>Every target the <c>targets</c> setting allows: the VM, .NET IL, native code (C), the web (JavaScript).</summary>
+    public static IReadOnlyList<string> AllTargets { get; } = ["vm", "il", "native", "web"];
+
+    /// <summary>
+    /// Where the project is meant to run, from <c>targets vm, native</c>: what <c>frog new</c> and <c>frog config</c>
+    /// chose, read by tools (a build still takes its target from the command line). <c>vm</c> without the setting.
+    /// </summary>
+    public IReadOnlyList<string> Targets { get; internal init; } = ["vm"];
+
+    /// <summary>
+    /// Whether this reader knows <paramref name="key"/> as a first word or top-level key of a manifest, so that a tool
+    /// writing it (<c>frog config</c>) does not write a setting the compiler would refuse.
+    /// </summary>
+    public static bool IsKnownSetting(string key) => FletProjectManifestLoader.IsBuiltInKeyword(key);
+
     /// <summary>
     /// What the manifest says of platforms (FROGLET_SPEC.md §15.4): the <c>platforms</c> line, the application's
     /// <c>capability</c> lines, its <c>app</c> lines and each platform's settings.
@@ -95,7 +110,7 @@ public sealed class FletProjectManifest
 
     /// <summary>
     /// How the file is written: the project block, or the line format read until its end of support
-    /// (Docs/MANIFEST.md §5). Tools warn about the line format with <see cref="FletManifestMigration.LineFormatWarning"/>.
+    /// (Docs/MANIFEST.md §5). Tools warn about the line format with <see cref="FletManifestMigration.LegacyWarning"/>.
     /// </summary>
     public FletManifestFormat Format { get; init; } = FletManifestFormat.Lines;
 
@@ -145,6 +160,22 @@ public sealed class FletProjectManifest
     public IReadOnlyList<FletProjectFeatureAuthorization> AuthorizedFeatures { get; }
 
     public FletProjectStartup? Startup { get; }
+
+    /// <summary>The folder dotted module paths resolve from (<c>sources</c>, FROGLET_SPEC.md §15.1.3), or null.</summary>
+    public string? SourcesFolder { get; init; }
+
+    /// <summary>The folder a build writes the runnable site into (<c>site</c>), or null.</summary>
+    public string? SiteFolder { get; init; }
+
+    /// <summary>The folder whose files are copied as they are into the site (<c>public</c>), or null.</summary>
+    public string? PublicFolder { get; init; }
+
+    /// <summary>The project's folder: the one that holds this manifest.</summary>
+    public string ProjectDirectory => Path.GetDirectoryName(Path.GetFullPath(FilePath)) ?? Directory.GetCurrentDirectory();
+
+    /// <summary>The full path of <paramref name="folder"/> inside the project, or null when it is not set.</summary>
+    public string? FullPathOf(string? folder) =>
+        folder is null ? null : Path.GetFullPath(Path.Combine(ProjectDirectory, folder));
 
     internal IReadOnlyList<FletAutoInclude> Includes { get; }
 

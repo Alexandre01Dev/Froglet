@@ -318,7 +318,7 @@ internal sealed class CpuKernel
             return to.IsFloat ? Expression.Convert(value, target) : Expression.ConvertChecked(value, target);
         }
 
-        private Expression Binary(KBinary b)
+        private BinaryExpression Binary(KBinary b)
         {
             Expression l = Expr(b.Left), r = Expr(b.Right);
             bool isFloat = b.Left.Type.IsFloat;

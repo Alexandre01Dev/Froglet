@@ -243,7 +243,7 @@ public sealed class NativeNavigationToolTests : IDisposable
     {
         // What a project whose build generated its contracts has; frog mcp's own host registers std only.
         string contract = _folder.Write("obj/Froglet/interfaces/http.fleti",
-            File.ReadAllText(Path.Combine(RepositoryLayout.Root, "Froglet", "Interfaces", "http.fleti")));
+            File.ReadAllText(Path.Combine(RepositoryLayout.Root, "Bundled", "std.http", "interfaces", "http.fleti")));
         string text =
             "HttpServer server = HttpServer()\n" +
             "server.listen(8080)\n";
@@ -253,7 +253,7 @@ public sealed class NativeNavigationToolTests : IDisposable
 
         JsonObject type = SingleDefinition(await DefinitionAsync(client, "server.flet", Find(text, "HttpServer", 0)));
         AssertAt(type, contract, DeclarationIn(contract, "native type HttpServer", "HttpServer"));
-        Assert.Equal("http", type["native"]!["module"]!.GetValue<string>());
+        Assert.Equal("std.http", type["native"]!["module"]!.GetValue<string>());
         Assert.Null(type["rendered"]);
 
         JsonObject constructor = SingleDefinition(await DefinitionAsync(client, "server.flet", Find(text, "HttpServer", 1)));

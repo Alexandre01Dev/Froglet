@@ -46,11 +46,14 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
 
         return command switch
         {
-            "new" => New(),
+            "new" => await New(),
             "init" => Init(),
+            "config" or "project" => await Config(),
             "migrate" => await Migrate(),
             "check" => await Check(),
+            "facts" => Facts(),
             "test" => await Test(),
+            "examples" => Examples(),
             "explain" => Explain(),
             "fmt" or "format" => Format(),
             "add" => await Add(),
@@ -75,9 +78,15 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             "trace" => Trace(),
             "diagnose" => await Diagnose(),
             "doc" => Doc(),
+            "bundled" => BundledCommand(),
             "key" => await Key(),
             "yank" => await Yank(),
+            "login" => Login(),
+            "logout" => Logout(),
+            "bind" => await Bind(),
             "lower" => Lower(),
+            "tool" => await Tool(),
+            "x" => await X(),
             _ => throw new CliUsageException(SuggestCommand(command))
         };
     }
@@ -91,11 +100,12 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
 
     private static readonly string[] Commands =
     [
-        "new", "init", "migrate", "run", "build", "check", "test", "explain", "add", "remove", "install", "update", "publish", "search", "list",
-        "registry", "mcp", "ai", "debug", "trace", "diagnose", "doc", "key", "yank", "setup", "doctor", "help", "lower"
+        "new", "init", "config", "migrate", "run", "build", "check", "facts", "test", "examples", "explain", "bind", "add", "remove", "install", "update", "publish",
+        "search", "list", "registry", "login", "logout", "mcp", "ai", "debug", "trace", "diagnose", "doc", "bundled", "key", "yank", "setup", "doctor",
+        "help", "lower", "tool", "x"
     ];
 
-    public static bool IsCommand(string name) => Commands.Contains(name) || name is "fmt" or "format";
+    public static bool IsCommand(string name) => Commands.Contains(name) || name is "fmt" or "format" or "project";
 
     /// <summary>
     /// <c>frog fmt</c> has a name but no formatter yet: Froglet has none, not even in the language server,
@@ -155,6 +165,8 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     /// <summary>The sad frog, the reason, and what to try next. Written to standard error.</summary>
     public void Fail(string title, string? details, string? hint)
     {
+        if (TryWriteJsonRefusal(title, hint))
+            return;
         if (!_out.Interactive)
         {
             _out.Error("error: " + title + (details is null ? "" : "\n" + Indent(details, "  ")));
@@ -196,20 +208,52 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     /// </summary>
     private IFrogRegistry OpenRegistry(FrogProject? project)
     {
-        string? flag = _args.Value("registry");
+        string? flag = _registryFlagNamedSource ? null : _args.Value("registry");
         if (flag is not null)
-            return FrogRegistries.Open(flag);
+        {
+            // --registry work: a registry the project names, at the address the project gives it.
+            if (project?.Package.Registries.TryGetValue(flag, out string? named) == true)
+                return FrogRegistries.Open(named!, project.Directory, Tokens, Warn);
+            return FrogRegistries.Open(flag, null, Tokens, Warn);
+        }
         string? environment = Environment.GetEnvironmentVariable("FROG_REGISTRY");
         if (!string.IsNullOrWhiteSpace(environment))
-            return FrogRegistries.Open(environment);
+            return FrogRegistries.Open(environment, null, Tokens, Warn);
         if (project?.Package.Registry is { } pinned)
-            return FrogRegistries.Open(pinned, project.Directory);
+            return FrogRegistries.Open(pinned, project.Directory, Tokens, Warn);
         if (FrogUserConfig.Load().Registry is { } configured)
-            return FrogRegistries.Open(configured);
+            return FrogRegistries.Open(configured, null, Tokens, Warn);
         return FrogRegistries.Open(FrogPaths.DefaultRegistry);
     }
 
-    private string? Token() => _args.Value("token") ?? Environment.GetEnvironmentVariable("FROG_TOKEN");
+    /// <summary>
+    /// Which token goes where (<see cref="FrogTokenSource"/>): <c>--token</c> and <c>FROG_TOKEN</c> only to the registry the
+    /// user named by address (<c>--registry &lt;url&gt;</c>, else <c>FROG_REGISTRY</c>); every other registry only the
+    /// token <c>frog login</c> stored for its exact address. A name a project declares is not the user naming an address.
+    /// </summary>
+    private FrogTokenSource Tokens => _tokens ??= new FrogTokenSource(
+        UserRegistryAddress(),
+        _args.Value("token"),
+        Environment.GetEnvironmentVariable("FROG_TOKEN"),
+        () => FrogCredentials.Load());
+
+    private FrogTokenSource? _tokens;
+
+    private string? UserRegistryAddress()
+    {
+        string? flag = _args.Value("registry");
+        if (flag is not null)
+            return FrogRegistryAddress.IsHttp(flag) ? flag : null;
+        string? environment = Environment.GetEnvironmentVariable("FROG_REGISTRY");
+        return string.IsNullOrWhiteSpace(environment) ? null : environment;
+    }
+
+    /// <summary>The token to give <paramref name="target"/> for a write (publish, yank, keys).</summary>
+    private string? Token(IFrogRegistry target)
+    {
+        Tokens.CheckExplicitTarget(target.Location);
+        return FrogRegistryAddress.IsHttp(target.Location) ? Tokens.TokenFor(target.Location) : null;
+    }
 
     private static string DisplayRegistry(IFrogRegistry registry) => FrogPaths.Display(registry.Location);
 
@@ -241,6 +285,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                 Exact = exact,
                 Native = NativeOptions(loader),
                 Git = GitFetcher,
+                OpenRegistry = address => FrogRegistries.Open(address, project.Directory, Tokens, Warn),
                 AllowSignerChange = _args.Flag("allow-signer-change"),
                 ConfirmCapabilities = CanAsk
                     ? requests =>
@@ -252,6 +297,8 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             });
             loader.Complete(success: true);
         }
+        // The project's tools (tools { … }), each locked apart in frog.lock.
+        IReadOnlyList<string> toolLines = await InstallProjectTools(project, scope.Registry);
 
         List<string> lines = [.. headline ?? []];
         foreach (FrogInstallChange change in report.Changes)
@@ -280,6 +327,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         }
         lines.AddRange(NativeLines(report));
         lines.AddRange(PackLines(report));
+        lines.AddRange(toolLines);
         // Where repackaged code comes from, for every package this install added or changed.
         foreach (FrogInstallChange change in report.Changes.Where(change => change.To is not null))
         {
@@ -311,7 +359,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     private bool CanAsk => _out.Interactive && !Console.IsInputRedirected;
 
     /// <summary>The capabilities <c>--allow-capability</c> allows (repeatable, or comma-separated).</summary>
-    private IReadOnlyCollection<string> AllowedCapabilities()
+    private HashSet<string> AllowedCapabilities()
     {
         HashSet<string> allowed = new(StringComparer.Ordinal);
         foreach ((string name, string value) in _args.Repeated)
@@ -354,6 +402,10 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     {
         if (_args.Positionals.Count == 0)
             throw new CliUsageException("name at least one package: frog add json  (or json@^1.2)");
+        // A package that ships with Froglet is explained, not added (Docs/DESIGN-BUNDLED-PACKAGES.md §4.4).
+        IReadOnlyList<string> specs = ExplainBundledAdds(_args.Positionals);
+        if (specs.Count == 0)
+            return 0;
         _ = AllowedCapabilities();
 
         FrogProject project = LoadProject(Environment.CurrentDirectory);
@@ -363,19 +415,32 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         List<string> names = [];
         List<string> headline = [];
         bool allowNew = _args.Flag("allow-new");
+        // frog add acme --registry work: from the registry the project names 'work', written into the dependency.
+        string? namedRegistry = _args.Value("registry") is { } flag && project.Package.Registries.ContainsKey(flag) ? flag : null;
         using GitScope git = new(this);
         using (RegistryScope scope = new(OpenRegistry(project)))
         {
             TimeSpan cooldown = allowNew ? TimeSpan.Zero : FrogCooldown.For(scope.Registry);
-            foreach (string spec in _args.Positionals)
+            foreach (string spec in specs)
             {
+                if (IsFolderSpec(spec))
+                {
+                    // A folder on this machine, read in place: its manifest says the package's name.
+                    (string folderName, string relative) = FolderPackage(project, spec);
+                    text = FrogManifestEditor.SetDependency(text, folderName, null, null, relative);
+                    added.Add($"{folderName} ({relative})");
+                    names.Add(folderName);
+                    continue;
+                }
                 if (FletGitSource.LooksLikeGit(spec))
                 {
                     // Git-first: the package names itself in its manifest, at the tag asked for.
                     string gitName = await GitPackageName(spec);
                     if (gitName == project.Package.Name)
                         throw new FrogPackageException($"Project '{gitName}' cannot depend on itself.");
-                    FletGitSource.TryParse(spec, out FletGitSource? source, out _);
+                    // TryParse sets error whenever it returns false, and source whenever it returns true.
+                    if (!FletGitSource.TryParse(spec, out FletGitSource? source, out string? error))
+                        throw new CliUsageException(error!);
                     text = FrogManifestEditor.SetDependency(text, gitName, source!.Spec);
                     added.Add($"{gitName} {source.Spec}");
                     names.Add(gitName);
@@ -405,17 +470,17 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                     // Start from the newest version the project's forbid lines allow; refuse when none is.
                     FrogPackageIndex allowed = index with
                     {
-                        Versions = index.Versions.Where(version => forbids.FirstCapability(version.DeclaredCapabilities) is null).ToArray()
+                        Versions = index.Versions.Where(version => forbids.FirstCapability(version.RequiredCapabilities) is null).ToArray()
                     };
                     if (allowed.Latest is null)
                     {
-                        throw new FrogForbiddenException(name, forbids.FirstCapability(index.Latest.DeclaredCapabilities)!,
+                        throw new FrogForbiddenException(name, forbids.FirstCapability(index.Latest.RequiredCapabilities)!,
                             ["your project", name]);
                     }
                     if (allowed.Latest.Version != index.Latest.Version)
                     {
                         headline.Add(_out.Dim($"{name} {index.Latest.Version} needs " +
-                            $"'{forbids.FirstCapability(index.Latest.DeclaredCapabilities)?.Name}', which this project " +
+                            $"'{forbids.FirstCapability(index.Latest.RequiredCapabilities)?.Name}', which this project " +
                             $"forbids: started from {allowed.Latest.Version}."));
                     }
                     index = allowed;
@@ -444,12 +509,14 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                             $"started from {chosen.Version}. ") + Code($"frog add {name}@{held[0].Version}") + _out.Dim(" takes it."));
                     }
                 }
-                text = FrogManifestEditor.SetDependency(text, name, range);
-                added.Add($"{name} {range}");
+                text = FrogManifestEditor.SetDependency(text, name, range, namedRegistry, null);
+                added.Add(namedRegistry is null ? $"{name} {range}" : $"{name} {range} from {namedRegistry}");
                 names.Add(name);
             }
         }
 
+        // The install takes every other package from the project's own registry, not from the one named for this add.
+        _registryFlagNamedSource = namedRegistry is not null;
         project = project.WithManifestText(text);
         try
         {
@@ -459,7 +526,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         catch
         {
             // The manifest change and the install succeed or fail together.
-            File.WriteAllText(project.ManifestPath, original, new UTF8Encoding(false));
+            await File.WriteAllTextAsync(project.ManifestPath, original, new UTF8Encoding(false));
             throw;
         }
     }
@@ -490,6 +557,35 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             lines.Add(_out.Dim("  together they may use " + (union.Count == 0 ? "no capability" : string.Join(", ", union))));
         }
         return lines;
+    }
+
+    private bool _registryFlagNamedSource;
+
+    /// <summary>Whether an argument of <c>frog add</c> is a folder rather than a package name or a Git source.</summary>
+    private static bool IsFolderSpec(string spec) =>
+        !FletGitSource.LooksLikeGit(spec) &&
+        (spec.StartsWith('.') || spec.StartsWith('~') || spec.Contains('/') || spec.Contains('\\') || Path.IsPathRooted(spec));
+
+    /// <summary>The package a folder holds and the folder relative to the project, as the manifest records it.</summary>
+    private static (string Name, string Relative) FolderPackage(FrogProject project, string spec)
+    {
+        string full = Path.GetFullPath(spec.StartsWith('~') ? Path.Combine(FrogPaths.UserHome, spec.TrimStart('~', '/', '\\')) : spec);
+        if (!Directory.Exists(full) || !FletProjectManifest.ExistsIn(full))
+        {
+            throw new FrogPackageException($"{spec} is not a folder with a {FletProjectManifest.DefaultFileName}.",
+                "Give the folder of a Froglet library: frog add ../mylib");
+        }
+        string manifestPath = FletProjectManifest.PathIn(full);
+        FletProjectManifestResult result = FletProjectManifest.ParsePackageManifest(File.ReadAllText(manifestPath), manifestPath);
+        string? name = result.Manifest?.Package.Name;
+        if (!result.IsSuccess || name is null)
+            throw new FrogPackageException($"{spec} holds no library: its {FletProjectManifest.DefaultFileName} declares no valid name.");
+        if (name == project.Package.Name ||
+            string.Equals(Path.TrimEndingDirectorySeparator(full), Path.TrimEndingDirectorySeparator(project.Directory),
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            throw new FrogPackageException($"Project '{name}' cannot depend on itself.");
+        string relative = Path.GetRelativePath(project.Directory, full).Replace('\\', '/');
+        return (name, relative);
     }
 
     /// <summary>Asks whether to take a version younger than the cooldown; no is the default.</summary>
@@ -527,6 +623,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         string text = original;
         foreach (string name in _args.Positionals)
         {
+            RefuseBundledRemove(name);
             text = FrogManifestEditor.RemoveDependency(text, name, out bool removed);
             if (!removed)
             {
@@ -542,7 +639,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         }
         catch
         {
-            File.WriteAllText(project.ManifestPath, original, new UTF8Encoding(false));
+            await File.WriteAllTextAsync(project.ManifestPath, original, new UTF8Encoding(false));
             throw;
         }
     }
@@ -602,7 +699,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             _out.Line(_out.Dim("  (no dependencies — add one with frog add <package>)"));
             return 0;
         }
-        if (packageLock is null || !packageLock.MatchesManifest(project.Manifest.Dependencies))
+        if (packageLock is null || !packageLock.MatchesManifest(project.Manifest.Package))
         {
             foreach (FletProjectDependency dependency in project.Manifest.Dependencies)
                 _out.Line($"  {dependency.Name} {_out.Dim(dependency.Requirement)}");
@@ -651,6 +748,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     private async Task<int> Search()
     {
         string query = string.Join(' ', _args.Positionals);
+        int bundled = PrintBundledMatches(query);
         string? projectRoot = FrogProject.FindRoot(Environment.CurrentDirectory);
         FrogProject? project = projectRoot is null ? null : TryLoad(projectRoot);
         using RegistryScope scope = new(OpenRegistry(project));
@@ -671,6 +769,8 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         }
         if (hits.Count == 0)
         {
+            if (bundled > 0)
+                return 0;
             _out.Line(query.Length == 0
                 ? $"The registry {DisplayRegistry(scope.Registry)} is empty so far."
                 : $"No package matches '{query}' in {DisplayRegistry(scope.Registry)}.");
@@ -687,6 +787,12 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             string description = Terminal.Truncate(hit.Description ?? "", descriptionWidth);
             _out.Line("  " + Terminal.PadVisible(_out.Bold(_out.Green(hit.Name)), nameWidth) + "  " +
                 Terminal.PadVisible(_out.Dim(hit.Version), versionWidth) + "  " + description);
+            // A package that provides commands says which, and what they may use: frog tool install puts them in a shell.
+            if (hit.Commands is { Count: > 0 } commands)
+            {
+                _out.Line("  " + new string(' ', nameWidth + versionWidth + 4) + _out.Cyan("commands: " + string.Join(", ", commands)) +
+                    (hit.Capabilities is { Count: > 0 } capabilities ? _out.Dim(" · may use " + string.Join(", ", capabilities)) : ""));
+            }
         }
         if (_out.Interactive)
         {
@@ -753,8 +859,8 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             loader.Report(0.6, "Uploading", DisplayRegistry(scope.Registry));
             byte[]? signingKey = SigningKey();
             FrogPublishedVersion published = signingKey is null
-                ? await FrogPublisher.PublishAsync(preview, scope.Registry, Token())
-                : await FrogPublisher.PublishSignedAsync(preview, scope.Registry, Token(), signingKey);
+                ? await FrogPublisher.PublishAsync(preview, scope.Registry, Token(scope.Registry))
+                : await FrogPublisher.PublishSignedAsync(preview, scope.Registry, Token(scope.Registry), signingKey);
             loader.Complete(success: true);
             Succeed($"Published {preview.Name} {published.Version}",
             [
@@ -800,7 +906,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     }
 
     /// <summary>Compiles the package's root module so a broken library is never published.</summary>
-    private void CheckCompiles(FrogProject project)
+    private static void CheckCompiles(FrogProject project)
     {
         string? name = project.Package.Name;
         if (name is null)
@@ -831,22 +937,28 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     /// The host every frog command compiles and runs with: the standard library, the <c>http</c> module
     /// (a file opts in with <c>include http;</c>), and native libraries allowed — the project still has to
     /// list each one with a <c>native</c> line — with the files installed packages ship for this platform
-    /// mapped to their logical names.
+    /// mapped to their logical names. What a run may reach of the network, the files and the environment is
+    /// <paramref name="grants"/>: nothing unless given (<see cref="GrantsOf"/> reads the project's lines).
     /// </summary>
     private static FletHost CreateHost(TextWriter output, IReadOnlyList<FletNativeLibrary>? packageLibraries,
-        HttpFletModule http, string? platform = null, string? projectRoot = null)
+        HttpFletModule http, string? platform = null, string? projectRoot = null, FletRuntimeGrants? grants = null,
+        Froglet.StandardLibrary.Cli.StandardCliModule? cli = null, Action<FletHostBuilder>? configure = null)
     {
         FletHostBuilder builder = new();
+        // What a caller adds: frog examples check, the runner's readLine().
+        configure?.Invoke(builder);
         // include "tavern.dlg" as tavern;  — a file of a language declared as data (Docs/DESIGN-LANG-WORKBENCH.md).
         AddWorkbenchLanguages(builder, projectRoot);
         // The platform code is generated for (FROGLET_SPEC.md §15.4.2): --target, else the machine's. Every
         // compilation still checks each platform the project's 'platforms' line targets.
         if (platform is not null)
             builder.ForPlatform(platform);
-        // LilyFrame's hosts read these capability lines (lilyframe-host/src/grants.rs); frog knows their names.
+        // LilyFrame's hosts read these capability lines (lilyframe-host/src/grants.rs); frog knows their names
+        // (net, fs, fs-read and env the compiler knows itself: frog grants them at run time, FletRuntimeGrants).
         foreach (string capability in Froglet.ProjectSystem.FletDeviceCapabilities.LilyFrameHostCapabilities)
             builder.AddCapability(capability);
         return builder
+            .UseGrants(grants ?? FletRuntimeGrants.None)
             .AddStandardLoweringHandlers()
             .AddModule(new StandardFletModule(output), exposeGlobally: true)
             .AddModule(http)
@@ -855,7 +967,13 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             .AddModule(new Froglet.StandardLibrary.Trace.StandardTraceModule())
             // std.process: the system's programs; a project requests it with 'capability process' (FLET4202).
             .AddModule(new Froglet.StandardLibrary.Process.StandardProcessModule())
+            // std.fs and std.env: files and variables, within the project's 'capability fs|fs-read|env' lines.
+            .AddModule(new Froglet.StandardLibrary.Files.StandardFsModule())
+            .AddModule(new Froglet.StandardLibrary.Files.StandardEnvModule())
+            // std.cli: the arguments, standard error and input of a command-line program (frog tool, frog x).
+            .AddModule(cli ?? new Froglet.StandardLibrary.Cli.StandardCliModule())
             .AddForyModules()
+            .AddSourceModuleProviders(SourceModuleProviders())
             .AllowNativeLibraries(options =>
             {
                 foreach (FletNativeLibrary library in packageLibraries ?? [])
@@ -884,6 +1002,30 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         throw new CliUsageException(
             $"--target '{target}' is not a target: native, web, windows, macos, linux, android or ios" +
             (suggestion is not null && FletPlatforms.IsPlatform(suggestion) ? $" (did you mean '{suggestion}'?)." : "."));
+    }
+}
+
+internal sealed partial class Cli
+{
+    /// <summary>
+    /// The providers of the files a module includes by path: MOSS (<c>include "app.moss" as s;</c>) when frog was
+    /// built with LilyFrame's MOSS compiler (Froglet.Moss; FROGLET_MOSS), none otherwise.
+    /// </summary>
+    internal static IReadOnlyList<IFletSourceModuleProvider> SourceModuleProviders() =>
+#if FROGLET_MOSS
+        [new Froglet.Moss.MossSourceModuleProvider()];
+#else
+        [];
+#endif
+}
+
+internal static class CliHostExtensions
+{
+    public static FletHostBuilder AddSourceModuleProviders(this FletHostBuilder builder, IEnumerable<IFletSourceModuleProvider> providers)
+    {
+        foreach (IFletSourceModuleProvider provider in providers)
+            builder.AddSourceModuleProvider(provider);
+        return builder;
     }
 }
 

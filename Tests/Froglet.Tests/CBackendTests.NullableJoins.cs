@@ -11,8 +11,9 @@ namespace Froglet.Tests;
 public sealed partial class CBackendTests
 {
     /// <summary>
-    /// An if or match expression whose branches are a class and <c>null</c>, either way round and nested, joins two
-    /// values the typed tiers hold in different representations. Each such function must compile as typed IL and as
+    /// An if or match expression whose branches are a class and <c>null</c>, either way round and nested, or a String
+    /// read from a <c>String?</c> behind a null test and a typed String, joins two values the typed tiers hold in
+    /// different representations. Each such function must compile as typed IL and as
     /// part of a C program (it was refused with FLETIL1305, so FLETC1503) and give the virtual machine's answers.
     /// </summary>
     [Fact]
@@ -51,6 +52,11 @@ public sealed partial class CBackendTests
             fun returned(cursor: Cursor, take: Bool): Token? {
                 return if (take) cursor.next() else null;
             }
+            fun smartCast(written: String?, inferred: String): String? {
+                String? returnType = null;
+                returnType = if (written != null) written else inferred;
+                return returnType;
+            }
             fun intOrNull(flag: Bool): Int? {
                 return if (flag) 7 else null;
             }
@@ -69,6 +75,7 @@ public sealed partial class CBackendTests
             print(nestedInThen(cursor, 0), nestedInThen(cursor, 1), nestedInThen(cursor, 2));
             print(kindOf(returned(cursor, true)), kindOf(returned(cursor, false)), intOrNull(true) ?? 0,
                 intOrNull(false) ?? 0);
+            print(smartCast(null, "Void") ?? "none", smartCast("Int", "Void") ?? "none");
             print(matched(cursor, 0), matched(cursor, 1), matched(cursor, 2), matchedNullLast(cursor, 1),
                 matchedNullLast(cursor, 3), cursor.at);
             """;
@@ -78,6 +85,7 @@ public sealed partial class CBackendTests
             -1 30 -1
             40 50 -1
             60 -1 7 0
+            Void Int
             -1 70 -1 80 -1 8
             status ok
             """.ReplaceLineEndings("\n"), RunWholeProgramOnVm(source, out BytecodeModule module));
@@ -85,7 +93,7 @@ public sealed partial class CBackendTests
         FletHost ilHost = new FletHostBuilder().AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true).Build();
         BytecodeModule ilModule = FletCompilation.Create(source, "program.flet").Compile(ilHost).Module!;
         foreach (string function in (string[])["classOrNull", "nullOrClass", "nestedInElse", "nestedInThen", "returned",
-                     "intOrNull", "matched", "matchedNullLast"])
+                     "smartCast", "intOrNull", "matched", "matchedNullLast"])
         {
             FletIlCompilationResult il = new FletIlCompiler(ilModule, ilHost).CompileFunction(function);
             Assert.True(il.IsSuccess, $"{function}: {il.Reason}");

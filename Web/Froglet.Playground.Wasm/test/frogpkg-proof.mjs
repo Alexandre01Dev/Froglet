@@ -264,7 +264,8 @@ try {
         if (chip) await click(chip.x + chip.w / 2, chip.y + chip.h / 2);
         await waitFor("!!document.querySelector('.fc-sequence')", 3000);
         phase.sequence = await ev("document.querySelector('.fc-sequence')?.innerText ?? ''");
-        check(`${theme}: a click lists the loop's values`, /0[\s\S]*9/.test(phase.sequence), phase.sequence);
+        const first = phase.sequence.indexOf("0");
+        check(`${theme}: a click lists the loop's values`, first >= 0 && phase.sequence.lastIndexOf("9") > first, phase.sequence);
         await shot(`${theme}_5_sequence.png`);
         await press("Escape");
 

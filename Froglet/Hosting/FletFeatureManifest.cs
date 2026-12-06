@@ -56,7 +56,7 @@ public sealed class FletFeatureManifest
 
     public string? Documentation { get; }
 
-    private static IReadOnlyList<string> NormalizeNames(IReadOnlyList<string>? names, string parameterName)
+    private static string[] NormalizeNames(IReadOnlyList<string>? names, string parameterName)
     {
         if (names is null || names.Count == 0)
             return Array.Empty<string>();

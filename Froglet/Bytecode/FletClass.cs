@@ -26,6 +26,9 @@ public sealed record FletField(
 {
     /// <summary>Nominal runtime type contract, separate from the source-visible field type.</summary>
     internal string? RuntimeTypeName { get; init; }
+
+    /// <summary>The form an empty list this field starts with is built in (FletList), from its declared type.</summary>
+    internal FletListForm ListForm { get; } = TypeName is null ? FletListForm.General : FletListForms.ForListType(TypeName);
 }
 
 public sealed record FletMethod(

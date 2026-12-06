@@ -86,6 +86,8 @@ B block, S statement.
 | `author A` (repeated) | `authors = ["A", "B"]` | P | |
 | `keywords a b` | `keywords = ["a", "b"]` | P | |
 | `registry <url>` | `registry = "<url>"` | P | |
+| `registry work <url>` (repeated) | `registries { work = "<url or folder>" }` | B | named registries (PACKAGES.md, Private libraries); a name is lowercase, not `default` or `path`; one name and one address each; no login, password, query or fragment in an address |
+| `sources src`, `site dist`, `public public` | `sources = "src"` … | P | the project's folders (FROGLET_SPEC.md §15.1.3) |
 | `edition strict` | `edition = strict` | P | |
 | `capabilities net fs` | `capabilities net, fs` | S | |
 | `forbid net fs`, `forbid module m`, `forbid package p` | `forbid net, process`, `forbid module std.process`, `forbid package left_pad` | S | repeatable; enforced at `frog add`/`update`/`install` and by the compiler (Docs/PACKAGES.md, « Forbidding what nobody in the project may use »); `FLET1526`; no host may claim the word, a tolerant reader never skips it |
@@ -94,8 +96,14 @@ B block, S statement.
 | `package ext/units` | `extensions = ["ext/units"]` | P | JSON language-extension packages |
 | `startup main.flet root` | `startup = "main.flet"` | P | |
 | `startup s.flet function main` | `startup { file = "s.flet", function = main }` | B | `event = app.ready` for an event |
-| `dependency json ^1.2.0` | `dependencies { json = "^1.2.0" }` | B | Git: `lib = "git+https://…@v1.0.0"`; a key may be dotted (`frogengine.gpu = "^0.3"`, owner.name), read as one name |
+| `dependency json ^1.2.0` | `dependencies { json = "^1.2.0" }` | B | Git: `lib = "git+https://…@v1.0.0"` or `"git+ssh://git@host/path@v1.0.0"`; a key may be dotted (`frogengine.gpu = "^0.3"`, owner.name), read as one name |
+| `dependency x ^1.0 registry work` | `x { version = "^1.0", registry = work }` | B, in `dependencies` | from that named registry only; `registry` names an entry of `registries` (`FLET1516`) |
+| `dependency x path ../x` | `x { path = "../x" }` | B, in `dependencies` | a folder read in place; no `version` or `registry` beside it (`FLET1524`); a path with spaces has no line form |
 | `upstream <url> <version>` | `upstream { url = "<url>", version = "3.46.0" }` | B | repeatable |
+| `command fmt main "Formats"` | `commands { fmt = main }`, `commands { fmt { function = check.main, description = "Formats" } }` | B | terminal commands: name → exported entry function; `FLET1527`; Docs/PACKAGES.md, « Command-line tools » |
+| `sandbox fs cwd data`, `sandbox env NO_COLOR` | `sandbox { fs = [cwd, data], fs-read = [project], net = ["api.example.org:443"], env = ["NO_COLOR"] }` | B | narrows the commands' capabilities at run time; each key needs its capability; places `cwd`, `project`, `data`, `temp`, bare or quoted; `FLET1528` |
+| `json-errors pond 1` | `json-errors { pond = 1, kind = "error" }` | B | the envelope of frog's own refusals of the commands when their arguments hold `--json`: one JSON line, these fields then `error`, `message`, `command`; names a letter then letters, digits, `_`, `-` (not `error`, `message`, `command`), values integers or strings, at most 8; `FLET1527`; Docs/PACKAGES.md, « Command-line tools » |
+| `tool alice.fmt ^1.4` | `tools { alice.fmt = "^1.4" }` | B | tools the project runs with `frog x`, locked under `"tools"` in `frog.lock`; never also a dependency; `FLET1529` |
 | `native m` | `native m, kernel32` | S | the C FFI authorization; a quoted path is allowed |
 | `native lib <platform> <path>` | `native lib { osx-arm64 = "native/libx.dylib" }` | B | |
 | `native lib <platform> <url> sha256:<hex>` | `native lib { win-x64 { url = "https://…", sha256 = "<hex>" } }` | B | |
@@ -103,7 +111,9 @@ B block, S statement.
 | `native lib cargo <dir>` | `native lib { cargo = "dir" }` | B | |
 | `blackbox on hitch 50` | `blackbox { enabled = true, hitch = 50 }` | B | `hitch` in ms, optional |
 | `platforms desktop mobile` | `platforms desktop, mobile` | S | |
+| `targets vm native` | `targets vm, native` | S | where the project runs: `vm`, `il`, `native`, `web`, each once; `vm` without it. Read by tools (`frog new`, `frog config`); a build still takes its target from the command line |
 | `capability camera "Why."` | `capability camera "Why."` | S | words exactly as §15.4.8: first string = reason, then options |
+| `capability net localhost:8080` | `capability net "localhost:8080", "https://api.example.org"` | S | the run-time grants `net`, `fs`, `fs-read`, `env` (PACKAGES.md « What a running program may reach »): each value quoted, since `//` starts a comment; a bare variable name is allowed; no word grants everything |
 | `app id dev.x.y` | `app { id = "dev.x.y", orientation = [portrait] }` | B | a repeatable key (`scheme`, `link`) takes a list: one setting per element |
 | `ios min-os 26.0` | `ios { min-os = "26.0", devices = [phone, tablet] }` | B | same for `android`, `macos`, `windows`, `linux` |
 | host word (`web route / index`) | `web route "/" index` or `web { target = x }` | S or B | see below |
@@ -119,8 +129,10 @@ block `web { target = static }` gives one directive per property (`web target st
 word no host may claim.
 
 **`forbid`** is read by `FletProjectForbidsReader.ParseEntry` from the entry's words, in both formats, each wrong
-name underlined on its own word. **Reserved for the session froglet-caps-mods**: the fine grants; they plug into the
-entry list and are written in this syntax (proposal: `grant net "api.example.org:443"` (S), one per grant).
+name underlined on its own word. The fine grants are no new word: they stay the `capability net|fs|fs-read|env`
+statements (the table above), read by `FletRuntimeGrants.FromManifest` from the same capability requests, in both
+formats; its refusals (`FLET3006`) name the manifest the program came from and suggest the statement in that file's
+form (quoted in `project.pad`, bare in `froglet.fletproj`).
 
 ## 4. Diagnostics
 
@@ -130,6 +142,7 @@ entry list and are written in this syntax (proposal: `grant net "api.example.org
 | `FLET1523` | warning | an old manifest, read until its end of support: the line format, or the name `froglet.fletproj`, or both; the quick fix and `frog migrate` convert and rename it |
 | `FLET1524` | error | a known key in the wrong shape (`dependencies = …`, `version = 1.2`), an unknown key in a nested block |
 | `FLET1525` | error | a limit of §2 exceeded (also a pack's 64 packages) |
+| `FLET1526` | error | a project folder (`sources`, `site`, `public`) that is not a relative folder inside the project, or one named twice |
 | `FLET1749` | error | a pack holds what a pack cannot (code, native libraries, `forbid`, `dependencies`) or brings no package; a project has `packages { }` |
 
 Every check of a setting keeps its code (`FLET1513` name, `FLET1516` dependency, `FLET4206` capability…), anchored at
@@ -138,10 +151,12 @@ the value's span.
 ## 5. The transition
 
 - **Telling the formats apart.** After comments (`#`, `//`, `/* */`) and blank lines, a file whose first word is
-  `project` followed by a name or `{` is a block; anything else is the line format. `project` was never a valid
-  first word of a line.
+  `project` followed by a name or `{` is a block; a file of nothing but those (a byte order mark allowed) is an empty
+  block, not converted (under the old name it is only renamed); anything else is the line format, whose first line may start with a byte
+  order mark. `project` was never a valid first word of a line.
 - **Finding the manifest.** In each folder, `project.pad` first, then `froglet.fletproj`; when both are there,
-  `project.pad` is read, `frog migrate` refuses to choose and `frog publish` refuses to pack both. A package archive holds
+  `project.pad` is read, `froglet.fletproj`'s warning says it is not read (no quick fix), `frog migrate` refuses to
+  choose and `frog publish` refuses to pack both. A package archive holds
   one of the two at its root (an archive packed before the rename keeps its old name and is read as it is).
 - **Reading the line format, or the old name.** Unchanged, plus the warning `FLET1523` once per file (at its
   first directive, or at `project`). The language server offers the quick fix « Convert to the project block »,
@@ -183,7 +198,7 @@ guess which one the project means.
 ## 8. Editor support
 
 The language server analyses `project.pad` (and `froglet.fletproj`) itself: diagnostics with exact spans, completion of keys (by
-position: top level, `dependencies`, `native <lib>`, `app`, a platform), of values with a fixed set (`edition`,
+position: top level, `dependencies`, a dependency's block (`version`, `registry`, `path`), `native <lib>`, `app`, a platform), of the registry names `registries` declares after `registry =`, of values with a fixed set (`edition`,
 `capabilities`, `forbid`, platforms, capability names, settings choices), hover on keys (their meaning and the line
 they replace), and the quick fix of §5. The VS Code grammar `froglet-project.tmLanguage.json` highlights both formats.
 The editors register the language `froglet-project` for `project.pad`, any `*.pad` and `froglet.fletproj`, with the frog

@@ -41,7 +41,7 @@ internal static class JsRuntimeLibrary
         return output.ToString();
     }
 
-    private static IReadOnlyList<Chunk> Parse()
+    private static List<Chunk> Parse()
     {
         string text = Resource("Froglet.Js.Web.froglet-lib.js");
         List<Chunk> chunks = [];

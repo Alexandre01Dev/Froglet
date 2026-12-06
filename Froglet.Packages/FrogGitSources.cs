@@ -25,7 +25,11 @@ public sealed record FrogGitPackage(
     FletGitSource Source,
     string Commit,
     byte[] Archive,
-    FrogPublishedVersion Published);
+    FrogPublishedVersion Published)
+{
+    /// <summary>The package's manifest, read from its archive: where each of its dependencies comes from.</summary>
+    public FletPackageMetadata Metadata { get; init; } = FletPackageMetadata.Empty;
+}
 
 /// <summary>
 /// Froglet packages without a central registry ("Git-first"). Before resolution, every <c>dependency … git+…@tag</c>
@@ -70,6 +74,10 @@ public sealed class FrogGitSources : IFrogRegistry
             ? new FrogGitSources(inner, fetcher, cache, current)
             : inner;
 
+    /// <summary>The overlay itself, whatever the roots name (a folder package may bring Git sources of its own).</summary>
+    public static FrogGitSources Create(IFrogRegistry inner, IFrogGitFetcher? fetcher, FrogCache cache, FletDependencyLock? current) =>
+        new(inner, fetcher, cache, current);
+
     /// <summary>
     /// Reads every Git source of <paramref name="roots"/>, transitively, and returns the roots the resolver should use:
     /// each Git dependency pinned to the version its tag holds.
@@ -108,9 +116,9 @@ public sealed class FrogGitSources : IFrogRegistry
 
     /// <summary>The lock with each Git package's source and commit recorded.</summary>
     public FletDependencyLock Annotate(FletDependencyLock resolved) =>
-        new(resolved.Requires, resolved.Packages.Select(package => _packages.TryGetValue(package.Name, out FrogGitPackage? git)
+        resolved.WithPackages(resolved.Packages.Select(package => _packages.TryGetValue(package.Name, out FrogGitPackage? git)
             ? package with { Source = git.Source.Spec, Commit = git.Commit }
-            : package), resolved.Aliases);
+            : package));
 
     /// <summary>Checks a source out (at the locked commit when the lock already pins this very source), packs it, reads it.</summary>
     private async Task<FrogGitPackage> ReadAsync(string name, FletGitSource source, string requiredBy,
@@ -144,6 +152,23 @@ public sealed class FrogGitSources : IFrogRegistry
         }
         if (metadata.Version is null)
             throw new FrogPackageException($"{source.Spec} declares no 'version' in its {FletProjectManifest.DefaultFileName}.");
+        if (metadata.Dependencies.FirstOrDefault(dependency => dependency.Path is not null) is { } folder)
+        {
+            throw new FrogPackageException(
+                $"{source.Spec} depends on '{folder.Name}' from the folder {folder.Path}, which exists only on its author's machine.",
+                "A Git package depends on registry packages and other Git sources only.");
+        }
+        SortedDictionary<string, string> registries = new(StringComparer.Ordinal);
+        foreach (FletProjectDependency named in metadata.Dependencies.Where(dependency => dependency.Registry is not null))
+        {
+            if (!metadata.Registries.TryGetValue(named.Registry!, out string? address) ||
+                FrogRegistryAddress.Normalize(address, out _) is not { } normal)
+            {
+                throw new FrogPackageException(
+                    $"{source.Spec} takes '{named.Name}' from the registry '{named.Registry}', which is not an http(s) registry.");
+            }
+            registries[named.Name] = normal;
+        }
         Dictionary<string, string> dependencies = new(StringComparer.Ordinal);
         foreach (FletProjectDependency dependency in metadata.Dependencies)
             dependencies[dependency.Name] = dependency.Git is null ? dependency.Range.Text : "*";
@@ -155,8 +180,10 @@ public sealed class FrogGitSources : IFrogRegistry
             metadata.Description,
             metadata.License,
             metadata.Keywords.Count == 0 ? null : metadata.Keywords,
-            Capabilities: metadata.Capabilities.Count == 0 ? null : metadata.Capabilities);
-        return new FrogGitPackage(name, source, commit, archive, published);
+            Capabilities: metadata.Capabilities.Count == 0 ? null : metadata.Capabilities,
+            Registries: registries.Count == 0 ? null : registries,
+            OptionalCapabilities: metadata.OptionalCapabilities.Count == 0 ? null : metadata.OptionalCapabilities);
+        return new FrogGitPackage(name, source, commit, archive, published) { Metadata = metadata };
     }
 
     private static FletPackageMetadata Metadata(byte[] archive, string name)

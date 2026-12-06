@@ -110,7 +110,7 @@ public sealed partial class PackageWalkthroughTests
     [GeneratedRegex(@"\s+#\s*exits\s+(\d+)\s*$")]
     private static partial Regex ExitComment();
 
-    private static IReadOnlyList<Step> Parse(string markdown)
+    private static List<Step> Parse(string markdown)
     {
         List<Step> steps = [];
         string[] lines = markdown.ReplaceLineEndings("\n").Split('\n');
@@ -218,6 +218,9 @@ public sealed partial class PackageWalkthroughTests
             RedirectStandardInput = true,
             UseShellExecute = false,
             WorkingDirectory = directory,
+            // frog writes UTF-8 (FrogCommandLine); the default is the console's code page, which mangles ✓ and ✗ on Windows.
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
         };
         foreach ((string key, string value) in environment)
             start.Environment[key] = value;

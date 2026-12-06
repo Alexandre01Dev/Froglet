@@ -1,0 +1,30 @@
+# bind.rules — what frog bind reads to write this package, and the author's overrides of its defaults.
+# Run 'frog bind --out .' after a change; 'frog bind --check --out .' fails when the files are out of date.
+# Rules: handle <C type> <Name> close <fn> | free <fn> <release> | borrowed <fn> | owned <fn> | skip <name>
+#        rename <C name> <name> | param <fn> <parameter> <Froglet type> | implementation <MACRO>
+#        macro NAME(<name>: <C type>, ...): <C type> | instantiate <template<args>> as <name> | overload <signature> <suffix>
+lang c
+lib lilyframe_webview
+header include/lilyframe_webview.h
+
+# NULL is the library's defaults (lilyframe_webview.h): Froglet cannot pass a struct by pointer yet.
+param lfwv_life_new config Pointer?
+# Froglet cannot pass a function to C yet: no wake (the host polls lfwv_view_animating and lfwv_view_poll).
+param lfwv_view_set_wake wake Pointer?
+
+# ─── frog bind's decisions (rewritten by every run; uncomment a line above the marker to change it) ───
+# handle lfwv_life LfwvLife close lfwv_life_free  # default: the one function that takes a lfwv_life * and is named like a release
+# handle lfwv_view LfwvView close lfwv_view_free  # default: the one function that takes a lfwv_view * and is named like a release
+# param lfwv_life_address length ref UInt64  # default: a size_t * is an out-parameter
+# owned lfwv_life_new  # default: named like an owner ('new'), so its lfwv_life is a new LfwvLife
+# param lfwv_life_remember address List<UInt8>  # default: a const char * followed by its size_t count is one list
+# param lfwv_life_scroll x ref Float  # default: a double * is an out-parameter
+# param lfwv_life_scroll y ref Float  # default: a double * is an out-parameter
+# param lfwv_unavailable length ref UInt64  # default: a size_t * is an out-parameter
+# param lfwv_view_error length ref UInt64  # default: a size_t * is an out-parameter
+# param lfwv_view_frame rgba List<UInt8>  # default: a uint8_t * followed by its size_t count is one list
+# param lfwv_view_frame width ref Int32  # default: a int32_t * is an out-parameter
+# param lfwv_view_frame height ref Int32  # default: a int32_t * is an out-parameter
+# owned lfwv_view_new  # default: named like an owner ('new'), so its lfwv_view is a new LfwvView
+# param lfwv_view_scroll x ref Float  # default: a double * is an out-parameter
+# param lfwv_view_scroll y ref Float  # default: a double * is an out-parameter

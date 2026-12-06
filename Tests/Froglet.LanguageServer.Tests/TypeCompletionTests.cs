@@ -36,7 +36,7 @@ public sealed class TypeCompletionTests : IDisposable
 
         """;
 
-    private readonly string _workspace = Directory.CreateTempSubdirectory("froglet-lsp-types-").FullName;
+    private readonly string _workspace = TempPaths.CreateDirectory("froglet-lsp-types-");
 
     public void Dispose()
     {

@@ -18,13 +18,8 @@ public sealed class StandardWorkersModule : IFletGeneratedModuleProvider
     public const string Name = "std.workers";
 
     private static readonly Lazy<string> Source = new(() =>
-    {
-        using Stream stream = typeof(StandardWorkersModule).Assembly.GetManifestResourceStream(
-                "Froglet.StandardLibrary.Workers.workers.flet") ??
-            throw new InvalidOperationException("The std.workers source is missing from the Froglet assembly.");
-        using StreamReader reader = new(stream);
-        return reader.ReadToEnd();
-    });
+        Froglet.ProjectSystem.Bundled.FletBundledCatalog.ReadShippedFile("std.workers/workers.flet") ??
+        throw new InvalidOperationException("The std.workers source is missing from the Froglet assembly."));
 
     /// <inheritdoc />
     public string ModuleName => Name;

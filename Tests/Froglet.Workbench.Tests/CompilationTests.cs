@@ -89,6 +89,96 @@ public sealed class CompilationTests
         Assert.Contains("unknown block 'widgets'", diagnostic.Message);
     }
 
+    /// <summary>
+    /// A language "toy" in a folder of its own (as a project's .froglet/languages would hold it): a file of words
+    /// lowers to a function that hands them to the runtime. The runtime and the extra template text are the test's.
+    /// </summary>
+    private static (FletCompilationResult Compilation, string Output) CompileToy(string runtime, string extraTemplate = "")
+    {
+        string languages = Path.Combine(Path.GetTempPath(), "froglet-workbench-tests", Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(languages, "toy");
+        Directory.CreateDirectory(Path.Combine(folder, "runtime"));
+        File.WriteAllText(Path.Combine(folder, "language.json"), """
+            { "schemaVersion": 1, "id": "toy", "kind": "language", "displayName": "Toy",
+              "match": { "extensions": [".toy"] }, "analyzer": "workbench", "workbench": { "grammar": "toy.fgram" } }
+            """);
+        File.WriteAllText(Path.Combine(folder, "toy.fgram"), $$""""
+            language toy {
+                start   = File
+                runtime = "runtime/toy.flet"
+            }
+            tokens {
+                skip  ws   = /[ \t\r\n]+/
+                token WORD = /[a-z]+/ as variable
+            }
+            rules {
+                File = words:WORD* EOF
+            }
+            lower {
+                File = """
+                    include "{runtime}" as __toy;
+                    {{extraTemplate}}
+                    export fun shout(): String { return __toy.shout("{each words sep " "}"); }
+                """
+            }
+            """");
+        File.WriteAllText(Path.Combine(folder, "runtime", "toy.flet"), runtime);
+        File.WriteAllText(Path.Combine(languages, "outside.flet"), "export fun secret(): String { return \"s\"; }\n");
+
+        string project = WorkbenchTestKit.Project(
+            ("main.flet", "include \"words.toy\" as words;\nprint(words.shout());\n"),
+            ("words.toy", "hello frog\n"));
+        StringWriter output = new();
+        Froglet.Hosting.FletHost host = new Froglet.Hosting.FletHostBuilder()
+            .AddModule(new Froglet.StandardLibrary.StandardFletModule(output), exposeGlobally: true)
+            .AddModule(new Froglet.StandardLibrary.Http.HttpFletModule(new Froglet.Hosting.FletEventLoop()))
+            .AddSourceModuleProvider(new WorkbenchSourceModuleProvider(WorkbenchCatalog.Find([languages])))
+            .Build();
+        string entry = Path.Combine(project, "main.flet");
+        FletCompilationResult compilation = FletCompilation.Create(File.ReadAllText(entry), entry).Compile(host);
+        if (!compilation.IsSuccess)
+            return (compilation, "");
+        Froglet.Runtime.FletExecutionResult execution = new Froglet.Runtime.FletVirtualMachine(compilation.Module!, host).Execute();
+        Assert.True(execution.IsSuccess, execution.Error?.ToString());
+        return (compilation, output.ToString());
+    }
+
+    [Fact]
+    public void A_language_s_runtime_reads_like_project_code_without_a_capability()
+    {
+        (FletCompilationResult compilation, string output) = CompileToy(
+            "export fun shout(text: String): String { return text + \"!\"; }\n");
+
+        Assert.True(compilation.IsSuccess, WorkbenchTestKit.Format(compilation));
+        Assert.Equal("hello frog!", output.Trim());
+    }
+
+    [Fact]
+    public void A_language_s_runtime_gets_no_capability_whoever_includes_its_files()
+    {
+        // The project declares no capabilities, so its own code may use http; the language's code may not: a
+        // language a user drops in .froglet/languages (or that a tool ships) must not reach the network on its own.
+        (FletCompilationResult compilation, _) = CompileToy(
+            "include http;\nexport fun shout(text: String): String { return escapeHtml(text); }\n");
+
+        Diagnostic diagnostic = Assert.Single(compilation.Diagnostics);
+        Assert.Equal("FLET1736", diagnostic.Code);
+        Assert.Contains("The code of the language in", diagnostic.Message);
+        Assert.Contains("'net' capability", diagnostic.Message);
+    }
+
+    [Fact]
+    public void A_lowering_cannot_include_a_file_outside_its_language_s_folder()
+    {
+        (FletCompilationResult compilation, _) = CompileToy(
+            "export fun shout(text: String): String { return text; }\n",
+            "include \"../../outside.flet\" as __outside;");
+
+        Diagnostic diagnostic = Assert.Single(compilation.Diagnostics);
+        Assert.Equal("FLET1738", diagnostic.Code);
+        Assert.Contains("outside the package folder", diagnostic.Message);
+    }
+
     [Fact]
     public void The_catalog_finds_project_languages_before_the_tool_s_own()
     {

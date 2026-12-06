@@ -36,3 +36,9 @@ The guide is maintained by hand in `Docs/guide/index.html`, `styles.css` and `gu
 At this development snapshot, the inventory reports 693 passing Froglet tests at audit point A4/A5/A6. This number does not announce a stable 0.2 release. A2 closures, `async/await`, `Result`/`match`, the Froglet JS/WASM backends, `.fbc` loading and persistent AOT must not be presented as available until they are integrated and verified on the current branch.
 
 The guide links to the [generated reference](index.html), the [delivered inventory](../FROGLET_DELIVERED_FEATURES.md), the [specification](../FROGLET_SPEC.md) and the [roadmap](../FROGLET_IMPLEMENTATION_ROADMAP.md). The repository links work from the local tree and the repository views; a publication that contains only `Docs/` cannot provide the Markdown files at the root.
+
+## Language workbench
+
+[`LANG-WORKBENCH.md`](LANG-WORKBENCH.md) is the reference of the language workbench: the `language.json` manifest,
+the `.fgram` file, `frog lower`, the editor features and the `FLW` codes, as the current code accepts and does them.
+[`DESIGN-LANG-WORKBENCH.md`](DESIGN-LANG-WORKBENCH.md) is its design, with what is planned and not built.

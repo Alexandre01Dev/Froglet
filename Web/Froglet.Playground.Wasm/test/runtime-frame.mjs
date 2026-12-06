@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The runtime frame of froglet-embed/1 (runtime-frame.js) under Node, as a browser would run it inside its sandboxed
+// The runtime frame of froglet-embed/2 (runtime-frame.js) under Node, as a browser would run it inside its sandboxed
 // frame: a stand-in window (its parent, its message events), the registry's answers served from a folder registry
 // that frog publish filled, and the real runtime in a real worker. Checks that the frame loads nothing before init,
 // obeys only its parent and the origin of the first init, fetches only the registry's runnable API and archives
@@ -243,6 +243,31 @@ values = eventsOf("v3").find(event => event.kind === "values")?.values ?? [];
 check("traced, the instruction budget still ends the loop, not the clock", exit?.code === 2 && !exit.reason &&
     values.find(value => value.name === "i" && value.line === 2)?.count > 1000, show({ exit, values }));
 console.log(`  budget loop (10 M instructions): ${Math.round(budgetMs)} ms untraced, ${Math.round(exit?.wallMs ?? 0)} ms traced`);
+
+// ── froglet-embed/2 runs: modules, input, capabilities, a budget (the host above speaks /1) ──
+const two = (type, fields = {}) => ({ ...fields, protocol: "froglet-embed/2", type });
+check("a host that spoke /1 at init is answered in /1", sent.slice(1).every(item => item.message.protocol === PROTOCOL), show(sent.slice(-1)));
+deliver(two("run", { runId: "m1", files: {
+    "main.flet": "import util.{twice};\nvar line = readLine();\nprint(twice(line));",
+    "util.flet": "export fun twice(text) { return text + text; }",
+}, stdin: "ab\ncd\n" }));
+exit = await exitOf("m1");
+check("a run of two files reads its input", exit?.code === 0 && eventsOf("m1").find(event => event.kind === "stdout")?.text === "abab\n", show(eventsOf("m1")));
+deliver(two("run", { runId: "m2", files: { "main.flet": "import util.{twice};\nprint(twice(1));", "util.flet": "export fun twice(x) { return x +; }" } }));
+exit = await exitOf("m2");
+const inUtil = (eventsOf("m2").find(event => event.kind === "diagnostics")?.diagnostics ?? []).find(item => item.file === "util.flet");
+check("an error in another file names it", exit?.code === 1 && inUtil?.phase === "compile" && inUtil.line === 1, show(eventsOf("m2")));
+deliver(two("run", { runId: "m3", files: { "main.flet": "print(1);" }, caps: ["net"] }));
+exit = await exitOf("m3");
+check("a declared capability is not run: exit 69, not-runnable", exit?.code === 69 && exit.reason === "not-runnable" &&
+    !eventsOf("m3").some(event => event.kind === "stdout"), show(eventsOf("m3")));
+deliver(two("run", { runId: "m4", files: { "main.flet": "print(1);" }, caps: ["teleport"] }));
+exit = await exitOf("m4");
+check("an unknown capability is an invalid example: exit 65", exit?.code === 65 && exit.reason === "invalid", show(eventsOf("m4")));
+deliver(two("run", { runId: "m5", files: { "main.flet": "var i = 0;\nwhile (true) { i = i + 1; }" }, budget: 1000 }));
+exit = await exitOf("m5");
+check("a run's own budget", exit?.code === 2 && !exit.reason &&
+    (eventsOf("m5").find(event => event.kind === "diagnostics")?.diagnostics ?? []).some(item => item.code === "FLET5001"), show(eventsOf("m5")));
 
 deliver(say("lsp", { requestId: "l1", message: { jsonrpc: "2.0", id: 1, method: "initialize", params: { capabilities: {} } } }));
 const answer = await until(message => message.type === "lsp" && message.requestId === "l1");

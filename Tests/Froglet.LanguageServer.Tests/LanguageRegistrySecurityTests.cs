@@ -16,7 +16,7 @@ namespace Froglet.LanguageServer.Tests;
 /// </summary>
 public sealed class LanguageRegistrySecurityTests : IDisposable
 {
-    private readonly string _folder = Directory.CreateTempSubdirectory("froglet-registry-security-").FullName;
+    private readonly string _folder = TempPaths.CreateDirectory("froglet-registry-security-");
 
     public void Dispose()
     {
@@ -560,7 +560,7 @@ public sealed class LanguageRegistrySecurityTests : IDisposable
         return Encoding.UTF8.GetBytes(body);
     }
 
-    private static async Task<(byte[] Replayed, IReadOnlyList<string> Roots)> Peek(byte[] input)
+    private static async Task<(byte[] Replayed, IReadOnlyList<string> Roots)> PeekAsync(byte[] input)
     {
         using MemoryStream stream = new(input);
         (Stream replay, IReadOnlyList<string> roots) = await InitializePeek.ReadAsync(stream);
@@ -580,7 +580,7 @@ public sealed class LanguageRegistrySecurityTests : IDisposable
         Assert.Equal(InitializePeek.MaximumHeaderBytes, headers.Length);
         byte[] input = [.. Encoding.ASCII.GetBytes(headers.ToString()), .. body];
 
-        (byte[] replayed, IReadOnlyList<string> roots) = await Peek(input);
+        (byte[] replayed, IReadOnlyList<string> roots) = await PeekAsync(input);
 
         Assert.Empty(roots);
         Assert.Equal(input, replayed);
@@ -593,7 +593,7 @@ public sealed class LanguageRegistrySecurityTests : IDisposable
         Assert.True(body.Length > InitializePeek.MaximumBodyBytes);
         byte[] input = [.. Encoding.ASCII.GetBytes($"Content-Length: {body.Length}\r\n\r\n"), .. body];
 
-        (byte[] replayed, IReadOnlyList<string> roots) = await Peek(input);
+        (byte[] replayed, IReadOnlyList<string> roots) = await PeekAsync(input);
 
         Assert.Empty(roots);
         Assert.Equal(input, replayed);
@@ -608,7 +608,7 @@ public sealed class LanguageRegistrySecurityTests : IDisposable
     {
         byte[] input = [.. Encoding.ASCII.GetBytes(header), .. Initialize(Path.Combine(_folder, "game"))];
 
-        (byte[] replayed, IReadOnlyList<string> roots) = await Peek(input);
+        (byte[] replayed, IReadOnlyList<string> roots) = await PeekAsync(input);
 
         Assert.Empty(roots);
         Assert.Equal(input, replayed);

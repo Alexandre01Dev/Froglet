@@ -23,6 +23,7 @@ internal sealed partial class Parser
             .Where(token => token.Kind != SyntaxKind.BadToken)
             .ToArray();
         Diagnostics.AddRange(lexer.Diagnostics);
+        InitializeStates();
     }
 
     private Parser(SourceText source, IReadOnlyList<SyntaxToken> tokens, FletActiveSyntaxSet extensions)
@@ -53,7 +54,9 @@ internal sealed partial class Parser
         while (Current.Kind != SyntaxKind.EndOfFileToken)
         {
             int start = Current.Position;
-            AddModuleStatement(statements, ParseStatement());
+            StatementSyntax statement = ParseStatement();
+            RefuseAnnotatedExternBlock(statements, statement);
+            AddModuleStatement(statements, statement);
 
             if (Current.Kind is SyntaxKind.NewLineToken or SyntaxKind.SemicolonToken)
             {
@@ -69,6 +72,7 @@ internal sealed partial class Parser
             }
         }
 
+        ReportUnwrappedStateAssignments();
         return new CompilationUnitSyntax(statements, MatchToken(SyntaxKind.EndOfFileToken), strictDirective);
     }
 
@@ -185,7 +189,7 @@ internal sealed partial class Parser
         if (Current.Kind == SyntaxKind.EmitKeyword)
             return ParseEmitStatement();
 
-        return new ExpressionStatementSyntax(ParseExpression());
+        return WrapStateAssignment(new ExpressionStatementSyntax(ParseExpression()));
     }
 
     private ImportDeclarationSyntax ParseImportDeclaration()
@@ -583,6 +587,7 @@ internal sealed partial class Parser
         SyntaxToken openBrace = MatchToken(SyntaxKind.OpenBraceToken);
         List<StatementSyntax> statements = [];
         SkipSeparators();
+        EnterStateScope();
 
         while (Current.Kind is not SyntaxKind.CloseBraceToken and not SyntaxKind.EndOfFileToken)
         {
@@ -603,6 +608,7 @@ internal sealed partial class Parser
             }
         }
 
+        LeaveStateScope();
         SyntaxToken closeBrace = MatchToken(SyntaxKind.CloseBraceToken);
         return new BlockStatementSyntax(openBrace, statements, closeBrace);
     }
@@ -868,6 +874,27 @@ internal sealed partial class Parser
     /// <summary><c>extern "library" {</c>: a block of the library's declarations.</summary>
     private bool IsExternBlockStart() =>
         IsExternDeclarationStart() && Peek(2).Kind == SyntaxKind.OpenBraceToken;
+
+    /// <summary>
+    /// An annotation before an extern block would reach only its first member once the block is replaced by its
+    /// members (<see cref="AddModuleStatement"/>): <c>@platform</c> would remove that member alone and leave the rest
+    /// of the block as broken text. A block takes no annotation; each function written <c>extern "library" fun</c>
+    /// takes its own.
+    /// </summary>
+    private void RefuseAnnotatedExternBlock(List<StatementSyntax> statements, StatementSyntax statement)
+    {
+        if (statement is not ExternBlockSyntax and not ExportDeclarationSyntax { Declaration: ExternBlockSyntax })
+            return;
+        for (int index = statements.Count - 1; index >= 0 && statements[index] is AnnotationStatementSyntax; index--)
+        {
+            AnnotationStatementSyntax annotation = (AnnotationStatementSyntax)statements[index];
+            Diagnostics.Report("FLET1114",
+                $"An extern block takes no annotation: '@{string.Join(".", annotation.PathSegments.Select(segment => segment.Text))}' " +
+                "would apply to its first member only. Write the declarations it is for as 'extern \"library\" fun ...', " +
+                "each with its own annotation, or move them to a file of the platform.",
+                _source, annotation.Span);
+        }
+    }
 
     /// <summary>
     /// A module-scope statement, with an extern block replaced by its members (an exported block exports each of
@@ -1225,6 +1252,7 @@ internal sealed partial class Parser
             equalsToken = NextToken();
             initializer = ParseExpression();
         }
+        DeclareInStateScope(keyword, identifier);
         return new VariableDeclarationSyntax(
             keyword,
             identifier,
@@ -1327,6 +1355,7 @@ internal sealed partial class Parser
     {
         SyntaxToken? refKeyword = Current.Kind == SyntaxKind.RefKeyword ? NextToken() : null;
         SyntaxToken identifier = MatchToken(SyntaxKind.IdentifierToken);
+        ReportIfHidesState(identifier);
         SyntaxToken? colonToken = null;
         TypeReferenceSyntax? type = null;
         if (Current.Kind == SyntaxKind.ColonToken)
@@ -1416,7 +1445,11 @@ internal sealed partial class Parser
         SkipIfExpressionContinuation();
         ExpressionSyntax right = ParseExpression();
         if (target is NameExpressionSyntax name)
-            return new AssignmentExpressionSyntax(name.IdentifierToken, equalsToken, right);
+        {
+            AssignmentExpressionSyntax assignment = new(name.IdentifierToken, equalsToken, right);
+            NoteStateAssignment(assignment);
+            return assignment;
+        }
         if (target is MemberAccessExpressionSyntax memberAccess)
             return new MemberAssignmentExpressionSyntax(memberAccess, equalsToken, right);
         if (target is IndexExpressionSyntax index)
@@ -1756,7 +1789,7 @@ internal sealed partial class Parser
             return new LiteralExpressionSyntax(NextToken());
 
         if (Current.Kind is SyntaxKind.IdentifierToken or SyntaxKind.ThisKeyword or SyntaxKind.SuperKeyword)
-            return new NameExpressionSyntax(NextToken());
+            return ReadName(NextToken());
 
         SyntaxToken unexpected = NextToken();
         Diagnostics.Report("FLET1102", $"Expected an expression, found '{unexpected.Text}'.",
@@ -1778,7 +1811,8 @@ internal sealed partial class Parser
                     break;
                 case InterpolatedStringExpressionTokenPart interpolation:
                 {
-                    Parser expressionParser = new(_source, interpolation.Tokens, _extensions);
+                    // (A state read in "${…}" is a read like any other: the same blocks are open.)
+                    Parser expressionParser = new(_source, interpolation.Tokens, _extensions) { _stateScopes = _stateScopes };
                     ExpressionSyntax expression;
                     if (expressionParser.Current.Kind == SyntaxKind.EndOfFileToken)
                     {

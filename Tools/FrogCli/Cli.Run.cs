@@ -104,8 +104,9 @@ internal sealed partial class Cli
         // request to this loop, which Serve drains for as long as a server listens.
         FletEventLoop loop = new();
         using HttpFletModule http = new(loop, Console.Out) { PortOverride = port, LogRequests = true };
-        FletHost host = CreateHost(Console.Out, InstalledNativeLibraries(project), http, projectRoot: project?.Directory ?? ProjectRootOf(entry));
-        FletCompilationResult compilation = FletCompilation.Create(File.ReadAllText(entry, Encoding.UTF8), entry).Compile(host);
+        FletHost host = CreateHost(Console.Out, InstalledNativeLibraries(project), http,
+            projectRoot: project?.Directory ?? ProjectRootOf(entry), grants: GrantsOf(project));
+        FletCompilationResult compilation = FletCompilation.Create(await File.ReadAllTextAsync(entry, Encoding.UTF8), entry).Compile(host);
         if (!compilation.IsSuccess)
         {
             Console.Out.Flush();
@@ -128,6 +129,25 @@ internal sealed partial class Cli
         };
     }
 
+    /// <summary>
+    /// What a run of <paramref name="project"/>'s code may reach: its <c>capability net|fs|fs-read|env</c> lines, and
+    /// nothing for a file outside any project. A malformed line stops the command before anything runs.
+    /// </summary>
+    private static FletRuntimeGrants GrantsOf(FrogProject? project)
+    {
+        if (project is null)
+            return FletRuntimeGrants.None;
+        FletRuntimeGrants grants = FletRuntimeGrants.FromManifest(project.Manifest, out IReadOnlyList<string> errors);
+        if (errors.Count > 0)
+        {
+            throw new FrogPackageException($"The capability statements of {grants.ManifestName} cannot be granted:\n" +
+                string.Join("\n", errors.Select(error => "  " + error)),
+                "Fix them: 'capability net \"host:port\"', 'capability fs \"<folder>\"', 'capability fs-read \"<folder>\"', " +
+                "'capability env NAME'.");
+        }
+        return grants;
+    }
+
     private sealed record RunContext(
         string Entry,
         Froglet.Bytecode.BytecodeModule Module,
@@ -142,7 +162,7 @@ internal sealed partial class Cli
     /// <summary>An event to dispatch after initialization: <c>--invoke name --arg value…</c>.</summary>
     internal sealed record EventInvocation(string EventName, IReadOnlyList<FletValue> Arguments);
 
-    private IReadOnlyList<EventInvocation> ParseInvocations()
+    private EventInvocation[] ParseInvocations()
     {
         List<(string Name, List<FletValue> Arguments)> invocations = [];
         foreach ((string option, string value) in _args.Repeated)
@@ -242,6 +262,7 @@ internal sealed partial class Cli
                 AllowedCapabilities = AllowedCapabilities(),
                 Native = NativeOptions(loader),
                 Git = GitFetcher,
+                OpenRegistry = address => FrogRegistries.Open(address, project.Directory, Tokens, Warn),
                 AllowSignerChange = _args.Flag("allow-signer-change"),
                 ConfirmCapabilities = CanAsk
                     ? requests =>
@@ -271,7 +292,7 @@ internal sealed partial class Cli
         if (project.Manifest.Dependencies.Count == 0 && !File.Exists(project.LockPath))
             return false;
         FletDependencyLock? packageLock = project.ReadLock();
-        if (packageLock is null || !packageLock.MatchesManifest(project.Manifest.Dependencies))
+        if (packageLock is null || !packageLock.MatchesManifest(project.Manifest.Package))
             return true;
         return packageLock.Packages.Any(package => !File.Exists(Path.Combine(
             FletPackageLayout.PackageDirectory(project.Directory, package.Name), FletProjectManifest.DefaultFileName)));
@@ -467,8 +488,14 @@ internal sealed partial class Cli
         // FROGLET_STANDALONE: a program on its own has no page host, so its std.trace has none of the page runtime.
         // The C library's malloc by default (Docs/froglet/memory.md); FROGLET_MIMALLOC=1 builds on mimalloc when its
         // sources are found (FletCMimalloc). Its arguments are part of the cache key, so the two builds are told apart.
-        string[] flags = ["-std=c11", "-O2", "-DFROGLET_STANDALONE=1",
-            .. Environment.GetEnvironmentVariable("FROGLET_MIMALLOC") == "1" ? FletCMimalloc.CompilerArguments() : []];
+        // The last of mimalloc's arguments is its single-file build, a unit of its own; the rest are flags.
+        IReadOnlyList<string> allocator = Environment.GetEnvironmentVariable("FROGLET_MIMALLOC") == "1"
+            ? FletCMimalloc.CompilerArguments()
+            : [];
+        // release (-O2) unless --dev (-O1): NativeProfile says what each costs.
+        NativeProfile profile = _args.Flag("dev") ? NativeProfile.Dev : NativeProfile.Release;
+        string[] flags = [.. profile.Flags, "-DFROGLET_STANDALONE=1", .. allocator.Take(Math.Max(0, allocator.Count - 1))];
+        string[] extraSources = allocator.Count > 0 ? [allocator[^1]] : [];
         Dictionary<string, string> extraFiles = [];
         if (tracy is not null)
         {
@@ -480,7 +507,7 @@ internal sealed partial class Cli
             extraFiles[TracyHeaderFileName] = FletCCompiler.TracyHeaderSource;
             linkerArguments = [.. linkerArguments, tracy.ClientObject, .. FrogTracy.LinkerArguments(clang: IsClangDriver(compiler))];
         }
-        string key = NativeCacheKey(compiler, flags, linkerArguments,
+        string key = NativeCacheKey(compiler, [.. flags, .. extraSources], linkerArguments,
             tracy is null ? source : source + '\0' + FletCCompiler.TracyHeaderSource + '\0' + tracy.ClientKey);
         string directory = Path.Combine(FrogPaths.Cache, "native", key);
         string binary = Path.Combine(directory, OperatingSystem.IsWindows() ? "program.exe" : "program");
@@ -488,22 +515,23 @@ internal sealed partial class Cli
         if (!File.Exists(binary))
         {
             Stopwatch clock = Stopwatch.StartNew();
-            (int exitCode, string error) build;
+            NativeBuildReport build;
             using (RiverLoader loader = new(_out, "Compiling natively"))
             {
                 loader.Report(0.2, "Compiling natively", Path.GetFileName(compiler));
-                build = await BuildNative(compiler, flags, linkerArguments, directory, binary, source, extraFiles);
-                loader.Complete(success: build.exitCode == 0);
+                build = await NativeProgramBuild.BuildAsync(compiler, flags, linkerArguments, directory, binary, source,
+                    NativeProgramBuild.Jobs(), extraSources, extraFiles);
+                loader.Complete(success: build.ExitCode == 0);
             }
-            if (build.exitCode != 0)
+            if (build.ExitCode != 0)
             {
                 Fail("The C compiler rejected the generated code",
-                    Terminal.Truncate(build.error.Trim(), 4000),
+                    Terminal.Truncate(build.Error.Trim(), 4000),
                     "That is a C backend defect, not a problem with your program: it runs on the VM (--vm).");
                 return (null, FailureExitCode);
             }
-            _out.Error(_out.Dim($"  compiled natively with {Path.GetFileName(compiler)} in {FrogFormat.Duration(clock.Elapsed)}, " +
-                "cached"));
+            _out.Error(_out.Dim($"  compiled natively with {Path.GetFileName(compiler)} in {FrogFormat.Duration(clock.Elapsed)} " +
+                $"({profile.Name}, {build.Describe()}), cached"));
         }
 
         return (binary, 0);
@@ -640,56 +668,6 @@ internal sealed partial class Cli
             .Append(FletCCompiler.RuntimeHeaderSource).Append('\0').Append(FletCCompiler.RuntimeSource).Append('\0')
             .Append(source);
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(material.ToString())))[..24].ToLowerInvariant();
-    }
-
-    private static async Task<(int ExitCode, string Error)> BuildNative(string compiler, string[] flags,
-        IReadOnlyList<string> linkerArguments, string directory, string binary, string source,
-        IReadOnlyDictionary<string, string>? extraFiles = null)
-    {
-        // Built in a sibling folder and moved into place, so a failed or interrupted build never leaves a
-        // half-written binary in the cache.
-        string staging = directory + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        Directory.CreateDirectory(staging);
-        try
-        {
-            await File.WriteAllTextAsync(Path.Combine(staging, "froglet-rt.h"), FletCCompiler.RuntimeHeaderSource);
-            await File.WriteAllTextAsync(Path.Combine(staging, "froglet-rt.c"), FletCCompiler.RuntimeSource);
-            await File.WriteAllTextAsync(Path.Combine(staging, "program.c"), source);
-            foreach ((string name, string text) in extraFiles ?? new Dictionary<string, string>())
-                await File.WriteAllTextAsync(Path.Combine(staging, name), text);
-            string output = Path.Combine(staging, Path.GetFileName(binary));
-            List<string> arguments = [.. flags, "-I", staging, Path.Combine(staging, "program.c"),
-                Path.Combine(staging, "froglet-rt.c"), "-o", output, .. linkerArguments];
-            if (!OperatingSystem.IsWindows())
-                arguments.Add("-lm");
-
-            ProcessStartInfo info = new(compiler)
-            {
-                WorkingDirectory = staging,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true
-            };
-            foreach (string argument in arguments)
-                info.ArgumentList.Add(argument);
-            using Process process = Process.Start(info) ?? throw new FrogPackageException($"Cannot start {compiler}.");
-            Task<string> stdout = process.StandardOutput.ReadToEndAsync();
-            Task<string> stderr = process.StandardError.ReadToEndAsync();
-            await process.WaitForExitAsync();
-            string error = (await stderr) + (await stdout);
-            if (process.ExitCode != 0)
-                return (process.ExitCode, error);
-
-            Directory.CreateDirectory(Path.GetDirectoryName(directory)!);
-            if (Directory.Exists(directory))
-                Directory.Delete(directory, recursive: true);
-            Directory.Move(staging, directory);
-            return (0, error);
-        }
-        finally
-        {
-            if (Directory.Exists(staging))
-                Directory.Delete(staging, recursive: true);
-        }
     }
 
     /// <summary>

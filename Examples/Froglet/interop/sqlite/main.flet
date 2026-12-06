@@ -1,5 +1,5 @@
-// frog run main.flet — the system's SQLite, through the facade in sqlite.flet.
-include sqlite as sqlite;
+// frog run main.flet — the system's SQLite, through the facade in sqlite3.flet over the binding frog bind wrote.
+include sqlite3 as sqlite;
 
 print("SQLite", sqlite.version());
 match (sqlite.open(":memory:")) {

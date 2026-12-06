@@ -1,7 +1,7 @@
 // One Froglet runtime per worker. froglet-playground.js owns the workers; nothing else should
 // post to one.
 //
-//   → { id, op: "compile" | "run" | "lsp" | "info", args }
+//   → { id, op: "compile" | "run" | "request" | "packages" | "lsp" | "info", args }
 //   ← { id, ok: true, result }  |  { id, ok: false, error }
 //   ← { type: "ready", info, bootMs }   once, when the runtime has started
 //   ← { type: "boot-failed", error }    instead, when it cannot start

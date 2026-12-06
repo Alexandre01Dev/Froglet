@@ -783,7 +783,8 @@ public sealed partial class CBackendTests
             }
             """.Replace("BITS", string.Join(", ", values.Select(value =>
                 $"0x{BitConverter.DoubleToInt64Bits(value):x16}ull")), StringComparison.Ordinal);
-        Assert.Equal(expected, RunRuntimeProgram(compiler, program));
+        // A C program's text-mode stdout ends its lines with \r\n on Windows.
+        Assert.Equal(expected, RunRuntimeProgram(compiler, program).ReplaceLineEndings("\n"));
     }
 
     /// <summary>A host module whose two functions have C implementations declared in CNativeFunctions.</summary>

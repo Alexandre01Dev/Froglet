@@ -151,6 +151,15 @@ test("dotnet --list-runtimes is read, and only the same major version, as new or
   assert.equal(runtimeSatisfies([], "10.0.0"), false);
 });
 
+test("a later patch satisfies the program, and a preview is compared as its numbered version", () => {
+  // Every number of the version counts, not only the major one.
+  assert.equal(runtimeSatisfies(["10.0.2"], "10.0.1"), true);
+  assert.equal(runtimeSatisfies(["10.1.0"], "10.0.5"), true);
+  // A preview is its numbered version: its own preview numbers (7 here) never make it newer than another preview.
+  assert.equal(runtimeSatisfies(["10.0.0-preview.7.25380.108"], "10.0.0-rc.1.25451.107"), false);
+  assert.equal(runtimeSatisfies(["10.0.1-preview.1.25500.1"], "10.0.0"), true);
+});
+
 test("dotnet is found by its absolute path: the PATH first, then DOTNET_ROOT", () => {
   const binary = windows ? "dotnet.exe" : "dotnet";
   withFolder("froglet-dotnet-", (onPath) => withFolder("froglet-root-", (root) => {

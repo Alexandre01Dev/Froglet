@@ -14,7 +14,7 @@ public sealed class FletFeatureRegistry
         _features = manifests;
     }
 
-    private readonly IReadOnlyDictionary<string, FletFeatureManifest> _features;
+    private readonly Dictionary<string, FletFeatureManifest> _features;
 
     public IReadOnlyList<FletFeatureManifest> Features { get; }
 

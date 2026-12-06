@@ -6,7 +6,7 @@ using Froglet.Syntax;
 namespace Froglet.Gpu;
 
 /// <summary>
-/// The `@gpu` handler: checks that the function fits in the GPU subset (diagnostics FLET1920 to 1931, at the
+/// The `@gpu` handler: checks that the function fits in the GPU subset (diagnostics FLET1940 to 1951, at the
 /// rejected construct), then rewrites its body as
 /// <code>if (frogGpuRun("mode=…", "&lt;source&gt;", a, b, …)) { return; }   // then the original body</code>
 /// The original body stays: the VM runs it when `FROG_GPU_MODE=vm` (the sequential reference of the tests). A
@@ -37,18 +37,18 @@ internal sealed class GpuKernelHandler : IFletFunctionLoweringHandler
         bool ok = true;
         if (mode is not ("auto" or "gpu" or "cpu" or "required"))
         {
-            context.ReportDiagnostic("FLET1931",
+            context.ReportDiagnostic("FLET1951",
                 $"@gpu(mode: \"{mode}\"): the mode must be \"auto\", \"gpu\", \"cpu\" or \"required\".", context.OriginSpan);
             ok = false;
         }
         if (minItems < 0)
         {
-            context.ReportDiagnostic("FLET1931", "@gpu(minItems) cannot be negative.", context.OriginSpan);
+            context.ReportDiagnostic("FLET1951", "@gpu(minItems) cannot be negative.", context.OriginSpan);
             ok = false;
         }
         if (workgroup is < 1 or > 1024 || (workgroup & (workgroup - 1)) != 0)
         {
-            context.ReportDiagnostic("FLET1931",
+            context.ReportDiagnostic("FLET1951",
                 "@gpu(workgroup) must be a power of two between 1 and 1024 (64 by default).", context.OriginSpan);
             ok = false;
         }

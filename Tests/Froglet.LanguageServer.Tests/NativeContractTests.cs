@@ -15,7 +15,7 @@ namespace Froglet.LanguageServer.Tests;
 /// </summary>
 public sealed class NativeContractTests : IDisposable
 {
-    private readonly string _project = Directory.CreateTempSubdirectory("froglet-lsp-contract-").FullName;
+    private readonly string _project = TempPaths.CreateDirectory("froglet-lsp-contract-");
 
     public void Dispose()
     {
@@ -33,8 +33,8 @@ public sealed class NativeContractTests : IDisposable
 
     public static TheoryData<string> FirstPartyContracts() => new()
     {
-        Path.Combine("Froglet", "Interfaces", "std.fleti"),
-        Path.Combine("Froglet", "Interfaces", "http.fleti"),
+        Path.Combine("Bundled", "std.core", "interfaces", "std.fleti"),
+        Path.Combine("Bundled", "std.http", "interfaces", "http.fleti"),
         Path.Combine("EngineContracts", "core.fleti"),
         Path.Combine("EngineContracts", "studio.fleti"),
     };

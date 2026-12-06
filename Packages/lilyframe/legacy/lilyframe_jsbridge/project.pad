@@ -1,0 +1,25 @@
+// project.pad — lilyframe_jsbridge 0.1.1, deprecated: the package is now lilyframe.jsbridge.
+//
+// This version only says so. It is 0.1.0 otherwise (the same module, the same native library), so that a project on
+// ^0.1.0 that frog updates to it keeps its bridge. It has no dependency on lilyframe.jsbridge: a frog from before
+// owners refuses a dotted name, and frogs with owners never install it once the registry's alias
+// (lilyframe_jsbridge -> lilyframe.jsbridge) is set. Publish it before the alias, which closes the old name.
+project lilyframe_jsbridge {
+    version     = "0.1.1"
+    froglet     = "0.1"
+    description = "Deprecated: use lilyframe.jsbridge (frog remove lilyframe_jsbridge, then frog add lilyframe.jsbridge). LilyFrame's JS bridge: QuickJS (quickjs-ng 0.18.0) and an emulated DOM, native, for the scripts of iframes' pages"
+    license     = "MIT"
+    keywords    = ["deprecated", "javascript", "quickjs", "lilyframe"]
+
+    // Where its native code comes from (both licences are in LICENSE): LilyFrame's native/lilyframe-jsbridge, with
+    // QuickJS (quickjs-ng) compiled in.
+    upstream { url = "ssh://git@192.168.0.78/alexandre/lilyframe.git", version = "0.1.0" }
+    upstream { url = "https://github.com/quickjs-ng/quickjs", version = "0.18.0" }
+
+    capabilities ffi
+
+    // The native library a LilyFrame host loads from this package: 0.1.0's own file, byte for byte (see README.md).
+    native lilyframe_jsbridge {
+        win-x64 = "native/win-x64/lilyframe_jsbridge.dll"
+    }
+}

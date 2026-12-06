@@ -65,7 +65,7 @@ Each answered request is logged on the server's console, as `GET /api/frogs -> 2
 ## How it fits together
 
 - `include http;` brings in the `http` native module (`Froglet/StandardLibrary/Http`, contract in
-  `Froglet/Interfaces/http.fleti`): `HttpServer`, `HttpRequest`, `HttpResponse` and `escapeHtml`.
+  `Bundled/std.http/interfaces/http.fleti`): `HttpServer`, `HttpRequest`, `HttpResponse` and `escapeHtml`.
 - A handler is any function taking `(request: HttpRequest, response: HttpResponse)`. A request exposes `method`,
   `path`, `query`, `headers`, `header(name)`, `params`, `body` and `form`; a response has `status(code)`,
   `header(name, value)`, `text(body)`, `html(body)` and `json(value)`, which encodes a `Map`, a `List` or a record.

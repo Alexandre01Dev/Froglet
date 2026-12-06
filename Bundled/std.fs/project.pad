@@ -1,0 +1,11 @@
+project std.fs {
+    bundled
+    description = "Read and write files and folders, within the project's grants"
+    license     = "Froglet"
+    capabilities  fs
+    platforms     windows, macos, linux, android
+    modules       std.fs
+    implementation {
+        module = "Froglet.StandardLibrary.Files.StandardFsModule"
+    }
+}

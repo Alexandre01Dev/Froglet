@@ -1,0 +1,26 @@
+// project.pad — lilyframe.webview, LilyFrame's native web view for Froglet.
+project lilyframe.webview {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "LilyFrame's web view life cycle from Froglet: when an off-screen web view starts, sleeps and goes (lilyframe_webview.h), bound by frog bind"
+    license     = "AGPL-3.0-only"
+    keywords    = ["webview", "lifecycle", "lilyframe", "ffi"]
+
+    // The library is LilyFrame's native/lilyframe-webview, built by `cargo build --release` for each platform
+    // (Packages/lilyframe/build-natives.sh puts it in native/<platform>/ before a publish; it is not committed).
+    upstream { url = "ssh://git@192.168.0.78/alexandre/lilyframe.git", version = "0.1.0" }
+    // On Windows the library loads Microsoft's WebView2Loader.dll from its own folder at the first view: the WebView2
+    // SDK's redistributable, shipped beside it (its licence is in LICENSE; build-natives.ps1 copies it from NuGet).
+    upstream { url = "https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4314.35", version = "1.0.4314.35" }
+
+    include std
+    capabilities ffi
+
+    native lilyframe_webview {
+        linux-x64 = "native/linux-x64/liblilyframe_webview.so"
+        win-x64   = "native/win-x64/lilyframe_webview.dll"
+    }
+    native WebView2Loader {
+        win-x64 = "native/win-x64/WebView2Loader.dll"
+    }
+}

@@ -1,0 +1,71 @@
+/// frogpkg's pages, in .fletx and MOSS (site.moss), rendered on the registry's server: each exported function takes
+/// the page's model as JSON (model.flet) and answers the page's body; the registry writes the head and serves
+/// site.css. Nothing here runs in the reader's browser: a page is HTML from its first byte (the site works without
+/// script; app.js only adds copy buttons' clicks, the theme toggle and the "/" shortcut).
+include std.dom;
+include model as m;
+import parts.{Shell};
+import home.{HomeBody, SearchBody, PublisherBody};
+import package.{PackageBody};
+import account.{NotFoundBody, ErrorBody, ClosedBody, LoginBody, RegisterBody, AccountBody, SettingsBody};
+import docs.{DocsBody};
+
+export fun HomePage(json: String): Node {
+    const model = m.decodeHome(json);
+    return Shell(model.chrome, HomeBody(model));
+}
+
+export fun SearchPage(json: String): Node {
+    const model = m.decodeSearch(json);
+    return Shell(model.chrome, SearchBody(model));
+}
+
+export fun PublisherPage(json: String): Node {
+    const model = m.decodePublisher(json);
+    return Shell(model.chrome, PublisherBody(model));
+}
+
+export fun PackagePage(json: String): Node {
+    const model = m.decodePackage(json);
+    return Shell(model.chrome, PackageBody(model));
+}
+
+export fun NotFoundPage(json: String): Node {
+    const model = m.decodeMessage(json);
+    return Shell(model.chrome, NotFoundBody(model));
+}
+
+export fun ErrorPage(json: String): Node {
+    const model = m.decodeMessage(json);
+    return Shell(model.chrome, ErrorBody(model));
+}
+
+export fun RegisterClosedPage(json: String): Node {
+    const model = m.decodeMessage(json);
+    return Shell(model.chrome, ClosedBody(model));
+}
+
+export fun LoginPage(json: String): Node {
+    const model = m.decodeForm(json);
+    return Shell(model.chrome, LoginBody(model));
+}
+
+export fun RegisterPage(json: String): Node {
+    const model = m.decodeForm(json);
+    return Shell(model.chrome, RegisterBody(model));
+}
+
+export fun AccountPage(json: String): Node {
+    const model = m.decodeAccount(json);
+    return Shell(model.chrome, AccountBody(model));
+}
+
+export fun SettingsPage(json: String): Node {
+    const model = m.decodeSettings(json);
+    return Shell(model.chrome, SettingsBody(model));
+}
+
+export fun DocsPage(json: String): Node {
+    const model = m.decodeDocs(json);
+    return Shell(model.chrome, DocsBody(model));
+}

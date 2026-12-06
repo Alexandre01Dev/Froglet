@@ -1,4 +1,4 @@
-// The runtime frame of froglet-embed/1 (Docs/froglet/embed-protocol.md): one per page, invisible, shared by every
+// The runtime frame of froglet-embed/2 (Docs/froglet/embed-protocol.md): one per page, invisible, shared by every
 // runnable example on it. Loading this page loads nothing but this script and the protocol: the .NET runtime, its
 // worker and the packages are fetched on "init", which the host sends at the first Run or Edit.
 //
@@ -15,13 +15,14 @@ const MAX_OUTPUT_CHARS = 64 * 1024;
 const registry = new URL("/", location.href);
 
 let hostOrigin = null;        // the host's origin, learnt from its init; "*" only for "ready", which carries nothing
+let hostProtocol = undefined; // the protocol of the host's init: answers are stamped with it (a /1 host keeps working)
 let playground = null;
 let loading = null;           // a promise: resolves once the runtime has the packages, rejects with the reason
 let initialised = null;       // the package the init named (a frame serves one package version)
 let current = null;           // the runId in progress
 
 function send(type, fields) {
-    window.parent.postMessage(message(type, fields), hostOrigin ?? "*");
+    window.parent.postMessage(message(type, fields, hostProtocol), hostOrigin ?? "*");
 }
 
 async function fetchPackages(pkg) {
@@ -86,9 +87,11 @@ async function run(request) {
     }
     let result;
     try {
-        result = await playground.run(request.files["main.flet"], {
-            stdin: request.stdin, timeoutMs: TIMEOUT_MS, maxOutputChars: MAX_OUTPUT_CHARS, traceValues: request.trace,
-        });
+        // The runner validates the files, refuses a capability it does not give (exit 69) and applies the budget.
+        result = await playground.runRequest({
+            files: request.files, stdin: request.stdin, caps: request.caps, budget: request.budget,
+            outputLimit: MAX_OUTPUT_CHARS, trace: request.trace,
+        }, { timeoutMs: TIMEOUT_MS });
     } catch (error) {
         // The host still gets its exit, and the frame takes the next run.
         send("event", { runId: request.runId, kind: "stderr", text: `${String(error?.message ?? error)}\n` });
@@ -103,7 +106,8 @@ async function run(request) {
     if (request.trace && Array.isArray(result.values))
         send("event", { runId: request.runId, kind: "values", values: result.values.slice(0, LIMITS.maxTraceEntries), truncated: result.valuesTruncated === true || result.values.length > LIMITS.maxTraceEntries });
     send("event", { runId: request.runId, kind: "diagnostics", diagnostics: (result.diagnostics ?? []).slice(0, LIMITS.maxDiagnostics) });
-    const reason = replaced && result.stopped ? "cancelled" : result.timedOut ? "timeout" : result.stopped ? "stopped" : result.exitCode === 70 ? "failed" : undefined;
+    const reason = replaced && result.stopped ? "cancelled" : result.timedOut ? "timeout" : result.stopped ? "stopped"
+        : result.exitCode === 70 ? "failed" : result.reason === "invalid" || result.reason === "not-runnable" ? result.reason : undefined;
     send("event", { runId: request.runId, kind: "exit", code: result.exitCode, wallMs: result.wallMs, reason });
 }
 
@@ -124,6 +128,7 @@ window.addEventListener("message", event => {
     if (request.type === "init") {
         // The first init fixes who this frame answers to.
         hostOrigin ??= event.origin === "null" ? "*" : event.origin;
+        hostProtocol ??= request.protocol;
         init(request);
     } else if (hostOrigin === null || (event.origin !== hostOrigin && hostOrigin !== "*")) {
         return;

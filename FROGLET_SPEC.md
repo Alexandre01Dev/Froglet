@@ -837,7 +837,7 @@ takes in UTF-8, a lone surrogate counting as U+FFFD (three bytes): the length a 
 measures (§14.6.2). `toUtf8` and `fromUtf8` (§13.7) convert to and from the bytes.
 
 Lists are mutable and ordered. The implemented members are `length`, `add`, `removeAt`, `contains`, `indexOf`,
-`clear`, `pop`, `last`, `resize`, and `truncate`. `resize(length, fill)` makes the List `length` values long,
+`clear`, `pop`, `last`, `sort`, `resize`, and `truncate`. `resize(length, fill)` makes the List `length` values long,
 removing the values past it or appending `fill` until it is; `truncate(length)` removes the values from position
 `length` on and leaves a shorter List as it is. A length below 0 or above the largest List (2147483591) is `FLET3002`,
 and `fill` is checked as `add`'s argument is. Both are mutations: a List being iterated refuses them, and a
@@ -845,6 +845,21 @@ read-only view does not have them. Negative indexes count backward from the end 
 `-1` selects the last value. Non-integer and out-of-range indexes produce `FLET2501`. A List is also Froglet's stack:
 `pop()` removes and returns the last value and `last` reads it without removing it; both are real-time safe, and both
 produce `FLET2507` on an empty List. There is no separate Stack type.
+
+`list.sort()` sorts a List in place, ascending, and `list.sort(compare)` sorts it by a function `fun(a, b): Int` that
+answers negative when `a` goes first, positive when `b` does and zero for a tie. Both are stable: equal values, and
+values the comparator ties, keep their order. Without a comparator the elements are all numbers or all Strings and
+compare as SortedSet keys do: numbers exactly (an Int against a Float by value, `2` and `2.0` tie), Strings ordinally
+by UTF-16 code unit (`"Apple"` before `"Zebra"` before `"apple"` before `"é"`), with no locale. The checker refuses a
+natural sort of an element type that cannot be ordered (`FLET1249`) and a comparator whose type is known not to be a
+two-parameter function of the element answering an integer (`FLET1216`); at run time, a value that cannot be ordered,
+a NaN, or a mix of numbers and Strings is `FLET2508`, a comparator that is not a function is `FLET2028` (`FLET2029`
+for a wrong number of parameters), one that answers anything but an Int is `FLET3002`, and one that changes the List
+is `FLET2504`. A comparator that fails propagates its failure unchanged (a `try` around the sort catches what it
+threw) and leaves the List as it was. Every backend runs the same bottom-up merge sort, so the comparator is called
+the same number of times with the same pairs on the VM, typed IL, native C and the web; O(n log n) comparisons and
+O(n) extra memory. A sort moves the List's version, so sorting a List while iterating it is `FLET2504`. `sort` is not
+real-time safe.
 
 `List<T>` and `Map<K, V>` are the implemented generic collection contracts. Homogeneous List literals infer their exact element type. An
 Numeric combinations use the central promotion rules from section 5; combinations without a concrete safe result
@@ -868,7 +883,7 @@ tombstone that the map compacts in place, never changing the insertion order a p
 `ReadList<T>` and `ReadMap<K, V>` are read-only views. A `List<T>` is assignable to `ReadList<T>` and a `Map<K, V>` to
 `ReadMap<K, V>`; a view offers the reading members (`length`, `contains`, `indexOf`, `last`, `containsKey`, `get`),
 indexed reads, slicing and iteration exactly as the collection does, and the checker refuses `add`, `removeAt`, `pop`,
-`clear`, `set`, `remove`, indexed and compound index assignment, and `ref` to an element (`FLET1289`). `Set`, `Deque`
+`sort`, `clear`, `set`, `remove`, indexed and compound index assignment, and `ref` to an element (`FLET1289`). `Set`, `Deque`
 and `PriorityQueue` have no read-only view yet. Because nothing is written
 through a view, `ReadList` is covariant in its element and `ReadMap` in its value (`List<Int>` is assignable to
 `ReadList<Number>`, `ReadMap<String, Int>` to `ReadMap<String, Number?>`); the key stays invariant, since `get` and
@@ -1565,7 +1580,11 @@ timeout.cancel();                           // true: it never completes, and not
 
 - The host chooses the clock with `FletHostBuilder.UseClock`: `FletClock.System`, the default, is real time from a
   monotonic stopwatch; a `FletTestClock` starts at `0s` and moves only forward. `now()` returns the clock's `Now` as a
-  `Duration`, on the VM and on typed IL.
+  `Duration`, on the VM and on typed IL. Natively (C, `frog build --lib` included) `now()` reads the platform's
+  monotonic clock (`clock_gettime(CLOCK_MONOTONIC)` on POSIX, `QueryPerformanceCounter` on Windows) and on the web
+  `performance.now()`; both count seconds from the first reading in the process or page, as `FletClock.System`
+  counts from its first use. Only the meaning is shared: the origin is each process's own, so a reading is compared
+  with another reading of the same program, never with wall-clock time. `sleep` stays on the VM.
 - **Timers belong to the virtual machine that made them** and fire on its scheduler, ordered by deadline and then by
   creation: two sleeps due at the same instant complete in the order they were started, and a continuation after a
   timer is posted like any other. `sleep` with zero or a negative duration completes on the next timer turn, after
@@ -2159,7 +2178,7 @@ Like every Froglet runtime error they run `defer` actions and `finally` blocks o
 can intercept them — `error.code` is `FLET2010` or `FLET2011` — which is meant for test harnesses and top-level
 reporting, not for control flow. An uncaught one ends the program with that code on both backends.
 
-Initial namespaces are `Math`, `File`, `Json`, and `Memory`. Initial native utility types are `Buffer` and `Pool`.
+Initial namespaces are `Math` (`std.math`, §13.8), `File`, `Json`, and `Memory`. Initial native utility types are `Buffer` and `Pool`.
 Fallible file and JSON operations always return `Result`.
 
 ### 13.6 Tracing: `std.trace`
@@ -2214,6 +2233,52 @@ is three U+FFFD, `[240, 159, 144]` (a truncated four-byte sequence) one. An elem
 unchecked `add` can leave in a `List<UInt8>`, is `FLET2005`. `text.utf8Length == toUtf8(text).length` for every
 String. All three run on the VM, in typed IL and natively with the same results; both functions allocate and are not
 real-time safe.
+
+### 13.8 Mathematics: `std.math`
+
+`include std.math as math;` gives the elementary functions on Floats and two constants, on every backend (the virtual
+machine, typed IL, the native C backend and the web build):
+
+```flet
+include std.math as math;
+
+Float distance = math.sqrt(dx * dx + dy * dy);   // or math.hypot(dx, dy)
+Float angle = math.atan2(dy, dx);                // radians, from -PI to PI
+Float x = radius * math.cos(angle) + 2.0 * math.PI;
+Int ticks = Int(math.ceil(math.log10(range)));   // Float results: Int(...) converts
+```
+
+| Function | Result |
+| --- | --- |
+| `sqrt(x)` | the square root, correctly rounded; NaN below zero, `sqrt(-0.0)` is `-0.0` |
+| `sin(x)`, `cos(x)`, `tan(x)` | in radians |
+| `atan2(y, x)` | the angle of the point (x, y), from `-PI` to `PI`; `atan2(-0.0, -1.0)` is `-PI` |
+| `exp(x)` | e raised to the power x |
+| `log(x)`, `log10(x)` | natural and base-10 logarithms; `-Infinity` at zero, NaN below |
+| `pow(x, y)` | x to the power y, as C's `pow`: `pow(x, 0.0)` and `pow(1.0, y)` are `1.0` even with a NaN, `pow(-1.0, ±Infinity)` is `1.0`, a negative base with a non-integer exponent is NaN |
+| `hypot(x, y)` | `sqrt(x * x + y * y)` without overflow or underflow on the way; `Infinity` if either is infinite, even with a NaN |
+| `abs(x)` | x without its sign; `abs(-0.0)` is `0.0` |
+| `floor(x)`, `ceil(x)` | the nearest integer below, above, as a Float; `ceil(-0.5)` is `-0.0` |
+| `round(x)` | the nearest integer as a Float, **a half rounded away from zero** (C's `round`): `round(2.5)` is `3.0`, `round(-2.5)` is `-3.0`, `round(-0.4)` is `-0.0` |
+| `isNaN(x)`, `isFinite(x)` | Bools: whether x is NaN; whether it is neither NaN nor infinite |
+| `PI`, `E` | the Floats nearest π and e: `3.141592653589793`, `2.718281828459045` |
+
+Every parameter is a `Float`, and an Int argument widens as for any Float parameter: `math.sqrt(16)` is `4.0`,
+`math.abs(-3)` is the Float `3.0` (there is no Int `abs`; numeric overloads cannot coexist, §10). A non-number is a
+compile-time error. Nothing fails at run time: results follow IEEE 754 as C's `math.h` and JavaScript's `Math` do —
+NaN in, NaN out; `sqrt(-1.0)`, `log(-1.0)` and `sin(Infinity)` are NaN; `log(0.0)` is `-Infinity`; `exp(1000.0)` is
+`Infinity`. Since Froglet's `==` finds NaN equal to itself (as .NET's `double.Equals` does), `isNaN` is how a program asks. `round` was chosen
+against two other conventions: .NET's default `Math.Round` rounds a half to even (`2.5` to `2.0`), JavaScript's
+`Math.round` a half up (`-2.5` to `-2.0`); `round` here gives what C's and Rust's give, and the same on every
+backend (the web build has its own helper for it, and C's `pow` special cases too).
+
+`sqrt`, `abs`, `floor`, `ceil`, `round`, `isNaN`, `isFinite` and the constants are exact: every backend gives the
+same bits. The other functions are the platform's math library — .NET's `Math` on the VM and typed IL, the C
+library natively, the browser's `Math` on the web — within an ulp or so of the true value, so two backends may
+differ in the last bit, as two C libraries do.
+
+`std.math` is Froglet source (`StandardMathModule`) wrapping the natives of `nativemath`, which every host offering
+`std` registers whatever its target. All are real-time safe and allocate nothing.
 
 ## 14. C# Bindings and Extension API
 
@@ -2458,7 +2523,8 @@ constantLiteral = ["-"], (INTEGER | FLOAT) | STRING | "true" | "false" ;
 - A `fun` in a block is the one-line extern of the block's library: `extern "m" { fun cos(x: Float): Float }` and
   `extern "m" fun cos(x: Float): Float` declare the same function, and declaring both is `FLET1207`. Members are
   separated by newlines or `;`. `export extern "lib" { ... }` exports every member; `export` before one exports it.
-  `handle`, `close` and `const` are keywords only inside a block. Anything else there is `FLET1103`.
+  `handle`, `close` and `const` are keywords only inside a block. Anything else there is `FLET1103`. A block takes
+  no annotation (`FLET1114`): `@platform` and the others go before one-line externs, each with its own.
 - `handle Name close release` declares an opaque handle type of the block's library (§14.6.2, "Handles").
 - `const NAME: Type = literal` names a constant of the library (§14.6.2, "Constants").
 
@@ -2546,12 +2612,14 @@ Froglet object around a `Pointer`, and the three backends call the same C signat
 **Constants.** `const SQLITE_ROW: Int32 = 100` in a block names a number the library defines. It is a literal written
 at every use — its type is the declared one, it is never a variable (assigning it is `FLET1206`), a local of the same
 name shadows it, and it exists in a module that cannot run top-level code, such as an included one. Its type is
-`Bool`, a number type or `String`, its value a literal of that type in range, a negated number included; anything
+`Bool`, a number type or `String`, its value a literal of that type in range (a `Float32` within ±3.4e38), a negated number included; anything
 else — an expression, an out-of-range value, an unsupported type, two constants of one name — is `FLET1861`.
 A `Pointer` constant is the one way to name a sentinel address, C's `((void *)-1)` for `SQLITE_TRANSIENT`: a non-zero
 integer literal, `0` being `NULL` (`Pointer?` and `null` say that). It is not arithmetic: no expression can compute a
-Pointer. Constants are private to their module for now (`export const` is `FLET1861`): a facade exports the functions
-that use them.
+Pointer. A constant is exported as a function is — `export const`, or every member of an `export extern` block: a
+module that imports it (`import sqlite_raw.*`, `import sqlite_raw.{SQLITE_ROW}`, an unaliased `include`) gets the same
+literal under that name, still not a variable. A constant the module does not export is `FLET1306` from outside, and
+an imported one whose name the importer already uses is `FLET1308`.
 
 **`long`.** `CLong` and `CULong` are C's `long` and `unsigned long`, whose width the platform decides: 64 bits on
 macOS and Linux, 32 on Windows. They are aliases of the integer type of that width on the platform that compiles and
@@ -2743,11 +2811,58 @@ record or list at the entry point is a `FrogletValue` built with the runtime hea
 together with `froglet-rt.c`, as a static or shared library, and export the entry point the usual way for the
 platform. Those names carry function ids and change when the module does; `frog build --lib` gives the stable ones.
 
-#### 14.6.8 Not yet
+#### 14.6.8 Generating a binding: `frog bind`
+
+`frog bind <header…> --lang c|c++ --lib <name> --out <folder>` reads a library's headers with clang and writes a
+package skeleton that uses the library as it is, without changing or rebuilding it. clang is needed only by the
+author who runs it: what it writes is plain text the author commits, reviews and publishes, and users of the package
+never run it.
+
+| File | What it is | Rewritten by every run |
+| --- | --- | --- |
+| `<lib>_raw.flet` | one `export extern "<lib>"` block of the library's C API: handles, constants, functions, the records they pass by value, and a `// skipped: <declaration>: <reason>` line for each declaration that cannot cross | yes |
+| `shim/shim.c`, `shim/shim.cpp` | only when needed: exported wrappers over what has no symbol (static inline functions, function-like macros a rule declares, a header-only library's whole API), over a buffer whose count is not a `size_t` (with `implementation`), or a C++ library's `extern "C"` boundary | yes |
+| `abi_check.c`, `abi_check.cpp` | asserts at compile time the size and signedness of every scalar mapping, every constant's value, every record's size and offsets and every function's exact type | yes |
+| `bind.rules` | the settings and the author's rules, then every default frog bind chose, commented, each one a rule to uncomment and change | the decisions only |
+| `project.pad` | `project <package> { … }` with `capabilities ffi` and the `native` entries the binding needs (the shim's as a `native <lib>_shim { source = "shim" … }` block); a former `froglet.fletproj` counts as the manifest, and each run says what it lacks | no: written once |
+| `<lib>.flet` | the package's API, which imports `<lib>_raw.*` | no: written once |
+
+The decisions are deterministic heuristics, each written down: an opaque struct used by pointer with exactly one
+single-parameter function named like a release (`close`, `free`, `destroy`, `finalize`, `release`, `delete`, `unref`)
+is a `handle` closed by it; a `T *` followed by a `size_t` named like a count (`n`, `len`, `size`, `count`,
+`capacity`, `nbytes`…, or unnamed) is one `List<T>`; a `T *` or `void *` followed by a narrower integer named like a
+count (`char *buffer, uint32_t capacity`, `const float *v, int n`) is one `List<T>` too when the shim is the library
+(`implementation`), through a wrapper that passes it `min(length, the count type's maximum)`, so a caller can never name
+more elements than the list holds; a separate shim library cannot call the library, so there such a typed buffer is
+skipped with that reason (a `param` rule binds it as it is) and a `void *` stays a `Pointer?`; a `const char *` is a `String?`; another
+`T *` to a number is a `ref` out-parameter; a `T **` to a handle is `ref h: H`; a pointer to a handle returned by a
+function named like an owner (`new`, `create`, `open`, `alloc`, `init`, `dup`, `clone`) is a new handle and any other
+is a borrowed `Pointer?`; enumerators and object-like macros whose value clang computes are constants. Variadic
+functions, callbacks, `va_list`, structs by pointer and records with non-scalar fields are skipped and listed, never
+dropped. The settings are `lang`, `lib`, `package <name or owner.name>` (the
+project's name when it is not the library's; `--package` on the command line), `header`, `prefix`, `includedir` and
+`define`; a setting given on the command line replaces the folder's own. The rules are `handle <C type> <Name> close <function>`, `free <function> <release>` (a `char *` result the
+caller releases), `borrowed`/`owned <function>`, `skip <name>`, `rename <C name> <name>`, `param <function>
+<parameter> <type>`, `implementation <MACRO>` (a header-only library compiled into the shim), `macro NAME(x: type):
+type`, and for C++ `instantiate <template<arguments>> as <name>` and `overload <signature> <suffix>`; an unknown rule,
+a malformed one or one that names nothing in the headers is an error at its `bind.rules:line:column`.
+
+For C++ (`--lang c++`, header-only libraries), each public class is a handle created by `<lib>_<Class>_new` and closed
+by a generated `delete`; methods are functions taking it first. `std::string` and `std::string_view` parameters are
+the text and its UTF-8 length, a `std::string` result a copied `String?`, `std::vector` and `std::span` of numbers a
+`List`, a returned vector a handle to copy from. Every shim function is `noexcept` and runs in `froglet::guard`: a C++
+exception never crosses; its code is read with `<lib>_take_error()`, which the generated facade's `check()` turns into
+a Froglet `Error`. A Rust crate is bound by writing its wrapper crate (`native <lib> cargo <folder>`) by hand.
+
+`frog bind --check` regenerates in memory and fails when a committed file differs, when the manifest lacks
+`capabilities ffi` or a needed `native` entry, or when `abi_check` or the shim no longer compiles against the headers
+(`-Wall -Wextra -Werror`, C11 or C++17): a header that changed under the binding is caught before a program runs.
+
+#### 14.6.9 Not yet
 
 Records with nested fields, structs passed by pointer and records holding a `String` or a `Pointer`, callbacks
 (a Froglet function as a C function pointer), variadic functions such as `printf` or `curl_easy_setopt`, strings
-written back through `char **`, exported extern constants, and calling conventions other than the platform's C one. `Docs/froglet/ffi-ownership.md` says what each of these needs. Extern calls are not checked by the real-time validator: an extern called from a
+written back through `char **`, and calling conventions other than the platform's C one. `Docs/froglet/ffi-ownership.md` says what each of these needs. Extern calls are not checked by the real-time validator: an extern called from a
 real-time callback is trusted to be real-time safe.
 
 ### 14.7 Native Functions with Type Parameters
@@ -2844,6 +2959,28 @@ through the same linked type. Distinct imported types with the same declared nam
 `FLET1310`, even when aliases differ, to prevent name-based runtime ambiguity. Executable top-level statements and
 event handlers belong to the entry file. Re-exports, exported variables from dependencies, online package
 dependencies, and native module type imports remain future work.
+
+**Exported constants.** An imported module may export a constant: `export const NAME: Type = literal;`, where the
+type is `Int`, `Float`, `String` or `Bool` (written, or the literal's own) and the value a literal of that type, a
+number possibly negated (`-0.0` included); an Int literal is exact for a Float constant (`export const W: Float = 2;`
+is `2.0`). It is not a variable: each use is the literal itself, compiled as if written there, so it costs nothing,
+folds like a literal on every backend, and cannot be assigned (`FLET1285`) or called (`FLET1285`). It is read as
+`alias.NAME` after `include module as alias` (`math.PI`, §13.8), as `NAME` after `include module` or
+`import module.NAME` (a wildcard import brings constants too), and as `NAME` inside its own module; a local,
+parameter or global of the same name hides it. A constant and another export of the same name are `FLET1304`, two
+imported names alike `FLET1308`. Any other exported variable of an imported module, an expression, or a literal of
+another type, is `FLET1305`:
+
+```flet
+// game/tuning.flet
+export const SPEED: Float = 1.25;
+export const LIMIT = 7;
+export fun boosted(): Float { return SPEED * LIMIT; }
+
+// main.flet
+include game.tuning as tuning;
+print(tuning.SPEED * 2.0, tuning.boosted());   // 2.5 8.75
+```
 
 ### 15.1 Project Manifest, Auto-Includes, and Startup
 
@@ -3076,8 +3213,8 @@ manifest lines (for example `web`, `server`, `db`). All claimed lines of a manif
 provider, which returns diagnostics (mapped to the manifest) and a typed configuration object retrievable from the
 compilation result; a throwing provider reports `FLET1511`. Built-in words (`include`, `feature`, `package`,
 `startup`, `edition`, `blackbox`, and the library-package words of §15.1.2: `name`, `version`, `froglet`, `description`,
-`license`, `author`, `repository`, `keywords`, `dependency`, `native`, `registry`, `capabilities`, `upstream`, and
-those of §15.4: `platforms`, `capability`, `app`, `windows`, `macos`, `linux`, `android`, `ios`) cannot be claimed, and a first
+`license`, `author`, `repository`, `keywords`, `dependency`, `native`, `registry`, `capabilities`, `upstream`, the
+folders of §15.1.3: `sources`, `site`, `public`, and those of §15.4: `platforms`, `capability`, `app`, `windows`, `macos`, `linux`, `android`, `ios`) cannot be claimed, and a first
 word no provider claims is still rejected with `FLET1501`, so existing manifests parse exactly as before.
 
 ### 15.1.2 Library Packages
@@ -3148,6 +3285,36 @@ declares but the lock does not grant is `FLET1737`; a path include leaving the p
 project's own code is unrestricted unless its manifest has a `capabilities` line; `FletCompilation.CompileAsPackage`
 holds a library to its declaration as its users will. Granting, the new-version cooldown and the registry's
 rules belong to `frog` (`Docs/PACKAGES.md`, "Supply-chain defences").
+
+### 15.1.3 Project Folders and the Site
+
+Three settings name the project's folders, each a relative folder inside the project (no `.` or `..` segment, no
+drive or root; `/` or `\` separate segments), named once; anything else is `FLET1526`:
+
+| Line format | Block format | Meaning |
+|---|---|---|
+| `sources src` | `sources = "src"` | dotted module paths (`include app.shared`, `import model.tiles.{…}`) resolve from this folder, for every file of the project: an entry in `src/`, a test in `tests/` and a tool beside them import the same modules by the same names. Without it they resolve from the entry's folder |
+| `site dist` | `site = "dist"` | `frog build --lib` writes the runnable site there: the library at `<site>/.lily/froglet/` (where LilyFrame's host loads it), the application's page `<site>/<app>.html`, its style sheets beside it |
+| `public public` | `public = "public"` | its files are copied into the site as they are, sub-folders kept (a web app manifest, icons), before the page is written, so the page links `manifest.json` when it is there |
+
+String includes (`include "../styles/app.moss"`) stay relative to the including file. The page a build writes
+(`frog build --lib`, and `frog build --target web` for an application without a page of its own, from the nearest
+manifest above it) carries the project's data: its title is `app title` (else the application's file name), and `app theme-color` and
+`app theme-color-dark` (§15.4.2) become `<meta name="theme-color">` lines, one per colour scheme
+(`media="(prefers-color-scheme: light)"`, `…dark`) when both are given:
+
+```
+project scalpel {
+    sources = "src"
+    site    = "dist"
+    public  = "public"
+    app { theme-color = "#ffffff", theme-color-dark = "#1c1f26" }
+}
+```
+
+Here `frog build --lib src/scalpel.fletx --shared` writes `dist/scalpel.html`, `dist/scalpel.css`,
+`dist/.lily/froglet/libscalpel.so` (named after the application's file, as the host looks it up), and `dist/manifest.json` with
+`dist/icons/` from `public/`. The site is an output: keep it out of version control.
 
 ### 15.2 C# Binding Exports
 
@@ -3282,6 +3449,7 @@ FLET1717 internal: extension node survived the lowering boundary
 FLET1718 extension construct does not match its declared pattern
 FLET1719 invalid or unsupported froglet.lock
 FLET1720 froglet.lock does not match current roots, package content, or dependency graph
+FLET1725 module of a package that ships with Froglet (Docs/DESIGN-BUNDLED-PACKAGES.md) which this host does not provide
 FLET1730 project declares library dependencies but has no frog.lock
 FLET1731 invalid or unreadable frog.lock
 FLET1732 frog.lock does not match the manifest dependencies
@@ -3721,6 +3889,16 @@ A name that is not in this table is a **host capability**: one the host register
 `storage`, `clipboard-read`, `clipboard-write`, `trusted-bytecode`, `open-external`, `plugin`, `froglet-native`),
 whose words the host alone reads. A name neither table knows is `FLET4201`, with the nearest name.
 
+Four of those names Froglet reads itself, whatever the host registers: `net`, `fs`, `fs-read` and `env` are the
+**run-time grants** of `http`, `std.fs` and `std.env` (`FletRuntimeGrants`). Their words are endpoints
+(`localhost:8080`, `*.example.com:443`, an origin), folders (relative to the manifest) and variable names (a trailing
+`*` is a prefix); without words, every endpoint, the manifest's folder, every variable. In the project block each
+value is quoted (`capability net "localhost:8080", "https://api.example.com"`), since `//` starts a comment there; a
+legacy `froglet.fletproj` line keeps them bare. `frog` grants nothing without a statement, and a host module refuses
+anything else with the run-time error `FLET3006`, which suggests the statement to add in the form of the program's
+manifest (Docs/PACKAGES.md, "What a running program may reach"). A `forbid` statement and a `capability` statement
+for the same capability contradict (`FLET1526`).
+
 Checks, each on the programs selected for the targeted platforms:
 
 - A module stands for the device capability its `FletModuleInfo.Capability` names (`camera` for a camera module, as
@@ -3803,6 +3981,8 @@ give the same bytes. `frog build --target <platform> --print-native-files` print
 | `app orientation <portrait \| landscape>…` | the orientations a phone may take | both |
 | `app scheme <scheme>` | a URL scheme that opens the app (`notes://`); repeatable | none |
 | `app link <https-url>` | a web address the app opens (universal links, Android app links); repeatable | none |
+| `app theme-color <#hex>` | the colour the system paints around the app (a title bar, a phone's status bar); the light scheme's when `theme-color-dark` is given (§15.1.3) | none |
+| `app theme-color-dark <#hex>` | that colour in the dark scheme | none |
 
 **(c) One platform.** A line `<platform> <key> <value>…` sets one key for one platform. `web` lines remain those of
 the web build's host (`web route …`, `Examples/FrogWeb`), which already follow this form.
@@ -4058,6 +4238,77 @@ export fun vibrate(milliseconds: Int32): Bool { return swiftVibrate(milliseconds
 - **Errors**: a Java exception, a Swift error, a string that is not UTF-8, or a `null` where a `String` is declared, is
   the run-time error `FLET3106`, whose message names the function and what happened
   (`dev.froglet.haptics.FrogletHaptics.vibrate threw java.lang.SecurityException: …`).
+
+### 15.5 Bytecode Files and Mods
+
+Code that nobody vouches for — a game's mods — reaches a host as bytecode in a file, never as source to compile or a
+native binary. Docs/MODS.md is the reference for games and authors; this section states the rules.
+
+#### 15.5.1 The bytecode file
+
+A `.fletbc` file is a `BytecodeModule` in a stable, versioned layout (`FletBytecodeFile`): the magic `FLBC`, a major
+and a minor format version, flags, then tagged sections (strings, sources, natives, constants, code, globals,
+functions, classes, enums, records, events; debug information as an optional section). Opcodes, value kinds, length
+units and other enumerations are written with frozen tags, independent of the compiler's enum order. A tag with bit
+`0x80` is optional: a reader skips one it does not know and refuses an unknown required one. A reader refuses a major
+version it does not read (`FLET6002`) and reads a later minor one.
+
+Natives are written by qualified name and bound to the reading host's functions when read (`FLET6003` for a name the
+host lacks or of another kind), so a file does not depend on module registration order. A reader checks every count
+against the bytes left, accepts canonical LEB128 integers and strict UTF-8 only, and checks every index and span
+(`FLET6001`). A module with an `extern` function cannot be written (`FLET6004`). A stripped file has no sources,
+spans or debug information. Writing the same module twice gives the same bytes.
+
+#### 15.5.2 The verifier
+
+Before a host runs bytecode it did not compile, `FletBytecodeVerifier` checks it, region by region (the module
+initializer, then each function up to the next entry point):
+
+- the tables are consistent (`FLET6010`): ids, ascending entry points inside the code, locals, captures, classes,
+  methods (an instance method's function takes `this` besides the method's parameters), constants of compiler kinds;
+- the code is well formed (`FLET6011`): one stack depth per instruction along every path, never below the frame, at
+  most 65,536; jumps and catch handlers (entered at the try's depth plus one) inside their region; no fall-through
+  past the end; `Halt` only as the initializer's last instruction; `Return`, locals and upvalues only in functions;
+  argument counts that match the callee or the native; valid closure captures and collection, error and future
+  operands; unreachable instructions checked as well;
+- imports are limited (`FLET6012`): every native's module is in the caller's allowed list, and a module that stands
+  for a capability (§15.4.8) is refused whatever the list.
+
+A module the verifier accepts never makes the VM read outside its stack, its frames or its code.
+
+#### 15.5.3 Mods
+
+A mod is a `.fletmod` archive: `manifest.json`, `code.fletbc`, files under `assets/` and an optional Ed25519
+`signature.json` over `fletmod-sig-v1`, the mod's name, version and the manifest's SHA-256 digest. It carries no
+native code: entries are refused by extension and by magic bytes (`FLET6022`). Its rights are the game modules it
+calls; `std` is implicit, and no capability is ever a right.
+
+A game states its policy in its manifest with a `mods` block (`game`, `api`, `allow`, `signatures`, `trust`,
+`server`, `client`, `fallback`, and the limits `archive`, `unpacked`, `files`, `code`, `instructions`, `time`,
+`memory`, `batch`; a legacy `froglet.fletproj` writes them as `mods` lines, the runners under `run`, the limits under
+`limit`; each setting said once; `FLET6020`), defaulting to the standard library only, optional signatures, the VM,
+and bounded sizes and instruction budget. A mod's own manifest names its game in a `mod` block (`game`, `versions`,
+`api`, `assets`). Loading checks, in order: the archive's size, entries and names (`FLET6021`), native files, the manifest
+(`FLET6025`, strict and canonical), each file's digest (`FLET6023`), the signature (`FLET6024`), the game and its API
+version (`FLET6026`), the bytecode against the game's host, the declared rights against the code and the policy
+(`FLET6027`), and the verifier. `frog build --mod` builds a mod against the description a game exports
+(`FrogModApi`), whose stub functions fail with `FLET6028` outside the game.
+
+A mod runs on the runner the game's policy names for its server and its clients: the VM within an
+instruction budget, or native code that the game compiles from the verified bytecode through the C backend, without
+floating-point contraction, cached by the mod's digest, the compiler's version, the target and the flags, and ended
+past a time limit (`FLET6030`). A mod the asked runner cannot take runs on the VM, or is refused with `fallback = none`
+(`FLET6029`). Every runner gives the VM's output and error codes. A native mod's process is confined before the
+mod's first instruction, within the policy's memory limit: on Linux it confines itself (Landlock, then a seccomp
+filter that leaves only a computation's system calls), on Windows the runner starts it in an AppContainer with no
+capability and a job of one process, on macOS it enters the pure-computation sandbox. A process that cannot be
+confined runs nothing (`FLET6031`). Docs/MODS.md, "Confinement of native mods", gives the details.
+
+A native mod reaches the game's functions through its process's pipes: a host function the C backend has no C
+implementation of is called by name when its arguments and result are null, Bool, Int, Float or String, and the
+game runs the calls in order. Calls that return nothing go in batches (`batch`, 256 by default); a
+failing call stops the mod with the game's error, and the calls queued after it are not run. A mod that exchanges
+other values with the game runs on the VM.
 
 ## 16. Indicative Grammar
 

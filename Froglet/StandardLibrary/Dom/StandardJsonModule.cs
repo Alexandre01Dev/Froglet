@@ -55,6 +55,8 @@ public sealed class StandardJsonModule : IFletModule
     [
         new("", "parse", DomMemberKind.Function, "Json", [P("text", "String")], "froglet_json_parse",
             "$fj.parse($1)", "Reads JSON text (FLET3303 when it is not JSON or is past the bounds)."),
+        new("", "tryParse", DomMemberKind.Function, "Json?", [P("text", "String")], "froglet_json_try_parse",
+            "$fj.tryParse($1)", "Reads JSON text, or null when it is not JSON or is past the bounds (where parse fails with FLET3303)."),
         new("", "quote", DomMemberKind.Function, "String", [P("text", "String")], "froglet_json_quote",
             "JSON.stringify($1)", "The text as a JSON string, quotes included."),
         new("Json", "get", DomMemberKind.Method, "Json?", [P("key", "String")], "froglet_json_get",
@@ -97,6 +99,7 @@ public sealed class StandardJsonModule : IFletModule
     {
         module.NativeObjectType<JsonElementBox>("Json", "A JSON value read by std.json.parse.");
         RegisterDecode(module);
+        RegisterEncode(module);
         foreach (JsonMember member in Members)
         {
             FletNativeParameterInfo[] parameters = member.Parameters
@@ -138,6 +141,22 @@ public sealed class StandardJsonModule : IFletModule
                 "optional types, Int, Float, Bool, String, Json. A value of another kind fails, naming where ($.items[2].price).",
                 "T", [new FletNativeParameterInfo("text", "Any")], typeParameters: ["T"]));
 
+    /// <summary>
+    /// <c>encode&lt;T&gt;(value)</c>: declared here for the compiler and the language tools; every call is compiled to the
+    /// encoder the compiler writes for <c>T</c> (FletJsonEncodeSynthesis), so this body only answers a call made
+    /// without one (FLET3306).
+    /// </summary>
+    public static void RegisterEncode(FletModuleBuilder module) =>
+        module.NativeFunction("encode", 2, 2,
+            (ref FletCallContext _, ReadOnlySpan<FletValue> _) => FletCallResult.Failure("FLET3306",
+                "json.encode<T> is compiled to an encoder for T; write the type: json.encode<Order>(order)."),
+            false, true,
+            new FletNativeFunctionInterface(
+                "Writes a value of type T as JSON text, which json.decode<T> reads back: records of the same file, List, " +
+                "Map<String, …>, optional types, Int, Float (NaN and the infinities as null), Bool, String, Json. " +
+                "Deeper than 256 levels fails (FLET2010).",
+                "String", [new FletNativeParameterInfo("value", "T")], typeParameters: ["T"]));
+
     private static long s_identity = long.MaxValue / 2;
 
     // Lists made here are not the virtual machine's: their identities count from far above its own.
@@ -152,6 +171,7 @@ public sealed class StandardJsonModule : IFletModule
     private static FletNativeFunction Implementation(JsonMember member) => member.Name switch
     {
         "parse" => Parse,
+        "tryParse" => TryParse,
         "quote" => (ref FletCallContext _, ReadOnlySpan<FletValue> a) =>
             FletCallResult.Success(FletValue.FromString(Quote(a[0].AsString()))),
         _ => (ref FletCallContext context, ReadOnlySpan<FletValue> a) => Member(ref context, member.Name, a)
@@ -174,6 +194,13 @@ public sealed class StandardJsonModule : IFletModule
         {
             return FletCallResult.Failure(ParseErrorCode, "Not JSON: " + exception.Message);
         }
+    }
+
+    // parse, its FLET3303 answered as null; any other failure stays one.
+    private static FletCallResult TryParse(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        FletCallResult result = Parse(ref context, arguments);
+        return result.Error?.Code == ParseErrorCode ? FletCallResult.Success(FletValue.Null) : result;
     }
 
     private static bool CountValues(JsonElement element, ref int count)

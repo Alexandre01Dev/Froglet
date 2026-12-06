@@ -167,7 +167,7 @@ public sealed class DocumentChangeBroker
                     ? new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)
                     : null;
                 LinkedListNode<PendingNotification> node = _pending.AddLast(
-                    new PendingNotification(state, effectiveKind, cancellationToken, completion));
+                    new PendingNotification(state, effectiveKind, completion, cancellationToken));
                 AddNodeLocked(node);
 
                 if (effectiveKind is DocumentChangeKind.Opened or DocumentChangeKind.Changed)
@@ -186,7 +186,7 @@ public sealed class DocumentChangeBroker
         return completion?.Task ?? Task.CompletedTask;
     }
 
-    private Task RejectAsync(TextDocumentState state, DocumentChangeKind kind, string reason)
+    private static Task RejectAsync(TextDocumentState state, DocumentChangeKind kind, string reason)
     {
         string message = $"rejected buffered {kind} for {state.Uri}: {reason}; no notification was queued";
         ServerLog.Error(message);
@@ -273,6 +273,6 @@ public sealed class DocumentChangeBroker
     private sealed record PendingNotification(
         TextDocumentState Document,
         DocumentChangeKind Kind,
-        CancellationToken CancellationToken,
-        TaskCompletionSource? Completion);
+        TaskCompletionSource? Completion,
+        CancellationToken CancellationToken);
 }

@@ -1,0 +1,10 @@
+dump:
+<html>
+  <body>
+    <div data-fx="" class="lf-6ee4d30a7f80 lf-c294e0c31bb7 lf-6474d0480384 lf-dd60213f288d lf-40b73ff98d11 lf-33316ad36666">
+      <span data-fx="" class="lf-94f607a6b66e lf-fe14a6021ae6">
+        "Plain"
+      <span data-fx="" class="lf-94f607a6b66e lf-fe14a6021ae6 lf-ba09be5b1d8f lf-34d1501e3d62">
+        "Selected"
+      <span data-fx="" class="lf-94f607a6b66e lf-fe14a6021ae6 lf-2b8f6d459d1e">
+        "Large"

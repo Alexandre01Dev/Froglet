@@ -32,6 +32,12 @@ internal sealed partial class CObjectModel
 
     /// <summary>Functions that can return something other than one of their parameters.</summary>
     private readonly HashSet<int> _returnsOther = [];
+
+    /// <summary>
+    /// For each function, the functions whose analysis read its summary (<see cref="ReadSummary"/>): the ones to
+    /// analyse again when that summary grows.
+    /// </summary>
+    private readonly Dictionary<int, HashSet<int>> _summaryReaders = [];
     private readonly Dictionary<int, HashSet<int>> _frameSites = [];
     private readonly Dictionary<int, HashSet<int>> _frameCells = [];
 
@@ -51,37 +57,43 @@ internal sealed partial class CObjectModel
             _resultParameters[functionId] = [];
         }
 
-        // Summaries to a fixed point: each round can only add escapes and results.
+        // Summaries to a fixed point: each analysis can only add escapes and results. Every function is analysed
+        // once, then again only when the summary of a function it calls has grown since: the analysis is monotone,
+        // so this reaches the fixed point that analysing every function until none changes reaches, with a third of
+        // the analyses on a program of plain calls. Each function's last flow was computed from the summaries as
+        // they finally stand, which is what DecideFrameStorage reads.
         Dictionary<int, FunctionFlow> flows = [];
-        bool changed = true;
-        while (changed)
+        SortedSet<int> pending = [.. _functions.Keys];
+        while (pending.Count > 0)
         {
-            changed = false;
-            foreach ((int functionId, TypedFunction typed) in _functions.OrderBy(entry => entry.Key))
+            int functionId = pending.Min;
+            pending.Remove(functionId);
+            TypedFunction typed = _functions[functionId];
+            FunctionFlow flow = Analyse(functionId, typed);
+            flows[functionId] = flow;
+            bool changed = false;
+            bool[] escapes = _parameterEscapes[functionId];
+            for (int parameter = 0; parameter < escapes.Length; parameter++)
             {
-                FunctionFlow flow = Analyse(functionId, typed);
-                flows[functionId] = flow;
-                bool[] escapes = _parameterEscapes[functionId];
-                for (int parameter = 0; parameter < escapes.Length; parameter++)
+                if (!escapes[parameter] && flow.Escaped.Contains(ParameterSite(parameter)))
                 {
-                    if (!escapes[parameter] && flow.Escaped.Contains(ParameterSite(parameter)))
-                    {
-                        escapes[parameter] = true;
-                        changed = true;
-                    }
-                }
-                foreach (int site in flow.Returned)
-                {
-                    if (site == Unknown)
-                    {
-                        if (_returnsOther.Add(functionId))
-                            changed = true;
-                        continue;
-                    }
-                    if (site < 0 && _resultParameters[functionId].Add(-site - 1))
-                        changed = true;
+                    escapes[parameter] = true;
+                    changed = true;
                 }
             }
+            foreach (int site in flow.Returned)
+            {
+                if (site == Unknown)
+                {
+                    if (_returnsOther.Add(functionId))
+                        changed = true;
+                    continue;
+                }
+                if (site < 0 && _resultParameters[functionId].Add(-site - 1))
+                    changed = true;
+            }
+            if (changed && _summaryReaders.TryGetValue(functionId, out HashSet<int>? readers))
+                pending.UnionWith(readers);
         }
 
         foreach ((int functionId, FunctionFlow flow) in flows)
@@ -89,6 +101,18 @@ internal sealed partial class CObjectModel
     }
 
     private static int ParameterSite(int parameter) => -parameter - 1;
+
+    /// <summary>
+    /// Notes that <paramref name="reader"/>'s analysis reads <paramref name="callee"/>'s summary. Every read of
+    /// <see cref="_parameterEscapes"/>, <see cref="_resultParameters"/> or <see cref="_returnsOther"/> during an
+    /// analysis goes after this call: a read not noted would leave a stale flow behind.
+    /// </summary>
+    private void ReadSummary(int callee, int reader)
+    {
+        if (!_summaryReaders.TryGetValue(callee, out HashSet<int>? readers))
+            _summaryReaders[callee] = readers = [];
+        readers.Add(reader);
+    }
 
     /// <summary>Whether a function never writes a parameter: no store, no ref, no capture.</summary>
     internal bool IsLentParameterOf(int functionId, int parameter)
@@ -152,8 +176,10 @@ internal sealed partial class CObjectModel
             int index = pending.Dequeue();
             if (index >= typed.EndPoint || typed.States[index - function.EntryPoint] is null)
                 continue;
-            HashSet<int>[] state = flow.LocalsBefore[index].Select(set => new HashSet<int>(set)).ToArray();
-            List<HashSet<int>> stack = flow.StackBefore[index].Select(set => new HashSet<int>(set)).ToList();
+            // The sets are shared with the instruction's own state, not copied: Transfer replaces a set it changes
+            // rather than changing it, and Merge copies a set before keeping it, so each state owns its sets.
+            HashSet<int>[] state = [.. flow.LocalsBefore[index]];
+            List<HashSet<int>> stack = [.. flow.StackBefore[index]];
             Instruction instruction = _module.Instructions[index];
             int nextDepth = index + 1 < typed.EndPoint && typed.States[index + 1 - function.EntryPoint] is { } after
                 ? after.Stack.Count
@@ -268,7 +294,8 @@ internal sealed partial class CObjectModel
                 if (!function.CapturedLocals.Contains(instruction.Operand))
                 {
                     Escape(locals[instruction.Operand]);
-                    locals[instruction.Operand].Add(Unknown);
+                    // A new set: the old one may be the instruction's own state (Analyse).
+                    locals[instruction.Operand] = new HashSet<int>(locals[instruction.Operand]) { Unknown };
                 }
                 Push(UnknownValue());
                 break;
@@ -337,6 +364,7 @@ internal sealed partial class CObjectModel
                 List<HashSet<int>> arguments = [];
                 for (int argument = 0; argument < count; argument++)
                     arguments.Insert(0, Pop());
+                ReadSummary(instruction.Operand, functionId);
                 HashSet<int> result = !_parameterEscapes.ContainsKey(instruction.Operand) ||
                     _returnsOther.Contains(instruction.Operand)
                         ? UnknownValue()
@@ -370,6 +398,8 @@ internal sealed partial class CObjectModel
                 for (int argument = 0; argument < count; argument++)
                     arguments.Insert(0, Pop());
                 IReadOnlyList<int> targets = MethodTargets(typed, index, instruction);
+                foreach (int target in targets)
+                    ReadSummary(target, functionId);
                 HashSet<int> result = targets.Count == 0 || targets.Any(target =>
                     !_parameterEscapes.ContainsKey(target) || _returnsOther.Contains(target))
                         ? UnknownValue()
@@ -422,11 +452,10 @@ internal sealed partial class CObjectModel
                 PushUnknownTo(nextDepth);
                 break;
         }
-        _ = functionId;
     }
 
     /// <summary>The methods a CallObjectMethod can run, as the emitter resolves them.</summary>
-    private IReadOnlyList<int> MethodTargets(TypedFunction typed, int index, Instruction instruction)
+    private List<int> MethodTargets(TypedFunction typed, int index, Instruction instruction)
     {
         string name = _module.Constants[instruction.Operand].AsString();
         int receiverDepth = (typed.States[index - typed.Function.EntryPoint]?.Stack.Count ?? 0) - instruction.Operand2 - 1;

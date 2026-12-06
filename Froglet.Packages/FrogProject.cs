@@ -89,10 +89,13 @@ public sealed class FrogProject
     {
         if (!File.Exists(LockPath))
             return null;
-        FletDependencyLock? packageLock = FletDependencyLock.Read(File.ReadAllBytes(LockPath), out string? error);
+        byte[] bytes = File.ReadAllBytes(LockPath);
+        FletDependencyLock? packageLock = FletDependencyLock.Read(bytes, out string? error);
         return packageLock ?? throw new FrogPackageException(
             $"{FletPackageLayout.LockFileName} is unreadable: {error}.",
-            $"Delete {FletPackageLayout.LockFileName}, then run: frog install");
+            FletDependencyLock.WrittenByNewerFrog(bytes)
+                ? FletDependencyLock.UpdateFrogHint
+                : $"Delete {FletPackageLayout.LockFileName}, then run: frog install");
     }
 
     /// <summary>Rewrites the manifest with <paramref name="text"/> and returns the reloaded project.</summary>
@@ -240,6 +243,26 @@ public static class FrogManifestEditor
             lines.Add(added);
         }
         return Join(lines, newline, text, forceFinalNewline: true);
+    }
+
+    /// <summary>
+    /// Adds or replaces a dependency on a named registry (<paramref name="registry"/>) or a folder (<paramref name="path"/>):
+    /// <c>name { version = "^1.2", registry = work }</c>, <c>name { path = "../mylib" }</c>, or the line forms
+    /// <c>dependency name ^1.2 registry work</c> and <c>dependency name path ../mylib</c>.
+    /// </summary>
+    public static string SetDependency(string text, string name, string? range, string? registry, string? path)
+    {
+        if (registry is null && path is null)
+            return SetDependency(text, name, range ?? throw new ArgumentNullException(nameof(range)));
+        if (FletManifestSyntax.IsBlock(text))
+            return FrogManifestBlockEditor.SetDependencyBlock(text, name, path is null ? range : null, path is null ? registry : null, path);
+        if (path is not null && path.Any(char.IsWhiteSpace))
+        {
+            throw new FrogPackageException(
+                $"The folder '{path}' has spaces, which the line format of {FletProjectManifest.DefaultFileName} cannot hold.",
+                "Write the manifest as a project block (see frog help manifest), then add it again.");
+        }
+        return SetDependency(text, name, path is not null ? "path " + path : range + " registry " + registry);
     }
 
     /// <summary>Removes the <c>dependency name …</c> line; <paramref name="removed"/> says whether one existed.</summary>

@@ -1023,8 +1023,8 @@ public sealed class ModuleTests
         using TemporaryModuleProject project = new();
         string entryPath = project.Write("main.flet", "import game.state.read;");
         project.Write("game/state.flet", """
-            var score = 10;
-            export fun read(): Int { return score; }
+            print("loading");
+            export fun read(): Int { return 1; }
             """);
 
         FletCompilationResult compilation = CompileFile(entryPath, CreateStandardHost());
@@ -1035,15 +1035,193 @@ public sealed class ModuleTests
     }
 
     [Fact]
-    public void Compile_RejectsVariableExportsFromImportedModules()
+    public void ImportedModules_KeepTheirOwnVariables()
+    {
+        // A module's variables are its own state: set before the entry runs, each module after those it imports,
+        // shared by every function of the module, and never visible under their names from another module.
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", """
+            import game.state.{bump, read, label};
+            import game.other.{peek};
+            var score = 100;
+            bump();
+            bump();
+            print(read());
+            print(score);
+            print(label());
+            print(peek());
+            """);
+        project.Write("game/state.flet", """
+            import game.other.{base};
+            var score = base() + 10;
+            const names: List<String> = ["a", "b"];
+            export fun bump() { score += 1; }
+            export fun read(): Int { return score; }
+            export fun label(): String { return names[1] + str(score); }
+            """);
+        project.Write("game/other.flet", """
+            var score = 5;
+            export fun base(): Int { return score; }
+            export fun peek(): Int { return score; }
+            """);
+        StringWriter output = new();
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(output), exposeGlobally: true)
+            .Build();
+
+        FletCompilationResult compilation = CompileFile(entryPath, host);
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        FletExecutionResult execution = new FletVirtualMachine(compilation.Module!, host).Execute();
+        Assert.True(execution.IsSuccess, execution.Error?.Message);
+        Assert.Equal(["17", "100", "b17", "5"], output.ToString().ReplaceLineEndings("\n").TrimEnd().Split('\n'));
+    }
+
+    [Fact]
+    public void TheModuleVariablesExample_PrintsWhatItsExpectedFileSays()
+    {
+        // Examples/Froglet/module_variables: main.flet and scores/board.flet, its output in expected.txt.
+        string folder = AppContext.BaseDirectory;
+        while (!Directory.Exists(Path.Combine(folder, "Examples", "Froglet", "module_variables")))
+            folder = Path.GetDirectoryName(folder) ?? throw new DirectoryNotFoundException("Examples/Froglet/module_variables");
+        string example = Path.Combine(folder, "Examples", "Froglet", "module_variables");
+        StringWriter output = new();
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(output), exposeGlobally: true)
+            .Build();
+
+        FletCompilationResult compilation = CompileFile(Path.Combine(example, "main.flet"), host);
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        FletExecutionResult execution = new FletVirtualMachine(compilation.Module!, host).Execute();
+        Assert.True(execution.IsSuccess, execution.Error?.Message);
+        Assert.Equal(File.ReadAllText(Path.Combine(example, "expected.txt")).ReplaceLineEndings("\n"),
+            output.ToString().ReplaceLineEndings("\n"));
+    }
+
+    [Fact]
+    public void ImportedModules_StillRunNoStatementOfTheirOwn()
+    {
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", "import game.state.read;");
+        project.Write("game/state.flet", """
+            var score = 10;
+            score = 3;
+            export fun read(): Int { return score; }
+            """);
+
+        FletCompilationResult compilation = CompileFile(entryPath, CreateStandardHost());
+
+        Assert.Contains(compilation.Diagnostics, diagnostic => diagnostic.Code == "FLET1307");
+    }
+
+    [Theory]
+    [InlineData("export var answer: Int = 42;")]
+    [InlineData("export Int answer = 42;")]
+    // A constant is a literal of its type: not an expression, not a Float written into an Int, no other type.
+    [InlineData("export const answer: Int = 40 + 2;")]
+    [InlineData("export const answer: Int = 4.5;")]
+    [InlineData("export const answer: String = 42;")]
+    [InlineData("export const answer: Int? = 42;")]
+    [InlineData("export const answer: List<Int> = [42];")]
+    public void Compile_RejectsVariableExportsFromImportedModules(string declaration)
     {
         using TemporaryModuleProject project = new();
         string entryPath = project.Write("main.flet", "import game.state.answer;");
-        project.Write("game/state.flet", "export const answer: Int = 42;");
+        project.Write("game/state.flet", declaration);
 
         FletCompilationResult compilation = CompileFile(entryPath, CreateStandardHost());
 
         Assert.Contains(compilation.Diagnostics, diagnostic => diagnostic.Code == "FLET1305");
+    }
+
+    [Fact]
+    public void Compile_ExportedConstantsAreReadThroughAnAliasAnImportAndTheirOwnModule()
+    {
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", """
+            include game.tuning as tuning;
+            import game.tuning.LIMIT;
+
+            print(tuning.SPEED * 2.0, tuning.NAME, tuning.ENABLED, LIMIT, tuning.NEGATIVE, tuning.boosted(), tuning.WIDENED);
+            Float typed = tuning.SPEED;
+            Int count = LIMIT + 1;
+            print(typed + 0.5, count, typeOf(tuning.WIDENED), tuning.NEGATIVE_ZERO);
+            """);
+        project.Write("game/tuning.flet", TuningModule);
+
+        Assert.Equal("2.5 frog true 7 -3 8.75 2\n1.75 8 Float -0\n", RunPrints(entryPath));
+    }
+
+    [Fact]
+    public void Compile_ExportedConstantsComeWithAnIncludeWithoutAlias()
+    {
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", """
+            include game.tuning;
+            import game.other.*;
+
+            print(SPEED, LIMIT, boosted(), OTHER);
+            fun shadow(SPEED: Int): Int { return SPEED + LIMIT; }
+            print(shadow(1));
+            """);
+        project.Write("game/tuning.flet", TuningModule);
+        project.Write("game/other.flet", "export const OTHER: String = \"other\";");
+
+        Assert.Equal("1.25 7 8.75 other\n8\n", RunPrints(entryPath));
+    }
+
+    [Theory]
+    [InlineData("tuning.SPEED = 2.0;", "FLET1285")]
+    [InlineData("print(tuning.SPEED());", "FLET1285")]
+    [InlineData("Int wrong = tuning.NAME;", "FLET1215")]
+    public void Compile_AnExportedConstantIsAConstant(string statement, string code)
+    {
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", "include game.tuning as tuning;\n" + statement);
+        project.Write("game/tuning.flet", TuningModule);
+
+        FletCompilationResult compilation = CompileFile(entryPath, CreateStandardHost());
+
+        Assert.Contains(compilation.Diagnostics, diagnostic => diagnostic.Code == code);
+    }
+
+    [Theory]
+    [InlineData("export const SPEED: Float = 1.0;\nexport const SPEED: Float = 2.0;")]
+    [InlineData("export const SPEED: Float = 1.0;\nexport fun SPEED(): Float { return 2.0; }")]
+    [InlineData("export fun SPEED(): Float { return 2.0; }\nexport const SPEED: Float = 1.0;")]
+    public void Compile_AnExportedConstantsNameIsItsOwn(string module)
+    {
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", "include game.tuning as tuning;");
+        project.Write("game/tuning.flet", module);
+
+        FletCompilationResult compilation = CompileFile(entryPath, CreateStandardHost());
+
+        Assert.Contains(compilation.Diagnostics, diagnostic => diagnostic.Code == "FLET1304");
+    }
+
+    private const string TuningModule = """
+        export const SPEED: Float = 1.25;
+        export const NAME = "frog";
+        export const ENABLED: Bool = true;
+        export const LIMIT: Int = 7;
+        export const NEGATIVE: Int = -3;
+        export const NEGATIVE_ZERO: Float = -0.0;
+        export const WIDENED: Float = 2;
+        export fun boosted(): Float { return SPEED * LIMIT; }
+        """;
+
+    private static string RunPrints(string entryPath)
+    {
+        using StringWriter output = new() { NewLine = "\n" };
+        FletHost host = new FletHostBuilder().AddModule(new StandardFletModule(output), exposeGlobally: true).Build();
+        FletCompilationResult compilation = CompileFile(entryPath, host);
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        using FletVirtualMachine vm = new(compilation.Module!, host);
+        FletExecutionResult execution = vm.Execute();
+        Assert.True(execution.IsSuccess, execution.Error?.ToString());
+        return output.ToString();
     }
 
     private static FletCompilationResult CompileFile(string filePath, FletHost host) =>

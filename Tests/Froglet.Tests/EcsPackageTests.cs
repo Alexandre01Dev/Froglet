@@ -111,7 +111,7 @@ public sealed class EcsPackageTests
             after detach 2 false true
             empty 0 0 false
             ok 198
-            """, output);
+            """.ReplaceLineEndings("\n"), output);
     }
 
     [Fact]
@@ -170,7 +170,7 @@ public sealed class EcsPackageTests
             then 14
             late not visited: 14 visited, 15 match now
             ok 15
-            """, output);
+            """.ReplaceLineEndings("\n"), output);
     }
 
     [Fact]
@@ -238,7 +238,7 @@ public sealed class EcsPackageTests
             reborn in slot 0 (was 0), generation 3
             next: [5, 1, 10, 11]
             ok 6
-            """, output);
+            """.ReplaceLineEndings("\n"), output);
     }
 
     [Fact]
@@ -285,7 +285,7 @@ public sealed class EcsPackageTests
             double attach false detach twice true false
             after 6 rounds the reused slot is at generation 6
             ok 302
-            """, output);
+            """.ReplaceLineEndings("\n"), output);
     }
 
     [Fact]
@@ -358,7 +358,7 @@ public sealed class EcsPackageTests
             render
             frames 3, 3 systems
             ok 9
-            """, output);
+            """.ReplaceLineEndings("\n"), output);
     }
 
     [Fact]
@@ -627,7 +627,7 @@ public sealed class EcsPackageTests
             string binary = Path.Combine(work, "kernel");
             (int exitCode, string output, string error) build = Execute(compiler,
                 ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g",
-                    "-fsanitize=address,undefined", .. defines, "-I", work, Path.Combine(work, "kernel.c"),
+                    .. CSanitizers.For(compiler, CSanitizers.AddressAndUndefined), .. defines, "-I", work, Path.Combine(work, "kernel.c"),
                     Path.Combine(work, "froglet-rt.c"), Path.Combine(work, "main.c"), "-o", binary, "-lm"],
                 work);
             Assert.True(build.exitCode == 0, $"The C did not compile:{Environment.NewLine}{build.error}");

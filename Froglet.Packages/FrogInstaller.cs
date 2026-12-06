@@ -73,6 +73,12 @@ public sealed class FrogInstallRequest
     public IFrogGitFetcher? Git { get; init; }
 
     /// <summary>
+    /// Opens a registry <c>registries { }</c> names, from its address as written (a folder is relative to the project). Null
+    /// opens it without a token; <c>frog</c> passes one that adds the token <c>frog login</c> stored for that address.
+    /// </summary>
+    public Func<string, IFrogRegistry>? OpenRegistry { get; init; }
+
+    /// <summary>
     /// Accept a package whose signing key differs from the one <c>frog.lock</c> pinned, or that is no longer signed
     /// (<c>--allow-signer-change</c>). Without it such a package is refused: that is how a taken-over registry or
     /// account shows. An invalid signature is refused whatever this says.
@@ -184,17 +190,24 @@ public static class FrogInstaller
         IReadOnlyList<FletProjectDependency> roots = project.Manifest.Dependencies;
         FletDependencyLock? current = project.ReadLock();
         List<string> warnings = [];
-        // Git-first packages are served next to the registry's, from their repositories.
-        IFrogRegistry registry = FrogGitSources.Wrap(request.Registry, request.Git, request.Cache, roots, current);
-        FrogGitSources? git = registry as FrogGitSources;
-
+        // A lock that holds a package the manifest now forbids is resolved again (below): an older version may be allowed.
         FletProjectForbids forbids = project.Manifest.Forbids;
-        // A lock that holds a package the manifest now forbids is resolved again: an older version may be allowed.
-        bool mustResolve = current is null || !current.MatchesManifest(roots) || request.Update is not null ||
-                           request.Exact is { Count: > 0 } ||
+        // Each package comes from its own origin: the project's registry, a named one, Git or a folder.
+        FrogSourceRouter router = new(request.Registry, project.Directory, project.Package.Registries,
+            request.OpenRegistry ?? (address => FrogRegistries.Open(address, project.Directory)));
+        // The folders are read at every install, not only when resolving: each must hold the package it is named for,
+        // and the lock may take from a folder only what the manifests lead to (an edited lock is otherwise trusted by
+        // --frozen, and a folder entry has no integrity to catch it).
+        router.PreparePaths(roots);
+        bool mustResolve = current is null || !current.MatchesManifest(project.Package) || !router.LockFoldersMatch(current) ||
+                           request.Update is not null || request.Exact is { Count: > 0 } ||
                            current.Packages.Any(locked => forbids.Refuses(locked.Name, locked.GrantedCapabilities) is not null);
         FletDependencyLock resolved;
         FrogResolution? resolution = null;
+        // Git-first packages are served next to the registry's, from their repositories; a folder package may name some too.
+        IReadOnlyList<FletProjectDependency> gitRoots = [.. roots, .. router.PathGitDependencies];
+        FrogGitSources? git = FrogGitSources.Wrap(request.Registry, request.Git, request.Cache, gitRoots, current) as FrogGitSources;
+        router.Git = git;
         if (mustResolve)
         {
             Dictionary<string, string> preferred = new(StringComparer.Ordinal);
@@ -212,8 +225,8 @@ public static class FrogInstaller
 
             request.Progress?.Report(FrogPhase.Resolve, 0, "reading the registry");
             IReadOnlyList<FletProjectDependency> resolverRoots =
-                git is null ? roots : await git.PrepareAsync(roots, cancellationToken).ConfigureAwait(false);
-            resolution = await FrogResolver.ResolveAsync(resolverRoots, registry, new FrogResolveOptions
+                git is null ? roots : (await git.PrepareAsync(gitRoots, cancellationToken).ConfigureAwait(false)).Take(roots.Count).ToArray();
+            resolution = await FrogResolver.ResolveAsync(resolverRoots, router, new FrogResolveOptions
             {
                 Preferred = preferred,
                 Locked = current?.Packages.ToDictionary(package => package.Name, package => package.Version, StringComparer.Ordinal) ??
@@ -245,6 +258,7 @@ public static class FrogInstaller
 
         Dictionary<string, string> state = ReadState(project);
         List<FletLockedLibrary> toInstall = resolved.Packages
+            .Where(package => package.Path is null)
             .Where(package => !state.TryGetValue(package.Name, out string? integrity) || integrity != package.Integrity ||
                               !FletProjectManifest.ExistsIn(FletPackageLayout.PackageDirectory(project.Directory, package.Name)))
             .ToList();
@@ -260,7 +274,7 @@ public static class FrogInstaller
             request.Progress?.Report(FrogPhase.Download, index / (double)toInstall.Count, $"{package.Name} {package.Version}");
             if (!request.Cache.TryRead(package.Integrity, out byte[] archive))
             {
-                archive = await registry.DownloadAsync(package.Name, package.Version, cancellationToken).ConfigureAwait(false);
+                archive = await router.DownloadAsync(package, cancellationToken).ConfigureAwait(false);
                 string actual = FrogArchive.Integrity(archive);
                 if (actual != package.Integrity)
                 {
@@ -277,12 +291,22 @@ public static class FrogInstaller
         }
         request.Progress?.Report(FrogPhase.Download, 1, FrogFormat.Bytes(downloadedBytes));
 
+        List<string> grantNotices = [];
         (FletDependencyLock target, List<FrogCapabilityGrant> granted) =
-            GrantCapabilities(request, project, current, resolved, resolution, archives);
+            GrantCapabilities(request, project, current, resolved, resolution, archives, grantNotices);
         // Native libraries: recorded in the lock, refused or allowed, and this platform's files downloaded and
         // verified — all before anything is unpacked.
         FrogNativeInstaller natives = FrogNativeInstaller.Plan(request, current, target, archives);
-        target = await CheckSignaturesAsync(request, registry, current, natives.Lock, resolution, cancellationToken).ConfigureAwait(false);
+        target = await CheckSignaturesAsync(request, router, current, natives.Lock, resolution, cancellationToken).ConfigureAwait(false);
+        // The project's tools are locked apart (FrogProjectTools): kept as they are for the tools the manifest still
+        // declares at the same range.
+        if (current is { Tools.Count: > 0 })
+        {
+            target = target.WithTools(current.Tools
+                .Where(pair => project.Package.Tools.Any(tool => tool.Name == pair.Key &&
+                    pair.Value.Requires.TryGetValue(tool.Name, out string? range) && range == tool.Requirement))
+                .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal));
+        }
         byte[] targetBytes = target.ToBytes();
         bool lockChanges = current is null || !targetBytes.AsSpan().SequenceEqual(current.ToBytes());
         if (request.Frozen && lockChanges)
@@ -295,7 +319,7 @@ public static class FrogInstaller
         await natives.FetchAsync(cancellationToken).ConfigureAwait(false);
 
         // What a person should see before trusting the new versions: computed while the old ones are still unpacked.
-        List<string> notices = [.. MaintainerChanges(current, target, resolution), .. NewExterns(request, project, current, toInstall, archives)];
+        List<string> notices = [.. grantNotices, .. MaintainerChanges(current, target, resolution), .. NewExterns(request, project, current, toInstall, archives)];
 
         Directory.CreateDirectory(project.PackagesDirectory);
         // Forgotten before unpacking, so an install that fails from here on (a native build, a full disk) is
@@ -319,7 +343,7 @@ public static class FrogInstaller
         await natives.MaterializeAsync(cancellationToken).ConfigureAwait(false);
 
         // Remove packages the new graph no longer contains.
-        HashSet<string> wanted = target.Packages.Select(package => package.Name).ToHashSet(StringComparer.Ordinal);
+        HashSet<string> wanted = target.Packages.Where(package => package.Path is null).Select(package => package.Name).ToHashSet(StringComparer.Ordinal);
         foreach (string folder in Directory.EnumerateDirectories(project.PackagesDirectory))
         {
             string name = Path.GetFileName(folder);
@@ -368,7 +392,7 @@ public static class FrogInstaller
     /// <see cref="FrogInstallRequest.AllowSignerChange"/>. Packages the lock already holds at the same version and
     /// integrity keep their pinned signer without asking the registry again.
     /// </summary>
-    private static async Task<FletDependencyLock> CheckSignaturesAsync(FrogInstallRequest request, IFrogRegistry registry,
+    private static async Task<FletDependencyLock> CheckSignaturesAsync(FrogInstallRequest request, FrogSourceRouter router,
         FletDependencyLock? current, FletDependencyLock target, FrogResolution? resolution, CancellationToken cancellationToken)
     {
         List<FletLockedLibrary> packages = [];
@@ -376,7 +400,7 @@ public static class FrogInstaller
         foreach (FletLockedLibrary package in target.Packages)
         {
             FletLockedLibrary? before = current?.Find(package.Name);
-            if (package.Source is not null)
+            if (package.Source is not null || package.Path is not null)
             {
                 packages.Add(package);
                 continue;
@@ -387,7 +411,7 @@ public static class FrogInstaller
                 continue;
             }
             FrogPackageIndex? index = resolution?.Index(package.Name) ??
-                await registry.GetIndexAsync(package.Name, cancellationToken).ConfigureAwait(false);
+                await router.GetIndexAsync(package, cancellationToken).ConfigureAwait(false);
             FrogSignature? signature = index?.Find(package.Version)?.Signature;
             if (signature is not null &&
                 !FrogSignatures.Verify(signature, package.Name, package.Version, package.Integrity, out string? reason))
@@ -414,7 +438,7 @@ public static class FrogInstaller
                 "Check with the publisher (their page on the registry lists their keys), then run the same command again " +
                 "with --allow-signer-change.");
         }
-        return new FletDependencyLock(target.Requires, packages, target.Aliases);
+        return target.WithPackages(packages);
     }
 
     private static bool SameVersions(FletDependencyLock left, FletDependencyLock right) =>
@@ -422,7 +446,10 @@ public static class FrogInstaller
         left.Requires.All(pair => right.Requires.TryGetValue(pair.Key, out string? range) && range == pair.Value) &&
         left.Packages.Count == right.Packages.Count &&
         left.Packages.All(package => right.Find(package.Name) is { } other &&
-                                     other.Version == package.Version && other.Integrity == package.Integrity);
+                                     other.Version == package.Version && other.Integrity == package.Integrity &&
+                                     other.Registry == package.Registry && other.Path == package.Path && other.Source == package.Source) &&
+        left.Registries.Count == right.Registries.Count &&
+        left.Registries.All(pair => right.Registries.TryGetValue(pair.Key, out string? address) && address == pair.Value);
 
     /// <summary>
     /// The lock with each package granted exactly what its archive's manifest declares — after checking that
@@ -436,25 +463,31 @@ public static class FrogInstaller
         FletDependencyLock? current,
         FletDependencyLock resolved,
         FrogResolution? resolution,
-        Dictionary<string, byte[]> archives)
+        Dictionary<string, byte[]> archives,
+        List<string> notices)
     {
         List<FletLockedLibrary> packages = [];
         List<FrogCapabilityGrant> granted = [];
         List<FrogCapabilityRequest> asks = [];
         HashSet<string> broughtByAdd = Reachable(resolved, request.Adding);
         Dictionary<string, IReadOnlyList<string>> declaredBy = new(StringComparer.Ordinal);
+        FletProjectForbids forbids = project.Manifest.Forbids;
         foreach (FletLockedLibrary resolvedPackage in resolved.Packages)
         {
-            FletPackageMetadata metadata = PackageMetadata(project, resolvedPackage, archives);
-            IReadOnlyList<string> declared = metadata.Capabilities;
-            declaredBy[resolvedPackage.Name] = declared;
-            CheckForbids(project.Manifest.Forbids, resolved, resolvedPackage, declared, archives);
+            FletPackageMetadata metadata = DeclaredMetadata(project, resolvedPackage, archives);
+            IReadOnlyList<string> optional = metadata.OptionalCapabilities;
+            // A pack's bound covers all that its packages declare, the optional capabilities included.
+            declaredBy[resolvedPackage.Name] = metadata.Capabilities;
+            // A forbidden optional capability is left out of the grant; a forbidden required one refuses the package.
+            CheckForbids(forbids, resolved, resolvedPackage, metadata.RequiredCapabilities, archives);
             FrogPublishedVersion? published = resolution?.Packages.FirstOrDefault(entry => entry.Name == resolvedPackage.Name)?.Published;
-            if (published is not null && !published.DeclaredCapabilities.SequenceEqual(declared))
+            if (published is not null && (!published.DeclaredCapabilities.SequenceEqual(metadata.Capabilities) ||
+                                          !published.DeclaredOptionalCapabilities.SequenceEqual(optional)))
             {
                 throw new FrogPackageException(
                     $"The registry index says {resolvedPackage.Name} {resolvedPackage.Version} declares " +
-                    $"{Describe(published.DeclaredCapabilities)}, but its archive declares {Describe(declared)}.",
+                    $"{Describe(published.DeclaredCapabilities, published.DeclaredOptionalCapabilities)}, but its archive " +
+                    $"declares {Describe(metadata.Capabilities, optional)}.",
                     "The registry is inconsistent or has been tampered with; nothing was installed.");
             }
             if (published is not null && published.IsPack != metadata.IsPack)
@@ -471,6 +504,13 @@ public static class FrogInstaller
                 packages.Add(package with { Capabilities = null });
                 continue;
             }
+            IReadOnlyList<string> leftOut = optional.Where(capability => forbids.Capability(capability) is not null).ToArray();
+            foreach (string capability in leftOut)
+            {
+                notices.Add($"{package.Name} {package.Version} works without its optional '{capability}', which this project " +
+                    $"forbids ({forbids.Capability(capability)!.Origin}): the code of it that needs '{capability}' will not compile.");
+            }
+            IReadOnlyList<string> declared = metadata.Capabilities.Except(leftOut, StringComparer.Ordinal).ToArray();
 
             FletLockedLibrary? before = current?.Find(package.Name);
             IReadOnlyList<string> added = FletCapabilities.Missing(declared, before?.GrantedCapabilities ?? []);
@@ -484,7 +524,7 @@ public static class FrogInstaller
                 asks.Add(new FrogCapabilityRequest(package.Name, package.Version, before?.Version, added));
         }
 
-        FletDependencyLock granting = new(resolved.Requires, packages, resolved.Aliases);
+        FletDependencyLock granting = resolved.WithPackages(packages);
         // Before anyone is asked anything: a pack whose member reaches more than the pack declares is refused outright.
         CheckPacks(granting, declaredBy);
         if (asks.Count > 0 && request.ConfirmCapabilities?.Invoke(asks) != true)
@@ -566,8 +606,11 @@ public static class FrogInstaller
         return seen;
     }
 
-    private static string Describe(IReadOnlyList<string> capabilities) =>
-        capabilities.Count == 0 ? "no capability" : "'capabilities " + string.Join(" ", capabilities) + "'";
+    private static string Describe(IReadOnlyList<string> capabilities, IReadOnlyList<string>? optional = null) =>
+        capabilities.Count == 0
+            ? "no capability"
+            : "'capabilities " + string.Join(" ", capabilities.Select(capability =>
+                optional?.Contains(capability, StringComparer.Ordinal) == true ? capability + "?" : capability)) + "'";
 
     /// <summary>
     /// The packs of <paramref name="graph"/> against what they bring (Docs/DESIGN-PACKS.md §4): a pack's capabilities
@@ -610,8 +653,8 @@ public static class FrogInstaller
         return 1 + pack.Dependencies.Keys.Select(member => PackDepth(graph, member, depth + 1)).DefaultIfEmpty(0).Max();
     }
 
-    /// <summary>A package's manifest metadata: from its verified archive, or from its unpacked folder when it is not being replaced.</summary>
-    private static FletPackageMetadata PackageMetadata(FrogProject project, FletLockedLibrary package,
+    /// <summary>What a package's manifest declares: from its verified archive, or from its unpacked folder when it is not being replaced.</summary>
+    private static FletPackageMetadata DeclaredMetadata(FrogProject project, FletLockedLibrary package,
         Dictionary<string, byte[]> archives)
     {
         string text;
@@ -623,7 +666,7 @@ public static class FrogInstaller
         }
         else
         {
-            path = FletProjectManifest.PathIn(FletPackageLayout.PackageDirectory(project.Directory, package.Name));
+            path = FletProjectManifest.PathIn(FletPackageLayout.PackageRoot(project.Directory, package));
             text = File.ReadAllText(path);
         }
         FletProjectManifestResult result = FletProjectManifest.ParsePackageManifest(text, path);
@@ -823,6 +866,7 @@ public static class FrogPublisher
         IReadOnlyList<string> files = FrogArchive.ListEntries(archive);
         // The registry applies the same rules to what it receives; checking here first means nothing is sent.
         FrogPublishRules.Validate(package, files);
+        FrogPublishRules.ValidateCommands(package, archive);
         if (!FrogPublishRules.HasLicenseFile(files))
             warnings.Add($"No LICENSE file: license = \"{package.License}\" is required, the full text is recommended.");
         return new FrogPackPreview(package.Name, package.Version.ToString(), archive, FrogArchive.Integrity(archive),

@@ -36,7 +36,7 @@ public sealed class FletManifestMigrationResult
 /// Converts a manifest from the line format to the project block (Docs/MANIFEST.md §6), keeping every comment and
 /// blank line, and proves the conversion: the new text must give the same manifest as the old one.
 /// </summary>
-public static class FletManifestMigration
+public static partial class FletManifestMigration
 {
     public const string LineFormatCode = "FLET1523";
 
@@ -48,18 +48,23 @@ public static class FletManifestMigration
     /// <summary>
     /// The warning tools show for a manifest of the old kind — written in the line format, or named
     /// <see cref="FletProjectManifest.LegacyFileName"/>, or both — at its first directive (its <c>project</c> keyword for
-    /// a block); null for a <see cref="FletProjectManifest.DefaultFileName"/> holding a project block.
+    /// a block); null for a <see cref="FletProjectManifest.DefaultFileName"/> holding a project block or nothing yet
+    /// (<see cref="FletManifestSyntax.IsEmpty"/>). A legacy file whose folder also holds a
+    /// <see cref="FletProjectManifest.DefaultFileName"/> is not read at all, and the warning says so (only for a rooted
+    /// <paramref name="filePath"/>: a relative one names no folder to look in).
     /// </summary>
     public static Diagnostic? LegacyWarning(string text, string filePath)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(filePath);
-        bool lines = !FletManifestSyntax.IsBlock(text);
+        bool empty = FletManifestSyntax.IsEmpty(text);
+        bool lines = !empty && !FletManifestSyntax.IsBlock(text);
         bool legacyName = FletProjectManifest.IsLegacyFileName(filePath);
         if (!lines && !legacyName)
             return null;
 
         SourceText source = SourceText.From(text, filePath);
+        // An empty file has nothing to underline: the warning goes at its start.
         TextSpan span = new(0, 0);
         if (lines)
         {
@@ -72,7 +77,7 @@ public static class FletManifestMigration
                 }
             }
         }
-        else
+        else if (!empty)
         {
             // The keyword IsBlock found, after the blanks and comments: not a "project" written in a comment.
             span = new TextSpan(FletManifestSyntax.SkipBlanksAndComments(text, 0), "project".Length);
@@ -82,6 +87,9 @@ public static class FletManifestMigration
         string until = EndOfSupport.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         string message = (lines, legacyName) switch
         {
+            (_, true) when IsShadowed(filePath) =>
+                $"{name} is not read: the {FletProjectManifest.DefaultFileName} beside it is the project's manifest. " +
+                $"Delete {name} once {FletProjectManifest.DefaultFileName} says all it says.",
             (true, true) =>
                 $"{name} is the old manifest: its name and its line format are read until {until}. 'frog migrate' " +
                 $"converts it to the project block in {FletProjectManifest.DefaultFileName} (Docs/MANIFEST.md).",
@@ -98,11 +106,28 @@ public static class FletManifestMigration
         };
     }
 
-    /// <summary>Converts <paramref name="text"/>; a project block is returned unchanged.</summary>
+    /// <summary>
+    /// Whether the legacy manifest at <paramref name="filePath"/> has a <see cref="FletProjectManifest.DefaultFileName"/>
+    /// beside it, which discovery takes instead (<see cref="FletProjectManifest.FindIn"/>).
+    /// </summary>
+    public static bool IsShadowed(string filePath)
+    {
+        ArgumentNullException.ThrowIfNull(filePath);
+        return FletProjectManifest.IsLegacyFileName(filePath) &&
+               Path.IsPathRooted(filePath) &&
+               Path.GetDirectoryName(filePath) is { Length: > 0 } folder &&
+               File.Exists(Path.Combine(folder, FletProjectManifest.DefaultFileName));
+    }
+
+    /// <summary>
+    /// Converts <paramref name="text"/>. A project block is returned unchanged, and so is a text of blanks and comments
+    /// only, which the loader reads as an empty block (<see cref="FletManifestSyntax.IsEmpty"/>): there is nothing in it
+    /// to convert, and its comments may be of either format.
+    /// </summary>
     public static FletManifestMigrationResult Migrate(string text, string filePath = FletProjectManifest.DefaultFileName)
     {
         ArgumentNullException.ThrowIfNull(text);
-        if (FletManifestSyntax.IsBlock(text))
+        if (FletManifestSyntax.IsBlock(text) || FletManifestSyntax.IsEmpty(text))
             return new FletManifestMigrationResult(text, false, [], null);
 
         List<OldLine> lines = SplitLines(text);
@@ -153,10 +178,11 @@ public static class FletManifestMigration
     private static List<OldLine> SplitLines(string text)
     {
         List<OldLine> lines = [];
-        // An empty text has no line, not one blank line that would open the converted block.
-        if (text.Length == 0)
+        // A byte order mark is not part of the first word, as for the loader. An empty text has no line, not one blank
+        // line that would open the converted block.
+        int lineStart = text.StartsWith('﻿') ? 1 : 0;
+        if (lineStart == text.Length)
             return lines;
-        int lineStart = 0;
         while (lineStart <= text.Length)
         {
             int lineEnd = text.IndexOfAny(['\r', '\n'], lineStart);
@@ -335,6 +361,10 @@ public static class FletManifestMigration
         {
             "author" => "authors",
             "dependency" => "dependencies",
+            "registry" when words.Count == 3 => "registries",
+            "tool" => "tools",
+            "command" => "commands",
+            "sandbox" => "sandbox",
             "feature" => "features",
             "package" => "extensions",
             "native" when words.Count > 2 => "native " + words[1].Text,
@@ -351,7 +381,8 @@ public static class FletManifestMigration
         string? comment = line.Comment;
         switch (keyword)
         {
-            case "version" or "froglet" or "description" or "license" or "repository" or "registry":
+            case "version" or "froglet" or "description" or "license" or "repository" or "registry" or "sources" or "site"
+                or "public":
                 yield return new OutLine(1, keyword, Quote(line.Rest), comment);
                 yield break;
             case "edition":
@@ -395,7 +426,7 @@ public static class FletManifestMigration
                 if (words.Count == 4)
                 {
                     string hitch = words[3].Text.EndsWith("ms", StringComparison.Ordinal) ? words[3].Text[..^2] : words[3].Text;
-                    text += ", hitch = " + (SimpleNumber.IsMatch(hitch) ? hitch : Quote(hitch));
+                    text += ", hitch = " + (SimpleNumber().IsMatch(hitch) ? hitch : Quote(hitch));
                 }
                 yield return new OutLine(1, null, text + " }", comment);
                 yield break;
@@ -447,8 +478,33 @@ public static class FletManifestMigration
         if (group == "dependencies")
         {
             opener = "dependencies";
+            children = member => [Dependency(member)];
+        }
+        else if (group == "registries")
+        {
+            opener = "registries";
+            children = member => [new OutLine(2, Bare(member.Words![1].Text), Quote(member.Words[2].Text), member.Comment)];
+        }
+        else if (group == "tools")
+        {
+            opener = group;
             children = member => [new OutLine(2, Bare(member.Words![1].Text),
                 Quote(string.Join(' ', member.Words.Skip(2).Select(word => word.Text))), member.Comment)];
+        }
+        else if (group == "commands")
+        {
+            opener = "commands";
+            children = member => [member.Words!.Count == 4
+                ? new OutLine(2, null, $"{Bare(member.Words[1].Text)} {{ function = {Bare(member.Words[2].Text)}, " +
+                                       $"description = {Quote(member.Words[3].Text)} }}", member.Comment)
+                : new OutLine(2, Bare(member.Words[1].Text), Bare(member.Words[2].Text), member.Comment)];
+        }
+        else if (group == "sandbox")
+        {
+            opener = "sandbox";
+            children = member => [new OutLine(2, Bare(member.Words![1].Text),
+                "[" + string.Join(", ", member.Words.Skip(2).Select(word => word.Quoted ? Quote(word.Text) : Word(word.Text))) + "]",
+                member.Comment)];
         }
         else if (group == "features")
         {
@@ -494,6 +550,21 @@ public static class FletManifestMigration
         yield return new OutLine(1, null, "}", null);
     }
 
+    /// <summary>
+    /// One dependency line: <c>dependency json ^1.2</c> → <c>json = "^1.2"</c>; <c>dependency x ^1 registry work</c> →
+    /// <c>x { version = "^1", registry = work }</c>; <c>dependency x path ../x</c> → <c>x { path = "../x" }</c>.
+    /// </summary>
+    private static OutLine Dependency(OldLine member)
+    {
+        IReadOnlyList<FletManifestWord> words = member.Words!;
+        string name = Bare(words[1].Text);
+        if (words.Count == 4 && words[2].Text == "path")
+            return new OutLine(2, null, $"{name} {{ path = {Quote(words[3].Text)} }}", member.Comment);
+        if (words.Count == 5 && words[3].Text == "registry")
+            return new OutLine(2, null, $"{name} {{ version = {Quote(words[2].Text)}, registry = {Bare(words[4].Text)} }}", member.Comment);
+        return new OutLine(2, name, Quote(string.Join(' ', words.Skip(2).Select(word => word.Text))), member.Comment);
+    }
+
     private static IEnumerable<OutLine> NativeChildren(OldLine member)
     {
         IReadOnlyList<FletManifestWord> words = member.Words!;
@@ -531,7 +602,7 @@ public static class FletManifestMigration
         FletSettingKey? schema = FletAppSettingsSchema.Find(owner, words[1].Text);
         List<string> values = words.Skip(2).Select(word =>
             !word.Quoted && schema?.Choices is not null && IsBareName(word.Text) ? word.Text
-            : !word.Quoted && Integer.IsMatch(word.Text) ? word.Text
+            : !word.Quoted && Integer().IsMatch(word.Text) ? word.Text
             : Quote(word.Text)).ToList();
         string value = values.Count == 1 ? values[0] : "[" + string.Join(", ", values) + "]";
         return new OutLine(2, Bare(words[1].Text), value, member.Comment);
@@ -569,8 +640,12 @@ public static class FletManifestMigration
 
     // ---------------------------------------------------------------- spelling values
 
-    private static readonly Regex SimpleNumber = new(@"^[0-9]+(\.[0-9]+)?$", RegexOptions.CultureInvariant);
-    private static readonly Regex Integer = new(@"^[0-9]+$", RegexOptions.CultureInvariant);
+    // Linear patterns: the timeout only bounds what a manifest could make them cost.
+    [GeneratedRegex(@"^[0-9]+(\.[0-9]+)?$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex SimpleNumber();
+
+    [GeneratedRegex(@"^[0-9]+$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex Integer();
 
     /// <summary>Whether <paramref name="text"/> reads back as one name of the block (Docs/MANIFEST.md §2).</summary>
     public static bool IsBareName(string text)
@@ -594,7 +669,7 @@ public static class FletManifestMigration
     private static string Bare(string text) => IsBareName(text) ? text : Quote(text);
 
     /// <summary>A statement's word: a name, an integer, or a string.</summary>
-    private static string Word(string text) => IsBareName(text) || Integer.IsMatch(text) ? text : Quote(text);
+    private static string Word(string text) => IsBareName(text) || Integer().IsMatch(text) ? text : Quote(text);
 
     /// <summary>A Froglet string literal holding exactly <paramref name="text"/>.</summary>
     public static string Quote(string text)
@@ -652,9 +727,13 @@ public static class FletManifestMigration
         Line("repository", package.Repository);
         Line("keywords", Join(package.Keywords, keyword => keyword));
         Line("registry", package.Registry);
+        if (package.Registries.Count > 0) // only when there are: the fingerprints of manifests without any stay as they were
+            Line("registries", Join(package.Registries.OrderBy(pair => pair.Key, StringComparer.Ordinal), pair => $"{pair.Key}={pair.Value}"));
+        Line("folders", $"{manifest.SourcesFolder} {manifest.SiteFolder} {manifest.PublicFolder}");
         Line("capabilities", $"{package.DeclaresCapabilities} " + Join(package.Capabilities, capability => capability));
         Line("dependencies", Join(package.Dependencies, dependency =>
-            $"{dependency.Name} {dependency.Range.Text} {dependency.Git?.Url} {dependency.Git?.Ref}"));
+            $"{dependency.Name} {dependency.Range.Text} {dependency.Git?.Url} {dependency.Git?.Ref}" +
+            (dependency.Registry is null ? "" : " registry=" + dependency.Registry) + (dependency.Path is null ? "" : " path=" + dependency.Path)));
         Line("natives", Join(package.NativeLibraryNames, name => name));
         Line("files", Join(package.NativeLibraries, library => $"{library.Name} {library.Platform} {library.Path}"));
         Line("downloads", Join(package.NativeDownloads, download =>

@@ -32,7 +32,7 @@ public sealed class WebAuth(RegistryService registry)
     internal static bool IsServedOverHttps(HttpContext context, Uri? publicUrl) =>
         context.Request.IsHttps || string.Equals(publicUrl?.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase);
 
-    private CookieOptions Cookie(HttpContext context, TimeSpan? lifetime) => new()
+    private CookieOptions Cookie(HttpContext context, TimeSpan? lifetime) => new() // NOSONAR: Secure is set below whenever browsers reach the registry over HTTPS; a plain-HTTP LAN registry must omit it
     {
         HttpOnly = true,
         Secure = IsServedOverHttps(context, registry.Options.PublicUrl), // NOSONAR: Secure whenever browsers reach the registry over HTTPS; a plain-HTTP LAN registry must omit it or its session cookie is never sent back
@@ -154,10 +154,11 @@ public static class SecurityHeaders
 {
     /// <summary>
     /// The policy of every page: scripts, styles and images from the site's own files only — never inline, never from
-    /// elsewhere. The two scripts (theme-init.js, app.js) only enrich pages: copy buttons, the theme toggle, a shortcut.
+    /// elsewhere. The two scripts (theme-init.js, app.js) only enrich pages: copy buttons, the theme toggle, a shortcut,
+    /// the search boxes' suggestions, which app.js asks the site itself for (connect-src 'self', nowhere else).
     /// </summary>
     public const string PagePolicy =
-        "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; form-action 'self'; " +
+        "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; " +
         "frame-src 'none'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
 
     /// <summary>A page's policy, framing only the run origin (runnable examples' frames), if there is one.</summary>

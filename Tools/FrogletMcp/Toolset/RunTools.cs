@@ -93,7 +93,7 @@ internal sealed partial class FrogletToolset
         string? filter = arguments.String("filter");
         long budget = arguments.Integer("maxInstructions") ?? ProjectTests.DefaultInstructionBudget;
 
-        IReadOnlyList<string> files;
+        string[] files;
         if (File.Exists(target))
             files = [workspace.ResolveSourceFile(target)];
         else if (Directory.Exists(target))
@@ -107,11 +107,11 @@ internal sealed partial class FrogletToolset
         int passed = 0;
         int failed = 0;
 
-        for (int index = 0; index < files.Count; index++)
+        for (int index = 0; index < files.Length; index++)
         {
             call.CancellationToken.ThrowIfCancellationRequested();
             string file = files[index];
-            await call.ReportProgressAsync(index, files.Count, Path.GetFileName(file));
+            await call.ReportProgressAsync(index, files.Length, Path.GetFileName(file));
             TestFileOutcome outcome = await Task.Run(
                 () => ProjectTests.RunFile(file, filter, budget, TestOutputLimit, allowNativeLibraries, call.CancellationToken),
                 call.CancellationToken);
@@ -161,14 +161,14 @@ internal sealed partial class FrogletToolset
                     failed++;
             }
         }
-        if (files.Count > 0)
-            await call.ReportProgressAsync(files.Count, files.Count, "done");
+        if (files.Length > 0)
+            await call.ReportProgressAsync(files.Length, files.Length, "done");
 
-        string summary = files.Count == 0
+        string summary = files.Length == 0
             ? $"No test file (*_test.flet) under {target}."
             : $"{Plural(passed, "test", "tests")} passed, {failed} failed" +
               (compileErrors.Count > 0 ? $", {Plural(compileErrors.Count, "file does", "files do")} not compile" : "") +
-              $" ({Plural(files.Count, "test file", "test files")}).";
+              $" ({Plural(files.Length, "test file", "test files")}).";
 
         return new JsonObject
         {
@@ -176,7 +176,7 @@ internal sealed partial class FrogletToolset
             ["summary"] = summary,
             ["passed"] = passed,
             ["failed"] = failed,
-            ["files"] = files.Count,
+            ["files"] = files.Length,
             ["tests"] = tests,
             ["compileErrors"] = compileErrors,
             ["skipped"] = skipped,

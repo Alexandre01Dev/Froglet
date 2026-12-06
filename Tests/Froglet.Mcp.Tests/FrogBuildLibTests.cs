@@ -186,6 +186,63 @@ public sealed class FrogBuildLibTests : IDisposable
         Assert.Contains("build --lib [file.flet]", overview);
     }
 
+    /// <summary>
+    /// A project with a site folder (FROGLET_SPEC.md §15.1.3) builds the whole runnable site there in one command: the
+    /// library where the host loads it, named after the application's file; the page, carrying the app's title and theme
+    /// colours and linking the manifest copied from public/; and the public files, icons in their sub-folder. Sources
+    /// in sub-folders import each other by their dotted path from src/.
+    /// </summary>
+    [Fact]
+    public async Task AProjectWithASiteFolderBuildsTheWholeSiteThere()
+    {
+        _folder.Write("project.pad", """
+            project tracker {
+                include std
+                sources = "src"
+                site    = "dist"
+                public  = "public"
+                app {
+                    title            = "Tracker"
+                    theme-color      = "#ffffff"
+                    theme-color-dark = "#1c1f26"
+                }
+            }
+            """);
+        _folder.Write("src/model/greeting.flet", "export fun greeting(): String {\n    return \"Hello\";\n}\n");
+        _folder.Write("src/app.fletx", """
+            include std.dom;
+            include model.greeting as g;
+            export fun App(): Node { return <p class="hello">{g.greeting()}</p>; }
+            """);
+        // (Its native entry, as Scalpel's: what the library exports; App returns a Node, which does not cross the C ABI.)
+        _folder.Write("src/app.native.fletx", """
+            include std.dom;
+            include model.greeting as g;
+            export fun start() { print(g.greeting()); }
+            """);
+        _folder.Write("public/manifest.json", "{\"name\": \"Tracker\"}");
+        _folder.Write("public/icons/app-192.png", "png");
+        (int exitCode, string output, string error) = await RunFrog("build", "--lib", "src/app.fletx", "--shared", "--plain");
+        if (NoCompiler(exitCode, error))
+            return;
+        Assert.True(exitCode == 0, output + error);
+        Assert.Contains("Built the C library app", output);
+        Assert.Contains("app_start", output);
+
+        string shared = OperatingSystem.IsWindows() ? "app.dll" : OperatingSystem.IsMacOS() ? "libapp.dylib" : "libapp.so";
+        Assert.True(File.Exists(_folder.Full("dist/.lily/froglet/" + shared)), output);
+        Assert.Equal("{\"name\": \"Tracker\"}", File.ReadAllText(_folder.Full("dist/manifest.json")));
+        Assert.True(File.Exists(_folder.Full("dist/icons/app-192.png")));
+        Assert.False(Directory.Exists(_folder.Full("build")), "nothing is written outside the site");
+        Assert.False(File.Exists(_folder.Full("src/app.html")), "nothing is written beside the sources");
+        string page = File.ReadAllText(_folder.Full("dist/app.html"));
+        Assert.Contains("<title>Tracker</title>", page);
+        Assert.Contains("<meta name=\"theme-color\" content=\"#ffffff\" media=\"(prefers-color-scheme: light)\">", page);
+        Assert.Contains("<meta name=\"theme-color\" content=\"#1c1f26\" media=\"(prefers-color-scheme: dark)\">", page);
+        Assert.Contains("<link rel=\"manifest\" href=\"manifest.json\">", page);
+        Assert.Contains("src=\"app.fletx\"", page);
+    }
+
     // ---- A MinGW toolchain's runtime (FrogNativeTools.LinkArguments) -----------------------------------------------
 
     /// <summary>

@@ -24,6 +24,7 @@ public sealed class ReferenceTests
         Assert.Empty(tree.Diagnostics);
         FunctionDeclarationSyntax function = Assert.IsType<FunctionDeclarationSyntax>(tree.Root.Statements[0]);
         Assert.True(Assert.Single(function.Parameters).IsReference);
+        Assert.NotNull(function.Body);
         VariableDeclarationSyntax alias = Assert.IsType<VariableDeclarationSyntax>(function.Body.Statements[0]);
         Assert.True(alias.IsReference);
         CallExpressionSyntax call = Assert.IsType<CallExpressionSyntax>(

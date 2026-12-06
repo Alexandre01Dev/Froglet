@@ -1,0 +1,89 @@
+/// The home page, the search results and a publisher's page: lists of package cards.
+include std.dom;
+include std.ui;
+include "site.moss" as s;
+include model as m;
+import parts.{Icon, Install, Hash, Empty, PillOf, SuggestList, Avatar};
+
+/// Package cards in a grid, or what to do when there is none.
+/// Who the card's package belongs to: their avatar and name, or nothing when nobody owns it.
+fun CardOwner(c: m.Card): Node? {
+    if (c.owner == "") { return null; }
+    return <div class={s.cardOwner}><Avatar initial={c.initial} tone={c.tone}/><span>{c.owner}</span></div>;
+}
+
+export fun Cards(cards: List<m.Card>): Node {
+    if (cards.length == 0) {
+        return <Empty title="No package yet" text="Publish the first one with frog publish."/>;
+    }
+    return <ul class={s.cards}>{for (c in cards) <li><a class={s.card(link: true)} href={c.href}>
+        <div class={s.cardTitle}><span class={s.cardName}>{c.name}</span><span class={s.pill}>{c.latest}</span></div>
+        {CardOwner(c)}
+        <p class={s.cardDesc}>{c.description}</p>
+        <div class={s.cardMeta}><span class={s.cardMetaItem}><Icon name="download" cls={s.icon}/>{c.downloads}</span><span class={s.cardMetaItem}><Icon name="clock" cls={s.icon}/>{c.ago}</span></div>
+    </a></li>}</ul>;
+}
+
+export fun HomeBody(model: m.HomeModel): List<Node> {
+    const nodes: List<Node> = [
+        <section class={s.hero}>
+            <h1 class={s.heroTitle}>Packages for Froglet</h1>
+            <p class={s.heroLead}>Libraries signed by their publishers and checked by <code>frog</code> before anything is installed. Nothing runs at install time.</p>
+            <form class={s.heroForm} action="/search" method="get" role="search"><Icon name="search" cls={s.heroIcon}/><label class={s.srOnly} for="hero-search">Search packages</label><input id="hero-search" class={s.heroInput} type="search" name="q" placeholder="Search packages by name, keyword or description" maxlength="200" autocomplete="off" data-suggest="hero-search-list"/><SuggestList id="hero-search-list" hero={true}/></form>
+            <Install command="frog add <package>" hero={true}/>
+            <dl class={s.stats}>
+                <div class={s.stat}><dt class={s.statLabel}>Packages</dt><dd class={s.statValue}>{model.packages}</dd></div>
+                <div class={s.stat}><dt class={s.statLabel}>Versions</dt><dd class={s.statValue}>{model.versions}</dd></div>
+                <div class={s.stat}><dt class={s.statLabel}>Downloads</dt><dd class={s.statValue}>{model.downloads}</dd></div>
+            </dl>
+        </section>,
+        <h2 class={s.sectionTitle}>Recently updated</h2>,
+        Cards(model.recent),
+        <h2 class={s.sectionTitle}>Most downloaded</h2>,
+        Cards(model.popular)
+    ];
+    return nodes;
+}
+
+export fun SearchBody(model: m.SearchModel): List<Node> {
+    const nodes: List<Node> = [
+        <h1>Results for “{model.query}”</h1>,
+        <p class={s.muted}>{model.count}</p>,
+        if (model.hits.length == 0) Empty("Nothing matches", "Try a shorter word, a keyword, or part of a description.") else Cards(model.hits)
+    ];
+    return nodes;
+}
+
+export fun KeyList(keys: List<m.KeyRow>, empty: Node, revoke: Bool): Node {
+    if (keys.length == 0) { return empty; }
+    return <ul class={s.list}>{for (key in keys) <li class={s.listItem}>
+        <span><Icon name="key" cls={s.icon}/> <Hash value={key.keyId} short={key.short} label="Copy the key id" signed={false}/> <span class={s.muted}>{key.label}</span></span>
+        <KeyState key={key} revoke={revoke}/>
+    </li>}</ul>;
+}
+
+fun KeyState(key: m.KeyRow, revoke: Bool): Node {
+    const revoked = key.revoked ?? "";
+    if (revoke) {
+        if (revoked != "") {
+            return <span>{key.created} <span class={s.pill(tone: PillTone.bad)}>revoked</span></span>;
+        }
+        return <span>{key.created} <form class={s.inlineForm} method="post" action="/account/keys/revoke"><input type="hidden" name="_csrf" value={key.csrf}/><input type="hidden" name="key" value={key.keyId}/><button class={s.btn(sm: true, kind: BtnKind.danger)}>Revoke</button></form></span>;
+    }
+    if (revoked != "") {
+        return <span>{key.created} <span class={s.pill(tone: PillTone.bad)}>revoked {revoked}</span></span>;
+    }
+    return <span>{key.created} <span class={s.pill(tone: PillTone.ok)}>active</span></span>;
+}
+
+export fun PublisherBody(model: m.PublisherModel): List<Node> {
+    const nodes: List<Node> = [
+        <div class={s.pkgHeader}><h1 class={s.pkgTitle}>{model.name}</h1>{if (model.verified) <span class={s.pill(tone: PillTone.ok)}><Icon name="shield" cls={s.icon(pill: true)}/>verified publisher</span>}</div>,
+        <p class={s.muted}>Publishing since {model.since}{if (model.verified) " · verified on " + model.verifiedOn}</p>,
+        <h2 class={s.sectionTitle}>Packages</h2>,
+        Cards(model.packages),
+        <h2 class={s.sectionTitle}>Signing keys</h2>,
+        KeyList(model.keys, Empty("No signing key", "This publisher's packages are unsigned."), false)
+    ];
+    return nodes;
+}

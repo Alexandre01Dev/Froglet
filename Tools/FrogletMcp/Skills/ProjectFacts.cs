@@ -88,7 +88,7 @@ public sealed class ProjectFacts
     }
 
     /// <summary>The native modules the project's <c>.fleti</c> files declare, as the language server finds them.</summary>
-    private static IReadOnlyList<ModuleFacts> InterfaceModules(string root)
+    private static ModuleFacts[] InterfaceModules(string root)
     {
         List<ModuleFacts> modules = [];
         foreach (string path in InterfaceFileReader.Discover(Path.Combine(root, "main.flet")))
@@ -107,7 +107,7 @@ public sealed class ProjectFacts
     }
 
     /// <summary>A package's modules (its .flet files as dotted paths) and what each one exports.</summary>
-    private static IReadOnlyList<ModuleFacts> PackageModules(FletInstalledPackage package)
+    private static ModuleFacts[] PackageModules(FletInstalledPackage package)
     {
         List<ModuleFacts> modules = [];
         foreach (string file in SourceFiles(package.RootDirectory))

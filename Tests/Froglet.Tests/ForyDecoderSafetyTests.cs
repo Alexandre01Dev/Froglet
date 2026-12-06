@@ -105,8 +105,8 @@ public sealed class ForyDecoderSafetyTests
     {
         foreach ((byte[] bytes, string type) in F.Messages)
         {
-            F.Decode(bytes, type);
-            F.Decode(bytes, "Any");
+            Assert.Null(Record.Exception(() => F.Decode(bytes, type)));
+            Assert.Null(Record.Exception(() => F.Decode(bytes, "Any")));
         }
     }
 

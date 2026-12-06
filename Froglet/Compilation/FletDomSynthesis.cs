@@ -6,7 +6,8 @@ namespace Froglet.Compilation;
 
 /// <summary>
 /// What the compiler writes into a module before compiling it: json.decode's decoders
-/// (<see cref="FletJsonDecodeSynthesis"/>), std.dom's <c>bind</c> and <c>list</c> (<see cref="FletDomSynthesis"/>) and
+/// (<see cref="FletJsonDecodeSynthesis"/>), json.encode's encoders (<see cref="FletJsonEncodeSynthesis"/>), std.dom's
+/// <c>bind</c> and <c>list</c> (<see cref="FletDomSynthesis"/>) and
 /// std.trace's <c>measure</c> (<see cref="FletTraceSynthesis"/>).
 /// </summary>
 internal static class FletSourceSynthesis
@@ -17,6 +18,7 @@ internal static class FletSourceSynthesis
         string?[] parts =
         [
             FletJsonDecodeSynthesis.Generate(tree),
+            FletJsonEncodeSynthesis.Generate(tree),
             FletDomSynthesis.Generate(tree),
             target == FletBuildTarget.Web ? null : FletTraceSynthesis.Generate(tree),
             // Last, so that its header is the last one in the module (FletExternGlueSynthesis.GlueStart).
@@ -24,6 +26,14 @@ internal static class FletSourceSynthesis
         ];
         string[] present = parts.OfType<string>().ToArray();
         return present.Length == 0 ? null : string.Join("\n", present);
+    }
+
+    /// <summary>What the entry module alone gets as well: an application's <c>start</c> (<see cref="FletPage"/>).</summary>
+    public static string? GenerateForEntry(SyntaxTree tree, FletBuildTarget target = FletBuildTarget.Native)
+    {
+        string? shared = Generate(tree, target);
+        string? start = FletPage.SynthesizeStart(tree);
+        return shared is null ? start : start is null ? shared : shared + "\n" + start;
     }
 }
 

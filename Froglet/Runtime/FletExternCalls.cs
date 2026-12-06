@@ -202,8 +202,10 @@ internal static unsafe class FletExternCalls
         }
 
         // Every buffer handed to the library — a list's elements, a string's bytes, a ref's cell — is native
-        // memory owned by this call and freed when it returns, however it returns.
+        // memory owned by this call and freed when it returns, however it returns. A list already held at the
+        // parameter's C width is the exception: its own array is pinned for the call and handed over as it is.
         void*[] buffers = new void*[parameters.Count];
+        GCHandle[]? pinned = null;
         try
         {
             int slot = 0;
@@ -213,6 +215,19 @@ internal static unsafe class FletExternCalls
                 if (parameter.IsList)
                 {
                     FletList list = arguments[index].AsList();
+                    FletListForm sameWidth = SameWidthForm(parameter.Scalar);
+                    // UInt64 has no list form of its own width: its general form is not a C array, so never pin it.
+                    if (list.Count > 0 && sameWidth != FletListForm.General && list.Form == sameWidth)
+                    {
+                        // Every element is already the C scalar, so none can be out of range, and what the library
+                        // writes lands in the list itself, as it does natively — with no copy either way.
+                        pinned ??= new GCHandle[parameters.Count];
+                        pinned[index] = GCHandle.Alloc(list.Storage, GCHandleType.Pinned);
+                        slots[slot++] = (ulong)pinned[index].AddrOfPinnedObject();
+                        if (!parameter.IsReference)
+                            slots[slot++] = (ulong)list.Count;
+                        continue;
+                    }
                     void* elements = list.Count == 0
                         ? null
                         : NativeMemory.Alloc((nuint)list.Count, (nuint)parameter.ScalarSize);
@@ -260,6 +275,14 @@ internal static unsafe class FletExternCalls
             for (int index = 0; index < parameters.Count; index++)
             {
                 FletExternType parameter = parameters[index];
+                if (pinned is not null && pinned[index].IsAllocated && parameter.Scalar == FletExternScalar.Bool)
+                {
+                    // A C bool the library set to any non-zero byte is true, and a .NET bool must be 0 or 1.
+                    FletList list = arguments[index].AsList();
+                    Span<byte> flags = MemoryMarshal.Cast<bool, byte>(((bool[])list.Storage).AsSpan(0, list.Count));
+                    for (int element = 0; element < flags.Length; element++)
+                        flags[element] = flags[element] != 0 ? (byte)1 : (byte)0;
+                }
                 if (buffers[index] is null)
                     continue;
                 if (parameter.IsList)
@@ -284,8 +307,35 @@ internal static unsafe class FletExternCalls
                 if (buffer is not null)
                     NativeMemory.Free(buffer);
             }
+            if (pinned is not null)
+            {
+                foreach (GCHandle handle in pinned)
+                {
+                    if (handle.IsAllocated)
+                        handle.Free();
+                }
+            }
         }
     }
+
+    /// <summary>
+    /// The list form whose array is a C array of <paramref name="scalar"/>, or the general form when there is none:
+    /// a <c>UInt64</c> list is held as signed Ints, whose sign the call must check going in and coming back.
+    /// </summary>
+    internal static FletListForm SameWidthForm(FletExternScalar scalar) => scalar switch
+    {
+        FletExternScalar.Bool => FletListForm.Bool,
+        FletExternScalar.Int8 => FletListForm.Int8,
+        FletExternScalar.Int16 => FletListForm.Int16,
+        FletExternScalar.Int32 => FletListForm.Int32,
+        FletExternScalar.Int64 => FletListForm.Int64,
+        FletExternScalar.UInt8 => FletListForm.UInt8,
+        FletExternScalar.UInt16 => FletListForm.UInt16,
+        FletExternScalar.UInt32 => FletListForm.UInt32,
+        FletExternScalar.Float32 => FletListForm.Float32,
+        FletExternScalar.Float64 => FletListForm.Float64,
+        _ => FletListForm.General
+    };
 
     /// <summary>
     /// Whether a call has <c>ref</c> parameters, whose arguments are references the caller reads before the

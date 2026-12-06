@@ -36,7 +36,7 @@ await mkdir(outDir, { recursive: true });
 const mime = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".wasm": "application/wasm" };
 const served = [];
 const server = createServer(async (request, response) => {
-    let rel = decodeURIComponent(new URL(request.url, "http://x").pathname);
+    let rel = decodeURIComponent(new URL(request.url, "http://x").pathname); // NOSONAR: a dummy base to parse the request path; nothing is fetched
     if (rel.endsWith("/")) rel += "index.html";
     const path = normalize(join(root, rel));
     if (!path.startsWith(root + sep)) { response.writeHead(403).end(); return; }

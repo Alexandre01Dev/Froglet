@@ -191,7 +191,7 @@ public sealed record FrogDocModel(
         }
     }
 
-    private static IReadOnlyList<FrogDocItem> Members(SourceText text, IReadOnlyList<StatementSyntax> members)
+    private static List<FrogDocItem> Members(SourceText text, IReadOnlyList<StatementSyntax> members)
     {
         List<FrogDocItem> items = [];
         foreach (StatementSyntax member in members)

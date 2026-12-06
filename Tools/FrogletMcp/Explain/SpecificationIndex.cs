@@ -23,7 +23,7 @@ public static partial class SpecificationIndex
             ? excerpts.Take(limit).ToArray()
             : [];
 
-    private static IReadOnlyDictionary<string, IReadOnlyList<SpecificationExcerpt>> Build()
+    private static Dictionary<string, IReadOnlyList<SpecificationExcerpt>> Build()
     {
         string? text = ReadSpecification();
         Dictionary<string, List<SpecificationExcerpt>> found = new(StringComparer.Ordinal);

@@ -46,7 +46,7 @@ public sealed class RecordImportIdentityTests
         AssertBothBackendsPrint(File.ReadAllText(entry), expected, entry);
     }
 
-    private static IReadOnlyList<string> EntryErrors(string entrySource, out string messages)
+    private static string[] EntryErrors(string entrySource, out string messages)
     {
         using TemporaryProject project = new();
         string entry = WriteLibraries(project);

@@ -33,9 +33,6 @@ public sealed class RegistryOptions
     /// <summary>Whether anyone may create an account on the site (Q6: by invitation by default).</summary>
     public bool OpenRegistration { get; set; }
 
-    /// <summary>frog-docs' theme folder, served under /static/theme/ (the theme is frog-docs', never copied here).</summary>
-    public string? ThemeDirectory { get; set; }
-
     /// <summary>
     /// The published Froglet playground (<c>Web/Froglet.Playground.Wasm</c>'s publish/wwwroot), served under /run/ for
     /// runnable examples; null: examples stay static, with no Run button.
@@ -58,6 +55,31 @@ public sealed class RegistryOptions
     /// archive.
     /// </summary>
     public bool StaticMirror { get; set; } = true;
+
+    /// <summary>
+    /// Whether reading needs an account (<c>--private</c>): the index, archives, search and API need a token with the read
+    /// or publish scope (a package outside its list answers 404, as if absent); the site and the docs need a signed-in
+    /// account. <c>/healthz</c>, <c>/readyz</c>, <c>/.well-known/frogpkg.json</c>, the login page and the static assets
+    /// stay open. Incompatible with <see cref="ArchiveBase"/>, <see cref="StaticMirror"/> and the playground, which hand
+    /// the archives to whoever asks.
+    /// </summary>
+    public bool Private { get; set; }
+
+    /// <summary>Refuses a private registry that would still publish its archives.</summary>
+    public void ValidatePrivate()
+    {
+        if (!Private)
+            return;
+        if (ArchiveBase is not null)
+            throw new InvalidOperationException("A private registry serves its archives itself: --private cannot go with --archive-base.");
+        if (StaticMirror)
+            throw new InvalidOperationException("A private registry keeps no public copy of its archives: give --no-mirror with --private.");
+        if (PlaygroundDirectory is not null)
+            throw new InvalidOperationException("Runnable examples load archives without a token: --private cannot go with --playground.");
+        // On a private registry an account reads every package: if anyone could make one, anyone could read.
+        if (OpenRegistration)
+            throw new InvalidOperationException("On a private registry every account may read: --private cannot go with --open-registration.");
+    }
 
     /// <summary>Whether this node runs background jobs (docs, the static mirror).</summary>
     public bool Worker { get; set; } = true;

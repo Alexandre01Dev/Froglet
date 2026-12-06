@@ -42,10 +42,17 @@ public static class FrogRunnableWorkspace
     /// <summary>
     /// Writes the example's project under <paramref name="root"/> (emptied first) and returns the path of its entry
     /// file, where the example's source goes. <paramref name="root"/> must be a folder only this workspace uses.
+    /// <paramref name="hostModules"/> are host modules the project includes besides <c>std</c> (the runner's
+    /// <c>io</c>, say): a project-governed build reaches nothing it does not include.
     /// </summary>
-    public static string Prepare(string root, IReadOnlyList<FrogRunnablePackage> packages)
+    public static string Prepare(string root, IReadOnlyList<FrogRunnablePackage> packages, IReadOnlyList<string>? hostModules = null)
     {
         ArgumentNullException.ThrowIfNull(packages);
+        foreach (string module in hostModules ?? [])
+        {
+            if (!IsModuleName(module))
+                throw new FrogPackageException($"Invalid host module name '{module}'.");
+        }
         if (packages.Count is 0 or > MaxPackages)
             throw new FrogPackageException($"An example needs between 1 and {MaxPackages} packages.");
         if (packages.Sum(package => (long)package.Archive.Length) > MaxArchiveBytes)
@@ -90,7 +97,10 @@ public static class FrogRunnableWorkspace
             Directory.Delete(folder, recursive: true);
         Directory.CreateDirectory(folder);
         // The standard library, as any project includes it (a project-governed build reaches nothing it does not include).
-        StringBuilder manifest = new("project example {\n    version = \"0.0.0\"\n    include std\n    dependencies {\n");
+        StringBuilder manifest = new("project example {\n    version = \"0.0.0\"\n    include std\n");
+        foreach (string module in hostModules ?? [])
+            manifest.Append("    include ").Append(module).Append('\n');
+        manifest.Append("    dependencies {\n");
         List<FletLockedLibrary> locked = [];
         Dictionary<string, string> requires = new(StringComparer.Ordinal);
         foreach ((string name, (FrogRunnablePackage package, FrogPublishedVersion described)) in verified.OrderBy(pair => pair.Key, StringComparer.Ordinal))
@@ -109,6 +119,10 @@ public static class FrogRunnableWorkspace
         File.WriteAllText(entry, "");
         return entry;
     }
+
+    private static bool IsModuleName(string name) =>
+        name.Length is > 0 and <= 64 && name[0] is >= 'a' and <= 'z' &&
+        name.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '_');
 
     private static string Short(string integrity) => integrity.Length > 19 ? integrity[..19] + "…" : integrity;
 }

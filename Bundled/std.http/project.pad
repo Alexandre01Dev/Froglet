@@ -1,0 +1,11 @@
+project std.http {
+    bundled
+    description = "A small HTTP/1.1 server whose routes are Froglet functions"
+    license     = "Froglet"
+    capabilities  net
+    modules       std.http
+    aliases       http
+    implementation {
+        module = "Froglet.StandardLibrary.Http.HttpFletModule"
+    }
+}

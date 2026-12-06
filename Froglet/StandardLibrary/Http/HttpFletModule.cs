@@ -56,7 +56,7 @@ public sealed class HttpFletModule : IFletModule, IDisposable
         Limits.Validate();
     }
 
-    public FletModuleInfo Info { get; } = new("http", new Version(0, 1, 0), FletApiVersion.V1, "http.fleti",
+    public FletModuleInfo Info { get; } = new("std.http", new Version(0, 1, 0), FletApiVersion.V1, "http.fleti",
         Capability: ProjectSystem.FletCapabilities.Net);
 
     /// <summary>The scheduler requests are posted to.</summary>
@@ -440,6 +440,10 @@ public sealed class HttpFletModule : IFletModule, IDisposable
         }
 
         int port = PortOverride ?? (int)arguments[1].AsInteger();
+        // The project's 'capability net' endpoints (FletRuntimeGrants); a port the host imposed is the host's choice,
+        // so only the address is checked then.
+        if (context.Host.Grants.CheckNet(addressText, PortOverride is null ? port : null) is { } refused)
+            return FletCallResult.Failure(FletRuntimeGrants.RefusedCode, "listen refused: " + refused);
         try
         {
             server!.Listen(address, port);
@@ -493,7 +497,7 @@ public sealed class HttpFletModule : IFletModule, IDisposable
         return FletCallResult.Success(value is null ? FletValue.Null : FletValue.FromString(value));
     }
 
-    private static IEnumerable<KeyValuePair<string, string>> ParseForm(HttpExchange exchange)
+    private static List<KeyValuePair<string, string>> ParseForm(HttpExchange exchange)
     {
         if (HttpText.MediaType(exchange.Head.Header("content-type")) != "application/x-www-form-urlencoded")
             return [];

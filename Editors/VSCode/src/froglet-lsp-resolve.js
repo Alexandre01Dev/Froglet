@@ -386,7 +386,7 @@ function parseRuntimes(output, name = "Microsoft.NETCore.App") {
 function runtimeSatisfies(installed, wanted) {
   const major = (version) => String(version).split(".")[0];
   return installed.some((version) =>
-    major(version) === major(wanted) && atLeast(version.replace(/-.*$/u, ""), wanted));
+    major(version) === major(wanted) && atLeast(version.split("-", 1)[0], wanted));
 }
 
 /**

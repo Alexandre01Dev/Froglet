@@ -273,9 +273,6 @@ internal static class ForeignToolchains
         }
     }
 
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlyList<string>> Sanitizers =
-        new(StringComparer.Ordinal);
-
     /// <summary>
     /// The sanitizers of the native runs: ASan and UBSan, UB aborting, where the C compiler builds and runs a
     /// program with them; none where it cannot (MinGW's gcc ships neither). The runtime's allocation tracking
@@ -284,39 +281,9 @@ internal static class ForeignToolchains
     /// </summary>
     public static IReadOnlyList<string> SanitizerArguments => CCompiler is { } compiler ? SanitizersFor(compiler) : [];
 
-    /// <summary>The sanitizer flags <paramref name="compiler"/> can build and run with, probed once per compiler.</summary>
-    public static IReadOnlyList<string> SanitizersFor(string compiler) => Sanitizers.GetOrAdd(compiler, ProbeSanitizers);
-
-    private static IReadOnlyList<string> ProbeSanitizers(string compiler)
-    {
-        string[] flags = ["-fsanitize=address,undefined", "-fno-sanitize-recover=all"];
-        string work = Directory.CreateTempSubdirectory("froglet-sanitizers").FullName;
-        try
-        {
-            string source = Path.Combine(work, "probe.c");
-            string binary = Path.Combine(work, "probe");
-            File.WriteAllText(source, "int main(void) { return 0; }\n");
-            if (BoundedProcess.Run(compiler, [.. flags, source, "-o", binary], work, TimeSpan.FromSeconds(60)).ExitCode != 0)
-                return [];
-            return BoundedProcess.Run(binary, [], work, TimeSpan.FromSeconds(60)).ExitCode == 0 ? flags : [];
-        }
-        catch (Exception exception) when (
-            exception is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
-        {
-            return [];
-        }
-        finally
-        {
-            try
-            {
-                Directory.Delete(work, recursive: true);
-            }
-            catch (IOException)
-            {
-                // A leftover temporary directory is not a test failure.
-            }
-        }
-    }
+    /// <summary>The sanitizer flags <paramref name="compiler"/> can build and run with (<see cref="CSanitizers"/>).</summary>
+    public static IReadOnlyList<string> SanitizersFor(string compiler) =>
+        CSanitizers.For(compiler, "-fsanitize=address,undefined", "-fno-sanitize-recover=all");
 
     /// <summary>Why a test that needs these cannot run here, or null when it can.</summary>
     public static string? MissingReason(ForeignRequirement requirement)

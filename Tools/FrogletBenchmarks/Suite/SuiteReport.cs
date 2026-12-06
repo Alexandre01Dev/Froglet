@@ -220,7 +220,7 @@ internal sealed class SuiteReport(
             $"{FormatRatio(lowest.Ratio)} (`{lowest.Kernel}`) to {FormatRatio(highest.Ratio)} (`{highest.Kernel}`) |");
     }
 
-    private static string AspectCell(IReadOnlyList<KernelResult> inAspect, Func<KernelResult, BackendMeasurement?> select)
+    private static string AspectCell(KernelResult[] inAspect, Func<KernelResult, BackendMeasurement?> select)
     {
         double[] ratios = inAspect
             .Where(result => result.CSharp.IsMeasured && select(result) is { IsMeasured: true })
@@ -229,7 +229,7 @@ internal sealed class SuiteReport(
         if (ratios.Length == 0)
             return "—";
         string value = FormatRatio(Statistics.GeometricMean(ratios));
-        return ratios.Length == inAspect.Count ? value : $"{value} ({ratios.Length})";
+        return ratios.Length == inAspect.Length ? value : $"{value} ({ratios.Length})";
     }
 
     private void WriteOverview(StringBuilder markdown)
@@ -407,9 +407,14 @@ internal sealed class SuiteReport(
         if (tiers.Count > 0)
             markdown.AppendLine($"- **Between the tiers**: {string.Join("; ", tiers)}.");
 
-        if (result.Backend(BackendKind.FrogletNativeC) is { IsMeasured: true, ReusedCells: long reused } && reused > 0)
+        if (result.Backend(BackendKind.FrogletNativeC) is { IsMeasured: true } native &&
+            ((native.ReusedCells ?? 0) > 0 || (native.Blocks ?? 0) > 0))
+        {
+            long reused = native.ReusedCells ?? 0, blocks = native.Blocks ?? 0;
             markdown.AppendLine(
-                $"- **Froglet native C**: {FormatBytes(reused)} {(reused == 1 ? "cell" : "cells")} reused from the pool per pass.");
+                $"- **Froglet native C**: {FormatBytes(blocks)} {(blocks == 1 ? "block" : "blocks")} taken from the allocator " +
+                $"and {FormatBytes(reused)} {(reused == 1 ? "cell" : "cells")} reused from the pool per pass.");
+        }
 
         markdown.AppendLine();
     }
@@ -454,7 +459,7 @@ internal sealed class SuiteReport(
 
     private static string Escape(string text) => text.Replace("|", "\\|").ReplaceLineEndings(" ");
 
-    private static string FormatGeometric(IReadOnlyList<double> ratios) =>
+    private static string FormatGeometric(List<double> ratios) =>
         ratios.Count == 0 ? "—" : $"**{FormatRatio(Statistics.GeometricMean(ratios))}**";
 
     private static string FormatRatioRange((double Central, double Low, double High) ratio) =>

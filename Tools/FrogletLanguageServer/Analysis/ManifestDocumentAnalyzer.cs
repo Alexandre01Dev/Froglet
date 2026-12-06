@@ -40,7 +40,7 @@ public sealed class ManifestDocumentAnalyzer : IDocumentLanguageAnalyzer
         List<FrogletDiagnostic> diagnostics = [.. result.Diagnostics.Select(diagnostic => diagnostic with { FilePath = document.FilePath })];
         if (text.Length <= MaximumLength && FletManifestMigration.LegacyWarning(text, document.FilePath) is { } warning)
         {
-            diagnostics.Add(warning with
+            diagnostics.Add(Migration(document) is null ? warning : warning with
             {
                 Help = "The quick fix rewrites it as frog migrate does: the project block, comments included, in " +
                        $"{FletProjectManifest.DefaultFileName}.",
@@ -75,15 +75,18 @@ public sealed class ManifestDocumentAnalyzer : IDocumentLanguageAnalyzer
     /// <summary>
     /// What the quick fix of an old manifest does — what <c>frog migrate</c> does: the converted text (null when the
     /// document is already a block), and whether the file is renamed <see cref="FletProjectManifest.DefaultFileName"/>
-    /// (when it has the legacy name and no manifest of the new name is beside it). Null when there is nothing to do or
-    /// the document cannot be converted (its errors are shown instead).
+    /// (when it has the legacy name). Null when there is nothing to do: a block, or a
+    /// <see cref="FletProjectManifest.DefaultFileName"/> of blanks and comments only (a legacy one is only renamed); a
+    /// legacy file that a manifest of the
+    /// new name beside it replaces (it is not read; converting it would not change that); or a document that cannot be
+    /// converted (its errors are shown instead).
     /// </summary>
     public static ManifestMigration? Migration(TextDocumentState document)
     {
-        if (document.Content.Length > MaximumLength)
+        if (document.Content.Length > MaximumLength || FletManifestMigration.IsShadowed(document.FilePath))
             return null;
         string? text = null;
-        if (!FletManifestSyntax.IsBlock(document.Content))
+        if (!FletManifestSyntax.IsBlock(document.Content) && !FletManifestSyntax.IsEmpty(document.Content))
         {
             FletManifestMigrationResult result = FletManifestMigration.Migrate(document.Content, document.FilePath);
             if (result is not { IsSuccess: true, Changed: true })
@@ -205,7 +208,7 @@ public sealed class ManifestDocumentAnalyzer : IDocumentLanguageAnalyzer
                 return markdown is null ? null : new LanguageHover(entry.Key.Span, markdown);
             }
             if (entry.OpenBrace is { } open && offset >= open.End && (entry.CloseBrace is not { } close || offset <= close.Start))
-                return HoverIn(entry.Entries, owner is null ? entry.Key.Text : owner, offset);
+                return HoverIn(entry.Entries, owner is null ? entry.Key.Text : owner == "dependencies" ? Dependency : owner, offset);
         }
         return null;
     }
@@ -237,8 +240,11 @@ public sealed class ManifestDocumentAnalyzer : IDocumentLanguageAnalyzer
         }
         return NestedKeys.TryGetValue(owner, out (string Key, string Meaning)[]? keys) &&
                keys.FirstOrDefault(candidate => candidate.Key == key) is { Key: not null } nested
-            ? $"**{owner} {nested.Key}** — {nested.Meaning}"
-            : owner == "dependencies" ? $"**{key}** — a dependency; its value is a version range (`\"^1.2.0\"`) or a Git source."
+            ? $"**{(owner == Dependency ? "dependency" : owner)} {nested.Key}** — {nested.Meaning}"
+            : owner == "dependencies" ? $"**{key}** — a dependency; its value is a version range (`\"^1.2.0\"`), a Git source, " +
+              "or a block: `{ version = \"^1.2.0\", registry = work }` (a named registry), `{ path = \"../lib\" }` (a folder)."
+            : owner == "registries" ? $"**{key}** — a named registry: dependencies written `{{ version = …, registry = {key} }}` come from it, " +
+              "and from it only. Its token, if it needs one, is the one `frog login <url>` stored for this exact address."
             : owner == "features" ? $"**{key}** — a language feature; its value lists its parts (`[runtime, native]`, `[]` for declarative only)."
             : null;
     }
@@ -278,6 +284,17 @@ public sealed class ManifestDocumentAnalyzer : IDocumentLanguageAnalyzer
                     setting.Default is null ? null : "default " + setting.Default, NestedHover(owner, setting.Key)))
                 .ToArray();
         }
+        if (chain.Count == 2 && owner == "dependencies")
+        {
+            // After 'registry =': the names this manifest declares under registries.
+            if (AfterRegistryKey(document.Content, offset))
+            {
+                return block.Entries.Where(entry => entry.Key.Text == "registries").SelectMany(entry => entry.Entries)
+                    .Select(entry => new LanguageCompletion(entry.Key.Text, CompletionEntryKind.Module, "a registry this project declares"))
+                    .DistinctBy(completion => completion.Label).ToArray();
+            }
+            return NestedKeys[Dependency].Select(key => new LanguageCompletion(key.Key, CompletionEntryKind.Property, Documentation: key.Meaning)).ToArray();
+        }
         if (NestedKeys.TryGetValue(owner, out (string Key, string Meaning)[]? keys))
             return keys.Select(key => new LanguageCompletion(key.Key, CompletionEntryKind.Property, Documentation: key.Meaning)).ToArray();
         return [];
@@ -305,6 +322,23 @@ public sealed class ManifestDocumentAnalyzer : IDocumentLanguageAnalyzer
         ];
     }
 
+    /// <summary>Whether the text just before <paramref name="offset"/> is <c>registry =</c> and perhaps the start of a name.</summary>
+    private static bool AfterRegistryKey(string text, int offset)
+    {
+        int position = Math.Min(offset, text.Length);
+        while (position > 0 && (char.IsAsciiLetterOrDigit(text[position - 1]) || text[position - 1] is '_' or '-'))
+            position--;
+        while (position > 0 && text[position - 1] is ' ' or '\t')
+            position--;
+        if (position == 0 || text[position - 1] != '=')
+            return false;
+        position--;
+        while (position > 0 && text[position - 1] is ' ' or '\t')
+            position--;
+        return position >= "registry".Length && text.AsSpan(position - "registry".Length, "registry".Length).SequenceEqual("registry") &&
+               (position == "registry".Length || !char.IsAsciiLetterOrDigit(text[position - "registry".Length - 1]));
+    }
+
     private static bool LooksEmpty(string text) =>
         text.Split('\n').All(line => line.Trim().Length == 0 || line.TrimStart().StartsWith("//", StringComparison.Ordinal));
 
@@ -322,7 +356,8 @@ public sealed class ManifestDocumentAnalyzer : IDocumentLanguageAnalyzer
         new("authors", CompletionEntryKind.Property, "author A", "the authors: `authors = [\"A\", \"B\"]`."),
         new("repository", CompletionEntryKind.Property, "repository <url>", "where the source lives."),
         new("keywords", CompletionEntryKind.Property, "keywords a b", "search words of the registry: `keywords = [\"a\", \"b\"]`."),
-        new("registry", CompletionEntryKind.Property, "registry <url>", "the registry dependencies come from."),
+        new("registry", CompletionEntryKind.Property, "registry <url>", "the registry dependencies come from, unless they name another one: `registry = \"https://frogpkg.example.org\"`."),
+        new("registries", CompletionEntryKind.Module, "registry <name> <url>", "other registries some dependencies come from, by name: `registries { work = \"https://pkg.example.com\" }`; a dependency then says `{ version = \"^1.0\", registry = work }`."),
         new("edition", CompletionEntryKind.Property, "edition strict", "the language edition: `edition = strict`."),
         new("capabilities", CompletionEntryKind.Keyword, "capabilities net fs", "what the package may use: `capabilities net, fs`."),
         new("forbid", CompletionEntryKind.Keyword, "forbid net process", "what nobody in the project may use, not even a dependency: capabilities (`forbid net, process`), host modules (`forbid module std.process`) or packages (`forbid package left_pad`). Refused at `frog add` before download, at `frog update` (the old version is kept) and by the compiler; no command-line option lifts it."),
@@ -332,18 +367,37 @@ public sealed class ManifestDocumentAnalyzer : IDocumentLanguageAnalyzer
         new("startup", CompletionEntryKind.Property, "startup main.flet root", "what `frog run` starts: `startup = \"main.flet\"`, or `startup { file = \"s.flet\", function = main }`."),
         new("dependencies", CompletionEntryKind.Module, "dependency json ^1.2.0", "the packages this one uses: `dependencies { json = \"^1.2.0\" }`; `frog add` writes them."),
         new("upstream", CompletionEntryKind.Module, "upstream <url> <version>", "the source a wrapped library comes from: `upstream { url = \"…\", version = \"3.46.0\" }`."),
+        new("commands", CompletionEntryKind.Module, "command fmt main", "the command-line programs the package provides (`frog tool install`, `frog x`): `commands { fmt = main }`, or `fmt { function = cli.main, description = \"…\" }`; each an exported function taking nothing or `args: List<String>`, returning `Int` (the exit code) or nothing."),
+        new("sandbox", CompletionEntryKind.Module, "sandbox net \"api.example.org:443\"", "how far the commands reach when they run, within the package's capabilities: `sandbox { net = [\"api.example.org:443\"], fs = [cwd, data], fs-read = [project], env = [\"HOME\"] }`; folders are cwd, project, data (its own) and temp. Nothing listed is nothing reached."),
+        new("tools", CompletionEntryKind.Module, "tool alice.fmt ^1.4", "the tools this project runs with `frog x`, each in an environment of its own and locked in frog.lock: `tools { alice.fmt = \"^1.4\" }`."),
         new("native", CompletionEntryKind.Keyword, "native m", "the C libraries the package may call (`native m, kernel32`), or where one comes from (`native lib { osx-arm64 = \"…\" }`)."),
         new("blackbox", CompletionEntryKind.Module, "blackbox on hitch 50", "the black box recorder: `blackbox { enabled = true, hitch = 50 }`."),
         new("platforms", CompletionEntryKind.Keyword, "platforms desktop mobile", "the platforms the application targets: `platforms desktop, mobile`."),
         new("capability", CompletionEntryKind.Keyword, "capability camera \"Why.\"", "a device capability and the reason shown to the user: `capability camera \"Scans receipts.\"`."),
     ];
 
+    /// <summary>The owner of the keys inside one dependency's block (<c>dependencies { json { … } }</c>).</summary>
+    private const string Dependency = "dependencies.*";
+
     /// <summary>The keys of the nested blocks the reader knows.</summary>
     private static readonly Dictionary<string, (string Key, string Meaning)[]> NestedKeys = new(StringComparer.Ordinal)
     {
+        [Dependency] =
+        [
+            ("version", "the version range, quoted: `version = \"^1.2.0\"`."),
+            ("registry", "the named registry (declared in `registries`) the package comes from, and only it."),
+            ("path", "a folder holding the package's sources, relative to this file; read in place, locked without a hash, refused by `frog publish`."),
+        ],
         ["startup"] = [("file", "the file `frog run` starts."), ("function", "the function it calls."), ("event", "the event it waits for, e.g. `app.ready`.")],
         ["upstream"] = [("url", "the source's address."), ("version", "the version wrapped, quoted.")],
         ["blackbox"] = [("enabled", "`true` or `false`."), ("hitch", "a frame slower than this many milliseconds is recorded.")],
+        ["sandbox"] =
+        [
+            ("net", "the endpoints the commands may reach: `[\"api.example.org:443\"]`."),
+            ("fs", "the folders they may read and write: cwd, project, data, temp."),
+            ("fs-read", "the folders they may only read: cwd, project, data, temp."),
+            ("env", "the variables they may read: `[\"HOME\", \"MYTOOL_*\"]`."),
+        ],
         ["native"] =
         [
             ("source", "the folder of the C or C++ sources frog builds."), ("files", "the files built, from `source`."),

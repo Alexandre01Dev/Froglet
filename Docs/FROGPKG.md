@@ -13,22 +13,32 @@ the product: accounts, signed packages, a site, docs, and a storage that grows f
 
 | For | What |
 |---|---|
-| Readers | Home (search, recently updated, most downloaded), package pages (README rendered safely, versions, dependencies, dependents, capabilities and what changed since the previous version, licence, upstream, size, SHA-256, signature, yanked and cooldown state), publisher pages (verified badge, signing keys, packages) |
+| Readers | Home (search, recently updated, most downloaded), package pages (README rendered safely, versions, dependencies, dependents, capabilities and what changed since the previous version, the terminal commands it provides with the `frog tool install` line and their sandbox (`ffi` marked « native code », which asks before it runs), licence, upstream, size, SHA-256, signature, yanked and cooldown state), publisher pages (verified badge, signing keys, packages) |
 | Docs | each version's **documentation package** (`docs/` in the archive: `frogdoc.json`, Markdown pages, `api.json`, examples), validated at publish time and shown by the registry: guide pages, the API by module with links between symbols, a search, the examples |
 | AI agents | `/llms.txt` for the registry, `/docs/<p>/llms.txt` per package, and per version `llms.txt`, each page's `.md`, `api.json` as shipped and `api.md` |
-| Publishers | Accounts, API tokens with scopes (`publish`, `yank`, `keys`), an optional list of packages and an expiry; Ed25519 signing keys; owners; yank and restore |
+| Publishers | Accounts, API tokens with scopes (`publish`, `yank`, `keys`, `read`), an optional list of packages (`acme.*` for an owner's) and an expiry; Ed25519 signing keys; owners; yank and restore |
 | `frog` | Protocol v1 unchanged (any frog speaks to frogpkg), plus `frog key`, `frog yank`, signed `frog publish`, signatures checked and pinned in `frog.lock`, `frog doc --json` |
-| Operators | One binary, SQLite or Postgres, disk or any S3 bucket, a static mirror of v1 for a CDN, backups, jobs shared by every node, health and readiness routes |
+| Operators | One binary, SQLite or Postgres, disk or any S3 bucket, a static mirror of v1 for a CDN, backups, jobs shared by every node, health and readiness routes; a private mode where reading needs a token (`--private`) |
 
 ## The site
 
-Rendered on the server, without a framework, a CDN, or any external font or script. Its look is
-`Froglet.Registry/Web/Assets/theme.css`: design tokens first (type, an 8 px space grid, radii, motion, zinc neutrals with
-frog green as the accent only, syntax colours) — the same tokens as frog-docs' theme and frog-site's — then the
-components; light by default, dark by `prefers-color-scheme` or the reader's toggle, AA contrast, down to 360 px,
-reduced motion respected. `theme-init.js` and `app.js` only enrich pages (copy buttons, the theme toggle, `/` and
-Ctrl+K to search); every page works without them, and they build elements without HTML strings. The CSP allows
-scripts, styles and images from the site's own files only (`script-src 'self'`, nothing inline, no `eval`). Froglet
+Written in Froglet: components in `.fletx` and one MOSS style sheet (`Froglet.Registry/Web/Ui/`), rendered on the
+server by LilyFrame's FletServerPage, without a framework, a CDN, or any external font or script. The pages are
+ready HTML at the first byte and work without script, which a site for a package registry needs (search engines,
+`curl`, readers who block scripts) and which keeps the CSP strict. `site.moss` holds the design tokens (type, an 8 px
+space grid, radii, motion, zinc neutrals with frog green as the accent only, syntax colours) — the same tokens as
+frog-docs' theme and frog-site's — then the components; MOSS compiles it once at start-up, served as
+`/static/site.css` with its hash in the URL. The pages read models built in C# (`Web/SiteModels.cs`, `Web/Pages.cs`):
+counts, dates and addresses formatted and checked there, the components only lay them out; a publisher's Markdown
+reaches them as a tree of a closed list of kinds (`SafeMarkdown.Model`), never as HTML. Building the registry needs a
+LilyFrame checkout (`LILYFRAME_ROOT`) for the Froglet web compiler and MOSS. Light by default, dark by
+`prefers-color-scheme` or the reader's toggle, AA contrast, down to 360 px, reduced motion respected. `theme-init.js` and `app.js` only enrich pages (copy buttons, the theme toggle, `/` and
+Ctrl+K to search, suggestions under both search boxes); every page works without them, and they build elements
+without HTML strings. The suggestions are `GET /search/suggest?q=` (JSON: the query as read, cut to 200 characters,
+and the search's first 8 hits in its order, each with its name, latest version and description); the boxes become
+ARIA comboboxes (arrows, Enter opens the package, Escape closes), each option a copy of the list's hidden
+model option, filled as text. The CSP allows scripts, styles and images from the site's own files
+only (`script-src 'self'`, nothing inline, no `eval`), and requests to the site only (`connect-src 'self'`). Froglet
 code is coloured on the server by the compiler's own lexer (`Web/Ui.cs`, `FrogletHighlighter`). Package pages have
 tabs (Readme, Versions, Dependencies, Dependents, Docs) and a metadata card; docs pages three columns (navigation,
 content at 75 characters, On this page). `Web/frog-docs-style.css` is the same design for frog-docs' own
@@ -55,10 +65,10 @@ signing key, two packages published signed, the site and the docs, an applicatio
 | `--blobs` | `file:frogpkg-data/blobs` | or `s3://<bucket>?endpoint=https://…&region=…`, keys in `FROGPKG_S3_ACCESS_KEY_ID` and `FROGPKG_S3_SECRET_ACCESS_KEY` |
 | `--public-url` | — | the address readers use: links in `llms.txt`, the CSRF origin check |
 | `--archive-base` | — | the public address of the bucket (a CDN): archive downloads redirect there |
-| `--theme` | — | frog-docs' theme folder, served under `/static/theme/` |
 | `--backup-every` | — | minutes between SQLite backups to the blob store |
 | `--open-registration` | off | accounts are created by an administrator until moderation exists |
 | `--no-worker`, `--no-mirror` | | a node that serves only; no static copy of v1 in the bucket |
+| `--private` | off | reading needs a token: see [Private registries](#private-registries); implies `--no-mirror`, refuses `--archive-base`, `--playground` and `--open-registration` |
 
 Every option also reads `FROGPKG_<OPTION>` (`FROGPKG_DB`, `FROGPKG_BLOBS`…). `frogpkg help` lists the admin
 commands: `user add`, `token add`, `verify`, `reserve`, `org`, `alias`, `domain`, `jobs`, `audit`, and `frogpkg backup`
@@ -163,7 +173,11 @@ configuration of each profile. The project's own registry runs on the local netw
 **v1** is unchanged: `GET /v1/packages/{name}`, `GET /v1/packages/{name}/{version}.zip`, `GET /v1/search?q=`,
 `PUT /v1/packages` (Docs/PACKAGES.md). The index has one more optional field per version, `signature`
 (`{algorithm, keyId, publicKey, value}`), and one at its top, `movedTo` (the `owner.name` an old name now stands
-for, [Owners](#owners)); older clients ignore both. A publish may carry the header
+for, [Owners](#owners)); older clients ignore both. A version also lists, when it has them, `commands`
+(`[{name, description}]`) and `sandbox` (key → values), read from its archive's manifest by the registry, which
+refuses a command whose entry function is missing, not exported or of the wrong shape; search hits carry the
+commands' names. The page's « what changed » lists commands added or removed and sandbox entries widened, as
+`frog tool update` asks about them. A publish may carry the header
 `Frog-Signature: keyid=…, pub=…, sig=…`.
 
 **v2** lives under `/api/v2` (`GET /api/v2` describes it): package details with each version's yank state, signer,
@@ -281,6 +295,39 @@ and registers its public half (`frog key register`, or the account page). From t
 
 The cryptography is BouncyCastle's Ed25519 (RFC 8032); nothing of it is written here.
 
+## Private registries
+
+`frogpkg serve --private` hosts packages only some people may read (a company's, a team's):
+
+```bash
+frogpkg serve --private --allow-remote --public-url https://pkg.example.com
+frogpkg admin token add ci --scopes read --packages acme.*      # reads acme's packages, nothing else
+frogpkg admin token add alice --scopes publish,yank,keys         # publishes, and reads what it may publish
+```
+
+* Every route of the protocol (`/v1`, `/api`) needs `Authorization: Bearer <token>`: none, or an unknown, expired or
+  revoked one, answers `401` with « reading it needs a token. Run: frog login <registry-url> ». A token reads with the
+  `read` scope or the `publish` scope (a publisher reads what it may publish); a token with neither answers `403`.
+* A token's package list (`a`, `acme.*`) limits what it reads: a package outside it answers `404`, the same answer as a
+  name that does not exist, so a token learns no private name it was not given. Search and dependents list only the
+  packages it covers; a route about no package in particular that would list names (a publisher's page) answers
+  `403` to a limited token.
+* The site, the docs and `llms.txt` need a signed-in account (anything else redirects to `/login`); a signed-in account
+  sees every package. `/healthz`, `/readyz`, `/.well-known/frogpkg.json` (which says `"private": true`), the login and
+  registration pages and `/static` stay open.
+* Nothing hands an archive out behind the gate: `--private` turns the static mirror off, and refuses `--archive-base`
+  (a public bucket) and `--playground` (runnable examples load archives without a token). Answers carry
+  `Cache-Control: private` and no CORS header.
+* `--private` refuses `--open-registration`: every account reads, so an account anyone may create would open the
+  registry to anyone.
+* The site's session cookies are HttpOnly and SameSite=Strict, unsafe methods check the origin, and the protocol
+  routes take a token only (never a cookie): another site can neither read a private page nor act for a signed-in
+  reader.
+
+On the reader's side, `frog login https://pkg.example.com` stores the token for that address only, and a project names
+the registry under `registries` (PACKAGES.md, [Private libraries](PACKAGES.md#private-libraries)). `frog registry
+serve --private` gives the same to a folder registry served by frog itself, with tokens of `--scope read`.
+
 ## Security
 
 The registry takes archives from publishers it does not trust and serves pages to readers who trust it: class A in
@@ -294,6 +341,7 @@ the project's rules. What guards each surface, and the tests that hold it (`Test
 | Accounts | PBKDF2-SHA256 600 000 iterations, sessions of 256 random bits stored hashed, cookies HttpOnly, SameSite=Strict, `__Host-` and Secure over HTTPS; sign-in limited per address and per account (across nodes) | `WebSecurityTests` |
 | CSRF | a token per session (double-submit before sign-in), Origin and Sec-Fetch-Site checked | `WebSecurityTests` |
 | Tokens | 256 random bits, stored as SHA-256, scopes, package lists, expiry, revocation, last use | `WebSecurityTests` |
+| Reading (`--private`) | every protocol route behind a token with the read or publish scope, a package outside its list answered as absent, names filtered from search and dependents, the site behind an account, no mirror, CDN or playground | `PrivateRegistryTests` |
 | Paths | blob keys never become paths (each blob is stored under the SHA-256 of its key), docs paths validated, the theme folder bounded | `WebSecurityTests` (12 traversal forms) |
 | Names | reserved names and prefixes, owners only, confusable names refused to others | `SignatureAndNameTests` |
 | Owners | owner.name published by its owner or members; language, reserved and look-alike owners refused; aliases one step, never published under nor depended on; an organisation keeps an admin; domain badge only once verified | `OwnerTests`, `FrogOwnerNameTests`, mutants M89 to M113 |

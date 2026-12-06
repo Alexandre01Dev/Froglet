@@ -82,6 +82,8 @@ public sealed class ManifestGoldenTests
         ("no brace after keyword", "project\n"),
         ("not a project", "package app {\n}\n"),
         ("only comments", "// nothing here\n"),
+        ("every kind of comment", "﻿// a new block\n/* not written\n   yet */\n# old style\n\n"),
+        ("unclosed comment", "/* never closed\ninclude std\n"),
         ("unclosed", "project app {\n    include std\n"),
         ("unclosed inner", "project app {\n    dependencies {\n        json = \"^1.0.0\"\n"),
         ("text after close", "project app {\n}\ninclude std\n"),
@@ -217,6 +219,9 @@ public sealed class ManifestGoldenTests
     private static readonly (string Name, string Text)[] Lines =
     [
         ("empty", ""),
+        ("byte order mark only", "﻿"),
+        ("byte order mark", "﻿name app\ninclude std\nplatforms ios\ncapability camera \"Why.\"\n"),
+        ("byte order mark before a platform line", "﻿platforms ios\n"),
         ("comments only", "# just a comment\n\n# another\n"),
         ("blank lines only", "\n\n"),
         ("name only", "name app\n"),

@@ -1,0 +1,10 @@
+// Languages a project defines with .fgram grammars, lowered to Froglet (Docs/DESIGN-LANG-WORKBENCH.md).
+project froglet.workbench {
+    bundled
+    kind          syntax
+    description = "The language workbench: a project's own small languages, from .fgram grammars"
+    license     = "Froglet"
+    implementation {
+        provider = "Froglet.Workbench.WorkbenchSourceModuleProvider"
+    }
+}
