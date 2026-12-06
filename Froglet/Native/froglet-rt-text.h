@@ -1543,10 +1543,18 @@ static inline FrogletValue froglet_expect_map(FrogletValue value, const FrogletM
     return value;
 }
 
-/* Reading a list out of a dynamic value, checked as froglet_expect_map checks a map. */
+/*
+ * Reading a list out of a dynamic value, checked as froglet_expect_map checks a map. A list laid out alike
+ * under another name fits, as FROGLET_CHECK_COLLECTION lets it through: a List<Node> read as the gradual
+ * List<Any?> it was cast to, whose elements are the same FrogletValue references.
+ */
 static inline FrogletValue froglet_expect_list(FrogletValue value, const FrogletListDef *definition,
         FrogletStatus *status) {
-    if (value.kind != FROGLET_LIST || ((const FrogletList *)value.payload.reference)->definition != definition) {
+    const FrogletListDef *have = value.kind == FROGLET_LIST
+        ? ((const FrogletList *)value.payload.reference)->definition : NULL;
+    if (have != definition && (have == NULL || have->element_kind != definition->element_kind ||
+            have->element_size != definition->element_size || have->record != definition->record ||
+            have->holds_references != definition->holds_references)) {
         froglet_fail(status, FROGLET_KIND_MISMATCH, "A Froglet value of the wrong kind reached a typed slot.");
         return froglet_null();
     }

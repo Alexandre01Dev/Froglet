@@ -13,7 +13,7 @@ Froglet could not express.
 | Lexer | Froglet/Lexing | yes | identical tokens and diagnostics on every corpus below |
 | Parser and syntax tree | Froglet/Parsing, Froglet/Syntax, Extensions/FletActiveSyntaxSet, FletPackageModel, FletPackageLimits | yes | identical trees and diagnostics on every corpus below |
 | Bytecode compiler | Froglet/Compilation (BytecodeCompiler*), SourceModuleGraph, FletExternGlueSynthesis, Froglet/Bytecode | in progress on feat/selfhost | — |
-| A native `frog` | Froglet/Cli's check and build | not started | — |
+| A native `frog` | Froglet/Cli's check and build | the front end only: `frog run --native main.flet` builds the lexer and parser with gcc (233 s on the PC, cached after) | lex: identical to C# on 5 files; parse: identical to the port on the VM on 6 files, Parser.flet included (2026-12-06, fix/selfhost-native) |
 
 **Next stage, after the bytecode compiler runs end to end with parity:** a `frog` that Froglet's native backend builds
 (Froglet → C → gcc), and that checks and compiles without .NET. It needs:

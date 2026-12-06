@@ -644,6 +644,8 @@ internal sealed partial class CFunctionEmitter(
                 _virtualListLocals.Clear();
                 _virtualListSlots.Clear();
                 ClearObjectSlots(); // native-objects
+                if (!TryEnterFieldReferences(index, state, out reason))
+                    return false;
                 EnterCarriedLabel(index);
                 _reachable = true;
             }
@@ -1767,13 +1769,25 @@ internal sealed partial class CFunctionEmitter(
             _ => 3
         };
         int listDepth = depth - operands;
+        bool nullable = false;
         if (!TryGetListAt(state, listDepth, out CValueModel.ListElement? element))
         {
-            reason = UnsupportedList($"iterating over '{Effective(state, listDepth).DisplayName}'");
-            return false;
+            // A List<T>? after a null test (`if (xs == null) return …; for (x in xs)`), as TryEmitGetIndex.
+            if (!TryGetNullableListAt(state, listDepth, out element))
+            {
+                reason = UnsupportedList($"iterating over '{Effective(state, listDepth).DisplayName}'");
+                return false;
+            }
+            nullable = true;
         }
         if (!TryPeek(state, listDepth, out string? list, out reason))
             return false;
+        if (nullable)
+        {
+            // What the virtual machine says when the collection is null (TryGetCollectionState fails).
+            _body.Append("    if (").Append(list).Append(".kind == FROGLET_NULL) { froglet_fail(status, \"FLET2503\", ")
+                .Append("\"Type 'Null' is not iterable.\"); goto ").Append(EpilogueLabel).AppendLine("; }");
+        }
 
         if (instruction.OpCode == OpCode.GetIterationVersion)
         {
@@ -2243,7 +2257,7 @@ internal sealed partial class CFunctionEmitter(
         // condition, and boxing that boolean on its way out — as the first version did — left the jump with
         // a dynamic value to test instead of the bool it had a moment before.
         int surviving = survivingDepth ?? state.Stack.Count;
-        if (!TryNormaliseObjectSlots(state, surviving, out reason)) // native-objects
+        if (!TryNormaliseObjectSlots(state, target, surviving, out reason)) // native-objects
             return false;
         if (_virtualReferences.Keys.Any(depth => depth < surviving))
         {

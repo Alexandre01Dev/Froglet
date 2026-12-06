@@ -799,6 +799,13 @@ internal sealed partial class CObjectModel
     /// <summary>A typed Map a record field's check names (Map&lt;String, Int&gt;): its definition is emitted and declared early.</summary>
     internal void UseCheckedMap(CValueModel.MapLayout layout) => _checkedMaps.TryAdd(layout.DefinitionName, layout);
 
+    private readonly SortedSet<int> _checkedEnums = [];
+
+    /// <summary>An enum a record field's check names: its variant table is emitted and declared early.</summary>
+    internal void UseCheckedEnum(int enumId) => _checkedEnums.Add(enumId);
+
+    internal IReadOnlyCollection<int> CheckedEnums => _checkedEnums;
+
     internal IReadOnlyCollection<CValueModel.ListElement> CheckedLists => _checkedLists.Values;
 
     internal IReadOnlyCollection<CValueModel.MapLayout> CheckedMaps => _checkedMaps.Values;

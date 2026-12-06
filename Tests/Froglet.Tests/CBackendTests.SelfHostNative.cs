@@ -359,4 +359,219 @@ public sealed partial class CBackendTests
         Assert.True(program.IsSuccess, program.FailureReason?.ToString());
         AssertTiersAgree(source);
     }
+
+    /// <summary>
+    /// A method call on `this` in a method whose closure captures `this`, while another class has a method of
+    /// that name with another C signature, as the self-hosted compiler's Lexer.lexString: `this` read from its
+    /// cell had no class, so every class's `current` was a candidate. FLETC1511 "a dynamic call to 'current'
+    /// over methods of different C signatures" before.
+    /// </summary>
+    [Fact]
+    public void ACapturedThisKeepsItsClassInC()
+    {
+        const string source = """
+            class Lexer {
+                Int position;
+                init() {
+                    this.position = 0;
+                }
+                fun current(): Int {
+                    return this.position;
+                }
+                fun run(): Int {
+                    var bump = fun() {
+                        this.position += this.current() + 1;
+                    };
+                    bump();
+                    bump();
+                    return this.current();
+                }
+            }
+            class Other {
+                init() {
+                }
+                fun current(): String {
+                    return "o";
+                }
+            }
+            fun run() {
+                Lexer lexer = Lexer();
+                Other other = Other();
+                print(lexer.run(), other.current());
+            }
+            run();
+            """;
+
+        Assert.Equal("""
+            3 o
+            status ok
+            """.ReplaceLineEndings("\n"), RunWholeProgramOnVm(source, out BytecodeModule module));
+        FletCCompilationResult program = new FletCCompiler(module, Host).CompileProgram();
+        Assert.True(program.IsSuccess, program.FailureReason?.ToString());
+        AssertTiersAgree(source);
+    }
+
+    /// <summary>
+    /// A field assigned `value ?? this.field`, as the self-hosted compiler's ImportDeclarationSyntax.init: the
+    /// target is a field reference below the jumps of `??`, which the label after them takes up. FLETC1511
+    /// "a field reference held across a jump" before.
+    /// </summary>
+    [Fact]
+    public void AFieldAssignedACoalescedValueCompilesAsC()
+    {
+        const string source = """
+            class Import {
+                List<String> names;
+                String alias;
+                Int count;
+                init(names: List<String>?, alias: String?, count: Int?) {
+                    this.names = ["all"];
+                    this.alias = "none";
+                    this.count = 1;
+                    this.names = names ?? this.names;
+                    this.alias = alias ?? this.alias;
+                    this.count = count ?? this.count + 10;
+                }
+            }
+            fun run() {
+                Import a = Import(null, null, null);
+                Import b = Import(["x", "y"], "m", 5);
+                print(a.names, a.alias, a.count, b.names, b.alias, b.count);
+            }
+            run();
+            """;
+
+        Assert.Equal("""
+            [all] none 11 [x, y] m 5
+            status ok
+            """.ReplaceLineEndings("\n"), RunWholeProgramOnVm(source, out BytecodeModule module));
+        FletCCompilationResult program = new FletCCompiler(module, Host).CompileProgram();
+        Assert.True(program.IsSuccess, program.FailureReason?.ToString());
+        AssertTiersAgree(source);
+    }
+
+    /// <summary>
+    /// A <c>List&lt;T&gt;?</c> iterated after a null test, as the self-hosted compiler's
+    /// Parser.tryParseExtensionStatement; and null passed to a <c>List&lt;String&gt;?</c> parameter of a
+    /// constructor, whose check table said the list could not be null. FLETC1510 "iterating over
+    /// 'List&lt;Item&gt;?'" and, natively, FLET2005 "Parameter 'names' expects 'List&lt;String&gt;?'" before.
+    /// </summary>
+    [Fact]
+    public void ANullableListIteratedAfterANullTestCompilesAsC()
+    {
+        const string source = """
+            class Item {
+                String name;
+                init(name: String) {
+                    this.name = name;
+                }
+            }
+            class Holder {
+                List<String> names;
+                init(names: List<String>?) {
+                    this.names = ["all"];
+                    if (names != null) {
+                        this.names = names;
+                    }
+                }
+            }
+            fun candidates(empty: Bool): List<Item>? {
+                if (empty) {
+                    return null;
+                }
+                return [Item("a"), Item("bc")];
+            }
+            fun total(empty: Bool): Int {
+                List<Item>? items = candidates(empty);
+                if (items == null) {
+                    return -1;
+                }
+                Int sum = 0;
+                for (item in items) {
+                    sum += item.name.length;
+                }
+                return sum;
+            }
+            print(total(false), total(true), Holder(null).names, Holder(["x"]).names);
+            """;
+
+        Assert.Equal("""
+            3 -1 [all] [x]
+            status ok
+            """.ReplaceLineEndings("\n"), RunWholeProgramOnVm(source, out BytecodeModule module));
+        FletCCompilationResult program = new FletCCompiler(module, Host).CompileProgram();
+        Assert.True(program.IsSuccess, program.FailureReason?.ToString());
+        AssertTiersAgree(source);
+    }
+
+    /// <summary>
+    /// A dynamic value cast to <c>List&lt;Any?&gt;</c>, as the self-hosted compiler's TreeDump.writeValue does with
+    /// a node's list field, whatever its element type: FLETC1501 "no representation for 'List&lt;Any?&gt;' (cast)"
+    /// before.
+    /// </summary>
+    [Fact]
+    public void ACastToAGradualListCompilesAsC()
+    {
+        const string source = """
+            class Node {
+                String name;
+                init(name: String) {
+                    this.name = name;
+                }
+            }
+            fun size(value: Any?): Int {
+                Any present = value ?? 0;
+                if (typeOf(present) == "List") {
+                    List<Any?> items = present as List<Any?>;
+                    return items.length;
+                }
+                return -1;
+            }
+            List<Node> nodes = [Node("a"), Node("b")];
+            List<String> names = ["x", "y", "z"];
+            print(size(nodes), size(names), size(null), size("s"));
+            """;
+
+        Assert.Equal("""
+            2 3 -1 -1
+            status ok
+            """.ReplaceLineEndings("\n"), RunWholeProgramOnVm(source, out BytecodeModule module));
+        FletCCompilationResult program = new FletCCompiler(module, Host).CompileProgram();
+        Assert.True(program.IsSuccess, program.FailureReason?.ToString());
+        AssertTiersAgree(source);
+    }
+
+    /// <summary>
+    /// A record field of an enum type, as the self-hosted compiler's UnitLiteralTokenValue.dimension: checked
+    /// against the enum's variant table (FROGLET_CHECK_ENUM). FLETC1509 "Record field
+    /// 'Unit.dimension' has the contract 'Dimension', which the native runtime cannot check" before.
+    /// </summary>
+    [Fact]
+    public void ARecordFieldOfAnEnumTypeCompilesAsC()
+    {
+        const string source = """
+            enum Dimension { Length, Duration, Angle }
+            record Unit {
+                name: String,
+                dimension: Dimension
+            }
+            fun describe(unit: Unit): String {
+                if (unit.dimension == Dimension.Duration) {
+                    return unit.name + " is a duration";
+                }
+                return unit.name;
+            }
+            Unit seconds = Unit(name: "s", dimension: Dimension.Duration);
+            Unit metres = Unit(name: "m", dimension: Dimension.Length);
+            print(describe(seconds), describe(metres), seconds == Unit(name: "s", dimension: Dimension.Duration));
+            """;
+
+        Assert.Equal("""
+            s is a duration m true
+            status ok
+            """.ReplaceLineEndings("\n"), RunWholeProgramOnVm(source, out BytecodeModule module));
+        FletCCompilationResult program = new FletCCompiler(module, Host).CompileProgram();
+        Assert.True(program.IsSuccess, program.FailureReason?.ToString());
+        AssertTiersAgree(source);
+    }
 }

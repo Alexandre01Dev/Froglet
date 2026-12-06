@@ -568,6 +568,9 @@ public sealed class FletCCompiler
                 if (element.IsRecord)
                     usedRecords.Add(element.RecordId);
             }
+            // An enum a check names: the records its variants' payload checks name.
+            foreach (int enumId in objects.CheckedEnums)
+                usedRecords.UnionWith(CValueModel.RecordsOfEnum(_module, enumId));
             if (usedRecords.Count == known)
                 break;
             CValueModel.ExpandRecordClosure(_module, usedRecords);
@@ -614,6 +617,14 @@ public sealed class FletCCompiler
         {
             source.Append("static const FrogletMapDef ").Append(map.DefinitionName).AppendLine(";");
             unitDefinitions.TryAdd(map.DefinitionName, CValueModel.RenderMapDefinition(map));
+        }
+        // The enums checks name (a record field of an enum type): their variant tables declared before the tables
+        // that point at them, defined with the unit's sum types.
+        foreach (int enumId in objects.CheckedEnums)
+        {
+            source.Append("static const FrogletRecordDef ").Append(CValueModel.VariantTableName(enumId)).Append('[')
+                .Append(_module.Enums[enumId].Variants.Count).AppendLine("];");
+            usedSums.Add(CValueModel.VariantTableUse(enumId));
         }
         if (tables!.Length > 0)
             source.Append(tables);

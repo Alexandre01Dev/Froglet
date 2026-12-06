@@ -486,6 +486,35 @@ internal sealed partial class CFunctionEmitter
             ForgetObjectSlot(depth);
     }
 
+    /// <summary>
+    /// A label: the field references every edge into it carried, when they all carried the same ones — each
+    /// still names its receiver as it did, nothing between the jumps having written the local it is lent from
+    /// (OwnObjectLoansOf would have given it a keeper of its own, which the other edges would not share).
+    /// </summary>
+    private bool TryEnterFieldReferences(int label, FlowState? state, out FletCFallbackReason? reason)
+    {
+        reason = null;
+        _enteredLabels.Add(label);
+        if (!_edgeFieldReferences.Remove(label, out List<Dictionary<int, FieldReference>>? edges) ||
+            edges.All(edge => edge.Count == 0))
+            return true;
+        Dictionary<int, FieldReference> first = edges[0];
+        bool agree = state is not null && edges.All(edge => edge.Count == first.Count &&
+            edge.All(entry => first.TryGetValue(entry.Key, out FieldReference? other) && other == entry.Value));
+        if (!agree || first.Keys.Any(depth => depth >= state!.Stack.Count))
+        {
+            reason = ObjectsUnsupported("a field reference held across a jump") with
+            {
+                Where = $"'{_function.Name}', label {label}",
+                FunctionName = _function.Name
+            };
+            return false;
+        }
+        foreach ((int depth, FieldReference reference) in first)
+            _fieldReferences[depth] = reference;
+        return true;
+    }
+
     private void ClearObjectSlots()
     {
         _globalReferences.Clear();
@@ -614,15 +643,33 @@ internal sealed partial class CFunctionEmitter
 
     private int _ownedFieldReferences;
 
-    /// <summary>A jump: struct loans that survive it are copied into their slot, field references refused.</summary>
-    private bool TryNormaliseObjectSlots(FlowState state, int surviving, out FletCFallbackReason? reason)
+    /// <summary>
+    /// The field references each edge into a label not yet reached carried below the stack top: the target of
+    /// `a.f = b ?? c` stays a field reference across the jumps of `??`, and the label takes it up when every
+    /// edge into it carried the same one.
+    /// </summary>
+    private readonly Dictionary<int, List<Dictionary<int, FieldReference>>> _edgeFieldReferences = [];
+
+    private readonly HashSet<int> _enteredLabels = [];
+
+    /// <summary>
+    /// A jump: struct loans that survive it are copied into their slot. A field reference that survives it is
+    /// handed to a label further on (TryEnterFieldReferences); one held across a back edge, or a global's, is
+    /// refused.
+    /// </summary>
+    private bool TryNormaliseObjectSlots(FlowState state, int target, int surviving, out FletCFallbackReason? reason)
     {
         reason = null;
-        if (_fieldReferences.Keys.Any(depth => depth < surviving) || _globalReferences.Keys.Any(depth => depth < surviving))
+        Dictionary<int, FieldReference> carried = _fieldReferences.Where(entry => entry.Key < surviving)
+            .ToDictionary(entry => entry.Key, entry => entry.Value);
+        if ((carried.Count > 0 && _enteredLabels.Contains(target)) || _globalReferences.Keys.Any(depth => depth < surviving))
         {
             reason = ObjectsUnsupported("a field reference held across a jump");
             return false;
         }
+        if (!_edgeFieldReferences.TryGetValue(target, out List<Dictionary<int, FieldReference>>? edges))
+            _edgeFieldReferences[target] = edges = [];
+        edges.Add(carried);
         foreach (int depth in _structLoans.Keys.Where(depth => depth < surviving).Order().ToList())
         {
             if (CValueModel.TryGetCType(module, Effective(state, depth)) is not { } structType)
@@ -886,7 +933,12 @@ internal sealed partial class CFunctionEmitter
             ? $"froglet_is_object_of({receiver}, &{CObjectModel.ClassDefinitionName(members[0].Id)})"
             : $"froglet_is_instance({receiver}, &{objects.UseClassSet(module.Classes[classId])})";
         foreach (FletClass member in members)
-            objects.UseClass(member.Id);
+        {
+            if (member.IsStruct)
+                objects.UseBoxedStruct(member.Id);
+            else
+                objects.UseClass(member.Id);
+        }
         _body.Append("    if (!").Append(test).AppendLine(") {");
         _body.Append("        froglet_fail(status, \"FLET2401\", \"Invalid field access for class '")
             .Append(module.Classes[classId].Name).AppendLine("'.\");");
@@ -923,6 +975,18 @@ internal sealed partial class CFunctionEmitter
                 if (!TryPeek(state, depth - 1, out string? value, out reason))
                     return false;
                 storage = value!;
+                // A struct held boxed — a `Span?` after its null test — is read in its cell, once the value is
+                // known to be one: null fails as the virtual machine's read of a field of null does (FLET2401).
+                if (IsDynamicValue(Effective(state, depth - 1)))
+                {
+                    if (!CObjectModel.IsBoxedValue(module, definition.Name))
+                    {
+                        reason = ObjectsUnsupported($"a field read of a dynamic value of the struct '{definition.Name}'");
+                        return false;
+                    }
+                    EmitObjectReceiverCheck(storage, definition.Id);
+                    storage = $"((const {CObjectModel.BoxedStructCellName(definition.Id)} *){storage}.payload.reference)->value";
+                }
             }
             ForgetObjectSlot(depth - 1);
             return TryStore(index, depth - 1, $"{storage}.{CObjectModel.FieldName(fieldIndex)}", fieldType,
@@ -1054,7 +1118,7 @@ internal sealed partial class CFunctionEmitter
                 storage = loaned;
                 root = _structLoanRoots.TryGetValue(receiverDepth, out int local) ? local : null;
             }
-            else if (_freshStructs.Contains(receiverDepth))
+            else if (_freshStructs.Contains(receiverDepth) && !IsDynamicValue(Effective(state, receiverDepth)))
             {
                 if (!TryPeek(state, receiverDepth, out string? value, out reason))
                     return null;
