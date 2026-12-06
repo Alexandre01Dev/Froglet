@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 const dir = process.argv[2];
-const rounds = Array.from({ length: parseInt(process.argv[4] ?? "3", 10) }, (_, i) => i + 1);
+const rounds = Array.from({ length: Number.parseInt(process.argv[4] ?? "3", 10) }, (_, i) => i + 1);
 const other = process.argv[3] ?? "mimalloc";
 const allocs = ["malloc", other];
 
@@ -20,7 +20,7 @@ function parseReport(file) {
     const column = cells[1];
     const time = cells[2]?.match(/^([\d.,]+) \(([\d.,]+)–([\d.,]+)\)/);
     if (!time) continue;
-    const num = (s) => parseFloat(s.replace(/,/g, ""));
+    const num = (s) => Number.parseFloat(s.replace(/,/g, ""));
     const entry = { median: num(time[1]), lo: num(time[2]), hi: num(time[3]), allocated: cells[5] ?? "" };
     if (column === "Froglet native C") kernels[current].native = entry;
     else if (column.startsWith("C by hand") && !kernels[current].hand) kernels[current].hand = { ...entry, label: column };
@@ -35,7 +35,7 @@ function parseRss(file) {
     const [label, column, kib] = line.split("\t");
     if (!kib) continue;
     const key = `${label}\t${column}`;
-    (out[key] ??= []).push(parseInt(kib, 10));
+    (out[key] ??= []).push(Number.parseInt(kib, 10));
   }
   return out;
 }
