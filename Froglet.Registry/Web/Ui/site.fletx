@@ -5,7 +5,8 @@
 include std.dom;
 include model as m;
 import parts.{Shell};
-import home.{HomeBody, SearchBody, PublisherBody};
+import home.{HomeBody, SearchBody, PublisherBody, BundledListBody};
+import bundled.{BundledBody};
 import package.{PackageBody};
 import account.{NotFoundBody, ErrorBody, ClosedBody, LoginBody, RegisterBody, AccountBody, SettingsBody};
 import docs.{DocsBody};
@@ -28,6 +29,16 @@ export fun PublisherPage(json: String): Node {
 export fun PackagePage(json: String): Node {
     const model = m.decodePackage(json);
     return Shell(model.chrome, PackageBody(model));
+}
+
+export fun BundledPage(json: String): Node {
+    const model = m.decodeBundled(json);
+    return Shell(model.chrome, BundledBody(model));
+}
+
+export fun BundledListPage(json: String): Node {
+    const model = m.decodeBundledList(json);
+    return Shell(model.chrome, BundledListBody(model));
 }
 
 export fun NotFoundPage(json: String): Node {

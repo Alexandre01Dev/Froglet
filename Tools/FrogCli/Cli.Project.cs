@@ -552,10 +552,11 @@ internal sealed partial class Cli
             $"--json prints api.json alone (frog-docs' model, {FrogDocModel.Schema}).",
             "frog doc std.dom prints a package that ships with Froglet, offline.",
         ]),
-        ["bundled"] = ("bundled list [--json]",
+        ["bundled"] = ("bundled list [--json] | bundled export --output DIR",
         [
             "The packages that ship with Froglet (std.*, froglet.*): nothing to install, nothing to",
             "pin but the toolchain. frog add std.x explains one, frog doc std.x prints it.",
+            "export writes bundled.json (frog-bundled/1) and every package's files into an empty folder.",
         ]),
         ["key"] = ("key generate | show | register [--label text] [--key file]",
         [

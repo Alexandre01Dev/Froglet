@@ -1,9 +1,11 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Froglet.Packages;
 using Froglet.ProjectSystem;
+using Froglet.ProjectSystem.Bundled;
 using Froglet.Registry.Docs;
 using Froglet.Registry.Security;
 using Froglet.Registry.Store;
@@ -268,6 +270,18 @@ public static partial class RegistryApp
     private static Task ApiError(HttpContext context, int status, string message) =>
         Json(context, status, FrogJson.Serialize(new FrogRegistryError(message)));
 
+    /// <summary>A bundled package as a v2 search hit: a v1 hit's members, and <c>bundled</c>.</summary>
+    private static JsonObject BundledHit(FletBundledPackage package) => new()
+    {
+        ["name"] = package.Name,
+        ["version"] = BundledPackages.Shipped.FrogletVersion,
+        ["description"] = package.Description,
+        ["keywords"] = new JsonArray(package.Keywords.Select(keyword => (JsonNode?)keyword).ToArray()),
+        ["versionCount"] = 1,
+        ["capabilities"] = new JsonArray(package.Capabilities.Select(capability => (JsonNode?)capability).ToArray()),
+        ["bundled"] = true,
+    };
+
     private static string Ip(HttpContext context, RegistryService registry) =>
         WebAuth.ClientAddress(context, registry.Options.TrustedProxy);
 
@@ -306,6 +320,12 @@ public static partial class RegistryApp
         // v1: what frog speaks today (Docs/PACKAGES.md), byte for byte.
         app.MapGet("/v1/packages/{name}", async (HttpContext context, string name) =>
         {
+            // What ships with Froglet is never installed: frog explains, an older frog fails as for any unknown name.
+            if (BundledPackages.IsToolchainName(name))
+            {
+                await Json(context, 404, BundledPackages.Shipped.V1Refusal(name));
+                return;
+            }
             if (!FletPackageMetadata.IsValidName(name))
             {
                 await ApiError(context, 404, $"Package '{name}' does not exist in this registry.");
@@ -330,6 +350,11 @@ public static partial class RegistryApp
 
         app.MapGet("/v1/packages/{name}/{file}", async (HttpContext context, string name, string file) =>
         {
+            if (BundledPackages.IsToolchainName(name))
+            {
+                await Json(context, 404, BundledPackages.Shipped.V1Refusal(name));
+                return;
+            }
             string version = file.EndsWith(".zip", StringComparison.Ordinal) ? file[..^4] : "";
             if (!FletPackageMetadata.IsValidName(name) || !FletPackageMetadata.TryParseVersion(version, out _))
             {
@@ -363,10 +388,9 @@ public static partial class RegistryApp
             await context.Response.Body.WriteAsync(archive, context.RequestAborted);
         });
 
-        async Task Search(HttpContext context)
+        async Task<FrogSearchHit[]> SearchHits(HttpContext context, string query)
         {
-            string query = context.Request.Query["q"].ToString();
-            List<PackageSummary> hits = await registry.Repository.SearchAsync(query.Length > 200 ? query[..200] : query, 50, context.RequestAborted);
+            List<PackageSummary> hits = await registry.Repository.SearchAsync(query, 50, context.RequestAborted);
             List<FrogSearchHit> result = [];
             foreach (PackageSummary hit in hits.Where(hit => hit.Latest is not null && Visible(context, hit.Name)))
             {
@@ -374,10 +398,36 @@ public static partial class RegistryApp
                     hit.Keywords?.Split(' ', StringSplitOptions.RemoveEmptyEntries), 0,
                     Kind: hit.Kind == RegistryService.FrogletPack ? FrogPublishedVersion.PackKind : null));
             }
-            await Json(context, 200, FrogJson.Serialize(result.ToArray()));
+            return result.ToArray();
         }
-        app.MapGet("/v1/search", Search);
-        app.MapGet("/api/v2/search", Search);
+        static string QueryOf(HttpContext context)
+        {
+            string query = context.Request.Query["q"].ToString();
+            return query.Length > 200 ? query[..200] : query;
+        }
+
+        // v1 lists what frog can install, so never a bundled package.
+        app.MapGet("/v1/search", async (HttpContext context) =>
+            await Json(context, 200, FrogJson.Serialize(await SearchHits(context, QueryOf(context)))));
+
+        // v2 shows the bundled packages that match first, marked "bundled", then the registry's.
+        app.MapGet("/api/v2/search", async (HttpContext context) =>
+        {
+            string query = QueryOf(context);
+            JsonArray result = [];
+            foreach (FletBundledPackage package in BundledPackages.Shipped.Search(query))
+                result.Add(BundledHit(package));
+            foreach (JsonNode? hit in JsonNode.Parse(FrogJson.Serialize(await SearchHits(context, query)))!.AsArray())
+                result.Add(hit?.DeepClone());
+            await Json(context, 200, Encoding.UTF8.GetBytes(result.ToJsonString(new JsonSerializerOptions { WriteIndented = true })));
+        });
+
+        // The packages that ship with this build's Froglet (Docs/DESIGN-BUNDLED-PACKAGES.md §7.2).
+        app.MapGet("/api/v2/bundled", (HttpContext context) => Json(context, 200, JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string, object?>
+        {
+            ["froglet"] = BundledPackages.Shipped.FrogletVersion,
+            ["packages"] = BundledPackages.Shipped.All.Select(BundledPackages.Shipped.Entry).ToArray(),
+        })));
 
         async Task Publish(HttpContext context)
         {
@@ -420,6 +470,11 @@ public static partial class RegistryApp
 
         app.MapGet("/api/v2/packages/{name}", async (HttpContext context, string name) =>
         {
+            if (BundledPackages.Shipped.Find(name) is { } shipped)
+            {
+                await Json(context, 200, JsonSerializer.SerializeToUtf8Bytes(BundledPackages.Shipped.Entry(shipped)));
+                return;
+            }
             if (!FletPackageMetadata.IsValidName(name) || await registry.Repository.PackageAsync(name, context.RequestAborted) is not { } package)
             {
                 await ApiError(context, 404, $"Package '{name}' does not exist in this registry.");
@@ -542,6 +597,22 @@ public static partial class RegistryApp
         // the packages published under it (owner.*).
         app.MapGet("/api/v2/owners/{name}", async (HttpContext context, string name) =>
         {
+            // std and froglet: the toolchain, whose packages ship with Froglet.
+            if (FletPackageNaming.IsLanguageOwner(name))
+            {
+                await Json(context, 200, JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string, object?>
+                {
+                    ["name"] = name,
+                    ["kind"] = "toolchain",
+                    ["displayName"] = "Froglet toolchain",
+                    ["froglet"] = BundledPackages.Shipped.FrogletVersion,
+                    ["packages"] = BundledPackages.Shipped.OfOwner(name).Select(package => new
+                    {
+                        name = package.Name, latest = BundledPackages.Shipped.FrogletVersion, description = package.Description, bundled = true,
+                    }).ToArray(),
+                }));
+                return;
+            }
             if (!FrogRegistryTokens.IsValidOwner(name) || await registry.OwnerAsync(name, context.RequestAborted) is not { } owner)
             {
                 await ApiError(context, 404, $"There is no account or organisation '{name}'.");
@@ -616,8 +687,9 @@ public static partial class RegistryApp
         {
           "protocol": "frogpkg v2",
           "routes": {
-            "GET /api/v2/search?q=": "search hits (same shape as v1)",
-            "GET /api/v2/packages/{name}": "package, owners, versions (yanked, signer, capabilities, docs status)",
+            "GET /api/v2/search?q=": "search hits (as v1), the packages that ship with Froglet first, marked bundled",
+            "GET /api/v2/bundled": "the packages that ship with this Froglet release: never installed, never published",
+            "GET /api/v2/packages/{name}": "package, owners, versions (yanked, signer, capabilities, docs status); bundled: true for std.* and froglet.*",
             "GET /api/v2/packages/{name}/dependents": "packages that depend on it",
             "PUT /api/v2/packages": "publish (as PUT /v1/packages); Frog-Signature header when signed; token scope 'publish'",
             "POST /api/v2/packages/{name}/{version}/yank": "token scope 'yank', owner",
@@ -737,6 +809,7 @@ public static partial class RegistryApp
         app.MapGet("/", Run(pages.Home));
         app.MapGet("/search", Run(pages.Search));
         app.MapGet("/search/suggest", Run(pages.Suggest));
+        app.MapGet("/bundled", Run(pages.BundledList));
         app.MapGet("/packages/{name}", (HttpContext context, string name) => pages.Package(context, name, null));
         app.MapGet("/packages/{name}/settings", (HttpContext context, string name) => pages.Settings(context, name));
         app.MapGet("/packages/{name}/{version}", (HttpContext context, string name, string version) => pages.Package(context, name, version));
