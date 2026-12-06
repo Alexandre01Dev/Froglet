@@ -44,7 +44,7 @@ public enum InsertResult
 }
 
 /// <summary>Every query of the registry, over <see cref="RegistryDb"/>: the only place SQL is written.</summary>
-public sealed class Repository(RegistryDb db)
+public sealed partial class Repository(RegistryDb db)
 {
     public RegistryDb Db => db;
 
@@ -280,7 +280,7 @@ public sealed class Repository(RegistryDb db)
     /// (another node published it first: versions are immutable).
     /// </summary>
     public Task<InsertResult> InsertVersionAsync(string name, string kind, FrogPublishedVersion entry, long publisherId,
-        string? readme, string? ip, CancellationToken c = default) =>
+        string? readme, string? ip, CancellationToken c = default, bool checkOwners = true) =>
         db.WriteAsync(async s =>
         {
             long now = RegistryDb.Now();
@@ -296,7 +296,7 @@ public sealed class Repository(RegistryDb db)
                 await s.ExecuteAsync("INSERT INTO package_owners (package, user_id, added_at) VALUES (@n, @u, @t)",
                     "@n", name, "@u", publisherId, "@t", now);
             }
-            else if (await s.ScalarAsync("SELECT 1 FROM package_owners WHERE package = @n AND user_id = @u", "@n", name, "@u", publisherId) is null)
+            else if (checkOwners && await s.ScalarAsync("SELECT 1 FROM package_owners WHERE package = @n AND user_id = @u", "@n", name, "@u", publisherId) is null)
             {
                 return InsertResult.NotOwner;
             }

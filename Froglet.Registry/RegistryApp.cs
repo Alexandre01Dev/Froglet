@@ -338,6 +338,10 @@ public static partial class RegistryApp
                 ["latest"] = package.Latest,
                 ["description"] = package.Description,
                 ["owners"] = owners,
+                // The owner a name carries (owner.name), the new name an old one moved to, and the old names of this one.
+                ["owner"] = FletPackageNaming.OwnerOf(package.Name),
+                ["movedTo"] = (await registry.Repository.AliasAsync(name, context.RequestAborted))?.Target,
+                ["aliases"] = await registry.Repository.AliasesOfAsync(name, context.RequestAborted),
                 ["downloads"] = package.Downloads,
                 ["docs"] = package.Latest is null ? null : $"/docs/{name}/{package.Latest}/",
                 ["versions"] = versions.Select(v => new Dictionary<string, object?>
@@ -428,6 +432,29 @@ public static partial class RegistryApp
             }));
         });
 
+        // An owner: an account or an organisation, its members, its verified domain (a badge, never part of a name), and
+        // the packages published under it (owner.*).
+        app.MapGet("/api/v2/owners/{name}", async (HttpContext context, string name) =>
+        {
+            if (!FrogRegistryTokens.IsValidOwner(name) || await registry.OwnerAsync(name, context.RequestAborted) is not { } owner)
+            {
+                await ApiError(context, 404, $"There is no account or organisation '{name}'.");
+                return;
+            }
+            await Json(context, 200, JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string, object?>
+            {
+                ["name"] = owner.Name,
+                ["kind"] = owner.Kind,
+                ["displayName"] = owner.DisplayName,
+                ["verified"] = owner.Verified,
+                ["domain"] = owner.Domain is { } domain
+                    ? new { name = domain.Domain, verifiedAt = DateTimeOffset.FromUnixTimeMilliseconds(domain.VerifiedAt!.Value), by = domain.VerifiedBy }
+                    : null,
+                ["members"] = owner.Members.Select(member => new { name = member.User, role = member.Role }).ToArray(),
+                ["packages"] = owner.Packages.Select(package => new { name = package.Name, latest = package.Latest, description = package.Description }).ToArray(),
+            }));
+        });
+
         app.MapPost("/api/v2/me/keys", async (HttpContext context) =>
         {
             string ip = Ip(context, registry);
@@ -488,6 +515,7 @@ public static partial class RegistryApp
             "POST /api/v2/packages/{name}/{version}/yank": "token scope 'yank', owner",
             "POST /api/v2/packages/{name}/{version}/unyank": "token scope 'yank', owner",
             "GET /api/v2/users/{name}": "publisher, verified, signing keys, packages",
+            "GET /api/v2/owners/{name}": "account or organisation: kind, members, verified domain, its owner.* packages",
             "POST /api/v2/me/keys": "{\"publicKey\": base64, \"label\": text}; token scope 'keys'"
           },
           "v1": "GET /v1/packages/{name}, GET /v1/packages/{name}/{version}.zip, GET /v1/search?q=, PUT /v1/packages (Docs/PACKAGES.md)"
