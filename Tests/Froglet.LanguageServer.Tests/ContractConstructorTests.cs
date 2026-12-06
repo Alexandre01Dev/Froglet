@@ -321,17 +321,13 @@ public sealed class ContractConstructorTests : IDisposable
             };
 
             InterfaceModule module = InterfaceFileReader.Parse(mutated, "http");
-            try
-            {
-                new FletHostBuilder()
-                    .AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true)
-                    .AddModule(new InterfaceBackedModule(module), exposeGlobally: true)
-                    .Build();
-            }
-            catch (Exception exception) when (exception is InvalidOperationException or ArgumentException)
-            {
-                // Refused the way FrogletAnalyzer.HostFor expects: the file is analysed without this module.
-            }
+            Exception? refusal = Record.Exception(() => new FletHostBuilder()
+                .AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true)
+                .AddModule(new InterfaceBackedModule(module), exposeGlobally: true)
+                .Build());
+            // Built, or refused the way FrogletAnalyzer.HostFor expects: the file is analysed without this module.
+            Assert.True(refusal is null or InvalidOperationException or ArgumentException,
+                $"round {round}: {refusal}");
         }
     }
 }

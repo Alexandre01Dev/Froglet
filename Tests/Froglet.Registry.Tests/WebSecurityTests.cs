@@ -477,15 +477,15 @@ public sealed partial class WebSecurityTests
     }
 
     [Fact]
-    public void BlobKeysNeverBecomePaths()
+    public async Task BlobKeysNeverBecomePaths()
     {
         foreach (string key in new[] { "../x", "a/../b", "/abs", "a//b", "a\\b", "", ".", "a/./b", "a b", "a\0b", new string('a', 600) })
             Assert.False(BlobKeys.IsValid(key), key);
         Assert.True(BlobKeys.IsValid("v1/packages/json/1.0.0+build.zip"));
         string root = Path.Combine(Path.GetTempPath(), "blobs-" + Guid.NewGuid().ToString("N"));
         FileBlobStore store = new(root);
-        Assert.ThrowsAsync<ArgumentException>(() => store.PutAsync("../escape", [1], "x", BlobCache.Private)).GetAwaiter().GetResult();
-        store.PutAsync("docs/a/1.0.0/index.html", [1], "x", BlobCache.Private).GetAwaiter().GetResult();
+        await Assert.ThrowsAsync<ArgumentException>(() => store.PutAsync("../escape", [1], "x", BlobCache.Private));
+        await store.PutAsync("docs/a/1.0.0/index.html", [1], "x", BlobCache.Private);
         string[] files = Directory.GetFiles(root, "*", SearchOption.AllDirectories);
         Assert.Single(files);
         Assert.Matches("[0-9a-f]{64}\\.blob$", files[0]); // stored under the hash of its key, never under the key
