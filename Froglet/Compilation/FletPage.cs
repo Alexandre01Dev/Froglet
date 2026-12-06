@@ -102,6 +102,13 @@ public static class FletPage
     }
 
     /// <summary>
+    /// The title of an application's generated page: the manifest's <c>app title</c>, else <paramref name="fallback"/>
+    /// (the application file's name without its extension).
+    /// </summary>
+    public static string TitleOf(ProjectSystem.FletProjectManifest? manifest, string fallback) =>
+        manifest?.Platforms.Setting("app", "title") is [_, ..] title ? string.Join(" ", title) : fallback;
+
+    /// <summary>
     /// The page of an application that has none: its style sheets, its templates, and its script, which mounts the
     /// root component in the body when it starts.
     /// </summary>

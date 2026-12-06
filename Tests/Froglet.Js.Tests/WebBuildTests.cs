@@ -479,6 +479,58 @@ public sealed class WebBuildTests
 
     // ───────────────────────────── the site and the page runtime ─────────────────────────────
 
+    /// <summary>
+    /// An application's generated page is titled after the project's <c>app title</c>, its theme colours from
+    /// <c>app theme-color</c>; without a manifest, after its file.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Site_TitlesTheApplicationsPageAfterTheProjectsAppTitle(bool manifest)
+    {
+        string site = Directory.CreateTempSubdirectory("froglet-web-title-").FullName;
+        string output = site + "-web";
+        try
+        {
+            if (manifest)
+            {
+                File.WriteAllText(Path.Combine(site, "project.pad"), """
+                    project shop {
+                        include std
+                        app {
+                            title            = "Card & Shop"
+                            theme-color      = "#ffffff"
+                            theme-color-dark = "#1c1f26"
+                        }
+                    }
+                    """);
+            }
+            File.WriteAllText(Path.Combine(site, "shop.fletx"), """
+                include std.dom;
+                export fun App(): Node { return <p>cards</p>; }
+                """);
+            FletWebSiteResult built = FletWebSite.Build(site, output);
+            Assert.True(built.Success, string.Join("\n", built.Diagnostics));
+            string page = File.ReadAllText(Path.Combine(output, "shop.html"));
+            if (manifest)
+            {
+                Assert.Contains("<title>Card &amp; Shop</title>", page);
+                Assert.Contains("<meta name=\"theme-color\" content=\"#1c1f26\" media=\"(prefers-color-scheme: dark)\">", page);
+            }
+            else
+            {
+                Assert.Contains("<title>shop</title>", page);
+                Assert.DoesNotContain("theme-color", page);
+            }
+        }
+        finally
+        {
+            Directory.Delete(site, recursive: true);
+            if (Directory.Exists(output))
+                Directory.Delete(output, recursive: true);
+        }
+    }
+
     [Fact]
     public void Site_RewritesTheScriptTagAndKeepsOnlyTheRuntimePartsTheLogicNames()
     {
