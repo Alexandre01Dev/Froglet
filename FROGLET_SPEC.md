@@ -2961,7 +2961,20 @@ Imports and exports are allowed only at module scope. The compiler resolves the 
 missing or private symbols, and emits one linked bytecode module. Calls use function or native descriptor IDs, so
 imports add no dynamic lookup to the frame loop. Every instruction retains its source-file index for diagnostics.
 
-Grouped imports name several symbols between braces. Wildcard imports expose every exported source function, event
+Grouped imports name several symbols between braces, separated by commas. As in a list literal, a line break may
+follow the `{`, each name and each comma, and a trailing comma is accepted, so a long list can take one name per
+line:
+
+```flet
+import std.actors.{
+    ActorRef,
+    Supervisor,
+    spawn,
+};
+```
+
+An empty group is `FLET1105`; two names without a comma between them, on one line or two, are a syntax error
+(`FLET1103`). Wildcard imports expose every exported source function, event
 contract, class, struct, or interface, or every registered native function in a module. Expansion happens during
 compilation, and conflicting local names produce `FLET1308` instead of silently shadowing one another.
 

@@ -372,6 +372,8 @@ export class Parser {
         SyntaxToken openBraceToken = this.matchToken(SyntaxKind.OpenBraceToken);
         List<SyntaxToken> importedNames = [];
         List<SyntaxToken> commaTokens = [];
+        // Like a list literal: a line break may follow '{', each name and each ',', so a long list takes one name per line.
+        this.skipLineBreaks();
         if (this.current().kind == SyntaxKind.CloseBraceToken) {
             this.diagnostics.report(
                 "FLET1105",
@@ -381,10 +383,12 @@ export class Parser {
         } else {
             while (this.current().kind != SyntaxKind.CloseBraceToken && this.current().kind != SyntaxKind.EndOfFileToken) {
                 importedNames.add(this.matchToken(SyntaxKind.IdentifierToken));
+                this.skipLineBreaks();
                 if (this.current().kind != SyntaxKind.CommaToken) {
                     break;
                 }
                 commaTokens.add(this.nextToken());
+                this.skipLineBreaks();
             }
         }
 

@@ -36,6 +36,7 @@ public sealed class FletSelfHostParityTests
         { "unterminated-comment", "var x = 1;\n/* unterminated comment" },
         { "missing-separator", "var a = 1 var b = 2" },
         { "empty-grouped-import", "import a.b.{};\nimport c.{d, e};\nimport f.*;" },
+        { "multiline-grouped-import", "import a.b.{\n    c,\n    d,\n};\nimport e.{f\n  , g};\nimport h.{\r\n\r\n};\nimport i.{\n  j\n  k\n};\nimport l.{\n  m," },
         { "class-member-errors", "class A { 1 + 2; fun f() {} var x = 3 }" },
         { "record-keyword-field", "record R { on: Int, x: Int y: String }" },
         { "enum-errors", "enum E { A(Int, String), B C, fun }" },
