@@ -5,10 +5,10 @@ for (vote in votes) {
 }
 var winner: String = ""
 var most: Int = 0
-for (colour in counts) {
-    print(colour, counts[colour])
-    if (counts[colour] > most) {
-        most = counts[colour]
+for (colour, count in counts) {
+    print(colour, count)
+    if (count > most) {
+        most = count
         winner = colour
     }
 }

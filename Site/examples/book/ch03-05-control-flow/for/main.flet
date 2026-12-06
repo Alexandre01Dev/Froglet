@@ -14,5 +14,8 @@ for (word in ["frog", "toad"]) {    // the elements of a list, in order
 }
 var ages = {frog: 3, toad: 5}
 for (name in ages) {                // the keys of a map, in insertion order
-    print(name, ages[name])
+    print("key", name)
+}
+for (name, age in ages) {           // two names: each key and its value
+    print(name, age)
 }

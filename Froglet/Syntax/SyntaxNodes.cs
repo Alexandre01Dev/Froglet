@@ -413,7 +413,9 @@ public sealed class ForStatementSyntax(
     ExpressionSyntax collection,
     SyntaxToken closeParenthesisToken,
     BlockStatementSyntax body,
-    SyntaxToken? awaitKeyword = null) : StatementSyntax
+    SyntaxToken? awaitKeyword = null,
+    SyntaxToken? commaToken = null,
+    SyntaxToken? valueIdentifier = null) : StatementSyntax
 {
     public override SyntaxKind Kind => SyntaxKind.ForStatement;
 
@@ -428,6 +430,15 @@ public sealed class ForStatementSyntax(
     public SyntaxToken OpenParenthesisToken { get; } = openParenthesisToken;
 
     public SyntaxToken Identifier { get; } = identifier;
+
+    /// <summary>The comma of <c>for (key, value in map)</c>; null when the loop names one variable.</summary>
+    public SyntaxToken? CommaToken { get; } = commaToken;
+
+    /// <summary>
+    /// The second name of <c>for (key, value in map)</c>, bound to each entry's value while <see cref="Identifier"/>
+    /// is bound to its key; null when the loop names one variable.
+    /// </summary>
+    public SyntaxToken? ValueIdentifier { get; } = valueIdentifier;
 
     public SyntaxToken InKeyword { get; } = inKeyword;
 

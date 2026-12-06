@@ -1070,6 +1070,15 @@ internal sealed partial class TypedBytecodeLowerer(
                 }
                 state.Stack.Add(GetIteratedType(iteratedType));
                 break;
+            case OpCode.GetIterationValue:
+                // As GetIterationItem, the value of the entry instead of its key.
+                if (!TryPopMany(function, instruction, state, 2, out failureReason) ||
+                    !TryPopDynamic(function, instruction, state, out IlValueType mapType, out failureReason))
+                {
+                    return false;
+                }
+                state.Stack.Add(GetIterationValueType(mapType));
+                break;
             case OpCode.CheckRangeStep:
                 if (!TryPeek(function, instruction, state, out IlValueType rangeStep, out failureReason))
                     return false;
@@ -2248,6 +2257,17 @@ internal sealed partial class TypedBytecodeLowerer(
         }
         return GetIndexedType(receiverType);
     }
+
+    /// <summary>
+    /// What the value of <c>for (key, value in map)</c> binds: what <c>map[key]</c> gives, for a receiver typed as
+    /// a map; dynamic for anything else, which the operation itself checks.
+    /// </summary>
+    private IlValueType GetIterationValueType(IlValueType receiverType) =>
+        receiverType.DynamicTypeName is { } receiver &&
+        (FletTypeFacts.TryGetMapTypes(receiver, out _, out _) ||
+         FletTypeFacts.TryGetKeyedCollectionType(receiver, out _, out _, out _))
+            ? GetIndexedType(receiverType)
+            : IlValueType.Dynamic;
 
     private static IlValueType InferCommonDynamicType(IEnumerable<IlValueType> types)
     {

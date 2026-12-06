@@ -684,6 +684,15 @@
       "il": "match"
     },
     {
+      "id": "for-key-value",
+      "path": "programs/for-key-value.flet",
+      "entry": "script",
+      "expected": "expected/for-key-value.out",
+      "source": "feat/for-key-value: for (key, value in map) over Map, SortedMap, PersistentMap and a literal; FLET2504",
+      "il": "match",
+      "expectedErrorCode": "FLET2504"
+    },
+    {
       "id": "collections-slot-map",
       "path": "programs/collections-slot-map.flet",
       "entry": "script",

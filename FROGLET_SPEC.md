@@ -1006,9 +1006,12 @@ growing operation (`add`, `pushFront`, `pushBack`, `push`) remain forbidden ther
 persistent collection's reads, iteration, and an empty one declared without an initializer are allowed. A sorted
 collection's `add`, `set`, `map[key] = value` and `range` may allocate and are forbidden; its `contains`,
 `containsKey`, `get`, `first`, `last`, `floor`, `ceiling`, `length` and iteration are allowed. The reference implementation supports allocation-free iteration with
-`for (item in list)`, `for (key in map)`, `for (value in set)`, and `for (item in deque)`. Maps yield keys and Sets
-values in insertion order. A collection is evaluated once before iteration, and structural or value mutation during
-iteration produces `FLET2504`.
+`for (item in list)`, `for (key in map)`, `for (key, value in map)`, `for (value in set)`, and `for (item in deque)`.
+Maps yield keys and Sets values in insertion order; `for (key, value in map)` yields each entry's key and value
+together, in the same order, reading the value at the entry's position rather than looking the key up again. A
+SortedMap yields its entries in key order and a PersistentMap in its own order, with one name or two. A collection is
+evaluated once before iteration, and structural or value mutation during iteration produces `FLET2504`, with one name
+or two.
 
 ## 9. Control Flow
 
@@ -1034,7 +1037,20 @@ for (i in 10..0 step -2) {
     print(i);
 }
 
+for (name, score in scores) {
+    print(name, score);
+}
+
 ```
+
+A `for` over a Map, SortedMap or PersistentMap may name two variables, `for (key, value in map)`: the first takes
+each entry's key and the second its value, typed from `Map<K, V>` (and from `SortedMap<K, V>` and
+`PersistentMap<K, V>`). Both names are local to the body, as the single name is. The loop allocates nothing per step,
+so it is allowed in real-time code, and a change to the map in the body stops it with `FLET2504` as the one-name form
+does. Anything that yields one item per step names one variable: two names over a List, Set, Deque, SortedSet,
+PersistentList, an integer range or a `for await` source, or the same name twice (`for (k, k in map)`), are
+`FLET1473`. An untyped `Map` or `Any` is accepted and checked at run time: a value that is not a map stops the loop
+with `FLET2503`.
 
 A conditional can also be used as a value:
 

@@ -139,6 +139,8 @@ internal sealed partial class CFunctionEmitter
                 return TryEmitCollectionIteration(index, instruction, state, depth, layout!, out reason);
             case OpCode.GetIterationItem when TryGetCollectionAt(state, depth - 3, out CValueModel.CollectionLayout? layout):
                 return TryEmitCollectionIteration(index, instruction, state, depth, layout!, out reason);
+            case OpCode.GetIterationValue when TryGetCollectionAt(state, depth - 3, out CValueModel.CollectionLayout? layout):
+                return TryEmitCollectionIteration(index, instruction, state, depth, layout!, out reason);
 
             default:
                 return null;
@@ -778,6 +780,13 @@ internal sealed partial class CFunctionEmitter
             reason = UnsupportedCollection("iterating over a PriorityQueue, which is not iterable");
             return false;
         }
+        bool readsValue = instruction.OpCode == OpCode.GetIterationValue;
+        if (readsValue && !layout.IsSortedMap && !layout.IsPersistentMap)
+        {
+            // The compiler names a value only over a map (FLET1473); the virtual machine fails with FLET2503.
+            reason = UnsupportedCollection($"the values of a '{layout.TypeName}', which has none");
+            return false;
+        }
         if (!TryPeek(state, collectionDepth, out string? collection, out reason))
             return false;
         string cell = CellOf(collection!, layout);
@@ -820,7 +829,18 @@ internal sealed partial class CFunctionEmitter
         string slot = EmitCountedSlot(index, CountOf(pinned, layout), position!, "FROGLET_ITERATION_INDEX",
             "Collection bytecode contains an invalid iteration index.");
         if (layout.IsPersistent)
-            return TryEmitPersistentIterationItem(index, collectionDepth, pinned, slot, layout, out reason);
+            return TryEmitPersistentIterationItem(index, collectionDepth, pinned, slot, layout, readsValue, out reason);
+        if (layout.IsSorted && readsValue)
+        {
+            // The value beside the key just read at this position: the cursor is already on it.
+            CValueModel.MapLayout sortedEntries = layout.Keys!;
+            string value = DeclareAddress(index);
+            _body.Append("    ").Append(value).Append(" = froglet_sorted_value_at(").Append(pinned).Append(", &")
+                .Append(layout.DefinitionName).Append(", ").Append(slot).AppendLine(");");
+            ForgetSlot(collectionDepth);
+            return TryStore(index, collectionDepth, ValueAt(value, sortedEntries), sortedEntries.ValueType,
+                owned: false, out reason);
+        }
         if (layout.IsSorted)
         {
             // In key order, through the tree's cursor: O(1) a step for a loop that reads positions in order.

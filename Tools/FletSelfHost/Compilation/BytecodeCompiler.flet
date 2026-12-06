@@ -2591,6 +2591,8 @@ export class BytecodeCompiler {
         String collectionItemType = iterableItemType ?? FletTypeFacts.any;
         if (runtimeCollectionType != FletTypeFacts.any && runtimeCollectionType != FletTypeFacts.list && runtimeCollectionType != FletTypeFacts.map && !isIterableElementCollection) {
             this.report("FLET1219", "Cannot iterate over '${collectionType}'. A for-in collection must be a List, Map, Set or Deque.", forStatement.collection.span());
+        } else if (forStatement.valueIdentifier != null && BytecodeCompiler.tryGetIterationValueType(collectionType) == null) {
+            this.reportTwoNamesOverItems(collectionType, forStatement.collection.span());
         }
 
         VariableSymbol collection = this.allocateTemporary("collection", collectionType);
@@ -2641,6 +2643,21 @@ export class BytecodeCompiler {
         this.emitCopyIfStruct(itemType, forStatement.identifier.span());
         this.reserveFreshLoopCell(item, forStatement.identifier.span(), includeGlobal: true);
         this.emitStore(item, forStatement.identifier.span());
+        SyntaxToken? valueIdentifier = forStatement.valueIdentifier;
+        if (valueIdentifier != null) {
+            // for (key, value in map): the entry's value is read at the same position, against the same version,
+            // without looking the key up again.
+            String valueType = BytecodeCompiler.tryGetIterationValueType(collectionType) ?? FletTypeFacts.any;
+            VariableSymbol value = this.allocateTemporary("value", valueType);
+            loopScope[valueIdentifier.text] = value;
+            this.emitLoad(collection, forStatement.collection.span());
+            this.emitLoad(index, valueIdentifier.span());
+            this.emitLoad(version, forStatement.collection.span());
+            this.emitOp(OpCode.GetIterationValue, valueIdentifier.span());
+            this.emitCopyIfStruct(valueType, valueIdentifier.span());
+            this.reserveFreshLoopCell(value, valueIdentifier.span(), includeGlobal: true);
+            this.emitStore(value, valueIdentifier.span());
+        }
         this.compileBlockStatement(forStatement.body);
         this.popScope();
         this.deferredScopes.removeAt(this.deferredScopes.length - 1);
@@ -7063,6 +7080,9 @@ export class BytecodeCompiler {
             if (item.part == LoweredIterationPart.Item) {
                 return this.getIterationItemType(this.getLoweredSymbolType(item.collectionName));
             }
+            if (item.part == LoweredIterationPart.Value) {
+                return BytecodeCompiler.tryGetIterationValueType(this.getLoweredSymbolType(item.collectionName)) ?? FletTypeFacts.any;
+            }
             return FletTypeFacts.int;
         }
         if (expression is LoweredRangeValueExpressionSyntax) {
@@ -7302,6 +7322,19 @@ export class BytecodeCompiler {
             this.emitLoad(collection, node.collectionSpan);
             this.emitLoad(this.lookupLoweredName(node.versionName as String), node.collectionSpan);
             this.emitOp(OpCode.GetIterationCount, node.collectionSpan);
+        } else if (node.part == LoweredIterationPart.Value) {
+            // FLET1473 unless the collection is a map; one that is not iterable at all has its FLET1219.
+            String runtimeCollectionType = FletTypeFacts.getRuntimeTypeName(collectionType);
+            Bool iterable = runtimeCollectionType == FletTypeFacts.any || runtimeCollectionType == FletTypeFacts.list ||
+                runtimeCollectionType == FletTypeFacts.map || BytecodeCompiler.isIterableElementCollection(collectionType) != null;
+            if (iterable && BytecodeCompiler.tryGetIterationValueType(collectionType) == null) {
+                this.reportTwoNamesOverItems(collectionType, node.collectionSpan);
+            }
+            this.emitLoad(collection, node.collectionSpan);
+            this.emitLoad(this.lookupLoweredName(node.indexName as String), node.identifierSpan);
+            this.emitLoad(this.lookupLoweredName(node.versionName as String), node.collectionSpan);
+            this.emitOp(OpCode.GetIterationValue, node.identifierSpan);
+            this.emitCopyIfStruct(BytecodeCompiler.tryGetIterationValueType(collectionType) ?? FletTypeFacts.any, node.identifierSpan);
         } else {
             this.emitLoad(collection, node.collectionSpan);
             this.emitLoad(this.lookupLoweredName(node.indexName as String), node.identifierSpan);
@@ -8378,6 +8411,26 @@ export class BytecodeCompiler {
     /// returns false (its out is then Any). Sets yield their values in insertion order, Deques front to back,
     /// PersistentLists in order, and PersistentMaps their keys in hash order. A PriorityQueue is not iterable,
     /// because its storage order is not its pop order.
+    /// The type of the value a two-name for-in gives at each step: a Map's, SortedMap's or PersistentMap's value
+    /// type, Any for an untyped map or Any; null when the collection yields one item per step.
+    static fun tryGetIterationValueType(collectionType: String): String? {
+        List<String>? mapTypes = FletTypeFacts.tryGetMapTypes(collectionType);
+        if (mapTypes != null) {
+            return mapTypes[1];
+        }
+        List<String>? keyed = FletTypeFacts.tryGetKeyedCollectionType(collectionType);
+        if (keyed != null) {
+            return keyed[2];
+        }
+        String runtimeType = FletTypeFacts.getRuntimeTypeName(collectionType);
+        return if (runtimeType == FletTypeFacts.any || runtimeType == FletTypeFacts.map) FletTypeFacts.any else null;
+    }
+
+    fun reportTwoNamesOverItems(collectionType: String, span: TextSpan) {
+        this.report("FLET1473", "'${collectionType}' yields one item per step, so its for-in names one variable. Only a Map, SortedMap " +
+            "or PersistentMap yields a key and a value: for (key, value in map).", span);
+    }
+
     static fun isIterableElementCollection(collectionType: String): String? {
         List<String>? element = FletTypeFacts.tryGetElementCollectionType(collectionType);
         if (element != null && (element[0] == FletTypeFacts.set || element[0] == FletTypeFacts.deque || element[0] == FletTypeFacts.persistentList ||
@@ -19086,6 +19139,10 @@ class RefAliasLifetimeWalker {
             this.discover(loop.collection, scope);
             RefScope loopScope = RefScope(scope);
             loopScope.declare(RefBinding(loop.identifier.text));
+            SyntaxToken? loopValue = loop.valueIdentifier;
+            if (loopValue != null) {
+                loopScope.declare(RefBinding(loopValue.text));
+            }
             this.discover(loop.body, loopScope);
             return;
         }
@@ -19220,7 +19277,8 @@ class RefAliasFlow {
             return this.loop(whileLoop.condition, whileLoop.body, null, scope, flow);
         }
         if (statement is ForStatementSyntax forLoop) {
-            return this.loop(null, forLoop.body, forLoop.identifier.text, scope, this.expression(forLoop.collection, scope, flow));
+            return this.loop(null, forLoop.body, forLoop.identifier.text, scope, this.expression(forLoop.collection, scope, flow),
+                forLoop.valueIdentifier?.text);
         }
         if (statement is ReturnStatementSyntax returnStatement) {
             ExpressionSyntax? returned = returnStatement.expression;
@@ -19288,7 +19346,7 @@ class RefAliasFlow {
         return current;
     }
 
-    fun loop(condition: ExpressionSyntax?, body: BlockStatementSyntax, loopVariable: String?, scope: RefScope, flow: RefFlow): RefFlow {
+    fun loop(condition: ExpressionSyntax?, body: BlockStatementSyntax, loopVariable: String?, scope: RefScope, flow: RefFlow, valueVariable: String? = null): RefFlow {
         RefFlow entry = flow;
         RefFlow exit = RefFlow.unreachable();
         // The lattice has three heights, so the head state is stable after at most three passes.
@@ -19302,6 +19360,9 @@ class RefAliasFlow {
             RefScope bodyScope = RefScope(scope);
             if (loopVariable != null) {
                 bodyScope.declare(RefBinding(loopVariable as String));
+            }
+            if (valueVariable != null) {
+                bodyScope.declare(RefBinding(valueVariable as String));
             }
             RefFlow bodyExit = this.statement(body, bodyScope, head);
             this.loops.pop();
@@ -20057,7 +20118,7 @@ class MoveFlow {
             MoveState afterCollection = this.expression(forLoop.collection, scope, state, MoveUse.Inspect);
             // `for await` over a WorkerChannel receives each item: it crossed by move, or is immutable.
             Bool freshItems = forLoop.awaitKeyword != null && this.compiler.forAwaitChannelStarts.containsKey(forLoop.collection.span().start);
-            return this.loop(null, forLoop.body, forLoop.identifier.text, scope, afterCollection, freshItems);
+            return this.loop(null, forLoop.body, forLoop.identifier.text, scope, afterCollection, freshItems, forLoop.valueIdentifier?.text);
         }
         if (statement is ReturnStatementSyntax returnStatement) {
             ExpressionSyntax? returned = returnStatement.expression;
@@ -20141,7 +20202,7 @@ class MoveFlow {
         return state.with(binding, MoveFact(null, origin));
     }
 
-    fun loop(condition: ExpressionSyntax?, body: BlockStatementSyntax, loopVariable: String?, scope: MoveScope, state: MoveState, freshItems: Bool): MoveState {
+    fun loop(condition: ExpressionSyntax?, body: BlockStatementSyntax, loopVariable: String?, scope: MoveScope, state: MoveState, freshItems: Bool, valueVariable: String? = null): MoveState {
         MoveState entry = state;
         MoveState exit = MoveState.unreachable();
         for (pass in 0..8) {
@@ -20160,6 +20221,12 @@ class MoveFlow {
                     why = "it is an element of the collection the loop reads, which still holds it";
                 }
                 head = head.with(item, MoveFact(null, why));
+            }
+            if (valueVariable != null) {
+                // for (key, value in map): the value stays in the map as the key does.
+                MoveBinding value = MoveBinding(valueVariable, MoveBindingKind.Local);
+                bodyScope.declare(value);
+                head = head.with(value, MoveFact(null, "it is a value of the map the loop reads, which still holds it"));
             }
             MoveState bodyExit = this.statement(body, bodyScope, head);
             this.loops.pop();
@@ -20461,6 +20528,10 @@ class MoveFlow {
                 declaredInside.add(variable.identifier.text);
             } else if (node is ForStatementSyntax forLoop) {
                 declaredInside.add(forLoop.identifier.text);
+                SyntaxToken? loopValue = forLoop.valueIdentifier;
+                if (loopValue != null) {
+                    declaredInside.add(loopValue.text);
+                }
             }
         }
         for (node in function.descendantsAndSelf()) {

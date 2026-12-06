@@ -770,7 +770,7 @@ export class FunctionWalker {
             } else if (node is ParameterSyntax parameter) {
                 interferes = !member && parameter.identifier.text == field;
             } else if (node is ForStatementSyntax loop) {
-                interferes = !member && loop.identifier.text == field;
+                interferes = !member && (loop.identifier.text == field || loop.valueIdentifier?.text == field);
             } else if (node is MatchBindingPatternSyntax binding) {
                 interferes = !member && binding.identifier.text == field;
             } else if (node is TypePatternSyntax pattern) {
@@ -811,6 +811,10 @@ export class FunctionWalker {
             this.expression(forLoop.collection);
             Set<String> loopScope = Set<String>();
             loopScope.add(forLoop.identifier.text);
+            SyntaxToken? loopValue = forLoop.valueIdentifier;
+            if (loopValue != null) {
+                loopScope.add(loopValue.text);
+            }
             this.scopes.add(loopScope);
             this.statement(forLoop.body);
             this.scopes.pop();

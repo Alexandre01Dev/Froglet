@@ -1522,6 +1522,7 @@ public sealed partial class FletVirtualMachine
             case OpCode.CreateCollection:
             case OpCode.SliceList:
             case OpCode.GetIterationVersion:
+            case OpCode.GetIterationValue:
             case OpCode.CheckRangeStep:
             case OpCode.GetNativeProperty:
             case OpCode.CallNativeMethod:
@@ -2307,6 +2308,8 @@ public sealed partial class FletVirtualMachine
                 return ExecuteGetIterationCount(instruction);
             case OpCode.GetIterationItem:
                 return ExecuteGetIterationItem(instruction);
+            case OpCode.GetIterationValue:
+                return ExecuteGetIterationValue(instruction);
             case OpCode.CheckRangeStep:
                 return ExecuteCheckRangeStep(instruction);
             case OpCode.GetNativeProperty:

@@ -790,6 +790,25 @@ public static class IlDynamicOperations
         };
     }
 
+    /// <summary>The value half of <c>for (key, value in map)</c>: the virtual machine's GetIterationValue.</summary>
+    public static FletValue GetIterationValue(FletValue collection, long index, long expectedVersion)
+    {
+        if (collection.Kind is not (FletValueKind.Map or FletValueKind.SortedMap or FletValueKind.PersistentMap))
+        {
+            throw new InvalidOperationException(
+                $"FLET2503: Type '{FletTypeFacts.GetTypeName(collection)}' has no values to iterate: " +
+                "for (key, value in …) takes a Map, SortedMap or PersistentMap.");
+        }
+        ValidateIterationVersion(collection, expectedVersion, out int count);
+        int normalized = GetListIndex(FletValue.FromInteger(index), count);
+        return collection.Kind switch
+        {
+            FletValueKind.Map => collection.AsMap().GetValueAt(normalized),
+            FletValueKind.SortedMap => collection.AsSortedMap().GetValueAt(normalized),
+            _ => collection.AsPersistentMap().GetValueAt(normalized)
+        };
+    }
+
     public static long CheckRangeStep(long step)
     {
         if (step == 0)

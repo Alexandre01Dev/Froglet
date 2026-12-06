@@ -4,6 +4,6 @@ ages["tom"] = 1
 print(ages, ages.length, ages["max"])
 print("get: ${ages.get("max")}, missing: ${ages.get("newt")}, with a fallback: ${ages.get("newt", 0)}")
 print(ages.containsKey("lily"), ages.remove("lily"), ages.remove("lily"), ages)
-for (name in ages) {
-    print(name, ages[name])
+for (name, age in ages) {
+    print(name, age)
 }

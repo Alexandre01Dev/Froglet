@@ -124,7 +124,7 @@ internal sealed partial class CFunctionEmitter
             OpCode.NotEqual or OpCode.Less or OpCode.LessOrEqual or OpCode.Greater or OpCode.GreaterOrEqual or
             OpCode.GetIndex or OpCode.CreateIndexReference or OpCode.StoreReference or OpCode.StoreReferenceDiscard or
             OpCode.GetIterationCount => 2,
-        OpCode.SetIndex or OpCode.GetIterationItem => 3,
+        OpCode.SetIndex or OpCode.GetIterationItem or OpCode.GetIterationValue => 3,
         OpCode.CallNativeMethod => instruction.Operand2 + 1,
         OpCode.CallNative => instruction.Operand2,
         OpCode.CreateList => instruction.Operand,

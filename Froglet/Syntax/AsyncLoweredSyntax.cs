@@ -113,7 +113,10 @@ internal enum LoweredIterationPart
     Count,
 
     /// <summary>The item at the index, typed like the loop variable of an ordinary loop.</summary>
-    Item
+    Item,
+
+    /// <summary>The value of the map entry at the index: the second name of <c>for (key, value in map)</c>.</summary>
+    Value
 }
 
 /// <summary>One step of a <c>for … in</c> loop that awaits, lowered onto the iteration opcodes.</summary>
@@ -132,7 +135,8 @@ internal sealed class LoweredIterationExpressionSyntax(
     public string? VersionName { get; } = versionName;
     public TextSpan CollectionSpan { get; } = collectionSpan;
     public TextSpan IdentifierSpan { get; } = identifierSpan;
-    public override TextSpan Span => Part == LoweredIterationPart.Item ? IdentifierSpan : CollectionSpan;
+    public override TextSpan Span =>
+        Part is LoweredIterationPart.Item or LoweredIterationPart.Value ? IdentifierSpan : CollectionSpan;
 }
 
 /// <summary>

@@ -732,6 +732,12 @@ export class Parser {
         SyntaxToken? awaitKeyword = if (this.isForAwaitStart()) this.nextToken() else null;
         SyntaxToken openParenthesis = this.matchToken(SyntaxKind.OpenParenthesisToken);
         SyntaxToken identifier = this.matchToken(SyntaxKind.IdentifierToken);
+        SyntaxToken? commaToken = null;
+        SyntaxToken? valueIdentifier = null;
+        if (this.current().kind == SyntaxKind.CommaToken) {
+            commaToken = this.nextToken();
+            valueIdentifier = this.matchToken(SyntaxKind.IdentifierToken);
+        }
         SyntaxToken inKeyword = this.matchToken(SyntaxKind.InKeyword);
         ExpressionSyntax collection = this.parseHeaderExpression();
         if (this.current().kind == SyntaxKind.DotDotToken) {
@@ -745,6 +751,9 @@ export class Parser {
             }
             collection = RangeExpressionSyntax(collection, dotDotToken, end, stepToken, step);
         }
+        if (valueIdentifier != null) {
+            this.validateKeyValueLoop(awaitKeyword, identifier, valueIdentifier, collection);
+        }
         SyntaxToken closeParenthesis = this.matchToken(SyntaxKind.CloseParenthesisToken);
         this.skipSeparators();
         BlockStatementSyntax body = this.parseRequiredBlock("for");
@@ -756,7 +765,27 @@ export class Parser {
             collection,
             closeParenthesis,
             body,
-            awaitKeyword);
+            awaitKeyword,
+            commaToken,
+            valueIdentifier);
+    }
+
+    /// Two names over what yields one item per step: a `for await` source or a range. The parser knows these from
+    /// the syntax alone; the compiler reports a collection whose type yields one item (a List, a Set).
+    fun validateKeyValueLoop(awaitKeyword: SyntaxToken?, identifier: SyntaxToken, valueIdentifier: SyntaxToken, collection: ExpressionSyntax) {
+        if (awaitKeyword != null) {
+            this.diagnostics.report("FLET1473",
+                "'for await' yields one item per step, so it names one variable: for await (item in source).",
+                this.source, awaitKeyword.span());
+        } else if (collection is RangeExpressionSyntax) {
+            this.diagnostics.report("FLET1473",
+                "A range yields one Int per step, so its for-in names one variable: for (i in start..end).",
+                this.source, collection.span());
+        } else if (valueIdentifier.text.length > 0 && valueIdentifier.text == identifier.text) {
+            this.diagnostics.report("FLET1473",
+                "The key and the value of a for-in need two names; '${identifier.text}' names both.",
+                this.source, valueIdentifier.span());
+        }
     }
 
     fun parseBreakStatement(): BreakStatementSyntax {

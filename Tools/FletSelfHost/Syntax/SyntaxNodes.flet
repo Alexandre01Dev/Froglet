@@ -537,15 +537,21 @@ export class ForStatementSyntax extends StatementSyntax {
     var forKeyword: SyntaxToken;
     var openParenthesisToken: SyntaxToken;
     var identifier: SyntaxToken;
+    /// The comma of `for (key, value in map)`; null when the loop names one variable.
+    var commaToken: SyntaxToken?;
+    /// The second name of `for (key, value in map)`, given each entry's value; null when the loop names one variable.
+    var valueIdentifier: SyntaxToken?;
     var inKeyword: SyntaxToken;
     var collection: ExpressionSyntax;
     var closeParenthesisToken: SyntaxToken;
     var body: BlockStatementSyntax;
 
-    init(forKeyword: SyntaxToken, openParenthesisToken: SyntaxToken, identifier: SyntaxToken, inKeyword: SyntaxToken, collection: ExpressionSyntax, closeParenthesisToken: SyntaxToken, body: BlockStatementSyntax, awaitKeyword: SyntaxToken? = null) {
+    init(forKeyword: SyntaxToken, openParenthesisToken: SyntaxToken, identifier: SyntaxToken, inKeyword: SyntaxToken, collection: ExpressionSyntax, closeParenthesisToken: SyntaxToken, body: BlockStatementSyntax, awaitKeyword: SyntaxToken? = null, commaToken: SyntaxToken? = null, valueIdentifier: SyntaxToken? = null) {
         this.forKeyword = forKeyword;
         this.openParenthesisToken = openParenthesisToken;
         this.identifier = identifier;
+        this.commaToken = commaToken;
+        this.valueIdentifier = valueIdentifier;
         this.inKeyword = inKeyword;
         this.collection = collection;
         this.closeParenthesisToken = closeParenthesisToken;
@@ -560,7 +566,7 @@ export class ForStatementSyntax extends StatementSyntax {
     }
 
     override fun properties(): List<SyntaxProperty> {
-        return [property("AwaitKeyword", this.awaitKeyword), property("ForKeyword", this.forKeyword), property("OpenParenthesisToken", this.openParenthesisToken), property("Identifier", this.identifier), property("InKeyword", this.inKeyword), property("Collection", this.collection), property("CloseParenthesisToken", this.closeParenthesisToken), property("Body", this.body)];
+        return [property("AwaitKeyword", this.awaitKeyword), property("ForKeyword", this.forKeyword), property("OpenParenthesisToken", this.openParenthesisToken), property("Identifier", this.identifier), property("CommaToken", this.commaToken), property("ValueIdentifier", this.valueIdentifier), property("InKeyword", this.inKeyword), property("Collection", this.collection), property("CloseParenthesisToken", this.closeParenthesisToken), property("Body", this.body)];
     }
 }
 
@@ -1854,7 +1860,7 @@ export class LoweredFutureCreationExpressionSyntax extends ExpressionSyntax {
     override fun span(): TextSpan { return this.spanValue; }
 }
 
-export enum LoweredIterationPart { Version, Count, Item }
+export enum LoweredIterationPart { Version, Count, Item, Value }
 
 export class LoweredIterationExpressionSyntax extends ExpressionSyntax {
     var part: LoweredIterationPart;
@@ -1876,7 +1882,7 @@ export class LoweredIterationExpressionSyntax extends ExpressionSyntax {
     override fun kind(): SyntaxKind { return SyntaxKind.LoweredAsyncNode; }
 
     override fun span(): TextSpan {
-        return if (this.part == LoweredIterationPart.Item) this.identifierSpan else this.collectionSpan;
+        return if (this.part == LoweredIterationPart.Item || this.part == LoweredIterationPart.Value) this.identifierSpan else this.collectionSpan;
     }
 
     override fun properties(): List<SyntaxProperty> {

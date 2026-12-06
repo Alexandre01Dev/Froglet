@@ -704,6 +704,9 @@ internal sealed class JsFunctionEmitter
             case OpCode.GetIterationItem:
                 Push(Call(_context.Use("ii") + "(" + Args(PopMany(3)) + ")"));
                 break;
+            case OpCode.GetIterationValue:
+                Push(Call(_context.Use("iw") + "(" + Args(PopMany(3)) + ")"));
+                break;
             case OpCode.CheckRangeStep:
                 Push(Call(_context.Use("rs") + "(" + Pop().Code + ")"));
                 break;

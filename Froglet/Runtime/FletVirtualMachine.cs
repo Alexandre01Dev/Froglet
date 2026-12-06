@@ -588,6 +588,13 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
                             throw new FletVmErrorException(error);
                         }
                         break;
+                    case OpCode.GetIterationValue:
+                        error = ExecuteGetIterationValue(instruction);
+                        if (error is not null)
+                        {
+                            throw new FletVmErrorException(error);
+                        }
+                        break;
                     case OpCode.CheckRangeStep:
                         error = ExecuteCheckRangeStep(instruction);
                         if (error is not null)
@@ -2014,6 +2021,38 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
             _ => collection.AsDeque()[index]
         };
         Push(item);
+        return null;
+    }
+
+    // for (key, value in map): the value of the entry GetIterationItem read the key of, at the same index and
+    // against the same version. The compiler emits it only over maps, or a value whose type it does not know.
+    private FletRuntimeError? ExecuteGetIterationValue(Instruction instruction)
+    {
+        FletValue expectedVersion = Pop();
+        FletValue indexValue = Pop();
+        FletValue collection = Pop();
+        if (collection.Kind is not (FletValueKind.Map or FletValueKind.SortedMap or FletValueKind.PersistentMap))
+        {
+            return Error(
+                "FLET2503",
+                $"Type '{FletTypeFacts.GetTypeName(collection)}' has no values to iterate: for (key, value in …) " +
+                "takes a Map, SortedMap or PersistentMap.",
+                instruction.Span);
+        }
+        FletRuntimeError? error = ValidateIterationVersion(collection, expectedVersion, instruction, out int count);
+        if (error is not null)
+            return error;
+        if (!TryGetListIndex(indexValue, count, out int index))
+        {
+            return Error("FLET9022", "Collection bytecode contains an invalid iteration index.", instruction.Span);
+        }
+
+        Push(collection.Kind switch
+        {
+            FletValueKind.Map => collection.AsMap().GetValueAt(index),
+            FletValueKind.SortedMap => collection.AsSortedMap().GetValueAt(index),
+            _ => collection.AsPersistentMap().GetValueAt(index)
+        });
         return null;
     }
 

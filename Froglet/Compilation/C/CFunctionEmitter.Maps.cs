@@ -328,6 +328,7 @@ internal sealed partial class CFunctionEmitter
             case OpCode.GetIterationVersion when TryGetMapAt(state, depth - 1, out CValueModel.MapLayout? _):
             case OpCode.GetIterationCount when TryGetMapAt(state, depth - 2, out CValueModel.MapLayout? _):
             case OpCode.GetIterationItem when TryGetMapAt(state, depth - 3, out CValueModel.MapLayout? _):
+            case OpCode.GetIterationValue when TryGetMapAt(state, depth - 3, out CValueModel.MapLayout? _):
                 return TryEmitMapIteration(index, instruction, state, depth, out reason);
 
             case OpCode.GetNativeProperty when TryGetMapAt(state, depth - 1, out CValueModel.MapLayout? _):
@@ -506,6 +507,12 @@ internal sealed partial class CFunctionEmitter
         _body.Append("    ").Append(slot).Append(" = froglet_map_iteration_slot(").Append(MapOf(map!)).Append(", ")
             .Append(slot).AppendLine(");");
         ForgetSlot(mapDepth);
+        // for (key, value in map): the value of the entry at the same position, read in place.
+        if (instruction.OpCode == OpCode.GetIterationValue)
+        {
+            return TryStore(index, mapDepth, $"{Entries(map!, layout!)}[{slot}].value", layout!.ValueType,
+                owned: false, out reason);
+        }
         return TryStore(index, mapDepth, $"{Entries(map!, layout!)}[{slot}].key", layout!.KeyType, owned: false,
             out reason);
     }

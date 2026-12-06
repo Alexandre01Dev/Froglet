@@ -80,5 +80,6 @@ export enum OpCode {
     CompleteFuture,
     CompletedFuture,
     FutureThen,
-    CastType
+    CastType,
+    GetIterationValue
 }

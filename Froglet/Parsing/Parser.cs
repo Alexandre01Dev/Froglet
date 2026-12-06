@@ -658,6 +658,14 @@ internal sealed partial class Parser
         SyntaxToken? awaitKeyword = IsForAwaitStart() ? NextToken() : null;
         SyntaxToken openParenthesis = MatchToken(SyntaxKind.OpenParenthesisToken);
         SyntaxToken identifier = MatchToken(SyntaxKind.IdentifierToken);
+        // for (key, value in map): the second name is bound to each entry's value.
+        SyntaxToken? commaToken = null;
+        SyntaxToken? valueIdentifier = null;
+        if (Current.Kind == SyntaxKind.CommaToken)
+        {
+            commaToken = NextToken();
+            valueIdentifier = MatchToken(SyntaxKind.IdentifierToken);
+        }
         SyntaxToken inKeyword = MatchToken(SyntaxKind.InKeyword);
         ExpressionSyntax collection = ParseHeaderExpression();
         if (Current.Kind == SyntaxKind.DotDotToken)
@@ -673,6 +681,8 @@ internal sealed partial class Parser
             }
             collection = new RangeExpressionSyntax(collection, dotDotToken, end, stepToken, step);
         }
+        if (valueIdentifier is not null)
+            ValidateKeyValueLoop(awaitKeyword, identifier, valueIdentifier, collection);
         SyntaxToken closeParenthesis = MatchToken(SyntaxKind.CloseParenthesisToken);
         SkipSeparators();
         BlockStatementSyntax body = ParseRequiredBlock("for");
@@ -684,7 +694,37 @@ internal sealed partial class Parser
             collection,
             closeParenthesis,
             body,
-            awaitKeyword);
+            awaitKeyword,
+            commaToken,
+            valueIdentifier);
+    }
+
+    // FLET1473, where the tree alone shows it: two names over a range or a `for await` source, which yield one item
+    // per step, or the same name for the key and the value. Two names over a List or a Set are the compiler's.
+    private void ValidateKeyValueLoop(
+        SyntaxToken? awaitKeyword,
+        SyntaxToken identifier,
+        SyntaxToken valueIdentifier,
+        ExpressionSyntax collection)
+    {
+        if (awaitKeyword is not null)
+        {
+            Diagnostics.Report("FLET1473",
+                "'for await' yields one item per step, so it names one variable: for await (item in source).",
+                _source, awaitKeyword.Span);
+        }
+        else if (collection is RangeExpressionSyntax)
+        {
+            Diagnostics.Report("FLET1473",
+                "A range yields one Int per step, so its for-in names one variable: for (i in start..end).",
+                _source, collection.Span);
+        }
+        else if (valueIdentifier.Text.Length > 0 && valueIdentifier.Text == identifier.Text)
+        {
+            Diagnostics.Report("FLET1473",
+                $"The key and the value of a for-in need two names; '{identifier.Text}' names both.",
+                _source, valueIdentifier.Span);
+        }
     }
 
     private BreakStatementSyntax ParseBreakStatement()

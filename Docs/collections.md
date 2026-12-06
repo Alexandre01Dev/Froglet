@@ -104,7 +104,7 @@ control byte per slot, sixteen compared at once).
 | `remove(key)` | O(1) amortised, expected | no |
 | `clear()` | O(n) | no |
 | `length` | O(1) | yes |
-| `for (key in map)`, in insertion order | O(n); the first step after removals compacts, O(n) once | yes |
+| `for (key in map)`, `for (key, value in map)`, in insertion order | O(n); the first step after removals compacts, O(n) once | yes |
 
 **Memory:** 69 bytes per entry (a 56-byte dense entry plus its index slot, with slack).
 **Choose it** for lookups by key. Keys compare by content for numbers, Strings, records and enums, and by identity for
@@ -182,7 +182,7 @@ iteration.
 | `range(from, to)`: keys from `from` inclusive to `to` exclusive, as a PersistentList | O(log n + k) | no |
 | `clear()` | O(1) | no |
 | `length` | O(1) | yes |
-| `for (key in map)`, `for (value in set)`, ascending | O(n), O(1) per key | yes |
+| `for (key in map)`, `for (key, value in map)`, `for (value in set)`, ascending | O(n), O(1) per key | yes |
 
 **Memory:** 68 bytes per SortedMap entry and 37 per SortedSet element, a quarter fewer than a red-black tree's 88
 (measured against .NET's `SortedDictionary`); keys loaded in ascending order fill their nodes, about 52 bytes.
@@ -250,7 +250,7 @@ An immutable map with structural sharing: a hash array mapped trie in the canoni
 | `PersistentMap(source)` from a Map or PersistentMap | O(n log₃₂ n) | no |
 | `==`, hashing | O(n log₃₂ n), O(n) | yes, but it allocates working memory, as record equality does |
 | `length` | O(1) | yes |
-| `for (key in map)` | O(n); the first iteration of a map value flattens it once | yes; that first iteration allocates once |
+| `for (key in map)`, `for (key, value in map)` | O(n); the first iteration of a map value flattens it once | yes; that first iteration allocates once |
 
 **Memory:** 71 bytes per entry; each `set` allocates the path it copies, about 1.5 KB at a million entries.
 **Choose it** where a PersistentList would be chosen, for keyed data. It iterates in an order fixed by its keys'
