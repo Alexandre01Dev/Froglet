@@ -103,6 +103,13 @@ public sealed class FletProjectManifest
     public static bool IsKnownSetting(string key) => FletProjectManifestLoader.IsBuiltInKeyword(key);
 
     /// <summary>
+    /// The allocator of the project's native builds from <c>allocator auto|malloc|mimalloc</c>;
+    /// <see cref="FletNativeAllocator.Auto"/> without a line (Docs/froglet/memory.md). The command line's
+    /// <c>--malloc</c> and <c>FROGLET_MIMALLOC</c> win over it (<see cref="Froglet.Compilation.C.FletCMimalloc.Choose"/>).
+    /// </summary>
+    public FletNativeAllocator Allocator { get; internal init; } = FletNativeAllocator.Auto;
+
+    /// <summary>
     /// What the manifest says of platforms (FROGLET_SPEC.md §15.4): the <c>platforms</c> line, the application's
     /// <c>capability</c> lines, its <c>app</c> lines and each platform's settings.
     /// </summary>

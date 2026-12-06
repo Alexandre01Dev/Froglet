@@ -133,6 +133,7 @@ public sealed partial class ManifestBlockTests
                 keywords     = ["weather", "game"]
                 registry     = "http://localhost:4873"
                 edition      = strict
+                allocator    = mimalloc
                 capabilities net, ffi
                 upstream { url = "https://sqlite.org/2024/sqlite-amalgamation-3460000.zip", version = "3.46.0" }
 
@@ -176,6 +177,7 @@ public sealed partial class ManifestBlockTests
             keywords     weather game
             registry     http://localhost:4873
             edition strict
+            allocator mimalloc
             capabilities net ffi
             upstream https://sqlite.org/2024/sqlite-amalgamation-3460000.zip 3.46.0
             include std
@@ -213,6 +215,7 @@ public sealed partial class ManifestBlockTests
         Assert.Equal("weather", fromBlock.Package.Name);
         Assert.Equal(["std", "core"], fromBlock.AutoIncludes);
         Assert.Equal(33.4, fromBlock.Blackbox.HitchMs);
+        Assert.Equal(FletNativeAllocator.Mimalloc, fromBlock.Allocator);
         Assert.Equal("Shows the weather where you are.", fromBlock.Platforms.FindCapability("location")!.Reason);
         Assert.Equal(["weather", "wx"], fromBlock.Platforms.SettingValues("app", "scheme"));
     }
