@@ -2287,12 +2287,29 @@ internal sealed partial class CFunctionEmitter(
         // check cannot fail. Anything else would need the elements inspected at runtime, which is not here.
         if (CValueModel.TryGetListElement(module, expectedName) is { } expectedList)
         {
-            if (CValueModel.TryGetListElement(module, sourceType.DynamicTypeName) is { } sourceList &&
+            // The nullable form of that list type — `List<T>?` narrowed to `List<T>` — is held the same way, a
+            // FrogletValue that is null or the list, so its check is only the null test, failing with the
+            // virtual machine's FLET2005.
+            string? sourceName = sourceType.DynamicTypeName;
+            bool nullableSource = sourceName is { Length: > 1 } && sourceName.EndsWith('?') &&
+                !expectedName.EndsWith('?');
+            if (CValueModel.TryGetListElement(module, nullableSource ? sourceName![..^1] : sourceName) is { } sourceList &&
                 sourceList.CType == expectedList.CType &&
                 // native-strings-maps: the gradual List and a typed list of references are both lists of
                 // FrogletValue, but one list must not be read as both (CValueModel.BareListElement).
                 CValueModel.IsBareList(sourceList) == CValueModel.IsBareList(expectedList))
             {
+                if (nullableSource)
+                {
+                    if (!TryPeek(state, depth - 1, out string? list, out reason))
+                        return false;
+                    _body.Append("    if (").Append(list).AppendLine(".kind == FROGLET_NULL) {");
+                    _body.Append("        froglet_fail(status, FROGLET_FIELD_CONTRACT, \"Expected a value of type '")
+                        .Append(module.GetDisplayTypeName(expectedName).Replace("\"", "\\\"", StringComparison.Ordinal))
+                        .AppendLine("'.\");");
+                    _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
+                    _body.AppendLine("    }");
+                }
                 return true;
             }
             reason = UnsupportedList($"a runtime check against '{expectedName}'");
