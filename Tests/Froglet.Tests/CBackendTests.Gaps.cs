@@ -434,14 +434,14 @@ public sealed partial class CBackendTests
         Assert.Equal(expected, BuildAndRunWholeProgram(compiler, emitted));
     }
 
-    private static string RunWholeProgramOnVm(string source, out BytecodeModule module)
+    private static string RunWholeProgramOnVm(string source, out BytecodeModule module, bool fastPath = true)
     {
         StringWriter output = new();
         FletHost host = new FletHostBuilder().AddModule(new StandardFletModule(output), exposeGlobally: true).Build();
         FletCompilationResult compilation = FletCompilation.Create(source, "program.flet").Compile(host);
         Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
         module = compilation.Module!;
-        FletVirtualMachine machine = new(module, host);
+        FletVirtualMachine machine = new(module, host) { IsFastPathEnabled = fastPath };
         FletExecutionResult execution = machine.Execute(new FletExecutionOptions { InstructionBudget = 100_000_000 });
         return output.ToString().ReplaceLineEndings("\n") +
             (execution.IsSuccess ? "status ok" : $"status {execution.Error?.Code}");

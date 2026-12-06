@@ -1422,6 +1422,23 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
                 span);
         }
 
+        if (left.Kind == FletValueKind.Integer && right.Kind == FletValueKind.Integer)
+        {
+            // Two Ints compare as Ints: beyond 2^53 two of them can round to one double.
+            long leftInteger = left.AsInteger();
+            long rightInteger = right.AsInteger();
+            Push(FletValue.FromBoolean(opCode switch
+            {
+                OpCode.Less => leftInteger < rightInteger,
+                OpCode.LessOrEqual => leftInteger <= rightInteger,
+                OpCode.Greater => leftInteger > rightInteger,
+                OpCode.GreaterOrEqual => leftInteger >= rightInteger,
+                _ => throw new InvalidOperationException($"Unsupported comparison opcode '{opCode}'.")
+            }));
+            return null;
+        }
+
+        // An Int against a Float compares as two doubles, as C# and C compare a long with a double.
         double leftValue = left.AsFloat();
         double rightValue = right.AsFloat();
         bool result = opCode switch

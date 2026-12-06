@@ -1887,6 +1887,8 @@ static inline FrogletValue froglet_dyn_neg(FrogletValue value, FrogletStatus *st
             FrogletValue left, FrogletValue right, FrogletStatus *status) {                        \
         if (!froglet_require_numbers(left, right, status))                                         \
             return false;                                                                          \
+        if (left.kind == FROGLET_INTEGER && right.kind == FROGLET_INTEGER)                         \
+            return froglet_as_i64(left) OPERATOR froglet_as_i64(right);                            \
         return froglet_to_f64(left) OPERATOR froglet_to_f64(right);                                \
     }
 

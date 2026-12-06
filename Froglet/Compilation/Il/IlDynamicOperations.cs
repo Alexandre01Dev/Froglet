@@ -325,6 +325,20 @@ public static class IlDynamicOperations
         }
         if (!IsNumber(left) || !IsNumber(right))
             throw new InvalidOperationException("FLET2001: Comparison requires numeric operands.");
+        if (left.Kind == FletValueKind.Integer && right.Kind == FletValueKind.Integer)
+        {
+            // Two Ints compare as Ints, as the virtual machine compares them: beyond 2^53 two can share a double.
+            long leftInteger = left.AsInteger();
+            long rightInteger = right.AsInteger();
+            return (OpCode)opCode switch
+            {
+                OpCode.Less => leftInteger < rightInteger,
+                OpCode.LessOrEqual => leftInteger <= rightInteger,
+                OpCode.Greater => leftInteger > rightInteger,
+                OpCode.GreaterOrEqual => leftInteger >= rightInteger,
+                _ => throw new InvalidOperationException($"Unsupported comparison opcode '{opCode}'.")
+            };
+        }
         double leftValue = left.AsFloat();
         double rightValue = right.AsFloat();
         return (OpCode)opCode switch
