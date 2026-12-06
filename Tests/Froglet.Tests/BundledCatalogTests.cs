@@ -333,7 +333,62 @@ public sealed class BundledCatalogTests
     {
         FletBundledCatalogException error = LoadFails(("std.dom/README.md", "# Dom"));
         Assert.Equal(["std.dom: a bundled package folder holds a project.pad."], error.Errors);
-        Assert.Contains("std.dom: a bundled package folder holds a project.pad.", error.Message);
+        Assert.Equal(
+            "The bundled packages are invalid:" + Environment.NewLine + "std.dom: a bundled package folder holds a project.pad.",
+            error.Message);
+    }
+
+    // The catalog built by Load, not the shipped one: the shipped catalog is loaded once per process.
+
+    private static string Package(string name, string extra = "") =>
+        Dom.Replace("std.dom {", name + " {").Replace(" modules std.dom\n", " modules " + name + "\n" + extra)
+            .Replace("A.Dom", "A." + name.Replace(".", "", StringComparison.Ordinal));
+
+    [Fact]
+    public void Load_claims_modules_internal_modules_and_aliases()
+    {
+        FletBundledCatalog catalog = FletBundledCatalog.Load(
+        [
+            KeyValuePair.Create("std.dom/project.pad", Package("std.dom", " internal nativedom\n aliases dom\n")),
+            KeyValuePair.Create("std.json/project.pad", Package("std.json")),
+        ]);
+
+        Assert.Equal("std.dom", catalog.PackageOfModule("std.dom")?.Name);
+        Assert.Equal("std.dom", catalog.PackageOfModule("nativedom")?.Name);
+        Assert.Equal("std.dom", catalog.PackageOfModule("dom")?.Name);
+        Assert.Equal("std.json", catalog.PackageOfModule("std.json.parse")?.Name);
+        Assert.Equal("std.dom", catalog.ModuleOfAlias("dom"));
+        Assert.Null(catalog.ModuleOfAlias("nativedom"));
+        Assert.Equal([KeyValuePair.Create("dom", "std.dom")], catalog.ModuleAliases);
+    }
+
+    [Theory]
+    [InlineData(" internal std.json\n")]
+    [InlineData(" aliases std.json\n")]
+    public void An_internal_module_or_alias_claimed_by_another_package_is_refused(string extra)
+    {
+        FletBundledCatalogException error = LoadFails(
+            ("std.dom/project.pad", Package("std.dom", extra)), ("std.json/project.pad", Package("std.json")));
+        Assert.Equal(["the module 'std.json' is claimed by both std.dom and std.json."], error.Errors);
+    }
+
+    [Fact]
+    public void Aliases_are_listed_in_order() =>
+        Assert.Equal(
+            ["a", "b"],
+            FletBundledCatalog.Load(
+            [
+                KeyValuePair.Create("std.dom/project.pad", Package("std.dom", " aliases b\n")),
+                KeyValuePair.Create("std.json/project.pad", Package("std.json", " aliases a\n")),
+            ]).ModuleAliases.Select(pair => pair.Key));
+
+    [Fact]
+    public void Embedded_files_are_read_in_ordinal_order()
+    {
+        string[] paths = FletBundledCatalog.EmbeddedFiles(typeof(FletBundledCatalog).Assembly)
+            .Select(file => file.Key).ToArray();
+        Assert.Equal(paths.Order(StringComparer.Ordinal), paths);
+        Assert.True(paths.Length > 1);
     }
 
     [Fact]

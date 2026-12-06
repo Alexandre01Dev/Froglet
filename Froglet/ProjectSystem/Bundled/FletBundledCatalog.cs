@@ -104,8 +104,8 @@ public sealed class FletBundledCatalog
         foreach ((string rawPath, string text) in files)
         {
             string path = rawPath.Replace('\\', '/');
-            int slash = path.IndexOf('/');
-            if (slash <= 0 || slash == path.Length - 1 || path.Split('/').Any(part => part is "" or "." or ".."))
+            string[] parts = path.Split('/');
+            if (parts.Length < 2 || parts.Any(part => part is "" or "." or ".."))
             {
                 errors.Add($"{rawPath}: a bundled file sits in a package folder: <package>/<path>.");
                 continue;

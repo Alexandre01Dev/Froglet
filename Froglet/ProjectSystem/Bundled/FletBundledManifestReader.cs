@@ -223,7 +223,7 @@ public static class FletBundledManifestReader
 
     /// <summary>A module path: one or more segments joined by <c>.</c> (<c>std</c>, <c>std.dom</c>, <c>nativeplatform</c>).</summary>
     public static bool IsModuleName(string text) =>
-        text.Length > 0 && text.Split('.').All(IsSegment);
+        text.Split('.').All(IsSegment);
 
     /// <summary>A C# type's full name: identifiers joined by <c>.</c>, at most <see cref="MaxTypeNameLength"/>.</summary>
     public static bool IsTypeName(string text)

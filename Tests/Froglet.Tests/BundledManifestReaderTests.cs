@@ -171,6 +171,120 @@ public sealed class BundledManifestReaderTests
     public void A_wrong_or_refused_key_is_reported(string line, string fragment) =>
         AssertRefused(WithLine(line), fragment);
 
+    [Theory]
+    [InlineData("version", "a bundled package's version is the toolchain's")]
+    [InlineData("froglet", "a bundled package always matches the toolchain that ships it")]
+    [InlineData("dependencies", "a bundled package depends on nothing it does not ship with")]
+    [InlineData("native", "a bundled package's native code is the toolchain's (name it in implementation)")]
+    [InlineData("startup", "a bundled package runs no startup code")]
+    [InlineData("upstream", "a bundled package has no upstream")]
+    [InlineData("registry", "a bundled package comes from no registry")]
+    [InlineData("include", "a bundled package's modules are listed with modules")]
+    [InlineData("features", "a bundled package declares no language feature")]
+    [InlineData("forbid", "forbid belongs to the project that uses packages")]
+    public void A_refused_key_says_why_and_nothing_else(string key, string reason)
+    {
+        // Written as a statement, which no refused key is read as: anything past the refusal would add an error.
+        Assert.Null(Read(WithLine(key + " x"), out List<string> errors));
+        Assert.Equal($"std.sample/project.pad:4: '{key}' is refused here: {reason}.", Assert.Single(errors));
+    }
+
+    [Fact]
+    public void A_key_written_twice_is_read_once()
+    {
+        Assert.Null(Read(Valid.Replace("    implementation", "    kind nope\n    kind other\n    implementation"),
+            out List<string> errors));
+        Assert.Equal(2, errors.Count);
+        Assert.Contains(errors, error => error.EndsWith("'nope' is not a kind: library, syntax or feature.", StringComparison.Ordinal));
+        Assert.Contains(errors, error => error.EndsWith("'kind' is written twice.", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void An_unknown_capability_lists_the_known_ones() =>
+        Assert.EndsWith(
+            "'teleport': not a capability (" + string.Join(", ", FletCapabilities.All) + ").",
+            Assert.Single(ReadErrors(Valid.Replace("capabilities  process, net", "capabilities  teleport"))));
+
+    [Fact]
+    public void An_unknown_role_lists_the_roles_and_is_not_read() =>
+        Assert.EndsWith(
+            "'plugin' is not a role: " + string.Join(", ", FletBundledRoles.All) + ".",
+            Assert.Single(ReadErrors(WithImplementation("implementation { module = \"A.B\"\n plugin A.B }"))));
+
+    [Fact]
+    public void A_role_written_twice_is_read_once() =>
+        Assert.EndsWith(
+            "the role 'module' is written twice: give a list.",
+            Assert.Single(ReadErrors(WithImplementation("implementation { module = \"A.B\"\n module = 5 }"))));
+
+    [Fact]
+    public void A_parse_error_is_the_only_error()
+    {
+        // No 'bundled' line and a broken block: the reader stops at what the parser reported.
+        List<string> errors = ReadErrors("project std.sample {\n    description = \n}\n");
+        Assert.NotEmpty(errors);
+        Assert.All(errors, error => Assert.Contains(": FLET", error, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Null_arguments_are_refused()
+    {
+        List<string> errors = [];
+        Assert.Throws<ArgumentNullException>(() => FletBundledManifestReader.Read(null!, Valid, ["project.pad"], errors));
+        Assert.Throws<ArgumentNullException>(() => FletBundledManifestReader.Read("std.sample", null!, ["project.pad"], errors));
+        Assert.Throws<ArgumentNullException>(() => FletBundledManifestReader.Read("std.sample", "not a block", null!, errors));
+        Assert.Throws<ArgumentNullException>(() => FletBundledManifestReader.Read("std.sample", Valid, ["project.pad"], null!));
+        Assert.Empty(errors);
+    }
+
+    [Theory]
+    [InlineData("a")]
+    [InlineData("z")]
+    [InlineData("a0")]
+    [InlineData("a9")]
+    [InlineData("az-09")]
+    [InlineData("m-n")]
+    public void Keywords_are_lowercase_letters_digits_and_dashes(string keyword) =>
+        Assert.Equal([keyword], Read(Valid.Replace("keywords      sample, two-words", "keywords      " + keyword), out _)!.Keywords);
+
+    [Theory]
+    [InlineData("\"0a\"")]
+    [InlineData("\"9\"")]
+    [InlineData("\"-a\"")]
+    [InlineData("\"`a\"")]
+    [InlineData("\"{a\"")]
+    [InlineData("\"a{\"")]
+    [InlineData("\"a`\"")]
+    [InlineData("\"a/\"")]
+    [InlineData("\"a:\"")]
+    [InlineData("\"\"")]
+    public void Other_keywords_are_refused(string keyword) =>
+        AssertRefused(Valid.Replace("keywords      sample, two-words", "keywords = [" + keyword + "]"), "a keyword is");
+
+    [Fact]
+    public void A_keyword_has_a_length_limit()
+    {
+        string longest = new('k', FletBundledManifestReader.MaxSegmentLength);
+        Assert.NotNull(Read(Valid.Replace("keywords      sample, two-words", "keywords      " + longest), out _));
+        AssertRefused(Valid.Replace("keywords      sample, two-words", "keywords      " + longest + "k"), "a keyword is");
+    }
+
+    [Theory]
+    [InlineData("a0")]
+    [InlineData("a9")]
+    [InlineData("z_0")]
+    public void Segments_take_every_digit(string text) =>
+        Assert.True(FletBundledManifestReader.IsSegment(text));
+
+    private static List<string> ReadErrors(string text)
+    {
+        Assert.Null(Read(text, out List<string> errors));
+        return errors;
+    }
+
+    private static string WithImplementation(string block) =>
+        Valid[..Valid.IndexOf("    implementation", StringComparison.Ordinal)] + "    " + block + "\n}\n";
+
     [Fact]
     public void Bundled_takes_nothing() =>
         AssertRefused(Valid.Replace("    bundled\n", "    bundled yes\n"), "bundled takes nothing after it");
@@ -367,15 +481,6 @@ public sealed class BundledManifestReaderTests
         Assert.NotNull(FletBundledManifestReader.NameRefusal(".dom"));
         Assert.NotNull(FletBundledManifestReader.NameRefusal("std."));
         Assert.NotNull(FletBundledManifestReader.NameRefusal("frogengine.gpu"));
-    }
-
-    [Fact]
-    public void Null_arguments_are_refused()
-    {
-        Assert.Throws<ArgumentNullException>(() => FletBundledManifestReader.Read(null!, Valid, [], []));
-        Assert.Throws<ArgumentNullException>(() => FletBundledManifestReader.Read("std.sample", null!, [], []));
-        Assert.Throws<ArgumentNullException>(() => FletBundledManifestReader.Read("std.sample", Valid, null!, []));
-        Assert.Throws<ArgumentNullException>(() => FletBundledManifestReader.Read("std.sample", Valid, [], null!));
     }
 
     [Fact]
